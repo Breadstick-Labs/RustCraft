@@ -1,5 +1,5 @@
-//! Opt-in desktop acceptance scene for --window-smoke. Only runs in the
-//! disposable profile. Drive real controls by their rendered labels so
+//! Opt-in scenes for --window-smoke and a disposable loopback --peer-smoke.
+//! Drive real controls by their rendered labels so
 //! screenshots follow the UI on Retina and standard-density displays.
 use super::{Desktop, Menu};
 use crate::preferences::Binding;
@@ -9,6 +9,7 @@ use std::{env, path::PathBuf, time::Instant};
 pub(super) struct Walkthrough {
     dir: PathBuf,
     step: usize,
+    peer: bool,
     started: Instant,
     pending: Vec<Event>,
     waiting: Option<&'static str>,
@@ -21,11 +22,22 @@ impl Walkthrough {
             Ok("chat") => (),
             _ => return None,
         }
+        Self::start(false)
+    }
+
+    pub fn peer() -> Option<Self> {
+        (env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("peer-chat"))
+            .then(|| Self::start(true))
+            .flatten()
+    }
+
+    fn start(peer: bool) -> Option<Self> {
         let dir = PathBuf::from(env::var_os("RUSTCRAFT_PREVIEW_DIR")?);
         std::fs::create_dir_all(&dir).expect("preview directory");
         Some(Self {
             dir,
             step: 0,
+            peer,
             started: Instant::now(),
             pending: vec![],
             waiting: None,
@@ -33,7 +45,14 @@ impl Walkthrough {
     }
 
     pub fn input(&mut self, raw: &mut egui::RawInput) {
+        raw.focused = true;
         raw.events.append(&mut self.pending);
+    }
+
+    fn hover_sword(&mut self, ctx: &egui::Context) {
+        self.pending.push(Event::PointerMoved(
+            ctx.screen_rect().center() + egui::vec2(-172., 168.),
+        ));
     }
 
     fn key(&mut self, key: Key) {
@@ -104,101 +123,150 @@ impl Walkthrough {
             {
                 return;
             }
-            let name = [
-                "title",
-                "new",
-                "solo",
-                "editor",
-                "draft",
-                "sent",
-                "recall",
-                "cancel",
-                "suggest",
-                "complete",
-                "help",
-                "denied",
-                "inventory",
-                "sword",
-                "advanced",
-                "resume",
-                "pause",
-                "settings",
-                "controls",
-                "listening",
-                "remapped",
-                "saved",
-                "playing",
-                "reopened",
-                "verified",
-            ][self.step];
+            let name = if self.peer {
+                if !app.online.playing
+                    || app.menu != Menu::Play
+                    || (self.step == 0
+                        && (!app.chat.received_once("Player · <Scout> Hello from Play")
+                            || !app.explorer.pack.items.belt[0].is_some_and(|v| v.id == 272)))
+                    || (self.step == 2
+                        && !app
+                            .chat
+                            .received_once("Player · <Explorer> Hello from native"))
+                    || (self.step == 4
+                        && !app
+                            .chat
+                            .received_once("Whisper · From Scout: see you there"))
+                {
+                    return;
+                }
+                [
+                    "peer", "public", "reply", "private", "history", "pack", "sword",
+                ][self.step]
+            } else {
+                [
+                    "title",
+                    "new",
+                    "solo",
+                    "editor",
+                    "draft",
+                    "sent",
+                    "recall",
+                    "cancel",
+                    "suggest",
+                    "complete",
+                    "help",
+                    "denied",
+                    "inventory",
+                    "sword",
+                    "advanced",
+                    "resume",
+                    "pause",
+                    "settings",
+                    "controls",
+                    "listening",
+                    "remapped",
+                    "saved",
+                    "playing",
+                    "reopened",
+                    "verified",
+                ][self.step]
+            };
             self.waiting = Some(name);
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(name)));
             return;
         }
-        match self.step {
-            0 => self.click(ctx, "New game"),
-            1 => {
-                app.new_world.seed = "64".into();
-                self.click(ctx, "Generate world");
-            }
-            2 => {
-                assert!(app.menu == Menu::Play && app.embedded.is_none());
-                app.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(272));
-                self.key(Key::T);
-            }
-            3 => {
-                assert!(app.chat.open);
-                self.pending.push(Event::Text("Found a cave".into()));
-            }
-            4 | 9 | 23 => self.key(Key::Enter),
-            5 => {
-                assert!(!app.chat.open);
-                self.key(Key::T);
-                self.key(Key::ArrowUp);
-            }
-            6 | 14 | 15 | 21 => self.key(Key::Escape),
-            7 | 10 => {
-                self.key(Key::Slash);
-                self.pending.push(Event::Text("/".into()));
-                self.pending.push(Event::Text(
-                    if self.step == 7 {
-                        "he"
-                    } else {
-                        "time set night"
-                    }
-                    .into(),
-                ));
-                if self.step == 10 {
-                    self.key(Key::Enter);
+        if self.peer {
+            match self.step {
+                0 | 2 => {
+                    self.key(Key::T);
+                    self.pending.push(Event::Text(
+                        if self.step == 0 {
+                            "Hello from native"
+                        } else {
+                            "/w Scout meet at the cave"
+                        }
+                        .into(),
+                    ));
+                }
+                1 | 3 => self.key(Key::Enter),
+                4 => self.key(Key::E),
+                5 => self.hover_sword(ctx),
+                _ => {
+                    assert!(
+                        app.chat
+                            .received_once("Whisper · To Scout: meet at the cave")
+                    );
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
                 }
             }
-            8 => self.key(Key::Tab),
-            11 => self.key(Key::E),
-            12 => self.pending.push(Event::PointerMoved(
-                ctx.screen_rect().center() + egui::vec2(-172., 168.),
-            )),
-            13 => self.key(Key::I),
-            16 => self.click(ctx, "Settings"),
-            17 => self.click(ctx, "Controls"),
-            18 => self.click(ctx, "T"),
-            19 => self.key(Key::G),
-            20 => self.click(ctx, "Done"),
-            22 => {
-                assert_eq!(app.prefs.key(Binding::Chat), Key::G);
-                assert_eq!(
-                    crate::preferences::Preferences::load(&app.root).key(Binding::Chat),
-                    Key::G
-                );
-                self.key(Key::G);
-                self.pending.push(Event::Text("g".into()));
-                self.pending.push(Event::Text("New binding".into()));
+        } else {
+            match self.step {
+                0 => self.click(ctx, "New game"),
+                1 => {
+                    app.new_world.seed = "64".into();
+                    self.click(ctx, "Generate world");
+                }
+                2 => {
+                    assert!(app.menu == Menu::Play && app.embedded.is_none());
+                    app.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(272));
+                    self.key(Key::T);
+                }
+                3 => {
+                    assert!(app.chat.open);
+                    self.pending.push(Event::Text("Found a cave".into()));
+                }
+                4 | 9 | 23 => self.key(Key::Enter),
+                5 => {
+                    assert!(
+                        !app.chat.open && app.chat.received_once("Player · <Owner> Found a cave")
+                    );
+                    self.key(Key::T);
+                    self.key(Key::ArrowUp);
+                }
+                6 | 14 | 15 | 21 => self.key(Key::Escape),
+                7 | 10 => {
+                    self.key(Key::Slash);
+                    self.pending.push(Event::Text("/".into()));
+                    self.pending.push(Event::Text(
+                        if self.step == 7 {
+                            "he"
+                        } else {
+                            "time set night"
+                        }
+                        .into(),
+                    ));
+                    if self.step == 10 {
+                        self.key(Key::Enter);
+                    }
+                }
+                8 => self.key(Key::Tab),
+                11 => self.key(Key::E),
+                12 => self.hover_sword(ctx),
+                13 => self.key(Key::I),
+                16 => self.click(ctx, "Settings"),
+                17 => self.click(ctx, "Controls"),
+                18 => self.click(ctx, "T"),
+                19 => self.key(Key::G),
+                20 => self.click(ctx, "Done"),
+                22 => {
+                    assert_eq!(app.prefs.key(Binding::Chat), Key::G);
+                    assert_eq!(
+                        crate::preferences::Preferences::load(&app.root).key(Binding::Chat),
+                        Key::G
+                    );
+                    self.key(Key::G);
+                    self.pending.push(Event::Text("g".into()));
+                    self.pending.push(Event::Text("New binding".into()));
+                }
+                24 => {
+                    assert!(!app.chat.open && app.menu == Menu::Play);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+                _ => unreachable!(),
             }
-            24 => {
-                assert!(!app.chat.open && app.menu == Menu::Play);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                return;
-            }
-            _ => unreachable!(),
         }
         self.step += 1;
         self.started = Instant::now();

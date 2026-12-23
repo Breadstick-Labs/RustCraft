@@ -301,7 +301,7 @@ impl Preferences {
         }
         let screen = ctx.screen_rect().size();
         let width = (screen.x - 48.).clamp(240., 516.);
-        let height = (screen.y - 193.).clamp(116., 244.);
+
         egui::Area::new("settings-panel".into())
             .movable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -326,27 +326,31 @@ impl Preferences {
                         self.waiting = None;
                         self.controller.cancel();
                     }
-                    ui.columns(sections.len(), |columns| {
-                        for (column, (section, label)) in columns.iter_mut().zip(sections) {
-                            let selected = self.section == section;
-                            let text = egui::RichText::new(label).size(
-                                if column.available_width() < 86. {
-                                    14.
-                                } else {
-                                    17.
-                                },
-                            );
-                            column.spacing_mut().button_padding.x = 3.;
-                            let response = column.add_sized([column.available_width(), 32.],
-                                egui::Button::new(text).selected(selected));
-                            crate::game_app::theme::tab_edges(&response,column,selected);
-                            if response.clicked() {
-                                self.controller.cancel();
-                                self.section = section;
-                                self.waiting = None;
+                    // Preserve complete tab labels at phone widths and high UI scale.
+                    let narrow = width < 70. * sections.len() as f32;
+                    let count = if narrow { 3 } else { sections.len() };
+                    let footer = if narrow { 235. } else { 193. };
+                    let height = (screen.y - footer).clamp(68., 244.);
+                    for row in sections.chunks(count) {
+                        ui.columns(count, |columns| {
+                            for (column, &(section, label)) in columns.iter_mut().zip(row) {
+                                let selected = self.section == section;
+                                let size = if column.available_width() < 86. { 14. } else { 17. };
+                                let text = egui::RichText::new(label).size(size);
+                                column.spacing_mut().button_padding = egui::vec2(3., 4.);
+                                let response = column.add_sized(
+                                    [column.available_width(), 32.],
+                                    egui::Button::new(text).selected(selected),
+                                );
+                                crate::game_app::theme::tab_edges(&response, column, selected);
+                                if response.clicked() {
+                                    self.controller.cancel();
+                                    self.section = section;
+                                    self.waiting = None;
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                     ui.separator();
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     ui.spacing_mut().slider_width = (width - 273.).clamp(85., 232.);
@@ -391,11 +395,13 @@ impl Preferences {
                         });
                     ui.separator();
                     ui.columns(2, |cols| {
+                        let restore = if width < 340. { "Reset" } else { "Restore defaults" };
                         if cols[0]
                             .add_sized(
                                 [cols[0].available_width(), 36.],
-                                egui::Button::new("Restore defaults"),
+                                egui::Button::new(restore),
                             )
+                            .on_hover_text("Restore defaults")
                             .clicked()
                         {
                             self.restore();
@@ -412,7 +418,12 @@ impl Preferences {
     }
 
     fn display(&mut self, ui: &mut egui::Ui) {
-        ui.add(egui::Slider::new(&mut self.view_chunks, 4..=12).text("View distance (chunks)"))
+        let view = if ui.available_width() < 350. {
+            "Chunks"
+        } else {
+            "View distance (chunks)"
+        };
+        ui.add(egui::Slider::new(&mut self.view_chunks, 4..=12).text(view))
             .on_hover_text("Multiplayer worlds stream up to eight chunks.");
         ui.horizontal_wrapped(|ui| {
             ui.label("World resolution");
@@ -549,7 +560,12 @@ impl Preferences {
     }
 
     fn controls(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        ui.add(egui::Slider::new(&mut self.sensitivity, 0.15..=3.0).text("Mouse sensitivity"));
+        let sensitivity = if ui.available_width() < 350. {
+            "Sensitivity"
+        } else {
+            "Mouse sensitivity"
+        };
+        ui.add(egui::Slider::new(&mut self.sensitivity, 0.15..=3.0).text(sensitivity));
         ui.checkbox(&mut self.invert_y, "Invert mouse Y");
         ui.separator();
 
@@ -771,53 +787,66 @@ fn settings_navigation_and_close_are_always_visible() {
         Section::Packs,
         Section::Folders,
     ] {
-        let ctx = egui::Context::default();
-        let mut prefs = Preferences {
-            section: page,
-            ..Default::default()
-        };
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480., 340.));
-        let mut draw = || {
-            ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    ..Default::default()
+        for (width, height) in [
+            (480., 340.),
+            (320., 480.),
+            (390., 700.),
+            (700., 320.),
+            (1280., 720.),
+        ] {
+            let ctx = egui::Context::default();
+            crate::game_app::theme::configure_theme(&ctx);
+            let mut prefs = Preferences {
+                section: page,
+                ..Default::default()
+            };
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            let mut draw = || {
+                ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        assert!(!prefs.panel(ctx, root.path()));
+                    },
+                )
+            };
+            let _ = draw();
+            let output = draw();
+            let mut labels = vec![
+                "Settings",
+                "Display",
+                "Audio",
+                "Controls",
+                "Pad",
+                "Packs",
+                "Folders",
+                if width < 388. {
+                    "Reset"
+                } else {
+                    "Restore defaults"
                 },
-                |ctx| {
-                    assert!(!prefs.panel(ctx, root.path()));
-                },
-            )
-        };
-        let _ = draw();
-        let output = draw();
-        let mut labels = vec![
-            "Settings",
-            "Display",
-            "Audio",
-            "Controls",
-            "Pad",
-            "Packs",
-            "Folders",
-            "Restore defaults",
-            "Done",
-        ];
-        if page == Section::Packs {
-            labels.extend(["Classic", "Storybook"]);
-        }
-        for label in labels {
-            assert!(
-                output.shapes.iter().any(|shape| {
-                    let egui::Shape::Text(text) = &shape.shape else {
-                        return false;
-                    };
-                    text.galley.text() == label
-                        && shape
-                            .clip_rect
-                            .intersect(screen)
-                            .contains_rect(text.visual_bounding_rect())
-                }),
-                "{page:?} clipped {label}"
-            );
+                "Done",
+            ];
+            if page == Section::Packs {
+                labels.extend(["Classic", "Storybook"]);
+            }
+            for label in labels {
+                assert!(
+                    output.shapes.iter().any(|shape| {
+                        let egui::Shape::Text(text) = &shape.shape else {
+                            return false;
+                        };
+                        text.galley.text() == label
+                            && shape
+                                .clip_rect
+                                .intersect(screen)
+                                .contains_rect(text.visual_bounding_rect())
+                    }),
+                    "{page:?} {width}x{height} clipped {label}"
+                );
+            }
         }
     }
 }

@@ -156,6 +156,10 @@ impl Desktop {
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
         if probe {
             self.peer_probe = Some(self.root.clone());
+            #[cfg(debug_assertions)]
+            if address.ip().is_loopback() && std::env::var_os("RUSTCRAFT_DATA_DIR").is_some() {
+                self.walkthrough = super::walkthrough::Walkthrough::peer();
+            }
         }
         self.menu = Menu::Multiplayer;
         self.online.direct(address);

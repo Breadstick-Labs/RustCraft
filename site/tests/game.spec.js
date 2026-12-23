@@ -366,11 +366,32 @@ test('offline chat recalls a line, completes commands privately and inspects the
   await expect(page.locator('#game-activity')).not.toContainText('Stone Sword')
   await page.keyboard.press('Escape')
   await screen(page, 'solo')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  for (const [x, y] of [[640, 409], [640, 229], [592, 432]]) {
+    await page.mouse.click(x, y)
+    await frames(page, 5)
+  }
+  await page.keyboard.press('g')
+  await frames(page)
+  await page.mouse.click(771, 531)
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await open('g')
+  await page.keyboard.insertText('New binding')
+  await enter()
+  await expect(lines.nth(4)).toHaveText('Player · <Owner> New binding')
   await saveAndLeave(page)
   await expect(lines).toHaveCount(0)
   await context.setOffline(false)
   await reopenWorld(page)
   await expect(lines).toHaveCount(0)
+  await open('g')
+  await page.keyboard.press('ArrowUp')
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
   await page.mouse.move(468, 528)
@@ -1437,8 +1458,11 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   // Exercise the server's built-in origins even when the developer trusts extra sites.
   const env = { ...process.env }
   delete env.RUSTCRAFT_WEB_ORIGINS
+  const origin = new URL(baseURL).origin
+  const preview = origin === 'https://rustcraft-preview.breadsticklabs.com'
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
+    ...(preview ? ['--web-origin', origin] : []),
     ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
   ], { env })
   let output = ''
@@ -1463,9 +1487,8 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     })
     // A public page needs permission to reach the test server on loopback.
     // Headless Chromium cannot show the prompt a player would accept.
-    const origin = new URL(baseURL).origin
     const permissions = ['clipboard-read', 'clipboard-write']
-    if (origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
+    if (preview || origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
     await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')

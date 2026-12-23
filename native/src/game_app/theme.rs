@@ -64,7 +64,7 @@ fn fonts() -> egui::FontDefinitions {
     fonts
 }
 
-pub(super) fn configure_theme(ctx: &egui::Context) {
+pub(crate) fn configure_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
     ctx.set_fonts(fonts());
     ctx.style_mut(|style| {

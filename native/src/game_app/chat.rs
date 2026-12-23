@@ -36,6 +36,11 @@ pub(super) struct Chat {
 }
 
 impl Chat {
+    #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+    pub(super) fn received_once(&self, text: &str) -> bool {
+        self.lines.iter().filter(|line| line.text == text).count() == 1
+    }
+
     pub(super) fn clear(&mut self) {
         *self = Self::default();
         #[cfg(target_arch = "wasm32")]
