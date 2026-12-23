@@ -259,7 +259,7 @@ impl MapSheet {
                     4097 => 191,                    // Sand
                     4098 => GardenColor::Green as u8,
                     4099 | 4173 => 208,               // Yellow
-                    4101 => 219,                      // Gold
+                    4101 | 4248 => 219,               // Gold
                     4102 => 225,                      // Raw iron
                     4104..=4109 => 224,               // Deepslate
                     4110 => 192,                      // Nether
@@ -267,7 +267,7 @@ impl MapSheet {
                     4112 | 4113 => 226,               // Diamond
                     4114 => WOOD_START + 8,           // Quartz
                     4122..=4125 => 45,                // Red
-                    4135..=4138 => 208,               // Yellow
+                    4135..=4138 | 4249 => 208,        // Yellow
                     4148 | 4149 => 227,               // Magenta
                     4152 => WOOD_START + 11,          // Warped stem
                     4154 | 4155 | 4171 | 4172 => 228, // Ice

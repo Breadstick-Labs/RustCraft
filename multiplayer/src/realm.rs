@@ -242,6 +242,8 @@ pub struct Simulation<S = ()> {
     offline: BTreeMap<Id, Player>,
     #[cfg(test)]
     trial: Option<stress::Trial>,
+    #[cfg(test)]
+    palette_snapshot: bool,
 }
 
 const VIEW: i32 = 8;

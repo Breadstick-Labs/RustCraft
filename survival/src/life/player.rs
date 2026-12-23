@@ -169,6 +169,14 @@ impl Life {
             body.powder_snow.is_some(),
         );
         actor.gear.shell(head_wet);
+        if world.sulfur_gas(feet, 0.3, 1.8) {
+            actor.apply(crate::alchemy::SULFUR_GAS);
+        }
+        if let Some(damage) = self.environment.spike_damage(feet, 0.3, 1.8)
+            && actor.apply_hit(damage, 0, true)
+        {
+            actor.vitals.fatal(crate::vitals::FatalHit::Stalactite);
+        }
         if world.generator().is_end()
             && feet[1] <= world.min_y() as f32 - 64.
             && self.time.is_multiple_of(10)

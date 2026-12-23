@@ -2462,6 +2462,17 @@ with_boards! {{
         UnlitSignalSoulCampfire, UnlitSignalSoulCampfireEast, UnlitSignalSoulCampfireSouth, UnlitSignalSoulCampfireWest,
         WetSignalSoulCampfire, WetSignalSoulCampfireEast, WetSignalSoulCampfireSouth, WetSignalSoulCampfireWest
     ];
+    PotentSulfur = 4248 => [],
+    SulfurSpike = 4249 => [];
+    SulfurSpikeMerge = SulfurSpike => [
+        SulfurSpikeFrustum, SulfurSpikeMiddle, SulfurSpikeBase,
+        HangingSulfurSpike, HangingSulfurSpikeMerge, HangingSulfurSpikeFrustum,
+        HangingSulfurSpikeMiddle, HangingSulfurSpikeBase,
+        WetSulfurSpike, WetSulfurSpikeMerge, WetSulfurSpikeFrustum, WetSulfurSpikeMiddle, WetSulfurSpikeBase,
+        WetHangingSulfurSpike, WetHangingSulfurSpikeMerge, WetHangingSulfurSpikeFrustum,
+        WetHangingSulfurSpikeMiddle, WetHangingSulfurSpikeBase
+    ],
+    WetPotentSulfur = PotentSulfur => [DormantPotentSulfur, EruptingPotentSulfur, ContinuousPotentSulfur];
 }
 
 mod activator;
@@ -2492,6 +2503,7 @@ mod quarry;
 pub mod signs;
 mod slabs;
 mod stairs;
+mod sulfur;
 mod switches;
 mod timber;
 mod walls;
@@ -3057,6 +3069,7 @@ impl Block {
     /// Plants, ore light, copper, rain collectors, snow and ice share one sampler.
     pub const fn ticks_randomly(self) -> bool {
         self.ticks_as_plant()
+            || matches!(self, Self::HangingSulfurSpike)
             || self.can_oxidize()
             || self.is_lit_redstone_ore()
             || matches!(self, Self::SnowLayer | Self::Ice | Self::BuddingAmethyst)

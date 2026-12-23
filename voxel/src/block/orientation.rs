@@ -309,6 +309,10 @@ impl Block {
     }
 
     pub fn attached(self, offset: [i32; 3]) -> Option<Self> {
+        if self.sulfur_spike().is_some() {
+            return matches!(offset, [0, 1 | -1, 0])
+                .then(|| Self::spike(offset[1] > 0, 0, self.is_waterlogged()));
+        }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
         }
@@ -393,7 +397,10 @@ impl Block {
         if let Some(face) = self.amethyst_facing() {
             return Some(face.map(|v| -v));
         }
-        if let Some(hanging) = self.lantern_hanging() {
+        if let Some(hanging) = self
+            .lantern_hanging()
+            .or_else(|| self.sulfur_spike().map(|s| s.0))
+        {
             return Some([0, if hanging { 1 } else { -1 }, 0]);
         }
         match self.launch_id() {
@@ -510,6 +517,7 @@ impl Block {
             64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
             74 => Self::RedstoneOre,
             4109 => Self::DeepslateRedstoneOre,
+            4248 => Self::PotentSulfur,
             123 => Self::Tideglass,
             _ => self,
         }

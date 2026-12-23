@@ -364,11 +364,13 @@ impl Environment {
         }
         let mut chosen = Vec::new();
         let mut minerals = Vec::new();
+        let mut springs = Vec::new();
         for (pos, column) in w.loaded_columns() {
             if !nearby(pos) {
                 continue;
             }
             let (x, z) = (pos.x * WIDTH as i32, pos.z * WIDTH as i32);
+            springs.extend(column.potent_sulfur(pos));
             for section in column.plant_sections() {
                 // Three independent 12-bit offsets into a 16x16x16 section.
                 // Seed by the world section, independent of the storage origin.
@@ -390,6 +392,10 @@ impl Environment {
                     }
                 }
             }
+        }
+        springs.sort_unstable();
+        for p in springs {
+            self.tick_spring(w, t, p);
         }
         minerals.sort_unstable();
         for (p, draw) in minerals {
@@ -424,6 +430,13 @@ impl Environment {
         occupants: FarmOccupants<'_>,
     ) {
         let b = get(w, p);
+        if b == Block::HangingSulfurSpike {
+            let random = roll(w.seed(), t, p);
+            if random % 5625 < 64 {
+                self.grow_spike(w, t, p, random >> 63 == 1);
+            }
+            return;
+        }
         if let Some(level) = b.cauldron_level().or(b.powder_level()) {
             // Three draws per 4096 cells at 20 Hz. Accept one quarter
             // of sampled wet ticks, about 4.55 minutes of rain per level.

@@ -262,6 +262,9 @@ impl Motions {
         } else {
             v[1] = (v[1] - 0.04).max(-0.9);
         }
+        if let Some(top) = w.geyser_top(item.at, 0.125, 0.25) {
+            v[1] = (top as f32 - item.at[1]).min(0.6);
+        }
         let falling = v[1] < 0.;
         let before = item.at;
         let requested = *v;

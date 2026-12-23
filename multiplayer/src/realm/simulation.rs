@@ -62,6 +62,8 @@ impl Simulation {
             offline: Default::default(),
             #[cfg(test)]
             trial: None,
+            #[cfg(test)]
+            palette_snapshot: false,
         })
     }
 }
@@ -71,6 +73,13 @@ impl<S> Simulation<S> {
     /// Compile out the local event sink instead of building unused views.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn step(&mut self) {
+        // A transport fixture can include transient or unsupported poses that
+        // would be replaced on the first update. Keep the host clock and real
+        // network sessions running while reading that exact saved palette.
+        #[cfg(test)]
+        if self.palette_snapshot {
+            return;
+        }
         self.drive(None, |_| {}, |_| {});
     }
 

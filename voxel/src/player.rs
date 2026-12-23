@@ -357,6 +357,12 @@ impl Player {
         } else {
             (self.velocity - 24. * dt).max(-35.)
         };
+        if let Some(top) = world.geyser_top(self.feet, 0.3, 1.8) {
+            // The plume carries a body toward its top. Reduce lift near the
+            // crest so a four-deep column does not launch it twice as high.
+            let lift = ((top as f32 - p.y).max(0.) * 48.).sqrt().min(18.);
+            self.velocity = self.velocity.max(lift);
+        }
         let mut delta = Vec3::new(motion.x, self.velocity, motion.z) * dt;
         if self.sneaking {
             delta.x *= 0.3;

@@ -388,7 +388,19 @@ pub(crate) fn prepare(
     };
     // Side hits prefer the nearer horizontal face for lanterns. A torch
     // aimed at a narrow post can rest on the floor. Keep the actual anchor.
-    let offset = if b.lantern_hanging().is_some() && offset[1] == 0 {
+    let offset = if b.sulfur_spike().is_some() && offset[1] == 0 {
+        let dy = if direction[1] > 0. { 1 } else { -1 };
+        if supports(
+            w,
+            [at[0], at[1] + dy, at[2]],
+            Block::spike(dy > 0, 0, false),
+            [0, dy, 0],
+        ) {
+            [0, dy, 0]
+        } else {
+            [0, -dy, 0]
+        }
+    } else if b.lantern_hanging().is_some() && offset[1] == 0 {
         let dy = if local[1] > 0.5 { 1 } else { -1 };
         if supports(w, [at[0], at[1] + dy, at[2]], b, [0, dy, 0]) {
             [0, dy, 0]

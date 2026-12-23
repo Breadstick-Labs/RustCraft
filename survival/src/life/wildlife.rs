@@ -606,6 +606,23 @@ impl Life {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
                     });
+                if simulated {
+                    if w.sulfur_gas(e.at, mob.radius(), mob.height()) {
+                        // Creature effects age at the end of this tick.
+                        let mut dose = crate::alchemy::SULFUR_GAS;
+                        dose.ticks += 1;
+                        self.alchemy.absorb(e.id, dose, true);
+                    }
+                    if let Some(damage) =
+                        self.environment
+                            .spike_damage(e.at, mob.radius(), mob.height())
+                    {
+                        e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
+                        if e.health == 0 {
+                            continue;
+                        }
+                    }
+                }
                 if simulated
                     && (w.has_wither_roses()
                         || !self.flowers.mobs.empty()

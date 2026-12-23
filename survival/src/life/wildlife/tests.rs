@@ -143,3 +143,25 @@ fn ticks(life: &mut Life, w: &mut World, player: Point, count: usize) {
 
 mod recovery;
 mod villager_cases;
+
+#[test]
+fn sulfur_spring_renews_mob_nausea_and_raises_creatures_and_drops() {
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    let mut w = World::new(91);
+    let feet = [15.5, 101., -15.5];
+    w.set(15, 99, -16, Block::Lava);
+    w.set(15, 100, -16, Block::PotentSulfur);
+    w.set(15, 101, -16, Block::Water);
+    life.entity(feet, Body::Creature(Creature::Cow), 10);
+    let cow = life.entities[0].id;
+    life.entity(feet, Body::Drop(Stack::one(4249)), 5);
+    life.tick(&mut w, &[[18.5, 101., -15.5]]);
+    let dose = crate::alchemy::SULFUR_GAS;
+    assert_eq!(life.alchemy.active(cow, dose.effect), Some(dose));
+    assert_eq!(life.entities.len(), 2);
+    for e in &life.entities {
+        assert!(e.at[1] > 101.4, "{e:?}");
+    }
+}

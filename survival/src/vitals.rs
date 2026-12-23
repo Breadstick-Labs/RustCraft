@@ -49,6 +49,7 @@ pub(crate) enum FatalHit {
     Mob(crate::life::Creature),
     Arrow,
     Blast,
+    Stalactite,
 }
 
 impl Vitals {
@@ -67,6 +68,7 @@ impl Vitals {
         self.hurt_ticks = match source {
             FatalHit::Arrow => 21,
             FatalHit::Blast => 22,
+            FatalHit::Stalactite => 36,
             FatalHit::Mob(kind) => match kind {
                 Zombie => 23,
                 Spider => 24,
@@ -102,6 +104,7 @@ impl Vitals {
             33 => "Stung by a bee",
             34 => "Stung by a pufferfish",
             35 => "Slain by a creature",
+            36 => "Skewered by a falling stalactite",
             _ if self.air <= 0 => "Ran out of air",
             _ if self.fire_ticks > 0 => "Died while burning",
             _ if self.food == 0 => "Died while starving",

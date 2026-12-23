@@ -590,6 +590,20 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             }
             shape.add(lo, hi);
         }
+        4249 => {
+            let (down, thickness) = block.sulfur_spike().unwrap();
+            let (foot, neck, length) = match thickness {
+                0 => (3, 1, 11),
+                1 => (3, 2, 16),
+                2 => (4, 3, 16),
+                3 => (5, 4, 16),
+                _ => (6, 5, 16),
+            };
+            for (a, b, r) in [(0, 7, foot), (7, length, neck)] {
+                let (low, high) = if down { (16 - b, 16 - a) } else { (a, b) };
+                shape.add([8 - r, low, 8 - r], [8 + r, high, 8 + r]);
+            }
+        }
         221 | 4177 => {
             let facing = block
                 .rod_facing()

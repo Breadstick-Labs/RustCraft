@@ -109,6 +109,14 @@ impl Navigation {
         searches: &mut u8,
     ) {
         let me = s.me;
+        if let Some(top) = w.geyser_top(e.at, me.radius(), me.height()) {
+            let next = above(e.at, (top as f32 - e.at[1]).min(0.7));
+            if fits(w, me, next) {
+                self.vertical = 0.;
+                e.at = next;
+                return;
+            }
+        }
         if let Some([x, y, z]) = w.slime_launch(e.at) {
             // The accepted stroke already supplied the first one-block
             // sweep at twenty ticks per second.

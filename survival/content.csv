@@ -344,3 +344,5 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4245,Infested Stone Bricks,infested_stone_bricks,infested_stone_bricks,64,0,0
 4246,Campfire,campfire,campfire,64,0,0
 4247,Soul Campfire,soul_campfire,soul_campfire,64,0,0
+4248,Potent Sulfur,potent_sulfur,potent_sulfur,64,0,0
+4249,Sulfur Spike,sulfur_spike,sulfur_spike,64,0,0

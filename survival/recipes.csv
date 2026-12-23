@@ -1012,3 +1012,5 @@ CURRENT004,furnace,,,19:0:1,Sponge,4232:0:1,Wet Sponge
 AMETH001,shaped,2,2,4234:0:1,Block of Amethyst,655:0:1 | 655:0:1 / 655:0:1 | 655:0:1,Amethyst Shard | Amethyst Shard / Amethyst Shard | Amethyst Shard
 CAMP001,shaped,3,3,4246:0:1,Campfire,- | 280:0:1 | - / 280:0:1 | 263:-1:1 | 280:0:1 / 17:-1:1 | 17:-1:1 | 17:-1:1,- | Stick | - / Stick | Coal or Charcoal | Stick / Log | Log | Log
 CAMP002,shaped,3,3,4247:0:1,Soul Campfire,- | 280:0:1 | - / 280:0:1 | 88:0:1 | 280:0:1 / 17:-1:1 | 17:-1:1 | 17:-1:1,- | Stick | - / Stick | Soul Sand or Soil | Stick / Log | Log | Log
+SUL013,shaped,3,3,4248:0:1,Potent Sulfur,4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur
+SUL014,shaped,2,2,4135:0:1,Sulfur,4249:0:1 | 4249:0:1 / 4249:0:1 | 4249:0:1,Sulfur Spike | Sulfur Spike / Sulfur Spike | Sulfur Spike

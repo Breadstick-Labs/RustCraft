@@ -176,7 +176,7 @@ impl Alchemy {
         self.powder.remove(&id);
     }
 
-    fn absorb(&mut self, id: u64, dose: Dose, modern: bool) {
+    pub(super) fn absorb(&mut self, id: u64, dose: Dose, modern: bool) {
         let effects = self.affected.entry(id).or_default();
         if (modern || self.conditions.contains_key(&id)) && dose.replaces_weakness(effects) {
             self.conditions.entry(id).or_default().live_weakness = modern;

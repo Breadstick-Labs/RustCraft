@@ -163,6 +163,7 @@ impl Block {
             || self.is_campfire()
             || self.lantern_hanging().is_some()
             || self.candle().is_some()
+            || self.launch_id() == 4249
             || matches!(
                 self.launch_id(),
                 63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254
@@ -174,6 +175,9 @@ impl Block {
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if let Some((hanging, thickness)) = self.sulfur_spike() {
+            return Self::spike(hanging, thickness, wet);
+        }
         if let Some(coral) = self.coral() {
             return coral.watered(wet);
         }

@@ -83,6 +83,7 @@ pub struct Column {
     pollen: Option<Arc<Vec<u32>>>,
     // Track only cage cells. Installing terrain must not scan all 32,768 blocks.
     cages: Option<Arc<Vec<u32>>>,
+    springs: Option<Arc<Vec<u32>>>,
 }
 
 fn ticks(block: Block) -> u16 {
@@ -125,6 +126,7 @@ impl Column {
             nests: None,
             pollen: None,
             cages: None,
+            springs: None,
         }
     }
 
@@ -346,6 +348,22 @@ impl Column {
         })
     }
 
+    /// Positions of potential geysers, including generated and dormant springs.
+    pub fn potent_sulfur(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.springs
+            .iter()
+            .flat_map(|cells| cells.iter())
+            .map(move |&i| {
+                let i = i as i32;
+                let w = WIDTH as i32;
+                [
+                    pos.x * w + i % w,
+                    self.min_y + i / (w * w),
+                    pos.z * w + i / w % w,
+                ]
+            })
+    }
+
     pub(crate) fn set(&mut self, x: usize, y: usize, z: usize, block: Block) -> bool {
         if y >= self.max_y as usize {
             return false;
@@ -362,6 +380,14 @@ impl Column {
         let old = section.get(index);
         if old == block {
             return false;
+        }
+        if (old.launch_id() == 4248) != (block.launch_id() == 4248) {
+            let key = ((y * WIDTH + z) * WIDTH + x) as u32;
+            if block.launch_id() == 4248 {
+                Arc::make_mut(self.springs.get_or_insert_with(Arc::default)).push(key);
+            } else if let Some(springs) = &mut self.springs {
+                Arc::make_mut(springs).retain(|&at| at != key);
+            }
         }
         if (old.launch_id() == 52) != (block.launch_id() == 52) {
             let key = ((y * WIDTH + z) * WIDTH + x) as u32;

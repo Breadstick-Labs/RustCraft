@@ -48,6 +48,13 @@ pub struct Dose {
     pub splash: bool,
 }
 
+pub(crate) const SULFUR_GAS: Dose = Dose {
+    effect: Effect::Nausea,
+    ticks: 80,
+    amplifier: 0,
+    splash: false,
+};
+
 /// Keep a shorter, stronger effect in front of any weaker dose that will
 /// outlast it. The original clock keeps running while the dose is covered.
 pub(crate) fn add_effect(effects: &mut Vec<Dose>, dose: Dose) {

@@ -1292,6 +1292,9 @@ impl Life {
             self.alchemy.live_actor(a, feet, self.rules.pvp);
             self.tick_effects(a, feet);
             self.collect_experience(a, feet);
+            if w.sulfur_gas(feet, 0.3, 1.8) {
+                a.apply(crate::alchemy::SULFUR_GAS);
+            }
             self.collect_drops(a, feet);
             return;
         }

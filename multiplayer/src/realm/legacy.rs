@@ -108,7 +108,12 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4122..=4125 => return Some(Block::RedTerracotta),
             4148 | 4149 => return Some(Block::MagentaTerracotta),
             4152 => return Some(Block::Obsidian),
-            4135..=4138 => return Some(Block::YellowTerracotta),
+            4135..=4138 | 4248 => return Some(Block::YellowTerracotta),
+            4249 if items.supports_inscriptions() => {
+                return Some(Block::chain(1, block.is_waterlogged()));
+            }
+            4249 if block.is_waterlogged() => return Some(Block::Water),
+            4249 => return Some(Block::Torch),
             4154 | 4155 | 4171 | 4172 => return Some(Block::Ice),
             4159 | 4178 => return Some(Block::Snow),
             // A water level would advertise bottle and irrigation actions.

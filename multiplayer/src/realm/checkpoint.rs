@@ -254,6 +254,8 @@ impl Realm {
             offline: state.players,
             #[cfg(test)]
             trial: None,
+            #[cfg(test)]
+            palette_snapshot: false,
             explorers: state.explorers,
         })
     }

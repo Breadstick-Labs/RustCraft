@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod copper;
 mod storm;
+mod sulfur;
 
 /// Reuse one column lookup and skip the empty sections above its contents.
 /// Callers only look for obstructions, never for air above the build limit.
@@ -344,6 +345,10 @@ pub struct Environment {
     pub(crate) angry: BTreeMap<u64, u64>,
     #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
     tilts: BTreeMap<Cell, dripleaf::Delay>,
+    #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
+    springs: BTreeMap<Cell, sulfur::Cycle>,
+    #[serde(skip)]
+    spike_impacts: Vec<(Cell, u8)>,
     pending: Updates,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
     drying: Updates,
@@ -471,6 +476,9 @@ impl Environment {
                 if fire.is_campfire() {
                     self.set(w, t, above, fire.with_campfire_signal(b.is_hay_bale()));
                 }
+            }
+            if old.launch_id() == 4248 && b.launch_id() != 4248 {
+                self.springs.remove(&p);
             }
             if old.coral().is_some() {
                 self.drying.cancel(p);
@@ -724,6 +732,7 @@ impl Environment {
         if self.lightning.is_some_and(|s| t.saturating_sub(s.tick) > 8) {
             self.lightning = None;
         }
+        self.spike_impacts.clear();
         if players.is_empty() {
             return;
         }
@@ -984,6 +993,10 @@ impl Environment {
             if lower.launch_id() != block.launch_id() || lower.is_upper_door() {
                 self.set(w, t, p, Block::Air);
             }
+            return;
+        }
+        if let Some((down, profile)) = block.sulfur_spike() {
+            self.update_spike(w, t, p, block, down, profile);
             return;
         }
         if let Some(coral) = block.coral() {

@@ -21,7 +21,7 @@ mod falling_id {
     use crate::Stack;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(id: &u16, ser: S) -> Result<S::Ok, S::Error> {
-        if ser.is_human_readable() && *id == 163 {
+        if ser.is_human_readable() && matches!(*id, 163 | 4249) {
             Stack::one(*id).serialize(ser)
         } else {
             id.serialize(ser)
@@ -38,8 +38,12 @@ mod falling_id {
             Material(Stack),
         }
         match Stored::deserialize(de)? {
-            Stored::Original(id) if !Stack::one(id).is_quarry() => Ok(id),
-            Stored::Material(stack) if stack == Stack::one(163) => Ok(stack.id),
+            Stored::Original(id) if id != 4249 && !Stack::one(id).is_quarry() => Ok(id),
+            Stored::Material(stack)
+                if matches!(stack.id, 163 | 4249) && stack == Stack::one(stack.id) =>
+            {
+                Ok(stack.id)
+            }
             _ => Err(serde::de::Error::custom("Invalid falling material")),
         }
     }
@@ -51,7 +55,9 @@ pub(super) fn deserialize_falls<'de, D: serde::Deserializer<'de>>(
     let falling = Vec::<Falling>::deserialize(d)?;
     for f in &falling {
         let stack = f.stack();
-        if !stack.valid() || !crate::placement::block(stack).is_some_and(loose) {
+        if !stack.valid()
+            || (stack.id != 4249 && !crate::placement::block(stack).is_some_and(loose))
+        {
             return Err(serde::de::Error::custom("Expected a loose block"));
         }
     }
@@ -116,7 +122,8 @@ impl Environment {
             }
             // A moved rail can lose its floor before the caller drains
             // machine changes. Store the check in the saved update queue.
-            if loose(block)
+            if block.sulfur_spike().is_some()
+                || loose(block)
                 || rail_or_coral
                 || (block.launch_id() == 171 && get(w, add(p, [0, -1, 0])) == Block::Air)
             {
@@ -198,6 +205,16 @@ impl Environment {
         })
     }
 
+    pub(super) fn falling_spike(&mut self, origin: Cell) {
+        self.falling.push(Falling {
+            origin,
+            id: 4249,
+            variant: 0,
+            bottom: origin[1] as f32,
+            speed: 0.,
+        });
+    }
+
     pub(super) fn tick_gravity(&mut self, w: &mut World, t: u64, players: &[Point]) {
         for _ in 0..96 {
             let Some(p) = self.gravity.pop(t) else { break };
@@ -240,6 +257,20 @@ impl Environment {
             // Sweep every crossed cell. Tall drops can exceed one block/tick.
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
+                if f.id == 4249 {
+                    if material.is_solid() || (y == w.min_y() && next == w.min_y() as f32) {
+                        let landing = y + i32::from(material.is_solid());
+                        let cell = [x, landing, z];
+                        let distance = f.origin[1] - landing;
+                        let damage = (2 * (distance - 1)).clamp(0, 40) as u8;
+                        if damage > 0 {
+                            self.spike_impacts.push((cell, damage));
+                        }
+                        self.detached.push((cell, f.stack()));
+                        return false;
+                    }
+                    continue;
+                }
                 // A resting block can sit on a torch. A falling one can
                 // pass a wall torch with air immediately below its cell.
                 if matches!(material.launch_id(), 223 | 4176)

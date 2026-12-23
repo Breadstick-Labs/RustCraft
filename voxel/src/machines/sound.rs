@@ -79,7 +79,7 @@ impl ResourceSound {
             4110 => Self::GoldOre,
             4114 | 4227 => Self::Glass,
             4122..=4134 => Self::Cinnabar,
-            4135..=4147 => Self::Sulfur,
+            4135..=4147 | 4248 | 4249 => Self::Sulfur,
             4152 => Self::ChiseledSoulshale,
             4154..=4158 | 4171 => Self::PackedIce,
             4159..=4162 => Self::Snow,
