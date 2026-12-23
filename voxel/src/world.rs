@@ -2,7 +2,7 @@ mod batch;
 
 use crate::{Block, ChunkPos, Column, Snapshot, WIDTH};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
     path::Path,
     sync::Arc,
@@ -25,6 +25,8 @@ pub struct World {
     pub(crate) wither_roses: usize,
     pub(crate) channels: crate::spawners::Index,
     pub(crate) spawners: crate::spawners::Index,
+    // Original banner mounts only. Rebuilt on column install, never saved.
+    site_banners: BTreeSet<[i32; 3]>,
     columns: HashMap<ChunkPos, Column>,
     prepared: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
@@ -46,6 +48,7 @@ impl World {
             wither_roses: 0,
             channels: Default::default(),
             spawners: Default::default(),
+            site_banners: BTreeSet::new(),
             columns: HashMap::new(),
             prepared: HashMap::new(),
             light_cache: Default::default(),
@@ -126,6 +129,7 @@ impl World {
                     );
                 }
             }
+            self.site_banners.extend(column.site_banners(pos));
             // Index final cells only, after replaying any broken or retuned cage.
             for (key, block) in column.cages() {
                 if block.indexed_device() {
@@ -148,6 +152,9 @@ impl World {
 
     pub fn unload(&mut self, pos: ChunkPos) {
         if let Some(column) = self.columns.remove(&pos) {
+            for p in column.site_banners(pos) {
+                self.site_banners.remove(&p);
+            }
             for (key, block) in column.cages() {
                 if block.indexed_device()
                     && !self
@@ -204,21 +211,41 @@ impl World {
     }
 
     /// Query before removal, while the source column is still live.
-    pub fn site_banner(&self, p @ [x, _, z]: [i32; 3]) -> Option<BannerDesign> {
+    pub fn site_banner(&self, p: [i32; 3]) -> Option<BannerDesign> {
+        if !self.site_banners.contains(&p) {
+            return None;
+        }
+        self.original_design(p)
+    }
+
+    fn original_design(&self, p: [i32; 3]) -> Option<BannerDesign> {
         let pose = self.loaded_block(p)?.banner()?;
         if !pose.wall || self.edited_block(p).is_some() {
             return None;
         }
-        let design = match (self.generator, pose.color) {
-            (crate::Generator::CopperVeins, 0) => BannerDesign::Outpost,
-            (crate::Generator::FurnishedEnd, 2) => BannerDesign::EndCity,
-            _ => return None,
-        };
-        let pos = ChunkPos::at(x, z);
-        self.loaded(pos)?
-            .site_banners(pos)
-            .any(|q| q == p)
-            .then_some(design)
+        match (self.generator, pose.color) {
+            (crate::Generator::CopperVeins, 0) => Some(BannerDesign::Outpost),
+            (crate::Generator::FurnishedEnd, 2) => Some(BannerDesign::EndCity),
+            _ => None,
+        }
+    }
+
+    /// Visit only resident markers. A player edit can replace even a banner
+    /// with the same pose, so resolve the design against live cells.
+    pub fn site_banners_near(
+        &self,
+        [x, y, z]: [i32; 3],
+        radius: u8,
+    ) -> impl Iterator<Item = ([i32; 3], BannerDesign)> + '_ {
+        let r = i32::from(radius);
+        let lo = [x.saturating_sub(r), i32::MIN, i32::MIN];
+        let hi = [x.saturating_add(r), i32::MAX, i32::MAX];
+        self.site_banners
+            .range(lo..=hi)
+            .filter(move |p| {
+                p[1].abs_diff(y) <= u32::from(radius) && p[2].abs_diff(z) <= u32::from(radius)
+            })
+            .filter_map(|&p| self.original_design(p).map(|design| (p, design)))
     }
 
     /// An explicit Chest override is a replacement even if the generated

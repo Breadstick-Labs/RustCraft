@@ -474,6 +474,21 @@ fn ominous_outpost_view_is_lazy_and_replacement_is_not_an_original() {
     assert_eq!(w.loaded_count(), loaded);
     assert!(l.furnishings.banners.is_empty());
     assert_eq!(w.edited_block(TOWER), None);
+    let pos = rustcraft_voxel::ChunkPos::at(TOWER[0], TOWER[2]);
+    let column = w.loaded(pos).unwrap().clone();
+    w.unload(pos);
+    assert_eq!(w.site_banners_near(TOWER, 32).count(), 0);
+    assert!(l.furnishings.view_in(&w, feet, &a).banners.is_empty());
+    w.install(pos, column);
+    assert_eq!(l.furnishings.view_in(&w, feet, &a).banners, view.banners);
+    for axis in 0..3 {
+        for delta in [-33, -32, 32, 33] {
+            let mut p = TOWER;
+            p[axis] += delta;
+            let present = w.site_banners_near(p, 32).any(|(q, _)| q == TOWER);
+            assert_eq!(present, delta.abs() == 32);
+        }
+    }
     restart(&mut w, &mut l);
     a.mode = Mode::Survival;
     for _ in 0..30 {

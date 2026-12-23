@@ -229,31 +229,12 @@ impl Furnishings {
     /// Merge nearby natural designs into the view, never into saved furniture.
     /// Inspect only loaded columns intersecting the same radius as player mounts.
     pub fn view_in(&self, w: &World, feet: Point, actor: &crate::life::Explorer) -> Self {
-        use rustcraft_voxel::{ChunkPos, Generator};
         let mut view = self.view_for(feet, actor);
-        if !matches!(
-            w.generator(),
-            Generator::CopperVeins | Generator::FurnishedEnd
-        ) || actor.item_set != crate::ItemSet::Current
-        {
+        if actor.item_set != crate::ItemSet::Current {
             return view;
         }
-        let [x, y, z] = feet.map(|v| v.floor() as i32);
-        let base = ChunkPos::at(x, z);
-        for cx in base.x - 2..=base.x + 2 {
-            for cz in base.z - 2..=base.z + 2 {
-                let pos = ChunkPos { x: cx, z: cz };
-                let Some(col) = w.loaded(pos) else { continue };
-                for p in col.site_banners(pos) {
-                    if p[0].abs_diff(x) <= 32
-                        && p[1].abs_diff(y) <= 32
-                        && p[2].abs_diff(z) <= 32
-                        && let Some(design) = w.site_banner(p)
-                    {
-                        view.banners.insert(p, crate::Stack::site_banner(design));
-                    }
-                }
-            }
+        for (p, design) in w.site_banners_near(feet.map(|v| v.floor() as i32), 32) {
+            view.banners.insert(p, crate::Stack::site_banner(design));
         }
         if view.banners.len() > NEARBY_LIMIT {
             view.banners = nearby(&view.banners, feet, None);
