@@ -584,6 +584,7 @@ const MATERIAL_PROFILES: &[(u16, u16, Block)] = &[
     (4150, 4151, Block::PurpurBlock),
     (4156, 4157, Block::PackedIceBricks),
     (4160, 4161, Block::SnowBricks),
+    (4219, 4220, Block::ResinBricks),
 ];
 
 fn palette() -> impl Iterator<Item = (u16, u16, Block)> {
