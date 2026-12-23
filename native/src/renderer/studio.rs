@@ -966,8 +966,16 @@ impl Stage {
         if let Some(s) = design {
             life.furnishings.banners.insert([8, y, 8], s);
         }
-        // Exhibit::place clears the stage after meshing. The actor
-        // pass reads signs, finds, patterned banners and configured cages from the live world.
+        let pot = stack.filter(|s| {
+            showcase
+                && placed
+                && s.id == 4328
+                && s.meta != 0
+                && s.valid()
+                && block.is_some_and(|b| b.launch_id() == s.id)
+        });
+        // Exhibit::place clears the stage after meshing. The actor pass
+        // reads the live block for signs, finds, banners, sherds and cages.
         let (eye, view_proj) = camera(view, block, aspect, controls);
         let actor_block = block.filter(|b| {
             placed
@@ -978,6 +986,7 @@ impl Stage {
                     || b.brush_face().is_some()
                     || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()
+                    || pot.is_some()
                     || matches!(b.dried_ghast_state(), Some((_, _, true)))
                     || b.campfire_lit()
                     || b.bell_state().is_some())
@@ -1000,6 +1009,9 @@ impl Stage {
         if let Some(b) = actor_block {
             for [x, dy, z] in actor_cells.clone() {
                 self.world.set(8 + x, y + dy, 8 + z, b);
+                if let Some(stack) = pot {
+                    life.furnishings.pots.insert([8 + x, y + dy, 8 + z], stack);
+                }
             }
         }
         // A model exhibits its own guide. A pinned first-person view

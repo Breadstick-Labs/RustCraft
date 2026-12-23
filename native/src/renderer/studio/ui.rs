@@ -121,6 +121,25 @@ impl LidPreview {
     }
 }
 
+// A crafted pot is an inspection of the plain catalog row. Keep the
+// component out of the palette, serialized state index and batch exports.
+fn pot_preview(items: &[Entry], key: &str) -> Option<(usize, Entry)> {
+    let raw = key.strip_prefix("4328:")?;
+    let stack = Stack {
+        meta: raw.parse().ok()?,
+        ..Stack::one(4328)
+    };
+    if stack.meta == 0 || !stack.valid() || raw != stack.meta.to_string() {
+        return None;
+    }
+    let index = items.iter().position(|e| e.stack == Stack::one(4328))?;
+    let mut entry = items[index].clone();
+    entry.stack = stack;
+    entry.key = key.to_owned();
+    entry.creative = false;
+    Some((index, entry))
+}
+
 pub(super) struct Studio {
     lid: LidPreview,
     stage: Stage,
@@ -138,6 +157,7 @@ pub(super) struct Studio {
     pack: Option<PathBuf>,
     pack_message: Option<Result<String, String>>,
     items: Vec<Entry>,
+    pot: Option<(usize, Entry)>,
     states: Vec<catalog::State>,
     query: String,
     filter: Filter,
@@ -195,6 +215,7 @@ impl Studio {
             pack_message: None,
             states: catalog::states(&items),
             items,
+            pot: None,
             query: String::new(),
             filter: Filter::All,
             current: 0,
@@ -209,11 +230,15 @@ impl Studio {
     }
 
     pub(super) fn focus_key(&mut self, key: &str) -> anyhow::Result<()> {
+        let pot = pot_preview(&self.items, key);
         if let Some(state) = catalog::state_query(key) {
             self.filter = Filter::States;
             self.select_state(state);
-        } else if let Some(index) = self.items.iter().position(|e| {
-            e.key == key || (e.stack.is_ominous_banner() && catalog::ominous_pose(key).is_some())
+        } else if let Some(index) = pot.as_ref().map(|(i, _)| *i).or_else(|| {
+            self.items.iter().position(|e| {
+                e.key == key
+                    || (e.stack.is_ominous_banner() && catalog::ominous_pose(key).is_some())
+            })
         }) {
             self.filter = Filter::All;
             self.select(index);
@@ -222,8 +247,20 @@ impl Studio {
             anyhow::bail!("Unknown stack or state {key}. Use ID:meta or #state.")
         }
         self.query.clear();
+        if pot.is_some() {
+            self.query.push_str(key);
+        }
+        self.set_pot(pot);
         self.scroll = true;
         Ok(())
+    }
+
+    fn set_pot(&mut self, pot: Option<(usize, Entry)>) {
+        if self.pot.is_some() || pot.is_some() {
+            // Two different shells share a catalog index and a terrain mesh.
+            self.rendered = None;
+            self.pot = pot;
+        }
     }
 
     fn select_state(&mut self, state: Block) {
@@ -452,9 +489,17 @@ impl Studio {
             (Filter::Extra, "Outside Creative"),
         ];
         let previous = self.filter;
-        if search.changed() && self.query.trim().starts_with('#') {
+        if self
+            .pot
+            .as_ref()
+            .is_none_or(|(_, entry)| entry.key != self.query.trim())
+        {
+            self.set_pot(pot_preview(&self.items, self.query.trim()));
+        }
+        let key = self.query.trim();
+        if search.changed() && key.starts_with('#') {
             self.filter = Filter::States;
-        } else if search.changed() && catalog::ominous_pose(self.query.trim()).is_some() {
+        } else if search.changed() && (catalog::ominous_pose(key).is_some() || self.pot.is_some()) {
             self.filter = Filter::All;
         }
         egui::ComboBox::from_id_salt("scope")
@@ -485,6 +530,15 @@ impl Studio {
                     .map(|row| row.block as usize)
                     .collect(),
                 current.unwrap_or(Block::Air) as usize,
+            )
+        } else if let Some((index, entry)) = &self.pot {
+            (
+                self.filter
+                    .includes(entry)
+                    .then_some(*index)
+                    .into_iter()
+                    .collect(),
+                self.current,
             )
         } else {
             (
@@ -553,7 +607,10 @@ impl Studio {
                         &state.caption,
                     )
                 } else {
-                    let entry = &self.items[rows[row]];
+                    let entry = self
+                        .pot
+                        .as_ref()
+                        .map_or(&self.items[rows[row]], |(_, entry)| entry);
                     (Some(entry), entry.list_name(), &entry.key)
                 };
                 let (rect, response) =
@@ -640,7 +697,10 @@ impl Studio {
             ui.checkbox(&mut self.controls.underside, "Inspect underside  ·  U");
             return;
         }
-        let entry = &self.items[self.current];
+        let entry = self
+            .pot
+            .as_ref()
+            .map_or(&self.items[self.current], |(_, entry)| entry);
         let stack = entry.stack;
         let def = rustcraft_survival::item(stack.id).unwrap();
         heading(ui, "INVENTORY");
@@ -664,6 +724,11 @@ impl Studio {
                 }
             });
         });
+        if self.pot.is_some() {
+            let mut faces = String::new();
+            rustcraft_survival::labels::append_pot_materials(&mut faces, stack);
+            ui.small(faces.trim());
+        }
         heading(ui, "TEXTURE SOURCE");
         let mut lookup = None;
         if let Some(block) = self.controls.state.or_else(|| entry.placed())
@@ -1032,7 +1097,10 @@ impl Studio {
     }
 
     fn show_view(&mut self, ui: &mut Ui) {
-        let entry = &self.items[self.current];
+        let entry = self
+            .pot
+            .as_ref()
+            .map_or(&self.items[self.current], |(_, entry)| entry);
         let state = self.controls.state.or_else(|| entry.placed());
         let item_index = (!self.state_without_item()).then_some(self.current);
         ui.horizontal_wrapped(|ui| {
@@ -1115,7 +1183,8 @@ impl Studio {
             for (view, target) in VIEWS.into_iter().zip(&self.targets) {
                 self.stage.render(
                     &target.0,
-                    item_index.map(|i| &self.items[i]),
+                    item_index
+                        .map(|i| self.pot.as_ref().map_or(&self.items[i], |(_, entry)| entry)),
                     view,
                     self.controls,
                 );
@@ -1496,6 +1565,101 @@ fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, k
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pot_preview_accepts_only_crafted_patterns_without_expanding_the_catalog() {
+        let items = catalog::items();
+        let mut pots = items.iter().enumerate().filter(|(_, e)| e.stack.id == 4328);
+        let (index, plain) = pots.next().unwrap();
+        assert!(pots.next().is_none());
+        let mut patterns = 0;
+        for meta in 0_u64..=8192 {
+            let key = format!("4328:{meta}");
+            let result = pot_preview(&items, &key);
+            let valid =
+                (4097..8192).contains(&meta) && (0..4).all(|side| (meta >> (3 * side)) & 7 < 6);
+            assert_eq!(result.is_some(), valid, "{key}");
+            if let Some((row, entry)) = result {
+                patterns += 1;
+                assert_eq!(row, index);
+                assert_eq!(entry.key, key);
+                assert_eq!(entry.stack.meta, meta);
+                assert_eq!(entry.slot_sample().meta, meta);
+                assert_eq!(entry.placed(), plain.placed());
+                assert!(!entry.creative);
+            }
+        }
+        assert_eq!(patterns, 1295);
+        for key in [
+            "4327:4097",
+            "4328:",
+            "4328:+4097",
+            "4328:04097",
+            "4328:18446744073709551616",
+        ] {
+            assert!(pot_preview(&items, key).is_none(), "{key}");
+        }
+        assert_eq!(plain.key, "4328:0");
+        assert_eq!(plain.stack, Stack::one(4328));
+    }
+
+    #[test]
+    #[ignore = "needs a WGPU adapter"]
+    fn pot_preview_draws_sherds_and_clears_them_on_the_same_catalog_row() -> anyhow::Result<()> {
+        let ctx = egui::Context::default();
+        let state = export::headless(&WgpuConfiguration::default())?;
+        let mut studio = Studio::new(&ctx, state.clone(), &Art::default(), None);
+        let output = export::Readback::new(&state, [384, 288]);
+        let icon = export::Readback::new(&state, [128, 128]);
+        let sheet = export::Readback::new(&state, [1280, 800]);
+        // Compare only the model area. A change to a text label or inventory
+        // icon alone must not mask a stale cached 3D view.
+        let model = |studio: &mut Studio| -> anyhow::Result<_> {
+            let image = sheet.paint(&ctx, &state, |ctx| studio.show(ctx))?;
+            Ok(image::imageops::crop_imm(&image, 500, 220, 340, 240).to_image())
+        };
+        assert!(studio.focus_key("4328:4096").is_err());
+        for look in Look::ALL {
+            studio.terrain(&ctx, pack::Action::Look(look));
+            studio.preview(Preview::parse(std::ffi::OsStr::new("4328:6865"), &[]).unwrap())?;
+            let mixed = model(&mut studio)?;
+            let (index, design) = studio.pot.clone().unwrap();
+            assert_eq!(index, studio.current);
+            assert_eq!(design.stack.pot_faces(0), Some([680, 693, 695, 681]));
+            let plain = &studio.items[index];
+            for view in [View::Model, View::Drop, View::Hand] {
+                let mut draw = |entry| {
+                    output.scene(&state, |target| {
+                        studio
+                            .stage
+                            .render(target, Some(entry), view, Controls::default());
+                    })
+                };
+                let clay = draw(plain)?;
+                assert!(clay != draw(&design)?, "{look:?} {view:?}");
+                assert!(clay == draw(plain)?, "{look:?} {view:?} stale sherds");
+            }
+            let paint = |stack| {
+                icon.paint(&ctx, &state, |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    item_art::icon(&painter, ctx.screen_rect().shrink(8.), stack);
+                })
+            };
+            assert!(
+                paint(plain.stack)? != paint(design.stack)?,
+                "{look:?} inventory"
+            );
+            studio.query = "4328:6144".into();
+            let shelter = model(&mut studio)?;
+            assert!(mixed != shelter, "{look:?} stale mixed design");
+            assert_eq!(studio.pot.as_ref().unwrap().1.stack.meta, 6144);
+            studio.query.clear();
+            assert!(shelter != model(&mut studio)?, "{look:?} stale Shelter");
+            assert_eq!(studio.current, index);
+            assert!(studio.pot.is_none());
+        }
+        Ok(())
+    }
 
     #[test]
     fn indicator_swatch_keeps_the_level_when_waterlogged() {
