@@ -28,6 +28,7 @@ pub(super) fn melee(
         let actor = &actors[&source];
         let attack = matches!(player.input.command, Some(Command::Attack));
         if !(attack || matches!(player.input.edit, Some(Edit::Mine(_))))
+            || matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(t)) if layer.life.fleet.rowing(t))
             || actor.vitals.health == 0
             || !matches!(actor.station, Station::Closed)
         {

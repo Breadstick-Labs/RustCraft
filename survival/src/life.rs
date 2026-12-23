@@ -2475,7 +2475,14 @@ impl Life {
             Some(Command::Inventory) => {
                 a.journal.award(crate::progress::Goal::Pack);
                 self.close(a, aim.feet);
-                a.station = Station::Pack;
+                if let Some(v) = a.craft_ticket().and_then(|t| self.fleet.rider_view(t))
+                    && matches!(v.kind, rustcraft_voxel::vehicles::VehicleKind::ChestBoat(_))
+                {
+                    a.station = Station::HopperCart(v.id);
+                    a.window = Some([v.id, 0]);
+                } else {
+                    a.station = Station::Pack;
+                }
             }
             Some(Command::Close) => self.close(a, aim.feet),
             Some(Command::Click(slot, right)) => {

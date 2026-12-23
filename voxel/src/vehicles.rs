@@ -524,11 +524,14 @@ impl Fleet {
         }
         v.view.seat(i)
     }
-    pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
+    pub fn rider_view(&self, ticket: u64) -> Option<VehicleView> {
         self.crafts
             .iter()
             .find(|v| v.index(ticket).is_some())
-            .map(|v| v.view.kind)
+            .map(|v| v.view)
+    }
+    pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
+        self.rider_view(ticket).map(|v| v.kind)
     }
     pub fn dismount(&mut self, ticket: u64) {
         if let Some(v) = self.crafts.iter_mut().find(|v| v.index(ticket).is_some()) {
@@ -541,9 +544,11 @@ impl Fleet {
     }
     /// Applied paddle state belongs to the driver, never the second seat.
     pub fn rowing(&self, ticket: u64) -> bool {
-        self.crafts
-            .iter()
-            .any(|v| v.rider == Some(ticket) && v.view.kind.boat() && v.paddles != 0)
+        self.crafts.iter().any(|v| {
+            v.rider == Some(ticket) && v.view.kind.boat()
+                // Host melee runs after controls but before the fleet tick.
+                && v.oars.map_or(v.paddles != 0, |axes| axes != [0.; 2])
+        })
     }
     /// Keep the bow independent of camera yaw. Only the controlling seat
     /// supplies impulses and only a world tick consumes a sample.

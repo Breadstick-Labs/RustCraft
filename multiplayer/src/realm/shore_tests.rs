@@ -231,3 +231,43 @@ fn removing_an_occupied_boat_releases_the_other_player_in_the_same_frame() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn strokes_block_melee_before_the_fleet_step_but_coasting_permits_it() -> Result<()> {
+    for forward in [1, -1] {
+        let dir = tempfile::tempdir()?;
+        let mut r = dock(dir.path(), Mode::Survival)?;
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .life
+            .rules
+            .pvp = true;
+        for _ in 0..2 {
+            input(&mut r, A, Some(Command::Use), 0)?;
+            r.step();
+        }
+        assert!(r.explorers[&A].mount.is_some());
+        let [x, y, z] = r.online[&A].player.feet;
+        r.online
+            .get_mut(&B)
+            .unwrap()
+            .player
+            .relocate([x, y, z - 2.]);
+        let health = r.explorers[&B].vitals.health;
+        for movement in [[0, forward], [0, 0]] {
+            r.input(
+                &A,
+                Input {
+                    command: Some(Command::Attack),
+                    movement,
+                    ..Default::default()
+                },
+            )?;
+            r.step();
+            assert_eq!(r.explorers[&B].vitals.health < health, movement == [0, 0]);
+            assert!(r.explorers[&A].mount.is_some());
+        }
+    }
+    Ok(())
+}

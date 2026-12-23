@@ -18,7 +18,7 @@ class Shore(TestCase):
         for floor, hazard, restored in product(
                 ["SoulSand", "Stone"], ["clear", "pad", "stone", "roof", "lava", "boat"], ["true", "false"]):
             count = int(hazard == "pad")
-            x = 16.9 if hazard in ("clear", "pad") else 3.5
+            x = 20.90646 if hazard in ("clear", "pad") else 3.5
             lanes[f"{floor}/{hazard}/{restored}"] = dict(
                 mounted=True, health=20, pads=count, edits=count, rest=12, ticks=60, x=x)
         cases = dict(shore_ray=rays, boat_lane=lanes)
@@ -27,7 +27,7 @@ class Shore(TestCase):
             self.assertEqual(visit.call_count, 1620)
             for key, field, bad in [
                 ("Stone/pad/true", "pads", 0), ("SoulSand/clear/true", "mounted", False),
-                ("Stone/roof/false", "x", 16.8), ("Stone/boat/true", "x", 3.2),
+                ("Stone/clear/false", "x", 16.9), ("Stone/roof/false", "x", 16.8), ("Stone/boat/true", "x", 3.2),
             ]:
                 with patch.dict(lanes[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
                     dynamics.validate_shore(cases)

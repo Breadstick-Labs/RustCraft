@@ -101,7 +101,10 @@ fn cart_consumes_item_obeys_one_rider_and_triggers_detector_across_chunk_border(
     }
     assert!(detected);
     assert!(look.feet[0] > 17.);
+    let mount = player.mount;
     life.act(&mut w, &mut player, look, false, Some(Command::Use));
+    assert_eq!(player.mount, mount);
+    life.act(&mut w, &mut player, look, false, Some(Command::Dismount));
     assert!(player.mount.is_none());
 }
 #[test]

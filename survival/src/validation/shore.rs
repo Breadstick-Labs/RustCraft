@@ -18,7 +18,7 @@ fn use_item(
     p: &Player,
     c: Option<Command>,
 ) -> Outcome {
-    let t = placement::target(w, p, a.pack.items.belt[p.slot]);
+    let t = placement::target(w, &a.aiming_player(p), a.pack.items.belt[p.slot]);
     l.act_from(
         w,
         a,

@@ -30,8 +30,13 @@ def validate_shore(cases):
         expect(row, f"boat_lane/{key}", rest=12, ticks=60, pads=pad, edits=pad, health=20, mounted=True)
         x = row.get("x")
         open_water = hazard in ("clear", "pad")
+        # Starting at x=0.5, apply water drag and a forward stroke 60 times.
+        speed, destination = 0., 0.5
+        for _ in range(60):
+            speed = 0.9 * speed + 0.04
+            destination += speed
         if (type(x) not in (float, int) or not isfinite(x)
-                or not (16 < x < 18 if open_water else 3 < x < 4)):
+                or not (abs(x - destination) < 0.001 if open_water else 3 < x < 4)):
             raise ValueError(f"boat_lane/{key}/x travel outside the lane")
         if saved == "true":
             other = lanes[f"{floor}/{hazard}/false"].get("x")
