@@ -135,24 +135,36 @@ pub(super) fn arrow_damage(velocity: Point, critical: bool, roll: u64) -> u8 {
     }
 }
 
+pub const HURT_TICKS: u64 = 10;
+
 pub(super) fn creature_hit(
     recovery: &mut std::collections::BTreeMap<u64, (u64, u8)>,
     id: u64,
     tick: u64,
     raw: u8,
 ) -> u8 {
+    creature_impact(recovery, id, tick, raw).0
+}
+
+/// Return damage and whether the hit starts a new knockback interval.
+pub(super) fn creature_impact(
+    recovery: &mut std::collections::BTreeMap<u64, (u64, u8)>,
+    id: u64,
+    tick: u64,
+    raw: u8,
+) -> (u8, bool) {
     if raw == 0 {
-        return 0;
+        return (0, false);
     }
     if let Some((last, previous)) = recovery.get_mut(&id)
-        && tick.saturating_sub(*last) < 10
+        && tick.saturating_sub(*last) < HURT_TICKS
     {
         let extra = raw.saturating_sub(*previous);
         *previous = (*previous).max(raw);
-        return extra;
+        return (extra, false);
     }
     recovery.insert(id, (tick, raw));
-    raw
+    (raw, true)
 }
 
 /// Entry distance along the view ray. The small selection margin keeps

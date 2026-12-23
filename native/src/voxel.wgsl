@@ -325,10 +325,14 @@ fn creature_surface(
         warning = cos(progress * (0.54 + 0.006 * progress)) > 0.;
     } else if pose == 2u {
         local.z -= 0.16 * size * strike;
-    } else if pose == 4u {
-        let angle = min(1., (progress + camera.range_data.y) / 4.) * 1.57;
+    } else if pose == 4u || pose == 6u {
+        // Ease onto one side over half a second. Low crawlers roll
+        // all the way over. Keep the body resting there until removal.
+        let t = min(1., (progress + camera.range_data.y) / 10.);
+        let angle = sqrt(t) * select(1.5707963, 3.1415926, pose == 6u);
+        let lift = select(0.36 * sin(angle), 0.42 * (1. - cos(angle)), pose == 6u);
         local = vec3(local.x * cos(angle) + local.y * sin(angle),
-                     local.y * cos(angle) + (0.3 * size - local.x) * sin(angle), local.z);
+                     local.y * cos(angle) - local.x * sin(angle) + size * lift, local.z);
     }
     let rotated = vec3(
         local.x * facing.y - local.z * facing.x,
@@ -1003,15 +1007,17 @@ fn creature_material(s: Surface) -> @location(0) vec4<f32> {
     let strength = select(1., 0.30, (s.tile & 1u) != 0u);
     let grain = strength * (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
     color *= (1. + grain) * s.ambient;
-    if (s.tile & 512u) != 0u {
-        color = mix(color, vec3(1., 0.025, 0.01), 0.63);
-    }
-    if (s.tile & 8u) != 0u && (s.tile & 512u) == 0u {
+    // Apply the hurt overlay to the painted surface before world lighting.
+    // Keep the creature's shading, including during a Creeper warning.
+    let hurt = (s.tile & 512u) != 0u;
+    let warning = (s.tile & 8u) != 0u && !hurt;
+    if hurt {
+        color = mix(color, vec3(1., 0., 0.), 77. / 255.);
+    } else if warning {
         color = mix(color, vec3(1.), 0.82);
     }
     var lit = s;
-    if (s.tile & (2u | 8u | 512u)) != 0u {
-        // Keep combat cues readable in caves, preserving mist and water.
+    if (s.tile & 2u) != 0u || warning {
         lit.light = 512u;
     }
     return illuminate(lit, color, view, dist);

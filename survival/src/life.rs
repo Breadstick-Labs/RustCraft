@@ -25,7 +25,7 @@ pub use activity::{
 pub use gesture::{ActionSound, Gesture};
 pub mod combat;
 mod signals;
-pub use signals::MobSignal;
+pub use signals::{DEATH_TICKS, MobSignal};
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
@@ -372,7 +372,7 @@ pub struct Life {
     #[serde(default, skip_serializing_if = "recovery::Recovery::is_empty")]
     recovery: recovery::Recovery,
     #[serde(skip)]
-    defeated: Vec<(u64, Entity)>,
+    defeated: Vec<(u64, Entity, Option<Point>)>,
     #[serde(skip)]
     defeated_patterns: std::collections::BTreeMap<u64, (u64, crate::fish::Pattern)>,
     furnaces: Vec<(Cell, Furnace)>,
@@ -817,7 +817,7 @@ impl Life {
             .iter()
             .chain(self.lodged_arrows.iter().map(|shot| &shot.arrow))
             .map(|e| (None, e))
-            .chain(self.defeated.iter().map(|(until, e)| (Some(*until), e)))
+            .chain(self.defeated.iter().map(|(until, e, _)| (Some(*until), e)))
             .filter(move |(_, e)| dist(e.at, feet) < 96. * 96.)
             .map(move |(until, resident)| {
                 let mut e = resident.clone();
@@ -1004,7 +1004,7 @@ impl Life {
         self.recent_blasts
             .retain(|(tick, _)| self.time.saturating_sub(*tick) < 10);
         self.affection.retain(|_, until| *until > self.time);
-        self.defeated.retain(|(until, _)| *until > self.time);
+        self.advance_defeated(w);
         self.defeated_patterns
             .retain(|_, (until, _)| *until > self.time);
         let targets;
@@ -1361,10 +1361,13 @@ impl Life {
                 a.vitals.fatal(FatalHit::Mob(kind));
             }
         }
-        // Exposed spines still sting an explorer during the short death
-        // animation. Other creatures react only to living pufferfish.
-        for (_, e) in &self.defeated {
-            if a.vitals.health != 0 && matches!(e.body, Body::Creature(Creature::Pufferfish)) {
+        // Spines sting for the first four ticks only, even though the
+        // fallen body remains visible for the rest of the animation.
+        for (until, e, _) in &self.defeated {
+            if until.saturating_sub(self.time) > u64::from(DEATH_TICKS - 4)
+                && a.vitals.health != 0
+                && matches!(e.body, Body::Creature(Creature::Pufferfish))
+            {
                 schools::touch(w, e, a, feet, self.rules.difficulty);
                 a.vitals.fatal(FatalHit::Mob(Creature::Pufferfish));
             }
@@ -1430,7 +1433,7 @@ impl Life {
             _ => {}
         }
         damage = actor.melee_damage(damage);
-        damage = combat::creature_hit(
+        let (mut damage, fresh) = combat::creature_impact(
             &mut self.creature_recovery,
             self.entities[i].id,
             self.time,
@@ -1454,14 +1457,27 @@ impl Life {
             e.squirt();
         }
         let knock = spells.level(19);
-        {
+        if damage > 0 && fresh {
             let distance = (0.4 + f32::from(knock)) * push;
-            let target = [
-                e.at[0] + aim.direction[0] * distance,
-                e.at[1],
-                e.at[2] + aim.direction[2] * distance,
-            ];
-            e.knockback(w, target, damage >= e.health);
+            wildlife::Brain::hit_motion(
+                &mut self.brains,
+                w,
+                e,
+                self.time,
+                [aim.direction[0] * distance, aim.direction[2] * distance],
+                damage >= e.health,
+            );
+        } else if damage > 0 && knock > 0 {
+            let extra = f32::from(knock) * push;
+            e.knockback(
+                w,
+                [
+                    e.at[0] + aim.direction[0] * extra,
+                    e.at[1],
+                    e.at[2] + aim.direction[2] * extra,
+                ],
+                damage >= e.health,
+            );
         }
         if spells.level(20) > 0
             && !self.alchemy.fireproof(e.id)

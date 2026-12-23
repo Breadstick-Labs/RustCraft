@@ -148,8 +148,33 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon, ornate: bool) {
     }
 
     let heading = Mat3::from_rotation_y(-dragon.heading());
+    // This encounter has its own mesh, outside the creature shader.
+    let hurt = dragon.hurt_flash();
     for vertex in &mut v[start..] {
+        if hurt {
+            vertex.color = Vec3::from(vertex.color)
+                .lerp(Vec3::X, 77. / 255.)
+                .to_array();
+        }
         vertex.pos = (Vec3::from(dragon.position) + heading * Vec3::from(vertex.pos)).to_array();
+    }
+}
+
+#[test]
+fn dragon_hit_tints_both_looks_without_changing_the_flight_pose() {
+    for ornate in [false, true] {
+        let mut dragon = Dragon::new(73);
+        let mut normal = Vec::new();
+        append(&mut normal, &dragon, ornate);
+        assert!(dragon.hit(3, true));
+        let mut hit = Vec::new();
+        append(&mut hit, &dragon, ornate);
+        assert_eq!(normal.len(), hit.len());
+        assert!(hit[0].color[0] > normal[0].color[0]);
+        for (a, b) in normal.iter().zip(&hit) {
+            assert_eq!(a.pos, b.pos);
+            assert_eq!(a.tile, b.tile);
+        }
     }
 }
 

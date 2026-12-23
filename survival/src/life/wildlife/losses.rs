@@ -91,12 +91,12 @@ impl Life {
     /// are resolved by the caller. Environmental losses have no owner.
     pub(in crate::life) fn finish_creature(&mut self, w: &mut World, mut e: Entity, looting: u8) {
         let id = e.id;
+        let until = self.time + u64::from(DEATH_TICKS);
         self.alchemy.shed(&e);
         // Keep the markings on the short defeat animation. Losing the
         // side channel here would also invalidate the whole client frame.
         if let Some(crate::fish::Fish::Tropical(fish)) = self.fish_at(&e) {
-            self.defeated_patterns
-                .insert(id, (self.time + 4, fish.pattern));
+            self.defeated_patterns.insert(id, (until, fish.pattern));
         }
         if e.glow_squid() {
             self.glow_squids.remove(&id);
@@ -116,11 +116,26 @@ impl Life {
         self.careers.remove(&id);
         self.creature_recovery.remove(&id);
         self.creeper_fuses.remove(&id);
-        self.brains.remove(&id);
+        let recoil = self.brains.remove(&id).and_then(|b| b.navigation.recoil);
         if self.charged_creepers.remove(&id) {
             e.body = Body::ChargedCreeper;
         }
-        self.defeated.push((self.time + 4, e));
+        e.health = 0;
+        self.defeated.push((until, e, recoil));
+    }
+
+    pub(in crate::life) fn advance_defeated(&mut self, w: &mut World) {
+        self.defeated.retain_mut(|(until, e, recoil)| {
+            if *until <= self.time {
+                return false;
+            }
+            if recoil.is_some()
+                && let Some(me) = e.collision_body()
+            {
+                navigation::advance_recoil(recoil, w, e, me);
+            }
+            true
+        });
     }
 
     fn split_cube(&mut self, w: &mut World, kind: Creature, at: Point, id: u64) {

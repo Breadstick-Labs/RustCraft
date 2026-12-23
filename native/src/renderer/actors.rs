@@ -26,7 +26,7 @@ use crate::{
     terrain::Vertex,
 };
 use rustcraft_net::MAX_PEERS;
-use rustcraft_survival::life::{Body, Collection, Creature, Entity};
+use rustcraft_survival::life::{Body, Collection, Creature, DEATH_TICKS, Entity, MobSignal};
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -116,25 +116,48 @@ fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f3
     }
 }
 
-fn reaction_details(v: &mut Vec<Vertex>, e: &Entity, tick: u64) {
-    use rustcraft_survival::life::MobSignal::*;
-    match e.mob_signal() {
-        Defeat(n) => {
-            let t = (f32::from(n) + 1.) / 4.;
-            for i in 0..8 {
-                let angle = i as f32 * 2.4 + (e.id % 32) as f32;
-                let d = 0.46 * t;
-                let size = 0.055 - 0.028 * t;
+// The body leaves the authoritative scene at the end of its roll.
+// Only the local particles outlive it, without a shadow or collision.
+struct DeathCloud {
+    at: [f32; 3],
+    start: u64,
+    scale: f32,
+}
+
+impl DeathCloud {
+    fn append(&self, vertices: &mut Vec<Vertex>, id: u64, age: u64, yaw: f32) {
+        for i in 0..14 {
+            let phase = i as f32 * 2.4 + (id % 32) as f32;
+            let t = age as f32 / (9 + i % 6) as f32;
+            if t >= 1. {
+                continue;
+            }
+            let radius = (0.24 + 0.15 * (i % 4) as f32 + 0.4 * t) * self.scale;
+            let center = [
+                self.at[0] + radius * phase.cos(),
+                self.at[1] + (0.15 + 0.15 * (i % 5) as f32 + t * 0.67) * self.scale,
+                self.at[2] + radius * phase.sin(),
+            ];
+            let unit = (0.03 + 0.01 * (i % 3) as f32) * (1. - t) * self.scale;
+            let color = [1. - 0.08 * (i % 3) as f32; 3];
+            // Stepped silhouettes always face the camera.
+            for [x, y] in [[1., 3.], [2., 2.], [3., 1.]] {
                 avatars::cuboid(
-                    v,
-                    e.at,
-                    angle,
-                    [d, 0.22 + t * (0.5 + 0.07 * i as f32), 0.],
-                    [size; 3],
-                    [0.96, 0.94, 0.88],
+                    vertices,
+                    center,
+                    yaw,
+                    [0.; 3],
+                    [x * unit, y * unit, 0.01],
+                    color,
                 );
             }
         }
+    }
+}
+
+fn reaction_details(v: &mut Vec<Vertex>, e: &Entity, tick: u64) {
+    use rustcraft_survival::life::MobSignal::*;
+    match e.mob_signal() {
         Flee if tick % 4 < 2 => {
             avatars::cuboid(v, e.at, 0., [0.12, 0.08, 0.], [0.05; 3], [0.79, 0.66, 0.45]);
         }
@@ -320,6 +343,7 @@ pub(super) struct Actors {
     capture: capture::Cast,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
+    death_clouds: HashMap<u64, DeathCloud>,
     arrows: Arrows,
     offsets: Vec<[f32; 4]>,
 
@@ -395,6 +419,7 @@ impl Actors {
             capture: Default::default(),
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
+            death_clouds: HashMap::new(),
             arrows: Arrows::default(),
             offsets: Vec::new(),
             staging: Vec::with_capacity(INSTANCE_LIMIT),
@@ -632,7 +657,35 @@ impl Actors {
         self.begin_entities();
         for entity in frame.entities.iter().take(MAX_ACTORS) {
             self.append_entity(vertices, device, columns, frame, entity, true);
+            if let MobSignal::Defeat(n) = entity.mob_signal() {
+                self.death_clouds.insert(
+                    entity.id,
+                    DeathCloud {
+                        at: entity.at,
+                        start: frame.tick.saturating_add(u64::from(DEATH_TICKS - n)),
+                        scale: if matches!(entity.body, Body::Young(_)) {
+                            0.58
+                        } else {
+                            1.
+                        },
+                    },
+                );
+            } else {
+                self.death_clouds.remove(&entity.id);
+            }
         }
+        self.death_clouds.retain(|&id, cloud| {
+            let Some(age) = frame.tick.checked_sub(cloud.start) else {
+                return cloud.start - frame.tick <= u64::from(DEATH_TICKS);
+            };
+            if age >= 14 {
+                return false;
+            }
+            let first = vertices.len();
+            cloud.append(vertices, id, age, frame.view_yaw);
+            columns.illuminate(&mut vertices[first..], cloud.at);
+            true
+        });
     }
 
     fn begin_entities(&mut self) {
@@ -783,10 +836,13 @@ impl Actors {
         );
 
         instance.react(entity);
-        if matches!(
-            key,
-            CreatureModel::Adult(Creature::Horse, _) | CreatureModel::Young(Creature::Horse, _)
-        ) {
+        // Horse gait uses the same bits as the death roll.
+        if entity.health > 0
+            && matches!(
+                key,
+                CreatureModel::Adult(Creature::Horse, _) | CreatureModel::Young(Creature::Horse, _)
+            )
+        {
             let look = frame.horses.and_then(|h| h.animal(entity.id));
             let rider_yaw = look.and_then(|h| h.rider).and_then(|index| match index {
                 0 => Some(frame.view_yaw),
@@ -1030,6 +1086,7 @@ impl Actors {
         self.dynamic_mesh = None;
         self.motion.clear();
         self.previous_motion.clear();
+        self.death_clouds.clear();
         self.arrows = Arrows::default();
         self.offsets.clear();
         self.actor_vertices = Vec::new();
