@@ -1,5 +1,6 @@
 //! Survival stations share one bag, carried stack, and hotbar.
 use super::*;
+mod automation;
 mod station;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -216,6 +217,16 @@ pub(super) fn panel(
         Station::Brew(_) => "Brewing Stand",
         Station::Enchant(_) => "Enchanting table",
         Station::Chest(_) => "Chest",
+        Station::Dropper(_) => {
+            rustcraft_survival::item(rustcraft_voxel::Block::Dropper.launch_id())
+                .unwrap()
+                .name
+        }
+        Station::Crafter(..) => {
+            rustcraft_survival::item(rustcraft_voxel::Block::Crafter.launch_id())
+                .unwrap()
+                .name
+        }
         Station::Hopper(_) => "Item Hopper",
         Station::HopperCart(_) if chest.is_some_and(|s| s.len() == 27) => "Chest boat",
         Station::HopperCart(_) => "Minecart with Hopper",
@@ -234,6 +245,7 @@ pub(super) fn panel(
         _ => unreachable!(),
     };
     let size = ctx.screen_rect().size();
+    let machine = matches!(actor.station, Station::Crafter(..) | Station::Dropper(_));
     let compact = size.y < 520.;
     ctx.layer_painter(egui::LayerId::background()).rect_filled(
         ctx.screen_rect(),
@@ -395,6 +407,8 @@ pub(super) fn panel(
                                 }
                             }
                         });
+                    } else if machine {
+                        automation::show(ui, actor, chest, &mut actions);
                     } else if let Some(chest) = chest {
                         for (row, slots) in chest.chunks(9).enumerate() {
                             ui.horizontal(|ui| {
@@ -501,6 +515,13 @@ pub(super) fn panel(
                         ui.label(name(actor.pack.cursor));
                     } else if matches!(actor.station, Station::Horse(_)) {
                         ui.colored_label(crate::game_app::HINT, "Select a piece, then its slot");
+                    } else if matches!(actor.station, Station::Crafter(..))
+                        && tap.as_deref().is_none_or(|mode| *mode == Tap::Stack)
+                    {
+                        ui.colored_label(
+                            crate::game_app::HINT,
+                            egui::RichText::new("Select empty slots to lock or unlock").size(13.),
+                        );
                     } else if let Some(mode) = tap.as_deref() {
                         ui.colored_label(
                             crate::game_app::HINT,
@@ -529,6 +550,7 @@ pub(super) fn panel(
     actions.switch_section(ctx);
     let preview = actions.update(ctx, actor, &mut panel.drag);
     if !panel.touch
+        || machine
         || panel.press.is_some()
         || matches!(
             actor.station,

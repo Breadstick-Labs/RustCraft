@@ -19,6 +19,7 @@ struct Screen {
     wardrobe: crate::skin::Wardrobe,
     state: Panel,
     centers: Vec<Pos2>,
+    storage: Option<[Option<Stack>; 9]>,
 }
 
 impl Screen {
@@ -35,6 +36,7 @@ impl Screen {
             wardrobe,
             state: Panel::default(),
             centers: vec![],
+            storage: None,
         };
         for _ in 0..3 {
             assert!(s.frame(vec![]).is_none());
@@ -61,7 +63,7 @@ impl Screen {
                     &self.wardrobe,
                     0,
                     None,
-                    None,
+                    self.storage.as_ref().map(|s| s.as_slice()),
                     &mut self.state,
                 );
             },
@@ -326,6 +328,16 @@ fn creative_single_clicks_stay_finite_and_modified_drags_do_not_copy() {
     }
 }
 
+fn key(key: Key, pressed: bool) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
 #[test]
 fn workshop_results_use_the_rendered_quote_and_reject_changed_inputs() {
     use rustcraft_survival::{stonecutting::Target, workshop::Kind};
@@ -386,6 +398,126 @@ fn workshop_results_use_the_rendered_quote_and_reject_changed_inputs() {
             }
         }
     }
+}
+
+#[test]
+fn machines_preserve_row_order_and_skip_locks_and_preview_during_transfers() {
+    let mut s = Screen::table();
+    let p = [0, 110, 0];
+    for crafter in [false, true] {
+        s.actor.station = if crafter {
+            Station::Crafter(p, 2)
+        } else {
+            Station::Dropper(p)
+        };
+        s.actor.pack.cursor = None;
+        let mut slots = [None; 9];
+        slots[8] = Some(Stack::one(17));
+        s.storage = Some(slots);
+        for _ in 0..3 {
+            s.frame(vec![]);
+        }
+        let wells = s.centers.clone();
+        let bag = 9 + usize::from(crafter);
+        assert_eq!(wells.len(), bag + 36);
+        for (i, &pos) in wells[..9].iter().enumerate() {
+            assert_eq!(pos.x, wells[i % 3].x);
+            assert_eq!(pos.y, wells[i / 3 * 3].y);
+            s.press(pos, Primary);
+            assert!(matches!(
+                s.frame(vec![button(pos, Primary, false)]),
+                Some(Command::Click(Slot::Chest(j), false)) if j as usize == i
+            ));
+        }
+        assert!(wells[0].x < wells[1].x && wells[0].y < wells[3].y);
+        assert!(matches!(
+            s.frame(vec![Event::PointerMoved(wells[8]), key(Key::Num5, true)]),
+            Some(Command::SwapBelt(Slot::Chest(8), 4))
+        ));
+        assert!(s.frame(vec![key(Key::Num5, false)]).is_none());
+        s.begin_drag(wells[8], wells[bag]);
+        assert!(matches!(
+            s.frame(vec![button(wells[bag], Primary, false)]),
+            Some(Command::MoveStack(Slot::Chest(8), Slot::Bag(0)))
+        ));
+        if crafter {
+            let preview = wells[9];
+            s.press(preview, Primary);
+            assert!(s.frame(vec![button(preview, Primary, false)]).is_none());
+            assert!(s.frame(vec![key(Key::Num9, true)]).is_none());
+            s.begin_drag(wells[8], wells[1]);
+            assert!(s.frame(vec![button(wells[1], Primary, false)]).is_none());
+            assert!(s.frame(vec![key(Key::Num1, true)]).is_none());
+        }
+        s.actor.pack.cursor = Some(Stack {
+            count: 3,
+            ..Stack::one(5)
+        });
+        s.press(wells[0], Secondary);
+        let cmd = s.frame(vec![
+            Event::PointerMoved(wells[2]),
+            button(wells[2], Secondary, false),
+        ]);
+        let expected = if crafter { 2 } else { 3 };
+        assert!(matches!(cmd, Some(Command::Spread(t)) if t.count() == expected));
+    }
+}
+
+#[test]
+fn crafter_refresh_cancels_stale_taps_and_gamepad_can_unlock() {
+    let mut s = Screen::table();
+    let p = [0, 110, 0];
+    s.actor.station = Station::Crafter(p, 0);
+    s.storage = Some([None; 9]);
+    s.state.touch = true;
+    for _ in 0..3 {
+        s.frame(vec![]);
+    }
+    let pos = s.centers[0];
+    let tap = |pressed| {
+        vec![
+            Event::PointerMoved(pos),
+            button(pos, Primary, pressed),
+            Event::Touch {
+                device_id: egui::TouchDeviceId(1),
+                id: egui::TouchId(1),
+                phase: if pressed {
+                    egui::TouchPhase::Start
+                } else {
+                    egui::TouchPhase::End
+                },
+                pos,
+                force: None,
+            },
+        ]
+    };
+    assert!(s.frame(tap(true)).is_none());
+    s.actor.station = Station::Crafter(p, 1);
+    assert!(s.frame(tap(false)).is_none());
+    assert!(s.frame(tap(true)).is_none());
+    assert!(matches!(
+        s.frame(tap(false)),
+        Some(Command::Click(Slot::Chest(0), false))
+    ));
+    s.state.touch = false;
+    s.ctx.data_mut(|d| {
+        d.insert_temp(
+            pad_ui::id(),
+            pad_ui::Navigation {
+                active: true,
+                section: 1,
+                ..Default::default()
+            },
+        )
+    });
+    s.frame(vec![]);
+    assert!(matches!(
+        s.frame(vec![key(Key::Enter, true)]),
+        Some(Command::Click(Slot::Chest(0), false))
+    ));
+    s.storage = None;
+    s.frame(vec![]);
+    assert_eq!(s.centers.len(), 36);
 }
 
 #[test]

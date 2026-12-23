@@ -283,6 +283,8 @@ mod tests {
             Station::Furnace([0; 3]),
             Station::Enchant([0; 3]),
             Station::Chest([0; 3]),
+            Station::Dropper([0; 3]),
+            Station::Crafter([0; 3], 0x101),
             Station::Hopper([0; 3]),
             Station::HopperCart(1),
             Station::Workshop([0; 3], rustcraft_survival::workshop::Kind::Anvil),
@@ -295,6 +297,7 @@ mod tests {
             actor.gear.offers = [1, 3, 6];
             let chest = match actor.station {
                 Station::Chest(_) => Some(chest.as_slice()),
+                Station::Dropper(_) | Station::Crafter(..) => Some(&chest[..9]),
                 Station::Hopper(_) | Station::HopperCart(_) => Some(&chest[..5]),
                 _ => None,
             };
@@ -334,7 +337,12 @@ mod tests {
                         let _ = frame();
                     }
                     let out = frame();
-                    if matches!(actor.station, Station::HopperCart(_)) {
+                    if let Some(title) = match actor.station {
+                        Station::HopperCart(_) => Some("Minecart with Hopper"),
+                        Station::Crafter(..) => Some("Crafter"),
+                        Station::Dropper(_) => Some("Dropper"),
+                        _ => None,
+                    } {
                         let text = |name: &str| {
                             out.shapes
                                 .iter()
@@ -358,7 +366,11 @@ mod tests {
                                 })
                                 .unwrap()
                         };
-                        let title = text("Minecart with Hopper");
+                        if matches!(actor.station, Station::Crafter(..)) {
+                            text("Preview");
+                            text("No recipe");
+                        }
+                        let title = text(title);
                         let done = text("Done");
                         assert!(
                             title.right() + 16. <= done.left(),
@@ -369,6 +381,8 @@ mod tests {
                     // be outside the collapsed or scrolled station viewport.
                     let expected = match actor.station {
                         Station::Workshop(_, kind) => 37 + usize::from(kind.inputs()),
+                        Station::Crafter(..) => 46,
+                        Station::Dropper(_) => 45,
                         _ => 36,
                     };
                     let slots: Vec<_> = out

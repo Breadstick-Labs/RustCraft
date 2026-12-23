@@ -76,6 +76,8 @@ fn station_or_overlay_owns_actions_until_release_on_both_routes() {
             Station::Pack,
             Station::Table(p),
             Station::Chest(p),
+            Station::Dropper(p),
+            Station::Crafter(p, 0x101),
             Station::Furnace(p),
             Station::Brew(p),
             Station::Enchant(p),
