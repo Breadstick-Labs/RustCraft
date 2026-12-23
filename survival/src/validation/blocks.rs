@@ -325,6 +325,9 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 6 if matches!(b.hanging_propagule(), Some(0..=3)) => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
+                4289 if b.compost_level() == Some(8) => {
+                    assert_eq!(drops, [crate::life::BONE_MEAL, Stack::one(id)], "{b:?}");
+                }
                 _ if b.infested_host().is_some() => assert!(drops.is_empty(), "{b:?}"),
                 92 if let Some((id, _)) = b.cake_candle() => {
                     assert_eq!(drops, [Stack::one(id)], "{b:?}");

@@ -46,6 +46,9 @@ fn resistance(block: Block) -> f32 {
         return 3.;
     }
     match block.water_material().launch_id() {
+        4288 => return 5.,
+        4289 => return 0.6,
+        4290 => return 2.5,
         4154..=4158 | 4171 | 4230 | 4231 => return 0.5,
         4159..=4162 | 4232 => return 0.6,
         4172 => return 2.8,

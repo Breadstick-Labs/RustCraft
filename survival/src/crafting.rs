@@ -157,6 +157,7 @@ impl Ingredient {
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)
             }
+            Match::Any if self.stack.id == 138 => "Any Wooden Slab".into(),
             Match::Any if matches!(self.stack.id, 5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) => {
                 format!("Any {}", item(self.stack.id).unwrap().name)
             }

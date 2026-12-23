@@ -223,6 +223,8 @@ impl Block {
         let toward = ((turn + 2) % 4) as u8;
         match self.launch_id() {
             4256 => return Self::carved_pumpkin(toward),
+            4288 => return Self::bell(toward, super::BellMount::Floor, false),
+            4290 => return Self::lectern(toward, false, false),
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(
@@ -326,6 +328,18 @@ impl Block {
             }
             return banner.block();
         }
+        if let Some((turn, _, powered)) = self.bell_state() {
+            use super::BellMount::*;
+            return Some(match offset {
+                [0, -1, 0] => Self::bell(turn, Floor, powered),
+                [0, 1, 0] => Self::bell(turn, Ceiling, powered),
+                _ => Self::bell(
+                    SIDES.iter().position(|&d| d == offset)? as u8,
+                    SingleWall,
+                    powered,
+                ),
+            });
+        }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
         }
@@ -416,6 +430,14 @@ impl Block {
         SIDES.iter().position(|&d| d == offset).map(|i| row[i])
     }
     pub fn support(self) -> Option<[i32; 3]> {
+        if let Some((turn, mount, _)) = self.bell_state() {
+            use super::BellMount::*;
+            return Some(match mount {
+                Floor => [0, -1, 0],
+                Ceiling => [0, 1, 0],
+                SingleWall | DoubleWall => SIDES[turn as usize],
+            });
+        }
         if self.cocoa_age().is_some() {
             return Some(SIDES[self.plant_turn()? as usize]);
         }
@@ -483,6 +505,8 @@ impl Block {
                 .iter()
                 .position(|&b| b == self)
                 .unwrap_or(0),
+            4288 => self.bell_state().unwrap().0 as usize,
+            4290 => self.lectern_state().unwrap().0 as usize,
             247 => (self as usize - Self::TripwireHook as usize) % 4,
             65 => Self::LADDERS.iter().position(|&b| b == self).unwrap_or(0),
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
@@ -542,6 +566,12 @@ impl Block {
             4285 => Self::DaylightDetector,
             4286 => Self::observer(self.observer_face().unwrap(), false),
             4287 => Self::Target,
+            4288 => {
+                let (turn, mount, _) = self.bell_state().unwrap();
+                Self::bell(turn, mount, false)
+            }
+            4289 => Self::Composter,
+            4290 => Self::lectern(self.lectern_state().unwrap().0, false, false),
             27 => Self::PoweredRail,
             28 => Self::DetectorRail,
             55 => Self::RedstoneWire,

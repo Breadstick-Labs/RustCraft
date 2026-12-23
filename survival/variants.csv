@@ -1541,3 +1541,7 @@ slot,id,meta,key,variant_name
 1514,4285,0,daylight_detector,
 1515,4286,0,observer,
 1516,4287,0,target,
+1517,4288,0,bell,
+1518,4289,0,composter,
+1519,4290,0,lectern,
+1520,386,0,writable_book,

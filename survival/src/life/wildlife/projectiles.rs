@@ -160,6 +160,14 @@ impl Life {
                 continue;
             }
             if let Some(hit) = wall {
+                crate::life::village::projectile(
+                    &mut self.notes,
+                    self.time,
+                    w,
+                    hit.support,
+                    hit.at,
+                    velocity,
+                );
                 self.lodged_arrows.push(hit.lodge(e, false));
                 e.health = 0;
                 continue;

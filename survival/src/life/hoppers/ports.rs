@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Port {
+    Composter(Cell),
     Free,
     Covered,
     Chest([Option<Cell>; 2]),
@@ -31,6 +32,7 @@ impl Life {
             return Port::Covered;
         };
         match b.launch_id() {
+            4289 => Port::Composter(p),
             23 => Port::Dispenser(p),
             54 | 239 | 241 | 4250 => self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest),
             61 | 62 => Port::Furnace(p),
@@ -54,6 +56,7 @@ impl Life {
     pub(super) fn send_one(&mut self, w: &mut World, to: Port, s: Stack, top: bool) -> bool {
         let capacity = limit(s);
         match to {
+            Port::Composter(p) => top && self.fill_compost(w, p, s),
             Port::Free | Port::Covered => false,
             Port::Chest(cells) => cells.into_iter().flatten().any(|p| {
                 self.environment
@@ -136,6 +139,12 @@ impl Life {
 
     pub(super) fn pull_one(&mut self, w: &mut World, from: Port, slots: &mut Slots) -> bool {
         match from {
+            Port::Composter(p) => {
+                room(slots, BONE_MEAL)
+                    && at(w, p).compost_level() == Some(8)
+                    && self.change(w, p, Block::Composter)
+                    && transfer(&mut Some(BONE_MEAL), slots)
+            }
             Port::Free | Port::Covered => false,
             Port::Chest(cells) => cells.into_iter().flatten().any(|p| {
                 self.environment

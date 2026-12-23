@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod carried;
 pub use carried::MovingHomes;
+pub(super) use carried::{origin, possessions};
 mod harvest;
 mod residents;
 #[cfg(test)]

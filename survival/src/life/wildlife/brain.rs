@@ -108,6 +108,8 @@ pub(in crate::life) struct Brain {
     pub(super) next_blink: u64,
     #[serde(skip)]
     pub(super) next_refuge: u64,
+    #[serde(skip)]
+    pub(super) bell_refuge: Option<(Cell, u64)>,
     #[serde(default)]
     pub(in crate::life) boost_until: u64,
     #[serde(default)]
@@ -193,6 +195,7 @@ impl Brain {
             plan: Plan::wait(Goal::Rest, me.at).until(now),
             alarm: None,
             next_refuge: 0,
+            bell_refuge: None,
             boost_until: 0,
             ignited: false,
             wake_at: None,

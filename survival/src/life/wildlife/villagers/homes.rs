@@ -98,3 +98,108 @@ fn a_straw_bed_is_not_villager_housing() {
         assert_eq!(bed(&w, head), foot == Block::YellowBedFootNorth);
     }
 }
+
+impl Life {
+    /// Sample the previous tick once, after both machine and hand strikes.
+    /// Share the bed search between listeners. Never load a distant column.
+    pub(in crate::life::wildlife) fn hear_bells(&mut self, w: &World, mobs: &[(usize, Mob)]) {
+        use rustcraft_voxel::{ChunkPos, machines::Instrument};
+        if self.notes.is_empty() {
+            return;
+        }
+        let mut sections = std::collections::BTreeMap::new();
+        for &(_, me) in mobs {
+            if me.kind != Creature::Villager
+                || self
+                    .brains
+                    .get(&me.id)
+                    .and_then(|b| b.bell_refuge)
+                    .is_some_and(|(_, until)| until > self.time)
+            {
+                continue;
+            }
+            if !self.notes.iter().any(|n| {
+                n.tick.checked_add(1) == Some(self.time)
+                    && n.instrument == Instrument::Chime
+                    && dist(me.at, center(n.at)) <= 32. * 32.
+                    && w.loaded_block(n.at).is_some_and(|b| b.launch_id() == 4288)
+            }) {
+                continue;
+            }
+            let [x, y, z] = cell(me.at);
+            let mut best = None;
+            let mut distance = 32. * 32.;
+            for cx in (x - 32).div_euclid(16)..=(x + 32).div_euclid(16) {
+                for cz in (z - 32).div_euclid(16)..=(z + 32).div_euclid(16) {
+                    let pos = ChunkPos { x: cx, z: cz };
+                    let Some(column) = w.loaded(pos) else {
+                        continue;
+                    };
+                    for section in ((y - 32).max(w.min_y()) - w.min_y()) / 16
+                        ..=((y + 32).min(w.max_y() - 1) - w.min_y()) / 16
+                    {
+                        if column.uniform_section(section as usize).is_some() {
+                            continue;
+                        }
+                        let beds = sections.entry((pos, section)).or_insert_with(|| {
+                            let mut beds = Vec::new();
+                            let start = w.min_y() + section * 16;
+                            for h in start..start + 16 {
+                                for dz in 0..16 {
+                                    for dx in 0..16 {
+                                        if column.get_signed(dx, h, dz).launch_id() == 26 {
+                                            let head =
+                                                [cx * 16 + dx as i32, h, cz * 16 + dz as i32];
+                                            if bed(w, head) {
+                                                beds.push(head);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            beds
+                        });
+                        for &head in beds.iter() {
+                            let d = dist(me.at, center(head));
+                            if d <= distance {
+                                distance = d;
+                                best = Some(head);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(head) = best {
+                let brain = self
+                    .brains
+                    .entry(me.id)
+                    .or_insert_with(|| Brain::new(me, self.time));
+                brain.bell_refuge = Some((head, self.time + 200));
+                brain.next_thought = self.time;
+            }
+        }
+    }
+}
+
+#[test]
+fn village_bell_sends_nearby_residents_to_the_closest_complete_bed() {
+    let mut w = World::new(7);
+    let mut l = Life::default();
+    l.rules.spawn_animals = false;
+    l.rules.spawn_monsters = false;
+    for x in 0..=36 {
+        w.set(x, 115, 0, Block::Stone);
+    }
+    w.set(0, 116, 0, Block::Bell);
+    w.set(1, 116, 0, Block::Bed);
+    w.set(8, 116, 0, Block::Bed);
+    for x in [6.5, 34.5] {
+        l.entity([x, 116., 0.5], Body::Creature(Creature::Villager), 20);
+    }
+    let ids = [l.entities[0].id, l.entities[1].id];
+    crate::life::village::ring(&mut l.notes, l.time, [0, 116, 0]);
+    l.tick(&mut w, &[[14., 116., 1.]]);
+    assert_eq!(l.brains[&ids[0]].bell_refuge.unwrap().0, [8, 116, 0]);
+    assert_eq!(l.brains[&ids[0]].plan.goal, Goal::Shelter);
+    assert!(l.brains[&ids[1]].bell_refuge.is_none());
+}

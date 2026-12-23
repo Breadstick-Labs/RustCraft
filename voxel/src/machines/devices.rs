@@ -37,6 +37,17 @@ impl Machines {
     pub(super) fn transition(&mut self, w: &mut World, p: Cell, id: u16, on: bool, time: u64) {
         let toggle = |high, low| if on { high } else { low };
         let b = match id {
+            4288 => {
+                let (turn, mount, powered) = read(w, p).bell_state().unwrap();
+                if on && !powered {
+                    self.effects.push(Effect::Ring { at: p });
+                }
+                Block::bell(turn, mount, on)
+            }
+            4290 => {
+                let (turn, book, _) = read(w, p).lectern_state().unwrap();
+                Block::lectern(turn, book, on)
+            }
             4163 => {
                 let mut bulb = read(w, p).copper_bulb().unwrap();
                 if on && !bulb.powered {
@@ -178,6 +189,7 @@ impl Machines {
     fn displaced(b: Block) -> bool {
         b.is_fluid()
             || b.is_fire()
+            || b.launch_id() == 4288
             || b.is_straw_bed()
             || b.is_meadow()
             || matches!(b.launch_id(), 4235..=4239 | 4253..=4255)
@@ -204,7 +216,7 @@ impl Machines {
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61
-                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285
+                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290
             )
             && !matches!(
                 b,

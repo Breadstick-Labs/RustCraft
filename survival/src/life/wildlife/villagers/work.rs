@@ -131,6 +131,8 @@ fn independent_post(top: Block) -> Option<Profession> {
         118 => Some(Profession::Leatherworker),
         149 => Some(Profession::Mason),
         4250 => Some(Profession::Fisherman),
+        4289 => Some(Profession::Farmer),
+        4290 => Some(Profession::Librarian),
         _ => None,
     }
 }
@@ -686,6 +688,23 @@ mod tests {
         }
         assert_eq!(l.careers[&id].site, Some(site));
         assert!(!l.entities[0].sold_out());
+    }
+
+    #[test]
+    fn village_professions_follow_the_post_across_fill_and_page_changes() {
+        for &b in Block::ALL {
+            let job = match b.launch_id() {
+                4289 => Profession::Farmer,
+                4290 => Profession::Librarian,
+                4288 => {
+                    assert_eq!(independent_post(b), None);
+                    continue;
+                }
+                _ => continue,
+            };
+            assert_eq!(job_at(b, Block::Stone), Some(job));
+            assert_eq!(job_at(b, Block::Air), Some(job));
+        }
     }
 
     #[test]

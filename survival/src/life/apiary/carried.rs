@@ -2,7 +2,7 @@
 //! palette index or placed twice. Empty hives carry just their honey level.
 use super::*;
 
-fn origin(ticket: u64) -> Option<Dimension> {
+pub(in crate::life) fn origin(ticket: u64) -> Option<Dimension> {
     match ticket & 3 {
         0 => Some(Dimension::Overworld),
         1 => Some(Dimension::Nether),
@@ -51,7 +51,7 @@ fn ticket(s: Stack) -> Option<u64> {
     s.hive_bees().filter(|&n| n > 0).map(|_| s.meta >> 5)
 }
 
-fn possessions(actor: &Explorer) -> impl Iterator<Item = Stack> + '_ {
+pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Stack> + '_ {
     let pack = &actor.pack;
     pack.items
         .belt
@@ -65,7 +65,7 @@ fn possessions(actor: &Explorer) -> impl Iterator<Item = Stack> + '_ {
 }
 
 #[must_use = "restore the portable homes in the destination life"]
-pub struct MovingHomes(Vec<(u64, Parcel)>);
+pub struct MovingHomes(Vec<(u64, Parcel)>, Vec<(u64, village::Volume)>);
 
 impl Life {
     /// Called after a successful gate check and before publishing the
@@ -82,10 +82,15 @@ impl Life {
                 }
             }
         }
-        MovingHomes(homes)
+        MovingHomes(
+            homes,
+            self.library
+                .take(possessions(actor).chain(actor.ender_slots().iter().flatten().copied())),
+        )
     }
 
     pub fn bring_homes(&mut self, homes: MovingHomes) {
+        self.library.bring(homes.1);
         for (id, home) in homes.0 {
             // Save admission and the issuing dimension prevent collisions.
             self.apiary.packed.entry(id).or_insert(home);
@@ -129,9 +134,10 @@ impl Life {
     /// Creative replacement and a despawn are genuine deletions.
     pub(in crate::life) fn discard_home(&mut self, item: Stack) {
         self.apiary.discard(item);
+        self.library.discard(item);
     }
 
-    fn physical_stacks(&self) -> impl Iterator<Item = Stack> + '_ {
+    pub(in crate::life) fn physical_stacks(&self) -> impl Iterator<Item = Stack> + '_ {
         let loose = self.entities.iter().filter_map(|e| match e.body {
             Body::Drop(s) => Some(s),
             _ => None,

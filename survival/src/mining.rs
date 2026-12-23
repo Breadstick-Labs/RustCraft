@@ -18,6 +18,9 @@ pub(crate) fn extra_drop(
     if material.potato_age() == Some(7) && roll.poisonous_potato() {
         return Some(Stack::one(crate::orchard::POISONOUS_POTATO));
     }
+    if material.compost_level() == Some(8) {
+        return Some(crate::life::BONE_MEAL);
+    }
     if material.launch_id() == 59 && age == 7 {
         return Some(Stack::one(296));
     }
@@ -175,6 +178,9 @@ pub(crate) fn digging_with(
             (hardness, Tool::Pick, 0, 0)
         }
         98 => (150, Tool::Pick, 1, 98),
+        4288 => (500, Tool::Pick, 0, block),
+        4289 => (60, Tool::Axe, 0, block),
+        4290 => (250, Tool::Axe, 0, block),
         47 => (150, Tool::Axe, 0, 340),
         48 => (200, Tool::Pick, 1, 48),
         85 => (200, Tool::Axe, 0, 85),

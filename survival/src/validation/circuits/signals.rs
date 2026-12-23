@@ -426,6 +426,10 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 } else {
                     None
                 };
+                if let Some((turn, mount, _)) = block.bell_state() {
+                    expected_block = Block::bell(turn, mount, high);
+                    assert_eq!(level, 0, "{block:?} {direction} tick {tick}");
+                }
                 if let Some(mut bulb) = block.copper_bulb() {
                     bulb.lit ^= tick >= 2;
                     bulb.powered = high;

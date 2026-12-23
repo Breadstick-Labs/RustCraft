@@ -66,6 +66,8 @@ fn flammable(b: Block) -> bool {
                     | 205
                     | 236
                     | 237
+                    | 4289
+                    | 4290
                     | 250
                     | 4096
                     | 4098
@@ -362,6 +364,8 @@ pub struct Environment {
     spike_impacts: Vec<(Cell, u8)>,
     pending: Updates,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
+    compost: Updates,
+    #[serde(default, skip_serializing_if = "Updates::is_empty")]
     drying: Updates,
     #[serde(default)]
     water: Updates,
@@ -497,6 +501,12 @@ impl Environment {
             }
             if old.is_aquatic_plant() || b.is_aquatic_plant() {
                 self.edit_aquatic(w, t, p, old, b);
+            }
+            if old.compost_level() == Some(7) {
+                self.compost.cancel(p);
+            }
+            if b.compost_level() == Some(7) {
+                self.compost.schedule(t + 20, p);
             }
             if old.coral().is_some() {
                 self.drying.cancel(p);
@@ -780,6 +790,14 @@ impl Environment {
         self.tick_currents(w, t, players);
         self.tick_fluids(w, t, players);
         self.tick_corals(w, t, players);
+        for _ in 0..96 {
+            let Some(p) = self.compost.pop(t) else { break };
+            if !motion::nearby(players, p) {
+                self.compost.schedule(t + 100, p);
+            } else if get(w, p).compost_level() == Some(7) {
+                self.set(w, t, p, Block::composter(8));
+            }
+        }
         self.tick_field(w, t, hour, players, occupants);
         if overworld && self.weather == Weather::Thunder {
             let roll = mix(w.seed() ^ t);
@@ -915,8 +933,8 @@ impl Environment {
             let candidate = get(w, q);
             let spark = r.rotate_left(i as u32 * 7);
             let catches = match candidate.launch_id() {
-                236 | 4098 => spark % 300 < 30,
-                237 | 4096 => spark % 300 < 5,
+                236 | 4098 | 4290 => spark % 300 < 30,
+                237 | 4096 | 4289 => spark % 300 < 5,
                 4099 => spark % 300 < 60,
                 4287 => spark % 300 < 15,
                 _ if candidate.stalk().is_some() => spark % 300 < 60,
@@ -1035,6 +1053,16 @@ impl Environment {
                 self.set(w, t, p, Block::Air);
             }
             return;
+        }
+        if block.compost_level() == Some(7) {
+            self.compost.schedule(t + 20, p);
+        }
+        if block.launch_id() == 4288 {
+            let adjusted = crate::placement::bell_mount(w, p, block);
+            if adjusted != block {
+                self.set(w, t, p, adjusted);
+                return;
+            }
         }
         if let Some((down, profile)) = block.spike_profile() {
             self.update_spike(w, t, p, block, down, profile);
@@ -1181,6 +1209,8 @@ mod tests {
         w.set(15, 115, 0, Block::Netherrack);
         w.set(15, 116, 0, Block::Fire);
         for (block, threshold) in [
+            (Block::Composter, 5),
+            (Block::ReadingLectern, 30),
             (Block::CoalBlock, 5),
             (Block::DriedKelpBlock, 30),
             (Block::HayBlock, 60),
@@ -1197,6 +1227,7 @@ mod tests {
             }
         }
         for block in [
+            Block::Bell,
             Block::BoneBlock,
             Block::RawGoldBlock,
             Block::RawIronBlock,

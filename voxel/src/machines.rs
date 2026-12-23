@@ -59,7 +59,7 @@ pub(crate) fn take_cargo(
 }
 
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277|4284..=4287)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277|4284..=4287|4288|4290)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -157,7 +157,7 @@ impl Node {
     fn powered_support(&self, p: Cell) -> Option<Cell> {
         let d = match self.id {
             69 | 77 | 221 | 247 => self.attachment,
-            55 | 70 | 72 | 28 => [0, -1, 0],
+            55 | 70 | 72 | 28 | 4290 => [0, -1, 0],
             76 => [0, 1, 0],
             93 | 4284 | 4286 => self.facing,
             _ => return None,
@@ -180,6 +180,7 @@ impl Node {
                 || (b.launch_id() == 76 && b.support().is_some())
                 || b.iron_hatch_powered()
                 || b.copper_fixture().is_some_and(|p| p.powered)
+                || b.bell_state().is_some_and(|(_, _, powered)| powered)
                 || b.copper_bulb().is_some_and(|p| p.powered)
             {
                 15
@@ -202,6 +203,9 @@ impl Node {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    Ring {
+        at: Cell,
+    },
     // Only a sign's owner knows its exact support, including on older walls.
     SignSupportMoved {
         at: Cell,
@@ -498,7 +502,7 @@ impl Machines {
         }
         Some(old)
     }
-    // Generated bulbs have terrain state but no circuit node. Adopt only the
+    // Generated bulbs and bells have terrain state but no circuit node. Adopt only the
     // ones reachable from a new source, without generating a neighboring column.
     fn register_bulbs(&mut self, w: &World, p: Cell) {
         let source = self.nodes.get(&p);
@@ -508,7 +512,7 @@ impl Machines {
             for d in NEIGHBORS {
                 let q = offset(center, d, 1);
                 if let Some(b) = w.loaded_block(q).or_else(|| w.edited_block(q))
-                    && b.copper_bulb().is_some()
+                    && (b.copper_bulb().is_some() || b.launch_id() == 4288)
                 {
                     self.nodes.entry(q).or_insert_with(|| Node::new(b));
                 }
@@ -612,8 +616,9 @@ impl Machines {
     fn wake_neighbors(&mut self, p: Cell, signal_only: bool) {
         // Manual inputs cannot react to another control's output. Revisit
         // them for terrain edits, which can invalidate their saved node.
-        let notify =
-            |n: &Node| !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248);
+        let notify = |n: &Node| {
+            !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248 | 4290)
+        };
         let support = self
             .nodes
             .get(&p)
@@ -662,6 +667,26 @@ impl Machines {
         self.register_bulbs(w, p);
         self.wake(p);
         true
+    }
+
+    /// A page change publishes one two-tick pulse, even across a reload.
+    pub fn turn_page(&mut self, w: &mut World, p: Cell, time: u64) {
+        let block = read(w, p);
+        if !matches!(block.lectern_state(), Some((_, true, _))) {
+            return;
+        }
+        let node = self.nodes.entry(p).or_insert_with(|| Node::new(block));
+        if node.id != 4290 || node.manual {
+            return;
+        }
+        let due = time.saturating_add(2);
+        node.pending = Some((due, 0));
+        node.manual = true;
+        node.signal = 15;
+        self.due.entry(due).or_default().insert(p);
+        self.transition(w, p, 4290, true, time);
+        self.register_bulbs(w, p);
+        self.wake(p);
     }
 
     pub fn interact(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
@@ -805,7 +830,7 @@ impl Machines {
             let side = offset(wire, across, sign);
             if let Some(n) = self.nodes.get(&side) {
                 match n.id {
-                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 | 4285 | 4287 => {
+                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 | 4285 | 4287 | 4290 => {
                         return false;
                     }
                     93 | 4284 if n.facing == across || n.facing == across.map(|v| -v) => {
@@ -841,7 +866,7 @@ impl Machines {
                 let Some(n) = self.nodes.get(&r) else {
                     continue;
                 };
-                if matches!(n.id, 55 | 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248) {
+                if matches!(n.id, 55 | 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248 | 4290) {
                     continue;
                 }
                 // Avoid waking an idle piston across empty space. A removed
@@ -866,7 +891,7 @@ impl Machines {
         let mut best = 0;
         if let Some(node) = self.nodes.get(&q) {
             match node.id {
-                55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 | 4276 => return node.signal,
+                55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 | 4276 | 4290 => return node.signal,
                 76 if p != offset(q, node.attachment, 1) => return node.signal,
                 93 | 4284 | 4286 if p == offset(q, node.facing, 1) => return node.signal,
                 4285 => return node.signal,

@@ -382,3 +382,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4285,Daylight Detector,daylight_detector,daylight_detector,64,0,300
 4286,Observer,observer,observer,64,0,0
 4287,Target,target,target,64,0,0
+4288,Bell,bell,bell,64,0,0
+4289,Composter,composter,composter,64,0,300
+4290,Lectern,lectern,lectern,64,0,300
+386,Book and Quill,,writable_book,1,0,0

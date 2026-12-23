@@ -685,6 +685,21 @@ impl Frame {
         self.with_storage(storage)
     }
 
+    pub fn with_books(
+        (snapshot, lids, books): (
+            GlowSnapshot<PersonalStorage>,
+            Vec<rustcraft_survival::life::OpenChest>,
+            rustcraft_survival::life::BookView,
+        ),
+    ) -> Option<Self> {
+        let mut frame = Self::with_chests((snapshot, lids))?;
+        if !books.valid() {
+            return None;
+        }
+        frame.explorer.books = books;
+        Some(frame)
+    }
+
     pub fn with_chests(
         (snapshot, lids): (
             GlowSnapshot<PersonalStorage>,

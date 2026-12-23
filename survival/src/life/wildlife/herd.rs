@@ -156,6 +156,14 @@ impl Brain {
         if let Some(enemy) = s.visible_mob(w, 10., |m| m.threat) {
             return Plan::escape(me, enemy.at, 0.14);
         }
+        if let Some((head, until)) = self.bell_refuge
+            && until > s.now
+            && w.loaded_block(head).is_some_and(Block::is_bed)
+        {
+            return Plan::go(Goal::Shelter, center(head), 0.14)
+                .within(1.)
+                .until(until);
+        }
         if s.night {
             if let Some(plan) = self.shelter(w, s) {
                 return plan;

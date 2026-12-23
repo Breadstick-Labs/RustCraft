@@ -1,4 +1,4 @@
-//! The new palette and its compact transport share the chest scene layout.
+//! The new palette and its compact transport include book and chest views.
 //! A client with an earlier palette must receive its own geometry on each tick.
 use super::*;
 use crate::{BLOCK_PROTOCOL, CHEST_PROTOCOL};
@@ -59,6 +59,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 75
             + 164
             + 76
+            + 57
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -139,6 +140,12 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                     assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
                 }
                 assert_eq!(shown.is_wall(), b.is_wall());
+                match b.launch_id() {
+                    4288 => assert_eq!(shown, Block::GoldBlock),
+                    4289 => assert_eq!(shown, Block::Cauldron),
+                    4290 => assert_eq!(shown, Block::Bookshelf),
+                    _ => {}
+                }
                 if b.cake_candle().is_some() {
                     assert_eq!(shown, Block::Cake);
                 }
@@ -263,6 +270,111 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
         drop((web, native));
         host.shutdown().await?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn village_books_share_pages_on_compact_and_browser_and_survive_reconnect() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let pos = [15, 116, 0];
+    let mut world = World::with_generator(51, Generator::EmeraldHighlands);
+    world.set(15, 116, 0, Block::Lectern);
+    for x in 14..=16 {
+        for z in 0..=4 {
+            world.set(x, 115, z, Block::Stone);
+        }
+    }
+    let host = start(root, Some(world), Mode::Survival).await?;
+    let (mut web, welcome) = join(&host, BLOCK_PROTOCOL).await?;
+    assert!(matches!(welcome, Welcome::Ready(_)));
+    let (mut native, _) =
+        Client::connect(Target::direct(host.address, String::new()), "Writer", root).await?;
+    let guest = SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes();
+    host.with_realm(|r| {
+        for (&id, peer) in &mut r.online {
+            let actor = r.explorers.get_mut(&id).unwrap();
+            actor.reset_fall();
+            peer.relocate([15.5, 116., if id == guest { 2.5 } else { 3.5 }]);
+            if id != guest {
+                actor.pack.items.belt[0] = Some(Stack::one(386));
+            }
+        }
+    })
+    .await;
+    let mut expected = 0;
+    for (page, ch) in [(0, 'A'), (1, 'B')] {
+        let mut text = ['\0'; 32];
+        text[0] = ch;
+        let f = native
+            .exchange(command(Command::WriteBook {
+                slot: 0,
+                expected,
+                revision: page as u32,
+                page,
+                text,
+            }))
+            .await?;
+        let draft = f.explorer.books.held.context("Missing manuscript")?;
+        expected = draft.ticket;
+        assert_eq!(draft.pages.len(), usize::from(page) + 1);
+    }
+    let aimed = |c| Input {
+        pitch: -0.33,
+        ..command(c)
+    };
+    let f = native.exchange(aimed(Command::Use)).await?;
+    let reading = f
+        .explorer
+        .books
+        .visible
+        .first()
+        .context("Missing placed book")?;
+    assert_eq!(reading.text, "A");
+    let turn = Command::TurnPage {
+        at: pos,
+        expected: reading.ticket,
+        from: 0,
+        to: 1,
+    };
+    let f = browser::exchange_version(
+        &mut web,
+        Request {
+            input: aimed(turn),
+            chat: None,
+        },
+        BLOCK_PROTOCOL,
+    )
+    .await?;
+    assert!(f.explorer.books.held.is_none());
+    assert_eq!(f.explorer.books.visible[0].text, "B");
+    drop((native, web));
+    host.shutdown().await?;
+
+    let host = start(root, None, Mode::Survival).await?;
+    let (mut web, welcome) = join(&host, crate::HEIGHT_PROTOCOL).await?;
+    assert!(matches!(welcome, Welcome::Ready(_)));
+    let (mut native, _) =
+        Client::connect(Target::direct(host.address, String::new()), "Writer", root).await?;
+    let steal = Command::TakeBook {
+        at: pos,
+        expected: reading.ticket,
+    };
+    let f = browser::exchange_version(
+        &mut web,
+        Request {
+            input: aimed(steal),
+            chat: None,
+        },
+        crate::HEIGHT_PROTOCOL,
+    )
+    .await?;
+    assert!(f.explorer.books.visible.is_empty());
+    assert_eq!(patch(&f, pos), Some(Block::Bookshelf.state_id()));
+    let f = native.exchange(Input::default()).await?;
+    assert_eq!(f.explorer.books.visible[0].text, "B");
+    drop((native, web));
+    host.shutdown().await?;
     Ok(())
 }
 

@@ -45,6 +45,9 @@ mod legacy;
 mod loot;
 mod maps;
 mod mechanisms;
+mod village;
+pub(crate) use village::BONE_MEAL;
+pub use village::{BookView, Manuscript, Reading};
 pub mod mill;
 mod mining;
 mod movement;
@@ -154,9 +157,30 @@ pub enum Command {
         expected: Option<Stack>,
     },
     Cut(crate::stonecutting::Cut),
+    /// A zero-padded page in the selected book and quill. Appending
+    /// requires exactly the current page count and revision.
+    WriteBook {
+        slot: u8,
+        expected: u64,
+        revision: u32,
+        page: u8,
+        text: [char; 32],
+    },
+    TurnPage {
+        at: Cell,
+        expected: u64,
+        from: u8,
+        to: u8,
+    },
+    TakeBook {
+        at: Cell,
+        expected: u64,
+    },
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    #[serde(skip)]
+    pub books: BookView,
     // The base protocol predates personal storage. The chest extension
     // carries these slots separately, in their original position on the wire.
     #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
@@ -339,6 +363,10 @@ pub struct Life {
         deserialize_with = "campfires::restore"
     )]
     campfires: std::collections::BTreeMap<Cell, campfires::Rack>,
+    #[serde(default, skip_serializing_if = "village::Library::is_empty")]
+    library: village::Library,
+    #[serde(default)]
+    compost_roll: u64,
     #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
@@ -1738,6 +1766,22 @@ impl Life {
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
+        if let Some(
+            command @ (Command::WriteBook { .. }
+            | Command::TurnPage { .. }
+            | Command::TakeBook { .. }),
+        ) = cmd
+        {
+            a.reset_mining();
+            return Outcome {
+                changed: if active {
+                    self.book_command(w, a, aim, command)
+                } else {
+                    None
+                },
+                ..Default::default()
+            };
+        }
         let targeting = active
             && (mining
                 || matches!(
@@ -1903,13 +1947,15 @@ impl Life {
         {
             self.environment.set(w, self.time, target, lit);
         }
-        // Sneaking with an item gives that item priority over the pot.
+        // Sneaking with an item gives it priority over pots and village blocks.
         if active
             && matches!(cmd, Some(Command::Use))
             && !(original.is_some() && player.is_some_and(|p| p.sneaking))
             && let Some((target, _)) = aim.hit
             && dist(aim.feet, center(target)) <= 36.
-            && let Some(out) = self.use_flower_pot(w, a, aim, target)
+            && let Some(out) = self
+                .use_flower_pot(w, a, aim, target)
+                .or_else(|| self.use_village(w, a, aim, target, player))
         {
             return out;
         }

@@ -71,6 +71,14 @@ struct Checkpoint {
 impl Checkpoint {
     fn check_apiaries(&self) -> Result<()> {
         ensure!(
+            Life::valid_books(
+                std::iter::once((Dimension::Overworld, &self.life))
+                    .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
+                self.explorers.values()
+            ),
+            "Invalid book custody"
+        );
+        ensure!(
             Life::valid_apiaries(
                 std::iter::once((Dimension::Overworld, &self.life))
                     .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),

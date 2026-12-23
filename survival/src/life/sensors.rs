@@ -44,7 +44,8 @@ impl Life {
                     28 => self.fleet.cart_contents(q).map_or(0, |(slots, contents)| {
                         fullness(slots, contents.iter().copied().map(cargo))
                     }),
-                    54 | 239 | 241 => self.accessible_halves(w, q).map_or(0, |halves| {
+                    4290 => self.village_signal(q, b).unwrap_or(0),
+                    54 | 239 | 241 | 4250 => self.accessible_halves(w, q).map_or(0, |halves| {
                         let cells = halves.into_iter().flatten();
                         for cell in cells.clone() {
                             self.prepare_storage(w, cell);
@@ -87,6 +88,35 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sensors_read_covered_barrels_and_each_composter_level() {
+        let mut w = World::new(77);
+        let mut l = Life::default();
+        let rear = [15, 115, 1];
+        let p = [16, 115, 1];
+        w.set(15, 116, 1, Block::Stone);
+        w.set(16, 114, 1, Block::Stone);
+        l.change(&mut w, rear, Block::Barrel);
+        l.environment
+            .chests
+            .insert(rear, [Some(Stack::one(257)); 27]);
+        l.change(&mut w, p, Block::Comparator);
+        l.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+        for time in 0..=2 {
+            l.time = time;
+            l.step_machines(&mut w, &[]);
+        }
+        assert_eq!(l.machines.signal(p), 15);
+        for level in 0..=8 {
+            l.change(&mut w, rear, Block::composter(level));
+            for _ in 0..3 {
+                l.time += 1;
+                l.step_machines(&mut w, &[]);
+            }
+            assert_eq!(l.machines.signal(p), level);
+        }
+    }
 
     #[test]
     fn sensors_read_a_covered_and_double_chest_after_reload() {

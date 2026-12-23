@@ -116,6 +116,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4285 => return Some(Block::Slab),
             4286 => return Some(Block::Dispenser),
             4287 => return Some(Block::Wool),
+            4288 => return Some(Block::GoldBlock),
+            4289 => return Some(Block::Cauldron),
+            4290 => return Some(Block::Bookshelf),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -663,6 +666,7 @@ pub(super) fn action(
     let cmd = cmd.filter(|&action| match action {
         Dismount | HorseSlot { .. } => items.supports_horses(),
         PickBlock => !protected,
+        WriteBook { .. } | TurnPage { .. } | TakeBook { .. } => items == ItemSet::Current,
         Cut(cut) => {
             items.allows(Stack::one(149)) && items.allows(cut.input) && items.allows(cut.result)
         }
@@ -742,6 +746,7 @@ impl Frame {
 
         let mut affected = false;
         if items != ItemSet::Current {
+            self.explorer.books = Default::default();
             self.devices
                 .retain(|event| !event.sound.requires_block_palette());
         }
@@ -1138,7 +1143,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1516) {
+    for i in (1292..=1321).chain(1430..=1520) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {

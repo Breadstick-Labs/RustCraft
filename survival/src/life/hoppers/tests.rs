@@ -236,3 +236,25 @@ fn hopper_drains_the_last_barrel_slot_into_another_barrel() {
     assert_eq!(l.chest(UP).unwrap(), &[None; 27]);
     assert_eq!(l.chest(DOWN).unwrap()[0], stack(4, 2));
 }
+
+#[test]
+fn village_composter_accepts_only_top_feed_and_drains_when_ready() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, DOWN, Block::Composter);
+    slots(&mut l, P)[0] = stack(354, 1);
+    step(&mut l, &mut w, 1);
+    assert_eq!(at(&mut w, DOWN), Block::composter(1));
+    assert_eq!(slots(&mut l, P)[0], None);
+    put(&mut l, &mut w, EAST, Block::Composter);
+    assert!(!l.send_one(&mut w, Port::Composter(EAST), Stack::one(354), false));
+    put(&mut l, &mut w, UP, Block::composter(7));
+    let mut output = [None; 5];
+    assert!(!l.pull_one(&mut w, Port::Composter(UP), &mut output));
+    put(&mut l, &mut w, UP, Block::composter(8));
+    let mut full = [stack(1, 64); 5];
+    assert!(!l.pull_one(&mut w, Port::Composter(UP), &mut full));
+    assert!(l.pull_one(&mut w, Port::Composter(UP), &mut output));
+    assert_eq!(output[0], Some(BONE_MEAL));
+    assert_eq!(at(&mut w, UP), Block::Composter);
+    assert!(!l.pull_one(&mut w, Port::Composter(UP), &mut output));
+}

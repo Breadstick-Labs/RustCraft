@@ -565,11 +565,12 @@ impl<S> Simulation<S> {
         let visible = self.visible_peers(id);
         let peers = Self::peer_views(visible.iter().copied(), layer.life.time, skins);
         let observers = visible.iter().map(|&(actor, _)| actor);
-        let explorer = self
+        let mut explorer = self
             .explorers
             .get(id)
             .context("Unknown survival player")?
             .clone();
+        explorer.books = layer.life.book_view(&explorer, &p.player);
         let furnace = if let Station::Furnace(pos) = explorer.station {
             layer.life.furnace_at(pos).cloned()
         } else {

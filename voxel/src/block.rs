@@ -2619,8 +2619,32 @@ with_boards! {{
         Target11, Target12, Target13,
         Target14, Target15
     ];
+    Bell = 4288 => [];
+    BellEast = Bell => [
+        BellSouth, BellWest,
+        CeilingBell, CeilingBellEast, CeilingBellSouth, CeilingBellWest,
+        WallBell, WallBellEast, WallBellSouth, WallBellWest,
+        DoubleWallBell, DoubleWallBellEast, DoubleWallBellSouth, DoubleWallBellWest,
+        PoweredBell, PoweredBellEast, PoweredBellSouth, PoweredBellWest,
+        PoweredCeilingBell, PoweredCeilingBellEast, PoweredCeilingBellSouth, PoweredCeilingBellWest,
+        PoweredWallBell, PoweredWallBellEast, PoweredWallBellSouth, PoweredWallBellWest,
+        PoweredDoubleWallBell, PoweredDoubleWallBellEast, PoweredDoubleWallBellSouth, PoweredDoubleWallBellWest
+    ];
+    Composter = 4289 => [];
+    ComposterOne = Composter => [
+        ComposterTwo, ComposterThree, ComposterFour, ComposterFive, ComposterSix, ComposterFull, ComposterReady
+    ];
+    Lectern = 4290 => [];
+    LecternEast = Lectern => [
+        LecternSouth, LecternWest,
+        ReadingLectern, ReadingLecternEast, ReadingLecternSouth, ReadingLecternWest,
+        PoweredLectern, PoweredLecternEast, PoweredLecternSouth, PoweredLecternWest,
+        PoweredReadingLectern, PoweredReadingLecternEast, PoweredReadingLecternSouth, PoweredReadingLecternWest
+    ];
 }
 
+mod village;
+pub use village::BellMount;
 mod activator;
 mod amethyst;
 mod banner;

@@ -335,7 +335,10 @@ impl Frames<'_> {
     pub async fn receive(&mut self) -> Result<Frame> {
         let frames = wire::compact::FrameProtocol::new(self.1, true);
         let frame = tokio::time::timeout(Duration::from_secs(8), async {
-            if wire::supports_chests(frames.version) {
+            if frames.version == wire::BLOCK_PROTOCOL {
+                Frame::with_books(wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?)
+                    .context("Invalid book view")
+            } else if wire::supports_chests(frames.version) {
                 Frame::with_chests(
                     wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?,
                 )

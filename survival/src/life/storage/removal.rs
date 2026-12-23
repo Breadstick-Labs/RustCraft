@@ -3,7 +3,7 @@ use super::*;
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        23 | 25 | 54 | 239..=241 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250
+        23 | 25 | 54 | 239..=241 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290
     )
 }
 
@@ -26,6 +26,7 @@ impl Life {
     }
 
     pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
+        self.release_book(p, block);
         self.machines.reconcile_storage(p, block);
         self.drop_machine_contents();
         // Windows without shared storage also expire on replacement.
@@ -95,6 +96,12 @@ impl Life {
         if !self.checked_storage {
             self.checked_storage = true;
             self.machines.check_storage(w);
+            for p in self.library.positions() {
+                let b = w.edited_block(p).unwrap_or(Block::Air);
+                if !matches!(b.lectern_state(), Some((_, true, _))) {
+                    stale.push((p, b));
+                }
+            }
             self.drop_machine_contents();
             for &p in self.environment.chests.keys() {
                 // An unedited structure chest is still a valid inventory.

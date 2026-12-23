@@ -364,6 +364,7 @@ impl Life {
         let mobs = self.prepare_mobs(w, players, night);
         let groups = nearby::groups(&mobs);
         self.assign_work(w, &mobs);
+        self.hear_bells(w, &mobs);
         self.scavenge(w, &mobs);
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
@@ -565,6 +566,7 @@ impl Life {
                 && let Body::Drop(item) = e.body
             {
                 self.apiary.discard(item);
+                self.library.discard(item);
                 return false;
             }
             e.health > 0

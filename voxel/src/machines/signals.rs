@@ -35,7 +35,7 @@ impl Machines {
 
     pub(super) fn enqueue(&mut self, p: Cell, id: u16) {
         match id {
-            28 | 69 | 70 | 72 | 77 | 221 | 247 | 248 => self.dirty.insert(p),
+            28 | 69 | 70 | 72 | 77 | 221 | 4290 | 247 | 248 => self.dirty.insert(p),
             27 | 55 | 211 => self.lines.insert(p),
             _ => self.receivers.insert(p),
         };
@@ -107,7 +107,7 @@ impl Machines {
                     }
                     self.sample_timer(w, p, block, time);
                 }
-                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248) => {
+                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77 | 221 | 4290 | 247 | 248) => {
                     self.drive(w, p, block, time)
                 }
                 Phase::Sample if matches!(id, 4284..=4287) => self.sample_sensor(w, p, block, time),
@@ -146,7 +146,7 @@ impl Machines {
             node.pending = None;
         }
         let next = match id {
-            28 | 69 | 70 | 72 | 77 | 221 => {
+            28 | 69 | 70 | 72 | 77 | 221 | 4290 => {
                 if due.is_some() {
                     node.manual = false;
                     node.detector_rise = None;
@@ -408,7 +408,7 @@ impl Machines {
             return;
         }
         self.nodes.get_mut(&p).unwrap().signal = next;
-        if matches!(id, 23 | 25 | 123 | 210 | 4163 | 4277) {
+        if matches!(id, 23 | 25 | 123 | 210 | 4163 | 4277 | 4288) {
             // These loads can change observable properties without supplying power. An adjacent
             // piston can still retry on any direct neighbour notification.
             for d in NEIGHBORS {

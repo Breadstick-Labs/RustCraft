@@ -834,6 +834,36 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             };
             shape.add(min, max);
         }
+        4288 => {
+            use crate::BellMount::*;
+            shape.add([4, 4, 4], [12, 6, 12]);
+            shape.add([5, 6, 5], [11, 13, 11]);
+            match block.bell_state().unwrap().1 {
+                Floor => {
+                    shape.add([0, 0, 4], [4, 16, 12]);
+                    shape.add([12, 0, 4], [16, 16, 12]);
+                    shape.add([4, 13, 7], [12, 15, 9]);
+                }
+                Ceiling => shape.add([7, 13, 7], [9, 16, 9]),
+                SingleWall => shape.add([7, 13, 0], [9, 15, 13]),
+                DoubleWall => shape.add([7, 13, 0], [9, 15, 16]),
+            }
+        }
+        4290 => {
+            shape.add([0; 3], [16, 2, 16]);
+            shape.add([4, 2, 4], [12, 14, 12]);
+            shape.add([0, 10, 0], [16, 14, 8]);
+            shape.add([0, 12, 8], [16, 16, 16]);
+        }
+        4289 => {
+            let level = block.compost_level().unwrap().min(7);
+            let floor = if level == 0 { 2 } else { 1 + 2 * level };
+            shape.add([0; 3], [16, floor, 16]);
+            shape.add([0, floor, 0], [2, 16, 16]);
+            shape.add([14, floor, 0], [16, 16, 16]);
+            shape.add([2, floor, 0], [14, 16, 2]);
+            shape.add([2, floor, 14], [14, 16, 16]);
+        }
         118 => {
             shape.add([0, 0, 0], [16, 5, 16]);
             shape.add([0, 5, 0], [2, 16, 16]);

@@ -621,6 +621,7 @@ impl Life {
                         self.drop_stack(loose_outlet(w, at, direction), stack);
                     }
                 }
+                Effect::Ring { at } => village::ring(&mut self.notes, self.time, at),
                 Effect::Note { at, pitch } => self.play_note(w, at, pitch),
                 Effect::Blast(blast) => self.apply_blast(w, blast),
             }
@@ -842,7 +843,7 @@ impl Life {
                 arrows::contact(w, start, velocity).filter(|h| {
                     w.loaded_block(h.support).is_some_and(|b| {
                         b.tilt().is_some()
-                            || b.launch_id() == 4287
+                            || matches!(b.launch_id(), 4287 | 4288)
                             || burning
                                 && (b.candle().is_some()
                                     || b.cake_candle().is_some()
@@ -885,6 +886,7 @@ impl Life {
                 .or_else(|| contact.and_then(|(_, p)| p))
                 .or_else(|| ice_hit.and_then(|h| h.support))
             {
+                village::projectile(&mut self.notes, self.time, w, p, dest, velocity);
                 if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {
                     self.machines.hit_target(w, p, dest, item == 262, self.time);
                 } else {

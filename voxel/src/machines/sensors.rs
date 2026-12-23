@@ -43,7 +43,7 @@ impl Sun {
 fn needs_reading(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        23 | 28 | 54 | 61 | 62 | 84 | 117 | 120 | 210 | 239 | 241
+        23 | 28 | 54 | 61 | 62 | 84 | 117 | 120 | 210 | 239 | 241 | 4250 | 4290
     )
 }
 
@@ -134,6 +134,7 @@ impl Machines {
         }
         b.copper_bulb()
             .map(|bulb| bulb.comparator_output())
+            .or_else(|| b.compost_level())
             .or_else(|| b.cauldron_level())
             .or_else(|| b.powder_level())
             .or_else(|| b.honey())

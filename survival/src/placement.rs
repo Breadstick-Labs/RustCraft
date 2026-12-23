@@ -11,6 +11,22 @@ pub(crate) use stairs::stair_edit;
 mod support;
 pub(crate) use support::supports;
 
+/// Keep a wall bell on the remaining anchor if either wall is removed.
+pub(crate) fn bell_mount(w: &mut World, [x, y, z]: Cell, b: Block) -> Block {
+    use rustcraft_voxel::BellMount::*;
+    let Some((turn, SingleWall | DoubleWall, powered)) = b.bell_state() else {
+        return b;
+    };
+    let [dx, _, dz] = b.support().unwrap();
+    let primary = supports(w, [x + dx, y, z + dz], b, [dx, 0, dz]);
+    let secondary = supports(w, [x - dx, y, z - dz], b, [-dx, 0, -dz]);
+    match (primary, secondary) {
+        (true, true) => Block::bell(turn, DoubleWall, powered),
+        (false, true) => Block::bell(turn ^ 2, SingleWall, powered),
+        _ => Block::bell(turn, SingleWall, powered),
+    }
+}
+
 type Cell = [i32; 3];
 
 /// Like-colored candles share a cell. Preserve the cluster's flame or
@@ -448,6 +464,7 @@ pub(crate) fn prepare(
         }
         _ => b.facing(direction).attached(offset)?.placed(),
     };
+    let b = bell_mount(w, at, b);
     let b = if b.can_waterlog() {
         b.with_waterlogged(w.get(at[0], at[1], at[2]).is_water_source())
     } else {

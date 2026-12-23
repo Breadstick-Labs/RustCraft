@@ -316,7 +316,16 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                     if items.supports_glow_squid() {
                         let glow = frame.furnishings.signs.glowing_faces();
                         let scene = (boards, glow);
-                        if wire::supports_chests(protocol) {
+                        if protocol == wire::BLOCK_PROTOCOL {
+                            time::timeout(
+                                WRITE_TIMEOUT,
+                                link.send_scene(
+                                    frames.compact,
+                                    &(scene, &frame.open_chests, &frame.explorer.books),
+                                ),
+                            )
+                            .await??;
+                        } else if wire::supports_chests(protocol) {
                             time::timeout(
                                 WRITE_TIMEOUT,
                                 link.send_scene(frames.compact, &(scene, &frame.open_chests)),

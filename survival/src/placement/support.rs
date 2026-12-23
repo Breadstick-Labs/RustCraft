@@ -26,7 +26,11 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
     if part.candle().is_some() && offset != FLOOR {
         return false;
     }
-    if part.lantern_hanging().is_some() || part == Block::CactusFlower || part.candle().is_some() {
+    if (part.launch_id() == 4288 && offset == CEILING)
+        || part.lantern_hanging().is_some()
+        || part == Block::CactusFlower
+        || part.candle().is_some()
+    {
         // Candles and lanterns need the central two pixels on a horizontal face.
         // A vertical chain and the narrow post of a fence both qualify.
         if !matches!(offset, FLOOR | CEILING) || matches!(base.launch_id(), 18 | 26) {
@@ -58,7 +62,7 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
         return false;
     }
     let item = part.circuit_id();
-    if !matches!(item,27|28|50|55|64..=66|69..=72|75..=77|93|94|4284|211|215|217|228|247|4235|4237..=4239|4278..=4283)
+    if !matches!(item,27|28|50|55|64..=66|69..=72|75..=77|93|94|4284|211|215|217|228|247|4235|4237..=4239|4278..=4283|4288)
     {
         // Keep the existing local rules for hatch hinges and sunreed.
         return true;

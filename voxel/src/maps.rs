@@ -246,7 +246,7 @@ impl MapSheet {
                     218..=221 | 227..=229 | 4163..=4170 => b.copper().unwrap().map_color,
                     222 | 238 => WOOD_START + 4,
                     236 => 208,
-                    237 | 4250 | 4257..=4272 | 4285 => WOOD_START,
+                    237 | 4250 | 4257..=4272 | 4285 | 4289 | 4290 => WOOD_START,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {
@@ -269,7 +269,7 @@ impl MapSheet {
                     4098 | 4281 => GardenColor::Green as u8,
                     4279 | 4280 | 4282 | 4283 => Block::Water.launch_id() as u8,
                     4099 | 4173 => 208,               // Yellow
-                    4101 | 4248 => 219,               // Gold
+                    4101 | 4248 | 4288 => 219,        // Gold
                     4102 => 225,                      // Raw iron
                     4104..=4109 => 224,               // Deepslate
                     4110 => 192,                      // Nether
@@ -618,6 +618,9 @@ fn chain_surveys_reveal_the_water_or_the_support_and_signs_share_their_wood_ink(
     survey(Block::RedstoneBlock, 231);
     survey(Block::Comparator, 1);
     survey(Block::Observer, STONE_INK);
+    survey(Block::Bell, 219);
+    survey(Block::Composter, WOOD_START);
+    survey(Block::Lectern, WOOD_START);
     survey(Block::DaylightDetector, WOOD_START);
     survey(Block::Target, WOOD_START + 8);
     survey(Block::GlowLichen, 230);

@@ -1046,3 +1046,6 @@ SENSOR01,shaped,3,3,4284:0:1,Redstone Comparator,- | 76:0:1 | - / 76:0:1 | 560:0
 SENSOR02,shaped,3,3,4285:0:1,Daylight Detector,20:0:1 | 20:0:1 | 20:0:1 / 560:0:1 | 560:0:1 | 560:0:1 / 138:-1:1 | 138:-1:1 | 138:-1:1,Glass | Glass | Glass / Nether Quartz | Nether Quartz | Nether Quartz / Wooden Slab | Wooden Slab | Wooden Slab
 SENSOR03,shaped,3,3,4286:0:1,Observer,4:0:1 | 4:0:1 | 4:0:1 / 331:0:1 | 331:0:1 | 560:0:1 / 4:0:1 | 4:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Redstone Dust | Redstone Dust | Nether Quartz / Cobblestone | Cobblestone | Cobblestone
 SENSOR04,shaped,3,3,4287:0:1,Target,- | 331:0:1 | - / 331:0:1 | 4099:0:1 | 331:0:1 / - | 331:0:1 | -,_ | Redstone Dust | _ / Redstone Dust | Hay Bale | Redstone Dust / _ | Redstone Dust | _
+VILLAGE001,shaped,3,3,4289:0:1,Composter,138:-1:1 | - | 138:-1:1 / 138:-1:1 | - | 138:-1:1 / 138:-1:1 | 138:-1:1 | 138:-1:1,Wooden Slab | - | Wooden Slab / Wooden Slab | - | Wooden Slab / Wooden Slab | Wooden Slab | Wooden Slab
+VILLAGE002,shaped,3,3,4290:0:1,Lectern,138:-1:1 | 138:-1:1 | 138:-1:1 / - | 47:0:1 | - / - | 138:-1:1 | -,Wooden Slab | Wooden Slab | Wooden Slab / - | Bookshelf | - / - | Wooden Slab | -
+VILLAGE003,shapeless,,,386:0:1,Book and Quill,340:0:1 + 601:0:1 + 288:0:1,Book + Ink Sac + Feather
