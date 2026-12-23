@@ -121,7 +121,7 @@ impl Tiles {
                         || matches!(b.launch_id(), 4367..=4371)
                         || b.is_quarry()
                         || b.is_shulker_box()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328 | 4373..=4376)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328 | 4373..=4378)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || matches!(b.launch_id(), 4329..=4334)
@@ -152,6 +152,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4301..=4304) => "textures::wild_growth",
                     b if b.is_head() => "textures::heads",
                     b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
+                    b if b.automation().is_some() => "textures::automation",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -417,6 +418,7 @@ impl State {
             || matches!(self.block.launch_id(), 4307 | 4308)
             || self.block.copper_statue().is_some()
             || self.block.copper_bulb().is_some()
+            || self.block.automation().is_some()
             || self.block.lantern_hanging().is_some()
             || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4334 | 4373..=4376)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
@@ -776,6 +778,38 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 } else if let Some((count, stage)) = block.turtle_eggs() {
                     caption.push_str(&format!("  ×{count} · Hatch {stage}/2"));
                     search.push_str(&format!(" eggs {count} hatch {stage}"));
+                } else if let Some(pose) = block.automation() {
+                    let direction = |v: [i32; 3]| match v {
+                        [0, 0, -1] => "North",
+                        [1, 0, 0] => "East",
+                        [0, 0, 1] => "South",
+                        [-1, 0, 0] => "West",
+                        [0, 1, 0] => "Up",
+                        [0, -1, 0] => "Down",
+                        _ => unreachable!(),
+                    };
+                    let mut text = direction(pose.front).to_owned();
+                    if block.launch_id() == 4378 && pose.front[1] != 0 {
+                        text.push_str(&format!(" top {}", direction(pose.top)));
+                    }
+                    if pose.triggered {
+                        text.push_str(" Triggered");
+                    }
+                    if pose.crafting {
+                        text.push_str(" Crafting");
+                    }
+                    if !pose.triggered && !pose.crafting {
+                        text.push_str(" Idle");
+                    }
+                    search.push_str(&format!(" {}", text.to_lowercase()));
+                    if pose.front[1] != 0 && block.launch_id() == 4378 {
+                        text = text.replace(&format!(" top {}", direction(pose.top)),
+                            &format!(" top {}", &direction(pose.top)[..1]));
+                    }
+                    if pose.triggered && pose.crafting {
+                        text = text.replace(" Triggered Crafting", " On · Craft");
+                    }
+                    caption.push_str(&format!("  {text}"));
                 } else if block.is_barrel() {
                     let side = ["North", "East", "South", "West", "Up", "Down"][block.barrel_turn() as usize];
                     let lid = if block.barrel_open() {
@@ -1679,6 +1713,12 @@ mod tests {
         use std::f32::consts::FRAC_PI_2;
         let entries = items();
         for &block in Block::ALL {
+            if block.automation().is_some() {
+                let pose = item_pose(block).automation().unwrap();
+                assert_eq!(pose.front, [0, 0, 1]);
+                assert!(!pose.triggered && !pose.crafting);
+                continue;
+            }
             if block.is_wood_shelf() {
                 assert_eq!(item_pose(block).storage_turn(), 2);
                 continue;
@@ -2223,6 +2263,26 @@ mod tests {
                     [0, 1, 2].map(|face| crate::textures::sulfur::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::sulfur"));
+            } else if block.is_shulker_box() {
+                assert_eq!(tiles.terrain, Some([162, 163, 164]));
+                assert_eq!(tiles.procedural, Some("textures::shulker"));
+            } else if block.is_wood_shelf() {
+                let sources = [0, 1, 2]
+                    .map(|face| crate::textures::finishes::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::shelves"));
+            } else if matches!(block.launch_id(), 4367..=4371) {
+                let source = crate::textures::ancient::source(block.launch_id());
+                assert_eq!(tiles.terrain, Some([source; 3]));
+                assert_eq!(tiles.procedural, Some("textures::ancient"));
+            } else if block.automation().is_some() {
+                let sources = if block.launch_id() == 4377 {
+                    [12, 14, 14]
+                } else {
+                    [126, 175, 128]
+                };
+                assert_eq!(tiles.terrain, Some(sources));
+                assert_eq!(tiles.procedural, Some("textures::automation"));
             } else if matches!(block.launch_id(), 4250..=4252) {
                 let sources =
                     [0, 1, 2].map(|face| crate::textures::staves::source(block.launch_id(), face));
@@ -2426,7 +2486,7 @@ mod tests {
                 assert_eq!(tiles.procedural, Some("textures::glaze"));
                 assert_eq!(tiles.terrain, Some([crate::textures::glaze::CLAY; 3]));
             } else {
-                assert!(tiles.procedural.is_none());
+                assert!(tiles.procedural.is_none(), "{block:?}");
             }
         }
     }
@@ -2863,6 +2923,35 @@ mod tests {
     }
 
     #[test]
+    fn automation_links_the_output_grid_and_power_states_to_two_stacks() {
+        let entries = items();
+        let mut seen = [0, 0];
+        for row in states(&entries) {
+            let Some(pose) = row.block.automation() else {
+                continue;
+            };
+            let id = row.block.launch_id();
+            let item = &entries[row.item.unwrap()];
+            assert_eq!(item.stack, Stack::one(id));
+            assert_eq!(
+                item.placed().unwrap().automation().unwrap().front,
+                [0, 0, 1]
+            );
+            assert_eq!(row.matches("triggered", &entries), pose.triggered);
+            assert_eq!(row.matches("crafting", &entries), pose.crafting);
+            assert_eq!(
+                row.matches("idle", &entries),
+                !pose.crafting && !pose.triggered
+            );
+            if id == 4378 && pose.front[1] != 0 {
+                assert_eq!(row.matches("top east", &entries), pose.top == [1, 0, 0]);
+            }
+            seen[usize::from(id - 4377)] += 1;
+        }
+        assert_eq!(seen, [12, 48]);
+    }
+
+    #[test]
     fn single_cutter_stack_links_four_searchable_orientations_and_pack_faces() {
         let catalog = items();
         let key = Stack::one(149);
@@ -2918,6 +3007,15 @@ mod tests {
                     .unwrap();
                 assert_eq!((entry.stack.id, entry.stack.meta), (585, 0));
                 carrots += 1;
+            } else if matches!(b.launch_id(), 4367 | 4368 | 4371) {
+                let key = match b.launch_id() {
+                    4367 => 684,
+                    4368 => 687,
+                    _ => 688,
+                };
+                assert_eq!(material_key(*b), (key, 0));
+                assert!(keys.contains(&(key, 0)));
+                assert!(!keys.contains(&(b.launch_id(), 0)));
             } else if matches!(b.launch_id(), 4253..=4255 | 4273 | 4274) {
                 let key = match b.launch_id() {
                     4253 => 657,
@@ -2957,7 +3055,10 @@ mod tests {
                 assert!(keys.contains(&key));
                 assert_eq!(material_key(*b), key);
             } else {
-                assert!(keys.contains(&(b.launch_id(), u64::from(b.variant()))));
+                assert!(
+                    keys.contains(&(b.launch_id(), u64::from(b.variant()))),
+                    "{b:?}"
+                );
             }
         }
         assert_eq!(carrots, 8);

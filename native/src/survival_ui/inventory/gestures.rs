@@ -491,9 +491,12 @@ fn crafter_refresh_cancels_stale_taps_and_gamepad_can_unlock() {
             },
         ]
     };
+    // The browser sends the pointer press first, then echoes it with touchstart.
+    s.press(pos, Primary);
     assert!(s.frame(tap(true)).is_none());
     s.actor.station = Station::Crafter(p, 1);
     assert!(s.frame(tap(false)).is_none());
+    s.press(pos, Primary);
     assert!(s.frame(tap(true)).is_none());
     assert!(matches!(
         s.frame(tap(false)),

@@ -28,6 +28,7 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         _ => {}
     }
     if block.bee_home()
+        || block.automation().is_some()
         || block.is_shulker_box()
         || block.is_head()
         || block.is_banner()
@@ -219,7 +220,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         | 4217..=4239
         | 4246..=4252
         | 4354..=4366
-        | 4373..=4376 => crate::textures::finishes::pigment(id),
+        | 4373..=4378 => crate::textures::finishes::pigment(id),
         75 | 76 | 4275..=4277 => {
             crate::textures::power::pigment(rustcraft_voxel::Block::from_item(id, 0).unwrap())
         }
@@ -319,7 +320,8 @@ const fn panel_slot(id: usize) -> usize {
 // The wardrobe can show all six sides of carried blocks. Append a
 // triplet after the entire state palette for the extra station faces.
 const CRAFT_EXTRAS: usize = (FIRST_SIGN + SIGN_GROUPS + panel_slot(STATES) - AFTER_SIGNS) * 3 + 16;
-const ICON_TILES: usize = CRAFT_EXTRAS + 3;
+const SERVICE_PLATES: usize = CRAFT_EXTRAS + 3;
+const ICON_TILES: usize = SERVICE_PLATES + 2;
 const _: () = assert!(GLAZE + 16 <= PAGE_TILES && (PAGE_TILES - 16).is_multiple_of(3));
 
 fn sign_group(block: rustcraft_voxel::Block) -> Option<usize> {
@@ -363,6 +365,8 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
         block.attached([0, 1, 0]).unwrap() as usize * 3
     } else if face == 3 && matches!(block.launch_id(), 4291..=4293) {
         CRAFT_EXTRAS + usize::from(block.launch_id() - 4291)
+    } else if face == 3 && block.automation().is_some() {
+        SERVICE_PLATES + usize::from(block.launch_id() - 4377)
     } else if face == 3 && block.launch_id() == 235 {
         GLAZE + usize::from(block.variant())
     } else if (block as usize) < rustcraft_voxel::Block::IronChain as usize {
@@ -494,7 +498,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
         } else {
             flat_icon_face(block)
         };
-        let four_faces = matches!(block.launch_id(), 235 | 4291..=4293);
+        let four_faces = matches!(block.launch_id(), 235 | 4291..=4293 | 4377 | 4378);
         let solid = if block.is_wall() {
             Some(crate::terrain::color(block, 1, true).map(|c| (255. * c).round() as u8))
         } else {
@@ -701,7 +705,9 @@ impl BlockIcon {
         {
             return (slot % 5) as usize;
         }
-        (0..if self.block.timber_axis() == Some(2) || matches!(self.block.launch_id(), 4291..=4293)
+        (0..if self.block.timber_axis() == Some(2)
+            || matches!(self.block.launch_id(), 4291..=4293)
+            || self.block.automation().is_some()
         {
             4
         } else {
@@ -828,7 +834,9 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
 /// Inventory, Studio's default model and miniature stacks show the same
 /// south face. Explicit world and State Browser poses never enter here.
 pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
-    if let Some(mask) = block.shelf_mask() {
+    if block.automation().is_some() {
+        block.automation_pose([0, 0, 1], [0, 1, 0], false, false)
+    } else if let Some(mask) = block.shelf_mask() {
         rustcraft_voxel::Block::chiseled_bookshelf(2, mask)
     } else if let Some((_, large)) = block.shelf() {
         rustcraft_voxel::Block::shelf_mushroom(2, large)
@@ -2338,6 +2346,46 @@ fn chest_inventory_and_held_models_cover_both_packs() {
                 let mut model = Vec::new();
                 crate::avatars::miniature(&mut model, [0.; 3], 0., stack);
                 assert!(!model.is_empty(), "{stack:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn automation_portable_faces_share_the_terrain_sheet_and_wrist_uvs() {
+    use crate::{
+        terrain,
+        textures::{Look, automation},
+    };
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let art = automation::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        for id in [4377, 4378] {
+            let block = item_pose(Block::from_item(id, 0).unwrap());
+            assert!(visible[block as usize]);
+            let mut vertices = Vec::new();
+            crate::avatars::miniature(&mut vertices, [0.; 3], 0.75, Stack::one(id));
+            assert_eq!(vertices.len(), 36);
+            for (quad, face) in vertices.chunks_exact(6).zip([2, 2, 3, 1, 3, 0]) {
+                let packed = terrain::face_tile(block, face);
+                let tile = terrain::tile_index(packed);
+                let slot = automation::index(tile).unwrap();
+                assert!(
+                    quad.iter()
+                        .all(|v| terrain::tile_index(v.tile) == tile && v.color[2] < 0.)
+                );
+                assert_eq!(BlockIcon::for_test(block).face(packed), face as usize);
+                let dest = icon_tile(block, face as usize) as u32;
+                for x in 0..16 {
+                    for y in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, dest, x, y),
+                            art[(slot % 16 * 16 + x, slot / 16 * 16 + y)]
+                        );
+                    }
+                }
             }
         }
     }

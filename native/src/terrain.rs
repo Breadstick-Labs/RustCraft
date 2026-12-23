@@ -125,6 +125,9 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some(pose) = block.automation() {
+        return crate::textures::automation::face(pose, axis, positive);
+    }
     if block.launch_id() == 4328 && axis == 1 && !positive {
         return 3;
     }
@@ -355,6 +358,13 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some(pose) = block.automation() {
+        return pack_tile(crate::textures::automation::selector(
+            block.launch_id(),
+            pose,
+            face,
+        ));
+    }
     if matches!(block.launch_id(), 4373..=4376) {
         return pack_tile(crate::textures::incubation::selector(block, face));
     }
@@ -638,7 +648,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4376)
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4378)
     {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
@@ -905,7 +915,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.is_aquatic_plant() => {
             crate::textures::ocean::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4376) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4378) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -2590,6 +2600,47 @@ mod tests {
                 "{head:?} {normals:?}"
             );
         }
+    }
+
+    #[test]
+    fn automation_outlets_and_grids_follow_all_six_normals_in_the_world() {
+        use crate::textures::automation::index;
+        let mut world = World::with_generator(9472, Generator::End);
+        let p = ChunkPos::at(-512, 512);
+        let mut count = 0;
+        for &b in Block::ALL {
+            let Some(pose) = b.automation() else { continue };
+            world.set(-512, 124, 512, b);
+            let (mesh, _) = mesh_column(p, world.column(p), [None; 8]);
+            let mut sides = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                let word = u32::from(quad[0].material);
+                let Some(slot) = index((word & 511) | ((word >> 3) & 3584)) else {
+                    continue;
+                };
+                let [a, b, c, _] = quad.map(|v| Vec3::from(v.position()));
+                let normal = (b - a).cross(c - a).as_ivec3().to_array();
+                assert_eq!(normal == pose.front, matches!(slot, 0..=3 | 16..=31));
+                if slot >= 16 {
+                    assert_eq!(normal == pose.top, matches!(slot, 32..=47));
+                    if slot < 48 {
+                        assert_eq!(pose.crafting, slot & 8 != 0);
+                    }
+                }
+                if !matches!(slot, 12 | 56) {
+                    let powered = match slot {
+                        0..=3 => slot % 2 == 1,
+                        4..=11 => slot >= 8,
+                        _ => slot & 4 != 0,
+                    };
+                    assert_eq!(pose.triggered, powered);
+                }
+                sides += 1;
+            }
+            assert_eq!(sides, 6, "{b:?}");
+            count += 1;
+        }
+        assert_eq!(count, 60);
     }
 
     #[test]

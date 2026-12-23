@@ -293,7 +293,7 @@ impl Surface {
             4231 => Self::Dirt,
             4234..=4239 => Self::Glass,
             4248 | 4249 => Self::Sulfur,
-            4251 | 4252 => Self::Stone,
+            4251 | 4252 | 4377 | 4378 => Self::Stone,
             4232 => Self::Cloth,
             4253 => Self::Bramble,
             4255 => Self::Crop,
@@ -461,7 +461,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         };
     let standard_pitch = block.is_head()
         || block.is_shulker_box()
-        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327..=4336)
+        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327..=4336 | 4377 | 4378)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -1181,7 +1181,7 @@ mod tests {
                 4234..=4239 => Surface::Glass,
                 4248 | 4249 => Surface::Sulfur,
                 4250 => Surface::Wood,
-                4251 | 4252 => Surface::Stone,
+                4251 | 4252 | 4377 | 4378 => Surface::Stone,
                 4154..=4158 | 4171 => Surface::PackedIce,
                 4159..=4162 => Surface::Snow,
                 4172 => Surface::BlueIce,

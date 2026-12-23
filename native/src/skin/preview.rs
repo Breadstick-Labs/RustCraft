@@ -96,6 +96,7 @@ impl Wardrobe {
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
         let block = held
             .and_then(crate::item_art::model_block)
+            .map(crate::item_art::item_pose)
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
         let worn = rustcraft_voxel::Block::from_launch_id(armor[0])
             .filter(|b| b.is_head())

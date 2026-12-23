@@ -296,6 +296,10 @@ impl Hand {
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
         }
+        if self.stack.is_some_and(|s| matches!(s.id, 4377 | 4378)) {
+            // Hold the machine by its base so the outlet clears the wrist.
+            pose.wrist.y += 6. * pose.size;
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4327 | 4328)) {
             // Tip the shelves toward the player and show the painted
             // shoulder below the overhanging lip.
@@ -1056,6 +1060,22 @@ mod tests {
         }
         assert_eq!(count, 98); // Includes the resin brick slab.
         assert_eq!(copper, [1; 8]);
+    }
+
+    #[test]
+    fn automation_outlets_clear_the_wrist_without_floating_on_return() {
+        for id in [4377, 4378] {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                for swing in [0., 1.] {
+                    let mesh = model(Some(Stack::one(id)), swing, aspect);
+                    let (top, bottom) = projected_extents(&mesh, aspect);
+                    assert!(
+                        bottom.y >= 1. && top.y < 0.9 && top.x > 0.55,
+                        "{id} {aspect} {swing} {top:?}..{bottom:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

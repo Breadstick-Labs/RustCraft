@@ -1,10 +1,10 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, amber, ancient, bulb, candles, crafts, currents, earthen, effigy, fixtures, forge,
-    frost, geodes, heads, hearth, incubation, kilns, meadow, ocean, orchard, pale, pennants,
-    powder, power, prism, purpur, relic, sculk, sediment, sensors, shelves, shulker, staves, straw,
-    sulfur, village, volcanic, wild_growth,
+    RgbaImage, amber, ancient, automation, bulb, candles, crafts, currents, earthen, effigy,
+    fixtures, forge, frost, geodes, heads, hearth, incubation, kilns, meadow, ocean, orchard, pale,
+    pennants, powder, power, prism, purpur, relic, sculk, sediment, sensors, shelves, shulker,
+    staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -41,6 +41,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(automation::TOP == incubation::TOP + incubation::HEIGHT);
+    assert!(automation::FIRST == incubation::FIRST + incubation::HEIGHT);
     assert!(incubation::TOP == ancient::TOP + ancient::HEIGHT);
     assert!(incubation::FIRST == ancient::FIRST + ancient::HEIGHT);
     assert!(ancient::TOP == shelves::TOP + shelves::HEIGHT);
@@ -81,9 +83,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = incubation::TOP + incubation::HEIGHT;
+pub(crate) const END: u32 = automation::TOP + automation::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 36] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 37] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -121,6 +123,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 36] {
         (shelves::TOP, shelves::sheet(pack)),
         (ancient::TOP, ancient::sheet(pack)),
         (incubation::TOP, incubation::sheet(pack)),
+        (automation::TOP, automation::sheet(pack)),
     ]
 }
 
@@ -162,6 +165,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| shelves::index(tile).map(|slot| (33, slot)))
         .or_else(|| ancient::index(tile).map(|slot| (34, slot)))
         .or_else(|| incubation::index(tile).map(|slot| (35, slot)))
+        .or_else(|| automation::index(tile).map(|slot| (36, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
@@ -199,6 +203,7 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
         4354..=4366 => shelves::source(face),
         4250..=4252 => staves::source(id, face),
         4373..=4376 => incubation::source(id, face),
+        4377 | 4378 => automation::source(id, face),
         _ => unreachable!(),
     }
 }
@@ -219,6 +224,7 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         4354..=4366 => shelves::pigment(id),
         4250..=4252 => staves::pigment(id),
         4373..=4376 => incubation::pigment(id),
+        4377 | 4378 => automation::pigment(id),
         _ => unreachable!(),
     }
 }

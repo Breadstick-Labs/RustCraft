@@ -5,6 +5,7 @@
 pub(crate) mod amber;
 pub(crate) mod ancient;
 pub(crate) mod apiary;
+pub(crate) mod automation;
 mod building;
 pub(crate) mod bulb;
 pub(crate) mod candles;

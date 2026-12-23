@@ -337,6 +337,7 @@ pub(crate) fn miniature_block(
         // The chart wraps a corner and the loom threads cross the lip.
         // Keep world-space orientation on these full cubes too.
         let crop = matches!(b.launch_id(), 4291..=4293)
+            || b.automation().is_some()
             || !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
         let tint = crate::terrain::color(b, 1, true);
         let mid = (low + high) * 0.5;

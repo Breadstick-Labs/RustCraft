@@ -682,6 +682,17 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                 }
             }
         }
+        if b.automation().is_some() {
+            let fourth = icon_tile(b, 3);
+            assert_eq!(icon_address(fourth).0, icon_address(icon_tile(b, 0)).0);
+            if let Some((other, face)) = seen.insert(fourth, (b, 3)) {
+                assert_eq!((other.launch_id(), face), (b.launch_id(), 3));
+                assert_eq!(
+                    crate::terrain::face_tile(other, 3),
+                    crate::terrain::face_tile(b, 3)
+                );
+            }
+        }
         if b.launch_id() == 235 {
             let fourth = icon_tile(b, 3);
             assert_eq!(fourth, GLAZE + usize::from(b.variant()));
