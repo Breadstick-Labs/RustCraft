@@ -30,6 +30,7 @@ impl Block {
             || self.wet_lattice()
             || self.wet_board_or_chain()
             || self.wet_coral()
+            || self.wet_aquatic()
             || self.wet_fixture()
             || self.wet_wall()
             || self.wet_root()

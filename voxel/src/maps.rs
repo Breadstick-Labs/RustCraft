@@ -263,7 +263,8 @@ impl MapSheet {
                     250 | 4188..=4199 | 4253..=4255 => GardenColor::Plant as u8,
                     4096 | 4100 | 4103 => 128 + 15, // Black
                     4097 => 191,                    // Sand
-                    4098 => GardenColor::Green as u8,
+                    4098 | 4281 => GardenColor::Green as u8,
+                    4279 | 4280 | 4282 | 4283 => Block::Water.launch_id() as u8,
                     4099 | 4173 => 208,               // Yellow
                     4101 | 4248 => 219,               // Gold
                     4102 => 225,                      // Raw iron
@@ -284,7 +285,7 @@ impl MapSheet {
                     4225 => 221,                      // Pink
                     4226 => 224,                      // Deepslate
                     4227 => WOOD_START + 13,          // Gray
-                    4228 => 230,                      // Glow lichen
+                    4228 | 4278 => 230,               // Glow lichen
                     4229 => 9,
                     4230 => 192,
                     4231 => 128 + 12,
@@ -612,6 +613,10 @@ fn chain_surveys_reveal_the_water_or_the_support_and_signs_share_their_wood_ink(
     };
     survey(Block::VerdantFroglight, 230);
     survey(Block::RedstoneBlock, 231);
+    survey(Block::GlowLichen, 230);
+    survey(Block::Kelp, Block::Water.launch_id() as u8);
+    survey(Block::Seagrass, Block::Water.launch_id() as u8);
+    survey(Block::SeaPickle, GardenColor::Green as u8);
     for axis in 0..3 {
         survey(Block::chain(axis, false), 1);
         survey(Block::chain(axis, true), Block::Water.launch_id() as u8);

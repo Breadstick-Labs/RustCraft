@@ -466,6 +466,36 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     if block.is_garden() {
         return garden::shape(block, neighbors, collision);
     }
+    if let Some(mask) = block.lichen_faces() {
+        for (bit, face) in Block::LICHEN_FACES.into_iter().enumerate() {
+            if mask & (1 << bit) != 0 {
+                shape.add(
+                    face.map(|v| if v > 0 { 15 } else { 0 }),
+                    face.map(|v| if v < 0 { 1 } else { 16 }),
+                );
+            }
+        }
+        return shape;
+    }
+    if let Some(count) = block.pickle_count() {
+        let margin = [6, 3, 2, 2][usize::from(count - 1)];
+        shape.add(
+            [margin, 0, margin],
+            [16 - margin, if count == 4 { 7 } else { 6 }, 16 - margin],
+        );
+        return shape;
+    }
+    if matches!(id, 4279 | 4280 | 4282 | 4283) {
+        let height = match block {
+            Block::Seagrass => 12,
+            Block::TallSeagrassUpper => 14,
+            _ if id == 4279 => 9,
+            _ => 16,
+        };
+        let margin = if id >= 4282 { 2 } else { 0 };
+        shape.add([margin, 0, margin], [16 - margin, height, 16 - margin]);
+        return shape;
+    }
     if let Some(coral) = block.coral()
         && let Some(anchor) = coral.support()
     {

@@ -508,7 +508,11 @@ impl Environment {
             self.uproot(w, t, p, b);
             return;
         }
-        if b.launch_id() == 203 {
+        if let Some(age @ 0..=24) = b.kelp_age() {
+            if bits % 100 < 14 {
+                self.grow_kelp(w, t, p, age);
+            }
+        } else if b.launch_id() == 203 {
             self.tick_bamboo(w, t, hour, p, occupants);
         } else if b.nylium() {
             let roof = get(w, above);

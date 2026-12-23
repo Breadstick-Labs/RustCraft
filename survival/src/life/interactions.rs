@@ -342,6 +342,36 @@ impl Life {
         // the actual destination after giving stations first use. A saved
         // crop block is also a seed and cannot bypass the initial age.
         let material = crate::placement::block(held)?;
+        let occupants = super::farming::FarmOccupants {
+            players: &self.growth_players,
+            entities: &self.entities,
+            user: Some(player.map_or(aim.feet, |p| p.feet)),
+        };
+        if material.is_aquatic_plant() {
+            if !aim.can_place {
+                return None;
+            }
+            let p = if material == Block::SeaPickle
+                && !player.is_some_and(|p| p.sneaking)
+                && matches!(at(world, target).pickle_count(), Some(1..=3))
+            {
+                target
+            } else {
+                position
+            };
+            let next =
+                crate::environment::aquatic_placement(world, self.time, target, p, material)?;
+            if next.is_solid()
+                && self.placement_blocked(
+                    occupants,
+                    p,
+                    &rustcraft_voxel::shape::at(next, [Block::Air; 4], true),
+                )
+            {
+                return None;
+            }
+            return self.change(world, p, next).then_some(p);
+        }
         if material.flower_count().is_some() && aim.can_place {
             for cell in [target, position] {
                 let old = at(world, cell);
@@ -381,11 +411,6 @@ impl Life {
                 .then_some(position);
         }
         use rustcraft_voxel::shape::WallGrowth;
-        let occupants = super::farming::FarmOccupants {
-            players: &self.growth_players,
-            entities: &self.entities,
-            user: Some(player.map_or(aim.feet, |p| p.feet)),
-        };
         if material == Block::Bamboo {
             return (aim.can_place
                 && held.valid()

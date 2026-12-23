@@ -2536,6 +2536,53 @@ with_boards! {{
     UnlitRedstoneWallTorchNorth = UnlitRedstoneTorch => [
         UnlitRedstoneWallTorchEast, UnlitRedstoneWallTorchSouth, UnlitRedstoneWallTorchWest
     ];
+    // Nonempty face masks 1..=63, first dry, then waterlogged.
+    GlowLichen = 4278 => [];
+    GlowLichen2 = GlowLichen => [
+        GlowLichen3, GlowLichen4, GlowLichen5, GlowLichen6, GlowLichen7,
+        GlowLichen8, GlowLichen9, GlowLichen10, GlowLichen11, GlowLichen12,
+        GlowLichen13, GlowLichen14, GlowLichen15, GlowLichen16, GlowLichen17,
+        GlowLichen18, GlowLichen19, GlowLichen20, GlowLichen21, GlowLichen22,
+        GlowLichen23, GlowLichen24, GlowLichen25, GlowLichen26, GlowLichen27,
+        GlowLichen28, GlowLichen29, GlowLichen30, GlowLichen31, GlowLichen32,
+        GlowLichen33, GlowLichen34, GlowLichen35, GlowLichen36, GlowLichen37,
+        GlowLichen38, GlowLichen39, GlowLichen40, GlowLichen41, GlowLichen42,
+        GlowLichen43, GlowLichen44, GlowLichen45, GlowLichen46, GlowLichen47,
+        GlowLichen48, GlowLichen49, GlowLichen50, GlowLichen51, GlowLichen52,
+        GlowLichen53, GlowLichen54, GlowLichen55, GlowLichen56, GlowLichen57,
+        GlowLichen58, GlowLichen59, GlowLichen60, GlowLichen61, GlowLichen62,
+        GlowLichen63
+    ],
+    WetGlowLichen = GlowLichen => [
+        WetGlowLichen2, WetGlowLichen3, WetGlowLichen4, WetGlowLichen5, WetGlowLichen6,
+        WetGlowLichen7, WetGlowLichen8, WetGlowLichen9, WetGlowLichen10, WetGlowLichen11,
+        WetGlowLichen12, WetGlowLichen13, WetGlowLichen14, WetGlowLichen15, WetGlowLichen16,
+        WetGlowLichen17, WetGlowLichen18, WetGlowLichen19, WetGlowLichen20, WetGlowLichen21,
+        WetGlowLichen22, WetGlowLichen23, WetGlowLichen24, WetGlowLichen25, WetGlowLichen26,
+        WetGlowLichen27, WetGlowLichen28, WetGlowLichen29, WetGlowLichen30, WetGlowLichen31,
+        WetGlowLichen32, WetGlowLichen33, WetGlowLichen34, WetGlowLichen35, WetGlowLichen36,
+        WetGlowLichen37, WetGlowLichen38, WetGlowLichen39, WetGlowLichen40, WetGlowLichen41,
+        WetGlowLichen42, WetGlowLichen43, WetGlowLichen44, WetGlowLichen45, WetGlowLichen46,
+        WetGlowLichen47, WetGlowLichen48, WetGlowLichen49, WetGlowLichen50, WetGlowLichen51,
+        WetGlowLichen52, WetGlowLichen53, WetGlowLichen54, WetGlowLichen55, WetGlowLichen56,
+        WetGlowLichen57, WetGlowLichen58, WetGlowLichen59, WetGlowLichen60, WetGlowLichen61,
+        WetGlowLichen62, WetGlowLichen63
+    ];
+    Kelp = 4279 => [];
+    Kelp1 = Kelp => [
+        Kelp2, Kelp3, Kelp4, Kelp5, Kelp6,
+        Kelp7, Kelp8, Kelp9, Kelp10, Kelp11,
+        Kelp12, Kelp13, Kelp14, Kelp15, Kelp16,
+        Kelp17, Kelp18, Kelp19, Kelp20, Kelp21,
+        Kelp22, Kelp23, Kelp24, Kelp25
+    ];
+    KelpPlant = 4280 => [],
+    SeaPickle = 4281 => [];
+    SeaPickle2 = SeaPickle => [SeaPickle3, SeaPickle4],
+    WetSeaPickle = SeaPickle => [WetSeaPickle2, WetSeaPickle3, WetSeaPickle4];
+    Seagrass = 4282 => [],
+    TallSeagrass = 4283 => [];
+    TallSeagrassUpper = TallSeagrass => [];
 }
 
 mod activator;
@@ -2543,6 +2590,7 @@ mod amethyst;
 mod banner;
 pub use banner::Banner;
 mod apiary;
+mod aquatic;
 mod bamboo;
 mod campfire;
 mod candle;
@@ -2899,7 +2947,7 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
-        if matches!(id, 4178 | 4229 | 4233 | 4273 | 4274) {
+        if matches!(id, 4178 | 4229 | 4233 | 4273 | 4274 | 4280 | 4283) {
             return None;
         }
         if matches!(id, 236 | 237) {
@@ -3189,6 +3237,7 @@ impl Block {
     pub const fn ticks_as_plant(self) -> bool {
         self.launch_id() == 203
             || self.natural_leaves()
+            || matches!(self.kelp_age(), Some(0..=24))
             || matches!(self.cave_age(), Some(0..=24))
             || self.nylium()
             || matches!(self.vine_age(), Some(0..=24))
@@ -3226,6 +3275,7 @@ impl Block {
             && !self.is_meadow()
             && !matches!(self.launch_id(), 4253 | 4255)
             && !self.is_banner()
+            && !matches!(self.launch_id(), 4278..=4280 | 4282 | 4283)
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 75 | 76 | 158 | 178 | 179 | 180 | 206
@@ -3303,6 +3353,8 @@ impl Block {
             Self::CryingObsidian => 10,
             b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,
             Self::MagmaBlock => 3,
+            b if b.launch_id() == 4278 => 7,
+            b if b.launch_id() == 4281 && b.wet_aquatic() => 3 + 3 * b.pickle_count().unwrap(),
             Self::SoulFire => 10,
             b if b.campfire_lit() => {
                 if b.launch_id() == 4246 {

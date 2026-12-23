@@ -71,6 +71,9 @@ impl HarvestRoll {
         if matches!(material.hanging_propagule(), Some(0..=3)) {
             return None;
         }
+        if material.is_aquatic_plant() {
+            return base;
+        }
         let silk = spells.level(33) > 0;
         // The mining rate already requires a pick for dead growth and cubes.
         if material.coral().is_some() {

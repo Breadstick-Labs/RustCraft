@@ -163,6 +163,22 @@ fn drops(l: &Life) -> Vec<u16> {
 }
 
 #[test]
+fn campfire_dries_kelp_and_rejects_non_food_smelting_inputs() {
+    let (mut w, mut l, mut a) = setup(Block::SoulCampfire);
+    assert_eq!(
+        interact(&mut w, &mut l, &mut a, 4281),
+        Some(Stack::one(4281))
+    );
+    assert_eq!(interact(&mut w, &mut l, &mut a, 4279), None);
+    for _ in 0..599 {
+        l.tick_campfires(&w);
+    }
+    assert!(drops(&l).is_empty());
+    l.tick_campfires(&w);
+    assert_eq!(drops(&l), vec![656]);
+}
+
+#[test]
 fn campfire_bakes_one_potato_and_rejects_its_poisonous_variant() {
     use crate::orchard::{BAKED_POTATO, POISONOUS_POTATO, POTATO};
     let (mut w, mut l, mut a) = setup(Block::Campfire);

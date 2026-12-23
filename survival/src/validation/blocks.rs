@@ -26,7 +26,10 @@ fn tool(id: u16) -> u16 {
         | 4189
         | 4195
         | 4197
-        | 4198 => 359,
+        | 4198
+        | 4278
+        | 4282
+        | 4283 => 359,
         19 | 186..=189 | 4098 | 4099 | 4232 => 293,
         2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 | 182..=185 => 277,
         5
@@ -527,6 +530,15 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                             let n = b.litter_count().unwrap();
                             n..=n
                         }
+                        4278 => {
+                            let count = b.lichen_faces().unwrap().count_ones() as u8;
+                            count..=count
+                        }
+                        4281 => {
+                            let count = b.pickle_count().unwrap();
+                            count..=count
+                        }
+                        4283 => 2..=2,
                         4200..=4216 => {
                             let (count, _) = b.candle().unwrap();
                             count..=count

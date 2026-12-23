@@ -169,6 +169,9 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             assert_eq!(world.get(0, 110, 0), block, "Blocked {name}");
             assert_eq!(actor.pack.items.belt[0], Some(one), "Lost {name}");
         }
+        if expected.requires_water() {
+            world.set(0, 110, 0, Block::Water);
+        }
         actor.mode = Mode::Creative;
         for cmd in [
             Command::Inventory,
@@ -196,7 +199,12 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         let picked = actor.pack.items.belt[0].unwrap_or_else(|| panic!("Pick {name}"));
         assert_eq!((picked.id, picked.meta), (stack.id, stack.meta), "{name}");
         life.act(&mut world, &mut actor, target, true, Some(Command::Attack));
-        assert_eq!(world.get(0, 110, 0), Block::Air, "Break {name}");
+        let empty = if expected.requires_water() {
+            Block::Water
+        } else {
+            Block::Air
+        };
+        assert_eq!(world.get(0, 110, 0), empty, "Break {name}");
         actor.mode = Mode::Survival;
         actor.pack.items.belt[0] = Some(one);
         let out = life.act(&mut world, &mut actor, place, false, Some(Command::Use));

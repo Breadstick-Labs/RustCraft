@@ -57,6 +57,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 12
             + 320
             + 75
+            + 164
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -124,7 +125,18 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                 assert_eq!(shown, b);
             } else {
                 assert!(shown.state_id() < Block::PackedMud.state_id(), "{shown:?}");
-                assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
+                if b.is_aquatic_plant() {
+                    let proxy = if b.is_waterlogged() {
+                        Block::Water
+                    } else if b.lichen_faces().is_some() {
+                        Block::Vines
+                    } else {
+                        Block::BrownMushroom
+                    };
+                    assert_eq!(shown, proxy, "{b:?}");
+                } else {
+                    assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
+                }
                 assert_eq!(shown.is_wall(), b.is_wall());
                 if b.cake_candle().is_some() {
                     assert_eq!(shown, Block::Cake);

@@ -1533,3 +1533,7 @@ slot,id,meta,key,variant_name
 1506,4275,0,iron_trapdoor,
 1507,4276,0,redstone_block,
 1508,4277,0,redstone_lamp,
+1509,4278,0,glow_lichen,
+1510,4279,0,kelp,
+1511,4281,0,sea_pickle,
+1512,4282,0,seagrass,

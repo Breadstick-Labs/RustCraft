@@ -374,3 +374,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4275,Iron Trapdoor,iron_trapdoor,iron_trapdoor,64,0,0
 4276,Block of Redstone,redstone_block,redstone_block,64,0,0
 4277,Redstone Lamp,redstone_lamp,redstone_lamp,64,0,0
+4278,Glow Lichen,glow_lichen,glow_lichen,64,0,0
+4279,Kelp,kelp,kelp,64,0,0
+4281,Sea Pickle,sea_pickle,sea_pickle,64,0,0
+4282,Seagrass,seagrass,seagrass,64,0,0

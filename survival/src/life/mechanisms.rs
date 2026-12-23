@@ -516,6 +516,7 @@ impl Life {
                         user: None,
                     };
                     if !self.environment.feed_water(w, self.time, at, None)
+                        && !self.environment.seed_seagrass(w, self.time, at)
                         && !self.environment.feed_near(w, self.time, at, occupants)
                         && !self
                             .environment

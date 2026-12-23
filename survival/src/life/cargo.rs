@@ -698,6 +698,7 @@ mod acceptance {
             .chain(4096..=4177)
             .chain(4179..=4228)
             .chain(4230..=4232)
+            .chain([4278, 4279, 4281, 4282])
         {
             let mut life = Life::default();
             let cart = life

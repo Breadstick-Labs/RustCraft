@@ -43,7 +43,7 @@ pub fn replaceable(b: Block) -> bool {
     matches!(
         b.launch_id(),
         0 | 8..=11 | 31 | 32 | 51 | 78 | 106 | 4189 | 4193 | 4195 | 4197 | 4198 | 4229 | 4233
-    )
+    ) || matches!(b.launch_id(), 4282 | 4283)
 }
 #[derive(Clone, Copy)]
 pub(crate) struct SlabEdit {
@@ -151,7 +151,7 @@ pub struct Target {
     pub destination: Cell,
     extra: Option<Cell>,
     boat_top: Option<f32>,
-    candle: Option<Block>,
+    cluster: Option<Block>,
     pub(crate) edit: Option<Edit>,
 }
 impl Target {
@@ -188,8 +188,8 @@ impl Target {
                 PressureBody::Player.intersects_shape(player.feet, p, s)
             });
         }
-        if let Some(wax) = self.candle {
-            return !PressureBody::Player.intersects(player.feet, self.destination, wax);
+        if let Some(cluster) = self.cluster {
+            return !PressureBody::Player.intersects(player.feet, self.destination, cluster);
         }
         if self.boat_top.is_some_and(|top| player.feet[1] >= top) {
             return true;
@@ -230,6 +230,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         || building.is_some_and(|b| {
             b.launch_id() == material.launch_id() && matches!(material.flower_count(), Some(1..=3))
         })
+        || !player.sneaking
+            && building == Some(Block::SeaPickle)
+            && matches!(material.pickle_count(), Some(1..=3))
         || !player.sneaking && building.and_then(|b| add_candle(material, b)).is_some()
         || building == Some(Block::LeafLitter) && matches!(material.litter_count(), Some(1..=3))
     {
@@ -266,13 +269,20 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         _ => None,
     };
     // Project the new cluster for both the builder and nearby visitors.
-    // A player can share the cell without intersecting the wax.
-    let candle = building.filter(|b| b.candle().is_some()).map(|item| {
-        let [x, y, z] = destination;
-        add_candle(w.get(x, y, z), item).unwrap_or(item)
-    });
+    // A player can share the cell without intersecting the cluster.
+    let cluster = building
+        .filter(|b| b.candle().is_some() || *b == Block::SeaPickle)
+        .map(|item| {
+            let [x, y, z] = destination;
+            let old = w.get(x, y, z);
+            if item == Block::SeaPickle {
+                Block::sea_pickle(old.pickle_count().unwrap_or(0) + 1, old.is_waterlogged())
+            } else {
+                add_candle(old, item).unwrap_or(item)
+            }
+        });
     Some(Target {
-        candle,
+        cluster,
         edit,
         hit: (cell, adjacent),
         destination,
@@ -297,7 +307,7 @@ pub const fn is_block_id(id: u16) -> bool {
         | 214..=229
         | 235..=246
         | 249..=254 => true,
-        4178 | 4229 | 4233 | 4253..=4255 | 4273 | 4274 => false,
+        4178 | 4229 | 4233 | 4253..=4255 | 4273 | 4274 | 4280 | 4283 => false,
         FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
         _ => false,
     }
@@ -510,6 +520,8 @@ pub fn pick(block: Block) -> Option<Stack> {
         92 => 354,
         118 => 380,
         4178 => 652,
+        4280 => 4279,
+        4283 => 4282,
         117 => 379,
         83 => 338,
         59 => 295,

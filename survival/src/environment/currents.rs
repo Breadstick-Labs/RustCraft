@@ -48,7 +48,7 @@ impl Environment {
             for d in ADJ {
                 let q = add(p, d);
                 let block = get(w, q);
-                let replacement = if block.is_water() {
+                let replacement = if block.is_water() || block.requires_water() {
                     Block::Air
                 } else if block.is_waterlogged() {
                     block.with_waterlogged(false)
@@ -58,6 +58,9 @@ impl Environment {
                 // Editing on discovery also marks a cell visited for every
                 // other path. Retain the pose of drained fittings.
                 if self.set(w, t, q, replacement) {
+                    if block.requires_water() {
+                        self.harvest(w.seed(), t, q, block);
+                    }
                     if count == 0 {
                         self.set(w, t, origin, Block::WetSponge);
                     }

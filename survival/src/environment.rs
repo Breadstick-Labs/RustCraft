@@ -72,12 +72,15 @@ fn flammable(b: Block) -> bool {
                     | 4099
                     | 4173
                     | 4253
+                    | 4278
         ) || b.is_meadow()
             || b.stalk().is_some()
             || b.garden().is_some_and(|m| m.burns)
             || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
 }
 
+mod aquatic;
+pub(crate) use aquatic::aquatic_placement;
 mod currents;
 mod dripleaf;
 mod fluids;
@@ -491,6 +494,9 @@ impl Environment {
                 self.water_drips.cancel(p);
                 self.lava_drips.cancel(p);
             }
+            if old.is_aquatic_plant() || b.is_aquatic_plant() {
+                self.edit_aquatic(w, t, p, old, b);
+            }
             if old.coral().is_some() {
                 self.drying.cancel(p);
             }
@@ -660,6 +666,9 @@ impl Environment {
         items: crate::ItemSet,
     ) -> bool {
         let b = get(w, p);
+        if b.is_aquatic_plant() {
+            return items == crate::ItemSet::Current && self.feed_aquatic(w, t, p, b);
+        }
         if b == Block::Grass {
             return self.feed_grass(w, t, p);
         }
@@ -1028,6 +1037,12 @@ impl Environment {
         if let Some((down, profile)) = block.spike_profile() {
             self.update_spike(w, t, p, block, down, profile);
             return;
+        }
+        if block.is_aquatic_plant() {
+            self.check_aquatic(w, t, p, block);
+            if get(w, p) != block {
+                return;
+            }
         }
         if let Some(coral) = block.coral() {
             if let Some(offset) = coral.support()

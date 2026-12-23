@@ -95,7 +95,9 @@ impl Life {
             325 if old == Block::PowderSnow => (Block::Air, 652),
             652 if matches!(old, Block::Air | Block::SnowLayer) => (Block::PowderSnow, 325),
             652 if old.is_water() => return Some(325),
-            325 if old.is_waterlogged() => (old.with_waterlogged(false), 326),
+            325 if old.is_waterlogged() && !old.requires_water() => {
+                (old.with_waterlogged(false), 326)
+            }
             325 if old.is_water_source() => (Block::Air, 326),
             325 if old == Block::Lava => (Block::Air, 327),
             326 if old == Block::Air
@@ -253,8 +255,11 @@ impl Life {
             return true;
         }
         if kind == crate::EquipmentKind::Shears
-            && (matches!(soil.vine_age(), Some(0..=24))
-                && self.change(w, h, Block::vine_segment(soil.nether_vine(), Some(25)))
+            && (a.item_set == crate::ItemSet::Current
+                && matches!(soil.kelp_age(), Some(0..=24))
+                && self.change(w, h, Block::kelp(25))
+                || matches!(soil.vine_age(), Some(0..=24))
+                    && self.change(w, h, Block::vine_segment(soil.nether_vine(), Some(25)))
                 || garden
                     && matches!(soil.cave_age(), Some(0..=24))
                     && self.change(w, h, Block::cave_vine(Some(25), false)))
@@ -263,7 +268,7 @@ impl Life {
                 crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time)
             }
             a.journal.use_item(id);
-            if soil.cave_age().is_some() {
+            if soil.cave_age().is_some() || soil.kelp_age().is_some() {
                 out.field_action = Some(FieldAction::ClipVine);
             }
             out.changed = Some(h);
@@ -379,7 +384,11 @@ impl Life {
                 .feed_near_for(w, self.time, h, occupants, a.item_set)
                 || self.environment.grow_tree(w, self.time, h, soil, occupants)
                 || (a.item_set.supports_corals()
-                    && self.environment.feed_water(w, self.time, p, Some(h))))
+                    && self.environment.feed_water(w, self.time, p, Some(h)))
+                || (a.item_set == crate::ItemSet::Current
+                    && p == above
+                    && !soil.is_aquatic_plant()
+                    && self.environment.seed_seagrass(w, self.time, p)))
         {
             consume(&mut a.pack.items.belt[aim.slot]);
             a.journal.use_item(id);

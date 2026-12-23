@@ -1040,3 +1040,5 @@ POWER001,shaped,2,2,4275:0:1,Iron Trapdoor,265:0:1 | 265:0:1 / 265:0:1 | 265:0:1
 POWER002,shaped,3,3,4276:0:1,Block of Redstone,331:0:1 | 331:0:1 | 331:0:1 / 331:0:1 | 331:0:1 | 331:0:1 / 331:0:1 | 331:0:1 | 331:0:1,Redstone Dust | Redstone Dust | Redstone Dust / Redstone Dust | Redstone Dust | Redstone Dust / Redstone Dust | Redstone Dust | Redstone Dust
 POWER003,shapeless,,,331:0:9,Redstone Dust,4276:0:1,Block of Redstone
 POWER004,shaped,3,3,4277:0:1,Redstone Lamp,- | 331:0:1 | - / 331:0:1 | 89:0:1 | 331:0:1 / - | 331:0:1 | -,_ | Redstone Dust | _ / Redstone Dust | Glowstone | Redstone Dust / _ | Redstone Dust | _
+SEABED001,furnace,,,656:0:1,Dried Kelp,4279:0:1,Kelp
+SEABED002,furnace,,,351:10:1,Lime Dye,4281:0:1,Sea Pickle
