@@ -14,14 +14,14 @@ fn site_seed(seed: u64, [x, y, z]: Cell) -> u64 {
     mix(seed ^ mix(x as u64) ^ mix(y as u64).rotate_left(17) ^ mix(z as u64).rotate_left(33))
 }
 
-fn add_city_sculk(seed: u64, p: Cell, slots: &mut Chest) {
+fn add_city_sculk(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slots: &mut Chest) {
     use rustcraft_voxel::{
-        ChunkPos, Generator,
+        ChunkPos,
         structures::{Kind, sites_in},
     };
     // Only the two side chamber templates use the city loot table. The
     // center chest at +8 has fixed contents and shares the same source tag.
-    let sites = sites_in(Generator::CopperVeins, seed, ChunkPos::at(p[0], p[2]));
+    let sites = sites_in(generator, seed, ChunkPos::at(p[0], p[2]));
     if !sites
         .iter()
         .any(|s| s.kind == Kind::AncientCity && matches!(p[1] - s.origin[1], 1 | 2))
@@ -237,7 +237,7 @@ impl Life {
             if generator.has_furnished_overworld()
                 && source == Some(ChestSource::Landmark(Kind::AncientCity))
             {
-                add_city_sculk(seed, p, &mut slots);
+                add_city_sculk(generator, seed, p, &mut slots);
             }
             // Bastions expose one generic chest source. Roll crying obsidian
             // independently so an anchor is craftable without rerolling loot.

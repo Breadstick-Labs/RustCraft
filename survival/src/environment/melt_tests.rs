@@ -162,7 +162,11 @@ fn barriers_stay_clear_of_snow_in_weather_and_manual_placement() {
 
 #[test]
 fn sunlight_never_melts_current_ice_and_bright_sites_do_not_refreeze() {
-    for generator in [Generator::CURRENT, Generator::WILDERNESS] {
+    for generator in [
+        Generator::CopperVeins,
+        Generator::CopperVeinsWilderness,
+        Generator::Trials,
+    ] {
         let mut w = scene(generator, Ice);
         let mut env = Environment::default();
         env.surface_weather(&mut w, 30_000, 6000, SITE, Biome::FrozenRiver);

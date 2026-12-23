@@ -933,80 +933,83 @@ fn ancient_city_sculk_is_first_touch_only_and_survives_an_unopened_blast() {
         };
         assert_eq!(life.chest(p), Some(slots), "version {version}");
     }
-    for hopper in [false, true] {
-        let mut w = World::with_generator(SEED, Generator::CopperVeins);
-        let mut life = Life::default();
-        assert_eq!(w.chest_source(p), Some(source));
-        if hopper {
-            let below = [p[0], p[1] - 1, p[2]];
-            assert!(life.change(&mut w, below, Block::Hopper));
-            life.machines.edit(&mut w, below, [1., 0., 0.], [0, -1, 0]);
-            assert!(life.chest(p).is_none());
-            life.tick_hoppers(&mut w, &[center(p)]);
-            assert_eq!(life.hopper(below).unwrap()[0], Some(Stack::one(4331)));
+    for g in [Generator::CopperVeins, Generator::Trials] {
+        for hopper in [false, true] {
+            let mut w = World::with_generator(SEED, g);
+            let mut life = Life::default();
+            assert_eq!(w.chest_source(p), Some(source));
+            if hopper {
+                let below = [p[0], p[1] - 1, p[2]];
+                assert!(life.change(&mut w, below, Block::Hopper));
+                life.machines.edit(&mut w, below, [1., 0., 0.], [0, -1, 0]);
+                assert!(life.chest(p).is_none());
+                life.tick_hoppers(&mut w, &[center(p)]);
+                assert_eq!(life.hopper(below).unwrap()[0], Some(Stack::one(4331)));
+                reload(&mut life, &mut w);
+            }
+            assert!(life.open_storage(&mut w, p));
+            assert_eq!(
+                life.chest(p),
+                Some(if hopper { &original } else { &expected })
+            );
+            life.environment.chests.get_mut(&p).unwrap().fill(None);
             reload(&mut life, &mut w);
+            assert!(life.open_storage(&mut w, p));
+            assert_eq!(life.chest(p), Some(&[None; 27]));
+            let chest = at(&mut w, p);
+            assert!(life.change(&mut w, p, Block::Air));
+            assert!(life.change(&mut w, p, chest));
+            assert_eq!(w.chest_source(p), None);
+            assert!(life.open_storage(&mut w, p));
+            assert_eq!(life.chest(p), Some(&[None; 27]));
         }
-        assert!(life.open_storage(&mut w, p));
-        assert_eq!(
-            life.chest(p),
-            Some(if hopper { &original } else { &expected })
-        );
-        life.environment.chests.get_mut(&p).unwrap().fill(None);
-        reload(&mut life, &mut w);
-        assert!(life.open_storage(&mut w, p));
-        assert_eq!(life.chest(p), Some(&[None; 27]));
-        let chest = at(&mut w, p);
-        assert!(life.change(&mut w, p, Block::Air));
-        assert!(life.change(&mut w, p, chest));
+        let mut w = World::with_generator(SEED, g);
+        let mut life = Life::default();
+        let blast = life.machines.detonate(&mut w, p, 5, life.time);
+        assert_eq!(blast.site_chests.get(&p), Some(&source));
         assert_eq!(w.chest_source(p), None);
-        assert!(life.open_storage(&mut w, p));
-        assert_eq!(life.chest(p), Some(&[None; 27]));
+        assert!(life.chest(p).is_none());
+        life.apply_blast(&mut w, blast);
+        assert_eq!(drops(&life, 4331), vec![Stack::one(4331)]);
+        assert!(life.chest(p).is_none());
     }
-    let mut w = World::with_generator(SEED, Generator::CopperVeins);
-    let mut life = Life::default();
-    let blast = life.machines.detonate(&mut w, p, 5, life.time);
-    assert_eq!(blast.site_chests.get(&p), Some(&source));
-    assert_eq!(w.chest_source(p), None);
-    assert!(life.chest(p).is_none());
-    life.apply_blast(&mut w, blast);
-    assert_eq!(drops(&life, 4331), vec![Stack::one(4331)]);
-    assert!(life.chest(p).is_none());
 }
 
 #[test]
 fn ancient_city_sculk_uses_shared_chamber_rolls_and_excludes_the_center() {
     use rustcraft_voxel::structures::Kind;
     let seed = 3_905_553;
-    let g = Generator::CopperVeins;
-    let mut w = World::with_generator(seed, g);
-    let mut life = Life::default();
-    let source = ChestSource::Landmark(Kind::AncientCity);
-    for (p, additions) in [
-        ([554, -26, -125], &[(4330, 7), (4330, 8)][..]),
-        ([-7494, -26, 3683], &[(4332, 1), (4331, 1)]),
-        ([-7542, -26, 4371], &[(4332, 3)]),
-        ([580, -25, -125], &[]),
-        // The same pool applied at the center would yield catalyst and sculk.
-        ([-7208, -19, -4536], &[]),
-    ] {
-        assert_eq!(w.chest_source(p), Some(source), "{p:?}");
-        let mut expected = initial_contents(seed, p, source);
-        for &(id, count) in additions {
-            *expected.iter_mut().find(|s| s.is_none()).unwrap() = Some(Stack {
-                count,
-                ..Stack::one(id)
-            });
+    for g in [Generator::CopperVeins, Generator::Trials] {
+        let mut w = World::with_generator(seed, g);
+        let mut life = Life::default();
+        let source = ChestSource::Landmark(Kind::AncientCity);
+        for (p, additions) in [
+            ([554, -26, -125], &[(4330, 7), (4330, 8)][..]),
+            ([-7494, -26, 3683], &[(4332, 1), (4331, 1)]),
+            ([-7542, -26, 4371], &[(4332, 3)]),
+            ([580, -25, -125], &[]),
+            // The same pool applied at the center would yield catalyst and sculk.
+            ([-7208, -19, -4536], &[]),
+        ] {
+            assert_eq!(w.chest_source(p), Some(source), "{p:?}");
+            let mut expected = initial_contents(seed, p, source);
+            for &(id, count) in additions {
+                *expected.iter_mut().find(|s| s.is_none()).unwrap() = Some(Stack {
+                    count,
+                    ..Stack::one(id)
+                });
+            }
+            life.prepare_chest(seed, g, p, Some(source));
+            assert_eq!(life.chest(p), Some(&expected), "{p:?}");
         }
+        let p = [582, -26, -147];
+        let other = ChestSource::Landmark(Kind::TrialChambers);
+        life.prepare_chest(seed, g, p, Some(other));
+        assert_eq!(life.chest(p), Some(&initial_contents(seed, p, other)));
+        life.environment.chests.get_mut(&p).unwrap()[0] = Some(DIAMONDS);
+        let saved = *life.chest(p).unwrap();
+        reload(&mut life, &mut w);
         life.prepare_chest(seed, g, p, Some(source));
-        assert_eq!(life.chest(p), Some(&expected), "{p:?}");
+        assert_eq!(life.chest(p), Some(&saved));
     }
-    let p = [582, -26, -147];
-    let other = ChestSource::Landmark(Kind::TrialChambers);
-    life.prepare_chest(seed, g, p, Some(other));
-    assert_eq!(life.chest(p), Some(&initial_contents(seed, p, other)));
-    life.environment.chests.get_mut(&p).unwrap()[0] = Some(DIAMONDS);
-    let saved = *life.chest(p).unwrap();
-    reload(&mut life, &mut w);
-    life.prepare_chest(seed, g, p, Some(source));
-    assert_eq!(life.chest(p), Some(&saved));
 }

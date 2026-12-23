@@ -981,10 +981,9 @@ impl Environment {
         if cover != Block::Air || base.launch_id() == 118 {
             return;
         }
-        // Earlier saves retain their midday thaw and weather rules.
-        // In new worlds only block light melts ice, on random ticks.
-        use rustcraft_voxel::Generator;
-        let legacy = !matches!(w.generator(), Generator::CURRENT | Generator::WILDERNESS);
+        // Keep the original midday thaw only on pre-CopperVeins terrain.
+        // Changing the default generator must not change an existing world's weather.
+        let legacy = !w.generator().has_copper_veins();
         let (target, replacement) =
             if cold && (17_000..=20_000).contains(&hour) && base == Block::Water {
                 (p, Block::Ice)
