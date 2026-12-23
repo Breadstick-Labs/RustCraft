@@ -258,4 +258,15 @@ Developers can run `./scripts/check-server-container.sh` from a source checkout 
 
 The desktop QUIC listener shares one UDP receive queue across players. To absorb bursts of input, RustCraft requests 8 KiB per configured player, up to 8 MiB at 1,024 players. It keeps larger defaults. If the operating system limits the request, hosting still works. When tuning succeeds, the server logs the requested and effective sizes in bytes. These can differ because of operating system limits and accounting.
 
+On a busy Linux host, check the listener during a burst of joins or movement. Run these commands in the server's network namespace, substituting the configured game port if needed.
+
+```sh
+ss -ulnm 'sport = :45210'
+sysctl net.core.rmem_max
+```
+
+In [the socket memory counters](https://man7.org/linux/man-pages/man8/ss.8.html), `rb` is the receive buffer size and `d` counts drops. Compare `d` on the same socket before and after the burst. [Linux doubles the accepted buffer request](https://man7.org/linux/man-pages/man7/socket.7.html) for accounting. For example, a 512-player listener requests 4,194,304 bytes. A host ceiling of 212,992 can leave it with just 425,984 reported bytes.
+
+If drops increase and the request was capped, an administrator can test a higher `net.core.rmem_max` on the host. Record the existing value, allow at least the requested size if the memory budget permits, then reopen the listener and repeat the same load. Check both drops and reply times. Restore the previous ceiling after the trial. This is a host-wide setting. RustCraft only changes its own socket.
+
 For repeatable TNT, redstone, farm and full-capacity multiplayer tests, see the [simulation stress guide](v1/simulation-stress.md). The suite uses temporary worlds and includes a dedicated server restart during a TNT chain reaction.

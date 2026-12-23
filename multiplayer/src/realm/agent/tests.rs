@@ -161,7 +161,14 @@ fn one_press_then_release_even_if_the_controller_disappears() -> Result<()> {
     let action: Action =
         serde_json::from_value(json!({"forward":1,"jump":true,"turn":45,"slot":4,"ticks":120}))?;
     assert!(realm.agent_input(&id, &action, 0)?);
-    let pending = &mut realm.online.get_mut(&id).unwrap().pending;
+    let pending = &mut realm
+        .online
+        .get_mut(&id)
+        .unwrap()
+        .inbox
+        .get_mut()
+        .unwrap()
+        .pending;
     let press = pending.sample();
     assert!(press.jump);
     assert_eq!(press.movement, [0, 1]);

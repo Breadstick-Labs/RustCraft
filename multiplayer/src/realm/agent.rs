@@ -203,8 +203,9 @@ impl Realm {
                     placement::target(&mut layer.world, &player, held).map(|t| Edit::Mine(t.hit.0));
             }
         }
-        p.pending.pulse(input);
-        p.input_at = self.tick;
+        let inbox = p.inbox.get_mut().expect("player inbox");
+        inbox.pending.pulse(input);
+        inbox.input_at = self.tick;
         Ok(true)
     }
 

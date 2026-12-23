@@ -149,7 +149,12 @@ impl Embedded {
         mut player: Player,
         actor: &Explorer,
     ) -> Option<[f32; 3]> {
-        let input = self.local.simulation.online[&OWNER].pending.preview();
+        let input = self.local.simulation.online[&OWNER]
+            .inbox
+            .lock()
+            .expect("player inbox")
+            .pending
+            .preview();
         input.step_player(world, &mut player, actor)?;
         Some(player.feet)
     }

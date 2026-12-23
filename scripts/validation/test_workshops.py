@@ -128,10 +128,10 @@ class Workshops(unittest.TestCase):
 
     def test_first_open_and_removal_keep_the_original_loot_once(self):
         cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
-        for source, count in [("Dungeon", 4), ("Mine", 4), ("Stronghold", 4)]:
+        for source, count in [("Dungeon", 4), ("Mine", 5), ("Stronghold", 4)]:
             for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands", "MasonVillages",
                         "Woodlands", "Quarry", "Bamboo"]:
-                cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
+                cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=4)
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
                 for half in ["site", "placed"]:
                     cases["site_pair"][f"{source}/{side}/{half}"] = dict(slots=54, remaining=27, offset=start)
@@ -148,9 +148,11 @@ class Workshops(unittest.TestCase):
             ("site_source", "Launch/Dungeon", "stacks", 3),
             ("site_source", "Quarry/Stronghold", "preserved", False),
             ("site_source", "Bamboo/Mine", "preserved", False),
+            ("site_source", "Bamboo/Mine", "stacks", 5),
             ("site_pair", "Mine/south/site", "offset", 27),
             ("site_removal", "Dungeon/world/sealed", "spilled", 0),
-            ("site_removal", "Mine/mine/partial", "drops", 5),
+            ("site_removal", "Mine/world/sealed", "spilled", 4),
+            ("site_removal", "Mine/mine/partial", "drops", 4),
             ("site_removal", "Stronghold/mine/replacement", "replacement", 1),
             ("site_overlap", "south", "slots", 27),
         ]:

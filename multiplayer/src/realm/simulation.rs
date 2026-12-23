@@ -91,10 +91,10 @@ impl<S> Simulation<S> {
         tick.changes.dedup();
         tick.players = self
             .online
-            .iter()
+            .iter_mut()
             .map(|(&id, p)| PlayerView {
                 id,
-                sequence: p.pending.applied,
+                sequence: p.inbox.get_mut().expect("player inbox").pending.applied,
                 dimension: self.explorers[&id].journey.dimension,
                 player: p.player,
             })
@@ -131,9 +131,10 @@ impl<S> Simulation<S> {
                 continue;
             };
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
-                p.input = p.pending.sample();
+                let inbox = p.inbox.get_mut().expect("player inbox");
+                p.input = inbox.pending.sample();
                 // Expire held controls, but keep simulating gravity between requests.
-                if self.tick.saturating_sub(p.input_at) > 5 {
+                if self.tick.saturating_sub(inbox.input_at) > 5 {
                     p.input = p.input.released();
                     if self.explorers[&id].interaction.eating() {
                         p.input.command = Some(Command::EndMeal);
@@ -153,7 +154,7 @@ impl<S> Simulation<S> {
                     if p.input.descend && actor.station == Station::Closed {
                         p.input.command = Some(Command::Dismount);
                     }
-                    let live = self.tick.saturating_sub(p.input_at) <= 5
+                    let live = self.tick.saturating_sub(inbox.input_at) <= 5
                         && !matches!(
                             p.input.command,
                             Some(Command::Dismount | Command::Inventory | Command::CancelWeapon)
@@ -182,7 +183,8 @@ impl<S> Simulation<S> {
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 p.player.apply_push(&layer.world);
                 let actor = self.explorers.entry(id).or_default();
-                let wake = std::mem::take(&mut p.wake_requested);
+                let inbox = p.inbox.get_mut().expect("player inbox");
+                let wake = std::mem::take(&mut inbox.wake_requested);
                 let moving = matches!(actor.station, Station::Closed)
                     && (p.input.movement != [0, 0]
                         || (p.input.jump || wake) && actor.interaction.resting());
@@ -242,7 +244,7 @@ impl<S> Simulation<S> {
                 if cmd.is_some() || edit.is_some() || outcome.changed.is_some() {
                     action(ActionResult {
                         id,
-                        sequence: p.pending.applied,
+                        sequence: inbox.pending.applied,
                         dimension: dim,
                         command: cmd,
                         changed: outcome.changed,

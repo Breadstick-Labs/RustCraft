@@ -13,7 +13,48 @@ type Cells = Arc<[(u32, u16)]>;
 /// The cursor, previous revision, patch order, and eviction stay per client.
 /// Bound the index as well as the cells, even in widely scattered worlds.
 #[derive(Default)]
-pub(super) struct Columns(RwLock<Index>);
+pub(super) struct Columns {
+    overlays: RwLock<Index>,
+    nearby: RwLock<Option<Neighborhood>>,
+}
+
+// Players in the same chunk see the same candidate revisions. Share only
+// the last neighborhood per layer so memory stays bounded as players roam.
+// Filtering this stable distance order yields the same ties as sorting
+// each recipient's dirty subset after scanning in z, x order.
+struct Neighborhood {
+    center: ChunkPos,
+    revision: u64,
+    columns: Arc<[(ChunkPos, u64)]>,
+}
+
+impl Layer {
+    fn nearby_edits(&self, center: ChunkPos) -> Arc<[(ChunkPos, u64)]> {
+        if let Some(view) = &*self.patches.nearby.read().unwrap()
+            && view.center == center
+            && view.revision == self.revision
+        {
+            return Arc::clone(&view.columns);
+        }
+        let mut columns = Vec::new();
+        for z in center.z - VIEW..=center.z + VIEW {
+            for x in center.x - VIEW..=center.x + VIEW {
+                let pos = ChunkPos { x, z };
+                if let Some(&rev) = self.revisions.get(&pos) {
+                    columns.push((pos, rev));
+                }
+            }
+        }
+        columns.sort_by_key(|(p, _)| p.x.abs_diff(center.x) + p.z.abs_diff(center.z));
+        let columns = Arc::from(columns);
+        *self.patches.nearby.write().unwrap() = Some(Neighborhood {
+            center,
+            revision: self.revision,
+            columns: Arc::clone(&columns),
+        });
+        columns
+    }
+}
 
 #[derive(Default)]
 struct Index {
@@ -30,7 +71,7 @@ impl Layer {
                 .filter(|(version, _)| *version == rev)
                 .map(|(_, cells)| cells.clone())
         };
-        if let Some(cells) = cached(&self.patches.0.read().unwrap()) {
+        if let Some(cells) = cached(&self.patches.overlays.read().unwrap()) {
             return cells;
         }
         // Do the potentially expensive conversion without a writer lock.
@@ -39,7 +80,7 @@ impl Layer {
             .column_edits(pos)
             .map(|(i, b)| (i, b.state_id()))
             .collect();
-        let mut index = self.patches.0.write().unwrap();
+        let mut index = self.patches.overlays.write().unwrap();
         if let Some(shared) = cached(&index) {
             return shared;
         }
@@ -60,10 +101,10 @@ impl Layer {
 // cache, it still replicates using complete column overlays.
 const CACHE_CELLS: usize = 128 * 1024;
 
-// Allow four legacy columns as before. When changes are sparse, use the
-// spare room to retire more revisions. Charge every cell examined, even
-// when the previous frame already has the right value.
-const FULL_COLUMNS: usize = 4;
+// Spread dense bursts across replies. Leave room for a nearby change
+// and an older revision when both fit. Sparse changes can use more slots.
+// Charge every cell examined, including edits the client already has.
+const FULL_COLUMNS: usize = 2;
 const EXTRA_COLUMN_CUTOFF: usize = 4096;
 
 #[derive(Default)]
@@ -121,20 +162,14 @@ impl Baseline {
             keep
         });
         let mut dirty = Vec::new();
-        for z in c.z - VIEW..=c.z + VIEW {
-            for x in c.x - VIEW..=c.x + VIEW {
-                let pos = ChunkPos { x, z };
-                if let Some(&rev) = layer.revisions.get(&pos) {
-                    let sent = self.chunks.get(&pos).map(|s| s.revision);
-                    if sent != Some(rev) {
-                        dirty.push((pos, rev, sent));
-                    }
-                }
+        for &(pos, rev) in layer.nearby_edits(c).iter() {
+            let sent = self.chunks.get(&pos).map(|s| s.revision);
+            if sent != Some(rev) {
+                dirty.push((pos, rev, sent));
             }
         }
-        dirty.sort_by_key(|(p, ..)| p.x.abs_diff(c.x) + p.z.abs_diff(c.z));
         let column_limit = layer.world.generator().height() * rustcraft_voxel::WIDTH.pow(2);
-        if dirty.len() > CACHE_CELLS / column_limit {
+        if dirty.len() > FULL_COLUMNS.min(CACHE_CELLS / column_limit) {
             // Reserve a local update only when there is room for another full
             // column. A constantly changing tall build can otherwise consume
             // the entire budget before a distant revision gets a turn.
@@ -178,6 +213,31 @@ impl Baseline {
 mod tests {
     use super::*;
     use rustcraft_voxel::{Block, World};
+
+    #[test]
+    fn shared_candidates_follow_distance_then_scan_order_and_expire() {
+        let mut layer = Layer::new(World::new(7), Default::default());
+        let center = ChunkPos { x: 0, z: 0 };
+        let north = ChunkPos { x: 0, z: -1 };
+        let west = ChunkPos { x: -1, z: 0 };
+        let east = ChunkPos { x: 1, z: 0 };
+        let beyond = ChunkPos { x: VIEW + 1, z: 0 };
+        for pos in [west, east, north, center, beyond] {
+            layer.revisions.insert(pos, 1);
+        }
+
+        let initial = layer.nearby_edits(center);
+        assert_eq!(&*initial, &[(center, 1), (north, 1), (west, 1), (east, 1)]);
+        assert!(Arc::ptr_eq(&initial, &layer.nearby_edits(center)));
+        layer.revision += 1;
+        layer.revisions.insert(center, layer.revision);
+        assert_eq!(layer.nearby_edits(center)[0], (center, 2));
+        assert_eq!(initial[0], (center, 1));
+        let shifted = layer.nearby_edits(east);
+        assert_eq!(shifted[0], (east, 1));
+        assert_eq!(shifted.last(), Some(&(beyond, 1)));
+        assert_eq!(layer.nearby_edits(center).len(), 4);
+    }
 
     #[test]
     fn every_session_gets_its_own_delta_until_eviction_or_travel() {
@@ -252,11 +312,42 @@ mod tests {
     }
 
     #[test]
-    fn sparse_columns_share_spare_capacity_but_dense_overlays_keep_the_original_limit() {
+    fn busy_legacy_columns_leave_a_slot_for_a_distant_update() {
+        let center = ChunkPos { x: 0, z: 0 };
+        let near = ChunkPos { x: 1, z: 0 };
+        let far = ChunkPos { x: VIEW, z: 0 };
+        let cells: Vec<_> = (0..4096).map(|i| (i, Block::Glass)).collect();
+        let mut world = World::with_generator(7, rustcraft_voxel::Generator::LaunchWilderness);
+        for pos in [center, near, far] {
+            assert!(world.apply_edits(pos, &cells));
+        }
+        let mut layer = Layer::new(world, Default::default());
+        let mut client = Baseline::default();
+        let dim = Dimension::Overworld;
+        let initial = client.patches(&layer, dim, center);
+        assert_eq!(initial.len(), 2);
+        assert_eq!([initial[0].x, initial[1].x], [0, 1]);
+        for pos in [center, near] {
+            layer.world.set(pos.x * 16, 0, 0, Block::Stone);
+            layer.revision += 1;
+            layer.revisions.insert(pos, layer.revision);
+        }
+        let next = client.patches(&layer, dim, center);
+        assert_eq!(next.len(), 2);
+        assert_eq!([next[0].x, next[1].x], [0, VIEW]);
+        assert_eq!(client.patches(&layer, dim, center)[0].x, 1);
+        assert!(client.patches(&layer, dim, center).is_empty());
+    }
+
+    #[test]
+    fn sparse_columns_use_spare_capacity_and_dense_bursts_span_replies() {
         let center = ChunkPos { x: 0, z: 0 };
         for (size, expected) in [
             (1, PATCHES_PER_FRAME),
-            (1024, FULL_COLUMNS),
+            (1024, 4),
+            (2047, 3),
+            (2048, 2),
+            (10755, 2),
             (32768, FULL_COLUMNS),
             (98304, 1),
         ] {

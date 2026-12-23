@@ -374,13 +374,22 @@ async fn exchange(
     baseline: &mut Baseline,
     packet: wire::Request,
 ) -> Result<wire::Frame> {
-    {
+    if let Some(chat) = packet.chat {
         let mut state = state.write().await;
         ensure!(state.active(&id, session), "Session ended");
         let now = *tick.borrow_and_update();
-        if let Some(chat) = packet.chat {
-            state.chat(id, &chat, now);
-        }
+        state.chat(id, &chat, now);
+        state.realm.input(&id, packet.input)?;
+    } else {
+        // Input only touches this player's inbox. If the world is
+        // readable now, do not make the input wait behind a burst of
+        // views and miss a tick. A queued writer still has priority.
+        let state = match state.game.try_read() {
+            Ok(guard) => guard,
+            Err(_) => state.read().await,
+        };
+        ensure!(state.active(&id, session), "Session ended");
+        tick.borrow_and_update();
         state.realm.input(&id, packet.input)?;
     }
     tick.changed().await.context("World stopped")?;
@@ -474,4 +483,68 @@ fn validate_profile(skin: &[u8], name: &str) -> Result<()> {
         "Invalid player name"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{operators::Operators, realm::Realm};
+    use std::task::{Context, Poll, Waker};
+
+    #[test]
+    fn input_reaches_the_next_tick_while_another_view_is_being_built() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut host = GameHost {
+            realm: Realm::open(dir.path(), "1", None)?,
+            operators: Operators::open(dir.path(), Default::default())?,
+            admissions: Admissions::private(4, String::new()),
+            local_owner: None,
+            connections: Default::default(),
+            save_requested: false,
+            stop_requested: false,
+        };
+        let id = [7; 32];
+        let (session, _peer) = watch::channel(());
+        let (_, mut baseline) = host.join_player(
+            &session,
+            id,
+            "Player".into(),
+            Vec::new(),
+            rustcraft_survival::ItemSet::Current,
+        )?;
+        let (ticks, mut tick) = watch::channel(0);
+        let state = HostState::new(host);
+        let view = state.game.try_read()?;
+        let slots = state.readers.try_acquire_many(HostState::WAITERS as u32)?;
+        let input = wire::Input {
+            yaw: 1.25,
+            ..Default::default()
+        };
+        let cx = &mut Context::from_waker(Waker::noop());
+        let mut reply = std::pin::pin!(exchange(
+            &state,
+            id,
+            &session,
+            &mut tick,
+            &mut baseline,
+            wire::Request { input, chat: None },
+        ));
+        assert!(reply.as_mut().poll(cx).is_pending());
+        // A pending writer behind the active view would block this read.
+        drop(state.game.try_read()?);
+        // Every slot was reserved at submission. Releasing them now
+        // cannot rescue an input that missed this poll.
+        drop(slots);
+        drop(view);
+        {
+            let mut game = state.game.try_write()?;
+            game.realm.step();
+            ticks.send_replace(1);
+        }
+        let Poll::Ready(result) = reply.as_mut().poll(cx) else {
+            panic!("input missed the tick");
+        };
+        assert_eq!(result?.player.yaw, input.yaw);
+        Ok(())
+    }
 }
