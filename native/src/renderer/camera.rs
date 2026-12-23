@@ -7,7 +7,7 @@ use rustcraft_voxel::WIDTH;
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct CameraUniform {
     view_proj: [f32; 16],
-    inverse_view_proj: [f32; 16],
+    sky_rays: [f32; 16],
     eye: [f32; 4],
     // The W lanes of selection, box_min, box_max are zero for no
     // target, one for an ordinary box, or the X/Y/Z stair edge masks.
@@ -92,6 +92,20 @@ pub(super) fn banners(
     }
 }
 
+// Recover world directions from clip X, Y and W. Excluding translation
+// avoids subtracting two nearly equal world positions in the sky shader.
+fn sky_rays(view: glam::Mat4) -> glam::Mat4 {
+    use glam::{Mat3, Mat4, Vec4};
+    let rows = view.transpose();
+    let w = rows.w_axis.truncate();
+    if w == glam::Vec3::ZERO {
+        // Studio orthographic views have parallel rays along increasing depth.
+        return Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, rows.z_axis.with_w(0.), Vec4::W);
+    }
+    let projection = Mat3::from_cols(rows.x_axis.truncate(), rows.y_axis.truncate(), w).transpose();
+    Mat4::from_mat3(projection.inverse())
+}
+
 impl CameraUniform {
     pub(super) fn upload(
         mut self,
@@ -170,7 +184,7 @@ impl CameraUniform {
         });
         Self {
             view_proj: scene.view.to_cols_array(),
-            inverse_view_proj: scene.view.inverse().to_cols_array(),
+            sky_rays: sky_rays(scene.view).to_cols_array(),
             eye: scene.eye.extend(scene.daylight).to_array(),
             selection,
             box_min,
@@ -277,6 +291,31 @@ mod tests {
     }
 
     #[test]
+    fn sky_tracks_offset_and_rolled_views_far_from_spawn() {
+        let eye = Vec3::new(1224.5, 84., 888.5);
+        for angle in 0..360 {
+            let (sin, cos) = (angle as f32).to_radians().sin_cos();
+            let look = Vec3::new(cos, -0.4, sin);
+            for offset in [-0.55, 0.] {
+                let projection = Mat4::from_translation(Vec3::X * offset)
+                    * Mat4::perspective_rh(59f32.to_radians(), 16. / 9., 0.05, 128.)
+                    * Mat4::from_rotation_z(0.04);
+                let view = projection * Mat4::look_to_rh(eye, look, Vec3::Y);
+                let rays = super::sky_rays(view);
+                assert_eq!(
+                    rays,
+                    super::sky_rays(projection * Mat4::look_to_rh(Vec3::ZERO, look, Vec3::Y))
+                );
+                let ndc = glam::Vec2::new(-0.7, 0.85);
+                let ray = rays.transform_vector3(ndc.extend(1.)).normalize();
+                let clip = view * ray.extend(0.);
+                assert!(clip.w > 0.);
+                assert!((clip.truncate().truncate() / clip.w - ndc).length() < 1e-5);
+            }
+        }
+    }
+
+    #[test]
     fn view_offsets_follow_the_shader_layout() {
         assert_eq!(offset_of!(CameraUniform, lids), 256);
         assert_eq!(offset_of!(CameraUniform, material_frames), 1280);
@@ -288,7 +327,7 @@ mod tests {
         assert_eq!(super::MASK_START, 5648);
         assert_eq!(super::VIEW_SIZE, 7696);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
-        assert_eq!(offset_of!(CameraUniform, inverse_view_proj), 64);
+        assert_eq!(offset_of!(CameraUniform, sky_rays), 64);
         assert_eq!(offset_of!(CameraUniform, eye), 128);
         assert_eq!(offset_of!(CameraUniform, selection), 144);
         assert_eq!(offset_of!(CameraUniform, light), 160);
@@ -314,7 +353,8 @@ mod tests {
             radius: 8,
             clock: 10 * DAY + DAY / 2,
             light: Some([-2, 4, 8]),
-            view: Mat4::from_translation(Vec3::Y),
+            view: Mat4::orthographic_rh(-4., 4., -3., 3., 0.05, 512.)
+                * Mat4::look_to_rh(Vec3::new(1., 2., 3.), Vec3::X, Vec3::Y),
             eye: Vec3::new(1., 2., 3.),
             damage: 0.25,
             target: Some(crate::renderer::Selection::single(
@@ -357,10 +397,10 @@ mod tests {
         }
         scene.clouds = true;
         scene.vision.night = false;
-        assert_eq!(
-            camera.inverse_view_proj,
-            Mat4::from_translation(-Vec3::Y).to_cols_array()
-        );
+        let rays = Mat4::from_cols_array(&camera.sky_rays);
+        for corner in [Vec3::ONE, Vec3::new(-1., -1., 1.)] {
+            assert_eq!(rays.transform_vector3(corner).normalize(), Vec3::X);
+        }
         scene.light = None;
         scene.medium = rustcraft_voxel::Block::Water;
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 1.);
