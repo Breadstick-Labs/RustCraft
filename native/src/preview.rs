@@ -183,7 +183,7 @@ impl WindowSmoke {
     }
 }
 
-fn save_png(path: &std::path::Path, image: &ColorImage) {
+pub(crate) fn save_png(path: &std::path::Path, image: &ColorImage) {
     let pixels: Vec<_> = image
         .pixels
         .iter()

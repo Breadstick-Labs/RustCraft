@@ -21,7 +21,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | Backpack | Open inventory. In Creative, choose a slot, tap a stack and tap **Done**. In Survival, select a transfer mode below. |
 | **Pick** | In Creative, put a copy of the targeted block in the selected slot. |
 | **Drop** | Toss one item from the selected stack, even in Creative. Walk over it after two seconds to pick it up. |
-| Speech bubble | In multiplayer, tap to open chat. Use the keyboard’s Return key to send or **Close chat** to cancel. |
+| Speech bubble | Tap to open chat in any world. Use the keyboard’s Return key to send or **Close chat** to cancel. |
 | Pause | View or copy the world seed, resume, change settings, leave a server or **Save and return to title**. |
 
 ### Looking up a recipe

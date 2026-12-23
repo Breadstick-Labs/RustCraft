@@ -136,7 +136,8 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | Mouse wheel | Step through the hotbar one slot at a time, wrapping between 1 and 9 |
 | 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |
 | Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
-| T or / | Open multiplayer chat or enter a command |
+| T or / | Open chat or start a command in any world |
+| I | Toggle advanced item details |
 | F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
 | F11 | Toggle fullscreen |
 | Esc | Open the pause menu, view or copy the world seed, release the mouse or save and return to the title |
@@ -191,9 +192,13 @@ When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, 
 
 ### Chat and server operators
 
-Press **T** to chat in multiplayer or **/** to enter a command. Use `/tell <player> <message>` for a private message, `/list` for names and identity keys, and `/help` to see available commands. The player who starts a listen server receives operator privileges on that world.
+Press **T** or tap the speech bubble in any world. **Enter** sends once. **Escape** closes the editor. In an empty editor press **Down** to recover a canceled draft. **Up** recalls a sent line and **Down** returns to your draft. Scroll the open log to read older messages. Each session keeps up to 100 messages and 100 sent lines. The limit per message is 256 UTF-8 bytes. Time continues while you type. In a solo world your messages stay on this device and appear under **Owner**.
 
-On the dedicated server, type commands into its terminal. Use `op <player>`, `deop`, `kick`, `ban`, `pardon`, and `whitelist on|off|add|remove|list` to manage access. Commands accept a connected player's name or a full public identity key. Use the key if names overlap or the player is offline. Permissions survive restarts. Operators can use `give <player> <item ID> [count]`, `tp <player> <destination player>`, `time set day|night|<ticks>`, `say`, `save-all` and `stop`. The final checkpoint completes before exit.
+Press **/**, type `he` and press **Tab** to complete `/help`. Choose suggestions with the arrows or tap one. **Enter** runs a completed command. Try `/help me`, `/me waves` and `/list` in any world. Private Creative owners can also use `/give @s 4390:8`, `/logic` and `/test`. Opening a world to guests changes which commands are available. In multiplayer, whisper with `/tell Scout hello`, `/msg` or `/w`. See the [server guide](docs/server.md#chat-and-commands) for operators, console commands and ambiguous names.
+
+### Inspect an item
+
+Hover over an item, focus its slot or hold a finger still on it. Longer descriptions page automatically. A plain stone sword gives **5 Attack Damage** at full charge and **1.6 Attack Speed** in the main hand. Rapid swings can deal less damage. Use **I** for extra details such as wear, registry keys and numeric IDs. **Settings → Controls** lets you change Open Chat, Run Command and Advanced Tooltips or set the detail level directly. Advanced details respect private container contents.
 
 For a status dashboard, add `--query` to serve GameSpy4 status over UDP on `127.0.0.1:25565`. Pass `--query <address:port>` for another interface. The challenge and both status formats report the game name, player count and gameplay address. Full status also lists connected names.
 

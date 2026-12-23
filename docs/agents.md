@@ -112,7 +112,7 @@ Omit `action` for ordinary play. All angles are relative, applied once. Controls
 | `search`, `choose` | In the Creative palette, search by `text` or numeric ID as text. Choose a returned `index`. |
 | `pick`, `fly` | Creative middle click or flight toggle. |
 | `enchant`, `write` | Select an enchantment offer by `index` 1–3 or write `text` of up to 15 characters on sign line `index` 1–4 in the matching menu. |
-| `chat` | Send `text` of up to 256 UTF-8 bytes. Supports /tell, /me, /help and /list. |
+| `chat` | Send `text` of up to 256 UTF-8 bytes. Supports /tell (also /msg and /w), /me, /help [command] (also /?) and /list. |
 | `journal` | Read achievements and statistics once. The next observation returns to play. |
 | `respawn`, `dismiss` | Use on the death screen or end credits respectively. |
 

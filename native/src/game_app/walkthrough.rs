@@ -1,0 +1,206 @@
+//! Opt-in desktop acceptance scene for --window-smoke. Only runs in the
+//! disposable profile. Drive real controls by their rendered labels so
+//! screenshots follow the UI on Retina and standard-density displays.
+use super::{Desktop, Menu};
+use crate::preferences::Binding;
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton};
+use std::{env, path::PathBuf, time::Instant};
+
+pub(super) struct Walkthrough {
+    dir: PathBuf,
+    step: usize,
+    started: Instant,
+    pending: Vec<Event>,
+    waiting: Option<&'static str>,
+}
+
+impl Walkthrough {
+    pub fn new(prefs: &mut crate::preferences::Preferences) -> Option<Self> {
+        match env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() {
+            Ok("chat-storybook") => prefs.look = crate::textures::Look::Storybook,
+            Ok("chat") => (),
+            _ => return None,
+        }
+        let dir = PathBuf::from(env::var_os("RUSTCRAFT_PREVIEW_DIR")?);
+        std::fs::create_dir_all(&dir).expect("preview directory");
+        Some(Self {
+            dir,
+            step: 0,
+            started: Instant::now(),
+            pending: vec![],
+            waiting: None,
+        })
+    }
+
+    pub fn input(&mut self, raw: &mut egui::RawInput) {
+        raw.events.append(&mut self.pending);
+    }
+
+    fn key(&mut self, key: Key) {
+        for pressed in [true, false] {
+            self.pending.push(Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+        }
+    }
+
+    fn click(&mut self, ctx: &egui::Context, label: &str) {
+        let layers = ctx.memory(|m| m.layer_ids().collect::<Vec<_>>());
+        let pos = ctx
+            .graphics(|g| {
+                layers
+                    .iter()
+                    .filter_map(|id| g.get(*id))
+                    .flat_map(|list| list.all_entries())
+                    .find_map(|shape| {
+                        let egui::Shape::Text(text) = &shape.shape else {
+                            return None;
+                        };
+                        let bounds = text.visual_bounding_rect();
+                        (text.galley.text() == label && shape.clip_rect.contains(bounds.center()))
+                            .then_some(bounds.center())
+                    })
+            })
+            .unwrap_or_else(|| panic!("Missing visible control {label} at step {}", self.step));
+        self.pending.push(Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            self.pending.push(Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+    }
+
+    pub fn advance(&mut self, app: &mut Desktop, ctx: &egui::Context) {
+        let elapsed = self.started.elapsed().as_secs_f32();
+        assert!(elapsed < 90., "Timed out at walkthrough step {}", self.step);
+        if let Some(name) = self.waiting {
+            let capture = ctx.input(|i| {
+                i.events.iter().find_map(|e| {
+                    let Event::Screenshot {
+                        user_data, image, ..
+                    } = e
+                    else {
+                        return None;
+                    };
+                    (*user_data.data.as_ref()?.downcast_ref::<&str>()? == name)
+                        .then(|| image.clone())
+                })
+            });
+            let Some(image) = capture else { return };
+            crate::preview::save_png(&self.dir.join(format!("{name}.png")), &image);
+            self.waiting = None;
+        } else {
+            if elapsed < 0.35
+                || ctx.will_discard()
+                || app.menu == Menu::Loading
+                || app.lake.as_ref().is_some_and(|lake| !lake.ready())
+            {
+                return;
+            }
+            let name = [
+                "title",
+                "new",
+                "solo",
+                "editor",
+                "draft",
+                "sent",
+                "recall",
+                "cancel",
+                "suggest",
+                "complete",
+                "help",
+                "denied",
+                "inventory",
+                "sword",
+                "advanced",
+                "resume",
+                "pause",
+                "settings",
+                "controls",
+                "listening",
+                "remapped",
+                "saved",
+                "playing",
+                "reopened",
+                "verified",
+            ][self.step];
+            self.waiting = Some(name);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(name)));
+            return;
+        }
+        match self.step {
+            0 => self.click(ctx, "New game"),
+            1 => {
+                app.new_world.seed = "64".into();
+                self.click(ctx, "Generate world");
+            }
+            2 => {
+                assert!(app.menu == Menu::Play && app.embedded.is_none());
+                app.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(272));
+                self.key(Key::T);
+            }
+            3 => {
+                assert!(app.chat.open);
+                self.pending.push(Event::Text("Found a cave".into()));
+            }
+            4 | 9 | 23 => self.key(Key::Enter),
+            5 => {
+                assert!(!app.chat.open);
+                self.key(Key::T);
+                self.key(Key::ArrowUp);
+            }
+            6 | 14 | 15 | 21 => self.key(Key::Escape),
+            7 | 10 => {
+                self.key(Key::Slash);
+                self.pending.push(Event::Text("/".into()));
+                self.pending.push(Event::Text(
+                    if self.step == 7 {
+                        "he"
+                    } else {
+                        "time set night"
+                    }
+                    .into(),
+                ));
+                if self.step == 10 {
+                    self.key(Key::Enter);
+                }
+            }
+            8 => self.key(Key::Tab),
+            11 => self.key(Key::E),
+            12 => self.pending.push(Event::PointerMoved(
+                ctx.screen_rect().center() + egui::vec2(-172., 168.),
+            )),
+            13 => self.key(Key::I),
+            16 => self.click(ctx, "Settings"),
+            17 => self.click(ctx, "Controls"),
+            18 => self.click(ctx, "T"),
+            19 => self.key(Key::G),
+            20 => self.click(ctx, "Done"),
+            22 => {
+                assert_eq!(app.prefs.key(Binding::Chat), Key::G);
+                assert_eq!(
+                    crate::preferences::Preferences::load(&app.root).key(Binding::Chat),
+                    Key::G
+                );
+                self.key(Key::G);
+                self.pending.push(Event::Text("g".into()));
+                self.pending.push(Event::Text("New binding".into()));
+            }
+            24 => {
+                assert!(!app.chat.open && app.menu == Menu::Play);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+            _ => unreachable!(),
+        }
+        self.step += 1;
+        self.started = Instant::now();
+    }
+}

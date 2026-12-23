@@ -16,7 +16,7 @@ The desktop game uses GilRs. The browser game uses the first connected controlle
 | LB / RB | Select the previous / next hotbar slot. |
 | LT | Use, interact or place. Hold to eat, drink, draw a bow or place blocks repeatedly. |
 | RT | Attack or hold to mine. |
-| D-pad up / left / right | Change perspective / pick a block / open multiplayer chat. Down is available for a custom binding. |
+| D-pad up / left / right | Change perspective / pick a block / open chat in any world. Down is available for a custom binding. |
 | Menu / View | Pause / hold to see players. |
 
 Local movement scales with stick travel. Multiplayer and integrated servers use the eight movement directions supported by the network protocol.
