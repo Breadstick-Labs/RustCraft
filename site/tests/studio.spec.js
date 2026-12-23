@@ -479,7 +479,7 @@ camera 0,2,4 | 0,1,0 | 60`
     expect(new Set([single, closed, half, opened]).size).toBe(4)
     expect(await play(false) === closed).toBe(true)
     await expect(items.getByLabel('Mute')).toHaveCount(0)
-    for (const key of ['240:0', '342:0', '621:0']) {
+    for (const key of ['240:0', '342:0', '621:0', '4353:0']) {
       await select(key)
       await expect(large).toHaveCount(0)
       const before = await snapshot()

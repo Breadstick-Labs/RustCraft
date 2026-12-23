@@ -90,9 +90,10 @@ impl Catalog {
             "layouts": layouts, "block": placed.map(|b| format!("#{}", b.state_id())),
         });
         if let Some(b) = preview_chest(placed, entry.map(|e| e.stack)) {
+            let pair = placed.is_some() && b.is_chest() && b.launch_id() != 240;
             result["chest"] = json!({
-                "pair": placed.is_some() && b.is_chest() && b.launch_id() != 240,
-                "large": b.chest_side() != 0, "duration": chest::duration(b),
+                "pair": pair, "large": pair && b.chest_side() != 0,
+                "duration": chest::duration(b),
             });
         }
         if let Some(e) = entry {
