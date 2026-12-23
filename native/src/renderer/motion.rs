@@ -135,8 +135,7 @@ impl Instance {
         slot: usize,
         translation: Vec3,
         rail: crate::machine_art::TrackPose,
-        view: rustcraft_voxel::vehicles::VehicleView,
-        index: usize,
+        (view, index): (rustcraft_voxel::vehicles::VehicleView, usize),
         entity: &Entity,
         ornate: bool,
     ) {
@@ -696,7 +695,7 @@ fn seated_creatures_face_out_at_the_stern_and_leave_the_walk_cycle_on_land() {
                 if matches!(body, Body::Young(_)) {
                     sample.lighting |= 1 << 10;
                 }
-                sample.sit(17, translation, Default::default(), view, 1, &e, ornate);
+                sample.sit(17, translation, Default::default(), (view, 1), &e, ornate);
                 assert_eq!(sample.lighting & 511, 77);
                 assert_ne!(sample.lighting & (1 << 31), 0);
                 assert_eq!(sample.stride, 17.);

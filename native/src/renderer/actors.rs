@@ -1220,8 +1220,7 @@ impl Actors {
                 ride.slot,
                 ride.visual_translation(),
                 ride.rail,
-                ride.view,
-                index,
+                (ride.view, index),
                 entity,
                 self.ornate,
             );
