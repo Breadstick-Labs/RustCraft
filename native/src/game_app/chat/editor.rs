@@ -22,14 +22,35 @@ pub(super) fn opening(i: &mut egui::InputState, chat: Key, command: Key) -> Opti
         Event::Text(s) => command == Key::Slash && s == "/",
         _ => false,
     })?;
-    let Event::Key { key, .. } = i.events.remove(start) else {
+    // Discard gameplay text already queued before opening. On web, eframe
+    // sends Text *before* the corresponding Key while the canvas has focus.
+    let event = i.events.remove(start);
+    let Event::Key { key, .. } = event else {
+        if matches!(
+            i.events.get(start),
+            Some(Event::Key {
+                key: Key::Slash,
+                pressed: true,
+                ..
+            })
+        ) {
+            i.events.remove(start);
+        }
+        i.events.drain(..start);
         return Some(true);
     };
-    for (n, event) in i.events.iter().enumerate().skip(start) {
+    let matches_key =
+        |s: &str| Key::from_name(s) == Some(key) || s.eq_ignore_ascii_case(key.name());
+    let text_first = matches!(i.events[..start].last(), Some(Event::Text(s)) if matches_key(s));
+    i.events.drain(..start);
+    if text_first {
+        return Some(key == command);
+    }
+    for (n, event) in i.events.iter().enumerate() {
         match event {
             Event::Key { pressed: true, .. } | Event::Paste(_) | Event::Ime(_) => break,
             Event::Text(s) => {
-                if Key::from_name(s) == Some(key) || s.eq_ignore_ascii_case(key.name()) {
+                if matches_key(s) {
                     i.events.remove(n);
                 }
                 break;
@@ -252,6 +273,7 @@ impl Chat {
                                 Color32::WHITE
                             });
                             let button = ui.selectable_label(selected, text);
+                            crate::game_app::theme::tab_edges(&button, ui, selected);
                             if selected && keys.direction != 0 {
                                 button.scroll_to_me(None);
                             }

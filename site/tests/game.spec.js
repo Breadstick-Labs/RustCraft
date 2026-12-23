@@ -26,7 +26,8 @@ test.use({
     // On headless Linux, put the WebGPU canvas and the compositor on the
     // same software backend. Otherwise a game can run behind a blank page.
     args: [
-      '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+      '--enable-unsafe-webgpu',
+      ...(process.platform === 'darwin' ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader']),
       ...(pin ? ['--ignore-certificate-errors-spki-list=' + pin] : []),
       ...(process.platform === 'linux' ? [
         '--enable-features=Vulkan,SkiaGraphite', '--enable-skia-graphite',
@@ -115,7 +116,7 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   await expect(page.locator('main')).toBeHidden()
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await expect(page.locator('#touch')).toBeHidden()
   await expectRenderedWorld(page)
@@ -146,7 +147,7 @@ test('embedded solo freezes through a hidden tab and resumes from its checkpoint
   await screen(page, 'title')
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('4')
   await frames(page, 8)
@@ -282,7 +283,7 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
   await screen(page, 'title')
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   const wheel = (deltaY, deltaMode = 0) => page.locator('#world').evaluate((canvas, init) => {
     canvas.dispatchEvent(new WheelEvent('wheel', { ...init, bubbles: true, cancelable: true }))
@@ -533,7 +534,7 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await expect(page.locator('#capture')).toContainText('arrow keys')
   const initial = await savedWorld(page)
@@ -569,7 +570,7 @@ test('Creative spreads one carried item across the belt and cancels an outside r
   await screen(page, 'new')
   await page.mouse.click(544, 404)
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -622,7 +623,7 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   await screen(page, 'new')
   await page.mouse.click(544, 404)
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -668,7 +669,7 @@ test('Creative categories reset an empty search and keep the selected palette ID
   await screen(page, 'new')
   await page.mouse.click(544, 404)
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -708,7 +709,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   const initial = await savedWorld(page)
   expect(initial.info.player.pitch).toBe(0)
@@ -1502,7 +1503,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     if (!workshop && process.env.RUSTCRAFT_INTEGRATED_SERVER === '1') {
       await page.mouse.click(640, 306)
       await screen(page, 'new')
-      await page.mouse.click(750, 493)
+      await page.mouse.click(750, 512)
       await screen(page, 'solo')
       await page.keyboard.press('4')
       await frames(page)
@@ -1633,7 +1634,7 @@ async function survivalFixture(page, setup, capture = false) {
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await saveAndLeave(page)
   const data = await savedWorld(page)

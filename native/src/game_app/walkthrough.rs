@@ -116,7 +116,12 @@ impl Walkthrough {
             crate::preview::save_png(&self.dir.join(format!("{name}.png")), &image);
             self.waiting = None;
         } else {
-            if elapsed < 0.35
+            let settle = match (self.peer, self.step) {
+                (false, 0) => 2.,
+                (false, 13) | (true, 6) => 0.95,
+                _ => 0.35,
+            };
+            if elapsed < settle
                 || ctx.will_discard()
                 || app.menu == Menu::Loading
                 || app.lake.as_ref().is_some_and(|lake| !lake.ready())

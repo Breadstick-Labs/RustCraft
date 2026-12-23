@@ -175,6 +175,30 @@ fn remapped_chat_and_shifted_slash_leave_subsequent_input_alone() {
             Key::K,
             Key::Slash,
             Some(true),
+            0,
+        ),
+        (
+            vec![
+                Event::Text("w".into()),
+                key(Key::W),
+                Event::Text("t".into()),
+                key(Key::T),
+                Event::Text("t".into()),
+            ],
+            Key::T,
+            Key::Slash,
+            Some(false),
+            1,
+        ),
+        (
+            vec![
+                Event::Text("/".into()),
+                key(Key::Slash),
+                Event::Text("h".into()),
+            ],
+            Key::T,
+            Key::Slash,
+            Some(true),
             1,
         ),
         (
@@ -269,4 +293,36 @@ fn invalid_syntax_stays_editable_and_permission_denial_reaches_authority() {
     chat.finish(false, |_| true);
     chat.history(-1);
     assert_eq!(chat.draft, "/time set day");
+}
+
+#[test]
+fn suggestions_remain_visible_when_the_reopened_chat_has_history() {
+    let ctx = egui::Context::default();
+    let mut chat = Chat::default();
+    chat.receive(&["<Owner> Found a cave".into()]);
+    let mut visible = false;
+    for frame in 0..5 {
+        let result = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(640., 360.),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                chat.open = frame > 1;
+                if chat.open {
+                    chat.draft = "/he".into();
+                    chat.focus(ctx);
+                }
+                let _ = chat.overlay(ctx, Role::Solo, &[]);
+            },
+        );
+        visible = result.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(t)
+                if t.galley.text() == "help" && shape.clip_rect.contains(t.visual_bounding_rect().center()))
+        });
+    }
+    assert!(visible);
 }
