@@ -3,6 +3,7 @@ use rustcraft_survival::{Difficulty, Stack, life::Explorer, progress::Mode};
 #[test]
 fn armor_absorbs_contact_accumulates_fractional_damage_and_breaks() {
     let mut miner = Explorer::default();
+    miner.vitals.food = 17; // Keep the armor damage visible between hits.
     miner.gear.armor = [310, 311, 312, 313].map(|id| Some(Stack::one(id)));
     assert_eq!(miner.gear.armor_points(), 20);
     for round in 0..5 {

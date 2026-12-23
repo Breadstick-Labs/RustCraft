@@ -252,6 +252,7 @@ fn campfire_rejects_invalid_saved_food_and_returns_raw_once() {
 fn campfire_heat_is_contact_damage_only() {
     for (b, amount) in [(Block::Campfire, 1), (Block::SoulCampfire, 2)] {
         let (mut w, mut l, mut a) = setup(b);
+        a.vitals.food = 17; // Keep healing from masking contact damage.
         l.tick_actor(&mut w, &mut a, [15.5, 117., 1.5], false);
         assert_eq!(a.vitals.health, 20);
         let top = [15.5, 116. + 7. / 16., 1.5];

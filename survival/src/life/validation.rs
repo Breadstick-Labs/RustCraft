@@ -245,6 +245,7 @@ fn lethal_contact_prevents_scheduled_recovery() {
             let mut v = Vitals::default();
             v.health = health;
             v.food = food;
+            v.saturation = 0.; // Schedule slow healing on tick 80.
             for _ in 0..79 {
                 v.tick(Difficulty::Hard, false, false, false, false);
             }

@@ -272,9 +272,9 @@ fn charges_apply_once_and_deplete_saturation_before_food_even_across_a_save() {
     let tick = |v: &mut Vitals| v.tick(Difficulty::Normal, false, false, false, false);
     for (case, amount, food, saturation, left) in [
         ("below", 3.875, 10, 0.5, 3875),
-        ("at", 0.125, 10, 0., 0),
-        ("over", 4.125, 9, 0., 125),
-        ("carry", 3.875, 8, 0., 0),
+        ("at", 0.125, 10, 0.5, 4000),
+        ("over", 0.125, 10, 0., 125),
+        ("carry", 4., 9, 0., 125),
     ] {
         v.exhaust(amount);
         v = serde_json::from_slice(&serde_json::to_vec(&v).unwrap()).unwrap();

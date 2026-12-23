@@ -57,6 +57,7 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
         let mut a = Explorer::default();
         l.entity(AIM.feet, Body::Creature(Creature::Cow), 10);
         let id = l.entities[0].id;
+        a.vitals.food = 17; // Isolate resistance from natural healing.
         give(&mut a, Kind::TurtleMaster, grade);
         affect(&mut l, id, Kind::TurtleMaster, grade);
         // Each accepted strike is ten ticks apart. Do not count the
@@ -88,6 +89,7 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
     let mut l = Life::default();
     l.entity(AIM.feet, Body::Creature(Creature::Blaze), 20);
     let id = l.entities[0].id;
+    a.vitals.food = 17; // Measure cumulative freezing damage.
     give(&mut a, Kind::Freezing, Grade::Base);
     affect(&mut l, id, Kind::Freezing, Grade::Base);
     for i in 1..=220 {
