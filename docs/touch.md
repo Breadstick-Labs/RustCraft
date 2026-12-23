@@ -30,7 +30,7 @@ Open your backpack and tap **Recipes** above the crafting squares. The crafting 
 
 ### Moving items in Survival
 
-The highlighted button shows what a tap does. **Stack** picks up or places the whole stack. **Split** picks up half, then changes to **Place 1** while you carry items. Tap each destination once. **Place 1** leaves both stacks alone if the destination holds a different item. You can also hold a slot for about half a second to split or place one. **Quick** moves a stack between the hotbar and bag or into an open container. Use it on a crafting result to collect as many as your materials and storage allow.
+The highlighted button shows what a tap does. **Stack** picks up or places the whole stack. **Split** picks up half, then changes to **Place 1** while you carry items. Tap each destination once. **Place 1** leaves both stacks alone if the destination holds a different item. Hold an item for half a second to inspect it without moving it. While carrying a stack, hold an empty slot to place one. **Quick** moves a stack between the hotbar and bag or into an open container. Use it on a crafting result to collect as many as your materials and storage allow.
 
 Try making a crafting table. Mine a log and walk up to the stump. Open the backpack, tap the log, then tap an empty crafting square. Tap the four planks on the right. Choose **Place 1**, tap all four squares, select **Quick** and tap the table. Tap **Done** and use the table from your hotbar.
 
