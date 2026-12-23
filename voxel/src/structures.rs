@@ -18,6 +18,7 @@ mod realms;
 mod template_land;
 mod template_realms;
 mod terrain;
+pub(crate) use terrain::island;
 mod view;
 
 use brush::Brush;

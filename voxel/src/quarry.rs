@@ -205,7 +205,7 @@ fn sphere(
     }
 }
 
-fn delta(seed: u64, ox: i64, oz: i64) -> bool {
+pub(crate) fn delta(seed: u64, ox: i64, oz: i64) -> bool {
     field(seed ^ 0xb454, ox * EDGE + 8, oz * EDGE + 8, 80) > 305
 }
 

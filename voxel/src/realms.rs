@@ -3,6 +3,7 @@ use crate::climate::{field, hash};
 use crate::{Block, ChunkPos, Column, HEIGHT, WIDTH};
 
 mod groves;
+pub(crate) use groves::surface as grove_surface;
 pub use groves::{HugeFungus, groves};
 pub const END_ARRIVAL: [i32; 3] = [100, 50, 0];
 pub const EXIT: [i32; 3] = [0, 65, 0];
@@ -167,6 +168,10 @@ pub(crate) fn nether_ceiling(seed: u64, wx: i64, wz: i64) -> i32 {
     95 + field(seed ^ 164, wx, wz, 65) / 74
 }
 
+pub(crate) fn soul_sand(seed: u64, x: i64, z: i64) -> bool {
+    field(seed ^ 154, x, z, 23) > 372
+}
+
 pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
     let mut c = Column::empty();
     let x0 = i64::from(pos.x) * 16;
@@ -178,7 +183,7 @@ pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
             let floor = nether_floor(seed, wx, wz);
             let ceiling = nether_ceiling(seed, wx, wz);
             let column = field(seed ^ 249, wx, wz, 32) > 712;
-            let mat = if field(seed ^ 154, wx, wz, 23) > 372 {
+            let mat = if soul_sand(seed, wx, wz) {
                 Block::SoulSand
             } else {
                 Block::Netherrack

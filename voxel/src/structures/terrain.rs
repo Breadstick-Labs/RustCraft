@@ -68,7 +68,7 @@ pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]
         .then_some([a as f32 + 1.5, b as f32 + 1., c as f32 + 0.5])
 }
 
-fn island(seed: u64, wx: i64, wz: i64) -> Option<(i32, i32)> {
+pub(crate) fn island(seed: u64, wx: i64, wz: i64) -> Option<(i32, i32)> {
     let d = wx.abs().max(wz.abs());
     if d < 1008 {
         return None;

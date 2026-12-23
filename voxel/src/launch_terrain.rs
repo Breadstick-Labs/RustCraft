@@ -7,6 +7,7 @@ mod cave_rock;
 mod copper;
 mod emeralds;
 mod garden;
+pub(crate) use garden::lush;
 mod reefs;
 pub(crate) mod spring;
 pub(crate) mod woodlands;

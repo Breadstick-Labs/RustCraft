@@ -98,13 +98,10 @@ fn woodland(seed: u64, x: i64, z: i64) -> Option<Block> {
         _ => None,
     }
 }
-fn surface(seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
+pub(crate) fn surface(seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
     let soil = woodland(seed, x, z)?;
     let y = nether_floor(seed, x, z);
-    if y < 31
-        || field(seed ^ 249, x, z, 32) > 712
-        || field(seed ^ 154, x, z, 23) > 372
-        || protected(seed, x, z)
+    if y < 31 || field(seed ^ 249, x, z, 32) > 712 || soul_sand(seed, x, z) || protected(seed, x, z)
     {
         return None;
     }

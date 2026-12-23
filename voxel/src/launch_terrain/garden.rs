@@ -32,12 +32,7 @@ pub(super) fn place(
                     column.set(x, y + 1, z, bloom);
                 }
             }
-            let moisture = match ground.biome {
-                Biome::DarkForest | Biome::Jungle | Biome::Swamp | Biome::MangroveSwamp => 320,
-                Biome::Taiga | Biome::Forest | Biome::DappledForest => 155,
-                _ => 0,
-            };
-            if field(seed ^ 0x465c, wx, wz, 63) + moisture < 460 {
+            if !lush(seed, wx, wz, ground.biome) {
                 continue;
             }
             // Skip solid strata without scanning every vertical cell.
@@ -55,6 +50,15 @@ pub(super) fn place(
             }
         }
     }
+}
+
+pub(crate) fn lush(seed: u64, wx: i64, wz: i64, biome: Biome) -> bool {
+    let moisture = match biome {
+        Biome::DarkForest | Biome::Jungle | Biome::Swamp | Biome::MangroveSwamp => 320,
+        Biome::Taiga | Biome::Forest | Biome::DappledForest => 155,
+        _ => 0,
+    };
+    field(seed ^ 0x465c, wx, wz, 63) + moisture >= 460
 }
 
 fn undergrowth(c: &mut Column, [x, y, z]: [usize; 3], biome: Biome, bits: u64) {
