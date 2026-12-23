@@ -54,6 +54,41 @@ impl<'a> Dust<'a> {
 
     // Keep local dust attached to the loaded world, including on clients
     // and in Studio. It never consumes simulation entities or network slots.
+    fn bubbles(&mut self, world: &World) {
+        // Follow a continuous path through adjacent cells. A column shares
+        // its phase and horizontal drift, even across a signed section seam.
+        let floor = self.left.saturating_sub(256);
+        for p @ [x, y, z] in world.bubble_columns_near(self.eye.into()).take(4096) {
+            if self.left == floor {
+                break;
+            }
+            let center = Vec3::from(p.map(|n| n as f32 + 0.5));
+            if center.distance_squared(self.eye) > 16. * 16. {
+                continue;
+            }
+            let down = world.loaded_block(p) == Some(Block::BubbleColumnDown);
+            let seed = world.seed()
+                ^ (x as u64).wrapping_mul(0x9e37_79b9)
+                ^ (z as u64).wrapping_mul(0x85eb_ca6b);
+            let phase = (self.tick.wrapping_add(seed) % 80) as f32;
+            let swirl = phase * (TAU / 40.);
+            let height = (phase % 10. + 0.5) / 10.;
+            for lane in [0., 0.5] {
+                let course = (height + lane).fract();
+                let rise = if down { 0.5 - course } else { course - 0.5 };
+                let angle = swirl + lane * TAU + (y as f32 + rise) * 0.65;
+                let radius = if down { 0.30 } else { 0.17 + lane * 0.32 };
+                let drift = Vec3::new(radius * angle.cos(), rise, radius * angle.sin());
+                let color = if down {
+                    [94, 167, 211]
+                } else {
+                    [151, 207, 236]
+                };
+                self.mote(center + drift, 0.026 + lane * 0.024, color, 0.85);
+            }
+        }
+    }
+
     fn blossoms(&mut self, world: &World) {
         for p @ [x, y, z] in world.blossoms_near(self.eye.into()) {
             if self.left == 0 {
@@ -124,8 +159,49 @@ pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swa
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
     dust.blossoms(frame.world);
+    dust.bubbles(frame.world);
     super::bees::append(&mut dust, frame);
     swarm.draw(&mut dust);
+}
+
+#[test]
+fn bubble_motes_reverse_on_base_changes_and_stop_in_drained_water() {
+    use rustcraft_voxel::Generator;
+    let mut world = World::with_generator(0, Generator::Tall);
+    let eye = Vec3::new(0.5, -30.5, 3.);
+    let p = [0, -31, 0];
+    let bubbles = |world: &World, tick, left| {
+        let mut vertices = Vec::new();
+        Dust {
+            vertices: &mut vertices,
+            eye,
+            tick,
+            left,
+        }
+        .bubbles(world);
+        vertices
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .map(|quad| (Vec3::from(quad[0].pos) + Vec3::from(quad[2].pos)) * 0.5)
+            .collect::<Vec<_>>()
+    };
+    assert!(bubbles(&world, 0, 10).is_empty());
+    world.set(0, -31, 0, Block::BubbleColumn);
+    assert_eq!(
+        world.bubble_columns_near(eye.into()).collect::<Vec<_>>(),
+        [p]
+    );
+    let ascending = bubbles(&world, 0, 2);
+    assert_eq!(ascending.len(), 2);
+    assert!(bubbles(&world, 1, 2)[0].y > ascending[0].y);
+    assert!(bubbles(&world, 1, 0).is_empty());
+    world.set(0, -31, 0, Block::BubbleColumnDown);
+    let descending = bubbles(&world, 0, 1);
+    assert_eq!(descending.len(), 1);
+    assert!(bubbles(&world, 1, 1)[0].y < descending[0].y);
+    world.set(0, -31, 0, Block::Water);
+    assert!(bubbles(&world, 1, 2).is_empty());
 }
 
 #[test]

@@ -19,6 +19,13 @@ pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) a
 /// Crops without one use the same inventory stack as the pick action.
 pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
     let id = block.launch_id();
+    // Currents and soul flames have no portable stack. Keep their real
+    // world poses in Studio under the corresponding liquid and fire.
+    match id {
+        4229 => return Stack::one(9),
+        4233 => return Stack::one(51),
+        _ => {}
+    }
     if block.bee_home() {
         return Stack::one(id);
     }

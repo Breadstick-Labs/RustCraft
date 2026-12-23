@@ -10,12 +10,15 @@ pub(super) struct Sources(Option<Arc<Vec<u32>>>);
 
 // Local y/z/x occupies 17 bits. Sort each kind by height within one list.
 const BLOSSOM: u32 = 1 << 17;
+const BUBBLE: u32 = 2 << 17;
+const POSITION: u32 = (1 << 17) - 1;
 const LAYER: usize = WIDTH * WIDTH;
 const _: () = assert!(crate::Generator::Tall.height() * LAYER <= BLOSSOM as usize);
 
 fn source(b: Block) -> Option<u32> {
     match b {
         Block::SporeBlossom => Some(BLOSSOM),
+        Block::BubbleColumn | Block::BubbleColumnDown => Some(BUBBLE),
         Block::PaleHangingMoss | Block::PaleHangingMossPlant | Block::FireflyBush => Some(0),
         _ => None,
     }
@@ -34,7 +37,7 @@ impl Sources {
         if let Some(kind) = from {
             let i = entries
                 .binary_search(&(kind | at))
-                .expect("indexed garden source");
+                .expect("indexed particle source");
             entries.remove(i);
         }
         if let Some(kind) = to {
@@ -78,7 +81,7 @@ impl World {
                 .filter_map(move |z| {
                     let c = self.loaded(ChunkPos { x, z })?;
                     Some(c.sources.slice(first, last).iter().map(move |&key| {
-                        let i = (key & !BLOSSOM) as usize;
+                        let i = (key & POSITION) as usize;
                         [
                             x * WIDTH as i32 + (i % WIDTH) as i32,
                             self.min_y() + (i / LAYER) as i32,
@@ -108,6 +111,12 @@ impl World {
     pub fn firefly_bushes_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
         self.garden_sources(feet, 0, 16)
             .filter(|&p| self.loaded_block(p) == Some(Block::FireflyBush))
+    }
+
+    /// Both directions share one index. Reversals therefore need no writes
+    /// to the particle list and only loaded sections can emit bubbles.
+    pub fn bubble_columns_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.garden_sources(feet, BUBBLE, 16)
     }
 
     pub fn blossoms_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
@@ -193,7 +202,7 @@ mod tests {
         assert_eq!(w.pale_moss_near(feet).next(), None);
         assert_eq!(w.blossoms_near(feet).collect::<Vec<_>>(), [p, [-1, 123, 0]]);
         assert_eq!(saved.get(15, 56, 0), PaleHangingMossPlant);
-        assert_eq!(saved.sources.slice(BLOSSOM, u32::MAX).len(), 1);
+        assert_eq!(saved.sources.slice(BLOSSOM, BUBBLE - 1).len(), 1);
         w.set(-1, 56, 0, PaleHangingMoss);
         w.set(-1, 55, 0, Air);
         let mut bytes = Vec::new();

@@ -1421,6 +1421,11 @@ mod tests {
                     [0, 1, 2].map(|face| crate::textures::amber::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::amber"));
+            } else if matches!(block.launch_id(), 4229..=4233) {
+                let sources = [0, 1, 2]
+                    .map(|face| crate::textures::currents::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::currents"));
             } else if block.candle().is_some() {
                 assert_eq!(tiles.terrain, Some([150, 151, 151]));
                 assert_eq!(tiles.procedural, Some("textures::candles"));
@@ -1843,6 +1848,11 @@ mod tests {
                 assert!(keys.contains(&(652, 0)));
                 assert_eq!(material_key(*b), (652, 0));
                 assert!(!keys.contains(&(4178, 0)));
+            } else if matches!(b.launch_id(), 4229 | 4233) {
+                let key = (if b.launch_id() == 4229 { 9 } else { 51 }, 0);
+                assert!(keys.contains(&key));
+                assert_eq!(material_key(*b), key);
+                assert!(placement::pick(*b).is_none());
             } else if matches!(b.launch_id(), 247 | 248) {
                 let key = (if b.launch_id() == 247 { 642 } else { 287 }, 0);
                 assert!(keys.contains(&key));

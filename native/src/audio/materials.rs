@@ -243,7 +243,9 @@ impl Surface {
             4174 | 4175 | 4179..=4186 => Self::Lantern,
             4176 | 4177 => Self::Wood,
             4200..=4216 => Self::Wax,
-            8..=11 => Self::Water,
+            8..=11 | 4229 => Self::Water,
+            4231 => Self::Dirt,
+            4232 => Self::Cloth,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
             17 | 151..=154 => Self::Bark,
@@ -371,7 +373,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             _ => 1.,
         };
     let standard_pitch =
-        matches!(block.launch_id(), 248..=250 | 4187..=4228) || ResourceSound::of(block).is_some();
+        matches!(block.launch_id(), 248..=250 | 4187..=4233) || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
@@ -944,6 +946,11 @@ mod tests {
                 4122..=4134 => Surface::Cinnabar,
                 4135..=4147 => Surface::Sulfur,
                 4152 => Surface::ChiseledSoulshale,
+                4229 => Surface::Water,
+                4230 => Surface::Stone,
+                4231 => Surface::Dirt,
+                4232 => Surface::Cloth,
+                4233 => Surface::of(Block::Fire),
                 4154..=4158 | 4171 => Surface::PackedIce,
                 4159..=4162 => Surface::Snow,
                 4172 => Surface::BlueIce,

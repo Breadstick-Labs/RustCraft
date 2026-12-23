@@ -308,6 +308,13 @@ fn lookup_reaches_every_state_through_one_stack() {
             );
             assert_eq!((base.item(), base.kind), (sign.item(), sign.kind));
             assert!(!base.mount.side());
+        } else if matches!(block.launch_id(), 4229 | 4233) {
+            let parent = if block.is_fire() {
+                Block::Fire
+            } else {
+                Block::Water
+            };
+            assert_eq!(found.block, Some(parent), "{block:?}");
         } else {
             assert_eq!(
                 found
