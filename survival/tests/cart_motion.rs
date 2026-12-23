@@ -145,7 +145,10 @@ fn boarding_a_rolling_cart_preserves_speed_across_release_reload_and_dismount() 
         let x = lane.x();
         lane.tick(walk, cmd);
         assert!((0.19..0.22).contains(&(lane.x() - x)));
+        assert!(lane.actor.mount.is_some());
+        assert_eq!(lane.p.feet[0], lane.x() + 0.5);
     }
+    lane.tick([0.; 2], Some(Command::Dismount));
     assert!(lane.actor.mount.is_none());
 }
 

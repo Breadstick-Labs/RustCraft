@@ -89,6 +89,7 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
     let start = rider.exchange(aim(false)).await?;
     assert!(start.explorer.mount.is_some());
     let rest = cart(&start, false);
+    assert_eq!(start.player.feet, [rest[0], rest[1] + 0.45, rest[2]]);
     for _ in 0..6 {
         let idle = rider.exchange(Input::default()).await?;
         assert_eq!(cart(&idle, false), rest);
@@ -126,9 +127,17 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
     let push_speed =
         (cart(&coast, true)[2] - cart(&peer, true)[2]) / (coast.tick - peer.tick) as f32;
     assert!(push_speed > 0.15 && push_speed < 0.4, "{push_speed}");
-    let end = rider
+    let used = rider
         .exchange(Input {
             command: Some(Command::Use),
+            ..Default::default()
+        })
+        .await?;
+    assert!(used.explorer.mount.is_some());
+    assert_eq!(used.player.feet[2], cart(&used, false)[2]);
+    let end = rider
+        .exchange(Input {
+            descend: true,
             ..Default::default()
         })
         .await?;

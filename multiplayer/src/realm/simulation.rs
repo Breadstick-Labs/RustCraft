@@ -153,6 +153,16 @@ impl<S> Simulation<S> {
                         step.apply(actor);
                     }
                 }
+                // Accept Sneak from older clients too. A command or edit
+                // already queued for this tick must never be overwritten.
+                if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
+                    && p.input.descend
+                    && p.input.command.is_none()
+                    && p.input.edit.is_none()
+                    && actor.station == Station::Closed
+                {
+                    p.input.command = Some(Command::Dismount);
+                }
                 if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_))) {
                     if p.input.descend && actor.station == Station::Closed {
                         p.input.command = Some(Command::Dismount);
@@ -197,7 +207,7 @@ impl<S> Simulation<S> {
                     .tick_avatar(&mut layer.world, actor, &mut p.player, moving);
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
-                    &p.player,
+                    &actor.aiming_player(&p.player),
                     actor.pack.items.belt[p.player.slot],
                 );
                 let hit = target.map(|t| t.hit);

@@ -304,3 +304,69 @@ fn rebound_press_repeat_release_and_double_forward_drive_gameplay() {
     assert!(actions.pressed(Binding::Perspective) && !actions.held(Binding::Perspective));
     assert_eq!(input.hotbar(&actions, 1), None);
 }
+
+#[test]
+fn remapped_inventory_chat_and_window_actions_fire_once() {
+    let prefs: Preferences = serde_json::from_str(
+        r#"{"bindings":{"inventory":"I","chat":"J","command":"K","hud":"L","debug":"N","fullscreen":"O","screenshot":"Y","perspective":"U"}}"#
+    ).unwrap();
+    let ctx = egui::Context::default();
+    let mut input = PlayInput::default();
+    let mut dispatch = |events: Vec<Event>| {
+        ctx.begin_pass(RawInput {
+            events,
+            ..Default::default()
+        });
+        let a = ctx.input(|i| input.actions(i, &prefs));
+        let _ = ctx.end_pass();
+        a
+    };
+    for (original, rebound, binding) in [
+        (Key::E, Key::I, Binding::Inventory),
+        (Key::T, Key::J, Binding::Chat),
+        (Key::Slash, Key::K, Binding::Command),
+        (Key::F1, Key::L, Binding::Hud),
+        (Key::F3, Key::N, Binding::Debug),
+        (Key::F11, Key::O, Binding::Fullscreen),
+        (Key::F2, Key::Y, Binding::Screenshot),
+        (Key::F5, Key::U, Binding::Perspective),
+    ] {
+        assert!(!dispatch(vec![key(original, true), key(original, false)]).pressed(binding));
+        assert!(dispatch(vec![key(rebound, true)]).pressed(binding));
+        assert!(!dispatch(vec![key(rebound, true)]).pressed(binding));
+        let released = dispatch(vec![key(rebound, false)]);
+        assert!(!released.pressed(binding) && !released.held(binding));
+    }
+}
+
+#[test]
+fn wheel_bindings_can_move_or_look_for_one_sample() {
+    let prefs =
+        serde_json::from_str(r#"{"bindings":{"forward":"Wheel up","look_left":"Wheel down"}}"#)
+            .unwrap();
+    let ctx = egui::Context::default();
+    let mut input = PlayInput::default();
+    let mut actor = Explorer::default();
+    for online in [false, true] {
+        let mut play = |events| {
+            ctx.begin_pass(RawInput {
+                events,
+                ..Default::default()
+            });
+            let result = ctx.input(|i| input.sample(i, &prefs, &mut actor, 0, online));
+            let _ = ctx.end_pass();
+            result
+        };
+        let wheel = |y| Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0., y),
+            modifiers: Modifiers::NONE,
+        };
+        let f = play(vec![wheel(1.), wheel(-1.)]);
+        assert_eq!(f.walk, Vec2::Y);
+        assert!(f.look.x < 0.);
+        let next = play(vec![]);
+        assert_eq!(next.walk, Vec2::ZERO);
+        assert_eq!(next.look, egui::Vec2::ZERO);
+    }
+}

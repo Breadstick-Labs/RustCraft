@@ -203,7 +203,9 @@ impl PlayInput {
         if !actions.held(Binding::Forward) {
             self.double_running = false;
         }
-        self.sprint = self.double_running || actions.held(Binding::Sprint);
+        self.sprint = self.double_running
+            || actions.held(Binding::Sprint)
+            || actions.pressed(Binding::Sprint);
     }
 
     pub fn opening_inventory(&self) -> bool {
@@ -257,7 +259,9 @@ impl PlayInput {
         self.descend = sneak;
         self.update_sprint(actions);
         self.sprint |= self.pad.sprint;
-        let down = |binding| i32::from(actions.held(binding));
+        // Wheel bindings deliver both edges in one pass. Include the tap
+        // in this sample for keyboard look and for online movement.
+        let down = |binding| i32::from(actions.held(binding) || actions.pressed(binding));
         let walk = self.pad.walk
             + Vec2::new(
                 (down(Binding::Right) - down(Binding::Left)) as f32,

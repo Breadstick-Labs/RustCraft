@@ -195,6 +195,7 @@ impl Life {
         player: Option<&Player>,
         attack: bool,
     ) -> bool {
+        let ticket = actor.craft_ticket();
         let hand = &mut actor.pack.items.belt[aim.slot];
         let held = hand.map_or(0, |s| s.id);
         if self.leads.is_empty() && (attack || held != LEAD) {
@@ -206,7 +207,9 @@ impl Life {
         let sneak = player.is_some_and(|p| p.sneaking);
         let animal = self.animal_target(w, aim, player);
         let (eye, reach) = mechanisms::craft_ray(w, aim, player);
-        let boat = self.fleet.target(eye, aim.direction, reach.min(4.));
+        let boat = self
+            .fleet
+            .target_except(eye, aim.direction, reach.min(4.), ticket);
         let target = if let Some(index) = animal {
             let e = &self.entities[index];
             let Some((subject, _)) = neck(e) else {

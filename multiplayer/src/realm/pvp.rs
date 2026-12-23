@@ -33,10 +33,10 @@ pub(super) fn melee(
         {
             continue;
         }
-        let origin = player.player.eye();
-        let dir = player.player.forward();
-        let wall = player
-            .player
+        let view = actor.aiming_player(&player.player);
+        let origin = view.eye();
+        let dir = view.forward();
+        let wall = view
             .target(&mut layer.world)
             .and_then(|h| {
                 rustcraft_voxel::player::surface_distance(

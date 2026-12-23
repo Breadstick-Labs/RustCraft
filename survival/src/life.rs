@@ -657,13 +657,40 @@ fn dist(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
 impl Explorer {
-    /// Raycasts use the seated eye while collision and saves keep the seat
-    /// anchor. The hull origin is 0.45 below that anchor.
+    fn craft_ticket(&self) -> Option<u64> {
+        if let Some(Ride::Craft(ticket)) = self.mount {
+            Some(ticket)
+        } else {
+            None
+        }
+    }
+
+    fn can_interact(&self) -> bool {
+        matches!(self.mount, None | Some(Ride::Craft(_)))
+    }
+
+    fn eye_height(&self, sneaking: bool) -> f32 {
+        if self.craft_ticket().is_some() {
+            // The hull origin is 0.45 below the simulation anchor.
+            rustcraft_voxel::vehicles::SEATED_EYE
+        } else if sneaking {
+            1.50
+        } else {
+            1.62
+        }
+    }
+
+    fn aim_anchor(&self, mut feet: Point) -> Point {
+        feet[1] -= 1.62 - self.eye_height(false);
+        feet
+    }
+
+    /// Raycasts use the seated eye while collision and saves keep the seat anchor.
     pub fn aiming_player(&self, player: &Player) -> Player {
         let mut view = *player;
         if matches!(self.mount, Some(Ride::Craft(_))) {
             view.sneaking = false;
-            view.feet[1] -= 1.62 - (1.285 - 0.45);
+            view.feet = self.aim_anchor(player.feet);
         }
         view
     }
@@ -1927,7 +1954,8 @@ impl Life {
         } else {
             None
         };
-        let mut result = self.resolve_action(w, a, aim, mining, cmd, player);
+        let view = player.map(|p| a.aiming_player(p));
+        let mut result = self.resolve_action(w, a, aim, mining, cmd, view.as_ref());
         // A toss or transfer during the action can empty the selected slot;
         // reel in within the same tick so no stale frame keeps the line.
         self.reel_in_if_not_holding_rod(a, aim.slot);
@@ -1942,13 +1970,17 @@ impl Life {
                 old_signal.is_some_and(|s| s != stand.signal()),
             );
         }
-        // A slot transfer or a rejected use may have returned early. A
-        // horse can still be falling or under tension from a lead.
+        // Even an early return (a slot transfer, blocked Use, etc.) needs
+        // this tick's seat, including the very first tick after boarding.
         if result.teleport.is_none()
+            && result.travel.is_none()
             && a.vitals.health > 0
-            && let Some(Ride::Horse(id)) = a.mount
+            && let Some(ride @ (Ride::Horse(_) | Ride::Craft(_))) = a.mount
         {
-            result.teleport = self.follow_horse(id, a.owner);
+            result.teleport = self.follow_ride(ride, a);
+            if result.teleport.is_none() {
+                a.mount = None;
+            }
         }
         if result.teleport.is_none()
             && a.mount.is_none()
@@ -2007,6 +2039,16 @@ impl Life {
         if let Some(out) = self.horse_action(w, a, aim, player, cmd) {
             return out;
         }
+        // Active paddles occupy the driver's hands. Coasting and a rear
+        // seat do not. Keep release and dismount commands intact.
+        let cmd = if matches!(cmd, Some(Command::Use | Command::RepeatUse | Command::Eat))
+            && a.craft_ticket().is_some_and(|t| self.fleet.rowing(t))
+        {
+            a.placing = None;
+            None
+        } else {
+            cmd
+        };
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
@@ -2061,7 +2103,9 @@ impl Life {
         }) || !matches!(a.station, Station::Closed)
             || matches!(
                 cmd,
-                Some(Command::Inventory | Command::Close | Command::CancelWeapon)
+                Some(
+                    Command::Inventory | Command::Close | Command::CancelWeapon | Command::Dismount
+                )
             )
         {
             a.weapon = None;
@@ -2074,21 +2118,34 @@ impl Life {
             }
             a.reset_mining();
             return Outcome {
-                teleport: a.take_wake_position().or_else(|| self.follow_boat(a, aim)),
+                teleport: a.take_wake_position(),
+                ..Default::default()
+            };
+        }
+        if active
+            && matches!(cmd, Some(Command::Dismount))
+            && let Some(ticket) = a.craft_ticket()
+        {
+            let exit = self.fleet.rider_exit(w, ticket, aim.direction);
+            if exit.is_some() {
+                self.fleet.dismount(ticket);
+                self.machines.vibrate(w, cell(aim.feet), self.time, 5, true);
+                a.mount = None;
+                a.reset_fall();
+            }
+            return Outcome {
+                teleport: exit,
                 ..Default::default()
             };
         }
         if active && matches!(cmd, Some(Command::Eat)) {
             a.start_meal(aim.slot, self.time);
             a.reset_mining();
-            return Outcome {
-                teleport: self.follow_boat(a, aim),
-                ..Default::default()
-            };
+            return Outcome::default();
         }
         if active
             && matches!(cmd, Some(Command::Use | Command::Attack))
-            && a.mount.is_none()
+            && a.can_interact()
             && !self.arrivals.contains_key(&a.owner)
             && self.handle_lead(w, a, aim, player, pressed)
         {
@@ -2108,7 +2165,7 @@ impl Life {
         }
         if active
             && matches!(cmd, Some(Command::Use))
-            && a.mount.is_none()
+            && a.can_interact()
             && !self.arrivals.contains_key(&a.owner)
             && let Some(index) = self.animal_target(w, aim, player)
         {
@@ -2123,7 +2180,7 @@ impl Life {
         // opportunity to handle a fresh press, including a failed feed.
         if active
             && matches!(cmd, Some(Command::Use))
-            && a.mount.is_none()
+            && a.can_interact()
             && !self.arrivals.contains_key(&a.owner)
             && aim.slot < a.pack.items.belt.len()
             && let Some(index) = self.animal_target(w, aim, player)
@@ -2165,7 +2222,7 @@ impl Life {
         if active
             && using
             && !mining
-            && a.mount.is_none()
+            && a.can_interact()
             && original.is_some_and(|s| s.id == 679)
             && !self.arrivals.contains_key(&a.owner)
             && aim
@@ -2177,7 +2234,7 @@ impl Life {
         }
         if active
             && matches!(cmd, Some(Command::Use))
-            && a.mount.is_none()
+            && a.can_interact()
             && !self.arrivals.contains_key(&a.owner)
             && !(original.is_some() && player.is_some_and(|p| p.sneaking))
             && let Some(out) = self.use_earthen(w, a, aim, player)
@@ -2201,7 +2258,7 @@ impl Life {
             && !(original.is_some() && player.is_some_and(|p| p.sneaking))
             && let Some((target, _)) = aim.hit
             && dist(aim.feet, center(target)) <= 36.
-            && a.mount.is_none()
+            && a.can_interact()
             && !self.arrivals.contains_key(&a.owner)
             && let Some(out) = self.use_passage(w, a, aim, target)
         {
@@ -2219,7 +2276,7 @@ impl Life {
         }
         if active
             && using
-            && a.mount.is_none()
+            && a.can_interact()
             && let Some((target, _)) = aim.hit
             && !self.arrivals.contains_key(&a.owner)
         {
@@ -2301,8 +2358,7 @@ impl Life {
                     return Outcome::default();
                 }
                 Some(Command::ToggleFlight)
-                    if matches!(a.station, Station::Closed)
-                        && !matches!(a.mount, Some(Ride::Horse(_))) =>
+                    if matches!(a.station, Station::Closed) && a.mount.is_none() =>
                 {
                     a.flying = !a.flying;
                     return Outcome::default();

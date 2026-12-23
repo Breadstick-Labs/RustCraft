@@ -103,7 +103,11 @@ impl Life {
                 if !creative {
                     crate::use_tool(&mut actor.pack.items.belt[aim.slot], self.time);
                 }
-                let origin = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+                let origin = [
+                    aim.feet[0],
+                    aim.feet[1] + actor.eye_height(false),
+                    aim.feet[2],
+                ];
                 let id = self.launch_projectile(
                     origin,
                     aim.direction.map(|n| n * 3. * power),

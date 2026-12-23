@@ -163,18 +163,26 @@ impl Desktop {
 
     // The outline and the requested block must use the same ray as the
     // displayed view. The host still repeats the raycast to validate edits.
-    pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        let mut player = self.player;
+    pub(super) fn aiming_view(&self) -> Player {
+        let mut player = self.explorer.aiming_player(&self.player);
         let offset = if self.embedded.is_some()
             || matches!(
                 self.explorer.mount,
-                Some(rustcraft_survival::life::Ride::Horse(_))
+                Some(
+                    rustcraft_survival::life::Ride::Horse(_)
+                        | rustcraft_survival::life::Ride::Craft(_)
+                )
             ) {
             self.viewer_offset()
         } else {
             self.remote.offset
         };
         player.feet = (Vec3::from(player.feet) + offset).to_array();
+        player
+    }
+
+    pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
+        let player = self.aiming_view();
         rustcraft_survival::placement::target(
             &mut self.world,
             &player,
@@ -240,7 +248,13 @@ impl Desktop {
             Input {
                 movement: network_direction(walk),
                 jump,
-                descend: self.input.descend,
+                // A craft sends the queued Dismount once. A held modifier
+                // must not trigger the host's compatibility fallback again.
+                descend: self.input.descend
+                    && !matches!(
+                        self.explorer.mount,
+                        Some(rustcraft_survival::life::Ride::Craft(_))
+                    ),
                 sprint: self.input.sprint,
                 yaw: self.player.yaw,
                 pitch: self.player.pitch,

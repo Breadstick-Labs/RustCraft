@@ -525,8 +525,7 @@ impl Desktop {
             text
         } else if (self.explorer.mount.is_none() || craft)
             && let Some(e) = {
-                let mut p = self.explorer.aiming_player(&self.player);
-                p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
+                let p = self.aiming_view();
                 self.life.villager_target(&mut self.world, &p, target)
             }
             && !self
@@ -557,8 +556,7 @@ impl Desktop {
         } else if (self.explorer.mount.is_none() || craft)
             && let Some(food_stack) = stack
             && let Some(kind) = {
-                let mut p = self.explorer.aiming_player(&self.player);
-                p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
+                let p = self.aiming_view();
                 self.life
                     .feeding_target_stack(&mut self.world, &p, target, food_stack)
             }
