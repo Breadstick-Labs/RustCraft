@@ -103,13 +103,7 @@ impl Desktop {
             actions.pressed(Binding::Inventory)
         };
         if self.book.is_some() {
-            ctx.data_mut(|d| {
-                d.insert_temp(
-                    egui::Id::new("book_turn"),
-                    (ui_action(Binding::BookBack), ui_action(Binding::BookNext)),
-                )
-            });
-            self.book_frame(ctx, dt);
+            self.book_frame(ctx, dt, Some(&actions));
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -187,7 +181,7 @@ impl Desktop {
             self.player.slot = slot;
         }
         if self.open_book(ctx, actions.pressed(Binding::Use)) {
-            self.book_frame(ctx, dt);
+            self.book_frame(ctx, dt, None);
             return;
         }
         if self.online.playing {

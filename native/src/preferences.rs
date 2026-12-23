@@ -58,6 +58,8 @@ pub struct Preferences {
     #[serde(skip)]
     waiting: Option<Binding>,
     #[serde(skip)]
+    held_modifiers: [bool; 3],
+    #[serde(skip)]
     pending: Option<controls::Proposal>,
     #[serde(skip)]
     section: Section,
@@ -99,6 +101,7 @@ impl Default for Preferences {
             filter: String::new(),
             notice: String::new(),
             waiting: None,
+            held_modifiers: [false; 3],
             pending: None,
             section: Section::Display,
         }

@@ -94,6 +94,11 @@ actions! {
     }
 }
 impl Binding {
+    fn accepts(self, button: Button) -> bool {
+        // Book dialogs need ordinary clicks and scrolling even on small screens.
+        !matches!(self, Self::BookBack | Self::BookNext) || !button.ui_pointer()
+    }
+
     pub(super) const LEGACY: [Self; 6] = [
         Self::Forward,
         Self::Back,
@@ -256,6 +261,7 @@ impl<'de> Deserialize<'de> for Bindings {
                 values.get(a.id())
             };
             if let Some(b) = value.and_then(|v| v.as_str()).and_then(Button::parse)
+                && a.accepts(b)
                 && (a == Binding::QuickMove || result.gameplay(b).is_none())
             {
                 result.0[a as usize] = Some(b);
@@ -293,7 +299,11 @@ impl Proposal {
         let mut next = bindings.clone();
         if let Some(other) = self.other {
             next.0[other as usize] = if swap {
-                bindings.0[self.action as usize]
+                let old = bindings.0[self.action as usize];
+                if old.is_some_and(|button| !other.accepts(button)) {
+                    return None;
+                }
+                old
             } else {
                 None
             };
@@ -328,6 +338,11 @@ impl Preferences {
             self.bindings.0[action as usize] = None;
             return;
         };
+        if !action.accepts(button) {
+            self.notice =
+                "Books need clicks and scrolling. Choose a key or a side mouse button.".into();
+            return;
+        }
         if self.button(action) == Some(button) {
             return;
         }
@@ -421,6 +436,12 @@ impl Preferences {
             self.pending = None;
         }
     }
+    fn begin_capture(&mut self, action: Binding, input: &egui::InputState) {
+        self.waiting = Some(action);
+        self.held_modifiers = Button::MODIFIERS.map(|button| button.down(input));
+        self.notice.clear();
+    }
+
     pub(super) fn capture_binding(&mut self, ctx: &egui::Context) -> bool {
         let Some(a) = self.waiting else { return false };
         if crate::game_app::pad_ui::navigation(ctx).active
@@ -442,7 +463,13 @@ impl Preferences {
                         _ => Button::edge(event)
                             .and_then(|(button, pressed)| pressed.then_some(button)),
                     })
-                    .or_else(|| Button::MODIFIERS.into_iter().find(|b| b.down(i)));
+                    .or_else(|| {
+                        let down = Button::MODIFIERS.map(|button| button.down(i));
+                        let previous = std::mem::replace(&mut self.held_modifiers, down);
+                        (0..down.len())
+                            .find(|&n| down[n] && !previous[n])
+                            .map(|n| Button::MODIFIERS[n])
+                    });
             if b.is_some() {
                 i.events.clear();
                 i.smooth_scroll_delta = egui::Vec2::ZERO;
@@ -520,8 +547,7 @@ impl Preferences {
                     )
                     .on_hover_text(title);
                 if r.clicked() {
-                    self.waiting = Some(a);
-                    self.notice.clear();
+                    ui.input(|input| self.begin_capture(a, input));
                     r.surrender_focus();
                 }
                 if ui.button("Unbind").clicked() {
@@ -662,6 +688,68 @@ mod tests {
         assert_eq!(prefs.button(LookUp), key(Key::ArrowUp));
         assert_eq!(prefs.button(Use), Some(Mouse(Secondary)));
         assert_eq!(prefs.button(Attack), Some(Mouse(Extra1)));
+    }
+
+    #[test]
+    fn book_bindings_preserve_dialog_clicks_and_scrolling_on_capture_swap_and_load() {
+        let mut prefs = Preferences::default();
+        for button in [
+            Mouse(Primary),
+            Mouse(Secondary),
+            Mouse(Middle),
+            WheelUp,
+            WheelDown,
+        ] {
+            prefs.assign(BookNext, Some(button));
+            assert!(prefs.pending.is_none());
+            assert!(!prefs.notice.is_empty());
+            assert_eq!(prefs.button(BookNext), BookNext.default_button());
+        }
+        prefs.assign(Attack, BookBack.default_button());
+        let proposal = prefs.pending.unwrap();
+        assert!(proposal.apply(&prefs.bindings, true).is_none());
+        assert!(proposal.apply(&prefs.bindings, false).is_some());
+        let loaded: Preferences = serde_json::from_str(
+            r#"{"bindings":{"book_back":"Left-click","book_next":"Wheel down"}}"#,
+        )
+        .unwrap();
+        for action in [BookBack, BookNext, Attack, Next] {
+            assert_eq!(loaded.button(action), action.default_button());
+        }
+    }
+
+    #[test]
+    fn capture_ignores_modifiers_held_before_the_picker_opens_until_repressed() {
+        for button in Button::MODIFIERS {
+            let mut prefs = Preferences::default();
+            let ctx = egui::Context::default();
+            let held = egui::Modifiers::SHIFT | egui::Modifiers::ALT | egui::Modifiers::CTRL;
+            let mut released = held;
+            match button {
+                Shift => released.shift = false,
+                Ctrl => released.ctrl = false,
+                Alt => released.alt = false,
+                _ => unreachable!(),
+            }
+            let draw = |prefs: &mut Preferences, modifiers, begin| {
+                ctx.begin_pass(egui::RawInput {
+                    modifiers,
+                    ..Default::default()
+                });
+                if begin {
+                    ctx.input(|i| prefs.begin_capture(Perspective, i));
+                }
+                assert!(prefs.capture_binding(&ctx));
+                let _ = ctx.end_pass();
+            };
+            draw(&mut prefs, held, true);
+            draw(&mut prefs, held, false);
+            draw(&mut prefs, released, false);
+            assert_eq!(prefs.waiting, Some(Perspective));
+            draw(&mut prefs, held, false);
+            prefs.accept_binding(false);
+            assert_eq!(prefs.button(Perspective), Some(button));
+        }
     }
 
     #[test]
