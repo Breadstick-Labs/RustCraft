@@ -6,24 +6,9 @@ use super::*;
 #[test]
 fn every_body_checks_the_path_and_the_available_clearance() {
     let (_, mut world) = arena();
-    for &kind in SPECIES {
+    for kind in body_kinds() {
         for young in [false, true] {
-            if young
-                && !matches!(
-                    kind,
-                    Chicken
-                        | Sheep
-                        | Pig
-                        | Mooshroom
-                        | Cow
-                        | Wolf
-                        | Slime
-                        | MagmaCube
-                        | Horse
-                        | GlowSquid
-                        | Bee
-                )
-            {
+            if young && !has_young_body(kind) {
                 continue;
             }
             let body = if young {
@@ -48,10 +33,16 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | Spider
                         | CaveSpider
                         | Silverfish
+                        | Frog
+                        | Turtle
                 );
-            let tall = !young && kind == Enderman;
-            let wide = kind == Horse
-                || (!young && matches!(kind, Ghast | Spider | Slime | MagmaCube | GlowSquid));
+            let tall = !young && matches!(kind, Enderman | HappyGhast);
+            let wide = matches!(kind, Horse | HappyGhast | Sniffer)
+                || (!young
+                    && matches!(
+                        kind,
+                        Ghast | Spider | Slime | MagmaCube | GlowSquid | Turtle
+                    ));
             let mut results = serde_json::Map::new();
             for (name, dx, dy, block, clear) in [
                 ("open", 0, 0, Block::Air, true),
@@ -63,7 +54,14 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                 ("water", 0, 0, Block::Water, true),
             ] {
                 world.set(1, Y + dy, dx, block);
-                let moved = [(0., 2.4), (3., 0.6)].map(|(from, to)| {
+                let runs = if kind == HappyGhast && !young {
+                    // Start the four-block-wide adult clear of the obstacle
+                    // and sweep the same 2.4 blocks as the other species.
+                    [(-2., 0.4), (5., 2.6)]
+                } else {
+                    [(0., 2.4), (3., 0.6)]
+                };
+                let moved = runs.map(|(from, to)| {
                     let path = |x| [x, Y as f32, if name == "side" { 0.7 } else { 0.5 }];
                     body_motion::moved(&mut world, body, path(from), path(to), false)
                 });

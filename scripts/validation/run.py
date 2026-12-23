@@ -136,8 +136,8 @@ def validate_content(cases, items, recipes):
               or 182 <= item <= 201 or 203 <= item <= 208 or 214 <= item <= 217
               or item in (210, 211, 408, 452, 600, 601, 602)
               or 218 <= item <= 229 or 603 <= item <= 606
-              or 242 <= item <= 246 or item in (249, 250, 254, 386)
-              or 644 <= item <= 671 or 675 <= item <= 682 or item >= 4096
+              or 242 <= item <= 246 or item in (249, 250, 254, 386, 403)
+              or 644 <= item <= 671 or 675 <= item <= 692 or item >= 4096
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
@@ -438,7 +438,7 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585 656 657 659 660 661",
+        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585 656 657 659 660 661 685 686",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",
@@ -608,10 +608,18 @@ def validate_species(cases, world):
             roster[key] = int(row["id"])
     require("encounter", cases["encounter"].keys(), ["Dragon"])
     expect(cases["encounter"]["Dragon"], "encounter/Dragon", entity=roster.pop("Dragon"))
+    # Incubated species have no spawn egg or historical registry entry.
+    hatched = {"HappyGhast": 20, "Frog": 10, "Sniffer": 14, "Turtle": 30}
+    for name in hatched:
+        if name in roster:
+            raise ValueError(f"duplicate species {name}")
     for group in ("mob", "loot", "health", "sight"):
-        require(group, cases[group].keys(), roster.keys())
+        keys = roster.keys() | hatched.keys() if group == "health" else roster.keys()
+        require(group, cases[group].keys(), keys)
         for name, entity in roster.items():
             expect(cases[group][name], f"{group}/{name}", entity=entity)
+    for name, hp in hatched.items():
+        expect(cases["health"][name], f"health/{name}", entity=None, form="adult", health=hp)
     forms = {"Wolf": "wild", "Zombie": "ordinary", "Pigman": "ordinary",
              "Slime": "large", "MagmaCube": "large"}
     for name in roster:
@@ -686,11 +694,11 @@ def validate(cases):
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     durability.validate(cases)
     durability.validate_registry(cases["item"], items, list(rows(ROOT / "survival/equipment.csv")))
-    # The crop, hanging mounts, tripwire and powder snow have separate
-    # portable items (carrot, hanging sign, hook, string and filled bucket).
+    # Crops use seeds, pods or produce. Hanging mounts, tripwire and
+    # powder snow also have separate portable items.
     # The End gateway, frosted ice and air variants are world-only materials.
     indirect = [180, 212, 213, 247, 248, 4178, 4229, 4233, 4253, 4254, 4255,
-                4273, 4274, 4280, 4283, 4308, 4382, 4386, 4392, 4393]
+                4273, 4274, 4280, 4283, 4308, 4367, 4368, 4371, 4382, 4386, 4392, 4393]
     materials = indirect + [int(row["id"]) for row in items if row["block_key"]]
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + materials)

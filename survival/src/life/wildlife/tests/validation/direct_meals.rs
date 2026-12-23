@@ -90,7 +90,10 @@ fn check_target(
         }
         // At three blocks the lower ray crosses 0.12 above the feet.
         // The adult control passes over a juvenile bee's 0.25-high body.
-        aim.direction = if kind.fish() || matches!(body, Body::Young(Bee)) {
+        aim.direction = if HATCHED.contains(&kind) {
+            // Aim below the top of a turtle hatchling.
+            [0., -0.46, -0.8879189]
+        } else if kind.fish() || matches!(body, Body::Young(Bee)) {
             [0., -0.4472136, -0.8944272]
         } else {
             [0., -0.4, -0.9165151]
@@ -210,27 +213,18 @@ fn a_direct_meal_never_uses_the_target() {
             &servings,
         );
     }
-    for &kind in SPECIES {
+}
+
+#[test]
+fn direct_meals_leave_every_living_target_intact() {
+    let (_, mut world) = arena();
+    let servings = servings();
+    for kind in body_kinds() {
         for form in ["adult", "young", "equipped"] {
             let body =
                 if form == "adult" || (form == "equipped" && matches!(kind, Pig | Sheep | Wolf)) {
                     Body::Creature(kind)
-                } else if form == "young"
-                    && matches!(
-                        kind,
-                        Chicken
-                            | Sheep
-                            | Pig
-                            | Mooshroom
-                            | Cow
-                            | Wolf
-                            | Slime
-                            | MagmaCube
-                            | Horse
-                            | GlowSquid
-                            | Bee
-                    )
-                {
+                } else if form == "young" && has_young_body(kind) {
                     Body::Young(kind)
                 } else {
                     continue;

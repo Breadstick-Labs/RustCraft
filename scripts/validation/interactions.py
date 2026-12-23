@@ -65,20 +65,22 @@ def validate_bed_placement(cases):
 
 def validate_body_paths(cases):
     rows = cases.get("body_path", {})
-    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube", "Horse", "GlowSquid", "Bee"}
+    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube", "Horse", "GlowSquid", "Bee",
+             "HappyGhast", "Frog", "Sniffer", "Turtle"}
     adults = set(cases["health"])
     require("body_path", rows.keys(),
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
     short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
-    short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid", "Bee"))
-    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid"}
+    short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid", "Bee", "Frog", "Turtle"))
+    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid", "Turtle", "HappyGhast", "Sniffer"}
     for key, row in rows.items():
         kind, form = key.split("/")
         # A foal still needs more than one full block of headroom and shoulder clearance.
         small = form == "young" and kind != "Horse"
+        broad = kind in ({"Horse", "Sniffer", "HappyGhast"} if form == "young" else wide)
         expect(row, f"body_path/{key}", open=[True, True], water=[True, True],
                wall=[False, False], fence=[False, False], one_high=[small or kind in short]*2,
-               two_high=[kind != "Enderman"]*2, side=[small or kind not in wide]*2)
+               two_high=[key not in {"Enderman/adult", "HappyGhast/adult"}]*2, side=[not broad]*2)
 
 
 def validate_tree_space(cases):
@@ -109,7 +111,7 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if item in (199, 620, 656, 657, 659, 660, 661, 677, 682):
+            if item in (199, 620, 656, 657, 659, 660, 661, 677, 682, 685, 686):
                 meta = dict(material=meta)
             elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)

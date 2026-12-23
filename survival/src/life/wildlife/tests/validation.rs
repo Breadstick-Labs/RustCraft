@@ -47,6 +47,29 @@ const SPECIES: &[Creature] = &[
     Breeze,
 ];
 
+const HATCHED: &[Creature] = &[HappyGhast, Frog, Sniffer, Turtle];
+
+fn body_kinds() -> impl Iterator<Item = Creature> {
+    SPECIES.iter().chain(HATCHED).copied()
+}
+
+fn has_young_body(kind: Creature) -> bool {
+    matches!(
+        kind,
+        Chicken
+            | Sheep
+            | Pig
+            | Mooshroom
+            | Cow
+            | Wolf
+            | Slime
+            | MagmaCube
+            | Horse
+            | GlowSquid
+            | Bee
+    ) || HATCHED.contains(&kind)
+}
+
 // World ID, starting health and the bounds for an ordinary adult's drops.
 // Split creatures have a separate outcome before their smaller forms drop anything.
 type DropRange = (u16, u8, u8);
@@ -105,8 +128,7 @@ fn reload(life: &Life) -> Life {
 
 #[test]
 fn starting_health_is_consistent_for_every_species() {
-    let hatched = [HappyGhast, Frog, Sniffer, Turtle];
-    for (index, &kind) in SPECIES.iter().chain(&hatched).enumerate() {
+    for (index, kind) in body_kinds().enumerate() {
         assert_eq!(index, kind as usize, "{kind:?} missing or reordered");
         let (entity, health, _) = expected(kind);
         assert_eq!(kind.max_hp(), health, "{kind:?}");

@@ -107,8 +107,21 @@ class Displacement(TestCase):
         cases["health"]["Horse"] = {}
         for age in ("young", "adult"):
             rows[f"Horse/{age}"] = dict(rows["Ghast/adult"])
+        for kind in ("HappyGhast", "Sniffer", "Turtle", "Frog"):
+            cases["health"][kind] = {}
+        rows["HappyGhast/adult"] = dict(rows["Ghast/adult"], two_high=[False]*2)
+        rows["Sniffer/adult"] = dict(rows["Ghast/adult"])
+        rows["Turtle/adult"] = dict(rows["GlowSquid/adult"])
+        rows["Frog/adult"] = dict(rows["Pig/young"])
+        for kind in ("HappyGhast", "Sniffer"):
+            rows[kind + "/young"] = dict(rows["GlowSquid/adult"])
+        for kind in ("Turtle", "Frog"):
+            rows[kind + "/young"] = dict(rows["Pig/young"])
         interactions.validate_body_paths(cases)
-        for key, field in [("Bee/adult", "one_high"), ("Bee/young", "one_high"),
+        for key, field in [("HappyGhast/adult", "two_high"), ("HappyGhast/young", "two_high"),
+                           ("Turtle/adult", "side"), ("Turtle/young", "side"),
+                           ("Sniffer/young", "side"), ("Frog/young", "one_high"),
+                           ("Bee/adult", "one_high"), ("Bee/young", "one_high"),
                            ("Bee/adult", "side"), ("Bee/young", "side"),
                            ("GlowSquid/adult", "side"), ("GlowSquid/young", "side"),
                            ("GlowSquid/adult", "one_high"),
@@ -140,25 +153,29 @@ class DirectMeals(TestCase):
     def test_replay_keeps_tagged_stacks_distinct_from_ordinary_servings(self):
         servings = {"199:0": [2, None, 1], "335:0": [0, 325, 1], "585:0": [3, None, 1], "373:8205": [0, 374, 1],
                     "373:4101": [0, 374, 1], "620:0": [6, 374, 1],
-                    "677:0": [0, None, 1], "682:0": [6, 281, 1]}
+                    "677:0": [0, None, 1], "682:0": [6, 281, 1],
+                    "685:0": [1, None, 1], "686:0": [6, 281, 1]}
         saved = {"199:0": dict(id=199, meta=dict(material=0), count=1),
                  "335:0": dict(id=335, meta=0, count=1),
                  "620:0": dict(id=620, meta=dict(material=0), count=1),
                  "677:0": dict(id=677, meta=dict(material=0), count=1),
                  "682:0": dict(id=682, meta=dict(material=0), count=1),
+                 "685:0": dict(id=685, meta=dict(material=0), count=1),
+                 "686:0": dict(id=686, meta=dict(material=0), count=1),
                  "585:0": dict(id=585, meta=dict(elixir_item=0), count=1),
                  "373:8205": dict(id=373, meta=dict(aquatic_item=8205), count=1),
                  "373:4101": dict(id=373, meta=dict(elixir_item=4101), count=1)}
         cases = dict(state={}, body_path={}, serving_stack=saved,
-                     direct_meal={f"body/{k}/equipped": dict(completed=8, cancelled=8, servings=servings)
+                     direct_meal={f"body/{k}/equipped": dict(completed=10, cancelled=10, servings=servings)
                                   for k in ("Sheep", "Pig", "Wolf")},
-                     food={"199": dict(food_gain=2, container=None), "585": dict(food_gain=3, container=None)},
+                     food={"199": dict(food_gain=2, container=None), "585": dict(food_gain=3, container=None),
+                           "685": dict(food_gain=1, container=None), "686": dict(food_gain=6, container=281)},
                      bottle={"8205": {}},
                      elixir={"373/4101": dict(form="Drink")})
         interactions.validate_direct_meals(cases)
         for key, bad in [("199:0", 0), ("620:0", 0), ("620:0", dict(material=1)),
                          ("199:0", dict(elixir_item=0)), ("585:0", 0),
-                         ("677:0", 0), ("682:0", dict(material=5)),
+                         ("677:0", 0), ("682:0", dict(material=5)), ("685:0", 0), ("686:0", 0),
                          ("373:4101", dict(aquatic_item=4101)), ("373:8205", 8205)]:
             with patch.dict(saved[key], meta=bad), self.assertRaisesRegex(ValueError, "meta"):
                 interactions.validate_direct_meals(cases)
