@@ -4,6 +4,7 @@ mod archaeology;
 mod bees;
 #[cfg(feature = "item-studio")]
 mod capture;
+mod channel;
 mod collections;
 mod contours;
 mod elixirs;
@@ -460,6 +461,7 @@ pub(super) struct Actors {
     pub(super) banners: Vec<[u32; 4]>,
     boards: crate::field_art::BoardView,
     dynamic_mesh: Option<(wgpu::Buffer, u32)>,
+    beam_mesh: Option<(wgpu::Buffer, u32)>,
 }
 
 impl super::TerrainGpu {
@@ -542,6 +544,7 @@ impl Actors {
             banners: Vec::new(),
             boards: Default::default(),
             dynamic_mesh: None,
+            beam_mesh: None,
         }
     }
 
@@ -595,6 +598,7 @@ impl Actors {
         shelves::append(&mut vertices, columns, &frame);
         self.fireflies.update(&frame, columns);
         spawners::relics(&mut vertices, &frame);
+        self.channels(&mut vertices, &frame, device, queue);
         motes::append(&mut vertices, &frame, &self.fireflies);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);
@@ -1245,6 +1249,7 @@ impl Actors {
         self.chip_buffer = None;
         self.gait.fill_with(Gait::default);
         self.dynamic_mesh = None;
+        self.beam_mesh = None;
         self.motion.clear();
         self.previous_motion.clear();
         self.death_clouds.clear();

@@ -117,6 +117,7 @@ impl Tiles {
                         || b.is_wood_shelf()
                         || b.is_campfire()
                         || matches!(b.launch_id(), 4317..=4319)
+                        || matches!(b.launch_id(), 4380 | 4381)
                         || b.brush_host().is_some()
                         || matches!(b.launch_id(), 4367..=4371)
                         || b.scaffolding().is_some()
@@ -180,6 +181,7 @@ impl Tiles {
                     b if b.coral().is_some() => "textures::reef",
                     b if b.bee_home() || b == Block::HoneyBlock => "textures::apiary",
                     b if matches!(b.launch_id(), 4317..=4319) => "textures::relic",
+                    b if matches!(b.launch_id(), 4380 | 4381) => "textures::channel",
                     b if b.brush_host().is_some() => "textures::sediment",
                     b if b.is_quarry() => "textures::quarry",
                     b if crate::textures::earth::selector(b).is_some() => "textures::earth",
@@ -213,6 +215,8 @@ impl Tiles {
                 4288 => Some(["Bell", "Stone", "Yoke"]),
                 4289 => Some(["Slats", "Rim", "Fill"]),
                 4290 => Some(["Shelf", "Desk", "Base"]),
+                4380 => Some(["Glass", "Core", "Plinth"]),
+                4381 => Some(["Shell", "Crown", "Foot"]),
                 4317 => Some(["Side", "Crown", "Socket"]),
                 4318 => Some(["Bars", "Hatch", "Base"]),
                 4319 => Some(["Lock", "Hatch", "Bars"]),
@@ -2166,6 +2170,14 @@ mod tests {
                     "{block:?}"
                 );
                 assert_eq!(tiles.procedural, Some("textures::fixtures"));
+            } else if matches!(block.launch_id(), 4380 | 4381) {
+                let (slots, roles) = match block.launch_id() {
+                    4380 => ([60, 171, 147], ["Glass", "Core", "Plinth"]),
+                    _ => ([72, 73, 74], ["Shell", "Crown", "Foot"]),
+                };
+                assert_eq!(tiles.procedural, Some("textures::channel"));
+                assert_eq!(tiles.terrain, Some(slots));
+                assert_eq!(tiles.roles, Some(roles));
             } else if block.scaffolding().is_some() {
                 assert_eq!(tiles.procedural, Some("textures::scaffolding"));
                 assert_eq!(tiles.terrain, Some([15, 16, 17]));

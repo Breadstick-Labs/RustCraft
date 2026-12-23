@@ -291,6 +291,9 @@ pub(crate) fn miniature_block(
     let height = if b.campfire_lit() { 16 } else { height };
     let (center, scale) = if b == rustcraft_voxel::Block::ChorusPlant {
         (Vec3::splat(8.), 0.28 / 16.)
+    } else if b.launch_id() == 4381 {
+        // The loose shell spins about its own center, slightly enlarged.
+        (Vec3::splat(8.), 0.28 / 9.)
     } else if b.shelf().is_some() {
         // A detached bracket no longer has a supporting wall. Spin it
         // around its own center, not the center of the former block cell.

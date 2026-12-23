@@ -626,6 +626,33 @@ fn moving_surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> S
     return out;
 }
 
+// A single camera-facing strip per filtered span avoids double blending at
+// the center line. Reorient from the current eye for each split-screen view.
+@vertex
+fn beam(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) tile: u32,
+) -> Surface {
+    var s = surface(vertex, pos, color, tile);
+    let d = camera.eye.xyz - pos;
+    let right = normalize(vec3(d.z, 0., -d.x) + vec3(0.00001, 0., 0.));
+    s.pos += right * (s.face_uv.x - 0.5) * 0.72;
+    s.clip = project_world(s.pos);
+    return s;
+}
+
+@fragment
+fn beam_material(s: Surface) -> @location(0) vec4<f32> {
+    let r = abs(2. * s.face_uv.x - 1.);
+    let core = 1. - smoothstep(0.29, 0.36, r);
+    let wave = sin(s.pos.y * 4. - camera.realm.y * 24000. * 0.22);
+    let halo = (1. - r) * (0.45 + 0.10 * wave);
+    let light = mix(s.color, vec3(1.), core * (0.21 + 0.08 * wave));
+    return vec4(light, mix(halo, 0.91, core));
+}
+
 @vertex
 fn actor(
     @builtin(vertex_index) vertex: u32,
@@ -669,7 +696,19 @@ fn actor_surface(
         at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
     }
     var out = moving_surface(vertex, at, color, tile);
-    if (out.tile & TILE_MASK) == 510u {
+    let selector = out.tile & TILE_MASK;
+    if selector == 3775u || selector == 3776u {
+        // Place the eye just outside the six-texel shell, including at
+        // oblique angles. The frame continues to occlude it normally.
+        let n = normalize(camera.eye.xyz - at + vec3(0., 0., 0.00001));
+        let right = normalize(vec3(n.z, 0., -n.x) + vec3(0.00001, 0., 0.));
+        let up = cross(n, right);
+        let radius = 0.1875 * dot(abs(n), vec3(1.));
+        let uv = (out.face_uv - 0.5) * 0.44;
+        out.pos += n * (radius + 0.004) + right * uv.x + up * uv.y;
+        out.clip = project_world(out.pos);
+    }
+    if selector == 510u {
         out.light = 512u;
     }
     return out;
@@ -821,7 +860,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3769u);
+        || (tile >= 1929u && tile < 3833u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -1007,7 +1046,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3769u {
+    } else if tile >= 1929u && tile < 3833u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -1054,14 +1093,23 @@ fn block_color(
     // the painted frame and glints there, like clear glass.
     let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
     let smoked = tile >= 2305u && tile < 2308u;
+    // Glass on a moving miniature has no translucent pass. Retain
+    // the rim and glints, with true openings onto the inset lamp.
+    let beacon_glass = tile == 3769u;
+    if beacon_glass && !blend && texel.a < 0.5 {
+        discard;
+    }
     if smoked && !blend && texel.a < 0.5 {
         discard;
     }
     let stained = blend && dyed_glass;
-    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked));
+    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked || beacon_glass));
     let iron_cutout = tile >= 2601u && tile < 2613u;
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
+    if (tile == 3775u || tile == 3776u) && texel.a < 0.5 {
+        discard;
+    }
     if !stained && texel.a < 0.5 && (tile == 3754u || tile == 3755u || relic(tile) || ocean(tile) || reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
@@ -1088,7 +1136,7 @@ fn block_color(
     if banner_cloth(tile) {
         return vec4(color, 1.);
     }
-    let weight = select(texel.a, 1., gel || smoked);
+    let weight = select(texel.a, 1., gel || smoked || beacon_glass);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
     if hearth_flame || tile == 2393u || tile == 2405u {
         result = max(result, texel.rgb * 0.95);
@@ -1440,6 +1488,9 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     // ground still sample the ordinary level 15 or soul level 10 field.
     var surface_light = s;
     if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u {
+        surface_light.light = 512u;
+    }
+    if tile == 3770u || tile == 3775u || tile == 3776u {
         surface_light.light = 512u;
     }
     // The iris stays bright in the world without lighting the petals,

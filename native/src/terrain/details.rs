@@ -7,6 +7,15 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
+        // Glass last, so the slot painter sees the lamp behind the highlights.
+        4380 => {
+            const BEACON: [Bounds; 3] = [
+                piece([1, 1, 1], [15, 3, 15]),
+                piece([3; 3], [13; 3]),
+                piece([0; 3], [16; 3]),
+            ];
+            &BEACON
+        }
         4320..=4326 => super::heads::parts(block),
         50 | 75 | 76 | 223 | 4176 => match shape.parts()[0].min {
             [_, 4, 0] => &WALL_TORCHES[0],
@@ -426,6 +435,11 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         part.max[2 - axis] - part.min[2 - axis]
     };
     match block.launch_id() {
+        4380 => match part.min[1] {
+            0 => 0,
+            3 => 1,
+            _ => 2,
+        },
         4254 if part.min[1] >= 12 => 3,
         4284 => {
             // The top sheet carries the board traces and all three caps.

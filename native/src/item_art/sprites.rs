@@ -11,6 +11,7 @@ mod copper;
 mod eggs;
 mod elixirs;
 pub(crate) use elixirs::{pigment, solution};
+mod channel;
 mod chorus;
 mod fittings;
 mod food;
@@ -56,6 +57,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         560 => 288,
         602 => 736,
         621..=643 => 918 + u32::from(s.id - 621),
+        689..=691 => 1005 + u32::from(s.id - 689),
         675..=678 => 985 + u32::from(s.id - 675),
         249 => 955,
         4279 => 964,
@@ -454,6 +456,7 @@ fn draw(c: &mut Sprite, s: Stack) {
     }
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
+        689..=691 => channel::draw(c, id),
         675..=678 => relic::draw(c, id),
         679..=682 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),

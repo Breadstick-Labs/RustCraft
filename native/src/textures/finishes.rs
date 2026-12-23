@@ -2,10 +2,10 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::scaffolding;
 use super::{
-    RgbaImage, amber, ancient, automation, bulb, candles, crafts, currents, earthen, effigy,
-    fixtures, forge, frost, geodes, heads, hearth, incubation, kilns, meadow, ocean, orchard, pale,
-    pennants, powder, power, prism, purpur, relic, sculk, sediment, sensors, shelves, shulker,
-    staves, straw, sulfur, village, volcanic, wild_growth,
+    RgbaImage, amber, ancient, automation, bulb, candles, channel, crafts, currents, earthen,
+    effigy, fixtures, forge, frost, geodes, heads, hearth, incubation, kilns, meadow, ocean,
+    orchard, pale, pennants, powder, power, prism, purpur, relic, sculk, sediment, sensors,
+    shelves, shulker, staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -42,6 +42,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(channel::TOP == scaffolding::TOP + scaffolding::HEIGHT);
+    assert!(channel::FIRST == scaffolding::FIRST + scaffolding::HEIGHT);
     assert!(scaffolding::TOP == automation::TOP + automation::HEIGHT);
     assert!(scaffolding::FIRST == automation::FIRST + automation::HEIGHT);
     assert!(automation::TOP == incubation::TOP + incubation::HEIGHT);
@@ -86,9 +88,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = scaffolding::TOP + scaffolding::HEIGHT;
+pub(crate) const END: u32 = channel::TOP + channel::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 38] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 39] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -128,6 +130,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 38] {
         (incubation::TOP, incubation::sheet(pack)),
         (automation::TOP, automation::sheet(pack)),
         (scaffolding::TOP, scaffolding::sheet(pack)),
+        (channel::TOP, channel::sheet(pack)),
     ]
 }
 
@@ -171,6 +174,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| incubation::index(tile).map(|slot| (35, slot)))
         .or_else(|| automation::index(tile).map(|slot| (36, slot)))
         .or_else(|| scaffolding::index(tile).map(|slot| (37, slot)))
+        .or_else(|| channel::index(tile).map(|slot| (38, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

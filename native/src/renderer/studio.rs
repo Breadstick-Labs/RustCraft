@@ -380,7 +380,9 @@ impl Neighbors {
             Self::Wall | Self::Floor if block.is_wood_shelf() => true,
             Self::Floor if block.is_campfire() => true,
             Self::Floor | Self::Wall if block.compost_level().is_some() => true,
-            Self::Wall | Self::Floor if matches!(block.launch_id(), 4317..=4319) => true,
+            Self::Wall | Self::Floor if matches!(block.launch_id(), 4317..=4319 | 4380 | 4381) => {
+                true
+            }
             // Pots stack flush at the shoulder and retain the exposed lip.
             Self::Wall | Self::Floor if block.launch_id() == 4328 => true,
             Self::Wall | Self::Floor if block.is_shulker_box() => true,

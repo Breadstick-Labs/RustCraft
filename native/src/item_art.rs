@@ -28,6 +28,9 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         4233 => return Stack::one(51),
         _ => {}
     }
+    if matches!(id, 4380 | 4381) {
+        return Stack::one(id);
+    }
     if block.bee_home()
         || block.automation().is_some()
         || block.is_shulker_box()
@@ -185,6 +188,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
         4278..=4283 => crate::textures::ocean::pigment(id),
+        4380 | 4381 => crate::textures::channel::pigment(id),
         4317..=4319 => crate::textures::relic::pigment(id),
         4327 | 4328 => crate::textures::earthen::pigment(id),
         4337..=4353 => crate::textures::shulker::pigment(id),
@@ -757,6 +761,7 @@ const RIGHT_LIGHT: u8 = 146;
 
 fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     match id {
+        4381 => egui::vec2(x * 1.44 - z * 0.90, x * 0.36 + z * 0.50 - y * 1.59),
         4284 | 4285 => egui::vec2((x - z) * 0.46, (x + z) * 0.26 - y * 0.62),
         4288 => egui::vec2(x * 0.71 - z * 0.36, x * 0.12 + z * 0.27 - y * 0.71),
         4289 => egui::vec2((x - z) * 0.46, (x + z) * 0.24 - y * 0.46),
@@ -2794,6 +2799,66 @@ fn relic_inventory_preserves_every_visible_face_and_cutout_across_pack_changes()
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn channel_art_preserves_stack_identity_and_separate_faces() {
+    use crate::{
+        avatars, terrain,
+        textures::{Look, channel},
+    };
+    use rustcraft_voxel::Block;
+
+    let mut prints = std::collections::HashSet::new();
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let sheet = channel::sheet(&pack);
+        let (pages, visible) = icon_pixels(&pack);
+        for &block in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4380 | 4381))
+        {
+            let id = block.launch_id();
+            assert_eq!(material_stack(block), Stack::one(id));
+            assert!(visible[block as usize], "{block:?}");
+            for face in 0..3 {
+                let tile = terrain::tile_index(terrain::face_tile(block, face));
+                let slot = u32::from(id - 4380) * 3 + face;
+                assert_eq!(channel::index(tile), Some(slot));
+                let icon = icon_tile(block, face as usize) as u32;
+                for i in 0..256 {
+                    assert_eq!(
+                        icon_pixel(&pages, icon, i % 16, i / 16),
+                        sheet[(slot * 16 + i % 16, i / 16)]
+                    );
+                }
+            }
+        }
+        for slot in 0..8 {
+            let face = (0..256)
+                .map(|i| sheet[(slot * 16 + i % 16, i / 16)].0)
+                .collect::<Vec<_>>();
+            assert!(prints.insert(face), "{look:?} {slot}");
+        }
+    }
+    for id in [4380, 4381, 689, 690, 691] {
+        let stack = Stack::one(id);
+        let mut v = Vec::new();
+        avatars::miniature(&mut v, [1.; 3], 0.8, stack);
+        if id >= 4380 {
+            let base = channel::FIRST + u32::from(id - 4380) * 3;
+            for face in 0..3 {
+                assert!(v.iter().any(|a| terrain::tile_index(a.tile) == base + face));
+            }
+        } else {
+            let slot = 1005 + u32::from(id - 689);
+            assert_eq!(sprite_origin(stack), [slot % 16 * 16, slot / 16 * 16]);
+            assert_eq!(v.len(), 12);
+            assert!(v.iter().all(
+                |a| a.color[0] as u32 / 16 == slot % 16 && a.color[1] as u32 / 16 == slot / 16
+            ));
         }
     }
 }

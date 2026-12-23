@@ -221,6 +221,7 @@ pub(super) struct Pipelines {
     pub rectangles: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub actors: wgpu::RenderPipeline,
+    pub beam: wgpu::RenderPipeline,
     pub chips: wgpu::RenderPipeline,
     pub hand: wgpu::RenderPipeline,
     pub creatures: wgpu::RenderPipeline,
@@ -287,6 +288,7 @@ impl Pipelines {
             rectangles: build("rectangle", &rectangle_layout),
             water: build("water", &column_layout),
             actors: build("actor", vertex_layout),
+            beam: build("beam", vertex_layout),
             chips: build("chip", &chip_layout),
             hand: build("hand", vertex_layout),
             creatures: build("creature", &creature_layout),
@@ -331,6 +333,7 @@ impl Program {
         let sky = entry == "sky_vertex";
         let outline = entry == "outline_vertex";
         let water = entry == "water";
+        let transparent = water || entry == "beam";
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
@@ -347,6 +350,7 @@ impl Program {
                         "sky_vertex" => "sky",
                         "outline_vertex" => "outline_fragment",
                         "hand" => "hand_material",
+                        "beam" => "beam_material",
                         "creature" => "creature_material",
                         "glow_actor" | "glow_creature" => "glow_material",
                         _ => "material",
@@ -354,8 +358,11 @@ impl Program {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: self.format,
-                        blend: (outline || water || entry == "hand" || entry.starts_with("glow_"))
-                            .then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: (outline
+                            || transparent
+                            || entry == "hand"
+                            || entry.starts_with("glow_"))
+                        .then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -369,7 +376,7 @@ impl Program {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth24Plus,
-                    depth_write_enabled: !sky && !outline && !water,
+                    depth_write_enabled: !sky && !outline && !transparent,
                     depth_compare: wgpu::CompareFunction::LessEqual,
                     stencil: Default::default(),
                     bias: Default::default(),

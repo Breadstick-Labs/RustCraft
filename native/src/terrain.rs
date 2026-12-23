@@ -47,6 +47,9 @@ pub(crate) use quad::{ColumnLighting, ColumnMesh, ColumnQuad, Draws, Rectangle, 
 /// the nine atlas bits. Clear glass still cuts out its opaque rim.
 fn translucent(material: u16) -> bool {
     let index = (material & 511) | ((material >> 3) & 3584);
+    if u32::from(index) == crate::textures::channel::FIRST {
+        return true;
+    }
     if crate::textures::amber::TINTED.contains(&u32::from(index)) {
         return true;
     }
@@ -61,7 +64,6 @@ fn translucent(material: u16) -> bool {
 }
 
 impl ColumnVertex {
-    #[cfg(test)]
     pub(crate) fn translucent(&self) -> bool {
         translucent(self.material)
     }
@@ -377,6 +379,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if block.is_head() {
         return pack_tile(crate::textures::heads::selector(block.launch_id(), face));
     }
+    if matches!(block.launch_id(), 4380 | 4381) {
+        return pack_tile(crate::textures::channel::selector(block.launch_id(), face));
+    }
     if let Some(tile) = crate::textures::sediment::selector(block, face) {
         return pack_tile(tile);
     }
@@ -569,6 +574,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if block.is_shulker_box() {
         return 54 * 3 + face.min(2);
+    }
+    if matches!(block.launch_id(), 4380 | 4381) {
+        return crate::textures::channel::source(block.launch_id(), face);
     }
     if let Some(host) = block.brush_host() {
         return u32::from(host.launch_id()) * 3 + face.min(2);
@@ -861,6 +869,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
+        b if matches!(b.launch_id(), 4380 | 4381) => {
+            crate::textures::channel::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
+        }
         b if matches!(b.launch_id(), 4317..=4319) => {
             crate::textures::relic::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
         }
@@ -1303,6 +1314,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
             26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 4334 | 4373..=4376 | 34
                 | 50
                 | 52
+                | 4380 | 4381
                 | 4317..=4319
                 | 54 | 239..=241
                 | 64
@@ -1610,7 +1622,15 @@ pub fn mesh_column(
                             } else {
                                 &mut mesh
                             };
+                            let first = out.len();
                             models::append(out, pos, p, block, &read, &field, &mut walls);
+                            // A beacon's last part is its glass case. Keep the plinth
+                            // and lamp in opaque geometry even when adjacent cases join.
+                            if block.launch_id() == 4380 {
+                                let split =
+                                    first + mesh[first..].partition_point(|v| !v.translucent());
+                                translucent.extend(mesh.drain(split..));
+                            }
                             if let Some(bounds) = rustcraft_voxel::shape::cauldron_contents(block) {
                                 let (pool, fill) = if block == Block::LavaCauldron {
                                     (&mut mesh, Block::Lava)

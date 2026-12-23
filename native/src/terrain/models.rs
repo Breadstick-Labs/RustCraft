@@ -308,6 +308,7 @@ pub(super) fn append(
                                 || !matches!(
                                     neighbor.launch_id(),
                                     52 | 4318
+                                        | 4380
                                         | 4319
                                         | 64
                                         | 65
@@ -1415,5 +1416,49 @@ fn relic_world_mesh_keeps_the_half_cube_and_inward_cage_faces() {
             }
         }
         assert_eq!(count, if b.launch_id() == 4317 { 24 } else { 48 }, "{b:?}");
+    }
+}
+
+#[test]
+fn channel_art_keeps_the_prism_opaque_and_shell_under_water() {
+    use crate::textures::channel;
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(64, Generator::End);
+    let pos = ChunkPos::at(8, 8);
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4380 | 4381))
+    {
+        world.set(8, 122, 8, b);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let n = mesh.partition_point(|v| !v.translucent());
+        assert!(mesh[..n].iter().all(|v| !v.translucent()));
+        assert!(mesh[n..].iter().all(ColumnVertex::translucent));
+        let mut counts = [0; 6];
+        let mut water = false;
+        for v in mesh {
+            let tile = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
+            water |= matches!(tile / 3, 8 | 9);
+            if let Some(slot) = channel::index(tile) {
+                counts[slot as usize] += 1;
+                assert_eq!(v.translucent(), slot == 0);
+                if slot >= 3 {
+                    let [x, y, z] = v.position();
+                    for c in [x - 8., y - 122., z - 8.] {
+                        assert!([5. / 16., 11. / 16.].contains(&c));
+                    }
+                }
+            }
+        }
+        assert_eq!(water, b == Block::WetConduit);
+        assert_eq!(
+            counts,
+            if b.launch_id() == 4380 {
+                [24, 20, 24, 0, 0, 0]
+            } else {
+                [0, 0, 0, 16, 4, 4]
+            },
+            "{b:?}"
+        );
     }
 }

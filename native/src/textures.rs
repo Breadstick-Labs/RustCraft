@@ -11,6 +11,7 @@ pub(crate) mod bulb;
 pub(crate) mod candles;
 pub(crate) mod canopy;
 pub(crate) mod chain;
+pub(crate) mod channel;
 pub(crate) mod chests;
 pub(crate) mod concrete;
 pub(crate) mod copper;

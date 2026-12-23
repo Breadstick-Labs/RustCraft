@@ -464,6 +464,7 @@ impl Landscape {
         pass.set_pipeline(&gpu.pipelines.sky);
         pass.draw(0..3, 0..1);
         gpu.actors.contacts.draw(pass);
+        gpu.actors.draw_beams(pass, &gpu.pipelines);
         gpu.columns.draw(pass, self.view, &gpu.pipelines, true);
         gpu.actors.draw_contours(pass, &gpu.pipelines);
         if let Some(selection) = self.target {

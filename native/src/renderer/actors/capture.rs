@@ -234,6 +234,7 @@ impl Actors {
         self.fireflies
             .draw(&mut motes::Dust::new(&mut vertices, &frame));
         spawners::relics(&mut vertices, &frame);
+        self.capture.bytes += self.channels(&mut vertices, &frame, device, queue);
         for (center, kind) in cages {
             self.preview(device, columns, kind, center, frame.tick);
         }
