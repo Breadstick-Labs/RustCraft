@@ -188,12 +188,15 @@ def validate_generated_chests(cases):
     for key, row in cases["site_pair"].items():
         offset = 27 if key.split("/")[1] in ("west", "north") else 0
         expect(row, f"site_pair/{key}", slots=54, remaining=27, offset=offset)
+    # Removal uses TALL_SITES. Its below-zero mine has one more stack
+    # than the original gallery in the nine site_source fixtures.
+    removal = {"Dungeon": 4, "Mine": 5, "Stronghold": 4}
     require("site_removal", cases.get("site_removal", {}).keys(),
-            (f"{kind}/{action}/{state}" for kind in sources for action in ("mine", "world")
+            (f"{kind}/{action}/{state}" for kind in removal for action in ("mine", "world")
              for state in ("sealed", "partial", "empty", "replacement")))
     for key, row in cases["site_removal"].items():
         kind, action, state = key.split("/")
-        loose = {"sealed": sources[kind], "partial": sources[kind] - 1}.get(state, 0)
+        loose = {"sealed": removal[kind], "partial": removal[kind] - 1}.get(state, 0)
         expect(row, f"site_removal/{key}", spilled=loose, drops=loose + int(action == "mine"), replacement=0)
     overlaps = {"floor": (15901, 27), "overwrite": (17451, 27), "corridor": (98, 0),
                 "north": (17884, 54), "south": (17884, 54)}

@@ -57,8 +57,9 @@ impl LocalSession {
     pub fn suspend(&mut self) {
         let p = self.simulation.online.get_mut(&OWNER).unwrap();
         p.input = p.input.released();
-        p.pending.reset(p.input);
-        p.wake_requested = false;
+        let inbox = p.inbox.get_mut().expect("player inbox");
+        inbox.pending.reset(p.input);
+        inbox.wake_requested = false;
     }
 
     pub fn advance(&mut self) -> &Tick {

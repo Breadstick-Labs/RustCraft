@@ -146,12 +146,18 @@ struct Connected {
     name: String,
     player: Player,
     input: Input,
-    input_at: u64,
+    inbox: std::sync::Mutex<Inbox>,
     placement: Option<(u64, u16)>,
     field_actions: Vec<(u64, FieldAction)>,
-    pending: crate::InputBuffer,
-    wake_requested: bool,
     placement_warning: Option<&'static str>,
+}
+
+// The world lock fixes membership and tick while a request is admitted.
+// Each player can submit independently of others building their views.
+struct Inbox {
+    pending: crate::InputBuffer,
+    input_at: u64,
+    wake_requested: bool,
 }
 
 impl Connected {
@@ -167,12 +173,14 @@ impl Connected {
             name,
             player,
             input,
-            input_at,
-            pending: input.into(),
+            inbox: std::sync::Mutex::new(Inbox {
+                input_at,
+                pending: input.into(),
+                wake_requested: false,
+            }),
             skin: None,
             placement: None,
             field_actions: Vec::new(),
-            wake_requested: false,
             placement_warning: None,
         }
     }
@@ -191,8 +199,9 @@ impl Connected {
             slot: self.player.slot as u8,
             ..Default::default()
         };
-        self.pending.reset(self.input);
-        self.wake_requested = false;
+        let inbox = self.inbox.get_mut().expect("player inbox");
+        inbox.pending.reset(self.input);
+        inbox.wake_requested = false;
     }
 }
 
@@ -410,10 +419,10 @@ impl<S> Simulation<S> {
             self.offline.insert(*id, p.player);
         }
     }
-    pub fn input(&mut self, id: &Id, input: Input) -> Result<()> {
+    pub fn input(&self, id: &Id, input: Input) -> Result<()> {
         self.submit(id, input).map(|_| ())
     }
-    fn submit(&mut self, id: &Id, input: Input) -> Result<u64> {
+    fn submit(&self, id: &Id, input: Input) -> Result<u64> {
         ensure!(
             input.yaw.is_finite()
                 && input.pitch.is_finite()
@@ -424,12 +433,13 @@ impl<S> Simulation<S> {
                     .all(|axis| (-1..=1).contains(&axis)),
             "Invalid player input"
         );
-        let p = self.online.get_mut(id).context("Unknown player")?;
+        let p = self.online.get(id).context("Unknown player")?;
+        let mut inbox = p.inbox.lock().expect("player inbox");
         // Keep the wake edge even if a neutral packet supersedes motion before step().
-        p.wake_requested |=
+        inbox.wake_requested |=
             self.explorers[id].interaction.resting() && (input.movement != [0, 0] || input.jump);
-        let sequence = p.pending.enqueue(input, false);
-        p.input_at = self.tick;
+        let sequence = inbox.pending.enqueue(input, false);
+        inbox.input_at = self.tick;
         Ok(sequence)
     }
     #[cfg(not(target_arch = "wasm32"))]

@@ -258,10 +258,15 @@ fn sheared_leaves_retain_their_type_and_placed_foliage_survives_a_reload() {
 
 #[test]
 fn chopping_a_generated_tree_sheds_its_canopy_over_time_without_losing_the_next_tree() {
-    let mut w = World::new(64);
+    // Seed 64 has different trees on the old first trail and in fresh terrain.
+    check_canopy(Generator::Landmarks, [11, -9], [12, 10]);
+    check_canopy(Generator::CURRENT, [-7, 12], [2, -5]);
+}
+
+fn check_canopy(generator: Generator, cut: [i32; 2], keep: [i32; 2]) {
+    let mut w = World::with_generator(64, generator);
     let mut life = Life::default();
-    // Resolve the trunks from actual generated terrain on the first trail.
-    let mut find = |cx, cz| {
+    let mut find = |[cx, cz]: [i32; 2]| {
         for x in cx - 2..=cx + 2 {
             for z in cz - 1..=cz + 2 {
                 let y = w.surface(x, z).height + 1;
@@ -270,10 +275,10 @@ fn chopping_a_generated_tree_sheds_its_canopy_over_time_without_losing_the_next_
                 }
             }
         }
-        panic!("expected a generated tree near {cx}, {cz}");
+        panic!("expected a generated tree near {cx}, {cz} in {generator:?}");
     };
-    let [x, y, z] = find(11, -9);
-    let [other_x, other_y, other_z] = find(12, 10);
+    let [x, y, z] = find(cut);
+    let [other_x, other_y, other_z] = find(keep);
     let leaves = |w: &mut World, trunk: [i32; 3]| {
         let [x, y, z] = trunk;
         let mut count = 0;

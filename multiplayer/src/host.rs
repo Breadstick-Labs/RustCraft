@@ -47,35 +47,30 @@ pub struct Config {
 }
 
 // Tokio grants queued readers the lock before their tasks run again.
-// A full tick's worth of snapshots can otherwise delay the next writer
+// A full tick's worth of requests can otherwise delay the next writer
 // until every one of those tasks has been scheduled.
 struct HostState {
     game: RwLock<GameHost>,
-    snapshots: tokio::sync::Semaphore,
+    readers: tokio::sync::Semaphore,
 }
 
 impl HostState {
-    const WAITERS: usize = 8;
+    // Keep the wake-up burst small enough for the tick timer to run
+    // under load. This limits queued lock acquisitions, not active views.
+    const WAITERS: usize = 3;
 
     fn new(game: GameHost) -> Self {
         Self {
             game: RwLock::new(game),
-            snapshots: tokio::sync::Semaphore::new(Self::WAITERS),
+            readers: tokio::sync::Semaphore::new(Self::WAITERS),
         }
     }
 
     async fn read(&self) -> tokio::sync::RwLockReadGuard<'_, GameHost> {
-        // Readers that can start immediately need no slot. Bound only
-        // readers queued on the world lock, across all connections. Drop
-        // the permit as soon as we can start building the snapshot.
-        if let Ok(guard) = self.game.try_read() {
-            return guard;
-        }
-        let _slot = self
-            .snapshots
-            .acquire()
-            .await
-            .expect("host queue stays open");
+        // Keep expensive views in arrival order, even when a fresh
+        // request could grab the world lock ahead of queued readers.
+        // Release the permit as soon as the world guard is held.
+        let _slot = self.readers.acquire().await.expect("host queue stays open");
         self.game.read().await
     }
 
@@ -518,6 +513,19 @@ mod tests {
         });
         // Poll in a fixed order instead of relying on scheduler timing.
         let cx = &mut Context::from_waker(Waker::noop());
+        // With a free world lock, an arrival still waits behind readers
+        // already admitted. Building a view must not retain its slot.
+        {
+            let slots = state.readers.try_acquire_many(HostState::WAITERS as u32)?;
+            let mut next = std::pin::pin!(state.read());
+            assert!(next.as_mut().poll(cx).is_pending());
+            drop(slots);
+            let std::task::Poll::Ready(view) = next.as_mut().poll(cx) else {
+                panic!("reader failed to use a free slot");
+            };
+            assert_eq!(state.readers.available_permits(), HostState::WAITERS);
+            drop(view);
+        }
         let previous = state.game.try_write().unwrap();
         let mut readers: Vec<_> = (0..HostState::WAITERS)
             .map(|_| Box::pin(state.read()))
@@ -548,7 +556,7 @@ mod tests {
         assert!(overflow.as_mut().poll(cx).is_pending());
         drop(writer);
         assert!(overflow.as_mut().poll(cx).is_ready());
-        assert_eq!(state.snapshots.available_permits(), HostState::WAITERS);
+        assert_eq!(state.readers.available_permits(), HostState::WAITERS);
         Ok(())
     }
 
