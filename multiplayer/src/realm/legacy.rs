@@ -151,6 +151,12 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                 let host = block.infested_host()?;
                 return Some(proxy(host, items).unwrap_or(host));
             }
+            // The rack is just under a half block. Keep the fluid and
+            // walking height visible without exposing the cooking action.
+            4246 | 4247 => {
+                let wet = block.is_waterlogged() && items != ItemSet::Original;
+                return Some(Block::Slab.with_waterlogged(wet));
+            }
             4234 | 4236 => return Some(Block::PurpleTerracotta),
             4235 | 4237..=4239 if items.supports_inscriptions() => {
                 let axis = block.amethyst_facing()?.into_iter().position(|d| d != 0)?;

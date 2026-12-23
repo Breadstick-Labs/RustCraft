@@ -249,7 +249,7 @@ impl MapSheet {
                         b.wood_kind().unwrap().ink
                     }
                     17 | 151..=153 => wood_ink(b),
-                    154 | 155 => WOOD_START + 1,
+                    154 | 155 | 4246 | 4247 => WOOD_START + 1,
                     156 => 144 + 9,
                     4187 => 128 + 6,    // Pink
                     4193 => 128 + 14,   // Red

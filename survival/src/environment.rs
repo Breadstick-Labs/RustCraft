@@ -457,12 +457,21 @@ impl Environment {
             )
         {
             Block::SoulFire
+        } else if b.is_campfire() {
+            b.with_campfire_signal(get(w, add(p, [0, -1, 0])).is_hay_bale())
         } else if old.is_water() {
             b.hardened().unwrap_or(b)
         } else {
             b
         };
         if w.set(p[0], p[1], p[2], b) {
+            if old.is_hay_bale() != b.is_hay_bale() {
+                let above = add(p, [0, 1, 0]);
+                let fire = get(w, above);
+                if fire.is_campfire() {
+                    self.set(w, t, above, fire.with_campfire_signal(b.is_hay_bale()));
+                }
+            }
             if old.coral().is_some() {
                 self.drying.cancel(p);
             }
@@ -914,6 +923,15 @@ impl Environment {
             }
         } else if block == Block::Fire {
             self.burn(w, t, p);
+        }
+        if block.is_campfire() && block.campfire_signal() != get(w, down).is_hay_bale() {
+            self.set(
+                w,
+                t,
+                p,
+                block.with_campfire_signal(!block.campfire_signal()),
+            );
+            return;
         }
         if motion::loose(block) {
             if let Some(solid) = Self::beside_water(w, p, block) {

@@ -517,6 +517,13 @@ impl Life {
                     return true;
                 }
             }
+            if block.is_campfire()
+                && let Some(hand) = held
+                && self.use_campfire(w, a, aim, hand)
+            {
+                out.changed = Some(h);
+                return true;
+            }
             if a.item_set.supports_timber()
                 && can_turn_to_mud(block)
                 && (!block.is_garden() || a.item_set.supports_gardens())

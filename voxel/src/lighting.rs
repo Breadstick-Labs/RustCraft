@@ -43,7 +43,7 @@ pub const fn opacity(b: Block) -> u8 {
         8 | 9 | 79 => 3,
         // Cage bars diffuse skylight in every occupied state.
         18 | 30 | 52 | 154 | 193 | 194 | 238 => 1,
-        185 | 188..=192 | 195..=201 | 4178 => 0,
+        185 | 188..=192 | 195..=201 | 4178 | 4246 | 4247 => 0,
         0
         | 6
         | 20

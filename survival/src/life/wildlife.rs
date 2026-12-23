@@ -711,14 +711,26 @@ impl Life {
                         let end = self.burning.entry(e.id).or_default();
                         *end = (*end).max(now + 160);
                     }
-                    if now.is_multiple_of(10)
-                        && (soul_fire
-                            || (e.at[1] - y as f32 <= 3. / 16.
-                                && at(w, [x, y - 1, z]) == Block::MagmaBlock))
-                    {
-                        e.health = e
-                            .health
-                            .saturating_sub(self.alchemy.damage(e, 1 + u8::from(soul_fire)));
+                    if now.is_multiple_of(10) {
+                        let heat = if soul_fire {
+                            2
+                        } else {
+                            u8::from(
+                                e.at[1] - y as f32 <= 3. / 16.
+                                    && at(w, [x, y - 1, z]) == Block::MagmaBlock,
+                            )
+                        };
+                        let contact = rustcraft_voxel::player::body_contact(
+                            e.at,
+                            mob.radius(),
+                            mob.height(),
+                            |p| at(w, p),
+                        )
+                        .campfire_damage;
+                        let damage = heat.max(contact);
+                        if damage != 0 {
+                            e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
+                        }
                         if e.health == 0 {
                             continue;
                         }

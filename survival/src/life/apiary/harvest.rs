@@ -1,6 +1,19 @@
 //! Breaks and harvesting commit the voxel edit before releasing items.
 use super::*;
 
+fn smoked(w: &mut World, [x, y, z]: Cell) -> bool {
+    for depth in 1..=5 {
+        let b = w.get(x, y - depth, z);
+        if b.campfire_lit() || depth == 1 && b.is_fire() {
+            return true;
+        }
+        if !matches!(b.launch_id(), 0 | 171 | 227) {
+            break;
+        }
+    }
+    false
+}
+
 impl Life {
     pub(in crate::life) fn remove_home(
         &mut self,
@@ -64,7 +77,7 @@ impl Life {
             return None;
         }
         if let Some(owner) = harvester
-            && !w.get(p[0], p[1] - 1, p[2]).is_fire()
+            && !smoked(w, p)
         {
             let residents = std::mem::take(&mut self.apiary.homes.get_mut(&p).unwrap().residents);
             self.evacuate(p, residents);
@@ -99,5 +112,24 @@ impl Life {
             },
         );
         true
+    }
+}
+
+#[test]
+fn campfire_smoke_requires_lit_source_in_five_cells_without_solid_cover() {
+    let mut w = World::new(591);
+    for b in [Block::Campfire, Block::SoulCampfire] {
+        w.set(1, 114, 1, b);
+        let home = [1, 119, 1];
+        for cover in [Block::Air, Block::WhiteCarpet, Block::CopperGrate] {
+            w.set(1, 115, 1, cover);
+            assert!(smoked(&mut w, home));
+        }
+        assert!(!smoked(&mut w, [1, 120, 1]));
+        w.set(1, 115, 1, Block::Stone);
+        assert!(!smoked(&mut w, home));
+        w.set(1, 115, 1, Block::Air);
+        w.set(1, 114, 1, b.with_campfire_lit(false));
+        assert!(!smoked(&mut w, home));
     }
 }

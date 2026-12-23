@@ -160,6 +160,7 @@ impl Block {
     pub const fn can_waterlog(self) -> bool {
         self.is_wall()
             || self.amethyst_facing().is_some()
+            || self.is_campfire()
             || self.lantern_hanging().is_some()
             || self.candle().is_some()
             || matches!(
@@ -190,6 +191,14 @@ impl Block {
         }
         if let Some((count, lit)) = self.candle() {
             return self.with_candles(count, lit && !wet, wet).unwrap();
+        }
+        if self.is_campfire() {
+            return self.campfire_pose(
+                self.campfire_turn(),
+                self.campfire_lit(),
+                self.campfire_signal(),
+                wet,
+            );
         }
         if let Some(hanging) = self.lantern_hanging() {
             return self.lantern_pose(hanging, wet);

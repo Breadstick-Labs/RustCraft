@@ -46,6 +46,8 @@ pub struct Contact {
     pub fire: bool,
     pub soul_fire: bool,
     pub wither_rose: bool,
+    /// Direct heat only. Campfires never start the burning timer.
+    pub campfire_damage: u8,
     pub climbing: bool,
     pub web: bool,
     pub(super) swimming: bool,
@@ -192,6 +194,11 @@ pub fn body_contact(
                     _ if b.is_fire() => {
                         result.fire = true;
                         result.soul_fire |= b == Block::SoulFire;
+                    }
+                    4246 | 4247 if b.campfire_lit() => {
+                        result.campfire_damage = result
+                            .campfire_damage
+                            .max(if b.launch_id() == 4247 { 2 } else { 1 });
                     }
                     250 if b == Block::WitherRose => result.wither_rose = true,
                     30 => result.web = true,

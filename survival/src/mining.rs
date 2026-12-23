@@ -183,6 +183,8 @@ pub(crate) fn digging_with(
         4237..=4239 => (150, Tool::Pick, 0, 0),
         50 | 223 | 4176 | 4177 => (0, Tool::None, 0, block),
         4200..=4216 => (10, Tool::None, 0, block),
+        4246 => (200, Tool::Axe, 0, 263),
+        4247 => (200, Tool::Axe, 0, 4231),
         4174 | 4175 | 4179..=4186 => (350, Tool::Pick, 0, block),
         54 | 239 => (250, Tool::Axe, 0, block),
         240 => (2250, Tool::Pick, 1, 49),
@@ -384,7 +386,7 @@ pub(crate) fn digging_with(
     let drop = (can_collect && drop != 0 && !matches!(material.hanging_propagule(), Some(0..=3)))
         .then_some(Stack {
             id: drop,
-            meta: if drop == 31 && material.meadow_half().is_some() {
+            meta: if block == 4246 { 1 } else if drop == 31 && material.meadow_half().is_some() {
                 if block == 4189 { 2 } else { 1 }
             } else if block == 216 {
                 // An ordinary pick yields the dead form of the same species.
@@ -416,7 +418,7 @@ pub(crate) fn digging_with(
                 4235 if class == Tool::Pick => 4,
                 4235 => 2,
                 47 | 103 => 3,
-                89 | 4110 | 4114 => 2,
+                89 | 4110 | 4114 | 4246 => 2,
                 240 => 8,
                 218 if drop == 604 => 2,
                 198 => material.litter_count()?,

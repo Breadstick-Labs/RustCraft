@@ -31,6 +31,9 @@ enum Match {
     Cobble,
     MixedPlanks,
     Charcoal,
+    CampfireWood,
+    CampfireFuel,
+    SoulFuel,
 }
 
 impl Ingredient {
@@ -59,6 +62,12 @@ impl Ingredient {
     }
 
     pub fn accepts(self, stack: Stack) -> bool {
+        if self.kind == Match::CampfireWood {
+            return matches!(stack.id, 17 | 151..=153) && stack.meta < 12 && stack.count > 0;
+        }
+        if self.kind == Match::SoulFuel {
+            return matches!(stack.id, 88 | 4231) && stack.meta == 0 && stack.count > 0;
+        }
         if let Match::Sandstone { cut } = self.kind {
             return (matches!(stack.id, 24 | 132) || (cut && stack.id == 130))
                 && stack.count > 0
@@ -81,13 +90,19 @@ impl Ingredient {
                     rustcraft_voxel::wood::get(stack.meta).is_some()
                 }
                 Match::Any => true,
+                Match::CampfireFuel => stack.meta <= 1,
                 Match::Charcoal => stack.meta < 10,
                 Match::MixedPlanks => rustcraft_voxel::wood::get(stack.meta).is_some(),
                 Match::RedSandstone { cut } => {
                     matches!(stack.meta, 1 | 2) || (cut && stack.meta == 3)
                 }
                 Match::Quartz => stack.meta <= 2,
-                Match::Sandstone { .. } | Match::Sand | Match::Cobble | Match::Purpur => {
+                Match::CampfireWood
+                | Match::SoulFuel
+                | Match::Sandstone { .. }
+                | Match::Sand
+                | Match::Cobble
+                | Match::Purpur => {
                     unreachable!()
                 }
                 Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
@@ -125,6 +140,9 @@ impl Ingredient {
             Match::Sandstone { cut: true } => {
                 "Sandstone, Cut Sandstone or Chiseled Sandstone".into()
             }
+            Match::CampfireFuel => "Coal or Charcoal".into(),
+            Match::CampfireWood => "Any log, stem, wood or hyphae, including stripped".into(),
+            Match::SoulFuel => "Soul Sand or Soul Soil".into(),
             Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
             Match::Purpur => "Purpur Block or Purpur Pillar".into(),
             Match::Quartz => "Block of Quartz, Chiseled Quartz Block or Quartz Pillar".into(),
@@ -153,6 +171,9 @@ impl Recipe {
     pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
         let mut input = Ingredient::new(id, meta);
         match (self.output.id, self.output.meta, id) {
+            (4246 | 4247, 0, 17) => input.kind = Match::CampfireWood,
+            (4246, 0, 263) => input.kind = Match::CampfireFuel,
+            (4247, 0, 88) => input.kind = Match::SoulFuel,
             (44, 1, 24) => input.kind = Match::Sandstone { cut: false },
             (140, 3, 24) => input.kind = Match::Sandstone { cut: true },
             (164 | 165, 6, 162) => input.kind = Match::Quartz,

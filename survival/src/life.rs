@@ -15,6 +15,7 @@ pub use apiary::MovingHomes;
 mod arrows;
 mod brewing;
 pub use brewing::{BrewingView, StandSound};
+mod campfires;
 mod cargo;
 mod collection;
 pub use collection::{Collected, Collection};
@@ -327,6 +328,13 @@ impl Entity {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty",
+        serialize_with = "crate::environment::entries::serialize",
+        deserialize_with = "campfires::restore"
+    )]
+    campfires: std::collections::BTreeMap<Cell, campfires::Rack>,
     #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
@@ -635,6 +643,9 @@ impl Life {
         }
         if old.launch_id() != b.launch_id() {
             self.split_chest(w, p, old);
+            if old.is_campfire() || b.is_campfire() {
+                self.release_campfire(p);
+            }
         }
         if old.bee_home() && old.launch_id() != b.launch_id() {
             self.release_lost_home(w, p, wild);
@@ -1093,6 +1104,7 @@ impl Life {
         self.release_detached(w);
         self.check_storage(w);
         self.tick_furnishings(w, players);
+        self.tick_campfires(w);
         self.tick_hoppers(w, players);
         self.alchemy.closed_water.retain(|id, cast| {
             self.furnishings

@@ -483,7 +483,7 @@ impl Life {
             && (!matches!(
                 block.launch_id(),
                 64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237 | 249 | 254 | 4163
-                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186 | 4200..=4216
+                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247
             ) || !blocked(
                 position,
                 &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),

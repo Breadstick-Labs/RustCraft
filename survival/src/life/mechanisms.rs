@@ -378,6 +378,33 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
+                    item: 259,
+                    meta,
+                    direction,
+                } if direction != [0; 3] && super::at(w, at).is_campfire() => {
+                    let fire = super::at(w, at);
+                    let mut tool = Some(Stack {
+                        meta,
+                        ..Stack::one(259)
+                    });
+                    if tool.is_some_and(|s| s.valid())
+                        && !fire.is_waterlogged()
+                        && !fire.campfire_lit()
+                        && self.change(w, at, fire.with_campfire_lit(true))
+                    {
+                        crate::use_tool(&mut tool, self.time);
+                    }
+                    let source = std::array::from_fn(|i| at[i] - direction[i]);
+                    if let Some(tool) = tool
+                        && !self
+                            .machines
+                            .load_dispenser(w, source, tool.id, tool.meta, 1)
+                    {
+                        self.drop_stack(loose_outlet(w, at, direction), tool);
+                    }
+                }
+                Effect::Dispense {
+                    at,
                     item: id @ (325..=327 | 519..=522 | 652),
                     direction,
                     meta,
@@ -621,6 +648,9 @@ impl Life {
                 self.release_silverfish(p);
             }
             self.split_chest(w, p, block);
+            if block.is_campfire() {
+                self.release_campfire(p);
+            }
             if block.bee_home() {
                 self.release_lost_home(w, p, blast.wild_nests.contains(&p));
             }
@@ -804,13 +834,16 @@ impl Life {
                 dest = point;
             }
             // Untyped shots can cross a thin leaf between endpoints.
-            // Ghast and blaze shots must also strike the candle's actual hull.
+            // Ghast and blaze shots must also strike the candle or campfire hull.
             let burning = matches!(item, 51 | 377);
             let thin = if item != 262 && !ice && bottle.is_none() {
                 arrows::contact(w, start, velocity).filter(|h| {
                     w.loaded_block(h.support).is_some_and(|b| {
                         b.tilt().is_some()
-                            || burning && (b.candle().is_some() || b.cake_candle().is_some())
+                            || burning
+                                && (b.candle().is_some()
+                                    || b.cake_candle().is_some()
+                                    || b.is_campfire())
                     })
                 })
             } else {
@@ -818,8 +851,12 @@ impl Life {
             };
             if let Some(hit) = &thin {
                 dest = hit.at;
-                if burning && let Some(next) = at(w, hit.support).ignite_candle() {
+                let b = at(w, hit.support);
+                if burning && let Some(next) = b.ignite_candle() {
                     self.environment.set(w, self.time, hit.support, next);
+                } else if burning && b.is_campfire() && !b.is_waterlogged() && !b.campfire_lit() {
+                    self.environment
+                        .set(w, self.time, hit.support, b.with_campfire_lit(true));
                 }
             }
             let player_hit = bottle.is_none()

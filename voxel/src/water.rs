@@ -24,6 +24,7 @@ impl Block {
             || self.wet_amethyst()
             || self.wet_lantern()
             || self.wet_candle()
+            || self.wet_campfire()
             || self.wet_lattice()
             || self.wet_board_or_chain()
             || self.wet_coral()

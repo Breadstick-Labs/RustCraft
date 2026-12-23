@@ -222,6 +222,14 @@ impl Block {
         let toward = ((turn + 2) % 4) as u8;
         match self.launch_id() {
             236 | 237 => return self.rotate_home(toward),
+            4246 | 4247 => {
+                return self.campfire_pose(
+                    toward as usize,
+                    self.campfire_lit(),
+                    self.campfire_signal(),
+                    self.is_waterlogged(),
+                );
+            }
             4192 | 4199 => return self.flower_patch(toward, self.flower_count().unwrap()),
             198 => return Self::litter(toward, self.litter_count().unwrap()),
             200 => return Self::small_leaf(toward, self.small_upper(), self.wet_garden()),
@@ -478,6 +486,7 @@ impl Block {
     /// material, color, mounting face or the selected part of a structure.
     pub fn mining_state(self) -> Self {
         match self.launch_id() {
+            4246 | 4247 => self.campfire_pose(self.campfire_turn(), false, false, false),
             27 => Self::PoweredRail,
             28 => Self::DetectorRail,
             55 => Self::RedstoneWire,

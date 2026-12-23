@@ -58,7 +58,9 @@ fn tool(id: u16) -> u16 {
         | 212
         | 213
         | 236
-        | 237 => 279,
+        | 237
+        | 4246
+        | 4247 => 279,
         203 => 276,
         155 | 156 | 4159..=4162 | 4231 => 277,
         _ => 278,
@@ -327,6 +329,15 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 | 4233 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
+                4246 => assert_eq!(
+                    drops,
+                    [Stack {
+                        id: 263,
+                        meta: 1,
+                        count: 2
+                    }]
+                ),
+                4247 => assert_eq!(drops, [Stack::one(4231)]),
                 4235 => assert_eq!(
                     drops,
                     [Stack {

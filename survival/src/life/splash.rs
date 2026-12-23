@@ -22,6 +22,9 @@ fn extinguished(block: Block) -> Option<Block> {
     if block.is_fire() {
         return Some(Block::Air);
     }
+    if block.campfire_lit() {
+        return Some(block.with_campfire_lit(false));
+    }
     if let Some((id, true)) = block.cake_candle() {
         return Block::candle_cake(id, false);
     }

@@ -80,10 +80,9 @@ impl Mob {
     fn unsafe_cell(self, b: Block) -> bool {
         b == Block::Cactus
             || (!self.kind.fireproof()
-                && matches!(
-                    b,
-                    Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
-                ))
+                && (b.campfire_lit()
+                    || b.is_fire()
+                    || matches!(b, Block::Lava | Block::FlowingLava)))
     }
 
     pub(super) fn eye_height(self) -> f32 {

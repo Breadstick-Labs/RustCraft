@@ -129,6 +129,9 @@ impl Life {
                 actor.hurt(1, 1, true);
             }
         }
+        if !fireproof && body.campfire_damage != 0 {
+            actor.hurt(body.campfire_damage, 1, false);
+        }
         if self.flowers.players.tick(
             actor.owner,
             self.time,

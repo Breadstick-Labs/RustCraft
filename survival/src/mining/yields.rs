@@ -71,7 +71,7 @@ impl HarvestRoll {
         if silk && material.amethyst_facing().is_some() {
             return crate::placement::pick(material);
         }
-        if silk && block == 240 && base.is_some() {
+        if silk && (block == 240 || material.is_campfire()) && base.is_some() {
             return crate::placement::pick(material);
         }
         if silk && let Some(level) = material.honey() {

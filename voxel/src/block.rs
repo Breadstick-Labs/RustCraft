@@ -2444,12 +2444,31 @@ with_boards! {{
     InfestedMossyStoneBricks = 4244 => [],
     InfestedStoneBricks = 4245 => [];
     InfestedDeepslateX = InfestedDeepslate => [InfestedDeepslateZ];
+    Campfire = 4246 => [];
+    CampfireEast = Campfire => [
+        CampfireSouth, CampfireWest,
+        UnlitCampfire, UnlitCampfireEast, UnlitCampfireSouth, UnlitCampfireWest,
+        WetCampfire, WetCampfireEast, WetCampfireSouth, WetCampfireWest,
+        SignalCampfire, SignalCampfireEast, SignalCampfireSouth, SignalCampfireWest,
+        UnlitSignalCampfire, UnlitSignalCampfireEast, UnlitSignalCampfireSouth, UnlitSignalCampfireWest,
+        WetSignalCampfire, WetSignalCampfireEast, WetSignalCampfireSouth, WetSignalCampfireWest
+    ];
+    SoulCampfire = 4247 => [];
+    SoulCampfireEast = SoulCampfire => [
+        SoulCampfireSouth, SoulCampfireWest,
+        UnlitSoulCampfire, UnlitSoulCampfireEast, UnlitSoulCampfireSouth, UnlitSoulCampfireWest,
+        WetSoulCampfire, WetSoulCampfireEast, WetSoulCampfireSouth, WetSoulCampfireWest,
+        SignalSoulCampfire, SignalSoulCampfireEast, SignalSoulCampfireSouth, SignalSoulCampfireWest,
+        UnlitSignalSoulCampfire, UnlitSignalSoulCampfireEast, UnlitSignalSoulCampfireSouth, UnlitSignalSoulCampfireWest,
+        WetSignalSoulCampfire, WetSignalSoulCampfireEast, WetSignalSoulCampfireSouth, WetSignalSoulCampfireWest
+    ];
 }
 
 mod activator;
 mod amethyst;
 mod apiary;
 mod bamboo;
+mod campfire;
 mod candle;
 mod chest;
 mod coral;
@@ -3160,6 +3179,13 @@ impl Block {
             b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,
             Self::MagmaBlock => 3,
             Self::SoulFire => 10,
+            b if b.campfire_lit() => {
+                if b.launch_id() == 4246 {
+                    15
+                } else {
+                    10
+                }
+            }
             b if matches!(b.launch_id(), 4174 | 4179..=4186) => 15,
             b if matches!(b.launch_id(), 4175 | 4176) => 10,
             b if b.launch_id() == 4177 => 14,

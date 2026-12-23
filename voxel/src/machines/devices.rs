@@ -180,6 +180,7 @@ impl Machines {
                 .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
             && !b.is_hall_fixture()
             && !b.is_chest()
+            && !b.is_campfire()
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237
