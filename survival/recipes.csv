@@ -1042,3 +1042,7 @@ POWER003,shapeless,,,331:0:9,Redstone Dust,4276:0:1,Block of Redstone
 POWER004,shaped,3,3,4277:0:1,Redstone Lamp,- | 331:0:1 | - / 331:0:1 | 89:0:1 | 331:0:1 / - | 331:0:1 | -,_ | Redstone Dust | _ / Redstone Dust | Glowstone | Redstone Dust / _ | Redstone Dust | _
 SEABED001,furnace,,,656:0:1,Dried Kelp,4279:0:1,Kelp
 SEABED002,furnace,,,351:10:1,Lime Dye,4281:0:1,Sea Pickle
+SENSOR01,shaped,3,3,4284:0:1,Redstone Comparator,- | 76:0:1 | - / 76:0:1 | 560:0:1 | 76:0:1 / 1:0:1 | 1:0:1 | 1:0:1,_ | Redstone Torch | _ / Redstone Torch | Nether Quartz | Redstone Torch / Stone | Stone | Stone
+SENSOR02,shaped,3,3,4285:0:1,Daylight Detector,20:0:1 | 20:0:1 | 20:0:1 / 560:0:1 | 560:0:1 | 560:0:1 / 138:-1:1 | 138:-1:1 | 138:-1:1,Glass | Glass | Glass / Nether Quartz | Nether Quartz | Nether Quartz / Wooden Slab | Wooden Slab | Wooden Slab
+SENSOR03,shaped,3,3,4286:0:1,Observer,4:0:1 | 4:0:1 | 4:0:1 / 331:0:1 | 331:0:1 | 560:0:1 / 4:0:1 | 4:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Redstone Dust | Redstone Dust | Nether Quartz / Cobblestone | Cobblestone | Cobblestone
+SENSOR04,shaped,3,3,4287:0:1,Target,- | 331:0:1 | - / 331:0:1 | 4099:0:1 | 331:0:1 / - | 331:0:1 | -,_ | Redstone Dust | _ / Redstone Dust | Hay Bale | Redstone Dust / _ | Redstone Dust | _

@@ -409,6 +409,7 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
 /// Glowstone and sea lanterns block skylight but behave like glass in a circuit.
 pub(crate) fn conducts_redstone(b: Block) -> bool {
     b.is_solid()
+        && b.launch_id() != 4286
         && b.copper_bulb().is_none()
         && !matches!(
             b,
@@ -782,7 +783,8 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 shape.add([7, 8, 7], [9, 14, 9]);
             }
         }
-        93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
+        4285 => shape.add([0, 0, 0], [16, 6, 16]),
+        93 | 94 | 4284 => shape.add([0, 0, 0], [16, 2, 16]),
         96 | 229 | 4275 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
         96 | 229 | 4275 if block.is_upper_hatch() => shape.add([0, 13, 0], [16, 16, 16]),
         96 | 229 | 4275 => shape.add([0, 0, 0], [16, 3, 16]),

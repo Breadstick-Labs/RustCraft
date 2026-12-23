@@ -2583,6 +2583,42 @@ with_boards! {{
     Seagrass = 4282 => [],
     TallSeagrass = 4283 => [];
     TallSeagrassUpper = TallSeagrass => [];
+    Comparator = 4284 => [];
+    ComparatorEast = Comparator => [
+        ComparatorNorth, ComparatorWest, SubtractComparator,
+        SubtractComparatorEast, SubtractComparatorNorth, SubtractComparatorWest,
+        PoweredComparator, PoweredComparatorEast, PoweredComparatorNorth,
+        PoweredComparatorWest, PoweredSubtractComparator, PoweredSubtractComparatorEast,
+        PoweredSubtractComparatorNorth, PoweredSubtractComparatorWest
+    ];
+    DaylightDetector = 4285 => [];
+    DaylightDetector1 = DaylightDetector => [
+        DaylightDetector2, DaylightDetector3, DaylightDetector4,
+        DaylightDetector5, DaylightDetector6, DaylightDetector7,
+        DaylightDetector8, DaylightDetector9, DaylightDetector10,
+        DaylightDetector11, DaylightDetector12, DaylightDetector13,
+        DaylightDetector14, DaylightDetector15, InvertedDaylightDetector,
+        InvertedDaylightDetector1, InvertedDaylightDetector2, InvertedDaylightDetector3,
+        InvertedDaylightDetector4, InvertedDaylightDetector5, InvertedDaylightDetector6,
+        InvertedDaylightDetector7, InvertedDaylightDetector8, InvertedDaylightDetector9,
+        InvertedDaylightDetector10, InvertedDaylightDetector11, InvertedDaylightDetector12,
+        InvertedDaylightDetector13, InvertedDaylightDetector14, InvertedDaylightDetector15
+    ];
+    Observer = 4286 => [];
+    ObserverWest = Observer => [
+        ObserverNorth, ObserverEast, ObserverUp,
+        ObserverDown, PoweredObserver, PoweredObserverWest,
+        PoweredObserverNorth, PoweredObserverEast, PoweredObserverUp,
+        PoweredObserverDown
+    ];
+    Target = 4287 => [];
+    Target1 = Target => [
+        Target2, Target3, Target4,
+        Target5, Target6, Target7,
+        Target8, Target9, Target10,
+        Target11, Target12, Target13,
+        Target14, Target15
+    ];
 }
 
 mod activator;
@@ -2596,6 +2632,7 @@ mod campfire;
 mod candle;
 mod chest;
 mod coral;
+mod sensors;
 pub use coral::{Coral, CoralForm};
 mod copper;
 mod copper_fixture;

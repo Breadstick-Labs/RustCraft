@@ -15,6 +15,7 @@ async fn exchange(web: &mut browser::Browser, input: Input) -> Result<Frame> {
 
 #[tokio::test]
 async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -> Result<()> {
+    use crate::client::Target;
     use Block::*;
     use Command::*;
     use Slot::*;

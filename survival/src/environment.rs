@@ -70,6 +70,7 @@ fn flammable(b: Block) -> bool {
                     | 4096
                     | 4098
                     | 4099
+                    | 4287
                     | 4173
                     | 4253
                     | 4278
@@ -917,6 +918,7 @@ impl Environment {
                 236 | 4098 => spark % 300 < 30,
                 237 | 4096 => spark % 300 < 5,
                 4099 => spark % 300 < 60,
+                4287 => spark % 300 < 15,
                 _ if candidate.stalk().is_some() => spark % 300 < 60,
                 _ => spark % 12 < 2,
             };

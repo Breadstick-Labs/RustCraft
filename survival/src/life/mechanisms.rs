@@ -321,6 +321,7 @@ impl Life {
             |w, p| self.environment.uproot(w, self.time, p, Block::LilyPad),
             |id| crate::item(id).map_or(1, |i| i.limit),
         );
+        self.refresh_sensors(w);
         self.machines.tick_with_actors(
             w,
             self.time,
@@ -834,13 +835,14 @@ impl Life {
             if let Some((point, _)) = contact {
                 dest = point;
             }
-            // Untyped shots can cross a thin leaf between endpoints.
+            // Untyped shots can cross a leaf or a target between endpoints.
             // Ghast and blaze shots must also strike the candle or campfire hull.
             let burning = matches!(item, 51 | 377);
-            let thin = if item != 262 && !ice && bottle.is_none() {
+            let surface = if item != 262 && !ice && bottle.is_none() {
                 arrows::contact(w, start, velocity).filter(|h| {
                     w.loaded_block(h.support).is_some_and(|b| {
                         b.tilt().is_some()
+                            || b.launch_id() == 4287
                             || burning
                                 && (b.candle().is_some()
                                     || b.cake_candle().is_some()
@@ -850,7 +852,7 @@ impl Life {
             } else {
                 None
             };
-            if let Some(hit) = &thin {
+            if let Some(hit) = &surface {
                 dest = hit.at;
                 let b = at(w, hit.support);
                 if burning && let Some(next) = b.ignite_candle() {
@@ -867,7 +869,7 @@ impl Life {
                     .iter()
                     .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
             let blocked = wall.is_some()
-                || thin.is_some()
+                || surface.is_some()
                 || contact.is_some()
                 || ice_hit.is_some_and(|hit| hit.creature().is_none())
                 || !ice && item != 262 && bottle.is_none() && {
@@ -878,13 +880,17 @@ impl Life {
                 };
             if let Some(p) = wall
                 .as_ref()
-                .or(thin.as_ref())
+                .or(surface.as_ref())
                 .map(|h| h.support)
                 .or_else(|| contact.and_then(|(_, p)| p))
                 .or_else(|| ice_hit.and_then(|h| h.support))
             {
-                self.environment
-                    .leaf_impact(w, self.time, p, &mut self.machines);
+                if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {
+                    self.machines.hit_target(w, p, dest, item == 262, self.time);
+                } else {
+                    self.environment
+                        .leaf_impact(w, self.time, p, &mut self.machines);
+                }
             }
             let lodged = wall.map(|hit| {
                 let physical = self
@@ -1410,6 +1416,7 @@ impl Life {
         {
             return false;
         }
+        self.refresh_sun();
         self.machines.interact_from(
             w,
             h,

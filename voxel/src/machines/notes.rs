@@ -43,7 +43,7 @@ impl Instrument {
                 .map_or(Self::Drum, |p| Self::BRASS[usize::from(p.stage)]);
         }
         // Wooden and masonry slabs share their launch IDs.
-        if matches!(block.launch_id(), 138 | 141)
+        if matches!(block.launch_id(), 138 | 141 | 4285)
             || block.slab().is_some_and(|s| s.lower == Block::WoodenSlab)
         {
             return Self::Bass;
@@ -88,6 +88,7 @@ impl Instrument {
             12 | 13 | 88 | 252 => Self::Snare,
             20 | 89 | 102 | 160 | 253 | 4114 | 4227 => Self::Hat,
             1
+            | 4286
             | 4
             | 7
             | 14..=16

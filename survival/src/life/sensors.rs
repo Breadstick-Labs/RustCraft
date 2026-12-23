@@ -1,0 +1,179 @@
+//! Analog sources that live outside the voxel registry. Inspect live slots
+//! without opening a window, counting viewers or changing ownership.
+use super::*;
+use crate::environment::Weather;
+
+fn fullness(slots: usize, stacks: impl Iterator<Item = Stack>) -> u8 {
+    let units: usize = stacks
+        .filter_map(|s| {
+            let limit = usize::from(crate::item(s.id)?.limit).max(1);
+            Some(usize::from(s.count) * 64 / limit)
+        })
+        .sum();
+    if units == 0 {
+        0
+    } else {
+        (1 + 14 * units / (64 * slots)).min(15) as u8
+    }
+}
+
+fn cargo((id, meta, count): (u16, u64, u8)) -> Stack {
+    Stack { id, meta, count }
+}
+
+impl Life {
+    pub(super) fn refresh_sun(&mut self) {
+        let weather = self.environment.weather;
+        self.machines.set_sun(
+            self.time,
+            self.world_time(),
+            weather == Weather::Rain,
+            weather == Weather::Thunder,
+        );
+    }
+
+    pub(super) fn refresh_sensors(&mut self, w: &mut World) {
+        self.refresh_sun();
+        let readings = self
+            .machines
+            .comparator_sources(w)
+            .into_iter()
+            .map(|(q, b)| {
+                let level = match b.launch_id() {
+                    23 => fullness(9, self.machines.dispenser_stacks(q).map(cargo)),
+                    28 => self.fleet.cart_contents(q).map_or(0, |(slots, contents)| {
+                        fullness(slots, contents.iter().copied().map(cargo))
+                    }),
+                    54 | 239 | 241 => self.accessible_halves(w, q).map_or(0, |halves| {
+                        let cells = halves.into_iter().flatten();
+                        for cell in cells.clone() {
+                            self.prepare_storage(w, cell);
+                        }
+                        fullness(
+                            27 * cells.clone().count(),
+                            cells.flat_map(|cell| {
+                                self.environment.chests[&cell].into_iter().flatten()
+                            }),
+                        )
+                    }),
+                    61 | 62 => self
+                        .furnaces
+                        .iter()
+                        .find(|(p, _)| *p == q)
+                        .map_or(0, |(_, f)| {
+                            fullness(3, [f.input, f.fuel, f.output].into_iter().flatten())
+                        }),
+                    84 => self
+                        .furnishings
+                        .records
+                        .get(&q)
+                        .map_or(0, |r| r.disc.saturating_sub(2255).min(15) as u8),
+                    117 => self
+                        .brewing
+                        .iter()
+                        .find(|(p, _)| *p == q)
+                        .map_or(0, |(_, stand)| stand.signal()),
+                    120 => u8::from(self.encounter.filled_frame(q)) * 15,
+                    210 => self.hopper_signal(q).unwrap_or(0),
+                    _ => 0,
+                };
+                (q, level)
+            })
+            .collect();
+        self.machines.update_readings(readings);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sensors_read_a_covered_and_double_chest_after_reload() {
+        let mut w = World::new(77);
+        let mut l = Life::default();
+        let rear = [15, 115, 1];
+        let second = [15, 115, 2];
+        let p = [16, 115, 1];
+        for q in [rear, second, p] {
+            w.set(q[0], 116, q[2], Block::Air);
+            w.set(q[0], 114, q[2], Block::Stone);
+        }
+        for q in [rear, second] {
+            l.change(&mut w, q, Block::Chest);
+            l.environment.chests.insert(q, [None; 27]);
+        }
+        l.change(&mut w, p, Block::Comparator);
+        l.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+        l.environment
+            .chests
+            .insert(rear, [Some(Stack::one(257)); 27]);
+        assert_eq!(
+            l.machines.comparator_sources(&mut w),
+            vec![(rear, Block::Chest)]
+        );
+        assert_eq!(
+            l.accessible_halves(&mut w, rear)
+                .unwrap()
+                .into_iter()
+                .flatten()
+                .count(),
+            2
+        );
+        l.step_machines(&mut w, &[]);
+        l.time = 1;
+        l.step_machines(&mut w, &[]);
+        assert_eq!(l.machines.signal(p), 0);
+        let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert_eq!(
+            l.machines.comparator_sources(&mut w),
+            vec![(rear, Block::Chest)]
+        );
+        assert_eq!(l.chest(rear).unwrap()[0], Some(Stack::one(257)));
+        l.time = 2;
+        l.step_machines(&mut w, &[]);
+        assert_eq!(l.machines.signal(p), 8);
+        l.environment.chests.insert(
+            second,
+            [Some(Stack {
+                id: 4,
+                meta: 0,
+                count: 64,
+            }); 27],
+        );
+        for t in 3..=5 {
+            l.time = t;
+            l.step_machines(&mut w, &[]);
+        }
+        assert_eq!(l.machines.signal(p), 15);
+        w.set(15, 116, 2, Block::Stone);
+        for t in 6..=8 {
+            l.time = t;
+            l.step_machines(&mut w, &[]);
+        }
+        assert_eq!(l.machines.signal(p), 0);
+        assert_eq!(l.chest(second).unwrap()[0].unwrap().count, 64);
+    }
+
+    #[test]
+    fn sensors_swept_arrow_and_egg_use_impact_point_and_distinct_deadlines() {
+        for (item, z, expected, ticks) in [(262, 0.5, 15, 20), (344, 0.98, 1, 8)] {
+            let mut w = World::new(11);
+            let mut l = Life::default();
+            let p = [16, 115, 0];
+            w.set(16, 115, 0, Block::Target);
+            l.launch_projectile([15.25, 115.5, z], [1.5, 0., 0.], item, None);
+            let player = [[13., 115., 1.]];
+            l.step_machines(&mut w, &player);
+            assert_eq!(l.machines.signal(p), expected);
+            assert_eq!(at(&mut w, p), Block::target(expected));
+            l.time = ticks - 1;
+            l.step_machines(&mut w, &player);
+            assert_eq!(l.machines.signal(p), expected);
+            l.time = ticks;
+            l.step_machines(&mut w, &player);
+            assert_eq!(l.machines.signal(p), 0);
+            assert_eq!(at(&mut w, p), Block::Target);
+        }
+    }
+}

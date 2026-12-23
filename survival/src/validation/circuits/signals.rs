@@ -390,8 +390,42 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 let level = m.signal(gauge);
                 let high = (2..5).contains(&tick);
                 assert_eq!(m.signal(repeater), if high { 15 } else { 0 });
-                assert_eq!(m.adjacent(&mut w, gauge), level);
+                let input = m.adjacent(&mut w, gauge);
+                // A note block converts analog input into an on/off signal.
+                assert_eq!(if input > 0 { 15 } else { 0 }, level);
                 let mut expected_block = block;
+                // A receiver can be adopted from terrain by the edit beside it.
+                // Its own output is distinct from passive conduction.
+                let active = if let Some(face) = block.comparator_output_face() {
+                    let on = if block.sensor_power() > 0 {
+                        tick < 2 || face == d
+                    } else {
+                        tick >= 4 && face == d
+                    };
+                    expected_block = Block::comparator(face, block.comparator_subtracts(), on);
+                    Some(if on && face == d { 15 } else { 0 })
+                } else if block.launch_id() == 4285 {
+                    let light = if block.daylight_inverted() { 0 } else { 7 };
+                    expected_block = Block::daylight_detector(block.daylight_inverted(), light);
+                    Some(light)
+                } else if let Some(face) = block.observer_face() {
+                    let watches_input = face == d.map(|n| -n);
+                    if watches_input || face == d {
+                        let on = if block.sensor_power() > 0 {
+                            tick < 2 || (watches_input && tick >= 4)
+                        } else {
+                            (2..4).contains(&tick)
+                        };
+                        expected_block = Block::observer(face, on);
+                    }
+                    Some(if watches_input {
+                        expected_block.sensor_power()
+                    } else {
+                        0
+                    })
+                } else {
+                    None
+                };
                 if let Some(mut bulb) = block.copper_bulb() {
                     bulb.lit ^= tick >= 2;
                     bulb.powered = high;
@@ -403,6 +437,13 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                     expected_block,
                     "{block:?} {direction} tick {tick}"
                 );
+                if let Some(output) = active {
+                    assert_eq!(input, output, "{block:?} {direction} tick {tick}");
+                    if tick == 2 {
+                        signals.insert(direction, 0);
+                    }
+                    continue;
+                }
                 if tick == 2 {
                     assert!(matches!(level, 0 | 15));
                     signals.insert(direction, level);

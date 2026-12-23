@@ -9,11 +9,14 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
         let switch = [14, 116, 0];
         let head = [16, 116, 0];
         let end = [17, 116, 0];
+        // A neighbor edit can adopt the previous case's detector or observer.
+        // Clear the stroke before registering the next piston.
+        w.set(16, 116, 0, Air);
+        w.set(17, 116, 0, Air);
         place(&mut w, &mut m, [15, 116, 0], StickyPiston, EAST);
         place(&mut w, &mut m, switch, Lever, EAST);
         // Test the material independently of any active circuit at that cell.
         w.set(16, 116, 0, b);
-        w.set(17, 116, 0, Air);
         assert!(m.interact(&mut w, switch, 0));
         m.tick(&mut w, 0);
         let (response, front, far, restored) = match b.launch_id() {
@@ -66,7 +69,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4253..=4256
             | 4273
             | 4274
-            | 4278..=4283 => ("displace", PistonHeadEast, Air, Air),
+            | 4278..=4284 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -97,11 +100,17 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4246
             | 4247
             | 4248
-            | 4257..=4272 => ("stop", b, Air, b),
+            | 4257..=4272
+            | 4285 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
             _ if b.is_waterlogged() => {
                 let dry = b.with_waterlogged(false);
                 ("move", PistonHeadEast, dry, dry)
+            }
+            4286 => {
+                // Moving cancels an in-flight observer pulse and preserves its eyes.
+                let resting = Block::observer(b.observer_face().unwrap(), false);
+                ("move", PistonHeadEast, resting, resting)
             }
             235 => ("push_only", PistonHeadEast, b, Air),
             _ => ("move", PistonHeadEast, b, b),

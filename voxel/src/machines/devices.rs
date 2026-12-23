@@ -187,7 +187,7 @@ impl Machines {
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 55 | 59 | 65 | 69 | 70 | 72
-                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203 | 247..=250 | 4256 | 4273 | 4274)
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 4284 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203 | 247..=250 | 4256 | 4273 | 4274)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {
@@ -204,7 +204,7 @@ impl Machines {
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61
-                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248
+                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285
             )
             && !matches!(
                 b,
@@ -231,7 +231,7 @@ impl Machines {
         }
     }
 
-    fn shift(&mut self, w: &mut World, from: Cell, to: Cell) {
+    fn shift(&mut self, w: &mut World, from: Cell, to: Cell, time: u64) {
         let b = read(w, from);
         // A piston head or another block can fill the gap in the same
         // stroke. Release attachments while the old face is identifiable.
@@ -288,9 +288,20 @@ impl Machines {
         self.write(w, to, b.with_waterlogged(false));
         self.write(w, from, Block::Air);
         self.remove_node(to);
-        if let Some(mut node) = self.nodes.remove(&from) {
+        if let Some(eyes) = b.observer_face() {
+            self.remove_node(from);
+            let resting = Block::observer(eyes, false);
+            self.write(w, to, resting);
+            let mut node = Node::new(resting);
+            node.watched = Some(self.watched_state(w, offset(to, eyes, 1)));
+            self.nodes.insert(to, node);
+            if b.sensor_power() == 0 {
+                self.arm(to, time + 2, 15);
+            }
+        } else if let Some(mut node) = self.nodes.remove(&from) {
             node.detector_rise = None;
             if let Some((t, _)) = node.pending {
+                self.cancel_deadline(from, t);
                 self.due.entry(t).or_default().insert(to);
             }
             self.nodes.insert(to, node);
@@ -361,7 +372,7 @@ impl Machines {
             }
             for i in (0..n).rev() {
                 let from = offset(head, d, i);
-                self.shift(w, from, offset(from, d, 1));
+                self.shift(w, from, offset(from, d, 1), time);
             }
             self.write(w, head, Block::piston_head(d));
             self.emit(time, p, DeviceSound::Piston(true));
@@ -383,7 +394,7 @@ impl Machines {
                         self.write(w, from, Block::Air);
                         self.effects.push(Effect::Unmounted { at: from, block });
                     } else if push(w, Stroke::pull(head, d)) {
-                        self.shift(w, from, head);
+                        self.shift(w, from, head, time);
                     }
                 }
             }

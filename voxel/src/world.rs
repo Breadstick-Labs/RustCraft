@@ -273,7 +273,15 @@ impl World {
     }
 
     /// Sky and emitted light at a cell. Cache only the center column of each solve.
-    pub fn light_at(&mut self, [x, y, z]: [i32; 3], sky_strength: u8) -> u8 {
+    pub fn light_at(&mut self, p: [i32; 3], sky_strength: u8) -> u8 {
+        self.sample_light(p, sky_strength, true)
+    }
+    /// The daylight detector excludes block emission, including beneath a roof.
+    pub(crate) fn sky_at(&mut self, p: [i32; 3]) -> u8 {
+        self.sample_light(p, 15, false)
+    }
+
+    fn sample_light(&mut self, [x, y, z]: [i32; 3], sky_strength: u8, emission: bool) -> u8 {
         if y >= self.max_y() {
             return sky_strength.min(15);
         }
@@ -317,7 +325,12 @@ impl World {
             .get(((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x))
             .copied()
             .unwrap_or(0xf0);
-        (packed & 15).max((packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength)))
+        let sky = (packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength));
+        if emission {
+            (packed & 15).max(sky)
+        } else {
+            sky
+        }
     }
 
     /// Cheap immutable save input for a serialized background writer.

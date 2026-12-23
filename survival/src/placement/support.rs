@@ -58,7 +58,7 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
         return false;
     }
     let item = part.circuit_id();
-    if !matches!(item,27|28|50|55|64..=66|69..=72|75..=77|93|94|211|215|217|228|247|4235|4237..=4239|4278..=4283)
+    if !matches!(item,27|28|50|55|64..=66|69..=72|75..=77|93|94|4284|211|215|217|228|247|4235|4237..=4239|4278..=4283)
     {
         // Keep the existing local rules for hatch hinges and sunreed.
         return true;
@@ -86,7 +86,7 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
             offset == FLOOR && matches!(item, 50 | 70 | 72 | 75 | 76)
         }
         // The basin has a continuous lip but an open center.
-        118 | 210 => offset == FLOOR && matches!(item, 70 | 72 | 93 | 94),
+        118 | 210 => offset == FLOOR && matches!(item, 70 | 72 | 93 | 94 | 4284),
         _ if base.stair().is_some() && offset[1] == 0 => shape::full_face_with(
             base,
             offset,

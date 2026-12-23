@@ -210,7 +210,10 @@ impl MapSheet {
                     .find_map(|b| match b {
                         Block::Air => None,
                         _ if b.circuit_id() == 77
-                            || matches!(b.launch_id(), 75 | 76 | 223 | 247..=249 | 4176 | 4177) =>
+                            || matches!(
+                                b.launch_id(),
+                                75 | 76 | 223 | 247..=249 | 4176 | 4177 | 4284
+                            ) =>
                         {
                             None
                         }
@@ -229,7 +232,7 @@ impl MapSheet {
                     4200 => 191, // Undyed wax uses sand.
                     id @ 4201..=4216 => 128 + (id - 4201) as u8,
                     117 | 4174 | 4175 | 4179..=4186 => 117,
-                    210 => STONE_INK,
+                    210 | 4286 => STONE_INK,
                     // The red and yellow pigments and the gray of dead coral
                     // already have exact swatches on older maps.
                     215..=217 => match b.variant() {
@@ -243,7 +246,7 @@ impl MapSheet {
                     218..=221 | 227..=229 | 4163..=4170 => b.copper().unwrap().map_color,
                     222 | 238 => WOOD_START + 4,
                     236 => 208,
-                    237 | 4250 | 4257..=4272 => WOOD_START,
+                    237 | 4250 | 4257..=4272 | 4285 => WOOD_START,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {
@@ -272,7 +275,7 @@ impl MapSheet {
                     4110 => 192,                      // Nether
                     4111 => 128 + 9,                  // Cyan
                     4112 | 4113 => 226,               // Diamond
-                    4114 => WOOD_START + 8,           // Quartz
+                    4114 | 4287 => WOOD_START + 8,    // Quartz
                     4122..=4125 => 45,                // Red
                     4135..=4138 | 4249 => 208,        // Yellow
                     4148 | 4149 => 227,               // Magenta
@@ -613,6 +616,10 @@ fn chain_surveys_reveal_the_water_or_the_support_and_signs_share_their_wood_ink(
     };
     survey(Block::VerdantFroglight, 230);
     survey(Block::RedstoneBlock, 231);
+    survey(Block::Comparator, 1);
+    survey(Block::Observer, STONE_INK);
+    survey(Block::DaylightDetector, WOOD_START);
+    survey(Block::Target, WOOD_START + 8);
     survey(Block::GlowLichen, 230);
     survey(Block::Kelp, Block::Water.launch_id() as u8);
     survey(Block::Seagrass, Block::Water.launch_id() as u8);

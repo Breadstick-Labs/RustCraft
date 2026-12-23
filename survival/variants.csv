@@ -1537,3 +1537,7 @@ slot,id,meta,key,variant_name
 1510,4279,0,kelp,
 1511,4281,0,sea_pickle,
 1512,4282,0,seagrass,
+1513,4284,0,comparator,
+1514,4285,0,daylight_detector,
+1515,4286,0,observer,
+1516,4287,0,target,

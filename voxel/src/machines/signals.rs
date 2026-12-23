@@ -110,6 +110,7 @@ impl Machines {
                 Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248) => {
                     self.drive(w, p, block, time)
                 }
+                Phase::Sample if matches!(id, 4284..=4287) => self.sample_sensor(w, p, block, time),
                 Phase::Sample => self.sample_receiver(w, p, id, time, push),
                 Phase::Propagate | Phase::Invert => self.enqueue(p, id),
             }
@@ -118,6 +119,14 @@ impl Machines {
 
     fn drive(&mut self, w: &mut World, p: Cell, block: Block, time: u64) {
         let id = tag(block);
+        if matches!(id, 4284..=4287) {
+            if id == 4284 {
+                self.receivers.insert(p);
+            } else {
+                self.sample_sensor(w, p, block, time);
+            }
+            return;
+        }
         if matches!(id, 247 | 248) {
             self.drive_tripwire(w, p, block, time);
             return;
@@ -245,7 +254,7 @@ impl Machines {
         }
     }
 
-    fn arm(&mut self, p: Cell, due: u64, target: u8) {
+    pub(super) fn arm(&mut self, p: Cell, due: u64, target: u8) {
         self.nodes.get_mut(&p).unwrap().pending = Some((due, target));
         self.due.entry(due).or_default().insert(p);
     }
@@ -263,9 +272,9 @@ impl Machines {
         let side = [z, 0, -x];
         [-1, 1].into_iter().any(|sign| {
             let q = offset(p, side, sign);
-            self.nodes
-                .get(&q)
-                .is_some_and(|n| n.id == 93 && n.signal > 0 && offset(q, n.facing, 1) == p)
+            self.nodes.get(&q).is_some_and(|n| {
+                matches!(n.id, 93 | 4284) && n.signal > 0 && offset(q, n.facing, 1) == p
+            })
         })
     }
 
@@ -400,11 +409,15 @@ impl Machines {
         }
         self.nodes.get_mut(&p).unwrap().signal = next;
         if matches!(id, 23 | 25 | 123 | 210 | 4163 | 4277) {
-            // These loads neither supply power nor change shape. An adjacent
+            // These loads can change observable properties without supplying power. An adjacent
             // piston can still retry on any direct neighbour notification.
             for d in NEIGHBORS {
                 let q = offset(p, d, 1);
-                if self.nodes.get(&q).is_some_and(|n| matches!(n.id, 29 | 33)) {
+                if self
+                    .nodes
+                    .get(&q)
+                    .is_some_and(|n| matches!(n.id, 29 | 33 | 4286))
+                {
                     self.receivers.insert(q);
                 }
             }

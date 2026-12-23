@@ -12,6 +12,7 @@ mod push;
 pub use push::{PushBounds, Stroke};
 mod pressure;
 pub use pressure::PressureBody;
+mod sensors;
 mod signals;
 mod tripwire;
 pub use notes::{Instrument, Note};
@@ -58,7 +59,7 @@ pub(crate) fn take_cargo(
 }
 
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277|4284..=4287)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -82,7 +83,18 @@ impl Block {
     }
 
     pub(crate) fn aimed_device(self, look: [f32; 3]) -> Option<Self> {
-        Some(Self::ALL[self.device_base()? as usize + aim_index(look)])
+        match self.launch_id() {
+            4284 => Some(Self::comparator(
+                NEIGHBORS[aim_index([look[0], 0., look[2]])],
+                self.comparator_subtracts(),
+                self.sensor_power() != 0,
+            )),
+            4286 => Some(Self::observer(
+                NEIGHBORS[aim_index(look)],
+                self.sensor_power() != 0,
+            )),
+            _ => Some(Self::ALL[self.device_base()? as usize + aim_index(look)]),
+        }
     }
 
     pub const fn is_piston_head(self) -> bool {
@@ -136,6 +148,8 @@ struct Node {
     // Only remove a matching upper half owned by this registration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     door_top: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    watched: Option<(u16, u8)>,
 }
 impl Node {
     /// Support that receives power. Dust gives its support weak power,
@@ -145,7 +159,7 @@ impl Node {
             69 | 77 | 221 | 247 => self.attachment,
             55 | 70 | 72 | 28 => [0, -1, 0],
             76 => [0, 1, 0],
-            93 => self.facing,
+            93 | 4284 | 4286 => self.facing,
             _ => return None,
         };
         Some(offset(p, d, 1))
@@ -154,9 +168,15 @@ impl Node {
     fn new(b: Block) -> Self {
         Self {
             id: tag(b),
-            facing: b.device_front().unwrap_or([0, 0, 1]),
+            facing: b
+                .comparator_output_face()
+                .or_else(|| b.observer_face().map(|face| face.map(|d| -d)))
+                .or_else(|| b.device_front())
+                .unwrap_or([0, 0, 1]),
             attachment: [0, -1, 0],
-            signal: if matches!(b, Block::RedstoneBlock | Block::LitRedstoneLamp)
+            signal: if matches!(tag(b), 4284..=4287) {
+                b.sensor_power()
+            } else if matches!(b, Block::RedstoneBlock | Block::LitRedstoneLamp)
                 || (b.launch_id() == 76 && b.support().is_some())
                 || b.iron_hatch_powered()
                 || b.copper_fixture().is_some_and(|p| p.powered)
@@ -174,6 +194,7 @@ impl Node {
             pending: None,
             magazine: Vec::new(),
             torch_switches: Vec::new(),
+            watched: None,
             door_top: b.door_partner([0; 3]).map(|(_, other)| other.state_id()),
         }
     }
@@ -212,6 +233,14 @@ pub enum Effect {
 pub struct Machines {
     #[serde(skip)]
     chest_viewers: HashMap<Cell, u32>,
+    // Only comparators need inventory refresh. Keep idle worlds independent
+    // of the total number of wires, switches and receivers.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    comparators: BTreeSet<Cell>,
+    #[serde(skip)]
+    readings: HashMap<Cell, u8>,
+    #[serde(skip)]
+    sun: sensors::Sun,
     #[serde(with = "node_table")]
     nodes: HashMap<Cell, Node>,
     dirty: BTreeSet<Cell>,
@@ -443,6 +472,9 @@ impl Machines {
             self.tripwire_edit(p, false, !sheared && n.id == 248);
         }
         let mut old = self.nodes.remove(&p)?;
+        if old.id == 4284 {
+            self.comparators.remove(&p);
+        }
         if let Some((due, _)) = old.pending {
             self.cancel_deadline(p, due);
         }
@@ -538,6 +570,14 @@ impl Machines {
             if node.id == 247 || (node.id == 76 && b.support().is_some()) {
                 node.attachment = b.support().unwrap();
             }
+            if matches!(node.id, 4284 | 4286) {
+                node = Node::new(read(w, p));
+                if node.id == 4284 {
+                    self.comparators.insert(p);
+                } else {
+                    node.watched = Some(self.watched_state(w, offset(p, node.facing, -1)));
+                }
+            }
             self.nodes.insert(p, node);
             if matches!(tag(b), 247 | 248) {
                 self.tripwire_edit(p, true, false);
@@ -558,6 +598,8 @@ impl Machines {
         {
             self.register_bulbs(w, p);
         }
+        self.register_sensors(w, p);
+        self.sensor_change(p, read(w, p));
         self.wake(p);
     }
     fn wake(&mut self, p: Cell) {
@@ -656,6 +698,10 @@ impl Machines {
             && let Some(pitch) = self.tune_note(w, p)
         {
             self.effects.push(Effect::Note { at: p, pitch });
+            return true;
+        }
+        if matches!(id, 4284 | 4285) {
+            self.toggle_sensor(w, p, block, time);
             return true;
         }
         if !matches!(id, 64 | 69 | 77 | 93 | 96 | 107 | 228 | 229) {
@@ -759,8 +805,13 @@ impl Machines {
             let side = offset(wire, across, sign);
             if let Some(n) = self.nodes.get(&side) {
                 match n.id {
-                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 => return false,
-                    93 if n.facing == across || n.facing == across.map(|v| -v) => return false,
+                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 | 4285 | 4287 => {
+                        return false;
+                    }
+                    93 | 4284 if n.facing == across || n.facing == across.map(|v| -v) => {
+                        return false;
+                    }
+                    4286 if offset(side, n.facing, 1) == wire => return false,
                     _ => (),
                 }
             }
@@ -812,11 +863,14 @@ impl Machines {
         if self.chest_viewers.contains_key(&q) && read(w, q).launch_id() == 239 {
             return self.signal(q);
         }
+        let mut best = 0;
         if let Some(node) = self.nodes.get(&q) {
             match node.id {
                 55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 | 4276 => return node.signal,
                 76 if p != offset(q, node.attachment, 1) => return node.signal,
-                93 if p == offset(q, node.facing, 1) => return node.signal,
+                93 | 4284 | 4286 if p == offset(q, node.facing, 1) => return node.signal,
+                4285 => return node.signal,
+                4287 => best = node.signal,
                 23 | 25 | 4277 => (),
                 _ => return 0,
             }
@@ -824,7 +878,6 @@ impl Machines {
         // A repeater aimed into a dispenser or note block powers its
         // neighbors even before registration. Read only the driver here.
         // The receiver's own activation must never feed another cell.
-        let mut best = 0;
         // Existing cells and saved edits already identify the support. For
         // unknown terrain, only a live driver other than the receiver can
         // energize it. A remote switch alone must not load the next column.
@@ -846,7 +899,7 @@ impl Machines {
         }
         // A lamp conducts like stone. Its light and delayed turn-off
         // never count as an electrical source.
-        if (is_device(tag(support)) && !repeater_only && support.launch_id() != 4277)
+        if (is_device(tag(support)) && !repeater_only && !matches!(tag(support), 4277 | 4287))
             || !crate::shape::conducts_redstone(support)
         {
             return 0;
@@ -858,10 +911,12 @@ impl Machines {
             }
             if let Some(n) = self.nodes.get(&r)
                 && n.signal > best
-                && (!repeater_only || n.id == 93)
+                && (!repeater_only || matches!(n.id, 93 | 4284 | 4286))
                 && !(n.id == 55 && self.nodes.get(&p).is_some_and(|target| target.id == 55))
                 && (n.powered_support(r) == Some(q)
-                    || (n.id == 55 && d[1] == 0 && self.wire_end(w, r, d)))
+                    || (n.id == 55
+                        && d[1] == 0
+                        && (tag(support) == 4287 || self.wire_end(w, r, d))))
             {
                 best = n.signal;
             }
@@ -922,6 +977,7 @@ impl Machines {
         let lost_support = (!b.is_solid() && old.is_solid()) || old.is_open_trapdoor();
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
+            self.sensor_change(p, b);
             if lost_support {
                 self.lost_supports.insert(p);
             }

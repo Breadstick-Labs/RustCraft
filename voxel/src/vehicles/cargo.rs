@@ -135,6 +135,18 @@ impl<'de> Deserialize<'de> for Fleet {
 }
 
 impl Fleet {
+    /// Slot capacity and stored stacks for a cart on a detector rail.
+    pub fn cart_contents(&self, at: [i32; 3]) -> Option<(usize, &[Raw])> {
+        self.crafts.iter().find_map(|v| {
+            let slots = match v.view.kind {
+                VehicleKind::ChestCart => CHEST_CART_SLOTS,
+                VehicleKind::HopperCart { .. } => 5,
+                _ => return None,
+            };
+            (super::cell(v.view.at) == at).then_some((slots, v.cargo.as_slice()))
+        })
+    }
+
     /// Only the authoritative vehicle owns these slots. An empty well is
     /// (0, 0, 0) and never appears in stored_stacks, spills or migrations.
     pub fn hopper_cargo(&self, id: u64) -> Option<&[Raw; 5]> {

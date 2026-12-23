@@ -291,6 +291,7 @@ async fn emerald_ore_mined_in_place_replicates_and_keeps_its_reward_once() -> Re
 
 #[tokio::test]
 async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()> {
+    use crate::client::Target;
     use Block::*;
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -486,6 +487,7 @@ async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()
 
 #[tokio::test]
 async fn legacy_player_can_pick_up_a_diamond_but_cannot_claim_an_emerald() -> Result<()> {
+    use crate::client::Target;
     use Block::*;
     let dir = tempfile::tempdir()?;
     let mut world = World::with_generator(64, Generator::Uplands);

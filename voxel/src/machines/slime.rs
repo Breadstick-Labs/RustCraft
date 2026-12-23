@@ -127,7 +127,7 @@ impl Machines {
             });
         }
         for from in plan.moving {
-            self.shift(w, from, offset(from, delta, 1));
+            self.shift(w, from, offset(from, delta, 1), time);
         }
         true
     }

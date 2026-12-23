@@ -106,6 +106,16 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4276 => return Some(Block::RedstoneOre),
             4277 if block.emission() > 0 => return Some(Block::Glowstone),
             4277 => return Some(Block::Stone),
+            4284 => {
+                return Some(if block.sensor_power() > 0 {
+                    Block::PoweredRepeater
+                } else {
+                    Block::Repeater
+                });
+            }
+            4285 => return Some(Block::Slab),
+            4286 => return Some(Block::Dispenser),
+            4287 => return Some(Block::Wool),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1128,7 +1138,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1512) {
+    for i in (1292..=1321).chain(1430..=1516) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -2025,4 +2035,25 @@ fn gourds_keep_their_crop_or_solid_on_older_palettes() {
             }
         }
     }
+}
+
+#[test]
+fn sensors_are_read_only_legacy_proxies_and_current_poses_keep_their_ids() {
+    let mut count = 0;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4284..=4287))
+    {
+        let stack = Stack::one(b.launch_id());
+        assert!(ItemSet::Current.allows(stack));
+        assert!(proxy(b, ItemSet::Current).is_none());
+        for old in [ItemSet::Chest, ItemSet::Copper] {
+            assert!(!old.allows(stack));
+            let replacement = proxy(b, old).unwrap();
+            assert!(replacement.launch_id() < 128);
+            assert!(proxy(replacement, old).is_none());
+        }
+        count += 1;
+    }
+    assert_eq!(count, 76);
 }

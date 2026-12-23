@@ -270,6 +270,7 @@ async fn text_player_chooses_a_quantity_from_authoritative_slots() -> Result<()>
 #[tokio::test]
 async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters_or_new_stacks()
 -> Result<()> {
+    use crate::client::Target;
     use Block::*;
     use Command::*;
     use Slot::{Bag, Belt, CraftResult};

@@ -27,6 +27,7 @@ pub use activity::{
 };
 pub use gesture::{ActionSound, Gesture};
 pub mod combat;
+mod sensors;
 mod signals;
 pub use signals::{DEATH_TICKS, MobSignal};
 pub mod equipment;
@@ -640,6 +641,7 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        self.machines.sensor_change(p, b);
         // Rebuilding a bed before its sleeper wakes must not consume the replacement.
         if b.is_straw_bed() && b.is_bed_head() {
             self.straw_beds.remove(&p);
@@ -1222,7 +1224,7 @@ impl Life {
             if matches!(
                 stack.id,
                 27 | 28 | 69 | 70 | 72 | 76 | 77 | 96 | 178 | 179 | 206
-                    ..=208 | 211 | 228 | 229 | 287 | 324 | 330 | 331 | 356 | 642
+                    ..=208 | 211 | 228 | 229 | 287 | 324 | 330 | 331 | 356 | 642 | 4284
             ) && matches!(at(w, p).launch_id(), 0 | 8..=11 | 4229)
             {
                 self.machines.edit(w, p, [0.; 3], [0, -1, 0]);

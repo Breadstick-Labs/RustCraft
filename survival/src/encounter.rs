@@ -48,6 +48,10 @@ fn distance(a: Point, b: Point) -> f32 {
 }
 
 impl Encounter {
+    pub(crate) fn filled_frame(&self, p: Cell) -> bool {
+        self.portal.as_ref().is_some_and(|portal| portal.filled(p))
+    }
+
     pub(crate) fn creature_reward(&mut self, kind: Creature, at: Point, time: u64) {
         let xp = match kind {
             Creature::Villager | Creature::SnowGolem => 0,

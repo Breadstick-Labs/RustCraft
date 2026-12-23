@@ -444,7 +444,7 @@ impl Block {
                 Some([0, -1, 0])
             }
             64 | 71 | 228 if !self.is_upper_door() => Some([0, -1, 0]),
-            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 | 211 => {
+            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 | 211 | 4284 => {
                 Some([0, -1, 0])
             }
             4200..=4216 => Some([0, -1, 0]),
@@ -538,6 +538,10 @@ impl Block {
     pub fn mining_state(self) -> Self {
         match self.launch_id() {
             4246 | 4247 => self.campfire_pose(self.campfire_turn(), false, false, false),
+            4284 => Self::comparator(self.comparator_output_face().unwrap(), false, false),
+            4285 => Self::DaylightDetector,
+            4286 => Self::observer(self.observer_face().unwrap(), false),
+            4287 => Self::Target,
             27 => Self::PoweredRail,
             28 => Self::DetectorRail,
             55 => Self::RedstoneWire,

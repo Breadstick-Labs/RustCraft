@@ -378,3 +378,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4279,Kelp,kelp,kelp,64,0,0
 4281,Sea Pickle,sea_pickle,sea_pickle,64,0,0
 4282,Seagrass,seagrass,seagrass,64,0,0
+4284,Redstone Comparator,comparator,comparator,64,0,0
+4285,Daylight Detector,daylight_detector,daylight_detector,64,0,300
+4286,Observer,observer,observer,64,0,0
+4287,Target,target,target,64,0,0
