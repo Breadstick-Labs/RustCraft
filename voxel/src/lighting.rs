@@ -149,21 +149,20 @@ pub const fn opacity(b: Block) -> u8 {
 // emission puts them on the existing work queue without another per-cell
 // test. Resolve these entries before either channel can spread.
 const PROFILE: u8 = 0xf2;
-const OPTICS: [u8; Block::ALL.len()] = {
+// Compute the table once per process. Constant evaluation of shape rules
+// for every saved pose would repeat at compile time for each build target.
+static OPTICS: std::sync::LazyLock<[u8; Block::ALL.len()]> = std::sync::LazyLock::new(|| {
     let mut table = [0; Block::ALL.len()];
-    let mut i = 0;
-    while i < table.len() {
-        let block = Block::ALL[i];
+    for &block in Block::ALL {
         table[block as usize] = if profiles::directional(block) {
             assert!(block.emission() == 0);
             PROFILE
         } else {
             (opacity(block) << 4) | block.emission()
         };
-        i += 1;
     }
     table
-};
+});
 
 // The open-sky shortcut and cache invalidation must also consider
 // directionality, including turns induced by adjacent stair placements.
@@ -172,8 +171,9 @@ pub(crate) fn passes_sky(b: Block) -> bool {
 }
 
 pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
-    let a = OPTICS[old as usize];
-    let b = OPTICS[new as usize];
+    let table = &*OPTICS;
+    let a = table[old as usize];
+    let b = table[new as usize];
     a >> 4 != b >> 4
         || (a == PROFILE && profiles::directional(old))
         || (b == PROFILE && profiles::directional(new))
@@ -289,6 +289,7 @@ impl ColumnLight {
         let mut levels = vec![0; count];
         let mut attenuation = vec![15; count];
         let mut light_sources = VecDeque::new();
+        let table = &*OPTICS;
         for (slot, column) in columns.into_iter().enumerate() {
             let x0 = slot % 3 * WIDTH;
             let z0 = slot / 3 * WIDTH;
@@ -308,7 +309,7 @@ impl ColumnLight {
                 let Some(column) = column else { continue };
                 for y in (0..top).rev() {
                     let start = (y + 1) * PLANE + row_start;
-                    let optics = column.map_row(y, z, &OPTICS);
+                    let optics = column.map_row(y, z, table);
                     for x in xs.clone() {
                         let i = start + x;
                         let properties = optics[x];
@@ -447,6 +448,23 @@ impl ColumnLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optics_preserve_both_channels_and_every_directional_pose() {
+        for &block in Block::ALL {
+            let entry = OPTICS[block as usize];
+            if profiles::directional(block) {
+                assert_eq!((entry, block.emission()), (PROFILE, 0), "{block:?}");
+                assert!(!passes_sky(block), "{block:?}");
+                assert!(changes_occlusion(block, block), "{block:?}");
+            } else {
+                assert_eq!(entry >> 4, opacity(block), "{block:?}");
+                assert_eq!(entry & 15, block.emission(), "{block:?}");
+                assert_eq!(passes_sky(block), opacity(block) == 0, "{block:?}");
+                assert!(!changes_occlusion(block, block), "{block:?}");
+            }
+        }
+    }
+
     #[test]
     fn tinted_glass_seals_both_channels_while_plain_glass_transmits_light() {
         use Block::*;
