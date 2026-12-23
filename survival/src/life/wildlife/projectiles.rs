@@ -6,7 +6,7 @@ pub(super) enum Action {
     Snow(Cell),
     Wake(Cell),
     Burrow(u64, Cell),
-    Egg(Point),
+    Drop(Point, Stack),
     Blast(u64, Cell, u8),
     Strike(u64, Mob),
     Eat(u64, u64),
@@ -319,7 +319,7 @@ impl Life {
                     let charged = self.charged_creepers.contains(&id).then_some(id);
                     self.apply_blast_from(w, blast, charged);
                 }
-                Action::Egg(point) => self.drop_stack(point, Stack::one(344)),
+                Action::Drop(point, stack) => self.drop_stack(point, stack),
                 Action::BeeSting(bee, target) => self.sting_attacker(w, bee, target),
                 Action::Missile(point, velocity, arrow, shooter) => {
                     self.entity(point, Body::Missile { velocity, arrow }, 1);

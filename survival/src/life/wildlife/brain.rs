@@ -127,6 +127,8 @@ pub(in crate::life) struct Brain {
     pub(super) navigation: Navigation,
     #[serde(default)]
     pub(super) egg_wait: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) digging: Option<Box<sniffer::Digging>>,
     #[serde(default)]
     pub(super) grazing: u8,
     #[serde(default)]
@@ -210,6 +212,7 @@ impl Brain {
             next_thought: now,
             navigation: Navigation::default(),
             egg_wait: 0,
+            digging: None,
             grazing: 0,
             next_growth_bonus: 0,
         }
@@ -324,8 +327,10 @@ impl Brain {
             }
             self.egg_wait -= 1;
             if self.egg_wait == 0 {
-                actions.push(Action::Egg(e.at));
+                actions.push(Action::Drop(e.at, Stack::one(344)));
             }
+        } else if self.kind == Sniffer && !s.me.young {
+            self.sniff(w, s, actions);
         }
 
         // Never let a pet teleport away from its knot. Keep the usual

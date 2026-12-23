@@ -201,3 +201,39 @@ fn tamed_wolf_can_regroup_on_level_ground_but_not_when_sitting_or_abandoned() {
     assert!(dist(arrived, p.feet) < 9.);
     assert_eq!(arrived[1], Y as f32);
 }
+
+#[test]
+fn hatched_sniffer_digs_one_ancient_seed_only_after_growing_up() {
+    use crate::orchard::{PITCHER_POD, TORCHFLOWER_SEEDS};
+
+    let (mut life, mut w) = arena();
+    for x in -12..=12 {
+        for z in -10..=10 {
+            w.set(x, Y - 1, z, Block::MossBlock);
+        }
+    }
+    let viewer = point(-9, 0);
+    life.growth_players = vec![viewer];
+    assert!(life.change(&mut w, [0, Y, 0], Block::SnifferEgg));
+    for _ in 0..12000 {
+        life.time += 1;
+        life.advance_incubation(&mut w);
+    }
+    let id = life.entities[0].id;
+    assert!(matches!(mob(&life, id).body, Body::Young(Sniffer)));
+    ticks(&mut life, &mut w, viewer, 300);
+    assert_eq!(life.entities.len(), 1);
+    life.entities[0].age = Sniffer.growth_ticks() - 1;
+    ticks(&mut life, &mut w, viewer, 500);
+    assert!(matches!(mob(&life, id).body, Body::Creature(Sniffer)));
+    let seeds: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(stack) if matches!(stack.id, PITCHER_POD | TORCHFLOWER_SEEDS) => Some(stack),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seeds.len(), 1);
+    assert!([Stack::one(PITCHER_POD), Stack::one(TORCHFLOWER_SEEDS)].contains(&seeds[0]));
+}

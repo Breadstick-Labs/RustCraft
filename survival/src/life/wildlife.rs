@@ -25,6 +25,7 @@ pub mod recovery;
 mod relic;
 pub mod schools;
 pub(super) use relic::Relics;
+mod sniffer;
 mod spawn;
 mod spawners;
 mod terrain;
