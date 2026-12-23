@@ -13,6 +13,10 @@ impl Creature {
         matches!(
             self,
             Self::Zombie
+                | Self::Husk
+                | Self::Stray
+                | Self::Bogged
+                | Self::Breeze
                 | Self::Skeleton
                 | Self::Spider
                 | Self::CaveSpider
@@ -25,6 +29,9 @@ impl Creature {
     pub(crate) fn max_hp(self) -> u8 {
         match self {
             Self::Enderman => 40,
+            Self::Breeze => 30,
+            Self::Bogged => 16,
+            Self::Husk | Self::Stray => 20,
             Self::Horse => 30, // The individual birth trait sets the actual cap.
             Self::Skeleton
             | Self::Zombie

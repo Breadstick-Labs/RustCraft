@@ -77,7 +77,7 @@ fn mines_cannot_erase_dungeon_cages_on_new_saves() {
         let mut old = World::with_generator(seed, Generator::Apiaries);
         assert_eq!(old.get(x, y, z), Block::Air);
         let mut world = World::new(seed);
-        assert_eq!(world.get(x, y, z), Block::Spawner);
+        assert!(world.get(x, y, z).configured_spawner());
         assert_eq!(
             world.chest_source([x + 3, y, z]),
             Some(ChestSource::Dungeon)
@@ -104,7 +104,7 @@ fn versions_preserve_destinations_and_wilderness() {
     assert_eq!(Generator::Landmarks.end(), Generator::EndIslands);
     assert_eq!(Generator::CURRENT.end(), Generator::NaturalEnd);
     assert_eq!(Generator::Landmarks.nether(), Generator::NetherLandmarks);
-    assert_eq!(Generator::CURRENT.nether(), Generator::NaturalNether);
+    assert_eq!(Generator::CURRENT.nether(), Generator::CagesNether);
     for x in [i32::MIN, i32::MAX] {
         assert!(sites_in(Generator::CURRENT, 42, ChunkPos::at(x, 0)).is_empty());
     }
@@ -219,4 +219,105 @@ fn landmarks_keep_their_own_water_and_supports() {
             assert_eq!(column.get(8, 20, 9), Block::CalcitePillarZ);
         }
     }
+}
+
+#[test]
+fn configured_cages_are_scoped_to_new_worlds_and_their_canonical_sites() {
+    use Block::*;
+    use Kind::*;
+    assert_eq!(
+        [0, 1, 2, 3].map(room_cage),
+        [ZombieSpawner, ZombieSpawner, SkeletonSpawner, SpiderSpawner]
+    );
+    for &kind in catalog() {
+        let sample = preview(kind);
+        let cages: Vec<_> = sample
+            .blocks
+            .iter()
+            .filter(|(_, b)| b.launch_id() == 52)
+            .collect();
+        let count = match kind {
+            MonsterRoom | Mineshaft | Stronghold | WoodlandMansion | NetherFortress
+            | BastionRemnant => 1,
+            TrialChambers => 5,
+            _ => 0,
+        };
+        assert_eq!(cages.len(), count, "{kind:?}");
+        for &(local, block) in cages {
+            assert!(block.configured_spawner(), "{kind:?} {block:?}");
+            let old = if kind.generator().is_nether() {
+                Generator::NaturalNether
+            } else {
+                Generator::Natural
+            };
+            let mut saved = World::with_generator(sample.seed, old);
+            let [x, y, z] = std::array::from_fn(|i| sample.origin[i] + local[i]);
+            let original = saved.get(x, y, z);
+            assert!(!original.configured_spawner(), "{kind:?} {original:?}");
+            if !matches!(kind, WoodlandMansion | TrialChambers) {
+                assert_eq!(original, Spawner, "{kind:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_template_cage_keeps_its_position_and_mob_through_rotations() {
+    use Block::*;
+    let mut profiles = std::collections::HashSet::new();
+    let mut total = 0;
+    for piece in crate::templates::catalog() {
+        for variant in 0..piece.variants() as u64 {
+            let mut positions = vec![];
+            piece.source(variant, |p, key, _| {
+                if matches!(
+                    key.split('[')
+                        .next()
+                        .unwrap()
+                        .trim_start_matches("minecraft:"),
+                    "spawner" | "trial_spawner"
+                ) {
+                    positions.push(p);
+                }
+            });
+            let mut baseline = vec![];
+            for turn in 0..4 {
+                let mut cells = vec![];
+                piece.visit(variant, turn, |p, b| {
+                    if b.launch_id() == 52 {
+                        assert!(b.configured_spawner(), "{}", piece.name());
+                        cells.push((p, b));
+                    }
+                });
+                if turn == 0 {
+                    assert_eq!(
+                        positions,
+                        cells.iter().map(|c| c.0).collect::<Vec<_>>(),
+                        "{}",
+                        piece.name()
+                    );
+                    for &(p, b) in &cells {
+                        match piece.name() {
+                            "woodland_mansion/1x1_as2" => {
+                                assert_eq!((p, b), ([4, 1, 3], SpiderSpawner))
+                            }
+                            "bastion/treasure/bases/lava_basin" => {
+                                assert_eq!((p, b), ([11, 7, 19], MagmaCubeSpawner))
+                            }
+                            _ => {
+                                assert_eq!(p, [1; 3]);
+                                assert!(b.trial_spawner());
+                                assert!(profiles.insert(b));
+                            }
+                        }
+                    }
+                    total += cells.len();
+                    baseline = cells;
+                } else {
+                    assert_eq!(cells, baseline, "{}", piece.name());
+                }
+            }
+        }
+    }
+    assert_eq!((total, profiles.len()), (16, 14));
 }

@@ -11,7 +11,8 @@ pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
         return recovery::infected(feet, roll);
     }
     let kind = egg.kind;
-    let small = matches!(kind, Creature::Slime | Creature::MagmaCube) && mix(roll) & 1 == 1;
+    let small = egg.spawner == Block::TrialBabyZombieSpawner
+        || matches!(kind, Creature::Slime | Creature::MagmaCube) && mix(roll) & 1 == 1;
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
         mob.appearance = fish.appearance();
@@ -28,7 +29,15 @@ impl Life {
         } else if mob.infected {
             self.infected_arrival(w, mob, roll);
         } else if mob.young {
-            self.entity(mob.at, Body::Young(mob.kind), 2);
+            self.entity(
+                mob.at,
+                Body::Young(mob.kind),
+                if mob.kind == Creature::Zombie {
+                    mob.kind.max_hp()
+                } else {
+                    2
+                },
+            );
         } else {
             self.spawn_with_fleece(mob.at, mob.kind, roll);
             if mob.kind == Creature::Villager {

@@ -98,7 +98,8 @@ impl Mob {
             _ if self.kind == Villager || self.infected => {
                 return if self.young { 0.98 } else { 1.95 };
             }
-            Zombie | Skeleton | SnowGolem | Pigman => 1.8,
+            Zombie | Skeleton | Husk | Stray | Bogged | SnowGolem | Pigman => 1.8,
+            Breeze => 1.77,
             Ghast => 1.9,
             Creeper | Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,

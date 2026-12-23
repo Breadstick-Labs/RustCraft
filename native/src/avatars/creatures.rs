@@ -135,7 +135,8 @@ impl CreatureModel {
             Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => {
                 animals::draw(vertices, at, kind, fleece, young, ornate);
             }
-            Enderman | Pigman | Skeleton | SnowGolem | Villager | Zombie => {
+            Bogged | Enderman | Husk | Pigman | Skeleton | Stray | SnowGolem | Villager
+            | Zombie => {
                 folk::draw(
                     vertices,
                     at,
@@ -146,8 +147,8 @@ impl CreatureModel {
                     matches!(self, Self::Helmeted { .. }),
                 );
             }
-            Blaze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime | Spider
-            | Squid => {
+            Blaze | Breeze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime
+            | Spider | Squid => {
                 wild::draw(vertices, at, kind, self == Self::ChargedCreeper, ornate);
             }
         }
@@ -164,6 +165,49 @@ impl CreatureModel {
                     *value = origin + (*value - origin) * scale;
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn trial_creatures_have_distinct_shapes_and_colors_in_both_styles() {
+    use Creature::*;
+    use rustcraft_survival::life::Life;
+
+    for ornate in [false, true] {
+        let mesh = |body| {
+            let mut life = Life::default();
+            life.entity([0.; 3], body, 20);
+            let mut vertices = vec![];
+            CreatureModel::of(&life.entities[0])
+                .unwrap()
+                .append_with_style(&mut vertices, [0.; 3], ornate);
+            vertices
+        };
+        for (kind, peer) in [
+            (Husk, Zombie),
+            (Bogged, Skeleton),
+            (Stray, Skeleton),
+            (Bogged, Stray),
+            (Breeze, Blaze),
+        ] {
+            let v = mesh(Body::Creature(kind));
+            let other = mesh(Body::Creature(peer));
+            assert!(!v.is_empty());
+            assert!(
+                v.iter().all(
+                    |p| p.pos.into_iter().all(f32::is_finite) && (0. ..=2.).contains(&p.pos[1])
+                )
+            );
+            assert!(v.iter().map(|p| p.pos).ne(other.iter().map(|p| p.pos)));
+            assert!(v.iter().any(|p| !other.iter().any(|q| q.color == p.color)));
+        }
+        let adult = mesh(Body::Creature(Zombie));
+        let baby = mesh(Body::Young(Zombie));
+        assert_eq!(adult.len(), baby.len());
+        for (a, b) in adult.iter().zip(baby) {
+            assert_eq!(a.color, b.color);
+            assert_eq!(a.pos.map(|x| x * 0.58), b.pos);
         }
     }
 }

@@ -39,7 +39,7 @@ impl Brain {
                     || dist(me.at, p.feet) <= (range * p.visibility).max(2.).powi(2))
         });
         // Shelter changes where a skeleton stands, not whom it can shoot.
-        if me.kind == Skeleton
+        if matches!(me.kind, Skeleton | Stray | Bogged)
             && s.sunny
             && let Some(mut plan) = self.refuge(w, s)
         {
@@ -79,7 +79,7 @@ impl Brain {
         self.last_seen = Some((player.feet, s.now + 70));
         let focus = Focus::Player(player.owner);
         match me.kind {
-            Skeleton => skirmish(s, player.feet, 6., 11., 0.073, 0.),
+            Skeleton | Stray | Bogged => skirmish(s, player.feet, 6., 11., 0.073, 0.),
             Ghast => skirmish(s, player.feet, 14., 24., 0.105, 5.),
             Blaze => skirmish(s, player.feet, 5., 10., 0.091, 2.6),
             _ => {

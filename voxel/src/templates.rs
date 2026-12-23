@@ -207,7 +207,33 @@ impl Template {
         {
             return Some(Block::Chest.chest_pose(((side + turn) % 4) as u8, 0));
         }
-        state.blocks[turn]
+        let block = state.blocks[turn]?;
+        if block == Block::Spawner {
+            // Cage configuration is block entity data, not a shared palette
+            // property. Every source piece containing one has a single profile.
+            return Some(match self.name() {
+                "woodland_mansion/1x1_as2" => Block::SpiderSpawner,
+                "bastion/treasure/bases/lava_basin" => Block::MagmaCubeSpawner,
+                "trial_chambers/spawner/melee/zombie" => Block::TrialZombieSpawner,
+                "trial_chambers/spawner/melee/husk" => Block::TrialHuskSpawner,
+                "trial_chambers/spawner/melee/spider" => Block::TrialSpiderSpawner,
+                "trial_chambers/spawner/small_melee/cave_spider" => Block::TrialCaveSpiderSpawner,
+                "trial_chambers/spawner/small_melee/silverfish" => Block::TrialSilverfishSpawner,
+                "trial_chambers/spawner/small_melee/slime" => Block::TrialSlimeSpawner,
+                "trial_chambers/spawner/small_melee/baby_zombie" => Block::TrialBabyZombieSpawner,
+                "trial_chambers/spawner/ranged/skeleton" => Block::TrialSkeletonSpawner,
+                "trial_chambers/spawner/ranged/stray" => Block::TrialStraySpawner,
+                "trial_chambers/spawner/ranged/poison_skeleton" => Block::TrialBoggedSpawner,
+                "trial_chambers/spawner/slow_ranged/skeleton" => Block::TrialSlowSkeletonSpawner,
+                "trial_chambers/spawner/slow_ranged/stray" => Block::TrialSlowStraySpawner,
+                "trial_chambers/spawner/slow_ranged/poison_skeleton" => {
+                    Block::TrialSlowBoggedSpawner
+                }
+                "trial_chambers/spawner/breeze/breeze" => Block::TrialBreezeSpawner,
+                name => panic!("missing spawner profile for {name}"),
+            });
+        }
+        Some(block)
     }
 
     /// Source cells in this palette that use a different material in game.

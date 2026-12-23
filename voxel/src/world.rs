@@ -89,6 +89,12 @@ impl World {
                     column.set(i % WIDTH, i / (WIDTH * WIDTH), i / WIDTH % WIDTH, block);
                 }
             }
+            // Index final cells only, after replaying any broken or retuned cage.
+            for (key, block) in column.cages() {
+                if block.configured_spawner() {
+                    self.spawners.set(pos, key, block);
+                }
+            }
             column
         })
     }
@@ -100,7 +106,18 @@ impl World {
     }
 
     pub fn unload(&mut self, pos: ChunkPos) {
-        self.columns.remove(&pos);
+        if let Some(column) = self.columns.remove(&pos) {
+            for (key, block) in column.cages() {
+                if block.configured_spawner()
+                    && !self
+                        .edits
+                        .get(&pos)
+                        .is_some_and(|edits| edits.contains_key(&key))
+                {
+                    self.spawners.set(pos, key, Block::Air);
+                }
+            }
+        }
         self.light_cache.remove(&pos);
     }
 
@@ -134,6 +151,7 @@ impl World {
                 crate::Generator::NetherLandmarks
                     | crate::Generator::EndIslands
                     | crate::Generator::NaturalNether
+                    | crate::Generator::CagesNether
                     | crate::Generator::NaturalEnd
             );
         if !loot || !(0..HEIGHT as i32).contains(&y) || self.edited_block(p).is_some() {

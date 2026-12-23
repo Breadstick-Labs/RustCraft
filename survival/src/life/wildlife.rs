@@ -661,7 +661,10 @@ impl Life {
                 // run exactly once, even with overlapping sources of fire.
                 if simulated
                     && sun
-                    && matches!(mob.kind, Creature::Skeleton | Creature::Zombie)
+                    && matches!(
+                        mob.kind,
+                        Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Zombie
+                    )
                     && !self.alchemy.fireproof(e.id)
                     && !matches!(at(w, cell(e.at)), Block::Cobweb)
                     && !matches!(at(w, cell(terrain::above(e.at, 1.))), Block::Cobweb)

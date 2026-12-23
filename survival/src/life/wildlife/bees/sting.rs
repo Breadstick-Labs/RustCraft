@@ -143,7 +143,10 @@ impl Life {
         target.health = target.health.saturating_sub(damage);
         use Creature::*;
         if target.health != 0
-            && !matches!(mob.kind, Zombie | Skeleton | Pigman | Spider | CaveSpider)
+            && !matches!(
+                mob.kind,
+                Zombie | Skeleton | Husk | Stray | Bogged | Pigman | Spider | CaveSpider
+            )
             && let Some(effect) = venom(self.rules.difficulty)
         {
             self.alchemy.sting(id, effect);

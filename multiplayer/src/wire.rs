@@ -103,12 +103,26 @@ pub const NATURAL_PROTOCOL: u32 = LANDMARK_PROTOCOL | (1 << 5);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const NATURAL_COMPACT_PROTOCOL: u32 = LANDMARK_COMPACT_PROTOCOL | (1 << 5);
 
+/// Configured structure cages in generators 35 and 36 reuse the chest scene.
+/// Bits 4 and 3 are already part of the original protocol number (24).
+pub const CAGE_PROTOCOL: u32 = NATURAL_PROTOCOL | (1 << 2);
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const CAGE_COMPACT_PROTOCOL: u32 = NATURAL_COMPACT_PROTOCOL | (1 << 2);
+
+pub fn supports_chests(protocol: u32) -> bool {
+    matches!(
+        protocol,
+        CHEST_PROTOCOL | LANDMARK_PROTOCOL | NATURAL_PROTOCOL | CAGE_PROTOCOL
+    )
+}
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        NATURAL_PROTOCOL | LANDMARK_PROTOCOL | CHEST_PROTOCOL | APIARY_PROTOCOL => ItemSet::Current,
+        APIARY_PROTOCOL => ItemSet::Current,
+        p if supports_chests(p) => ItemSet::Current,
         COPPER_PROTOCOL => ItemSet::Copper,
         CORAL_PROTOCOL => ItemSet::Coral,
         GLOW_SQUID_PROTOCOL => ItemSet::GlowSquid,
@@ -146,6 +160,7 @@ pub fn supports_inscriptions(protocol: u32) -> bool {
             | CHEST_PROTOCOL
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
+            | CAGE_PROTOCOL
     )
 }
 
@@ -164,6 +179,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | CHEST_PROTOCOL
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
+            | CAGE_PROTOCOL
     )
 }
 
@@ -198,6 +214,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | CHEST_PROTOCOL
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
+            | CAGE_PROTOCOL
     )
 }
 
@@ -226,17 +243,21 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | CHEST_PROTOCOL
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
+            | CAGE_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
         #[cfg(not(target_arch = "wasm32"))]
+        CAGE_COMPACT_PROTOCOL => Some(NATURAL_COMPACT_PROTOCOL),
+        #[cfg(not(target_arch = "wasm32"))]
         NATURAL_COMPACT_PROTOCOL => Some(LANDMARK_COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
         LANDMARK_COMPACT_PROTOCOL => Some(COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
         COMPACT_PROTOCOL => Some(CHEST_PROTOCOL),
+        CAGE_PROTOCOL => Some(NATURAL_PROTOCOL),
         NATURAL_PROTOCOL => Some(LANDMARK_PROTOCOL),
         LANDMARK_PROTOCOL => Some(CHEST_PROTOCOL),
         CHEST_PROTOCOL => Some(APIARY_PROTOCOL),

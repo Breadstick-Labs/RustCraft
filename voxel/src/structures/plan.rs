@@ -97,7 +97,7 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
         }
     };
     match g {
-        Generator::Landmarks | Generator::Natural => {
+        Generator::Landmarks | Generator::Natural | Generator::Cages => {
             for [a, b] in strongholds(seed) {
                 fixed(Stronghold, a, 24, b);
             }
@@ -111,14 +111,14 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
                 fixed(EndGateway, a, y, b);
             }
         }
-        Generator::NetherLandmarks | Generator::NaturalNether => {}
+        Generator::NetherLandmarks | Generator::NaturalNether | Generator::CagesNether => {}
         _ => return,
     }
     // Both landmark generations share the catalog. Keep using the saved
     // generator for terrain, reservations and competing candidates.
     let realm = match g {
-        Generator::Landmarks => Generator::Natural,
-        Generator::NetherLandmarks => Generator::NaturalNether,
+        Generator::Landmarks | Generator::Natural => Generator::Cages,
+        Generator::NetherLandmarks | Generator::NaturalNether => Generator::CagesNether,
         Generator::EndIslands => Generator::NaturalEnd,
         _ => g,
     };
@@ -150,7 +150,9 @@ fn grid(g: Generator, k: Kind) -> Option<(i32, i32, u64)> {
         MonsterRoom => Some((96, 0, 41)),
         Mineshaft => Some((224, 0, 56)),
         NetherFortress => Some((240, 0, 890)),
-        NetherFossil if g == Generator::NaturalNether => Some((32, 16, 14357921)),
+        NetherFossil if matches!(g, Generator::NaturalNether | Generator::CagesNether) => {
+            Some((32, 16, 14357921))
+        }
         _ => k
             .profile()
             .grid

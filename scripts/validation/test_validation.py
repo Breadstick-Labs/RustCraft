@@ -45,7 +45,8 @@ class Probes(unittest.TestCase):
         cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95), "Horse": dict(entity=100)}
                  for group in ("mob", "health", "sight", "loot")}
         for name, ident in [("TropicalFish",121), ("Cod",122), ("Salmon",123), ("Pufferfish",124),
-                            ("GlowSquid",125), ("Bee",127)]:
+                            ("GlowSquid",125), ("Bee",127), ("Husk",128), ("Stray",129),
+                            ("Bogged",130), ("Breeze",131)]:
             for members in cases.values():
                 members[name] = dict(entity=ident)
             cases["health"][name]["form"] = "adult"

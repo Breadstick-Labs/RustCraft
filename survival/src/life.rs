@@ -267,6 +267,10 @@ pub enum Creature {
     Pufferfish,
     GlowSquid,
     Bee,
+    Husk,
+    Stray,
+    Bogged,
+    Breeze,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {

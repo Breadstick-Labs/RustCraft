@@ -142,7 +142,10 @@ impl Brain {
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
             Goal::Flee => MobSignal::Flee,
-            _ if (self.kind == Creature::Skeleton || self.charging)
+            _ if (matches!(
+                self.kind,
+                Creature::Skeleton | Creature::Stray | Creature::Bogged
+            ) || self.charging)
                 && self.plan.focus.is_some()
                 && to_go <= 16 =>
             {
@@ -250,8 +253,10 @@ impl Brain {
                 Bee => Plan::wait(Goal::Rest, e.at),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
-                Zombie | Skeleton | Spider | CaveSpider | Creeper | Silverfish | Slime
-                | Enderman | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
+                Zombie | Skeleton | Husk | Stray | Bogged | Breeze | Spider | CaveSpider
+                | Creeper | Silverfish | Slime | Enderman | Pigman | MagmaCube | Blaze | Ghast => {
+                    self.monster(w, s)
+                }
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();

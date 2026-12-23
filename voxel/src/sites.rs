@@ -39,6 +39,7 @@ pub fn strongholds(seed: u64) -> [[i32; 2]; 3] {
 struct Brush<'a> {
     column: &'a mut Column,
     generator: Generator,
+    cage: Block,
     x: i64,
     z: i64,
 }
@@ -131,7 +132,7 @@ impl Brush<'_> {
             [x + 3, y, z + 3],
             Block::MossyCobblestone,
         );
-        self.at(x, y as i32 + 1, z, Block::Spawner);
+        self.at(x, y as i32 + 1, z, self.cage);
         self.chest(x + 3, y + 1, z, ChestSource::Dungeon);
         self.box_fill([x - 1, y + 1, z - 4], [x + 1, y + 2, z - 4], Block::Air);
     }
@@ -150,7 +151,7 @@ impl Brush<'_> {
             }
         }
         self.chest(x + 17, y, z + 1, ChestSource::Mine);
-        self.at(x, y as i32, z + 15, Spawner);
+        self.at(x, y as i32, z + 15, self.cage);
         self.at(x, y as i32 + 1, z + 13, Cobweb);
     }
     fn stronghold(&mut self, x: i64, z: i64) {
@@ -175,7 +176,7 @@ impl Brush<'_> {
                 self.at(x + side, y as i32 + 1, z + d, EndPortalFrame);
             }
         }
-        self.at(x, y as i32 + 1, z + 5, Spawner);
+        self.at(x, y as i32 + 1, z + 5, self.cage);
         self.chest(x + 9, y + 1, z + 19, ChestSource::Stronghold);
     }
 }
@@ -188,6 +189,7 @@ pub(crate) fn place(seed: u64, pos: ChunkPos, column: &mut Column, generator: Ge
         x,
         z,
         generator,
+        cage: Block::Spawner,
     };
     // Iterate candidates within the maximum structure extent of this column.
     for (salt, spacing, reach) in [(13, 176, 24), (41, 96, 5), (56, 224, 34)] {
@@ -229,11 +231,13 @@ pub(crate) fn draw_room(
     column: &mut Column,
     [x, y, z]: [i32; 3],
     kind: crate::structures::Kind,
+    cage: Block,
 ) {
     use crate::structures::Kind;
     let mut w = Brush {
         column,
         generator: Generator::Landmarks,
+        cage,
         x: i64::from(pos.x) * 16,
         z: i64::from(pos.z) * 16,
     };

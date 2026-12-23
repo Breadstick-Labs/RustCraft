@@ -587,7 +587,8 @@ def validate_species(cases, world):
     aliases = {"PigZombie": "Pigman", "LavaSlime": "MagmaCube", "EnderDragon": "Dragon",
                "MushroomCow": "Mooshroom", "SnowMan": "SnowGolem"}
     # Preserve the frozen launch records. New animals use their own spawn egg metadata.
-    roster = {"Horse": 100, "TropicalFish": 121, "Cod": 122, "Salmon": 123, "Pufferfish": 124, "GlowSquid": 125, "Bee": 127}
+    roster = {"Horse": 100, "TropicalFish": 121, "Cod": 122, "Salmon": 123, "Pufferfish": 124, "GlowSquid": 125, "Bee": 127,
+              "Husk": 128, "Stray": 129, "Bogged": 130, "Breeze": 131}
     for row in world:
         if row["registry"] == "entity" and row["launch_role"] == "reachable mob type":
             name = row["reference_name"]

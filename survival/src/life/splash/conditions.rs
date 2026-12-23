@@ -7,9 +7,15 @@ use equipment::conditions::{chill, resist};
 pub(super) fn accepts(kind: Creature, effect: Effect) -> bool {
     use Creature::*;
     match effect {
-        Effect::Freezing => !matches!(kind, Zombie | Skeleton | Pigman | SnowGolem),
-        Effect::Poison => !matches!(kind, Zombie | Skeleton | Pigman | Spider | CaveSpider),
-        Effect::Regeneration => !matches!(kind, Zombie | Skeleton | Pigman),
+        Effect::Freezing => !matches!(
+            kind,
+            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | SnowGolem
+        ),
+        Effect::Poison => !matches!(
+            kind,
+            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | Spider | CaveSpider
+        ),
+        Effect::Regeneration => !matches!(kind, Zombie | Skeleton | Husk | Stray | Bogged | Pigman),
         Effect::Weaving => !matches!(kind, Spider | CaveSpider),
         Effect::Oozing => kind != Slime,
         Effect::Infested => kind != Silverfish,

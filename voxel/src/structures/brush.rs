@@ -11,6 +11,10 @@ pub(super) struct Brush<'a> {
 }
 
 impl Brush<'_> {
+    pub(super) fn configured_cages(&self) -> bool {
+        self.site.generator.has_configured_cages()
+    }
+
     pub(super) fn variant(&self) -> u64 {
         self.site.variant.rotate_right(2)
     }
@@ -76,6 +80,9 @@ impl Brush<'_> {
             (self.turn + turn) % 4,
             |p, mut block, state| {
                 let [x, y, z] = point(p);
+                if block.configured_spawner() && !self.configured_cages() {
+                    block = Block::Spawner;
+                }
                 // The weathered tower overlays the intact tower at 5% integrity.
                 // Sample in site space so clipping cannot restart a random stream.
                 if overgrowth
@@ -193,10 +200,12 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
         interior: [0; 3],
     };
     let built = match site.generator {
-        crate::Generator::Natural => super::template_land::build(&mut b, site, seed),
-        crate::Generator::NaturalNether | crate::Generator::NaturalEnd => {
-            super::template_realms::build(&mut b, site.kind)
+        crate::Generator::Natural | crate::Generator::Cages => {
+            super::template_land::build(&mut b, site, seed)
         }
+        crate::Generator::NaturalNether
+        | crate::Generator::CagesNether
+        | crate::Generator::NaturalEnd => super::template_realms::build(&mut b, site.kind),
         _ => false,
     };
     if built {
@@ -207,7 +216,16 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
             if site.kind == Mineshaft {
                 b.fill([-1, -1, -20], [1, -1, 20], Block::Planks);
             }
-            crate::sites::draw_room(pos, b.col, site.origin, site.kind);
+            let cage = if b.configured_cages() {
+                match site.kind {
+                    MonsterRoom => super::room_cage(b.variant()),
+                    Mineshaft => Block::CaveSpiderSpawner,
+                    _ => Block::SilverfishSpawner,
+                }
+            } else {
+                Block::Spawner
+            };
+            crate::sites::draw_room(pos, b.col, site.origin, site.kind, cage);
             return match site.kind {
                 MonsterRoom => ([1, 1, 0], [0, 1, 0]),
                 Mineshaft => ([0, 1, 0], [0, 0, 15]),
@@ -226,6 +244,9 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
                         seed,
                     );
                 }
+            }
+            if b.configured_cages() {
+                b.col.configure_fortress();
             }
             return ([0, 2, 0], [39, 1, 0]);
         }

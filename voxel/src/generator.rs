@@ -37,12 +37,17 @@ pub enum Generator {
     NaturalWilderness = 32,
     NaturalNether = 33,
     NaturalEnd = 34,
+    Cages = 35,
+    CagesNether = 36,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::Natural;
+    pub const CURRENT: Self = Self::Cages;
     pub const WILDERNESS: Self = Self::NaturalWilderness;
+    pub const fn has_configured_cages(self) -> bool {
+        matches!(self, Self::Cages | Self::CagesNether)
+    }
     pub const fn is_nether(self) -> bool {
         matches!(
             self,
@@ -51,6 +56,7 @@ impl Generator {
                 | Self::NetherQuarry
                 | Self::NetherLandmarks
                 | Self::NaturalNether
+                | Self::CagesNether
         )
     }
     pub const fn is_overworld(self) -> bool {
@@ -60,7 +66,7 @@ impl Generator {
         matches!(self, Self::End | Self::EndIslands | Self::NaturalEnd)
     }
     pub const fn end(self) -> Self {
-        if matches!(self, Self::Natural) {
+        if matches!(self, Self::Natural | Self::Cages) {
             Self::NaturalEnd
         } else if self.has_landmarks() {
             Self::EndIslands
@@ -71,7 +77,9 @@ impl Generator {
     /// New realms follow the saved home terrain, even on a first visit
     /// made many versions after the overworld was created.
     pub const fn nether(self) -> Self {
-        if matches!(self, Self::Natural) {
+        if matches!(self, Self::Cages) {
+            Self::CagesNether
+        } else if matches!(self, Self::Natural) {
             Self::NaturalNether
         } else if self.has_landmarks() {
             Self::NetherLandmarks
@@ -85,13 +93,13 @@ impl Generator {
     }
     /// Overworld versions using the shared landmark planner.
     pub const fn has_landmarks(self) -> bool {
-        matches!(self, Self::Landmarks | Self::Natural)
+        matches!(self, Self::Landmarks | Self::Natural | Self::Cages)
     }
     // Earlier landscapes kept the whole introductory area clear, even
     // without structures. New terrain protects only the spawn clearing.
     pub(crate) const fn spawn_reserve(self) -> i64 {
         match self {
-            Self::Natural | Self::NaturalWilderness => 16,
+            Self::Natural | Self::Cages | Self::NaturalWilderness => 16,
             _ => 104,
         }
     }
@@ -102,6 +110,7 @@ impl Generator {
                 | Self::ApiariesWilderness
                 | Self::Landmarks
                 | Self::Natural
+                | Self::Cages
                 | Self::NaturalWilderness
         )
     }
@@ -130,6 +139,7 @@ impl Generator {
                     | Self::NetherQuarry
                     | Self::NetherLandmarks
                     | Self::NaturalNether
+                    | Self::CagesNether
             )
     }
     pub const fn has_mason_houses(self) -> bool {
@@ -203,6 +213,7 @@ impl Generator {
                 | Self::Apiaries
                 | Self::Landmarks
                 | Self::Natural
+                | Self::Cages
         )
     }
     pub fn from_version(v: u16) -> Option<Self> {
@@ -241,6 +252,8 @@ impl Generator {
             32 => Some(Self::NaturalWilderness),
             33 => Some(Self::NaturalNether),
             34 => Some(Self::NaturalEnd),
+            35 => Some(Self::Cages),
+            36 => Some(Self::CagesNether),
             _ => None,
         }
     }
@@ -248,17 +261,23 @@ impl Generator {
         match self {
             Self::Landmarks
             | Self::Natural
+            | Self::Cages
             | Self::NetherLandmarks
             | Self::EndIslands
             | Self::NaturalNether
+            | Self::CagesNether
             | Self::NaturalEnd => {
                 let mut col = match self {
-                    Self::Landmarks | Self::Natural => riverbanks(seed, pos, self),
-                    Self::NetherLandmarks | Self::NaturalNether => {
+                    Self::Landmarks | Self::Natural | Self::Cages => riverbanks(seed, pos, self),
+                    Self::NetherLandmarks | Self::NaturalNether | Self::CagesNether => {
                         Self::NetherQuarry.column(seed, pos)
                     }
                     _ => crate::realms::end_column(seed, pos),
                 };
+                // Fortresses come from the shared Nether base, before reservations.
+                if self == Self::CagesNether {
+                    col.configure_fortress();
+                }
                 crate::structures::place(self, seed, pos, &mut col);
                 col
             }
@@ -302,7 +321,8 @@ impl Generator {
             | Self::NetherGroves
             | Self::NetherQuarry
             | Self::NetherLandmarks
-            | Self::NaturalNether => {
+            | Self::NaturalNether
+            | Self::CagesNether => {
                 let h = climate::hash(seed ^ 890, 0, 0, 0);
                 [80 + (h % 61) as i32, 63, 80 + ((h >> 8) % 61) as i32]
             }
@@ -332,6 +352,7 @@ impl Generator {
             | Self::ApiariesWilderness
             | Self::Landmarks
             | Self::Natural
+            | Self::Cages
             | Self::NaturalWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }

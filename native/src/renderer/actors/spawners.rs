@@ -33,7 +33,12 @@ pub(super) fn nearby(
             }
             let infected = kind == Creature::Zombie
                 && frame.village.is_some_and(|view| view.cages.contains(&p));
-            Some((d, center, CreatureModel::Adult(kind, u8::from(infected))))
+            let model = if block == rustcraft_voxel::Block::TrialBabyZombieSpawner {
+                CreatureModel::Young(kind, 0)
+            } else {
+                CreatureModel::Adult(kind, u8::from(infected))
+            };
+            Some((d, center, model))
         })
         .collect::<Vec<_>>();
     cages.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -41,6 +46,33 @@ pub(super) fn nearby(
 }
 
 impl Actors {
+    /// Studio sections already select visible cages. They can be much farther
+    /// than the gameplay activation radius, especially in the global view.
+    #[cfg(feature = "item-studio")]
+    pub(in crate::renderer) fn draw_structure_cages(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        state: &eframe::egui_wgpu::RenderState,
+        columns: &Columns,
+        cages: &[(Vec3, rustcraft_survival::eggs::Egg)],
+    ) {
+        self.begin_entities();
+        for &(center, egg) in cages.iter().take(super::INSTANCE_LIMIT) {
+            let model = if egg.spawner == rustcraft_voxel::Block::TrialBabyZombieSpawner {
+                CreatureModel::Young(egg.kind, 0)
+            } else {
+                CreatureModel::Adult(egg.kind, u8::from(egg.infected()))
+            };
+            // A fixed pose faces the open side of the Special cutaway.
+            self.preview(&state.device, columns, model, center, 32);
+        }
+        self.upload_instances(&state.queue);
+        // Only the creature batches belong here. The shared stage may still
+        // hold dynamic meshes from a previous item or actor inspection.
+        pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+        self.draw_herds(pass);
+    }
+
     pub(super) fn preview(
         &mut self,
         device: &wgpu::Device,

@@ -155,7 +155,7 @@ fn new_destinations_use_the_treasure_chamber_and_city_templates() {
         assert!(loot >= 1, "{k:?} missing loot");
         if k == BastionRemnant {
             assert!(p.blocks.iter().any(|(_, b)| *b == Block::GoldBlock));
-            assert!(p.blocks.iter().any(|(_, b)| *b == Block::Spawner));
+            assert!(p.blocks.iter().any(|(_, b)| *b == Block::MagmaCubeSpawner));
         } else {
             let [x, z] = rotated(k, -7, -5);
             assert!(

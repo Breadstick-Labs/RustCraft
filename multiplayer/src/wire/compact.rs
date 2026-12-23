@@ -1,8 +1,9 @@
 //! Independent LZ4 blocks for negotiated native snapshots. Requests, login,
 //! WebSockets and legacy frames keep their original length and payload.
 use super::{
-    CHEST_PROTOCOL, COMPACT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL, LANDMARK_PROTOCOL,
-    NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, ensure,
+    CAGE_COMPACT_PROTOCOL, CAGE_PROTOCOL, CHEST_PROTOCOL, COMPACT_PROTOCOL,
+    LANDMARK_COMPACT_PROTOCOL, LANDMARK_PROTOCOL, NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL,
+    Result, ensure,
 };
 use lz4_flex::block;
 
@@ -19,10 +20,14 @@ impl FrameProtocol {
         let compact = native
             && matches!(
                 version,
-                COMPACT_PROTOCOL | LANDMARK_COMPACT_PROTOCOL | NATURAL_COMPACT_PROTOCOL
+                COMPACT_PROTOCOL
+                    | LANDMARK_COMPACT_PROTOCOL
+                    | NATURAL_COMPACT_PROTOCOL
+                    | CAGE_COMPACT_PROTOCOL
             );
         Self {
             version: match (native, version) {
+                (true, CAGE_COMPACT_PROTOCOL) => CAGE_PROTOCOL,
                 (true, NATURAL_COMPACT_PROTOCOL) => NATURAL_PROTOCOL,
                 (true, COMPACT_PROTOCOL) => CHEST_PROTOCOL,
                 (true, LANDMARK_COMPACT_PROTOCOL) => LANDMARK_PROTOCOL,
@@ -71,6 +76,19 @@ mod tests {
 
     #[test]
     fn transport_is_native_only_and_falls_back_to_the_same_scene() {
+        let cages = FrameProtocol::new(CAGE_COMPACT_PROTOCOL, true);
+        assert!(cages.compact);
+        assert_eq!(cages.version, CAGE_PROTOCOL);
+        assert_eq!(item_set(cages.version), ItemSet::Current);
+        assert!(crate::wire::supports_chests(cages.version));
+        assert_eq!(
+            previous_protocol(CAGE_COMPACT_PROTOCOL),
+            Some(NATURAL_COMPACT_PROTOCOL)
+        );
+        assert_eq!(previous_protocol(CAGE_PROTOCOL), Some(NATURAL_PROTOCOL));
+        let web = FrameProtocol::new(CAGE_COMPACT_PROTOCOL, false);
+        assert!(!web.compact);
+        assert!(!crate::wire::supports_emeralds(web.version));
         let natural = FrameProtocol::new(NATURAL_COMPACT_PROTOCOL, true);
         assert!(natural.compact);
         assert_eq!(natural.version, NATURAL_PROTOCOL);

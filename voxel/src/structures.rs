@@ -1,6 +1,15 @@
 //! Landmark terrain. Planning never reads a loaded neighbor. Generation and
 //! Studio share the same clipped layout pass, including container ownership.
 use crate::{Block, ChestSource, ChunkPos, Column, Generator, HEIGHT, WIDTH};
+// Independent of the tick, player, generation order and the orientation bits.
+fn room_cage(variant: u64) -> Block {
+    match variant % 4 {
+        0 | 1 => Block::ZombieSpawner,
+        2 => Block::SkeletonSpawner,
+        _ => Block::SpiderSpawner,
+    }
+}
+
 mod brush;
 mod features;
 mod land;
@@ -93,7 +102,11 @@ impl Kind {
         let mut p = self.profile();
         if matches!(
             g,
-            Generator::Natural | Generator::NaturalNether | Generator::NaturalEnd
+            Generator::Natural
+                | Generator::NaturalNether
+                | Generator::NaturalEnd
+                | Generator::Cages
+                | Generator::CagesNether
         ) {
             let bounds = match self {
                 AncientCity => [22, -2, 30],
@@ -120,11 +133,15 @@ impl Kind {
         self.profile().special
     }
     pub fn generator(self) -> Generator {
-        self.profile().generator
+        match self.profile().generator {
+            Generator::Natural => Generator::Cages,
+            Generator::NaturalNether => Generator::CagesNether,
+            other => other,
+        }
     }
     pub fn realm(self) -> &'static str {
         match self.generator() {
-            Generator::NaturalNether => "Nether",
+            Generator::CagesNether => "Nether",
             Generator::NaturalEnd => "End",
             _ => "Overworld",
         }

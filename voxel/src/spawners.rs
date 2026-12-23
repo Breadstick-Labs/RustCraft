@@ -19,6 +19,23 @@ impl Index {
     }
 }
 
+impl crate::Column {
+    pub(crate) fn configure_fortress(&mut self) {
+        // One fortress cage per 240-block region, with centers at least
+        // 180 blocks apart. A column can intersect at most one.
+        let cage = self.cages().find(|(_, block)| *block == Block::Spawner);
+        if let Some((key, _)) = cage {
+            let i = usize::from(key);
+            self.set(
+                i % WIDTH,
+                i / (WIDTH * WIDTH),
+                i / WIDTH % WIDTH,
+                Block::BlazeSpawner,
+            );
+        }
+    }
+}
+
 impl World {
     /// Visit just the surrounding nine columns. The caller checks precise
     /// distance to the player's feet for activation or display.

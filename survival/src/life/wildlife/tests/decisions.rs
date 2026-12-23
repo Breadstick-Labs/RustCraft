@@ -8,45 +8,50 @@ fn reload(life: &Life) -> Life {
 
 #[test]
 fn overhead_light_and_archery_are_independent() {
-    for (roof, height, lit) in [
-        (Block::Glass, 3, true),
-        (Block::Air, 2, true),
-        (Block::Stone, 2, false),
-        (Block::Stone, 6, false),
-    ] {
-        let (mut life, mut w) = arena();
-        life.set_world_time(1000);
-        for x in -14..=14 {
-            for z in -10..=10 {
-                w.set(x, Y + height, z, roof);
+    for kind in [Skeleton, Stray, Bogged] {
+        for (roof, height, lit) in [
+            (Block::Glass, 3, true),
+            (Block::Air, 2, true),
+            (Block::Stone, 2, false),
+            (Block::Stone, 6, false),
+        ] {
+            let (mut life, mut w) = arena();
+            life.set_world_time(1000);
+            for x in -14..=14 {
+                for z in -10..=10 {
+                    w.set(x, Y + height, z, roof);
+                }
             }
+            let id = add(&mut life, kind, 0, 0);
+            let target = point(-8, 0);
+            let mut shots = 0;
+            for tick in 1..=120 {
+                life.tick(&mut w, &[target]);
+                if tick == 12 {
+                    life = reload(&life);
+                }
+                let visible = life
+                    .visible(target)
+                    .into_iter()
+                    .find(|e| e.id == id)
+                    .unwrap();
+                assert_eq!(visible.on_fire(), lit, "{kind:?} {roof:?} tick {tick}");
+                if life
+                    .entities
+                    .iter()
+                    .any(|e| e.age == 0 && matches!(e.body, Body::Missile { arrow: true, .. }))
+                {
+                    shots += 1;
+                    assert_eq!(visible.mob_signal(), MobSignal::Strike(0));
+                    assert!(visible.aim_yaw().is_some());
+                }
+            }
+            assert!(shots >= 2, "{roof:?} {shots}");
+            assert_eq!(
+                mob(&life, id).health,
+                kind.max_hp() - if lit { 6 } else { 0 }
+            );
         }
-        let id = add(&mut life, Skeleton, 0, 0);
-        let target = point(-8, 0);
-        let mut shots = 0;
-        for tick in 1..=120 {
-            life.tick(&mut w, &[target]);
-            if tick == 12 {
-                life = reload(&life);
-            }
-            let visible = life
-                .visible(target)
-                .into_iter()
-                .find(|e| e.id == id)
-                .unwrap();
-            assert_eq!(visible.on_fire(), lit, "{roof:?} tick {tick}");
-            if life
-                .entities
-                .iter()
-                .any(|e| e.age == 0 && matches!(e.body, Body::Missile { arrow: true, .. }))
-            {
-                shots += 1;
-                assert_eq!(visible.mob_signal(), MobSignal::Strike(0));
-                assert!(visible.aim_yaw().is_some());
-            }
-        }
-        assert!(shots >= 2, "{roof:?} {shots}");
-        assert_eq!(mob(&life, id).health, if lit { 14 } else { 20 });
     }
 }
 

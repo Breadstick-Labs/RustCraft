@@ -3,6 +3,7 @@
 use super::*;
 use anyhow::{Context, Result};
 use glam::IVec3;
+use rustcraft_survival::eggs::{Egg, configured};
 use rustcraft_voxel::{
     Column,
     structures::{Kind, Preview as Sample, catalog, preview},
@@ -24,7 +25,13 @@ pub(super) fn data(index: usize) -> Result<serde_json::Value> {
     let blocks: Vec<_> = occupied
         .into_iter()
         .filter(|(_, b)| *b != Block::Air)
-        .map(|(pos, b)| json!({"pos": pos, "state": format!("{b:?}")}))
+        .map(|(pos, b)| {
+            let mut cell = json!({"pos": pos, "state": format!("{b:?}")});
+            if let Some(egg) = configured(b) {
+                cell["spawnEgg"] = json!({"name": egg.name, "meta": egg.meta});
+            }
+            cell
+        })
         .collect();
     Ok(json!({
         "name": kind.name(), "seed": sample.seed, "origin": sample.origin,
@@ -192,10 +199,11 @@ impl Camera {
         })
     }
 
-    fn section(self) -> Section {
+    fn section(self, has_cages: bool) -> Section {
         match self.angle {
             Angle::Global | Angle::Outside => Section::Whole,
             Angle::Inside => Section::Interior(self.layer.clamp(0, 6)),
+            Angle::Special if has_cages => Section::Cage(self.layer.clamp(0, 6)),
             Angle::Special => Section::Detail(self.layer.clamp(0, 6)),
         }
     }
@@ -242,6 +250,7 @@ enum Section {
     Whole,
     Interior(i32),
     Detail(i32),
+    Cage(i32),
 }
 
 impl Section {
@@ -250,6 +259,15 @@ impl Section {
             Self::Whole => return true,
             Self::Interior(n) => (sample.interior, 7, 3, n),
             Self::Detail(n) => (sample.focus, 3, 2, n),
+            Self::Cage(n) => {
+                // Special looks from +X, -Z. Keep the plinth and rear wall,
+                // opening both near faces and the roof above the miniature.
+                let [x, y, z] = (IVec3::from(cell) - IVec3::from(sample.focus)).to_array();
+                return x.abs() <= 1
+                    && (0..=1).contains(&z)
+                    && (-1..=n).contains(&y)
+                    && (y < 0 || z > 0 || x < 0 || cell == sample.focus);
+            }
         };
         let [x, y, z] = (IVec3::from(cell) - IVec3::from(anchor)).to_array();
         x.abs() <= width && (-1..=width).contains(&z) && (-depth..=layer).contains(&y)
@@ -304,15 +322,26 @@ struct Model {
     bounds: Bounds,
     columns: Columns,
     positions: Vec<ChunkPos>,
+    cages: Vec<(Vec3, Egg)>,
 }
 
 impl Model {
-    fn build(state: &RenderState, sample: &Sample, section: Section) -> Self {
+    fn build(state: &RenderState, site: &Site, section: Section) -> Self {
+        let sample = &site.sample;
         // A cut through an empty level (e.g. an open-air platform) must
         // still show the site. Never invent cells around sparse samples.
         let (world, bounds) = stage_cells(sample, section)
             .or_else(|| stage_cells(sample, Section::Whole))
             .expect("structure sample contains blocks");
+        let cages = site
+            .cages
+            .iter()
+            .filter_map(|&([x, y, z], egg)| {
+                let cell = [x, sample.origin[1] + y, z];
+                (world.loaded_block(cell) == Some(egg.spawner))
+                    .then(|| (Vec3::from(cell.map(|n| n as f32 + 0.5)), egg))
+            })
+            .collect();
         let mut columns = Columns::new(&state.device);
         let positions: Vec<_> = world.loaded_positions().collect();
         for &pos in &positions {
@@ -325,10 +354,17 @@ impl Model {
             bounds,
             columns,
             positions,
+            cages,
         }
     }
 
     fn draw(&mut self, stage: &mut Stage, target: &Target, camera: Camera) {
+        // Look through the bars at the creature's face, below the top lattice.
+        let mut camera = camera;
+        if matches!(self.section, Section::Cage(_)) {
+            camera.pitch -= 0.4;
+            camera.yaw += 0.3;
+        }
         let (eye, view) = camera.matrix(self.bounds, target.aspect);
         // The translucent pass visits columns in reverse distance order.
         let center = ChunkPos::at(eye.x.floor() as i32, eye.z.floor() as i32);
@@ -361,6 +397,11 @@ impl Model {
         {
             let mut pass = target.begin(&mut encoder);
             pass.set_bind_group(0, &gpu.bindings.group, &[]);
+            if !self.cages.is_empty() {
+                pass.set_pipeline(&gpu.pipelines.creatures);
+                gpu.actors
+                    .draw_structure_cages(&mut pass, state, &self.columns, &self.cages);
+            }
             pass.set_pipeline(&gpu.pipelines.terrain);
             self.columns.draw(&mut pass, view, false);
             pass.set_pipeline(&gpu.pipelines.water);
@@ -373,6 +414,7 @@ impl Model {
 pub(super) struct Site {
     kind: Choice,
     sample: Sample,
+    cages: Vec<([i32; 3], Egg)>,
     substitutions: usize,
     model: Option<Model>,
 }
@@ -380,9 +422,31 @@ pub(super) struct Site {
 impl Site {
     fn new(kind: impl Into<Choice>) -> Self {
         let kind = kind.into();
+        Self::from_sample(kind, kind.sample())
+    }
+
+    fn from_sample(kind: Choice, mut sample: Sample) -> Self {
+        // Later writes can replace a cage. Keep only final occupants and
+        // prefer the one closest to the generator's original landmark.
+        let mut occupants = std::collections::BTreeMap::new();
+        for &(pos, block) in &sample.blocks {
+            if block.configured_spawner()
+                && let Some(egg) = configured(block)
+            {
+                occupants.insert(pos, egg);
+            } else {
+                occupants.remove(&pos);
+            }
+        }
+        let mut cages: Vec<_> = occupants.into_iter().collect();
+        cages.sort_by_key(|(p, _)| IVec3::from(*p).distance_squared(sample.focus.into()));
+        if let Some(&(pos, _)) = cages.first() {
+            sample.focus = pos;
+        }
         Self {
             kind,
-            sample: kind.sample(),
+            sample,
+            cages,
             substitutions: match kind {
                 Choice::Piece(name, i) => rustcraft_voxel::templates::get(name)
                     .unwrap()
@@ -404,18 +468,29 @@ impl Site {
 
     pub fn description(&self) -> String {
         let s = &self.sample;
+        let mut names = Vec::new();
+        for (_, egg) in &self.cages {
+            if !names.contains(&egg.name) {
+                names.push(egg.name);
+            }
+        }
+        let eggs = match names.as_slice() {
+            [] => String::new(),
+            [name] => format!("  ·  {name} spawn egg"),
+            _ => format!("  ·  {} spawn eggs", names.join(", ")),
+        };
         if let Choice::Piece(name, i) = self.kind {
             let p = rustcraft_voxel::templates::get(name).unwrap();
             let [w, h, d] = p.size();
             return format!(
-                "{w} × {h} × {d}  ·  Palette {i}  ·  {} visible blocks  ·  {} material substitutions",
+                "{w} × {h} × {d}  ·  Palette {i}  ·  {} visible blocks  ·  {} material substitutions{eggs}",
                 s.blocks.len(),
                 self.substitutions
             );
         }
         let [x, y, z] = s.origin;
         format!(
-            "Seed {}  ·  XYZ {x}, {y}, {z}  ·  {} blocks  ·  {}",
+            "Seed {}  ·  XYZ {x}, {y}, {z}  ·  {} blocks  ·  {}{eggs}",
             s.seed,
             s.blocks.len(),
             self.kind.special()
@@ -423,9 +498,9 @@ impl Site {
     }
 
     pub fn draw(&mut self, stage: &mut Stage, target: &Target, camera: Camera) {
-        let section = camera.section();
+        let section = camera.section(!self.cages.is_empty());
         if self.model.as_ref().is_none_or(|m| m.section != section) {
-            self.model = Some(Model::build(&stage.state, &self.sample, section));
+            self.model = Some(Model::build(&stage.state, self, section));
         }
         self.model.as_mut().unwrap().draw(stage, target, camera);
     }

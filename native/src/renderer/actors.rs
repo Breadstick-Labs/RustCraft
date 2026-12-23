@@ -256,7 +256,12 @@ fn reaction_details(v: &mut Vec<Vertex>, e: &Entity) {
                 [1., 0.88, 0.36],
             );
         }
-        Draw(_) | Strike(_) if matches!(e.body, Body::Creature(Creature::Skeleton)) => {
+        Draw(_) | Strike(_)
+            if matches!(
+                e.body,
+                Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged)
+            ) =>
+        {
             let Some(yaw) = e.aim_yaw() else { return };
             let draw = match e.mob_signal() {
                 Draw(n) => f32::from(n) / 16.,

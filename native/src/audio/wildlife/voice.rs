@@ -101,16 +101,20 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Squid => (362., [158., 378., 504.], [480., 1040.], 0.55),
         SnowGolem => (241., [395., 268., 155.], [1160., 3340.], 0.95),
         Zombie => (666., [76., 105., 64.], [494., 1100.], 0.34),
+        Husk => (725., [72., 90., 54.], [421., 1240.], 0.55),
         Pigman => (419., [85., 128., 65.], [620., 1420.], 0.45),
         Spider => (392., [205., 251., 183.], [1350., 3590.], 0.94),
         CaveSpider => (308., [420., 320., 240.], [2230., 3880.], 0.92),
         Silverfish => (268., [431., 498., 375.], [1730., 3190.], 0.90),
         Creeper => (213., [135., 162., 84.], [650., 2360.], 0.85),
         Skeleton => (278., [370., 231., 186.], [870., 2265.], 0.47),
+        Stray => (351., [415., 335., 245.], [930., 2550.], 0.61),
+        Bogged => (315., [263., 186., 131.], [704., 1640.], 0.50),
         Enderman => (670., [105., 72., 144.], [242., 688.], 0.20),
         Slime => (188., [180., 345., 155.], [490., 890.], 0.26),
         MagmaCube => (240., [138., 219., 79.], [332., 1370.], 0.53),
         Blaze => (516., [125., 184., 111.], [551., 2240.], 0.97),
+        Breeze => (548., [349., 510., 268.], [741., 1900.], 0.92),
         Ghast => (787., [318., 472., 308.], [497., 989.], 0.24),
     };
     let (length, transpose) = match sound {
@@ -155,7 +159,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
                     ((t - 0.49) / 0.51, 1.)
                 }
             }
-            Skeleton | Squid => ((t * 3.).fract(), 1. - 0.5 * t),
+            Skeleton | Stray | Bogged | Squid => ((t * 3.).fract(), 1. - 0.5 * t),
             Horse => (t, 1. - 0.33 * t * (1. - vibrato)),
             Sheep => (t, 0.8 + 0.2 * vibrato),
             Spider | CaveSpider | Silverfish | Blaze => (t, 0.72 + 0.28 * (172. * t).sin()),
@@ -163,7 +167,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         };
         let u = u.clamp(0., 1.);
         let crest = match kind {
-            Skeleton => 0.12,
+            Skeleton | Stray | Bogged => 0.12,
             Horse => 0.26,
             Wolf => 0.30,
             Pig => 0.47,
@@ -172,7 +176,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
             _ => 0.42,
         };
         let glide = match kind {
-            Skeleton | Pigman => 1. - (1. - u).powi(3),
+            Skeleton | Stray | Bogged | Pigman => 1. - (1. - u).powi(3),
             Wolf => 1. - (1. - u).powi(2),
             Chicken if !young => 1. - (1. - u).powi(2),
             _ => u,
@@ -199,7 +203,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
             Horse => (4.7, 0.28, 0.13),
             Sheep => (6.3, 0.13, 0.07),
             Cow | Mooshroom => (4.9, 0.21, 0.),
-            Wolf | Zombie => (5.2, 0.11, 0.58),
+            Wolf | Zombie | Husk => (5.2, 0.11, 0.58),
             _ => (3.65, 0.24, 0.),
         };
         let x = phase * openness - 1.;
@@ -216,11 +220,12 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let mouth = high.sample(source);
         let voiced = (TAU * phase).sin() * (1. - air);
         let v = body * voiced + throat * (1.23 - 0.48 * u) + mouth * (0.34 + 0.44 * u);
-        let envelope = if matches!(kind, Chicken | Wolf | Skeleton) || sound == Sound::Hurt {
-            (u * 13.).clamp(0., 1.) * (1. - u).powi(2)
-        } else {
-            arch(u) * (1.1 - 0.42 * u)
-        };
+        let envelope =
+            if matches!(kind, Chicken | Wolf | Skeleton | Stray | Bogged) || sound == Sound::Hurt {
+                (u * 13.).clamp(0., 1.) * (1. - u).powi(2)
+            } else {
+                arch(u) * (1.1 - 0.42 * u)
+            };
         let fade = (i.min(frames - i) as f32 / 96.).min(1.);
         let sample = v * syllable * envelope * fade;
         samples.push(sample);
@@ -245,7 +250,7 @@ fn stride(voice: Voice, gain: f32, pitch: f32) -> Vec<f32> {
         Chicken | Spider | CaveSpider | Silverfish => (492., 0.76, 0.020),
         Cod | Salmon | TropicalFish | Pufferfish => (348., 0.42, 0.024),
         Squid | Slime | MagmaCube => (246., 0.22, 0.035),
-        Skeleton => (383., 0.41, 0.032),
+        Skeleton | Stray | Bogged => (383., 0.41, 0.032),
         _ => (124., 0.67, 0.024),
     };
     let mut brush = Band::new(1160. * pitch, 1140.);

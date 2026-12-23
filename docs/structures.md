@@ -16,6 +16,24 @@ Use **Global** for the footprint, **Outside** for entrances, **Inside** for room
 | End | 60, 67, 0 | Stand on the central light to travel to 1152, 64, 0. Step back onto the corresponding light to return. Both landing spaces must be clear. |
 | End | −936, 64, −1192 | Climb the outer island city and follow the bridge from the tower. |
 
+## Verify the spawners
+
+On seed `3905553`, look for the cage at the coordinates below. The Studio origin can be several blocks away. **Special** frames a cage and lists its creature first. For individual trial pieces, search **Pieces** for `trial_chambers/spawner/`.
+
+| Structure | Example cage (X, Y, Z) | Creature |
+| --- | --- | --- |
+| Monster room | 0, 10, 95 | Spider on this seed. Other rooms choose Zombie, Skeleton or Spider with weights 2, 1 and 1. |
+| Mineshaft | −182, 26, −9 | Cave Spider |
+| Stronghold | 0, 25, 882 | Silverfish |
+| Woodland mansion | 12244, 71, −11025 | Spider in the hidden room, when present |
+| Nether fortress | 172, 63, 123 | Blaze |
+| Bastion remnant | −79, 45, −201 | Magma Cube in the treasure basin |
+| Trial chambers | 104, 27, 200 | Breeze in the center. This sample also has Zombie, Silverfish and two Skeleton cages. |
+
+For an in-game check, enable hostile mobs, leave Peaceful difficulty and approach within 16 blocks. Look for a miniature through the bars. Ordinary monsters need room to spawn and can be sensitive to light. Breaking or reconfiguring a cage takes precedence over its original occupant when a column reloads.
+
+The trial chamber selects one mob per pool for the entire start. Ranged and slow ranged use the same species. The two profiles keep separate block states. These cages use RustCraft’s ordinary spawn cooldown and do not implement trial waves, ominous variants or rewards.
+
 ## Catalog
 
 | Area | Samples |
@@ -46,7 +64,7 @@ The generator chooses pieces and assembles rooms, roads and foundations with Rus
 
 ## How placement works
 
-Fresh structured saves use generator 31, with 33 for the Nether and 34 for the End. The stored home generator determines both destinations even on a first visit. Older saves keep their original terrain, including destinations 29 and 30 for generator 28. Fresh wilderness worlds use generator 32. Joining either new world type requires a client that supports natural terrain.
+Fresh structured saves use generator 35, with 36 for the Nether and 34 for the End. Joining these worlds requires a client that supports configured structure cages. The stored home generator determines both destinations even on a first visit. Existing saves keep their original terrain and cage behavior, including the 31/33/34 and 28/29/30 families. Fresh wilderness worlds use generator 32.
 
 Each column enumerates nearby candidates, including starts across its borders. The planner uses signed coordinates, separate placement and layout seeds, biome and height checks, and a fixed priority for intersecting volumes. It protects the spawn clearing, separates outposts from villages and can reject a whole site before it writes a block. Foundations blend into nearby slopes. Buried rooms carve their own space. The drawing pass clips writes to the current column without generating neighbors.
 
@@ -61,7 +79,8 @@ Run the following from the workspace root.
 ```sh
 cargo test --locked -p rustcraft-voxel --lib -- structures:: templates:: --nocapture
 cargo test --locked -p rustcraft-voxel --test natural --test millwater
-cargo test --locked -p rustcraft-survival --lib life::validation::sites
+cargo test --locked -p rustcraft-survival --lib -- life::validation::sites spawners::generated
+cargo test --locked -p rustcraft-native --features item-studio --bin rustcraft-native -- renderer::studio::structures:: --include-ignored --test-threads=1
 cargo test --locked -p rustcraft-net --lib realm::millwater_tests
 ```
 

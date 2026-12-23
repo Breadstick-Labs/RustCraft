@@ -70,6 +70,8 @@ pub struct Column {
     chests: Option<Arc<Vec<(u16, ChestSource)>>>,
     nests: Option<Arc<honey::Nests>>,
     pollen: Option<Arc<Vec<u16>>>,
+    // Track only cage cells. Installing terrain must not scan all 32,768 blocks.
+    cages: Option<Arc<Vec<u16>>>,
 }
 
 fn ticks(block: Block) -> u16 {
@@ -86,6 +88,7 @@ impl Column {
             chests: None,
             nests: None,
             pollen: None,
+            cages: None,
         }
     }
 
@@ -230,12 +233,30 @@ impl Column {
             .find_map(|&(at, source)| (at == key).then_some(source))
     }
 
+    pub(crate) fn cages(&self) -> impl Iterator<Item = (u16, Block)> + '_ {
+        self.cages.iter().flat_map(|v| v.iter()).map(|&key| {
+            let i = usize::from(key);
+            (
+                key,
+                self.get(i % WIDTH, i / (WIDTH * WIDTH), i / WIDTH % WIDTH),
+            )
+        })
+    }
+
     pub(crate) fn set(&mut self, x: usize, y: usize, z: usize, block: Block) -> bool {
         let section = &mut self.sections[y / WIDTH];
         let index = (y % WIDTH * WIDTH + z) * WIDTH + x;
         let old = section.get(index);
         if old == block {
             return false;
+        }
+        if (old.launch_id() == 52) != (block.launch_id() == 52) {
+            let key = ((y * WIDTH + z) * WIDTH + x) as u16;
+            if block.launch_id() == 52 {
+                Arc::make_mut(self.cages.get_or_insert_with(Arc::default)).push(key);
+            } else if let Some(cages) = &mut self.cages {
+                Arc::make_mut(cages).retain(|&at| at != key);
+            }
         }
         if old.is_chest()
             && let Some(slots) = &mut self.chests

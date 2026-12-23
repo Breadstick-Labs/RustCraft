@@ -34,6 +34,10 @@ Replace `0` with the zero-based index from the list. Studio exports the sample n
 
 Use raw or gzip-compressed big-endian NBT with a root compound containing `size`, `blocks` (each with `pos` and a zero-based `state` index), and a `palette` of compounds. For multiple `palettes`, select one explicitly with `--palette 0` or another zero-based index. The reader accepts UTF-8 names and state strings, up to 16 MiB uncompressed, two million tags and 64 levels of nesting.
 
+## Check a generated cage
+
+Export **Monster Room** with `structures data`. The configured cage has a `spawnEgg` object containing `name` and `meta`. Use the block's `state` as well. Baby Zombie shares Zombie's numeric metadata, and ranged and slow ranged can display the same mob. Add `pos` to the sample origin to get the in-game position. The [spawner routes](structures.md#verify-the-spawners) list all seven samples.
+
 ## Review state mappings
 
 Without a map or `--source`, the comparison lists all used reference keys under `unmapped_states` and exits with status 1. Create `target/states.json` with the correspondences you can verify. Keys preserve the full `Name` and all string `Properties` sorted by property name. For example, an original test palette might use this map.

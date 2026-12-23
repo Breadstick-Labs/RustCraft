@@ -224,7 +224,7 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
 
 #[test]
 fn only_skeletons_detour_to_escape_the_sun() {
-    for kind in [Zombie, Skeleton] {
+    for kind in [Zombie, Skeleton, Stray, Bogged] {
         let (mut life, mut w) = arena();
         life.set_world_time(1000);
         let id = add(&mut life, kind, 0, 0);

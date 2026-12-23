@@ -103,5 +103,23 @@ pub fn from_meta(meta: u64) -> Option<Egg> {
 }
 
 pub fn configured(block: Block) -> Option<Egg> {
-    EGGS.iter().copied().find(|egg| egg.spawner == block)
+    // Trial profiles are generated block states, not additional inventory
+    // items. Keep the exact state (including slow ranged) on the returned egg.
+    Some(match block {
+        Block::TrialZombieSpawner => egg(54, Creature::Zombie, "Zombie", block),
+        Block::TrialHuskSpawner => egg(128, Creature::Husk, "Husk", block),
+        Block::TrialSpiderSpawner => egg(52, Creature::Spider, "Spider", block),
+        Block::TrialCaveSpiderSpawner => egg(59, Creature::CaveSpider, "Cave Spider", block),
+        Block::TrialSilverfishSpawner => egg(60, Creature::Silverfish, "Silverfish", block),
+        Block::TrialSlimeSpawner => egg(55, Creature::Slime, "Slime", block),
+        Block::TrialBabyZombieSpawner => egg(54, Creature::Zombie, "Baby Zombie", block),
+        Block::TrialSkeletonSpawner => egg(51, Creature::Skeleton, "Skeleton", block),
+        Block::TrialStraySpawner => egg(129, Creature::Stray, "Stray", block),
+        Block::TrialBoggedSpawner => egg(130, Creature::Bogged, "Bogged", block),
+        Block::TrialSlowSkeletonSpawner => egg(51, Creature::Skeleton, "Skeleton", block),
+        Block::TrialSlowStraySpawner => egg(129, Creature::Stray, "Stray", block),
+        Block::TrialSlowBoggedSpawner => egg(130, Creature::Bogged, "Bogged", block),
+        Block::TrialBreezeSpawner => egg(131, Creature::Breeze, "Breeze", block),
+        _ => return EGGS.iter().copied().find(|egg| egg.spawner == block),
+    })
 }

@@ -127,7 +127,7 @@ impl Track {
             return None;
         }
         let spacing = match self.kind {
-            Blaze | Ghast | Enderman | GlowSquid => return None,
+            Blaze | Breeze | Ghast | Enderman | GlowSquid => return None,
             Slime | MagmaCube => {
                 let lift = if self.kind == Slime { 0.24 } else { 0.32 };
                 return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
@@ -307,9 +307,11 @@ impl Nearby {
             use rustcraft_survival::life::MobSignal::{Fuse, Strike};
             let old = std::mem::replace(&mut track.signal, e.mob_signal());
             let warning = match (kind, old, track.signal) {
-                (Creeper, Fuse(_), Fuse(_)) | (Skeleton, Strike(_), Strike(_)) => None,
+                (Creeper, Fuse(_), Fuse(_)) | (Skeleton | Stray | Bogged, Strike(_), Strike(_)) => {
+                    None
+                }
                 (Creeper, _, Fuse(_)) => Some(Sound::Hiss),
-                (Skeleton, _, Strike(_)) => Some(Sound::Release),
+                (Skeleton | Stray | Bogged, _, Strike(_)) => Some(Sound::Release),
                 _ => None,
             };
             let Some(sound) = warning.or(change).or(heard) else {
@@ -335,9 +337,8 @@ impl Nearby {
                 Sound::Sting if now >= self.next_voice => (16., 1.),
                 Sound::Hurt | Sound::Lost if kind == Bee && now >= self.next_voice => (16., 0.4),
                 Sound::Motion if now >= self.next_motion => match kind {
-                    Zombie | Spider | Skeleton | CaveSpider | Creeper | Pigman | Silverfish => {
-                        (13., 0.48)
-                    }
+                    Zombie | Husk | Spider | Skeleton | Stray | Bogged | CaveSpider | Creeper
+                    | Pigman | Silverfish => (13., 0.48),
                     _ => (9., 0.27),
                 },
                 Sound::Idle if now >= self.next_idle => {

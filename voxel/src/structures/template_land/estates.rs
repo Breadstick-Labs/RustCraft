@@ -176,6 +176,14 @@ pub(super) fn mansion(b: &mut Brush) {
             }
         }
         for (x, z) in [(-8, -8), (8, -8), (-8, 8), (8, 8)] {
+            // Split one double room into two single bays on some starts.
+            // Leave the partition and gallery wall of the secret bay intact.
+            if (floor, x, z) == (0, 8, 8) && b.configured_cages() && (v >> 10) % 4 == 1 {
+                b.stamp("woodland_mansion/1x1_a1", [8, 0, 4], 0);
+                b.stamp("woodland_mansion/indoors_door_1", [4, 0, 4], 0);
+                b.stamp("woodland_mansion/1x1_as2", [8, 0, 12], 0);
+                continue;
+            }
             let piece = match (floor, x, z) {
                 (0, -8, -8) => "1x2_a6".to_owned(),
                 (0, 8, -8) => "1x2_a7".to_owned(),
