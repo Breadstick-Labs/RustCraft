@@ -95,7 +95,19 @@ impl Attack {
         let signal = self.pose(actor, frame);
         let e = &mut life.entities[0];
         let young = matches!(e.body, Body::Young(_));
-        let pitch = if young { 0.08 } else { -0.11 };
+        // Aim at an observer's eyes. The throw follows a distinct arc to
+        // one third of their height at the ten-block rehearsal mark.
+        let eye = soldier(actor)
+            .expect("combat actor")
+            .species()
+            .dimensions(young)[2];
+        let pitch = if self == Self::Throw {
+            (1.62 - eye).atan2(10.)
+        } else if young {
+            0.08
+        } else {
+            -0.11
+        };
         *e = e.clone().with_mob_pose(signal, 0., pitch, false);
         if self == Self::Throw
             && let MobSignal::Strike(age @ 0..=1) = signal
@@ -105,9 +117,14 @@ impl Attack {
             } else {
                 ShotKind::IceBall
             };
-            let origin = Vec3::from(e.at) + Vec3::Y * if young { 0.675 } else { 1.64 };
-            let velocity =
-                (Vec3::new(0., if young { 0.18 } else { 0.09 }, -1.).normalize() * 1.6).to_array();
+            let muzzle = eye - 0.1;
+            let origin = Vec3::from(e.at) + Vec3::Y * muzzle;
+            let rise = match kind {
+                ShotKind::Trident => 0.2,
+                ShotKind::IceBall => 0.12,
+            };
+            let line = Vec3::new(0., 0.6 - muzzle + 10. * rise, -10.);
+            let velocity = (line.normalize() * 1.6).to_array();
             life.entity(origin.into(), Body::Shot { kind, velocity }, 1);
             if age == 1 {
                 life.entities.last_mut().unwrap().stage_bow_step();
@@ -317,6 +334,25 @@ mod tests {
                 ArmorMaterial::Netherite
             ]
         );
+    }
+
+    #[test]
+    fn throws_separate_gaze_from_weapon_specific_trajectory() {
+        for (name, adult, child) in [("Drowned", 0.096, 0.1925), ("Frostbite", 0.016, 0.1125)] {
+            for (args, muzzle, slope) in [("throw", 1.64, adult), ("young throw", 0.675, child)] {
+                let d = parse(name, args).unwrap();
+                let (mut life, _) = d.actor.at_origin(64, 16);
+                life.entities[0].kit = d.kit;
+                Attack::Throw.enact(d.actor, 16, &mut life);
+                let aim = life.entities[0].aim_pitch().unwrap();
+                assert!((aim - (1.52_f32 - muzzle).atan2(10.)).abs() < 0.013);
+                let shot = &life.entities[1];
+                let v = Vec3::from(shot.projectile_sample().unwrap().0);
+                assert!((shot.at[1] - muzzle).abs() < 1e-5);
+                assert!((v.length() - 1.6).abs() < 1e-5);
+                assert!((v.y / -v.z - slope).abs() < 1e-5);
+            }
+        }
     }
 
     #[test]
