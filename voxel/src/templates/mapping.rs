@@ -98,6 +98,31 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
     if base.is_campfire() {
         return base.campfire_pose(dir, flag("lit"), flag("signal_fire"), wet);
     }
+    if base.is_barrel() {
+        return base.barrel_pose(
+            match facing {
+                "up" => 4,
+                "down" => 5,
+                _ => dir as u8,
+            },
+            flag("open"),
+        );
+    }
+    if base == SulfurSpike || base == PointedDripstone {
+        let hanging = prop("vertical_direction") == "down";
+        let shape = match prop("thickness") {
+            "tip_merge" => 1,
+            "frustum" => 2,
+            "middle" => 3,
+            "base" => 4,
+            _ => 0,
+        };
+        return if base == SulfurSpike {
+            Block::spike(hanging, shape, wet)
+        } else {
+            Block::dripstone(hanging, shape, wet)
+        };
+    }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
     }
@@ -222,6 +247,10 @@ fn extended_material(name: &str) -> Option<Block> {
         "resin_block" => ResinBlock,
         "soul_fire" => SoulFire,
         "white_candle" => WhiteCandle,
+        "barrel" => Barrel,
+        "sulfur_spike" => SulfurSpike,
+        "pointed_dripstone" => PointedDripstone,
+        "potent_sulfur" => PotentSulfur,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -834,6 +863,47 @@ mod tests {
             assert_eq!(
                 extended("minecraft:infested_cobblestone"),
                 InfestedCobblestone
+            );
+        }
+    }
+
+    #[test]
+    fn furnished_barrels_turn_on_walls_while_spikes_keep_their_axis() {
+        for turn in 0..4 {
+            let extended = |s| super::map(Materials::Extended, s, turn);
+            let side = "minecraft:barrel[facing=west,open=false]";
+            assert_eq!(
+                extended(side),
+                Barrel.barrel_pose(((turn + 3) % 4) as u8, false)
+            );
+            assert!(map(side, turn).is_chest());
+            assert_eq!(
+                extended("barrel[facing=down,open=true]"),
+                Barrel.barrel_pose(5, true)
+            );
+            assert_eq!(
+                extended("barrel[facing=up,open=false]"),
+                Barrel.barrel_pose(4, false)
+            );
+            assert_eq!(
+                extended(
+                    "pointed_dripstone[thickness=frustum,vertical_direction=up,waterlogged=false]"
+                ),
+                Block::dripstone(false, 2, false)
+            );
+            assert_eq!(
+                extended(
+                    "pointed_dripstone[vertical_direction=down,thickness=tip_merge,waterlogged=true]"
+                ),
+                Block::dripstone(true, 1, true)
+            );
+            assert_eq!(
+                extended("sulfur_spike[thickness=tip,vertical_direction=up,waterlogged=true]"),
+                Block::spike(false, 0, true)
+            );
+            assert_eq!(
+                extended("potent_sulfur[potent_sulfur_state=dormant]"),
+                PotentSulfur
             );
         }
     }

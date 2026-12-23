@@ -400,6 +400,10 @@ mod tests {
             ("resin_block", 3, ResinBlock),
             ("soul_fire", 173, SoulFire),
             ("white_candle", 57, WhiteCandle),
+            ("barrel", 228, Barrel),
+            ("sulfur_spike", 161, SulfurSpike),
+            ("pointed_dripstone", 102, PointedDripstone),
+            ("potent_sulfur", 11, PotentSulfur),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -510,7 +514,8 @@ mod tests {
                                 | PurpurSlab | PurpurStairs | LargeFern | RoseBush | Lilac
                                 | Peony | DoubleTallGrass | PinkPetals | Wildflowers | Lantern
                                 | SoulLantern | EndRod | StrawBedFootNorth | WaxedCopperBulb
-                                | Candle | WhiteCandle | RedCandle | Campfire => {
+                                | Candle | WhiteCandle | RedCandle | Campfire | Barrel
+                                | PointedDripstone | SulfurSpike | PotentSulfur => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -530,13 +535,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 44);
+        assert_eq!(report.len(), 40);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            1_071
+            569
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -545,7 +550,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 1_071);
+        assert_eq!(by_piece, 569);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }
