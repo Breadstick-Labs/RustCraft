@@ -201,7 +201,9 @@ def validate_mining(cases, states):
     for key, ticks in times.items():
         expect(cases["mining_signal"][key], f"mining_signal/{key}", runs=52, ticks=ticks)
     materials = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner EmeraldOre DeepslateEmeraldOre EmeraldBlock"
-    materials += " CopperOre DeepslateCopperOre"
+    materials += " CopperOre DeepslateCopperOre AncientDebris NetherGoldOre"
+    materials += " DeepslateCoalOre DeepslateDiamondOre DeepslateGoldOre DeepslateIronOre"
+    materials += " DeepslateLapisOre DeepslateRedstoneOre DeepslateGlowingOre"
     require("mining_xp", cases.get("mining_xp", {}).keys(),
             (f"{name}/{mode}" for name in materials.split()
              for mode in ("pick", "silk", "hand", "creative")))
@@ -530,7 +532,9 @@ def validate_samples(cases):
     require("sleep_space", cases["sleep_space"].keys(),
             ("orphan", "distant", "blocked", "closed_later"))
     materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone EmeraldOre DeepslateEmeraldOre EmeraldBlock"
-    materials += " CopperOre DeepslateCopperOre"
+    materials += " CopperOre DeepslateCopperOre GoldOre IronOre AncientDebris NetherGoldOre SeaLantern"
+    materials += " DeepslateCoalOre DeepslateDiamondOre DeepslateGoldOre DeepslateIronOre"
+    materials += " DeepslateLapisOre DeepslateRedstoneOre DeepslateGlowingOre"
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
     climates.validate_ice(cases)
