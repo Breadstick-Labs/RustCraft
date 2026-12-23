@@ -446,6 +446,17 @@ impl Actor {
         )
     }
 
+    fn archer(self) -> bool {
+        matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::Skeleton | Creature::Stray | Creature::Bogged,
+                young: false,
+                ..
+            })
+        )
+    }
+
     fn bee(self) -> bool {
         matches!(
             self,
@@ -519,6 +530,8 @@ impl Actor {
                         | Creature::Chicken
                         | Creature::Zombie
                         | Creature::Skeleton
+                        | Creature::Bogged
+                        | Creature::Stray
                         | Creature::Villager
                         | Creature::Pigman
                         | Creature::Enderman
@@ -697,6 +710,9 @@ pub(super) fn listing() -> serde_json::Value {
             }
             if let Some(name) = actor.young_name() {
                 row["young_name"] = json!(name);
+            }
+            if actor.archer() {
+                row["shoot"] = json!(true);
             }
             if actor.hovers() {
                 row["hover"] = json!(true);

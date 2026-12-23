@@ -729,3 +729,68 @@ fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
 
 mod aquatic;
 mod equestrian;
+
+#[test]
+fn shooting_turntable_scrubs_complete_hard_cycles_for_every_archer() {
+    use rustcraft_survival::life::MobSignal::*;
+    for key in ["mob:Skeleton", "mob:Bogged", "mob:Stray"] {
+        for conflict in ["shoot", "walk", "swim", "young"] {
+            assert!(Display::parse(key, &["shoot".into(), conflict.into()]).is_err());
+            assert!(Display::parse(key, &[conflict.into(), "shoot".into()]).is_err());
+        }
+        let mut d = Display::parse(key, &["side".into(), "shoot".into()]).unwrap();
+        assert!(d.fixed_angle());
+        assert!(d.actor.walks());
+        for frame in (0..80).rev() {
+            d.frame = frame;
+            assert_eq!(d.pose_tick(123), 123 + u64::from(frame));
+            let (mut life, _) = d.actor.at_origin(64, frame);
+            d.archery(&mut life, Vec3::ZERO);
+            let e = &life.entities[0];
+            let period = if key == "mob:Bogged" { 70 } else { 40 };
+            assert_eq!(d.frames(), if period == 70 { 70 } else { 80 });
+            // Looping must produce identical poses and releases after
+            // the seam, even when a frame is requested out of order.
+            let mut next = d;
+            next.frame += d.frames();
+            let (mut replay, _) = d.actor.at_origin(64, next.frame);
+            next.archery(&mut replay, Vec3::ZERO);
+            let copy = &replay.entities[0];
+            assert_eq!(
+                (copy.mob_signal(), copy.aim_yaw(), copy.aim_pitch()),
+                (e.mob_signal(), e.aim_yaw(), e.aim_pitch())
+            );
+            assert_eq!(
+                life.entities.get(1).and_then(|e| e.arrow_sample()),
+                replay.entities.get(1).and_then(|e| e.arrow_sample())
+            );
+            let expected = match (frame % period) as u8 {
+                n @ 10..=29 => Draw(n - 10),
+                n @ 30..=37 => Strike(n - 30),
+                _ => Rest,
+            };
+            assert_eq!(e.mob_signal(), expected);
+            assert!(e.aim_yaw().is_some() && e.aim_pitch().is_some());
+            assert_eq!(
+                life.entities.len(),
+                if expected == Strike(0) { 2 } else { 1 }
+            );
+            if expected == Strike(0) {
+                let shot = &life.entities[1];
+                assert_eq!(shot.at, [0., 1.64, 0.]);
+                let (velocity, age) = shot.arrow_sample().unwrap();
+                assert_eq!(age, 0);
+                assert!((Vec3::from(velocity).length() - 1.6).abs() < 0.001);
+                assert_eq!(velocity[1] > 0., frame == 30);
+                assert!(velocity[2] < -1.4);
+            }
+            for ornate in [false, true] {
+                let mut mesh = vec![];
+                crate::avatars::append_entity(&mut mesh, e, ornate);
+                assert!(mesh.iter().any(|v| v.tile & 255 == 73));
+                assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
+            }
+        }
+    }
+    assert!(Display::parse("mob:Pig", &["shoot".into()]).is_err());
+}

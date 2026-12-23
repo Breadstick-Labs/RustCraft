@@ -1,4 +1,5 @@
 use super::*;
+mod archer;
 mod glow;
 use crate::audio::Tone;
 use rustcraft_survival::life::{Explorer, Life};

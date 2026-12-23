@@ -53,19 +53,19 @@ fn lost(m: &mut Model<'_>) {
 
 fn skeleton(m: &mut Model<'_>) {
     let bone = 0xd5d4c4;
-    m.part([0, 28, 0], [8, 8, 8], bone).art(Front, Pale);
-    m.part([0, 18, 0], [2, 12, 3], 0xb7b7ae);
-    for y in [13, 17, 20, 23] {
-        m.part([0, y, 0], [8, 2, 4], bone);
+    let head = m.mark();
+    m.part([0, 49, 0], [16, 16, 16], bone).art(Front, Pale);
+    archer::head(m, head);
+    let torso = m.mark();
+    m.part([0, 31, 0], [4, 22, 5], 0xb7b7ae);
+    for y in [22, 28, 34, 39] {
+        m.part([0, y, 0], [16, 3, 8], bone);
     }
+    m.joint(torso, archer::CHEST);
     for (leg, side) in [(0, -1), (1, 1)] {
         let start = m.mark();
-        m.part([side * 2, 6, 0], [2, 12, 2], bone);
-        m.joint(start, HIP + leg);
-        let arm = m.mark();
-        m.part([side * 5, 18, 0], [2, 12, 2], bone);
-        m.pose(arm, [side * 5, 22, 0], [30 + 5 * side, 0, 0]);
-        m.joint(arm, SHOULDER + 1 - leg);
+        m.part([side * 4, 10, 0], [4, 20, 4], bone);
+        m.joint(start, super::HIP + leg);
     }
 }
 

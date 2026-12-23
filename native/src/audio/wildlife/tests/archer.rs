@@ -1,0 +1,94 @@
+use super::*;
+use rustcraft_survival::life::MobSignal::{Draw, Rest, Strike};
+
+#[test]
+fn sparse_shots_have_one_sound_per_release_and_no_follow_through_echo() {
+    for kind in [Skeleton, Stray, Bogged] {
+        let mut releases = Vec::new();
+        for step in [1, 2, 3, 4, 5, 8] {
+            let mut scene = Nearby::default();
+            let mut sounds = Vec::new();
+            let mob = resident(Body::Creature(kind));
+            for tick in (0..=100).step_by(step) {
+                let pose = match tick {
+                    1..=20 => Draw((tick - 1) as u8),
+                    21..=28 => Strike((tick - 21) as u8),
+                    41..=60 => Draw((tick - 41) as u8),
+                    61..=68 => Strike((tick - 61) as u8),
+                    81..=96 => Draw((tick - 81) as u8), // Interrupted
+                    _ => Rest,
+                };
+                let e = mob.clone().with_mob_pose(pose, 1., 0.4, false);
+                if let Some(voice) = listen(&mut scene, &e, tick)
+                    && voice.sound == Sound::Release
+                {
+                    sounds.push(voice);
+                }
+                assert!(listen(&mut scene, &e, tick).is_none());
+                assert!(scene.volley.is_empty());
+            }
+            assert_eq!(sounds.len(), 2);
+            if releases.is_empty() {
+                releases = sounds;
+            } else {
+                assert_eq!(sounds, releases);
+            }
+        }
+        let mut scene = Nearby::default();
+        let stale = resident(Body::Creature(kind)).with_mob_pose(Strike(3), 0., 0., false);
+        assert!(listen(&mut scene, &stale, 100).is_none());
+        assert!(listen(&mut scene, &stale, 101).is_none());
+        assert!(listen(&mut scene, &stale, 130).is_none());
+    }
+}
+
+#[test]
+fn volleys_keep_the_nearest_releases_in_stereo_without_a_backlog() {
+    let mut scene = Nearby::default();
+    let mut mobs = Vec::new();
+    for n in 1..=80 {
+        let mut e = resident(Body::Creature(Skeleton)).with_mob_pose(Strike(0), 0., 0., false);
+        e.id = n;
+        e.at[0] = if n == 1 { -1. } else { n as f32 };
+        mobs.push(e);
+    }
+    mobs.reverse();
+    let view = VillageView::default();
+    let (voice, level) = scene.sample(&mobs, 20, [0.; 3], 1., &view).unwrap();
+    assert_eq!(voice.sound, Sound::Release);
+    assert!(scene.pan < -0.8);
+    assert_eq!(scene.volley.len(), 2);
+    let mut total = level;
+    for &(other, gain, pan) in &scene.volley {
+        assert_ne!(voice.seed, other.seed);
+        assert!(pan > 0.8 && gain < level);
+        total += gain;
+    }
+    assert!(total * 0.29 < 1.);
+    for tick in [20, 21, 22] {
+        assert!(scene.sample(&mobs, tick, [0.; 3], 1., &view).is_none());
+        assert!(scene.volley.is_empty());
+    }
+}
+
+#[test]
+fn bowstrings_snap_in_the_first_tick_with_a_quieter_tail() {
+    for seed in 0..32 {
+        let samples = render(
+            Voice {
+                kind: Skeleton,
+                young: false,
+                sound: Sound::Release,
+                seed,
+            },
+            1.,
+        );
+        assert_eq!(samples[0], 0.);
+        assert_eq!(*samples.last().unwrap(), 0.);
+        assert!(samples.iter().all(|x| x.abs() < 0.30));
+        let onset = samples.iter().position(|s| s.abs() > 0.04).unwrap();
+        assert!((24 * 25..24 * 50).contains(&onset));
+        let power = |s: &[f32]| s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32;
+        assert!(power(&samples[..2400]) > 8. * power(&samples[2400..]));
+    }
+}

@@ -312,8 +312,8 @@ impl Program {
     fn models() -> [wgpu::VertexBufferLayout<'static>; 2] {
         const ATTRS: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
-        const INSTANCES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
-            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2
+        const INSTANCES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2, 8 => Float32x4
         ];
         [
             wgpu::VertexBufferLayout {
@@ -404,4 +404,23 @@ impl Pipelines {
             }
         })
     }
+}
+
+#[test]
+fn creature_layout_fits_downlevel_vertex_limits_with_interpolated_look() {
+    let layout = Program::models();
+    let limits = wgpu::Limits::downlevel_webgl2_defaults();
+    let inst = &layout[1];
+    assert_eq!(inst.array_stride, 56);
+    assert_eq!(inst.attributes[5].offset, 40);
+    assert_eq!(inst.attributes[5].format, wgpu::VertexFormat::Float32x4);
+    assert!(inst.array_stride <= u64::from(limits.max_vertex_buffer_array_stride));
+    assert!(
+        layout
+            .iter()
+            .flat_map(|l| l.attributes)
+            .enumerate()
+            .all(|(i, a)| i as u32 == a.shader_location
+                && a.shader_location < limits.max_vertex_attributes)
+    );
 }

@@ -25,6 +25,9 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool) {
         }
         m.joint(start, HIP + leg);
 
+        if !husk {
+            continue;
+        }
         let x = 10 * side;
         let start = m.mark();
         m.part([x, 28, 0], [width, 21, width], skin);
@@ -32,14 +35,10 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool) {
         if ornate {
             m.part([x, 23, 0], [width + 1, 4, width + 1], trim);
         }
-        let (angle, joint) = if husk {
-            (74, REACH)
-        } else {
-            (30 + 5 * side, SHOULDER)
-        };
-        m.pose(start, [x, 36, 0], [angle, 0, 0]);
-        m.joint(start, joint + 1 - leg);
+        m.pose(start, [x, 36, 0], [74, 0, 0]);
+        m.joint(start, REACH + 1 - leg);
     }
+    let torso = m.mark();
     m.seam = 0.01;
     if husk {
         m.part([0, 29, 0], [14, 19, 9], cloth);
@@ -57,6 +56,15 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool) {
         }
     }
     m.part([0, 39, 0], [17, 5, 12], cloth);
+    if !husk {
+        if kind == Stray {
+            for s in [-1, 1] {
+                m.part([5 * s, 32 + s, -5], [4, 13 - s * 4, 3], cloth);
+            }
+        }
+        m.joint(torso, archer::CHEST);
+    }
+    let head = m.mark();
     m.part([0, 48, 0], [16, 15, 16], skin);
     for side in [-1, 1] {
         m.part([4 * side, 48, -8], [5, 4, 2], 0x25232c);
@@ -75,20 +83,22 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool) {
             for s in [-1, 1] {
                 m.part([9 * s, 47, 0], [3, 15, 18], cloth);
                 m.part([9 * s, 46, -9], [3, 15, 2], trim);
-                m.part([5 * s, 32 + s, -5], [4, 13 - s * 4, 3], cloth);
             }
         }
         Bogged => {
             m.part([0, 54, 0], [18, 5, 18], cloth);
             m.part([-7, 52, 0], [5, 7, 17], trim);
-            for (x, y, z, cap) in [(-4, 60, 2, 0xc64b32), (5, 59, -3, 0xe1964d)] {
-                m.part([x, 57, z], [2, 5, 2], 0xfce3af);
+            for (x, y, z, cap) in [(-4, 58, 2, 0xc64b32), (5, 57, -3, 0xe1964d)] {
+                m.part([x, 56, z], [2, 4, 2], 0xfce3af);
                 m.part([x, y, z], [7, 3, 7], cap);
                 if ornate {
-                    m.part([x + 1, y + 1, z - 1], [3, 2, 3], 0xffda9e);
+                    m.part([x + 1, y + 1, z - 1], [3, 1, 3], 0xffda9e);
                 }
             }
         }
         _ => unreachable!(),
+    }
+    if !husk {
+        archer::head(m, head);
     }
 }

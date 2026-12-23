@@ -367,6 +367,12 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
 const POINT: f32 = 0.04;
 const NOCK: f32 = 0.84;
 
+// Store the unscaled shaft in the archer's model grid, close to the
+// torso so hidden ammunition cannot move the resting preview bounds.
+pub(super) fn archer_nock(out: &mut Vec<Vertex>, ornate: bool) {
+    Model::SkeletonArrow.append(out, [0., 32., -NOCK], Mat3::IDENTITY, ornate);
+}
+
 pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
     // The held bow is measured in texels and faces -X. Keep the same
     // silhouette from the instant it touches the string to its first hit.

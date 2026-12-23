@@ -261,50 +261,6 @@ fn reaction_details(v: &mut Vec<Vertex>, e: &Entity) {
                 [1., 0.88, 0.36],
             );
         }
-        Draw(_) | Strike(_)
-            if matches!(
-                e.body,
-                Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged)
-            ) =>
-        {
-            let Some(yaw) = e.aim_yaw() else { return };
-            let draw = match e.mob_signal() {
-                Draw(n) => f32::from(n) / 16.,
-                _ => 0.,
-            };
-            let mut part =
-                |y, z, half, color| avatars::cuboid(v, e.at, yaw, [-0.28, y, z], half, color);
-            let wood = [0.47, 0.25, 0.10];
-            part(1.22, -0.65, [0.03, 0.17, 0.03], wood);
-            for side in [-1., 1.] {
-                for i in 0..4 {
-                    let step = i as f32;
-                    part(
-                        1.22 + side * (0.20 + step * 0.07),
-                        -0.62 + step * 0.04,
-                        [0.028, 0.04, 0.033],
-                        wood,
-                    );
-                }
-                for i in 0..12 {
-                    let t = (i as f32 + 0.5) / 12.;
-                    part(
-                        1.22 + side * 0.42 * t,
-                        -0.50 + draw * 0.34 * (1. - t),
-                        [0.009, 0.019, 0.016],
-                        [0.94, 0.92, 0.8],
-                    );
-                }
-            }
-            if draw > 0. {
-                part(
-                    1.22,
-                    -0.88 + draw * 0.34,
-                    [0.016, 0.016, 0.38],
-                    [0.88, 0.70, 0.42],
-                );
-            }
-        }
         _ => {}
     }
 }
@@ -951,13 +907,22 @@ impl Actors {
             if let Some((velocity, age)) = entity.arrow_sample() {
                 // Sample the exposed shaft, outside the supporting block.
                 let velocity = glam::Vec3::from(velocity);
-                let shaft = glam::Vec3::from(entity.at) - velocity.normalize_or_zero() * 0.4;
+                let mut shaft = glam::Vec3::from(entity.at) - velocity.normalize_or_zero() * 0.4;
+                let offset = if blend {
+                    self.arrows
+                        .offset(entity, velocity, age, frame.tick, frame.listener)
+                } else {
+                    None
+                };
+                if blend && age == 0 {
+                    let launch = self.arrows.launch(entity.id, frame.listener, frame.world);
+                    shaft += launch;
+                    for v in &mut vertices[start..] {
+                        v.pos = (glam::Vec3::from(v.pos) + launch).to_array();
+                    }
+                }
                 columns.illuminate_at(&mut vertices[start..], shaft.to_array());
-                if blend
-                    && let Some(offset) =
-                        self.arrows
-                            .offset(entity, velocity, age, frame.tick, frame.listener)
-                {
+                if let Some(offset) = offset {
                     interpolate(&mut vertices[start..], &mut self.offsets, offset);
                 }
             } else if let Body::FallingBlock { descent, .. } = entity.body {
@@ -1012,6 +977,17 @@ impl Actors {
             motion.shulker(&mut instance, self.previous_motion.get(&entity.id), state);
         } else {
             instance.react(entity);
+            if matches!(
+                key,
+                CreatureModel::Adult(Creature::Skeleton | Creature::Stray | Creature::Bogged, _)
+            ) {
+                motion.archer(
+                    &mut instance,
+                    self.previous_motion.get(&entity.id),
+                    entity,
+                    frame.tick,
+                );
+            }
         }
         // Horse gait uses the same bits as the death roll.
         if entity.health > 0

@@ -13,6 +13,7 @@ struct Arrow {
     tick: u64,
     age: u32,
     skeleton: bool,
+    launch: Vec3,
 }
 
 #[derive(Default)]
@@ -45,6 +46,7 @@ impl Arrows {
                 tick,
                 age,
                 skeleton,
+                launch: Vec3::ZERO,
             },
         );
         let prior = self.previous.get(&e.id)?;
@@ -59,6 +61,7 @@ impl Arrows {
         // stale IDs and impulses inconsistent with the previous vector.
         let eye = Vec3::from(listener) + Vec3::Y * 1.62;
         if prior.at.distance_squared(eye) < 1.
+            || step.length_squared() < prior.launch.length_squared()
             || step.dot(velocity) <= 0.
             || step.dot(prior.velocity) <= 0.
         {
@@ -66,7 +69,34 @@ impl Arrows {
         }
         let fraction = (step.dot(prior.velocity) / prior.velocity.length_squared()).min(1.);
         step.abs_diff_eq(prior.velocity * fraction, 0.01)
-            .then(|| (-step).extend(0.).to_array())
+            .then(|| (prior.launch - step).extend(0.).to_array())
+    }
+
+    /// Simulation tracks the point of contact at the shooter's eye on
+    /// tick zero. Start the visible *tail* on the string. The next
+    /// interpolation ends exactly at the first swept contact or sample.
+    pub fn launch(&mut self, id: u64, listener: [f32; 3], world: &rustcraft_voxel::World) -> Vec3 {
+        let Some(shot) = self.current.get_mut(&id) else {
+            return Vec3::ZERO;
+        };
+        if shot.age != 0 || !shot.skeleton || shot.velocity.length_squared() < 1.2 * 1.2 {
+            return Vec3::ZERO;
+        }
+        let offset = shot.velocity.normalize_or_zero() * 1.18;
+        let eye = Vec3::from(listener) + Vec3::Y * 1.62;
+        // Avoid pushing a shaft through a near wall or into the camera.
+        for i in 0..=10 {
+            let p = shot.at + offset * (i as f32 / 10.);
+            if eye.distance_squared(p) < 0.36
+                || world
+                    .loaded_block(p.floor().as_ivec3().to_array())
+                    .is_none_or(|b| b.is_solid())
+            {
+                return Vec3::ZERO;
+            }
+        }
+        shot.launch = offset;
+        offset
     }
 }
 
@@ -78,6 +108,8 @@ pub(super) struct Instance {
     pub previous: [f32; 3],
     stride: f32,
     facing: [f32; 2],
+    // Previous relative yaw, previous/current pitch and previous pull.
+    look: [f32; 4],
 }
 
 impl Instance {
@@ -154,6 +186,7 @@ impl Instance {
             previous: pivot.into(),
             stride: scale,
             facing: [-s, c],
+            look: [0.; 4],
         }
     }
 
@@ -174,6 +207,15 @@ pub(super) struct Motion {
     phase: f32,
     lid: Option<u8>,
     horse: HorseGait,
+    aim: Option<Aim>,
+}
+
+#[derive(Clone, Copy)]
+struct Aim {
+    yaw: f32,
+    pitch: f32,
+    pull: f32,
+    tick: u64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -194,7 +236,55 @@ impl Motion {
             phase: 0.,
             lid: None,
             horse: HorseGait::default(),
+            aim: None,
         }
+    }
+
+    /// Keep the feet moving along their actual path while the archer
+    /// trains the bow on another bearing. Wrap through the nearest angle.
+    pub fn archer(
+        &mut self,
+        instance: &mut Instance,
+        previous: Option<&Self>,
+        e: &Entity,
+        tick: u64,
+    ) {
+        use rustcraft_survival::life::{BOW_DRAW_TICKS, MobSignal::*};
+        let prior = previous
+            .filter(|p| p.at == instance.previous)
+            .and_then(|p| p.aim)
+            .filter(|p| tick.checked_sub(p.tick).is_some_and(|dt| dt <= 8));
+        let mut yaw = e
+            .aim_yaw()
+            .unwrap_or_else(|| self.heading.x.atan2(self.heading.y));
+        let mut pitch = e.aim_pitch().unwrap_or(0.);
+        let mut delta = 0.;
+        if let Some(last) = prior {
+            let dt = (tick - last.tick) as f32;
+            let angle = yaw - last.yaw;
+            let cap = dt * if e.aim_yaw().is_some() { 0.78 } else { 0.26 };
+            delta = angle.sin().atan2(angle.cos()).clamp(-cap, cap);
+            yaw = last.yaw + delta;
+            pitch = last.pitch + (pitch - last.pitch).clamp(-cap, cap);
+        }
+        let pull = match e.mob_signal() {
+            // Draw(0) is the first of twenty visible frames.
+            Draw(n) => (f32::from(n + 1) / f32::from(BOW_DRAW_TICKS)).min(1.),
+            Strike(n) => 1. - f32::from(n) / 7.,
+            _ => prior.map_or(0., |p| (p.pull - 0.20 * (tick - p.tick) as f32).max(0.)),
+        };
+        let aim = Aim {
+            yaw,
+            pitch,
+            pull,
+            tick,
+        };
+        let last = prior.unwrap_or(aim);
+        let (s, c) = yaw.sin_cos();
+        instance.facing = [s, c];
+        instance.look = [-delta, last.pitch, pitch, last.pull];
+        instance.lighting |= ((pull * 255.).round() as u32) << 24;
+        self.aim = Some(aim);
     }
 
     fn displayed_horse(&self, blend: f32) -> Option<Vec3> {
@@ -335,6 +425,7 @@ impl Motion {
             phase,
             lid: None,
             horse: HorseGait::default(),
+            aim: None,
         };
         let instance = Instance {
             at,
@@ -346,6 +437,7 @@ impl Motion {
                 phase.sin() * (distance * 20.).min(1.) * 0.45
             },
             facing: heading.to_array(),
+            look: [0.; 4],
         };
         (motion, instance)
     }
@@ -611,4 +703,93 @@ fn shulker_lid_reverses_in_place_and_snaps_to_a_new_attachment() {
         assert_eq!(instance.facing, [0., 0.]);
         assert_eq!(instance.lighting, 98 | 512);
     }
+}
+
+#[test]
+fn archer_wraps_yaw_tracks_pitch_and_preserves_strafe_while_drawing() {
+    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*};
+    for kind in [Skeleton, Stray, Bogged] {
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(kind), 20);
+        let actor = life.entities.pop().unwrap();
+        let mut prev = None;
+        let mut last_pull = 0.;
+        for tick in 0..=29 {
+            let (pose, pull) = match tick as u8 {
+                n @ 0..=19 => (Draw(n), f32::from(n + 1) / 20.),
+                n @ 20..=27 => (Strike(n - 20), 1. - f32::from(n - 20) / 7.),
+                _ => (Rest, 0.),
+            };
+            let yaw = if tick == 0 { 3.1 } else { -3.1 };
+            let pitch = if tick < 7 { -0.32 } else { 0.44 };
+            let e = actor.clone().with_mob_pose(pose, yaw, pitch, false);
+            let at = [tick as f32 * 0.1, 0., 0.];
+            let (mut m, mut i) = Motion::sample(prev, at, 20, tick, 131);
+            let heading = m.heading;
+            i.react(&e);
+            m.archer(&mut i, prev.as_ref(), &e, tick);
+            assert_eq!(heading, m.heading);
+            assert!(i.look[0].abs() < 0.1);
+            assert!((i.look[2] - pitch).abs() < 0.025);
+            assert!((i.look[3] - last_pull).abs() < 0.001 || tick == 0);
+            assert!(((i.lighting >> 24) as f32 / 255. - pull).abs() < 0.003);
+            assert_eq!(i.lighting & 511, 131);
+            assert!(i.facing[1] < -0.99);
+            if tick == 7 {
+                assert!(i.look[1] < 0. && i.look[2] > 0.);
+            }
+            if tick == 9 {
+                assert!(i.stride.abs() > 0.15);
+            }
+            prev = Some(m);
+            last_pull = pull;
+        }
+        let e = actor.clone().with_mob_pose(Draw(20), 1., 0., false);
+        let (mut m, mut i) = Motion::sample(prev, [5., 0., 0.], 20, 31, 0);
+        i.react(&e);
+        m.archer(&mut i, prev.as_ref(), &e, 31);
+        assert_eq!(i.look[0], 0.); // warp
+        assert_eq!(i.look[3], 1.);
+        let (mut n, mut j) = Motion::sample(Some(m), i.at, 20, 33, 0);
+        n.archer(&mut j, Some(&m), &actor, 33);
+        assert_eq!(j.lighting >> 24, 153); // interrupted, two ticks
+        let (mut k, mut l) = Motion::sample(Some(n), i.at, 20, 42, 0);
+        k.archer(&mut l, Some(&n), &actor, 42);
+        assert_eq!(l.look, [0.; 4]); // stale
+    }
+}
+
+#[test]
+fn arrow_tail_starts_at_the_bow_and_never_interpolates_backwards() {
+    use rustcraft_voxel::{Block, World};
+    let mut w = World::new(64);
+    let mut life = rustcraft_survival::life::Life::default();
+    let velocity = Vec3::X * 1.6;
+    let start = [4., 92.64, 4.];
+    life.entity(
+        start,
+        Body::Missile {
+            arrow: true,
+            velocity: velocity.into(),
+        },
+        1,
+    );
+    let mut e = life.entities.pop().unwrap();
+    let mut shots = Arrows::default();
+    let observer = [8., 91., 4.];
+    shots.offset(&e, velocity, 0, 1, observer);
+    assert_eq!(shots.launch(e.id, observer, &w), Vec3::ZERO);
+    w.set(4, 92, 4, Block::Air);
+    w.set(5, 92, 4, Block::Stone);
+    assert_eq!(shots.launch(e.id, observer, &w), Vec3::ZERO);
+    w.set(5, 92, 4, Block::Air);
+    assert_eq!(shots.launch(e.id, [5., 91., 4.], &w), Vec3::ZERO);
+    let offset = shots.launch(e.id, observer, &w);
+    assert!((offset.x - 1.18).abs() < 0.001);
+    shots.advance();
+    e.at[0] += 0.78;
+    assert!(shots.offset(&e, velocity, 1, 2, observer).is_none());
+    e.at[0] = start[0] + velocity.x;
+    let blend = shots.offset(&e, velocity, 1, 2, observer).unwrap();
+    assert!((blend[0] + 0.42).abs() < 0.001);
 }

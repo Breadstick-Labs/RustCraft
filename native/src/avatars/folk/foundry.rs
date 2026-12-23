@@ -180,6 +180,7 @@ pub(super) fn scout(m: &mut Model<'_>) {
         m.part([x, 2, -1], [5, 4, 8], BONE).art(Front, Toes);
         m.joint(start, HIP + leg);
     }
+    let torso = m.mark();
     m.part([0, 21, 0], [13, 5, 7], BONE).art(Front, Pelvis);
     m.part([0, 29, 2], [4, 16, 4], JOINT).art(Back, Vertebrae);
     m.part([0, 31, -3], [3, 12, 3], BONE);
@@ -199,20 +200,7 @@ pub(super) fn scout(m: &mut Model<'_>) {
     m.part([-6, 32, -5], [4, 10, 2], 0xd76b3e)
         .art(Front, ScarfEnd);
     m.part([0, 40, 0], [5, 5, 5], BONE);
-    for (arm, side) in [(0, -1), (1, 1)] {
-        let start = m.mark();
-        let x = side * 10;
-        m.part([x, 36, 0], [5, 5, 6], BONE);
-        m.part([x, 30, 0], [3, 10, 4], LIGHT).art(Front, Marrow);
-        m.part([x, 25, 0], [4, 4, 5], JOINT);
-        let elbow = m.mark();
-        m.part([x, 20, 0], [3, 9, 3], BONE);
-        m.part([x, 18, 0], [4, 4, 4], 0x714236).art(Front, Wrap);
-        m.part([x, 14, 0], [4, 5, 5], LIGHT).art(Front, Toes);
-        m.pose(elbow, [x, 25, 0], [if side < 0 { 48 } else { 14 }, 0, 0]);
-        m.pose(start, [x, 36, 0], [6, 0, side * 4]);
-        m.joint(start, SHOULDER + 1 - arm);
-    }
+    m.joint(torso, archer::CHEST);
     let head = m.mark();
     m.part([0, 50, -1], [15, 13, 14], LIGHT)
         .art(Front, Skull)
@@ -223,5 +211,5 @@ pub(super) fn scout(m: &mut Model<'_>) {
     for side in [-1, 1] {
         m.part([side * 4, 49, -8], [2, 2, 1], 0x8ee5cf).glow();
     }
-    m.pose(head, [0, 41, 0], [0, 6, 4]);
+    archer::head(m, head);
 }

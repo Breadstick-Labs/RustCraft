@@ -58,6 +58,9 @@ pub(super) struct Nearby {
     yaw: f32,
     pan: f32,
     next_voice: u64,
+    // Keep the three clearest simultaneous releases. Never queue a
+    // missed transition for a later tick.
+    volley: Vec<(Voice, f32, f32)>,
     next_idle: u64,
 }
 
@@ -177,6 +180,10 @@ impl Audio {
                 _ => Cue::Wildlife(voice),
             };
             self.play(cue, level);
+            for i in 0..self.wildlife.volley.len() {
+                let (shot, gain, pan) = self.wildlife.volley[i];
+                self.play(Cue::Positioned(shot, pan), gain);
+            }
         }
         if fresh && let Some((pitch, level)) = self.wildlife.rolling.mix(now) {
             self.play(Cue::Freight(pitch), level * volume.min(1.));
@@ -193,6 +200,7 @@ impl Nearby {
         volume: f32,
         village: &VillageView,
     ) -> Option<(Voice, f32)> {
+        self.volley.clear();
         let listener = Vec3::from(feet);
         if let Some((tick, previous)) = self.last {
             if now <= tick {
@@ -302,6 +310,7 @@ impl Nearby {
             }
             // A sparse frame can cross a due time. Retain the intended
             // inflection and next due time instead of drifting each call.
+            let elapsed = now - track.tick;
             let due = track.idle;
             let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
                 // Tadpoles have neither a croak nor footsteps.
@@ -314,7 +323,13 @@ impl Nearby {
                     None
                 }
                 (Creeper, _, Fuse(_)) => Some(Sound::Hiss),
-                (Skeleton | Stray | Bogged, _, Strike(_)) => Some(Sound::Release),
+                // A late snapshot may cross release, but an old follow-through
+                // must be silent on join, unmute, teleport or reappearance.
+                (Skeleton | Stray | Bogged, _, Strike(age))
+                    if e.health > 0 && (age == 0 || u64::from(age) < elapsed) =>
+                {
+                    Some(Sound::Release)
+                }
                 _ => None,
             };
             let Some(sound) = warning.or(change).or(heard) else {
@@ -353,29 +368,50 @@ impl Nearby {
                 Sound::Treatment | Sound::Recovered => (16., 0.65),
                 _ => continue,
             };
-            let mut seed = draw(e.id, if sound == Sound::Idle { due } else { now });
+            let event = match (sound, track.signal) {
+                (Sound::Idle, _) => due,
+                (Sound::Release, Strike(age)) => now.saturating_sub(u64::from(age)),
+                _ => now,
+            };
+            let mut seed = draw(e.id, event);
             if kind == Bee && matches!(sound, Sound::Motion | Sound::Alarm) {
                 let speed = (track.stride * 510.).round() as u32;
                 seed = (seed & 0x00ff_ffff) | (speed.min(255) << 24);
             }
             let gain = level * (1. - d2.sqrt() / range);
-            if gain > 0. && chosen.is_none_or(|(v, g)| (sound, gain, seed) > (v.sound, g, v.seed)) {
-                let delta = at - listener;
-                let (s, c) = self.yaw.sin_cos();
-                self.pan = 0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5);
-                chosen = Some((
-                    Voice {
-                        kind,
-                        young,
-                        sound,
-                        seed,
-                    },
-                    gain,
-                ));
+            if gain <= 0. {
+                continue;
+            }
+            let delta = at - listener;
+            let (s, c) = self.yaw.sin_cos();
+            let pan = 0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5);
+            let voice = Voice {
+                kind,
+                young,
+                sound,
+                seed,
+            };
+            if sound == Sound::Release {
+                let gain = gain * volume.min(1.);
+                let slot = self
+                    .volley
+                    .partition_point(|(v, g, _)| (*g, v.seed) > (gain, seed));
+                if slot < 3 {
+                    self.volley.insert(slot, (voice, gain, pan));
+                    self.volley.truncate(3);
+                }
+            }
+            if chosen.is_none_or(|(v, g)| (sound, gain, seed) > (v.sound, g, v.seed)) {
+                self.pan = pan;
+                chosen = Some((voice, gain));
             }
         }
         self.residents.retain(|_, t| t.tick == now);
         let (voice, gain) = chosen?;
+        if voice.sound == Sound::Release {
+            // The strongest release already occupies the principal slot.
+            self.volley.remove(0);
+        }
         match voice.sound {
             Sound::Hiss | Sound::Release => {}
             Sound::Motion | Sound::Alarm | Sound::Inflate | Sound::Deflate => {

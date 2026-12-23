@@ -2,6 +2,7 @@
 //! facing -Z, then anchor the feet. Storybook uses 32 units per block
 //! and Classic uses the same pixel grid as the player, except the watcher
 //! and trial variants.
+mod archer;
 mod classic;
 mod equipment;
 pub(super) use equipment::equipment;
@@ -44,12 +45,17 @@ pub(super) fn draw(
     let mut model = Model { vertices, seam: 0. };
     let infected = kind == Creature::Zombie && appearance != 0;
     let trial = matches!(kind, Creature::Husk | Creature::Stray | Creature::Bogged);
-    let scale =
-        if trial || infected || ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
-            1. / 32.
-        } else {
-            1.8 / 32.
-        };
+    let scale = if trial
+        || infected
+        || ornate
+        || matches!(
+            kind,
+            Creature::Enderman | Creature::Villager | Creature::Skeleton
+        ) {
+        1. / 32.
+    } else {
+        1.8 / 32.
+    };
     if trial {
         trials::draw(&mut model, kind, ornate);
     } else if kind == Creature::Villager || infected {
@@ -65,6 +71,22 @@ pub(super) fn draw(
             Creature::SnowGolem => lantern::porter(&mut model),
             _ => unreachable!("unexpected biped {kind:?}"),
         }
+    }
+    if matches!(
+        kind,
+        Creature::Skeleton | Creature::Stray | Creature::Bogged
+    ) {
+        // Lengthen the shins to put the eye sockets near the gaze
+        // origin. The soles stay planted and the hips meet the pelvis.
+        for v in &mut model.vertices[start..] {
+            if matches!(v.tile & 255, HIP | 3) {
+                v.tile = (v.tile & !255) | (78 + (v.tile & 1));
+                v.pos[1] *= 1.2;
+            } else {
+                v.pos[1] += 4.;
+            }
+        }
+        archer::equip(&mut model, kind, ornate);
     }
     for v in &mut vertices[start..] {
         v.pos = (Vec3::from(at) + Vec3::from(v.pos) * scale).to_array();

@@ -109,6 +109,91 @@ fn glow_material(s: Surface) -> @location(0) vec4<f32> {
     return vec4(1., 0.985, 0.91, s.ambient);
 }
 
+// The rig faces -Z. Keep the bow, each half of the string and the
+// corresponding wrist on the same pair of animated contact points.
+fn archer_turn(p: vec3<f32>, a: f32) -> vec3<f32> {
+    return vec3(p.x*cos(a) - p.z*sin(a), p.y, p.x*sin(a) + p.z*cos(a));
+}
+
+fn archer_tilt(p: vec3<f32>, a: f32) -> vec3<f32> {
+    return vec3(p.x, p.y*cos(a) - p.z*sin(a), p.y*sin(a) + p.z*cos(a));
+}
+
+// Bend two equal bones about an elbow on the perpendicular bisector.
+// The outward pole keeps the drawing elbow clear of the ribs.
+fn archer_arm(p: vec3<f32>, joint: u32, turn: f32, height: f32, hand: vec3<f32>) -> vec3<f32> {
+    let side = select(-1., 1., joint < 76u);
+    let shoulder = archer_turn(vec3(side * 0.3125, height, 0.), turn);
+    let span = hand - shoulder;
+    let axis = normalize(span);
+    let pole = vec3(side, -0.42, 0.38);
+    let bend = normalize(pole - axis * dot(pole, axis));
+    let len = 11. / 32.;
+    let elbow = (shoulder + hand) * 0.5 + bend * sqrt(max(0., len*len - dot(span, span)*0.25));
+    let forearm = (joint & 1u) != 0u;
+    let start = select(shoulder, elbow, forearm);
+    let bone = start - select(elbow, hand, forearm);
+    let y = normalize(bone);
+    let x = normalize(cross(y, select(vec3(0., 0., 1.), vec3(0., -1., 0.), abs(y.z) > 0.9)));
+    let d = p - vec3(side * 0.3125, select(1.25, 0.90625, forearm), 0.);
+    return start + x*d.x + bone*(d.y/len) + cross(x, y)*d.z;
+}
+
+fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32) -> vec3<f32> {
+    let drawing = pose == 3u;
+    let lift = smoothstep(0., select(1., 0.42, drawing), pull);
+    let tension = select(0., smoothstep(0.34, 1., pull), drawing);
+    let extension = select(lift, tension, drawing);
+    let turn = -(0.08 + 0.59 * extension) * lift;
+    if joint <= 66u {
+        let neck = vec3(0., 1.48, 0.);
+        return neck + archer_tilt(p - neck, clamp(pitch, -0.84, 0.84));
+    }
+    if joint == 67u { return archer_turn(p, turn); }
+    if joint >= 78u {
+        let hip = vec3(0., 0.75, 0.);
+        let gait = select(-stride, stride, (joint & 1u) != 0u);
+        return archer_turn(hip + archer_tilt(p - hip, gait), turn * 0.48);
+    }
+
+    let eye = vec3(0., 1.64, 0.);
+    let rest = vec3(0.3125, 0.5625, 0.);
+    let aim = clamp(pitch, -1.18, 1.18);
+    let angle = aim * lift;
+    // Bring the bow close while nocking, then push the grip forward
+    // while the string stays near the cheek. Raise the shoulder to
+    // keep both elbows within reach when firing up a steep hillside.
+    let high = max(0., sin(aim));
+    let height = 1.25 + lift * (0.075 + 0.10*high);
+    let reach = 0.545 + 0.255*extension - 0.228*high;
+    let arc = 4. * lift * (1. - lift);
+    let grip = mix(rest + vec3(0., 0.026, -0.17 + 0.17*stride),
+                   eye + archer_tilt(vec3(0.10, -0.10, -reach), aim), lift)
+                   - vec3(0., 0., 0.15*arc);
+    let nock = grip + archer_tilt(vec3(-0.07*tension, 0.10*tension, 0.125 + (0.335 - 0.17*high)*tension), angle);
+    let low = vec3(-0.3125, 0.573, -0.08 - 0.16*stride);
+    let fingers = mix(low, nock, smoothstep(0., 0.21, pull));
+    if joint == 73u {
+        if !drawing { return grip; }
+        return fingers + archer_tilt(p*32. - vec3(0., 32., 0.), angle);
+    }
+    if joint >= 74u {
+        var wrist = grip;
+        if joint >= 76u {
+            let recovery = eye + archer_tilt(vec3(-0.27, -0.05, -0.24), aim);
+            wrist = select(mix(low, recovery, lift), fingers, drawing);
+        }
+        return archer_arm(p, joint, turn, height, wrist);
+    }
+    let d = p - rest;
+    let t = abs(d.y) / 0.46875;
+    if joint == 70u || joint == 71u {
+        let tip = grip + archer_tilt(vec3(0., sign(d.y)*0.46875, 0.125 + 0.09*tension), angle);
+        return mix(nock, tip, t) + archer_tilt(vec3(d.x, 0., d.z - 0.125), angle);
+    }
+    return grip + archer_tilt(d + vec3(0., 0., t*t*0.09*tension), angle);
+}
+
 @vertex
 fn creature(
     @builtin(vertex_index) vertex: u32,
@@ -120,8 +205,9 @@ fn creature(
     @location(5) previous: vec3<f32>,
     @location(6) stride: f32,
     @location(7) facing: vec2<f32>,
+    @location(8) look: vec4<f32>,
 ) -> Surface {
-    return creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing);
+    return creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing, look);
 }
 
 @vertex
@@ -136,8 +222,9 @@ fn glow_creature(
     @location(5) previous: vec3<f32>,
     @location(6) stride: f32,
     @location(7) facing: vec2<f32>,
+    @location(8) look: vec4<f32>,
 ) -> Surface {
-    return projected_rim(creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing), copy);
+    return projected_rim(creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing, look), copy);
 }
 
 fn creature_surface(
@@ -150,6 +237,7 @@ fn creature_surface(
     previous: vec3<f32>,
     stride: f32,
     facing: vec2<f32>,
+    look: vec4<f32>,
 ) -> Surface {
     let joint = part & 255u;
     let shell = joint == 62u || joint == 63u;
@@ -167,6 +255,13 @@ fn creature_surface(
         // previous and stride for pivot and scale, retaining the coat UVs.
         center = at;
         local = (pos - previous) * stride;
+        if joint == 73u { local = vec3(0.); }
+    } else if joint >= 65u && joint <= 79u {
+        let blend = camera.range_data.y;
+        let pitch = mix(look.y, look.z, blend);
+        let pull = mix(look.w, f32(lighting >> 24u) / 255., blend);
+        let posed = archer(pos / size, joint, pose, stride, pull, pitch);
+        local = size * archer_turn(posed, look.x * (1. - blend));
     } else if (lighting & 4096u) != 0u {
         // Horse armor and tack use the same pivots as the body mesh.
         let foal = (lighting & 1024u) != 0u;
@@ -356,22 +451,11 @@ fn creature_surface(
         let arms = (joint >= 6u && joint <= 11u) || (joint >= 16u && joint <= 19u);
         if arms && pose == 2u {
             swing += 0.75 * strike;
-        } else if arms && (pose == 3u || pose == 5u) {
-            let classic = joint >= 16u;
-            swing = select(select(1.30, 0.96, classic), 1.07, (joint & 1u) != 0u);
         }
         pivot *= size;
         let limb = pos.yz - pivot;
         local.y = pivot.x + limb.x * cos(swing) - limb.y * sin(swing);
         local.z = pivot.y + limb.x * sin(swing) + limb.y * cos(swing);
-        if arms && (joint & 1u) == 0u && (pose == 3u || pose == 5u) {
-            // Bring the string hand across the chest, then let it recoil.
-            let shoulder = select(10., 9., joint >= 16u) / 32.;
-            let angle = select(0.82 + progress * 0.032, 1.33 - progress * 0.17, pose == 5u);
-            let x = local.x - shoulder;
-            local.x = shoulder + x * cos(angle) + local.z * sin(angle);
-            local.z = local.z * cos(angle) - x * sin(angle);
-        }
     }
     var warning = false;
     if pose == 1u {
@@ -403,7 +487,7 @@ fn creature_surface(
     let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
-    let self_lit = joint == 254u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let self_lit = joint == 254u || joint == 66u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.

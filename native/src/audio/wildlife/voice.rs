@@ -1,9 +1,10 @@
 //! A small source-filter synthesizer. A soft valve pulse and turbulent air
 //! excite two resonances. Changing the resonances independently of pitch
 //! keeps a calf and an adult recognizable as members of the same family.
-use super::{Creature::*, Sound, Voice};
+use super::{Creature, Creature::*, Sound, Voice};
 use std::f32::consts::{PI, TAU};
 
+mod archer;
 mod glow;
 
 const RATE: f32 = 24_000.;
@@ -54,21 +55,17 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         sound,
         mut seed,
     } = voice;
-    if matches!(sound, Sound::Hiss | Sound::Release) {
-        let hiss = sound == Sound::Hiss;
-        let frames = if hiss { 16800 } else { 4800 };
-        let mut band = Band::new(if hiss { 4200. } else { 1850. }, 1450.);
-        return (0..frames)
+    if matches!(kind, Skeleton | Stray | Bogged) {
+        return archer::render(voice, gain);
+    }
+    if sound == Sound::Hiss {
+        let mut band = Band::new(4200., 1450.);
+        return (0..16800)
             .map(|i| {
-                let t = i as f32 / frames as f32;
+                let t = i as f32 / 16800.;
                 let air = band.sample(noise(&mut seed));
                 let env = (t * 50.).min(1.) * (1. - t);
-                let wave = if hiss {
-                    air * 0.48
-                } else {
-                    0.28 * air + 0.18 * (TAU * t * (67. - 26. * t)).sin()
-                };
-                gain * env * wave.clamp(-0.65, 0.65)
+                gain * env * (air * 0.48).clamp(-0.65, 0.65)
             })
             .collect();
     }
@@ -107,9 +104,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         CaveSpider => (308., [420., 320., 240.], [2230., 3880.], 0.92),
         Silverfish => (268., [431., 498., 375.], [1730., 3190.], 0.90),
         Creeper => (213., [135., 162., 84.], [650., 2360.], 0.85),
-        Skeleton => (278., [370., 231., 186.], [870., 2265.], 0.47),
-        Stray => (351., [415., 335., 245.], [930., 2550.], 0.61),
-        Bogged => (315., [263., 186., 131.], [704., 1640.], 0.50),
+        Skeleton | Stray | Bogged => unreachable!("handled by archer voice"),
         Shulker => (363., [118., 84., 173.], [358., 1244.], 0.23),
         Enderman => (670., [105., 72., 144.], [242., 688.], 0.20),
         Slime => (188., [180., 345., 155.], [490., 890.], 0.26),
@@ -164,7 +159,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
                     ((t - 0.49) / 0.51, 1.)
                 }
             }
-            Skeleton | Stray | Bogged | Squid => ((t * 3.).fract(), 1. - 0.5 * t),
+            Squid => ((t * 3.).fract(), 1. - 0.5 * t),
             Horse => (t, 1. - 0.33 * t * (1. - vibrato)),
             Sheep => (t, 0.8 + 0.2 * vibrato),
             Spider | CaveSpider | Silverfish | Blaze => (t, 0.72 + 0.28 * (172. * t).sin()),
@@ -172,7 +167,6 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         };
         let u = u.clamp(0., 1.);
         let crest = match kind {
-            Skeleton | Stray | Bogged => 0.12,
             Horse => 0.26,
             Wolf => 0.30,
             Pig => 0.47,
@@ -181,7 +175,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
             _ => 0.42,
         };
         let glide = match kind {
-            Skeleton | Stray | Bogged | Pigman => 1. - (1. - u).powi(3),
+            Pigman => 1. - (1. - u).powi(3),
             Wolf => 1. - (1. - u).powi(2),
             Chicken if !young => 1. - (1. - u).powi(2),
             _ => u,
@@ -225,12 +219,11 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let mouth = high.sample(source);
         let voiced = (TAU * phase).sin() * (1. - air);
         let v = body * voiced + throat * (1.23 - 0.48 * u) + mouth * (0.34 + 0.44 * u);
-        let envelope =
-            if matches!(kind, Chicken | Wolf | Skeleton | Stray | Bogged) || sound == Sound::Hurt {
-                (u * 13.).clamp(0., 1.) * (1. - u).powi(2)
-            } else {
-                arch(u) * (1.1 - 0.42 * u)
-            };
+        let envelope = if matches!(kind, Chicken | Wolf) || sound == Sound::Hurt {
+            (u * 13.).clamp(0., 1.) * (1. - u).powi(2)
+        } else {
+            arch(u) * (1.1 - 0.42 * u)
+        };
         let fade = (i.min(frames - i) as f32 / 96.).min(1.);
         let sample = v * syllable * envelope * fade;
         samples.push(sample);
@@ -255,7 +248,6 @@ fn stride(voice: Voice, gain: f32, pitch: f32) -> Vec<f32> {
         Chicken | Spider | CaveSpider | Silverfish => (492., 0.76, 0.020),
         Cod | Salmon | TropicalFish | Pufferfish => (348., 0.42, 0.024),
         Squid | Slime | MagmaCube => (246., 0.22, 0.035),
-        Skeleton | Stray | Bogged => (383., 0.41, 0.032),
         _ => (124., 0.67, 0.024),
     };
     let mut brush = Band::new(1160. * pitch, 1140.);

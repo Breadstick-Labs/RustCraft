@@ -36,6 +36,7 @@ pub(in crate::renderer::studio) struct Display {
     pub parallel: bool,
     pub frame: u32,
     pub walk: bool,
+    pub shoot: bool,
     pub swim: bool,
     pub hover: bool,
     pub curing: bool,
@@ -55,6 +56,7 @@ impl Display {
             parallel: false,
             frame: 0,
             walk: false,
+            shoot: false,
             swim: false,
             hover: false,
             curing: false,
@@ -150,7 +152,10 @@ impl Display {
                 "field" if !display.field => display.field = true,
                 "night" if !display.night => display.night = true,
                 "swim" if !display.swim => display.swim = true,
-                "walk" if !display.walk => display.walk = true,
+                "walk" if !display.walk && !display.shoot => display.walk = true,
+                "shoot" if !display.shoot && !display.walk && display.actor.archer() => {
+                    display.shoot = true
+                }
                 "curing" if !display.curing && display.actor.infected() => display.curing = true,
                 "frame" if !frame => {
                     display.frame = opts
@@ -170,6 +175,10 @@ impl Display {
             display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
         }
         // Age can appear after the motion option. Check the resolved body.
+        ensure!(
+            !display.shoot || display.actor.archer(),
+            "This form cannot shoot"
+        );
         ensure!(
             !display.swim || display.actor.swims(),
             "This form cannot swim"
@@ -204,19 +213,66 @@ impl Display {
     }
 
     pub fn fixed_angle(self) -> bool {
-        self.walk || self.swim || self.hover || self.curing || self.actor == Actor::Dragon
+        self.shoot
+            || self.walk
+            || self.swim
+            || self.hover
+            || self.curing
+            || self.actor == Actor::Dragon
     }
 
     // Preview ticks feed the same instance phase as gameplay. A static
     // turntable keeps the bee still while the camera moves around it.
     pub(super) fn pose_tick(self, now: u64) -> u64 {
-        if self.actor.swims()
+        if self.shoot
+            || self.actor.swims()
             || self.hover
             || self.actor == Actor::Projectile(Projectile::ShulkerBullet)
         {
             now.wrapping_add(u64::from(self.frame))
         } else {
             now
+        }
+    }
+
+    pub(super) fn frames(self) -> u32 {
+        if self.shoot && self.actor.name() == "Bogged" {
+            70
+        } else {
+            FRAMES
+        }
+    }
+
+    // One Bogged release or two regular releases at Hard cadence.
+    // Sweep across the target and change
+    // elevation. Scrubbing always samples the same pose and projectile.
+    pub(super) fn archery(self, life: &mut Life, origin: Vec3) {
+        use rustcraft_survival::life::{BOW_DRAW_TICKS, MobSignal::*};
+        let period = if self.actor.name() == "Bogged" {
+            70
+        } else {
+            40
+        };
+        let cycle = (self.frame % period) as u8;
+        let signal = match cycle {
+            t if (30 - BOW_DRAW_TICKS..30).contains(&t) => Draw(t - (30 - BOW_DRAW_TICKS)),
+            30..=37 => Strike(cycle - 30),
+            _ => Rest,
+        };
+        let phase = (self.frame % self.frames()) as f32 * TAU / self.frames() as f32;
+        let yaw = 0.35 * phase.cos();
+        let pitch = 0.23 * phase.sin();
+        life.entities[0] = life.entities[0]
+            .clone()
+            .with_mob_pose(signal, yaw, pitch, false);
+        if signal == Strike(0) {
+            let velocity =
+                Quat::from_rotation_y(-yaw) * Quat::from_rotation_x(pitch) * Vec3::NEG_Z * 1.6;
+            life.entity(
+                (origin + Vec3::Y * 1.64).to_array(),
+                Projectile::SkeletonArrow.body(velocity.to_array()),
+                1,
+            );
         }
     }
 
@@ -321,6 +377,8 @@ impl Display {
             // Hold the camera on the torso. The eight-block wings reach
             // farther as they flap, so reserve space for the whole cycle.
             (Vec3::ZERO, 8.75)
+        } else if self.shoot {
+            (Vec3::new(0., 1.08, -0.36), 1.41)
         } else {
             let center = (lo + hi) * 0.5;
             let radius = mesh
@@ -395,6 +453,9 @@ impl Display {
                     n as f32 * TAU / 120.
                 };
                 entity.at = (origin + Vec3::Z * distance).to_array();
+            }
+            if self.shoot {
+                self.archery(&mut life, origin);
             }
             update(&life, &view, life.entities.len());
         }

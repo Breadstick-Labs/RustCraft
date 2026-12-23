@@ -1,6 +1,6 @@
 //! A fixed-frame turntable for the same entities drawn by the game.
 use super::*;
-use display::{FRAMES, SIZE, angles};
+use display::{SIZE, angles};
 use egui::{
     Align2, Color32, FontId, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
@@ -141,6 +141,7 @@ impl Workbench {
         self.display.actor = actor;
         self.display.gear = Default::default();
         self.display.walk &= actor.walks();
+        self.display.shoot &= actor.archer();
         self.display.swim &= actor.swims();
         self.display.hover &= actor.hovers();
         self.display.curing &= actor.infected();
@@ -269,7 +270,7 @@ impl Workbench {
         }
         if self.playing {
             self.elapsed += ctx.input(|i| i.stable_dt.min(0.1)) * 20.;
-            self.display.frame = (self.display.frame + self.elapsed as u32) % FRAMES;
+            self.display.frame = (self.display.frame + self.elapsed as u32) % self.display.frames();
             self.elapsed = self.elapsed.fract();
             ctx.request_repaint();
         }
@@ -406,6 +407,20 @@ impl Workbench {
                 ui.selectable_value(&mut self.display.swim, false, "Turntable");
                 ui.selectable_value(&mut self.display.swim, true, "Swim");
             });
+        } else if self.display.actor.archer() {
+            ui.horizontal(|ui| {
+                for (label, walk, shoot) in [
+                    ("Turntable", false, false),
+                    ("Walk", true, false),
+                    ("Shoot", false, true),
+                ] {
+                    let selected = (self.display.walk, self.display.shoot) == (walk, shoot);
+                    if ui.selectable_label(selected, label).clicked() {
+                        self.display.walk = walk;
+                        self.display.shoot = shoot;
+                    }
+                }
+            });
         } else if self.display.actor.walks() {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.display.walk, false, "Turntable");
@@ -483,6 +498,7 @@ impl Workbench {
                 || d.night != self.display.night
                 || d.field != self.display.field
                 || d.walk != self.display.walk
+                || d.shoot != self.display.shoot
                 || d.swim != self.display.swim
                 || d.hover != self.display.hover
                 || d.curing != self.display.curing
@@ -560,17 +576,19 @@ impl Workbench {
                     {
                         self.playing = !self.playing;
                     }
+                    let frames = self.display.frames();
+                    self.display.frame %= frames;
                     ui.spacing_mut().slider_width = (ui.available_width() - 102.).max(64.);
                     if ui
                         .add(
-                            egui::Slider::new(&mut self.display.frame, 0..=FRAMES - 1)
+                            egui::Slider::new(&mut self.display.frame, 0..=frames - 1)
                                 .show_value(false),
                         )
                         .changed()
                     {
                         self.pause();
                     }
-                    ui.monospace(format!("{:02} / {}", self.display.frame, FRAMES - 1));
+                    ui.monospace(format!("{:02} / {}", self.display.frame, frames - 1));
                 });
                 self.render(stage);
                 let paint = |rect: Rect, id| {
