@@ -645,7 +645,10 @@ fn has_block_texture(tile: u32) -> bool {
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
-    return vec2<i32>(i32(slot % 16u) * 16, 1632 + i32(slot / 16u) * 16);
+    // The next 256-wide bank begins at virtual y=2048 (textures::strips).
+    let y = 1632u + (slot / 16u) * 16u;
+    let x = (slot % 16u) * 16u + (y / 2048u) * 256u;
+    return vec2<i32>(i32(x), i32(y % 2048u));
 }
 
 fn block_color(

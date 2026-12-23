@@ -316,7 +316,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: extent(finishes::END),
+        size: atlas_extent(finishes::END),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -325,24 +325,64 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
         view_formats: &[],
     })
 }
-const fn extent(height: u32) -> wgpu::Extent3d {
+
+// The pack and each generated sheet stay 256 pixels wide. Stack them
+// virtually, then continue to the right at the WebGL height limit.
+// Keep finish_origin in voxel.wgsl in sync.
+const BANK_HEIGHT: u32 = 2048;
+const _: () = assert!(finishes::END <= 2 * BANK_HEIGHT);
+
+fn atlas_extent(end: u32) -> wgpu::Extent3d {
     wgpu::Extent3d {
-        width: WIDTH,
-        height,
+        width: WIDTH * end.div_ceil(BANK_HEIGHT),
+        height: end.min(BANK_HEIGHT),
         depth_or_array_layers: 1,
     }
 }
+
+fn strips(
+    top: u32,
+    sheet: &RgbaImage,
+) -> impl Iterator<Item = (wgpu::Origin3d, wgpu::Extent3d, &[u8])> {
+    debug_assert_eq!(sheet.width(), WIDTH);
+    let end = top + sheet.height();
+    let mut row = top;
+    std::iter::from_fn(move || {
+        if row == end {
+            return None;
+        }
+        let origin = wgpu::Origin3d {
+            x: WIDTH * (row / BANK_HEIGHT),
+            y: row % BANK_HEIGHT,
+            z: 0,
+        };
+        let height = (end - row).min(BANK_HEIGHT - origin.y);
+        let first = ((row - top) * WIDTH * 4) as usize;
+        row += height;
+        let last = ((row - top) * WIDTH * 4) as usize;
+        Some((origin, atlas_extent(height), &sheet.as_raw()[first..last]))
+    })
+}
+
+fn upload_sheet(queue: &wgpu::Queue, texture: &wgpu::Texture, top: u32, sheet: &RgbaImage) {
+    for (origin, size, data) in strips(top, sheet) {
+        let mut destination = texture.as_image_copy();
+        destination.origin = origin;
+        queue.write_texture(
+            destination,
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(WIDTH * 4),
+                rows_per_image: None,
+            },
+            size,
+        );
+    }
+}
+
 pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) {
-    queue.write_texture(
-        texture.as_image_copy(),
-        pixels.as_raw(),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(WIDTH * 4),
-            rows_per_image: Some(HEIGHT),
-        },
-        extent(HEIGHT),
-    );
+    upload_sheet(queue, texture, 0, pixels);
     let variants = variants::row(pixels);
     let logs = timber::sheet(pixels, &variants);
     let canopy = canopy::sheet(pixels);
@@ -414,23 +454,45 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
     .into_iter()
     .chain(finishes::sheets(pixels).map(|(top, row)| (top - HEIGHT, row)))
     {
-        let mut destination = texture.as_image_copy();
-        destination.origin.y = HEIGHT + offset;
-        queue.write_texture(
-            destination,
-            row.as_raw(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(WIDTH * 4),
-                rows_per_image: None,
-            },
-            extent(row.height()),
-        );
+        upload_sheet(queue, texture, HEIGHT + offset, &row);
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atlas_grows_right_without_reflowing_pack_rows() {
+        for (end, width, height) in [
+            (1888, 256, 1888),
+            (2048, 256, 2048),
+            (2064, 512, 2048),
+            (4096, 512, 2048),
+        ] {
+            let size = atlas_extent(end);
+            assert_eq!((size.width, size.height), (width, height));
+        }
+        let sheet = RgbaImage::from_fn(256, 48, |x, y| Rgba([x as u8, y as u8, 0, 255]));
+        for (top, expected) in [
+            (2000, &[(0, 2000, 48)][..]),
+            (2032, &[(0, 2032, 16), (256, 0, 32)]),
+            (2048, &[(256, 0, 48)]),
+            (4048, &[(256, 2000, 48)]),
+        ] {
+            let mut copies = strips(top, &sheet);
+            let mut source = 0;
+            for &(x, y, rows) in expected {
+                let (origin, size, data) = copies.next().unwrap();
+                assert_eq!((origin.x, origin.y), (x, y));
+                assert_eq!((size.width, size.height), (256, rows));
+                let end = source + (rows * 256 * 4) as usize;
+                assert_eq!(data, &sheet.as_raw()[source..end]);
+                source = end;
+            }
+            assert_eq!(source, sheet.as_raw().len());
+            assert!(copies.next().is_none());
+        }
+    }
 
     #[test]
     fn brick_courses_continue_across_tiles_and_half_slabs() {
