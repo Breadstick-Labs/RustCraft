@@ -1,5 +1,7 @@
 # Playing RustCraft by touch
 
+Using an [Xbox-style gamepad](gamepad.md) hides the touch overlay automatically. Tap once to bring it back, or change this behavior under **Settings → Pad**.
+
 Select food or a drink, then hold **Eat** or **Drink** above **Use** until the progress bar fills. Let go to cancel. This works even when you're looking at an animal or a station. To rest, tap **Use** on a bed at night or during a thunderstorm. Tap **Use** again to wake early.
 
 Open [Play in browser](https://rustcraft.breadsticklabs.com/play/) in a browser with WebGPU and site storage enabled. On an iPhone or iPad, use [Safari 26 or newer](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). The game needs HTTPS or localhost. If the device cannot start WebGPU, the loading screen links to the desktop game.

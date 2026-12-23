@@ -50,6 +50,10 @@ impl Desktop {
         if !ctx.input(|i| super::input::just_pressed(i, Key::Escape)) {
             return;
         }
+        if self.menu == Menu::Fallen && self.confirm_delete {
+            self.confirm_delete = false;
+            return;
+        }
         if self.journal.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
             self.journal.open = false;
@@ -136,7 +140,10 @@ impl Desktop {
                     egui::ScrollArea::vertical()
                         .id_salt("menu-body")
                         .max_height(height)
-                        .show(ui, |ui| self.dialog_body(ui, ctx));
+                        .show(ui, |ui| {
+                            self.dialog_body(ui, ctx);
+                            super::pad_ui::scroll(ui);
+                        });
                 });
             });
     }
@@ -246,6 +253,10 @@ impl Desktop {
         crate::game_app::heading(ui, "This Hardcore world has ended");
         if self.confirm_delete {
             ui.label("Permanently delete this world and its saved dimensions?");
+            // The first focus target should be safe to confirm.
+            if action(ui, "Cancel") {
+                self.confirm_delete = false;
+            }
             if action(ui, "Delete permanently")
                 && let Some(slot) = &self.slot
             {
@@ -260,9 +271,6 @@ impl Desktop {
                     Ok(()) => self.close_fallen_world(),
                     Err(error) => self.error = error.to_string(),
                 }
-            }
-            if action(ui, "Cancel") {
-                self.confirm_delete = false;
             }
         } else {
             if action(ui, "Achievements and statistics") {
@@ -410,6 +418,7 @@ impl Desktop {
                             (screen.height() * 0.085).min(90.) + headroom
                         });
                         ui.vertical_centered(|ui| self.home_actions(ui, width, compact));
+                        super::pad_ui::scroll(ui);
                     });
             });
         let painter = ctx.layer_painter(egui::LayerId::background());

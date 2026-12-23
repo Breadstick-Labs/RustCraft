@@ -101,6 +101,8 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 
 ## Play
 
+Use an [Xbox-style controller](docs/gamepad.md) on desktop or in a compatible browser. Press a button to navigate menus. On phones, the touch controls hide when you use the controller and return when you tap the screen. Change bindings and touch visibility under **Settings → Pad**.
+
 [Play in your browser](https://rustcraft.breadsticklabs.com/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
 
 With a mouse, click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
@@ -243,7 +245,7 @@ cargo --version
 
 ### Install Rust on Linux
 
-On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev`.
+On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev libudev-dev`.
 
 ### Build and test
 

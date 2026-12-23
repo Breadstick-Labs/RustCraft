@@ -13,12 +13,34 @@ use rustcraft_survival::{
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
 use web_time::{Duration, Instant};
 
+// The wire protocol accepts only -1, 0 and 1. Quantize by direction,
+// never truncate fractional stick values to a stationary packet.
+fn network_direction(walk: glam::Vec2) -> [i8; 2] {
+    let threshold = walk.abs().max_element() * (std::f32::consts::SQRT_2 - 1.);
+    walk.to_array().map(|v| {
+        if v.abs() > threshold {
+            v.signum() as i8
+        } else {
+            0
+        }
+    })
+}
+
+#[test]
+fn stick_sectors_preserve_small_motion_and_diagonals() {
+    use glam::vec2;
+    assert_eq!(network_direction(vec2(0., 0.)), [0, 0]);
+    assert_eq!(network_direction(vec2(0.02, -0.1)), [0, -1]);
+    assert_eq!(network_direction(vec2(-0.6, 0.7)), [-1, 1]);
+}
+
 /// Server-owned data and render-only state for a connected session.
 #[derive(Default)]
 pub(super) struct RemoteView {
     motion: movement::Motion,
     pending_mine: Option<([i32; 3], Instant)>,
     action_clock: Option<u64>,
+    pub names: Vec<String>,
     pub offset: Vec3,
     pub furnace: Option<Furnace>,
     pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
@@ -237,7 +259,7 @@ impl Desktop {
         });
         (
             Input {
-                movement: [walk.x as i8, walk.y as i8],
+                movement: network_direction(walk),
                 jump,
                 descend: self.input.descend,
                 sprint: self.input.sprint,
@@ -468,6 +490,15 @@ impl Desktop {
             }
         }
         self.mining_feedback(self.remote.mining_cell);
+        if newest
+            && !self
+                .remote
+                .names
+                .iter()
+                .eq(frame.peers.iter().map(|p| &p.name))
+        {
+            self.remote.names = frame.peers.iter().map(|p| p.name.clone()).collect();
+        }
         if needs_actor_upload(newest, &frame.peers) {
             let mut peers = frame.peers;
             self.remote.elixirs = frame.elixirs;

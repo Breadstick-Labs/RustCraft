@@ -208,7 +208,10 @@ pub(crate) fn dialog(
                 egui::ScrollArea::vertical()
                     .max_height((screen.height() - 106.).max(90.))
                     .auto_shrink([false, true])
-                    .show(ui, body);
+                    .show(ui, |ui| {
+                        body(ui);
+                        super::pad_ui::scroll(ui);
+                    });
             });
         });
 }

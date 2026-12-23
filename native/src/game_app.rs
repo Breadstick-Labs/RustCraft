@@ -10,6 +10,7 @@ mod chests;
 mod embedded;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
+pub(crate) mod gamepad;
 mod horses;
 mod hud;
 mod input;
@@ -17,6 +18,7 @@ mod journal;
 mod living;
 mod menus;
 mod network;
+pub(crate) mod pad_ui;
 mod play;
 mod previews;
 mod session;
@@ -45,7 +47,7 @@ use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::World;
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Menu {
     Title,
     Multiplayer,
@@ -97,6 +99,7 @@ pub struct Desktop {
     life: Life,
     explorer: Explorer,
     input: input::PlayInput,
+    controller: gamepad::Controller,
     equip: crate::held::Equip,
     encounter: rustcraft_survival::encounter::View,
     furnishings: rustcraft_survival::furnishings::Furnishings,
@@ -221,6 +224,7 @@ impl Desktop {
             life: Default::default(),
             explorer,
             input: Default::default(),
+            controller: Default::default(),
             equip: Default::default(),
             encounter: Default::default(),
             furnishings: Default::default(),
@@ -290,27 +294,30 @@ impl Desktop {
 }
 
 impl eframe::App for Desktop {
-    #[cfg(target_arch = "wasm32")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        // A touch hold must span a rendered frame past the threshold.
-        // Leave extra margin on phones when drawing the world behind a pack.
-        let inventory = !matches!(
-            self.explorer.station,
-            rustcraft_survival::life::Station::Closed
-        );
-        ctx.options_mut(|o| {
-            o.input_options.max_click_duration = if inventory && crate::web::touch_mode() {
-                0.4
-            } else {
-                0.8 // egui's normal desktop and menu threshold
-            };
-        });
-        crate::web::touch_input(ctx, input, &self.prefs, |pressed| {
-            if self.menu == Menu::Play {
-                self.input
-                    .touch_meal(&self.explorer, self.player.slot, pressed);
-            }
-        });
+        self.controller_input(ctx, input);
+        #[cfg(target_arch = "wasm32")]
+        {
+            // A touch hold must span a rendered frame past the threshold.
+            // Leave extra margin on phones when drawing the world behind a pack.
+            let inventory = !matches!(
+                self.explorer.station,
+                rustcraft_survival::life::Station::Closed
+            );
+            ctx.options_mut(|o| {
+                o.input_options.max_click_duration = if inventory && crate::web::touch_mode() {
+                    0.4
+                } else {
+                    0.8 // egui's normal desktop and menu threshold
+                };
+            });
+            crate::web::touch_input(ctx, input, &self.prefs, |pressed| {
+                if self.menu == Menu::Play {
+                    self.input
+                        .touch_meal(&self.explorer, self.player.slot, pressed);
+                }
+            });
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -359,12 +366,16 @@ impl eframe::App for Desktop {
         let screen_before = self.screen();
         self.brief_messages(ctx);
         self.controls(ctx, target);
+        self.controller_hud(ctx);
+        // A second layout pass must not repeat a slot change or a tap.
+        self.input.pad.pressed = 0;
+        self.input.pad.released = 0;
         if home && self.smoke.is_none() && screen_before != self.screen() {
             self.audio.click(self.prefs.sound);
         }
         self.debug_hud(ctx, dt);
         #[cfg(target_arch = "wasm32")]
-        crate::web::touch_meal(if self.menu == Menu::Play && crate::web::touch_mode() {
+        crate::web::touch_meal(if self.menu == Menu::Play && crate::web::mobile_layout() {
             input::PlayInput::touch_meal_label(&self.explorer, self.player.slot)
         } else {
             ""

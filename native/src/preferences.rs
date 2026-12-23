@@ -11,6 +11,7 @@ enum Section {
     Display,
     Audio,
     Controls,
+    Pad,
     Packs,
     #[cfg(not(target_arch = "wasm32"))]
     Folders,
@@ -21,6 +22,7 @@ enum Section {
 pub struct Preferences {
     pub field_of_view: f32,
     pub sensitivity: f32,
+    pub controller: crate::game_app::gamepad::Settings,
     pub gui_scale: f32,
     pub view_chunks: i32,
     pub world_resolution: u8,
@@ -100,6 +102,7 @@ impl Default for Preferences {
         Self {
             field_of_view: 70.,
             sensitivity: 1.,
+            controller: Default::default(),
             gui_scale: 1.,
             view_chunks: if cfg!(target_arch = "wasm32") {
                 4
@@ -189,6 +192,7 @@ impl Preferences {
             .ok()
             .and_then(|f| serde_json::from_reader(f).ok())
             .unwrap_or_default();
+        s.controller.validate();
         s.packs = crate::textures::installed(root);
         s.field_of_view = s.field_of_view.clamp(45., 110.);
         s.sensitivity = s.sensitivity.clamp(0.15, 3.);
@@ -230,7 +234,7 @@ impl Preferences {
         // A phone in landscape may lose a third of its height to browser
         // controls. In portrait keep the large tap targets of narrow menus.
         #[cfg(target_arch = "wasm32")]
-        let fit = if crate::web::touch_mode() {
+        let fit = if crate::web::mobile_layout() {
             (size.x / 364.).min(size.y / 376.).max(0.65)
         } else {
             fit
@@ -256,6 +260,9 @@ impl Preferences {
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
         let mut done = self.waiting.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        if done && self.controller.cancel() {
+            done = false;
+        }
         let screen = ctx.screen_rect().size();
         let width = (screen.x - 48.).clamp(240., 516.);
         let height = (screen.y - 193.).clamp(116., 244.);
@@ -272,10 +279,17 @@ impl Preferences {
                         (Section::Display, "Display"),
                         (Section::Audio, "Audio"),
                         (Section::Controls, "Controls"),
+                        (Section::Pad, "Pad"),
                         (Section::Packs, "Packs"),
                         #[cfg(not(target_arch = "wasm32"))]
                         (Section::Folders, "Folders"),
                     ];
+                    let step = crate::game_app::pad_ui::navigation(ctx).section;
+                    if step != 0 && let Some(i) = sections.iter().position(|s| s.0 == self.section) {
+                        self.section = sections[(i as i8 + step).rem_euclid(sections.len() as i8) as usize].0;
+                        self.waiting = None;
+                        self.controller.cancel();
+                    }
                     ui.columns(sections.len(), |columns| {
                         for (column, (section, label)) in columns.iter_mut().zip(sections) {
                             let selected = self.section == section;
@@ -299,6 +313,7 @@ impl Preferences {
                                 column.add_sized([column.available_width(), 32.], button);
                             crate::game_app::control_edges(&response, column);
                             if response.clicked() {
+                                self.controller.cancel();
                                 self.section = section;
                                 self.waiting = None;
                             }
@@ -311,7 +326,8 @@ impl Preferences {
                         .id_salt(self.section)
                         .max_height(height)
                         .auto_shrink([false, false])
-                        .show(ui, |ui| match self.section {
+                        .show(ui, |ui| { match self.section {
+                            Section::Pad => self.controller.show(ui),
                             Section::Display => self.display(ui),
                             Section::Audio => self.audio(ui),
                             Section::Controls => self.controls(ctx, ui),
@@ -342,6 +358,8 @@ impl Preferences {
                                 ui.checkbox(&mut self.integrated_server, "Integrated server (preview)");
                                 ui.label("Applies to the next world you open. Solo worlds stay private until you choose Invite to LAN in the pause menu.");
                             }
+                        }
+                        crate::game_app::pad_ui::scroll(ui);
                         });
                     ui.separator();
                     ui.columns(2, |cols| {
@@ -356,6 +374,7 @@ impl Preferences {
                         }
                         if crate::game_app::primary(&mut cols[1], "Done") {
                             self.waiting = None;
+                            self.controller.cancel();
                             done = true;
                         }
                     });
@@ -532,7 +551,7 @@ impl Preferences {
                 })
             })
         {
-            if key != Key::Escape {
+            if key != Key::Escape && !crate::game_app::pad_ui::navigation(ctx).active {
                 let index = binding as usize;
                 if let Some(other) = self.bindings.iter().position(|v| v == key.name()) {
                     self.bindings.swap(index, other);
@@ -674,6 +693,7 @@ fn settings_navigation_and_close_are_always_visible() {
         Section::Display,
         Section::Audio,
         Section::Controls,
+        Section::Pad,
         Section::Packs,
         Section::Folders,
     ] {
@@ -701,6 +721,7 @@ fn settings_navigation_and_close_are_always_visible() {
             "Display",
             "Audio",
             "Controls",
+            "Pad",
             "Packs",
             "Folders",
             "Restore defaults",

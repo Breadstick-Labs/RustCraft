@@ -10,6 +10,8 @@ type Cell = (Slot, Rect, Option<Stack>);
 pub(super) struct Grid {
     pub cmd: Option<Command>,
     pub slots: Vec<Cell>,
+    focus: [Option<egui::Id>; 3],
+    section: Option<usize>,
 }
 
 // egui can report a click after a cancelled sweep, and its drag payload
@@ -89,6 +91,33 @@ impl Drag {
 }
 
 impl Grid {
+    pub fn focus_cell(&mut self, response: &egui::Response, slot: Slot) {
+        let section = match slot {
+            Slot::Bag(_) => 1,
+            Slot::Belt(_) => 2,
+            _ => 0,
+        };
+        self.focus[section].get_or_insert(response.id);
+        if response.has_focus() {
+            self.section = Some(section);
+        }
+    }
+
+    pub fn switch_section(&self, ctx: &egui::Context) {
+        let delta = pad_ui::navigation(ctx).section;
+        if delta == 0 {
+            return;
+        }
+        let current = self.section.unwrap_or(if delta > 0 { 2 } else { 0 }) as i8;
+        for step in 1..=3 {
+            let section = (current + delta * step).rem_euclid(3) as usize;
+            if let Some(id) = self.focus[section] {
+                ctx.memory_mut(|m| m.request_focus(id));
+                break;
+            }
+        }
+    }
+
     pub fn check_press(
         &mut self,
         ctx: &egui::Context,
@@ -342,7 +371,7 @@ fn leaving_the_window_or_losing_focus_discards_the_preview() {
             Rect::from_center_size(pos, egui::Vec2::splat(24.)),
             None,
         )],
-        cmd: None,
+        ..Default::default()
     };
     for cancel in [Event::PointerGone, Event::WindowFocused(false)] {
         let mut drag = None;
