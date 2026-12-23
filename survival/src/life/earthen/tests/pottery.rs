@@ -59,10 +59,11 @@ fn earthen_pot_view_exposes_only_valid_nearby_patterns() {
 fn earthen_every_recipe_preserves_exact_sides() {
     let mut tags = std::collections::BTreeSet::new();
     let mut tooltips = std::collections::BTreeSet::new();
-    for mut n in 0..6usize.pow(4) {
+    let materials = [336, 680, 681, 693, 694, 695, 696, 697, 698, 699];
+    for mut n in 0..materials.len().pow(4) {
         let sides = std::array::from_fn(|_| {
-            let id = [336, 680, 681, 693, 694, 695][n % 6];
-            n /= 6;
+            let id = materials[n % materials.len()];
+            n /= materials.len();
             id
         });
         let recipe = grid(sides);
@@ -82,7 +83,12 @@ fn earthen_every_recipe_preserves_exact_sides() {
         let saved = serde_json::to_vec(&pot).unwrap();
         assert_eq!(serde_json::from_slice::<Stack>(&saved).unwrap(), pot);
     }
-    assert_eq!(tags.len(), 1296);
+    assert_eq!(tags.len(), 10_000);
+    assert_eq!(grid([680, 681, 693, 695]).result(true).unwrap().meta, 6865);
+    assert_eq!(
+        grid([696, 697, 698, 699]).result(true).unwrap().meta,
+        (1 << 20) | 6 | 7 << 5 | 8 << 10 | 9 << 15
+    );
     let mut g = grid([680, 681, 693, 694]);
     let mut inv = Inventory::default();
     let preview = crate::life::crafter_result(&g.slots);
@@ -117,6 +123,11 @@ fn earthen_rejects_malformed_materials_and_shells() {
         4096 | 6 << 6,
         4096 | 7 << 9,
         8193,
+        1 << 20,
+        (1 << 20) | 1,
+        (1 << 20) | 5 << 15,
+        (1 << 20) | 6 | 10 << 10,
+        (1 << 21) | 9,
         u64::MAX,
     ] {
         let pot = Stack {

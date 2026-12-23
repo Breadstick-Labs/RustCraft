@@ -1,10 +1,13 @@
-//! One item identity per pot. Low to high, the four 3-bit fields are
-//! back, left, right and front. Append new materials only. The marker
-//! distinguishes a pattern from invalid legacy variant numbers.
+//! One item identity per pot. Back, left, right and front, low to high.
+//! Keep existing patterns on their three-bit encoding. Use five-bit fields
+//! only when a newer sherd needs them, so every design stacks uniquely.
 use crate::Stack;
 
-const MATERIALS: [u16; 6] = [336, 680, 681, 693, 694, 695];
+// Append only. The first six entries already have saved three-bit patterns.
+const MATERIALS: [u16; 10] = [336, 680, 681, 693, 694, 695, 696, 697, 698, 699];
+const ORIGINAL: usize = 6;
 const PATTERN: u64 = 1 << 12;
+const EXTENDED: u64 = 1 << 20;
 
 pub(super) fn accepts(stack: Stack) -> bool {
     stack.meta == 0 && MATERIALS.contains(&stack.id) && stack.valid()
@@ -14,13 +17,21 @@ pub(super) fn accepts(stack: Stack) -> bool {
 /// Use the actual grid order even when the shape also matches mirrored.
 pub(super) fn craft(slots: &[Option<Stack>; 9]) -> Option<Stack> {
     let mut pot = Stack::one(4328);
-    for (side, i) in [1, 3, 5, 7].into_iter().enumerate() {
+    let mut indices = [0; 4];
+    for (index, i) in indices.iter_mut().zip([1, 3, 5, 7]) {
         let item = slots[i]?;
-        let index = MATERIALS.iter().position(|&id| id == item.id)?;
-        pot.meta |= (index as u64) << (3 * side);
+        *index = MATERIALS.iter().position(|&id| id == item.id)?;
     }
-    if pot.meta != 0 {
-        pot.meta |= PATTERN;
+    if indices != [0; 4] {
+        let (marker, width) = if indices.iter().any(|&i| i >= ORIGINAL) {
+            (EXTENDED, 5)
+        } else {
+            (PATTERN, 3)
+        };
+        pot.meta = marker;
+        for (side, index) in indices.into_iter().enumerate() {
+            pot.meta |= (index as u64) << (width * side);
+        }
     }
     Some(pot)
 }
@@ -28,14 +39,27 @@ pub(super) fn craft(slots: &[Option<Stack>; 9]) -> Option<Stack> {
 impl Stack {
     /// Material item IDs in crafting grid order (back, left, right, front).
     pub fn pot_sides(self) -> Option<[u16; 4]> {
-        if self.id != 4328 || (self.meta != 0 && !(PATTERN + 1..2 * PATTERN).contains(&self.meta)) {
+        if self.id != 4328 {
             return None;
         }
-        let mut sides = [0; 4];
-        for (side, id) in sides.iter_mut().enumerate() {
-            *id = *MATERIALS.get(((self.meta >> (3 * side)) & 7) as usize)?;
+        if self.meta == 0 {
+            return Some([MATERIALS[0]; 4]);
         }
-        Some(sides)
+        let (width, extended) = if (PATTERN + 1..2 * PATTERN).contains(&self.meta) {
+            (3, false)
+        } else if (EXTENDED + 1..2 * EXTENDED).contains(&self.meta) {
+            (5, true)
+        } else {
+            return None;
+        };
+        let mut sides = [0; 4];
+        let mut newer = false;
+        for (side, id) in sides.iter_mut().enumerate() {
+            let index = ((self.meta >> (width * side)) & ((1 << width) - 1)) as usize;
+            *id = *MATERIALS.get(index)?;
+            newer |= index >= ORIGINAL;
+        }
+        (extended == newer).then_some(sides)
     }
 
     /// Material item IDs in north, east, south, west order. A pot's

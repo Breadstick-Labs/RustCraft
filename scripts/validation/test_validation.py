@@ -318,7 +318,7 @@ class Probes(unittest.TestCase):
 
     def test_crafting_preserves_block_material_tags_and_legacy_hook_metadata(self):
         for item in (242, 243, 244, 245, 246, 249, 250, 254, 403, 642, 643,
-                     *range(644, 672), *range(675, 693), 4096, 4102, 4103, 4110, 4111, 4121):
+                     *range(644, 672), *range(675, 700), 4096, 4102, 4103, 4110, 4111, 4121):
             with self.subTest(item=item):
                 row = dict(type="shapeless", width="0", height="0", input_id_meta_count="1:0:1",
                            output_id_meta_count=f"{item}:0:1")

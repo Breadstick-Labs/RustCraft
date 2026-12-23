@@ -519,3 +519,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 693,Angler Pottery Sherd,,angler_pottery_sherd,64,0,0
 694,Shelter Pottery Sherd,,shelter_pottery_sherd,64,0,0
 695,Snort Pottery Sherd,,snort_pottery_sherd,64,0,0
+696,Blade Pottery Sherd,,blade_pottery_sherd,64,0,0
+697,Explorer Pottery Sherd,,explorer_pottery_sherd,64,0,0
+698,Mourner Pottery Sherd,,mourner_pottery_sherd,64,0,0
+699,Plenty Pottery Sherd,,plenty_pottery_sherd,64,0,0
