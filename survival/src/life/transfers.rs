@@ -279,7 +279,7 @@ impl Life {
             Command::Cut(cut) => {
                 actor.cut_stone(cut);
             }
-            Command::QuickMove(slot) => self.quick_move(actor, slot),
+            Command::QuickMove(slot) => self.quick_move(world, actor, slot),
             Command::MoveStack(from, to) => self.move_stack(actor, from, to, false),
             Command::SwapBelt(from, index) => self.move_stack(actor, from, Slot::Belt(index), true),
             Command::TakeOutput(slot) => self.output(actor, slot, Output::Cursor),
@@ -490,7 +490,7 @@ impl Life {
         }
     }
 
-    fn quick_move(&mut self, actor: &mut Explorer, from: Slot) {
+    fn quick_move(&mut self, w: &World, actor: &mut Explorer, from: Slot) {
         if matches!(from, Slot::CraftResult | Slot::SmeltResult) {
             self.collect_all(actor, from);
             return;
@@ -538,7 +538,11 @@ impl Life {
                 Station::Pack if armor_slot.is_some() => {
                     targets.extend(armor_slot.map(Slot::Armor));
                 }
-                Station::Furnace(_) if crate::Furnace::result_for(stack).is_some() => {
+                Station::Furnace(p)
+                    if w.edited_block(p)
+                        .and_then(|b| Furnace::result_at(b, stack))
+                        .is_some() =>
+                {
                     targets.push(Slot::SmeltInput)
                 }
                 Station::Furnace(_) if accepts(Slot::Fuel, stack) => targets.push(Slot::Fuel),

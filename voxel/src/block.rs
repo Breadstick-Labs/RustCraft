@@ -2645,6 +2645,19 @@ with_boards! {{
     FletchingTable = 4292 => [],
     Loom = 4293 => [];
     LoomEast = Loom => [LoomSouth, LoomWest];
+    // Facing and heat are world states, never inventory variants.
+    BlastFurnace = 4294 => [],
+    Smoker = 4295 => [];
+    LitBlastFurnace = BlastFurnace => [
+        BlastFurnaceEast, LitBlastFurnaceEast,
+        BlastFurnaceSouth, LitBlastFurnaceSouth,
+        BlastFurnaceWest, LitBlastFurnaceWest
+    ],
+    LitSmoker = Smoker => [
+        SmokerEast, LitSmokerEast,
+        SmokerSouth, LitSmokerSouth,
+        SmokerWest, LitSmokerWest
+    ];
 }
 
 mod village;
@@ -3012,7 +3025,9 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
-        if matches!(id, 4178 | 4229 | 4233 | 4273 | 4274 | 4280 | 4283) {
+        if matches!(id, 4178 | 4229 | 4233 | 4273 | 4274 | 4280 | 4283)
+            || (matches!(id, 4294 | 4295) && metadata != 0)
+        {
             return None;
         }
         if matches!(id, 236 | 237) {
@@ -3452,10 +3467,7 @@ impl Block {
             | Self::CopperWallTorchEast
             | Self::CopperWallTorchSouth
             | Self::CopperWallTorchWest => 14,
-            Self::LitFurnace
-            | Self::LitFurnaceNorth
-            | Self::LitFurnaceEast
-            | Self::LitFurnaceWest => 13,
+            b if b.is_lit_furnace() => 13,
             Self::NetherPortal => 11,
             Self::PoweredRepeater => 9,
             _ if matches!(self.cake_candle(), Some((_, true))) => 3,

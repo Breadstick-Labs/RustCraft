@@ -137,6 +137,8 @@ fn independent_post(top: Block) -> Option<Profession> {
         4291 => Some(Profession::Cartographer),
         4292 => Some(Profession::Fletcher),
         4293 => Some(Profession::Shepherd),
+        4294 => Some(Profession::Armorer),
+        4295 => Some(Profession::Butcher),
         _ => None,
     }
 }
@@ -525,6 +527,24 @@ mod tests {
             assert_eq!(job_at(Block::BarrelDown, base), Some(Profession::Fisherman));
         }
         assert_eq!(job_at(Block::Chest, Block::Stone), None);
+    }
+
+    #[test]
+    fn specialized_posts_keep_jobs_across_heat_and_unload() {
+        for (post, job) in [
+            (Block::BlastFurnaceEast, Profession::Armorer),
+            (Block::SmokerWest, Profession::Butcher),
+        ] {
+            let mut w = World::new(22);
+            let site = [16, 117, 0];
+            w.set(16, 116, 0, Block::Stone);
+            w.set(16, 117, 0, post);
+            assert_eq!(workshop(&w, site), Some(job));
+            w.set(16, 117, 0, post.furnace_state(true));
+            w.unload(rustcraft_voxel::ChunkPos::at(16, 0));
+            assert!(still_workshop(&mut w, site, job, None));
+            assert!(!still_workshop(&mut w, site, Profession::Weaponsmith, None));
+        }
     }
 
     #[test]

@@ -243,7 +243,8 @@ fn the_brewing_progress_bar_appears_only_while_work_is_in_progress() {
     actor.gear.stand = Some(Default::default());
     let life = Life::default();
     let action = Action::default();
-    let view = menu::panel(&actor, &life, &action);
+    let world = rustcraft_voxel::World::new(0);
+    let view = menu::panel(&actor, &life, &world, &action);
     assert!(view.get("brewing_percent").is_none());
     assert_eq!(view["fuel_charges"], 0);
     assert_eq!(view["bottle_mask"], 0);
@@ -257,7 +258,7 @@ fn the_brewing_progress_bar_appears_only_while_work_is_in_progress() {
     stand.bottles[1] = Some(Stack::one(373));
     for (remaining, percent) in [(400, 0), (200, 50), (1, 99)] {
         actor.gear.stand.as_mut().unwrap().remaining = remaining;
-        let view = menu::panel(&actor, &life, &action);
+        let view = menu::panel(&actor, &life, &world, &action);
         assert_eq!(view["brewing_percent"], percent);
         assert_eq!(view["brew_ticks"], remaining);
         assert_eq!(view["fuel_charges"], 13);
@@ -359,8 +360,9 @@ fn a_reachable_board_shows_only_the_face_turned_toward_the_reader() -> Result<()
             .life
             .act(&mut layer.world, &mut actor, aim, false, Some(Command::Use));
         assert!(actor.editing_back());
-        let panel =
-            |layer: &Layer, actor: &Explorer| menu::panel(actor, &layer.life, &Action::default());
+        let panel = |layer: &Layer, actor: &Explorer| {
+            menu::panel(actor, &layer.life, &layer.world, &Action::default())
+        };
         assert_eq!(panel(&layer, &actor)["lines"], json!(blank));
         let write = |layer: &mut Layer, actor: &mut Explorer, row, text: &str| -> Result<()> {
             let request = Action {

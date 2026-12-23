@@ -435,7 +435,11 @@ impl Life {
             }
             Station::Furnace(p) => {
                 near(p)
-                    && at(w, p).is_furnace()
+                    && match at(w, p).launch_id() {
+                        61 | 62 => true,
+                        id @ (4294 | 4295) => actor.item_set.allows(Stack::one(id)),
+                        _ => false,
+                    }
                     && self.furnace_at(p).is_some()
                     && self.valid_window(actor, [Some(p), None])
             }

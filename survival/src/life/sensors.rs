@@ -57,7 +57,7 @@ impl Life {
                             }),
                         )
                     }),
-                    61 | 62 => self
+                    61 | 62 | 4294 | 4295 => self
                         .furnaces
                         .iter()
                         .find(|(p, _)| *p == q)

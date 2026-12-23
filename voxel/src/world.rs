@@ -195,6 +195,23 @@ impl World {
         self.edits.get(&ChunkPos::at(x, z))?.get(&ix).copied()
     }
 
+    /// A furnace in a generated structure starts without an edit. Once it
+    /// has an inventory, keep its kind available to the simulation even
+    /// when the source column is unloaded. No geometry has changed.
+    pub fn retain_furnace(&mut self, p @ [x, y, z]: [i32; 3]) {
+        if self.edited_block(p).is_none()
+            && let Some(b) = self.loaded_block(p)
+            && b.is_furnace()
+        {
+            let index =
+                (((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x)) as u32;
+            let edits = Arc::make_mut(&mut self.edits)
+                .entry(ChunkPos::at(x, z))
+                .or_default();
+            Arc::make_mut(edits).insert(index, b);
+        }
+    }
+
     /// A far hook or wire can change pose while its column is streamed out.
     /// Reuse the sparse replication path instead of generating the terrain.
     pub(crate) fn set_tripwire_pose(&mut self, [x, y, z]: [i32; 3], block: Block) -> bool {
@@ -354,6 +371,28 @@ mod overlay;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn specialized_generated_furnaces_retain_their_kind_in_saved_columns() {
+        for block in [Block::BlastFurnaceEast, Block::SmokerWest] {
+            let mut w = World::new(291);
+            let pos = ChunkPos::at(-14, 3);
+            let mut column = Column::empty_for(w.generator());
+            column.set_signed(2, -48, 3, block);
+            w.install(pos, column);
+            let p = [-14, -48, 3];
+            assert_eq!(w.edited_block(p), None);
+            w.retain_furnace(p);
+            w.retain_furnace([-13, -48, 3]);
+            assert_eq!(w.edited_block([-13, -48, 3]), None);
+            w.unload(pos);
+            assert_eq!(w.edited_block(p), Some(block));
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut restored = World::from_bytes(&bytes).unwrap();
+            assert_eq!(restored.get(-14, -48, 3), block);
+        }
+    }
 
     #[test]
     fn switching_a_torch_preserves_light_fields_outside_its_reach() {

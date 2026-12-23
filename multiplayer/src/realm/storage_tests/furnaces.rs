@@ -23,7 +23,11 @@ fn frame(game: &Realm, who: Id) -> Result<Frame> {
 }
 
 fn begin(game: &mut Realm, input: Stack) -> Result<()> {
-    station(game, Block::Furnace)?;
+    begin_at(game, Block::Furnace, input)
+}
+
+fn begin_at(game: &mut Realm, block: Block, input: Stack) -> Result<()> {
+    station(game, block)?;
     game.online
         .get_mut(&BUILDER)
         .unwrap()
@@ -139,5 +143,58 @@ fn two_same_tick_withdrawals_and_a_restart_preserve_shared_output_and_experience
     assert!(reader.furnace.unwrap().output.is_none());
     assert!(builder.furnace.unwrap().output.is_none());
     assert!(builder.encounter.rewards.is_empty());
+    Ok(())
+}
+
+#[test]
+fn specialized_furnaces_share_progress_and_resume_the_same_recipe_after_restart() -> Result<()> {
+    for (block, input, output) in [
+        (Block::SmokerWest, 365, 366),
+        (Block::BlastFurnaceEast, 4103, 647),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let mut game = Realm::open(dir.path(), "41", None)?;
+        begin_at(&mut game, block, Stack::one(input))?;
+        for _ in 0..99 {
+            game.step();
+        }
+        for who in [READER, BUILDER] {
+            let f = frame(&game, who)?.furnace.unwrap();
+            assert_eq!((f.cook_ticks, f.burn_left, f.output), (99, 702, None));
+        }
+        let mut game = restart(game, dir.path())?;
+        // The first simulation tick precedes the returning readers'
+        // station validation. Wait for residency without spending fuel.
+        let world = &game.layers[&Dimension::Overworld].world;
+        assert!(world.loaded_block(SITE).is_none());
+        game.step();
+        let paused = frame(&game, READER)?.furnace.unwrap();
+        assert_eq!((paused.cook_ticks, paused.burn_left), (99, 702));
+        assert_eq!(
+            game.layers[&Dimension::Overworld].world.loaded_block(SITE),
+            Some(block.furnace_state(true))
+        );
+        game.step();
+        let layer = &game.layers[&Dimension::Overworld];
+        assert_eq!(
+            layer.world.edited_block(SITE),
+            Some(block.furnace_state(true))
+        );
+        for who in [READER, BUILDER] {
+            let f = frame(&game, who)?.furnace.unwrap();
+            assert_eq!(
+                (f.cook_ticks, f.input, f.output),
+                (0, None, Some(Stack::one(output)))
+            );
+        }
+        game.set_item_set(BUILDER, rustcraft_survival::ItemSet::Chest);
+        assert!(matches!(game.explorers[&BUILDER].station, Station::Closed));
+        send(&mut game, BUILDER, Command::Use)?;
+        game.step();
+        assert!(matches!(game.explorers[&BUILDER].station, Station::Closed));
+        send(&mut game, READER, Command::QuickMove(Slot::SmeltResult))?;
+        game.step();
+        assert!(frame(&game, READER)?.furnace.unwrap().output.is_none());
+    }
     Ok(())
 }

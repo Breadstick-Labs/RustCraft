@@ -68,9 +68,17 @@ impl ResourceSound {
     /// including rotated, upper and waterlogged profiles.
     pub const fn of(block: Block) -> Option<Self> {
         Some(match block.launch_id() {
-            4096 | 4101 | 4102 | 4111..=4113 | 4115..=4121 | 4148..=4151 | 4153 | 4223 | 4230 => {
-                Self::Stone
-            }
+            4096
+            | 4101
+            | 4102
+            | 4111..=4113
+            | 4115..=4121
+            | 4148..=4151
+            | 4153
+            | 4223
+            | 4230
+            | 4294
+            | 4295 => Self::Stone,
             4097 => Self::Bone,
             4098 | 4099 | 4173 => Self::Grass,
             4100 => Self::Netherite,

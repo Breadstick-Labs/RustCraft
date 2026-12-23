@@ -1,10 +1,11 @@
 use super::*;
 
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
-    matches!(
-        b.launch_id(),
-        23 | 25 | 54 | 239..=241 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293
-    )
+    b.is_furnace()
+        || matches!(
+            b.launch_id(),
+            23 | 25 | 54 | 239..=241 | 58 | 63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293
+        )
 }
 
 impl Life {
@@ -146,7 +147,7 @@ impl Life {
                 }
             }
         }
-        // Processors are player-made and always have a terrain override.
+        // Opening or automating a generated furnace also records its terrain override.
         for (p, _) in &self.furnaces {
             let b = w.edited_block(*p).unwrap_or(Block::Air);
             if !b.is_furnace() {

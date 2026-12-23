@@ -83,6 +83,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 239..=241
             | 4250
             | 61..=63
+            | 4294
+            | 4295
             | 68
             | 71
             | 84

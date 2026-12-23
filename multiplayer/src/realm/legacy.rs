@@ -120,6 +120,14 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4289 => return Some(Block::Cauldron),
             4290 => return Some(Block::Bookshelf),
             4291..=4293 => return Some(Block::Planks),
+            4294 | 4295 => {
+                let look = block.furnace_front()?.map(|axis| -axis as f32);
+                return Some(
+                    Block::Furnace
+                        .facing(look)
+                        .furnace_state(block.is_lit_furnace()),
+                );
+            }
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -611,7 +619,11 @@ impl<S> Simulation<S> {
         actor.item_set = items;
         // A hot checkpoint can still contain an open window from a newer
         // session. Return its cursor before handing controls to an old peer.
-        if (!items.supports_stands() && matches!(actor.station, Station::Brew(_)))
+        let projected_furnace = items != ItemSet::Current
+            && matches!(actor.station, Station::Furnace(p) if self.layers[&actor.journey.dimension].world.edited_block(p)
+                .is_some_and(|b| proxy(b, items).is_some()));
+        if projected_furnace
+            || (!items.supports_stands() && matches!(actor.station, Station::Brew(_)))
             || (!items.supports_hoppers()
                 && matches!(actor.station, Station::Hopper(_) | Station::HopperCart(_)))
         {
@@ -719,7 +731,8 @@ pub(super) fn action(
                 Station::Brew(p) => items.supports_stands() && !locked_stand(life, p, items),
                 Station::Chest(_) => life.viewer_storage(a).into_iter().flatten().flatten().all(|s| items.allows(s)),
                 Station::Hopper(_) | Station::HopperCart(_) => life.hopper_accessible(&a.station,items),
-                Station::Furnace(p) => life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
+                Station::Furnace(p) => world.edited_block(p).is_none_or(|b| proxy(b, items).is_none())
+                    && life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
                 Station::Pack | Station::Table(_)
                     if matches!(
                         action,
@@ -1147,7 +1160,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1523) {
+    for i in (1292..=1321).chain(1430..=1525) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {

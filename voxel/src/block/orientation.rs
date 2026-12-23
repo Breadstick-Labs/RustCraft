@@ -142,18 +142,52 @@ impl Block {
         [Self::Furnace, Self::LitFurnace],
         [Self::FurnaceWest, Self::LitFurnaceWest],
     ];
+    const BLAST_FURNACES: [[Self; 2]; 4] = [
+        [Self::BlastFurnace, Self::LitBlastFurnace],
+        [Self::BlastFurnaceEast, Self::LitBlastFurnaceEast],
+        [Self::BlastFurnaceSouth, Self::LitBlastFurnaceSouth],
+        [Self::BlastFurnaceWest, Self::LitBlastFurnaceWest],
+    ];
+    const SMOKERS: [[Self; 2]; 4] = [
+        [Self::Smoker, Self::LitSmoker],
+        [Self::SmokerEast, Self::LitSmokerEast],
+        [Self::SmokerSouth, Self::LitSmokerSouth],
+        [Self::SmokerWest, Self::LitSmokerWest],
+    ];
+    fn furnace_poses(self) -> Option<&'static [[Self; 2]; 4]> {
+        match self.launch_id() {
+            61 | 62 => Some(&Self::FURNACES),
+            4294 => Some(&Self::BLAST_FURNACES),
+            4295 => Some(&Self::SMOKERS),
+            _ => None,
+        }
+    }
     pub fn is_furnace(self) -> bool {
-        matches!(self.launch_id(), 61 | 62)
+        self.furnace_poses().is_some()
+    }
+    pub const fn is_lit_furnace(self) -> bool {
+        matches!(
+            self,
+            Self::LitFurnace
+                | Self::LitFurnaceEast
+                | Self::LitFurnaceNorth
+                | Self::LitFurnaceWest
+                | Self::LitBlastFurnace
+                | Self::LitBlastFurnaceEast
+                | Self::LitBlastFurnaceSouth
+                | Self::LitBlastFurnaceWest
+                | Self::LitSmoker
+                | Self::LitSmokerEast
+                | Self::LitSmokerSouth
+                | Self::LitSmokerWest
+        )
     }
     pub fn furnace_front(self) -> Option<[i32; 3]> {
         self.is_furnace().then(|| SIDES[self.rotation()])
     }
     pub fn furnace_state(self, lit: bool) -> Self {
-        if self.is_furnace() {
-            Self::FURNACES[self.rotation()][usize::from(lit)]
-        } else {
-            self
-        }
+        self.furnace_poses()
+            .map_or(self, |poses| poses[self.rotation()][usize::from(lit)])
     }
     /// Clockwise quarter turns from north for the paired mattress.
     pub fn bed_turn(self) -> Option<usize> {
@@ -259,8 +293,8 @@ impl Block {
             let facing = (turn + 2) % 4;
             return Self::palette(235)[facing * 16 + usize::from(self.variant())];
         }
-        if self.is_furnace() {
-            return Self::FURNACES[(turn + 2) % 4][usize::from(self.launch_id() == 62)];
+        if let Some(poses) = self.furnace_poses() {
+            return poses[(turn + 2) % 4][usize::from(self.is_lit_furnace())];
         }
         if let Some(mut p) = self.copper_fixture() {
             p.turn = (turn % 4) as u8;
@@ -493,11 +527,10 @@ impl Block {
         }
     }
     pub(crate) fn rotation(self) -> usize {
+        if let Some(poses) = self.furnace_poses() {
+            return poses.iter().position(|pair| pair.contains(&self)).unwrap();
+        }
         match self.launch_id() {
-            61 | 62 => Self::FURNACES
-                .iter()
-                .position(|pair| pair.contains(&self))
-                .unwrap_or(2),
             26 | 4173 => self.bed_offset() % 8 / 2,
             96 => self.hatch_slot() / 2 % 4,
             4275 => self.iron_slot() / 4 % 4,
@@ -584,7 +617,7 @@ impl Block {
             27 => Self::PoweredRail,
             28 => Self::DetectorRail,
             55 => Self::RedstoneWire,
-            62 => self.furnace_state(false),
+            62 | 4294 | 4295 => self.furnace_state(false),
             117 => Self::BrewingStand,
             210 => Self::hopper(self.outlet().unwrap(), true),
             211 => self.activator_state(false, self.wet_activator()),

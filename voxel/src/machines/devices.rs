@@ -210,6 +210,7 @@ impl Machines {
                 .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
             && !b.is_hall_fixture()
             && !b.is_chest()
+            && !b.is_furnace()
             && !b.is_campfire()
             && !b.is_barrel()
             && !b.is_banner()

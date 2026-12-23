@@ -707,7 +707,7 @@ impl Life {
         if (storage::has_station_data(old) || storage::has_station_data(b))
             && (old.launch_id() != b.launch_id()
                 || old.is_sign() && old.with_waterlogged(false) != b.with_waterlogged(false))
-            && !(old.is_furnace() && b.is_furnace())
+            && !(matches!(old.launch_id(), 61 | 62) && matches!(b.launch_id(), 61 | 62))
         {
             self.reconcile_station(p, Block::Air);
         }
@@ -1181,7 +1181,15 @@ impl Life {
         for (p, f) in &mut self.furnaces {
             let burning = f.burn_left > 0;
             let previous = f.output;
-            f.tick();
+            // check_storage has already removed any stale owners. Use the
+            // sparse override so a distant workshop won't load a column.
+            let Some(old) = w.edited_block(*p) else {
+                continue;
+            };
+            if matches!(old.launch_id(), 4294 | 4295) && w.loaded_block(*p).is_none() {
+                continue;
+            }
+            f.tick_at(old);
             if f.output != previous
                 && let Some(product) = f.output
             {
@@ -1197,7 +1205,6 @@ impl Life {
                     && w.loaded(rustcraft_voxel::ChunkPos::at(p[0], p[2]))
                         .is_some())
             {
-                let old = at(w, *p);
                 let new = old.furnace_state(lit);
                 if old != new {
                     self.environment.set(w, self.time, *p, new);

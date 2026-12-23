@@ -1548,3 +1548,5 @@ slot,id,meta,key,variant_name
 1521,4291,0,cartography_table,
 1522,4292,0,fletching_table,
 1523,4293,0,loom,
+1524,4294,0,blast_furnace,
+1525,4295,0,smoker,

@@ -186,7 +186,12 @@ pub(super) fn sign_lines(life: &Life, p: [i32; 3], back: bool) -> [&str; 4] {
         .map_or([""; 4], |lines| lines.each_ref().map(String::as_str))
 }
 
-pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
+pub(super) fn panel(
+    actor: &Explorer,
+    life: &Life,
+    world: &rustcraft_voxel::World,
+    action: &Action,
+) -> Value {
     if palette(actor) {
         let mut result = json!({"screen":"creative","actions":["search","choose","close"]});
         if action.action == Verb::Search {
@@ -268,10 +273,18 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
             "enchant"
         }
         Station::Furnace(p) => {
+            let block = world
+                .edited_block(p)
+                .unwrap_or(rustcraft_voxel::Block::Furnace);
             if let Some(f) = life.furnace_at(p) {
-                result["smelting_percent"] = json!(f.cook_ticks / 2);
+                let time = rustcraft_survival::Furnace::cook_time(block);
+                result["smelting_percent"] = json!(u32::from(f.cook_ticks) * 100 / u32::from(time));
             }
-            "furnace"
+            match block.launch_id() {
+                4294 => "blast_furnace",
+                4295 => "smoker",
+                _ => "furnace",
+            }
         }
     };
     result["screen"] = json!(screen);

@@ -13,18 +13,18 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
         (198, 0) => 2,                          // leaf litter
         (560, 0) => 4,                          // nether quartz
         (162 | 163, 4) | (167, 0 | 5 | 6) | (174, 2 | 7) => 2,
-        (371 | 606, 0) => 2, // gold and copper nuggets reclaimed from horse armor
-        (263, 1) | (19, 0) => 3, // charcoal, dry sponge
-        (351, 4) => 4,       // lapis
-        (336, 0) => 6,       // brick
+        (371 | 452 | 606, 0) => 2, // nuggets reclaimed from metal equipment
+        (263, 1) | (19, 0) => 3,   // charcoal, dry sponge
+        (351, 4) => 4,             // lapis
+        (336, 0) => 6,             // brick
         (
             172 | 320 | 350 | 364 | 366 | crate::orchard::BAKED_POTATO | crate::fish::COOKED_SALMON,
             0,
         ) => 7, // terracotta, food
         (265 | 331 | 605, 0) => 14, // iron, redstone, copper
         (264 | 266 | 388, 0) | (351, 2) => POINT, // diamond, gold, emerald, green dye
-        (651 | 654, 0) => 2, // popped chorus fruit, resin brick
-        (647, 0) => 2 * POINT, // netherite scrap
+        (651 | 654 | 656, 0) | (351, 10) => 2, // popped fruit, brick, dried kelp, lime dye
+        (647, 0) => 2 * POINT,     // netherite scrap
         _ => 0,
     };
     u16::from(count) * rate

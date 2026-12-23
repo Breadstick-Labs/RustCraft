@@ -245,7 +245,7 @@ pub(crate) fn digging_with(
         143 => (450, Tool::Pick, 3, 388),
         58 => (250, Tool::Axe, 0, 58),
         61 | 62 => (350, Tool::Pick, 1, 61),
-        149 => (350, Tool::Pick, 1, 149),
+        149 | 4294 | 4295 => (350, Tool::Pick, 1, block),
         _ if material.is_garden() => {
             use rustcraft_voxel::{GardenDrop, GardenTool};
             let profile = material.garden()?;

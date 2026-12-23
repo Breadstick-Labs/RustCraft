@@ -1,4 +1,5 @@
 use crate::{Ingredient, SMELTING, Stack, inventory::take_one, item};
+use rustcraft_voxel::Block;
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -21,17 +22,74 @@ impl Furnace {
         Self::recipe(stack).map(|&(_, output)| output)
     }
 
+    /// Resolve against the station in the world. Keep the old five-field
+    /// furnace payload shared by saves, local inventory and network views.
+    pub fn result_at(block: Block, stack: Stack) -> Option<Stack> {
+        match block.launch_id() {
+            61 | 62 => Self::result_for(stack),
+            4294 if stack.valid() => {
+                // Tools and armor may already be worn or enchanted. Do not
+                // interpret damage as a material variant or return the wear.
+                let nugget = match stack.id {
+                    256..=258 | 267 | 292 | 302..=309 | 417 => 452,
+                    283..=286 | 294 | 314..=317 => 371,
+                    _ if stack.meta != 0
+                        && !matches!((stack.id, stack.meta), (218, 1) | (162, 5)) =>
+                    {
+                        return None;
+                    }
+                    _ => {
+                        return Self::result_for(stack).filter(|s| {
+                            matches!(
+                                (s.id, s.meta),
+                                (263..=266 | 331 | 371 | 388 | 560 | 605 | 606 | 647, 0) | (351, 4)
+                            )
+                        });
+                    }
+                };
+                Some(Stack::one(nugget))
+            }
+            4295 if stack.meta == 0 && stack.valid() => Self::result_for(stack).filter(|s| {
+                matches!(
+                    s.id,
+                    320 | 350
+                        | 364
+                        | 366
+                        | crate::fish::COOKED_SALMON
+                        | crate::orchard::BAKED_POTATO
+                        | 656
+                )
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn cook_time(block: Block) -> u16 {
+        if matches!(block.launch_id(), 4294 | 4295) {
+            100
+        } else {
+            200
+        }
+    }
+
     /// Progress belongs to the recipe. Swapping emerald ore grades
     /// changes the recipe even though both produce the same gem.
     pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
-        if previous.and_then(Self::recipe) != self.input.and_then(Self::recipe) {
+        // Distinct recyclable equipment has no ordinary smelting recipe.
+        if previous.map(|s| s.id) != self.input.map(|s| s.id)
+            || previous.and_then(Self::recipe) != self.input.and_then(Self::recipe)
+        {
             self.cook_ticks = 0;
         }
     }
 
     /// The next product if the current recipe fits the result slot, regardless of fuel.
     pub fn product(&self) -> Option<Stack> {
-        let product = Self::result_for(self.input?)?;
+        self.product_at(Block::Furnace)
+    }
+
+    pub fn product_at(&self, block: Block) -> Option<Stack> {
+        let product = Self::result_at(block, self.input?)?;
         if let Some(held) = self.output
             && (!held.matches(product)
                 || u16::from(held.count) + u16::from(product.count)
@@ -43,15 +101,24 @@ impl Furnace {
     }
 
     pub fn tick(&mut self) {
+        self.tick_at(Block::Furnace);
+    }
+
+    pub fn tick_at(&mut self, block: Block) {
+        let cook_time = Self::cook_time(block);
         self.burn_left = self.burn_left.saturating_sub(1);
-        let Some(product) = self.product() else {
+        let Some(product) = self.product_at(block) else {
             self.cook_ticks = 0;
             return;
         };
         if self.burn_left == 0 {
-            let duration = self.fuel.map_or(0, Stack::fuel_ticks);
+            let duration = self.fuel.map_or(0, Stack::fuel_ticks) / (200 / cook_time);
             if duration == 0 {
-                self.cook_ticks = 0;
+                self.cook_ticks = if cook_time == 100 {
+                    self.cook_ticks.saturating_sub(2)
+                } else {
+                    0
+                };
                 return;
             }
             if take_one(&mut self.fuel).is_some_and(|s| s.id == 327) {
@@ -59,8 +126,11 @@ impl Furnace {
             }
             self.burn_left = duration;
         }
+        if self.cook_ticks >= cook_time {
+            self.cook_ticks = 0;
+        }
         self.cook_ticks += 1;
-        if self.cook_ticks == 200 {
+        if self.cook_ticks == cook_time {
             if take_one(&mut self.input).is_some_and(|s| s.id == 4232)
                 && self.fuel == Some(Stack::one(325))
             {

@@ -285,7 +285,7 @@ impl Realm {
             }
             view
         } else {
-            menu::panel(actor, &layer.life, action)
+            menu::panel(actor, &layer.life, &layer.world, action)
         };
         if matches!(result["screen"].as_str(), Some("play" | "creative")) {
             result["mode"] = json!(format!("{:?}", actor.mode));

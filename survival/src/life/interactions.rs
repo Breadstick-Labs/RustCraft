@@ -228,7 +228,11 @@ impl Life {
                     actor.station = Station::Table(target);
                     return true;
                 }
-                61 | 62 => {
+                id @ (61 | 62 | 4294 | 4295) => {
+                    if matches!(id, 4294 | 4295) && !actor.item_set.allows(Stack::one(id)) {
+                        return true;
+                    }
+                    world.retain_furnace(target);
                     actor.station = Station::Furnace(target);
                     self.forge(target);
                     return true;

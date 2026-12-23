@@ -27,12 +27,16 @@ fn stack(id: u16, count: u8) -> Stack {
 }
 
 fn start(input: Stack, fuel: Stack) -> (Life, World, Explorer, Explorer) {
+    start_at(Block::Furnace, input, fuel)
+}
+
+fn start_at(block: Block, input: Stack, fuel: Stack) -> (Life, World, Explorer, Explorer) {
     let mut w = World::new(92);
     let mut l = Life::default();
     l.rules.spawn_animals = false;
     l.rules.spawn_monsters = false;
     w.set(15, 111, 4, Block::Stone);
-    assert!(l.change(&mut w, SITE, Block::Furnace));
+    assert!(l.change(&mut w, SITE, block));
     let mut first = Explorer {
         owner: 1,
         ..Default::default()
@@ -82,7 +86,8 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([20, 14]) // raw gold and raw iron
         .chain([40, 2, 20, 20, 14, 4, 14, 20]) // debris, deepslate ores and Nether gold
         .chain([2, 2, 3]) // popped chorus fruit, resin brick, dry sponge
-        .chain([7]); // baked potato
+        .chain([7]) // baked potato
+        .chain([2, 2]); // dried kelp and lime dye
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
@@ -334,7 +339,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 121);
+    assert_eq!(inputs.len(), 123);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -582,4 +587,287 @@ fn legacy_viewers_cannot_claim_scrap_or_its_experience() {
     );
     assert_eq!(b.pack.items.belt[0], Some(Stack::one(647)));
     assert_eq!(xp(&b), 2);
+}
+
+#[test]
+fn specialized_partition_checks_every_smelting_key_and_variant() {
+    let mut totals = [0; 3];
+    for &(ingredient, product) in SMELTING {
+        let id = ingredient.stack.id;
+        let variants = match id {
+            17 | 151..=153 => 0..10,
+            18 => 0..12,
+            _ => ingredient.stack.meta..ingredient.stack.meta + 1,
+        };
+        for meta in variants {
+            let input = Stack {
+                meta,
+                ..ingredient.stack
+            };
+            assert_eq!(Furnace::result_for(input), Some(product));
+            let expected = match (id, meta) {
+                (
+                    14..=16
+                    | 21
+                    | 56
+                    | 73
+                    | 142
+                    | 143
+                    | 218
+                    | 418
+                    | 513
+                    | 604
+                    | 645
+                    | 646
+                    | 4103..=4110,
+                    _,
+                )
+                | (162, 5) => 0,
+                (319 | 349 | 363 | 365 | 516 | crate::orchard::POTATO | 4279, 0) => 1,
+                _ => 2,
+            };
+            totals[expected] += 1;
+            for (kind, block) in [Block::BlastFurnace, Block::Smoker].into_iter().enumerate() {
+                let mut f = Furnace {
+                    input: Some(input),
+                    fuel: Some(Stack::one(263)),
+                    ..Default::default()
+                };
+                assert_eq!(
+                    f.product_at(block),
+                    (kind == expected).then_some(product),
+                    "{block:?} {input:?}"
+                );
+                for _ in 0..99 {
+                    f.tick_at(block);
+                }
+                assert_eq!(f.output, None);
+                f.tick_at(block);
+                if kind == expected {
+                    assert_eq!(
+                        (f.input, f.fuel, f.output, f.burn_left),
+                        (None, None, Some(product), 701)
+                    );
+                    assert!(value(product, 1) > 0);
+                } else {
+                    assert_eq!(
+                        (f.input, f.fuel, f.burn_left),
+                        (Some(input), Some(Stack::one(263)), 0)
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(totals, [24, 7, 92]);
+}
+
+#[test]
+fn specialized_recycling_accepts_wear_and_rejects_invalid_inputs() {
+    for id in (256..=258)
+        .chain([267, 292, 417])
+        .chain(302..=309)
+        .chain(283..=286)
+        .chain([294])
+        .chain(314..=317)
+    {
+        let input = Stack {
+            meta: u64::from(id != 417),
+            ..Stack::one(id)
+        };
+        let product = Stack::one(if matches!(id,283..=286|294|314..=317) {
+            371
+        } else {
+            452
+        });
+        assert_eq!(
+            Furnace::result_at(Block::BlastFurnace, input),
+            Some(product),
+            "{id}"
+        );
+        assert_eq!(value(product, 1), 2);
+        assert_eq!(Furnace::result_at(Block::Smoker, input), None);
+    }
+    for input in [
+        Stack::one(278),
+        Stack::one(650),
+        Stack {
+            meta: 2,
+            ..Stack::one(14)
+        },
+        Stack {
+            meta: 1,
+            ..Stack::one(365)
+        },
+    ] {
+        for block in [Block::BlastFurnace, Block::Smoker] {
+            assert_eq!(Furnace::result_at(block, input), None);
+        }
+    }
+}
+
+#[test]
+fn specialized_pause_reload_credit_and_replacement() {
+    for (block, input, output, count, points) in [
+        (Block::BlastFurnaceWest, 4103, 647, 1, 2),
+        (Block::SmokerEast, 365, 366, 3, 1),
+    ] {
+        let (mut l, mut w, mut a, mut b) = start_at(block, stack(input, count), Stack::one(263));
+        advance(&mut l, &mut w, 99);
+        assert!(l.furnace_xp.is_empty());
+        let hot = block.furnace_state(true);
+        assert_eq!(at(&mut w, SITE), hot);
+        w.unload(rustcraft_voxel::ChunkPos::at(SITE[0], SITE[2]));
+        l = reload(&l);
+        advance(&mut l, &mut w, 3);
+        assert_eq!(
+            (l.forge(SITE).cook_ticks, l.forge(SITE).burn_left),
+            (99, 702)
+        );
+        assert_eq!(at(&mut w, SITE), hot);
+        advance(&mut l, &mut w, usize::from(count) * 100 - 99);
+        assert_eq!(l.forge(SITE).output, Some(stack(output, count)));
+        assert_eq!(l.furnace_xp[&SITE], value(Stack::one(output), count));
+        click(
+            &mut l,
+            &mut w,
+            &mut a,
+            Command::QuickMove(Slot::SmeltResult),
+        );
+        assert_eq!(xp(&a), points);
+        assert_eq!(
+            l.furnace_xp.get(&SITE).copied().unwrap_or(0),
+            u16::from(count == 3)
+        );
+        advance(&mut l, &mut w, 801 - usize::from(count) * 100);
+        assert_eq!(at(&mut w, SITE), block);
+        assert!(l.change(&mut w, SITE, Block::Furnace));
+        assert!(l.furnace_at(SITE).is_none());
+        assert!(l.furnace_xp.is_empty());
+        assert!(!l.validate_station(&mut w, &mut b, AIM.feet));
+    }
+}
+
+#[test]
+fn specialized_output_pressure_and_interruption() {
+    for (block, input, next, output) in [
+        (Block::BlastFurnace, 218, 604, 605),
+        (Block::Smoker, 349, 516, 350),
+    ] {
+        let mut f = Furnace {
+            input: Some(Stack::one(input)),
+            fuel: Some(Stack::one(263)),
+            ..Default::default()
+        };
+        for held in [stack(output, 64), Stack::one(1)] {
+            f.output = Some(held);
+            f.tick_at(block);
+            assert_eq!((f.output, f.burn_left, f.cook_ticks), (Some(held), 0, 0));
+        }
+        f.output = None;
+        for _ in 0..99 {
+            f.tick_at(block);
+        }
+        f.burn_left = 1;
+        f.tick_at(block);
+        assert_eq!(f.cook_ticks, 97);
+        let old = f.input.replace(Stack::one(next));
+        f.input_changed(old);
+        assert_eq!((f.cook_ticks, f.output), (0, None));
+    }
+}
+
+#[test]
+fn specialized_items_are_craftable_directional_and_drop_only_cold_with_a_pick() {
+    use crate::{CraftGrid, ItemSet, creative, placement};
+    for (block, id, key, recipe) in [
+        (
+            Block::BlastFurnace,
+            4294,
+            "blast_furnace",
+            [265, 265, 265, 265, 61, 265, 129, 129, 129],
+        ),
+        (
+            Block::Smoker,
+            4295,
+            "smoker",
+            [0, 17, 0, 151, 61, 152, 0, 153, 0],
+        ),
+    ] {
+        let item = Stack::one(id);
+        let mut grid = CraftGrid::default();
+        for (slot, ingredient) in recipe.into_iter().enumerate() {
+            if ingredient != 0 {
+                let meta = if (151..=153).contains(&ingredient) {
+                    11
+                } else {
+                    0
+                };
+                grid.slots[slot] = Some(Stack {
+                    meta,
+                    ..Stack::one(ingredient)
+                });
+            }
+        }
+        assert_eq!(grid.result(true), Some(item));
+        assert_eq!(grid.result(false), None);
+        grid.slots[1] = Some(Stack::one(5));
+        assert_eq!(grid.result(true), None);
+        assert!(creative::search(key).any(|(_, s, _)| s == stack(id, 64)));
+        assert!(ItemSet::Current.allows(item));
+        assert!(!ItemSet::Chest.allows(item));
+        assert!(!Stack { meta: 1, ..item }.valid());
+        assert_eq!(placement::block(item), Some(block));
+        for front in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]] {
+            let cold = block.facing(front.map(|n| -n as f32));
+            let hot = cold.furnace_state(true);
+            assert_eq!(cold.furnace_front(), Some(front));
+            assert_eq!(hot.furnace_front(), Some(front));
+            assert_eq!((cold.emission(), hot.emission()), (0, 13));
+            assert_eq!(hot.furnace_state(false), cold);
+            assert_eq!(placement::pick(hot), Some(item));
+            let hand = crate::mining::harvest_state(hot, 0, false, true).unwrap();
+            let pick = crate::mining::harvest_state(hot, 270, false, true).unwrap();
+            assert_eq!((hand.ticks, hand.drop), (350, None));
+            assert_eq!((pick.ticks, pick.drop), (53, Some(item)));
+        }
+    }
+}
+
+#[test]
+fn specialized_quick_move_routes_inputs_and_break_spills_each_slot_once() {
+    for (block, wrong, input, output, batch) in [
+        (Block::BlastFurnaceSouth, 365, 645, 266, 1),
+        (Block::SmokerSouth, 645, 365, 366, 3),
+    ] {
+        let (mut l, mut w, mut a, mut b) = start_at(block, Stack::one(wrong), stack(263, 2));
+        click(&mut l, &mut w, &mut a, Command::QuickMove(Slot::SmeltInput));
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(wrong)));
+        click(&mut l, &mut w, &mut a, Command::QuickMove(Slot::Belt(0)));
+        assert!(l.forge(SITE).input.is_none());
+        assert_eq!(a.pack.items.bag[0], Some(Stack::one(wrong)));
+        a.pack.items.belt[0] = Some(stack(input, batch + 1));
+        click(&mut l, &mut w, &mut a, Command::QuickMove(Slot::Belt(0)));
+        assert_eq!(l.forge(SITE).input, Some(stack(input, batch + 1)));
+        advance(&mut l, &mut w, 100 * usize::from(batch) + 1);
+        assert!(l.change(&mut w, SITE, Block::Air));
+        l.reconcile_cell(&mut w, SITE);
+        for expected in [Stack::one(input), Stack::one(263), stack(output, batch)] {
+            assert_eq!(
+                l.entities
+                    .iter()
+                    .filter(|e| matches!(e.body, Body::Drop(s) if s==expected))
+                    .count(),
+                1
+            );
+        }
+        assert_eq!(l.encounter.view(AIM.feet).rewards.len(), 1);
+        click(
+            &mut l,
+            &mut w,
+            &mut b,
+            Command::QuickMove(Slot::SmeltResult),
+        );
+        assert!(matches!(b.station, Station::Closed));
+        assert_eq!(xp(&b), 0);
+    }
 }

@@ -34,6 +34,7 @@ enum Match {
     CampfireWood,
     CampfireFuel,
     SoulFuel,
+    Logs,
 }
 
 impl Ingredient {
@@ -62,6 +63,9 @@ impl Ingredient {
     }
 
     pub fn accepts(self, stack: Stack) -> bool {
+        if self.kind == Match::Logs {
+            return stack.count > 0 && matches!(stack.id, 17 | 151..=153) && stack.meta < 12;
+        }
         if self.kind == Match::CampfireWood {
             return matches!(stack.id, 17 | 151..=153) && stack.meta < 12 && stack.count > 0;
         }
@@ -100,6 +104,7 @@ impl Ingredient {
                 Match::CampfireWood
                 | Match::SoulFuel
                 | Match::Sandstone { .. }
+                | Match::Logs
                 | Match::Sand
                 | Match::Cobble
                 | Match::Purpur => {
@@ -144,6 +149,7 @@ impl Ingredient {
             Match::CampfireWood => "Any log, stem, wood or hyphae, including stripped".into(),
             Match::SoulFuel => "Soul Sand or Soul Soil".into(),
             Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
+            Match::Logs => "Any log, stem, wood or hyphae (including stripped)".into(),
             Match::Purpur => "Purpur Block or Purpur Pillar".into(),
             Match::Quartz => "Block of Quartz, Chiseled Quartz Block or Quartz Pillar".into(),
             Match::RedSandstone { cut: false } => "Red Sandstone or Chiseled Red Sandstone".into(),
@@ -182,6 +188,7 @@ impl Recipe {
             (164, 9, 163) => input.kind = Match::RedSandstone { cut: false },
             (165, 8, 163) => input.kind = Match::RedSandstone { cut: true },
             (4150 | 4151, 0, 4148) => input.kind = Match::Purpur,
+            (4295, 0, 17) => input.kind = Match::Logs,
             (46, 0, 12) => input.kind = Match::Sand,
             (61 | 272..=275 | 291 | 379, 0, 4) => input.kind = Match::Cobble,
             (44, 2, 5) | (53, 0, 5) => input.kind = Match::MixedPlanks,

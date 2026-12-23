@@ -270,3 +270,40 @@ fn small_overlaps_at_the_rim_and_floor_still_collect_a_drop() {
         assert_eq!(trial.entities.len(), usize::from(!inside));
     }
 }
+
+#[test]
+fn specialized_furnace_ports_feed_and_drain_without_claiming_experience() {
+    for (block, input, output, credit) in [
+        (Block::BlastFurnace, 604, 605, 14),
+        (Block::Smoker, 516, 517, 7),
+    ] {
+        let (mut l, mut w) = scene();
+        let top = offset(UP, [0, 1, 0]);
+        let side = offset(UP, [1, 0, 0]);
+        put(&mut l, &mut w, UP, block);
+        put(&mut l, &mut w, top, Block::Hopper);
+        put(&mut l, &mut w, side, Block::HopperWest);
+        slots(&mut l, top)[0] = stack(input, 1);
+        slots(&mut l, side)[0] = stack(1, 1);
+        slots(&mut l, side)[1] = stack(327, 1);
+        step(&mut l, &mut w, 1);
+        assert_eq!(l.forge(UP).input, stack(input, 1));
+        assert_eq!(l.forge(UP).fuel, stack(327, 1));
+        reload(&mut l, &mut w);
+        assert_eq!(at(&mut w, UP), block);
+        assert_eq!(at(&mut w, side), Block::HopperWest);
+        for _ in 0..110 {
+            l.tick(&mut w, &[center(P)]);
+            l.take_changes();
+        }
+        assert_eq!(
+            &l.hopper(P).unwrap()[..2],
+            &[stack(325, 1), stack(output, 1)]
+        );
+        assert_eq!(l.forge(UP).burn_left, 9891);
+        assert_eq!(l.furnace_xp[&UP], credit);
+        assert_eq!(slots(&mut l, side)[0], stack(1, 1));
+        put(&mut l, &mut w, UP, Block::Air);
+        assert!(!l.furnace_xp.contains_key(&UP));
+    }
+}
