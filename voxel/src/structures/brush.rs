@@ -106,7 +106,9 @@ impl Brush<'_> {
                     return;
                 }
                 if let Some((x, y, z)) = self.cell(x, y, z) {
-                    if block.is_chest() && block.launch_id() != Block::EnderChest.launch_id() {
+                    if (block.is_chest() || block.is_barrel())
+                        && block.launch_id() != Block::EnderChest.launch_id()
+                    {
                         self.col.place_chest_state(
                             x,
                             y,

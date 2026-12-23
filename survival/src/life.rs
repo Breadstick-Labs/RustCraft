@@ -628,7 +628,7 @@ impl Life {
         } else {
             (old, b)
         };
-        if old == Block::Chest {
+        if (old.is_chest() && old.launch_id() != Block::EnderChest.launch_id()) || old.is_barrel() {
             // Roll unopened structure loot while the generator still owns this cell.
             self.prepare_storage(w, p);
         }

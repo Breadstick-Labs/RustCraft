@@ -311,7 +311,10 @@ impl Column {
         state: Block,
         source: ChestSource,
     ) {
-        debug_assert!(state.is_chest() && state.launch_id() != Block::EnderChest.launch_id());
+        debug_assert!(
+            (state.is_chest() || state.is_barrel())
+                && state.launch_id() != Block::EnderChest.launch_id()
+        );
         if !self.contains_y(y) {
             return;
         }
@@ -397,7 +400,7 @@ impl Column {
                 Arc::make_mut(cages).retain(|&at| at != key);
             }
         }
-        if old.is_chest()
+        if (old.is_chest() || old.is_barrel())
             && let Some(slots) = &mut self.chests
         {
             let key = ((y * WIDTH + z) * WIDTH + x) as u32;
@@ -489,6 +492,29 @@ impl Column {
                 _ => {}
             }
         }
+    }
+}
+
+#[test]
+fn generated_barrel_source_survives_compaction_but_not_a_replacement() {
+    let mut col = Column::empty_for(crate::Generator::Tall);
+    for (turn, y) in [-64, -1, 0, 127, 128, 319].into_iter().enumerate() {
+        col.place_chest_state(
+            15,
+            y,
+            0,
+            Block::Barrel.barrel_pose(turn as u8, false),
+            ChestSource::Mine,
+        );
+    }
+    col.compact();
+    let saved = col.clone();
+    for y in [-64, -1, 0, 127, 128, 319] {
+        assert_eq!(col.chest_source(15, y, 0), Some(ChestSource::Mine));
+        col.set_signed(15, y, 0, Block::Air);
+        col.set_signed(15, y, 0, Block::Barrel);
+        assert_eq!(col.chest_source(15, y, 0), None);
+        assert_eq!(saved.chest_source(15, y, 0), Some(ChestSource::Mine));
     }
 }
 

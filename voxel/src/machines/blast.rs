@@ -151,7 +151,7 @@ fn resistance(block: Block) -> f32 {
         47 | 4234..=4239 => 1.5,
         49 | 116 | 4223 | 4226 => 1200.0,
         52 | 71 => 5.0,
-        54 | 58 | 125 | 239 => 2.5,
+        54 | 58 | 125 | 239 | 4250 => 2.5,
         240 => 600.,
         241 => 6.,
         63 | 68 | 86 | 91 | 103 | 203 | 212 | 213 => 1.0,
@@ -494,7 +494,7 @@ impl Machines {
         let mut site_chests = BTreeMap::new();
         let mut wild_nests = BTreeSet::new();
         for (&cell, &block) in &broken {
-            if block == Block::Chest
+            if (block.is_chest() || block.is_barrel())
                 && let Some(source) = w.chest_source(cell)
             {
                 site_chests.insert(cell, source);

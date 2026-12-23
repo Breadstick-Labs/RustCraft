@@ -51,6 +51,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 8
             + 48
             + 25
+            + 12
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -139,6 +140,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                     4240..=4245 => b.infested_host(),
                     4246 | 4247 => Some(Block::Slab.with_waterlogged(b.is_waterlogged())),
                     4248 => Some(Block::YellowTerracotta),
+                    4250 => Some(Block::Planks),
                     4249 => Some(Block::chain(1, b.is_waterlogged())),
                     4234 | 4236 => Some(Block::PurpleTerracotta),
                     4235 | 4237..=4239 => {
@@ -290,4 +292,91 @@ async fn active_supports_keep_their_fixtures_across_a_chunk_boundary_and_restart
         host.shutdown().await?;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients() -> Result<()> {
+    use rustcraft_survival::life::OpenChest;
+    const SITE: [i32; 3] = [0, 116, -2];
+    let dir = tempfile::tempdir()?;
+    let mut world = World::with_generator(51, Generator::EmeraldHighlands);
+    for z in -2..=0 {
+        world.set(0, 115, z, Block::Stone);
+        for y in 116..=119 {
+            world.set(0, y, z, Block::Air);
+        }
+    }
+    world.set(0, 116, -2, Block::BarrelUp);
+    world.set(0, 117, -2, Block::Stone);
+    let host = start(dir.path(), Some(world), Mode::Creative).await?;
+    let (mut guest, _) = join(&host, BLOCK_PROTOCOL).await?;
+    let (mut native, _) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Keeper",
+        dir.path(),
+    )
+    .await?;
+    let (mut old, _) = Client::connect_version(
+        Target::direct(host.address, String::new()),
+        &dir.path().join("old"),
+        crate::HEIGHT_PROTOCOL,
+    )
+    .await?;
+    host.with_realm(|r| {
+        for (id, peer) in &mut r.online {
+            peer.relocate([0.5, 116., 0.5]);
+            if peer.name == "Keeper" {
+                r.explorers.get_mut(id).unwrap().pack.items.belt[1] = Some(Stack::one(265));
+            }
+        }
+    })
+    .await;
+    let press = |c| Input {
+        pitch: -0.55,
+        ..command(c)
+    };
+    let previous = old.exchange(press(Command::Use)).await?;
+    assert_eq!(patch(&previous, SITE), Some(Block::Planks.state_id()));
+    assert!(previous.chest.is_none());
+    let first = native.exchange(press(Command::Use)).await?;
+    assert_eq!(first.chest.unwrap(), vec![None; 27]);
+    let placed = native
+        .exchange(press(Command::QuickMove(Slot::Belt(1))))
+        .await?;
+    assert_eq!(placed.chest.unwrap()[0], Some(Stack::one(265)));
+    let see = |c| Request {
+        input: press(c),
+        chat: None,
+    };
+    let second = browser::exchange_version(&mut guest, see(Command::Use), BLOCK_PROTOCOL).await?;
+    assert_eq!(second.chest.unwrap()[0], Some(Stack::one(265)));
+    assert_eq!(second.open_chests, [OpenChest::Block(SITE)]);
+    let one = native.exchange(press(Command::Close)).await?;
+    assert_eq!(one.open_chests, [OpenChest::Block(SITE)]);
+    assert!(one.chest.is_none());
+    native
+        .exchange(Input {
+            pitch: -0.55,
+            edit: Some(Edit::Mine(SITE)),
+            ..Default::default()
+        })
+        .await?;
+    let after = browser::exchange_version(
+        &mut guest,
+        see(Command::QuickMove(Slot::Chest(0))),
+        BLOCK_PROTOCOL,
+    )
+    .await?;
+    assert_eq!(after.explorer.station, Station::Closed);
+    assert!(after.chest.is_none() && after.open_chests.is_empty());
+    assert_eq!(
+        after
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Drop(s) if s.id == 265))
+            .count(),
+        1
+    );
+    drop((native, guest, old));
+    host.shutdown().await
 }

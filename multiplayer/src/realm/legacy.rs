@@ -90,7 +90,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4096 | 4100 => return Some(Block::Obsidian),
             4097 => return Some(Block::Sandstone),
             4098 => return Some(Block::MossyCobblestone),
-            4099 => return Some(Block::Planks),
+            4099 | 4250 => return Some(Block::Planks),
             4101 => return Some(Block::GoldOre),
             4102 => return Some(Block::IronOre),
             4103 => return Some(Block::Obsidian),

@@ -220,3 +220,19 @@ fn bad_counts_coordinates_duplicates_and_cooldown_reject_the_whole_load() {
             .is_empty()
     );
 }
+
+#[test]
+fn hopper_drains_the_last_barrel_slot_into_another_barrel() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::BarrelWest);
+    put(&mut l, &mut w, DOWN, Block::BarrelDown);
+    l.prepare_storage(&mut w, UP);
+    *l.storage_slot(UP, 26).unwrap() = stack(4, 2);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4, 1));
+    assert_eq!(l.chest(UP).unwrap()[26], stack(4, 1));
+    step(&mut l, &mut w, 16);
+    assert_eq!(l.hopper(P).unwrap(), &[None; 5]);
+    assert_eq!(l.chest(UP).unwrap(), &[None; 27]);
+    assert_eq!(l.chest(DOWN).unwrap()[0], stack(4, 2));
+}

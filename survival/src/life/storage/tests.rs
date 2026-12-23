@@ -814,3 +814,97 @@ fn blast_leaves_one_chest_free_to_rejoin_without_losing_items() {
     assert!(l.open_storage(&mut w, Q));
     assert_eq!(l.chest_view(Q).unwrap()[27], Some(DIAMONDS));
 }
+
+#[test]
+fn barrel_poses_have_one_portable_item_and_a_full_collision_box() {
+    let barrel = Stack::one(4250);
+    assert_eq!(crate::placement::block(barrel), Some(Block::Barrel));
+    assert_eq!(barrel.fuel_ticks(), 300);
+    assert!(!crate::ItemSet::Chest.allows(barrel));
+    let (slot, full, _) = crate::creative::search("barrel")
+        .find(|(_, s, _)| s.id == 4250)
+        .unwrap();
+    assert_eq!(
+        full,
+        Stack {
+            count: 64,
+            ..barrel
+        }
+    );
+    assert!(crate::ItemSet::Chest.palette(slot as usize).is_none());
+    assert!(!Stack { meta: 1, ..barrel }.valid());
+    let mut grid = crate::CraftGrid::default();
+    for (i, id) in [5, 138, 5, 5, 0, 5, 5, 138, 5].into_iter().enumerate() {
+        grid.slots[i] = (id != 0).then_some(Stack {
+            meta: i as u64,
+            ..Stack::one(id)
+        });
+    }
+    assert_eq!(grid.result(true), Some(barrel));
+    assert_eq!(grid.result(false), None);
+    grid.slots[1] = Some(Stack::one(44));
+    assert_eq!(grid.result(true), None);
+
+    for (turn, front) in [
+        [0, 0, -1],
+        [1, 0, 0],
+        [0, 0, 1],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let placed = Block::Barrel.facing(front.map(|n| -n as f32));
+        assert_eq!(placed.barrel_turn(), turn as u8);
+        assert!(!placed.barrel_open());
+        for open in [false, true] {
+            let pose = placed.barrel_pose(turn as u8, open);
+            assert_eq!(pose.barrel_front(), front);
+            assert_eq!(pose.barrel_open(), open);
+            assert_eq!(crate::placement::pick(pose), Some(barrel));
+            assert!(rustcraft_voxel::shape::at(pose, [Block::Air; 4], true).full());
+            assert_eq!(rustcraft_voxel::lighting::opacity(pose), 15);
+            use rustcraft_voxel::machines::Instrument;
+            assert_eq!(Instrument::above(pose), Instrument::Bass);
+            let hand = crate::mining::harvest_state(pose, 0, false, true).unwrap();
+            let axe = crate::mining::harvest_state(pose, 279, false, true).unwrap();
+            assert_eq!((hand.ticks, axe.ticks), (75, 10));
+            assert_eq!((hand.drop, axe.drop), (Some(barrel), Some(barrel)));
+        }
+    }
+}
+
+#[test]
+fn covered_barrels_stay_separate_after_reload_and_spill_once_during_use() {
+    let (mut l, mut w, mut a) = (Life::default(), World::new(88), Explorer::default());
+    for [x, y, z] in [P, Q] {
+        place(&mut l, &mut w, [x, y, z], Block::BarrelUp);
+        w.set(x, y + 1, z, Block::Stone);
+        assert!(l.open_storage(&mut w, [x, y, z]));
+        assert!(l.storage_slot([x, y, z], 27).is_none());
+    }
+    *l.storage_slot(P, 26).unwrap() = Some(DIAMONDS);
+    reload(&mut l, &mut w);
+    l.check_storage(&w);
+    assert_eq!(at(&mut w, P), Block::BarrelUp);
+    assert_eq!(l.chest_view(Q).unwrap(), vec![None; 27]);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(l.viewer_storage(&a).unwrap()[26], Some(DIAMONDS));
+    assert_eq!(l.open_chest(&a), Some(OpenChest::Block(P)));
+    let mut miner = Explorer::default();
+    miner.pack.items.belt[0] = Some(Stack::one(279));
+    for _ in 0..10 {
+        l.act(&mut w, &mut miner, aim(P), true, None);
+    }
+    assert_eq!(at(&mut w, P), Block::Air);
+    l.reconcile_cell(&mut w, P);
+    assert_eq!(drops(&l, 4250), [Stack::one(4250)]);
+    assert_eq!(drops(&l, 264), [DIAMONDS]);
+    assert!(l.change(&mut w, P, Block::BarrelDown));
+    assert!(l.open_storage(&mut w, P));
+    assert!(!l.validate_station(&mut w, &mut a, aim(P).feet));
+    assert_eq!(l.open_chest(&a), None);
+    assert_eq!(l.chest_view(P).unwrap(), vec![None; 27]);
+}

@@ -2473,6 +2473,11 @@ with_boards! {{
         WetHangingSulfurSpikeMiddle, WetHangingSulfurSpikeBase
     ],
     WetPotentSulfur = PotentSulfur => [DormantPotentSulfur, EruptingPotentSulfur, ContinuousPotentSulfur];
+    Barrel = 4250 => [];
+    BarrelEast = Barrel => [
+        BarrelSouth, BarrelWest, BarrelUp, BarrelDown,
+        OpenBarrel, OpenBarrelEast, OpenBarrelSouth, OpenBarrelWest, OpenBarrelUp, OpenBarrelDown
+    ];
 }
 
 mod activator;
@@ -2634,6 +2639,14 @@ impl Block {
         } else {
             0
         };
+        if self.is_barrel() {
+            let front = if y.abs() > x.abs().max(z.abs()) {
+                if y < 0. { 4 } else { 5 }
+            } else {
+                (turn as u8 + 2) % 4
+            };
+            return self.barrel_pose(front, false);
+        }
         if self.is_chest() {
             return self.chest_pose((turn as u8 + 2) % 4, 0);
         }

@@ -130,6 +130,7 @@ fn independent_post(top: Block) -> Option<Profession> {
         117 => Some(Profession::Cleric),
         118 => Some(Profession::Leatherworker),
         149 => Some(Profession::Mason),
+        4250 => Some(Profession::Fisherman),
         _ => None,
     }
 }
@@ -511,6 +512,14 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn barrel_is_a_fisherman_post_on_any_foundation() {
+        for base in [Block::Air, Block::Stone, Block::Planks] {
+            assert_eq!(job_at(Block::BarrelDown, base), Some(Profession::Fisherman));
+        }
+        assert_eq!(job_at(Block::Chest, Block::Stone), None);
+    }
 
     #[test]
     fn villager_promotions_trigger_once_even_when_sales_cross_a_threshold() {

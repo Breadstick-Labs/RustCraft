@@ -86,7 +86,7 @@ impl Ingredient {
             && stack.count > 0
             && match self.kind {
                 Match::Exact => stack.meta == self.stack.meta,
-                Match::Any if self.stack.id == 5 => {
+                Match::Any if matches!(self.stack.id, 5 | 138) => {
                     rustcraft_voxel::wood::get(stack.meta).is_some()
                 }
                 Match::Any => true,
@@ -152,6 +152,7 @@ impl Ingredient {
             }
             Match::Sand => "Sand or Red Sand".into(),
             Match::Cobble => "Cobblestone, Cobbled Deepslate or Blackstone".into(),
+            Match::Any if self.stack.id == 138 => "Any Wooden Slab".into(),
             Match::MixedPlanks => "Planks of at least two kinds".into(),
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)

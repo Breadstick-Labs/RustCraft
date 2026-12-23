@@ -181,6 +181,7 @@ impl Machines {
             && !b.is_hall_fixture()
             && !b.is_chest()
             && !b.is_campfire()
+            && !b.is_barrel()
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61

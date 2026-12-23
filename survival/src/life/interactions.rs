@@ -178,7 +178,8 @@ impl Life {
                 return true;
             }
             match at(world, target).launch_id() {
-                54 | 239..=241 => {
+                4250 if !actor.item_set.allows(Stack::one(4250)) => return true,
+                54 | 239..=241 | 4250 => {
                     if player.is_some_and(|p| p.sneaking) && held.is_some() {
                         return false;
                     }

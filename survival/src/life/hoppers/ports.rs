@@ -32,7 +32,7 @@ impl Life {
         };
         match b.launch_id() {
             23 => Port::Dispenser(p),
-            54 | 239 | 241 => self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest),
+            54 | 239 | 241 | 4250 => self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest),
             61 | 62 => Port::Furnace(p),
             84 => Port::Jukebox(p),
             117 => Port::Stand(p),

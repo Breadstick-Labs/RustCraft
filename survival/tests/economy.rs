@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1097);
+    assert_eq!(RECIPES.len(), 1098);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -338,6 +338,6 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
         }
     }
     assert_eq!(hives, 1);
-    // The original layouts minus Tideglass and Mill Counter, plus boats and the tripwire hook.
-    assert_eq!(uses, 152 - 2 + 10 + 1);
+    // The original layouts minus Tideglass and Mill Counter, plus boats, hook and barrel.
+    assert_eq!(uses, 152 - 2 + 10 + 1 + 1);
 }

@@ -182,7 +182,7 @@ impl Life {
     pub(super) fn hopper_chest(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
         let block = w.loaded_block(p)?;
         if block != Block::Chest {
-            if !block.is_chest() || block.launch_id() == 240 {
+            if !(block.is_chest() || block.is_barrel()) || block.launch_id() == 240 {
                 return None;
             }
             let cells = explicit_pair(p, block, |q| w.loaded_block(q))?;
@@ -227,6 +227,10 @@ impl Life {
         p: Cell,
     ) -> Option<[Option<Cell>; 2]> {
         let block = at(w, p);
+        // Barrels always expose a single inventory, even under a solid ceiling.
+        if block.is_barrel() {
+            return Some([Some(p), None]);
+        }
         if block.is_chest() && block != Block::Chest {
             let cells = explicit_pair(p, block, |q| Some(at(w, q)))?;
             return (!cells
@@ -385,6 +389,7 @@ impl Life {
             }
             Station::Chest(p) => {
                 near(p)
+                    && (!at(w, p).is_barrel() || actor.item_set.allows(Stack::one(4250)))
                     && at(w, p).launch_id() != 240
                     && self.accessible_halves(w, p).is_some_and(|cells| {
                         self.chest(p).is_some()

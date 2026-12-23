@@ -61,3 +61,36 @@ impl Block {
         Some((p, self.chest_pose(self.chest_turn(), 3 - self.chest_side())))
     }
 }
+
+impl Block {
+    pub const fn is_barrel(self) -> bool {
+        self.launch_id() == 4250
+    }
+
+    /// Clockwise from north, followed by up and down. A viewer changes
+    /// only the end texture, never the portable item or the storage cell.
+    pub fn barrel_pose(self, turn: u8, open: bool) -> Self {
+        assert!(self.is_barrel() && turn < 6);
+        Self::ALL[Self::Barrel as usize + usize::from(turn) + 6 * usize::from(open)]
+    }
+
+    pub const fn barrel_turn(self) -> u8 {
+        assert!(self.is_barrel());
+        ((self.state_id() - Self::Barrel.state_id()) % 6) as u8
+    }
+
+    pub const fn barrel_front(self) -> [i32; 3] {
+        [
+            [0, 0, -1],
+            [1, 0, 0],
+            [0, 0, 1],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+        ][self.barrel_turn() as usize]
+    }
+
+    pub const fn barrel_open(self) -> bool {
+        self.is_barrel() && self.state_id() >= Self::OpenBarrel.state_id()
+    }
+}
