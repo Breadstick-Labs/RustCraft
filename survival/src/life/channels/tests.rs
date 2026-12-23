@@ -415,15 +415,29 @@ fn heart_preserves_old_treasure_and_never_refills() {
     l.prepare_chest(8, Generator::Cages, SITE, source);
     let old = *l.chest(SITE).unwrap();
     assert!(!old.contains(&Some(Stack::one(690))));
-    l.prepare_chest(8, Generator::Tall, SITE, source);
+    for version in 1..=45 {
+        if version == 41 {
+            continue;
+        }
+        let g = Generator::from_version(version).unwrap();
+        let mut other = Life::default();
+        other.prepare_chest(8, g, SITE, source);
+        assert_eq!(*other.chest(SITE).unwrap(), old, "version {version}");
+    }
+    l.prepare_chest(8, Generator::CopperVeins, SITE, source);
     assert_eq!(*l.chest(SITE).unwrap(), old);
     for kind in [Kind::Shipwreck, Kind::WarmOceanRuins, Kind::ColdOceanRuins] {
         let mut other = Life::default();
-        other.prepare_chest(8, Generator::Tall, SITE, Some(ChestSource::Landmark(kind)));
+        other.prepare_chest(
+            8,
+            Generator::CopperVeins,
+            SITE,
+            Some(ChestSource::Landmark(kind)),
+        );
         assert_eq!(*other.chest(SITE).unwrap(), old);
     }
     {
-        let g = Generator::Tall;
+        let g = Generator::CopperVeins;
         let mut l = Life::default();
         l.prepare_chest(8, g, SITE, source);
         let slots = l.environment.chests.get_mut(&SITE).unwrap();
@@ -445,11 +459,13 @@ fn temporary_star_requires_current_player_blaze_kill_in_nether() {
         .find(|&s| crate::environment::mix(s ^ 1u64.rotate_left(21) ^ 689).is_multiple_of(16))
         .unwrap();
     for (g, items, health, expected) in [
-        (Generator::TallNether, ItemSet::Current, 1, 1),
-        (Generator::TallNether, ItemSet::Current, 20, 0),
-        (Generator::TallNether, ItemSet::Chest, 1, 0),
+        (Generator::NetherOres, ItemSet::Current, 1, 1),
+        (Generator::NetherOresWilderness, ItemSet::Current, 1, 1),
+        (Generator::TallNether, ItemSet::Current, 1, 0),
+        (Generator::NetherOres, ItemSet::Current, 20, 0),
+        (Generator::NetherOres, ItemSet::Chest, 1, 0),
         (Generator::CagesNether, ItemSet::Current, 1, 0),
-        (Generator::Tall, ItemSet::Current, 1, 0),
+        (Generator::CopperVeins, ItemSet::Current, 1, 0),
     ] {
         let mut w = World::with_generator(seed, g);
         let mut l = Life::default();
@@ -466,7 +482,7 @@ fn temporary_star_requires_current_player_blaze_kill_in_nether() {
 #[test]
 fn peer_overlay_updates_channel_index_without_loading_terrain() {
     use rustcraft_voxel::ChunkPos;
-    let mut w = World::with_generator(49, Generator::Tall);
+    let mut w = World::with_generator(49, Generator::CopperVeins);
     let chunk = ChunkPos::at(8, 8);
     let h = (112 - w.min_y()) as u32;
     let i = h * 256 + 8 * 16 + 8;
@@ -523,7 +539,7 @@ fn buried_treasure_first_open_hopper_blast_and_replacement() {
     let original = *old.chest(p).unwrap();
     assert!(!original.contains(&Some(Stack::one(690))));
     for hopper in [false, true] {
-        let (mut w, p) = cache(Generator::Tall);
+        let (mut w, p) = cache(Generator::CopperVeins);
         let mut l = Life::default();
         assert!(l.chest(p).is_none());
         if hopper {
@@ -548,7 +564,7 @@ fn buried_treasure_first_open_hopper_blast_and_replacement() {
         assert!(l.open_storage(&mut w, p));
         assert_eq!(*l.chest(p).unwrap(), [None; 27]);
     }
-    let (mut w, p) = cache(Generator::Tall);
+    let (mut w, p) = cache(Generator::CopperVeins);
     let mut l = Life::default();
     let blast = l.machines.detonate(&mut w, p, 5, l.time);
     assert_eq!(blast.site_chests.get(&p), Some(&source));

@@ -722,7 +722,7 @@ impl Life {
         {
             // Capture generated loot before joining or replacing the block.
             // A newly placed half stays uninitialized until its first access.
-            self.prepare_chest(w.seed(), p, Some(source));
+            self.prepare_chest(w.seed(), w.generator(), p, Some(source));
         }
         let broken = !self.gates.is_empty() && matches!(old, Block::Obsidian | Block::NetherPortal);
         let wild = old == Block::BeeNestSouth && w.edited_block(p).is_none();
@@ -1787,8 +1787,11 @@ impl Life {
             }
             let e = self.entities.swap_remove(i);
             // Temporary survival source until the Wither is available.
-            if w.generator() == rustcraft_voxel::Generator::TallNether
-                && actor.item_set == crate::ItemSet::Current
+            if matches!(
+                w.generator(),
+                rustcraft_voxel::Generator::NetherOres
+                    | rustcraft_voxel::Generator::NetherOresWilderness
+            ) && actor.item_set == crate::ItemSet::Current
                 && matches!(e.body, Body::Creature(Creature::Blaze))
                 && crate::environment::mix(w.seed() ^ e.id.rotate_left(21) ^ 689).is_multiple_of(16)
             {

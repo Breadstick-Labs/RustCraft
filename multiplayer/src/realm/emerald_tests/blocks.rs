@@ -206,6 +206,8 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
                             Block::Ladder
                         }
                     );
+                } else if b.launch_id() == 4380 {
+                    assert_eq!(shown, Block::Glass, "{b:?}");
                 } else if b.launch_id() == 4381 {
                     let proxy = if b.is_waterlogged() {
                         Block::Water

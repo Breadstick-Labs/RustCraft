@@ -191,7 +191,7 @@ impl Life {
         self.environment.chests.entry(p).or_insert_with(|| {
             use rustcraft_voxel::{Generator, structures::Kind};
             let mut slots = source.map_or([None; 27], |kind| initial_contents(seed, p, kind));
-            if generator == Generator::Tall
+            if generator == Generator::CopperVeins
                 && source == Some(ChestSource::Landmark(Kind::BuriedTreasure))
                 && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
             {
