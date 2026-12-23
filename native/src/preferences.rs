@@ -47,7 +47,9 @@ pub struct Preferences {
     #[serde(skip)]
     #[cfg(not(target_arch = "wasm32"))]
     pack_notice: String,
-    bindings: [String; 6],
+    pub advanced_tooltips: bool,
+    #[serde(deserialize_with = "read_bindings")]
+    bindings: [String; 9],
     #[serde(skip)]
     waiting: Option<Binding>,
     #[serde(skip)]
@@ -63,16 +65,22 @@ pub enum Binding {
     Right,
     Jump,
     Inventory,
+    Chat,
+    Command,
+    Advanced,
 }
 
 impl Binding {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 9] = [
         Self::Forward,
         Self::Back,
         Self::Left,
         Self::Right,
         Self::Jump,
         Self::Inventory,
+        Self::Chat,
+        Self::Command,
+        Self::Advanced,
     ];
 
     fn label(self) -> &'static str {
@@ -83,6 +91,9 @@ impl Binding {
             Self::Right => "Right",
             Self::Jump => "Jump / swim",
             Self::Inventory => "Inventory",
+            Self::Chat => "Open Chat",
+            Self::Command => "Run Command",
+            Self::Advanced => "Advanced tooltips",
         }
     }
 
@@ -94,8 +105,29 @@ impl Binding {
             Self::Right => Key::D,
             Self::Jump => Key::Space,
             Self::Inventory => Key::E,
+            Self::Chat => Key::T,
+            Self::Command => Key::Slash,
+            Self::Advanced => Key::I,
         }
     }
+}
+
+// Preserve the original six positions. If an old binding already uses a
+// new shortcut, give the new action the key displaced by the old one.
+fn read_bindings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[String; 9], D::Error> {
+    let saved = Vec::<String>::deserialize(d)?;
+    let mut keys = Binding::ALL.map(Binding::default_key);
+    for (i, name) in saved.iter().take(keys.len()).enumerate() {
+        let Some(key) = Key::from_name(name) else {
+            continue;
+        };
+        if let Some(other) = keys.iter().position(|k| *k == key) {
+            keys.swap(i, other);
+        } else {
+            keys[i] = key;
+        }
+    }
+    Ok(keys.map(|key| key.name().to_string()))
 }
 
 impl Default for Preferences {
@@ -130,6 +162,7 @@ impl Default for Preferences {
             packs: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
+            advanced_tooltips: false,
             bindings: Binding::ALL.map(|binding| binding.default_key().name().into()),
             waiting: None,
             section: Section::Display,
@@ -304,17 +337,9 @@ impl Preferences {
                                 },
                             );
                             column.spacing_mut().button_padding.x = 3.;
-                            let button =
-                                egui::Button::new(text)
-                                    .selected(selected)
-                                    .fill(if selected {
-                                        egui::Color32::from_rgb(139, 68, 45)
-                                    } else {
-                                        egui::Color32::from_rgb(48, 49, 69)
-                                    });
-                            let response =
-                                column.add_sized([column.available_width(), 32.], button);
-                            crate::game_app::control_edges(&response, column);
+                            let response = column.add_sized([column.available_width(), 32.],
+                                egui::Button::new(text).selected(selected));
+                            crate::game_app::theme::tab_edges(&response,column,selected);
                             if response.clicked() {
                                 self.controller.cancel();
                                 self.section = section;
@@ -423,6 +448,15 @@ impl Preferences {
                 );
             ui.checkbox(&mut self.clouds, "Clouds");
         });
+        ui.collapsing("Font licenses", |ui| {
+            for license in [
+                include_str!("../assets/fonts/space-grotesk-license.txt"),
+                include_str!("../assets/fonts/ibm-plex-mono-license.txt"),
+                include_str!("../assets/fonts/silkscreen-license.txt"),
+            ] {
+                ui.add(egui::Label::new(license).wrap());
+            }
+        });
     }
 
     fn audio(&mut self, ui: &mut egui::Ui) {
@@ -520,8 +554,9 @@ impl Preferences {
         ui.separator();
 
         ui.spacing_mut().button_padding = egui::vec2(4., 2.);
-        for bindings in Binding::ALL.as_chunks::<2>().0 {
-            ui.columns(2, |cols| {
+        let columns = if ui.available_width() < 464. { 1 } else { 2 };
+        for bindings in Binding::ALL.chunks(columns) {
+            ui.columns(columns, |cols| {
                 for (column, &binding) in cols.iter_mut().zip(bindings) {
                     column.horizontal(|ui| {
                         ui.label(binding.label());
@@ -543,6 +578,7 @@ impl Preferences {
                 }
             });
         }
+        ui.checkbox(&mut self.advanced_tooltips, "Show advanced item details");
         if let Some(binding) = self.waiting
             && let Some(key) = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
@@ -574,7 +610,17 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
     let defaults = Preferences::default();
     assert_eq!(
         Binding::ALL.map(|binding| defaults.key(binding)),
-        [Key::W, Key::S, Key::A, Key::D, Key::Space, Key::E]
+        [
+            Key::W,
+            Key::S,
+            Key::A,
+            Key::D,
+            Key::Space,
+            Key::E,
+            Key::T,
+            Key::Slash,
+            Key::I
+        ]
     );
     let prefs: Preferences =
         serde_json::from_str(r#"{"bindings":["Up","Down","Left","Right","unknown","Tab"]}"#)
@@ -587,9 +633,28 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
             Key::ArrowLeft,
             Key::ArrowRight,
             Key::Space,
-            Key::Tab
+            Key::Tab,
+            Key::T,
+            Key::Slash,
+            Key::I
         ]
     );
+}
+
+#[test]
+fn chat_and_inspection_bindings_preserve_legacy_profiles() {
+    let mut p: Preferences =
+        serde_json::from_str(r#"{"bindings":["T","S","A","D","Space","I"],"music":0.19}"#).unwrap();
+    assert_eq!(p.key(Binding::Forward), Key::T);
+    assert_eq!(p.key(Binding::Chat), Key::W);
+    assert_eq!(p.key(Binding::Advanced), Key::E);
+    assert_eq!(p.key(Binding::Inventory), Key::I);
+    assert!(!p.advanced_tooltips);
+    p.advanced_tooltips = true;
+    let restored: Preferences = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+    assert_eq!(restored.bindings, p.bindings);
+    assert_eq!(restored.music, 0.19);
+    assert!(restored.advanced_tooltips);
 }
 
 #[test]

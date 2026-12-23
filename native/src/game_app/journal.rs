@@ -70,16 +70,16 @@ impl Desktop {
                     let done = j.has(g);
                     let accessible = g.parent().is_none_or(|p| j.has(p));
                     let label = if done {
-                        format!("✓  {}", g.title())
+                        format!("Completed · {}", g.title())
                     } else {
                         g.title().into()
                     };
                     let color = if done {
                         Color32::LIGHT_GREEN
                     } else if accessible {
-                        Color32::WHITE
+                        super::theme::PAPER
                     } else {
-                        Color32::from_rgb(170, 174, 189)
+                        super::HINT
                     };
                     let achievement = ui.colored_label(color, label);
                     super::tooltip::show(&achievement, || {

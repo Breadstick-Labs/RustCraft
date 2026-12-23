@@ -26,7 +26,7 @@ mod session;
 #[cfg(not(target_arch = "wasm32"))]
 mod sharing;
 mod shortcuts;
-mod theme;
+pub(crate) mod theme;
 pub(crate) mod tooltip;
 mod view;
 mod weather;
