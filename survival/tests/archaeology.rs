@@ -6,6 +6,12 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::{Block, Block::*, World};
 
+const BRUSHABLE: [Block; 4] = [
+    SuspiciousSand,
+    SuspiciousGravel,
+    DesertWellSand,
+    WarmRuinSand,
+];
 const CELL: [i32; 3] = [15, 116, 0];
 const AIM: Aim = Aim {
     feet: [18.5, 115., 0.5],
@@ -16,7 +22,11 @@ const AIM: Aim = Aim {
 };
 
 fn setup(block: Block) -> (World, Life, Explorer) {
-    let mut world = World::new(43);
+    setup_seed(43, block)
+}
+
+fn setup_seed(seed: u64, block: Block) -> (World, Life, Explorer) {
+    let mut world = World::new(seed);
     let mut life = Life::default();
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
@@ -92,6 +102,12 @@ fn brush_recipe_and_portability() {
     }
     assert_eq!(DesertWellSand.launch_id(), 4335);
     assert_eq!(DesertWellSand.dusted(), Some(0));
+    assert_eq!(TestOptionalFailed.state_id(), 11657);
+    assert_eq!(WarmRuinSand.state_id(), 11658);
+    assert_eq!(WarmRuinSand3West.state_id(), 11676);
+    assert_eq!(WarmRuinSand.launch_id(), 4335);
+    assert_eq!(WarmRuinSand.with_dust(4, [0, 1, 0]), None);
+    assert_eq!(WarmRuinSand.with_dust(1, [1, 1, 0]), None);
     let mut poses = 0;
     for &b in Block::ALL {
         let Some(stage) = b.dusted() else { continue };
@@ -100,6 +116,7 @@ fn brush_recipe_and_portability() {
         assert_eq!(placement::pick(b), Some(item));
         let placed = placement::block(item).unwrap();
         assert!(!placed.is_well_sand());
+        assert!(!placed.is_warm_ruin_sand());
         assert_eq!(placed.dusted(), Some(0));
         assert_eq!(brush_loot(43, CELL, placed), None);
         assert_eq!(
@@ -109,12 +126,68 @@ fn brush_recipe_and_portability() {
         assert_eq!(harvest(item.id, 277, false, true).unwrap().drop, None);
         assert!(!Stack { meta: 1, ..item }.valid());
     }
-    assert_eq!(poses, 27);
+    assert_eq!(poses, 46);
+}
+
+#[test]
+fn warm_ruin_sherds_append_guarded_stacks_to_creative() {
+    assert_eq!(creative::key(1639), Some("ominous_banner"));
+    for (slot, id, key) in [
+        (1640, 693, "angler_pottery_sherd"),
+        (1641, 694, "shelter_pottery_sherd"),
+        (1642, 695, "snort_pottery_sherd"),
+    ] {
+        let stack = Stack {
+            count: 64,
+            ..Stack::one(id)
+        };
+        assert_eq!(creative::key(slot), Some(key));
+        assert_eq!(ItemSet::Current.palette(slot), Some(stack));
+        assert_eq!(ItemSet::Chest.palette(slot), None);
+        assert!(!ItemSet::Chest.allows(stack));
+        assert!(stack.requires_block_palette());
+        assert!(placement::block(stack).is_none());
+        let mut data = serde_json::to_value(stack).unwrap();
+        assert_eq!(data["meta"]["material"], 0);
+        assert_eq!(
+            serde_json::from_value::<Stack>(data.clone()).unwrap(),
+            stack
+        );
+        data["meta"]["material"] = 1.into();
+        assert!(serde_json::from_value::<Stack>(data).is_err());
+        assert!(!Stack { count: 65, ..stack }.valid());
+    }
+}
+
+#[test]
+fn warm_ruin_tickets_keep_their_prize_across_every_pose() {
+    // One seed for each consecutive residue of the cell roll modulo 15.
+    let seeds = [6, 4, 2, 16, 10, 48, 13, 18, 17, 0, 1, 20, 9, 21, 36];
+    let tickets = [
+        263, 263, 388, 388, 296, 296, 290, 290, 371, 371, 693, 694, 4375, 695, 258,
+    ];
+    for (seed, id) in seeds.into_iter().zip(tickets) {
+        let expected = Stack::one(id);
+        assert!(expected.valid());
+        for &block in &Block::ALL[WarmRuinSand as usize..=WarmRuinSand3West as usize] {
+            assert!(block.is_warm_ruin_sand() && !block.is_well_sand());
+            assert_eq!(brush_loot(seed, CELL, block), Some(expected));
+        }
+        for blank in [SuspiciousSand, SuspiciousSand2, SuspiciousGravel3, Sand] {
+            assert_eq!(brush_loot(seed, CELL, blank), None);
+        }
+    }
+    assert_eq!(brush_loot(9, CELL, DesertWellSand), Some(Stack::one(280)));
 }
 
 #[test]
 fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
-    let (mut w, mut life, mut a) = setup(DesertWellSand);
+    shared_dig(43, DesertWellSand, Stack::one(388));
+    shared_dig(9, WarmRuinSand, Stack::one(4375));
+}
+
+fn shared_dig(seed: u64, source: Block, prize: Stack) {
+    let (mut w, mut life, mut a) = setup_seed(seed, source);
     let mut other = Explorer::default();
     other.pack.items.belt[0] = Some(Stack::one(679));
     let opposite = Aim {
@@ -123,7 +196,7 @@ fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
         hit: Some((CELL, [14, 116, 0])),
         ..AIM
     };
-    let prize = brush_loot(w.seed(), CELL, DesertWellSand).unwrap();
+    assert_eq!(brush_loot(w.seed(), CELL, source), Some(prize));
     for i in 1..=96 {
         life.tick(&mut w, &[AIM.feet, opposite.feet]);
         let command = if i == 1 || i == 42 {
@@ -131,8 +204,14 @@ fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
         } else {
             Command::RepeatUse
         };
-        life.act(&mut w, &mut a, AIM, false, Some(command));
-        life.act(&mut w, &mut other, opposite, false, Some(command));
+        // Let the opposite face win the race on every tick after reload.
+        let mut players = [(&mut a, AIM), (&mut other, opposite)];
+        if i > 41 {
+            players.reverse();
+        }
+        for (player, aim) in players {
+            life.act(&mut w, player, aim, false, Some(command));
+        }
         if i == 41 {
             reload(&mut w, &mut life);
         }
@@ -149,11 +228,12 @@ fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
             assert_eq!(brush_loot(w.seed(), CELL, block), Some(prize));
             assert!(drops(&life).is_empty());
             assert_eq!(a.pack.items.belt[0], Some(Stack::one(679)));
+            assert_eq!(other.pack.items.belt[0], Some(Stack::one(679)));
         }
     }
     assert_eq!(w.get(15, 116, 0), Sand);
-    assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
-    assert_eq!(other.pack.items.belt[0], Some(Stack::one(679)));
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(679)));
+    assert_eq!(other.pack.items.belt[0].unwrap().damage(), 1);
     reload(&mut w, &mut life);
     life.act(&mut w, &mut other, opposite, false, Some(Command::Use));
     assert_eq!(drops(&life), vec![([16.5, 116.3, 0.5], prize)]);
@@ -161,7 +241,7 @@ fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
 
 #[test]
 fn abandoned_excavations_decay_and_picked_blocks_are_empty() {
-    for block in [SuspiciousSand, SuspiciousGravel, DesertWellSand] {
+    for block in BRUSHABLE {
         let (mut w, mut life, mut a) = setup(block);
         hold(&mut w, &mut life, &mut a, 70);
         reload(&mut w, &mut life);
@@ -182,6 +262,7 @@ fn abandoned_excavations_decay_and_picked_blocks_are_empty() {
         let picked = placement::pick(w.get(15, 116, 0)).unwrap();
         life.change(&mut w, CELL, Air);
         life.change(&mut w, CELL, placement::block(picked).unwrap());
+        reload(&mut w, &mut life);
         a.mode = Mode::Creative;
         hold(&mut w, &mut life, &mut a, 1);
         assert_eq!(w.get(15, 116, 0).dusted(), Some(0));
@@ -194,7 +275,7 @@ fn abandoned_excavations_decay_and_picked_blocks_are_empty() {
 
 #[test]
 fn no_payout_for_breaking_falling_or_pushing_partial_digs() {
-    for block in [SuspiciousSand, SuspiciousGravel, DesertWellSand] {
+    for block in BRUSHABLE {
         for destruction in ["break", "fall", "piston"] {
             let (mut w, mut life, mut a) = setup(block);
             hold(&mut w, &mut life, &mut a, 60);

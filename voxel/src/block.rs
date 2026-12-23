@@ -3236,7 +3236,15 @@ with_boards! {{
     TestBlock = 4399 => [];
     TestLog = TestBlock => [TestFail, TestAccept];
     TestInstanceBlock = 4400 => [];
-    TestRunning = TestInstanceBlock => [TestPassed, TestFailed, TestOptionalFailed];
+    TestRunning = TestInstanceBlock => [TestPassed, TestFailed, TestOptionalFailed],
+    WarmRuinSand = SuspiciousSand => [
+        WarmRuinSand1Up, WarmRuinSand1Down, WarmRuinSand1North,
+        WarmRuinSand1East, WarmRuinSand1South, WarmRuinSand1West,
+        WarmRuinSand2Up, WarmRuinSand2Down, WarmRuinSand2North,
+        WarmRuinSand2East, WarmRuinSand2South, WarmRuinSand2West,
+        WarmRuinSand3Up, WarmRuinSand3Down, WarmRuinSand3North,
+        WarmRuinSand3East, WarmRuinSand3South, WarmRuinSand3West
+    ];
 }
 
 impl Block {

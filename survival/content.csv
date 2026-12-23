@@ -516,3 +516,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4398,Structure Block,structure_block,structure_block,64,0,0
 4399,Test Block,test_block,test_block,64,0,0
 4400,Test Instance Block,test_instance_block,test_instance_block,64,0,0
+693,Angler Pottery Sherd,,angler_pottery_sherd,64,0,0
+694,Shelter Pottery Sherd,,shelter_pottery_sherd,64,0,0
+695,Snort Pottery Sherd,,snort_pottery_sherd,64,0,0
