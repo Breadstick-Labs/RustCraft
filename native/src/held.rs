@@ -296,6 +296,14 @@ impl Hand {
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
         }
+        let candle = self.stack.is_some_and(|s| matches!(s.id, 4200..=4216));
+        if candle {
+            // The single stick is only two texels wide and seven tall.
+            // Grip the base so the colored wax clears the edge with the wick.
+            pose.wrist.x = 16.5;
+            pose.wrist.y = -11.7;
+            pose.size = 1.18;
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4389..=4391)) {
             // Keep the entire level badge and both sides of each outline in view.
             pose = Pose::new([16.1, -7.8, -24.], [0.13, 0., 0.], 0.88);
@@ -426,7 +434,7 @@ impl Hand {
             ) || rustcraft_voxel::Block::is_logic_item(s.id) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
-        let edge = if fixture || tack || produce || ominous {
+        let edge = if fixture || candle || tack || produce || ominous {
             1. / 1.6
         } else {
             0.5
@@ -1035,6 +1043,31 @@ mod tests {
                     lo.x > 0.6 && hi.x < 0.99 && lo.y < 0.88 && (1.0..1.04).contains(&hi.y),
                     "{id} at {aspect}: {lo:?}..{hi:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn candle_grips_show_the_wick_and_most_of_the_wax() {
+        for id in 4200..=4216 {
+            for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+                for swing in [0., 1.] {
+                    let mesh = model(Some(Stack::one(id)), swing, aspect);
+                    let [wax, wick] = mesh.as_chunks::<36>().0 else {
+                        panic!("expected one candle and wick for {id}");
+                    };
+                    let (rim, base) = projected_extents(wax, aspect);
+                    let (tip, thread) = projected_extents(wick, aspect);
+                    assert!(
+                        rim.x > 0.6 && base.x < 0.99 && tip.y < rim.y && thread.y < 1.,
+                        "{id} at {aspect}: {rim:?}..{base:?}, wick {tip:?}..{thread:?}"
+                    );
+                    let visible = (1. - rim.y) / (base.y - rim.y);
+                    assert!(
+                        base.y >= 1. && visible > 0.7,
+                        "{id} at {aspect}: {rim:?}..{base:?}, visible {visible}"
+                    );
+                }
             }
         }
     }
