@@ -436,6 +436,18 @@ fn a_saved_projectile_tracks_only_its_owner_target_and_falls_if_they_leave() {
 }
 
 #[test]
+fn a_missing_flight_ledger_cannot_leave_a_bullet_suspended() {
+    let (mut l, mut w) = guard();
+    l.launch_bullet([3.5, 199.5, 0.5], Observer::at(TARGET));
+    let mut save = serde_json::to_value(l).unwrap();
+    assert!(save.as_object_mut().unwrap().remove("sentries").is_some());
+    let mut l: Life = serde_json::from_value(save).unwrap();
+    l.tick(&mut w, &[TARGET]);
+    assert_eq!(l.entities.len(), 1);
+    assert_eq!(residents(&l).count(), 1);
+}
+
+#[test]
 fn either_lava_state_destroys_a_bullet_but_water_does_not() {
     for (x, block, survives) in [
         (4, Block::FlowingLava, false),

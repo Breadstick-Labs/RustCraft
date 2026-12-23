@@ -20,6 +20,10 @@ impl Sentries {
         self.falling.remove(&id);
     }
 
+    pub(super) fn tracks(&self, id: u64) -> bool {
+        self.targets.contains_key(&id) || self.falling.contains(&id)
+    }
+
     pub(in crate::life) fn empty(&self) -> bool {
         self.occupied.is_empty() && self.targets.is_empty() && self.falling.is_empty()
     }

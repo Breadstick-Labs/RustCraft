@@ -593,6 +593,11 @@ impl Life {
         let mut fallen = Vec::new();
         let mut spilled = Vec::new();
         self.entities.retain(|e| {
+            // An incomplete checkpoint can omit the entire flight map.
+            // Drop orphan shots here even when the guidance pass was idle.
+            if matches!(e.body, Body::ShulkerBullet { .. }) {
+                return e.health > 0 && self.sentries.tracks(e.id);
+            }
             if e.health == 0 && e.bee() {
                 self.apiary.flight.remove(&e.id);
             }

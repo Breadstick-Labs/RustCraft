@@ -13,7 +13,7 @@ pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool)
         cuboid(out, [0.; 3], 0., [0., y, 0.], [0.5, 0.25, 0.5], [1.; 3]);
         // Fixed-point coordinates relative to the existing shell strip.
         // Joint 62 is stationary, 63 moves a full block, 64 moves halfway.
-        for (face, panel) in out[first..].chunks_exact_mut(6).enumerate() {
+        for (face, panel) in out[first..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
             for vertex in panel {
                 let [x, h, z] = vertex.pos;
                 let (slot, u, v) = match face {

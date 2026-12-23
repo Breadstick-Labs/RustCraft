@@ -908,24 +908,23 @@ impl Frame {
         });
         if !hidden.is_empty() {
             self.courting.retain(|id| !hidden.contains(id));
-            self.elixirs
-                .creatures
-                .retain(|(id, _)| !hidden.contains(id));
         }
         self.explorer
             .gear
             .effects
             .retain(|d| d.effect != Effect::Levitation);
-        for status in self
-            .elixirs
-            .peers
-            .iter_mut()
-            .chain(self.elixirs.creatures.iter_mut().map(|(_, s)| s))
-        {
-            if status.effect == Some(Effect::Levitation) {
-                status.effect = None;
+        let strip = |s: &mut rustcraft_survival::life::Status| {
+            if s.effect == Some(Effect::Levitation) {
+                s.effect = None;
             }
-        }
+        };
+        self.elixirs.peers.iter_mut().for_each(strip);
+        // Peer statuses are positional. Creature statuses are sparse and
+        // an empty record is invalid for both scene encodings.
+        self.elixirs.creatures.retain_mut(|(id, status)| {
+            strip(status);
+            *status != Default::default() && !hidden.contains(id)
+        });
     }
 
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
@@ -2732,7 +2731,12 @@ fn older_frames_omit_sentries_shots_and_lift_without_mutating_other_players() ->
     assert_eq!(projected.entities.len(), 1);
     assert_eq!(projected.entities[0].id, sheep);
     assert_eq!(projected.courting, [sheep]);
-    assert_eq!(projected.elixirs.creatures, [(sheep, Status::default())]);
+    assert!(projected.elixirs.creatures.is_empty());
+    assert!(
+        projected
+            .elixirs
+            .valid(&projected.entities, 2, projected.simulation_clock)
+    );
     assert_eq!(projected.elixirs.peers[0].effect, None);
     assert_eq!(projected.elixirs.peers[1].effect, Some(Effect::SlowFalling));
     assert_eq!(projected.explorer.gear.effects.len(), 1);
