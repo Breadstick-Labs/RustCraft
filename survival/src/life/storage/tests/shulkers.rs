@@ -332,3 +332,110 @@ fn shulker_destroyed_drop_spills_once_alongside_hopper_pickups() {
     assert_eq!(drops(&l, 264), [DIAMONDS]);
     assert!(Life::valid_apiaries([(Dimension::Overworld, &l)], []));
 }
+
+#[test]
+fn shulker_observers_see_only_first_open_and_last_close() {
+    let (mut l, mut w) = (Life::default(), World::new(77));
+    let (mut a, mut b) = (Explorer::default(), Explorer::default());
+    let lever = [P[0] - 1, P[1], P[2]];
+    for id in 4337..=4353 {
+        let block = Block::from_launch_id(id).unwrap();
+        place(&mut l, &mut w, P, block);
+        w.set(P[0], P[1] + 1, P[2], Block::Air);
+        if id == 4337 {
+            place(&mut l, &mut w, lever, Block::Lever);
+            l.machines.edit(&mut w, lever, [1., 0., 0.], [1, 0, 0]);
+            assert!(l.machines.interact(&mut w, lever, 0));
+            place(&mut l, &mut w, Q, Block::Observer);
+            l.machines.edit(&mut w, Q, [-1., 0., 0.], [0, -1, 0]);
+        }
+        let pulse = |l: &mut Life, w: &mut World| {
+            std::array::from_fn::<_, 6, _>(|_| {
+                l.time += 1;
+                l.step_machines(w, &[]);
+                l.machines.signal(Q)
+            })
+        };
+        pulse(&mut l, &mut w);
+        assert_eq!(l.machines.adjacent(&mut w, Q), 15, "{id}");
+        w.set(P[0], P[1] + 1, P[2], Block::Stone);
+        command(&mut l, &mut w, &mut a, P, Command::Use);
+        assert_eq!(a.station, Station::Closed);
+        assert_eq!(pulse(&mut l, &mut w), [0; 6]);
+        assert_eq!(l.machines.adjacent(&mut w, Q), 15);
+        w.set(P[0], P[1] + 1, P[2], Block::Air);
+        for (actor, expected) in [(&mut a, [0, 0, 15, 15, 0, 0]), (&mut b, [0; 6])] {
+            command(&mut l, &mut w, actor, P, Command::Use);
+            assert_eq!(actor.station, Station::Chest(P));
+            assert!(l.validate_station(&mut w, actor, aim(P).feet));
+            assert_eq!(pulse(&mut l, &mut w), expected);
+            assert_eq!(l.machines.signal(P), 0);
+            assert_eq!(l.machines.adjacent(&mut w, Q), 0);
+        }
+        l.close(&mut a, aim(P).feet);
+        assert_eq!(pulse(&mut l, &mut w), [0; 6]);
+        assert_eq!(l.machines.adjacent(&mut w, Q), 0);
+        l.depart(&mut b, aim(P).feet);
+        assert_eq!(pulse(&mut l, &mut w), [0, 0, 15, 15, 0, 0]);
+        assert_eq!(l.machines.adjacent(&mut w, Q), 15);
+    }
+}
+
+#[test]
+fn stale_window_cannot_close_a_new_shulker_or_hold_it_open_across_reload() {
+    let (mut l, mut w) = (Life::default(), World::new(77));
+    let (mut stale, mut current) = (Explorer::default(), Explorer::default());
+    let lever = [P[0] - 1, P[1], P[2]];
+    place(&mut l, &mut w, P, Block::ShulkerBox);
+    w.set(P[0], P[1] + 1, P[2], Block::Air);
+    place(&mut l, &mut w, lever, Block::Lever);
+    l.machines.edit(&mut w, lever, [1., 0., 0.], [1, 0, 0]);
+    assert!(l.machines.interact(&mut w, lever, 0));
+    l.time += 1;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(l.machines.adjacent(&mut w, Q), 15);
+    command(&mut l, &mut w, &mut stale, P, Command::Use);
+    assert_eq!(stale.station, Station::Chest(P));
+    assert_eq!(l.machines.adjacent(&mut w, Q), 0);
+    place(&mut l, &mut w, P, Block::BlueShulkerBox);
+    assert_eq!(l.machines.adjacent(&mut w, Q), 15);
+    command(&mut l, &mut w, &mut current, P, Command::Use);
+    assert!(!l.validate_station(&mut w, &mut stale, aim(P).feet));
+    assert_eq!(l.machines.adjacent(&mut w, Q), 0);
+    reload(&mut l, &mut w);
+    assert_eq!(l.machines.adjacent(&mut w, Q), 15);
+}
+
+#[test]
+fn a_wire_still_climbs_an_open_shulker_but_cannot_feed_back_down() {
+    for uphill in [false, true] {
+        let (mut l, mut w, mut a) = (Life::default(), World::new(77), Explorer::default());
+        let high = [15, 116, 4];
+        let lever = if uphill { [17, 115, 4] } else { [14, 116, 4] };
+        place(&mut l, &mut w, P, Block::ShulkerBoxSouth);
+        w.set(15, 115, 5, Block::Air);
+        w.set(16, 116, 4, Block::Air);
+        place(&mut l, &mut w, Q, Block::RedstoneWire);
+        assert!(l.change(&mut w, high, Block::RedstoneWire));
+        l.machines.edit(&mut w, high, [1., 0., 0.], [0, -1, 0]);
+        place(&mut l, &mut w, lever, Block::Lever);
+        l.machines.tick(&mut w, 0);
+        command(&mut l, &mut w, &mut a, P, Command::Use);
+        assert_eq!(a.station, Station::Chest(P));
+        let (source, other) = if uphill { (Q, high) } else { (high, Q) };
+        assert!(l.machines.interact(&mut w, lever, 1));
+        l.machines.tick(&mut w, 1);
+        assert_eq!(l.machines.signal(source), 15);
+        assert_eq!(l.machines.signal(other), if uphill { 14 } else { 0 });
+        assert_eq!(
+            rustcraft_voxel::shape::wire_faces(Q, |p| at(&mut w, p)).count(),
+            1
+        );
+        l.close(&mut a, aim(P).feet);
+        l.machines.tick(&mut w, 2);
+        assert_eq!(l.machines.signal(other), if uphill { 14 } else { 0 });
+        l.machines.neighbor_change(other);
+        l.machines.tick(&mut w, 3);
+        assert_eq!(l.machines.signal(other), 14);
+    }
+}

@@ -270,6 +270,8 @@ pub enum Effect {
 pub struct Machines {
     #[serde(skip)]
     chest_viewers: HashMap<Cell, u32>,
+    #[serde(skip)]
+    shulker_viewers: HashMap<Cell, u32>,
     /// Derived from a validated, active game test in the simulation.
     #[serde(skip)]
     test_source: Option<Cell>,
@@ -373,17 +375,41 @@ impl Machines {
             self.wake(p);
         }
     }
-    pub fn chest_viewer(&mut self, p: Cell, opened: bool) {
-        let count = self.chest_viewers.entry(p).or_default();
+    fn record_viewer(viewers: &mut HashMap<Cell, u32>, p: Cell, opened: bool) -> bool {
+        let count = viewers.entry(p).or_default();
+        let was_open = *count != 0;
         *count = if opened {
             count.saturating_add(1)
         } else {
             count.saturating_sub(1)
         };
-        if *count == 0 {
-            self.chest_viewers.remove(&p);
+        let is_open = *count != 0;
+        if !is_open {
+            viewers.remove(&p);
         }
+        was_open != is_open
+    }
+    pub fn chest_viewer(&mut self, p: Cell, opened: bool) {
+        Self::record_viewer(&mut self.chest_viewers, p, opened);
         self.wake(p);
+    }
+
+    /// A lid edge changes conduction but sends no ordinary neighbor update.
+    /// Preserve even a brief open-close for observers watching this face.
+    pub fn shulker_viewer(&mut self, p: Cell, opened: bool) {
+        if !Self::record_viewer(&mut self.shulker_viewers, p, opened) {
+            return;
+        }
+        for d in NEIGHBORS {
+            let q = offset(p, d, 1);
+            if let Some(n) = self.nodes.get_mut(&q)
+                && n.id == 4286
+                && n.facing == d
+            {
+                n.watched = None;
+                self.receivers.insert(q);
+            }
+        }
     }
     /// Only the active Start emits. Wake existing wires and receivers on both edges.
     pub fn test_source(&mut self, w: &World, next: Option<Cell>) {
@@ -480,6 +506,9 @@ impl Machines {
     /// Direct terrain writes can erase storage and tuned blocks without
     /// registering a new mechanism or stepping the circuit.
     pub fn reconcile_storage(&mut self, p: Cell, block: Block) {
+        if !block.is_shulker_box() {
+            self.shulker_viewers.remove(&p);
+        }
         if self
             .nodes
             .get(&p)
@@ -996,6 +1025,7 @@ impl Machines {
             && !repeater_only
             && !matches!(tag(support), 4277 | 4287 | 4377 | 4378))
             || !crate::shape::conducts_redstone(support)
+            || (support.is_shulker_box() && self.shulker_viewers.contains_key(&q))
         {
             return 0;
         }
@@ -1060,7 +1090,11 @@ impl Machines {
                         && n.id == 55
                     {
                         let (low, high) = if dy > 0 { (p, edge) } else { (edge, p) };
-                        if crate::shape::wire_step(low, high, dy > 0, |p| read(w, p)) {
+                        // The climbing strand remains in place. Only downhill
+                        // power needs the riser at q to conduct.
+                        if (dy < 0 || !self.shulker_viewers.contains_key(&q))
+                            && crate::shape::wire_step(low, high, dy > 0, |p| read(w, p))
+                        {
                             strength = strength.max(n.signal.saturating_sub(1));
                         }
                     }

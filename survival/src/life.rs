@@ -1095,6 +1095,7 @@ impl Life {
         self.close(actor, feet);
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
+        self.close_shulker(actor);
         for p in std::mem::take(&mut actor.trap).into_iter().flatten() {
             self.machines.chest_viewer(p, false)
         }

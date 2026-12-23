@@ -430,3 +430,44 @@ fn ominous_crafter_only_copies_after_two_washes_and_returns_the_template() {
         banner = banner.wash_banner().unwrap();
     }
 }
+
+#[test]
+fn blocked_box_refuses_nesting_without_losing_packed_cargo_across_reload() {
+    use crate::travel::Dimension;
+    for device in [Block::Dropper, Block::Crafter] {
+        let (mut l, mut w) = (Life::default(), World::new(91));
+        place(&mut l, &mut w, P, Block::ShulkerBox);
+        *l.storage_slot(P, 26).unwrap() = Some(DIAMONDS);
+        place(&mut l, &mut w, P, Block::Air);
+        let Body::Drop(packed) = l.entities.pop().unwrap().body else {
+            panic!()
+        };
+        place(&mut l, &mut w, P, device);
+        place(&mut l, &mut w, Q, Block::BlueShulkerBox);
+        w.set(Q[0], Q[1] + 1, Q[2], Block::Stone);
+        assert!(!l.open_storage(&mut w, Q));
+        let slots = &mut l.automation.get_mut(&P).unwrap().slots;
+        slots[0] = Some(packed);
+        if device == Block::Crafter {
+            slots[1] = Some(Stack::one(351));
+        }
+        place(&mut l, &mut w, POWER, Block::RedstoneBlock);
+        step(&mut l, &mut w, 4);
+        reload(&mut l, &mut w);
+        assert_eq!(l.automation[&P].slots[0], Some(packed));
+        assert!(Life::valid_apiaries([(Dimension::Overworld, &l)], []));
+        step(&mut l, &mut w, 1);
+        if device == Block::Dropper {
+            assert_eq!(l.automation[&P].slots[0], Some(packed));
+            assert!(l.entities.is_empty());
+        } else {
+            assert_eq!(l.automation[&P].slots, [None; 9]);
+            assert_eq!(drops(&l, 4353), [Stack { id: 4353, ..packed }]);
+        }
+        step(&mut l, &mut w, 8);
+        reload(&mut l, &mut w);
+        assert_eq!(l.chest(Q).unwrap(), &[None; 27]);
+        assert_eq!(l.shulkers.packed[&packed.meta][26], Some(DIAMONDS));
+        assert!(Life::valid_apiaries([(Dimension::Overworld, &l)], []));
+    }
+}

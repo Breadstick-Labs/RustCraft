@@ -435,6 +435,7 @@ impl Life {
     /// returns the cursor and crafting grid to their owner exactly once.
     pub fn validate_station(&mut self, w: &mut World, actor: &mut Explorer, feet: Point) -> bool {
         let near = |p| dist(feet, center(p)) <= super::interactions::STATION_REACH_SQUARED;
+        let fresh = actor.window.is_none();
         let valid = match actor.station {
             Station::Closed | Station::Pack => true,
             Station::Horse(id) => self.can_access_tack(w, actor, feet, id),
@@ -562,8 +563,24 @@ impl Life {
         };
         if !valid {
             self.close(actor, feet);
+        } else if fresh
+            && let Station::Chest(p) = actor.station
+            && self.shulkers.contains(p)
+        {
+            self.machines.shulker_viewer(p, true);
         }
         valid
+    }
+
+    pub(super) fn close_shulker(&mut self, actor: &Explorer) {
+        // A stale window cannot close a replacement box at the same position.
+        if let Station::Chest(p) = actor.station
+            && let Some([id, 0]) = actor.window
+            && self.windows.ids.get(&p) == Some(&id)
+            && self.shulkers.contains(p)
+        {
+            self.machines.shulker_viewer(p, false);
+        }
     }
 
     fn valid_window(&mut self, actor: &mut Explorer, cells: [Option<Cell>; 2]) -> bool {
