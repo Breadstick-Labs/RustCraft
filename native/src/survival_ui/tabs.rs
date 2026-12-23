@@ -59,7 +59,11 @@ fn category(id: u16) -> Tab {
         | 4248
         | 4249
         | 4251
-        | 4252 => Nature,
+        | 4252
+        | 4278
+        | 4279
+        | 4281
+        | 4282 => Nature,
         23
         | 25
         | 27..=29
@@ -231,6 +235,9 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
     assert!(switches.into_iter().all(|s| Devices.accepts(s)));
     for id in [76, 4275, 4276, 4277] {
         assert!(Devices.accepts(Stack::one(id)));
+    }
+    for id in [4278, 4279, 4281, 4282] {
+        assert!(Nature.accepts(Stack::one(id)));
     }
     assert!(Build.accepts(Stack::one(4096)));
     assert!(!Build.accepts(Stack::one(263)));

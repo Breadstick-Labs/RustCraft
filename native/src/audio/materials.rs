@@ -32,6 +32,7 @@ enum Surface {
     BlueIce,
     Stone,
     WetGrass,
+    Pickle,
     Reef,
     Deepslate,
     DarkBrick,
@@ -104,6 +105,13 @@ impl Surface {
                 ResourceSound::PackedIce => Self::PackedIce,
                 ResourceSound::BlueIce => Self::BlueIce,
                 ResourceSound::Snow => Self::Snow,
+            };
+        }
+        if block.is_aquatic_plant() {
+            return match block.launch_id() {
+                4278 => Self::Grass,
+                4281 => Self::Pickle,
+                _ => Self::WetGrass,
             };
         }
         if let Some(coral) = block.coral() {
@@ -313,6 +321,7 @@ impl Surface {
             Self::Gilded => (414., 0.43, 0.037, 0.48, 0.94),
             Self::NetherOre => (372., 0.34, 0.021, 0.37, 1.30),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
+            Self::Pickle => (284., 0.57, 0.028, 0.13, 0.87),
             Self::WetGrass => (225., 0.11, 0.014, 0.17, 1.31),
             Self::Reef => (526., 0.45, 0.024, 0.47, 1.17),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
@@ -395,7 +404,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
-    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274)
+    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4283)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -459,6 +468,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let mass = if matches!(
         surface,
         Surface::Leaves
+            | Surface::Pickle
             | Surface::WetGrass
             | Surface::Sand
             | Surface::Snow
@@ -484,7 +494,14 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         let t = i as f32 / RATE;
         let onset = 1. - (-attack * t).exp();
         let thump = TAU * weight * (t + 0.008 * (1. - (-76. * t).exp()));
-        let note = TAU * pitch * t;
+        // A short pitch scoop gives the fleshy tube a rubbery pop.
+        let note = TAU
+            * pitch
+            * if surface == Surface::Pickle {
+                t + 0.012 * (1. - (-94. * t).exp())
+            } else {
+                t
+            };
         *s = onset
             * (mass * thump.sin() * (-t / duration).exp()
                 + ring * (note.sin() + 0.42 * (note * 2.47).sin()) * (-t / decay).exp());
@@ -1087,6 +1104,26 @@ mod tests {
                         && energy[2] < energy[3]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn ocean_contacts_follow_the_plant_instead_of_the_water_cell() {
+        for &block in Block::ALL.iter().filter(|b| b.is_aquatic_plant()) {
+            let expected = match block.launch_id() {
+                4278 => Surface::Grass,
+                4281 => Surface::Pickle,
+                _ => Surface::WetGrass,
+            };
+            assert!(Surface::of(block) == expected);
+        }
+        for hit in [Impact::Place, Impact::Break] {
+            let [wet, dry] =
+                [Block::WetSeaPickle4, Block::SeaPickle].map(|b| render(hit, b, 1., 4));
+            assert_eq!(wet, dry);
+            assert_ne!(wet, render(hit, Block::Seagrass, 1., 4));
+            assert!(wet.iter().all(|v| v.is_finite() && v.abs() < 1.));
+            assert!(wet.iter().any(|v| v.abs() > 0.01));
         }
     }
 }

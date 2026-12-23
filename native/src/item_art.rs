@@ -55,10 +55,11 @@ pub(crate) const fn sprite_item(id: u16) -> bool {
 }
 
 pub(crate) const fn sprite_block(id: u16) -> bool {
-    matches!(
-        id,
-        190 | 195..=201 | 203 | 210 | 214 | 215 | 217 | 228 | 249 | 254 | 323 | 324 | 600
-    )
+    matches!(id, 4278 | 4279 | 4281 | 4282)
+        || matches!(
+            id,
+            190 | 195..=201 | 203 | 210 | 214 | 215 | 217 | 228 | 249 | 254 | 323 | 324 | 600
+        )
 }
 
 pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
@@ -171,6 +172,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         15 | 42 => STEEL,
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
+        4278..=4283 => crate::textures::ocean::pigment(id),
         4173 => crate::textures::straw::pigment(),
         4174..=4177 | 4179..=4186 => crate::textures::fixtures::pigment(id),
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],

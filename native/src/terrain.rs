@@ -260,6 +260,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if block.is_aquatic_plant() {
+        return pack_tile(crate::textures::ocean::selector(block, face));
+    }
     if let Some(tile) = crate::textures::power::selector(block, face) {
         return pack_tile(tile);
     }
@@ -405,6 +408,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.is_aquatic_plant() {
+        return crate::textures::ocean::source(block.launch_id());
+    }
     if let Some(tile) = crate::textures::power::selector(block, face) {
         return crate::textures::power::source(tile);
     }
@@ -665,6 +671,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.is_flower_pot() => crate::textures::pots::pigment().map(|v| f32::from(v) / 255.),
         b if matches!(b.launch_id(), 4111..=4121) => {
             crate::textures::prism::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
+        b if b.is_aquatic_plant() => {
+            crate::textures::ocean::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
@@ -1012,7 +1021,8 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
 }
 pub(crate) const fn partial_block(b: Block) -> bool {
-    b.is_upper_slab()
+    b.is_aquatic_plant()
+        || b.is_upper_slab()
         || b.stair().is_some()
         || b.is_wall()
         || rustcraft_voxel::shape::layer_height(b).is_some()
@@ -1063,6 +1073,7 @@ pub(crate) mod hearth;
 mod lush;
 mod meadow;
 mod models;
+mod ocean;
 pub(crate) mod pennants;
 mod pots;
 mod reef;

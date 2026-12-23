@@ -654,13 +654,17 @@ fn copper(tile: u32) -> bool {
     return tile >= 1480u && tile < 1576u;
 }
 
+fn ocean(tile: u32) -> bool {
+    return tile >= 2633u && tile < 2697u;
+}
+
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
         || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2633u);
+        || (tile >= 1929u && tile < 2697u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -804,6 +808,10 @@ fn block_color(
         origin = finish_origin(base_slot + u32(frame));
         next_origin = finish_origin(base_slot + (u32(frame) + 1u) % count);
         fade = fract(frame);
+    } else if ocean(tile) {
+        // Five ten-frame strips. Both halves share the same tide clock.
+        let frame = select(0u, u32(round(tick)) / 4u % 10u, tile < 2683u);
+        origin = finish_origin(tile - 1929u + frame);
     } else if tile == 2314u {
         // Magma cycles slowly with interpolated cracks. Soul fire snaps each two ticks.
         let frame = tick * 0.4;
@@ -813,7 +821,7 @@ fn block_color(
         fade = fract(frame);
     } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
         origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
-    } else if tile >= 1929u && tile < 2633u {
+    } else if tile >= 1929u && tile < 2697u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -867,7 +875,7 @@ fn block_color(
     let iron_cutout = tile >= 2601u && tile < 2613u;
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (ocean(tile) || reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -897,6 +905,10 @@ fn block_color(
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
     if hearth_flame || tile == 2393u || tile == 2405u {
         result = max(result, texel.rgb * 0.95);
+    }
+    if tile == 2689u {
+        // Only a submerged pickle has a luminous siphon.
+        result = texel.rgb;
     }
     if tile == 2271u {
         // The lit wick remains warm in a dark room, even between light updates.
@@ -1229,6 +1241,13 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     if (s.tile & MINIATURE) == 0u && (has_block_texture(tile) || tile == 509u)
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
+    }
+    // Keep the live siphon and lichen's pale spore flecks visible at
+    // night. Fog, water tint and the colony's actual light field remain.
+    if tile == 2689u || (tile == 2683u && base.r > 0.85 * base.g) {
+        var glowing = s;
+        glowing.light = 512u;
+        return illuminate(glowing, base, view, dist);
     }
     // Coals and tongues emit their own light. The surrounding timber and
     // ground still sample the ordinary level 15 or soul level 10 field.

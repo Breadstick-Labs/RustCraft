@@ -163,6 +163,10 @@ pub(super) fn append(
         super::chests::append(mesh, base, block, field.sample(p));
         return;
     }
+    if block.is_aquatic_plant() {
+        super::ocean::append(mesh, base, block, field.sample(p));
+        return;
+    }
     if block.launch_id() == 217 {
         super::reef::fan(mesh, base, block, field.sample(p));
         return;

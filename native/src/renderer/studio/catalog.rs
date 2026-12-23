@@ -113,6 +113,7 @@ impl Tiles {
                         || b.is_quarry()
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76)
                         || crate::textures::earth::selector(b).is_some()
+                        || b.is_aquatic_plant()
                         || b.coral().is_some()
                         || b.is_copper_addition()
                         || b.is_copper_chain()
@@ -129,6 +130,7 @@ impl Tiles {
                     b if b.launch_id() == 250 => "textures::flora",
                     b if b.is_campfire() => "textures::hearth",
                     b if matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) => "textures::orchard",
+                    b if b.is_aquatic_plant() => "textures::ocean",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -341,6 +343,7 @@ impl State {
             return &items[plant].name;
         }
         if (self.block.glaze_turn().is_some()
+            || self.block.is_aquatic_plant()
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
@@ -440,6 +443,36 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let light = if block.emission() > 0 { "Lit" } else { "Dark" };
                     caption.push_str(&format!("  {light}"));
                     search.push_str(&format!(" {light}").to_lowercase());
+                } else if block.is_aquatic_plant() {
+                    let detail = if let Some(mask) = block.lichen_faces() {
+                        let mut faces = String::new();
+                        let sides = ["down", "up", "north", "south", "west", "east"];
+                        for (i, face) in sides.into_iter().enumerate() {
+                            if mask & (1 << i) != 0 {
+                                search.push(' ');
+                                search.push_str(face);
+                                faces.push(face.as_bytes()[0].to_ascii_uppercase() as char);
+                            }
+                        }
+                        faces
+                    } else if let Some(age) = block.kelp_age() {
+                        format!("Tip · Age {age}")
+                    } else if let Some(n) = block.pickle_count() {
+                        let state = if block.is_waterlogged() { "Lit" } else { "Dry" };
+                        format!("{n}/4 {state}")
+                    } else {
+                        match block {
+                            Block::KelpPlant => "Kelp Plant · Stem",
+                            Block::TallSeagrass => "Tall · Lower",
+                            Block::TallSeagrassUpper => "Tall · Upper",
+                            _ => "Short",
+                        }.to_owned()
+                    };
+                    caption.push_str(&format!("  {detail}"));
+                    search.push_str(&format!(" {detail}").to_lowercase());
+                    if !block.is_waterlogged() && block.lichen_faces().is_some() {
+                        search.push_str(" dry");
+                    }
                 } else if let Some(level) = block.powder_level() {
                     caption.push_str(&format!("  Snow {level}/3"));
                     search.push_str(&format!(" powder snow cauldron {level}/3"));
@@ -1647,6 +1680,10 @@ mod tests {
                 assert_eq!(tiles.procedural, (mask != 0).then_some("terrain::brewing"));
                 assert_eq!(tiles.terrain, Some([351, 352, 353]));
                 assert_eq!(tiles.roles, Some(["Side", "Arms", "Stone"]));
+            } else if block.is_aquatic_plant() {
+                let parent = crate::textures::ocean::source(block.launch_id());
+                assert_eq!(tiles.terrain, Some([parent; 3]));
+                assert_eq!(tiles.procedural, Some("textures::ocean"));
             } else if block.coral().is_some() {
                 let source = match (block.launch_id(), block.variant()) {
                     (215, 0..=4) => 114,
@@ -2067,6 +2104,10 @@ mod tests {
                 };
                 assert_eq!(material_key(*b), (key, 0));
                 assert!(keys.contains(&(key, 0)));
+            } else if matches!(b.launch_id(), 4280 | 4283) {
+                let key = (b.launch_id() - 1, 0);
+                assert_eq!(material_key(*b), key);
+                assert!(keys.contains(&key));
                 assert!(!keys.contains(&(b.launch_id(), 0)));
             } else if *b == Block::PowderSnow {
                 assert!(keys.contains(&(652, 0)));
@@ -2123,5 +2164,39 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(35, 3), (35, 11), (147, 3), (147, 11), (148, 3), (148, 11)]
         );
+    }
+
+    #[test]
+    fn ocean_search_keeps_pose_and_item_independent() {
+        let entries = items();
+        let rows = states(&entries);
+        let mut count = 0;
+        for row in rows.iter().filter(|r| r.block.is_aquatic_plant()) {
+            let b = row.block;
+            count += 1;
+            let item = &entries[row.item.unwrap()];
+            assert!(item.creative);
+            assert_eq!(Some(item.stack), placement::pick(b));
+            assert_eq!(
+                item.tiles.sprite,
+                Some(match item.stack.id {
+                    4279 => 964,
+                    4278 => 965,
+                    4281 => 966,
+                    4282 => 967,
+                    _ => unreachable!(),
+                })
+            );
+            assert_eq!(row.tiles.water.is_some(), b.is_waterlogged());
+            assert_eq!(row.matches("waterlogged", &entries), b.is_waterlogged());
+            if let Some(mask) = b.lichen_faces() {
+                assert_eq!(row.matches("north", &entries), mask & 4 != 0);
+            }
+            if let Some(n) = b.pickle_count() {
+                assert!(row.matches(&format!("{n}/4"), &entries));
+                assert_eq!(row.matches("lit", &entries), b.is_waterlogged());
+            }
+        }
+        assert_eq!(count, 164);
     }
 }

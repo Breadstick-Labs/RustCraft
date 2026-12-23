@@ -1,8 +1,8 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, orchard,
-    pennants, powder, power, prism, purpur, staves, straw, sulfur, volcanic,
+    RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, ocean,
+    orchard, pennants, powder, power, prism, purpur, staves, straw, sulfur, volcanic,
 };
 
 const _: () = {
@@ -39,13 +39,15 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(ocean::TOP == power::TOP + power::HEIGHT);
+    assert!(ocean::FIRST == power::FIRST + power::HEIGHT);
     assert!(power::TOP == pennants::TOP + pennants::HEIGHT);
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = power::TOP + power::HEIGHT;
+pub(crate) const END: u32 = ocean::TOP + ocean::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 18] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 19] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -65,6 +67,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 18] {
         (orchard::TOP, orchard::sheet(pack)),
         (pennants::TOP, pennants::sheet(pack)),
         (power::TOP, power::sheet(pack)),
+        (ocean::TOP, ocean::sheet(pack)),
     ]
 }
 
@@ -88,6 +91,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| orchard::index(tile).map(|slot| (15, slot)))
         .or_else(|| pennants::index(tile).map(|slot| (16, slot)))
         .or_else(|| power::index(tile).map(|slot| (17, slot)))
+        .or_else(|| ocean::index(tile).map(|slot| (18, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

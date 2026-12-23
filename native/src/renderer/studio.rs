@@ -638,7 +638,16 @@ impl Exhibit {
             world.set(8, Y - 1, 8, support);
         }
         let small = block.launch_id() == 200;
-        if small {
+        if matches!(block.launch_id(), 4280 | 4283) {
+            // Both halves depend on the other for a coherent silhouette.
+            let (lower, upper) = if block == Block::KelpPlant {
+                (block, Block::Kelp)
+            } else {
+                (Block::TallSeagrass, Block::TallSeagrassUpper)
+            };
+            world.set(8, y, 8, lower);
+            world.set(8, y + 1, 8, upper);
+        } else if small {
             let [lower, upper] = small_pair(block);
             world.set(8, y, 8, lower);
             world.set(8, y + 1, 8, upper);
@@ -1102,7 +1111,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
             pitch = 0.85;
             distance = 1.25;
         }
-        if b.launch_id() == 200 || b.meadow_half().is_some() {
+        if matches!(b.launch_id(), 200 | 4280 | 4283) || b.meadow_half().is_some() {
             focus.y += 0.51;
             distance = 3.9;
         }

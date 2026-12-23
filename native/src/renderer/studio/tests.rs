@@ -368,6 +368,9 @@ fn lookup_reaches_every_state_through_one_stack() {
         } else if block.launch_id() == 75 && block.support().is_some() {
             assert_eq!(found.stack, Stack::one(76));
             assert_eq!(found.block, Some(Block::RedstoneTorch));
+        } else if matches!(block.launch_id(), 4280 | 4283) {
+            assert_eq!(found.stack.id, block.launch_id() - 1);
+            assert_eq!(found.block, Block::from_launch_id(found.stack.id));
         } else {
             assert_eq!(
                 found

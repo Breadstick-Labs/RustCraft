@@ -32,6 +32,7 @@ pub(crate) mod masonry;
 pub(crate) mod meadow;
 mod millwater;
 mod nether;
+pub(crate) mod ocean;
 pub(crate) mod orchard;
 pub(crate) mod ores;
 pub(crate) mod pennants;
