@@ -671,6 +671,16 @@ impl Life {
     }
 
     pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
+        self.apply_blast_from(w, blast, None);
+    }
+
+    pub(super) fn apply_blast_from(
+        &mut self,
+        w: &mut World,
+        blast: rustcraft_voxel::machines::Blast,
+        charged_creeper: Option<u64>,
+    ) {
+        let mut trophy = None;
         for entity in &mut self.entities {
             if matches!(entity.body, Body::Drop(s) if s.id == 689) {
                 continue;
@@ -680,9 +690,29 @@ impl Life {
                 .horses
                 .get_mut(&entity.id)
                 .map_or(damage, |h| h.physical_damage(damage));
+            let alive = entity.health > 0;
             entity.health = entity
                 .health
                 .saturating_sub(self.alchemy.damage(entity, damage));
+            // Select one newly killed victim per charged creeper. Rank by ID
+            // and blast seed so entity iteration order cannot bias the drop.
+            if let Some(source) = charged_creeper
+                && alive
+                && entity.health == 0
+                && let Body::Creature(kind) | Body::Young(kind) = entity.body
+                && let Some(head) = kind.head_item()
+                && entity.zombie_villager().is_none()
+            {
+                let rank = crate::environment::mix(
+                    w.seed() ^ self.time ^ source.rotate_left(29) ^ entity.id,
+                );
+                if trophy.is_none_or(|(best, _, _)| rank < best) {
+                    trophy = Some((rank, entity.at, head));
+                }
+            }
+        }
+        if let Some((_, at, head)) = trophy {
+            self.drop_stack(at, Stack::one(head));
         }
         // A removed generated chest can have contents before its first
         // open. The world already contains the removal edit at this point.
@@ -729,7 +759,8 @@ impl Life {
                         Stack::one(4328)
                     },
                 );
-            } else if matches!(block.launch_id(), 4380 | 4381)
+            } else if block.is_head()
+                || matches!(block.launch_id(), 4380 | 4381)
                 || block.is_shulker_box() && !self.shulker_filled(p)
             {
                 self.drop_stack(center(p), Stack::one(block.launch_id()));

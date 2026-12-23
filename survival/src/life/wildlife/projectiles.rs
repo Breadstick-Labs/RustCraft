@@ -316,7 +316,8 @@ impl Life {
                         }
                     });
                     let blast = self.machines.detonate(w, point, power, self.time);
-                    self.apply_blast(w, blast);
+                    let charged = self.charged_creepers.contains(&id).then_some(id);
+                    self.apply_blast_from(w, blast, charged);
                 }
                 Action::Egg(point) => self.drop_stack(point, Stack::one(344)),
                 Action::BeeSting(bee, target) => self.sting_attacker(w, bee, target),

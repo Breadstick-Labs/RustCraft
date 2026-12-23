@@ -3,6 +3,16 @@ use super::*;
 use Creature::*;
 
 impl Creature {
+    pub(in crate::life) fn head_item(self) -> Option<u16> {
+        let head = match self {
+            Creeper => Block::CreeperHead,
+            Skeleton => Block::SkeletonSkull,
+            Zombie => Block::ZombieHead,
+            _ => return None,
+        };
+        Some(head.launch_id())
+    }
+
     pub(super) fn fireproof(self) -> bool {
         matches!(self, Blaze | MagmaCube | Ghast | Pigman)
     }

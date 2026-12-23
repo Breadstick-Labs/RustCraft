@@ -391,3 +391,113 @@ fn gourds_carved_head_prevents_new_enderman_gaze_but_does_not_cancel_anger() {
     life.tick_players(&mut w, [(&actor, &p)]);
     assert!(life.brains[&id].alarm.is_some());
 }
+
+#[test]
+fn charged_blast_awards_one_head_only_for_a_newly_killed_eligible_target() {
+    for (victims, expected) in [
+        (vec![Creeper], vec![4320]),
+        (vec![Skeleton], vec![4324]),
+        (vec![Zombie], vec![4326]),
+        (vec![Creeper, Zombie, Skeleton], vec![4320, 4324, 4326]),
+        (vec![Pigman, Husk, Stray, Bogged, Cow], vec![]),
+    ] {
+        for charged in [false, true] {
+            let (mut life, mut w) = arena();
+            let id = add(&mut life, Creeper, 0, 0);
+            if charged {
+                life.charged_creepers.insert(id);
+            }
+            life.entity(point(-1, 0), Body::Creature(Skeleton), 0);
+            let far = add(&mut life, Zombie, 20, 1);
+            for &kind in &victims {
+                life.entity(point(1, 0), Body::Creature(kind), 1);
+            }
+            let power = if charged { 6 } else { 3 };
+            life.resolve_actions(&mut w, vec![Action::Blast(id, [0, Y, 0], power)]);
+            assert_eq!(mob(&life, far).health, 20);
+            assert!(life.entities.iter().all(|e| e.id != id));
+            let heads: Vec<_> = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) if matches!(s.id, 4320..=4326) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                heads.len(),
+                usize::from(charged && !expected.is_empty()),
+                "{victims:?}"
+            );
+            for s in heads {
+                assert!(expected.contains(&s.id));
+                assert_eq!(s, Stack::one(s.id));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_mounted_head_drops_the_portable_item_after_a_blast() {
+    for id in 4320..=4326 {
+        let mut w = World::new(7);
+        let mut life = Life::default();
+        let base = Block::from_item(id, 0).unwrap();
+        for (x, wall) in [(-1, false), (1, true)] {
+            w.set(x, Y, 0, base.head_pose(4, wall, true).unwrap());
+        }
+        let blast = life.machines.detonate(&mut w, [0, Y, 0], 4, life.time);
+        assert_eq!(blast.broken.len(), 2);
+        life.apply_blast(&mut w, blast);
+        assert_eq!(life.entities.len(), 2, "{base:?}");
+        assert!(
+            life.entities
+                .iter()
+                .all(|e| matches!(e.body, Body::Drop(s) if s == Stack::one(id)))
+        );
+    }
+}
+
+#[test]
+fn wearing_the_matching_head_halves_initial_detection_range() {
+    for (kind, head) in [(Creeper, 4320), (Skeleton, 4324), (Zombie, 4326)] {
+        for (worn, range, detected) in [(head, 9, true), (head, 10, false), (4321, 10, true)] {
+            let (mut life, mut w) = arena();
+            let (mut actor, p) = player(41, 0);
+            actor.gear.armor[0] = Some(Stack::one(worn));
+            let id = add(&mut life, kind, range, 0);
+            life.tick_players(&mut w, [(&actor, &p)]);
+            assert_eq!(
+                matches!(life.brains[&id].plan.focus, Some(Focus::Player(41))),
+                detected,
+                "{kind:?} {range} {worn}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_lightning_charged_creeper_pays_a_head_after_reloading_mid_fuse() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Creeper, 1, 0);
+    life.strike_creatures(
+        &mut w,
+        crate::environment::Lightning {
+            at: [1, Y, 0],
+            tick: life.time,
+        },
+    );
+    assert!(life.charged_creepers.contains(&id));
+    ticks(&mut life, &mut w, point(0, 0), 12);
+    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    let victim = add(&mut life, Zombie, 2, 0);
+    ticks(&mut life, &mut w, point(0, 0), 20);
+    assert!(!life.entities.iter().any(|e| e.id == id || e.id == victim));
+    assert_eq!(
+        life.entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Drop(s) if s == Stack::one(4326)))
+            .count(),
+        1
+    );
+}

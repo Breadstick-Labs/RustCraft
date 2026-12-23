@@ -179,17 +179,49 @@ fn deep_chamber_starts_a_trial_and_preserves_its_breeze_after_reload() {
     let mut w = World::from_bytes(&data).unwrap();
     let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
     assert_eq!(w.get(104, -36, 200), cage.trial_pose(false, 2));
-    for _ in 0..100 {
+    // Target the spawned Breezes directly but use the ordinary melee and
+    // death paths so a stale living ID would prevent the trial payout.
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(276));
+    let aim = Aim {
+        feet,
+        direction: [0., 0., 1.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    let mut phases = Vec::new();
+    for _ in 0..300 {
         life.tick(&mut w, &[feet]);
-        if life
-            .entities
-            .iter()
-            .any(|e| matches!(e.body, Body::Creature(Creature::Breeze)))
+        if life.time.is_multiple_of(11)
+            && let Some(i) = life
+                .entities
+                .iter()
+                .position(|e| matches!(e.body, Body::Creature(Creature::Breeze)))
         {
-            return;
+            life.attack(&mut w, aim, 276, &mut actor, i);
+        }
+        let (selector, ominous, phase) = w.get(104, -36, 200).trial_state().unwrap();
+        assert_eq!((selector, ominous), (cage, false));
+        if phases.last() != Some(&phase) {
+            phases.push(phase);
+        }
+        if phase == 5 {
+            break;
         }
     }
-    panic!("no Breeze spawned after the saved trial resumed");
+    assert_eq!(actor.journal.kills, 2);
+    assert_eq!(phases, [2, 3, 4, 5]);
+    let rewards: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) if matches!(s.id, 675 | 297 | 366 | 373) => Some(s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rewards.len(), 1);
+    assert!(rewards[0].valid());
 }
 
 #[test]

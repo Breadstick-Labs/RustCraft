@@ -36,7 +36,13 @@ impl Brain {
             Silverfish => 9.,
             _ => 18.,
         };
+        let disguise = me.kind.head_item();
         let player = s.visible_player(w, range, |p| {
+            let range = if disguise == Some(p.helmet) {
+                range * 0.5
+            } else {
+                range
+            };
             p.vulnerable
                 && (matches!(self.plan.focus,Some(Focus::Player(id)) if id==p.owner)
                     || dist(me.at, p.feet) <= (range * p.visibility).max(2.).powi(2))
@@ -202,7 +208,11 @@ impl Brain {
 
     pub(super) fn watch_gaze(&mut self, w: &mut World, s: &Senses, angry: &mut BTreeMap<u64, u64>) {
         let head = above(s.me.at, 2.5);
-        for player in s.players.iter().filter(|p| p.vulnerable && !p.carved_mask) {
+        for player in s
+            .players
+            .iter()
+            .filter(|p| p.vulnerable && p.helmet != 4256)
+        {
             let len = dist(player.eye, head).sqrt();
             if !(0.1..(24. * player.visibility).max(2.)).contains(&len) {
                 continue;
