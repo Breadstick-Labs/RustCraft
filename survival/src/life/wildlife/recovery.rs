@@ -158,7 +158,9 @@ impl Life {
         let damage = self
             .recovery
             .attack(&self.alchemy, source.id, if bite { 3 } else { 2 });
-        let damage = self.alchemy.damage(e, self.recovery.protect(id, damage));
+        let damage = self
+            .alchemy
+            .damage(e, e.shell_damage(self.recovery.protect(id, damage)));
         e.health = e.health.saturating_sub(damage);
         if damage > 0 && e.health > 0 && e.bee() {
             let point = e.at;
@@ -171,7 +173,10 @@ impl Life {
             return;
         }
         if e.health == 0 && source.kind == Creature::Wolf && source.owner.is_some() {
-            if e.zombie_villager().is_some() || e.glow_squid() {
+            if e.zombie_villager().is_some()
+                || e.glow_squid()
+                || matches!(e.body, Body::Creature(Creature::Shulker))
+            {
                 self.recovery.reward(&mut self.encounter, e, self.time);
             }
             if let Some((at, stack)) =

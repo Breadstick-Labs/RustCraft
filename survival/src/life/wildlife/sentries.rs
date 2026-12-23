@@ -1,7 +1,7 @@
 //! End City residents. The first visit consumes each marker once, independent
 //! of terrain streaming, each resident's later location, or its death.
 use super::*;
-use rustcraft_voxel::{ChunkPos, Generator, structures};
+use rustcraft_voxel::{ChunkPos, Generator, machines::PressureBody, structures};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -9,15 +9,19 @@ pub(in crate::life) struct Sentries {
     occupied: BTreeSet<Cell>,
     /// Bullet entity ID → targeted explorer. Only the host needs this.
     targets: BTreeMap<u64, u64>,
+    /// A fallen shot cannot lock on again, even after a checkpoint.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    falling: BTreeSet<u64>,
 }
 
 impl Sentries {
     pub(in crate::life) fn discard(&mut self, id: u64) {
         self.targets.remove(&id);
+        self.falling.remove(&id);
     }
 
     pub(in crate::life) fn empty(&self) -> bool {
-        self.occupied.is_empty() && self.targets.is_empty()
+        self.occupied.is_empty() && self.targets.is_empty() && self.falling.is_empty()
     }
 }
 
@@ -38,20 +42,64 @@ fn base([x, y, z]: Cell) -> Point {
     [x as f32 + 0.5, y as f32, z as f32 + 0.5]
 }
 
-fn attachment(w: &mut World, p: Cell) -> Option<u8> {
-    if !w.generator().contains_y(p[1]) || at(w, p) != Block::Air {
-        return None;
+impl Life {
+    fn attachment(
+        &self,
+        w: &mut World,
+        p: Cell,
+        players: &[Observer],
+        resident: Option<u64>,
+    ) -> Option<u8> {
+        let clear = |w: &mut World, cell: Cell| {
+            if !w.contains_y(cell[1]) || at(w, cell) != Block::Air {
+                return false;
+            }
+            // A fence below an otherwise empty cell may extend into it.
+            let below = [cell[0], cell[1] - 1, cell[2]];
+            let block = at(w, below);
+            if block.tall_barrier()
+                && rustcraft_voxel::shape::resolve(block, below, true, |q| at(w, q))
+                    .parts()
+                    .iter()
+                    .any(|part| part.max[1] > 16)
+            {
+                return false;
+            }
+            let shell = Mob::unowned(Creature::Shulker, base(cell), false);
+            let overlaps = |body, point| shell.pressure_body().overlaps(shell.at, body, point);
+            !players
+                .iter()
+                .any(|p| p.active && overlaps(PressureBody::Player, w.after_push(p.feet)))
+                && !self.fleet.views().any(|v| {
+                    let body = if v.kind.boat() {
+                        PressureBody::Boat
+                    } else {
+                        PressureBody::Cart
+                    };
+                    overlaps(body, v.at)
+                })
+                && !self.entities.iter().any(|e| {
+                    e.health > 0
+                        && Some(e.id) != resident
+                        && (e
+                            .collision_body()
+                            .is_some_and(|other| shell.overlaps(other))
+                            || e.lid()
+                                .is_some_and(|lid| overlaps(shell.pressure_body(), lid)))
+                })
+        };
+        if !clear(w, p) {
+            return None;
+        }
+        ATTACH
+            .iter()
+            .position(|&d| {
+                let support = std::array::from_fn(|i| p[i] + d[i]);
+                let lid = std::array::from_fn(|i| p[i] - d[i]);
+                rustcraft_voxel::shape::full_face(at(w, support), d) && clear(w, lid)
+            })
+            .map(|index| index as u8)
     }
-    ATTACH
-        .iter()
-        .position(|&d| {
-            let support = std::array::from_fn(|i| p[i] + d[i]);
-            let lid = std::array::from_fn(|i| p[i] - d[i]);
-            w.generator().contains_y(lid[1])
-                && rustcraft_voxel::shape::full_face(at(w, support), d)
-                && at(w, lid) == Block::Air
-        })
-        .map(|index| index as u8)
 }
 
 impl Entity {
@@ -126,16 +174,9 @@ impl Life {
                         continue;
                     }
                     // Never replace a player's edit or populate a blocked cell.
-                    let Some(face) = attachment(w, p) else {
+                    let Some(face) = self.attachment(w, p, players, None) else {
                         continue;
                     };
-                    if players.iter().any(|player| {
-                        player.active
-                            && rustcraft_voxel::player::occupied_cells(player.feet).any(|q| p == q)
-                    }) || !self.room_for(Mob::unowned(Creature::Shulker, base(p), false))
-                    {
-                        continue;
-                    }
                     self.sentries.occupied.insert(p);
                     self.spawn_creature(base(p), Creature::Shulker);
                     self.entities.last_mut().unwrap().fleece = face;
@@ -145,25 +186,28 @@ impl Life {
     }
 
     pub(super) fn shulker_bullets(&mut self, w: &mut World, players: &[Observer]) {
-        if self.sentries.targets.is_empty() {
+        if self.sentries.targets.is_empty() && self.sentries.falling.is_empty() {
             return;
         }
         let mut live = BTreeMap::new();
+        let mut falling = BTreeSet::new();
         for e in &mut self.entities {
             let Body::ShulkerBullet { .. } = e.body else {
                 continue;
             };
-            let Some(&owner) = self.sentries.targets.get(&e.id) else {
+            let owner = self.sentries.targets.get(&e.id);
+            if owner.is_none() && !self.sentries.falling.contains(&e.id) {
                 e.health = 0;
                 continue;
-            };
+            }
             if self.rules.difficulty == Difficulty::Peaceful || e.age >= 200 || e.health == 0 {
                 e.health = 0;
                 continue;
             }
             // Track one player for the entire flight. Travel along one axis at
             // a time. A lost target leaves a falling shot, never a new lock.
-            let player = players.iter().find(|p| p.owner == owner && p.vulnerable);
+            let player =
+                owner.and_then(|&id| players.iter().find(|p| p.owner == id && p.vulnerable));
             let velocity = if let Some(p) = player {
                 guide(e.at, above(p.feet, 0.9))
             } else {
@@ -172,7 +216,9 @@ impl Life {
             let next: Point = std::array::from_fn(|i| e.at[i] + velocity[i]);
             if !active(e.at, players)
                 || !w.generator().contains_y(cell(next)[1])
-                || at(w, cell(next)) == Block::Lava
+                || [cell(e.at), cell(next)]
+                    .into_iter()
+                    .any(|p| matches!(at(w, p), Block::Lava | Block::FlowingLava))
                 || arrows::contact(w, e.at, velocity).is_some()
             {
                 e.health = 0;
@@ -180,9 +226,14 @@ impl Life {
             }
             e.at = next;
             e.body = Body::ShulkerBullet { velocity };
-            live.insert(e.id, owner);
+            if let Some(p) = player {
+                live.insert(e.id, p.owner);
+            } else {
+                falling.insert(e.id);
+            }
         }
         self.sentries.targets = live;
+        self.sentries.falling = falling;
     }
 
     pub(super) fn launch_bullet(&mut self, start: Point, target: Observer) {
@@ -202,31 +253,30 @@ fn guide(from: Point, to: Point) -> Point {
     velocity
 }
 
-impl Brain {
+impl Life {
     pub(super) fn guard(
         &mut self,
         w: &mut World,
-        e: &mut Entity,
-        s: &Senses,
-        difficulty: Difficulty,
+        index: usize,
+        players: &[Observer],
+        target: Option<Observer>,
+        mut roll: u64,
         actions: &mut Vec<Action>,
     ) {
+        let e = &self.entities[index];
         let p = cell(e.at);
-        let Some(face) = attachment(w, p) else {
-            e.fleece &= !OPEN;
-            let mut roll = s.draw(w);
+        let id = Some(e.id);
+        let Some(face) = self.attachment(w, p, players, id) else {
+            self.entities[index].fleece &= !OPEN;
             for _ in 0..5 {
                 let candidate = p.map(|n| {
                     roll = mix(roll);
                     n + (roll % 17) as i32 - 8
                 });
-                if let Some(face) = attachment(w, candidate)
-                    && !s.neighbors().any(|m| {
-                        m.id != e.id
-                            && m.overlaps(Mob::unowned(Creature::Shulker, base(candidate), false))
-                    })
-                    && !s.players.iter().any(|p| dist(p.feet, base(candidate)) < 4.)
+                if candidate[1] > w.min_y()
+                    && let Some(face) = self.attachment(w, candidate, players, id)
                 {
+                    let e = &mut self.entities[index];
                     e.at = base(candidate);
                     e.fleece = face;
                     break;
@@ -234,23 +284,22 @@ impl Brain {
             }
             return;
         };
+        let e = &mut self.entities[index];
         let open = e.fleece & OPEN != 0;
         e.fleece = face;
-        if difficulty == Difficulty::Peaceful {
-            return;
-        }
-        let Some(player) = s.visible_player(w, 16., |p| p.vulnerable) else {
+        let Some(player) = target else {
             return;
         };
+        let brain = self.brains.get_mut(&e.id).unwrap();
         e.fleece |= OPEN;
         if !open {
-            self.next_attack = s.now + 20;
+            brain.next_attack = self.time + 20;
         }
-        if self.next_attack <= s.now {
+        if brain.next_attack <= self.time {
             let origin = above(e.lid().unwrap(), 0.5);
             actions.push(Action::Bullet(origin, player));
-            self.strike = Some((s.now, player.feet));
-            self.next_attack = s.now + 20 + (s.draw(w) % 10) * 10;
+            brain.strike = Some((self.time, player.feet));
+            brain.next_attack = self.time + 20 + (roll % 10) * 10;
         }
     }
 }

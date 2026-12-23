@@ -57,13 +57,16 @@ fn ship_and_tower_sites_attach_across_columns_in_all_four_turns() {
             let p = cell(e.at);
             assert_eq!(e.health, 30);
             assert!(points.contains(&p));
-            assert_eq!(attachment(&mut w, p), Some(e.fleece & 7));
+            assert_eq!(l.attachment(&mut w, p, &[], Some(e.id)), Some(e.fleece & 7));
             assert_eq!(w.edited_block(p), None);
         }
         if i == 1 {
             // The ship's upper stair has a full top surface.
             assert_eq!(points[6], [-949, 78, -1176]);
-            assert_eq!(attachment(&mut w, points[6]), Some(0));
+            assert_eq!(
+                Life::default().attachment(&mut w, points[6], &[], None),
+                Some(0)
+            );
         }
     }
 }
@@ -338,7 +341,10 @@ fn a_lost_support_forces_relocation_and_keeps_the_same_resident() {
     let e = &l.entities[0];
     assert_eq!(e.id, id);
     assert_ne!(e.at, FEET);
-    assert_eq!(attachment(&mut w, cell(e.at)), Some(e.fleece & 7));
+    assert_eq!(
+        l.attachment(&mut w, cell(e.at), &[], Some(e.id)),
+        Some(e.fleece & 7)
+    );
 }
 
 #[test]
@@ -403,6 +409,13 @@ fn a_saved_projectile_tracks_only_its_owner_target_and_falls_if_they_leave() {
     let mut other = Observer::at([2.5, 198., 0.5]);
     other.owner = 12;
     l.launch_bullet(shot, target);
+    // Retain the original numeric target map until the lock is lost.
+    assert_eq!(
+        serde_json::to_value(&l.sentries).unwrap(),
+        serde_json::json!({
+            "occupied": [], "targets": {"2": 11}
+        })
+    );
     let mut l = reload(l);
     l.shulker_bullets(&mut w, &[other, target]);
     let moved = l.entities[1].at;
@@ -410,8 +423,134 @@ fn a_saved_projectile_tracks_only_its_owner_target_and_falls_if_they_leave() {
     l.shulker_bullets(&mut w, &[other]);
     assert_eq!(l.entities[1].at[0], moved[0]);
     assert!(l.entities[1].at[1] < moved[1]);
+    let falling = l.entities[1].at;
+    assert!(l.sentries.targets.is_empty());
+    let mut l = reload(l);
+    l.shulker_bullets(&mut w, &[target, other]);
+    assert_eq!(l.entities[1].at, above(falling, -0.2));
+    assert!(l.sentries.falling.contains(&l.entities[1].id));
     l.rules.difficulty = Difficulty::Peaceful;
     l.tick(&mut w, &[TARGET]);
-    assert!(l.sentries.targets.is_empty());
-    assert_eq!(residents(&l).count(), 1);
+    assert!(l.sentries.empty());
+    assert_eq!(l.entities.len(), 1);
+}
+
+#[test]
+fn either_lava_state_destroys_a_bullet_but_water_does_not() {
+    for (x, block, survives) in [
+        (4, Block::FlowingLava, false),
+        (4, Block::Lava, false),
+        (3, Block::FlowingLava, false),
+        (4, Block::Water, true),
+    ] {
+        let (mut l, mut w) = guard();
+        w.set(x, 199, 0, block);
+        l.launch_bullet([3.9, 199.5, 0.5], Observer::at(TARGET));
+        let shot = l.next_id;
+        l.wildlife_step(&mut w, &[Observer::at(TARGET)]);
+        assert_eq!(
+            l.entities.iter().any(|e| e.id == shot),
+            survives,
+            "{block:?}"
+        );
+        assert_eq!(l.sentries.targets.contains_key(&shot), survives);
+        assert!(l.sentries.falling.is_empty());
+    }
+}
+
+#[test]
+fn two_displaced_guards_cannot_take_the_same_landing() {
+    let (mut l, mut w) = guard();
+    w.set(0, 197, 0, Block::Air);
+    w.set(2, 200, 2, Block::PurpurBlock);
+    // Seed 1, tick 1: IDs 1 and 2 first try offsets [2,3,2] and [4,-4,-3].
+    l.spawn_creature(base([-2, 205, 5]), Creature::Shulker);
+    l.tick(&mut w, &[TARGET]);
+    assert_eq!(residents(&l).count(), 2);
+    assert_eq!(
+        residents(&l).filter(|e| e.at == base([2, 201, 2])).count(),
+        1
+    );
+}
+
+#[test]
+fn relocation_checks_both_cells_and_allows_face_contact() {
+    for (feet, allowed) in [
+        ([2.5, 201., 2.5], false),
+        ([2.5, 202., 2.5], false),
+        ([2.5, 202.99, 2.5], false),
+        ([3.5, 201., 2.5], true),
+    ] {
+        let (mut l, mut w) = guard();
+        w.set(0, 197, 0, Block::Air);
+        w.set(2, 200, 2, Block::PurpurBlock);
+        l.tick(&mut w, &[feet]);
+        assert_eq!(
+            l.entities[0].at,
+            if allowed { base([2, 201, 2]) } else { FEET }
+        );
+    }
+}
+
+#[test]
+fn a_blocked_lid_uses_a_free_face_before_relocating() {
+    let (mut l, mut w) = guard();
+    w.set(-1, 198, 0, Block::PurpurBlock);
+    l.tick(&mut w, &[TARGET, above(FEET, 1.)]);
+    assert_eq!(l.entities[0].at, FEET);
+    assert_eq!(l.entities[0].lid(), Some([1.5, 198., 0.5]));
+    // Closing the other face leaves no legal opening for the guard.
+    w.set(1, 197, 0, Block::Fence);
+    l.tick(&mut w, &[TARGET, above(FEET, 1.)]);
+    assert!(l.entities[0].closed_shell());
+}
+
+#[test]
+fn an_open_neighbor_and_a_creature_block_the_whole_extension() {
+    let (mut l, mut w) = guard();
+    let id = l.entities[0].id;
+    l.spawn_creature([1.5, 199., 0.5], Creature::Shulker);
+    l.entities[1].fleece = OPEN | 5; // Attached east, open toward -X.
+    assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), None);
+    l.entities[1].fleece = 5;
+    assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), Some(0));
+    l.spawn_creature(above(FEET, 1.), Creature::Wolf);
+    assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), None);
+}
+
+#[test]
+fn wolf_strikes_respect_armor_and_only_tamed_kills_pay_five_xp() {
+    for owner in [None, Some(19)] {
+        let (mut l, w) = guard();
+        let id = l.entities[0].id;
+        let wolf = Mob {
+            owner,
+            ..Mob::unowned(Creature::Wolf, TARGET, false)
+        };
+        l.creature_strike(&w, id, wolf);
+        assert_eq!(l.entities[0].health, 29);
+        l.entities[0].fleece |= OPEN;
+        l.creature_strike(&w, id, wolf);
+        assert_eq!(l.entities[0].health, 27);
+        l.entities[0].health = 1;
+        l.creature_strike(&w, id, wolf);
+        l.creature_strike(&w, id, wolf);
+        assert_eq!(l.encounter.consume_creature_reward(id), owner.map(|_| 5));
+        assert_eq!(l.encounter.consume_creature_reward(id), None);
+    }
+}
+
+#[test]
+fn a_boat_in_the_opening_prevents_attachment() {
+    use rustcraft_voxel::vehicles::VehicleKind;
+    let (mut l, mut w) = guard();
+    let id = l.entities[0].id;
+    w.set(-1, 198, 0, Block::PurpurBlock);
+    w.set(0, 197, 0, Block::Air);
+    w.set(1, 197, 0, Block::PackedIce);
+    assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), Some(4));
+    l.fleet
+        .launch(&mut w, VehicleKind::Boat, [1, 197, 0], [0., 0., 1.])
+        .unwrap();
+    assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), None);
 }

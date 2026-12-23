@@ -379,6 +379,7 @@ impl Life {
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
         let mut arrivals = Vec::new();
+        let mut guards = Vec::new();
         let mut searches = DETOURS_PER_TICK;
         let mut moved_pets = Vec::new();
         // Rotate priority so the same individuals cannot take every search.
@@ -428,7 +429,12 @@ impl Life {
                 *brain = Brain::new(me, now);
             }
             if me.kind == Creature::Shulker {
-                brain.guard(w, e, &senses, self.rules.difficulty, &mut actions);
+                let target = if self.rules.difficulty == Difficulty::Peaceful {
+                    None
+                } else {
+                    senses.visible_player(w, 16., |p| p.vulnerable)
+                };
+                guards.push((index, target, senses.draw(w)));
                 continue;
             }
             if me.kind == Creature::Silverfish && self.alchemy.hurt_silverfish.contains(&me.id) {
@@ -571,6 +577,11 @@ impl Life {
             if me.kind == Creature::Wolf && me.owner.is_some() && e.at != me.at {
                 moved_pets.push(e.at);
             }
+        }
+        // Sight uses the shared snapshot. Check physical clearance after
+        // movement so each relocation sees any earlier arrivals this tick.
+        for (index, target, roll) in guards {
+            self.guard(w, index, players, target, roll, &mut actions);
         }
         self.resolve_actions(w, actions);
         self.advance_pairs(w, &partners);
