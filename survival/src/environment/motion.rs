@@ -332,6 +332,7 @@ impl Environment {
                     continue;
                 }
                 if material.is_lower_slab()
+                    || material.turtle_eggs().is_some()
                     || matches!(
                         material.launch_id(),
                         50 | 75 | 76 | 92 | 171 | 223 | 249 | 4174..=4176 | 4179..=4186 | 4200..=4216

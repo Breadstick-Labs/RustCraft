@@ -528,3 +528,50 @@ fn replacing_a_nearly_hatched_egg_revokes_its_deadline() {
     assert_eq!(at(&mut w, SITE), Stone);
     assert!(l.environment.incubation.is_empty() && l.entities.is_empty());
 }
+
+#[test]
+fn falling_blocks_drop_once_without_covering_or_trampling_turtle_eggs() {
+    for (eggs, falling) in [(TurtleEgg, Sand), (TurtleEgg2Quartet, AnvilEast)] {
+        let (mut w, mut l) = arena();
+        l.change(&mut w, SITE, eggs);
+        l.change(&mut w, [0, 117, -1], falling);
+        for t in 1..=30 {
+            l.environment.tick(&mut w, t, &[OBSERVER]);
+            if t == 6 {
+                assert_eq!(w.get(0, 117, -1), Air);
+                reload(&mut w, &mut l);
+            }
+        }
+        assert_eq!(at(&mut w, SITE), eggs);
+        assert_eq!(w.get(0, 113, -1), Air);
+        assert_eq!(
+            l.environment.detached,
+            [(SITE, Stack::one(falling.launch_id()))]
+        );
+        assert!(l.environment.incubation.contains_key(&SITE));
+    }
+}
+
+#[test]
+fn turtle_eggs_can_suspend_a_lantern_until_the_last_egg_breaks() {
+    let (mut w, mut l) = arena();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(4174));
+    l.change(&mut w, BELOW, Air);
+    l.change(&mut w, SITE, TurtleEgg2Pair);
+    let under = Aim {
+        hit: Some((SITE, BELOW)),
+        ..AIM
+    };
+    l.act(&mut w, &mut a, under, false, Some(Command::Use));
+    assert_eq!(at(&mut w, BELOW), HangingLantern);
+    assert_eq!(a.pack.items.belt[0], None);
+    reload(&mut w, &mut l);
+    for (eggs, expected) in [(TurtleEgg2, HangingLantern), (Air, Air)] {
+        l.change(&mut w, SITE, eggs);
+        l.tick(&mut w, &[OBSERVER]);
+        l.tick(&mut w, &[OBSERVER]);
+        assert_eq!(at(&mut w, BELOW), expected);
+    }
+    assert_eq!(drops(&l, 4174), 1);
+}
