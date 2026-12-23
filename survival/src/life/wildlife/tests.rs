@@ -87,6 +87,7 @@ mod feeding;
 mod losses;
 mod monsters;
 mod simulation;
+mod turtles;
 mod validation;
 
 const Y: i32 = 116;

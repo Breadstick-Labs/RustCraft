@@ -275,6 +275,26 @@ impl Life {
         .find_map(|[dx, dz]| beside(w, dx, dz))
     }
 
+    pub(super) fn lay_clutch(&mut self, w: &mut World, id: u64) {
+        let Some(parent) = self.entities.iter().find(|e| e.id == id && e.health > 0) else {
+            return;
+        };
+        let home = self.brains[&id].home;
+        if w.generator() == rustcraft_voxel::Generator::Trials
+            && dist(parent.at, home) <= 9. * 9.
+            && !terrain::water(at(w, cell(parent.at)))
+            && let Some(site) = incubation::nest(w, parent.at, Creature::Turtle)
+            && dist(site, home) <= 9. * 9.
+            && dist(site, parent.at) <= 2.5 * 2.5
+            && clear_line(w, above(parent.at, 0.2), site)
+        {
+            let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
+            if self.change(w, cell(site), Block::turtle_egg(1 + (roll % 4) as u8, 0)) {
+                self.brains.get_mut(&id).unwrap().nest_wait = None;
+            }
+        }
+    }
+
     pub(super) fn advance_pairs(&mut self, w: &mut World, partners: &BTreeMap<u64, (usize, Mob)>) {
         for (id, (other, mut ticks)) in std::mem::take(&mut self.families.pairs) {
             // A world action can remove an unrelated entity after the plans
@@ -308,6 +328,8 @@ impl Life {
             young.owner = self.environment.owner.get(&id).copied();
             // The parents may have moved or a simulation action may have
             // changed the floor since target selection. Never spawn in a wall.
+            let return_home =
+                kind == Creature::Turtle && w.generator() == rustcraft_voxel::Generator::Trials;
             let landing = if ticks == COURTSHIP_TICKS
                 && dist(a.at, b.at)
                     <= if kind == Creature::Sniffer {
@@ -319,6 +341,7 @@ impl Life {
             {
                 match kind {
                     Creature::Bee => self.bee_baby_site(w, young),
+                    Creature::Turtle if return_home => Some(middle),
                     Creature::Frog | Creature::Turtle => incubation::nest(w, middle, kind),
                     Creature::Sniffer => Some(middle),
                     _ => self.newborn_landing(w, young, [a.at, b.at]),
@@ -364,8 +387,11 @@ impl Life {
             } else {
                 0
             };
-            // Don't consume the courtship if the nest is occupied or rejected.
-            if matches!(kind, Creature::Frog | Creature::Turtle) {
+            // Trials turtles carry the clutch home. For immediate nests,
+            // an occupied or rejected site must not consume courtship.
+            if return_home {
+                self.brains.get_mut(&id).unwrap().nest_wait = Some(40);
+            } else if matches!(kind, Creature::Frog | Creature::Turtle) {
                 let spawn = if kind == Creature::Frog {
                     Block::Frogspawn
                 } else {

@@ -4,6 +4,7 @@ use brain::Focus;
 
 pub(super) enum Action {
     Snow(Cell),
+    Nest(u64),
     Wake(Cell),
     Burrow(u64, Cell),
     Drop(Point, Stack),
@@ -252,6 +253,7 @@ impl Life {
     pub(super) fn resolve_actions(&mut self, w: &mut World, actions: Vec<Action>) {
         for action in actions {
             match action {
+                Action::Nest(id) => self.lay_clutch(w, id),
                 Action::Eat(frog, prey) => self.eat_cube(w, frog, prey),
                 Action::Sting(target, source) => self.sting(target, source),
                 Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),

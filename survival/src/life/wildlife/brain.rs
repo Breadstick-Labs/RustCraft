@@ -127,6 +127,10 @@ pub(in crate::life) struct Brain {
     pub(super) navigation: Navigation,
     #[serde(default)]
     pub(super) egg_wait: u16,
+    // A carrying turtle remembers its own beach independently of its mate.
+    // Only active ticks near home count toward the next nesting attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::life) nest_wait: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) digging: Option<Box<sniffer::Digging>>,
     #[serde(default)]
@@ -212,6 +216,7 @@ impl Brain {
             next_thought: now,
             navigation: Navigation::default(),
             egg_wait: 0,
+            nest_wait: None,
             digging: None,
             grazing: 0,
             next_growth_bonus: 0,
@@ -254,6 +259,9 @@ impl Brain {
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
                 Frog if s.me.young => self.squid(w, s),
+                Turtle if self.nest_wait.is_some() => {
+                    Plan::go(Goal::Follow, self.home, 0.07).within(0.5)
+                }
                 Turtle if terrain::water(at(w, cell(e.at))) && s.mate.is_none() => self.squid(w, s),
                 Frog | Sniffer | Turtle => self.farm_animal(w, s),
                 HappyGhast => {
@@ -328,6 +336,16 @@ impl Brain {
             self.egg_wait -= 1;
             if self.egg_wait == 0 {
                 actions.push(Action::Drop(e.at, Stack::one(344)));
+            }
+        } else if self.kind == Turtle
+            && !s.me.young
+            && let Some(wait) = &mut self.nest_wait
+            && dist(e.at, self.home) <= 9. * 9.
+        {
+            *wait = wait.saturating_sub(1);
+            if *wait == 0 {
+                actions.push(Action::Nest(e.id));
+                *wait = 20;
             }
         } else if self.kind == Sniffer && !s.me.young {
             self.sniff(w, s, actions);

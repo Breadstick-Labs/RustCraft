@@ -1,6 +1,44 @@
 use super::*;
 use rustcraft_voxel::climate::Biome;
 
+// There is no distinct beach biome. Match the dry, sandy fringe of an
+// ocean, excluding frozen and rocky shores. Sample climate only, without
+// generating neighboring columns to look for the water.
+fn beach(w: &World, [x, y, z]: Cell, biome: Biome) -> bool {
+    use Biome::*;
+    w.generator() == rustcraft_voxel::Generator::Trials
+        && y <= 66
+        && !matches!(
+            biome,
+            IcePlains
+                | FrozenRiver
+                | Taiga
+                | HighPeaks
+                | ExtremeHills
+                | SandstoneBluffs
+                | MushroomShore
+                | MushroomIsland
+                | River
+                | Swamp
+                | MangroveSwamp
+        )
+        && [
+            (12, 0),
+            (-12, 0),
+            (0, 12),
+            (0, -12),
+            (8, 8),
+            (8, -8),
+            (-8, 8),
+            (-8, -8),
+        ]
+        .into_iter()
+        .any(|(dx, dz)| {
+            let s = w.surface(x + dx, z + dz);
+            matches!(s.biome, Ocean | WarmOcean) && s.height < 62
+        })
+}
+
 impl Creature {
     pub fn monster(self) -> bool {
         self.hostile()
@@ -116,7 +154,7 @@ impl Life {
         let cave = y < w.surface(px, pz).height - 5;
         let h = mix(w.seed().wrapping_add(n.wrapping_mul(6364136223846793005)));
         // Most natural ground is unsuitable for farm stock. Try a few
-        // independent sites, still admitting at most one animal per turn.
+        // independent sites, admitting at most one group per turn.
         let attempts = if !cave && !self.night() && self.rules.spawn_animals {
             3
         } else {
@@ -159,6 +197,10 @@ impl Life {
         if let Some((kind, pos)) = choice
             && self.local_count(pos, kind, 32.) < 3
         {
+            if kind == Creature::Turtle {
+                self.turtle_group(w, pos, h);
+                return;
+            }
             if kind == Creature::Frog {
                 let room = 5usize.saturating_sub(self.local_count(pos, kind, 32.));
                 let group = (2 + (mix(h) % 4) as usize).min(room);
@@ -196,6 +238,55 @@ impl Life {
             self.spawn_with_fleece(pos, kind, h);
             if kind == Creature::Villager {
                 villagers::arrival(w, self.entities.last_mut().unwrap(), true);
+            }
+        }
+    }
+
+    fn turtle_group(&mut self, w: &mut World, pos: Point, h: u64) {
+        use Creature::Turtle;
+        let limit = (2 + (mix(h) % 4) as usize)
+            .min(5usize.saturating_sub(self.local_count(pos, Turtle, 32.)))
+            .min(256usize.saturating_sub(self.entities.len()));
+        if limit < 2 {
+            return;
+        }
+        // Adults are 1.2 blocks across. Reserve disjoint sites before
+        // admitting any member, even if one of the rolls yields a baby.
+        let [x, _, z] = cell(pos);
+        let mut sites = Vec::with_capacity(limit);
+        for (dx, dz) in [
+            (0, 0),
+            (2, 0),
+            (0, 2),
+            (-2, 0),
+            (0, -2),
+            (2, 2),
+            (-2, -2),
+            (2, -2),
+            (-2, 2),
+        ] {
+            let feet = if (dx, dz) == (0, 0) {
+                pos
+            } else if let Some((Turtle, feet)) = self.surface_candidate(w, x + dx, z + dz, h) {
+                feet
+            } else {
+                continue;
+            };
+            if self.spawn_room(w, Mob::unowned(Turtle, feet, false)) {
+                sites.push(feet);
+                if sites.len() == limit {
+                    break;
+                }
+            }
+        }
+        if sites.len() >= 2 {
+            for feet in sites {
+                let body = if mix(h ^ self.next_id.rotate_left(23)).is_multiple_of(20) {
+                    Body::Young(Turtle)
+                } else {
+                    Body::Creature(Turtle)
+                };
+                self.entity(feet, body, Turtle.max_hp());
             }
         }
     }
@@ -288,6 +379,12 @@ impl Life {
             Villager
         } else if self.night() {
             hostile_kind(h)
+        } else if self.rules.spawn_animals
+            && incubation::sand(support)
+            && beach(w, p, s.biome)
+            && at(w, p) == Block::Air
+        {
+            Turtle
         } else if w.generator().is_overworld()
             && matches!(support, Block::Grass | Block::Mud)
             && (s.biome == Biome::MangroveSwamp || s.biome == Biome::Swamp && h.is_multiple_of(5))
