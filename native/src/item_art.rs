@@ -734,7 +734,9 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
 /// Inventory, Studio's default model and miniature stacks show the same
 /// south face. Explicit world and State Browser poses never enter here.
 pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
-    if block.bee_home() {
+    if block.is_barrel() {
+        block.barrel_pose(2, false)
+    } else if block.bee_home() {
         block.facing([0., 0., -1.])
     } else {
         block

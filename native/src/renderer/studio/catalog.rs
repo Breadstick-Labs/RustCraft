@@ -1148,6 +1148,12 @@ mod tests {
         use std::f32::consts::FRAC_PI_2;
         let entries = items();
         for &block in Block::ALL {
+            if block.is_barrel() {
+                let pose = item_pose(block);
+                assert_eq!(pose.barrel_front(), [0, 0, 1]);
+                assert!(!pose.barrel_open());
+                continue;
+            }
             if !block.bee_home() {
                 assert_eq!(item_pose(block), block);
                 continue;

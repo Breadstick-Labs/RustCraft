@@ -830,7 +830,10 @@ fn block_color(
     let variant_plant = (tile >= 384u && tile < 388u) || (tile >= 704u && tile < 713u)
         || (tile >= 1798u && tile < 1817u)
         || (tile >= 1826u && tile < 1852u)
-        || (tile >= 2121u && tile < 2185u);
+        || (tile >= 2121u && tile < 2185u)
+        // Sulfur and dripstone tips, joined sections and portable silhouettes.
+        || (tile >= 2444u && tile <= 2464u)
+        || (tile >= 2483u && tile <= 2493u);
     // Tinted columns and the first-person hand blend over the scene.
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.
