@@ -45,6 +45,45 @@ pub struct Config {
     pub code: String,
     pub lan: bool,
 }
+
+// Tokio grants queued readers the lock before their tasks run again.
+// A full tick's worth of snapshots can otherwise delay the next writer
+// until every one of those tasks has been scheduled.
+struct HostState {
+    game: RwLock<GameHost>,
+    snapshots: tokio::sync::Semaphore,
+}
+
+impl HostState {
+    const WAITERS: usize = 8;
+
+    fn new(game: GameHost) -> Self {
+        Self {
+            game: RwLock::new(game),
+            snapshots: tokio::sync::Semaphore::new(Self::WAITERS),
+        }
+    }
+
+    async fn read(&self) -> tokio::sync::RwLockReadGuard<'_, GameHost> {
+        // Readers that can start immediately need no slot. Bound only
+        // readers queued on the world lock, across all connections. Drop
+        // the permit as soon as we can start building the snapshot.
+        if let Ok(guard) = self.game.try_read() {
+            return guard;
+        }
+        let _slot = self
+            .snapshots
+            .acquire()
+            .await
+            .expect("host queue stays open");
+        self.game.read().await
+    }
+
+    async fn write(&self) -> tokio::sync::RwLockWriteGuard<'_, GameHost> {
+        self.game.write().await
+    }
+}
+
 struct GameHost {
     realm: Realm,
     admissions: session::Admissions,
@@ -76,7 +115,7 @@ impl GameHost {
     }
 }
 #[derive(Clone)]
-pub struct HostConsole(Arc<RwLock<GameHost>>);
+pub struct HostConsole(Arc<HostState>);
 impl HostConsole {
     pub async fn command(&self, command: &str) -> Result<String> {
         self.0.write().await.command(None, command, 0)
@@ -96,7 +135,7 @@ pub struct WorldSettings {
 pub struct RunningHost {
     ticks: watch::Receiver<u64>,
     occupancy: Arc<AtomicU32>,
-    state: Arc<RwLock<GameHost>>,
+    state: Arc<HostState>,
     pub address: SocketAddr,
     pub web_address: Option<SocketAddr>,
     pub fingerprint: [u8; 32],
@@ -207,7 +246,7 @@ impl RunningHost {
         let endpoint = endpoint(cfg.bind, keys.cert.clone(), keys.key, cfg.capacity)?;
         let address = endpoint.local_addr()?;
         let (stop, mut stopping) = watch::channel(false);
-        let state = Arc::new(RwLock::new(GameHost {
+        let state = Arc::new(HostState::new(GameHost {
             operators: Operators::open(&cfg.folder, permissions)?,
             local_owner: None,
             connections: Default::default(),
@@ -462,6 +501,56 @@ fn tune_listener(socket: &std::net::UdpSocket, capacity: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tick_can_pass_a_burst_without_interrupting_active_snapshots() -> Result<()> {
+        use std::task::{Context, Waker};
+
+        let dir = tempfile::tempdir()?;
+        let state = HostState::new(GameHost {
+            operators: Operators::open(dir.path(), Default::default())?,
+            local_owner: None,
+            connections: Default::default(),
+            save_requested: false,
+            stop_requested: false,
+            realm: Realm::open(dir.path(), "1", None)?,
+            admissions: session::Admissions::private(256, String::new()),
+        });
+        // Poll in a fixed order instead of relying on scheduler timing.
+        let cx = &mut Context::from_waker(Waker::noop());
+        let previous = state.game.try_write().unwrap();
+        let mut readers: Vec<_> = (0..HostState::WAITERS)
+            .map(|_| Box::pin(state.read()))
+            .collect();
+        for reader in &mut readers {
+            assert!(reader.as_mut().poll(cx).is_pending());
+        }
+        let mut overflow = std::pin::pin!(state.read());
+        assert!(overflow.as_mut().poll(cx).is_pending());
+        let mut tick = std::pin::pin!(state.write());
+        assert!(tick.as_mut().poll(cx).is_pending());
+        drop(previous);
+        let guards: Vec<_> = readers
+            .iter_mut()
+            .map(|reader| {
+                let std::task::Poll::Ready(guard) = reader.as_mut().poll(cx) else {
+                    panic!("admitted reader was overtaken");
+                };
+                guard
+            })
+            .collect();
+        assert!(overflow.as_mut().poll(cx).is_pending());
+        assert!(tick.as_mut().poll(cx).is_pending());
+        drop(guards);
+        let std::task::Poll::Ready(writer) = tick.as_mut().poll(cx) else {
+            panic!("overflow reader delayed the tick");
+        };
+        assert!(overflow.as_mut().poll(cx).is_pending());
+        drop(writer);
+        assert!(overflow.as_mut().poll(cx).is_ready());
+        assert_eq!(state.snapshots.available_permits(), HostState::WAITERS);
+        Ok(())
+    }
 
     #[test]
     fn receive_budget_scales_with_admission_not_visibility() {

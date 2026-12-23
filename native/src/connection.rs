@@ -149,7 +149,15 @@ impl Pace {
                 .max(late.min(TICK_DURATION * 2));
         }
         let ticks = ((elapsed + self.jitter).as_millis() / TICK_DURATION.as_millis()) as usize;
-        let limit = (ticks + 2).min(MAX_PENDING);
+        let mut limit = (ticks + 2).min(MAX_PENDING);
+        if let Some(transit) = rtt {
+            // A stalled QUIC path raises both the RTT and the frame gap.
+            // Counting both in full leaves old inputs queued at the host,
+            // which consumes only one per tick. Allow up to five requests
+            // on shorter routes, then grow with measured transit alone.
+            let in_flight = (transit.as_millis() / TICK_DURATION.as_millis()) as usize;
+            limit = limit.min((in_flight + 2).max(5));
+        }
         if rtt.is_some() || limit <= self.limit {
             self.limit = limit;
             self.late = 0;
@@ -345,6 +353,26 @@ mod tests {
         assert!(pace.acknowledge(resumed, None).is_err());
         send(&mut pace, resumed);
         assert_eq!(pace.deadline(), Some(resumed + TICK_DURATION));
+    }
+
+    #[test]
+    fn quic_stall_does_not_budget_both_the_gap_and_the_rtt_spike() {
+        for (rtt, expected) in [(90, 5), (210, 6), (270, 7), (310, MAX_PENDING)] {
+            let start = Instant::now();
+            let mut pace = Pace::new(start);
+            send(&mut pace, start);
+            pace.acknowledge(start + TICK_DURATION, Some(Duration::from_millis(60)))
+                .unwrap();
+            send(&mut pace, start + TICK_DURATION);
+            let resumed = start + TICK_DURATION * 7;
+            pace.acknowledge(resumed, Some(Duration::from_millis(rtt)))
+                .unwrap();
+            assert_eq!(pace.limit, expected);
+            for i in 0..expected {
+                send(&mut pace, resumed + TICK_DURATION * i as u32);
+            }
+            assert!(pace.deadline().is_none());
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! admission transaction and the per-tick state updates need exclusive access.
 mod agent;
 
-use super::{BrowserConfig, Config, GameHost, link::Link};
+use super::{BrowserConfig, Config, GameHost, HostState, link::Link};
 use crate::wire::compact::FrameProtocol;
 use crate::{
     identity,
@@ -22,10 +22,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::{
-    sync::{RwLock, watch},
-    time,
-};
+use tokio::{sync::watch, time};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
@@ -180,7 +177,7 @@ impl GameHost {
 
 pub(super) async fn serve(
     conn: quinn::Connection,
-    state: Arc<RwLock<GameHost>>,
+    state: Arc<HostState>,
     occ: Arc<AtomicU32>,
     tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -206,7 +203,7 @@ pub(super) async fn serve(
 pub(super) async fn web(
     stream: tokio::net::TcpStream,
     browser: BrowserConfig,
-    state: Arc<RwLock<GameHost>>,
+    state: Arc<HostState>,
     occ: Arc<AtomicU32>,
     tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -221,7 +218,7 @@ async fn play(
     mut link: Link,
     addr: IpAddr,
     proof: &[u8],
-    state: Arc<RwLock<GameHost>>,
+    state: Arc<HostState>,
     occ: Arc<AtomicU32>,
     mut tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -369,7 +366,7 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
 // Local Host Game and remote sessions use the same input, tick, and
 // cursor transaction. Encoding and authentication belong to the link.
 async fn exchange(
-    state: &RwLock<GameHost>,
+    state: &HostState,
     id: Id,
     session: &watch::Sender<()>,
     tick: &mut watch::Receiver<u64>,
