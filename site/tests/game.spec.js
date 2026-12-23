@@ -72,6 +72,20 @@ async function expectRenderedWorld(page, clip = { x: 80, y: 160, width: 1120, he
   expect(colors, 'The browser should display textured terrain').toBeGreaterThan(16)
 }
 
+// Fresh Overworld saves use format 3. The index starts at Y = -64.
+function* terrainEdits(terrain) {
+  const bytes = Buffer.from(terrain, 'base64')
+  expect(bytes.readUInt16LE(8)).toBe(3)
+  const count = Number(bytes.readBigUInt64LE(20))
+  expect(bytes.length).toBe(28 + count * 14 + 32)
+  for (let i = 28; i < bytes.length - 32; i += 14) {
+    yield {
+      chunkX: bytes.readInt32LE(i), chunkZ: bytes.readInt32LE(i + 4),
+      index: bytes.readUInt32LE(i + 8), state: bytes.readUInt16LE(i + 12),
+    }
+  }
+}
+
 async function savedWorld(page) {
   return page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
@@ -1077,7 +1091,7 @@ test.describe('touch controls', () => {
     expect(placed.info.player.slot).toBe(2)
     expect(placed.info.player.pitch).toBeLessThan(initial.info.player.pitch - 0.5)
     const held = placed.info.explorer.pack.items.belt[2]
-    expect(held, 'Creative tap should fill the selected slot').toMatchObject({ count: 64 })
+    expect(held, 'Creative placement is free and the toss costs one item').toMatchObject({ count: 63 })
     expect(placed.info.explorer.journal.used[held.id]).toBe(1)
     const drops = placed.info.life.entities.filter(e => e.body.Drop?.id === held.id)
     expect(drops).toHaveLength(1)
@@ -1124,8 +1138,8 @@ test.describe('touch controls', () => {
     await Promise.all([frames(page, 12), page.waitForTimeout(900)])
     const moved = await save()
     expect(moved.info.life.entities.some(e => e.id === drops[0].id)).toBe(false)
-    expect(moved.info.explorer.pack.items.belt[2]).toEqual(held)
-    expect(moved.info.explorer.pack.items.belt[0]).toEqual(drops[0].body.Drop)
+    expect(moved.info.explorer.pack.items.belt[2]).toEqual({ ...held, count: 64 })
+    expect(moved.info.explorer.pack.items.belt[0]).toBeNull()
     expect(moved.terrain).not.toBe(placed.terrain)
     expect(moved.info.player.yaw).toBeGreaterThan(placed.info.player.yaw + 0.1)
     expect(moved.info.explorer.journal.travel_cm).toBeGreaterThan(0)
@@ -2003,16 +2017,12 @@ test('till and grow a crop to maturity, then reload with the remaining fertilize
   await expect.poll(heard).toEqual([6480])
   await use('Digit1')
   await use('Digit2')
-  // The format-2 terrain records ripe wheat as state 59. Compare its
+  // The terrain records ripe wheat as state 59. Compare its
   // position across saves independently of the sound and item counters.
   const ripeWheat = terrain => {
-    const bytes = Buffer.from(terrain, 'base64')
-    expect(bytes.readUInt16LE(8)).toBe(2)
     const cells = []
-    for (let i = 28; i < bytes.length - 32; i += 12) {
-      if (bytes.readUInt16LE(i + 10) === 59) {
-        cells.push([bytes.readInt32LE(i), bytes.readInt32LE(i + 4), bytes.readUInt16LE(i + 8)])
-      }
+    for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+      if (state === 59) cells.push([chunkX, chunkZ, index])
     }
     expect(cells).toHaveLength(1)
     return cells[0]
@@ -2504,16 +2514,12 @@ for (const [piece, id, kind, hinge] of [
       await saveAndLeave(page)
       const { info: { explorer }, terrain } = await savedWorld(page)
       expect(explorer.pack.items.belt[0]).toEqual(stack(1))
-      // Compare the target and eight neighbors in the format-2 save. Random ticks can change
+      // Compare the target and eight neighbors in the save. Random ticks can change
       // distant foliage between the two saves.
-      const bytes = Buffer.from(terrain, 'base64')
-      expect(bytes.readUInt16LE(8)).toBe(2)
       const cells = []
-      for (let offset = 28; offset < bytes.length - 32; offset += 12) {
-        if (bytes.readInt32LE(offset) !== 0 || bytes.readInt32LE(offset + 4) !== -1) continue
-        const index = bytes.readUInt16LE(offset + 8)
+      for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+        if (chunkX !== 0 || chunkZ !== -1) continue
         if (index % 16 <= 2 && index % 256 >= 13 * 16) {
-          const state = bytes.readUInt16LE(offset + 10)
           expect(index % 256).toBe(14 * 16 + 1)
           expect(state).toBeGreaterThan(0)
           cells.push([index, state])
@@ -2571,13 +2577,10 @@ for (const [food, portions] of [[18, 1], [12, 2]]) {
       expect(explorer.journal.used[199] ?? 0).toBe(used)
       expect(explorer.journal.used[198]).toBe(layers)
       expect(explorer.vitals.food).toBe(food + used * 2)
-      const bytes = Buffer.from(terrain, 'base64')
-      expect(bytes.readUInt16LE(8)).toBe(2)
       const cells = []
-      for (let i = 28; i < bytes.length - 32; i += 12) {
-        if (bytes.readInt32LE(i) !== 0 || bytes.readInt32LE(i + 4) !== -1) continue
-        const index = bytes.readUInt16LE(i + 8)
-        if (index % 256 === 14 * 16 + 1) cells.push([index, bytes.readUInt16LE(i + 10)])
+      for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+        if (chunkX !== 0 || chunkZ !== -1) continue
+        if (index % 256 === 14 * 16 + 1) cells.push([index, state])
       }
       expect(cells).toHaveLength(1)
       // The four facings for the second and fourth layers start at states 4093 and 4101.
@@ -2649,15 +2652,12 @@ for (const [piece, id, meta, bodies, strength] of [
       } else {
         expect(node.pending).toBeNull()
       }
-      const bytes = Buffer.from(terrain, 'base64')
-      expect(bytes.readUInt16LE(8)).toBe(2)
       const cells = []
-      for (let i = 28; i < bytes.length - 32; i += 12) {
-        if (bytes.readInt32LE(i) !== 0 || bytes.readInt32LE(i + 4) !== -1) continue
-        const index = bytes.readUInt16LE(i + 8)
+      for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+        if (chunkX !== 0 || chunkZ !== -1) continue
         if (index % 16 <= 2 && index % 256 >= 13 * 16) {
-          expect(index).toBe((y * 16 + z + 16) * 16 + x)
-          cells.push(bytes.readUInt16LE(i + 10))
+          expect(index).toBe(((y + 64) * 16 + z + 16) * 16 + x)
+          cells.push(state)
         }
       }
       expect(cells).toHaveLength(1)
