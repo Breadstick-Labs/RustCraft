@@ -57,7 +57,7 @@ pub(super) fn water(
             }
         }
     };
-    if matches!(block.launch_id(), 85 | 96 | 229) {
+    if matches!(block.launch_id(), 85 | 96 | 229 | 4275) {
         let assembly = shape::resolve(block, p, false, read);
         shape::fixture_water(block, &assembly).for_each(draw);
     } else if block.is_wall() {

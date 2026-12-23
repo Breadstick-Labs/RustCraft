@@ -161,6 +161,11 @@ fn dust_never_branches_toward_unconnected_hardware() {
     for (block, linked) in [
         (Lever, true),
         (OnLever, true),
+        (RedstoneBlock, true),
+        (RedstoneLamp, false),
+        (LitRedstoneLamp, false),
+        (RedstoneWallTorchNorth, true),
+        (UnlitRedstoneWallTorchEast, true),
         (RedstoneTorch, true),
         (UnlitRedstoneTorch, true),
         (StonePlate, true),

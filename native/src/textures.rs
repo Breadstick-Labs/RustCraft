@@ -48,6 +48,7 @@ pub(crate) mod fixtures;
 mod panels;
 mod plants;
 pub(crate) mod powder;
+pub(crate) mod power;
 pub(crate) mod quarry;
 mod storybook;
 pub(crate) mod straw;

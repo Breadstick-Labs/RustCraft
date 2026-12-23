@@ -2,7 +2,7 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
     RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, orchard,
-    pennants, powder, prism, purpur, staves, straw, sulfur, volcanic,
+    pennants, powder, power, prism, purpur, staves, straw, sulfur, volcanic,
 };
 
 const _: () = {
@@ -37,11 +37,15 @@ const _: () = {
     assert!(staves::FIRST == sulfur::FIRST + sulfur::HEIGHT);
     assert!(staves::TOP == sulfur::TOP + sulfur::HEIGHT);
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
+    assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
+    assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(power::TOP == pennants::TOP + pennants::HEIGHT);
+    assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = pennants::TOP + pennants::HEIGHT;
+pub(crate) const END: u32 = power::TOP + power::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 17] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 18] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -60,6 +64,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 17] {
         (staves::TOP, staves::sheet(pack)),
         (orchard::TOP, orchard::sheet(pack)),
         (pennants::TOP, pennants::sheet(pack)),
+        (power::TOP, power::sheet(pack)),
     ]
 }
 
@@ -82,6 +87,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| staves::index(tile).map(|slot| (14, slot)))
         .or_else(|| orchard::index(tile).map(|slot| (15, slot)))
         .or_else(|| pennants::index(tile).map(|slot| (16, slot)))
+        .or_else(|| power::index(tile).map(|slot| (17, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

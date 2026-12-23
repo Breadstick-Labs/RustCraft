@@ -337,7 +337,7 @@ impl Hand {
         let fixture = self.stack.is_some_and(|s| {
             matches!(
                 s.id,
-                50 | 72 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186
+                50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275
             ) || rustcraft_voxel::Block::from_item(s.id, s.meta)
                 .is_some_and(crate::machine_art::special)
         });
@@ -952,7 +952,7 @@ mod tests {
         for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
             for id in [
                 27, 28, 50, 55, 63, 66, 68, 69, 70, 72, 75, 76, 77, 93, 94, 96, 111, 178, 179, 206,
-                207, 208, 221, 223,
+                207, 208, 221, 223, 4275,
             ] {
                 let vertices = model(Some(Stack::one(id)), 0., aspect);
                 let (lo, hi) = projected_extents(&vertices, aspect);

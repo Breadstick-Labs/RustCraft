@@ -111,7 +111,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273 | 4274)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76)
                         || crate::textures::earth::selector(b).is_some()
                         || b.coral().is_some()
                         || b.is_copper_addition()
@@ -137,6 +137,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4250..=4252) => "textures::staves",
                     b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
                     b if b.is_banner() => "textures::pennants",
+                    b if matches!(b.launch_id(), 75 | 76 | 4275..=4277) => "textures::power",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
                     b if matches!(b.launch_id(), 4111..=4121) => "textures::prism",
@@ -177,7 +178,7 @@ impl Tiles {
             roles: block.and_then(|b| match b.launch_id() {
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
-                50 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
+                50 | 75 | 76 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
                 221 | 4177 => Some(["Shaft", "Tip", "Rim"]),
                 117 => Some(["Side", "Arms", "Stone"]),
                 210 => Some(["Band", "Rim", "Outlet"]),
@@ -186,7 +187,7 @@ impl Tiles {
                 249 => Some(["Clay", "Rim", "Foot"]),
                 4097 | 4099 | 4149 => Some(["Side", "End", "Turned"]),
                 4173 => Some(["Side", "Top", "End"]),
-                4096..=4152 | 4154..=4172 | 4174 | 4175 | 4178..=4186 => {
+                4096..=4152 | 4154..=4172 | 4174 | 4175 | 4178..=4186 | 4276 | 4277 => {
                     Some(["Side", "Top", "Base"])
                 }
                 180 | 4253 | 4255 | 4273 | 4274 => Some(["Shoots", "Shoots", "Shoots"]),
@@ -195,8 +196,8 @@ impl Tiles {
                 54 | 61 | 62 | 86 | 91 | 95 | 239..=241 | 4256 => Some(["Front", "Top", "Body"]),
                 64 | 71 | 228 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
                 64 | 71 | 228 => Some(["Lower", "Upper", "Edge"]),
-                229 if b.is_open_trapdoor() => Some(["Top", "Base", "Edge"]),
-                229 => Some(["Edge", "Top", "Base"]),
+                229 | 4275 if b.is_open_trapdoor() => Some(["Top", "Base", "Edge"]),
+                229 | 4275 => Some(["Edge", "Top", "Base"]),
                 _ => None,
             }),
             variant: block.map(terrain::masonry_surface).and_then(|b| {
@@ -349,7 +350,7 @@ impl State {
             || self.block.is_campfire()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 4176 | 4177)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -435,6 +436,10 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         caption.push_str(&format!("  {side}"));
                         search.push_str(&format!(" {side}").to_lowercase());
                     }
+                } else if matches!(block.launch_id(), 75 | 76 | 4277) {
+                    let light = if block.emission() > 0 { "Lit" } else { "Dark" };
+                    caption.push_str(&format!("  {light}"));
+                    search.push_str(&format!(" {light}").to_lowercase());
                 } else if let Some(level) = block.powder_level() {
                     caption.push_str(&format!("  Snow {level}/3"));
                     search.push_str(&format!(" powder snow cauldron {level}/3"));
@@ -486,7 +491,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let mount = if hanging { "Hanging" } else { "Standing" };
                     caption.push_str(&format!("  {mount}"));
                     search.push_str(&format!(" {mount}").to_lowercase());
-                } else {
+                } else if block.launch_id() != 4275 {
                     caption.push_str(separator);
                     caption.push_str(&items[i].key);
                 }
@@ -509,7 +514,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 }
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
-            } else if matches!(block.launch_id(), 64 | 96 | 107 | 228 | 229) {
+            } else if matches!(block.launch_id(), 64 | 96 | 107 | 228 | 229 | 4275) {
                 let side = match block.fixture_side().unwrap() {
                     [0, 0, -1] => "North",
                     [1, 0, 0] => "East",
@@ -526,7 +531,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         search.push_str(&format!(" {half} {hinge} hinge").to_lowercase());
                         format!("{half} {} ", &hinge[..1])
                     }
-                    96 | 229 => {
+                    96 | 229 | 4275 => {
                         if block.is_upper_hatch() {
                             "Top ".to_string()
                         } else {
@@ -540,23 +545,23 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     search.push_str(" closed");
                 }
                 caption.push_str(&format!(" {state}{pose} {}", &side[..1]));
-                if let Some(panel) = block.copper_fixture() {
-                    search.push_str(" facing");
-                    if panel.powered {
+                if block.launch_id() == 4275 || block.copper_fixture().is_some() {
+                    search.push_str(if block.launch_id() == 4275 { " hinge" } else { " facing" });
+                    if block.iron_hatch_powered() || block.copper_fixture().is_some_and(|p| p.powered) {
                         caption.push_str(" On");
                         search.push_str(" powered");
                     } else {
                         search.push_str(" idle");
                     }
                 }
-            } else if matches!(block.launch_id(), 221 | 223 | 4176 | 4177) {
+            } else if matches!(block.launch_id(), 75 | 76 | 221 | 223 | 4176 | 4177) {
                 let rod = block.launch_id() == 221;
                 let direction = if let Some(facing) = block.end_rod_facing() {
                     facing
                 } else if rod {
                     block.rod_facing().unwrap()
                 } else {
-                    block.support().unwrap().map(|d| -d)
+                    block.support().unwrap_or([0, -1, 0]).map(|d| -d)
                 };
                 let (short, label) = match direction {
                     [0, 1, 0] => ("Up", "up"),
@@ -762,7 +767,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             if block.is_waterlogged() {
                 if block.slab().is_none() && block.stair().is_none() {
                     caption.push_str(
-                        if matches!(block.launch_id(), 96 | 211 | 215 | 217 | 221 | 229)
+                        if matches!(block.launch_id(), 96 | 211 | 215 | 217 | 221 | 229 | 4275)
                             || block.is_sign()
                             || block.chain_axis().is_some()
                         {
@@ -1373,6 +1378,34 @@ mod tests {
     }
 
     #[test]
+    fn power_state_captions_link_canonical_items_and_distinguish_each_mount() {
+        let entries = items();
+        let mut labels = std::collections::BTreeSet::new();
+        for s in states(&entries)
+            .into_iter()
+            .filter(|s| matches!(s.block.launch_id(), 75 | 76 | 4275..=4277))
+        {
+            let b = s.block;
+            let stack = entries[s.item.unwrap()].stack;
+            if b == Block::UnlitRedstoneTorch {
+                // Keep the old standing preview under its historical key.
+                assert_eq!(stack, Stack::one(75));
+            } else {
+                assert_eq!(Some(stack), rustcraft_survival::placement::pick(b), "{b:?}");
+            }
+            let pose = s.caption.split_once(' ').unwrap().1.to_owned();
+            assert!(labels.insert((stack.id, pose)), "{b:?}");
+            if matches!(b.launch_id(), 75 | 76 | 4277) {
+                assert!(
+                    s.caption
+                        .contains(if b.emission() > 0 { "Lit" } else { "Dark" })
+                );
+            }
+        }
+        assert_eq!(labels.len(), 77);
+    }
+
+    #[test]
     fn assigned_faces_are_distinct_from_model_colors() {
         for &block in Block::ALL {
             let tiles = Tiles::new(None, Some(block));
@@ -1576,6 +1609,16 @@ mod tests {
             } else if block.is_banner() {
                 assert_eq!(tiles.terrain, Some([105; 3]));
                 assert_eq!(tiles.procedural, Some("textures::pennants"));
+            } else if matches!(block.launch_id(), 75 | 76 | 4275..=4277) {
+                let expected = match block.launch_id() {
+                    4275 if block.is_open_trapdoor() => [127, 128, 126],
+                    4275 => [126, 127, 128],
+                    4276 => [219, 220, 221],
+                    4277 => [267, 268, 269],
+                    id => [0, 1, 2].map(|i| u32::from(id) * 3 + i),
+                };
+                assert_eq!(tiles.terrain, Some(expected), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::power"));
             } else if block.is_meadow() {
                 let parent = crate::textures::meadow::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([parent; 3]));

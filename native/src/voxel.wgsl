@@ -660,7 +660,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2601u);
+        || (tile >= 1929u && tile < 2633u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -813,7 +813,7 @@ fn block_color(
         fade = fract(frame);
     } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
         origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
-    } else if tile >= 1929u && tile < 2601u {
+    } else if tile >= 1929u && tile < 2633u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -864,9 +864,10 @@ fn block_color(
     }
     let stained = blend && dyed_glass;
     let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked));
+    let iron_cutout = tile >= 2601u && tile < 2613u;
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -901,6 +902,10 @@ fn block_color(
         // The lit wick remains warm in a dark room, even between light updates.
         let shimmer = hash(vec3(floor(s.pos.xz * 16.), floor(tick / 2.)));
         result = max(result, texel.rgb * (0.88 + 0.12 * shimmer));
+    }
+    // Only the live redstone crown pulses. Keep its stem and collar steady.
+    if tile == 2627u && (s.tile & MINIATURE) == 0u {
+        result *= 1. + 0.085 * sin(tick * 0.36);
     }
     if tile == 186u && texel.r - texel.b > 0.35 {
         let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));

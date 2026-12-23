@@ -268,7 +268,8 @@ pub(super) fn append(
                                     && matches!(neighbor.launch_id(), 101 | 226)
                                 || !matches!(
                                     neighbor.launch_id(),
-                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111 | 160 | 226..=229
+                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111 | 160 | 226
+                                        ..=229 | 4275
                                 ))
                             && covered(
                                 part,
@@ -1055,4 +1056,62 @@ fn copper_posts_join_iron_and_carry_their_own_textures_on_opposite_sides() {
             }
         }
     }
+}
+
+#[test]
+fn power_models_match_pick_bounds_light_and_water_on_every_mount() {
+    use crate::textures::power;
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(64, Generator::End);
+    let (x, y, z) = (-517, 110, 516);
+    let pos = ChunkPos::at(x, z);
+    let mut count = 0;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 75 | 76 | 4275..=4277))
+    {
+        world.set(x, y, z, b);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let mut water = false;
+        let mut used = std::collections::BTreeSet::new();
+        let mut min = [16; 3];
+        let mut max = [0; 3];
+        for q in mesh.as_chunks::<4>().0 {
+            if q.iter().any(|v| v.position()[1] < y as f32) {
+                continue;
+            }
+            let word = u32::from(q[0].material);
+            let tile = (word & 511) | ((word >> 3) & 3584);
+            if tile / 3 == 9 {
+                assert!(q.iter().all(ColumnVertex::translucent));
+                water = true;
+                continue;
+            }
+            assert!(power::index(tile).is_some(), "{b:?} {tile}");
+            used.insert(tile);
+            for v in q {
+                assert!(!v.translucent());
+                assert_eq!(v.color_light[3] & 15, b.emission(), "{b:?}");
+                for (axis, origin) in [x, y, z].into_iter().enumerate() {
+                    let local = ((v.position()[axis] - origin as f32) * 16.) as u8;
+                    min[axis] = min[axis].min(local);
+                    max[axis] = max[axis].max(local);
+                }
+            }
+        }
+        let shape = shape::resolve(b, [x, y, z], false, |_| Block::Air)
+            .bounds()
+            .unwrap();
+        assert_eq!((min, max), (shape.min, shape.max), "{b:?}");
+        assert_eq!(water, b.is_waterlogged(), "{b:?}");
+        assert_eq!(
+            used,
+            (0..3)
+                .map(|face| power::selector(b, face).unwrap())
+                .collect(),
+            "{b:?}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 77);
 }

@@ -270,9 +270,9 @@ impl Surface {
             158 => Self::Fungus,
             18 | 106 | 111 => Self::Leaves,
             19 | 26 | 30 | 35 | 46 | 92 | 147 | 148 | 171 => Self::Cloth,
-            20 | 79 | 89 | 102 | 160 | 253 => Self::Glass,
+            20 | 79 | 89 | 102 | 160 | 253 | 4277 => Self::Glass,
             27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 | 144 | 207 | 208 | 210
-            | 211 => Self::Metal,
+            | 211 | 4275 | 4276 => Self::Metal,
             143 => Self::Deepslate,
             78 | 80 | 4178 => Self::Snow,
             _ => Self::Stone,
@@ -690,6 +690,12 @@ mod tests {
             (Block::PowderSnow, Snow),
             (Block::OpenWoodDoor, Wood),
             (Block::OpenIronDoor, Metal),
+            (Block::IronTrapdoor, Metal),
+            (Block::RedstoneBlock, Metal),
+            (Block::RedstoneLamp, Glass),
+            (Block::LitRedstoneLamp, Glass),
+            (Block::RedstoneWallTorchNorth, Wood),
+            (Block::UnlitRedstoneWallTorchSouth, Wood),
         ] {
             assert!(Surface::of(block) == family, "{block:?}");
         }

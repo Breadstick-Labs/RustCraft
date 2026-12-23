@@ -7,7 +7,7 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
-        50 | 223 | 4176 => match shape.parts()[0].min {
+        50 | 75 | 76 | 223 | 4176 => match shape.parts()[0].min {
             [_, 4, 0] => &WALL_TORCHES[0],
             [_, 4, 12] => &WALL_TORCHES[1],
             [0, 4, _] => &WALL_TORCHES[2],
@@ -270,7 +270,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
                 2
             }
         }
-        50 | 223 | 4176 => match part.min[1] {
+        50 | 75 | 76 | 223 | 4176 => match part.min[1] {
             0 | 4 => 0,
             8 if part.max[1] == 11 => 0,
             7 | 11 => 2,
@@ -286,7 +286,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
             2
         }
         64 | 71 | 228 if span == 3 || axis == 1 => 2,
-        96 | 229 if block.is_open_trapdoor() => {
+        96 | 229 | 4275 if block.is_open_trapdoor() => {
             if span == 3 || axis == 1 {
                 return 2;
             }
@@ -307,11 +307,12 @@ mod tests {
 
     #[test]
     fn detailed_silhouettes_are_solid_inside_and_stay_within_one_cell() {
-        for block in Block::ALL
-            .iter()
-            .copied()
-            .filter(|b| matches!(b.launch_id(), 50 | 117 | 122 | 221 | 223 | 4176 | 4177))
-        {
+        for block in Block::ALL.iter().copied().filter(|b| {
+            matches!(
+                b.launch_id(),
+                50 | 75 | 76 | 117 | 122 | 221 | 223 | 4176 | 4177
+            )
+        }) {
             let shape = shape::at(block, [Block::Air; 4], false);
             let parts = visual_parts(block, &shape);
             let mut filled = [[[false; 16]; 16]; 16];

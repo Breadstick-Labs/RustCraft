@@ -30,7 +30,8 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         return Stack::one(id);
     }
     if (rustcraft_survival::item(id).is_none()
-        || block.is_sign() && block.is_inscription_addition())
+        || block.is_sign() && block.is_inscription_addition()
+        || id == 75 && block.support().is_some())
         && let Some(held) = rustcraft_survival::placement::pick(block)
     {
         return held;
@@ -190,7 +191,10 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 | 4246..=4252 => {
             crate::textures::finishes::pigment(id)
         }
-        38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
+        75 | 76 | 4275..=4277 => {
+            crate::textures::power::pigment(rustcraft_voxel::Block::from_item(id, 0).unwrap())
+        }
+        38 | 46 | 55 | 73 | 74 | 93 | 94 => [188, 67, 53],
         45 | 108 => [177, 95, 72],
         56 | 57 => DIAMOND,
         78 | 80 => WHITE,
@@ -685,7 +689,7 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         // Thin shafts need enough width to keep their two surfaces distinct.
         221 | 4177 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
         4174 | 4175 | 4179..=4186 => egui::vec2((x - z) * 0.88, (x + z) * 0.32 - y * 0.96),
-        223 | 4176 => egui::vec2((x - z) * 0.9, (x + z) * 0.32 - y * 1.1),
+        75 | 76 | 223 | 4176 => egui::vec2((x - z) * 0.9, (x + z) * 0.32 - y * 1.1),
         // Keep the narrow rim legible on a six-unit button face.
         206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,

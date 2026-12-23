@@ -667,10 +667,13 @@ impl Exhibit {
         if block == Block::PaleMossFringe {
             world.set(8, y, 7, Block::Stone);
         }
-        // Show the mounting plate against the selected wall.
-        let hook_wall = (block.launch_id() == 247 || block.banner().is_some_and(|b| b.wall))
-            .then(|| block.support().unwrap());
-        if let Some([x, _, z]) = hook_wall {
+        // Show the mounting plate or angled torch against the selected wall.
+        let support_wall = match block.launch_id() {
+            75 | 76 | 247 => block.support(),
+            _ if block.banner().is_some_and(|b| b.wall) => block.support(),
+            _ => None,
+        };
+        if let Some([x, _, z]) = support_wall {
             world.set(8 + x, y, 8 + z, Block::Stone);
         }
         let partner = block
@@ -724,7 +727,7 @@ impl Exhibit {
                 world.set(8 - x, y - 1, 8 - z, Block::Air);
             }
         }
-        if let Some([x, _, z]) = hook_wall {
+        if let Some([x, _, z]) = support_wall {
             world.set(8 + x, y, 8 + z, Block::Air);
         }
         if let Some(([x, y, z], _)) = partner {
@@ -1000,6 +1003,10 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
     }
 }
 
+fn wall_yaw([x, _, z]: [i32; 3]) -> f32 {
+    (-(x as f32)).atan2(-(z as f32))
+}
+
 fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> (Vec3, Mat4) {
     if view == View::Hand
         && let Some(target) = controls.pin
@@ -1019,8 +1026,14 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         };
         let distance = (distance / controls.zoom.exp()).clamp(1.05, 4.5);
         let mut player = rustcraft_voxel::player::Player::new(73);
-        player.feet = (FEET + Quat::from_rotation_y(controls.yaw) * Vec3::Z * distance).to_array();
-        player.yaw = -controls.yaw;
+        let mut yaw = controls.yaw;
+        if matches!(target.launch_id(), 75 | 76)
+            && let Some(support) = target.support()
+        {
+            yaw += wall_yaw(support);
+        }
+        player.feet = (FEET + Quat::from_rotation_y(yaw) * Vec3::Z * distance).to_array();
+        player.yaw = -yaw;
         let aim = (FEET.y + height - player.eye().y).atan2(distance);
         player.pitch = (aim - controls.pitch).clamp(-1.55, 1.55);
         return (player.eye(), player.camera(aspect));
@@ -1066,12 +1079,18 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
                 }
             }
         }
-        if b.launch_id() == 247 {
-            let [x, _, z] = b.support().unwrap();
-            // Look from the front of the hook, independently of its wall.
-            yaw += (-(x as f32)).atan2(-(z as f32));
-            focus += Vec3::new(x as f32 * 0.19, -0.17, z as f32 * 0.19);
-            distance = 1.6;
+        if matches!(b.launch_id(), 75 | 76 | 247)
+            && let Some([x, _, z]) = b.support()
+        {
+            // Look from the free side, independently of the mounting wall.
+            yaw += wall_yaw([x, 0, z]);
+            if b.launch_id() == 247 {
+                focus += Vec3::new(x as f32 * 0.19, -0.17, z as f32 * 0.19);
+                distance = 1.6;
+            } else {
+                focus += Vec3::new(x as f32 * 0.375, 0.12, z as f32 * 0.375);
+                distance = 1.8;
+            }
         }
         if b.is_flower_pot() {
             let empty = b.potted_plant().is_none();

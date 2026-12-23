@@ -92,7 +92,8 @@ fn category(id: u16) -> Tab {
         | 2256..=2266
         | 4246
         | 4247
-        | 4250 => Devices,
+        | 4250
+        | 4275..=4277 => Devices,
         260
         | 282
         | 297
@@ -228,6 +229,9 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
         .collect::<Vec<_>>();
     assert_eq!(switches.len(), 32);
     assert!(switches.into_iter().all(|s| Devices.accepts(s)));
+    for id in [76, 4275, 4276, 4277] {
+        assert!(Devices.accepts(Stack::one(id)));
+    }
     assert!(Build.accepts(Stack::one(4096)));
     assert!(!Build.accepts(Stack::one(263)));
 }

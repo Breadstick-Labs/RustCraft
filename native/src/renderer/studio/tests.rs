@@ -365,6 +365,9 @@ fn lookup_reaches_every_state_through_one_stack() {
             };
             assert_eq!(found.stack, Stack::one(seed));
             assert_eq!(found.block, Some(straight));
+        } else if block.launch_id() == 75 && block.support().is_some() {
+            assert_eq!(found.stack, Stack::one(76));
+            assert_eq!(found.block, Some(Block::RedstoneTorch));
         } else {
             assert_eq!(
                 found
@@ -581,4 +584,22 @@ fn a_hanging_sign_takes_light_from_the_board_instead_of_the_beam() -> anyhow::Re
         assert_eq!((v.tile >> 9) & 255, u32::from(light));
     }
     Ok(())
+}
+
+#[test]
+fn power_camera_views_stay_on_the_free_side_of_wall_torches() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 75 | 76) && b.support().is_some())
+    {
+        let wall = Vec3::from(b.support().unwrap().map(|v| v as f32));
+        let controls = Controls {
+            pin: Some(b),
+            ..Default::default()
+        };
+        for view in [View::Hand, View::Model] {
+            let (eye, _) = camera(view, Some(b), 4. / 3., controls);
+            assert!((eye - FEET).dot(wall) < 0.);
+        }
+    }
 }

@@ -260,6 +260,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some(tile) = crate::textures::power::selector(block, face) {
+        return pack_tile(tile);
+    }
     if let Some(banner) = block.banner() {
         return pack_tile(crate::textures::pennants::fabric(banner.color, face == 1));
     }
@@ -402,6 +405,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if let Some(tile) = crate::textures::power::selector(block, face) {
+        return crate::textures::power::source(tile);
+    }
     if block.is_banner() {
         return crate::textures::pennants::SOURCE;
     }
@@ -647,6 +653,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.launch_id() == 237 => [0.69, 0.49, 0.31],
         Block::HoneyBlock => [0.93, 0.56, 0.13],
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
+        b if matches!(b.launch_id(), 75 | 76 | 4275..=4277) => {
+            crate::textures::power::pigment(b).map(|x| f32::from(x) / 255.)
+        }
         b if b.is_meadow() => {
             crate::textures::meadow::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
         }
@@ -1016,6 +1025,8 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 64
                 | 65
                 | 71
+                | 75
+                | 76
                 | 81
                 | 85
                 | 92
@@ -1041,7 +1052,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 201
                 | 203
                 | 72
-                | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229 | 247..=249 | 254 | 4254
+                | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229 | 247..=249 | 254 | 4254 | 4275
         )
 }
 pub(crate) mod brewing;
@@ -1195,7 +1206,7 @@ pub fn mesh_column(
                     if block.is_waterlogged()
                         && (block.stair().is_some()
                             || block.is_wall()
-                            || matches!(block.launch_id(), 85 | 96 | 229))
+                            || matches!(block.launch_id(), 85 | 96 | 229 | 4275))
                     {
                         if axis == 0 && positive {
                             models::append(&mut mesh, pos, p, block, &read, &field, &mut walls);

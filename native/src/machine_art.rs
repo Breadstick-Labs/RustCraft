@@ -6,7 +6,7 @@ pub(crate) mod dust;
 pub const fn special(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 75..=77 | 93 | 94 | 211..=213
+        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 77 | 93 | 94 | 211..=213
     )
 }
 
@@ -68,7 +68,6 @@ pub fn device(
                 | Block::ActiveDetectorRail
                 | Block::OnLever
                 | Block::PoweredRepeater
-                | Block::RedstoneTorch
         );
     let red = if powered {
         [1., 0.23, 0.09]
@@ -259,12 +258,6 @@ pub fn device(
                 [w - 0.02, h * 0.3, d - 0.02],
                 stone.map(|v| v * shade),
             );
-        }
-        75 | 76 => {
-            part([0.5, 0.27, 0.5], [0.064, 0.27, 0.064], [0.59, 0.38, 0.21]);
-            part([0.5, 0.515, 0.5], [0.083, 0.035, 0.083], [0.25, 0.19, 0.17]);
-            part([0.5, 0.61, 0.5], [0.108, 0.06, 0.108], red);
-            part([0.5, 0.703, 0.5], [0.065, 0.033, 0.065], ember);
         }
         93 | 94 => {
             part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.36, 0.38, 0.41]);

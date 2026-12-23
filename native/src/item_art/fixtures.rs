@@ -23,7 +23,7 @@ fn project(block: Block) -> Vec<Face> {
     // Look down the track but stay near level with tall handles and signs.
     let (pitch, yaw) = match block.launch_id() {
         27 | 28 | 66 | 211 => (0.89, -0.37),
-        63 | 68 | 75 | 76 | 212 | 213 => (0.22, -0.28),
+        63 | 68 | 212 | 213 => (0.22, -0.28),
         69 => (0.38, -0.46),
         93 | 94 => (0.61, -0.75),
         _ => (0.59, -0.76),
