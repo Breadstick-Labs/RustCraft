@@ -144,6 +144,30 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         CarvedPumpkin => return Block::carved_pumpkin(dir as u8),
         _ => {}
     }
+    match base {
+        RedstoneLamp => {
+            return if flag("lit") {
+                LitRedstoneLamp
+            } else {
+                RedstoneLamp
+            };
+        }
+        IronTrapdoor => {
+            return Block::iron_hatch(
+                (dir + 2) % 4,
+                half == "top",
+                flag("open"),
+                flag("powered"),
+                wet,
+            );
+        }
+        Comparator => {
+            return Block::comparator(support, prop("mode") == "subtract", flag("powered"));
+        }
+        Target => return Block::target(number("power")),
+        SeaPickle => return Block::sea_pickle(number("pickles").clamp(1, 4), wet),
+        _ => {}
+    }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
     }
@@ -283,6 +307,13 @@ fn extended_material(name: &str) -> Option<Block> {
         "light_gray_wall_banner" => LightGrayBanner,
         "black_wall_banner" => BlackBanner,
         "gray_wall_banner" => GrayBanner,
+        "redstone_lamp" => RedstoneLamp,
+        "seagrass" => Seagrass,
+        "comparator" => Comparator,
+        "redstone_block" => RedstoneBlock,
+        "target" => Target,
+        "sea_pickle" => SeaPickle,
+        "iron_trapdoor" => IronTrapdoor,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -986,6 +1017,45 @@ mod tests {
                     assert_eq!(flag.rotation, 4 * ((dir as u8 + turn + 2) % 4));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn furnished_signals_rotate_inputs_and_hinges_and_preserve_source_levels() {
+        for turn in 0..4 {
+            let at = |s: &str| super::map(Materials::Extended, s, turn as u64);
+            let output = [[0, 0, 1], [-1, 0, 0], [0, 0, -1], [1, 0, 0]][turn];
+            for mode in ["subtract", "compare"] {
+                for power in [false, true] {
+                    assert_eq!(
+                        at(&format!(
+                            "comparator[facing=north,mode={mode},powered={power}]"
+                        )),
+                        Block::comparator(output, mode == "subtract", power)
+                    );
+                }
+            }
+            assert_eq!(
+                at(
+                    "iron_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]"
+                ),
+                Block::iron_hatch((turn + 2) % 4, true, false, false, false)
+            );
+            assert_eq!(
+                at("iron_trapdoor[facing=east,open=true,powered=true,waterlogged=true]"),
+                Block::iron_hatch((turn + 3) % 4, false, true, true, true)
+            );
+            assert_eq!(at("redstone_lamp[lit=true]"), Block::LitRedstoneLamp);
+            assert_eq!(at("redstone_lamp[lit=false]"), Block::RedstoneLamp);
+            assert_eq!(
+                at("sea_pickle[pickles=2,waterlogged=false]"),
+                Block::sea_pickle(2, false)
+            );
+            assert_eq!(
+                at("sea_pickle[pickles=3,waterlogged=true]"),
+                Block::sea_pickle(3, true)
+            );
+            assert_eq!(at("target[power=13]"), Block::target(13));
         }
     }
 

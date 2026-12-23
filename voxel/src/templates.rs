@@ -415,6 +415,13 @@ mod tests {
             ("light_gray_wall_banner", 3, LightGrayBanner),
             ("black_wall_banner", 2, BlackBanner),
             ("gray_wall_banner", 1, GrayBanner),
+            ("redstone_lamp", 50, RedstoneLamp),
+            ("seagrass", 47, Seagrass),
+            ("comparator", 19, Comparator),
+            ("redstone_block", 6, RedstoneBlock),
+            ("target", 3, Target),
+            ("sea_pickle", 2, SeaPickle),
+            ("iron_trapdoor", 1, IronTrapdoor),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -560,7 +567,14 @@ mod tests {
                                 | CarvedPumpkin
                                 | LightGrayBanner
                                 | BlackBanner
-                                | GrayBanner => {
+                                | GrayBanner
+                                | RedstoneLamp
+                                | Seagrass
+                                | Comparator
+                                | RedstoneBlock
+                                | Target
+                                | SeaPickle
+                                | IronTrapdoor => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -580,13 +594,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 29);
+        assert_eq!(report.len(), 22);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            346
+            218
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -595,7 +609,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 346);
+        assert_eq!(by_piece, 218);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }
