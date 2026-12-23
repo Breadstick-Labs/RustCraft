@@ -590,8 +590,12 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     caption.push_str(&format!("  {heat}{signal}"));
                     search.push_str(&format!(" {heat}{signal}").to_lowercase());
                 } else if let Some(pose) = village_pose(block) {
-                    caption.push_str(&format!("  {pose}"));
-                    search.push_str(&format!(" {pose}").to_lowercase());
+                    // The list shares a narrow column with the state ID. Keep
+                    // the full bearing and electrical state in text searches.
+                    let short = pose.replace("North","N").replace("South","S")
+                        .replace("East","E").replace("West","W").replace("Powered","On");
+                    caption.push_str(&format!("  {short}"));
+                    search.push_str(&format!(" {pose} {short}").to_lowercase());
                 } else if let Some(bulb) = block.copper_bulb() {
                     let light = if bulb.lit { "Lit" } else { "Dark" };
                     let power = if bulb.powered { "Powered" } else { "Idle" };

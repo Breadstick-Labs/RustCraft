@@ -54,12 +54,26 @@ pub struct ActorFrame<'a> {
 // The newest strike at each cell wins, independent of speaker volume.
 type BellSwings = [[f32; 4]; 16];
 
+// The simulation intentionally shares the note wire format. A crystal
+// tuned to the same pitch must never acquire a village bell's voice.
+pub(crate) fn bell(
+    world: &rustcraft_voxel::World,
+    note: rustcraft_voxel::machines::Note,
+) -> Option<rustcraft_voxel::Block> {
+    if note.pitch != 12 || note.instrument != rustcraft_voxel::machines::Instrument::Chime {
+        return None;
+    }
+    world
+        .loaded_block(note.at)
+        .filter(|b| b.bell_state().is_some())
+}
+
 fn bell_swings(frame: &ActorFrame<'_>) -> BellSwings {
     use rustcraft_voxel::{BellMount, machines::Note};
     let mut swings = BellSwings::default();
     let mut count = 0;
     for (note, _) in Note::audible(frame.notes, frame.tick, frame.listener) {
-        let Some(block) = crate::chime::bell(frame.world, note) else {
+        let Some(block) = bell(frame.world, note) else {
             continue;
         };
         let [x, y, z] = note.at.map(|v| v as f32);

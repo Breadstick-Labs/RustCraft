@@ -382,12 +382,22 @@ mod tests {
         let ink = entry(601, 0);
         assert_eq!(ink.label, "Ink Sac");
         assert!(ink.recipes.is_empty());
-        assert_eq!(ink.uses.len(), 1);
-        let dye = &book.plans[ink.uses[0]];
+        assert_eq!(ink.uses.len(), 2);
+        let ink_recipe = |id| {
+            ink.uses
+                .iter()
+                .copied()
+                .find(|&i| book.plans[i].output == Stack::one(id))
+                .unwrap()
+        };
+        let quill = ink_recipe(386);
+        assert!(entry(386, 0).recipes.contains(&quill));
+        let black = ink_recipe(351);
+        let dye = &book.plans[black];
         assert_eq!(dye.side, 2);
         assert_eq!(dye.output, Stack::one(351));
         assert_eq!(dye.cells[0].unwrap().stack, Stack::one(601));
-        assert!(entry(351, 0).recipes.contains(&ink.uses[0]));
+        assert!(entry(351, 0).recipes.contains(&black));
         let chain = entry(214, 0);
         assert_eq!(chain.recipes.len(), 1);
         let forged = &book.plans[chain.recipes[0]];

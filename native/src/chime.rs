@@ -4,16 +4,7 @@ use crate::audio::Audio;
 use rustcraft_voxel::machines::{Instrument, Note};
 use std::f32::consts::TAU;
 
-// The simulation intentionally shares the note wire format. A crystal
-// tuned to the same pitch must never acquire a village bell's voice.
-pub(crate) fn bell(world: &rustcraft_voxel::World, note: Note) -> Option<rustcraft_voxel::Block> {
-    if note.pitch != 12 || note.instrument != Instrument::Chime {
-        return None;
-    }
-    world
-        .loaded_block(note.at)
-        .filter(|b| b.bell_state().is_some())
-}
+use crate::renderer::bell;
 
 #[derive(Default)]
 pub struct Chime {
