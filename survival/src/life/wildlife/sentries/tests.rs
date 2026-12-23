@@ -195,7 +195,11 @@ fn two_generated_wall_sentries_supply_a_survival_box_at_a_placed_table() {
     l.rules.difficulty = Difficulty::Peaceful;
     let mut a = Explorer::default();
     assert_eq!(a.mode, crate::progress::Mode::Survival);
-    a.pack.items.belt[0] = Some(Stack::one(663));
+    let mut sword = Stack::one(663);
+    let mut spells = crate::enchant::Enchantments::default();
+    spells.add(16, 2);
+    sword.enchant(spells);
+    a.pack.items.belt[0] = Some(sword);
     a.pack.items.belt[1] = Some(Stack {
         count: 8,
         ..Stack::one(5)
@@ -204,8 +208,8 @@ fn two_generated_wall_sentries_supply_a_survival_box_at_a_placed_table() {
     let mut p = Player::new(SEED);
     p.yaw = std::f32::consts::FRAC_PI_2;
 
-    // Supply safe stands and favorable timing. Ten sword swings ten ticks
-    // apart against each closed shell give kills on ticks 105 and 220.
+    // A recharged Sharpness II sword deals four through the closed shell.
+    // Eight hits twelve ticks apart preserve the seeded drops at 105 and 220.
     let loose = |l: &Life| {
         l.entities
             .iter()
@@ -214,11 +218,11 @@ fn two_generated_wall_sentries_supply_a_survival_box_at_a_placed_table() {
     };
     for (z, count) in [(-1200, 1u8), (-1197, 2)] {
         p.feet = standing_on(&mut w, [-942, 64, z]).unwrap();
-        advance(&mut l, &mut w, &mut a, &p, 5);
+        advance(&mut l, &mut w, &mut a, &p, 9);
         let wall = base([-940, 66, z]);
         assert!(residents(&l).any(|e| e.at == wall));
-        for _ in 0..10 {
-            advance(&mut l, &mut w, &mut a, &p, 9);
+        for _ in 0..8 {
+            advance(&mut l, &mut w, &mut a, &p, 11);
             act(&mut l, &mut w, &mut a, &p, Command::Attack);
         }
         assert!(!residents(&l).any(|e| e.at == wall));
