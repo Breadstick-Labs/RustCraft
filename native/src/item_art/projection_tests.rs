@@ -662,6 +662,8 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
     let mut seen = std::collections::BTreeMap::new();
     let mut panel_aliases = 0;
     let mut head_aliases = 0;
+    let mut pot_aliases = 0;
+    let pot_tiles = 3 + earthen::SHERDS.len();
     let mut reserved = std::collections::BTreeSet::new();
     for &b in Block::ALL {
         if let Some(head) = b.head()
@@ -673,6 +675,19 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
             let faces = icon_tile(b, 0)..icon_tile(b, 0) + 5;
             assert!(faces.start >= start && faces.end <= start + 40 * 3);
             reserved.extend((start..start + 40 * 3).filter(|i| !faces.contains(i)));
+        }
+        if b == Block::DecoratedPot {
+            // Nine sherd masks share a page with the intact pot's three faces.
+            let start = (FIRST_SIGN + SIGN_GROUPS + panel_slot(b as usize) - AFTER_SIGNS) * 3 + 16;
+            let used = icon_tile(b, 0)..icon_tile(b, 0) + pot_tiles;
+            assert!(used.start >= start && used.end <= start + 8 * 3);
+            reserved.extend((start..start + 8 * 3).filter(|i| !used.contains(i)));
+            for mask in 3..pot_tiles {
+                let tile = icon_tile(b, mask);
+                assert_eq!(tile, used.start + mask);
+                assert_eq!(icon_address(tile).0, icon_address(used.start).0);
+                assert!(seen.insert(tile, (b, mask)).is_none());
+            }
         }
         for face in 0..if b.is_head() { 5 } else { 3 } {
             let tile = icon_tile(b, face);
@@ -705,6 +720,15 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                         "{a:?} {b:?} {face}"
                     );
                     head_aliases += 1;
+                } else if a.launch_id() == 4328 || b.launch_id() == 4328 {
+                    assert_eq!((a.launch_id(), b.launch_id()), (4328, 4328));
+                    assert!(!a.pot_cracked() && !b.pot_cracked());
+                    assert_eq!(
+                        crate::terrain::face_tile(a, face as u32),
+                        crate::terrain::face_tile(b, face as u32),
+                        "{a:?} {b:?} {face}"
+                    );
+                    pot_aliases += 1;
                 } else {
                     assert!(a.is_inscription_addition() && a.is_sign());
                     assert!(b.is_inscription_addition() && b.is_sign());
@@ -748,7 +772,8 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
     // Three faces per duplicate. Doors have two copies, hatches four.
     assert_eq!(panel_aliases, 3 * (256 + 3 * 128));
     assert_eq!(head_aliases, 7 * 39 * 5);
-    assert_eq!(reserved.len(), 7 * (40 * 3 - 5));
+    assert_eq!(pot_aliases, 7 * 3);
+    assert_eq!(reserved.len(), 7 * (40 * 3 - 5) + (8 * 3 - pot_tiles));
     assert_eq!(seen.len() + reserved.len(), ICON_TILES);
     assert!(
         seen.keys()
