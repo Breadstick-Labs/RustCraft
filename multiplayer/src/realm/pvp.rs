@@ -83,7 +83,9 @@ pub(super) fn melee(
         let held = attacker.pack.items.belt[slot];
         let damage = attacker.strike_damage(
             held.map_or(0, |s| s.id),
-            layer.life.time,
+            // This pass precedes tick_players, which advances time before
+            // the creature/air attack pass for the same simulation step.
+            layer.life.time.wrapping_add(1),
             held.map_or(0, |s| s.spells().level(16)),
         );
         let defender = actors.get_mut(&target).unwrap();
@@ -321,13 +323,24 @@ mod tests {
             .time += 6;
         contact_swing(&mut realm, a, c);
         assert_eq!(realm.explorers[&c].vitals.health, 18);
+
+        // Cross the boundary both ways. Seven elapsed ticks deal two
+        // points and eight deal three, so a one-tick offset changes both.
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.life.time += 1 + 7;
+        let attacker = realm.explorers.get_mut(&a).unwrap();
+        assert_eq!(attacker.strike_damage(272, layer.life.time, 0), 2);
+        layer.life.time += 7;
+        realm.explorers.get_mut(&b).unwrap().vitals = Default::default();
+        contact_swing(&mut realm, a, b);
+        assert_eq!(realm.explorers[&b].vitals.health, 17);
         realm.checkpoint().write()?;
         drop(realm);
         let reopened = Realm::open(dir.path(), "Duel", None)?;
         assert_eq!(reopened.explorers[&c].vitals.health, 18);
         assert_eq!(
             reopened.explorers[&a].pack.items.belt[0].unwrap().damage(),
-            2
+            3
         );
         Ok(())
     }

@@ -193,6 +193,59 @@ pub(super) struct Panel {
     tap: Tap,
 }
 
+fn enchant_offer(
+    ui: &mut egui::Ui,
+    actor: &Explorer,
+    at: [i32; 3],
+    index: u8,
+    actions: &mut sweep::Grid,
+) -> egui::Rect {
+    let cost = actor.gear.offers[usize::from(index)];
+    let preview = actor.gear.enchant_preview(index, actor.pack.cursor);
+    let affordable = actor.gear.levels >= u32::from(cost);
+    let enabled = preview.is_some() && affordable;
+    let label = format!("{cost} {}", if cost == 1 { "level" } else { "levels" });
+    // Keep a press bound to its original offer even if a host update
+    // replaces the station, cursor or prices before release.
+    let quote = (
+        at,
+        index,
+        actor.gear.nonce,
+        actor.gear.offers,
+        actor.pack.cursor.map(|s| (s.id, s.meta, s.count)),
+        enabled,
+    );
+    let button = ui
+        .push_id(quote, |ui| {
+            ui.add(egui::Button::new(egui::RichText::new(&label).color(
+                if enabled {
+                    crate::game_app::GOLD
+                } else {
+                    crate::game_app::HINT
+                },
+            )))
+        })
+        .inner;
+    let inspecting = if let Some(output) = preview {
+        let hint = if affordable {
+            format!("Costs {label}")
+        } else {
+            format!("Requires {label} · You have {}", actor.gear.levels)
+        };
+        tooltip::item(&button, output, &hint, enabled)
+    } else {
+        tooltip::hint(
+            &button,
+            "Pick up one unenchanted piece of eligible equipment",
+            false,
+        )
+    };
+    if enabled && !inspecting && button.clicked() {
+        actions.cmd = Some(actor.gear.enchant_command(index, actor.pack.cursor));
+    }
+    button.rect
+}
+
 pub(super) fn panel(
     ctx: &egui::Context,
     actor: &Explorer,
@@ -386,44 +439,11 @@ pub(super) fn panel(
                             });
                             station::brewing(ui, b);
                         }
-                    } else if matches!(actor.station, Station::Enchant(_)) {
+                    } else if let Station::Enchant(at) = actor.station {
                         ui.label("Pick up equipment, then choose an enchantment cost.");
                         ui.horizontal(|ui| {
-                            for (i, cost) in actor.gear.offers.iter().enumerate() {
-                                let preview =
-                                    actor.gear.enchant_preview(i as u8, actor.pack.cursor);
-                                let affordable = actor.gear.levels >= u32::from(*cost);
-                                let enabled = preview.is_some() && affordable;
-                                let label = format!(
-                                    "{cost} {}",
-                                    if *cost == 1 { "level" } else { "levels" }
-                                );
-                                let button = ui.add(egui::Button::new(
-                                    egui::RichText::new(&label).color(if enabled {
-                                        crate::game_app::GOLD
-                                    } else {
-                                        crate::game_app::HINT
-                                    }),
-                                ));
-                                let inspecting = if let Some(output) = preview {
-                                    let hint = if affordable {
-                                        format!("Costs {label}")
-                                    } else {
-                                        format!("Requires {label} · You have {}", actor.gear.levels)
-                                    };
-                                    tooltip::item(&button, output, &hint, enabled)
-                                } else {
-                                    tooltip::hint(
-                                        &button,
-                                        "Pick up one unenchanted piece of eligible equipment",
-                                        false,
-                                    )
-                                };
-                                if enabled && !inspecting && button.clicked() {
-                                    actions.cmd = Some(
-                                        actor.gear.enchant_command(i as u8, actor.pack.cursor),
-                                    );
-                                }
+                            for i in 0..actor.gear.offers.len() {
+                                enchant_offer(ui, actor, at, i as u8, &mut actions);
                             }
                         });
                     } else if machine {
@@ -653,6 +673,53 @@ pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enchantment_release_must_match_the_entire_pressed_quote() {
+        let mut actor = Explorer::default();
+        actor.gear.levels = 50;
+        actor.gear.offers = [10, 20, 30];
+        actor.pack.cursor = Some(Stack::one(278));
+        for change in 0..=5 {
+            let ctx = egui::Context::default();
+            let mut at = [1, 2, 3];
+            let mut target = actor.clone();
+            let mut pos = egui::Pos2::ZERO;
+            let frame = |actor: &Explorer, at, pos, pressed: Option<bool>| {
+                let mut input = egui::RawInput::default();
+                if let Some(pressed) = pressed {
+                    input.events.push(egui::Event::PointerMoved(pos));
+                    input.events.push(egui::Event::PointerButton {
+                        pos,
+                        pressed,
+                        button: egui::PointerButton::Primary,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                let mut actions = sweep::Grid::default();
+                let mut center = pos;
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        center = enchant_offer(ui, actor, at, 0, &mut actions).center();
+                    });
+                });
+                (center, actions.cmd)
+            };
+            pos = frame(&actor, at, pos, None).0;
+            assert!(frame(&actor, at, pos, Some(true)).1.is_none());
+            match change {
+                0 => (),
+                1 => at[0] += 1,
+                2 => target.gear.nonce += 1,
+                3 => target.gear.offers[2] += 1,
+                4 => target.pack.cursor.as_mut().unwrap().meta = 1,
+                _ => target.pack.cursor = Some(Stack::one(276)),
+            }
+            assert!(target.gear.enchant_preview(0, target.pack.cursor).is_some());
+            let command = frame(&target, at, pos, Some(false)).1;
+            assert_eq!(command.is_some(), change == 0, "case {change}");
+        }
+    }
 
     #[test]
     fn touch_stack_split_and_quick_preserve_hold_and_output_behavior() {
