@@ -98,6 +98,15 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
     if base.is_campfire() {
         return base.campfire_pose(dir, flag("lit"), flag("signal_fire"), wet);
     }
+    if base == PotentSulfur {
+        return match prop("potent_sulfur_state") {
+            "wet" => WetPotentSulfur,
+            "dormant" => DormantPotentSulfur,
+            "erupting" => EruptingPotentSulfur,
+            "continuous" => ContinuousPotentSulfur,
+            _ => PotentSulfur,
+        };
+    }
     if base.is_barrel() {
         return base.barrel_pose(
             match facing {
@@ -844,7 +853,7 @@ mod tests {
     #[test]
     fn furnished_hearths_keep_count_heat_and_signal_through_every_turn() {
         for turn in 0..4 {
-            let extended = |s| super::map(Materials::Extended, s, turn);
+            let extended = |s: &str| super::map(Materials::Extended, s, turn);
             let cold =
                 extended("campfire[facing=east,lit=false,signal_fire=true,waterlogged=false]");
             assert_eq!(
@@ -871,7 +880,7 @@ mod tests {
     #[test]
     fn furnished_barrels_turn_on_walls_while_spikes_keep_their_axis() {
         for turn in 0..4 {
-            let extended = |s| super::map(Materials::Extended, s, turn);
+            let extended = |s: &str| super::map(Materials::Extended, s, turn);
             let side = "minecraft:barrel[facing=west,open=false]";
             assert_eq!(
                 extended(side),
@@ -902,10 +911,16 @@ mod tests {
                 extended("sulfur_spike[thickness=tip,vertical_direction=up,waterlogged=true]"),
                 Block::spike(false, 0, true)
             );
-            assert_eq!(
-                extended("potent_sulfur[potent_sulfur_state=dormant]"),
-                PotentSulfur
-            );
+            for (phase, expect) in [
+                ("dry", PotentSulfur),
+                ("wet", WetPotentSulfur),
+                ("dormant", DormantPotentSulfur),
+                ("erupting", EruptingPotentSulfur),
+                ("continuous", ContinuousPotentSulfur),
+            ] {
+                let source = format!("potent_sulfur[potent_sulfur_state={phase}]");
+                assert_eq!(extended(&source), expect);
+            }
         }
     }
 
