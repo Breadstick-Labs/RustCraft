@@ -134,6 +134,7 @@ impl Instance {
         &mut self,
         slot: usize,
         translation: Vec3,
+        rail: crate::machine_art::TrackPose,
         view: rustcraft_voxel::vehicles::VehicleView,
         index: usize,
         entity: &Entity,
@@ -178,9 +179,12 @@ impl Instance {
         };
         self.lighting |= 1 << 31;
         self.stride = slot as f32;
-        self.at[1] = view.at[1] + y;
+        self.at[1] = view.at[1];
+        self.at = (Vec3::from(self.at) + rail.seat(view.yaw, y)).to_array();
         self.previous = (Vec3::from(self.at) + translation).to_array();
-        self.facing = [yaw.sin(), -yaw.cos()];
+        // On a seated model heading gives yaw and length gives grade.
+        // The positive length keeps treatment and dizzy turns independent.
+        self.facing = [yaw.sin(), -yaw.cos()].map(|v| v * (1. + rail.pitch));
     }
 
     /// Offset phase by resident to avoid synchronized strokes in a school.
@@ -692,7 +696,7 @@ fn seated_creatures_face_out_at_the_stern_and_leave_the_walk_cycle_on_land() {
                 if matches!(body, Body::Young(_)) {
                     sample.lighting |= 1 << 10;
                 }
-                sample.sit(17, translation, view, 1, &e, ornate);
+                sample.sit(17, translation, Default::default(), view, 1, &e, ornate);
                 assert_eq!(sample.lighting & 511, 77);
                 assert_ne!(sample.lighting & (1 << 31), 0);
                 assert_eq!(sample.stride, 17.);

@@ -607,9 +607,9 @@ impl Actors {
         vertices.clear();
         self.offsets.clear();
         self.horse_blend = self.interpolation();
-        self.rides.update(
-            &frame.entities[..frame.entities.len().min(MAX_ACTORS)],
-            frame.tick,
+        self.rides.sample(
+            &frame,
+            MAX_ACTORS,
             if self.network { self.horse_blend } else { 1. },
         );
         if !self.rides.pivots.is_empty() {
@@ -762,6 +762,7 @@ impl Actors {
                     ride.view,
                     index,
                     ride.stroke.angles(),
+                    ride.rail,
                 );
                 let angle =
                     gait.gaze
@@ -1024,6 +1025,9 @@ impl Actors {
                     self.ornate,
                     ride.filter(|r| r.occupied).map(|r| r.stroke.angles()),
                 );
+                if let Some(ride) = ride {
+                    ride.rail.place(&mut vertices[start..], entity.at, yaw);
+                }
                 columns.illuminate(&mut vertices[start..], entity.at);
                 if blend && let Some(ride) = ride {
                     interpolate(
@@ -1202,6 +1206,7 @@ impl Actors {
             instance.sit(
                 ride.slot,
                 ride.translation,
+                ride.rail,
                 ride.view,
                 index,
                 entity,

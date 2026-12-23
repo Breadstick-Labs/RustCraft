@@ -150,12 +150,20 @@ pub(crate) fn craft(
     view: rustcraft_voxel::vehicles::VehicleView,
     index: usize,
     stroke: [f32; 2],
+    rail: crate::machine_art::TrackPose,
 ) -> [std::ops::Range<usize>; 2] {
     let Some(feet) = view.seat(index) else {
         return Default::default();
     };
     let mut anchor = Vec3::from(feet);
-    anchor.y = view.at[1] + view.kind.seat_hip(index);
+    let height = view.kind.seat_hip(index);
+    anchor.y = view.at[1];
+    anchor += rail.seat(view.yaw, height);
+    // Pitch the footwell and lean over the lap to keep the neck centered
+    // above the simulation seat. The face remains free to turn and nod.
+    let deck = Quat::from_rotation_x(rail.pitch);
+    let neck = Vec3::Y * (12. * UNIT);
+    let lean = Quat::from_rotation_x(-(height * rail.pitch.sin() * 32. / neck.y).asin());
     let turn = view.yaw + std::f32::consts::PI;
     // The head follows the aim. The torso, active hand, armor and carried
     // item stay attached to the rider when the boat turns under that aim.
@@ -174,8 +182,14 @@ pub(crate) fn craft(
     };
     let start = out.len();
     let head = append_explorer(out, &local, layer, 0., 0., true, None);
-    for v in &mut out[start..] {
-        v.pos = (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT)).to_array();
+    for (i, v) in out.iter_mut().enumerate().skip(start) {
+        let p = Vec3::from(v.pos) * 32. - neck;
+        v.pos = if head.iter().any(|range| range.contains(&i)) {
+            p + (lean * neck - neck)
+        } else {
+            lean * p
+        }
+        .to_array();
     }
     let grip = if index == 0 && view.kind.boat() {
         stroke.map(crate::machine_art::oar_grip)
@@ -187,9 +201,9 @@ pub(crate) fn craft(
         peer,
         layer,
         Vec3::ZERO,
-        Quat::IDENTITY,
-        folded(view.kind, index),
-        grip.map(|hand| hand * 32.),
+        lean,
+        folded(view.kind, index).map(|p| deck * p),
+        grip.map(|hand| lean * hand * 32.),
     );
     let rotation = Quat::from_rotation_y(turn);
     for v in &mut out[start..] {
@@ -321,7 +335,15 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
             armor: [306, 307, 308, 309],
         };
         let mut mesh = vec![];
-        craft(&mut mesh, &peer, 0, view, seat, [1.5, 0.]);
+        craft(
+            &mut mesh,
+            &peer,
+            0,
+            view,
+            seat,
+            [1.5, 0.],
+            Default::default(),
+        );
         mesh.into_iter()
             .map(|v| Vec3::from(v.pos))
             .collect::<Vec<_>>()
@@ -339,5 +361,49 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
         let look = pose(0., 0.85, seat);
         assert_ne!(start[0], look[0]);
         assert_eq!(start.last(), look.last());
+    }
+}
+
+#[test]
+fn cart_grade_keeps_the_neck_over_the_seat_and_both_boots_above_the_floor() {
+    use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
+    let view = VehicleView {
+        id: 1,
+        kind: VehicleKind::Cart,
+        yaw: 0.7,
+        at: [2., 4., 1.],
+    };
+    let peer = Peer {
+        gesture: Default::default(),
+        name: String::new(),
+        skin: None,
+        feet: view.seat(0).unwrap(),
+        swing: 0,
+        sneak: false,
+        pitch: 0.15,
+        yaw: 1.2,
+        held: None,
+        weapon_pose: None,
+        armor: [306, 307, 308, 309],
+    };
+    let mut flat = Vec::new();
+    craft(&mut flat, &peer, 0, view, 0, [0.; 2], Default::default());
+    let turn = Quat::from_rotation_y(view.yaw);
+    for pitch in [-0.7854, 0.7854] {
+        let pose = crate::machine_art::TrackPose { pitch, lift: 0. };
+        let mut mesh = Vec::new();
+        let ranges = craft(&mut mesh, &peer, 0, view, 0, [0.; 2], pose);
+        for i in ranges.into_iter().flatten() {
+            let delta = Vec3::from(mesh[i].pos) - Vec3::from(flat[i].pos);
+            assert!(delta.x.hypot(delta.z) < 1e-5);
+        }
+        let waist = pose.seat(view.yaw, view.kind.seat_hip(0));
+        let deck = Quat::from_rotation_x(pitch);
+        for sign in [-1., 1.] {
+            let boot = folded(view.kind, 0)[2] * Vec3::new(sign, 1., 1.) / 32.;
+            let p = waist + turn * Quat::from_rotation_y(std::f32::consts::PI) * deck * boot;
+            let floor = deck * turn.conjugate() * p;
+            assert!((floor.y - 0.243).abs() < 1e-5);
+        }
     }
 }

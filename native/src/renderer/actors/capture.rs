@@ -109,7 +109,7 @@ impl Actors {
         columns: &Columns,
         frame: ActorFrame<'_>,
     ) {
-        self.rides.update(frame.entities, frame.tick, 1.);
+        self.rides.sample(&frame, frame.entities.len(), 1.);
         self.capture
             .gait
             .resize_with(frame.peers.len(), Gait::default);
@@ -174,7 +174,7 @@ impl Actors {
         budget: u64,
         frame: ActorFrame<'_>,
     ) -> Result<()> {
-        self.rides.update(frame.entities, frame.tick, 1.);
+        self.rides.sample(&frame, frame.entities.len(), 1.);
         let limit = device.limits().max_buffer_size;
         let cages = spawners::nearby(&frame);
         let count = frame.entities.len().saturating_add(cages.len());
@@ -219,6 +219,7 @@ impl Actors {
                     ride.view,
                     index,
                     ride.stroke.angles(),
+                    ride.rail,
                 );
             } else if peer.gesture.bed.is_none() && last != peer.feet {
                 avatars::append_explorer(

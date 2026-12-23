@@ -413,10 +413,17 @@ fn creature_surface(
         local = vec3(local.x * cos(angle) + local.y * sin(angle),
                      local.y * cos(angle) - local.x * sin(angle) + size * lift, local.z);
     }
+    var heading = facing;
+    if seated {
+        let magnitude = length(facing);
+        let angle = magnitude - 1.;
+        heading /= magnitude;
+        local = vec3(local.x, mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle)) * local.yz);
+    }
     let rotated = vec3(
-        local.x * facing.y - local.z * facing.x,
+        local.x * heading.y - local.z * heading.x,
         local.y,
-        local.x * facing.x + local.z * facing.y,
+        local.x * heading.x + local.z * heading.y,
     );
     var world = select(rotated, local, attached) + center;
     if seated && camera.range_data.y < 1. {

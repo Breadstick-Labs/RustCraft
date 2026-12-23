@@ -292,6 +292,108 @@ pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: 
     moving_vehicle(mesh, p, yaw, kind, angle, false, None);
 }
 
+/// Pitch is positive uphill along the cart's +Z. Center lift lets two
+/// rigidly spaced axles straddle the foot or crest of a ramp.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct TrackPose {
+    pub pitch: f32,
+    pub lift: f32,
+}
+
+const AXLE: f32 = 0.288;
+
+impl TrackPose {
+    pub fn sample(
+        view: rustcraft_voxel::vehicles::VehicleView,
+        mut read: impl FnMut([i32; 3]) -> Block,
+    ) -> Self {
+        use rustcraft_voxel::vehicles::{RailPath, rail};
+        if view.kind.boat() || !view.at.into_iter().all(|v| v.abs() < 1.0e9) {
+            return Self::default();
+        }
+        let [x, y, z] = view.at;
+        let (dx, dz) = view.yaw.sin_cos();
+        // Resolve each piece once. A cart straddles at most one edge
+        // on a straight. Use positions relative to the current cell to
+        // retain axle spacing far from the origin.
+        let origin = view.at.map(f32::floor);
+        let base = origin.map(|v| v as i32);
+        let mut pieces = [None; 3];
+        let mut count = 0;
+        let mut height = |distance: f32| {
+            let a = x - origin[0] + distance * dx;
+            let b = z - origin[2] + distance * dz;
+            let i = a.floor() as i32;
+            let j = b.floor() as i32;
+            let [u, v] = [a - i as f32, b - j as f32];
+            for dy in [0, -1, 1] {
+                let cell = [base[0] + i, base[1] + dy, base[2] + j];
+                let block = read(cell);
+                if !rail(block) {
+                    continue;
+                }
+                let path =
+                    if let Some((_, path)) = pieces.iter().flatten().find(|(p, _)| *p == cell) {
+                        *path
+                    } else {
+                        let path = RailPath::at(cell, block, &mut read);
+                        if count < pieces.len() {
+                            pieces[count] = Some((cell, path));
+                            count += 1;
+                        }
+                        path
+                    };
+                let lift = dy as f32 + 0.14 + path.height(u, v) - (y - origin[1]);
+                // Ignore rails below an unrelated Studio prop.
+                if lift.abs() <= distance.abs() + 0.025 {
+                    return Some(lift);
+                }
+            }
+            None
+        };
+        if height(0.).is_none() {
+            return Self::default();
+        }
+        let mut pose = Self::default();
+        // Pitch shortens the horizontal axle span. A straight run or
+        // uniform grade settles in one or two samples.
+        for _ in 0..5 {
+            let previous = pose.pitch;
+            let run = AXLE * previous.cos();
+            let (Some(front), Some(rear)) = (height(run), height(-run)) else {
+                return Self::default();
+            };
+            pose.pitch = (front - rear).atan2(2. * run);
+            pose.lift = (front + rear) * 0.5;
+            if (pose.pitch - previous).abs() < 0.0001 {
+                break;
+            }
+        }
+        if pose.lift.abs() < 0.0001 {
+            pose.lift = 0.;
+        }
+        pose
+    }
+
+    pub fn seat(self, yaw: f32, height: f32) -> glam::Vec3 {
+        let (s, c) = self.pitch.sin_cos();
+        glam::Quat::from_rotation_y(yaw) * glam::Vec3::new(0., self.lift + c * height, -s * height)
+    }
+
+    pub fn place(self, vertices: &mut [Vertex], at: [f32; 3], yaw: f32) {
+        if self.pitch == 0. && self.lift == 0. {
+            return;
+        }
+        use glam::{Quat, Vec3};
+        let center = Vec3::from(at);
+        let turn = Quat::from_rotation_y(yaw);
+        let tilt = turn * Quat::from_rotation_x(-self.pitch) * turn.conjugate();
+        for v in vertices {
+            v.pos = (center + Vec3::Y * self.lift + tilt * (Vec3::from(v.pos) - center)).to_array();
+        }
+    }
+}
+
 /// Resolve only the occupied anchors. Live crews board front first;
 /// Studio can also stage a rear passenger on an empty boat.
 pub(crate) fn occupied_seats(
@@ -577,7 +679,7 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
                     lip,
                 );
                 part(
-                    [side * 0.465, 0.079, end * 0.288],
+                    [side * 0.465, 0.079, end * AXLE],
                     [0.008, 0.022, 0.022],
                     plate,
                 );
@@ -587,12 +689,12 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
             // The tire spans the runner at ±0.30. Set the hub into its
             // outer face so it remains visible below the chassis.
             part(
-                [side * 0.32, 0.096, end * 0.288],
+                [side * 0.32, 0.096, end * AXLE],
                 [0.073, 0.096, 0.099],
                 tire,
             );
             part(
-                [side * 0.422, 0.079, end * 0.288],
+                [side * 0.422, 0.079, end * AXLE],
                 [0.039, 0.043, 0.044],
                 STEEL,
             );
@@ -673,6 +775,98 @@ fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cart_axles_follow_the_ramp_in_both_directions_through_both_seams() {
+        use glam::{Quat, Vec3};
+        use rustcraft_voxel::vehicles::VehicleView;
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+        for along_x in [false, true] {
+            let read = |[x, y, z]: [i32; 3]| {
+                let (lane, i) = if along_x { (z, x) } else { (x, z) };
+                if lane != 0 {
+                    return Block::Air;
+                }
+                let floor = 70 + i32::from(i > 0);
+                if y == floor {
+                    Block::Rail
+                } else if y < floor {
+                    Block::Stone
+                } else {
+                    Block::Air
+                }
+            };
+            let height = |z: f32| 70.14 + z.clamp(0., 1.);
+            for i in -10..=30 {
+                let z = i as f32 / 20.;
+                for sign in [1., -1.] {
+                    let yaw =
+                        if along_x { FRAC_PI_2 } else { 0. } + if sign < 0. { PI } else { 0. };
+                    let at = if along_x {
+                        [z, height(z), 0.5]
+                    } else {
+                        [0.5, height(z), z]
+                    };
+                    let view = VehicleView {
+                        id: 1,
+                        kind: Kind::Cart,
+                        at,
+                        yaw,
+                    };
+                    let pose = TrackPose::sample(view, read);
+                    if (0.3..=0.7).contains(&z) {
+                        assert!(
+                            (pose.pitch - sign * FRAC_PI_4).abs() < 0.001,
+                            "{z} {pose:?}"
+                        );
+                    }
+                    let turn = Quat::from_rotation_y(yaw);
+                    for end in [-AXLE, AXLE] {
+                        let point = Vec3::from(at) + turn * Vec3::Z * end;
+                        let mut wheel = [Vertex {
+                            pos: point.to_array(),
+                            tile: 0,
+                            color: [0.; 3],
+                        }];
+                        pose.place(&mut wheel, at, yaw);
+                        let [x, y, w] = wheel[0].pos;
+                        let contact = height(if along_x { x } else { w });
+                        assert!((y - contact).abs() < 0.005, "{z} {pose:?} {y} {contact}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cargo_and_open_lids_share_the_grade_with_the_axles() {
+        use glam::{Quat, Vec3};
+        let yaw = -std::f32::consts::FRAC_PI_2;
+        let at = [0.5, 70.64, 0.5];
+        let turn = Quat::from_rotation_y(yaw);
+        for kind in [
+            Kind::Cart,
+            Kind::ChestCart,
+            Kind::HopperCart { enabled: true },
+            Kind::FurnaceCart,
+        ] {
+            for ornate in [false, true] {
+                let mut mesh = Vec::new();
+                moving_vehicle(&mut mesh, at, yaw, kind, 1.1, ornate, None);
+                let pose = TrackPose {
+                    pitch: -0.78,
+                    lift: 0.,
+                };
+                let flat = mesh.clone();
+                pose.place(&mut mesh, at, yaw);
+                for (a, b) in mesh.iter().zip(&flat) {
+                    let p = turn.conjugate() * (Vec3::from(a.pos) - Vec3::from(at));
+                    let q = turn.conjugate() * (Vec3::from(b.pos) - Vec3::from(at));
+                    assert!((Quat::from_rotation_x(pose.pitch) * p).abs_diff_eq(q, 1e-5));
+                }
+            }
+        }
+    }
 
     #[test]
     fn chest_vehicle_hinges_keep_their_bases_fixed_as_the_hull_turns() {

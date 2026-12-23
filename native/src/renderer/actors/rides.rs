@@ -1,6 +1,6 @@
 //! Vehicle IDs and creature IDs have separate namespaces. Build the seat
 //! lookup before either peers or entities, independent of snapshot order.
-use crate::machine_art::Rowing;
+use crate::machine_art::{Rowing, TrackPose};
 use glam::{Quat, Vec3};
 use rustcraft_survival::life::{Body, Entity};
 use rustcraft_voxel::vehicles::VehicleView;
@@ -23,6 +23,7 @@ pub(super) struct Ride {
     pub translation: Vec3,
     turn: f32,
     pub stroke: Rowing,
+    pub rail: TrackPose,
     pub occupied: bool,
     continuous: bool,
 }
@@ -36,6 +37,7 @@ impl Ride {
             translation: Vec3::ZERO,
             turn: 0.,
             stroke: Rowing::default(),
+            rail: TrackPose::default(),
             occupied,
             continuous: false,
         }
@@ -127,6 +129,22 @@ impl Gaze {
 }
 
 impl Rides {
+    pub fn sample(&mut self, frame: &super::ActorFrame<'_>, limit: usize, blend: f32) {
+        self.update(
+            &frame.entities[..frame.entities.len().min(limit)],
+            frame.tick,
+            blend,
+        );
+        for ride in self.current.values_mut() {
+            ride.rail = TrackPose::sample(ride.view, |p| {
+                frame
+                    .world
+                    .loaded_block(p)
+                    .unwrap_or(rustcraft_voxel::Block::Air)
+            });
+        }
+    }
+
     pub fn update(&mut self, entities: &[Entity], tick: u64, blend: f32) {
         std::mem::swap(&mut self.current, &mut self.prior);
         self.current.clear();
