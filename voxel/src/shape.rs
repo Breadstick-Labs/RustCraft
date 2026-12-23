@@ -938,7 +938,21 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         4192 | 4199 => shape.add([0, 0, 0], [16, 3, 16]),
         4193 | 4195 => shape.add([2, 0, 2], [14, 8, 14]),
         4189..=4191 | 4194 | 4196..=4198 => shape.add([2, 0, 2], [14, 16, 14]),
-        250 => shape.add([5, 0, 5], [11, 10, 11]),
+        4308 => {
+            for (i, offset) in Block::RESIN_SUPPORTS.into_iter().enumerate() {
+                if block.resin_faces() & (1 << i) != 0 {
+                    let mut min = [0; 3];
+                    let mut max = [16; 3];
+                    if offset[i / 2] < 0 {
+                        max[i / 2] = 1;
+                    } else {
+                        min[i / 2] = 15;
+                    }
+                    shape.add(min, max);
+                }
+            }
+        }
+        250 | 4305 | 4306 => shape.add([5, 0, 5], [11, 10, 11]),
         249 => shape.add([5, 0, 5], [11, 6, 11]),
         238 if collision => shape.add([1, 0, 1], [15; 3]),
         _ => shape.add([0; 3], [16; 3]),

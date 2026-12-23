@@ -225,7 +225,7 @@ fn nest_site(
         && !(-2..=2).any(|x| {
             (-2..=2).any(|z| {
                 let plant = get(w, add(p, [x, 0, z])).with_waterlogged(false);
-                plant == Block::GoldenDandelion || plant.bee_plant()
+                matches!(plant, GoldenDandelion | ClosedEyeblossom) || plant.bee_plant()
             })
         })
     {
@@ -283,6 +283,8 @@ mod apiary {
     fn apiary_saplings_require_same_height_flower_at_most_two_away_except_mangrove() {
         for (sapling, flower, expected) in [
             (Sapling, Some((Flower, [2, 0, 2])), true),
+            (BirchSapling, Some((ClosedEyeblossom, [2, 0, 2])), true),
+            (Sapling, Some((OpenEyeblossom, [2, 0, 2])), true),
             (BirchSapling, Some((FloweringAzalea, [-2, 0, 2])), true),
             (CherrySapling, Some((Rose, [2, 0, -2])), true),
             (Sapling, Some((CherryLeaves, [2, 0, 0])), true),

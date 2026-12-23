@@ -685,6 +685,12 @@ impl Life {
             kind.accepts_food(held)
         };
         if edible {
+            if kind == Creature::Bee && held == 4306 {
+                wildlife::bees::eyeblossom_poison(&mut self.alchemy, e.id, self.rules.difficulty);
+                consume(&mut a.pack.items.belt[slot]);
+                a.journal.use_item(held);
+                return true;
+            }
             if kind == Creature::Bee
                 && held == 250
                 && a.pack.items.belt[slot].is_some_and(|s| s.meta == 12)

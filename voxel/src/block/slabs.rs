@@ -166,6 +166,7 @@ impl Block {
             || self.launch_id() == 4249
             || self.launch_id() == 4252
             || matches!(self.launch_id(), 4278 | 4281)
+            || self.launch_id() == 4308
             || matches!(
                 self.launch_id(),
                 63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254 | 4275
@@ -177,6 +178,9 @@ impl Block {
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if self.resin_faces() != 0 {
+            return Self::resin_clump(self.resin_faces(), wet);
+        }
         if let Some((hanging, thickness)) = self.spike_profile() {
             return self.spike_pose(hanging, thickness, wet);
         }

@@ -143,7 +143,8 @@ impl Instrument {
             | 4248
             | 4249
             | 4251
-            | 4252 => Self::Drum,
+            | 4252
+            | 4307 => Self::Drum,
             4097 => Self::Xylophone,
             4099 => Self::Banjo,
             4154..=4158 | 4171 => Self::Chime,

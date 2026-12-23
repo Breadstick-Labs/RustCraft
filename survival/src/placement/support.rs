@@ -25,6 +25,9 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
                 shape::horizontal(p, |[x, y, z]| w.get(x, y, z)),
             );
     }
+    if part.resin_faces() != 0 {
+        return shape::full_face(base, offset);
+    }
     if let Some((hanging, _)) = part.spike_profile() {
         return offset == if hanging { CEILING } else { FLOOR }
             && (base.launch_id() == part.launch_id()

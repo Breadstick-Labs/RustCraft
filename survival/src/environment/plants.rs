@@ -101,7 +101,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 || b.propagule()
                     && (matches!(ground, Block::Clay | Block::Mud) || ground.root_axis().is_some())
         }
-        b if b.launch_id() == 250 => {
+        b if matches!(b.launch_id(), 250 | 4305 | 4306) => {
             let ground = get(w, soil);
             garden_soil(ground)
                 || ground == Block::Mud
@@ -379,12 +379,14 @@ impl Environment {
         let mut chosen = Vec::new();
         let mut minerals = Vec::new();
         let mut springs = Vec::new();
+        let mut hearts = Vec::new();
         for (pos, column) in w.loaded_columns() {
             if !nearby(pos) {
                 continue;
             }
             let (x, z) = (pos.x * WIDTH as i32, pos.z * WIDTH as i32);
             springs.extend(column.potent_sulfur(pos));
+            hearts.extend(column.creaking_hearts(pos));
             for section in column.plant_sections() {
                 // Three independent 12-bit offsets into a 16x16x16 section.
                 // Seed by the world section, independent of the storage origin.
@@ -406,6 +408,10 @@ impl Environment {
                     }
                 }
             }
+        }
+        hearts.sort_unstable();
+        for p in hearts {
+            self.tick_heart(w, t, hour, p);
         }
         springs.sort_unstable();
         for p in springs {
@@ -444,6 +450,10 @@ impl Environment {
         occupants: FarmOccupants<'_>,
     ) {
         let b = get(w, p);
+        if b.is_eyeblossom() {
+            self.tick_blossom(w, t, hour, p, b);
+            return;
+        }
         if b == Block::HangingSulfurSpike {
             let random = roll(w.seed(), t, p);
             if random % 5625 < 64 {

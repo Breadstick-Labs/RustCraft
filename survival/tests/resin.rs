@@ -36,7 +36,11 @@ fn resin_stacks_keep_distinct_keys_and_reject_technical_metadata() {
         assert!(creative::search(key).any(|(_, s, _)| s == full));
         assert!(full.valid() && ItemSet::Current.allows(full));
         assert!(!ItemSet::Chest.allows(full));
-        assert_eq!(placement::block(full), block);
+        // The portable clump predates its multi-face block states.
+        assert_eq!(
+            placement::block(full),
+            if id == 653 { Some(ResinClump) } else { block }
+        );
         assert_eq!(full.fuel_ticks(), 0);
         for invalid in [Stack { meta: 1, ..full }, stack(id, 65)] {
             assert!(!invalid.valid());

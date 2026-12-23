@@ -651,6 +651,15 @@ impl Life {
             self.prepare_chest(w.seed(), p, Some(source));
         }
         for (&p, &block) in &blast.broken {
+            self.environment.remove_pale_state(p, block);
+            if block.heart().is_some() {
+                let roll = crate::mining::HarvestRoll::new(w.seed(), self.time, p);
+                if let Some(stack) =
+                    roll.product(block, 0, Default::default(), Some(Stack::one(653)))
+                {
+                    self.drop_stack(center(p), stack);
+                }
+            }
             if block.infested_host().is_some() {
                 self.release_silverfish(p);
             }

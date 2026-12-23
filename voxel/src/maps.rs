@@ -344,6 +344,9 @@ impl MapSheet {
                     4232 => 208,
                     4233 => 128 + 3,
                     4234..=4239 => 128 + 10, // Purple
+                    4305 => 117,             // Metal
+                    4306 | 4307 => 128 + 1,
+                    4308 => 144 + 1,
                     4251 | 4252 => 144 + 12, // Brown terracotta
                     242 => GardenColor::Dirt as u8,
                     243 => 144 + 8, // Light gray terracotta

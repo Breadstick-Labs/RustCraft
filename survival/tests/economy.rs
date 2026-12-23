@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1141);
+    assert_eq!(RECIPES.len(), 1144);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -92,7 +92,7 @@ fn recipe_book_matches_player_actions() {
         (208, 1),
         (214, 1),
         (323, 13),
-        (351, 39),
+        (351, 41),
         (357, 2), // Original dye metadata and the distinct cocoa bean item.
         (452, 1),
         (600, 13),

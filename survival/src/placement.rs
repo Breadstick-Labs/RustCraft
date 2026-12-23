@@ -323,7 +323,7 @@ pub const fn is_block_id(id: u16) -> bool {
         | 214..=229
         | 235..=246
         | 249..=254 => true,
-        4178 | 4229 | 4233 | 4253..=4255 | 4273 | 4274 | 4280 | 4283 => false,
+        4178 | 4229 | 4233 | 4253..=4255 | 4273 | 4274 | 4280 | 4283 | 4308 => false,
         FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
         _ => false,
     }
@@ -346,6 +346,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         355 => 26,
         331 => 55,
         642 => 247,
+        653 if stack.valid() => 4308,
         287 => 248,
         356 => 93,
         324 => 64,
@@ -485,7 +486,7 @@ pub(crate) fn prepare(
     if !crate::environment::plant_supported(w, at, b) {
         return None;
     }
-    let anchor = if matches!(b.circuit_id(), 69 | 75..=77) {
+    let anchor = if b.resin_faces() != 0 || matches!(b.circuit_id(), 69 | 75..=77) {
         Some(offset)
     } else {
         b.support()
@@ -514,6 +515,8 @@ pub(crate) fn detached(block: Block) -> Option<Stack> {
     let mut stack = pick(block)?;
     if let Some((count, _)) = block.candle() {
         stack.count = count;
+    } else if block.resin_faces() != 0 {
+        stack.count = block.resin_faces().count_ones() as u8;
     }
     Some(stack)
 }
@@ -531,6 +534,7 @@ pub fn pick(block: Block) -> Option<Stack> {
         93 | 94 => 356,
         55 => 331,
         247 => 642,
+        4308 => 653,
         248 => 287,
         62 => 61,
         74 => 73,

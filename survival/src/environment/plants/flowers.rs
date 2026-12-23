@@ -21,11 +21,10 @@ fn bloom(w: &World, [x, _, z]: Cell, draw: u64) -> Block {
         },
         Biome::Plains if patch.is_multiple_of(4) => tulips[(draw % tulips.len() as u64) as usize],
         Biome::Plains => ordinary[(draw % ordinary.len() as u64) as usize],
-        Biome::MangroveSwamp
-        | Biome::PaleGarden
-        | Biome::MushroomIsland
-        | Biome::MushroomShore
-        | Biome::HighPeaks => Flower,
+        Biome::PaleGarden => ClosedEyeblossom,
+        Biome::MangroveSwamp | Biome::MushroomIsland | Biome::MushroomShore | Biome::HighPeaks => {
+            Flower
+        }
         _ if draw & 1 == 0 => Poppy,
         _ => Flower,
     }
@@ -117,7 +116,10 @@ fn small_flowers_substrates_and_closed_sites() {
         SoulSand,
     ] {
         w.set(0, 115, 0, ground);
-        for &b in Block::ALL.iter().filter(|b| b.launch_id() == 250) {
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 250 | 4305 | 4306))
+        {
             let expected = match ground {
                 Netherrack | SoulSand => b == WitherRose,
                 Stone | Sand => false,

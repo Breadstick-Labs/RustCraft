@@ -205,6 +205,51 @@ mod tests {
     }
 
     #[test]
+    fn pale_heart_blast_releases_clumps_instead_of_a_portable_heart() {
+        let mut w = World::new(43);
+        let mut l = Life::default();
+        let p = [0, 114, 0];
+        l.change(&mut w, p, Block::CreakingHeart);
+        let blast = l.machines.detonate(&mut w, p, 5, l.time);
+        assert_eq!(blast.broken.get(&p), Some(&Block::CreakingHeart));
+        l.apply_blast(&mut w, blast);
+        assert!(matches!(
+            l.entities.as_slice(),
+            [Entity {
+                body: Body::Drop(Stack {
+                    id: 653,
+                    count: 1..=3,
+                    meta: 0
+                }),
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn pale_open_blossoms_poison_bees_without_breeding() {
+        for difficulty in [Difficulty::Normal, Difficulty::Peaceful] {
+            let mut l = Life::default();
+            l.rules.difficulty = difficulty;
+            l.entity(FEET, Body::Creature(Creature::Bee), 10);
+            let id = l.entities[0].id;
+            let mut a = Explorer::default();
+            a.pack.items.belt[0] = Some(Stack::one(4305));
+            assert!(!l.pet_use(&mut a, 0, 0, 4305));
+            a.pack.items.belt[0] = Some(Stack::one(4306));
+            assert!(l.pet_use(&mut a, 0, 0, 4306));
+            assert!(a.pack.items.belt[0].is_none());
+            assert!(!l.environment.love.contains_key(&id));
+            assert_eq!(
+                l.alchemy
+                    .active(id, crate::alchemy::Effect::Poison)
+                    .map(|dose| dose.ticks),
+                (difficulty != Difficulty::Peaceful).then_some(25)
+            );
+        }
+    }
+
+    #[test]
     fn small_flower_wither_mob_contact_and_bee_feeding_do_not_breed() {
         let mut w = World::new(43);
         let mut l = Life::default();

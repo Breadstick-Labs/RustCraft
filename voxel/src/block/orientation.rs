@@ -425,6 +425,19 @@ impl Block {
         {
             return Some(pillar);
         }
+        if let Some((_, phase, natural)) = self.heart() {
+            return Some(Self::creaking_heart(
+                offset.iter().position(|&d| d != 0)?,
+                phase,
+                natural,
+            ));
+        }
+        if self.resin_faces() != 0 {
+            return Some(Self::resin_clump(
+                Self::resin_face(offset)?,
+                self.is_waterlogged(),
+            ));
+        }
         if let Some(b) = self.orient_pillar(offset) {
             return Some(b);
         }

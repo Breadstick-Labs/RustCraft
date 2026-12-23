@@ -27,6 +27,8 @@ macro_rules! contents {
 }
 
 contents! {
+    ClosedEyeblossom => PottedClosedEyeblossom,
+    OpenEyeblossom => PottedOpenEyeblossom,
     Flower => PottedDandelion,
     Sapling => PottedOakSapling,
     SpruceSapling => PottedSpruceSapling,

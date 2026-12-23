@@ -410,3 +410,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4302,Chorus Plant,chorus_plant,chorus_plant,64,0,0
 4303,Mushroom Stem,mushroom_stem,mushroom_stem,64,0,0
 4304,Shelf Mushroom,shelf_mushroom,shelf_mushroom,64,0,0
+4305,Closed Eyeblossom,closed_eyeblossom,closed_eyeblossom,64,0,0
+4306,Open Eyeblossom,open_eyeblossom,open_eyeblossom,64,0,0
+4307,Creaking Heart,creaking_heart,creaking_heart,64,0,0

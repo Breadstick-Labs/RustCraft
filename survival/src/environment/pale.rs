@@ -1,0 +1,168 @@
+//! The simulation clock schedules work. The local daylight clock decides
+//! the pose, including after sleep or a time command.
+use super::*;
+use Block::*;
+
+fn night(hour: u64) -> bool {
+    (12600..=23400).contains(&(hour % crate::life::DAY))
+}
+
+impl Environment {
+    pub(crate) fn remove_pale_state(&mut self, p: Cell, b: Block) {
+        if b.heart().is_some() {
+            self.resin_until.remove(&p);
+        } else if b.is_eyeblossom() {
+            self.blossoms.cancel(p);
+        }
+    }
+
+    pub(super) fn tick_blossom(&mut self, w: &mut World, t: u64, hour: u64, p: Cell, b: Block) {
+        if !w.generator().is_overworld() {
+            return;
+        }
+        let next = match (b.is_flower_pot(), night(hour)) {
+            (true, true) => PottedOpenEyeblossom,
+            (true, false) => PottedClosedEyeblossom,
+            (false, true) => OpenEyeblossom,
+            (false, false) => ClosedEyeblossom,
+        };
+        if b == next || !self.set(w, t, p, next) || b.is_flower_pot() {
+            return;
+        }
+        // Only unpotted flowers propagate. Stagger the wave by distance,
+        // then check daylight again when each scheduled visit runs.
+        for x in -3..=3 {
+            for z in -3..=3 {
+                for y in -2..=2 {
+                    let q = add(p, [x, y, z]);
+                    if w.loaded_block(q) == Some(b) {
+                        let distance =
+                            u64::from(x.unsigned_abs() + y.unsigned_abs() + z.unsigned_abs());
+                        self.blossoms
+                            .schedule(t + distance + plants::roll(w.seed(), t, q) % 4, q);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn tick_blossoms(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
+        for _ in 0..96 {
+            let Some(p) = self.blossoms.pop(t) else {
+                break;
+            };
+            if !motion::nearby(players, p) {
+                self.blossoms.schedule(t + 100, p);
+            } else if let b @ (ClosedEyeblossom | OpenEyeblossom) = get(w, p) {
+                self.tick_blossom(w, t, hour, p, b);
+            }
+        }
+    }
+
+    pub(super) fn tick_heart(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
+        let Some((axis, phase, natural)) = get(w, p).heart() else {
+            return;
+        };
+        let aligned = [-1, 1].into_iter().all(|sign| {
+            let mut q = p;
+            q[axis] += sign;
+            let timber = get(w, q);
+            timber.is_pale_timber() && timber.timber_axis() == Some(axis)
+        });
+        let next = if !aligned {
+            0
+        } else if w.generator().is_overworld() && night(hour) {
+            2
+        } else {
+            1
+        };
+        if phase != next {
+            self.set(w, t, p, Block::creaking_heart(axis, next, natural));
+        }
+    }
+
+    /// The host's creature simulation must establish a qualifying hit and
+    /// supply that creature's linked heart. Breaking a log or striking the
+    /// heart itself never produces an extra crop.
+    pub fn linked_creaking_hit(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) -> u8 {
+        if !w.generator().is_overworld()
+            || !night(hour)
+            || !matches!(get(w, p).heart(), Some((_, 2, _)))
+            || self.resin_until.get(&p).is_some_and(|&until| until > t)
+        {
+            return 0;
+        }
+        self.resin_until.insert(p, t + 100);
+        let mut random = plants::roll(w.seed(), t, p);
+        let wanted = 2 + (random & 1) as u8;
+        let mut made = 0;
+        let mut timber = vec![p];
+        // Breadth first, two steps through connected pale timber at most.
+        for _ in 0..2 {
+            let mut next = Vec::new();
+            for log in timber {
+                let start = (random % 6) as usize;
+                random = mix(random);
+                for i in 0..6 {
+                    let q = add(log, ADJ[(i + start) % 6]);
+                    if !get(w, q).is_pale_timber() || next.contains(&q) {
+                        continue;
+                    }
+                    next.push(q);
+                    let first = (random % 6) as usize;
+                    random = mix(random);
+                    for j in 0..6 {
+                        let face = (first + j) % 6;
+                        let at = add(q, Block::RESIN_SUPPORTS[face].map(|d| -d));
+                        let old = get(w, at);
+                        if !matches!(old, Air | Water) && old.resin_faces() == 0 {
+                            continue;
+                        }
+                        let mask = old.resin_faces() | 1 << face;
+                        let b = Block::resin_clump(mask, old.water_material() == Water);
+                        if old != b && self.set(w, t, at, b) {
+                            made += 1;
+                            if made == wanted {
+                                return made;
+                            }
+                        }
+                    }
+                }
+            }
+            timber = next;
+        }
+        made
+    }
+
+    pub(super) fn detach_resin(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
+        let mut mask = b.resin_faces();
+        for (i, d) in Block::RESIN_SUPPORTS.into_iter().enumerate() {
+            if mask & (1 << i) != 0 && !crate::placement::supports(w, add(p, d), b, d) {
+                mask &= !(1 << i);
+            }
+        }
+        if mask == b.resin_faces() {
+            return false;
+        }
+        let next = if mask != 0 {
+            Block::resin_clump(mask, b.is_waterlogged())
+        } else if b.is_waterlogged() {
+            Water
+        } else {
+            Air
+        };
+        if self.set(w, t, p, next) {
+            self.detached.push((
+                p,
+                Stack {
+                    count: (mask ^ b.resin_faces()).count_ones() as u8,
+                    ..Stack::one(653)
+                },
+            ));
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

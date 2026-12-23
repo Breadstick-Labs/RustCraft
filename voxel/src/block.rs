@@ -2695,6 +2695,52 @@ with_boards! {{
         ShelfMushroomSouth, ShelfMushroomWest, LargeShelfMushroom,
         LargeShelfMushroomEast, LargeShelfMushroomSouth, LargeShelfMushroomWest
     ];
+
+    ClosedEyeblossom = 4305 => [],
+    OpenEyeblossom = 4306 => [],
+    CreakingHeart = 4307 => [];
+    PottedClosedEyeblossom = FlowerPot => [PottedOpenEyeblossom],
+    CreakingHeartX = CreakingHeart => [
+        CreakingHeartZ, DormantCreakingHeart, DormantCreakingHeartX, DormantCreakingHeartZ,
+        AwakeCreakingHeart, AwakeCreakingHeartX, AwakeCreakingHeartZ, NaturalCreakingHeart,
+        NaturalCreakingHeartX, NaturalCreakingHeartZ, NaturalDormantCreakingHeart, NaturalDormantCreakingHeartX,
+        NaturalDormantCreakingHeartZ, NaturalAwakeCreakingHeart, NaturalAwakeCreakingHeartX, NaturalAwakeCreakingHeartZ
+    ];
+    // Face masks 1..=63, followed by the same masks holding a source.
+    ResinClump = 4308 => [];
+    ResinClump2 = ResinClump => [
+        ResinClump3, ResinClump4, ResinClump5, ResinClump6,
+        ResinClump7, ResinClump8, ResinClump9, ResinClump10,
+        ResinClump11, ResinClump12, ResinClump13, ResinClump14,
+        ResinClump15, ResinClump16, ResinClump17, ResinClump18,
+        ResinClump19, ResinClump20, ResinClump21, ResinClump22,
+        ResinClump23, ResinClump24, ResinClump25, ResinClump26,
+        ResinClump27, ResinClump28, ResinClump29, ResinClump30,
+        ResinClump31, ResinClump32, ResinClump33, ResinClump34,
+        ResinClump35, ResinClump36, ResinClump37, ResinClump38,
+        ResinClump39, ResinClump40, ResinClump41, ResinClump42,
+        ResinClump43, ResinClump44, ResinClump45, ResinClump46,
+        ResinClump47, ResinClump48, ResinClump49, ResinClump50,
+        ResinClump51, ResinClump52, ResinClump53, ResinClump54,
+        ResinClump55, ResinClump56, ResinClump57, ResinClump58,
+        ResinClump59, ResinClump60, ResinClump61, ResinClump62,
+        ResinClump63, WetResinClump, WetResinClump2, WetResinClump3,
+        WetResinClump4, WetResinClump5, WetResinClump6, WetResinClump7,
+        WetResinClump8, WetResinClump9, WetResinClump10, WetResinClump11,
+        WetResinClump12, WetResinClump13, WetResinClump14, WetResinClump15,
+        WetResinClump16, WetResinClump17, WetResinClump18, WetResinClump19,
+        WetResinClump20, WetResinClump21, WetResinClump22, WetResinClump23,
+        WetResinClump24, WetResinClump25, WetResinClump26, WetResinClump27,
+        WetResinClump28, WetResinClump29, WetResinClump30, WetResinClump31,
+        WetResinClump32, WetResinClump33, WetResinClump34, WetResinClump35,
+        WetResinClump36, WetResinClump37, WetResinClump38, WetResinClump39,
+        WetResinClump40, WetResinClump41, WetResinClump42, WetResinClump43,
+        WetResinClump44, WetResinClump45, WetResinClump46, WetResinClump47,
+        WetResinClump48, WetResinClump49, WetResinClump50, WetResinClump51,
+        WetResinClump52, WetResinClump53, WetResinClump54, WetResinClump55,
+        WetResinClump56, WetResinClump57, WetResinClump58, WetResinClump59,
+        WetResinClump60, WetResinClump61, WetResinClump62, WetResinClump63
+    ];
 }
 
 mod village;
@@ -2730,6 +2776,7 @@ mod mangrove;
 mod meadow;
 mod orchard;
 mod orientation;
+mod pale;
 mod quarry;
 pub mod signs;
 mod slabs;
@@ -3345,6 +3392,7 @@ impl Block {
     /// Plants, ore light, copper, rain collectors, snow and ice share one sampler.
     pub const fn ticks_randomly(self) -> bool {
         self.ticks_as_plant()
+            || self.is_eyeblossom()
             || matches!(self, Self::HangingSulfurSpike)
             || matches!(self.pointed_dripstone(), Some((true, _)))
             || self.can_oxidize()
@@ -3399,7 +3447,21 @@ impl Block {
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 75 | 76 | 158 | 178 | 179 | 180 | 206
-                    ..=208 | 211 | 212 | 215 | 217 | 223 | 247 | 248 | 250 | 4176 | 4273 | 4274
+                    ..=208
+                        | 211
+                        | 212
+                        | 215
+                        | 217
+                        | 223
+                        | 247
+                        | 248
+                        | 250
+                        | 4176
+                        | 4273
+                        | 4274
+                        | 4305
+                        | 4306
+                        | 4308
             )
             && self != Self::BambooShoot
             && !self.is_open_door()

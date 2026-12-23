@@ -84,6 +84,7 @@ pub struct Column {
     // Track only cage cells. Installing terrain must not scan all 32,768 blocks.
     cages: Option<Arc<Vec<u32>>>,
     springs: Option<Arc<Vec<u32>>>,
+    hearts: Option<Arc<Vec<u32>>>,
 }
 
 fn ticks(block: Block) -> u16 {
@@ -127,6 +128,7 @@ impl Column {
             pollen: None,
             cages: None,
             springs: None,
+            hearts: None,
         }
     }
 
@@ -353,18 +355,27 @@ impl Column {
 
     /// Positions of potential geysers, including generated and dormant springs.
     pub fn potent_sulfur(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
-        self.springs
-            .iter()
-            .flat_map(|cells| cells.iter())
-            .map(move |&i| {
-                let i = i as i32;
-                let w = WIDTH as i32;
-                [
-                    pos.x * w + i % w,
-                    self.min_y + i / (w * w),
-                    pos.z * w + i / w % w,
-                ]
-            })
+        self.indexed_positions(pos, &self.springs)
+    }
+
+    pub fn creaking_hearts(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.indexed_positions(pos, &self.hearts)
+    }
+
+    fn indexed_positions<'a>(
+        &'a self,
+        pos: ChunkPos,
+        cells: &'a Option<Arc<Vec<u32>>>,
+    ) -> impl Iterator<Item = [i32; 3]> + 'a {
+        cells.iter().flat_map(|cells| cells.iter()).map(move |&i| {
+            let i = i as i32;
+            let w = WIDTH as i32;
+            [
+                pos.x * w + i % w,
+                self.min_y + i / (w * w),
+                pos.z * w + i / w % w,
+            ]
+        })
     }
 
     pub(crate) fn set(&mut self, x: usize, y: usize, z: usize, block: Block) -> bool {
@@ -383,6 +394,14 @@ impl Column {
         let old = section.get(index);
         if old == block {
             return false;
+        }
+        if old.heart().is_some() != block.heart().is_some() {
+            let key = ((y * WIDTH + z) * WIDTH + x) as u32;
+            if block.heart().is_some() {
+                Arc::make_mut(self.hearts.get_or_insert_with(Arc::default)).push(key);
+            } else if let Some(hearts) = &mut self.hearts {
+                Arc::make_mut(hearts).retain(|&at| at != key);
+            }
         }
         if (old.launch_id() == 4248) != (block.launch_id() == 4248) {
             let key = ((y * WIDTH + z) * WIDTH + x) as u32;

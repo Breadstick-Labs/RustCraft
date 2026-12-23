@@ -64,6 +64,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 16
             + 25
             + 79
+            + 148
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -201,6 +202,10 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                     4248 => Some(Block::YellowTerracotta),
                     4250 => Some(Block::Planks),
                     4251 => Some(Block::Granite),
+                    4305 => Some(Block::Flower),
+                    4306 => Some(Block::Rose),
+                    4307 => Some(Block::Log),
+                    4308 => Some(Block::FireCoralFan.with_waterlogged(b.is_waterlogged())),
                     118 if b == Block::LavaCauldron => Some(Block::Cauldron),
                     4249 | 4252 => Some(Block::chain(1, b.is_waterlogged())),
                     4234 | 4236 => Some(Block::PurpleTerracotta),

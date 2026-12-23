@@ -195,6 +195,14 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4249 | 4252 if block.is_waterlogged() => return Some(Block::Water),
             4249 | 4252 => return Some(Block::Torch),
             4251 => return Some(Block::Granite),
+            4305 => return Some(Block::Flower),
+            4306 => return Some(Block::Rose),
+            4307 => return Some(Block::Log),
+            4308 if items.supports_corals() => {
+                return Some(Block::FireCoralFan.with_waterlogged(block.is_waterlogged()));
+            }
+            4308 if block.is_waterlogged() => return Some(Block::Water),
+            4308 => return Some(Block::Vines),
             4154 | 4155 | 4171 | 4172 => return Some(Block::Ice),
             4159 | 4178 => return Some(Block::Snow),
             // A water level would advertise bottle and irrigation actions.
@@ -1170,7 +1178,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1544) {
+    for i in (1292..=1321).chain(1430..=1547) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {

@@ -386,6 +386,22 @@ impl Life {
         // the actual destination after giving stations first use. A saved
         // crop block is also a seed and cannot bypass the initial age.
         let material = crate::placement::block(held)?;
+        // A second face shares the existing cell, including its water source.
+        if material == Block::ResinClump && aim.can_place {
+            let old = at(world, position);
+            if old.resin_faces() != 0 {
+                let (face, _) = crate::placement::prepare(
+                    world,
+                    material,
+                    (target, position),
+                    aim.direction,
+                    [0.5; 3],
+                )?;
+                let mask = old.resin_faces() | face.resin_faces();
+                let next = Block::resin_clump(mask, old.is_waterlogged());
+                return (old != next && self.change(world, position, next)).then_some(position);
+            }
+        }
         let occupants = super::farming::FarmOccupants {
             players: &self.growth_players,
             entities: &self.entities,
@@ -543,7 +559,7 @@ impl Life {
         let direction = crate::placement::placement_direction(material, aim.direction);
         // Replacing grass or snow collapses both aim cells to the destination.
         // Recover the actual face for the chain axis before prepare defaults to Y.
-        let face = if material.is_copper_chain()
+        let face = if (material.is_copper_chain() || material == Block::CreakingHeart)
             && target == position
             && let Some(player) = player
         {

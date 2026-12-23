@@ -65,6 +65,24 @@ impl Tree {
         .unwrap_or(0)
     }
 
+    /// Opt in only when generating a natural pale oak. Keep sapling growth
+    /// and older terrain on visit(), with no natural hearts.
+    pub fn visit_pale(self, bits: u64, mut emit: impl FnMut([i32; 3], Block)) {
+        if self.wood != Block::PaleOakLog || !(bits >> 40).is_multiple_of(10) {
+            self.visit(emit);
+            return;
+        }
+        let center = self.height - 2;
+        self.visit(|p @ [x, y, z], b| {
+            let block = match x.abs() + (y - center).abs() + z.abs() {
+                0 => Block::creaking_heart(1, 1, true),
+                1 => Block::PaleOakLog,
+                _ => b,
+            };
+            emit(p, block);
+        });
+    }
+
     /// Emit each occupied cell once. Boughs have cut ends on the exposed
     /// horizontal faces, and the top layer covers the end of the trunk.
     pub fn visit(self, mut emit: impl FnMut([i32; 3], Block)) {

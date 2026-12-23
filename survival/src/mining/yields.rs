@@ -26,6 +26,7 @@ impl HarvestRoll {
         let roll = mix(self.ordinary ^ 0x7870);
         match material.launch_id() {
             52 => 15 + (roll % 15 + mix(roll) % 15) as u32,
+            4307 if matches!(material.heart(), Some((_, _, true))) => 20 + (roll % 5) as u32,
             _ if silk => 0,
             16 | 4104 => (roll % 3) as u32,
             21 | 4108 => 2 + (roll % 4) as u32,
@@ -95,7 +96,7 @@ impl HarvestRoll {
         if silk && material.amethyst_facing().is_some() {
             return crate::placement::pick(material);
         }
-        if silk && (block == 240 || material.is_campfire()) && base.is_some() {
+        if silk && (matches!(block, 240 | 4307) || material.is_campfire()) && base.is_some() {
             return crate::placement::pick(material);
         }
         if silk && let Some(level) = material.honey() {
@@ -187,6 +188,7 @@ impl HarvestRoll {
             _ => self.ordinary,
         };
         match block {
+            4307 => stack.count = 1 + (roll % (3 + fortune)) as u8,
             _ if material == Block::NetherQuartzOre => {
                 stack.count = (mix(roll) % (2 + fortune)).max(1) as u8;
             }

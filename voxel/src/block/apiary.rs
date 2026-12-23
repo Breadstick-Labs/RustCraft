@@ -18,6 +18,7 @@ impl Block {
         matches!(
             self,
             Flower
+                | OpenEyeblossom
                 | Rose
                 | CherryLeaves
                 | PlacedCherryLeaves

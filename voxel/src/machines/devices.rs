@@ -194,7 +194,7 @@ impl Machines {
             || b.is_meadow()
             || matches!(b.launch_id(), 4235..=4239 | 4253..=4255)
             || b.is_aquatic_plant()
-            || matches!(b.launch_id(), 4301 | 4302 | 4304)
+            || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
@@ -218,7 +218,7 @@ impl Machines {
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61
-                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299
+                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307
             )
             && !matches!(
                 b,

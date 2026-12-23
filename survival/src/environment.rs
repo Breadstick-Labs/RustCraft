@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod copper;
 mod dripstone;
+mod pale;
 mod spikes;
 mod storm;
 mod sulfur;
@@ -69,6 +70,8 @@ fn flammable(b: Block) -> bool {
                     | 4289
                     | 4290
                     | 250
+                    | 4305
+                    | 4306
                     | 4096
                     | 4098
                     | 4099
@@ -358,6 +361,10 @@ pub struct Environment {
     #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
     springs: BTreeMap<Cell, sulfur::Cycle>,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
+    blossoms: Updates,
+    #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
+    resin_until: BTreeMap<Cell, u64>,
+    #[serde(default, skip_serializing_if = "Updates::is_empty")]
     water_drips: Updates,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
     lava_drips: Updates,
@@ -491,6 +498,9 @@ impl Environment {
             b
         };
         if w.set(p[0], p[1], p[2], b) {
+            if b.heart().is_none() {
+                self.remove_pale_state(p, old);
+            }
             if old.is_hay_bale() != b.is_hay_bale() {
                 let above = add(p, [0, 1, 0]);
                 let fire = get(w, above);
@@ -823,6 +833,7 @@ impl Environment {
             }
         }
         self.tick_field(w, t, hour, players, occupants);
+        self.tick_blossoms(w, t, hour, players);
         if overworld && self.weather == Weather::Thunder {
             let roll = mix(w.seed() ^ t);
             if roll.is_multiple_of(960) {
@@ -998,6 +1009,9 @@ impl Environment {
         if block.stem_pores().is_some() {
             // A moving piston can bring two skin faces together.
             self.join_stems(w, t, p, block);
+        }
+        if block.resin_faces() != 0 && self.detach_resin(w, t, p, block) {
+            return;
         }
         // Machine writes wake neighbors too, but can bypass set. Discard
         // counters left at a vacated position after the stroke.

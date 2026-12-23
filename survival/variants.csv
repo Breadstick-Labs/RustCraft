@@ -1569,3 +1569,6 @@ slot,id,meta,key,variant_name
 1542,4302,0,chorus_plant,
 1543,4303,0,mushroom_stem,
 1544,4304,0,shelf_mushroom,
+1545,4305,0,closed_eyeblossom,
+1546,4306,0,open_eyeblossom,
+1547,4307,0,creaking_heart,

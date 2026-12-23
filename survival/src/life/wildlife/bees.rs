@@ -10,6 +10,26 @@ mod sting;
 mod tests;
 pub(in crate::life) use gather::food;
 
+pub(in crate::life) fn eyeblossom_poison(
+    alchemy: &mut splash::Alchemy,
+    id: u64,
+    difficulty: Difficulty,
+) {
+    use crate::alchemy::{Dose, Effect};
+    if difficulty != Difficulty::Peaceful && alchemy.active(id, Effect::Poison).is_none() {
+        alchemy.absorb(
+            id,
+            Dose {
+                effect: Effect::Poison,
+                amplifier: 0,
+                ticks: 25,
+                splash: false,
+            },
+            false,
+        );
+    }
+}
+
 const NECTAR: u8 = 1;
 const ANGRY: u8 = 2;
 const SPENT: u8 = 4;
@@ -216,7 +236,11 @@ impl Forager {
             self.pursuit = (remaining > 1 && difficulty != Difficulty::Peaceful)
                 .then_some((target, remaining.saturating_sub(1)));
         }
-        if at(w, cell(e.at)).is_water() {
+        let here = at(w, cell(e.at));
+        if here == Block::OpenEyeblossom {
+            eyeblossom_poison(alchemy, e.id, difficulty);
+        }
+        if here.is_water() {
             self.wet = self.wet.saturating_add(1);
             if self.wet > 20 && self.wet.is_multiple_of(10) {
                 e.health = e.health.saturating_sub(alchemy.damage(e, 1));

@@ -503,6 +503,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         100 => 40,
                         103 => 360,
                         240 => 49,
+                        4307 | 4308 => 653,
                         _ => placement::pick(b).expect("placeable inventory form").id,
                     };
                     let variant = if matches!(id, 21 | 4108) {
@@ -529,6 +530,11 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         103 => 3..=7,
                         104 | 105 | 4273 | 4274 => 1..=3,
                         4304 if b.shelf().unwrap().1 => 2..=2,
+                        4307 => 1..=3,
+                        4308 => {
+                            let faces = b.resin_faces().count_ones() as u8;
+                            faces..=faces
+                        }
                         4192 | 4199 => {
                             let n = b.flower_count().unwrap();
                             n..=n
