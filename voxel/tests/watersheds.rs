@@ -115,3 +115,60 @@ fn portal_locator_and_generation_share_all_rings() {
         assert!(sites_in(WatershedsWilderness, seed, pos).is_empty());
     }
 }
+
+#[test]
+fn all_overworld_regions_reachable_without_loading_chunks() {
+    let w = World::with_generator(3905553, Watersheds);
+    let mut keys = HashSet::new();
+    for z in (-4096..4096).step_by(32) {
+        for x in (-4096..4096).step_by(32) {
+            keys.insert(w.habitat(x, 319, z));
+            keys.insert(w.habitat(x, -25, z));
+        }
+    }
+    assert_eq!(keys.len(), 57);
+    assert_eq!(w.loaded_count(), 0);
+    for seed in [64, 3905553, u64::MAX, 8675309] {
+        for g in [Watersheds, WatershedsWilderness] {
+            let [x, y, z] = g.spawn(seed);
+            let mut world = World::with_generator(seed, g);
+            assert!(world.get(x, y - 1, z).is_solid());
+            for h in y..=y + 2 {
+                assert_eq!(world.get(x, h, z), Block::Air);
+            }
+        }
+    }
+}
+
+#[test]
+fn underground_regions_line_real_caves() {
+    let mut w = World::with_generator(3905553, Watersheds);
+    for (x, y, key, floor) in [
+        (-3920, 11, Habitat::IceCaves, Block::PackedIce),
+        (1296, -53, Habitat::SulfurCaves, Block::Sulfur),
+        (-1952, -36, Habitat::DeepDark, Block::Sculk),
+        (-2624, -52, Habitat::DripstoneCaves, Block::DripstoneBlock),
+    ] {
+        assert_eq!(w.habitat(x, y, -4096), key);
+        assert_eq!(w.get(x, y, -4096), Block::Air);
+        assert_eq!(w.get(x, y - 1, -4096), floor);
+    }
+}
+
+#[test]
+fn rooms_use_versioned_attempts_and_respect_the_structure_switch() {
+    let seed = 3905553;
+    let mut old = World::with_generator(seed, Generator::Trials);
+    let mut new = World::with_generator(seed, Watersheds);
+    let mut bare = World::with_generator(seed, WatershedsWilderness);
+    assert_eq!(old.get(0, 10, 95), Block::SpiderSpawner);
+    assert_ne!(new.get(0, 10, 95), Block::SpiderSpawner);
+    for (x, y, z) in [(-75, 17, -86), (152, -37, -1)] {
+        assert_eq!(new.get(x, y, z), Block::SpiderSpawner);
+        assert_ne!(bare.get(x, y, z), Block::SpiderSpawner);
+    }
+    for w in [&mut old, &mut new] {
+        assert_eq!(w.get(792, -20, -1368), Block::BreezeTrialReady);
+    }
+    assert_ne!(bare.get(792, -20, -1368), Block::BreezeTrialReady);
+}

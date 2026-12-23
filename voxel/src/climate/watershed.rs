@@ -197,29 +197,30 @@ fn blend(low: i32, high: i32, weight: i32) -> i32 {
 pub(crate) fn watershed(seed: u64, x: i64, z: i64) -> Watershed {
     let local = |salt, period| field(seed ^ salt, x, z, period);
     // Warp the long wavelengths together to keep coastlines, tributaries
-    // and foothills aligned. Small outcrops still vary independently.
-    let u = x + i64::from(local(0x205a, 128) / 24);
-    let v = z + i64::from(local(0x94d3, 135) / 24);
-    let regional = |salt, period| field(seed ^ salt, u, v, period);
-    let inland = (4 * regional(0x23fb, 460) + local(0x974c, 142)) / 5;
-    let heat = (5 * regional(0x335e, 504) + local(0x9b74, 168)) / 6;
-    let rain = (4 * regional(0x612e, 354) + local(0x30b5, 133)) / 5;
-    let erosion = regional(0xda41, 251);
-    let aspect = regional(0xf619, 196);
+    // and foothills aligned. Keep four fractional bits when warping the
+    // field so neighboring samples can cross grid lines smoothly.
+    let u = 16 * x + i64::from(local(0x205a, 128) * 2 / 3);
+    let v = 16 * z + i64::from(local(0x94d3, 135) * 2 / 3);
+    let regional = |salt, period| field(seed ^ salt, u, v, 16_i64 * period);
+    let inland = (4 * regional(0x23fb, 465) + local(0x974c, 194)) / 5;
+    let heat = (7 * regional(0x335e, 636) + local(0x9b74, 225)) / 8;
+    let rain = (6 * regional(0x612e, 486) + local(0x30b5, 177)) / 7;
+    let erosion = regional(0xda41, 355);
+    let aspect = regional(0xf619, 271);
     let detail = local(0xa853, 24);
-    let ridges = 1024 - regional(0x980f, 109).abs();
+    let ridges = 1024 - regional(0x980f, 121).abs();
     let coast = ramp(inland, -220, 355);
     let rugged = ramp(-erosion, -140, 920);
-    let spine = ridges * ridges / 13500;
+    let spine = ridges * ridges / 17200;
     let rolling = local(0x2ba5, 72);
     let rise = (23 + spine) * rugged / 1024 + rolling / 120;
-    let ground = 70 + inland / 20 + detail / 320;
+    let ground = 65 + inland / 20 + detail / 500;
     let hills = ground + coast * rise / 1024;
     // Flatten dry plateaus into benches, preserving a short eroded lip.
     let bench = 3 * hills.div_euclid(3);
     let dry = ramp(heat, 390, 210) * ramp(-erosion, 0, 420) / 1024;
     let mut height = blend(hills, bench, dry);
-    let drainage = (regional(0x6a23, 221) + local(0x5817, 65) / 7).abs();
+    let drainage = (regional(0x6a23, 238) + local(0x5817, 77) / 7).abs();
     let valley = SEA_LEVEL - 4 + drainage / 18 + drainage * drainage / 6600;
     height = height.min(valley);
     // Low erosion favors cliffs. High erosion deposits silt in sheltered
@@ -227,14 +228,22 @@ pub(crate) fn watershed(seed: u64, x: i64, z: i64) -> Watershed {
     let wet = ramp(erosion, 335, 420) * ramp(rain, 0, 310) / 1024;
     if heat > -320 && inland > -240 {
         let shoal = ramp(11 - (height - SEA_LEVEL).abs(), 0, 8);
-        height = blend(height, SEA_LEVEL + detail / 385, wet * shoal / 1024);
+        height = blend(height, SEA_LEVEL + detail / 500, wet * shoal / 1024);
     }
     let island = ramp(-inland, 550, 195) * ramp(aspect, 450, 300) / 1024;
     height = blend(height, 73 + rolling / 180 + detail / 355, island);
     // One small, flat entry point. Grade both wet and high starting
     // regions without stamping a chunk-shaped patch into the first view.
     let distance = (x.abs().max(z.abs()) + x.abs().min(z.abs()) * 3 / 8).min(128) as i32;
-    height = blend(65, height, ramp(distance, 6, 88)).clamp(18, 244);
+    if distance < 128 {
+        let start = 73 + field(seed ^ 0xf731, 0, 0, 96) / 144;
+        // Grade the high side of the approach first, so a mountain spawn
+        // does not become the floor of a steep circular pit.
+        let approach = height.min(start + distance / 4);
+        height = blend(approach, height, ramp(distance, 15, 113));
+        height = blend(start, height, ramp(distance, 6, 72));
+    }
+    height = height.clamp(18, 244);
     let habitat = if distance <= 6 {
         Plains
     } else if island > 0 && height > SEA_LEVEL {

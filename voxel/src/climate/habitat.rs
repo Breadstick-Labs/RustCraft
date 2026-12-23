@@ -193,7 +193,7 @@ impl Generator {
                 return TheEnd;
             }
             return match crate::structures::island(seed, wx, wz) {
-                None => SmallEndIslands,
+                None | Some((_, ..=2)) => SmallEndIslands,
                 Some((_, ..=5)) => EndBarrens,
                 Some((_, 6..=14)) => EndMidlands,
                 Some(_) => EndHighlands,

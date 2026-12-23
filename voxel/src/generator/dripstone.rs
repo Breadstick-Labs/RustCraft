@@ -49,14 +49,14 @@ pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
                     }
                     let x = (wx - x0) as usize;
                     let z = (wz - z0) as usize;
-                    pair(col, x, y, z, 4 - r2 as i32 / 3, draw);
+                    pair(col, x, y, z, 4 - r2 as i32 / 3, draw, g.has_watersheds());
                 }
             }
         }
     }
 }
 
-fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64) {
+fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64, regional: bool) {
     if col.get_signed(x, y, z) != Air {
         return;
     }
@@ -66,11 +66,9 @@ fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64) {
         let level = (1..=12)
             .map(|i| y + i * step)
             .find(|&i| col.get_signed(x, i, z) != Air)?;
-        matches!(
-            col.get_signed(x, level, z),
-            Stone | Deepslate | Tuff | DripstoneBlock
-        )
-        .then_some(level)
+        let base = col.get_signed(x, level, z);
+        (matches!(base, Stone | Deepslate | Tuff) || regional && base == DripstoneBlock)
+            .then_some(level)
     };
     let (Some(floor), Some(ceiling)) = (rock(-1), rock(1)) else {
         return;
@@ -122,6 +120,7 @@ mod tests {
                 0,
                 4,
                 (1 << 32) | (((len - 1) as u64) << 8),
+                false,
             );
             for (root, step) in [(floor, 1), (ceiling, -1)] {
                 assert_eq!(col.get_signed(0, root, 0), DripstoneBlock);
@@ -156,7 +155,7 @@ mod tests {
             let mut col = Column::empty_for(Generator::Trials);
             col.set_signed(0, floor, 0, obstacle);
             col.set_signed(0, floor + 10, 0, Deepslate);
-            pair(&mut col, 0, floor + 5, 0, 4, 0);
+            pair(&mut col, 0, floor + 5, 0, 4, 0, false);
             assert_eq!(col.get_signed(0, floor, 0), obstacle);
             assert_eq!(col.get_signed(0, floor + 10, 0), Deepslate);
             assert!((1..10).all(|i| col.get_signed(0, floor + i, 0) == Air));

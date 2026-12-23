@@ -41,6 +41,51 @@ pub(crate) fn transition_air(seed: u64, x: i64, y: i32, z: i64) -> bool {
     y > 4 && lower_tunnel(cave, tunnel_y, y) || galleries(seed, x, z, cave, tunnel_y)(y)
 }
 
+/// Test the planned north entrance and the floor and lintel in the same
+/// rock fields as ground. Do not read any neighboring columns or edits.
+pub(crate) fn chamber_fits(seed: u64, x: i64, y: i32, z: i64) -> bool {
+    if !(-54..=56).contains(&y) {
+        return false;
+    }
+    let opening = |z| {
+        let cave = field(seed ^ 110, x, z, 39).abs();
+        let tunnel = 19 + field(seed ^ 113, x, z, 71) / 49;
+        let gallery = galleries(seed, x, z, cave, tunnel);
+        let upper = 43 + field(seed ^ 114, x, z, 52) / 73;
+        let basin = regional::Basin::new(seed, x, z);
+        move |h| {
+            if let Some(fluid) = basin.fill(h) {
+                Some(fluid)
+            } else if gallery(h)
+                || h > 4 && (lower_tunnel(cave, tunnel, h) || cave > 665 && (h - upper).abs() < 4)
+            {
+                Some(if h <= -54 { Block::Lava } else { Block::Air })
+            } else {
+                None
+            }
+        }
+    };
+    let entrance = opening(z - 5);
+    if !(1..=2).all(|dy| entrance(y + dy) == Some(Block::Air)) {
+        return false;
+    }
+    let center = opening(z);
+    if center(y).is_some() || center(y + 5).is_some() {
+        return false;
+    }
+    let region = watershed(seed, x, z);
+    if region.at(y) == Habitat::DeepDark || region.surface.height < y + 9 {
+        return false;
+    }
+    // A layer of rock above the structure keeps water out of the entrance.
+    [(-4, -5), (4, -5), (-4, 4), (4, 4)]
+        .into_iter()
+        .all(|(dx, dz)| {
+            let s = watershed(seed, x + dx, z + dz);
+            s.surface.height >= y + 9
+        })
+}
+
 fn ground(
     generator: Generator,
     seed: u64,

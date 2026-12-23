@@ -136,6 +136,21 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
         if k.profile().generator != realm {
             continue;
         }
+        if k == MonsterRoom && g.has_watersheds() {
+            let reach = margin + k.profile_for(g).radius;
+            for j in (z - reach).div_euclid(16)..=(z + reach).div_euclid(16) {
+                for i in (x - reach).div_euclid(16)..=(x + reach).div_euclid(16) {
+                    for (a, y, b, bits) in chamber_draws(seed, i, j) {
+                        if nearby(k, a, b)
+                            && crate::launch_terrain::chamber_fits(seed, a.into(), y, b.into())
+                        {
+                            visit(Site::new(g, k, [a, y, b], bits));
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         let Some((spacing, _, _)) = grid(g, k) else {
             continue;
         };
@@ -151,6 +166,23 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
             }
         }
     }
+}
+
+// Every originating column has an independent upper and lower stream.
+// A failed draw consumes its slot. Reservation conflicts come afterwards.
+fn chamber_draws(seed: u64, cx: i32, cz: i32) -> impl Iterator<Item = (i32, i32, i32, u64)> {
+    (0..14).map(move |i| {
+        let bits = hash(seed ^ 0x716f_6f6d, cx.into(), i, cz.into());
+        let x = cx * 16 + (bits & 15) as i32;
+        let z = cz * 16 + ((bits >> 4) & 15) as i32;
+        let y = if i < 10 {
+            ((bits >> 8) % 320) as i32
+        } else {
+            -58 + ((bits >> 8) % 58) as i32
+        };
+        let variant = hash(seed ^ 0x4c41_594f_5554, x.into(), y.into(), z.into());
+        (x, y, z, variant)
+    })
 }
 
 // The original underworld and gallery coordinates are part of existing
@@ -281,9 +313,10 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
     let y = s.height;
     use Biome::*;
     let ocean = matches!(s.biome, Ocean | WarmOcean);
+    let trial_level = -40 + (h % 21) as i32;
     let deep = region.as_ref().map_or_else(
         || field(seed ^ 0xdee9, a, b, 112) > 320,
-        |r| r.at(-27) == Habitat::DeepDark,
+        |r| r.at(if k == TrialChambers { trial_level } else { -27 }) == Habitat::DeepDark,
     );
     match k {
         AncientCity => {
@@ -298,7 +331,7 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
                 make(
                     k,
                     if g.min_y() < 0 {
-                        -40 + (h % 21) as i32
+                        trial_level
                     } else {
                         15 + (h % 11) as i32
                     },
@@ -473,4 +506,20 @@ pub(super) fn example(k: Kind) -> Site {
         .into_iter()
         .find(|s| s.kind == k && s.origin[0] == x && s.origin[2] == z)
         .expect("Studio fixture must be reachable through the world planner")
+}
+
+#[test]
+fn upper_and_deep_room_attempts_stay_in_their_source_chunk() {
+    for (cx, cz) in [(0, 0), (-17, 16), (i32::MAX / 16, i32::MIN / 16)] {
+        let draws = chamber_draws(64, cx, cz).collect::<Vec<_>>();
+        assert_eq!(draws.len(), 14);
+        for (i, (x, y, z, _)) in draws.into_iter().enumerate() {
+            assert_eq!((x.div_euclid(16), z.div_euclid(16)), (cx, cz));
+            assert!(if i < 10 {
+                (0..320).contains(&y)
+            } else {
+                (-58..0).contains(&y)
+            });
+        }
+    }
 }

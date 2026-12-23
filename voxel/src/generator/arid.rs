@@ -18,6 +18,14 @@ fn candidate(g: Generator, seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
         return None;
     }
     let surface = g.base_surface(seed, x, z);
+    let sunflower = || {
+        if g.has_watersheds() {
+            crate::climate::watershed(seed, x, z).habitat
+                == crate::climate::Habitat::SunflowerPlains
+        } else {
+            field(seed ^ 0x53f1, x, z, 48) > 380
+        }
+    };
     let plant = match surface.biome {
         Biome::DappledForest => RedShrub,
         // The dry, sandy bluffs stand in for badlands. Tall dry grass,
@@ -30,16 +38,7 @@ fn candidate(g: Generator, seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
             }
         }
         // Keep sunflower meadows local to a subset of the open plains.
-        Biome::Plains
-            if if g.has_watersheds() {
-                crate::climate::watershed(seed, x, z).habitat
-                    == crate::climate::Habitat::SunflowerPlains
-            } else {
-                field(seed ^ 0x53f1, x, z, 48) > 380
-            } =>
-        {
-            Sunflower
-        }
+        Biome::Plains if sunflower() => Sunflower,
         _ => return None,
     };
     Some((surface.height + 1, plant))

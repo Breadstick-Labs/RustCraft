@@ -104,8 +104,8 @@ pub(super) fn spire(seed: u64, x: i64, z: i64) -> i32 {
     (10 + ((cell >> 20) % 12) as i32 - 5 * r as i32).max(0)
 }
 
-/// A varying gallery cross-section pinches closed before the water table
-/// changes. Leave the transition from deep rock to stone undisturbed.
+/// Let the local water table cut gently across the gallery. Keep the
+/// transition from deep rock to stone undisturbed.
 pub(super) struct Basin {
     mid: i32,
     radius: i32,
