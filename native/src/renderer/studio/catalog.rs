@@ -391,6 +391,25 @@ impl Entry {
     }
 }
 
+// A crafted pot is an inspection of the plain catalog row. Keep the
+// component out of the palette, serialized state index and batch exports.
+pub(super) fn pot_preview(items: &[Entry], key: &str) -> Option<(usize, Entry)> {
+    let raw = key.strip_prefix("4328:")?;
+    let stack = Stack {
+        meta: raw.parse().ok()?,
+        ..Stack::one(4328)
+    };
+    if stack.meta == 0 || !stack.valid() || raw != stack.meta.to_string() {
+        return None;
+    }
+    let index = items.iter().position(|e| e.stack == Stack::one(4328))?;
+    let mut entry = items[index].clone();
+    entry.stack = stack;
+    entry.key = key.to_owned();
+    entry.creative = false;
+    Some((index, entry))
+}
+
 // These component keys choose both a stack and a pose. A bare #state
 // must still select the plain white material.
 pub(super) fn ominous_pose(query: &str) -> Option<Block> {

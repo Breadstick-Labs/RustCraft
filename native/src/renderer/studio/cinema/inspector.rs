@@ -2,6 +2,11 @@
 use super::*;
 use readback::Readback;
 use serde_json::{Value, json};
+use std::borrow::Cow;
+
+// A worker can restart between search and draw. Give a crafted pot a stable
+// u32 handle for the icon cache, details and frames without adding item rows.
+const POT_INDEX: usize = 1 << 30;
 
 pub(super) struct Catalog {
     items: Vec<Entry>,
@@ -26,12 +31,19 @@ impl Catalog {
         }
         let filter: catalog::Filter = serde_json::from_value(json!(filter))?;
         let query = query.trim().to_lowercase();
+        let pot = catalog::pot_preview(&self.items, &query);
         let rows: Vec<_> = if filter == catalog::Filter::States {
             self.states
                 .iter()
                 .enumerate()
                 .filter(|(_, s)| s.matches(&query, &self.items))
                 .map(|(i, s)| (i, s.list_name(&self.items), &s.caption))
+                .collect()
+        } else if let Some((_, e)) = &pot {
+            filter
+                .includes(e)
+                .then_some((POT_INDEX + e.stack.meta as usize, e.list_name(), &e.key))
+                .into_iter()
                 .collect()
         } else {
             self.items
@@ -44,21 +56,31 @@ impl Catalog {
         Ok(serde_json::to_string(&rows)?)
     }
 
-    fn resolve(&self, states: bool, index: usize) -> Result<(Option<&Entry>, Option<Block>)> {
+    fn resolve(
+        &self,
+        states: bool,
+        index: usize,
+    ) -> Result<(Option<Cow<'_, Entry>>, Option<Block>)> {
         if states {
             let s = self
                 .states
                 .get(index)
                 .filter(|s| !s.block.is_legacy_millwater())
                 .context("Unknown block state")?;
-            Ok((s.item.map(|i| &self.items[i]), Some(s.block)))
+            Ok((s.item.map(|i| Cow::Borrowed(&self.items[i])), Some(s.block)))
+        } else if let Some(meta) = index.checked_sub(POT_INDEX) {
+            let (_, entry) = catalog::pot_preview(&self.items, &format!("4328:{meta}"))
+                .context("Unknown item")?;
+            Ok((Some(Cow::Owned(entry)), None))
         } else {
-            Ok((Some(self.items.get(index).context("Unknown item")?), None))
+            let entry = self.items.get(index).context("Unknown item")?;
+            Ok((Some(Cow::Borrowed(entry)), None))
         }
     }
 
     pub fn detail(&self, states: bool, index: usize) -> Result<Value> {
-        let (entry, state) = self.resolve(states, index)?;
+        let (selection, state) = self.resolve(states, index)?;
+        let entry = selection.as_deref();
         let placed = state.or_else(|| entry?.placed());
         let layouts: Vec<_> = Neighbors::patterns()
             .filter(|layout| placed.is_some_and(|b| layout.supports(b)))
@@ -82,6 +104,11 @@ impl Catalog {
                 "meal":consumable_stack(stack).then(|| meal_ticks(stack.id)),
                 "pose": match stack.id { 261 => Some("Draw"), 267|268|272|276|283 => Some("Guard"), _=>None },
             });
+            if stack.id == 4328 && stack.meta != 0 {
+                let mut faces = String::new();
+                rustcraft_survival::labels::append_pot_materials(&mut faces, stack);
+                result["pot"] = json!({"plain": "4328:0", "faces": faces.trim()});
+            }
             result["tiles"] = json!(if states {
                 &self.states[index].tiles
             } else {
@@ -228,7 +255,8 @@ impl Bench {
                 .scene_async(&gpu, |target| model.draw(stage, target, display))
                 .await?
         } else {
-            let (entry, state) = catalog.resolve(o.states, o.index)?;
+            let (selection, state) = catalog.resolve(o.states, o.index)?;
+            let entry = selection.as_deref();
             let block = state.or_else(|| entry?.placed());
             let neighbors = Neighbors::patterns()
                 .find(|n| n.name() == o.layout && block.is_some_and(|b| n.supports(b)))

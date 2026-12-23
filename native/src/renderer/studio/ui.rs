@@ -14,7 +14,7 @@ const PANEL_MARGIN: i8 = 14;
 const NAME_OFFSET: f32 = 42.;
 const NAME_SIZE: f32 = 14.;
 
-use catalog::Filter;
+use catalog::{Filter, pot_preview};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Tab {
@@ -119,25 +119,6 @@ impl LidPreview {
         });
         focus
     }
-}
-
-// A crafted pot is an inspection of the plain catalog row. Keep the
-// component out of the palette, serialized state index and batch exports.
-fn pot_preview(items: &[Entry], key: &str) -> Option<(usize, Entry)> {
-    let raw = key.strip_prefix("4328:")?;
-    let stack = Stack {
-        meta: raw.parse().ok()?,
-        ..Stack::one(4328)
-    };
-    if stack.meta == 0 || !stack.valid() || raw != stack.meta.to_string() {
-        return None;
-    }
-    let index = items.iter().position(|e| e.stack == Stack::one(4328))?;
-    let mut entry = items[index].clone();
-    entry.stack = stack;
-    entry.key = key.to_owned();
-    entry.creative = false;
-    Some((index, entry))
 }
 
 pub(super) struct Studio {

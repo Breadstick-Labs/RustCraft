@@ -229,7 +229,7 @@ export function catalog(root, request, save) {
       },
     }
   }
-  function itemControls(row, { item, block, tiles, layouts, chest }) {
+  function itemControls(row, { item, block, tiles, layouts, chest, pot }) {
     lid = chest && chestControls(chest)
     const states = filter.value === 'States'
     const layout = layouts.length && field(variants, 'Layout', ['solo', ...layouts])
@@ -242,7 +242,8 @@ export function catalog(root, request, save) {
     if (meal) meal.onchange = () => {
       if (meal.checked) frame.value = item.meal / 2
     }
-    if (block && !states) link('Placed states', () => jump(item.key, 'States'))
+    if (block && !states) link('Placed states', () => jump(pot?.plain ?? item.key, 'States'))
+    if (pot) link('Plain pot', () => jump(pot.plain, 'All'))
     if (states && item) link('Stack ' + item.key, () => jump(item.key, 'All'))
     if (block) link('Pin ' + block, () => {
       pin = block
@@ -253,6 +254,13 @@ export function catalog(root, request, save) {
     if (item) {
       info.append('Stack limit ' + item.limit + (item.durability ? ' · Durability ' + item.durability : '') +
         (item.fuel ? ' · Fuel ticks ' + item.fuel : '') + (item.creative ? ' · Creative' : ' · Outside Creative'))
+      if (pot) {
+        for (const label of pot.faces.split('\n')) {
+          const face = document.createElement('span')
+          face.textContent = label
+          info.append(face)
+        }
+      }
       for (const [kind, ids] of Object.entries({
         sprite: [tiles.sprite, tiles.worn], terrain: [...(tiles.terrain || []), ...Object.values(tiles.parts || {}).flat(), tiles.water],
         variant: tiles.variant || [],

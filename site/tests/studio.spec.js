@@ -381,6 +381,61 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(page.locator('#png')).toBeDisabled()
   })
 
+  test('inspect crafted pot faces and restore the plain catalog entry', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    await page.locator('[aria-controls=items]').click()
+    const items = page.locator('#items')
+    const query = items.getByRole('searchbox')
+    const info = items.locator('[data-id=info]')
+    const filter = items.getByLabel('Catalog filter')
+    const snapshot = async key => {
+      await expect(items.locator('[data-id=key]')).toHaveText(key)
+      await expect(items.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+      await expect(items.locator('[data-id=count]')).toHaveText('1 of 1')
+      return items.locator('canvas').evaluateAll(nodes => nodes.map(c => c.toDataURL()))
+    }
+    for (const look of ['classic', 'storybook']) {
+      await items.getByLabel('Look').selectOption(look)
+      await query.fill('4328')
+      const plain = await snapshot('4328:0')
+      await query.fill('4328:6865')
+      const mixed = await snapshot('4328:6865')
+      await expect(info).toContainText('Outside Creative')
+      await expect(info.locator('span')).toHaveText([
+        'Front · Snort Pottery Sherd', 'Left · Brewer Pottery Sherd',
+        'Right · Angler Pottery Sherd', 'Back · Arms Up Pottery Sherd',
+      ])
+      await query.fill('4328:6144')
+      const shelter = await snapshot('4328:6144')
+      await expect(info).toContainText('Front · Shelter Pottery Sherd')
+      // Both the cached 32 px icon and the placed preview must change.
+      expect(plain).toHaveLength(2)
+      for (const i of [0, 1]) expect(new Set([plain[i], mixed[i], shelter[i]]).size).toBe(3)
+      await info.getByRole('button', { name: 'Plain pot' }).click()
+      expect(await snapshot('4328:0')).toEqual(plain)
+      await expect(info).not.toContainText('Pottery Sherd')
+    }
+    for (const meta of ['4096', '4102', '06865', '18446744073709551616']) {
+      await query.fill('4328:' + meta)
+      await expect(items.locator('[data-id=message]')).toHaveText('Try a different name or filter.')
+      await expect(items.locator('[data-id=count]')).toHaveText('0 of 0')
+      await expect(items.locator('[data-id=save]')).toBeDisabled()
+    }
+    await query.fill('4328:6865')
+    await snapshot('4328:6865')
+    await filter.selectOption('Creative')
+    await expect(items.locator('[data-id=count]')).toHaveText('0 of 0')
+    await filter.selectOption('Extra')
+    await snapshot('4328:6865')
+    await info.getByRole('button', { name: 'Placed states' }).click()
+    await expect(filter).toHaveValue('States')
+    await expect(query).toHaveValue('4328:0')
+    await expect(items.locator('[data-id=count]')).toHaveText('1 of 16')
+    await info.getByRole('button', { name: 'Stack 4328:0' }).click()
+    await snapshot('4328:0')
+  })
+
   test('preview chest sizes and lid motion without audio', async ({ page }) => {
     await page.addInitScript(() => {
       window.audioRequested = false
