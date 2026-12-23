@@ -2,6 +2,7 @@
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
 //! Air needs no artwork. Its spare slots 1 and 2 hold the shared concrete masks.
+pub(crate) mod amber;
 pub(crate) mod apiary;
 mod building;
 pub(crate) mod bulb;

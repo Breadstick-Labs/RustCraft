@@ -450,7 +450,7 @@ mod tests {
             }
             seen += 1;
         }
-        assert_eq!(seen, 36 * 2 + 24 + 2 + 370);
+        assert_eq!(seen, 37 * 2 + 24 + 2 + 370);
     }
 
     #[test]

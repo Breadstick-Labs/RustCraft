@@ -47,6 +47,9 @@ pub(crate) use quad::{ColumnLighting, ColumnMesh, ColumnQuad, Draws, Rectangle, 
 /// the nine atlas bits. Clear glass still cuts out its opaque rim.
 fn translucent(material: u16) -> bool {
     let index = (material & 511) | ((material >> 3) & 3584);
+    if crate::textures::amber::TINTED.contains(&u32::from(index)) {
+        return true;
+    }
     match index / 3 {
         8 | 9 => true,
         20 | 102 => material & 512 != 0,
@@ -146,7 +149,16 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
         };
     }
     if let Some((_, axis_of_grain)) = block.stone_pillar() {
-        return crate::textures::quarry::pillar_face(axis_of_grain, axis);
+        let face = crate::textures::quarry::pillar_face(axis_of_grain, axis);
+        if matches!(block.launch_id(), 4224 | 4225 | 4228) {
+            // The light sheets reserve separate positive and negative ends.
+            return match face {
+                1 if !positive => 2,
+                2 => 3,
+                _ => face,
+            };
+        }
+        return face;
     }
     if let Some(facing) = block.glaze_turn() {
         return crate::textures::glaze::turn(facing, axis, positive);
@@ -366,7 +378,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4216)
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4233)
     {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
@@ -572,7 +584,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if matches!(b.launch_id(), 4111..=4121) => {
             crate::textures::prism::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4216) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4233) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -1123,7 +1135,7 @@ pub fn mesh_column(
                     p[axis] += if positive { 1 } else { -1 };
                     // The plane mask already clips solid neighbors. Different
                     // colors retain their boundary, identical glass has none.
-                    if matches!(block.launch_id(), 181 | 238 | 253) && read(p) == block {
+                    if matches!(block.launch_id(), 181 | 238 | 253 | 4227) && read(p) == block {
                         continue;
                     }
                     mask[here] = {
@@ -1178,7 +1190,9 @@ pub fn mesh_column(
                     let color = color(block, axis, positive);
                     let face = face_index(block, axis, positive);
                     let tile = face_tile(block, face);
-                    let out = if block.is_water() || matches!(block.launch_id(), 181 | 238 | 253) {
+                    let out = if block.is_water()
+                        || matches!(block.launch_id(), 181 | 238 | 253 | 4227)
+                    {
                         &mut translucent
                     } else {
                         &mut mesh
@@ -1247,6 +1261,7 @@ mod tests {
         for (next, glass_faces, opaque_faces) in [
             (RedStainedGlass, 0, 0),
             (BlueStainedGlass, 2, 0),
+            (TintedGlass, 2, 0),
             (Stone, 0, 1),
             (Air, 1, 0),
             (Glass, 1, 1),
@@ -1316,6 +1331,47 @@ mod tests {
         check_gel_interfaces(Block::HoneyBlock, Block::SlimeBlock, 1704..1707);
     }
 
+    #[test]
+    fn tinted_glass_hides_internal_faces_and_keeps_foreign_boundaries() {
+        check_gel_interfaces(
+            Block::TintedGlass,
+            Block::SlimeBlock,
+            crate::textures::amber::TINTED,
+        );
+    }
+
+    #[test]
+    fn all_froglight_axes_use_distinct_ends_and_rotate_their_grain() {
+        use Block::*;
+        let first = crate::textures::amber::FIRST;
+        for (color, axes) in [
+            [OchreFroglightX, OchreFroglight, OchreFroglightZ],
+            [
+                PearlescentFroglightX,
+                PearlescentFroglight,
+                PearlescentFroglightZ,
+            ],
+            [VerdantFroglightX, VerdantFroglight, VerdantFroglightZ],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let base = first + 12 + 3 * color as u32;
+            let rotated = first + 27 + color as u32;
+            for (block, faces) in axes.into_iter().zip([[1, 3, 3], [0, 1, 0], [3, 0, 1]]) {
+                for (axis, face) in faces.into_iter().enumerate() {
+                    for positive in [false, true] {
+                        let slot = if face == 1 && !positive { 2 } else { face };
+                        let index = face_index(block, axis, positive);
+                        assert_eq!(index, slot, "{block:?} {axis} {positive}");
+                        let expected = if slot == 3 { rotated } else { base + slot };
+                        assert_eq!(tile_index(face_tile(block, index)), expected);
+                    }
+                }
+            }
+        }
+    }
+
     fn check_gel_interfaces(gel: Block, other: Block, tiles: std::ops::Range<u32>) {
         use Block::*;
         let mut world = World::with_generator(64, Generator::End);
@@ -1331,6 +1387,7 @@ mod tests {
             (Water, 2, 0),
             (RedStainedGlass, 2, 0),
             (BlueStainedGlass, 2, 0),
+            (TintedGlass, if gel == TintedGlass { 0 } else { 2 }, 0),
             (Stone, 0, 1),
             (Air, 1, 0),
             (Glass, 1, 1),
@@ -1342,7 +1399,7 @@ mod tests {
             assert!(mesh[..opaque].iter().all(|v| !v.translucent()));
             assert!(mesh[opaque..].iter().all(ColumnVertex::translucent));
             assert!(mesh[opaque..].iter().any(|v| {
-                let n = u32::from((v.material & 511) | ((v.material >> 3) & 1536));
+                let n = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
                 tiles.contains(&n)
             }));
             for id in [Water.launch_id(), GlassPane.launch_id()] {
@@ -1352,7 +1409,7 @@ mod tests {
                 let corners: Vec<_> = mesh[opaque..]
                     .iter()
                     .filter(|v| {
-                        let n = u32::from((v.material & 511) | ((v.material >> 3) & 1536));
+                        let n = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
                         tiles.contains(&n)
                     })
                     .map(|v| v.position())
@@ -1775,6 +1832,7 @@ mod tests {
                         matches!(i / 3, 8 | 9)
                             || (868..=870).contains(&i)
                             || (1704..=1706).contains(&i)
+                            || (2305..=2307).contains(&i)
                             || tint != 0 && matches!(i / 3, 20 | 102),
                         "selector {i} tint {tint} ao {ao}"
                     );

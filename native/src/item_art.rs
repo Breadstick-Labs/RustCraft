@@ -175,7 +175,9 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
         4163..=4170 => crate::textures::bulb::pigment((id - 4163) as u8, false),
-        4122..=4152 | 4154..=4162 | 4171 | 4172 => crate::textures::finishes::pigment(id),
+        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4233 => {
+            crate::textures::finishes::pigment(id)
+        }
         38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
         45 | 108 => [177, 95, 72],
         56 | 57 => DIAMOND,
@@ -1673,7 +1675,7 @@ fn wall_icons_keep_their_parent_faces_and_a_visible_profile_after_pack_changes()
             );
         }
     }
-    assert_eq!(colors.len(), 36);
+    assert_eq!(colors.len(), 37);
 }
 
 #[test]

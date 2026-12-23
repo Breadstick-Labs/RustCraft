@@ -1,7 +1,8 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, bulb, candles, fixtures, frost, meadow, powder, prism, purpur, straw, volcanic,
+    RgbaImage, amber, bulb, candles, currents, fixtures, frost, meadow, powder, prism, purpur,
+    straw, volcanic,
 };
 
 const _: () = {
@@ -23,10 +24,14 @@ const _: () = {
     assert!(meadow::TOP == powder::TOP + powder::HEIGHT);
     assert!(candles::FIRST == meadow::FIRST + meadow::HEIGHT);
     assert!(candles::TOP == meadow::TOP + meadow::HEIGHT);
+    assert!(amber::FIRST == candles::FIRST + candles::HEIGHT);
+    assert!(amber::TOP == candles::TOP + candles::HEIGHT);
+    assert!(currents::FIRST == amber::FIRST + amber::HEIGHT);
+    assert!(currents::TOP == amber::TOP + amber::HEIGHT);
 };
-pub(crate) const END: u32 = candles::TOP + candles::HEIGHT;
+pub(crate) const END: u32 = currents::TOP + currents::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 9] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 11] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -37,6 +42,8 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 9] {
         (powder::TOP, powder::sheet(pack)),
         (meadow::TOP, meadow::sheet(pack)),
         (candles::TOP, candles::sheet(pack)),
+        (amber::TOP, amber::sheet(pack)),
+        (currents::TOP, currents::sheet(pack)),
     ]
 }
 
@@ -51,6 +58,8 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| powder::index(tile).map(|slot| (6, slot)))
         .or_else(|| meadow::index(tile).map(|slot| (7, slot)))
         .or_else(|| candles::index(tile).map(|slot| (8, slot)))
+        .or_else(|| amber::index(tile).map(|slot| (9, slot)))
+        .or_else(|| currents::index(tile).map(|slot| (10, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
@@ -60,6 +69,8 @@ pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
         .or_else(|| fixtures::selector(id, face))
         .or_else(|| powder::selector(id, face))
         .or_else(|| candles::selector(id, face, 6))
+        .or_else(|| amber::selector(id, face))
+        .or_else(|| currents::selector(id, face))
 }
 
 pub(crate) fn source(id: u16, face: u32) -> u32 {
@@ -70,6 +81,8 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
         4174..=4177 | 4179..=4186 => fixtures::source(id, face),
         4178 => powder::source(face),
         4200..=4216 => candles::source(id, face),
+        4217..=4228 => amber::source(id, face),
+        4229..=4233 => currents::source(id, face),
         _ => unreachable!(),
     }
 }
@@ -82,6 +95,8 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         4174..=4177 | 4179..=4186 => fixtures::pigment(id),
         4178 => powder::PIGMENT,
         4200..=4216 => candles::pigment(id),
+        4217..=4228 => amber::pigment(id),
+        4229..=4233 => currents::pigment(id),
         _ => unreachable!(),
     }
 }

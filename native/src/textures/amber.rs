@@ -9,6 +9,7 @@ pub(crate) const HEIGHT: u32 = 32;
 // follow the regular tiles and track edits to the corresponding side.
 const PARENTS: [u32; 9] = [45, 89, 45, 49, 89, 89, 89, 1, 20];
 const HORIZONTAL: u32 = 3 * PARENTS.len() as u32;
+pub(crate) const TINTED: std::ops::Range<u32> = FIRST + 24..FIRST + 27;
 
 fn finish(id: u16) -> Option<usize> {
     Some(match id {

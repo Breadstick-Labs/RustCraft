@@ -1,6 +1,7 @@
 //! One immutable 16-pixel sheet shared by inventory, hand and world sprites.
 //! Each icon is rasterized only once. Silhouettes get one pixel of dark edging.
 use super::*;
+mod amber;
 mod aquatic;
 mod barding;
 mod bottles;
@@ -49,6 +50,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         602 => 736,
         621..=643 => 918 + u32::from(s.id - 621),
         249 => 955,
+        653..=655 => 956 + u32::from(s.id - 653),
         656 => 941,
         644..=646 => 942 + u32::from(s.id - 644),
         647 => 949,
@@ -506,6 +508,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         647 => scrap::draw(c),
         648 | 649 => prism::draw(c, id),
         650 | 651 => chorus::draw(c, id),
+        653..=655 => amber::draw(c, id),
         642 => {
             c.rect([2., 6.], [7., 14.], [130, 73, 34]);
             c.line([5., 9.], [11., 4.], 2., [179, 175, 171]);

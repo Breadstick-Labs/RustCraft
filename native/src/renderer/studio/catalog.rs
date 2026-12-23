@@ -106,7 +106,7 @@ impl Tiles {
                     crate::machine_art::special(b)
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4216)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4233)
                         || crate::textures::earth::selector(b).is_some()
                         || b.coral().is_some()
                         || b.is_copper_addition()
@@ -123,6 +123,8 @@ impl Tiles {
                     b if b.is_flower_pot() => "terrain::pots",
                     b if b.launch_id() == 250 => "textures::flora",
                     b if b.is_meadow() => "textures::meadow",
+                    b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
+                    b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
                     b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
@@ -639,7 +641,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     search.push_str([" south", " west", " north", " east"][usize::from(turn / 4)]);
                 }
             } else if let Some(axis) = block.chain_axis().or_else(|| {
-                block.stone_pillar().and_then(|(base, axis)| matches!(base,Block::BoneBlock|Block::HayBlock|Block::PurpurPillar).then_some(axis))
+                block.stone_pillar().and_then(|(base, axis)| matches!(base,Block::BoneBlock|Block::HayBlock|Block::PurpurPillar|Block::OchreFroglight|Block::PearlescentFroglight|Block::VerdantFroglight).then_some(axis))
             }) {
                 let axis = ["X", "Y", "Z"][axis];
                 caption.push_str(&format!(" {axis}"));
@@ -1414,6 +1416,11 @@ mod tests {
                     "{block:?}"
                 );
                 assert_eq!(tiles.procedural, Some("textures::resources"));
+            } else if matches!(block.launch_id(), 4217..=4228) {
+                let sources =
+                    [0, 1, 2].map(|face| crate::textures::amber::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::amber"));
             } else if block.candle().is_some() {
                 assert_eq!(tiles.terrain, Some([150, 151, 151]));
                 assert_eq!(tiles.procedural, Some("textures::candles"));

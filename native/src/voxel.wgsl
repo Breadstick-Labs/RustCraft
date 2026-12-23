@@ -641,7 +641,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2281u);
+        || (tile >= 1929u && tile < 2345u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -753,7 +753,16 @@ fn block_color(
         origin = finish_origin(base_slot + u32(frame));
         next_origin = finish_origin(base_slot + (u32(frame) + 1u) % count);
         fade = fract(frame);
-    } else if tile >= 1929u && tile < 2281u {
+    } else if tile == 2314u {
+        // Magma cycles slowly with interpolated cracks. Soul fire snaps each two ticks.
+        let frame = tick * 0.4;
+        let slot = tile - 1929u;
+        origin = finish_origin(slot + u32(frame) % 16u);
+        next_origin = finish_origin(slot + (u32(frame) + 1u) % 16u);
+        fade = fract(frame);
+    } else if tile == 2332u {
+        origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
+    } else if tile >= 1929u && tile < 2345u {
         origin = finish_origin(tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -794,11 +803,15 @@ fn block_color(
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.
     let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
+    let smoked = tile >= 2305u && tile < 2308u;
+    if smoked && !blend && texel.a < 0.5 {
+        discard;
+    }
     let stained = blend && dyed_glass;
-    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && gel);
+    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked));
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -819,8 +832,13 @@ fn block_color(
         mix(s.color * tint, vec3<f32>(face), glint),
         (s.tile & VARIANT_TINT) != 0u,
     );
-    let weight = select(texel.a, 1., gel);
+    let weight = select(texel.a, 1., gel || smoked);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
+    if tile == 2271u {
+        // The lit wick remains warm in a dark room, even between light updates.
+        let shimmer = hash(vec3(floor(s.pos.xz * 16.), floor(tick / 2.)));
+        result = max(result, texel.rgb * (0.88 + 0.12 * shimmer));
+    }
     if tile == 186u && texel.r - texel.b > 0.35 {
         let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));
         result *= 0.95 + coal * 0.36;

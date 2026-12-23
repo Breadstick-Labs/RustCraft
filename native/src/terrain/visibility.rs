@@ -26,7 +26,9 @@ const SHAPES: [Shape; Block::ALL.len()] = {
             b if b.is_water() => Shape::Water,
             b if b.is_waterlogged() => Shape::Waterlogged,
             Block::Glass => Shape::Glass,
-            b if matches!(b.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253) => Shape::Cutout,
+            b if matches!(b.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227) => {
+                Shape::Cutout
+            }
             b if layer_height(b).is_some() => Shape::Layer,
             b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
             _ => Shape::Solid,
@@ -283,7 +285,7 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                             || custom(neighbor)
                             // Dyed glass remains a candidate until the
                             // mesher compares the two color identities.
-                            || matches!(neighbor.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253)
+                            || matches!(neighbor.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227)
                             || (neighbor.is_water() && !block.is_water())
                             || (neighbor == Block::Glass && block != neighbor))
                 });
