@@ -133,7 +133,7 @@ impl Environment {
         self.water.cancel(p);
         for d in SIDES.into_iter().chain([[0, -1, 0]]) {
             let q = add(p, d);
-            if self.water.scheduled.contains_key(&q) {
+            if self.water.deadline(q).is_some() {
                 let block = get(w, q);
                 if !block.is_water() && Self::source(w, q, block) != Some(Block::Water) {
                     self.water.cancel(q);

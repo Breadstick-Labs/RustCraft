@@ -213,45 +213,96 @@ impl Lightning {
             })
     }
 }
+
 /// Updates inspect the current block and its neighbors when they run. A piston
 /// clock can wake the same cell many times before it reaches the front of the
 /// queue. Keep its earliest visit, without postponing it on each new pulse.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(transparent)]
-struct Updates {
+struct UpdateQueue {
     due: BTreeSet<(u64, Cell)>,
     #[serde(skip)]
     scheduled: HashMap<Cell, u64>,
 }
 
+// Checkpoints need only the ordered sequence. Copying the tree nodes and
+// the lookup table under the world lock is expensive on busy circuits.
+// A clone used for play rebuilds its own indexes on first use. The live
+// simulation keeps both indexes throughout capture and the following tick.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum Updates {
+    Live(UpdateQueue),
+    Snapshot(Vec<(u64, Cell)>),
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self::Live(UpdateQueue::default())
+    }
+}
+
+impl Clone for Updates {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Live(queue) => Self::Snapshot(queue.due.iter().copied().collect()),
+            Self::Snapshot(entries) => Self::Snapshot(entries.clone()),
+        }
+    }
+}
+
 impl Updates {
     fn is_empty(&self) -> bool {
-        self.due.is_empty()
+        match self {
+            Self::Live(queue) => queue.due.is_empty(),
+            Self::Snapshot(entries) => entries.is_empty(),
+        }
+    }
+
+    fn live(&mut self) -> &mut UpdateQueue {
+        if let Self::Snapshot(entries) = self {
+            // Already unique and sorted, unlike input from older saves.
+            *self = Self::Live(UpdateQueue {
+                scheduled: entries.iter().map(|&(time, p)| (p, time)).collect(),
+                due: std::mem::take(entries).into_iter().collect(),
+            });
+        }
+        let Self::Live(queue) = self else {
+            unreachable!()
+        };
+        queue
+    }
+
+    fn deadline(&mut self, p: Cell) -> Option<u64> {
+        self.live().scheduled.get(&p).copied()
     }
 
     fn cancel(&mut self, p: Cell) {
-        if let Some(time) = self.scheduled.remove(&p) {
-            self.due.remove(&(time, p));
+        let queue = self.live();
+        if let Some(time) = queue.scheduled.remove(&p) {
+            queue.due.remove(&(time, p));
         }
     }
 
     fn schedule(&mut self, time: u64, p: Cell) {
-        if let Some(&old) = self.scheduled.get(&p) {
+        let queue = self.live();
+        if let Some(&old) = queue.scheduled.get(&p) {
             if old <= time {
                 return;
             }
-            self.due.remove(&(old, p));
+            queue.due.remove(&(old, p));
         }
-        self.scheduled.insert(p, time);
-        self.due.insert((time, p));
+        queue.scheduled.insert(p, time);
+        queue.due.insert((time, p));
     }
 
     fn pop(&mut self, now: u64) -> Option<Cell> {
-        if self.due.first()?.0 > now {
+        let queue = self.live();
+        if queue.due.first()?.0 > now {
             return None;
         }
-        let (_, p) = self.due.pop_first()?;
-        self.scheduled.remove(&p);
+        let (_, p) = queue.due.pop_first()?;
+        queue.scheduled.remove(&p);
         Some(p)
     }
 }
@@ -1112,15 +1163,46 @@ mod tests {
         for t in 1..=10_000 {
             env.wake(t, p);
         }
-        assert_eq!(env.pending.due.len(), 7);
-        assert_eq!(env.pending.scheduled.len(), 7);
+        assert_eq!(env.pending.live().due.len(), 7);
+        assert_eq!(env.pending.live().scheduled.len(), 7);
         assert_eq!(env.pending.pop(1), None);
         for _ in 0..7 {
             assert!(env.pending.pop(2).is_some());
         }
-        assert!(env.pending.scheduled.is_empty());
+        assert!(env.pending.live().scheduled.is_empty());
         env.wake(10_001, p);
-        assert_eq!(env.pending.due.len(), 7);
+        assert_eq!(env.pending.live().due.len(), 7);
+    }
+
+    #[test]
+    fn captured_updates_preserve_save_bytes_and_resume_independently() {
+        let a = [0, 80, -1];
+        let b = [1, 80, -1];
+        let c = [2, 80, -1];
+        let mut live = Updates::default();
+        live.schedule(42, c);
+        live.schedule(30, b);
+        live.schedule(30, a);
+        live.schedule(31, b);
+        let expected = serde_json::to_vec(&[(30, a), (30, b), (42, c)]).unwrap();
+        let snapshot = live.clone();
+        let mut resumed = snapshot.clone();
+        assert_eq!(serde_json::to_vec(&live).unwrap(), expected);
+        assert_eq!(live.pop(30), Some(a));
+        live.cancel(c);
+        resumed.cancel(b);
+        resumed.schedule(29, c);
+        assert_eq!(resumed.pop(29), Some(c));
+        assert_eq!(resumed.pop(30), Some(a));
+        assert!(resumed.is_empty());
+        assert_eq!(live.pop(30), Some(b));
+        assert!(live.is_empty());
+        assert_eq!(serde_json::to_vec(&snapshot).unwrap(), expected);
+        let mut loaded: Updates = serde_json::from_slice(&expected).unwrap();
+        assert_eq!(loaded.pop(30), Some(a));
+        assert_eq!(loaded.pop(30), Some(b));
+        assert_eq!(loaded.pop(42), Some(c));
+        assert!(loaded.clone().is_empty());
     }
 
     #[test]
@@ -1135,7 +1217,7 @@ mod tests {
         assert_eq!(updates.pop(19), None);
         assert_eq!(updates.pop(20), Some(a));
         assert_eq!(updates.pop(100), None);
-        assert!(updates.scheduled.is_empty());
+        assert!(updates.live().scheduled.is_empty());
     }
 
     #[test]
