@@ -361,3 +361,26 @@ fn creative_dispenser_load_transfers_the_grant_exactly_once() {
         [(4389, 0, 1), (4390, 9, 1), (4391, 0, 1)]
     );
 }
+
+#[test]
+fn clear_barriers_support_dust_and_relay_power_like_stone() {
+    let mut w = World::new(64);
+    let mut circuits = Machines::default();
+    let wire = [-1, 110, 0];
+    w.set(-2, 110, 0, Block::RedstoneBlock);
+    w.set(-1, 109, 0, Block::Stone);
+    w.set(-1, 110, 0, Block::RedstoneWire);
+    circuits.edit(&mut w, wire, [1., 0., 0.], [0, -1, 0]);
+    circuits.tick(&mut w, 1);
+    assert_eq!(circuits.signal(wire), 15);
+    for (block, signal) in [
+        (Block::Stone, 15),
+        (Block::Glass, 0),
+        (Block::Barrier, 15),
+        (Block::WetBarrier, 15),
+    ] {
+        w.set(0, 110, 0, block);
+        assert!(shape::supports_trail(block, Block::RedstoneWire));
+        assert_eq!(circuits.adjacent(&mut w, [1, 110, 0]), signal, "{block:?}");
+    }
+}

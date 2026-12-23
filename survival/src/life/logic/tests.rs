@@ -414,6 +414,110 @@ fn use_place_and_break_require_current_creative_operator() {
 }
 
 #[test]
+fn unmet_origin_conditions_do_not_trigger_chains_but_skipped_links_pass_them_on() {
+    for kind in ["impulse", "repeat"] {
+        let mut w = World::new(99);
+        let mut life = Life::default();
+        let link = [1, 116, 0];
+        let end = [1, 117, 0];
+        for (p, dir) in [(P, EAST), (link, [0, 1, 0]), (end, EAST)] {
+            set(&mut w, p, Block::CommandBlock.command_pose(dir, false));
+        }
+        let command = |condition: &str| format!("command {kind} {condition} always day");
+        run(&mut life, &mut w, P, &command("conditional")).unwrap();
+        // The upward chain checks below itself, away from its trigger.
+        run(
+            &mut life,
+            &mut w,
+            link,
+            "command chain conditional always day",
+        )
+        .unwrap();
+        run(
+            &mut life,
+            &mut w,
+            end,
+            "command chain unconditional always night",
+        )
+        .unwrap();
+        life.step_logic(&mut w);
+        life.step_logic(&mut w);
+        assert_eq!(life.world_time(), 0, "{kind}");
+        assert_eq!(life.logic.output(end, at(&mut w, end)), 0);
+        run(&mut life, &mut w, P, &command("unconditional")).unwrap();
+        life.step_logic(&mut w);
+        life.step_logic(&mut w);
+        assert_eq!(life.logic.output(P, at(&mut w, P)), 1);
+        assert_eq!(life.logic.output(link, at(&mut w, link)), 0);
+        assert_eq!(life.logic.output(end, at(&mut w, end)), 1);
+        assert_eq!(life.world_time(), 13000);
+    }
+}
+
+#[test]
+fn powered_dust_must_point_at_the_command_block() {
+    let mut w = World::new(99);
+    let mut life = Life::default();
+    set(&mut w, P, Block::CommandBlock);
+    run(
+        &mut life,
+        &mut w,
+        P,
+        "command repeat unconditional power night",
+    )
+    .unwrap();
+    let wire = [1, 116, 0];
+    let branch = [1, 116, 1];
+    let log = [1, 116, -1];
+    let side = [0, 116, 1];
+    set(&mut w, log, Block::TestBlock);
+    set(&mut w, side, Block::TestBlock);
+    let actor = Explorer {
+        mode: Mode::Creative,
+        ..Default::default()
+    };
+    let read_log = |life: &mut Life, w: &mut World, log, action| {
+        life.edit_logic(
+            w,
+            &actor,
+            &view(log),
+            &[],
+            Edit::parse_test(action).unwrap(),
+        )
+        .unwrap()
+    };
+    read_log(&mut life, &mut w, log, "log Signal");
+    read_log(&mut life, &mut w, side, "log Parallel");
+    set(&mut w, [2, 116, 0], Block::RedstoneBlock);
+    for p in [wire, branch] {
+        set(&mut w, shift(p, [0, 1, 0], -1), Block::Stone);
+        set(&mut w, p, Block::RedstoneWire);
+        life.machines.edit(&mut w, p, [0., 0., 1.], [0, -1, 0]);
+    }
+    for _ in 0..3 {
+        life.tick(&mut w, &[]);
+    }
+    assert_eq!(life.machines.signal(wire), 15);
+    assert_eq!(life.machines.signal(branch), 14);
+    assert_eq!(life.logic.output(P, at(&mut w, P)), 0);
+    assert_eq!(
+        read_log(&mut life, &mut w, side, "inspect"),
+        "Log “Parallel” · pulses 0"
+    );
+    assert_eq!(
+        read_log(&mut life, &mut w, log, "inspect"),
+        "Log “Signal” · pulses 1"
+    );
+    life.change(&mut w, branch, Block::Air);
+    life.machines.edit(&mut w, branch, [0., 0., 1.], [0, -1, 0]);
+    for _ in 0..3 {
+        life.tick(&mut w, &[]);
+    }
+    assert_eq!(life.logic.output(P, at(&mut w, P)), 1);
+    assert_eq!(life.world_time(), 13000);
+}
+
+#[test]
 fn edge_trigger_delayed_chain_loop_and_comparator() {
     let mut w = World::new(99);
     let mut life = Life::default();
@@ -563,6 +667,61 @@ fn saved_piece_preserves_pose_and_rejects_obstructed_or_misaligned_joins_atomica
         .is_err()
     );
     assert_eq!(at(&mut w, [8, 117, 0]), Block::Air);
+}
+
+#[test]
+fn private_creative_owner_grants_building_tools_and_exact_light_levels() {
+    let mut life = Life::default();
+    let mut w = World::new(99);
+    let player = view(P);
+    let mut actor = Explorer::default();
+    let mut grant = |actor: &mut Explorer, token: &str| {
+        life.owner_logic(&mut w, actor, &player, &format!("/give @s {token}"))
+    };
+    for token in ["4389", "4390", "4390:0", "4391"] {
+        assert!(grant(&mut actor, token).is_err());
+    }
+    actor.mode = Mode::Creative;
+    actor.item_set = ItemSet::Chest;
+    assert!(grant(&mut actor, "4390:15").is_err());
+    actor.item_set = ItemSet::Current;
+    assert!(
+        grant(&mut actor, "4390:16")
+            .unwrap_err()
+            .contains("0 to 15")
+    );
+    assert!(grant(&mut actor, "4392").unwrap_err().contains("4389–4391"));
+    for token in [
+        "4389:0", "4390:", "4390:-1", "4390:+1", "4390:0:1", "4390:2 2", "4391:1", "4393",
+    ] {
+        assert!(grant(&mut actor, token).is_err(), "{token}");
+    }
+    for id in 4389..=4391 {
+        grant(&mut actor, &id.to_string()).unwrap();
+        assert!(actor.pack.items.belt.contains(&Some(Stack::one(id))));
+    }
+    for level in 0..=15 {
+        let token = format!("4390:{level}");
+        let reply = grant(&mut actor, &token).unwrap();
+        assert!(reply.contains(&token));
+        let expected = Stack {
+            meta: level + 1,
+            ..Stack::one(4390)
+        };
+        assert!(actor.pack.items.belt.contains(&Some(expected)), "{level}");
+        actor.pack.items = Default::default();
+    }
+    let help = life
+        .owner_logic(&mut w, &mut actor, &player, "/logic help")
+        .unwrap();
+    assert!(help.contains("Empty-hand Use") && help.len() <= 256);
+    for command in ["/help", "/logic help items"] {
+        let reply = life
+            .owner_logic(&mut w, &mut actor, &player, command)
+            .unwrap();
+        assert!(reply.contains("4389") && reply.contains("4390") && reply.contains("4391"));
+        assert!(reply.len() <= 256);
+    }
 }
 
 #[test]

@@ -1031,9 +1031,12 @@ impl Machines {
                 let level = self.power(w, q, p);
                 // Dust can sit on a load or point into it. Dust underneath
                 // or passing alongside it does not drive it.
-                if directional
-                    && level > 0
+                if level > 0
                     && self.nodes.get(&q).is_some_and(|n| n.id == 55)
+                    // Commands and test markers sample circuits directly,
+                    // without registering a receiver node.
+                    && (directional || w.loaded_block(p).or_else(|| w.edited_block(p))
+                        .is_some_and(|b| matches!(b.launch_id(), 4394..=4396 | 4399)))
                     && (d[1] < 0 || (d[1] == 0 && !self.wire_end(w, q, d)))
                 {
                     return 0;

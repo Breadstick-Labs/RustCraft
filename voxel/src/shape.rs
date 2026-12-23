@@ -427,6 +427,7 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
 }
 
 /// The same rule for passive signal transmission and dust steps.
+/// Barriers conduct despite being transparent to light.
 /// Glowstone and sea lanterns block skylight but behave like glass in a circuit.
 pub(crate) fn conducts_redstone(b: Block) -> bool {
     b.is_solid()
@@ -436,7 +437,7 @@ pub(crate) fn conducts_redstone(b: Block) -> bool {
             b,
             Block::Glowstone | Block::SeaLantern | Block::TintedGlass | Block::RedstoneBlock
         )
-        && crate::lighting::opacity(b) == 15
+        && (matches!(b, Block::Barrier | Block::WetBarrier) || crate::lighting::opacity(b) == 15)
         && at(b, [Block::Air; 4], true).full()
 }
 

@@ -34,10 +34,10 @@ impl Edit {
     pub fn help(input: &str) -> Option<&'static str> {
         match input {
             "" | "help" => Some(
-                "/logic command impulse|repeat|chain unconditional|conditional power|always day|night|clear · mode data|save|load|corner · save X Y Z (1–4 above) · detect · load · connect · inspect · help items",
+                "/logic command impulse|repeat|chain unconditional|conditional power|always day|night|clear · mode data|save|load|corner · save X Y Z (1–4 above) · detect · load · connect · inspect · help items. Empty-hand Use changes condition, rotation or mode.",
             ),
             "help items" => Some(
-                "Creative operators use /give Name 4394–4398 (solo /give @s 4394). No pick or block drops. Empty-hand Use toggles condition, turns a jigsaw or cycles mode. Set commands again after reload.",
+                "Creative ops use /give Name ID (solo /give @s ID). Barrier 4389, Light 4390 or 4390:0–15, Structure Void 4391. Impulse 4394, Chain 4395, Repeat 4396, Jigsaw 4397, Structure 4398, Test 4399–4400. No pick for logic. Re-enter commands after reload.",
             ),
             _ => None,
         }
@@ -217,21 +217,31 @@ impl Life {
         let rest = rest.trim();
         match verb {
             "/help" | "/?" => Ok(
-                "Use /give @s 4394 to get a command block. See /logic help, /logic help items and /test help."
+                "Use /give @s ID for Barrier 4389, Light 4390 (default 15, try 4390:8), Structure Void 4391 or Command Block 4394. See /logic help, /logic help items and /test help."
                     .into(),
             ),
             "/give" => {
-                let token = rest.strip_prefix("@s ").ok_or("Use /give @s 4394")?;
-                let id = token
-                    .parse::<u16>()
-                    .ok()
-                    .filter(|&id| Block::is_logic_item(id) && token == id.to_string())
-                    .ok_or("Use /give @s with an ID from 4394 to 4400")?;
-                let item = Stack::one(id);
+                const USAGE: &str = "Use /give @s with ID 4389–4391 or 4394–4400, or a light level like 4390:8";
+                let token = rest.strip_prefix("@s ").ok_or(USAGE)?;
+                let item = if let Some(number) = token.strip_prefix("4390:") {
+                    let level = number
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|&n| n <= 15 && number.bytes().all(|b| b.is_ascii_digit()))
+                        .ok_or("Use a light level from 0 to 15, like /give @s 4390:8")?;
+                    Stack { meta: u64::from(level) + 1, ..Stack::one(4390) }
+                } else {
+                    let id = token
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|&id| Block::is_operator_item(id) && token == id.to_string())
+                        .ok_or(USAGE)?;
+                    Stack::one(id)
+                };
                 if !item.valid() || actor.pack.items.insert_for(actor.item_set, item).is_some() {
                     return Err("Make room in your inventory");
                 }
-                Ok(format!("Gave 1 of item {id}"))
+                Ok(format!("Gave 1 of item {token}"))
             }
             "/test" => {
                 if rest.is_empty() || rest == "help" {
@@ -516,8 +526,13 @@ impl Life {
             let c = self.logic.programs.get_mut(&p).unwrap();
             c.pending = next;
             c.powered = active;
-            if let Some(success) = pending {
-                self.run_program(p, success);
+            if let Some(condition_met) = pending {
+                self.run_program(p, condition_met);
+                // Only an executed command starts a chain. Inside a chain,
+                // links skipped by their own conditions still pass the trigger on.
+                if !condition_met {
+                    continue;
+                }
                 let mut q = p;
                 loop {
                     let (front, _) = at(w, q).command().unwrap();
