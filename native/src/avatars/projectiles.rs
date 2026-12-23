@@ -57,6 +57,10 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
 // Six hooked ivory prongs around an amethyst seed. The longer edges
 // sweep in different planes, leaving the center visible as the bolt spins.
 fn bullet(out: &mut Vec<Vertex>, ornate: bool) {
+    // End the stem and gold tip exactly at the inner edge of the ivory bar.
+    // All three have the same thickness, so extending into it makes their
+    // side faces fight for depth as the bullet rotates.
+    const JOINT: f32 = 0.11625;
     let ivory = if ornate {
         [1., 0.94, 0.79]
     } else {
@@ -66,19 +70,19 @@ fn bullet(out: &mut Vec<Vertex>, ornate: bool) {
     block(out, [0.; 3], [0.068; 3], [0.59, 0.21, 0.79]);
     for axis in 0..3 {
         for sign in [-1., 1.] {
-            let mut hook = |d: f32, shift: f32, r, span, color| {
+            let mut hook = |d: f32, shift: f32, span, color| {
                 let mut at = [0.; 3];
                 let mut half = [0.022; 3];
                 at[axis] = sign * d;
                 at[(axis + 1) % 3] = sign * shift;
-                half[axis] = r;
+                half[axis] = (d - JOINT).abs();
                 half[(axis + 1) % 3] = span;
                 block(out, at, half, color);
             };
-            hook(0.092, 0., 0.030, 0.022, [0.83, 0.58, 1.]);
-            hook(0.13625, 0.027, 0.020, 0.075, ivory);
+            hook(0.089125, 0., 0.022, [0.83, 0.58, 1.]);
+            hook(0.13625, 0.027, 0.075, ivory);
             if ornate {
-                hook(0.101, 0.084, 0.017, 0.018, [1., 0.76, 0.43]);
+                hook(0.100125, 0.084, 0.018, [1., 0.76, 0.43]);
             }
         }
     }
@@ -908,6 +912,27 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
 mod tests {
     use super::*;
     use rustcraft_survival::life::Life;
+
+    #[test]
+    fn shulker_bullet_prongs_meet_without_overlapping_coplanar_sides() {
+        for ornate in [false, true] {
+            let mesh = Model::ShulkerBullet.mesh(ornate);
+            let (parts, remainder) = mesh.as_chunks::<36>();
+            let stride = if ornate { 3 } else { 2 };
+            assert!(remainder.is_empty());
+            assert_eq!(parts.len(), 1 + 6 * stride);
+            // Skip the central seed. Measure each prong along its own axis,
+            // folding negative directions back onto the positive half.
+            for (i, prong) in parts[1..].chunks_exact(stride).enumerate() {
+                let distance = |v: &Vertex| v.pos[i / 2].abs();
+                let join = prong[1].iter().map(distance).fold(f32::INFINITY, f32::min);
+                for part in prong.iter().step_by(2) {
+                    let end = part.iter().map(distance).fold(0., f32::max);
+                    assert_eq!(end, join, "ornate={ornate} prong={i}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn shulker_bullet_spins_about_its_center_and_leaves_a_trail_only_in_flight() {
