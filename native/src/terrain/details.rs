@@ -74,6 +74,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
         4301 => &COROLLA,
         4328 => &POT,
         122 => &EGG,
+        4373 | 4376 => super::incubation::parts(block),
         149 => super::stonecutter::parts(block),
         65 => {
             const LADDERS: [[Bounds; 6]; 5] = [

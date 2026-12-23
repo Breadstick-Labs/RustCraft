@@ -179,6 +179,10 @@ pub(super) fn append(
         super::reef::fan(mesh, base, block, field.sample(p));
         return;
     }
+    if block == Block::Frogspawn {
+        super::incubation::spawn(mesh, base, p, read, field.sample(p));
+        return;
+    }
     if block.is_garden() && super::lush::append(mesh, base, block, field.sample(p), p, read) {
         return;
     }
@@ -249,7 +253,7 @@ pub(super) fn append(
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
     let inset_wet_faces = matches!(
         block.launch_id(),
-        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316
+        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316 | 4373
     ) && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
@@ -314,7 +318,7 @@ pub(super) fn append(
                                         | 111
                                         | 160
                                         | 226
-                                        ..=229 | 4275 | 4334
+                                        ..=229 | 4275 | 4334 | 4374
                                 ))
                             && covered(
                                 part,

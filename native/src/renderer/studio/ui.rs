@@ -1553,7 +1553,7 @@ mod tests {
                 }
                 for name in names {
                     let label = painter.layout_no_wrap(
-                        name.clone(),
+                        name.to_owned(),
                         FontId::proportional(NAME_SIZE),
                         Color32::WHITE,
                     );

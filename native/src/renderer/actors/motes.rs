@@ -89,6 +89,30 @@ impl<'a> Dust<'a> {
         }
     }
 
+    fn hydration(&mut self, world: &World) {
+        let floor = self.left.saturating_sub(128);
+        for cell in world.hydrating_ghasts_near(self.eye.into()).take(1024) {
+            if self.left == floor {
+                break;
+            }
+            let origin = Vec3::from(cell.map(|n| n as f32)) + Vec3::new(0.5, 0.25, 0.5);
+            if origin.distance_squared(self.eye) > 16. * 16. {
+                continue;
+            }
+            let seed = cell
+                .into_iter()
+                .fold(world.seed(), |n, axis| n.rotate_left(7) ^ axis as u64);
+            for i in 0..2 {
+                let age = (self.tick.wrapping_add(seed).wrapping_add(i * 23) % 48) as f32 / 48.;
+                let angle = (seed % 64) as f32 + i as f32 * 3. + age;
+                let position =
+                    origin + Vec3::new(0.43 * angle.cos(), age * 0.62, 0.43 * angle.sin());
+                let size = 0.041 * (age * TAU * 0.5).sin();
+                self.mote(position, size, [96, 215, 81], 0.8);
+            }
+        }
+    }
+
     fn blossoms(&mut self, world: &World) {
         for p @ [x, y, z] in world.blossoms_near(self.eye.into()) {
             if self.left == 0 {
@@ -159,6 +183,7 @@ pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swa
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
     super::hearth::append(&mut dust, frame);
+    dust.hydration(frame.world);
     dust.blossoms(frame.world);
     dust.bubbles(frame.world);
     super::bees::append(&mut dust, frame);
@@ -271,4 +296,31 @@ fn falling_spores_stop_at_solid_blocks_and_suspended_motes_drift() {
     }
     w.set(15, 115, 0, Block::Air);
     assert!(drift(&w, 170).is_empty());
+}
+
+#[test]
+fn incubation_motes_follow_the_wet_cell_through_drying_and_hatching() {
+    use rustcraft_voxel::Generator;
+    let mut world = World::with_generator(0, Generator::Tall);
+    let sample = |world: &World, tick| {
+        let mut vertices = Vec::new();
+        Dust {
+            vertices: &mut vertices,
+            eye: Vec3::new(0.5, -30.5, 3.),
+            tick,
+            left: 1,
+        }
+        .hydration(world);
+        vertices.into_iter().map(|v| v.pos).collect::<Vec<_>>()
+    };
+    for stage in 0..4 {
+        world.set(0, -31, 0, Block::dried_ghast(2, stage, true));
+        let start = sample(&world, 12);
+        assert_eq!(start.len(), 6);
+        assert_ne!(start, sample(&world, 14));
+        for after in [Block::dried_ghast(2, stage, false), Block::Water] {
+            world.set(0, -31, 0, after);
+            assert!(sample(&world, 16).is_empty());
+        }
+    }
 }

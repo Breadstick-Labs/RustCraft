@@ -121,7 +121,7 @@ impl Tiles {
                         || matches!(b.launch_id(), 4367..=4371)
                         || b.is_quarry()
                         || b.is_shulker_box()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328 | 4373..=4376)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || matches!(b.launch_id(), 4329..=4334)
@@ -158,6 +158,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4234..=4239) => "textures::geodes",
                     b if matches!(b.launch_id(), 4248..=4249) => "textures::sulfur",
                     b if matches!(b.launch_id(), 4250..=4252) => "textures::staves",
+                    b if matches!(b.launch_id(), 4373..=4376) => "textures::incubation",
                     b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
                     b if b.is_banner() => "textures::pennants",
                     b if matches!(b.launch_id(), 75 | 76 | 4275..=4277) => "textures::power",
@@ -316,7 +317,7 @@ fn formula_name(stack: Stack) -> Option<String> {
 }
 
 impl Entry {
-    pub fn list_name(&self) -> &String {
+    pub fn list_name(&self) -> &str {
         self.compact.as_ref().unwrap_or(&self.name)
     }
 
@@ -388,7 +389,15 @@ pub(super) struct State {
 impl State {
     /// Keep the full serialized name in the export. In the compact list,
     /// the caption carries direction or water state below the item name.
-    pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a String {
+    pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a str {
+        match self.block.launch_id() {
+            4367 => return "Beetroots",
+            4368 => return "Pitcher Crop",
+            4369 => return "Pitcher Plant",
+            4370 => return "Torchflower",
+            4371 => return "Torchflower Crop",
+            _ => {}
+        }
         if let Some(plant) = self.plant {
             return &items[plant].name;
         }
@@ -409,7 +418,7 @@ impl State {
             || self.block.copper_statue().is_some()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4334)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4334 | 4373..=4376)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -757,6 +766,16 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 } else if block == Block::LavaCauldron {
                     caption.push_str("  Lava");
                     search.push_str(" lava cauldron full");
+                } else if let Some((turn, stage, _)) = block.dried_ghast_state() {
+                    let side = ["north", "east", "south", "west"][usize::from(turn)];
+                    caption.push_str(&format!("  {} · {stage}/3", &["N", "E", "S", "W"][usize::from(turn)]));
+                    search.push_str(&format!(" {side} hydration {stage}"));
+                } else if let Some(stage) = block.sniffer_hatch() {
+                    caption.push_str(&format!("  Hatch {stage}/2"));
+                    search.push_str(&format!(" hatch {stage}"));
+                } else if let Some((count, stage)) = block.turtle_eggs() {
+                    caption.push_str(&format!("  ×{count} · Hatch {stage}/2"));
+                    search.push_str(&format!(" eggs {count} hatch {stage}"));
                 } else if block.is_barrel() {
                     let side = ["North", "East", "South", "West", "Up", "Down"][block.barrel_turn() as usize];
                     let lid = if block.barrel_open() {
@@ -1456,7 +1475,8 @@ mod tests {
         }
         // Full wool, carpet, paired beds, slabs, stairs, banners and targets share the fleece.
         let fiber = find("terrain:105");
-        assert_eq!(fiber.len(), 16 * (1 + 1 + 8 + 5 + 16 + 20 + 1) + 4);
+        assert_eq!(fiber.len(), 16 * (1 + 1 + 8 + 5 + 16 + 20 + 1) + 4 + 32);
+        assert_eq!(fiber.iter().filter(|b| b.launch_id() == 4373).count(), 32);
         assert_eq!(find("banner wall").len(), 16 * 4);
         assert_eq!(find("banner standing").len(), 16 * 16);
         assert_eq!(find("black banner wall west"), [Block::BlackWallBannerW]);
@@ -1492,11 +1512,12 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 * 7 + 2);
+        assert_eq!(find("terrain:105").len(), 16 * 7 + 3);
         for id in 4257..=4272 {
             assert!(find("terrain:105").contains(&format!("{id}:0").as_str()));
         }
         assert!(find("terrain:105").contains(&"4287:0"));
+        assert!(find("terrain:105").contains(&"4373:0"));
         assert!(find("terrain:105").contains(&"287:0"));
         for meta in 0..16 {
             for id in [35, 147, 148, 171] {
@@ -1681,6 +1702,10 @@ mod tests {
                 let pose = item_pose(block);
                 assert_eq!(pose.barrel_front(), [0, 0, 1]);
                 assert!(!pose.barrel_open());
+                continue;
+            }
+            if let Some((_, hydration, wet)) = block.dried_ghast_state() {
+                assert_eq!(item_pose(block), Block::dried_ghast(2, hydration, wet));
                 continue;
             }
             if block.launch_id() == 4256 {
@@ -2203,6 +2228,11 @@ mod tests {
                     [0, 1, 2].map(|face| crate::textures::staves::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::staves"));
+            } else if matches!(block.launch_id(), 4373..=4376) {
+                let sources = [0, 1, 2]
+                    .map(|face| crate::textures::incubation::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::incubation"));
             } else if block.candle().is_some() {
                 assert_eq!(tiles.terrain, Some([150, 151, 151]));
                 assert_eq!(tiles.procedural, Some("textures::candles"));
@@ -2692,6 +2722,31 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), 1462 + 48);
+    }
+
+    #[test]
+    fn incubation_catalog_preserves_pose_labels_and_portable_keys() {
+        let entries = items();
+        let mut counts = [0; 4];
+        for row in states(&entries) {
+            let b = row.block;
+            let id = b.launch_id();
+            if !(4373..=4376).contains(&id) {
+                continue;
+            }
+            counts[usize::from(id - 4373)] += 1;
+            assert_eq!(row.tiles.procedural, Some("textures::incubation"));
+            assert_eq!(entries[row.item.unwrap()].stack, Stack::one(id));
+            assert_eq!(row.tiles.water.is_some(), b.is_waterlogged());
+            if let Some((n, stage)) = b.turtle_eggs() {
+                assert!(row.caption.contains(&format!("×{n} · Hatch {stage}/2")));
+            } else if let Some((_, stage, _)) = b.dried_ghast_state() {
+                assert!(row.caption.contains(&format!("{stage}/3")));
+            } else if let Some(stage) = b.sniffer_hatch() {
+                assert!(row.caption.contains(&format!("Hatch {stage}/2")));
+            }
+        }
+        assert_eq!(counts, [32, 1, 3, 12]);
     }
 
     #[test]

@@ -185,6 +185,16 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
     if matches!(block.launch_id(), 4291..=4293) {
         return crate::textures::crafts::face(block, axis, positive);
     }
+    if let Some((turn, _, _)) = block.dried_ghast_state() {
+        return match (axis, positive) {
+            (1, true) => 1,
+            (2, false) if turn == 0 => 0,
+            (0, true) if turn == 1 => 0,
+            (2, true) if turn == 2 => 0,
+            (0, false) if turn == 3 => 0,
+            _ => 2,
+        };
+    }
     if block.is_barrel() {
         let front = block.barrel_front();
         return match front[axis] * if positive { 1 } else { -1 } {
@@ -345,6 +355,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4373..=4376) {
+        return pack_tile(crate::textures::incubation::selector(block, face));
+    }
     if block.is_shulker_box() {
         return pack_tile(crate::textures::shulker::tile(block.launch_id(), face));
     }
@@ -625,7 +638,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366)
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4376)
     {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
@@ -892,7 +905,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.is_aquatic_plant() => {
             crate::textures::ocean::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4376) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -1267,7 +1280,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 4334 | 34
+            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 4334 | 4373..=4376 | 34
                 | 50
                 | 52
                 | 4317..=4319
@@ -1312,6 +1325,7 @@ pub(crate) mod chests;
 mod details;
 pub(crate) mod heads;
 pub(crate) mod hearth;
+mod incubation;
 mod lush;
 mod meadow;
 mod models;

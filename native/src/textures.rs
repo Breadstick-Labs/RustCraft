@@ -31,6 +31,7 @@ mod grove;
 pub(crate) mod heads;
 pub(crate) mod hearth;
 pub(crate) mod hopper;
+pub(crate) mod incubation;
 pub(crate) mod joinery;
 pub(crate) mod kilns;
 mod look;

@@ -652,8 +652,8 @@ impl Exhibit {
         let at = [8, y, 8];
         let support = match block.launch_id() {
             59 | 104 | 105 | 180 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371 => Block::Farmland,
-            81 => Block::Sand,
-            111 => Block::Water,
+            81 | 4376 => Block::Sand,
+            111 | 4374 => Block::Water,
             115 => Block::SoulSand,
             200 => Block::MossBlock,
             4301 | 4302 => Block::EndStone,
@@ -664,6 +664,13 @@ impl Exhibit {
         };
         // In underside mode the air below the block lets the game's
         // mesher emit its lower faces, including downward devices.
+        // The stage is only a block thick. Back the transparent hatchery
+        // with sand so its water doesn't look through to the sky below.
+        let bed = (y == Y && block == Block::Frogspawn).then(|| {
+            let previous = world.get(8, Y - 2, 8);
+            world.set(8, Y - 2, 8, Block::Sand);
+            previous
+        });
         if y == Y {
             world.set(8, Y - 1, 8, support);
         }
@@ -811,6 +818,9 @@ impl Exhibit {
         world.set(8, y, 8, Block::Air);
         world.set(8, y + 1, 8, Block::Air);
         world.set(8, Y - 1, 8, Block::Grass);
+        if let Some(previous) = bed {
+            world.set(8, Y - 2, 8, previous);
+        }
     }
 }
 
@@ -954,6 +964,7 @@ impl Stage {
                     || b.brush_face().is_some()
                     || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()
+                    || matches!(b.dried_ghast_state(), Some((_, _, true)))
                     || b.campfire_lit()
                     || b.bell_state().is_some())
         });
@@ -1111,6 +1122,11 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
     }
 }
 
+// An unturned shelf is mounted on the south wall and opens north.
+fn shelf_yaw(block: Block) -> f32 {
+    std::f32::consts::PI - f32::from(block.storage_turn()) * std::f32::consts::FRAC_PI_2
+}
+
 fn wall_yaw([x, _, z]: [i32; 3]) -> f32 {
     (-(x as f32)).atan2(-(z as f32))
 }
@@ -1135,6 +1151,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         let distance = (distance / controls.zoom.exp()).clamp(1.05, 4.5);
         let mut player = rustcraft_voxel::player::Player::new(73);
         let mut yaw = controls.yaw;
+        if target.is_wood_shelf() {
+            yaw += shelf_yaw(target);
+        }
         if matches!(target.launch_id(), 75 | 76)
             && let Some(support) = target.support()
         {
@@ -1169,6 +1188,27 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         if b.is_chest() {
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
+        }
+        if let Some((turn, _, _)) = b.dried_ghast_state() {
+            yaw += std::f32::consts::PI - f32::from(turn) * std::f32::consts::FRAC_PI_2;
+            focus.y -= 0.14;
+            distance = if b.is_waterlogged() { 2.85 } else { 1.95 };
+        }
+        if b == Block::Frogspawn {
+            focus.y -= 0.43;
+            pitch = 1.12;
+            distance = 2.3;
+        }
+        if let Some((count, _)) = b.turtle_eggs() {
+            focus.y -= 0.26;
+            distance = if count == 1 { 1.15 } else { 2.1 };
+        }
+        if b.is_wood_shelf() {
+            let angle = shelf_yaw(b);
+            yaw += angle;
+            focus -= Quat::from_rotation_y(angle) * Vec3::Z * 0.34;
+            pitch = 0.24;
+            distance = 2.45;
         }
         if let Some(head) = b.head() {
             pitch = 0.27;

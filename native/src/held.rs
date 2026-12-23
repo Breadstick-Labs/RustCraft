@@ -368,6 +368,22 @@ impl Hand {
         } else {
             1. - reach
         };
+        // The shells and folded arms sit low in their placement boxes.
+        // Lift the smaller forms to the palm while preserving the strike.
+        if let Some(stack) = self.stack {
+            match stack.id {
+                4373 | 4374 => {
+                    let lift = if stack.id == 4373 { 5.1 } else { 4.2 };
+                    pose.wrist += Vec3::new(-2.4, lift, 0.) * anchor;
+                    pose.rotation *= Quat::from_rotation_y(0.32);
+                }
+                4376 => {
+                    pose.wrist += Vec3::new(-2.4, 4., 0.) * anchor;
+                    pose.size += 0.40 * anchor;
+                }
+                _ => {}
+            }
+        }
         // Raise the two short rails into view below the flame at rest.
         if self.stack.is_some_and(|s| matches!(s.id, 4246 | 4247)) {
             pose.wrist += Vec3::new(-2.4, 4.6, 0.) * anchor;
@@ -384,7 +400,7 @@ impl Hand {
         let fixture = self.stack.is_some_and(|s| {
             matches!(
                 s.id,
-                50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275 | 4284 | 4285
+                50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275 | 4284 | 4285 | 4373 | 4374 | 4376
             ) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
@@ -470,6 +486,10 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         // meets the front of the four-texel arm throughout the swing.
         Grip::Block if stack.id == 4304 => (3.6, 0., 0., PI, 0.42),
         Grip::Block if stack.id == 4302 => (3.45, 0., -0.30, 0.60, 0.42),
+        // Face the ghast away from the wearer and tip the thin raft
+        // toward the viewer so it doesn't vanish edge-on.
+        Grip::Block if stack.id == 4373 => (4.3, 0., -0.30, 3.5, 0.40),
+        Grip::Block if stack.id == 4374 => (4.3, 0., -1.02, 0.60, 0.36),
         Grip::Block => (4.3, 0., -0.30, 0.60, 0.36),
         Grip::Torch => (2.05, 2.4, -0.64, -0.36, 0.64),
         Grip::Panel => (2.6, 1.85, -0.78, 0.43, 0.43),
@@ -708,6 +728,33 @@ mod tests {
                         .filter(|&tile| crate::textures::meadow::index(tile).is_some())
                         .collect();
                     assert_eq!(tiles, [icon; 12], "{id}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn incubation_models_keep_their_fresh_stack_faces_in_hand_and_on_the_ground() {
+        for id in 4373..=4376 {
+            let stack = Stack::one(id);
+            let b = rustcraft_voxel::Block::from_item(id, 0).unwrap();
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let (lo, hi) = projected_extents(&model(Some(stack), 0., aspect), aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.95 && hi.y > 0.98,
+                    "{id} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+            let expected = [0, 1, 2].map(|face| crate::textures::incubation::selector(b, face));
+            for swing in [0., 0.5, 1.] {
+                let mut drop = Vec::new();
+                crate::avatars::miniature(&mut drop, [1., 2., 3.], swing, stack);
+                for mesh in [drop, model(Some(stack), swing, 1.)] {
+                    let tiles = mesh
+                        .iter()
+                        .map(|v| crate::terrain::tile_index(v.tile))
+                        .collect::<Vec<_>>();
+                    assert!(expected.iter().all(|t| tiles.contains(t)), "{id}");
                 }
             }
         }

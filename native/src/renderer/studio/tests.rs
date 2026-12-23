@@ -602,6 +602,24 @@ fn a_hanging_sign_takes_light_from_the_board_instead_of_the_beam() -> anyhow::Re
 }
 
 #[test]
+fn every_shelf_opens_toward_the_preview_camera() {
+    let mut covered = 0;
+    for &block in Block::ALL.iter().filter(|b| b.is_wood_shelf()) {
+        let front = [-Vec3::Z, Vec3::X, Vec3::Z, -Vec3::X][usize::from(block.storage_turn())];
+        let controls = Controls {
+            pin: Some(block),
+            ..Controls::default()
+        };
+        for view in [View::Model, View::Hand] {
+            let (eye, _) = camera(view, Some(block), 4. / 3., controls);
+            assert!((eye - FEET).dot(front) > 0.75, "{block:?} {view:?}");
+        }
+        covered += 1;
+    }
+    assert_eq!(covered, 13 * 4 * 5 * 2);
+}
+
+#[test]
 fn ancient_catalog_distinguishes_crop_age_pair_and_portable_input() {
     let rows = catalog::items();
     let states = catalog::states(&rows);

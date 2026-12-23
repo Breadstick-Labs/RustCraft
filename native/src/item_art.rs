@@ -212,9 +212,14 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4111..=4121 => crate::textures::prism::pigment(id),
         4309..=4316 => crate::textures::effigy::pigment(id),
         4163..=4170 => crate::textures::bulb::pigment((id - 4163) as u8, false),
-        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 | 4246..=4252 | 4354..=4366 => {
-            crate::textures::finishes::pigment(id)
-        }
+        4122..=4152
+        | 4154..=4162
+        | 4171
+        | 4172
+        | 4217..=4239
+        | 4246..=4252
+        | 4354..=4366
+        | 4373..=4376 => crate::textures::finishes::pigment(id),
         75 | 76 | 4275..=4277 => {
             crate::textures::power::pigment(rustcraft_voxel::Block::from_item(id, 0).unwrap())
         }
@@ -421,7 +426,7 @@ fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     } else if crate::terrain::plant(block)
         || matches!(
             block.launch_id(),
-            65 | 101 | 226 | 4200..=4216 | 4246 | 4247
+            65 | 101 | 226 | 4200..=4216 | 4246 | 4247 | 4373..=4376
         )
     {
         Some(0)
@@ -518,6 +523,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
                 .or_else(|| crate::textures::staves::icon(block.launch_id()))
                 .or_else(|| crate::textures::hearth::icon(block.launch_id()))
                 .or_else(|| crate::textures::candles::icon(block.launch_id()))
+                .or_else(|| crate::textures::incubation::icon(block.launch_id()))
                 .unwrap_or_else(|| crate::terrain::tile_index(packed));
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {
@@ -828,6 +834,8 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
         rustcraft_voxel::Block::shelf_mushroom(2, large)
     } else if block.is_barrel() {
         block.barrel_pose(2, false)
+    } else if let Some((_, hydration, wet)) = block.dried_ghast_state() {
+        rustcraft_voxel::Block::dried_ghast(2, hydration, wet)
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
     } else if block.bee_home()
@@ -1469,6 +1477,36 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
         }
     }
     assert_eq!(seen.len(), 64);
+}
+
+#[test]
+fn incubation_icons_always_show_one_uncracked_or_dry_item() {
+    use crate::textures::{Look, incubation};
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let art = incubation::sheet(&pack);
+        let (pages, visible) = icon_pixels(&pack);
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4373..=4376))
+        {
+            assert_eq!(material_stack(b), Stack::one(b.launch_id()));
+            assert_eq!(flat_icon_face(b), Some(0));
+            assert!(visible[b as usize]);
+            let tile = icon_tile(b, 0) as u32;
+            let slot = incubation::index(incubation::icon(b.launch_id()).unwrap()).unwrap();
+            for y in 0..16 {
+                for x in 0..16 {
+                    assert_eq!(
+                        icon_pixel(&pages, tile, x, y),
+                        art[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                        "{b:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
