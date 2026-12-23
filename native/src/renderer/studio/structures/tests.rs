@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn chamber_cutaway_reveals_both_vaults_as_the_layer_rises() {
+    let sample = preview(Kind::TrialChambers);
+    for (p, block, layer) in [
+        ([-10, 3, -8], Block::VaultEast, 0),
+        ([-8, 9, -11], Block::OminousVaultSouth, 6),
+    ] {
+        assert!(sample.blocks.contains(&(p, block)));
+        let camera = Camera {
+            angle: Angle::Inside,
+            layer,
+            ..Default::default()
+        };
+        assert!(camera.section(true).accepts(&sample, p));
+        if layer > 0 {
+            assert!(!Section::Interior(layer - 1).accepts(&sample, p));
+        }
+    }
+}
+
+#[test]
 fn every_preset_frames_signed_and_asymmetric_bounds() {
     for high in [
         Vec3::new(44., 87., 25.),

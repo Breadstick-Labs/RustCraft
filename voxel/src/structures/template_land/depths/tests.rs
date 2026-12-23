@@ -22,7 +22,7 @@ fn reward_pieces_follow_the_room_turn_and_preserve_supplies_and_species() {
             ([-15, 10, -5], 1),
             ([-15, 10, 5], 1),
         ],
-        &[([12, 9, 0], 3), ([-1, 2, 0], 1)],
+        &[([12, 9, 0], 3)],
         &[([2, 8, 14], 0)],
         &[([0, 8, 4], 2)],
     ];
@@ -64,6 +64,13 @@ fn reward_pieces_follow_the_room_turn_and_preserve_supplies_and_species() {
                 assert_eq!(at([x + dx, y + 1, z + dz]), Air);
                 assert_eq!(at([x, y + 1, z]), Air);
             }
+            if room == 5 {
+                for x in -1..=0 {
+                    for z in -1..=1 {
+                        assert_eq!(at([x, 1, z]), MagmaBlock, "turn {turn}, x={x}, z={z}");
+                    }
+                }
+            }
             if room == 7 {
                 assert_eq!(at([0, 8, 6]), WaxedOxidizedCopperGrate);
             }
@@ -83,6 +90,11 @@ fn reward_pieces_follow_the_room_turn_and_preserve_supplies_and_species() {
                         pos
                     };
                     assert!(new.blocks.contains(&(p, block)));
+                    let [x, y, z] = p;
+                    assert!(
+                        !new.blocks.iter().any(|(q, _)| *q == [x, y + 1, z]),
+                        "reward obstructed in room {room}, turn {turn}, {p:?}"
+                    );
                 }
             }
         }

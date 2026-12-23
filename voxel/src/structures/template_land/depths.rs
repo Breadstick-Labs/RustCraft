@@ -100,7 +100,7 @@ pub(super) fn trial(b: &mut Brush) {
             (0, 0, "breeze", "breeze"),
         ] {
             if b.trials() && room == "eruption" && pool == "breeze" {
-                // This socket is under the ordinary vault. Use the slice's cage instead.
+                // The Breeze comes from its own slice beside the magma pedestal.
                 continue;
             }
             b.stamp(
@@ -140,7 +140,23 @@ pub(super) fn trial(b: &mut Brush) {
         // Fit after the cage pads so their air cannot cut the vault floor.
         rewards::direct(b, room, &root);
     }
-    if b.trials() && room == "chamber_2" {
+    if b.trials() {
+        // Cleared cages eject rewards above their center. The surrounding
+        // room and supply pieces must leave that cell open.
+        for (x, z) in [(-6, 0), (6, 0), (0, -6), (0, 6)] {
+            b.set(x, 3, z, Air);
+        }
+        if room == "eruption" {
+            b.set(11, 5, 0, Air);
+        } else {
+            b.set(0, 3, 0, Air);
+        }
+    }
+    if b.trials() && room == "chamber_4" {
+        // The default cut shows the lower vault. Raising the cut exposes
+        // the ominous vault on the upper landing in this same view.
+        b.interior(-8, 3, -10);
+    } else if b.trials() && room == "chamber_2" {
         // The east socket's new floor covers the original inspection point.
         b.interior(-6, 2, -1);
     } else {
