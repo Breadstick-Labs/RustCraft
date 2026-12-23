@@ -637,14 +637,25 @@ mod tests {
 #[test]
 fn original_atlas_covers_every_registered_block_face() {
     let art = original();
-    for block in &rustcraft_voxel::Block::ALL[1..] {
+    for &block in rustcraft_voxel::Block::ALL.iter() {
         let id = u32::from(block.launch_id());
+        // Air and invisible tools have no terrain artwork. The held marks
+        // use the indicator bank, and wet forms draw the water separately.
+        let invisible = block.is_air() || matches!(id, 4389..=4391);
+        if !block.is_air() && invisible {
+            assert!(indicators::selector(block).is_some(), "{block:?}");
+        }
         for face in 0..3 {
-            let tile = crate::terrain::source_tile(*block, face) & 511;
+            let source = crate::terrain::source_tile(block, face);
+            let tile = source & 511;
             let (x, y) = (tile % 16 * 16, tile / 16 * 16);
-            assert!(
-                (0..256).any(|i| art[(x + i % 16, y + i / 16)][3] > 0),
-                "unpainted tile {id} face {face}"
+            if invisible {
+                assert_eq!(source, 0, "{block:?} face {face}");
+            }
+            let painted = (0..256).any(|i| art[(x + i % 16, y + i / 16)][3] > 0);
+            assert_eq!(
+                painted, !invisible,
+                "{block:?} ({id}) face {face} tile {tile}"
             );
         }
     }
