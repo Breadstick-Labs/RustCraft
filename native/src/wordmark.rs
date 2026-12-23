@@ -107,7 +107,7 @@ pub fn show(ui: &mut egui::Ui) {
     painter.add(mesh);
     if ui.ctx().screen_rect().height() >= 480. {
         let tag = painter.layout_no_wrap(
-            "Meet at the mill!".into(),
+            "Meet at the well!".into(),
             egui::FontId::monospace((unit * 3.2).max(13.)),
             Color32::PLACEHOLDER,
         );

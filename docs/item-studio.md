@@ -1,14 +1,14 @@
 # RustCraft Studio
 
-**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
+**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Inspect structures](#inspect-structures) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
 
-To browse the item and actor catalogs, edit scripts and export previews without installing the desktop app, see [Studio in the browser](browser-studio.md).
+To browse items, actors and structures, edit scripts and export previews without installing the desktop app, see [Studio in the browser](browser-studio.md).
 
-Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All three views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
+Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Structures** to tour generated landmarks. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All four views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
 
 ## Choose a look
 
-Open **Look** in Items, Actors or Scripts. **Classic** starts with simple forms and quieter colors. **Storybook** adds patterned coats, more detailed models and brighter terrain. Both use the same inventory sprites. Switching looks keeps the selected actor, view and script. A custom terrain PNG stays active until you choose the built-in terrain again.
+Open **Look** in Items, Actors, Structures or Scripts. **Classic** starts with simple forms and quieter colors. **Storybook** adds patterned coats, more detailed models and brighter terrain. Both use the same inventory sprites. Switching looks keeps the selected actor, view and script. A custom terrain PNG stays active until you choose the built-in terrain again.
 
 In the game, open **Settings → Packs**, choose a look and select **Done**. This preference stays on your device. Studio starts in Classic unless you pass `--look storybook`. It runs independently of the game's settings.
 
@@ -68,6 +68,32 @@ Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**.
 To compare held items against a particular block, search for a state such as `#312` and select **Pin in first person**. Studio returns to the stack list. Choose `374:0` for the empty glass, then `373:0` and **Drink**. The background keeps the selected water level while the other panes follow the current item. A pin uses the standing player's camera and a single placed block at ground height. It leaves the exported regression sheets unchanged. In portrait, the close view crops the sides of the cauldron to keep the lowest waterline visible.
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
+
+## Inspect structures
+
+Use the [structure catalog and sample routes](structures.md) to find each example in a fresh world.
+
+Open **Structures** and filter by realm or search by family name. Choose **Copy location** to record the sample seed, origin, block count and point of interest. The preview isolates blocks from the generator so you can inspect buried rooms without digging. It does not open or change a saved world.
+
+| Preset | What to inspect |
+| --- | --- |
+| **1 · Global** | The entire layout in parallel projection. Compare wings and connecting paths. |
+| **2 · Outside** | The facade from a lower perspective. |
+| **3 · Inside** | A cutaway around a room or the central area of an open site. |
+| **4 · Special** | A close cutaway around the named point of interest. |
+
+In a cutaway, use **Layers above** to move the ceiling from the target level to six blocks above it. Drag to orbit, scroll to zoom or start **Orbit** for a continuous tour. Double-click the preview to reset. **Save PNG…** writes a 1024 × 768 image to a new file.
+
+Choose **Pieces** to browse individual templates and alternate palettes. Search by path, for example `end_city/ship`. Choose **All** to return to the assembled structures. Run `structures pieces` to list renderable templates and `structures substitutions` to audit material replacements.
+
+For repeatable captures, `structures list` prints JSON with each name, realm, point of interest and preview key. Pass the key to `preview` and quote it if it contains spaces. The default preset is `global`.
+
+```sh
+./rustcraft-studio structures list
+./rustcraft-studio preview "structure:Stronghold" stronghold.png special
+```
+
+To inspect block states, run `./rustcraft-studio structures data 0 sample.json`. Replace `0` with the index from `structures list` and use a new filename. See [Compare a structure sample](structure-qa.md) to check a local template against the exported positions.
 
 ## Inspect actors
 
@@ -161,7 +187,7 @@ Compare the [lush cave plants](farming.md#find-a-lush-cave) with their inventory
 
 To inspect the [seed 0 reef](farming.md#visit-a-coral-reef), enter `#5798` in **Placed states**. This north-facing bubble coral fan is underwater. Search `217:2` to compare its floor and wall positions, wet and dry. All ten states share one inventory stack. Search `bubble_coral_wall_fan` to narrow the results to wall mounts. Studio lists `textures::reef` as the source of the procedural art.
 
-The Studio archive includes [Fields and flowing water](farming.md) and its flood harvester picture. Extract the whole archive to keep the picture beside the guide. Links from that guide to the main controls, server instructions and Millwater Reach open online.
+The Studio archive includes [Fields and flowing water](farming.md) and its flood harvester picture. Extract the whole archive to keep the picture beside the guide. Links from that guide to the main controls and server instructions open online.
 
 To inspect a cobblestone wall, run `./rustcraft-studio preview 150:1 post.png` and `./rustcraft-studio preview 150:1 joints.png wall`. Try `row-x`, `corner` or `cross` in place of `wall`. The variants from `150:0` to `150:8` use brick, cobblestone, End stone brick, mossy cobblestone, mossy stone brick, Nether brick, red Nether brick, sandstone and stone brick. Each uses the corresponding block faces in your texture pack. Cut one block into one wall at a stonecutter, or arrange six matching blocks in two full rows at a crafting table for six walls. Posts and sides change when you build next to them or add a block above.
 
@@ -275,7 +301,7 @@ Coverage counts pixels whose RGB differs by more than four levels in at least on
 
 ## Carry review notes across exports
 
-The [1.5.0 audit](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/docs/validation/item-audit-1.5.0.md) includes a [CSV review](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/docs/validation/item-audit-1.5.0.csv) with observations and follow-ups for all 384 stacks and 315 states.
+The [1.5.0 audit](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/docs/validation/item-audit-1.5.0.md) includes a [CSV review](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/docs/validation/item-audit-1.5.0.csv) with observations and follow-ups for stacks and placed states from an earlier build. Check the keys against your export before carrying notes forward.
 
 Pass `--notes path/to/review.csv` to the report. Use the following header and one observation per related group. Each key must appear at most once. Stack notes cover both lighting conditions. State IDs start with `#`, including `#0` for air. The optional follow-up records how a later pass addressed the finding.
 

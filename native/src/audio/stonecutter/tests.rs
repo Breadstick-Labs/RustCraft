@@ -87,15 +87,18 @@ fn only_an_accepted_result_sounds_once_for_each_click_or_batch() {
 
 #[test]
 fn a_real_mason_gets_a_work_cue_only_at_the_saw_during_a_shift() {
-    let mut world = World::new(15);
-    assert_eq!(world.get(130, 72, 92), Block::Stonecutter);
+    let mut world = World::new(3905553);
+    assert_eq!(
+        world.get(1235, 71, 877).launch_id(),
+        Block::Stonecutter.launch_id()
+    );
     let (mut audio, rx) = listener();
     let mut life = Life::default();
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
-    let feet = [131.5, 72., 90.5];
+    let feet = [1234.5, 71., 878.5];
     life.set_world_time(2500);
-    life.entity([131.5, 72., 92.5], Body::Creature(Creature::Villager), 20);
+    life.entity([1234.5, 71., 877.5], Body::Creature(Creature::Villager), 20);
     let newcomer = life.entities.clone();
     audio.mason_work(&newcomer, &world, 0, 2499, feet, 1.);
     life.tick(&mut world, &[feet]);
@@ -119,7 +122,7 @@ fn a_real_mason_gets_a_work_cue_only_at_the_saw_during_a_shift() {
         audio.mason_work(ready, &world, 7, time, listener, volume);
     }
     audio.reset_masons();
-    world.set(130, 72, 92, Block::Air);
+    world.set(1235, 71, 877, Block::Air);
     audio.mason_work(&newcomer, &world, 8, 2500, feet, 1.);
     audio.mason_work(ready, &world, 9, 2500, feet, 1.);
     assert!(rx.try_recv().is_err());

@@ -266,6 +266,7 @@ impl Entry {
 
 pub(super) fn state_query(query: &str) -> Option<Block> {
     Block::from_state_id(query.strip_prefix('#')?.parse().ok()?)
+        .filter(|b| !b.is_legacy_millwater())
 }
 
 // The serialized state order is unrelated to item ID order. Keep the
@@ -302,6 +303,9 @@ impl State {
     }
 
     pub fn matches(&self, query: &str, items: &[Entry]) -> bool {
+        if self.block.is_legacy_millwater() {
+            return false;
+        }
         if query.starts_with('#') {
             state_query(query) == Some(self.block)
         } else if let Ok(id) = query.parse::<u16>() {
@@ -328,7 +332,8 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             let name = format!("{block:?}");
             let mut caption = format!("#{}", block.state_id());
             let mut search = name.to_lowercase();
-            let item = (block != Block::Air).then(|| {
+            // Keep slot numbers stable for the native and web inspectors.
+            let item = (block != Block::Air && !block.is_legacy_millwater()).then(|| {
                 let key = material_key(block);
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
@@ -644,6 +649,7 @@ pub(super) fn items() -> Vec<Entry> {
         }
     }
     keys.into_iter()
+        .filter(|&(id, _)| !Block::is_legacy_item(id))
         .map(|(id, meta)| {
             let stack = Stack { id, meta, count: 1 };
             let def = item(id).expect("unregistered content");
@@ -729,6 +735,12 @@ mod tests {
         let rows = states(&entries);
         for (id, row) in rows.iter().enumerate() {
             assert_eq!(row.block.state_id() as usize, id);
+            if row.block.is_legacy_millwater() {
+                assert!(!row.matches("", &entries));
+                assert!(!row.matches(&format!("#{id}"), &entries));
+                assert!(row.item.is_none());
+                continue;
+            }
             assert!(row.matches(&format!("#{id}"), &entries));
             if row.block == Block::Air {
                 assert!(row.item.is_none());
@@ -1447,14 +1459,23 @@ mod tests {
         let keys: BTreeSet<_> = entries.iter().map(|e| (e.stack.id, e.stack.meta)).collect();
         assert_eq!(entries.len(), keys.len());
         for def in ITEMS {
-            assert!(keys.contains(&(def.id, Stack::one(def.id).meta)));
+            assert_eq!(
+                keys.contains(&(def.id, Stack::one(def.id).meta)),
+                !Block::is_legacy_item(def.id)
+            );
         }
         for &(id, meta) in creative::PALETTE {
-            assert!(keys.contains(&(id, u64::from(meta))));
+            assert_eq!(
+                keys.contains(&(id, u64::from(meta))),
+                !Block::is_legacy_item(id)
+            );
         }
         assert!(!keys.iter().any(|(id, _)| *id == 180));
         let mut carrots = 0;
         for b in &Block::ALL[1..] {
+            if b.is_legacy_millwater() {
+                continue;
+            }
             if b.launch_id() == 180 {
                 let entry = entries
                     .iter()

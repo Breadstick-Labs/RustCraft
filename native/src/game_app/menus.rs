@@ -50,6 +50,10 @@ impl Desktop {
         if !ctx.input(|i| super::input::just_pressed(i, Key::Escape)) {
             return;
         }
+        if self.menu == Menu::Fallen && self.confirm_delete {
+            self.confirm_delete = false;
+            return;
+        }
         if self.journal.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
             self.journal.open = false;
@@ -136,7 +140,10 @@ impl Desktop {
                     egui::ScrollArea::vertical()
                         .id_salt("menu-body")
                         .max_height(height)
-                        .show(ui, |ui| self.dialog_body(ui, ctx));
+                        .show(ui, |ui| {
+                            self.dialog_body(ui, ctx);
+                            super::pad_ui::scroll(ui);
+                        });
                 });
             });
     }
@@ -246,6 +253,10 @@ impl Desktop {
         crate::game_app::heading(ui, "This Hardcore world has ended");
         if self.confirm_delete {
             ui.label("Permanently delete this world and its saved dimensions?");
+            // The first focus target should be safe to confirm.
+            if action(ui, "Cancel") {
+                self.confirm_delete = false;
+            }
             if action(ui, "Delete permanently")
                 && let Some(slot) = &self.slot
             {
@@ -260,9 +271,6 @@ impl Desktop {
                     Ok(()) => self.close_fallen_world(),
                     Err(error) => self.error = error.to_string(),
                 }
-            }
-            if action(ui, "Cancel") {
-                self.confirm_delete = false;
             }
         } else {
             if action(ui, "Achievements and statistics") {
@@ -410,10 +418,15 @@ impl Desktop {
                             (screen.height() * 0.085).min(90.) + headroom
                         });
                         ui.vertical_centered(|ui| self.home_actions(ui, width, compact));
+                        super::pad_ui::scroll(ui);
                     });
             });
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        let footer = |pos: egui::Pos2, align, text: &str, color| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            let pos = screen.left_bottom() + egui::vec2(18., -12.);
+            let align = egui::Align2::LEFT_BOTTOM;
+            let text = concat!("RustCraft  ", env!("CARGO_PKG_VERSION"));
             let font = egui::FontId::monospace(13.);
             painter.text(
                 pos + egui::vec2(1., 1.),
@@ -422,22 +435,7 @@ impl Desktop {
                 font.clone(),
                 Color32::BLACK,
             );
-            painter.text(pos, align, text, font, color);
-        };
-        #[cfg(target_arch = "wasm32")]
-        footer(
-            screen.left_bottom() + egui::vec2(18., -12.),
-            egui::Align2::LEFT_BOTTOM,
-            concat!("RustCraft  ", env!("CARGO_PKG_VERSION")),
-            Color32::WHITE,
-        );
-        if !compact {
-            footer(
-                screen.right_bottom() - egui::vec2(18., 15.),
-                egui::Align2::RIGHT_BOTTOM,
-                "Copper Lake",
-                Color32::from_rgb(244, 205, 155),
-            );
+            painter.text(pos, align, text, font, Color32::WHITE);
         }
     }
 

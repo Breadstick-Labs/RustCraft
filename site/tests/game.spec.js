@@ -656,8 +656,157 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
   expect(finished.terrain).not.toBe(primed.terrain)
 })
 
+// A sparse browser gamepad list with the standard Xbox button ordering.
+// Wait for engine polls so even a slow software GPU sees each edge.
+async function virtualGamepad(page, overlay = 'Auto') {
+  test.setTimeout(240000)
+  await page.addInitScript(overlay => {
+    // Keep the full-resolution UI while limiting software WebGPU load.
+    localStorage.setItem('rustcraft/preferences', JSON.stringify({ world_resolution: 50, controller: { overlay } }))
+    window.pad = {
+      connected: true, mapping: 'standard', index: 1, axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+    }
+    Object.defineProperty(navigator, 'getGamepads', { value() {
+      if (window.remaining > 0 && --window.remaining === 0) window.sampled()
+      return [null, window.pad.connected ? window.pad : null]
+    } })
+  }, overlay)
+  async function update(changes, count = 2) {
+    await page.evaluate(({ changes, count }) => {
+      const { buttons = [], ...rest } = changes
+      Object.assign(window.pad, rest)
+      window.pad.buttons.forEach((b, i) => { b.pressed = buttons.includes(i) })
+      window.remaining = count
+      return new Promise(resolve => { window.sampled = resolve })
+    }, { changes, count })
+  }
+  const press = async button => {
+    await update({ buttons: [button] }, 1)
+    await update({}, 2)
+  }
+  return { update, press }
+}
+
+test('gamepad changes and saves look speed using menu focus and tabs', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await press(0)
+  await update({}, 5)
+  for (let i = 0; i < 4; i++) await press(13)
+  await press(14) // Settings is left of Website.
+  await press(0)
+  await update({}, 5)
+  for (let i = 0; i < 3; i++) await press(5) // Display → Audio → Controls → Pad.
+  await press(13)
+  await press(15)
+  await press(1)
+  const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
+  expect(prefs.controller.sensitivity).toBeGreaterThan(1)
+})
+
+test('gamepad navigates title, creates a world and saves without pointer lock', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await press(0) // Activate controller focus.
+  await update({}, 5)
+  await press(0)
+  await screen(page, 'new')
+  await update({}, 5)
+  await press(0) // Submit the default name.
+  await screen(page, 'solo')
+  await expect(page.locator('#capture')).toBeHidden()
+  const start = (await savedWorld(page)).info.player
+  await press(5) // RB advances one slot.
+  await update({ axes: [0, -0.8, 0.65, 0] }, 6)
+  await update({ axes: [0, 0, 0, 0] })
+  await press(3)
+  await screen(page, 'inventory')
+  await press(1)
+  await screen(page, 'solo')
+  await press(9)
+  await screen(page, 'paused')
+  await update({}, 5)
+  // Copy seed → Resume → Achievements → Settings → Save and return.
+  for (let i = 0; i < 4; i++) await press(13)
+  await press(0)
+  await screen(page, 'title')
+  const saved = (await savedWorld(page)).info.player
+  expect(saved.slot).toBe(1)
+  expect(saved.yaw).not.toBe(start.yaw)
+})
+
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+
+  test('gamepad ignores drift and returns touch on wake or disconnect', async ({ page }) => {
+    const { press, update } = await virtualGamepad(page)
+    await page.setViewportSize({ width: 390, height: 700 })
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await page.touchscreen.tap(194, 277)
+    await screen(page, 'new')
+    await page.touchscreen.tap(275, 503)
+    await screen(page, 'solo')
+    const overlay = page.locator('#touch')
+    const axes = [0, 0, 0, 0]
+    await update({ axes: [0.08, 0.08, 0, -0.05] })
+    await expect(overlay).toBeVisible()
+    const pause = await page.getByRole('button', { name: 'Pause' }).boundingBox()
+    await update({ axes: [0, -0.8, 0, 0] })
+    await expect(overlay).toBeHidden()
+    await expect(page.locator('#capture')).toBeHidden()
+    await page.touchscreen.tap(pause.x + pause.width / 2, pause.y + pause.height / 2)
+    await update({}, 4) // Still holding the stick.
+    await expect(overlay).toBeVisible()
+    await screen(page, 'solo')
+    await update({ axes })
+    await update({ buttons: [6] })
+    await expect(overlay).toBeHidden()
+    await update({ connected: false })
+    await expect(overlay).toBeVisible()
+    await update({ connected: true, buttons: [6] })
+    await expect(overlay).toBeVisible()
+    await update({})
+    await press(2) // Crafting guide inside the pack.
+    await screen(page, 'inventory')
+    await press(1)
+    await screen(page, 'inventory')
+    await press(1)
+    await screen(page, 'solo')
+    await expect(overlay).toBeHidden()
+    await update({ connected: false })
+    await expect(overlay).toBeVisible()
+    await expect(page.locator('#capture')).toBeHidden()
+    await page.getByRole('button', { name: 'Pause' }).tap()
+    await screen(page, 'paused')
+  })
+
+  for (const overlay of ['Always', 'Never']) {
+    test('gamepad touch preference ' + overlay + ' keeps a phone playable', async ({ page }) => {
+      const { update } = await virtualGamepad(page, overlay)
+      await page.setViewportSize({ width: 390, height: 700 })
+      await page.goto('/play/')
+      await screen(page, 'title')
+      await page.touchscreen.tap(194, 277)
+      await screen(page, 'new')
+      await page.touchscreen.tap(275, 503)
+      await screen(page, 'solo')
+      const touch = page.locator('#touch')
+      await update({ buttons: [5] })
+      if (overlay === 'Always') await expect(touch).toBeVisible()
+      else await expect(touch).toBeHidden()
+      // A nonstandard device cannot take over the phone.
+      await update({ mapping: '' })
+      await expect(touch).toBeVisible()
+      await update({ connected: false })
+      await expect(touch).toBeVisible()
+      await page.getByRole('button', { name: 'Pause' }).tap()
+      await screen(page, 'paused')
+    })
+  }
 
   async function controlPaint(page) {
     await page.addInitScript(() => {
@@ -1277,7 +1426,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
       // Let the 20 Hz host advance beyond tick 100 even on a slow renderer.
       await page.waitForTimeout(4100)
       await expectRenderedWorld(page)
-      await page.screenshot({ path: test.info().outputPath('tideglass.png') })
+      await page.screenshot({ path: test.info().outputPath('wire-output.png') })
       writeFileSync(join(workshop, 'frames.json'), JSON.stringify(packets), { flag: 'wx' })
     }
     host.stdin.write('list\n')

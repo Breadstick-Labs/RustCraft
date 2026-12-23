@@ -14,7 +14,7 @@ Start a **RustCraft 1.5** world with seed **0** and [visit a coral reef](docs/fa
 
 For a walk on land, [explore the Uplands](docs/uplands.md) in a world created in 1.4 with seed **64**. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
 
-Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain. Aim at Tideglass to see the exact signal strength in a circuit.
+Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain.
 
 Select food on the hotbar and **hold F** or the touch **Eat** button until the progress bar fills. Drinks show **Drink**. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. Holding right-click or touch **Use** also works when you're aiming away from stations, animals and vehicles. A custom movement or inventory binding on **F** takes priority. Ordinary food needs room in the food meter.
 
@@ -26,7 +26,7 @@ Try [a flood harvester](docs/farming.md#build-a-flood-harvester). Send a stream 
 
 When [fishing](docs/farming.md#fish-from-the-bank), switch directly to another rod to keep your line out. Selecting an empty slot or another kind of item ends the cast. A worn rod still gives a furnace 15 seconds of fuel.
 
-Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
+Start a new world with structures enabled and seed **3905553**. Follow the [sample routes](docs/structures.md) to explore a village, a stronghold and an ocean monument. Use [Studio](docs/item-studio.md#inspect-structures) for a cutaway view of each site.
 
 The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
 
@@ -100,6 +100,8 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 [Agent setup, controls and fairness](docs/agents.md) includes an MCP configuration and a [multi-agent example](examples/agent_party.py). The examples live in the repository.
 
 ## Play
+
+Use an [Xbox-style controller](docs/gamepad.md) on desktop or in a compatible browser. Press a button to navigate menus. On phones, the touch controls hide when you use the controller and return when you tap the screen. Change bindings and touch visibility under **Settings → Pad**.
 
 [Play in your browser](https://rustcraft.breadsticklabs.com/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
 
@@ -243,7 +245,7 @@ cargo --version
 
 ### Install Rust on Linux
 
-On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev`.
+On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev libudev-dev`.
 
 ### Build and test
 

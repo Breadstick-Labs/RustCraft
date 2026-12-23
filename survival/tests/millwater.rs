@@ -45,7 +45,7 @@ fn walk_to(
 #[test]
 fn dive_walk_mark_unload_reopen_and_return_without_flight() {
     for seed in [64, 9472, 0, u64::MAX] {
-        let mut world = World::new(seed);
+        let mut world = World::with_generator(seed, rustcraft_voxel::Generator::Landmarks);
         let h = millwater::deck(seed);
         let mut player = Player::in_world(&world);
         let mut actor = Explorer::default();
@@ -89,7 +89,7 @@ struct Visit {
 
 impl Visit {
     fn new() -> Self {
-        let w = World::new(64);
+        let w = World::with_generator(64, rustcraft_voxel::Generator::Landmarks);
         let player = Player::in_world(&w);
         let mut life = Life::default();
         life.rules.difficulty = Difficulty::Peaceful;
@@ -559,4 +559,39 @@ fn no_clue_or_skipping_the_dive_does_not_unlock_the_hall() {
         v.aim([72, v.y, -2], true);
     }
     assert_eq!(v.w.get(72, v.y, -2), Block::TideSeal);
+}
+
+#[test]
+fn fresh_worlds_offer_no_route_trade_or_reward() {
+    use rustcraft_voxel::Generator;
+    for seed in [64, 3905553] {
+        for g in [Generator::CURRENT, Generator::WILDERNESS] {
+            let mut world = World::with_generator(seed, g);
+            let mut actor = Explorer::default();
+            let mut life = Life::default();
+            for x in [0, 26, 42, 72, 74] {
+                let feet = [x as f32 + 0.5, (millwater::deck(seed) + 1) as f32, 0.5];
+                life.tick(&mut world, &[feet]);
+                life.tick_actor(&mut world, &mut actor, feet, false);
+                assert!(life.mill.is_none());
+                assert!(
+                    actor
+                        .millwater_hint(&world, feet, Block::MillCounter)
+                        .is_none()
+                );
+                assert!(actor.trail.notice.is_none());
+                assert_eq!(actor.trail.stage, Stage::Wharf);
+                assert!(
+                    !actor
+                        .pack
+                        .items
+                        .belt
+                        .iter()
+                        .flatten()
+                        .any(|s| Block::is_legacy_item(s.id))
+                );
+            }
+        }
+    }
+    assert!(rustcraft_survival::creative::search("").all(|(_, s, _)| !Block::is_legacy_item(s.id)));
 }

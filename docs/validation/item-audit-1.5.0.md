@@ -2,7 +2,7 @@
 
 The [review ledger](item-audit-1.5.0.csv) covers **699 unique keys** in 137 groups. Each of the 384 stacks and 315 serialized states has an observation and a follow-up. The verdict records the first inspection. Read the follow-up for the result of the art pass.
 
-Use `ID:meta` for a stack and `#N` for a state in [RustCraft Studio](../item-studio.md). The number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire. One stack key covers the day and night cards.
+Use `ID:meta` for a stack and `#N` for a state in [RustCraft Studio](../item-studio.md). The number spaces differ. For example, `#123` is live wire. The historical stacks 123–127 and states 243–265 are no longer listed in current builds. One stack key covers the day and night cards.
 
 ## Scope of the review
 

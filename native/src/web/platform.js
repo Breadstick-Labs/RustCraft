@@ -1,6 +1,6 @@
 // Browser APIs that need a user gesture or asynchronous database transaction.
 // Game state, rendering and the multiplayer protocol live in Rust.
-import { installTouch, showTouch, touch_mode } from './touch.js'
+import { installTouch, showTouch, mouseMode, mobileLayout, manualInput, setController } from './touch.js'
 
 const canvas = document.getElementById('world')
 const hint = document.getElementById('capture')
@@ -61,10 +61,41 @@ export function play_samples(samples, rate, music, pan) {
 }
 
 let requested = false, lost = false, clicked = false, fallback = false
+export function mobile_layout() { return mobileLayout() }
+export function manual_input() { return manualInput() }
+
+// Browsers may hide devices until the first button press or deny the
+// entire API (e.g. an embedded page without permission). Never guess a
+// vendor-specific layout or disable touch for an unusable device.
+const sample = new Float32Array(6)
+const empty = new Float32Array(0)
+export function gamepad_sample() {
+  let pads
+  try { pads = navigator.getGamepads?.() } catch { return empty }
+  if (!pads) return empty
+  for (const pad of pads) {
+    if (!pad?.connected || pad.mapping !== 'standard' || pad.buttons.length < 16 || pad.axes.length < 4) continue
+    let buttons = 0
+    for (let i = 0; i < 16; i++) {
+      if (pad.buttons[i].pressed || pad.buttons[i].value > 0.55) buttons |= 1 << i
+    }
+    sample[0] = pad.index
+    sample[1] = buttons
+    for (let i = 0; i < 4; i++) sample[i + 2] = pad.axes[i]
+    return sample
+  }
+  return empty
+}
+
+export function gamepad_mode(active, connected, overlay) {
+  // Never suppress the only available way to control a phone.
+  if (setController(active, connected ? overlay : overlay === 2 ? 0 : overlay)) capture(requested, false)
+}
+
 const captureHint = hint.textContent
 const delta = [0, 0]
 function unavailable() {
-  if (touch_mode() || !requested || document.pointerLockElement === canvas) return
+  if (!mouseMode() || !requested || document.pointerLockElement === canvas) return
   // Automatic capture can lose its gesture while terrain loads. Allow a real
   // canvas click before falling back on browsers that decline pointer lock.
   if (clicked || !canvas.requestPointerLock) {
@@ -74,7 +105,7 @@ function unavailable() {
   hint.hidden = false
 }
 function lock() {
-  if (touch_mode() || !requested || document.pointerLockElement) return
+  if (!mouseMode() || !requested || document.pointerLockElement) return
   if (!canvas.requestPointerLock) return unavailable()
   try {
     canvas.requestPointerLock()?.catch(unavailable)
@@ -88,8 +119,8 @@ export function capture(on, automatic = true) {
   delta.fill(0)
   showTouch(on)
   hint.textContent = captureHint
-  hint.hidden = !on || touch_mode() || document.pointerLockElement === canvas
-  if ((!on || touch_mode()) && document.pointerLockElement === canvas) document.exitPointerLock()
+  hint.hidden = !on || !mouseMode() || document.pointerLockElement === canvas
+  if ((!on || !mouseMode()) && document.pointerLockElement === canvas) document.exitPointerLock()
   if (automatic && on && (navigator.userActivation?.isActive || !canvas.requestPointerLock)) lock()
 }
 export function unlocked_look() { return fallback }
@@ -216,11 +247,11 @@ export async function prepare() {
   document.addEventListener('pointerlockerror', unavailable)
   document.addEventListener('pointerlockchange', () => {
     fallback = false
-    lost = requested && !touch_mode() && !document.pointerLockElement
+    lost = requested && mouseMode() && !document.pointerLockElement
     hint.hidden = !lost
   })
   document.addEventListener('mousemove', event => {
-    if (!touch_mode() && (document.pointerLockElement === canvas || (fallback && event.altKey))) {
+    if (mouseMode() && (document.pointerLockElement === canvas || (fallback && event.altKey))) {
       delta[0] += event.movementX
       delta[1] += event.movementY
     }
@@ -231,15 +262,16 @@ export async function prepare() {
     if (event.pointerType !== 'mouse') unlock()
   }, true)
   installTouch(canvas, delta, (event, changed) => {
-    if (!touch_mode()) unlock()
+    if (mouseMode()) unlock()
     if (changed) capture(requested, false)
-    if (!touch_mode() && requested && !fallback && !document.pointerLockElement) {
+    if (mouseMode() && requested && !fallback && !document.pointerLockElement) {
       clicked = true
       // A primary click grabs the mouse without digging. Preserve the first
       // Use press even when capture is delayed or the browser declines it.
       if (event.button !== 2) event.stopImmediatePropagation()
       lock()
     }
+    return requested
   })
   window.addEventListener('keydown', event => {
     unlock()

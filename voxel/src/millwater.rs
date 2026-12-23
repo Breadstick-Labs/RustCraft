@@ -1,4 +1,4 @@
-//! Millwater Reach. The trail, braided inlet and sea cave share one water
+//! Legacy save terrain only. Millwater Reach. The trail, braided inlet and sea cave share one water
 //! level. Everything is sampled in world coordinates, without neighbor reads.
 use crate::{
     Block::{self, *},

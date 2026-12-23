@@ -3,11 +3,10 @@
 use super::{Biome, Block, Column, HEIGHT, SEA_LEVEL, WIDTH, field, hash};
 use crate::{climate::Surface, trees::Tree};
 
-pub(crate) fn surface(seed: u64, x: i64, z: i64) -> Surface {
+pub(crate) fn surface(generator: super::Generator, seed: u64, x: i64, z: i64) -> Surface {
     use Biome::*;
     let mut s = crate::uplands::surface(seed, x, z);
-    // Preserve the entire introductory area and the approach to the wharf.
-    if x.abs().max(z.abs()) < 104 {
+    if x.abs().max(z.abs()) < generator.spawn_reserve() {
         return s;
     }
     let belt = || field(seed ^ 0xb13c, x, z, 77);

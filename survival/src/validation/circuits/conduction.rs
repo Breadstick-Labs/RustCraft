@@ -13,7 +13,7 @@ fn only_the_end_of_a_line_powers_a_load_through_a_passive_cube() {
         let [wire, relay, load] = [0, 1, 2].map(|i| seam(d, i));
         for (name, block, receiver, powered) in [
             ("through", Stone, Repeater, true),
-            ("last_unit", Stone, Tideglass, true),
+            ("last_unit", Stone, NoteBlock, true),
             ("weak", Stone, RedstoneWire, false),
             ("glass", Glass, Repeater, false),
             ("reverse", Stone, Repeater, false),
@@ -103,16 +103,20 @@ fn only_the_end_of_a_line_powers_a_load_through_a_passive_cube() {
                 } else {
                     0
                 };
-                assert_eq!(
-                    i32::from(m.signal(target)),
-                    expected,
-                    "{side} {name} at {t}"
-                );
+                let level = if receiver == NoteBlock {
+                    // The last unit of dust power must reach the note block
+                    // through the cube, even though its response is binary.
+                    assert_eq!(m.signal(target), if expected > 0 { 15 } else { 0 });
+                    m.adjacent(&mut w, target)
+                } else {
+                    m.signal(target)
+                };
+                assert_eq!(i32::from(level), expected, "{side} {name} at {t}");
                 assert_eq!(
                     i32::from(m.signal(wire)),
                     if (1..9).contains(&t) { 16 - length } else { 0 }
                 );
-                levels.push(m.signal(target));
+                levels.push(level);
             }
             record(
                 "wire_end",

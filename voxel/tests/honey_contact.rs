@@ -145,7 +145,7 @@ fn repeater_through_passive_block() {
             (13, Block::Lever),
             (14, Block::Repeater),
             (15, bridge),
-            (16, Block::Tideglass),
+            (16, Block::RedstoneWire),
         ] {
             w.set(x, 115, 8, Stone);
             w.set(x, 116, 8, b);
@@ -162,7 +162,12 @@ fn repeater_through_passive_block() {
             assert_eq!(m.signal([14, 116, 8]), driver, "{bridge:?}");
             assert_eq!(m.adjacent(&mut w, receiver), output, "{bridge:?}");
             assert_eq!(m.signal(receiver), output, "{bridge:?}");
-            assert_eq!(w.get(16, 116, 8), Block::tideglass(output), "{bridge:?}");
+            let wire = if output > 0 {
+                Block::LitWire
+            } else {
+                Block::RedstoneWire
+            };
+            assert_eq!(w.get(16, 116, 8), wire, "{bridge:?}");
         }
     }
 }

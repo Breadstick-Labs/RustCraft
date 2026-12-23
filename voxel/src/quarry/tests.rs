@@ -65,8 +65,8 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Apiaries);
-    assert_eq!(Generator::WILDERNESS, Generator::ApiariesWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Natural);
+    assert_eq!(Generator::WILDERNESS, Generator::NaturalWilderness);
     for home in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -76,7 +76,7 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         Generator::LushCavesWilderness,
         Generator::Reefs,
         Generator::ReefsWilderness,
-        Generator::CURRENT,
+        Generator::Apiaries,
         Generator::WILDERNESS,
     ] {
         assert!(home.is_overworld() && home.has_quarry() && home.has_woodlands());

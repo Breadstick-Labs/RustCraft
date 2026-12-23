@@ -14,6 +14,10 @@ extern "C" {
     #[wasm_bindgen(catch)]
     async fn prepare() -> Result<(), JsValue>;
     pub fn capture(on: bool);
+    pub fn gamepad_sample() -> Vec<f32>;
+    pub fn gamepad_mode(active: bool, connected: bool, overlay: u8);
+    pub fn manual_input() -> bool;
+    pub fn mobile_layout() -> bool;
     pub fn escaped() -> bool;
     pub fn take_suspension() -> bool;
     pub fn screen(name: &str, activity: &str, protect_tab: bool, resting: bool);

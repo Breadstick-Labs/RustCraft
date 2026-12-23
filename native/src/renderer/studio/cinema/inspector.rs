@@ -18,6 +18,9 @@ impl Catalog {
     }
 
     pub fn search(&self, filter: &str, query: &str) -> Result<String> {
+        if filter == "Structures" {
+            return Ok(structures::listing(query == "pieces").to_string());
+        }
         if filter == "Actors" {
             return Ok(actors::listing().to_string());
         }
@@ -43,7 +46,11 @@ impl Catalog {
 
     fn resolve(&self, states: bool, index: usize) -> Result<(Option<&Entry>, Option<Block>)> {
         if states {
-            let s = self.states.get(index).context("Unknown block state")?;
+            let s = self
+                .states
+                .get(index)
+                .filter(|s| !s.block.is_legacy_millwater())
+                .context("Unknown block state")?;
             Ok((s.item.map(|i| &self.items[i]), Some(s.block)))
         } else {
             Ok((Some(self.items.get(index).context("Unknown item")?), None))
@@ -95,6 +102,8 @@ pub(super) struct Options {
     zoom: f32,
     frame: u32,
     actor: Option<String>,
+    structure: Option<usize>,
+    layer: i32,
     args: Vec<String>,
     index: usize,
     states: bool,
@@ -117,6 +126,7 @@ pub(super) struct Bench {
     size: [u32; 2],
     surface: Readback,
     ctx: egui::Context,
+    site: Option<structures::Site>,
 }
 
 impl Bench {
@@ -133,6 +143,7 @@ impl Bench {
                 size,
                 surface,
                 ctx,
+                site: None,
             });
         }
         slot.as_mut().unwrap()
@@ -173,10 +184,14 @@ impl Bench {
         Ok(image.into_raw())
     }
 
+    pub fn location(&self) -> Option<String> {
+        self.site.as_ref().map(structures::Site::description)
+    }
+
     pub async fn render(&mut self, catalog: &Catalog, o: Options) -> Result<Vec<u8>> {
         ensure!(o.frame < 80, "Choose a frame from 0 to 79");
         let view = *VIEWS.get(o.view).context("Unknown view")?;
-        let size = if o.actor.is_none() && view == View::Hand {
+        let size = if o.actor.is_none() && o.structure.is_none() && view == View::Hand {
             HAND_FRAMES.get(o.ratio).context("Unknown aspect ratio")?.1
         } else {
             [640, 480]
@@ -188,7 +203,18 @@ impl Bench {
         }
         let gpu = stage.state.clone();
         let zoom = o.zoom.clamp(-0.65, 0.85);
-        let image = if let Some(key) = o.actor {
+        let image = if let Some(index) = o.structure {
+            let mut camera = structures::Camera::from_index(o.view)?;
+            camera.yaw = o.yaw + o.frame as f32 * std::f32::consts::TAU / 80.;
+            camera.pitch = o.pitch;
+            camera.zoom = zoom;
+            camera.night = o.night;
+            camera.layer = o.layer;
+            let site = structures::Site::select(&mut self.site, index)?;
+            self.surface
+                .scene_async(&gpu, |target| site.draw(stage, target, camera))
+                .await?
+        } else if let Some(key) = o.actor {
             let mut args: Vec<OsString> = o.args.into_iter().map(Into::into).collect();
             args.push("frame".into());
             args.push(o.frame.to_string().into());

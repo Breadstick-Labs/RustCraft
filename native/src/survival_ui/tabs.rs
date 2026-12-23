@@ -130,6 +130,12 @@ impl Tab {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, compact: bool) -> bool {
         let previous = *self;
+        let page = super::pad_ui::navigation(ui.ctx()).page;
+        if page != 0
+            && let Some(i) = TABS.iter().position(|t| t.0 == previous)
+        {
+            *self = TABS[(i as i8 + page).rem_euclid(TABS.len() as i8) as usize].0;
+        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.;
             let width = (ui.available_width() - 16.) / 9.;

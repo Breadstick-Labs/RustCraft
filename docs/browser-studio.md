@@ -8,7 +8,7 @@
 | Editing | Needs browser-specific work | Use a text editor with Apply and diagnostics. Native window controls and dialogs require a replacement. |
 | Example scenes | Reusable | Embed the same starter and example scripts with the built-in looks. No file discovery is necessary. |
 | Preview, playback and scrubbing | Needs browser-specific work | Share scene stepping and drawing. WebGPU readback must be asynchronous, playback must yield to the browser and prepared frames need a bounded cache. |
-| Item and actor catalogs | Reusable | Share desktop item, placed-state, mob and projectile registries, filters, poses and rendering. |
+| Item, actor and structure catalogs | Reusable | Share desktop item, placed-state, mob, projectile and structure registries, filters, poses and rendering. |
 | Inspector controls | Needs browser-specific work | Use responsive lists, form controls, pointer orbit and PNG downloads. Desktop review sheets and the inventory player panel remain in the app. |
 | Script imports and saves | Needs browser-specific work | Open a chosen UTF-8 .shot file and download editor text, including unfinished edits. No automatic overwrite. |
 | World imports, local texture packs and directory access | Desktop-only | The browser has no access to desktop asset paths. Use bundled assets and report unsupported bindings. |
@@ -21,10 +21,11 @@ The browser workspace is a separate entry point at `/studio/`. It should never b
 
 ## Browse the catalogs
 
-Switch between **Items**, **Actors** and **Scripts** at the top of the page. Switching pauses playback and keeps your script, including unapplied edits. Browsing does not insert anything into the script.
+Switch between **Items**, **Actors**, **Structures** and **Scripts** at the top of the page. Switching pauses playback and keeps your script, including unapplied edits. Browsing does not insert anything into the script.
 
 - **Items** includes stacks outside Creative. Search by name, ID, exact stack (`35:9`), source tile (`sprite:151`) or placed state (`#301`). Use **Placed states** for directions, growth stages and fill levels. Choose a stack to inspect its model, a ground pickup, the first-person view or the explorer. Use the controls below the frame to inspect connections, underside, grips, meals and matching armor where available. Pin a block to keep it in the background while changing hand items.
 - **Actors** includes **Mobs** and **Projectiles**. Search for `mob:Sheep`, choose wool and age, then play a walk from the side. Try a bee’s hover, a tropical fish pattern or a villager’s region and job. Use **Field** to see terrain or **Isolated** for a plain stage.
+- **Structures** shows generated samples with their seed, origin and block count. Search by name or filter by realm. Choose **Pieces** to inspect a template or palette by path, such as `end_city/ship`. Choose **All realms** to return to the assembled samples. Use **Global** to compare the full layout and **Outside** to see the facade. Try **Inside** for a room cutaway or **Special** to focus on the named landmark. Set **Layers above** to reveal or hide the roof. See the [desktop guide](item-studio.md#inspect-structures) for batch captures.
 - Drag to orbit and use **Zoom** to change the distance. Choose **Classic** or **Storybook**, toggle **Night**, scrub frames 0–79 and use **Save PNG** to capture the selected view. Controls and the item list are excluded from the image.
 
 ## Try a camera move

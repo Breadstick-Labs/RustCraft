@@ -41,7 +41,7 @@ at 168 expect -25 0 0 PoweredRepeater
 at 171 expect -21 1 1 PistonHeadUp
 at 260 expect 24 1 9 GoldBlock
 at 261 expect 24 1 9 PistonHeadUp
-at 261 expect 22 0 9 Tideglass6
+at 261 expect 23 0 9 LitWire
 at 285 use -26 0 0
 at 381 expect 24 1 -9 GoldBlock
-at 381 expect 22 0 -9 Tideglass
+at 381 expect 23 0 -9 RedstoneWire

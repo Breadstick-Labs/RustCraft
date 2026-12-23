@@ -52,11 +52,9 @@ Parents need five minutes before their next family. A child plays with other chi
 
 Travel keeps a villager’s original clothing. Desert and sandstone bluffs have sand-colored wraps. Forests use green and gold jungle colors. Grassland along desert edges uses red savanna stripes. Cold plains, frozen rivers and high peaks have white collars. Swamps have violet coats, and taiga residents wear red scarves. Other regions use the brown and ochre plains outfit.
 
-The [Millwater miller](millwater.md#find-the-mill) keeps the Sunreed counter and its separate deliveries.
-
 ## Rescue a zombie villager
 
-A zombie that kills a villager can infect them. On Hard this always happens, on Normal the chance is one in two, and on Easy the villager dies. The Millwater miller follows the delivery story separately. You can also meet infected villagers in dark caves. Look for green skin, amber eyes, torn sleeves and both arms reaching forward.
+A zombie that kills a villager can infect them. On Hard this always happens, on Normal the chance is one in two, and on Easy the villager dies. You can also meet infected villagers in dark caves. Look for green skin, amber eyes, torn sleeves and both arms reaching forward.
 
 1. Bring a golden apple. Craft one by surrounding an apple with eight gold blocks.
 2. Brew a water bottle with a fermented spider eye, then add gunpowder to turn the potion of Weakness into a splash potion.

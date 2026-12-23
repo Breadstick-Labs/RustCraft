@@ -10,6 +10,7 @@ pub enum ChestSource {
     Dungeon,
     Mine,
     Stronghold,
+    Landmark(crate::structures::Kind),
 }
 
 pub fn strongholds(seed: u64) -> [[i32; 2]; 3] {
@@ -218,5 +219,29 @@ pub(crate) fn place(seed: u64, pos: ChunkPos, column: &mut Column, generator: Ge
         if (sx - x).abs() < 42 && (sz - z).abs() < 48 {
             w.stronghold(sx, sz);
         }
+    }
+}
+
+/// Reuse the established chamber geometry after the newer planner has
+/// resolved competing footprints. The old placement pass stays frozen.
+pub(crate) fn draw_room(
+    pos: ChunkPos,
+    column: &mut Column,
+    [x, y, z]: [i32; 3],
+    kind: crate::structures::Kind,
+) {
+    use crate::structures::Kind;
+    let mut w = Brush {
+        column,
+        generator: Generator::Landmarks,
+        x: i64::from(pos.x) * 16,
+        z: i64::from(pos.z) * 16,
+    };
+    let (x, y, z) = (i64::from(x), i64::from(y), i64::from(z));
+    match kind {
+        Kind::MonsterRoom => w.dungeon(x, y, z),
+        Kind::Mineshaft => w.mine(x, y, z),
+        Kind::Stronghold => w.stronghold(x, z),
+        _ => unreachable!(),
     }
 }

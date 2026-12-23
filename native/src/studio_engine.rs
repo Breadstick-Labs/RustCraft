@@ -21,6 +21,7 @@ mod windows_gpu;
 
 // The character preview also shares the menu's visual styling.
 mod game_app {
+    pub(crate) mod pad_ui;
     mod theme;
     pub(crate) use theme::{dialog, heading, menu_frame, menu_style, primary};
 }

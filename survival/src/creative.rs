@@ -1,6 +1,11 @@
 //! Selectable stacks in the Creative inventory, in display order.
 pub fn stack(index: usize) -> Option<crate::Stack> {
     let &(id, meta) = PALETTE.get(index)?;
+    // Reserve old wire indices. Removing rows would turn earlier clients'
+    // subsequent selections into different items.
+    if rustcraft_voxel::Block::is_legacy_item(id) {
+        return None;
+    }
     Some(crate::Stack {
         id,
         meta: u64::from(meta),
@@ -21,6 +26,7 @@ pub fn search(query: &str) -> impl Iterator<Item = (u16, crate::Stack, String)> 
 
 /// The stable key of a selectable stack, independent of its displayed name.
 pub fn key(index: usize) -> Option<&'static str> {
+    stack(index)?;
     KEYS.get(index).copied()
 }
 
@@ -48,6 +54,13 @@ mod tests {
             if slot.is_empty() {
                 assert!(!PALETTE.contains(&(one.id, one.meta as u16)));
             } else {
+                if rustcraft_voxel::Block::is_legacy_item(one.id) {
+                    assert_eq!(slot.parse::<usize>().unwrap(), index);
+                    assert!(stack(index).is_none() && key(index).is_none());
+                    assert!(crate::ItemSet::Current.palette(index).is_none());
+                    index += 1;
+                    continue;
+                }
                 let value = stack(index).unwrap();
                 assert!(value.valid(), "{symbol}");
                 assert_eq!(slot.parse::<usize>().unwrap(), index);

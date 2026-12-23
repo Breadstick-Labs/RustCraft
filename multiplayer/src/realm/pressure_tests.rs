@@ -39,8 +39,12 @@ impl Client {
     fn check(&mut self, block: Block, high: bool) {
         assert_eq!(self.world.get(15, 116, 0), block);
         assert_eq!(
-            self.world.get(16, 116, 0).emission(),
-            if high { 15 } else { 0 }
+            self.world.get(15, 116, 1),
+            if high {
+                Block::LitWire
+            } else {
+                Block::RedstoneWire
+            }
         );
     }
 }
@@ -60,7 +64,8 @@ fn arena(game: &mut Realm, sensor: Block) -> Result<[Client; 2]> {
     }
     for (at, b) in [
         (PAD, sensor),
-        ([16, 116, 0], Block::Tideglass),
+        ([16, 116, 0], Block::Stone),
+        ([15, 116, 1], Block::RedstoneWire),
         ([15, 116, -1], Block::NoteBlock),
     ] {
         layer.life.change(&mut layer.world, at, b);
@@ -90,7 +95,7 @@ fn walking_against_a_wall_then_jumping_on_the_deadline_allows_a_partner_to_take_
             .player
             .relocate([14.89, 116., 1.5]);
         for t in 1..=43 {
-            // A clips against the gauge. At the deadline A jumps away
+            // A clips against the wall. At the deadline A jumps away
             // and B can just reach the opposite corner of the same plate.
             let dx = match t {
                 1..=21 => 1,

@@ -8,6 +8,8 @@ mod quarry;
 pub mod realms;
 mod sites;
 mod spawners;
+pub mod structures;
+pub mod templates;
 mod uplands;
 pub use launch_terrain::launch_column;
 pub use sites::{ChestSource, strongholds};

@@ -14,7 +14,14 @@ fn spawned_neighbors_choose_independent_routes_and_replay_exactly_after_reload()
     assert!(dist(second, point(3, 2)) > 1.);
     assert!((first[0] - second[0] + 3.).abs() > 0.1);
     let mut restored: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
-    let (_, mut other_world) = arena();
+    // Nearby plants tick only in loaded columns. Resume the same terrain
+    // and active area so the comparison also checks growth under the arena.
+    let mut snapshot = Vec::new();
+    w.snapshot().write_to(&mut snapshot).unwrap();
+    let mut other_world = World::from_bytes(&snapshot).unwrap();
+    for pos in w.loaded_positions() {
+        other_world.column(pos);
+    }
     ticks(&mut life, &mut w, actor, 300);
     ticks(&mut restored, &mut other_world, actor, 300);
     assert_eq!(

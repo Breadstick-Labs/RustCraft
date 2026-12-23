@@ -6,8 +6,6 @@ Start with a first shelter on a phone, then bring a second player into the same 
 
 ## Delivery path
 
-**RustCraft 1.2** brings the six stages together in [Millwater Reach](../millwater.md). See the [release checks and timings](millwater-checks.md) for what changed, how to replay each scenario and which device checks still need a physical run.
-
 These are proposed player outcomes. The [launch study](../v1/README.md) remains the reference for existing 1.0 worlds. Historical changes supply regression cases and design questions. Keep new world rules explicit, preserve earlier saves and develop original RustCraft content. The release numbers below belong to the sources. They do not reserve future RustCraft version numbers.
 
 | Stage | Depends on | Acceptance evidence | Release rows |

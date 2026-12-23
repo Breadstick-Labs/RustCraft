@@ -162,6 +162,15 @@ $catalog = Invoke-StudioCheck @('actors', 'list') | ConvertFrom-Json
 if ($catalog.mobs.name -cnotcontains 'Chicken' -or $catalog.projectiles.name -cnotcontains 'Egg') {
     throw 'Missing First Flight actors in the packaged catalog.'
 }
+$structures = Invoke-StudioCheck @('structures', 'list') | ConvertFrom-Json
+if ($structures.Count -ne 38 -or $structures.name -cnotcontains 'Stronghold' -or
+    $structures.name -cnotcontains 'End City' -or $structures.name -match 'Millwater') {
+    throw 'Unexpected structure catalog in packaged Studio.'
+}
+$pieces = Invoke-StudioCheck @('structures', 'pieces') | ConvertFrom-Json
+if ($pieces.name -cnotcontains 'end_city/ship' -or $pieces.name -cnotcontains 'igloo/bottom') {
+    throw 'Missing structure templates in packaged Studio.'
+}
 $embedded = Invoke-StudioCheck @('--smoke-test')
 foreach ($example in $Examples) {
     $report = Invoke-StudioCheck @('check', $example)

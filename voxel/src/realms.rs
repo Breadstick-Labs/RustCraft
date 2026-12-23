@@ -7,6 +7,39 @@ pub use groves::{HugeFungus, groves};
 pub const END_ARRIVAL: [i32; 3] = [100, 50, 0];
 pub const EXIT: [i32; 3] = [0, 65, 0];
 
+/// The same footprint is used to check for obstructions and to draw the
+/// reward after the dragon fight. No exit field exists on a fresh island.
+pub fn fountain_disk([x, _, z]: [i32; 3]) -> impl Iterator<Item = (i32, i32, i32)> {
+    (-3..=3).flat_map(move |i| {
+        (-3..=3).filter_map(move |j| {
+            let d = i * i + j * j;
+            (d <= 12).then_some((x + i, z + j, d))
+        })
+    })
+}
+
+pub fn fountain(center: [i32; 3], mut set: impl FnMut(i32, i32, i32, Block)) {
+    let [x, y, z] = center;
+    for (i, j, d) in fountain_disk(center) {
+        set(i, y - 1, j, Block::Bedrock);
+        let field = (1..7).contains(&d);
+        set(
+            i,
+            y,
+            j,
+            if field {
+                Block::EndPortal
+            } else {
+                Block::Bedrock
+            },
+        );
+    }
+    for h in 1..4 {
+        set(x, y + h, z, Block::Bedrock);
+    }
+    set(x, y + 4, z, Block::DragonEgg);
+}
+
 pub fn pillars(seed: u64) -> [[i32; 4]; 10] {
     const CENTERS: [(i32, i32); 10] = [
         (40, 0),
@@ -90,7 +123,7 @@ pub(crate) fn protected(seed: u64, x: i64, z: i64) -> bool {
     let (dx, dz) = fortress_offset(seed, x, z);
     (dx.abs() <= 9 && dz.abs() <= 44) || (dz.abs() <= 9 && dx.abs() <= 44)
 }
-fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
+pub(crate) fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
     let (dx, dz) = fortress_offset(seed, wx, wz);
     let bridge = (dx.abs() < 4 && dz.abs() <= 43) || (dz.abs() < 4 && dx.abs() <= 43);
     let room = dx.abs() <= 8 && dz.abs() <= 8;
@@ -126,7 +159,7 @@ fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
     }
 }
 
-fn nether_floor(seed: u64, wx: i64, wz: i64) -> i32 {
+pub(crate) fn nether_floor(seed: u64, wx: i64, wz: i64) -> i32 {
     37 + field(seed ^ 162, wx, wz, 57) / 38 + field(seed ^ 165, wx, wz, 14) / 200
 }
 

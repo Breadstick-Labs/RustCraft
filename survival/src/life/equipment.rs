@@ -4,7 +4,7 @@ use crate::{
     alchemy::{BrewingStand, Dose, Effect, Formula, active_effects, add_effect, age_effects},
     enchant,
 };
-use rustcraft_voxel::{Generator, portals};
+use rustcraft_voxel::portals;
 
 pub(super) fn can_turn_to_mud(block: Block) -> bool {
     matches!(block, Block::Dirt | Block::CoarseDirt | Block::RootedDirt)
@@ -555,7 +555,7 @@ impl Life {
                 }
                 (Some(259), _) => {
                     if block == Block::Obsidian
-                        && w.generator() != Generator::End
+                        && !w.generator().is_end()
                         && let Some(origin) = portals::ignite(w, p)
                     {
                         if !self.gates.contains(&origin) {

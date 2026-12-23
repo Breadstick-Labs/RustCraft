@@ -242,17 +242,18 @@ fn saddle_equips_a_pig_and_its_rider_follows_the_animals_own_route() {
 }
 
 #[test]
-fn tideglass_crafts_places_tracks_each_level_and_breaks_into_one_unpowered_lamp() {
+fn legacy_gauge_is_no_longer_craftable_but_placed_copies_still_work() {
     use rustcraft_survival::{CraftGrid, life::Body, placement};
     let mut grid = CraftGrid::default();
     for (i, id) in [(0, 20), (1, 20), (3, 331), (4, 5)] {
         grid.slots[i] = Some(Stack::one(id));
     }
-    let mut w = World::new(64);
+    let mut w = World::with_generator(64, rustcraft_voxel::Generator::Landmarks);
     let mut life = Life::default();
     let mut player = Explorer::default();
     let lamp = Stack::one(123);
-    assert_eq!(grid.collect(false, &mut player.pack.items), Some(lamp));
+    assert_eq!(grid.collect(false, &mut player.pack.items), None);
+    player.pack.items.belt[0] = Some(lamp);
     w.set(16, Y - 1, 0, Block::Stone);
     let pos = [16, Y, 0];
     let target = aim([16, Y - 1, 0], pos);

@@ -80,6 +80,12 @@ impl SentColumn {
             return current.to_vec();
         }
         *remaining -= current.len();
+        // First sight of a column (or a previously uncached overlay) always
+        // sends every cell. Copy the contiguous slice in one allocation.
+        if self.cells.is_empty() {
+            self.cells = current;
+            return self.cells.to_vec();
+        }
         // Column edits are in index order. Changed blocks remain present
         // even when set back to air, so the old indices are a subsequence.
         let mut old = self.cells.iter().copied().peekable();

@@ -1,3 +1,4 @@
+use crate::game_app::pad_ui;
 use crate::{game_app::tooltip, item_art::paint_slot};
 mod belt;
 mod catalog;
@@ -91,6 +92,9 @@ fn grid_button(
     paint_slot(painter, rect, index, value);
     grid.slots
         .push((index, rect.intersect(ui.clip_rect()), value));
+    if pad_ui::navigation(ui.ctx()).active {
+        grid.focus_cell(&button, index);
+    }
     interact(button, value, index, &mut grid.cmd);
 }
 
@@ -155,7 +159,16 @@ fn interact(
     } else if matches!(index, Slot::Brew(_)) {
         tooltip::show(&response, || label);
     }
-    if let Some(payload) = response.dnd_release_payload::<DragStack>() {
+    let nav = pad_ui::navigation(&response.ctx);
+    if response.has_focus() && (nav.split || nav.quick) {
+        *cmd = Some(if nav.quick {
+            Command::QuickMove(index)
+        } else if matches!(index, Slot::CraftResult | Slot::SmeltResult) {
+            Command::TakeOutput(index)
+        } else {
+            Command::Click(index, true)
+        });
+    } else if let Some(payload) = response.dnd_release_payload::<DragStack>() {
         *cmd = match (payload.source, index) {
             (DragSource::Slot(from), _) => Some(Command::MoveStack(from, index)),
             (DragSource::Catalog(i), Slot::Belt(slot)) => Some(Command::CreativeAssign(i, slot)),
@@ -186,6 +199,7 @@ struct PalettePress {
 
 #[derive(Default)]
 pub struct Palette {
+    pub crafting_requested: bool,
     press: Option<PalettePress>,
     query: String,
     tab: tabs::Tab,
@@ -295,6 +309,18 @@ impl Palette {
         self.panel.press = None;
     }
 
+    pub fn guide_depth(&self) -> Option<usize> {
+        self.panel.guide.as_ref().map(guide::Guide::depth)
+    }
+
+    pub fn back(&mut self, ctx: &egui::Context) -> bool {
+        // Escape has always closed the entire guide. Controller B follows
+        // the same route as the on-screen Back button while browsing.
+        (pad_ui::navigation(ctx).active
+            && self.panel.guide.as_mut().is_some_and(guide::Guide::back))
+            || self.close_guide()
+    }
+
     pub fn close_guide(&mut self) -> bool {
         if self.panel.guide.take().is_some() {
             self.typing = false;
@@ -380,7 +406,13 @@ impl Palette {
                     let cols = 9usize;
                     let side = ((width - 28.) / cols as f32).floor();
                     // End the viewport on a whole row. Reserve separate space for the belt.
-                    let available = height - if compact { 206. } else { 282. + bias * 2. };
+                    let help_height = if pad_ui::navigation(ctx).active {
+                        24.
+                    } else {
+                        0.
+                    };
+                    let available =
+                        height - help_height - if compact { 206. } else { 282. + bias * 2. };
                     let rows = (available / (side + 2.)).floor().clamp(1., 5.);
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     let mut scroll = egui::ScrollArea::vertical()
@@ -436,6 +468,12 @@ impl Palette {
                                         cmd = Some(Command::QuickMove(slot));
                                     } else if let Some(key) = number(&response) {
                                         cmd = Some(Command::CreativeAssign(*index, key));
+                                    } else if response.has_focus() && pad_ui::navigation(ctx).quick
+                                    {
+                                        cmd = Some(Command::CreativeAssign(*index, active as u8));
+                                    } else if response.has_focus() && pad_ui::navigation(ctx).split
+                                    {
+                                        cmd = Some(Command::CreativePick(*index, true));
                                     } else if response.clicked() || response.secondary_clicked() {
                                         cmd = Some(
                                             if touch() || response.ctx.input(|i| i.modifiers.shift)
@@ -452,9 +490,13 @@ impl Palette {
                                 }
                             });
                         }
+                        pad_ui::scroll(ui);
                     });
                     ui.add_space(8.);
-                    if touch() {
+                    if pad_ui::navigation(ctx).active {
+                        ui.label("A  Pick    X  Split    Y  Assign    B  Back");
+                        ui.label("LB / RB  Slot    LT / RT  Category");
+                    } else if touch() {
                         ui.label(format!("Tap a stack for slot {}", active + 1));
                     } else if carrying {
                         ui.label("Drag • Left shares • Right adds 1 • Middle fills");
@@ -532,6 +574,9 @@ pub fn hud(
     } else {
         palette.panel.guide = None;
     }
+    if matches!(actor.station, Station::Pack) && std::mem::take(&mut palette.crafting_requested) {
+        palette.panel.guide = Some(guide::Guide::new(actor.item_set));
+    }
     if let Some(guide) = &mut palette.panel.guide {
         if guide.show(ctx, actor) {
             palette.close_guide();
@@ -558,6 +603,8 @@ pub fn hud(
         return None;
     }
     if catalog_open {
+        let section = pad_ui::navigation(ctx).section;
+        *active = (*active as i8 + section).rem_euclid(9) as usize;
         let preview = belt.update(ctx, actor, &mut palette.panel.drag);
         let mut action = palette
             .show(ctx, *active, actor.pack.cursor.is_some())

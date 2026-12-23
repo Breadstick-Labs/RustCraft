@@ -84,7 +84,10 @@ impl Wardrobe {
                             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                             egui::ScrollArea::vertical()
                                 .max_height(height)
-                                .show(ui, |ui| changed = self.choose(ui, root, name));
+                                .show(ui, |ui| {
+                                    changed = self.choose(ui, root, name);
+                                    crate::game_app::pad_ui::scroll(ui);
+                                });
                         });
                     });
                     ui.separator();

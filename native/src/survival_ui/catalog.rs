@@ -113,7 +113,7 @@ impl Catalog {
         let mut items = Vec::with_capacity(stacks.len());
         for (id, meta) in stacks {
             let stack = Stack { id, meta, count: 1 };
-            if !supported.allows(stack) {
+            if rustcraft_voxel::Block::is_legacy_item(id) || !supported.allows(stack) {
                 continue;
             }
             let mut entry = Entry {

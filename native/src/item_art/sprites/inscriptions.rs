@@ -214,7 +214,9 @@ fn every_board_iron_part_and_ink_sac_has_a_unique_tile_and_drawing() {
     assert!(!seen.contains(&black));
     assert_eq!(origin(Stack::one(323)), [48, 64]);
     for index in 0..rustcraft_survival::creative::PALETTE.len() {
-        let s = rustcraft_survival::creative::stack(index).unwrap();
+        let Some(s) = rustcraft_survival::creative::stack(index) else {
+            continue;
+        };
         if !sprite_item(s.id) || matches!(s.id, 323 | 600 | 214 | 452 | 601) {
             continue;
         }

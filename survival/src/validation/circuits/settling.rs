@@ -26,7 +26,7 @@ fn switching_live_wire_feeds_preserves_light_and_actions() {
                     place(&mut w, &mut m, p, Lever, d);
                 }
                 place(&mut w, &mut m, note, NoteBlock, d);
-                place(&mut w, &mut m, gauge, Tideglass, d);
+                place(&mut w, &mut m, gauge, Trapdoor, d);
                 place(&mut w, &mut m, load, Dispenser, side);
                 for meta in [1, 2, 3] {
                     assert!(m.load_dispenser(&mut w, load, 35, meta, 64));
@@ -52,7 +52,8 @@ fn switching_live_wire_feeds_preserves_light_and_actions() {
                         _ => 16 - second,
                     } as u8;
                     assert_eq!(m.signal(center), expected);
-                    assert_eq!(read(&mut w, gauge), Block::tideglass(expected));
+                    assert_eq!(m.adjacent(&mut w, gauge), expected);
+                    assert_eq!(read(&mut w, gauge).is_open_trapdoor(), expected > 0);
                     assert_eq!(read(&mut w, center) == LitWire, expected > 0);
                     for changed in m.take_changes() {
                         if t == 8 {

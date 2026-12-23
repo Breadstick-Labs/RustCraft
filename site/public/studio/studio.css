@@ -67,6 +67,14 @@ input, progress { accent-color: var(--color-copper) }
 .workspaces button[aria-pressed=true]:not(.button) {
   background: var(--color-ridge); color: var(--color-parchment); border-bottom-color: var(--color-copper)
 }
+.site-angles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--color-line) }
+.site-angles button:not(.button) { font-size: .92rem; border: none; padding: .45rem .2rem }
+.site-angles button[aria-pressed=true]:not(.button) {
+  background: #28394b; box-shadow: inset 0 -3px var(--color-copper); color: var(--color-parchment)
+}
+/* Match the renderer's unorm clear color across the full orbit surface. */
+#structures .screen { background: #1f262e }
+#structures .details { font: .85rem/1.7 var(--font-mono); overflow-wrap: anywhere; user-select: all }
 .catalog-grid { display: grid; grid-template-columns: minmax(17rem, 1fr) minmax(0, 2.3fr); gap: 1rem; margin-top: 1rem }
 .library { display: flex; flex-direction: column; align-self: start }
 .filters { padding: .8rem; display: grid; gap: .65rem; grid-template-columns: minmax(0,1fr) }
@@ -109,7 +117,7 @@ input, progress { accent-color: var(--color-copper) }
   .filters { grid-template-columns: 40% minmax(0,1fr); padding: .55rem }
   .pages { padding: .4rem .6rem }
   .viewer .screen { height: clamp(13rem, 64vw, 24rem) }
-  .workspaces button:not(.button) { flex: 1; padding: .55rem .35rem }
+  .workspaces button:not(.button) { flex: 1; padding: .55rem .2rem; font-size: .92rem }
   .viewer .bar { gap: .55rem; padding: .65rem }
   .viewer [data-id=frame] { min-width: 3rem }
   #delivery span { flex-basis: 100% }

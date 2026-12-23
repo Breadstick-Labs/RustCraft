@@ -5,10 +5,9 @@ For [coral reefs](#visit-a-coral-reef), start a new RustCraft 1.5 world with **s
 | Look for | X, Y, Z | What to take |
 | --- | --- | --- |
 | Sugar cane by the shore | 53, 63, 39 | Take the upper section and leave a root for next time. |
-| Sugar cane near [Millwater Reach](millwater.md) | 33, 66, −13 | This patch needs structures enabled. The miller still trades for Sunreed. |
 | Cactus on sand | −23, 77, 161 | Bring sand with the cutting if you plan to plant it at home. |
 
-The shore and desert coordinates work with structures on or off. If you created your world in **1.3**, use **14, 63, −47** for cane and **143, 75, −34** for cactus. Millwater’s patch stays in the same place. Earlier worlds keep their original terrain, even in places you have never visited. Worlds created before 1.3 have no wild cane.
+The shore and desert coordinates work with structures on or off. If you created your world in **1.3**, use **14, 63, −47** for cane and **143, 75, −34** for cactus. Earlier worlds keep their original terrain, even in places you have never visited. Worlds created before 1.3 have no wild cane.
 
 ## Grow another row
 

@@ -12,7 +12,23 @@ fn adjacent([x, y, z]: Cell) -> [Cell; 4] {
 
 fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
     let mut chest = [None; 27];
+    use rustcraft_voxel::structures::Kind::*;
     let loot: &[(u16, u8)] = match source {
+        ChestSource::Landmark(kind) => match kind {
+            Village | DesertVillage | SavannaVillage | TaigaVillage | SnowyVillage
+            | AbandonedVillage => &[(297, 4), (260, 3), (296, 6), (265, 2), (257, 1)],
+            RuinedPortal | NetherRuinedPortal | BastionRemnant => {
+                &[(266, 5), (49, 3), (259, 1), (265, 4), (264, 1)]
+            }
+            Shipwreck | ColdOceanRuins | WarmOceanRuins | BuriedTreasure => {
+                &[(265, 5), (266, 4), (264, 1), (351, 4), (297, 3)]
+            }
+            EndCity => &[(264, 4), (266, 6), (368, 4), (267, 1), (257, 1)],
+            AncientCity | TrialChambers | WoodlandMansion | DesertPyramid | JunglePyramid => {
+                &[(264, 2), (266, 3), (331, 6), (265, 5), (329, 1), (287, 5)]
+            }
+            _ => &[(297, 3), (260, 2), (263, 4), (287, 3), (265, 2)],
+        },
         ChestSource::Dungeon => &[
             (329, 1),
             (265, 4),
@@ -70,7 +86,7 @@ fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
     let rates = match source {
         ChestSource::Dungeon => [194, 194, 133, 68],
         ChestSource::Stronghold => [25; 4],
-        ChestSource::Mine => return chest,
+        ChestSource::Mine | ChestSource::Landmark(_) => return chest,
     };
     for (id, per_thousand) in [513, 417, 418, 419].into_iter().zip(rates) {
         let roll = mix(site ^ 0x68_6f72_7365 ^ u64::from(id));

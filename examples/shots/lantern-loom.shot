@@ -78,13 +78,13 @@ at 180 use -24 0 5
 at 192 use -24 0 -1
 at 192 use -24 0 2
 
-// Leading edge, full-height column, far edge and final reset.
-at 23 expect -22 0 0 Tideglass
-at 24 expect -22 0 0 Tideglass15
-at 24 expect -21 0 0 Tideglass14
-at 156 expect -22 0 -11 Tideglass15
-at 156 expect -22 0 12 Tideglass15
-at 203 expect 23 0 0 Tideglass
-at 204 expect 23 0 0 Tideglass15
-at 384 expect 23 0 0 Tideglass
-at 384 expect 24 0 0 Tideglass
+// Side repeaters display the leading edge, full column, far edge and reset two ticks after the dust.
+at 26 expect -22 0 0 Repeater
+at 27 expect -22 0 0 PoweredRepeater
+at 27 expect -21 0 0 PoweredRepeater
+at 159 expect -22 0 -11 PoweredRepeater
+at 159 expect -22 0 12 PoweredRepeater
+at 206 expect 23 0 0 Repeater
+at 207 expect 23 0 0 PoweredRepeater
+at 387 expect 23 0 0 Repeater
+at 387 expect 24 0 0 Repeater

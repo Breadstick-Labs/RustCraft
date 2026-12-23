@@ -2,7 +2,7 @@
 //! admission transaction and the per-tick state updates need exclusive access.
 mod agent;
 
-use super::{BrowserConfig, Config, GameHost, link::Link};
+use super::{BrowserConfig, Config, GameHost, HostState, link::Link};
 use crate::wire::compact::FrameProtocol;
 use crate::{
     identity,
@@ -22,10 +22,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::{
-    sync::{RwLock, watch},
-    time,
-};
+use tokio::{sync::watch, time};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
@@ -108,6 +105,7 @@ impl GameHost {
         session: &watch::Sender<()>,
         h: Hello,
     ) -> Result<(Arrival, Baseline)> {
+        self.realm.check_terrain(h.protocol)?;
         let items = wire::item_set(h.protocol);
         // Reject unsupported terrain before consuming a one-time ticket.
         if items != rustcraft_survival::ItemSet::Current {
@@ -180,7 +178,7 @@ impl GameHost {
 
 pub(super) async fn serve(
     conn: quinn::Connection,
-    state: Arc<RwLock<GameHost>>,
+    state: Arc<HostState>,
     occ: Arc<AtomicU32>,
     tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -206,7 +204,7 @@ pub(super) async fn serve(
 pub(super) async fn web(
     stream: tokio::net::TcpStream,
     browser: BrowserConfig,
-    state: Arc<RwLock<GameHost>>,
+    state: Arc<HostState>,
     occ: Arc<AtomicU32>,
     tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -221,7 +219,7 @@ async fn play(
     mut link: Link,
     addr: IpAddr,
     proof: &[u8],
-    state: Arc<RwLock<GameHost>>,
+    state: Arc<HostState>,
     occ: Arc<AtomicU32>,
     mut tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -289,7 +287,10 @@ pub(super) async fn send_frame(
     if items != rustcraft_survival::ItemSet::Current {
         frame.legacy_view(items, warned);
     }
-    if protocol == wire::CHEST_PROTOCOL {
+    if matches!(
+        protocol,
+        wire::CHEST_PROTOCOL | wire::LANDMARK_PROTOCOL | wire::NATURAL_PROTOCOL
+    ) {
         send_snapshot(link, frame.chest_frame(), frames, items).await
     } else {
         send_snapshot(link, frame, frames, items).await
@@ -318,7 +319,10 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                     if items.supports_glow_squid() {
                         let glow = frame.furnishings.signs.glowing_faces();
                         let scene = (boards, glow);
-                        if protocol == wire::CHEST_PROTOCOL {
+                        if matches!(
+                            protocol,
+                            wire::CHEST_PROTOCOL | wire::LANDMARK_PROTOCOL | wire::NATURAL_PROTOCOL
+                        ) {
                             time::timeout(
                                 WRITE_TIMEOUT,
                                 link.send_scene(frames.compact, &(scene, &frame.open_chests)),
@@ -369,7 +373,7 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
 // Local Host Game and remote sessions use the same input, tick, and
 // cursor transaction. Encoding and authentication belong to the link.
 async fn exchange(
-    state: &RwLock<GameHost>,
+    state: &HostState,
     id: Id,
     session: &watch::Sender<()>,
     tick: &mut watch::Receiver<u64>,

@@ -45,7 +45,7 @@ fn carried_maps_keep_their_origin_across_portals_teleports_and_restart() -> Resu
         .set(0, 119, 0, Block::EndPortal);
     realm.step();
     let frame = realm.frame(&a, &mut reader)?;
-    assert_eq!(frame.generator, Generator::End);
+    assert_eq!(frame.generator, Generator::CURRENT.end());
     assert_eq!(frame.explorer.pack.items.bag[0], Some(original));
     assert!(frame.explorer.chart.is_empty());
     realm.explorers.get_mut(&a).unwrap().pack.items.belt[1] = Some(Stack::one(358));

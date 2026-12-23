@@ -220,6 +220,7 @@ impl Realm {
         let (world, mut state) = load_or_create(folder, seed, import, mode, structures)?;
         let seed = world.seed();
         let home = world.generator();
+        ensure!(home.is_overworld(), "Expected an overworld generator");
         let mut layers = BTreeMap::new();
         layers.insert(Dimension::Overworld, Layer::new(world, state.life));
         for dim in [Dimension::Nether, Dimension::End] {

@@ -234,7 +234,7 @@ fn flood_disconnects_the_powered_device_and_preserves_one_pickup() {
             life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
         };
         device(part, b);
-        device(outlet, Tideglass);
+        device(outlet, NoteBlock);
         if matches!(b, RedstoneWire | Repeater) {
             device(back, Lever);
             assert!(life.machines.interact(&mut w, back, 0));
@@ -244,7 +244,8 @@ fn flood_disconnects_the_powered_device_and_preserves_one_pickup() {
         for _ in 0..4 {
             step(&mut w, &mut life);
         }
-        let before = read(&mut w, outlet).emission();
+        let before = life.machines.adjacent(&mut w, outlet);
+        assert_eq!(life.machines.signal(outlet), before);
         assert_eq!(before, 15, "{b:?}");
         assert!(life.change(&mut w, source, Water));
         for _ in 0..4 {
@@ -267,7 +268,8 @@ fn flood_disconnects_the_powered_device_and_preserves_one_pickup() {
         for _ in 0..24 {
             step(&mut w, &mut life);
         }
-        let after = read(&mut w, outlet).emission();
+        let after = life.machines.adjacent(&mut w, outlet);
+        assert_eq!(life.machines.signal(outlet), after);
         assert_eq!(after, 0, "{b:?} still active");
         assert_eq!(read(&mut w, part), Air);
         assert_eq!(life.machines.signal(part), 0);

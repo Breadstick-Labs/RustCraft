@@ -18,7 +18,7 @@ pub(super) fn place(
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
             let h = hash(seed ^ 0x94b2, wx, 0, wz);
             if !h.is_multiple_of(31)
-                || wx.abs().max(wz.abs()) < 104
+                || wx.abs().max(wz.abs()) < generator.spawn_reserve()
                 || (generator.has_millwater() && crate::millwater::reshapes(wx, wz))
             {
                 continue;

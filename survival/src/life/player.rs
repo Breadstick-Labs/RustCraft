@@ -138,10 +138,7 @@ impl Life {
         let jump = f32::from(actor.gear.jump_level());
         self.tick_body_effects(actor, feet, body.lava || body.fire);
         actor.gear.shell(head_wet);
-        if world.generator() == rustcraft_voxel::Generator::End
-            && feet[1] <= -64.
-            && self.time.is_multiple_of(10)
-        {
+        if world.generator().is_end() && feet[1] <= -64. && self.time.is_multiple_of(10) {
             actor.vitals.hit(4);
         }
         let support = rustcraft_voxel::player::support(world, feet);

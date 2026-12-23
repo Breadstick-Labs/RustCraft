@@ -343,7 +343,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     }
     let mut colonies = apiary::Colonies::new(generator, seed, [x0, z0]);
     forest(generator, seed, &mut column, x0, z0, &mut colonies);
-    if generator.structures() {
+    if generator.structures() && !generator.has_landmarks() {
         sites::place(seed, pos, &mut column, generator);
     }
     if generator.has_bamboo() {

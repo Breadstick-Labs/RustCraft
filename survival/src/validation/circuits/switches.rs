@@ -33,7 +33,7 @@ fn all_switch_poses_power_their_support_until_the_saved_deadline() {
             _ => 10,
         };
         world.set(base[0], base[1], base[2], Block::Stone);
-        place(&mut world, &mut m, gauge, Block::Tideglass, EAST);
+        place(&mut world, &mut m, gauge, Block::NoteBlock, EAST);
         world.set(p[0], p[1], p[2], up);
         m.edit(&mut world, p, [1., 0., 0.], face);
         if id == 206 {
@@ -55,8 +55,8 @@ fn all_switch_poses_power_their_support_until_the_saved_deadline() {
             let expected = if t < period { target } else { 0 };
             assert_eq!(observed, if t < period { down } else { up });
             assert_eq!(m.signal(p), expected);
-            assert_eq!(m.signal(gauge), expected, "{down:?} @ {t}");
-            assert_eq!(read(&mut world, gauge).emission(), expected);
+            assert_eq!(m.adjacent(&mut world, gauge), expected, "{down:?} @ {t}");
+            assert_eq!(m.signal(gauge), if expected > 0 { 15 } else { 0 });
             for event in m
                 .audible_devices(t, here)
                 .filter(|e| e.at == p && e.tick == t)
