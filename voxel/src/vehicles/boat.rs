@@ -257,6 +257,23 @@ impl Vehicle {
                     next
                 };
                 if !self.move_boat(w, boats, dest, &mut uproot) {
+                    // A fast ice step can leave enough of a gap to accelerate
+                    // into the same wall again next tick. Approach contact
+                    // within a few millimetres, staying on the original ice.
+                    if !floor.is_water() && speed > 0.04 {
+                        let mut limit = dest;
+                        for _ in 0..7 {
+                            let near = self.view.at;
+                            let mid = [
+                                (near[0] + limit[0]) * 0.5,
+                                near[1],
+                                (near[2] + limit[2]) * 0.5,
+                            ];
+                            if !self.move_boat(w, boats, mid, &mut uproot) {
+                                limit = mid;
+                            }
+                        }
+                    }
                     return;
                 }
                 if floor.is_water() {
