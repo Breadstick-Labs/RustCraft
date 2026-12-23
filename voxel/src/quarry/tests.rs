@@ -423,10 +423,14 @@ fn nether_ores_only_replace_eligible_rock_and_debris_stays_buried() {
         ] {
             let pos = ChunkPos { x: cx, z: cz };
             let before = old.column(2, pos);
+            // The new Nether also grows low magma and exposed soul soil.
+            // Only exempt those exact cells and retain the original ore host.
+            let mut currents = before.clone();
+            currents.configure_currents(2, pos, true);
             let after = new.column(2, pos);
             cells(|x, y, z| {
                 let (a, b) = (before.get(x, y, z), after.get(x, y, z));
-                if a == b {
+                if a == b || currents.get(x, y, z) == b {
                     return;
                 }
                 let (u, v) = (16 * cx + x as i32, 16 * cz + z as i32);

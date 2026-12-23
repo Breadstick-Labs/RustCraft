@@ -38,12 +38,34 @@ fn fits(w: &mut World, origin: Cell, carve: bool, occupied: &BTreeSet<Cell>) -> 
                         | Sand
                         | Netherrack
                         | SoulSand
+                        | SoulSoil
                         | Snow
                         | SnowLayer
                         | CrimsonNylium
                         | WarpedNylium
                 )
     })
+}
+
+#[test]
+fn a_gate_can_use_natural_soul_soil_without_replacing_player_soil() {
+    let seed = rustcraft_voxel::seed_from_text("paired");
+    let mut world = World::with_generator(seed, Generator::NetherOres);
+    let target = [-2, 99, 1];
+    let landing = [-2, 40, 1];
+    let residents = BTreeSet::new();
+    assert_eq!(world.get(-2, 39, 1), SoulSoil);
+    assert_eq!(gate_site(&mut world, target, &residents), Some(landing));
+    // In the previous terrain this same footprint is made of soul sand.
+    // A builder who converted the floor should retain their edits.
+    let mut previous = World::with_generator(seed, Generator::TallNether);
+    assert_eq!(previous.get(-2, 39, 1), SoulSand);
+    assert!(previous.set(-2, 39, 1, SoulSoil));
+    for carve in [false, true] {
+        assert!(!fits(&mut previous, landing, carve, &residents));
+    }
+    assert_ne!(gate_site(&mut previous, target, &residents), Some(landing));
+    assert_eq!(previous.get(-2, 39, 1), SoulSoil);
 }
 
 #[test]

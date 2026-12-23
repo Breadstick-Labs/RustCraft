@@ -122,7 +122,18 @@ fn moving_hulls_harvest_each_pad_once_and_keep_the_rider_clear() {
                 let pads = count(&a, 111) + loose(&l, 111);
                 assert_eq!(pads, usize::from(kind == "pad"));
                 assert_eq!(seen, pads);
-                assert_eq!(w.get(4, 95, 3), Water);
+                // Raw canal edits start as still water. Harvesting a pad sends
+                // the neighbor update that starts a current above soul sand.
+                let expected = if floor == SoulSand && kind == "pad" {
+                    BubbleColumn
+                } else {
+                    Water
+                };
+                assert_eq!(
+                    w.get(4, 95, 3),
+                    expected,
+                    "{floor:?} {kind} reload={reload}"
+                );
                 assert_eq!(a.vitals.health, 20);
                 assert_eq!(l.fleet.views().count(), 1 + usize::from(kind == "boat"));
                 record(
