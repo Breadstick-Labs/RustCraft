@@ -412,8 +412,12 @@ impl Desktop {
                         ui.vertical_centered(|ui| self.home_actions(ui, width, compact));
                     });
             });
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        let footer = |pos: egui::Pos2, align, text: &str, color| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            let pos = screen.left_bottom() + egui::vec2(18., -12.);
+            let align = egui::Align2::LEFT_BOTTOM;
+            let text = concat!("RustCraft  ", env!("CARGO_PKG_VERSION"));
             let font = egui::FontId::monospace(13.);
             painter.text(
                 pos + egui::vec2(1., 1.),
@@ -422,22 +426,7 @@ impl Desktop {
                 font.clone(),
                 Color32::BLACK,
             );
-            painter.text(pos, align, text, font, color);
-        };
-        #[cfg(target_arch = "wasm32")]
-        footer(
-            screen.left_bottom() + egui::vec2(18., -12.),
-            egui::Align2::LEFT_BOTTOM,
-            concat!("RustCraft  ", env!("CARGO_PKG_VERSION")),
-            Color32::WHITE,
-        );
-        if !compact {
-            footer(
-                screen.right_bottom() - egui::vec2(18., 15.),
-                egui::Align2::RIGHT_BOTTOM,
-                "Copper Lake",
-                Color32::from_rgb(244, 205, 155),
-            );
+            painter.text(pos, align, text, font, Color32::WHITE);
         }
     }
 
