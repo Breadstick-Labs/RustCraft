@@ -561,12 +561,12 @@ mod tests {
                                 k if k.starts_with("minecraft:tall_grass[") => Some("tall_grass"),
                                 _ => state.substitute,
                             };
-                            old.push((p, block, key));
+                            old.push((p, block, key, state.key));
                         }
                     });
                     let mut previous = old.iter();
                     piece.visit(variant, turn as u64, |pos, block| {
-                        let &(p, before, key) = previous.next().unwrap();
+                        let &(p, before, key, source) = previous.next().unwrap();
                         assert_eq!(pos, p);
                         if block != before {
                             let name =
@@ -584,6 +584,18 @@ mod tests {
                                 assert_eq!(phase, 1, "trial chamber must wait for players");
                             }
                             match base {
+                                Candle | WhiteCandle | RedCandle => {
+                                    assert_eq!(block.launch_id(), base.launch_id(), "{name}");
+                                    let (n, lit) = block.candle().unwrap();
+                                    let wet = block.is_waterlogged();
+                                    assert_eq!(
+                                        source,
+                                        format!("minecraft:{name}[candles={n},lit={lit},waterlogged={wet}]"),
+                                        "{} {pos:?}, turn {turn}",
+                                        piece.name()
+                                    );
+                                    assert_eq!(block.emission(), if lit { n * 3 } else { 0 });
+                                }
                                 MudBrickSlab
                                 | MudBrickStairs
                                 | MudBrickWall
@@ -606,9 +618,6 @@ mod tests {
                                 | EndRod
                                 | StrawBedFootNorth
                                 | WaxedCopperBulb
-                                | Candle
-                                | WhiteCandle
-                                | RedCandle
                                 | Campfire
                                 | Barrel
                                 | PointedDripstone
