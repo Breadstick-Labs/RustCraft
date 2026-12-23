@@ -22,9 +22,9 @@ impl Families {
         self.pairs.retain(|&a, (b, _)| a != id && *b != id);
     }
 
-    pub(super) fn forget(&mut self, id: u64) {
-        self.feeders.remove(&id);
+    pub(in crate::life) fn forget(&mut self, id: u64) -> Option<u64> {
         self.pairs.retain(|&a, (b, _)| a != id && *b != id);
+        self.feeders.remove(&id)
     }
 
     // Solo explorers acquire a persistent owner ID on the first tame.

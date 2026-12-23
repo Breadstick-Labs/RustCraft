@@ -60,14 +60,20 @@ pub fn active_field(world: &mut World, origin: Cell) -> Option<[Cell; 6]> {
 /// Travel from an old save must reject a detached fragment even before
 /// another player touches the frame.
 pub fn active_at(world: &mut World, cell: Cell) -> bool {
-    [false, true].into_iter().any(|axis| {
-        (0..2).any(|x| {
-            (0..3).any(|y| {
+    active_field_at(world, cell).is_some()
+}
+
+/// Resolve the exact field touched by a traveler, including either orientation
+/// and contacts above or beside its recorded lower corner.
+pub fn active_field_at(world: &mut World, cell: Cell) -> Option<[Cell; 6]> {
+    [false, true].into_iter().find_map(|axis| {
+        (0..2).find_map(|x| {
+            (0..3).find_map(|y| {
                 let origin = shift(cell, axis, -x, -y);
-                field(origin, axis)
-                    .into_iter()
-                    .all(|p| at(world, p) == Block::NetherPortal)
-                    && frame(world, origin, axis)
+                let cells = field(origin, axis);
+                (cells.iter().all(|&p| at(world, p) == Block::NetherPortal)
+                    && frame(world, origin, axis))
+                .then_some(cells)
             })
         })
     })

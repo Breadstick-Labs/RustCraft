@@ -377,6 +377,60 @@ fn new_gate_checks_live_bodies_even_before_their_first_frame() -> Result<()> {
 }
 
 #[test]
+fn frog_gate_opposite_crossings_move_each_frog_once_across_restart() -> Result<()> {
+    use rustcraft_survival::life::{Body, Creature};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Frogs", None)?;
+    let travelers = [
+        ([1; 32], Dimension::Overworld),
+        ([2; 32], Dimension::Nether),
+    ];
+    for (id, dim) in travelers {
+        realm.join(id, format!("Player{}", id[0]), 2)?;
+        let layer = realm.layers.get_mut(&dim).unwrap();
+        layer
+            .life
+            .gates
+            .push(portals::build_gate(&mut layer.world, [0, 99, 0]));
+        realm.explorers.get_mut(&id).unwrap().journey.dimension = dim;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 99., 0.5]);
+    }
+    for _ in 0..79 {
+        realm.step();
+    }
+    for (id, dim) in travelers {
+        let life = &mut realm.layers.get_mut(&dim).unwrap().life;
+        life.entity([1.5, 99., 0.5], Body::Creature(Creature::Frog), 7);
+        life.entities.last_mut().unwrap().fleece = id[0];
+    }
+    realm.step();
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "", None)?;
+    for (id, source) in travelers {
+        let (resumed, mut cursor) = realm.join(id, format!("Player{}", id[0]), 2)?;
+        assert_ne!(resumed.dimension, source);
+        let frame = realm.frame(&id, &mut cursor)?;
+        let frogs: Vec<_> = frame
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Creature(Creature::Frog)))
+            .collect();
+        assert_eq!(frogs.len(), 1);
+        assert_eq!(
+            (frogs[0].at, frogs[0].health, frogs[0].fleece),
+            (resumed.player.feet, 7, id[0])
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_blocked_crossing_keeps_the_source_pack_until_a_fresh_attempt() -> Result<()> {
     use rustcraft_survival::{Stack, progress::Goal};
     let dir = tempfile::tempdir()?;
@@ -429,9 +483,22 @@ fn a_blocked_crossing_keeps_the_source_pack_until_a_fresh_attempt() -> Result<()
         .unwrap()
         .player
         .relocate([2.5, 116., 0.5]);
-    for _ in 0..81 {
+    for _ in 0..79 {
         realm.step();
     }
+    use rustcraft_survival::life::{Body, Creature};
+    let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+    life.entity([1.5, 116., 0.5], Body::Creature(Creature::Frog), 7);
+    let frog = life.entities.last().unwrap().id;
+    realm.step();
+    realm.step();
+    assert!(
+        realm.layers[&Dimension::Overworld]
+            .life
+            .entities
+            .iter()
+            .any(|e| e.id == frog && matches!(e.body, Body::Creature(Creature::Frog)))
+    );
     let actor = &realm.explorers[&a];
     assert_eq!(actor.journey.dimension, Dimension::Overworld);
     assert_eq!(realm.online[&a].player.feet, start);

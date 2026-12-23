@@ -392,10 +392,21 @@ impl Slot {
             .remove(&travel.dest)
             .unwrap_or_default();
         next_life.bring_homes(life.take_homes(actor));
+        let feet = next_life.arrive(world, actor, travel);
+        // A solo landing can fall back to safe ground if no gate fits.
+        if !travel.return_home
+            && travel.dest != Dimension::End
+            && rustcraft_voxel::portals::active_field(world, feet.map(|v| v.floor() as i32))
+                .is_some()
+            && let Some(frogs) =
+                life.take_gate_frogs(self.parked.get_mut(&old).unwrap(), actor, travel)
+        {
+            next_life.bring_gate_frogs(frogs, feet);
+        }
         self.info
             .other_life
             .insert(old, std::mem::replace(life, next_life));
-        life.arrive(world, actor, travel)
+        feet
     }
     pub fn save(&self, world: &World) -> io::Result<()> {
         self.snapshot(world).write()
@@ -875,6 +886,58 @@ mod dimension_tests {
         assert_eq!(world.get(x, y + 1, z), Block::Stone);
         assert_eq!(actor.bed, None);
         assert_eq!(actor.pack.items.belt[4], Some(Stack::one(264)));
+        Ok(())
+    }
+
+    #[test]
+    fn frog_gate_round_trip_survives_both_checkpoints() -> io::Result<()> {
+        use rustcraft_survival::life::{Body, Creature};
+        use rustcraft_voxel::portals;
+        let dir = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(dir.path(), "Frogs".into(), 10)?;
+        slot.info
+            .life
+            .gates
+            .push(portals::build_gate(&mut world, [-16, 99, 15]));
+        slot.info.player.feet = [-15.5, 99., 15.5];
+        slot.info
+            .life
+            .entity([-14.5, 99., 15.5], Body::Creature(Creature::Frog), 7);
+        slot.info.life.entities[0].fleece = 2;
+        for dest in [Dimension::Nether, Dimension::Overworld] {
+            let source = Dimension::of(&world);
+            let mut actor = slot.info.explorer.clone();
+            let mut life = slot.info.life.clone();
+            let feet = slot.info.player.feet;
+            if source == Dimension::Nether {
+                let mut outside = feet;
+                outside[2] += 1.;
+                for _ in 0..80 {
+                    assert!(actor.journey.contact(&mut world, outside).is_none());
+                }
+            }
+            let trip = (0..80)
+                .find_map(|_| actor.journey.contact(&mut world, feet))
+                .unwrap();
+            assert_eq!(trip.dest, dest);
+            slot.info.player.feet = slot.travel(&mut world, &mut life, &mut actor, trip);
+            slot.info.explorer = actor;
+            slot.info.life = life;
+            slot.save(&world)?;
+            let path = slot.path.clone();
+            drop(slot);
+            (slot, world) = Slot::open(path)?;
+            assert_eq!(Dimension::of(&world), dest);
+            assert!(slot.info.other_life[&source].entities.is_empty());
+            let [frog] = &slot.info.life.entities[..] else {
+                panic!("expected one frog")
+            };
+            assert!(matches!(frog.body, Body::Creature(Creature::Frog)));
+            assert_eq!(
+                (frog.at, frog.health, frog.fleece),
+                (slot.info.player.feet, 7, 2)
+            );
+        }
         Ok(())
     }
 

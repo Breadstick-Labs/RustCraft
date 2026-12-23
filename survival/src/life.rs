@@ -41,6 +41,8 @@ mod automation;
 mod earthen;
 mod fieldcraft;
 mod flowers;
+mod frog_gates;
+pub use frog_gates::MovingFrogs;
 mod food;
 mod hoppers;
 pub(crate) mod incubation;

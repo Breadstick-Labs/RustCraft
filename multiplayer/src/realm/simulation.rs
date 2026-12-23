@@ -390,6 +390,9 @@ impl<S> Simulation<S> {
                 }
             }
         }
+        // Finish every departure before installing any frogs. Opposing
+        // travelers can use both ends of the same link on this tick.
+        let mut arrivals = Vec::new();
         for (id, source, mut travel, gate, respawn) in transfers {
             // Check each transfer in turn. The previous player may just
             // have spent the last charge in this shared destination.
@@ -399,7 +402,7 @@ impl<S> Simulation<S> {
                     .get_mut(&Dimension::Nether)
                     .map(|layer| &mut layer.world),
             );
-            if gate {
+            let frogs = if gate {
                 let residents = members
                     .get(&travel.dest)
                     .into_iter()
@@ -416,7 +419,10 @@ impl<S> Simulation<S> {
                 let old = self.layers.get_mut(&source).unwrap();
                 old.life
                     .depart_world(&mut old.world, actor, self.online[&id].player.feet);
-            }
+                old.life.take_gate_frogs(&mut old.world, actor, travel)
+            } else {
+                None
+            };
             members.get_mut(&source).unwrap().remove(&id);
             members.entry(travel.dest).or_default().insert(id);
             let homes = self
@@ -433,6 +439,9 @@ impl<S> Simulation<S> {
                 p.player = Player::in_world(&layer.world);
             }
             p.relocate(layer.life.arrive(&mut layer.world, actor, travel));
+            if let Some(frogs) = frogs {
+                arrivals.push((travel.dest, frogs, p.player.feet));
+            }
             let center = center(&p.player);
             for dx in -1..=1 {
                 for dz in -1..=1 {
@@ -453,6 +462,13 @@ impl<S> Simulation<S> {
                     );
                 }
             }
+        }
+        for (dest, frogs, feet) in arrivals {
+            self.layers
+                .get_mut(&dest)
+                .unwrap()
+                .life
+                .bring_gate_frogs(frogs, feet);
         }
     }
 }

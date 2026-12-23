@@ -168,7 +168,7 @@ impl Life {
                 .cooldown
                 .insert(e.id, self.time.saturating_add(u64::from(r.cooldown)));
         }
-        self.alchemy.resume_bee(e.id, r.effects);
+        self.alchemy.resume_creature(e.id, r.effects);
         self.apiary.flight.insert(e.id, flight);
     }
 }

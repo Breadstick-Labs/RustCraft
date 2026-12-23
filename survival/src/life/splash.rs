@@ -106,8 +106,8 @@ pub(super) fn vitality_cap(
         _ => kind.max_hp(),
     }
 }
-/// While a bee is a block occupant or part of a portable item, its
-/// effects have no live entity clock. Keep weaker pending doses as well.
+/// Effects travel with a creature between layers or into a hive.
+/// Keep weaker pending doses as well.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub(super) struct Suspended {
     effects: Vec<Dose>,
@@ -136,15 +136,24 @@ impl Suspended {
 }
 
 impl Alchemy {
-    pub(super) fn house_bee(&mut self, id: u64) -> Suspended {
+    pub(super) fn suspend_creature(&mut self, id: u64) -> Suspended {
         self.natural_heat.remove(&id);
         self.powder.remove(&id);
-        let mut effects = self.affected.remove(&id).unwrap_or_default();
+        Suspended {
+            effects: self.affected.remove(&id).unwrap_or_default(),
+            condition: self.conditions.remove(&id),
+        }
+    }
+
+    pub(super) fn house_bee(&mut self, id: u64) -> Suspended {
+        let Suspended {
+            mut effects,
+            mut condition,
+        } = self.suspend_creature(id);
         // The current step already used this dose. finish_step ages only
         // the bees still outside at the end of that same step.
         age_effects(&mut effects);
         let has = |which| effects.iter().any(|d| d.effect == which);
-        let mut condition = self.conditions.remove(&id);
         if let Some(c) = condition.as_mut() {
             c.live_weakness &= has(Effect::Weakness);
             if !has(Effect::Resistance) {
@@ -160,7 +169,7 @@ impl Alchemy {
         }
     }
 
-    pub(super) fn resume_bee(&mut self, id: u64, state: Suspended) {
+    pub(super) fn resume_creature(&mut self, id: u64, state: Suspended) {
         if !state.effects.is_empty() {
             self.affected.insert(id, state.effects);
             if let Some(c) = state.condition {
