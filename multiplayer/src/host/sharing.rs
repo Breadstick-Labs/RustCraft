@@ -149,7 +149,7 @@ impl Sharing {
             .chat
             .run(Some(id), text, tick)
             .map(|(_, line)| line)
-            .unwrap_or_else(|e| e.to_string());
+            .unwrap_or_else(|e| format!("Error · {e}"));
         if !reply.is_empty() {
             self.chat.reply(&id, &reply);
         }

@@ -270,7 +270,11 @@ impl Desktop {
             if pad.hit(MENU) {
                 tap(raw, Key::Escape, false);
             } else if pad.hit(RIGHT) {
-                tap(raw, Key::T, false);
+                tap(
+                    raw,
+                    self.prefs.key(crate::preferences::Binding::Chat),
+                    false,
+                );
             } else if pad.hit(X | Y) && !self.input.opening_inventory() {
                 self.input
                     .inventory_action(rustcraft_survival::life::Command::Inventory);
@@ -330,7 +334,7 @@ impl Desktop {
         let prompt = if self.menu == Menu::Play && self.book.is_some() {
             "LT / RT  Pages    A  Select    B  Back"
         } else if self.chat.open {
-            "A  Send    B  Cancel"
+            "A  Send    B  Cancel    X  Complete    D-pad  Browse"
         } else if self.palette.guide_depth().is_some() {
             "A  Select    LT / RT  Browse    B  Back"
         } else if self.menu == Menu::Play

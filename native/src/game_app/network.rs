@@ -253,7 +253,7 @@ impl Desktop {
     }
 
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
-        self.chat = Default::default();
+        self.chat.clear();
         self.online.leave();
 
         self.reset_scene();
@@ -307,6 +307,7 @@ impl Desktop {
     }
 
     fn join_world(&mut self, ctx: &egui::Context, arrival: Arrival) {
+        self.chat.clear();
         self.life = Life::default();
         self.explorer = Explorer::default();
         self.input.reset_commands();

@@ -110,6 +110,7 @@ impl Desktop {
                 return;
             }
         };
+        self.chat.clear();
         self.player = slot.info.player;
         self.life = slot.info.life.clone();
         self.explorer = slot.info.explorer.clone();
@@ -287,6 +288,7 @@ impl Desktop {
             self.save();
         } else if self.saves.leaving && self.saves.worker.is_none() {
             self.saves.leaving = false;
+            self.chat.clear();
             self.slot = None;
             self.embedded = None;
             self.menu = Menu::Title;

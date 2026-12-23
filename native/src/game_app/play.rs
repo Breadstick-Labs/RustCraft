@@ -30,6 +30,9 @@ fn take_step(elapsed: &mut f32) -> bool {
 
 impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
+        if self.chat.open && (self.menu != Menu::Play || input::locked(&self.explorer)) {
+            self.chat.cancel(ctx);
+        }
         self.player.sneaking = false;
         ctx.input(|i| self.input.suspend(i));
         let on = on && self.menu == Menu::Play && !self.chat.open && self.book.is_none();
@@ -59,19 +62,15 @@ impl Desktop {
             self.book_frame(ctx, dt);
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.sharing() && self.chat_controls(ctx) {
-            self.embedded.as_mut().unwrap().suspend();
-            self.neutral_ticks(ctx, dt);
-            return;
-        }
-        if self.private_commands() && self.chat_controls(ctx) {
-            // Private play pauses while the owner types. Shared worlds above
-            // continue simulating with neutral input for the owner.
-            return;
-        }
-        if self.online.playing && self.chat_controls(ctx) {
-            self.send_network_input(FrameInput::default());
+        if self.chat_controls(ctx) {
+            // Typing is a modal input owner, never a pause. Keep the normal
+            // clock, collision, mounts, sleep and damage in every world.
+            let neutral = FrameInput::default();
+            if self.online.playing {
+                self.send_network_input(neutral);
+            } else {
+                self.advance_private(ctx, dt, neutral);
+            }
             return;
         }
         if self.pause_requested(ctx) {
@@ -222,7 +221,7 @@ impl Desktop {
         while take_step(&mut self.elapsed) {
             let start = self.player.feet;
             self.previous_feet = Some(start);
-            let input_locked = input::locked(&self.explorer);
+            let input_locked = self.chat.open || input::locked(&self.explorer);
             let (walk, jump) = if input_locked {
                 (Vec2::ZERO, false)
             } else {

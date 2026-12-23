@@ -28,8 +28,17 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
     let (mut a, _) = Client::connect(target(), "Miner", &miner).await?;
     let (mut b, _) = Client::connect(target(), "Scout", &scout).await?;
     let move_input = Input::default();
-    a.exchange_chat(move_input, Some("Found a cave".into()))
+    let sent = a
+        .exchange_chat(move_input, Some("Found a cave".into()))
         .await?;
+    assert_eq!(
+        sent.chat
+            .iter()
+            .filter(|s| *s == "<Miner> Found a cave")
+            .count(),
+        1
+    );
+    assert!(a.exchange(move_input).await?.chat.is_empty());
     let frame = b.exchange(move_input).await?;
     assert!(frame.chat.iter().any(|s| s == "<Miner> Found a cave"));
     let denied = b
@@ -41,7 +50,29 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
             .iter()
             .any(|s| s.contains("permission required"))
     );
+    assert!(
+        !denied
+            .explorer
+            .pack
+            .items
+            .belt
+            .iter()
+            .flatten()
+            .any(|item| item.id == 264)
+    );
+    let help = a.exchange_chat(move_input, Some("/help".into())).await?;
+    assert!(!help.chat.iter().any(|s| s.contains("/give")));
     host.console("op Miner").await?;
+    let usage = a
+        .exchange_chat(move_input, Some("/help give".into()))
+        .await?;
+    assert!(usage.chat.iter().any(|s| s.contains("/give <player>")));
+    assert!(
+        usage
+            .chat
+            .iter()
+            .any(|s| s == rustcraft_net::commands::GRANTED)
+    );
     a.exchange_chat(move_input, Some("/give Scout 264 3".into()))
         .await?;
     let pack = b.exchange(move_input).await?.explorer.pack.items;
@@ -62,6 +93,25 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
             .iter()
             .any(|line| line.contains("permission required"))
     );
+    let ambiguous = b
+        .exchange_chat(move_input, Some("/w Miner private".into()))
+        .await?;
+    assert!(
+        ambiguous
+            .chat
+            .iter()
+            .any(|s| s.contains("Multiple players"))
+    );
+    for player in [&mut a, &mut namesake] {
+        assert!(
+            !player
+                .exchange(move_input)
+                .await?
+                .chat
+                .iter()
+                .any(|s| s.contains("private"))
+        );
+    }
     host.console("kick Scout").await?;
     let (replacement, _) = Client::connect(target(), "Scout", &scout).await?;
     drop(b);

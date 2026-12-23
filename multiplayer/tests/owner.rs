@@ -50,6 +50,41 @@ async fn owner_and_remote_share_time_permissions_and_one_restorable_inventory() 
         .await?;
     assert!(now.chat.iter().any(|v| v.contains("13000")));
     assert_eq!(now.peers[0].name, "Guest");
+    assert!((13000..13100).contains(&now.clock));
+    let denied = other
+        .exchange_chat(Input::default(), Some("/time set day".into()))
+        .await?;
+    assert_eq!(
+        denied.clock - now.clock,
+        denied.simulation_clock - now.simulation_clock
+    );
+    assert!(
+        denied
+            .chat
+            .iter()
+            .any(|s| s.contains("permission required"))
+    );
+    host.console("deop Local").await?;
+    let revoked = owner
+        .exchange(Input::default(), Some("/time set day".into()))
+        .await?;
+    assert!(
+        revoked
+            .chat
+            .iter()
+            .any(|s| s == rustcraft_net::commands::REVOKED)
+    );
+    assert!(
+        revoked
+            .chat
+            .iter()
+            .any(|s| s.contains("permission required"))
+    );
+    assert_eq!(
+        revoked.clock - now.clock,
+        revoked.simulation_clock - now.simulation_clock
+    );
+    host.console("op Local").await?;
     let (local, peer) = tokio::try_join!(
         owner.exchange(Input::default(), Some("/give Local 264 3".into())),
         other.exchange(Input::default())
