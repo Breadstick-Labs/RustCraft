@@ -37,6 +37,9 @@ struct ProjectileTarget {
     feet: Point,
     horse: Option<(bool, Option<u64>)>,
     glow_size: f32,
+    shell: bool,
+    lid: Option<Point>,
+    bullet: bool,
 }
 
 impl ProjectileTarget {
@@ -54,10 +57,22 @@ impl ProjectileTarget {
         Self {
             feet: e.at,
             horse,
+            shell: matches!(e.body, Body::Creature(Creature::Shulker)),
+            lid: e.lid(),
+            bullet: matches!(e.body, Body::ShulkerBullet { .. }),
             glow_size: if e.glow_squid() { e.glow_size() } else { 0. },
         }
     }
     fn touches(self, point: Point, shooter: Option<&u64>) -> bool {
+        if self.bullet {
+            return dist(self.feet, point) <= wildlife::sentries::BULLET_RADIUS.powi(2);
+        }
+        if self.shell {
+            return std::iter::once(self.feet).chain(self.lid).any(|p| {
+                (p[1]..=p[1] + 1.).contains(&point[1])
+                    && [0, 2].into_iter().all(|i| (point[i] - p[i]).abs() <= 0.5)
+            });
+        }
         if self.glow_size > 0. {
             return (self.feet[1]..=self.feet[1] + self.glow_size).contains(&point[1])
                 && [0, 2]
@@ -693,7 +708,7 @@ impl Life {
             let alive = entity.health > 0;
             entity.health = entity
                 .health
-                .saturating_sub(self.alchemy.damage(entity, damage));
+                .saturating_sub(self.alchemy.damage(entity, entity.shell_damage(damage)));
             // Select one newly killed victim per charged creeper. Rank by ID
             // and blast seed so entity iteration order cannot bias the drop.
             if let Some(source) = charged_creeper
@@ -811,7 +826,13 @@ impl Life {
         {
             self.entities
                 .iter()
-                .filter(|e| e.health > 0 && matches!(e.body, Body::Creature(_) | Body::Young(_)))
+                .filter(|e| {
+                    e.health > 0
+                        && matches!(
+                            e.body,
+                            Body::Creature(_) | Body::Young(_) | Body::ShulkerBullet { .. }
+                        )
+                })
                 .map(|e| ProjectileTarget::new(e, &self.horses))
                 .collect()
         } else {
@@ -878,11 +899,19 @@ impl Life {
                         break;
                     }
                     let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
-                    if targets
+                    if let Some(target) = targets
                         .iter()
-                        .any(|p| p.touches(point, self.throwers.get(&projectile.id)))
+                        .find(|p| p.touches(point, self.throwers.get(&projectile.id)))
                     {
-                        dest = point;
+                        if target.shell && target.lid.is_none() {
+                            // Bounce from the last clear sample. Keep the
+                            // arrow's identity, payload and pickup rights.
+                            let prior = (n - 1) as f32 / steps as f32;
+                            dest = std::array::from_fn(|i| start[i] + velocity[i] * prior);
+                            velocity = velocity.map(|d| -0.1 * d);
+                        } else {
+                            dest = point;
+                        }
                         wall = None;
                         break;
                     }
@@ -1089,6 +1118,14 @@ impl Life {
                     && (!ice || ice_hit.is_some())
                     && !(item == 373 && self.alchemy.payloads.contains_key(&id))
                     && self.entities.iter_mut().any(|e| {
+                        if item == 262
+                            && e.health > 0
+                            && matches!(e.body, Body::ShulkerBullet { .. })
+                            && ProjectileTarget::new(e, &self.horses).touches(dest, None)
+                        {
+                            e.health = 0;
+                            return true;
+                        }
                         let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
                             return false;
                         };
@@ -1103,6 +1140,9 @@ impl Life {
                             .touches(dest, self.throwers.get(&id))
                         {
                             return false;
+                        }
+                        if item == 262 && e.closed_shell() {
+                            return true;
                         }
                         if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
                             wildlife::Brain::dodge(&mut self.brains, e, self.time);
@@ -1133,7 +1173,7 @@ impl Life {
                             .horses
                             .get_mut(&e.id)
                             .map_or(damage, |h| h.physical_damage(damage));
-                        let damage = self.alchemy.damage(e, damage);
+                        let damage = self.alchemy.damage(e, e.shell_damage(damage));
                         if damage > 0
                             && let Some(contact) = ice_hit
                         {

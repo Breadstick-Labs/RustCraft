@@ -24,6 +24,7 @@ mod projectiles;
 pub mod recovery;
 mod relic;
 pub mod schools;
+pub(super) mod sentries;
 pub(super) use relic::Relics;
 mod sniffer;
 mod spawn;
@@ -348,6 +349,8 @@ impl Life {
                 true
             });
         }
+        self.city_residents(w, players);
+        self.shulker_bullets(w, players);
         self.step_missiles(w, players);
         let now = self.time;
         let night = self.night();
@@ -423,6 +426,10 @@ impl Life {
             if brain.kind != me.kind {
                 // A shorn mooshroom or a lightning-struck pig keeps its identity.
                 *brain = Brain::new(me, now);
+            }
+            if me.kind == Creature::Shulker {
+                brain.guard(w, e, &senses, self.rules.difficulty, &mut actions);
+                continue;
             }
             if me.kind == Creature::Silverfish && self.alchemy.hurt_silverfish.contains(&me.id) {
                 brain.wake_at.get_or_insert(now + 20);
@@ -658,7 +665,10 @@ impl Life {
             } else {
                 e.age = e.age.saturating_add(1);
             }
-            if !matches!(e.body, Body::Thrown { .. } | Body::Missile { .. }) {
+            if !matches!(
+                e.body,
+                Body::Thrown { .. } | Body::Missile { .. } | Body::ShulkerBullet { .. }
+            ) {
                 self.environment
                     .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());
             }

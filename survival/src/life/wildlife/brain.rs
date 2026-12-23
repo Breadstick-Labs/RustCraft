@@ -263,6 +263,7 @@ impl Brain {
                     Plan::go(Goal::Follow, self.home, 0.07).within(0.5)
                 }
                 Turtle if terrain::water(at(w, cell(e.at))) && s.mate.is_none() => self.squid(w, s),
+                Shulker => Plan::wait(Goal::Rest, s.me.at),
                 Frog | Sniffer | Turtle => self.farm_animal(w, s),
                 HappyGhast => {
                     if self.plan.goal == Goal::Roam && self.plan.until > s.now {

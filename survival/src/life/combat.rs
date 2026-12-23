@@ -207,6 +207,22 @@ impl Life {
                     return None;
                 }
                 let (radius, height) = match e.body {
+                    Body::ShulkerBullet { .. } => {
+                        let r = wildlife::sentries::BULLET_RADIUS + 0.15;
+                        let mut base = e.at;
+                        base[1] -= r;
+                        return contact(eye, dir, base, r, 2. * r)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
+                    Body::Creature(Shulker) => {
+                        return std::iter::once(e.at)
+                            .chain(e.lid())
+                            .filter_map(|p| contact(eye, dir, p, 0.5, 1.))
+                            .min_by(f32::total_cmp)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
                     Body::Creature(Bee) | Body::Young(Bee) => {
                         let scale = if matches!(e.body, Body::Young(_)) {
                             0.5

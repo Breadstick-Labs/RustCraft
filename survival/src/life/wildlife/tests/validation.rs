@@ -50,7 +50,7 @@ const SPECIES: &[Creature] = &[
 const HATCHED: &[Creature] = &[HappyGhast, Frog, Sniffer, Turtle];
 
 fn body_kinds() -> impl Iterator<Item = Creature> {
-    SPECIES.iter().chain(HATCHED).copied()
+    SPECIES.iter().chain(HATCHED).copied().chain([Shulker])
 }
 
 fn has_young_body(kind: Creature) -> bool {
@@ -117,6 +117,7 @@ fn expected(kind: Creature) -> (Option<u16>, u8, &'static [DropRange]) {
         HappyGhast => return (None, 20, &[]),
         Frog => return (None, 10, &[]),
         Sniffer => return (None, 14, &[]),
+        Shulker => return (None, 30, &[(683, 0, 1)]),
         Turtle => return (None, 30, &[(4282, 0, 2)]),
     };
     (Some(id), hp, drops)

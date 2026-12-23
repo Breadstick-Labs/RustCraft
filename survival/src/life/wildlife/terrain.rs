@@ -126,6 +126,7 @@ impl Mob {
             }
             Zombie | Skeleton | Husk | Stray | Bogged | SnowGolem | Pigman => 1.8,
             Breeze => 1.77,
+            Shulker => 1.,
             HappyGhast => return if self.young { 0.95 } else { 4. },
             Frog => return if self.young { 0.3 } else { 0.5 },
             Turtle => return if self.young { 0.12 } else { 0.4 },
@@ -190,6 +191,7 @@ impl Mob {
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
             Ghast => 0.95,
+            Shulker => 0.5,
             Spider | Slime | MagmaCube => 0.42,
             _ => 0.29,
         }
@@ -279,6 +281,9 @@ impl Entity {
     /// Resistance scales attack impulses before the collision sweep.
     /// Mechanical pushes and route clearance still use the full body.
     pub(in crate::life) fn knockback(&mut self, w: &mut World, target: Point, terminal: bool) {
+        if matches!(self.body, Body::Creature(Creature::Shulker)) {
+            return;
+        }
         let target = if self.glow_squid() {
             std::array::from_fn(|i| self.at[i] + (target[i] - self.at[i]) * 0.15)
         } else {

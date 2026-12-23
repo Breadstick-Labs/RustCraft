@@ -14,7 +14,7 @@ impl Creature {
     }
 
     pub(super) fn fireproof(self) -> bool {
-        matches!(self, Blaze | MagmaCube | Ghast | Pigman)
+        matches!(self, Blaze | MagmaCube | Ghast | Pigman | Shulker)
     }
 }
 

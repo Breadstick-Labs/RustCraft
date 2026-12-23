@@ -14,6 +14,7 @@ pub(super) enum Action {
     Sting(Mob, Mob),
     Missile(Point, Point, bool, u64),
     BeeSting(u64, u64),
+    Bullet(Point, Observer),
     NetherShot(Point, Point, u16),
 }
 
@@ -228,6 +229,9 @@ impl Life {
                 .find(|e| e.id == id && e.health > 0)
             {
                 if !arrow {
+                    if matches!(e.body, Body::Creature(Creature::Shulker)) {
+                        continue;
+                    }
                     let [x, y, z] = e.at;
                     e.displace(w, [x + velocity[0] * 0.7, y, z + velocity[2] * 0.7], false);
                     if !matches!(e.body, Body::Creature(Creature::Blaze)) {
@@ -254,6 +258,7 @@ impl Life {
         for action in actions {
             match action {
                 Action::Nest(id) => self.lay_clutch(w, id),
+                Action::Bullet(origin, target) => self.launch_bullet(origin, target),
                 Action::Eat(frog, prey) => self.eat_cube(w, frog, prey),
                 Action::Sting(target, source) => self.sting(target, source),
                 Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),

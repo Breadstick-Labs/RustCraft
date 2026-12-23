@@ -35,13 +35,14 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | Silverfish
                         | Frog
                         | Turtle
+                        | Shulker
                 );
             let tall = !young && matches!(kind, Enderman | HappyGhast);
             let wide = matches!(kind, Horse | HappyGhast | Sniffer)
                 || (!young
                     && matches!(
                         kind,
-                        Ghast | Spider | Slime | MagmaCube | GlowSquid | Turtle
+                        Ghast | Spider | Slime | MagmaCube | GlowSquid | Turtle | Shulker
                     ));
             let mut results = serde_json::Map::new();
             for (name, dx, dy, block, clear) in [

@@ -345,6 +345,7 @@ pub enum Creature {
     Frog,
     Sniffer,
     Turtle,
+    Shulker,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -369,6 +370,10 @@ pub enum Body {
         descent: u16,
     },
     PrimedTnt(u8),
+    /// Position is the projectile center. Only the authority keeps the target.
+    ShulkerBullet {
+        velocity: Point,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -421,6 +426,8 @@ pub struct Life {
     relics: wildlife::Relics,
     #[serde(default, skip_serializing_if = "shulkers::Shulkers::unused")]
     shulkers: shulkers::Shulkers,
+    #[serde(default, skip_serializing_if = "wildlife::sentries::Sentries::empty")]
+    sentries: wildlife::sentries::Sentries,
     #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
@@ -1270,7 +1277,7 @@ impl Life {
         }
         if self.rules.difficulty == Difficulty::Peaceful {
             self.entities
-                .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster()));
+                .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster() && k != Creature::Shulker));
             self.recovery.prune(&self.entities, self.time);
         }
         self.release_bottles(w);
@@ -1589,6 +1596,13 @@ impl Life {
             if a.vitals.health == 0 {
                 break;
             }
+            if matches!(e.body, Body::ShulkerBullet { .. }) {
+                e.bullet_contact(a, feet, self.rules.difficulty);
+                if e.health == 0 {
+                    self.sentries.discard(e.id);
+                }
+                continue;
+            }
             if (matches!(e.body, Body::Missile { arrow: true, .. })
                 || matches!(e.body, Body::Thrown { item: 262, .. })
                     && !self.throwers.contains_key(&e.id))
@@ -1714,6 +1728,10 @@ impl Life {
         actor: &mut Explorer,
         i: usize,
     ) -> bool {
+        if matches!(self.entities[i].body, Body::ShulkerBullet { .. }) {
+            self.sentries.discard(self.entities.swap_remove(i).id);
+            return true;
+        }
         let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);
         let mut damage = combat::base_hit(held, spells, &actor.gear);
         match self.entities[i].body {
@@ -1744,7 +1762,7 @@ impl Life {
             damage = h.physical_damage(damage);
             push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
         }
-        damage = self.alchemy.damage(e, damage);
+        damage = self.alchemy.damage(e, e.shell_damage(damage));
         if e.glow_squid() && damage > 0 {
             e.squirt();
         }
@@ -1776,7 +1794,11 @@ impl Life {
             && !matches!(
                 e.body,
                 Body::Creature(
-                    Creature::Blaze | Creature::MagmaCube | Creature::Ghast | Creature::Pigman
+                    Creature::Blaze
+                        | Creature::MagmaCube
+                        | Creature::Ghast
+                        | Creature::Pigman
+                        | Creature::Shulker
                 )
             )
         {
@@ -1815,6 +1837,7 @@ impl Life {
                             | Creature::Ghast
                             | Creature::Slime
                             | Creature::Pigman
+                            | Creature::Shulker
                     )
             ) {
                 actor.journal.award(crate::progress::Goal::Enemy);

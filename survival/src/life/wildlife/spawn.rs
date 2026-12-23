@@ -55,6 +55,7 @@ impl Creature {
                 | Self::Stray
                 | Self::Bogged
                 | Self::Breeze
+                | Self::Shulker
                 | Self::Skeleton
                 | Self::Spider
                 | Self::CaveSpider
@@ -67,7 +68,7 @@ impl Creature {
     pub(crate) fn max_hp(self) -> u8 {
         match self {
             Self::Enderman => 40,
-            Self::Breeze => 30,
+            Self::Breeze | Self::Shulker => 30,
             Self::HappyGhast => 20,
             Self::Frog => 10,
             Self::Sniffer => 14,

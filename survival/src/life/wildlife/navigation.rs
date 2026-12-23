@@ -30,6 +30,9 @@ impl Brain {
         let Some(mut me) = entity.collision_body() else {
             return;
         };
+        if me.kind == Creature::Shulker {
+            return;
+        }
         me.id = entity.id;
         let [x, y, z] = me.at;
         entity.knockback(w, [x + push[0], y, z + push[1]], terminal);
