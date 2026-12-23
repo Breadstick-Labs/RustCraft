@@ -156,6 +156,10 @@ impl Fleet {
                 }
             }
         }
+        // Open water has no standing surface. Recheck the deck before
+        // placing a standing player there, as a roof may have been built
+        // after boarding. A blocked exit keeps the ticket for a retry.
+        room(w, at, false)?;
         Some(seat(at))
     }
 }
@@ -454,6 +458,57 @@ mod seating {
             fleet.tick(&mut w, &mut Machines::default(), &[front], t);
             assert_eq!(fleet.rider_kind(a).is_some(), t < 60);
             assert_eq!(fleet.rider_kind(b).is_some(), t < 60);
+        }
+    }
+
+    #[test]
+    fn every_hull_boards_moves_coasts_and_checks_headroom_on_exit() {
+        let mut world = World::new(61);
+        for x in -2..=2 {
+            for z in -18..=2 {
+                world.set(x, 115, z, Block::Water);
+            }
+        }
+        for item in (621..=641).chain([333]) {
+            let kind = VehicleKind::from_item(item).unwrap();
+            let mut fleet = Fleet::default();
+            let mut machines = Machines::default();
+            let look = [0., 0., -1.];
+            let id = fleet.launch(&mut world, kind, [0, 115, 0], look).unwrap();
+            let (driver, start) = fleet.board_boat(&mut world, id, 0).unwrap();
+            let passenger = fleet.board_boat(&mut world, id, 0).map(|p| p.0);
+            assert_eq!(passenger.is_some(), kind.seat_count() == 2);
+            assert!(fleet.board_boat(&mut world, id, 0).is_none());
+            for t in 1..=26 {
+                fleet.control_boat(driver, [0., if t <= 20 { 1. } else { 0. }], t);
+                if let Some(rear) = passenger {
+                    fleet.steer(rear, look, false, t).unwrap();
+                }
+                fleet.tick(&mut world, &mut machines, &[start], t);
+                let hull = fleet.views().next().unwrap();
+                let seat = fleet.steer(driver, look, false, t).unwrap();
+                assert_eq!(Some(seat), hull.seat(0));
+                if let Some(rear) = passenger {
+                    assert_eq!(fleet.steer(rear, look, false, t), hull.seat(1));
+                }
+            }
+            let hull = fleet.views().next().unwrap();
+            assert!(hull.at[2] < -5., "stack {item}");
+            let [x, y, z] = cell(hull.at);
+            world.set(x, y + 2, z, Block::Stone);
+            assert_eq!(fleet.rider_exit(&mut world, driver, look), None);
+            world.set(x, y + 2, z, Block::Air);
+            assert!(fleet.rider_exit(&mut world, driver, look).is_some());
+            world.set(x + 1, y, z, Block::Stone);
+            assert_eq!(
+                fleet.rider_exit(&mut world, driver, look),
+                Some([1.5, (y + 1) as f32, z as f32 + 0.5])
+            );
+            world.set(x + 1, y, z, Block::Water);
+            fleet.dismount(driver);
+            if let Some(rear) = passenger {
+                assert_eq!(fleet.steer(rear, look, false, 27), hull.seat(0));
+            }
         }
     }
 
