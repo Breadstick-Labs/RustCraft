@@ -20,6 +20,9 @@ pub(super) const STEPS_PER_TICK: u32 = 3;
 
 impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
+        if self.chat.open && (self.menu != Menu::Play || input::locked(&self.explorer)) {
+            self.chat.cancel(ctx);
+        }
         self.player.sneaking = false;
         ctx.input(|i| self.input.suspend(i));
         let on = on && self.menu == Menu::Play && !self.chat.open && self.book.is_none();
@@ -49,20 +52,15 @@ impl Desktop {
             self.book_frame(ctx, dt);
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.sharing() && self.chat_controls(ctx) {
-            self.embedded.as_mut().unwrap().suspend();
-            self.neutral_ticks(ctx, dt);
-            return;
-        }
-        if self.private_commands() && self.chat_controls(ctx) {
-            self.embedded.as_mut().unwrap().suspend();
-            // Private play pauses while the owner types. Shared worlds above
-            // continue simulating with neutral input for the owner.
-            return;
-        }
-        if self.online.playing && self.chat_controls(ctx) {
-            self.send_network_input(FrameInput::default());
+        if self.chat_controls(ctx) {
+            // Typing is a modal input owner, never a pause. Keep the normal
+            // clock, collision, mounts, sleep and damage in every world.
+            let neutral = FrameInput::default();
+            if self.online.playing {
+                self.send_network_input(neutral);
+            } else {
+                self.advance_private(ctx, dt, neutral);
+            }
             return;
         }
         if self.pause_requested(ctx) {
@@ -149,8 +147,11 @@ impl Desktop {
     }
 
     fn pause_requested(&self, ctx: &egui::Context) -> bool {
+        let interactive = self.smoke.is_none();
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        let interactive = interactive || self.walkthrough.is_some();
         self.explorer.journey.ending != Ending::Reading
-            && self.smoke.is_none()
+            && interactive
             && self.peer_probe.is_none()
             && ctx.input(|i| {
                 // Switching from touch to a mouse may blur and refocus the

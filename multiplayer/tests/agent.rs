@@ -209,7 +209,18 @@ async fn two_agents_share_admission_and_chat_with_a_desktop_player() -> Result<(
             .to_string()
             .contains("Welcome")
     );
+    let help = play(&mut one, json!({"action":"chat","text":"/help"})).await?;
+    let commands = help["chat"].to_string();
+    assert!(commands.contains("/tell") && !commands.contains("/give"));
+    let sent = play(&mut one, json!({"action":"chat","text":"/w Two private"})).await?;
+    assert!(sent["chat"].to_string().contains("To Two: private"));
+    assert!(
+        play(&mut two, json!({})).await?["chat"]
+            .to_string()
+            .contains("From One: private")
+    );
     let later = desktop.exchange(Input::default()).await?;
+    assert!(!later.chat.iter().any(|s| s.contains("private")));
     assert_eq!(
         positions,
         later.peers.iter().map(|p| p.feet).collect::<Vec<_>>()

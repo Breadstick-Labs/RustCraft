@@ -1,174 +1,273 @@
-use super::{Desktop, input};
+//! A session-local editor and log. Only the authority echoes accepted speech.
+mod editor;
+
+use super::{
+    Desktop, input,
+    theme::{GOLD, HINT},
+};
+use crate::preferences::Binding;
 use eframe::egui::{self, Color32, Key};
+use rustcraft_net::commands::{self, Role};
+use rustcraft_survival::progress::Mode;
 use std::collections::VecDeque;
 use web_time::Instant;
 
+const HISTORY: usize = 100;
+
+struct Line {
+    at: Instant,
+    color: Color32,
+    text: String,
+}
+
 #[derive(Default)]
 pub(super) struct Chat {
-    lines: VecDeque<(Instant, String)>,
+    lines: VecDeque<Line>,
     draft: String,
+    unsent: Option<String>,
+    sent: VecDeque<String>,
+    recall: Option<(usize, String)>,
+    selected: usize,
+    composing: bool,
+    operator: bool,
     pub(super) open: bool,
     queue_full: bool,
+    invalid: bool,
 }
+
 impl Chat {
-    fn field_id() -> egui::Id {
-        egui::Id::new("network_chat_message")
-    }
-    fn field(&mut self, ui: &mut egui::Ui, was_open: bool) {
-        // Keep the keyboard on the text field from the very first
-        // frame, including a touch-opened chat on mobile Safari.
-        let field = Self::field_id();
-        if !was_open {
-            ui.memory_mut(|memory| memory.request_focus(field));
-        }
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.draft)
-                .id(field)
-                .desired_width(ui.available_width())
-                .hint_text("Message or /help"),
-        );
-        if response.changed() {
-            self.queue_full = false;
-        }
-        let bytes = self.draft.len();
-        let limit = rustcraft_net::MAX_CHAT_BYTES;
-        if !rustcraft_net::valid_chat_line(&self.draft) {
-            ui.colored_label(
-                Color32::LIGHT_RED,
-                format!("{bytes}/{limit} bytes · Use one line within the limit"),
-            );
-        } else if self.queue_full {
-            ui.colored_label(
-                Color32::LIGHT_RED,
-                "Message queue full. Press Enter to retry.",
-            );
-        } else {
-            ui.label(format!("{bytes}/{limit} bytes"));
-        }
+    #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+    pub(super) fn received_once(&self, text: &str) -> bool {
+        self.lines.iter().filter(|line| line.text == text).count() == 1
     }
 
-    fn finish(&mut self, cancel: bool, send: impl FnOnce(String) -> bool) {
-        if !cancel && !self.draft.trim().is_empty() {
-            if !rustcraft_net::valid_chat_line(&self.draft) {
-                return;
-            }
-            if !send(self.draft.clone()) {
-                self.queue_full = true;
-                return;
-            }
-        }
-        if !cancel {
-            self.draft.clear();
-        }
-        self.queue_full = false;
-        self.open = false;
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+        #[cfg(target_arch = "wasm32")]
+        crate::web::touch::clear_chat();
     }
 
-    pub fn receive(&mut self, messages: &[String]) {
+    pub(super) fn receive(&mut self, messages: &[String]) {
         for message in messages {
-            if self.lines.len() >= 64 {
+            match message.as_str() {
+                commands::GRANTED => self.operator = true,
+                commands::REVOKED => self.operator = false,
+                _ => {}
+            }
+            let (color, text) = if message.starts_with("Error · ") {
+                (Color32::LIGHT_RED, message.clone())
+            } else if message.starts_with("To ") || message.starts_with("From ") {
+                (
+                    Color32::from_rgb(222, 184, 255),
+                    format!("Whisper · {message}"),
+                )
+            } else if message.starts_with('<') || message.starts_with("* ") {
+                (Color32::WHITE, format!("Player · {message}"))
+            } else {
+                (GOLD, format!("System · {message}"))
+            };
+            if self.lines.len() >= HISTORY {
                 self.lines.pop_front();
             }
-            self.lines.push_back((Instant::now(), message.clone()));
-        }
-    }
-}
-impl Desktop {
-    pub(super) fn private_commands(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.sharing() {
-            return false;
-        }
-        !self.online.playing && self.explorer.mode == rustcraft_survival::progress::Mode::Creative
-    }
-
-    pub(super) fn chat_controls(&mut self, ctx: &egui::Context) -> bool {
-        let was_open = self.chat.open;
-        if !was_open
-            && !input::locked(&self.explorer)
-            && ctx.input(|i| {
-                i.focused && (input::just_pressed(i, Key::T) || input::just_pressed(i, Key::Slash))
-            })
-        {
-            // Chat stops sampling key and pointer releases. Cancel on the host
-            // even if the reply acknowledging a meal hasn't arrived yet.
-            self.input.cancel_use();
-            self.chat.open = true;
-            if self.chat.draft.is_empty() && ctx.input(|i| i.key_pressed(Key::Slash)) {
-                self.chat.draft.push('/');
-            }
-            ctx.input_mut(|i| {
-                i.events.retain(|event| {
-                    !matches!(event, egui::Event::Text(s) if s.eq_ignore_ascii_case("t") || s == "/")
-                });
+            #[cfg(target_arch = "wasm32")]
+            crate::web::touch::chat_line(&text);
+            self.lines.push_back(Line {
+                at: Instant::now(),
+                color,
+                text,
             });
-            self.capture(ctx, false);
         }
-        let visible = self
-            .chat
-            .lines
-            .iter()
-            .any(|(at, _)| at.elapsed().as_secs() < 8);
-        if !self.chat.open && !visible {
-            return false;
-        }
+    }
 
-        let mut submit = false;
-        let mut close = false;
-        egui::Area::new("network_chat".into())
-            .anchor(egui::Align2::LEFT_BOTTOM, [12., -104.])
+    fn log(&self, ui: &mut egui::Ui, height: f32) {
+        if self.lines.is_empty() || height < 20. {
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt(("chat_history", self.open))
+            .stick_to_bottom(true)
+            .enable_scrolling(self.open)
+            .max_height(height)
+            .min_scrolled_height(0.)
+            .show(ui, |ui| {
+                for line in self.lines.iter().skip(if self.open {
+                    0
+                } else {
+                    self.lines.len().saturating_sub(4)
+                }) {
+                    let alpha = if self.open {
+                        1.
+                    } else {
+                        (8. - line.at.elapsed().as_secs_f32()).clamp(0., 1.)
+                    };
+                    if alpha > 0. {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&line.text)
+                                    .color(line.color.gamma_multiply(alpha)),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
+            });
+    }
+
+    fn overlay(&mut self, ctx: &egui::Context, role: Role, names: &[String]) -> Option<bool> {
+        if !self.open
+            && self
+                .lines
+                .back()
+                .is_none_or(|l| l.at.elapsed().as_secs() >= 8)
+        {
+            return None;
+        }
+        let screen = ctx.screen_rect();
+        #[cfg(not(target_arch = "wasm32"))]
+        let keyboard = 0_f32;
+        #[cfg(target_arch = "wasm32")]
+        let keyboard = crate::web::touch::keyboard_inset() / ctx.zoom_factor();
+        let bottom = (keyboard + 8.)
+            .max(112.)
+            .min((screen.height() - 100.).max(8.));
+        let space = (screen.height() - bottom - 24.).max(0.);
+        let mut action = None;
+        // A fresh Area disables its children for a sizing pass. Give that
+        // pass an estimate so TextEdit receives input on the opening frame.
+        let id = egui::Id::new("network_chat");
+        if egui::AreaState::load(ctx, id).is_none() {
+            egui::Area::new(id)
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    ui.set_min_size(egui::vec2(screen.width().min(556.), 76.));
+                });
+        }
+        egui::Area::new(id)
+            .anchor(egui::Align2::LEFT_BOTTOM, [8., -bottom])
+            .order(egui::Order::Foreground)
+            .interactable(self.open)
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(Color32::from_black_alpha(175))
-                    .inner_margin(6)
+                    .fill(super::theme::NIGHT.gamma_multiply(0.95))
+                    .stroke((1., super::theme::LINE))
+                    .inner_margin(8)
                     .show(ui, |ui| {
-                        ui.set_max_width((ctx.screen_rect().width() - 28.).clamp(120., 520.));
-                        let count = if self.chat.open { 12 } else { 4 };
-                        for (_, text) in self
-                            .chat
-                            .lines
-                            .iter()
-                            .filter(|(at, _)| self.chat.open || at.elapsed().as_secs() < 8)
-                            .rev()
-                            .take(count)
-                            .collect::<Vec<_>>()
-                            .into_iter()
-                            .rev()
-                        {
-                            ui.label(text);
-                        }
-                        if self.chat.open {
-                            self.chat.field(ui, was_open);
-                            submit = was_open && ctx.input(|i| i.key_pressed(Key::Enter));
-                            close = was_open && ctx.input(|i| i.key_pressed(Key::Escape));
+                        ui.set_width((screen.width() - 32.).clamp(100., 540.));
+                        // A bottom-anchored Area starts with the previous frame's
+                        // height. Let both scroll regions grow as hints and lines arrive.
+                        ui.set_max_height(space);
+                        if self.open {
+                            self.log(ui, (space - 140.).clamp(0., 300.));
+                            action = self.field(ui, role, names, space.min(140.));
+                        } else {
+                            self.log(ui, space.min(110.));
                         }
                     });
             });
-        if submit || close {
-            let private = self.private_commands();
+        action
+    }
+}
+
+impl Desktop {
+    fn role(&self) -> Role {
+        if self.online.playing {
+            return if self.chat.operator {
+                Role::Operator
+            } else {
+                Role::Guest
+            };
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.sharing() {
+            return Role::SharedOwner;
+        }
+        if self.explorer.mode == Mode::Creative {
+            Role::CreativeOwner
+        } else {
+            Role::Solo
+        }
+    }
+
+    pub(super) fn chat_controls(&mut self, ctx: &egui::Context) -> bool {
+        if input::locked(&self.explorer) || self.input.opening_inventory() {
+            return false;
+        }
+        if !self.chat.open
+            && let Some(command) = ctx.input_mut(|i| {
+                editor::opening(
+                    i,
+                    self.prefs.key(Binding::Chat),
+                    self.prefs.key(Binding::Command),
+                )
+            })
+        {
+            self.input.begin_chat(&self.explorer);
+            if let Some(driver) = &mut self.embedded {
+                driver.suspend();
+            }
+            self.chat.open = true;
+            if command && self.chat.draft.is_empty() {
+                self.chat.draft.push('/');
+            }
+            self.chat.focus(ctx);
+            self.capture(ctx, false);
+        }
+
+        if self.chat.open && !ctx.input(|i| i.focused) {
+            self.chat.cancel(ctx);
+            return false; // pause_requested handles a real blur
+        }
+
+        let role = self.role();
+        let names = if self.online.playing {
+            self.remote.names.as_slice()
+        } else {
+            &[]
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let guests: Vec<String>;
+        #[cfg(not(target_arch = "wasm32"))]
+        let names = if self.chat.open
+            && let Some(server) = self.embedded.as_ref().and_then(|d| d.sharing())
+        {
+            guests = server.guests().map(|(_, name)| name.to_string()).collect();
+            guests.as_slice()
+        } else {
+            names
+        };
+
+        if let Some(cancel) = self.chat.overlay(ctx, role, names) {
             let mut reply = None;
-            self.chat.finish(close, |text| {
-                if private {
-                    let result = self
-                        .slot
-                        .as_mut()
-                        .expect("private slot")
-                        .state(
-                            &mut self.world,
-                            &mut self.life,
-                            &mut self.player,
-                            &mut self.explorer,
-                        )
-                        .private_command(self.embedded.as_ref().expect("private owner"), &text);
-                    self.saves.dirty |= result.is_ok();
-                    reply = Some(result.unwrap_or_else(String::from));
-                    return true;
+            self.chat.finish(cancel, |text| {
+                if self.online.playing {
+                    return self.online.chat(text);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                if let Some(driver) = &mut self.embedded {
-                    return driver.chat(&text);
+                if role == Role::SharedOwner {
+                    return self.embedded.as_mut().is_some_and(|d| d.chat(&text));
                 }
-                self.online.chat(text)
+                reply = Some(
+                    commands::solo(&text, role == Role::CreativeOwner, |command| {
+                        let result = self
+                            .slot
+                            .as_mut()
+                            .expect("private slot")
+                            .state(
+                                &mut self.world,
+                                &mut self.life,
+                                &mut self.player,
+                                &mut self.explorer,
+                            )
+                            .private_command(
+                                self.embedded.as_ref().expect("private owner"),
+                                command,
+                            );
+                        self.saves.dirty |= result.is_ok();
+                        result.map_err(anyhow::Error::msg)
+                    })
+                    .unwrap_or_else(|error| format!("Error · {error}")),
+                );
+                true
             });
             if let Some(message) = reply {
                 self.chat.receive(&[message]);
@@ -176,57 +275,11 @@ impl Desktop {
             if self.chat.open {
                 ctx.memory_mut(|m| m.request_focus(Chat::field_id()));
             } else {
+                self.chat.blur(ctx);
                 self.capture(ctx, !input::locked(&self.explorer));
             }
+            return true;
         }
-        was_open || self.chat.open
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn chat_preserves_overflow_cancel_and_a_full_queue_until_retry() {
-        let ctx = egui::Context::default();
-        let mut chat = Chat {
-            open: true,
-            ..Default::default()
-        };
-        let text = "水".repeat(86);
-        for (i, events) in [vec![], vec![egui::Event::Paste(text.clone())]]
-            .into_iter()
-            .enumerate()
-        {
-            let _ = ctx.run(
-                egui::RawInput {
-                    events,
-                    ..Default::default()
-                },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| chat.field(ui, i != 0));
-                },
-            );
-        }
-        assert_eq!(chat.draft, text);
-        chat.finish(false, |_| panic!("Invalid draft must stay local"));
-        assert!(chat.open);
-        assert_eq!(chat.draft, text);
-        chat.finish(true, |_| unreachable!());
-        assert!(!chat.open);
-        assert_eq!(chat.draft, text);
-        chat.open = true;
-        chat.draft.pop();
-        chat.draft.push('!');
-        let expected = chat.draft.clone();
-        assert_eq!(expected.len(), 256);
-        chat.finish(false, |_| false);
-        assert!(chat.open && chat.queue_full);
-        assert_eq!(chat.draft, expected);
-        chat.finish(false, |line| {
-            assert_eq!(line, expected);
-            true
-        });
-        assert!(!chat.open && !chat.queue_full && chat.draft.is_empty());
+        self.chat.open
     }
 }

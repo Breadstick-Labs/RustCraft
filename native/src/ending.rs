@@ -188,14 +188,14 @@ pub fn credits(ctx: &egui::Context) -> bool {
     let mut close =
         ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(egui::Color32::from_rgb(13, 21, 29)))
+        .frame(egui::Frame::new().fill(crate::game_app::theme::NIGHT))
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() * 0.18).max(12.));
                 ui.heading(
                     egui::RichText::new("Homeward")
                         .size(39.)
-                        .color(egui::Color32::from_rgb(151, 224, 201)),
+                        .color(crate::game_app::theme::GOLD),
                 );
                 ui.add_space(28.);
                 for line in [

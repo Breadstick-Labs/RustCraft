@@ -159,10 +159,6 @@ pub(super) fn show(
                     crate::game_app::HINT,
                 );
                 let mut label = role.to_owned();
-                if stack.is_some() {
-                    label.push_str(" · ");
-                    label.push_str(&name(stack));
-                }
                 if index == Slot::CraftResult && (kind != Kind::Smithing || stack.is_none()) {
                     label.push('\n');
                     label.push_str(&status);

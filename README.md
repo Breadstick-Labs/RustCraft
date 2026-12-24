@@ -136,7 +136,8 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | Mouse wheel | Step through the hotbar one slot at a time, wrapping between 1 and 9 |
 | 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |
 | Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
-| T or / | Open multiplayer chat or enter a command |
+| T or / | Open chat or start a command in any world |
+| I | Toggle advanced item details |
 | F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
 | F11 | Toggle fullscreen |
 | Esc | Open the pause menu, view or copy the world seed, release the mouse or save and return to the title |
@@ -145,6 +146,16 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 Open **Achievements and statistics** from the pause menu to see a player’s progress. Use **Settings → Controls** to change the key bindings. Choose **Classic** or **Storybook** in **Settings → Packs** on desktop or in the browser. In Studio, use the [Look menu](docs/item-studio.md#choose-a-look). On desktop you can export either atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory and choose **Refresh packs**. A PNG replaces terrain only. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
+
+### Chat and server operators
+
+Press **T** or tap the speech bubble in any world. **Enter** sends once. **Escape** closes the editor. In an empty editor press **Down** to recover a canceled draft. **Up** recalls a sent line and **Down** returns to your draft. Scroll the open log to read older messages. Each session keeps up to 100 messages and 100 sent lines. The limit per message is 256 UTF-8 bytes. Time continues while you type. In a solo world your messages stay on this device and appear under **Owner**.
+
+Press **/**, type `he` and press **Tab** to complete `/help`. Choose suggestions with the arrows or tap one. **Enter** runs a completed command. Try `/help me`, `/me waves` and `/list` in any world. Private Creative owners can also use `/give @s 4390:8`, `/logic` and `/test`. Opening a world to guests changes which commands are available. In multiplayer, whisper with `/tell Scout hello`, `/msg` or `/w`. See the [server guide](docs/server.md#chat-and-commands) for operators, console commands and ambiguous names.
+
+### Inspect an item
+
+Hover over an item, focus its slot or hold a finger still on it. Longer descriptions page automatically. A plain stone sword gives **5 Attack Damage** at full charge and **1.6 Attack Speed** in the main hand. Rapid swings can deal less damage. Use **I** for extra details such as wear, registry keys and numeric IDs. **Settings → Controls** lets you change Open Chat, Run Command and Advanced Tooltips or set the detail level directly. Advanced details respect private container contents.
 
 ### Update the desktop game
 
@@ -189,11 +200,7 @@ For optional discovery, run `rustcraft-directory --bind 127.0.0.1:50051` locally
 
 When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, `--spawn-animals true|false`, `--spawn-monsters true|false`, `--pvp true|false`, and `--advance-time true|false` to change its gameplay rules. Omitted values come from the saved world. New worlds default to Normal with spawning and player combat enabled.
 
-### Chat and server operators
-
-Press **T** to chat in multiplayer or **/** to enter a command. Use `/tell <player> <message>` for a private message, `/list` for names and identity keys, and `/help` to see available commands. The player who starts a listen server receives operator privileges on that world.
-
-On the dedicated server, type commands into its terminal. Use `op <player>`, `deop`, `kick`, `ban`, `pardon`, and `whitelist on|off|add|remove|list` to manage access. Commands accept a connected player's name or a full public identity key. Use the key if names overlap or the player is offline. Permissions survive restarts. Operators can use `give <player> <item ID> [count]`, `tp <player> <destination player>`, `time set day|night|<ticks>`, `say`, `save-all` and `stop`. The final checkpoint completes before exit.
+### Server status and remote console
 
 For a status dashboard, add `--query` to serve GameSpy4 status over UDP on `127.0.0.1:25565`. Pass `--query <address:port>` for another interface. The challenge and both status formats report the game name, player count and gameplay address. Full status also lists connected names.
 
@@ -202,6 +209,12 @@ To enable an RCON console, put the password in the server process environment va
 ## Development
 
 The [release catalog and roadmap](docs/roadmap/README.md) connects version-by-version research to [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones). The [v1 launch study](docs/v1/README.md) documents the historical reference and crafting and content tables.
+
+### Keeping game menus in sync with Studio
+
+The native game and browser Play share the [egui theme](native/src/game_app/theme.rs). When changing [Studio controls](site/public/studio/studio.css), update the shared widgets and [touch controls](site/public/play/game.css) together. The `studio_palette_and_type_are_shared_by_play` test compares six colors with the [site theme](site/src/theme.css) and checks glyph fallback. The game embeds licensed fonts from [native/assets/fonts](native/assets/fonts) for offline use. A final fallback covers common Chinese, Japanese and Korean characters. Rare characters and some emoji may still be missing.
+
+Check the Studio search field and selected row alongside **New game → Generate world → Pause → Settings** in both clients. Compare pointer and keyboard focus, pressed buttons, disabled controls and text wrapping at desktop and phone sizes.
 
 ### Install Rust on Windows with WinGet
 

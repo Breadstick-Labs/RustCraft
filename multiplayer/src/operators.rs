@@ -1,4 +1,7 @@
-use crate::identity::atomic;
+use crate::{
+    commands::{self, Parsed, Role},
+    identity::atomic,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -43,6 +46,8 @@ struct Session {
     name: String,
     messages: VecDeque<String>,
     last_sent: VecDeque<u64>,
+    role: Role,
+    role_notice: Option<&'static str>,
 }
 
 pub(crate) struct Operators {
@@ -62,7 +67,7 @@ impl Operators {
             startup: Default::default(),
             sessions: BTreeMap::new(),
         };
-        chat.joined(owner, "Owner".into());
+        chat.join_as(owner, "Owner".into(), Role::SharedOwner);
         chat
     }
     pub fn open(folder: &Path, startup: StartupPermissions) -> Result<Self> {
@@ -103,15 +108,26 @@ impl Operators {
         self.sessions.values().map(|s| s.name.clone()).collect()
     }
     pub fn joined(&mut self, id: Id, name: String) {
+        self.join_as(id, name, Role::Guest);
+    }
+    fn join_as(&mut self, id: Id, name: String, role: Role) {
         self.sessions.insert(
             id,
             Session {
                 name: name.clone(),
                 messages: VecDeque::new(),
                 last_sent: VecDeque::new(),
+                role,
+                role_notice: self.is_operator(&id).then_some(commands::GRANTED),
             },
         );
         self.broadcast(&format!("{name} joined"));
+    }
+    pub fn restrict_agent(&mut self, id: &Id) {
+        if let Some(s) = self.sessions.get_mut(id) {
+            s.role = Role::Agent;
+            s.role_notice = None;
+        }
     }
     pub fn left(&mut self, id: &Id) {
         if let Some(s) = self.sessions.remove(id) {
@@ -132,12 +148,17 @@ impl Operators {
     pub fn pending(&self, id: &Id) -> bool {
         self.sessions
             .get(id)
-            .is_some_and(|session| !session.messages.is_empty())
+            .is_some_and(|s| s.role_notice.is_some() || !s.messages.is_empty())
     }
     pub fn drained(&mut self, id: &Id) -> Vec<String> {
         self.sessions
             .get_mut(id)
-            .map(|s| s.messages.drain(..).collect())
+            .map(|s| {
+                s.messages
+                    .drain(..)
+                    .chain(s.role_notice.take().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default()
     }
     fn enqueue(session: &mut Session, message: &str) {
@@ -165,7 +186,7 @@ impl Operators {
         let mut found = self
             .sessions
             .iter()
-            .filter(|(_, s)| s.name.eq_ignore_ascii_case(query));
+            .filter(|(_, s)| s.name.trim().eq_ignore_ascii_case(query));
         let (id, _) = found
             .next()
             .context("Unknown player. Use an online name or full identity key")?;
@@ -174,6 +195,29 @@ impl Operators {
             "Multiple players share that name. Use the full identity key from /list"
         );
         Ok(*id)
+    }
+    // A profile may contain spaces. Never route a private message or an
+    // action to the first word of another online player's name.
+    fn leading_target<'a>(&self, args: &'a str) -> Result<(Id, &'a str)> {
+        let (query, rest) = args.split_once(' ').context("Missing argument")?;
+        for session in self.sessions.values() {
+            let mut name = session.name.split_whitespace();
+            if name
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case(query))
+            {
+                let mut words = rest.split_whitespace();
+                let mut suffix = name.peekable();
+                ensure!(
+                    suffix.peek().is_none()
+                        || !suffix.all(|word| words
+                            .next()
+                            .is_some_and(|arg| arg.eq_ignore_ascii_case(word))),
+                    "Ambiguous player name. Use the full identity key from /list"
+                );
+            }
+        }
+        Ok((self.target(query)?, rest.trim_start()))
     }
     pub fn run(&mut self, source: Option<Id>, text: &str, tick: u64) -> Result<(Action, String)> {
         ensure!(
@@ -201,92 +245,149 @@ impl Operators {
             self.broadcast(&format!("<{name}> {text}"));
             return Ok((Action::None, String::new()));
         };
-        let (verb, rest) = command.split_once(' ').unwrap_or((command, ""));
-        let rest = rest.trim();
-        let admin = source.is_none_or(|id| self.is_operator(&id));
+        let role = match source {
+            None => Role::Console,
+            Some(id) if self.sessions[&id].role == Role::Guest && self.is_operator(&id) => {
+                Role::Operator
+            }
+            Some(id) => self.sessions[&id].role,
+        };
         let line = |s: String| Ok((Action::None, s));
-        match verb.to_ascii_lowercase().as_str() {
-            "help" | "?" => line(if admin { "help, list, tell, me, say, op, deop, ban, pardon, whitelist, give, logic, test, tp, kick, time, save-all, stop" } else { "help, list, tell, me" }.into()),
-            "list" => line(self.sessions.iter().map(|(id,s)| format!("{} [{}]", s.name, hex::encode(id))).collect::<Vec<_>>().join(" · ")),
-            "tell" | "w" | "msg" => {
-                let (query, message) = rest.split_once(' ').context("Use /tell <player> <message>")?;
-                let id = self.target(query)?;
+        let (verb, rest) = match commands::parse(command, role)? {
+            Parsed::Time(time) => {
+                return Ok((Action::Time(time), format!("Set world time to {time}")));
+            }
+            Parsed::Give(args, item) => {
+                let (target, _) = self.leading_target(args)?;
+                ensure!(
+                    !rustcraft_voxel::Block::is_logic_item(item.id) || self.is_operator(&target),
+                    "Logic blocks require an operator recipient"
+                );
+                return Ok((Action::Give(target, item), String::new()));
+            }
+            Parsed::Logic(_, edit) => {
+                return Ok((
+                    Action::Logic(source.context("Aim at a block in game")?, edit),
+                    String::new(),
+                ));
+            }
+            Parsed::Help(text) => return line(text),
+            Parsed::Words(verb, rest) => (verb, rest),
+        };
+        match verb {
+            "list" => line(format!(
+                "Players · {}",
+                self.sessions
+                    .iter()
+                    .map(|(id, s)| format!("{} [{}]", s.name, hex::encode(id)))
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            )),
+            "tell" => {
+                let (id, message) = self.leading_target(rest)?;
                 let to = &self.sessions.get(&id).context("Player is offline")?.name;
                 let echo = format!("To {to}: {message}");
+                if source == Some(id) {
+                    return line(echo);
+                }
                 self.reply(&id, &format!("From {name}: {message}"));
                 line(echo)
             }
-            "me" if !rest.is_empty() => { self.broadcast(&format!("* {name} {rest}")); line(String::new()) }
-            _ if !admin => bail!("Operator permission required"),
-            "say" if !rest.is_empty() => { self.broadcast(&format!("[{name}] {rest}")); line(String::new()) }
+            "me" if !rest.is_empty() => {
+                self.broadcast(&format!("* {name} {rest}"));
+                line(String::new())
+            }
+            "say" if !rest.is_empty() => {
+                self.broadcast(&format!("[{name}] {rest}"));
+                line(String::new())
+            }
             "stop" => Ok((Action::Stop, "Stopping and saving world".into())),
             "save-all" => Ok((Action::Save, "World save requested".into())),
-            "time" => {
-                let time = rest.strip_prefix("set ").unwrap_or(rest);
-                let time = match time { "day" => 1000, "night" => 13000, _ => time.parse::<u64>().context("Use /time set <day|night|ticks>")? };
-                Ok((Action::Time(time), format!("Set world time to {time}")))
-            }
-            "test" => {
-                use rustcraft_survival::life::logic::Edit;
-                if rest.is_empty() || rest == "help" {
-                    return line(Edit::TEST_HELP.into());
-                }
-                let edit = Edit::parse_test(rest).context("Invalid test action. Use /test help")?;
-                Ok((Action::Logic(source.context("Aim at a block in game")?, edit), String::new()))
-            }
-            "logic" => {
-                use rustcraft_survival::life::logic::Edit;
-                if let Some(help) = Edit::help(rest) {
-                    return line(help.into());
-                }
-                let edit = Edit::parse(rest).context("Invalid edit. Use /logic help")?;
-                Ok((Action::Logic(source.context("Aim at a block in game")?, edit), String::new()))
-            }
-            "give" => {
-                let mut args = rest.split_whitespace();
-                let target = self.target(args.next().context("Use /give <player> <item id> [count]")?)?;
-                let mut item = gift(args.next().context("Missing item ID")?)?;
-                ensure!(!rustcraft_voxel::Block::is_logic_item(item.id) || self.is_operator(&target), "Logic blocks require an operator recipient");
-                let count = args.next().unwrap_or("1").parse::<u8>()?;
-                ensure!((1..=64).contains(&count) && args.next().is_none(), "Use a count from 1 to 64");
-                item.count = count;
-                Ok((Action::Give(target, item), String::new()))
-            }
             "tp" => {
-                let (from,to) = rest.split_once(' ').context("Use /tp <player> <destination player>")?;
-                Ok((Action::Teleport(self.target(from)?, self.target(to)?), "Teleported player".into()))
+                let (from, to) = self.leading_target(rest)?;
+                Ok((
+                    Action::Teleport(from, self.target(to)?),
+                    "Teleported player".into(),
+                ))
             }
             "op" | "deop" | "ban" | "pardon" | "kick" => {
                 let id = self.target(rest)?;
-                let verb = verb.to_ascii_lowercase();
-                match verb.as_str() {
-                    "op" | "deop" if self.startup.operators.contains(&id) =>
-                        bail!("This operator is set by RUSTCRAFT_OPERATOR_KEYS"),
-                    "ban" | "pardon" if self.startup.banned.contains(&id) =>
-                        bail!("This ban is set by RUSTCRAFT_BANNED_KEYS"),
+                match verb {
+                    "op" | "deop" if self.startup.operators.contains(&id) => {
+                        bail!("This operator is set by RUSTCRAFT_OPERATOR_KEYS")
+                    }
+                    "ban" | "pardon" if self.startup.banned.contains(&id) => {
+                        bail!("This ban is set by RUSTCRAFT_BANNED_KEYS")
+                    }
                     _ => {}
                 }
                 if verb != "kick" {
-                    self.update(|p| { match verb.as_str() {
-                        "op" => p.operators.insert(id), "deop" => p.operators.remove(&id),
-                        "ban" => p.banned.insert(id), _ => p.banned.remove(&id),
-                    }; })?;
+                    self.update(|p| {
+                        match verb {
+                            "op" => p.operators.insert(id),
+                            "deop" => p.operators.remove(&id),
+                            "ban" => p.banned.insert(id),
+                            _ => p.banned.remove(&id),
+                        };
+                    })?;
                 }
-                Ok((if verb == "ban" || verb == "kick" { Action::Kick(id) } else {Action::None}, format!("{verb} {}",hex::encode(id))))
+                if matches!(verb, "op" | "deop")
+                    && let Some(target) = self.sessions.get_mut(&id)
+                    && target.role == Role::Guest
+                {
+                    target.role_notice = Some(if verb == "op" {
+                        commands::GRANTED
+                    } else {
+                        commands::REVOKED
+                    });
+                }
+                if verb == "kick" {
+                    ensure!(self.sessions.contains_key(&id), "Player is offline");
+                }
+                Ok((
+                    if verb == "ban" || verb == "kick" {
+                        Action::Kick(id)
+                    } else {
+                        Action::None
+                    },
+                    format!("{verb} {}", hex::encode(id)),
+                ))
             }
-            "whitelist" | "allowlist" => {
-                let (op, query) = rest.split_once(' ').unwrap_or((rest,""));
+            "whitelist" => {
+                let (op, query) = rest.split_once(' ').unwrap_or((rest, ""));
                 match op {
                     "on" | "off" => {
-                        ensure!(self.startup.whitelist.is_none(), "Whitelist mode is set by RUSTCRAFT_WHITELIST");
+                        ensure!(
+                            self.startup.whitelist.is_none(),
+                            "Whitelist mode is set by RUSTCRAFT_WHITELIST"
+                        );
                         self.update(|p| p.invite_only = op == "on")?;
                     }
                     "add" | "remove" => {
-                        let id = self.target(query)?;
-                        ensure!(!self.startup.allowed.contains(&id), "This player is set by RUSTCRAFT_ALLOWED_KEYS");
-                        self.update(|p| {if op == "add" { p.allowed.insert(id); } else { p.allowed.remove(&id); }})?;
+                        let id = self.target(query.trim_start())?;
+                        ensure!(
+                            !self.startup.allowed.contains(&id),
+                            "This player is set by RUSTCRAFT_ALLOWED_KEYS"
+                        );
+                        self.update(|p| {
+                            if op == "add" {
+                                p.allowed.insert(id);
+                            } else {
+                                p.allowed.remove(&id);
+                            }
+                        })?;
                     }
-                    "list" => return line(self.permissions.allowed.union(&self.startup.allowed).map(hex::encode).collect::<Vec<_>>().join(" ")),
+                    "list" => {
+                        return line(format!(
+                            "Allowed players · {}",
+                            self.permissions
+                                .allowed
+                                .union(&self.startup.allowed)
+                                .map(hex::encode)
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        ));
+                    }
                     _ => bail!("Use /whitelist on, off, list, add or remove"),
                 }
                 line("Updated server allowlist".into())
@@ -296,43 +397,10 @@ impl Operators {
     }
 }
 
-fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
-    use rustcraft_survival::{Stack, eggs, item};
-    if matches!(token, "4257:ominous" | "white_banner@ominous") {
-        return Ok(Stack::ominous_banner());
-    }
-    if let Some(number) = token.strip_prefix("4390:") {
-        ensure!(
-            number.bytes().all(|b| b.is_ascii_digit()),
-            "Use a light level from 0 to 15"
-        );
-        let level = number.parse::<u8>()?;
-        ensure!(level <= 15, "Use a light level from 0 to 15");
-        Ok(Stack {
-            meta: u64::from(level) + 1,
-            ..Stack::one(4390)
-        })
-    } else if let Some(number) = token.strip_prefix("383:") {
-        ensure!(
-            number.bytes().all(|b| b.is_ascii_digit()),
-            "Use 383 followed by a valid spawn egg number"
-        );
-        let meta = number.parse::<u16>()?;
-        ensure!(eggs::from_meta(meta.into()).is_some(), "Unknown spawn egg");
-        Ok(Stack {
-            meta: meta.into(),
-            ..Stack::one(383)
-        })
-    } else {
-        let id = token.parse::<u16>()?;
-        ensure!(item(id).is_some(), "Unknown item ID");
-        Ok(Stack::one(id))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::gift;
 
     #[test]
     fn startup_grants_are_temporary_and_never_bypass_bans() -> Result<()> {
@@ -562,6 +630,96 @@ mod tests {
         }
         ops.left(&id);
         assert!(ops.run(None, "give Pat 383:27", 0).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn overlapping_names_never_redirect_private_messages_or_actions() -> Result<()> {
+        let (owner, guest, short, long) = ([1; 32], [2; 32], [3; 32], [4; 32]);
+        let root = tempfile::tempdir()?;
+        for mut ops in [
+            Operators::private(owner),
+            Operators::open(root.path(), Default::default())?,
+        ] {
+            if ops.path.is_some() {
+                ops.joined(owner, "Owner".into());
+            }
+            ops.joined(guest, "Guest".into());
+            ops.joined(short, "Alex".into());
+            ops.joined(long, "Alex Smith".into());
+            ops.drained(&short);
+            ops.drained(&long);
+            for sender in [owner, guest] {
+                for alias in ["tell", "msg", "w"] {
+                    let cmd = format!("/{alias} alex  SMITH secret");
+                    let err = ops.run(Some(sender), &cmd, 1).err().unwrap().to_string();
+                    assert!(err.contains("/list") && !err.contains("secret"));
+                    assert!(ops.drained(&short).is_empty());
+                    assert!(ops.drained(&long).is_empty());
+                }
+                let cmd = format!("/w {} secret", hex::encode(long));
+                assert_eq!(ops.run(Some(sender), &cmd, 1)?.1, "To Alex Smith: secret");
+                assert!(ops.drained(&short).is_empty());
+                let sender_name = &ops.sessions[&sender].name;
+                let expected = format!("From {sender_name}: secret");
+                assert_eq!(ops.drained(&long), [expected]);
+            }
+            if ops.path.is_some() {
+                ops.joined([5; 32], "Smith".into());
+                ops.joined([6; 32], "Alex 1".into());
+                for command in ["tp Alex Smith", "give Alex 1 2"] {
+                    let err = ops.run(None, command, 2).err().unwrap();
+                    assert!(err.to_string().contains("/list"));
+                }
+                ops.run(None, "op Alex Smith", 3)?;
+                assert!(ops.is_operator(&long) && !ops.is_operator(&short));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn burst_limits_private_delivery_and_role_changes_are_authoritative() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut ops = Operators::open(root.path(), Default::default())?;
+        let (a, b, c) = ([1; 32], [2; 32], [3; 32]);
+        ops.joined(a, "A".into());
+        ops.joined(b, "B".into());
+        ops.joined(c, "C".into());
+        assert_eq!(ops.drained(&a), ["A joined", "B joined", "C joined"]);
+        ops.drained(&b);
+        ops.drained(&c);
+        for alias in ["tell", "w", "msg"] {
+            let (_, echo) = ops.run(Some(a), &format!("/{alias} B secret"), 0)?;
+            assert_eq!(echo, "To B: secret");
+            assert_eq!(ops.drained(&b), ["From A: secret"]);
+            assert!(ops.drained(&c).is_empty());
+        }
+        let (_, echo) = ops.run(Some(a), "/w A myself", 0)?;
+        assert_eq!(echo, "To A: myself");
+        assert!(ops.drained(&a).is_empty());
+        ops.run(Some(a), commands::GRANTED, 0)?;
+        ops.run(Some(a), "/me waves", 0)?;
+        assert!(ops.run(Some(a), "overflow", 0).is_err());
+        assert_eq!(
+            ops.drained(&c),
+            ["<A> Operator commands enabled.", "* A waves"]
+        );
+        ops.run(None, "op A", 40)?;
+        ops.run(Some(a), "/time 13000", 40)?;
+        ops.run(None, "deop A", 40)?;
+        assert!(ops.run(Some(a), "/time set night", 41).is_err());
+        for n in 0..=HISTORY {
+            ops.run(None, &format!("say {n}"), 41)?;
+        }
+        let lines = ops.drained(&a);
+        assert_eq!(lines.len(), HISTORY + 1);
+        assert_eq!(lines[0], "[Server] 1");
+        assert_eq!(lines[HISTORY], commands::REVOKED);
+        ops.left(&b);
+        ops.joined(b, "B".into());
+        assert_eq!(ops.drained(&b), ["B joined"]);
+        assert_eq!(ops.drained(&a), ["B left", "B joined"]);
         Ok(())
     }
 }

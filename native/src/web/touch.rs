@@ -7,6 +7,9 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(module = "/src/web/touch.js")]
 extern "C" {
     pub fn touch_mode() -> bool;
+    pub fn keyboard_inset() -> f32;
+    pub fn chat_line(line: &str);
+    pub fn clear_chat();
     pub fn touch_meal(label: &str);
     pub fn touch_belt(width: f32, height: f32, creative: bool);
     fn touch_event() -> Option<String>;
@@ -71,7 +74,7 @@ pub fn touch_input(
             "jump" => prefs.key(Binding::Jump),
             "pack" => prefs.key(Binding::Inventory),
             "pause" => Key::Escape,
-            "chat" => Key::T,
+            "chat" => prefs.key(Binding::Chat),
             "drop" => Key::Q,
             slot => match Key::from_name(slot) {
                 Some(key) => key,

@@ -10,6 +10,8 @@ struct Cell {
     clip: Rect,
     value: Option<Stack>,
     slot: Slot,
+    command: std::cell::RefCell<Option<Command>>,
+    colors: std::cell::RefCell<Vec<Color32>>,
 }
 
 impl Cell {
@@ -22,6 +24,8 @@ impl Cell {
             clip: screen,
             value: Some(Stack::one(1)),
             slot: Slot::Grid(0),
+            command: Default::default(),
+            colors: Default::default(),
         }
     }
 
@@ -42,7 +46,12 @@ impl Cell {
                 let id = Id::new("cell");
                 let response = ui.interact(self.rect, id, slot_sense());
                 response.request_focus();
-                interact(response, self.value, self.slot, &mut None);
+                interact(
+                    response,
+                    self.value,
+                    self.slot,
+                    &mut self.command.borrow_mut(),
+                );
                 let layer =
                     egui::LayerId::new(egui::Order::Tooltip, egui::popup::tooltip_id(id, 0));
                 result = ctx.graphics(|graphics| {
@@ -50,6 +59,14 @@ impl Cell {
                     for entry in graphics.get(layer)?.all_entries() {
                         if let Shape::Text(t) = &entry.shape {
                             assert!(self.screen.contains_rect(t.visual_bounding_rect()));
+                            assert!(!self.rect.intersects(t.visual_bounding_rect()));
+                            *self.colors.borrow_mut() = t
+                                .galley
+                                .job
+                                .sections
+                                .iter()
+                                .map(|s| s.format.color)
+                                .collect();
                             tip = Some((t.galley.text().to_owned(), t.galley.rows.len()));
                         } else {
                             // egui groups the shadow and popup as a shape list.
@@ -140,7 +157,8 @@ fn slot_tooltips_remeasure_on_the_first_frame_after_a_swap() {
                 pick.enchant(rustcraft_survival::enchant::roll(278, 40, 7).unwrap());
                 cell.value = Some(pick);
                 let (text, rows) = cell.frame(vec![]).unwrap();
-                assert!(text.starts_with("Enchanted Diamond Pickaxe\nDurability "));
+                assert!(text.starts_with("Diamond Pickaxe\n"));
+                assert!(!text.contains("Durability"));
                 assert!(text.contains("Efficiency"));
                 assert_eq!(rows, text.lines().count());
                 cell.value = None;
@@ -213,7 +231,10 @@ fn slot_tooltips_wrap_when_the_viewport_really_is_narrow() {
     let mut cell = Cell::new(vec2(120., 240.), pos);
     cell.value = Some(Stack::one(278));
     let (text, rows) = cell.hover(pos).unwrap();
-    assert_eq!(text, "Diamond Pickaxe\nDurability 1561/1561 (100%)");
+    assert_eq!(
+        text,
+        "Diamond Pickaxe\n\nWhen in Main Hand:\n 5 Attack Damage\n 1.2 Attack Speed"
+    );
     assert!(rows > text.lines().count());
 }
 
@@ -288,4 +309,305 @@ fn patterned_pot_tooltips_show_even_the_faces_hidden_by_the_icon() {
         cell.value = Some(Stack::one(4328));
         assert_eq!(cell.frame(vec![]), Some(("Decorated Pot".into(), 1)));
     }
+}
+
+#[test]
+fn painted_item_sections_share_the_reference_colors_and_identity_across_modes() {
+    use rustcraft_survival::alchemy::{Delivery, Formula, Grade, Kind};
+    let pos = pos2(400., 270.);
+    let mut cell = Cell::new(vec2(800., 540.), pos);
+    cell.value = Some(Stack::one(272));
+    let sword = cell.hover(pos).unwrap();
+    assert_eq!(
+        sword,
+        (
+            "Stone Sword\n\nWhen in Main Hand:\n 5 Attack Damage\n 1.6 Attack Speed".into(),
+            5
+        )
+    );
+    let colors = cell.colors.borrow().clone();
+    assert_eq!(colors[0], Color32::WHITE);
+    assert!(colors.contains(&Color32::from_gray(170)));
+    assert_eq!(colors.last(), Some(&Color32::from_rgb(0, 170, 0)));
+    tooltip::set_creative(&cell.ctx, true);
+    assert_eq!(cell.frame(vec![]), Some(sword));
+    tooltip::set_advanced(&cell.ctx, true);
+    let mut pick = Stack {
+        meta: 4,
+        ..Stack::one(278)
+    };
+    pick.enchant(rustcraft_survival::enchant::roll(278, 40, 7).unwrap());
+    cell.value = Some(pick);
+    let text = cell.frame(vec![]).unwrap().0;
+    assert!(text.contains("Efficiency"));
+    assert!(text.contains("Durability: 1557 / 1561"));
+    assert!(text.contains("rustcraft:diamond_pickaxe"));
+    assert_eq!(cell.colors.borrow()[0], Color32::from_rgb(85, 255, 255));
+    tooltip::set_advanced(&cell.ctx, false);
+    cell.value = Some(Stack::one(669));
+    assert!(cell.frame(vec![]).unwrap().0.contains("+3 Armor Toughness"));
+    assert!(
+        cell.colors
+            .borrow()
+            .contains(&Color32::from_rgb(85, 85, 255))
+    );
+    cell.value = Some(
+        Formula::find(Kind::Slowness, Grade::Strong)
+            .unwrap()
+            .stack(Delivery::Drink),
+    );
+    assert!(cell.frame(vec![]).unwrap().0.ends_with("-60% Speed"));
+    assert!(
+        cell.colors
+            .borrow()
+            .contains(&Color32::from_rgb(255, 85, 85))
+    );
+    cell.value = Some(Stack {
+        meta: 3,
+        ..Stack::one(682)
+    });
+    assert_eq!(
+        cell.frame(vec![]).unwrap().0,
+        "Suspicious Stew\nPoison (0:15)"
+    );
+    tooltip::set_creative(&cell.ctx, false);
+    assert_eq!(cell.frame(vec![]).unwrap().0, "Suspicious Stew");
+}
+
+#[test]
+fn keyboard_and_controller_can_inspect_without_pointer_and_without_activation() {
+    let mut cell = Cell::new(vec2(500., 360.), pos2(120., 180.));
+    cell.frame(vec![]);
+    cell.value = Some(Stack::one(272));
+    let key = Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    assert!(cell.frame(vec![key]).unwrap().0.contains("5 Attack Damage"));
+    assert!(cell.frame(vec![]).is_some());
+    assert!(cell.frame(vec![Event::WindowFocused(false)]).is_none());
+    cell.ctx.data_mut(|d| {
+        d.insert_temp(
+            pad_ui::id(),
+            pad_ui::Navigation {
+                active: true,
+                ..Default::default()
+            },
+        )
+    });
+    assert!(cell.frame(vec![]).unwrap().0.contains("1.6 Attack Speed"));
+    assert!(cell.command.borrow().is_none());
+}
+
+#[test]
+fn long_touch_inspects_through_release_without_a_click_or_split() {
+    let pos = pos2(220., 220.);
+    let cell = Cell::new(vec2(480., 340.), pos);
+    let touch = |phase| Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(1),
+        phase,
+        pos,
+        force: None,
+    };
+    cell.frame(vec![]);
+    cell.frame(vec![
+        Event::PointerMoved(pos),
+        button(pos, true),
+        touch(egui::TouchPhase::Start),
+    ]);
+    for _ in 0..3 {
+        cell.frame(vec![]);
+    }
+    assert_eq!(cell.frame(vec![]), Some(("Stone".into(), 1)));
+    assert!(
+        cell.frame(vec![
+            button(pos, false),
+            touch(egui::TouchPhase::End),
+            Event::PointerGone
+        ])
+        .is_none()
+    );
+    assert!(cell.command.borrow().is_none());
+    cell.frame(vec![Event::PointerMoved(pos), button(pos, true)]);
+    cell.frame(vec![button(pos, false)]);
+    assert!(matches!(
+        *cell.command.borrow(),
+        Some(Command::Click(Slot::Grid(0), false))
+    ));
+}
+
+#[test]
+fn long_touch_on_an_empty_grid_cell_still_places_one() {
+    let pos = pos2(220., 220.);
+    let mut cell = Cell::new(vec2(480., 340.), pos);
+    cell.value = None;
+    cell.frame(vec![]);
+    cell.frame(vec![
+        Event::PointerMoved(pos),
+        button(pos, true),
+        Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(1),
+            phase: egui::TouchPhase::Start,
+            pos,
+            force: None,
+        },
+    ]);
+    for _ in 0..5 {
+        cell.frame(vec![]);
+    }
+    assert!(matches!(
+        *cell.command.borrow(),
+        Some(Command::Click(Slot::Grid(0), true))
+    ));
+}
+
+#[test]
+fn long_descriptions_page_to_the_end_and_reset_on_reuse() {
+    let pos = pos2(104., 85.);
+    let mut cell = Cell::new(vec2(210., 170.), pos);
+    tooltip::set_advanced(&cell.ctx, true);
+    cell.value = Some(Stack {
+        meta: 17,
+        ..Stack::one(272)
+    });
+    let first = cell.hover(pos).unwrap().0;
+    assert!(first.contains("Stone Sword"));
+    let mut last = false;
+    for _ in 0..180 {
+        let text = cell.frame(vec![]).unwrap().0;
+        if text.contains("Item ID 272") {
+            last = true;
+            break;
+        }
+    }
+    assert!(last);
+    cell.value = Some(Stack::one(278));
+    assert!(cell.frame(vec![]).unwrap().0.contains("Diamond Pickaxe"));
+}
+
+#[test]
+fn adjacent_cells_share_delay_but_never_text() {
+    let ctx = egui::Context::default();
+    let cells = [pos2(135., 90.), pos2(175., 90.)];
+    let frame = |index: usize| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(480., 340.))),
+            time: Some(ctx.cumulative_pass_nr() as f64 * 0.2),
+            events: vec![Event::PointerMoved(cells[index])],
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for (i, id) in [1, 272].into_iter().enumerate() {
+                    let response = ui.interact(
+                        Rect::from_center_size(cells[i], Vec2::splat(38.)),
+                        Id::new(i),
+                        slot_sense(),
+                    );
+                    interact(
+                        response,
+                        Some(Stack::one(id)),
+                        Slot::Grid(i as u8),
+                        &mut None,
+                    );
+                }
+            });
+        });
+        out.shapes
+            .iter()
+            .filter_map(|s| {
+                if let Shape::Text(t) = &s.shape {
+                    Some(t.galley.text().to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    for _ in 0..5 {
+        frame(0);
+    }
+    assert_eq!(frame(0), ["Stone"]);
+    let sword = frame(1);
+    assert_eq!(sword.len(), 1);
+    assert!(sword[0].starts_with("Stone Sword\n"));
+    assert_eq!(frame(0), ["Stone"]);
+}
+
+#[test]
+fn creative_tile_and_survival_slot_paint_the_same_sword_and_search_adds_category() {
+    let ctx = egui::Context::default();
+    crate::item_art::install(&ctx, &crate::textures::original());
+    let size = vec2(480., 340.);
+    let mut palette = Palette {
+        query: "Stone Sword".into(),
+        ..Default::default()
+    };
+    palette.refresh();
+    assert_eq!(palette.entries.len(), 1);
+    let value = palette.entries[0].1;
+    assert_eq!(value.id, 272);
+    let pos = pos2(225., 165.);
+    let mut cell = Cell::new(size, pos);
+    cell.value = Some(value);
+    let inventory = cell.hover(pos).unwrap().0;
+    tooltip::set_creative(&ctx, true);
+    let frame = |palette: &mut Palette, events| {
+        ctx.run(
+            egui::RawInput {
+                events,
+                time: Some(ctx.cumulative_pass_nr() as f64 * 0.2),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ctx| {
+                assert!(palette.show(ctx, 0, false).is_none());
+            },
+        )
+        .shapes
+    };
+    for _ in 0..3 {
+        frame(&mut palette, vec![]);
+    }
+    let center = frame(&mut palette, vec![])
+        .iter()
+        .find_map(|s| {
+            if let Shape::Rect(r) = &s.shape
+                && r.rect.size() == Vec2::splat(43.)
+            {
+                Some(r.rect.center())
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    frame(&mut palette, vec![Event::PointerMoved(center)]);
+    for _ in 0..4 {
+        frame(&mut palette, vec![]);
+    }
+    let inspect = |palette: &mut Palette| {
+        frame(palette, vec![])
+            .into_iter()
+            .find_map(|s| {
+                if let Shape::Text(t) = s.shape
+                    && t.galley.text().starts_with("Stone Sword\n")
+                {
+                    Some(t.galley.text().to_owned())
+                } else {
+                    None
+                }
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        inspect(&mut palette),
+        format!("{inventory}\n{}", tabs::category(272).label())
+    );
+    palette.query.clear();
+    assert_eq!(inspect(&mut palette), inventory);
 }
