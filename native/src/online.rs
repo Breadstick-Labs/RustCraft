@@ -22,6 +22,8 @@ use tokio::{
     task::JoinHandle,
 };
 
+mod browser;
+
 enum Route {
     Address(Target),
     Direct {
@@ -38,7 +40,7 @@ enum Route {
         config: Box<Config>,
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
-        browser: bool,
+        browser: Option<SocketAddr>,
     },
 }
 struct Connection {
@@ -91,13 +93,12 @@ impl Connection {
                         structures,
                         browser,
                     } => {
-                        let web = browser.then_some(SocketAddr::from(([127, 0, 0, 1], 45211)));
                         let server = RunningHost::start_with_web(
                             *config,
                             mode,
                             structures,
                             Default::default(),
-                            web,
+                            browser,
                         )
                         .await?;
                         let server = host.insert(server);
@@ -208,7 +209,7 @@ pub struct Online {
     addr: String,
     fingerprint: String,
     bind: String,
-    browser: bool,
+    browser: browser::Browser,
     advertise: String,
     directory: String,
     listed: bool,
@@ -249,7 +250,7 @@ impl Online {
             addr: "127.0.0.1:45210".into(),
             fingerprint: String::new(),
             bind: "0.0.0.0:45210".into(),
-            browser: false,
+            browser: Default::default(),
             advertise: String::new(),
             directory: "http://127.0.0.1:50051".into(),
             listed: false,
@@ -273,6 +274,7 @@ impl Online {
             String::new()
         };
         self.open_access = false;
+        self.browser = Default::default();
         self.reveal_code = false;
         self.fingerprint.clear();
         self.open = true;
@@ -486,15 +488,15 @@ impl Online {
                         self.invite_field(ui);
                         ui.small("Share this code with friends before hosting. Use 8–64 characters without spaces.");
                     }
+                    self.browser.panel(ui);
                     ui.collapsing("Server settings", |ui| {
                         field(ui, "Bind IP and UDP port", &mut self.bind);
-                        ui.checkbox(&mut self.browser, "Allow browser players on this computer");
-                        if self.browser {
-                            ui.label("ws://127.0.0.1:45211");
-                            ui.small("Remote browsers need a secure WebSocket proxy. See the server guide.");
-                        }
                         field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
-                        ui.add(egui::DragValue::new(&mut self.capacity).range(1..=rustcraft_net::MAX_PLAYERS).prefix("Player limit "));
+                        ui.add(
+                            egui::DragValue::new(&mut self.capacity)
+                                .range(1..=rustcraft_net::MAX_PLAYERS)
+                                .prefix("Player limit "),
+                        );
                         ui.checkbox(&mut self.listed, "Register with directory");
                         if self.listed {
                             field(ui, "Directory URL", &mut self.directory);
@@ -502,12 +504,15 @@ impl Online {
                         }
                     });
                     if crate::game_app::primary(ui, "Start hosting") {
-                        match self.host() {
-                            Ok(config) => self.start(Route::Host {
+                        match self
+                            .host()
+                            .and_then(|config| Ok((config, self.browser.listener()?)))
+                        {
+                            Ok((config, browser)) => self.start(Route::Host {
                                 config: Box::new(config),
                                 mode: self.game_mode,
                                 structures: self.structures,
-                                browser: self.browser,
+                                browser,
                             }),
                             Err(e) => self.notice = format!("{e:#}"),
                         };
