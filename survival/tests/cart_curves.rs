@@ -92,3 +92,73 @@ fn mining_the_high_rail_does_not_make_its_support_a_wall() {
         assert_eq!(hit, wall);
     }
 }
+
+#[test]
+fn a_primed_blast_only_flattens_a_grade_when_it_removes_the_riser() {
+    for upper in [true, false] {
+        let (mut w, mut life) = (World::new(79), Life::default());
+        for x in 14..=16 {
+            w.set(x, 114, 15, Stone);
+        }
+        w.set(14, 115, 15, RailEastWest);
+        w.set(15, 115, 15, Dirt);
+        w.set(15, 116, 15, RailEastWest);
+        w.set(16, 115, 15, RailUpWest);
+        if !upper {
+            assert!(life.change(&mut w, [15, 116, 15], Air));
+            assert_eq!(w.get(16, 115, 15), RailUpWest);
+        }
+        let id = life
+            .fleet
+            .launch(&mut w, TntCart, [14, 115, 15], [1., 0., 0.])
+            .unwrap();
+        life.fleet.ignite_cart(id, &w, 0, None);
+        life.take_changes();
+        for _ in 0..40 {
+            life.tick(&mut w, &[[8., 115., 8.]]);
+            if !life.blasts().is_empty() {
+                break;
+            }
+        }
+        assert_eq!(life.blasts().len(), 1);
+        assert_eq!(w.get(15, 115, 15), if upper { Dirt } else { Air });
+        assert_eq!(w.get(16, 114, 15), Stone);
+        assert_eq!(
+            w.get(16, 115, 15),
+            if upper { RailUpWest } else { RailEastWest }
+        );
+        assert_eq!(life.take_changes().contains(&[16, 115, 15]), !upper);
+    }
+}
+
+#[test]
+fn a_sticky_piston_can_refill_a_riser_then_pull_it_away_across_reload() {
+    let (mut w, mut life) = (World::new(79), Life::default());
+    let lever = [13, 115, 15];
+    w.set(13, 114, 15, Stone);
+    for (p, block) in [([14, 115, 15], StickyPiston), (lever, Lever)] {
+        w.set(p[0], p[1], p[2], block);
+        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+    }
+    w.set(15, 115, 15, Stone);
+    w.set(16, 115, 15, Dirt);
+    w.set(16, 114, 14, Stone);
+    w.set(16, 115, 14, RailUpSouth);
+    assert!(life.machines.interact(&mut w, lever, 0));
+    life.tick(&mut w, &[]);
+    assert_eq!(w.get(16, 115, 15), Stone);
+    assert_eq!(w.get(16, 115, 14), RailUpSouth);
+    assert!(!life.take_changes().contains(&[16, 115, 14]));
+
+    // Save between the machine stroke and its pending support checks.
+    assert!(life.machines.interact(&mut w, lever, life.time));
+    life.machines.tick(&mut w, life.time + 1);
+    assert_eq!(w.get(16, 115, 15), Air);
+    let mut bytes = Vec::new();
+    w.snapshot().write_to(&mut bytes).unwrap();
+    let mut w = World::from_bytes(&bytes).unwrap();
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    life.tick(&mut w, &[]);
+    assert_eq!(w.get(16, 115, 14), RailNorthSouth);
+    assert!(life.take_changes().contains(&[16, 115, 14]));
+}

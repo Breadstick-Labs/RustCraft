@@ -1420,8 +1420,16 @@ impl Life {
     }
     fn release_mounts(&mut self, w: &mut World) {
         for p in self.machines.take_lost_supports() {
+            let block = at(w, p);
+            // A piston can refill the riser during the same stroke. Only
+            // settle the neighboring grade once its support is gone.
+            if !block.is_solid() {
+                rustcraft_voxel::vehicles::RailPath::settle_ramps(w, p, |q| {
+                    self.environment.mark(q)
+                });
+            }
             self.environment
-                .machine_support_changed(w.generator(), self.time, p, at(w, p));
+                .machine_support_changed(w.generator(), self.time, p, block);
         }
         // A post can itself hold another sign. Process the next row
         // iteratively, so removing a long run never recurses.
