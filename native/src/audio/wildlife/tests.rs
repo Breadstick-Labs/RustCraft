@@ -582,6 +582,39 @@ fn apiary_six_short_voices_are_deterministic_bounded_and_distinct() {
 }
 
 #[test]
+fn before_the_first_step_new_and_restored_ignitions_are_distinct() {
+    use rustcraft_survival::life::MobSignal::{Fuse, Rest};
+    let (tx, rx) = mpsc::sync_channel(16);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let view = VillageView::default();
+    for body in [Body::Creature(Creeper), Body::ChargedCreeper] {
+        let pod = resident(body);
+        for saved in [Rest, Fuse(0), Fuse(1), Fuse(17)] {
+            audio.reset_wildlife();
+            assert!(audio.needs_wildlife_origin());
+            for (t, pose) in [(60, saved), (61, Fuse(1)), (62, Fuse(2))] {
+                let e = pod.clone().with_mob_pose(pose, 0., 0., false);
+                audio.wildlife(&[e], t, [0.; 3], 1., &view);
+                assert!(!audio.needs_wildlife_origin());
+            }
+            if saved == Rest {
+                assert!(matches!(
+                    rx.try_recv().unwrap().cue,
+                    Cue::Wildlife(Voice {
+                        sound: Sound::Hiss,
+                        ..
+                    })
+                ));
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
 fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
     for charged in [false, true] {
         let mut l = Life::default();

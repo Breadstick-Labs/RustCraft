@@ -178,6 +178,10 @@ impl Audio {
         self.wildlife = Nearby::default();
     }
 
+    pub fn needs_wildlife_origin(&self) -> bool {
+        self.wildlife.last.is_none()
+    }
+
     pub fn listener_yaw(&mut self, yaw: f32) {
         self.wildlife.yaw = yaw;
     }
