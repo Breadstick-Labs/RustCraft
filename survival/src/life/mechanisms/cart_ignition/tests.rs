@@ -154,3 +154,65 @@ fn fast_fire_shot_cannot_prime_tnt_a_tick_after_crossing_a_wall_or_cart() {
         }
     }
 }
+
+#[test]
+fn diagonal_arrow_crosses_brief_fire_or_water_before_the_hull_only() {
+    // Cross x=9, then z=8 just 0.1125 blocks later. The cart starts
+    // at x=10.01. The full shot would also enter the cell at x=11.
+    for mirror in [false, true] {
+        let sign = if mirror { -1. } else { 1. };
+        let axis = |x| if mirror { -1 - x } else { x };
+        for (first, corner, behind, hot) in [
+            (Block::Fire, Block::Water, Block::Fire, false),
+            (Block::Water, Block::Fire, Block::Water, true),
+            (Block::Fire, Block::Air, Block::Water, true),
+            (Block::Water, Block::Air, Block::Fire, false),
+        ] {
+            let mut life = Life::default();
+            let mut w = World::with_generator(11, Generator::End);
+            w.set(axis(8), 116, axis(7), first);
+            w.set(axis(9), 116, axis(7), corner);
+            w.set(axis(11), 116, axis(8), behind);
+            w.set(axis(10), 115, axis(8), Block::Stone);
+            w.set(axis(10), 116, axis(8), Block::RailEastWest);
+            life.fleet
+                .launch(
+                    &mut w,
+                    VehicleKind::TntCart,
+                    [axis(10), 116, axis(8)],
+                    [sign, 0., 0.],
+                )
+                .unwrap();
+            life.launch_projectile(
+                [8.5 * sign, 116.5, 7.93 * sign],
+                [2.8 * sign, 0., 0.32 * sign],
+                262,
+                None,
+            );
+            life.tick(&mut w, &WATCH);
+            assert_eq!(life.fleet.views().count(), 0, "missed hull");
+            assert_eq!(
+                life.blasts.len(),
+                usize::from(hot),
+                "mirror={mirror} {first:?} {corner:?} {behind:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn crossing_a_grid_vertex_does_not_visit_the_side_cells() {
+    let mut w = World::with_generator(11, Generator::End);
+    w.set(0, 115, -1, Block::Fire);
+    w.set(-1, 116, 0, Block::Water);
+    let mut life = Life::default();
+    let a = [-0.5, 115.5, -0.5];
+    let b = [0.5, 116.5, 0.5];
+    for (start, dest) in [(a, b), (b, a)] {
+        life.launch_projectile(start, [0.; 3], 262, None);
+        let arrow = life.entities.last_mut().unwrap();
+        arrow.fleece = 50;
+        heat_arrow(&w, arrow, dest);
+        assert_eq!(arrow.fleece, 49);
+    }
+}

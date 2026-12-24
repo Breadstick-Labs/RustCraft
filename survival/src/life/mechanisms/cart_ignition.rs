@@ -13,26 +13,42 @@ pub(in crate::life) fn intercept(
         .filter(|&(_, t)| wall.is_none_or(|block| t < block.fraction))
 }
 
-/// Only sample up to impact. A fire or water cell beyond the hull must
+/// Visit each cell up to impact. A fire or water cell beyond the hull must
 /// not change the result, even on a shot crossing several cells per tick.
 pub(in crate::life) fn heat_arrow(w: &World, projectile: &mut Entity, dest: Point) {
     let start = projectile.at;
-    let delta: Point = std::array::from_fn(|k| dest[k] - start[k]);
-    let span = delta.iter().map(|v| v.abs()).fold(0., f32::max);
-    if span > 8. || delta.iter().any(|v| !v.is_finite()) {
+    let delta: [f64; 3] = std::array::from_fn(|i| f64::from(dest[i]) - f64::from(start[i]));
+    if delta.iter().any(|v| !v.is_finite() || v.abs() > 8.) {
         return;
     }
     projectile.fleece = projectile.fleece.saturating_sub(1);
-    let steps = (span * 4.).ceil().max(1.) as u32;
-    for i in 0..=steps {
-        let t = i as f32 / steps as f32;
-        let p = cell(std::array::from_fn(|k| start[k] + t * delta[k]));
+    let mut p = cell(start);
+    let end = cell(dest);
+    loop {
         match w.loaded_block(p) {
             Some(Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava) => {
                 projectile.fleece = 100
             }
             Some(b) if b.is_water() || b.is_waterlogged() => projectile.fleece = 0,
             _ => {}
+        }
+        if p == end {
+            break;
+        }
+        // At most eight crossings per axis. Step tied axes together so
+        // touching only a corner does not ignite or quench an arrow.
+        let crossing: [f64; 3] = std::array::from_fn(|i| {
+            if p[i] == end[i] {
+                return f64::INFINITY;
+            }
+            let face = p[i] + i32::from(p[i] < end[i]);
+            (f64::from(face) - f64::from(start[i])) / delta[i]
+        });
+        let next = crossing[0].min(crossing[1]).min(crossing[2]);
+        for i in 0..3 {
+            if crossing[i] == next {
+                p[i] += if p[i] < end[i] { 1 } else { -1 };
+            }
         }
     }
 }
