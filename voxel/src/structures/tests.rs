@@ -533,3 +533,39 @@ fn desert_wells_bear_on_sand_across_signed_chunk_corners() {
     assert_eq!(w.get(a, b - 1, c), Block::DesertWellSand);
     assert_ne!(w.get(a, b - 2, c), Block::DesertWellSand);
 }
+
+#[test]
+fn level_landmarks_span_small_archways_but_skip_open_shafts() {
+    use Generator::{Watersheds, WatershedsWilderness};
+    // A flat, snow-covered site can hide a cavity under almost the whole
+    // platform. The village has good corners but very little in the middle.
+    for (seed, kind, [a, y, b], r, accepted) in [
+        (-666628951i64, Kind::Igloo, [632, 70, -1496], 8, false),
+        (-1, Kind::Village, [-3800, 67, -2968], 23, false),
+        (8675309, Kind::Igloo, [-680, 70, 760], 8, true),
+    ] {
+        let seed = seed as u64;
+        let mut raw = World::with_generator(seed, WatershedsWilderness);
+        let mut firm = 0;
+        for x in a - r..=a + r {
+            for z in b - r..=b + r {
+                let base = raw.surface(x, z).height.min(y);
+                firm += i32::from(raw.get(x, base - 3, z).is_solid());
+            }
+        }
+        let area = (2 * r + 1) * (2 * r + 1);
+        assert!(firm > 0 && firm < area);
+        assert_eq!(firm * 2 > area, accepted);
+        for x in [a - r, a + r] {
+            for z in [b - r, b + r] {
+                let starts = sites_in(Watersheds, seed, ChunkPos::at(x, z));
+                assert_eq!(
+                    starts
+                        .iter()
+                        .any(|s| s.kind == kind && s.origin == [a, y, b]),
+                    accepted
+                );
+            }
+        }
+    }
+}

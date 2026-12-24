@@ -645,6 +645,29 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
                 }
             }
         }
+    } else if g.has_watersheds() {
+        // The slope test cannot see a cave under a level plain. Survey the
+        // first untouched layer under prepare()'s two foundation courses,
+        // allowing small arches but rejecting mostly suspended platforms.
+        // Place one point near the center of each fifth along both axes.
+        let offsets = [-2, -1, 0, 1, 2].map(|i: i32| i.signum() * ((i.abs() * 2 * r + 2) / 5));
+        let mut counts = [0u8; 2];
+        for dx in offsets {
+            for dz in offsets {
+                let base = sample(dx, dz).height.min(y);
+                let firm = crate::launch_terrain::Caverns::footing(
+                    seed,
+                    a + i64::from(dx),
+                    base,
+                    b + i64::from(dz),
+                )[3];
+                let count = &mut counts[usize::from(firm)];
+                *count += 1;
+                if *count == 13 {
+                    return if firm { make(k, y) } else { None };
+                }
+            }
+        }
     }
     make(k, y)
 }
