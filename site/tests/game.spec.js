@@ -2390,12 +2390,18 @@ test('pausing again during a save flushes the latest slot and releases the tab w
 test('the browser prevents leaving a failed local checkpoint and retries on save', async ({ page }) => {
   await survivalFixture(page, () => {})
   await page.evaluate(() => {
+    // Keep storage unavailable through the leave attempt. An autosave can
+    // race the pause checkpoint on a slow renderer.
     const put = IDBObjectStore.prototype.put
+    window.restoreWorldWrites = () => { IDBObjectStore.prototype.put = put }
+    window.abortedWorldWrites = 0
     IDBObjectStore.prototype.put = function (...args) {
       if (this.name === 'worlds') {
-        IDBObjectStore.prototype.put = put
         const req = put.apply(this, args)
-        req.addEventListener('success', () => this.transaction.abort())
+        req.addEventListener('success', () => {
+          this.transaction.abort()
+          window.abortedWorldWrites++
+        })
         return req
       }
       return put.apply(this, args)
@@ -2405,7 +2411,7 @@ test('the browser prevents leaving a failed local checkpoint and retries on save
   await frames(page, 4)
   await page.keyboard.press('Escape')
   await screen(page, 'paused')
-  await frames(page, 12)
+  await expect.poll(() => page.evaluate(() => window.abortedWorldWrites)).toBeGreaterThan(0)
   const before = await savedWorld(page)
   expect(before.info.player.slot).toBe(0)
   await page.screenshot({ path: test.info().outputPath('failed-save.png') })
@@ -2414,6 +2420,7 @@ test('the browser prevents leaving a failed local checkpoint and retries on save
   const dialog = await opening
   expect(dialog.type()).toBe('beforeunload')
   await dialog.dismiss()
+  await page.evaluate(() => window.restoreWorldWrites())
   await frames(page, 6)
   await screen(page, 'paused')
   await page.keyboard.press('Escape')
