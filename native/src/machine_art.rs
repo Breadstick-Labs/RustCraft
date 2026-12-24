@@ -60,15 +60,8 @@ pub fn device(
     b: Block,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) {
-    let powered = b.activator_powered()
-        || matches!(
-            b,
-            Block::LitWire
-                | Block::ActiveRail
-                | Block::ActiveDetectorRail
-                | Block::OnLever
-                | Block::PoweredRepeater
-        );
+    let powered =
+        b.rail_powered() || matches!(b, Block::LitWire | Block::OnLever | Block::PoweredRepeater);
     let red = if powered {
         [1., 0.23, 0.09]
     } else {
@@ -80,7 +73,7 @@ pub fn device(
         [0.62, 0.14, 0.105]
     };
     let path = rustcraft_voxel::vehicles::rail(b)
-        .then(|| rustcraft_voxel::vehicles::RailPath::at([0; 3], b, &mut read));
+        .then(|| rustcraft_voxel::vehicles::RailPath::model([0; 3], b, &mut read));
     if let Some(bend) = path.and_then(|path| path.bend) {
         use std::f32::consts::FRAC_PI_2;
         let mut beam = |a: [f32; 2], b: [f32; 2], height, half_width, color| {
@@ -124,7 +117,7 @@ pub fn device(
         return;
     }
     let along_x = path.is_some_and(|p| p.along_x());
-    let ramp = path.and_then(|p| p.rise()).or_else(|| b.activator_rise());
+    let ramp = path.and_then(|p| p.rise());
     let first = mesh.len();
     let mut part = |mut offset: [f32; 3], mut half: [f32; 3], col| {
         if along_x {
@@ -336,7 +329,7 @@ impl TrackPose {
                     if let Some((_, path)) = pieces.iter().flatten().find(|(p, _)| *p == cell) {
                         *path
                     } else {
-                        let path = RailPath::at(cell, block, &mut read);
+                        let path = RailPath::model(cell, block, &mut read);
                         if count < pieces.len() {
                             pieces[count] = Some((cell, path));
                             count += 1;

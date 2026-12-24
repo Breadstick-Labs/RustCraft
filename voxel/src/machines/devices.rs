@@ -37,33 +37,28 @@ impl Machines {
         }
     }
 
-    /// A new perpendicular connection makes a previously single-ended
-    /// activator favor east-west. Two existing through links keep their axis.
-    pub(super) fn align_activators(&mut self, w: &mut World, p: Cell) {
-        for dx in [-1, 1] {
-            for dy in [-1, 0, 1] {
-                let q = offset(p, [dx, dy, 0], 1);
-                if !self.nodes.get(&q).is_some_and(|n| n.id == 211) {
-                    continue;
-                }
-                let old = read(w, q);
-                if old.launch_id() != 211 || old.activator_along_x() {
-                    continue;
-                }
-                let path = crate::vehicles::RailPath::at(q, old, |cell| read(w, cell));
-                if path.edges().count() <= 1 {
-                    let turned =
-                        Block::activator(true, None, old.activator_powered(), old.is_waterlogged());
-                    let new = crate::vehicles::RailPath::activator_shape(
-                        w,
-                        q,
-                        turned,
-                        old.activator_powered(),
-                    );
-                    if new.activator_along_x() {
-                        self.write(w, q, new);
-                    }
-                }
+    /// Only switches need a circuit node. A long track or parallel line
+    /// does not become a row of redstone receivers.
+    pub(super) fn lay_rail(&mut self, w: &mut World, p: Cell, b: Block) {
+        use crate::vehicles::RailPath;
+        for (q, new) in RailPath::join(w, p, b) {
+            self.write(w, q, new);
+            self.wake(q);
+        }
+        for q in std::iter::once(p).chain(
+            NEIGHBORS
+                .into_iter()
+                .filter(|d| d[1] == 0)
+                .map(|d| offset(p, d, 1)),
+        ) {
+            let block = read(w, q);
+            if block.launch_id() != 66 || block.rail_shape().is_none() {
+                continue;
+            }
+            let path = RailPath::at(q, block, |r| read(w, r));
+            if path.switch(block, false).is_some() {
+                self.nodes.entry(q).or_insert_with(|| Node::new(block));
+                self.receivers.insert(q);
             }
         }
     }
@@ -108,16 +103,7 @@ impl Machines {
             72 => read(w, p).plate_power(self.signal(p)),
             77 if matches!(read(w, p).launch_id(), 178 | 206) => read(w, p).button_power(on),
             77 => toggle(Block::DownButton, Block::StoneButton),
-            28 => toggle(Block::ActiveDetectorRail, Block::DetectorRail),
-            27 => toggle(Block::ActiveRail, Block::PoweredRail),
-            211 => {
-                let old = read(w, p);
-                let aligned = crate::vehicles::RailPath::activator_shape(w, p, old, on);
-                if old != aligned {
-                    self.write(w, p, aligned);
-                }
-                return;
-            }
+            27 | 28 | 211 => read(w, p).rail_power(on),
             76 => {
                 let torch = toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch);
                 read(w, p)

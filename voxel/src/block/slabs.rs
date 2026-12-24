@@ -176,7 +176,7 @@ impl Block {
             || self.copper_statue().is_some()
             || matches!(
                 self.launch_id(),
-                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254 | 4275 | 4317
+                27 | 28 | 63 | 66 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254 | 4275 | 4317
             )
             || self.propagule()
             || self.is_lower_slab()
@@ -271,6 +271,9 @@ impl Block {
         }
         if self.launch_id() == 221 {
             return self.rod_water(wet);
+        }
+        if matches!(self.launch_id(), 27 | 28 | 66) {
+            return self.rail_water(wet);
         }
         if self.launch_id() == 211 {
             return self.activator_state(self.activator_powered(), wet);

@@ -93,7 +93,7 @@ fn junction_bend(
 ) -> Option<RailBend> {
     let mut arms = path.links.map(|l| l.is_some());
     if arms.iter().filter(|v| **v).count() != 3 {
-        return None;
+        return path.bend;
     }
     let split = if arms[0] && arms[1] { 0 } else { 1 };
     let [cx, _, cz] = cart.view.at;
@@ -110,12 +110,15 @@ fn junction_bend(
         if from == [x, z] {
             return None;
         }
-        let powered = machines.adjacent(w, [x, y, z]) > 0;
+        let selected_negative = path.bend.map_or_else(
+            || machines.adjacent(w, [x, y, z]) > 0,
+            |bend| [bend.x, bend.z][split] < 0.,
+        );
         let center = [x, z][split];
-        if from[split] != center && (from[split] < center) != powered {
+        if from[split] != center && (from[split] < center) != selected_negative {
             return None;
         }
-        powered
+        selected_negative
     };
     arms[2 * split + usize::from(!negative)] = false;
     RailBend::from_neighbors(arms)
@@ -881,12 +884,12 @@ impl Fleet {
                         + path.height(v.view.at[0] - p[0] as f32, v.view.at[2] - p[2] as f32),
                 );
                 // Resolve switch entry before controls change the incoming velocity.
-                let bend = if track.launch_id() == 66 && path.bend.is_none() {
+                let bend = if track.launch_id() == 66 {
                     junction_bend(w, m, here, v, path)
                 } else {
                     path.bend
                 };
-                let brake = track.launch_id() == 27 && track == Block::PoweredRail;
+                let brake = track.launch_id() == 27 && !track.rail_powered();
                 if driven {
                     v.speed = FURNACE_SPEED;
                 } else {

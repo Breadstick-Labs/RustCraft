@@ -522,7 +522,20 @@ impl Environment {
     }
 
     fn replace(&mut self, w: &mut World, t: u64, p: Cell, old: Block, b: Block) -> bool {
+        use rustcraft_voxel::vehicles::{RailPath, rail};
+        let b = if rail(old) || rail(b) {
+            RailPath::prepare_edit(w, p, old, b, |q| {
+                self.changed.insert(q);
+            })
+        } else {
+            b
+        };
         if w.set(p[0], p[1], p[2], b) {
+            if old.is_solid() && !b.is_solid() {
+                RailPath::settle_ramps(w, p, |q| {
+                    self.changed.insert(q);
+                });
+            }
             if old.brittle_age().is_some() && b.brittle_age().is_none() {
                 self.brittle_pressure.remove(&p);
             }

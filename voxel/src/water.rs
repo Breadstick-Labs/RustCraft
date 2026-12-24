@@ -34,6 +34,7 @@ impl Block {
             || self.wet_pot()
             || self.wet_wood_shelf()
             || self.wet_activator()
+            || self.wet_rail()
             || self.wet_sculk()
             || self.wet_rod()
             || self.wet_amethyst()

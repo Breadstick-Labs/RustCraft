@@ -620,9 +620,6 @@ impl Machines {
 
     pub fn edit(&mut self, w: &mut World, p: Cell, look: [f32; 3], support: Cell) {
         let b = read(w, p);
-        if crate::vehicles::rail(b) {
-            self.align_activators(w, p);
-        }
         if let Some(old) = self.remove_node(p) {
             if matches!(old.id, 64 | 71 | 228) {
                 let top = offset(p, [0, 1, 0], 1);
@@ -644,6 +641,9 @@ impl Machines {
                     self.wake(head);
                 }
             }
+        }
+        if crate::vehicles::rail(b) {
+            self.lay_rail(w, p, b);
         }
         if is_device(tag(b)) && !b.is_upper_door() {
             let mut node = Node::new(b);
