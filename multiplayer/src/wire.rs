@@ -361,7 +361,7 @@ impl Frame {
     }
 
     pub fn from_scene(scene: Scene) -> Option<Self> {
-        use rustcraft_survival::life::{Collection, Life};
+        use rustcraft_survival::life::{Body, Collection, Creature, Life};
         let mut frame = scene.frame;
         frame.collections.truncate(Collection::LIMIT);
         frame.leads.truncate(Life::VIEW_LIMIT);
@@ -371,6 +371,13 @@ impl Frame {
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !frame.village.valid()
+            || !frame.village.traders.iter().all(|stock| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == stock.id
+                        && e.health > 0
+                        && matches!(e.body, Body::Creature(Creature::WanderingTrader))
+                })
+            })
             || !frame
                 .village
                 .orders

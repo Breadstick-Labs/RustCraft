@@ -193,3 +193,150 @@ async fn market(currency: u16) -> Result<()> {
     drop((buyer, visitor));
     host.shutdown().await
 }
+
+#[tokio::test]
+async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cfg = Config {
+        bind: "127.0.0.1:0".parse()?,
+        advertised: None,
+        directory: None,
+        seed: "64".into(),
+        folder: dir.path().join("visitors"),
+        import: None,
+        capacity: 2,
+        code: String::new(),
+        name: "Visitors".into(),
+        lan: false,
+    };
+    let host = open(cfg.clone()).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let (id, slot, offer) = host
+        .with_realm(|realm| {
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in -3..=3 {
+                for z in -4..=3 {
+                    layer.world.set(x, 115, z, Block::Stone);
+                    for y in 116..=120 {
+                        layer.world.set(x, y, z, Block::Air);
+                    }
+                }
+            }
+            // The window is above the counter. Nobody can push the seller
+            // out of range between the final two requests.
+            for p in [
+                [0, 116, -3],
+                [-1, 116, -2],
+                [1, 116, -2],
+                [0, 116, -1],
+                [0, 118, -2],
+            ] {
+                layer.world.set(p[0], p[1], p[2], Block::Stone);
+            }
+            let life = &mut layer.life;
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            life.set_world_time(2500);
+            life.entity(
+                [0.5, 116., -1.5],
+                Body::Creature(Creature::WanderingTrader),
+                20,
+            );
+            let e = life.entities.last().unwrap();
+            let view = life.village_view(e.at, 0, std::slice::from_ref(e));
+            let (slot, offer) = (4..=8)
+                .map(|s| (s, view.trader_offer(e, s).unwrap()))
+                .min_by_key(|(_, o)| o.stock)
+                .unwrap();
+            for (id, user) in &mut realm.online {
+                user.relocate(if user.name == "Visitor" {
+                    [0.5, 116., 1.5]
+                } else {
+                    [0.5, 116., 0.5]
+                });
+                let pack = &mut realm.explorers.get_mut(id).unwrap().pack.items;
+                *pack = Default::default();
+                pack.belt[slot] = Some(Stack {
+                    count: 64,
+                    ..offer.cost
+                });
+            }
+            (e.id, slot, offer)
+        })
+        .await;
+    let look = Input {
+        slot: slot as u8,
+        pitch: -0.22,
+        ..Default::default()
+    };
+    let buy = Input {
+        command: Some(Command::Use),
+        ..look
+    };
+    let request = |input| Request { input, chat: None };
+    let check = |frame: &Frame, sales: u8, closed: bool| {
+        let e = frame.entities.iter().find(|e| e.id == id).unwrap();
+        let quote = frame.village.trader_offer(e, slot).unwrap();
+        assert_eq!(quote.sold_out, closed);
+        assert_eq!(quote.goods, offer.goods);
+        assert_eq!(quote.cost, offer.cost);
+        let items = &frame.explorer.pack.items;
+        assert_eq!(
+            items.belt[slot].unwrap().count,
+            64 - sales * offer.cost.count
+        );
+        let gained: u16 = items
+            .belt
+            .iter()
+            .chain(&items.bag)
+            .flatten()
+            .filter(|s| s.id == quote.goods.id && s.meta == quote.goods.meta)
+            .map(|s| u16::from(s.count))
+            .sum();
+        assert_eq!(gained, u16::from(sales) * u16::from(offer.goods.count));
+    };
+    let native = buyer.exchange(look).await?;
+    let web = browser::exchange(&mut visitor, request(look)).await?;
+    check(&native, 0, false);
+    check(&web, 0, false);
+    assert_eq!(native.village.traders, web.village.traders);
+    for defect in 0..3 {
+        let mut scene = native.decode_scene()?;
+        let rows = &mut scene.frame.village.traders;
+        match defect {
+            0 => rows[0].id = u64::MAX,
+            1 => rows[0].sold_out = 512,
+            _ => rows.push(rows[0]),
+        }
+        assert!(Frame::from_scene(scene).is_none());
+    }
+    let mut paid = [0u8; 2];
+    for sale in 1..=offer.stock {
+        let peer = usize::from(sale % 2 == 0);
+        let frame = if peer == 0 {
+            buyer.exchange(buy).await?
+        } else {
+            browser::exchange(&mut visitor, request(buy)).await?
+        };
+        paid[peer] += 1;
+        check(&frame, paid[peer], sale == offer.stock);
+    }
+    check(&buyer.exchange(buy).await?, paid[0], true);
+    check(
+        &browser::exchange(&mut visitor, request(buy)).await?,
+        paid[1],
+        true,
+    );
+    drop((buyer, visitor));
+    host.shutdown().await?;
+    let host = open(cfg).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    check(&buyer.exchange(buy).await?, paid[0], true);
+    check(
+        &browser::exchange(&mut visitor, request(buy)).await?,
+        paid[1],
+        true,
+    );
+    drop((buyer, visitor));
+    host.shutdown().await
+}

@@ -294,6 +294,29 @@ fn villager_work_claims_are_exclusive_and_an_untraded_post_can_change() {
 }
 
 #[test]
+fn wandering_merchant_is_only_offered_when_the_visible_body_can_take_payment() {
+    let (mut l, mut w, id) = bakery();
+    let (.., mut p) = player(12, 0);
+    p.feet = point(0, 2);
+    p.yaw = 0.;
+    p.pitch = 0.;
+    l.entities[0].body = Body::Creature(Creature::WanderingTrader);
+    assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
+    w.set(0, Y + 1, 1, Block::Stone);
+    assert!(l.villager_target(&mut w, &p, None).is_none());
+    w.set(0, Y + 1, 1, Block::Air);
+    // A level ray clears the cow's back. A lower aim hits it first.
+    add(&mut l, Creature::Cow, 0, 1);
+    assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
+    p.pitch = -0.38;
+    assert!(l.villager_target(&mut w, &p, None).is_none());
+    l.entities.pop();
+    assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
+    l.entities[0].health = 0;
+    assert!(l.villager_target(&mut w, &p, None).is_none());
+}
+
+#[test]
 fn villager_aim_requires_a_clear_nearest_body_of_the_right_size() {
     let (mut l, mut w, id) = bakery();
     let mut a = Explorer::default();

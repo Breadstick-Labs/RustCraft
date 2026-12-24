@@ -381,11 +381,13 @@ impl Life {
         p: &Player,
         target: Option<Cell>,
     ) -> Option<&Entity> {
-        if !self
-            .entities
-            .iter()
-            .any(|e| e.villager().is_some() || e.zombie_villager().is_some())
-        {
+        let offers = |e: &Entity| {
+            e.health > 0
+                && (e.villager().is_some()
+                    || e.zombie_villager().is_some()
+                    || matches!(e.body, Body::Creature(Creature::WanderingTrader)))
+        };
+        if !self.entities.iter().any(offers) {
             return None;
         }
         let index = self.nearest_animal(
@@ -396,7 +398,9 @@ impl Life {
             target,
         )?;
         let e = &self.entities[index];
-        e.villager().or_else(|| e.zombie_villager())?;
+        if !offers(e) {
+            return None;
+        }
         clear_line(
             w,
             p.eye().to_array(),
