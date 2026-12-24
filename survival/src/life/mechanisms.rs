@@ -240,10 +240,12 @@ impl Life {
     /// also handle saved rides whose animal or owner has since changed.
     pub(super) fn check_pig_ride(&self, a: &mut Explorer) {
         let Some(Ride::Pig(id)) = a.mount else { return };
-        if !self
-            .saddles
-            .get(&id)
-            .is_some_and(|seat| seat.is_some_and(|(owner, _)| owner == a.owner))
+        if a.vitals.health == 0
+            || !self.saddles.get(&id).is_some_and(|seat| {
+                seat.is_some_and(|(owner, last)| {
+                    owner == a.owner && self.time.checked_sub(last).is_some_and(|n| n <= 5)
+                })
+            })
             || !self.entities.iter().any(|e| {
                 e.id == id && e.health > 0 && matches!(e.body, Body::Creature(Creature::Pig))
             })
@@ -260,7 +262,12 @@ impl Life {
             return;
         }
         let mut loose = Vec::new();
-        self.saddles.retain(|id, _| {
+        self.saddles.retain(|id, seat| {
+            // A disconnected rider cannot reserve a saddle forever, or
+            // block an otherwise free pig from boarding a vehicle.
+            if seat.is_some_and(|(_, last)| self.time.checked_sub(last).is_none_or(|n| n > 5)) {
+                *seat = None;
+            }
             let Some(e) = self.entities.iter().find(|e| e.id == *id) else {
                 return false;
             };
@@ -1486,8 +1493,9 @@ impl Life {
         }
     }
 
-    /// A peer may remove the vehicle after this passenger's own tick.
+    /// A peer may remove the vehicle or kill a mount after the rider's turn.
     pub fn validate_ride(&self, a: &mut Explorer) {
+        self.check_pig_ride(a);
         if let Some(Ride::Horse(id)) = a.mount
             && self.mounted_at(id, a.owner).is_none()
         {

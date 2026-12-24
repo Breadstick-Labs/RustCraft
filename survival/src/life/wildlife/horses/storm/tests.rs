@@ -40,6 +40,36 @@ fn one() -> (Life, World, u64, u64) {
 }
 
 #[test]
+fn a_boat_cannot_take_a_jockey_from_its_horse_or_restore_a_double_claim() {
+    use rustcraft_voxel::vehicles::VehicleKind;
+    let (mut life, mut w, horse, rider) = one();
+    for x in 5..=7 {
+        for z in 5..=7 {
+            w.set(x, 109, z, Block::Water);
+        }
+    }
+    let boat = life
+        .fleet
+        .launch(&mut w, VehicleKind::Boat, [6, 109, 6], [0., 0., 1.])
+        .unwrap();
+    let at = get(&life, rider).at;
+    life.ride_passengers(&mut w, &[PLACE]);
+    assert!(!life.vehicle_passenger(rider));
+    assert_eq!(get(&life, rider).at, at);
+    let (ticket, _) = life.fleet.board_mob(&mut w, boat, life.time).unwrap();
+    life.passengers.insert(rider, ticket);
+    assert!(!life.valid_horses());
+    life.sync_passengers();
+    assert!(life.fleet.rider_position(ticket).is_none());
+    assert!(life.valid_horses());
+    assert_eq!(get(&life, rider).at, at);
+    life = checkpoint(&life);
+    life.release_jockey(horse);
+    life.ride_passengers(&mut w, &[PLACE]);
+    assert!(life.vehicle_passenger(rider));
+}
+
+#[test]
 fn a_real_storm_receives_one_harmless_strike_and_can_release_four_pairs() {
     // For this seed the strike offset is (27,9), roll 0.009778.
     const T: u64 = 68_892;

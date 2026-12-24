@@ -56,6 +56,7 @@ impl Life {
                     && (kind != Creature::SkeletonHorse || e.health == 0))
                 || h.jockey.is_some_and(|id| {
                     id > self.next_id
+                        || self.vehicle_passenger(id)
                         || !mounted.insert(id)
                         || !super::storm::linked(e, id, &self.entities)
                 })

@@ -912,7 +912,10 @@ impl Life {
         }
         let id = e.id;
         match (kind, held) {
-            (Creature::Pig, 329) if !self.saddles.contains_key(&id) => {
+            (Creature::Pig, 329)
+                if !self.saddles.contains_key(&id)
+                    && a.pack.items.belt[slot] == Some(Stack::one(329)) =>
+            {
                 self.saddles.insert(id, None);
                 a.journal.use_item(held);
                 consume(&mut a.pack.items.belt[slot]);

@@ -295,6 +295,66 @@ fn initial_population_is_saved_once_and_does_not_force_neighbor_loads() {
 }
 
 #[test]
+fn occupied_boats_and_leads_suspend_the_cap_and_distance_clock_until_released() {
+    use crate::life::leads::Link;
+    use rustcraft_voxel::vehicles::VehicleKind;
+    let site = [0, 174, 0];
+    let at = center(site);
+    let near = [at];
+    let far = [Observer::at([160.5, 174., 0.5])];
+    for kind in [Skeleton, Zombie] {
+        let mut w = World::new(26);
+        w.set(0, 174, 0, Block::Water);
+        let mut l = Life::default();
+        let boat = l
+            .fleet
+            .launch(&mut w, VehicleKind::Boat, site, [0., 0., 1.])
+            .unwrap();
+        l.spawn_creature(at, kind);
+        let id = l.next_id;
+        l.wild_since.insert(id, 1);
+        l.time = 2500;
+        l.ride_passengers(&mut w, &near);
+        assert!(l.vehicle_passenger(id));
+        l.retire_wildlife(&w, &far);
+        assert_eq!(l.wild_since[&id], 2500);
+        let area = Area::new(&w, &near);
+        for _ in 1..Category::Monster.cap() {
+            l.spawn_creature(at, kind);
+        }
+        assert!(area.room(&l, &w, site, Category::Monster));
+        let ticket = l.passengers[&id];
+        l.fleet.dismount(ticket);
+        l.sync_passengers();
+        assert!(l.fleet.views().any(|v| v.id == boat));
+        assert!(!area.room(&l, &w, site, Category::Monster));
+        l.retire_wildlife(&w, &far);
+        assert!(!l.entities.iter().any(|e| e.id == id));
+    }
+    for kind in [Squid, GlowSquid] {
+        let mut l = Life::default();
+        let mut w = World::new(26);
+        w.set(0, 174, 0, Block::Water);
+        if kind == GlowSquid {
+            l.glow_arrival(at, Body::Creature(kind), 10, true);
+        } else {
+            l.spawn_creature(at, kind);
+        }
+        let id = l.next_id;
+        l.wild_since.insert(id, 1);
+        l.leads.push(Link::escort(id, 81, at));
+        l.time = 2500;
+        l.retire_wildlife(&w, &far);
+        l.retire_glow_squids(&far);
+        assert_eq!(l.wild_since[&id], 2500);
+        l.leads.clear();
+        l.retire_wildlife(&w, &far);
+        l.retire_glow_squids(&far);
+        assert!(l.entities.is_empty());
+    }
+}
+
+#[test]
 fn water_and_ordinary_ranges_have_distinct_edges_and_share_the_idle_grace_period() {
     let mut l = Life::default();
     l.spawn_creature([0., 64., 0.], Squid);

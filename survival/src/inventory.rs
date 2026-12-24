@@ -118,7 +118,7 @@ impl<'de> Deserialize<'de> for Stack {
             count,
         };
         if (matches!(meta, Data::Horse(_)) && !stack.horse_item())
-            || (stack.horse_item() && !stack.valid())
+            || ((stack.horse_item() || stack.id == 329) && !stack.valid())
         {
             return Err(D::Error::custom("Invalid horse item"));
         }
@@ -145,7 +145,8 @@ impl Stack {
     /// Check metadata on compound items before moving them between slots.
     /// Basic materials may arrive in bulk and split across several stacks.
     pub fn valid_for_transfer(self) -> bool {
-        !(self.current_material() || self.work_tag() != 0) || self.valid()
+        (self.id != 329 || self.meta == 0)
+            && (!(self.current_material() || self.work_tag() != 0) || self.valid())
     }
 
     // Only the launch tools and armor ever had a usable point at maximum
@@ -415,6 +416,7 @@ impl Stack {
                 373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED => {
                     crate::alchemy::Formula::read(self).is_some()
                 }
+                329 => self == Self::one(329),
                 403 => self.meta ^ self.work_tag() <= 1,
                 523 => self.sulfur_cube().is_some(),
                 524 | 525 => self.valid_pond_bucket(),

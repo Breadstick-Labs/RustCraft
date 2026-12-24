@@ -1,6 +1,21 @@
 //! Count living, loaded populations separately from pickups, projectiles,
 //! vehicles and structure residents. Check the quota before starting a pack.
 use super::*;
+use std::collections::BTreeMap;
+
+// A lead or seat suspends distance retirement only for the duration of
+// the attachment. Keep the original wild status for the first free tick.
+fn attached(
+    e: &Entity,
+    seats: &BTreeMap<u64, u64>,
+    horses: &BTreeMap<u64, crate::life::horses::Horse>,
+    leads: &[crate::life::leads::Link],
+) -> bool {
+    seats.contains_key(&e.id)
+        || leads.iter().any(|l| l.holds(e.id))
+        || (matches!(e.body, Body::Creature(Creature::Skeleton))
+            && horses.values().any(|h| h.jockey == Some(e.id)))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::life::wildlife) enum Category {
@@ -144,6 +159,7 @@ impl<'a> Area<'a> {
                 || Category::of(kind) != Some(category)
                 || life.environment.owner.contains_key(&e.id)
                 || life.flowers.locked(e.id)
+                || attached(e, &life.passengers, &life.horses, &life.leads)
                 || category == Category::Underground
                     && !life.glow_squids.get(&e.id).is_some_and(|s| s.wild)
                 || category == Category::Fish && !life.swimmers.get(&e.id).is_some_and(|f| f.wild())
@@ -242,6 +258,10 @@ impl Life {
                 || e.zombie_villager().is_some()
             {
                 self.wild_since.remove(&e.id);
+                return true;
+            }
+            if attached(e, &self.passengers, &self.horses, &self.leads) {
+                self.wild_since.insert(e.id, self.time);
                 return true;
             }
             if w.loaded(chunk(e.at)).is_none() {

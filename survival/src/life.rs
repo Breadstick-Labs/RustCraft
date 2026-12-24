@@ -1733,7 +1733,6 @@ impl Life {
         }
         a.weapon_pose = a.weapon_progress(self.time);
         let previous = a.last_position;
-        self.check_pig_ride(a);
         self.frost_walk(w, a, feet, player.as_deref());
         if a.mount.is_none() && a.vitals.health > 0 {
             let step = cell([feet[0], feet[1] - 0.01, feet[2]]);
@@ -2441,6 +2440,7 @@ impl Life {
                 old_signal.is_some_and(|s| s != stand.signal()),
             );
         }
+        self.check_pig_ride(a);
         // Even an early return (a slot transfer, blocked Use, etc.) needs
         // this tick's seat, including the very first tick after boarding.
         if result.teleport.is_none()

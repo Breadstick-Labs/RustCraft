@@ -69,6 +69,7 @@ impl Life {
         for e in &self.entities {
             if e.health > 0
                 && e.body.can_ride_vehicle()
+                && !self.horses.values().any(|h| h.jockey == Some(e.id))
                 && !self.saddles.get(&e.id).is_some_and(Option::is_some)
                 && let Some(ticket) = previous.remove(&e.id)
             {
@@ -117,6 +118,7 @@ impl Life {
                     && !self.saddles.get(&e.id).is_some_and(Option::is_some)
                     && (e.at[1] - v.at[1]).abs() < 0.75
                     && (e.at[0] - v.at[0]).hypot(e.at[2] - v.at[2]) < 0.82
+                    && !self.horses.values().any(|h| h.jockey == Some(e.id))
             }) && let Some((ticket, at)) = self.fleet.board_mob(w, v.id, self.time)
             {
                 self.passengers.insert(e.id, ticket);
