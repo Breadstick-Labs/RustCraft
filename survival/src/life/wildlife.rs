@@ -18,6 +18,8 @@ mod hatch;
 mod herd;
 pub mod horses;
 mod hostile;
+mod insomnia;
+pub(super) use insomnia::NightWatch;
 mod loadout;
 mod losses;
 mod navigation;
@@ -62,6 +64,7 @@ pub(super) struct Observer {
     pub(super) active: bool,
     pub(super) vulnerable: bool,
     pub(super) position_only: bool,
+    awake_ticks: u32,
     visibility: f32,
     target_visibility: f32,
     gold: bool,
@@ -85,6 +88,7 @@ impl Observer {
             active: true,
             vulnerable: true,
             position_only: true,
+            awake_ticks: 0,
             visibility: 1.,
             target_visibility: 1.,
             gold: false,
@@ -111,6 +115,7 @@ impl Observer {
             active,
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             position_only: false,
+            awake_ticks: actor.awake_ticks,
             visibility: actor.gear.visibility(player.sneaking),
             gold: actor
                 .gear

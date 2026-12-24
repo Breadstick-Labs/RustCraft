@@ -276,6 +276,9 @@ pub struct Explorer {
     chart_key: Option<(crate::travel::Dimension, u64)>,
     #[serde(skip)]
     moving: bool,
+    // Sleep debt travels with the player. Only the host schedules encounters.
+    #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
+    awake_ticks: u32,
     pub bed: Option<Cell>,
     /// Authoritative save only. A frame keeps the original bed layout.
     #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
@@ -544,6 +547,8 @@ pub struct Life {
     drawn_arrows: std::collections::BTreeMap<u64, (bool, bool)>,
     #[serde(default)]
     creature_recovery: std::collections::BTreeMap<u64, (u64, u8)>,
+    #[serde(default, skip_serializing_if = "wildlife::NightWatch::empty")]
+    night_watch: wildlife::NightWatch,
     pub time: u64,
     #[serde(default)]
     day_offset: u64,
@@ -1478,6 +1483,7 @@ impl Life {
             self.spawn_near(w, &active);
             self.growth_players = active;
         }
+        self.sleepless(w, observers);
         self.tick_spawners(w, observers);
         self.tick_mill(w, players);
         self.attack_conduits(w, players);
@@ -1583,6 +1589,11 @@ impl Life {
         motion: Descent,
         player: Option<&mut Player>,
     ) {
+        if a.vitals.health == 0 || a.interaction.resting() {
+            a.awake_ticks = 0;
+        } else {
+            a.awake_ticks = a.awake_ticks.saturating_add(1).min(i32::MAX as u32);
+        }
         a.check_lodestones(w);
         self.alchemy.avatar(a, feet, false);
         self.validate_station(w, a, feet);

@@ -333,6 +333,7 @@ impl Life {
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
         debug_assert_eq!(actor.vitals.health, 0);
+        actor.awake_ticks = 0;
         // Hits can arrive without a World borrow. Resolve the catalyst on
         // the next world step, before any pending rewards can be collected.
         self.environment
@@ -394,6 +395,7 @@ impl Life {
         }
 
         self.release_life(actor, feet);
+        actor.awake_ticks = 0;
         actor.vitals = Vitals::default();
         let here = Dimension::of(world);
         if here == Dimension::Nether && actor.anchor.is_some() {

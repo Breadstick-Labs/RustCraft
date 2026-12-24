@@ -220,6 +220,7 @@ impl Life {
                     },
                 );
             }
+            actor.awake_ticks = 0;
             actor.vitals.damaged_since_rest = false;
             actor.interaction.notice = None;
             actor.interaction.activity = Activity::Resting {
