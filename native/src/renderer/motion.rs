@@ -282,6 +282,7 @@ pub(super) struct Motion {
     horse: HorseGait,
     aim: Option<Aim>,
     gaze: Option<Gaze>,
+    spring: Spring,
     reach: f32,
     throwing: bool,
 }
@@ -293,6 +294,31 @@ struct Aim {
     pull: f32,
     casting: bool,
     tick: u64,
+}
+
+// Entirely local interpolation. Only the simulation can issue a launch
+// or a landing. Vertical movement, knockback and teleporting cannot.
+#[derive(Clone, Copy, Default)]
+struct Spring {
+    target: f32,
+    amount: f32,
+}
+
+impl Spring {
+    fn advance(&mut self, e: &Entity, dt: u64, magma: bool) {
+        use rustcraft_survival::life::CubePulse::{Jump, Land};
+        let pulse = e.cube_pulse();
+        for age in (0..dt).rev() {
+            self.amount += 0.5 * (self.target - self.amount);
+            if let Some(edge) = pulse.filter(|p| u64::from(p.age()) == age) {
+                self.target = match edge {
+                    Jump(_) => 1.,
+                    Land(_) => -0.5,
+                };
+            }
+            self.target *= if magma { 0.9 } else { 0.6 };
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -334,6 +360,7 @@ impl Motion {
             horse: HorseGait::default(),
             aim: None,
             gaze: None,
+            spring: Spring::default(),
             reach: 0.,
             throwing: false,
         }
@@ -588,6 +615,37 @@ impl Motion {
         } else {
             self.heading.to_array()
         };
+        use rustcraft_survival::life::Creature::{MagmaCube, Slime, SulfurCube};
+        if let Body::Creature(k) | Body::Young(k) = e.body
+            && matches!(k, Slime | MagmaCube | SulfurCube)
+        {
+            let active = e.health != 0 && k.swallowed(e.fleece).is_none();
+            let old = prior
+                .filter(|_| active)
+                .map_or_else(Spring::default, |(m, _)| m.spring);
+            self.spring = old;
+            if active {
+                // An edge can still be visible in a newly received snapshot.
+                let dt = prior.map_or_else(
+                    || e.cube_pulse().map_or(0, |p| u64::from(p.age()) + 1),
+                    |(_, g)| tick - g.tick,
+                );
+                self.spring.advance(e, dt, k == MagmaCube);
+            }
+            let units = e
+                .cube_size()
+                .unwrap_or(if matches!(e.body, Body::Young(_)) {
+                    1
+                } else {
+                    2
+                });
+            let side = f32::from(units) * 0.5;
+            instance.look[1] = side;
+            instance.look[3] = old.amount / (1. + side);
+            instance.stride = self.spring.amount / (1. + side);
+            instance.lighting |= 14 << 22 | u32::from(last.fuse) << 27;
+            return;
+        }
         let clock = (tick.wrapping_add(e.id.wrapping_mul(7)) % 20) as u32;
         // A fuse only exists on creepers. Other hinged models use the
         // same five bits for their gait and the length of a juvenile step.
@@ -759,6 +817,7 @@ impl Motion {
             horse: HorseGait::default(),
             aim: None,
             gaze: None,
+            spring: Spring::default(),
             reach: 0.,
             throwing: false,
         };
@@ -1524,4 +1583,54 @@ fn mirrors_move_in_step_and_do_not_leak_a_stationary_weapon() {
             .iter()
             .all(|v| v.at != body.at)
     );
+}
+
+#[test]
+fn only_cube_contacts_drive_the_spring_across_repeats_gaps_and_warps() {
+    use rustcraft_survival::life::{Creature::*, CubePulse::*, Life, MobSignal};
+    for kind in [Slime, MagmaCube, SulfurCube] {
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(kind), 10);
+        let actor = life.entities.pop().unwrap();
+        let sample = |e: &Entity, tick, previous: Option<Motion>| {
+            let (mut m, mut i) = Motion::sample(previous, e.at, e.health, tick, 137);
+            i.react(e);
+            m.watch(&mut i, previous.as_ref(), e, tick);
+            assert_eq!(i.lighting & 511, 137);
+            assert_eq!(i.lighting >> 22 & 15, 14);
+            (m, i)
+        };
+        let (rest, _) = sample(&actor, 0, None);
+        let edge = |n| actor.clone().with_cube_pulse(Jump(n));
+        let (jump, i) = sample(&edge(0), 1, Some(rest));
+        assert_eq!(i.stride, 0.);
+        let (rise, i) = sample(&edge(1), 2, Some(jump));
+        let target = if kind == MagmaCube { 0.225 } else { 0.15 };
+        assert!((i.stride - target).abs() < 0.0001);
+        let (apex, i) = sample(&edge(2), 3, Some(rise));
+        let (replay, skipped) = sample(&edge(2), 3, Some(rest));
+        assert_eq!(i.stride, skipped.stride);
+        assert_eq!(apex.spring.target, replay.spring.target);
+        let (same, repeat) = sample(&edge(2), 3, Some(replay));
+        assert_eq!(i.stride, repeat.stride);
+        let mut warp = actor.clone();
+        warp.at[1] = 8.;
+        assert_eq!(sample(&warp, 4, Some(same)).1.stride, 0.);
+        assert_eq!(sample(&actor, 0, Some(same)).1.stride, 0.);
+        assert_eq!(sample(&actor, 13, Some(same)).1.stride, 0.);
+        let land = actor.clone().with_cube_pulse(Land(1));
+        assert!(sample(&land, 12, Some(rest)).1.stride < 0.);
+        if kind == SulfurCube {
+            let mut full = actor.clone();
+            full.fleece = 16 + 10;
+            full = full
+                .with_mob_pose(MobSignal::Fuse(27), 0., 0., false)
+                .with_cube_pulse(Jump(0));
+            assert!(full.cube_pulse().is_none());
+            let (b, i) = sample(&full, 4, Some(same));
+            assert_eq!((i.look[3], i.stride), (0., 0.));
+            let (_, i) = sample(&full, 5, Some(b));
+            assert_eq!(i.lighting >> 27, 27);
+        }
+    }
 }

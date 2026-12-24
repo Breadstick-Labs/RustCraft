@@ -36,7 +36,7 @@ mod sensors;
 mod shulkers;
 mod signals;
 pub mod species;
-pub use signals::{BOW_DRAW_TICKS, DEATH_TICKS, MobSignal, Spell};
+pub use signals::{BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, MobSignal, Spell};
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;

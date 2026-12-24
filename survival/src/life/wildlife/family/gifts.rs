@@ -25,6 +25,10 @@ pub(super) fn visible(w: &mut World, a: Point, b: Point) -> bool {
 
 impl Life {
     pub(super) fn gifts(&mut self, w: &mut World, mobs: &[(usize, Mob)]) {
+        self.families.rebounds.retain(|id, tick| {
+            self.time.checked_sub(*tick).is_some_and(|a| a < 3)
+                && self.families.carried.contains_key(id)
+        });
         if !self.families.carried.is_empty()
             || !self.families.pickup_delay.is_empty()
             || !self.families.offers.is_empty()

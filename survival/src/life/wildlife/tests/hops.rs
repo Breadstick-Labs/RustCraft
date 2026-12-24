@@ -237,3 +237,56 @@ fn shield_cooldown_peaceful_and_old_brain_saves() {
     l.tick_players(&mut w, [(&actor, &p)]);
     assert!(l.entities.iter().all(|e| e.id != id));
 }
+
+#[test]
+fn observed_springs_have_short_lived_edges_without_altering_body_or_saves() {
+    use crate::life::CubePulse::{Jump, Land};
+    use Creature::SulfurCube;
+    let (base, mut w) = arena();
+    for (kind, n, air) in [
+        (Slime, 3, 12),
+        (MagmaCube, 4, 21),
+        (SulfurCube, 2, 12),
+        (SulfurCube, 1, 12),
+    ] {
+        let mut l = base.clone();
+        let id = if kind == SulfurCube {
+            let id = add(&mut l, kind, 0, 0);
+            if n == 1 {
+                l.entities.last_mut().unwrap().body = Body::Young(kind);
+            }
+            id
+        } else {
+            cube(&mut l, kind, n)
+        };
+        let seen = |l: &Life| {
+            l.visible(point(0, 0))
+                .into_iter()
+                .find(|e| e.id == id)
+                .unwrap()
+        };
+        let size = mob(&l, id).cube_size();
+        let mut peak = 0f32;
+        for t in 1..=air + 3 {
+            l.tick(&mut w, &[point(13, 0)]);
+            let e = seen(&l);
+            peak = peak.max(e.at[1] - Y as f32);
+            let pulse = if t <= 3 {
+                Some(Jump(t - 1))
+            } else if (air..air + 3).contains(&t) {
+                Some(Land(t - air))
+            } else {
+                None
+            };
+            assert_eq!(e.cube_pulse(), pulse, "{kind:?} {n} tick {t} at {:?}", e.at);
+            assert_eq!(e.cube_size(), size);
+            assert_eq!(mob(&l, id).cube_pulse(), None);
+            if t == 1 || t == air {
+                assert_eq!(seen(&reload(&l)).cube_pulse(), None);
+            }
+        }
+        if kind == SulfurCube {
+            assert!((peak - 1.2522).abs() < 0.002);
+        }
+    }
+}

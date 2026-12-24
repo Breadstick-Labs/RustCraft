@@ -32,6 +32,8 @@ pub(in crate::life) struct Families {
     // needs neither entry. Reuse the ID, never the volatile vector slot.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flight: BTreeMap<u64, Point>,
+    #[serde(skip)]
+    pub(in crate::life) rebounds: BTreeMap<u64, u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::life) primer: BTreeMap<u64, u8>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

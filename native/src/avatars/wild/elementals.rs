@@ -90,12 +90,17 @@ pub(super) fn magma_cube(m: &mut Model) {
 
     // A single molten interior shows through the gaps between the
     // plates. The fissure continues over the top and down the back.
+    let core = m.vertices.len();
     m.glow([0, 14, 0], [25, 22, 24], melt);
     m.wrap(Coat::Lava);
+    m.element(core, 164);
+    let foot = m.vertices.len();
     m.block([0, 2, 0], [28, 4, 26], ash);
     m.wrap(Coat::Coal);
     m.block([0, 8, 0], [30, 5, 28], crust);
     m.wrap(Coat::Clinker);
+    m.element(foot, 162);
+    let lid = m.vertices.len();
     m.block([0, 18, 0], [29, 10, 27], ash);
     m.sides(Coat::Basalt);
     m.paint(Face::Back, Coat::Basalt);
@@ -121,7 +126,10 @@ pub(super) fn magma_cube(m: &mut Model) {
     }
     m.glow([0, 12, -13], [9, 2, 2], melt);
     m.paint(Face::Front, Coat::Kiln);
+    m.element(lid, 166);
+    let chin = m.vertices.len();
     m.block([0, 9, -14], [5, 4, 3], ash);
+    m.element(chin, 162);
 }
 
 pub(super) fn blaze(m: &mut Model) {

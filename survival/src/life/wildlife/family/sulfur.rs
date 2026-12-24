@@ -144,12 +144,13 @@ fn clear(w: &World, me: Mob, dest: Point) -> bool {
     true
 }
 
-fn advance(w: &World, me: Mob, pos: &mut Point, v: &mut Point, m: Material) {
+fn advance(w: &World, me: Mob, pos: &mut Point, v: &mut Point, m: Material) -> bool {
     let wet = w.loaded_block(cell(*pos)).is_some_and(|b| b.is_water());
     let grounded = !clear(w, me, above(*pos, -0.004));
     if grounded && !wet && *v == [0.; 3] {
-        return;
+        return false;
     }
+    let mut bounced = false;
     if (v[0] != 0. || v[2] != 0.)
         && rustcraft_voxel::player::body_contact(*pos, me.radius(), me.height(), |p| {
             w.loaded_block(p).unwrap_or(Block::Air)
@@ -191,6 +192,9 @@ fn advance(w: &World, me: Mob, pos: &mut Point, v: &mut Point, m: Material) {
                 }
             }
             pos[i] += step * low;
+            // One audible contact per tick, even at a corner. Ignore
+            // correction of a resting body against the floor.
+            bounced |= v[i].abs() > 0.08;
             v[i] *= -m.bounce;
             if v[i].abs() < 0.08 {
                 v[i] = 0.;
@@ -216,6 +220,7 @@ fn advance(w: &World, me: Mob, pos: &mut Point, v: &mut Point, m: Material) {
             v[1] = 0.;
         }
     }
+    bounced
 }
 
 impl Life {
@@ -275,7 +280,9 @@ impl Life {
             }
         }
         let pos = &mut self.entities[index].at;
-        advance(w, me, pos, &mut velocity, material.material());
+        if advance(w, me, pos, &mut velocity, material.material()) {
+            self.families.rebounds.insert(id, self.time);
+        }
         if velocity != [0.; 3] {
             self.families.flight.insert(id, velocity);
         }
@@ -310,7 +317,8 @@ impl Life {
                     Swallowed::of(Stack::one(p.held)).is_some()
                 }
         }) {
-            return Some(Plan::go(Goal::Follow, player.feet, 0.095).within(1.4));
+            let speed = if s.me.young { 0.066 } else { 0.095 };
+            return Some(Plan::go(Goal::Follow, player.feet, speed).within(1.));
         }
         if s.me.young || self.families.pickup_delay.contains_key(&s.me.id) {
             return None;

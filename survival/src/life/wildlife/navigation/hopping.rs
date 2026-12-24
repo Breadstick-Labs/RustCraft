@@ -14,10 +14,11 @@ impl Navigation {
     ) {
         let mut me = s.me;
         let magma = me.kind == Creature::MagmaCube;
-        let size = f32::from(me.cube_size().unwrap());
+        let size = f32::from(me.cube_size().unwrap_or(1));
         let floor = floor_here(w, me).is_some_and(|top| (me.at[1] - top).abs() <= 0.001);
         let fluid = at(w, cell(me.at));
         let swimming = water(fluid) || magma && matches!(fluid, Block::Lava | Block::FlowingLava);
+        let mut launching = false;
         if swimming {
             self.vertical = self
                 .vertical
@@ -26,6 +27,7 @@ impl Navigation {
             if s.now < self.jump_at {
                 return;
             }
+            launching = true;
             self.vertical = traction * (0.42 + if magma { size * 0.1 } else { 0. });
         }
 
@@ -55,11 +57,28 @@ impl Navigation {
             e.health = 0;
             return;
         }
+        if launching && e.at[1] > y {
+            self.cube_edge = Some((s.now, true));
+        } else if landed && !floor {
+            self.cube_edge = Some((s.now, false));
+        }
         if landed {
             self.vertical = 0.;
             let delay = (10 + s.draw(w) % 20) * if magma { 4 } else { 1 };
-            let attacking = plan.focus.is_some() && me.cube_damage() > 0;
-            self.jump_at = s.now + 2 * if attacking { delay / 3 } else { delay };
+            self.jump_at = if me.kind == Creature::SulfurCube {
+                // Its controller advances every tick. Food and edible drops
+                // speed up the next jump without making the animal hostile.
+                s.now
+                    + 1
+                    + if plan.goal == Goal::Follow {
+                        delay / 3
+                    } else {
+                        delay
+                    }
+            } else {
+                let attacking = plan.focus.is_some() && me.cube_damage() > 0;
+                s.now + 2 * if attacking { delay / 3 } else { delay }
+            };
         } else {
             self.vertical = (self.vertical - 0.08) * 0.98;
         }

@@ -72,10 +72,16 @@ fn real_hit_reflects_from_solid_wall_and_a_false_badge_does_not_protect() {
     let e = mob(&l, id);
     assert_eq!(e.health, 8);
     assert!(e.at[1] > Y as f32 && e.at[2] < -1.6, "{:?}", e.at);
+    let mut heard = false;
     for _ in 0..12 {
         l.tick(&mut w, &[p.feet]);
         assert!(mob(&l, id).at[2] >= -2.511);
+        let view = l.visible(p.feet).into_iter().find(|e| e.id == id).unwrap();
+        heard |= matches!(view.cube_pulse(), Some(crate::life::CubePulse::Land(0)));
+        assert_eq!(view.fleece & 31, 17);
+        assert!(mob(&l, id).cube_pulse().is_none());
     }
+    assert!(heard);
     assert!(mob(&l, id).at[2] > -1.5);
     let fake = add(&mut l, SulfurCube, 6, -2);
     l.entities.last_mut().unwrap().fleece = 26;
@@ -272,7 +278,7 @@ fn an_empty_body_approaches_food_then_stops_and_a_wall_blocks_the_offer() {
     for _ in 0..20 {
         l.tick_players(&mut w, [(&a, &p)]);
     }
-    assert!(mob(&l, id).at[0] > 1.5);
+    assert!(mob(&l, id).at[0] > 1.5, "{:?}", mob(&l, id).at);
     a.pack.items.belt[0] = None;
     l.drop_stack(point(6, -2), Stack::one(1));
     for _ in 0..110 {

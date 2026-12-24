@@ -41,6 +41,16 @@ pub(super) fn draw(
     if kind == Breeze {
         return elementals::breeze(&mut model, ornate);
     }
+    if kind == Slime {
+        let first = model.vertices.len();
+        if ornate {
+            tide::slime(&mut model);
+        } else {
+            classic::draw(&mut model, kind, charged);
+        }
+        model.element(first, 160);
+        return;
+    }
     if !ornate {
         return classic::draw(&mut model, kind, charged);
     }
@@ -48,7 +58,6 @@ pub(super) fn draw(
         Ghast => elementals::ghast(&mut model),
         Blaze => elementals::blaze(&mut model),
         MagmaCube => elementals::magma_cube(&mut model),
-        Slime => tide::slime(&mut model),
         Squid => tide::squid(&mut model),
         Spider | CaveSpider => crawlers::spider(&mut model, kind == CaveSpider),
         Silverfish => crawlers::silverfish(&mut model),
@@ -265,7 +274,9 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
                     matches!(v.tile & 255, 255 | paint::GLOW)
                         || (kind == Creeper && matches!(v.tile & 255, 86..=94))
                         || (kind == Ghast && matches!(v.tile & 255, 140..=147))
-                        || (matches!(kind, Blaze | Breeze) && matches!(v.tile & 255, 148..=159)),
+                        || (matches!(kind, Blaze | Breeze) && matches!(v.tile & 255, 148..=159))
+                        || (kind == Slime && matches!(v.tile & 255, 160..=161))
+                        || (kind == MagmaCube && matches!(v.tile & 255, 162..=167)),
                     "leg joint on {kind:?}"
                 );
             }

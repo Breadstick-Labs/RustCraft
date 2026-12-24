@@ -261,6 +261,13 @@ impl Brain {
         brain.next_blink = now;
     }
 
+    pub(in crate::life) fn cube_pulse(&self, now: u64) -> Option<crate::life::CubePulse> {
+        use crate::life::CubePulse::{Jump, Land};
+        let (tick, rising) = self.navigation.cube_edge?;
+        let age = now.checked_sub(tick).filter(|&age| age < 3)? as u8;
+        Some(if rising { Jump(age) } else { Land(age) })
+    }
+
     pub(in crate::life) fn squid_ink(&self, now: u64) -> u8 {
         self.alarm
             .and_then(|a| now.checked_sub(a.until.saturating_sub(40)))

@@ -18,6 +18,77 @@ pub enum MobSignal {
     Drink(u8),
 }
 
+/// Read the jump and landing edges from the host. A short age window
+/// covers skipped snapshots without replaying a hop on joining or loading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CubePulse {
+    Jump(u8),
+    Land(u8),
+}
+
+impl CubePulse {
+    pub fn age(self) -> u8 {
+        match self {
+            Self::Jump(age) | Self::Land(age) => age,
+        }
+    }
+}
+
+impl Entity {
+    fn hopping_cube(&self) -> bool {
+        use Creature::*;
+        matches!(
+            self.body,
+            Body::Creature(Slime | MagmaCube | SulfurCube)
+                | Body::Young(Slime | MagmaCube | SulfurCube)
+        ) && self.health > 0
+            && !(matches!(self.body, Body::Creature(SulfurCube))
+                && SulfurCube.swallowed(self.fleece).is_some())
+    }
+
+    fn rigid_cube(&self) -> bool {
+        self.health > 0
+            && matches!(self.body, Body::Creature(Creature::SulfurCube))
+            && Creature::SulfurCube.swallowed(self.fleece).is_some()
+    }
+
+    pub fn cube_pulse(&self) -> Option<CubePulse> {
+        if self.rigid_cube() {
+            return match self.fleece >> 5 {
+                n @ 4..=6 => Some(CubePulse::Land(n - 4)),
+                _ => None,
+            };
+        }
+        if !self.hopping_cube() {
+            return None;
+        }
+        match self.fleece >> 5 {
+            n @ 1..=3 => Some(CubePulse::Jump(n - 1)),
+            n @ 4..=6 => Some(CubePulse::Land(n - 4)),
+            _ => None,
+        }
+    }
+
+    fn set_cube_pulse(&mut self, pulse: Option<CubePulse>) {
+        let code = match pulse {
+            Some(CubePulse::Jump(age @ 0..=2)) => 1 + age,
+            Some(CubePulse::Land(age @ 0..=2)) => 4 + age,
+            _ => 0,
+        };
+        // The low bits retain the exact size or mineral appearance.
+        self.fleece = (self.fleece & 31) | (code << 5);
+    }
+
+    /// Stage the same brief cue in a preview. Full cubes stay rigid.
+    #[must_use]
+    pub fn with_cube_pulse(mut self, pulse: CubePulse) -> Self {
+        if self.hopping_cube() || (self.rigid_cube() && matches!(pulse, CubePulse::Land(_))) {
+            self.set_cube_pulse(Some(pulse));
+        }
+        self
+    }
+}
+
 impl Creature {
     pub(super) fn strike_ticks(self) -> u8 {
         if matches!(self, Self::Hoglin | Self::Zoglin) {
@@ -270,6 +341,18 @@ impl Life {
         }
         let burning = e.health > 0 && self.burning.get(&e.id).is_some_and(|&end| end > self.time);
         let brain = self.brains.get(&e.id);
+        if e.hopping_cube() {
+            e.set_cube_pulse(brain.and_then(|b| b.cube_pulse(self.time)));
+        } else if e.rigid_cube() {
+            let impact = self
+                .families
+                .rebounds
+                .get(&e.id)
+                .and_then(|t| self.time.checked_sub(*t))
+                .filter(|age| *age < 3)
+                .map(|age| CubePulse::Land(age as u8));
+            e.set_cube_pulse(impact);
+        }
         let gaze = brain.and_then(|b| b.gaze(self.time));
         let (signal, target) = if e.health == 0 {
             let Some(until) = defeated_until else {

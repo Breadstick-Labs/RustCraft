@@ -545,6 +545,7 @@ fn creature_surface(
     let repeater = raiding && crossbow;
     let shoulder = crossbow && (joint == 125u || joint == 126u);
     let rigid = joint >= 96u && joint <= 119u;
+    let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = joint >= 44u && joint <= 47u;
@@ -564,6 +565,19 @@ fn creature_surface(
         center = at;
         local = (pos - previous) * stride;
         if joint == 73u || (joint >= 134u && joint <= 135u) { local = vec3(0.); }
+    } else if cube {
+        // The host moves the feet. Deform around their plane, opening
+        // the hot seam under the cap of an airborne magma cube.
+        let blend = camera.range_data.y;
+        let amount = mix(look.w, stride, blend);
+        let h = 1. + amount;
+        let gap = 0.44 * max(amount, 0.) * look.y;
+        if joint == 164u || joint == 165u {
+            local.y += gap * smoothstep(0.22 * look.y, 0.34 * look.y, pos.y);
+        } else if joint == 166u || joint == 167u {
+            local.y += gap;
+        }
+        local = archer_turn(local * vec3(1. / h, h, 1. / h), look.x * (1. - blend));
     } else if bow {
         let blend = camera.range_data.y;
         let pitch = mix(look.y, look.z, blend);
@@ -811,7 +825,15 @@ fn creature_surface(
         local.z = pivot.y + limb.x * sin(swing) + limb.y * cos(swing);
     }
     var warning = false;
-    if pose == 1u || (pose == 0u && joint >= 86u && joint <= 94u && ((lighting >> 22u) & 31u) != 0u) {
+    if cube && pose == 1u {
+        // The swallowed charge uses a six-second fuse. Squish is off
+        // while full. Only the last half second expands the casing.
+        let count = mix(f32(lighting >> 27u), progress, camera.range_data.y);
+        let remaining = (30. - count) * (120. / 29.) - 1.5;
+        let t = clamp(1. - remaining / 10., 0., 1.);
+        local *= 1. + 0.3 * t * t * t * t;
+        warning = (u32(remaining / 5.) & 1u) == 0u;
+    } else if pose == 1u || (pose == 0u && joint >= 86u && joint <= 94u && ((lighting >> 22u) & 31u) != 0u) {
         // Interpolate both rising and falling counts. A defused pod
         // returns smoothly to rest without fabricating an explosion.
         let before = f32((lighting >> 22u) & 31u);
@@ -822,7 +844,7 @@ fn creature_surface(
         let width = 1. + 0.40 * pressure + pulse;
         local *= vec3(width, 1. + 0.10 * pressure - pulse, width);
         warning = ticks >= 29. || (u32(ticks / 3.) & 1u) != 0u;
-    } else if pose == 2u && !combat && !repeater {
+    } else if pose == 2u && !combat && !repeater && !cube {
         local.z -= 0.16 * size * strike;
     } else if pose == 4u || pose == 6u {
         // Ease onto one side over half a second. Low crawlers roll
@@ -865,7 +887,7 @@ fn creature_surface(
     if joint == 107u && !ember {
         out.color *= vec3(0.17, 0.22, 0.24);
     }
-    let self_lit = ember || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let self_lit = ember || (joint >= 160u && joint <= 167u && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.

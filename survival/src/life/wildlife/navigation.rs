@@ -8,6 +8,8 @@ pub(super) struct Navigation {
     route: Vec<Point>,
     retry_at: u64,
     jump_at: u64,
+    #[serde(skip)]
+    pub(super) cube_edge: Option<(u64, bool)>,
     vertical: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     peak: Option<f32>,
@@ -173,6 +175,7 @@ impl Navigation {
                 Creature::Chicken
                     | Creature::Slime
                     | Creature::MagmaCube
+                    | Creature::SulfurCube
                     | Creature::Blaze
                     | Creature::Breeze
                     | Creature::Ghast
@@ -310,7 +313,12 @@ impl Navigation {
         }
         let traction = rustcraft_voxel::player::honey_factor(w, e.at);
         let stride = stride * traction;
-        if me.cube_size().is_some() && !current.is_bubble_column() && plan.goal != Goal::Tether {
+        // A loaded sulfur cube has already been handled by its
+        // material's flight model. Empty adults and young still hop.
+        if (me.cube_size().is_some() || me.kind == Creature::SulfurCube)
+            && !current.is_bubble_column()
+            && plan.goal != Goal::Tether
+        {
             self.hop(w, e, s, plan, stride, traction);
             return;
         }

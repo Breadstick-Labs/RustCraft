@@ -1002,10 +1002,14 @@ impl Actors {
                         | Creature::Creeper
                         | Creature::Ghast
                         | Creature::Blaze
+                        | Creature::Slime
+                        | Creature::MagmaCube
                         | Creature::Breeze,
                     _
-                ) | CreatureModel::Young(Creature::Pig | Creature::Creeper, _)
-                    | CreatureModel::SaddledPig(_)
+                ) | CreatureModel::Young(
+                    Creature::Pig | Creature::Creeper | Creature::Slime | Creature::MagmaCube,
+                    _
+                ) | CreatureModel::SaddledPig(_)
                     | CreatureModel::ChargedCreeper
             ) || matches!(key, CreatureModel::Adult(k, _) | CreatureModel::Young(k, _) if CreatureModel::hinged(k) && !matches!(entity.body, Body::Creature(Creature::Piglin)))
             {

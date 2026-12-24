@@ -121,10 +121,16 @@ fn cinder(m: &mut Model) {
 
 fn magma(m: &mut Model) {
     // A single hot seam between two dark slabs.
+    let bottom = m.vertices.len();
     m.block([0, 4, 0], [28, 8, 28], [71, 38, 42]);
     m.wrap(Coat::Fleck);
+    m.element(bottom, 162);
+    let seam = m.vertices.len();
     m.glow([0, 9, 0], [27, 4, 27], [247, 98, 27]);
+    m.element(seam, 164);
+    let top = m.vertices.len();
     head(m, [0, 20, 0], [28, 20, 28], [84, 43, 46], Coat::BasaltFace);
+    m.element(top, 166);
 }
 
 fn squid(m: &mut Model) {
