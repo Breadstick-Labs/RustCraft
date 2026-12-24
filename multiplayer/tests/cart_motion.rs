@@ -198,102 +198,138 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
 }
 
 #[test]
-fn embedded_host_uses_a_table_from_a_moving_seat_and_retains_control_after_reopen() -> Result<()> {
+fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reopen() -> Result<()> {
     use rustcraft_net::SlotState;
     use rustcraft_survival::life::{Explorer, Life, Ride};
     use rustcraft_voxel::player::Player;
 
-    for kind in [
-        VehicleKind::Cart,
-        VehicleKind::Boat,
-        VehicleKind::WoodBoat(641),
+    for device in [
+        Block::Lever,
+        Block::StoneButton,
+        Block::WoodDoorEast,
+        Block::Chest,
+        Block::CraftingTable,
     ] {
-        let mut slot = SlotState {
-            player: &mut Player::new(61),
-            explorer: &mut Explorer::default(),
-            world: &mut World::new(61),
-            life: &mut Life::default(),
-            parked: &mut Default::default(),
-            other_life: &mut Default::default(),
-        };
-        slot.life.rules.spawn_animals = false;
-        slot.life.rules.spawn_monsters = false;
-        for z in -12..=2 {
-            for x in -3_i32..=3 {
-                slot.world.set(x, 114, z, Block::Stone);
-                for y in 115..=120 {
-                    slot.world.set(x, y, z, Block::Air);
-                }
-                if kind.boat() {
-                    slot.world.set(
-                        x,
-                        115,
-                        z,
-                        if z >= 0 || x.abs() >= 2 {
-                            Block::Stone
-                        } else {
-                            Block::Water
-                        },
-                    );
-                } else if x == 0 {
-                    slot.world.set(x, 115, z, Block::Rail);
+        for kind in [
+            VehicleKind::Cart,
+            VehicleKind::Boat,
+            VehicleKind::WoodBoat(641),
+        ] {
+            let mut slot = SlotState {
+                player: &mut Player::new(61),
+                explorer: &mut Explorer::default(),
+                world: &mut World::new(61),
+                life: &mut Life::default(),
+                parked: &mut Default::default(),
+                other_life: &mut Default::default(),
+            };
+            slot.life.rules.spawn_animals = false;
+            slot.life.rules.spawn_monsters = false;
+            for z in -12..=2 {
+                for x in -3_i32..=3 {
+                    slot.world.set(x, 114, z, Block::Stone);
+                    for y in 115..=120 {
+                        slot.world.set(x, y, z, Block::Air);
+                    }
+                    if kind.boat() {
+                        slot.world.set(
+                            x,
+                            115,
+                            z,
+                            if z >= 0 || x.abs() >= 2 {
+                                Block::Stone
+                            } else {
+                                Block::Water
+                            },
+                        );
+                    } else if x == 0 {
+                        slot.world.set(x, 115, z, Block::Rail);
+                    }
                 }
             }
+            let [x, y, z] = [2, if kind.boat() { 117 } else { 116 }, -2];
+            slot.world.set(x, y - 1, z, Block::Stone);
+            slot.world.set(x, y, z, device);
+            if device == Block::WoodDoorEast {
+                slot.world.set(x, y + 1, z, Block::UpperWoodDoorEast);
+            }
+            slot.life
+                .machines
+                .edit(slot.world, [x, y, z], [1., 0., 0.], [0, -1, 0]);
+            slot.player
+                .relocate([0.5, if kind.boat() { 116. } else { 115. }, 0.5]);
+            slot.life
+                .fleet
+                .launch(slot.world, kind, [0, 115, -2], [0., 0., -1.])
+                .unwrap();
+            let mut host = slot.open()?;
+            host.submit(Input {
+                pitch: -(if kind.boat() { 1.43_f32 } else { 1.18_f32 }).atan2(2.),
+                command: Some(Command::Use),
+                ..Default::default()
+            })?;
+            slot.advance(&mut host);
+            let Some(Ride::Craft(ticket)) = slot.explorer.mount else {
+                panic!("failed to board {kind:?}");
+            };
+            let start = slot.player.feet[2];
+            host.submit(Input {
+                movement: [0, 1],
+                ..Default::default()
+            })?;
+            slot.advance(&mut host);
+            let moving = slot.player.feet[2];
+            assert!(moving < start, "{kind:?} did not start");
+            host.submit(Input {
+                yaw: 2_f32.atan2(slot.player.feet[2] - z as f32 - 0.5),
+                pitch: (y as f32
+                    + if matches!(device, Block::Lever | Block::StoneButton) {
+                        0.065
+                    } else {
+                        0.5
+                    }
+                    - slot.player.feet[1]
+                    - rustcraft_voxel::vehicles::SEATED_EYE)
+                    .atan2(2.),
+                command: Some(Command::Use),
+                ..Default::default()
+            })?;
+            slot.advance(&mut host);
+            // Switches publish their changed block state on the next mechanism tick.
+            slot.advance(&mut host);
+            let block = slot.world.get(x, y, z);
+            match device {
+                Block::Lever => assert_eq!(block, Block::OnLever),
+                Block::StoneButton => assert_eq!(block, Block::DownButton),
+                Block::WoodDoorEast => assert_eq!(block, Block::OpenWoodDoorEast),
+                Block::Chest => assert_eq!(slot.explorer.station, Station::Chest([x, y, z])),
+                Block::CraftingTable => {
+                    assert_eq!(slot.explorer.station, Station::Table([x, y, z]))
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(slot.explorer.mount, Some(Ride::Craft(ticket)));
+            assert!(slot.player.feet[2] < moving);
+            assert_eq!(
+                slot.life.fleet.rider_position(ticket),
+                Some(slot.player.feet)
+            );
+            host.submit(Input {
+                command: Some(Command::Close),
+                ..Default::default()
+            })?;
+            slot.advance(&mut host);
+            drop(host);
+            let mut host = slot.open()?;
+            assert_eq!(slot.explorer.mount, Some(Ride::Craft(ticket)));
+            host.submit(Input {
+                command: Some(Command::Dismount),
+                ..Default::default()
+            })?;
+            slot.advance(&mut host);
+            assert_eq!(slot.explorer.mount, None);
+            assert_eq!(slot.life.fleet.rider_position(ticket), None);
         }
-        let [x, y, z] = [2, if kind.boat() { 117 } else { 116 }, -2];
-        slot.world.set(x, y - 1, z, Block::Stone);
-        slot.world.set(x, y, z, Block::CraftingTable);
-        slot.player
-            .relocate([0.5, if kind.boat() { 116. } else { 115. }, 0.5]);
-        slot.life
-            .fleet
-            .launch(slot.world, kind, [0, 115, -2], [0., 0., -1.])
-            .unwrap();
-        let mut host = slot.open()?;
-        host.submit(Input {
-            pitch: -(if kind.boat() { 1.43_f32 } else { 1.18_f32 }).atan2(2.),
-            command: Some(Command::Use),
-            ..Default::default()
-        })?;
-        slot.advance(&mut host);
-        let Some(Ride::Craft(ticket)) = slot.explorer.mount else {
-            panic!("failed to board {kind:?}");
-        };
-        let start = slot.player.feet[2];
-        host.submit(Input {
-            movement: [0, 1],
-            ..Default::default()
-        })?;
-        slot.advance(&mut host);
-        let moving = slot.player.feet[2];
-        assert!(moving < start, "{kind:?} did not start");
-        host.submit(Input {
-            yaw: std::f32::consts::FRAC_PI_2,
-            command: Some(Command::Use),
-            ..Default::default()
-        })?;
-        slot.advance(&mut host);
-        assert_eq!(slot.explorer.station, Station::Table([x, y, z]), "{kind:?}");
-        assert!(slot.player.feet[2] < moving);
-        assert_eq!(
-            slot.life.fleet.rider_position(ticket),
-            Some(slot.player.feet)
-        );
-        host.submit(Input {
-            command: Some(Command::Close),
-            ..Default::default()
-        })?;
-        slot.advance(&mut host);
-        drop(host);
-        let mut host = slot.open()?;
-        assert_eq!(slot.explorer.mount, Some(Ride::Craft(ticket)));
-        host.submit(Input {
-            command: Some(Command::Dismount),
-            ..Default::default()
-        })?;
-        slot.advance(&mut host);
-        assert_eq!(slot.explorer.mount, None);
-        assert_eq!(slot.life.fleet.rider_position(ticket), None);
     }
     Ok(())
 }
