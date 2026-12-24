@@ -1720,6 +1720,7 @@ impl Life {
         self.validate_station(w, a, feet);
         self.rider_landing(a);
         self.validate_ride(a);
+        self.occupy_oars(a);
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
@@ -2520,8 +2521,8 @@ impl Life {
             return out;
         }
         // Active paddles occupy the driver's hands. Coasting and a rear
-        // seat do not. Keep release and dismount commands intact.
-        let rowing = a.craft_ticket().is_some_and(|t| self.fleet.rowing(t));
+        // seat do not. Dismount must still reach the vehicle controller.
+        let rowing = self.occupy_oars(a);
         let mining = mining && !rowing;
         let cmd = if rowing
             && matches!(
