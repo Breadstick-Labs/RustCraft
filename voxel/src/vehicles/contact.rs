@@ -73,6 +73,44 @@ impl Fleet {
         }
     }
 
+    /// Once cart contacts settle, limit an approaching player's ground
+    /// step to the free space left by the cart. Never move a player
+    /// backwards out of an existing overlap or cancel a sideways escape.
+    pub fn limit_cart_step(&self, w: &mut World, from: Point, feet: &mut Point) {
+        let stride = (feet[0] - from[0]).hypot(feet[2] - from[2]);
+        if from[1] != feet[1] || !(0.001..=MAX_SPEED).contains(&stride) {
+            return;
+        }
+        let mut next = *feet;
+        for cart in self.views().filter(|v| !v.kind.boat()) {
+            let at = cart.at;
+            let clearance = HALF + CART_HALF_WIDTH;
+            if next[1] >= at[1] + CART_HEIGHT
+                || next[1] + HEIGHT <= at[1]
+                || [0, 2]
+                    .into_iter()
+                    .any(|k| (at[k] - next[k]).abs() >= clearance)
+            {
+                continue;
+            }
+            let axis = if (from[0] - at[0]).abs() > (from[2] - at[2]).abs() {
+                0
+            } else {
+                2
+            };
+            let gap = at[axis] - from[axis];
+            if (next[axis] - from[axis]) * gap > 0. {
+                next[axis] = from[axis] + gap.signum() * (gap.abs() - clearance).max(0.);
+            }
+        }
+        if next != *feet
+            && crate::player::support(w, next).is_some()
+            && !crate::player::blocked(w, next.into())
+        {
+            *feet = next;
+        }
+    }
+
     pub(super) fn resolve_contacts(&mut self, w: &mut World) {
         let mut carts = Vec::new();
         for v in &mut self.crafts {

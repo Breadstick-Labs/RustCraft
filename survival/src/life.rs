@@ -1484,6 +1484,15 @@ impl Life {
         player: &mut Player,
         moving: bool,
     ) {
+        if moving
+            && a.mount.is_none()
+            && !a.flying
+            && a.vitals.health > 0
+            && player.grounded()
+            && let Some(from) = a.last_position
+        {
+            self.fleet.limit_cart_step(w, from, &mut player.feet);
+        }
         // A submerged or destroyed hull can leave a standing player
         // intersecting a roof that cleared their seated head.
         if let Some(ticket) = a.craft_ticket()

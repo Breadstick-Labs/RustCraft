@@ -164,6 +164,7 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
             })
             .await?;
         assert!(peer.explorer.mount.is_none());
+        assert!(cart(&peer, true)[2] - peer.player.feet[2] >= 0.7799);
     }
     let coast = walker.exchange(Input::default()).await?;
     let push_speed =
@@ -546,5 +547,64 @@ fn hosted_cart_keeps_a_mob_pushed_in_by_player_input() -> Result<()> {
         assert_eq!(count, 1);
         assert_eq!(Some(slot.life.entities[0].at), cart.seat(0));
     }
+    Ok(())
+}
+
+#[test]
+fn interrupted_sprint_cannot_replay_a_cart_push_after_reopening() -> Result<()> {
+    use rustcraft_net::SlotState;
+    use rustcraft_survival::life::{Explorer, Life};
+    use rustcraft_voxel::player::Player;
+    let mut slot = SlotState {
+        player: &mut Player::new(61),
+        explorer: &mut Explorer::default(),
+        world: &mut World::new(61),
+        life: &mut Life::default(),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    slot.life.rules.spawn_animals = false;
+    slot.life.rules.spawn_monsters = false;
+    for x in -4..=22 {
+        slot.world.set(x, 114, 0, Block::Stone);
+        slot.world.set(x, 115, 0, Block::Rail);
+        slot.world.set(x, 116, 0, Block::Air);
+    }
+    let id = slot
+        .life
+        .fleet
+        .launch(slot.world, VehicleKind::Cart, [0, 115, 0], [1., 0., 0.])
+        .unwrap();
+    slot.player.relocate([-1.5, 115., 0.5]);
+    let run = Input {
+        movement: [0, 1],
+        yaw: std::f32::consts::FRAC_PI_2,
+        sprint: true,
+        ..Default::default()
+    };
+    let mut host = slot.open()?;
+    for _ in 0..12 {
+        host.submit(run)?;
+        slot.advance(&mut host);
+        assert!(slot.life.fleet.views().next().unwrap().at[0] - slot.player.feet[0] >= 0.7799);
+    }
+    assert!(slot.life.fleet.cart_motion(id).unwrap().0 > 0.25);
+    host.submit(run)?;
+    drop(host);
+    let mut host = slot.open()?;
+    let feet = slot.player.feet;
+    let x = slot.life.fleet.views().next().unwrap().at[0];
+    let speed = slot.life.fleet.cart_motion(id).unwrap().0;
+    assert!(
+        host.submit(Input {
+            movement: [2, 0],
+            ..run
+        })
+        .is_err()
+    );
+    slot.advance(&mut host);
+    assert_eq!(feet, slot.player.feet);
+    assert!((slot.life.fleet.views().next().unwrap().at[0] - x - speed).abs() < 0.0001);
+    assert!((slot.life.fleet.cart_motion(id).unwrap().0 - 0.96 * speed).abs() < 0.0001);
     Ok(())
 }

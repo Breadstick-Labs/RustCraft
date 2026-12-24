@@ -35,10 +35,14 @@ impl Lane {
     }
 
     fn tick(&mut self, walk: [f32; 2], cmd: Option<Command>) {
+        self.step(walk, cmd, false);
+    }
+
+    fn step(&mut self, walk: [f32; 2], cmd: Option<Command>, run: bool) {
         for _ in 0..3 {
-            let effort =
-                self.actor
-                    .move_player(&mut self.w, &mut self.p, walk, false, false, false);
+            let effort = self
+                .actor
+                .move_player(&mut self.w, &mut self.p, walk, false, false, run);
             effort.apply(&mut self.actor);
         }
         self.life.control_carts(&self.actor, &self.p, walk);
@@ -547,5 +551,87 @@ fn inventory_loaded_carts_use_real_stack_limits_after_a_reload() {
             "{kind:?} {filled} {}",
             lane.x()
         );
+    }
+}
+
+#[test]
+fn sprinting_cannot_overtake_a_cart_on_a_straight_line() {
+    for kind in [
+        VehicleKind::Cart,
+        VehicleKind::ChestCart,
+        VehicleKind::FurnaceCart,
+    ] {
+        let mut lane = Lane::new();
+        lane.life.fleet = Default::default();
+        let id = lane.launch(kind, 0);
+        for t in 1..=40 {
+            lane.step([0., 1.], None, true);
+            let gap = lane.cart(id)[0] - lane.p.feet[0];
+            assert!(gap >= 0.7799, "{kind:?} tick {t} gap {gap}");
+        }
+        assert!(lane.x() > 6.5);
+        let feet = lane.p.feet;
+        let x = lane.x();
+        lane.tick([0.; 2], None);
+        assert_eq!(lane.p.feet, feet);
+        assert!(lane.x() > x + 0.15);
+        lane.tick([0., -1.], None);
+        assert!(lane.p.feet[0] < feet[0] - 0.2);
+        assert!(lane.x() > x + 0.3);
+    }
+}
+
+#[test]
+fn a_walker_can_move_away_from_a_blocked_cart_or_pass_alongside() {
+    let mut lane = Lane::new();
+    lane.w.set(1, 115, 0, Block::Stone);
+    for _ in 0..20 {
+        lane.tick([0., 1.], None);
+    }
+    let at = lane.x() + 0.5;
+    let stop = lane.p.feet[0];
+    assert!((at - stop - 0.78).abs() < 0.0001);
+    for _ in 0..6 {
+        lane.tick([1., 0.], None);
+    }
+    assert!(lane.p.feet[2] > 1.5);
+    for _ in 0..12 {
+        lane.tick([0., 1.], None);
+    }
+    assert!(lane.p.feet[0] > at + 1.);
+}
+
+#[test]
+fn cart_clearance_respects_a_slab_floor_and_its_ceiling() {
+    let mut lane = Lane::new();
+    lane.w.set(-1, 115, 0, Block::Slab);
+    lane.w.set(-1, 117, 0, Block::Air);
+    // A half-step still meets the cart. A full block passes over the roof.
+    for (height, expected) in [(115.5, -0.28), (116., -0.15)] {
+        let mut next = [-0.15, height, 0.5];
+        lane.life
+            .fleet
+            .limit_cart_step(&mut lane.w, [-0.35, height, 0.5], &mut next);
+        assert!((next[0] - expected).abs() < 0.0001);
+    }
+    lane.w.set(-1, 117, 0, Block::Stone);
+    let mut next = [-0.15, 115.5, 0.5];
+    lane.life
+        .fleet
+        .limit_cart_step(&mut lane.w, [-0.35, 115.5, 0.5], &mut next);
+    assert_eq!(next[0], -0.15);
+}
+
+#[test]
+fn leaving_a_parked_cart_never_queues_a_push() {
+    let mut lane = Lane::new();
+    lane.board();
+    lane.tick([0.; 2], Some(Command::Dismount));
+    assert!(lane.actor.mount.is_none());
+    let exit = lane.p.feet;
+    for _ in 0..8 {
+        lane.tick([0.; 2], None);
+        assert_eq!(lane.p.feet, exit);
+        assert_eq!(lane.x(), 0.);
     }
 }
