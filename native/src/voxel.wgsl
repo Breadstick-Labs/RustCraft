@@ -428,7 +428,7 @@ fn tempest(p: vec3<f32>, j: u32, gaze: vec3<f32>, clock: f32, pose: u32, t: f32)
 // One pivot per articulated part, in the same space as the mesh. The
 // unsigned height covers tall creatures, including a giant's shoulders.
 fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
-          gait: u32, pose: u32, strike: f32) -> vec3<f32> {
+          gait: u32, pose: u32, strike: f32, age: f32) -> vec3<f32> {
     let j = part & 255u;
     let style = gait & 15u;
     let packed = bitcast<i32>(part);
@@ -441,10 +441,21 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let sea = style == 1u || style == 2u;
     let air = (style >= 3u && style <= 5u) || style == 8u || style == 9u;
     var q = p;
-    if j == 97u || j == 106u {
-        let idle = 0.026 * sin(clock);
+    let tree = style >= 10u && style <= 12u;
+    if style == 11u && j >= 98u && j <= 101u {
+        return p;
+    }
+    if j == 97u || j == 106u || j == 107u {
+        let idle = select(0.026 * sin(clock), 0., tree);
         let glance = select(gaze.x, gaze.x * 0.55 + 0.28 * sin(clock + sign(root.x)), j == 106u);
-        q = root + archer_turn(archer_tilt(v, gaze.y + idle), glance);
+        var nod = gaze.y + idle;
+        if style == 13u {
+            // The snout hangs low at rest. Drive the entire head, including
+            // tusks, up to its crest after five ticks and back by ten.
+            let lift = select(0., max(0., 1. - abs(1. - 0.2 * age)), pose == 2u);
+            nod = clamp(gaze.y, -0.23, 0.21) - 0.47 + 1.22173 * lift;
+        }
+        q = root + archer_turn(archer_tilt(v, nod), glance);
     } else if j == 98u || j == 99u {
         if sea || air {
             q = root + archer_tilt(v, -0.15 - 0.28 * gaze.z + 0.11 * sin(clock + root.x));
@@ -458,7 +469,7 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         }
     } else if j == 100u || j == 101u {
         let reach = select(0., 1.44 * strike, pose == 2u);
-        q = root + archer_tilt(v, reach + 0.48 * swing + 0.034 * sin(clock));
+        q = root + archer_tilt(v, reach + 0.48 * swing + select(0.034 * sin(clock), 0., tree));
     } else if j == 102u || j == 103u {
         // Sweep the whole fan and all of its inlays about the same root.
         let beat = select(select(4., 2., style == 5u), 6., style == 4u);
@@ -594,7 +605,7 @@ fn creature_surface(
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
         let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
         let posed = hinged(pos, part, gaze, mix(look.w, stride, blend), clock,
-                           (lighting >> 22u) & 31u, pose, strike);
+                           (lighting >> 22u) & 31u, pose, strike, progress + blend);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if combat {
         let blend = camera.range_data.y;
@@ -850,7 +861,11 @@ fn creature_surface(
     if flaring && (joint == 141u || joint == 145u) {
         out.color = mix(out.color, vec3(1., 0.19, 0.04), 0.56);
     }
-    let self_lit = (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let ember = joint == 107u && (phase == 11u || phase == 12u);
+    if joint == 107u && !ember {
+        out.color *= vec3(0.17, 0.22, 0.24);
+    }
+    let self_lit = ember || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.

@@ -44,6 +44,7 @@ fn activation_tests_three_height_samples_cover_and_an_exclusive_twelve_block_lim
             "{range} {angle} {pitch} wall={wall}"
         );
         assert_eq!(view.aim_yaw().is_some(), alert);
+        assert_eq!(view.creaking_awake(), alert);
         assert_eq!(view.mob_signal(), MobSignal::Rest);
     }
 }
@@ -88,6 +89,7 @@ fn pumpkin_allows_the_first_stare_but_never_holds_an_awake_walker() {
     for t in 1..=3 {
         l.tick_players(&mut w, [(&a, &p)]);
         assert_eq!(observed(&l, id).creaking_frozen(), t == 1);
+        assert!(observed(&l, id).creaking_awake());
         l.tick_actor(&mut w, &mut a, p.feet, false);
         if t == 1 {
             reload(&mut l);

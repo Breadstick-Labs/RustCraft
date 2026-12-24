@@ -88,7 +88,7 @@ pub(super) fn sentinel(m: &mut Model) {
         m.part(j, [6, 31, 0], [4, 5, 7], trim);
         m.part(j, [-3, 26, -2], [5, 6, 9], trim);
         for (x, y) in [(-3, 27), (3, 26), (5, 29)] {
-            m.part(j, [x, y, -6], [3, 1, 2], 0xff8f29);
+            m.part(Joint(107, j.1), [x, y, -6], [3, 1, 2], 0xff8f29);
         }
         m.part(BODY, [1, 18, -6], [2, 4, 2], 0xee8933);
     } else {

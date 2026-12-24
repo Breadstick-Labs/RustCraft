@@ -499,7 +499,7 @@ impl Motion {
             body += yaw;
             yaw = 0.;
             self.heading = Vec2::new(body.sin(), body.cos());
-        } else if distance < 0.001 {
+        } else if distance < 0.001 && !e.creaking_frozen() {
             // Let the neck cover small turns on its own. Once the head
             // reaches the shoulder, bring the body around gradually.
             let turn = (yaw - yaw.clamp(-0.58, 0.58)).clamp(-0.16 * elapsed, 0.16 * elapsed);
@@ -548,6 +548,9 @@ impl Motion {
                 last.pitch + (gaze.pitch - last.pitch).clamp(-0.13 * elapsed, 0.13 * elapsed);
             gaze.pace = last.pace + (gaze.pace - last.pace).clamp(-0.32 * elapsed, 0.60 * elapsed);
         }
+        if e.creaking_frozen() {
+            gaze.pace = 0.;
+        }
         let last = prior.map_or(gaze, |(_, g)| g);
         let phase = prior.map_or(0., |(p, _)| p.phase);
         let scale = match e.body {
@@ -567,7 +570,24 @@ impl Motion {
         self.phase = instance.stride.fract();
         self.gaze = Some(gaze);
         instance.look = [delta, last.pack(), gaze.pack(), phase];
-        instance.facing = self.heading.to_array();
+        // Apply exposure tremor to the visible pose only. Using it as a
+        // heading sample would turn the animal or steer the next attack.
+        use rustcraft_survival::life::Creature::{Hoglin, PiglinBrute};
+        let exposed = e.health > 0
+            && e.fleece & 1 != 0
+            && matches!(
+                e.body,
+                Body::Creature(Hoglin | Piglin | PiglinBrute)
+                    | Body::Young(Hoglin | Piglin | PiglinBrute)
+            );
+        instance.facing = if exposed {
+            let phase = (tick as f64 + (e.id % 4096) as f64) * 3.25;
+            let tremor = (0.4 * std::f32::consts::PI).to_radians() * phase.cos() as f32;
+            let yaw = body + tremor;
+            [yaw.sin(), yaw.cos()]
+        } else {
+            self.heading.to_array()
+        };
         let clock = (tick.wrapping_add(e.id.wrapping_mul(7)) % 20) as u32;
         // A fuse only exists on creepers. Other hinged models use the
         // same five bits for their gait and the length of a juvenile step.
@@ -577,6 +597,10 @@ impl Motion {
                 let gait = match k {
                     Creature::Wither if e.health > 0 && e.fleece != 0 => 8,
                     Creature::Wither if e.health > 0 && e.health <= 150 => 9,
+                    Creature::Creaking if !e.creaking_awake() => 10,
+                    Creature::Creaking if e.creaking_frozen() => 11,
+                    Creature::Creaking => 12,
+                    Creature::Hoglin | Creature::Zoglin => 13,
                     Creature::Dolphin => 2,
                     Creature::Bat | Creature::Allay | Creature::Vex => 4,
                     Creature::Phantom => 5,
@@ -1134,6 +1158,88 @@ fn launch_leaves_a_grazing_arrow_at_the_authoritative_point() {
     assert_eq!(shots.launch(arrow.id, observer, &world), Vec3::ZERO);
     world.set(5, 92, 4, Block::Air);
     assert!((shots.launch(arrow.id, observer, &world).length() - 1.18).abs() < 1e-5);
+}
+
+#[test]
+fn observation_stops_the_stride_but_leaves_the_crown_free_to_turn() {
+    use rustcraft_survival::life::{Creature::Creaking, Life, MobSignal};
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creaking), 10);
+    let actor = life.entities.pop().unwrap();
+    let mut prior = None;
+    for (n, (state, appearance, z)) in [
+        (0, 10, 0.),
+        (4, 12, -0.2),
+        (6, 11, -0.2),
+        (6, 11, -0.2),
+        (1, 10, -0.2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let tick = n as u64;
+        let mut e = actor.clone().with_mob_pose(
+            MobSignal::Rest,
+            if state == 6 { 1.2 } else { 0. },
+            0.2,
+            false,
+        );
+        e.at[2] = z;
+        e.fleece = state;
+        let (mut m, mut i) = Motion::sample(prior, e.at, 10, tick, 142);
+        i.react(&e);
+        m.watch(&mut i, prior.as_ref(), &e, tick);
+        assert_eq!(i.lighting >> 22 & 31, appearance);
+        assert_eq!(i.lighting & 511, 142);
+        if state == 6 {
+            assert_eq!(m.heading, Vec2::Y);
+            assert_eq!(m.gaze.unwrap().pace, 0.);
+            assert!(m.gaze.unwrap().yaw > 0.);
+        }
+        prior = Some(m);
+    }
+}
+
+#[test]
+fn boar_strike_and_conversion_tremor_leave_navigation_unaffected() {
+    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*};
+    for kind in [Hoglin, Zoglin, Piglin, PiglinBrute, Pigman, Pig] {
+        for body in [Body::Creature(kind), Body::Young(kind)] {
+            let mut life = Life::default();
+            life.entity([0.; 3], body, 10);
+            let actor = life.entities.pop().unwrap();
+            let mut prior = None;
+            let mut extent = 0_f32;
+            for t in 0..=10 {
+                let mut e = actor.clone();
+                if t < 10 {
+                    e.fleece = 1;
+                    if matches!(kind, Hoglin | Zoglin) {
+                        e = e.with_mob_pose(Strike(t as u8), 0., 0., false);
+                    }
+                }
+                let (mut m, mut i) = Motion::sample(prior, e.at, 10, t, 141);
+                i.react(&e);
+                m.watch(&mut i, prior.as_ref(), &e, t);
+                if t < 10 && matches!(kind, Hoglin | Zoglin) {
+                    assert_eq!(i.lighting >> 22 & 15, 13);
+                    assert_eq!(i.lighting >> 14 & 7, 2);
+                    assert_eq!(i.lighting >> 17 & 31, t as u32);
+                }
+                assert_eq!(m.heading, Vec2::Y);
+                if t == 10 {
+                    assert_eq!(i.facing, Vec2::Y.to_array());
+                }
+                extent = extent.max(i.facing[0].abs());
+                prior = Some(m);
+            }
+            if matches!(kind, Hoglin | Piglin | PiglinBrute) {
+                assert!((0.009..=0.022).contains(&extent), "{kind:?}: {extent}");
+            } else {
+                assert_eq!(extent, 0.);
+            }
+        }
+    }
 }
 
 #[test]

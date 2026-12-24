@@ -5,6 +5,7 @@ use Creature::Creaking;
 
 const ROOTED: u8 = 1;
 const STILL: u8 = 2;
+const AWAKE: u8 = 4;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Grove {
@@ -21,8 +22,16 @@ impl Entity {
     pub(in crate::life) fn linked_creaking(&self) -> bool {
         matches!(self.body, Body::Creature(Creaking)) && self.fleece & ROOTED != 0
     }
-    pub(in crate::life) fn creaking_frozen(&self) -> bool {
+    /// The body holds still under observation, even during an interrupted swing.
+    pub fn creaking_frozen(&self) -> bool {
         matches!(self.body, Body::Creature(Creaking)) && self.fleece & STILL != 0
+    }
+
+    /// Eye glow continues while stalking, including brief breaks in sight.
+    pub fn creaking_awake(&self) -> bool {
+        matches!(self.body, Body::Creature(Creaking))
+            && self.health > 0
+            && self.fleece & (STILL | AWAKE) != 0
     }
 }
 
@@ -152,7 +161,9 @@ impl Brain {
             }
         };
         grove.frozen = frozen;
-        e.fleece = (u8::from(grove.heart.is_some()) * ROOTED) | (u8::from(frozen) * STILL);
+        e.fleece = (u8::from(grove.heart.is_some()) * ROOTED)
+            | (u8::from(frozen) * STILL)
+            | (u8::from(grove.active) * AWAKE);
         self.grove = Some(grove);
         plan
     }
