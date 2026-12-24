@@ -148,7 +148,9 @@ fn either_crossbar_entry_keeps_its_route_when_the_lever_flips() {
                 let mut at = fleet.rider_view(ticket).unwrap().at;
                 let axis = if across_x { 0 } else { 2 };
                 let mut flipped = false;
-                for tick in 1..=68 {
+                // Cover the same route with a passenger. Translation per
+                // tick is three quarters of the speed stored on the cart.
+                for tick in 1..=(68_u64 * 4).div_ceil(3) {
                     let feet = fleet.steer(ticket, look, true, tick).unwrap();
                     fleet.tick(&mut w, &mut m, &[feet], tick);
                     let next = fleet.rider_view(ticket).unwrap().at;
