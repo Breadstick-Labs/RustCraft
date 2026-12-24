@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { canPublish, dependencyKey, scope } from '../../scripts/ci-scope.mjs'
+import { canPublish, dependencyKey, scope, suite } from '../../scripts/ci-scope.mjs'
 import { packages, studio, server, sums } from '../../scripts/release.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -133,7 +133,7 @@ test('patch releases reuse compiled dependencies but dependency upgrades invalid
   assert.notEqual(dependencyKey(lock), dependencyKey(lock.replace('1.0.0', '1.0.1')))
 })
 
-test('only confirmed lower layers use quick checks, even with a site-only tip', t => {
+test('only confirmed lower layers use intermediate checks, even with a site-only tip', t => {
   const base = repository(t)
   writeFileSync('site/index.html', 'updated')
   const head = commit()
@@ -150,4 +150,30 @@ test('only confirmed lower layers use quick checks, even with a site-only tip', 
   assert.deepEqual(check(1, 3, { head: { sha: base } }), { siteOnly: false })
   assert.deepEqual(check(1, 3, { base: { sha: head } }), { siteOnly: false })
   assert.deepEqual(check(1, 3, { stack: null }), { siteOnly: true })
+})
+
+test('PR gates keep expensive verification on main and allow an explicit full run', t => {
+  const base = repository(t)
+  writeFileSync('site/index.html', 'updated')
+  const site = commit()
+  mkdirSync('.github/workflows', { recursive: true })
+  writeFileSync('.github/workflows/ci.yml', 'workflow')
+  const workflow = commit()
+  writeFileSync('Cargo.toml', 'game update')
+  const game = commit()
+  const pr = (sha, title = '') => ({ pull_request: { base: { sha: base }, head: { sha }, title } })
+  const checks = (sha, title) => suite('pull_request', pr(sha, title), pullRequest(base, sha))
+  assert.equal(checks(site), 'site')
+  assert.equal(checks(workflow), 'quick')
+  assert.equal(checks(game), 'quick')
+  assert.equal(checks(game, 'Rendering change [full ci]'), 'full')
+  assert.equal(suite('pull_request', pr(game), { intermediate: true }), 'layer')
+  assert.equal(suite('pull_request', pr(site), { siteOnly: false }), 'quick')
+  const push = { ref: 'refs/heads/main', before: site, after: workflow }
+  const maintenance = scope('push', push, () => assert.fail('must not publish a release'))
+  assert.deepEqual(maintenance, { siteOnly: true })
+  assert.equal(suite('push', push, maintenance), 'site')
+  assert.equal(suite('push', {}, { siteOnly: false }), 'full')
+  assert.equal(suite('workflow_dispatch', {}, { siteOnly: false }), 'full')
+  assert.equal(suite('push', {}, { siteOnly: true, tag: 'v1.5.1' }), 'site')
 })

@@ -98,7 +98,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      intermediate: ${{ steps.scope.outputs.intermediate }}
+      suite: ${{ steps.scope.outputs.suite }}
       site_only: ${{ steps.scope.outputs.site_only }}
       tag: ${{ steps.scope.outputs.tag }}
       dependencies: ${{ steps.scope.outputs.dependencies }}
@@ -112,7 +112,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Check intermediate stack layer
-        if: steps.scope.outputs.intermediate == 'true'
+        if: steps.scope.outputs.suite == 'layer'
         run: |
           cargo fmt --all --check
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
@@ -131,10 +131,40 @@ jobs:
           python3 -B scripts/structure_qa_test.py
           python3 -m unittest discover -s scripts/validation
 
+  smoke:
+    name: Test core gameplay and input
+    needs: changes
+    if: needs.changes.outputs.suite == 'quick'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/debug
+          key: smoke-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
+      - run: cargo fmt --all --check
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev libudev-dev
+      - name: Compile workspace tests and run representative regressions
+        run: |
+          cargo test --locked --workspace --lib --bin rustcraft-native --test weapon_use --features rustcraft-native/item-studio -- \
+            game_app::input:: game_app::gamepad:: hotbar transfer ::chat:: ::commands:: \
+            block:: detour ::sharing:: sleep sword physics:: crafting:: movement:: protocol::
+
   workspace:
     name: Check Windows workspace
     needs: changes
-    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
+    if: needs.changes.outputs.suite == 'full'
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -163,7 +193,7 @@ jobs:
   registry:
     name: Check gameplay registry
     needs: changes
-    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
+    if: needs.changes.outputs.suite == 'full'
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -184,7 +214,7 @@ jobs:
   native:
     name: Package on ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
+    if: needs.changes.outputs.suite == 'full'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     strategy:
@@ -264,7 +294,7 @@ jobs:
   server:
     name: Test server on ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
+    if: needs.changes.outputs.suite == 'full'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -299,7 +329,7 @@ jobs:
     name: Verify website and release tooling
     needs: changes
     # A site-only push runs these checks against the real tag in website.
-    if: needs.changes.outputs.tag == '' && needs.changes.outputs.intermediate != 'true'
+    if: needs.changes.outputs.tag == '' && needs.changes.outputs.suite != 'layer'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -318,7 +348,7 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.changes.outputs.site_only != 'true'
+        if: needs.changes.outputs.suite == 'full'
         with:
           path: |
             ~/.cargo/registry
@@ -327,7 +357,7 @@ jobs:
             target/desktop
           key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
       - name: Build and lint the browser client and matching test server
-        if: needs.changes.outputs.site_only != 'true'
+        if: needs.changes.outputs.suite == 'full'
         working-directory: .
         run: |
           rustup target add wasm32-unknown-unknown
@@ -345,15 +375,24 @@ jobs:
           mkdir target/web
           tar -xzf dist/RustCraft-web.tar.gz -C target/web
           test -s target/web/studio/studio_bg.wasm
+      - name: Check browser compilation without packaging the release
+        if: needs.changes.outputs.suite == 'quick'
+        working-directory: .
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native --bin rustcraft-studio --features item-studio -- -D warnings
+          node --check native/src/web/platform.js
+          node --check native/src/web/touch.js
       - run: npm run check
       - run: npm run test:browser:ci
-        if: needs.changes.outputs.site_only == 'true'
+        if: needs.changes.outputs.suite != 'full'
       - name: Bundle the tested browser files and matching executable
-        if: needs.changes.outputs.site_only != 'true'
+        if: needs.changes.outputs.suite == 'full'
         working-directory: .
         run: tar -cf browser.tar site/dist target/desktop/rustcraft-server
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.changes.outputs.site_only != 'true'
+        if: needs.changes.outputs.suite == 'full'
         with:
           name: browser-fixture
           path: browser.tar
@@ -373,7 +412,7 @@ jobs:
   browser:
     name: Browser tests ${{ matrix.shard }}/4
     needs: [changes, site]
-    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
+    if: needs.changes.outputs.suite == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -424,16 +463,19 @@ jobs:
   gate:
     name: Gate
     if: always() && github.event_name == 'pull_request'
-    needs: [changes, workspace, registry, native, server, site, browser]
+    needs: [changes, smoke, workspace, registry, native, server, site, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require all applicable checks
         env:
-          SITE: ${{ needs.changes.outputs.intermediate == 'true' && 'skipped' || 'success' }}
-          EXPECTED: ${{ (needs.changes.outputs.site_only == 'true' || needs.changes.outputs.intermediate == 'true') && 'skipped' || 'success' }}
+          SITE: ${{ needs.changes.outputs.suite == 'layer' && 'skipped' || 'success' }}
+          SMOKE: ${{ needs.changes.outputs.suite == 'quick' && 'success' || 'skipped' }}
+          EXPECTED: ${{ needs.changes.outputs.suite == 'full' && 'success' || 'skipped' }}
         run: |
           test "${{ needs.changes.result }}" = success
+          case "${{ needs.changes.outputs.suite }}" in layer|site|quick|full) ;; *) exit 1 ;; esac
+          test "${{ needs.smoke.result }}" = "$SMOKE"
           test "${{ needs.site.result }}" = "$SITE"
           test "${{ needs.workspace.result }}" = "$EXPECTED"
           test "${{ needs.registry.result }}" = "$EXPECTED"
