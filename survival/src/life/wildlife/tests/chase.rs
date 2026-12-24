@@ -556,6 +556,55 @@ fn climbers_keep_the_last_known_goal_over_a_wall_without_striking_through_it() {
 }
 
 #[test]
+fn a_vindicator_remembers_the_exact_tag_across_renaming_and_reload() {
+    for (name, other, wall, attacks) in [
+        ("Johnny", Cow, false, true),
+        ("johnny", Cow, false, false),
+        ("Johnny", Cow, true, false),
+        ("Johnny", Ravager, false, true),
+        ("Johnny", Ghast, false, false),
+        ("Johnny", Vindicator, false, false),
+        ("Johnny", Evoker, false, false),
+        ("Johnny", Pillager, false, false),
+        ("Johnny", Illusioner, false, false),
+    ] {
+        let (mut l, mut w) = arena();
+        let id = add(&mut l, Vindicator, 1, 0);
+        let target = add(&mut l, other, if wall { -1 } else { 0 }, 0);
+        if wall {
+            for y in Y..=Y + 3 {
+                w.set(0, y, 0, Block::Stone);
+            }
+        }
+        let health = mob(&l, target).health;
+        let (mut a, p) = player(1, 21);
+        for label in [name, "Renamed"] {
+            let tag = l
+                .library
+                .engrave(&w, Stack::one(421), TagName::new(label).unwrap())
+                .unwrap();
+            a.pack.items.belt[0] = Some(tag);
+            assert!(l.use_tag(&mut a, 0, 0));
+            assert!(a.pack.items.belt[0].is_none());
+            assert_eq!(l.name_for(id), Some(label));
+            reload(&mut l);
+        }
+        a.mode = crate::progress::Mode::Creative;
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(
+            l.brains[&id].pursuit.is_some(),
+            attacks,
+            "{other:?} {name} wall={wall}"
+        );
+        assert_eq!(
+            mob(&l, target).health < health,
+            attacks,
+            "{other:?} {name} wall={wall}"
+        );
+    }
+}
+
+#[test]
 fn a_hunter_retaliating_against_another_creature_uses_the_same_weapon_and_status() {
     for (kind, weapon, damage, effect) in [
         (Zombie, Weapon::IronSword, 8, None),

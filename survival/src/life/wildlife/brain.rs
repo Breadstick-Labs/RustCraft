@@ -104,6 +104,9 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) play_dead: Option<u8>,
     pub(super) kind: Creature,
+    // A Vindicator keeps this trait after a second tag changes its caption.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) johnny: bool,
     pub(super) home: Point,
     pub(super) plan: Plan,
     pub(super) alarm: Option<Alarm>,
@@ -262,6 +265,24 @@ impl Brain {
         Some((action, target))
     }
 
+    pub(in crate::life) fn mark_johnny(
+        brains: &mut std::collections::BTreeMap<u64, Self>,
+        entity: &Entity,
+        now: u64,
+    ) {
+        let Some(mut me) = entity
+            .collision_body()
+            .filter(|m| m.kind == Creature::Vindicator)
+        else {
+            return;
+        };
+        me.id = entity.id;
+        brains
+            .entry(entity.id)
+            .or_insert_with(|| Self::new(me, now))
+            .johnny = true;
+    }
+
     pub(in crate::life) fn dodge(
         brains: &mut std::collections::BTreeMap<u64, Self>,
         entity: &Entity,
@@ -297,6 +318,7 @@ impl Brain {
     pub(super) fn new(me: Mob, now: u64) -> Self {
         Self {
             kind: me.kind,
+            johnny: false,
             home: me.at,
             plan: Plan::wait(Goal::Rest, me.at).until(now),
             alarm: None,

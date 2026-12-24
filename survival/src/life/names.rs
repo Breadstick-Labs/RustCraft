@@ -9,7 +9,13 @@ pub struct TagName([u16; 50]);
 
 impl TagName {
     pub fn new(text: &str) -> Option<Self> {
-        if text.len()>150 || text.trim().is_empty() || text.chars().any(|c| c.is_control() || matches!(c,'§'|'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}')) {
+        let forbidden = |c: char| {
+            c.is_control()
+                || matches!(
+                    c, '§' | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+                )
+        };
+        if text.len() > 150 || text.trim().is_empty() || text.chars().any(forbidden) {
             return None;
         }
         let mut units = [0; 50];
@@ -128,6 +134,9 @@ impl Life {
             return false;
         };
         self.names.insert(e.id, text.to_owned());
+        if text == "Johnny" {
+            wildlife::Brain::mark_johnny(&mut self.brains, e, self.time);
+        }
         self.wild_since.remove(&e.id);
         if a.mode != Mode::Creative {
             consume(&mut a.pack.items.belt[slot]);

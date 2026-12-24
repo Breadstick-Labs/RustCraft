@@ -265,6 +265,15 @@ impl Brain {
                 && eligible(w, Mark::creature(*m))
                 && Mark::creature(*m).visible(w, me)
         })
+        .or_else(|| {
+            if me.kind != Vindicator || !self.johnny {
+                return None;
+            }
+            s.closest(range, |m| {
+                !matches!(m.kind, Ghast | Vindicator | Pillager | Evoker | Illusioner)
+                    && Mark::creature(*m).visible(w, me)
+            })
+        })
         .map(Mark::creature)
     }
 
