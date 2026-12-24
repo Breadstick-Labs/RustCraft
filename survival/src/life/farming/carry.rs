@@ -170,6 +170,8 @@ impl Life {
             return false;
         }
         let (id, at) = (e.id, e.at);
+        // A lingering contact belongs to the previous material.
+        self.families.rebounds.remove(&id);
         self.families.carried.insert(id, item);
         self.wild_since.remove(&id);
         self.entities[index].fleece = (e.fleece & !31) | 16 | group as u8;

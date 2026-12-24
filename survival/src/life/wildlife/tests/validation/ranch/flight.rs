@@ -380,6 +380,15 @@ fn corner_contacts_have_one_age_and_disappear_across_restart() {
             mob(&l, id).at
         );
         if t == 2 {
+            let mut swap = l.clone();
+            let i = swap.entities.iter().position(|e| e.id == id).unwrap();
+            assert!(!swap.give_block(i, Stack::one(5)));
+            assert_eq!(pulse(&swap), Some(Land(0)));
+            assert!(swap.give_block(i, Stack::one(1)));
+            assert_eq!(pulse(&swap), None);
+            swap.families.rebounds.insert(id, swap.time);
+            assert_eq!(swap.families.eject(id), Some(Stack::one(1)));
+            assert!(!swap.families.rebounds.contains_key(&id));
             let resumed: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
             assert!(pulse(&resumed).is_none());
             let mut replay = resumed;

@@ -46,6 +46,7 @@ impl Swallowed {
 impl Families {
     pub(in crate::life) fn eject(&mut self, id: u64) -> Option<Stack> {
         self.flight.remove(&id);
+        self.rebounds.remove(&id);
         self.primer.remove(&id);
         self.carried.remove(&id)
     }
