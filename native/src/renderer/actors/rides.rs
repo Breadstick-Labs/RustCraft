@@ -76,6 +76,23 @@ impl Ride {
         // Private play has a fixed world clock. An early network packet
         // instead continues from the last visible pose, including its yaw.
         self.translation = delta + prior.translation * (1. - blend);
+        // On a standing start the old and new interpolation intervals
+        // would both display the same rest pose at the tick boundary.
+        // Show half a physics step of the confirmed first impulse then
+        // spread the remainder over the tick. Never extrapolate a seat
+        // or advance a correction, collision kick or scripted cut.
+        if self.occupied
+            && prior.occupied
+            && prior.continuous
+            && elapsed == 1
+            && flags & 0x80 == 0
+            && prior.translation.x == 0.
+            && prior.translation.z == 0.
+            && delta.x.hypot(delta.z) <= 0.041
+        {
+            self.translation.x *= 5. / 6.;
+            self.translation.z *= 5. / 6.;
+        }
         let from = angle + prior.turn * (1. - blend);
         self.turn = from.sin().atan2(from.cos());
         if self.occupied && self.view.kind.boat() {
@@ -253,6 +270,29 @@ mod tests {
         let mut e = life.entities.pop().unwrap();
         e.fleece = occupied;
         e
+    }
+
+    #[test]
+    fn confirmed_starts_move_the_hull_and_eye_on_the_first_sample() {
+        for (kind, step) in [
+            (Kind::Cart, 0.012),
+            (Kind::Boat, 0.04),
+            (Kind::WoodBoat(641), 0.04),
+        ] {
+            let mut rides = Rides::default();
+            for (tick, x) in [(1, 0.), (2, 0.), (3, step)] {
+                rides.update(&[entity(kind, 0., x, 1)], tick, 1.);
+            }
+            let ride = rides.current.values().next().unwrap();
+            let feet = ride.view.seat(0).unwrap();
+            let start = feet[0] + rides.viewer_offset(feet, 0.).x;
+            assert!(start > 0. && start < step);
+            assert!((start - (step + ride.visual_translation().x)).abs() < 1e-6);
+            assert_eq!(rides.viewer_offset(feet, 1.), Vec3::ZERO);
+            rides.update(&[entity(kind, 0., step * 2., 1)], 4, 1.);
+            let next = rides.current.values().next().unwrap();
+            assert_eq!(next.translation.x, -step);
+        }
     }
 
     #[test]
