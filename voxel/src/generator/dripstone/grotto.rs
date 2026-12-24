@@ -17,7 +17,7 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
             let mut key = |y| region.get_or_insert_with(|| watershed(seed, wx, wz)).at(y);
             for y in -53..=41 {
                 let cell = col.get_signed(x, y, z);
-                if cell == Water && y <= -8 && patch > -280 {
+                if cell == Water && patch > -280 {
                     // Leave the water clear above the clay for axolotls.
                     if matches!(col.get_signed(x, y - 1, z), Deepslate | Stone | MossBlock)
                         && matches!(col.get_signed(x, y + 1, z), Water | Air)
@@ -34,7 +34,7 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                 let above = col.get_signed(x, y + 1, z);
                 let below = col.get_signed(x, y - 1, z);
                 let draw = hash(seed ^ 0x53fe, wx, y.into(), wz);
-                if y <= -8
+                if y <= 0
                     && above == MossBlock
                     && patch > -190
                     && draw.is_multiple_of(4)

@@ -10,6 +10,7 @@ pub(super) fn place(
     column: &mut Column,
     [x0, z0]: [i64; 2],
     surfaces: &[[Surface; WIDTH]; WIDTH],
+    openings: &[[u128; WIDTH + 2]; WIDTH + 2],
 ) {
     let mut nearby = None;
     for (z, row) in surfaces.iter().enumerate() {
@@ -33,52 +34,86 @@ pub(super) fn place(
                     column.set(x, y + 1, z, bloom);
                 }
             }
-            if !generator.has_watersheds() && !lush(seed, wx, wz, ground.biome) {
-                continue;
-            }
-            // Skip solid strata without scanning every vertical cell.
-            let cave = field(seed ^ 110, wx, wz, 39).abs();
-            let middle = if cave < 145 {
-                19 + field(seed ^ 113, wx, wz, 71) / 49
-            } else if cave > 665 {
-                43 + field(seed ^ 114, wx, wz, 52) / 73
-            } else {
-                continue;
-            };
-            if generator.has_watersheds()
-                && crate::climate::watershed(seed, wx, wz).at(middle)
-                    != crate::climate::Habitat::LushCaves
-            {
-                continue;
-            }
-            if middle >= 14 && middle + 5 < ground.height {
-                // Gardens precede the landmark painter. Avoid growing
-                // plants or pooling water on a room's north approach
-                // before the reservations block the later cave passes.
-                if generator == Generator::Watersheds {
-                    let sites = nearby.get_or_insert_with(|| {
-                        let pos = crate::ChunkPos {
-                            x: (x0 / WIDTH as i64) as i32,
-                            z: (z0 / WIDTH as i64) as i32,
-                        };
-                        crate::structures::sites_in(generator, seed, pos)
-                    });
-                    if sites.iter().any(|s| {
-                        let [a, b, c] = s.origin;
-                        s.kind == crate::structures::Kind::MonsterRoom
-                            && i64::from(a) == wx
-                            && i64::from(c - 5) == wz
-                            && b < middle + 4
-                            && b + 2 >= middle - 4
-                    }) {
-                        continue;
-                    }
+            let [floor, roof] = if generator.has_watersheds() {
+                let Some(span) = garden_span(openings[z + 1][x + 1], ground.height) else {
+                    continue;
+                };
+                let r = crate::climate::watershed(seed, wx, wz);
+                if !span
+                    .iter()
+                    .all(|y| r.at(*y) == crate::climate::Habitat::LushCaves)
+                {
+                    continue;
                 }
-                let pool = field(seed ^ 0xcd81, wx, wz, 6) > 380;
-                cave_plants(column, location, middle as usize, pool, bits, generator);
+                span
+            } else {
+                if !lush(seed, wx, wz, ground.biome) {
+                    continue;
+                }
+                let cave = field(seed ^ 110, wx, wz, 39).abs();
+                let middle = if cave < 145 {
+                    19 + field(seed ^ 113, wx, wz, 71) / 49
+                } else if cave > 665 {
+                    43 + field(seed ^ 114, wx, wz, 52) / 73
+                } else {
+                    continue;
+                };
+                if middle < 14 || middle + 5 >= ground.height {
+                    continue;
+                }
+                [middle - 4, middle + 4]
+            };
+            // Gardens precede the landmark painter. Avoid growing
+            // plants or pooling water on a room's north approach
+            // before the reservations block the later cave passes.
+            if generator == Generator::Watersheds {
+                let sites = nearby.get_or_insert_with(|| {
+                    let pos = crate::ChunkPos {
+                        x: (x0 / WIDTH as i64) as i32,
+                        z: (z0 / WIDTH as i64) as i32,
+                    };
+                    crate::structures::sites_in(generator, seed, pos)
+                });
+                if sites.iter().any(|s| {
+                    let [a, b, c] = s.origin;
+                    s.kind == crate::structures::Kind::MonsterRoom
+                        && i64::from(a) == wx
+                        && i64::from(c - 5) == wz
+                        && b < roof
+                        && b + 2 >= floor
+                }) {
+                    continue;
+                }
             }
+            let pool = field(seed ^ 0xcd81, wx, wz, 6) > 380;
+            cave_plants(
+                column,
+                location,
+                [floor as usize, roof as usize],
+                pool,
+                bits,
+                generator,
+            );
         }
     }
+}
+
+/// Find a complete dry chamber above the transition to deep gardens.
+/// Bit zero corresponds to Y = -54. Do not truncate long openings at
+/// either limit, or a garden could grow in mid-air.
+fn garden_span(mask: u128, height: i32) -> Option<[i32; 2]> {
+    let mut starts = mask & !(mask << 1) & (u128::MAX << 57);
+    while starts != 0 {
+        let offset = starts.trailing_zeros();
+        let first = offset as i32 - 54;
+        let gap = (mask >> offset).trailing_ones() as i32;
+        let roof = first + gap;
+        if gap >= 7 && roof < height - 1 && roof <= 62 {
+            return Some([first - 1, roof]);
+        }
+        starts &= starts - 1;
+    }
+    None
 }
 
 pub(crate) fn lush(seed: u64, wx: i64, wz: i64, biome: Biome) -> bool {
@@ -147,13 +182,11 @@ fn undergrowth(c: &mut Column, [x, y, z]: [usize; 3], biome: Biome, bits: u64) {
 fn cave_plants(
     c: &mut Column,
     [x, y, z]: [usize; 3],
-    mid: usize,
+    [bottom, top]: [usize; 2],
     pool: bool,
     bits: u64,
     generator: Generator,
 ) {
-    let bottom = mid - 4;
-    let top = mid + 4;
     if !(bottom + 1..top).all(|i| c.get(x, i, z) == Air) {
         return;
     }

@@ -144,15 +144,21 @@ fn all_overworld_regions_reachable_without_loading_chunks() {
 #[test]
 fn underground_regions_line_real_caves() {
     let mut w = World::with_generator(3905553, Watersheds);
-    for (x, y, key, floor) in [
-        (-3920, 11, Habitat::IceCaves, Block::PackedIce),
-        (1296, -53, Habitat::SulfurCaves, Block::Sulfur),
-        (-1952, -36, Habitat::DeepDark, Block::Sculk),
-        (-2624, -52, Habitat::DripstoneCaves, Block::DripstoneBlock),
+    for (x, y, z, key, floor) in [
+        (-48, 28, -462, Habitat::IceCaves, Block::PackedIce),
+        (-12176, -12, 5867, Habitat::SulfurCaves, Block::Sulfur),
+        (-54, -36, -496, Habitat::DeepDark, Block::Sculk),
+        (
+            -12063,
+            -28,
+            -9040,
+            Habitat::DripstoneCaves,
+            Block::DripstoneBlock,
+        ),
     ] {
-        assert_eq!(w.habitat(x, y, -4096), key);
-        assert_eq!(w.get(x, y, -4096), Block::Air);
-        assert_eq!(w.get(x, y - 1, -4096), floor);
+        assert_eq!(w.habitat(x, y, z), key);
+        assert_eq!(w.get(x, y, z), Block::Air);
+        assert_eq!(w.get(x, y - 1, z), floor);
     }
 }
 
@@ -164,7 +170,7 @@ fn rooms_use_versioned_attempts_and_respect_the_structure_switch() {
     let mut bare = World::with_generator(seed, WatershedsWilderness);
     assert_eq!(old.get(0, 10, 95), Block::SpiderSpawner);
     assert_ne!(new.get(0, 10, 95), Block::SpiderSpawner);
-    for (x, y, z) in [(-75, 17, -86), (152, -37, -1)] {
+    for (x, y, z) in [(-128, 12, -12), (105, -49, 127)] {
         assert_eq!(new.get(x, y, z), Block::SpiderSpawner);
         assert_ne!(bare.get(x, y, z), Block::SpiderSpawner);
     }
@@ -187,14 +193,14 @@ fn surviving_cages_are_walkable_only_in_their_generation_family() {
             false,
         ),
         (
-            [-75, 17, -86],
+            [-128, 12, -12],
             Kind::MonsterRoom,
             Block::SpiderSpawner,
             false,
             true,
         ),
         (
-            [152, -37, -1],
+            [105, -49, 127],
             Kind::MonsterRoom,
             Block::SpiderSpawner,
             false,
@@ -254,6 +260,10 @@ fn independent_workers_reverse_chunks_at_spawn_structure_and_signed_seams() {
         ChunkPos::at(-81, -86),
         ChunkPos::at(152, -1),
         ChunkPos::at(152, 0),
+        ChunkPos::at(-128, -12),
+        ChunkPos::at(-129, -12),
+        ChunkPos::at(105, 127),
+        ChunkPos::at(105, 128),
         ChunkPos::at(792, -1368),
         ChunkPos::at(800, -1368),
         ChunkPos::at(i32::MIN, i32::MAX),

@@ -9,8 +9,8 @@ pub(crate) struct Watershed {
     pub habitat: Habitat,
     heat: i32,
     rain: i32,
-    inland: i32,
-    erosion: i32,
+    pub(crate) inland: i32,
+    pub(crate) erosion: i32,
     aspect: i32,
 }
 

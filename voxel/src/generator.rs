@@ -540,12 +540,18 @@ impl Generator {
                 if self.is_nether() && self.has_configured_cages() {
                     col.configure_fortress();
                 }
-                let reserved = crate::structures::place(self, seed, pos, &mut col);
+                let roof = crate::structures::place(self, seed, pos, &mut col);
                 if self.has_furnished_overworld() {
                     col.configure_currents(seed, pos, false);
                 }
-                if self.has_trials() && !reserved {
-                    self.scatter(seed, pos, &mut col);
+                if self.has_trials() {
+                    match roof {
+                        None => self.scatter(seed, pos, &mut col),
+                        Some(y) if self.has_watersheds() && y < climate::SEA_LEVEL => {
+                            aquatic::beds(self, seed, pos, &mut col, y);
+                        }
+                        _ => {}
+                    }
                 }
                 col
             }

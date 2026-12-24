@@ -29,14 +29,14 @@ fn marine_plants_share_the_reef_but_stop_at_the_ice() {
 fn deep_galleries_provide_free_water_and_supported_growth() {
     for g in PROFILES {
         let mut cave = World::with_generator(3905553, g);
-        assert_eq!(cave.habitat(-11424, -41, -8688), Habitat::LushCaves);
-        assert_eq!(cave.get(-11424, -42, -8688), Clay);
-        for y in -41..=-39 {
-            assert_eq!(cave.get(-11424, y, -8688), Water);
+        assert_eq!(cave.habitat(-11391, -33, -8645), Habitat::LushCaves);
+        assert_eq!(cave.get(-11391, -34, -8645), Clay);
+        for y in -33..=-31 {
+            assert_eq!(cave.get(-11391, y, -8645), Water);
         }
         for (x, y, z, plant) in [
-            (-11414, -22, -8686, FruitCaveVines8),
-            (-11064, -27, 1298, SporeBlossom),
+            (-11072, -3, 1336, FruitCaveVines8),
+            (-44, -44, -458, SporeBlossom),
         ] {
             assert_eq!(cave.get(x, y + 1, z), MossBlock);
             assert_eq!(cave.get(x, y, z), plant);
@@ -140,30 +140,30 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
         let mut w = World::with_generator(3905553, g);
         for (x, y, z, key, plant, support) in [
             (-11832, 77, -2970, DappledForest, PoplarLogZ, Grass),
-            (-12203, -19, -5010, IceCaves, IceCrystal, PackedIce),
-            (-12096, -23, 5781, DeepDark, SculkSensor, Sculk),
-            (-12036, -24, -9021, SulfurCaves, SulfurSpikeFrustum, Sulfur),
+            (-89, -17, -451, IceCaves, IceCrystal, PackedIce),
+            (-97, -7, -528, DeepDark, SculkSensor, Sculk),
+            (-12071, -13, -9020, SulfurCaves, SulfurSpikeFrustum, Sulfur),
             (-11216, 122, 5024, Grove, PowderSnow, Dirt),
         ] {
             assert_eq!(w.habitat(x, y, z), key);
             assert_eq!(w.get(x, y, z), plant);
             assert_eq!(w.get(x, y - 1, z), support);
         }
-        assert_eq!(w.get(-12036, -23, -9021), SulfurSpike);
-        assert_eq!(w.get(-12036, -22, -9021), Air);
+        assert_eq!(w.get(-12071, -12, -9020), SulfurSpike);
+        assert_eq!(w.get(-12071, -11, -9020), Air);
         let shelf = w.get(-11825, 79, -2975);
         assert_eq!(shelf, ShelfMushroomSouth);
         let [dx, dy, dz] = shelf.support().unwrap();
         assert_eq!(w.get(-11825 + dx, 79 + dy, -2975 + dz), PoplarLog);
         for (y, expected) in [
-            (-26, PackedIce),
-            (-27, HangingIcicleBase),
-            (-28, HangingIcicleFrustum),
-            (-29, HangingIcicle),
-            (-30, Air),
-            (-31, Air),
+            (-29, PackedIce),
+            (-30, HangingIcicleBase),
+            (-31, HangingIcicleFrustum),
+            (-32, HangingIcicle),
+            (-33, Air),
+            (-34, Air),
         ] {
-            assert_eq!(w.get(-12193, y, -5013), expected);
+            assert_eq!(w.get(-124, y, -497), expected);
         }
     }
 }
@@ -171,11 +171,12 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
 #[test]
 fn north_step_stays_clear_even_when_the_wall_ends_at_a_seam() {
     for (seed, x, y, z, cage) in [
-        (3905553, -1221, -48, -940, ZombieSpawner),
-        (3905553, 215, 23, 999, SpiderSpawner),
-        (64, -110, -18, 548, ZombieSpawner),
-        (172932, -361, 17, 1071, ZombieSpawner),
+        (3905553, -58, -50, -268, ZombieSpawner),
+        (3905553, -128, 11, -12, SpiderSpawner),
+        (64, 61, -9, 292, ZombieSpawner),
+        (172932, -44, 1, -92, ZombieSpawner),
     ] {
+        assert_ne!(ChunkPos::at(x, z - 5), ChunkPos::at(x, z - 4));
         for first in [0, -5] {
             let mut w = World::with_generator(seed, Generator::Watersheds);
             w.get(x, y, z + first);

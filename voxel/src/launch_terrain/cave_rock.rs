@@ -51,19 +51,27 @@ fn rock(n: f64) -> Option<Block> {
 // One bit per open height, leaving room for both floor and ceiling. Replay
 // the ground rules even across a seam. Out-of-column reads would return air.
 const BOTTOM: i32 = -54;
-fn air(g: Generator, seed: u64, x: i64, z: i64) -> u128 {
+pub(super) fn border(seed: u64, [x0, z0]: [i64; 2], openings: &mut [[u128; WIDTH + 2]; WIDTH + 2]) {
+    for (z, row) in openings.iter_mut().enumerate() {
+        for (x, mask) in row.iter_mut().enumerate() {
+            if (1..=WIDTH).contains(&x) && (1..=WIDTH).contains(&z) {
+                continue;
+            }
+            let (wx, wz) = (x0 + x as i64 - 1, z0 + z as i64 - 1);
+            *mask = super::Caverns::sample(seed, wx, wz, &watershed(seed, wx, wz)).openings();
+        }
+    }
+}
+
+fn air(seed: u64, x: i64, z: i64) -> u128 {
     let cave = field(seed ^ 110, x, z, 39).abs();
     let tunnel = 19 + field(seed ^ 113, x, z, 71) / 49;
     let deep = galleries(seed, x, z, cave, tunnel);
-    let basin = g
-        .has_watersheds()
-        .then(|| super::regional::Basin::new(seed, x, z));
     let mut open = 0;
     // Y <= -54 is lava. Lower tunnels top out at 19 + 1023 / 49 + 3.
     for y in BOTTOM + 1..=42 {
         let carved = deep(y) || y > 4 && lower_tunnel(cave, tunnel, y);
-        let fluid = basin.as_ref().and_then(|b| b.fill(y));
-        if fluid.map_or(carved, |b| b == Block::Air) {
+        if carved {
             open |= 1_u128 << (y - BOTTOM);
         }
     }
@@ -76,6 +84,7 @@ pub(super) fn place(
     [x0, z0]: [i64; 2],
     column: &mut Column,
     surfaces: &[[Surface; WIDTH]; WIDTH],
+    openings: &mut [[u128; WIDTH + 2]; WIDTH + 2],
 ) {
     use std::array::from_fn;
     let selected: [[bool; WIDTH]; WIDTH] = from_fn(|z| {
@@ -91,8 +100,9 @@ pub(super) fn place(
         return;
     }
 
-    let openings: [[u128; WIDTH + 2]; WIDTH + 2] =
-        from_fn(|z| from_fn(|x| air(g, seed, x0 + x as i64 - 1, z0 + z as i64 - 1)));
+    if !g.has_watersheds() {
+        *openings = from_fn(|z| from_fn(|x| air(seed, x0 + x as i64 - 1, z0 + z as i64 - 1)));
+    }
     for (z, row) in selected.iter().enumerate() {
         for (x, &eligible) in row.iter().enumerate() {
             if !eligible {

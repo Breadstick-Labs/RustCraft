@@ -108,7 +108,13 @@ fn exposed(seed: u64, x: i64, y: i64, z: i64) -> bool {
         .any(|[dx, dy, dz]| launch_terrain::transition_air(seed, x + dx, (y + dy) as i32, z + dz))
 }
 
-pub(crate) fn deep(seed: u64, pos: ChunkPos, c: &mut Column, surfaces: &[[Surface; WIDTH]; WIDTH]) {
+pub(crate) fn deep(
+    seed: u64,
+    pos: ChunkPos,
+    c: &mut Column,
+    surfaces: &[[Surface; WIDTH]; WIDTH],
+    openings: Option<&[[u128; WIDTH + 2]; WIDTH + 2]>,
+) {
     use Band::*;
     // This pass covers the transition into stone. The signed gallery
     // pass supplies the ore-bearing rock below Y0.
@@ -152,7 +158,14 @@ pub(crate) fn deep(seed: u64, pos: ChunkPos, c: &mut Column, surfaces: &[[Surfac
                         || y as i32 + 4 > surfaces[z][x].height
                         || discard != 0
                             && hash(seed ^ 0xda17, wx, y, wz) % 100 < discard
-                            && exposed(seed, wx, y, wz)
+                            && match openings {
+                                Some(air) => FACES.iter().any(|[dx, dy, dz]| {
+                                    let row = &air[(z as i64 + 1 + dz) as usize];
+                                    row[(x as i64 + 1 + dx) as usize] & (1u128 << (y + dy + 54))
+                                        != 0
+                                }),
+                                None => exposed(seed, wx, y, wz),
+                            }
                     {
                         return;
                     }

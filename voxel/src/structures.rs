@@ -160,12 +160,12 @@ impl Kind {
     }
 }
 
-/// Return whether a landmark reserves any part of this column.
-pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) -> bool {
+/// Return the highest landmark reservation in this column, if any.
+pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) -> Option<i32> {
     let sites = sites_in(g, seed, pos);
-    let reserved = !sites.is_empty();
-    if !reserved && !g.is_end() {
-        return false;
+    let roof = sites.iter().map(|s| s.origin[1] + s.profile().top).max();
+    if roof.is_none() && !g.is_end() {
+        return None;
     }
     if g.is_end() {
         terrain::islands(seed, pos, col);
@@ -184,7 +184,7 @@ pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) ->
     }
     col.prune_generated_nests();
     col.compact();
-    reserved
+    roof
 }
 
 #[cfg(test)]

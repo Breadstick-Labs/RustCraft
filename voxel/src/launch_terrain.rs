@@ -4,6 +4,8 @@ use crate::sites;
 mod apiary;
 mod bamboo;
 mod cave_rock;
+mod density;
+use density::Caverns;
 mod copper;
 mod emeralds;
 mod garden;
@@ -47,33 +49,15 @@ pub(crate) fn chamber_fits(seed: u64, x: i64, y: i32, z: i64) -> bool {
     if !(-54..=56).contains(&y) {
         return false;
     }
-    let opening = |z| {
-        let cave = field(seed ^ 110, x, z, 39).abs();
-        let tunnel = 19 + field(seed ^ 113, x, z, 71) / 49;
-        let gallery = galleries(seed, x, z, cave, tunnel);
-        let upper = 43 + field(seed ^ 114, x, z, 52) / 73;
-        let basin = regional::Basin::new(seed, x, z);
-        move |h| {
-            if let Some(fluid) = basin.fill(h) {
-                Some(fluid)
-            } else if gallery(h)
-                || h > 4 && (lower_tunnel(cave, tunnel, h) || cave > 665 && (h - upper).abs() < 4)
-            {
-                Some(if h <= -54 { Block::Lava } else { Block::Air })
-            } else {
-                None
-            }
-        }
-    };
-    let entrance = opening(z - 5);
-    if !(1..=2).all(|dy| entrance(y + dy) == Some(Block::Air)) {
-        return false;
-    }
-    let center = opening(z);
-    if center(y).is_some() || center(y + 5).is_some() {
+    let entrance = Caverns::sample(seed, x, z - 5, &watershed(seed, x, z - 5));
+    if !(1..=2).all(|dy| entrance.fill(y + dy) == Some(Block::Air)) {
         return false;
     }
     let region = watershed(seed, x, z);
+    let center = Caverns::sample(seed, x, z, &region);
+    if center.fill(y).is_some() || center.fill(y + 5).is_some() {
+        return false;
+    }
     if region.at(y) == Habitat::DeepDark || region.surface.height < y + 9 {
         return false;
     }
@@ -92,8 +76,8 @@ fn ground(
     column: &mut Column,
     x: i64,
     z: i64,
-    lx: usize,
-    lz: usize,
+    [lx, lz]: [usize; 2],
+    openings: &mut u128,
 ) -> crate::climate::Surface {
     use Block::*;
     let region = generator.has_watersheds().then(|| watershed(seed, x, z));
@@ -101,7 +85,10 @@ fn ground(
     let s = region
         .as_ref()
         .map_or_else(|| generator.base_surface(seed, x, z), |r| r.surface);
-    let basin = region.as_ref().map(|_| regional::Basin::new(seed, x, z));
+    let caverns = region.as_ref().map(|r| Caverns::sample(seed, x, z, r));
+    if let Some(caverns) = &caverns {
+        *openings = caverns.openings();
+    }
     let modern = generator.uplands() && x.abs().max(z.abs()) > 16;
     let bluffs = s.biome == Biome::SandstoneBluffs;
     let dry = matches!(s.biome, Biome::Desert | Biome::MushroomShore) || bluffs;
@@ -123,7 +110,7 @@ fn ground(
     let ravine_region = field(seed ^ 171, x, z, 180) > 428;
     let shore = roof < SEA_LEVEL + 1 && !mushroom;
     let protected = x.abs().max(z.abs()) <= if region.is_some() { 6 } else { 3 };
-    let seal = region.is_some() && roof <= SEA_LEVEL + 2;
+
     let patch = hash(seed ^ 69, x, 0, z);
     let noise = if region.is_some() {
         field(seed ^ 0xdf68, x, z, 11)
@@ -141,14 +128,12 @@ fn ground(
         && field(seed ^ 0x6a31, x, z, 12) > 790 - (roof - 80) * 40;
     let marsh = modern && matches!(s.biome, Biome::Swamp | Biome::MangroveSwamp);
     let floor = generator.min_y();
-    let deep = (floor < 0).then(|| galleries(seed, x, z, cave, tunnel_y));
+    let deep = (floor < 0 && region.is_none()).then(|| galleries(seed, x, z, cave, tunnel_y));
     column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
         let row = y - floor;
         if row == 0 || (row < 4 && (patch >> (row * 2)) & 3 == 0) {
             Bedrock
-        } else if y < -8
-            && let Some(fluid) = basin.as_ref().and_then(|b| b.fill(y))
-        {
+        } else if let Some(fluid) = caverns.as_ref().and_then(|b| b.fill(y)) {
             fluid
         } else if deep.as_ref().is_some_and(|opens| opens(y)) {
             if y <= -54 { Lava } else { Air }
@@ -177,10 +162,11 @@ fn ground(
             }
         } else if y > roof {
             if cold && y == SEA_LEVEL { Ice } else { Water }
-        } else if ((!(protected || seal) || y < roof - 4)
-            && (lower_tunnel(cave, tunnel_y, y)
-                || (cave > 665 && (y - cave_y).abs() < 4)
-                || (ravine_region && ravine < 65 && y > 24 + ravine / 4 && !shore)))
+        } else if region.is_none()
+            && ((!protected || y < roof - 4)
+                && (lower_tunnel(cave, tunnel_y, y)
+                    || (cave > 665 && (y - cave_y).abs() < 4)
+                    || (ravine_region && ravine < 65 && y > 24 + ravine / 4 && !shore)))
             && y > 4
         {
             if y < 10 && floor == 0 { Lava } else { Air }
@@ -591,6 +577,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     let mut column = Column::empty_for(generator);
     // Retain the exact ground samples through ore placement so the
     // quarry pass need not resample woodland climate for each cell.
+    let mut openings = [[0; WIDTH + 2]; WIDTH + 2];
     let surfaces = std::array::from_fn(|lz| {
         std::array::from_fn(|lx| {
             ground(
@@ -599,8 +586,8 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
                 &mut column,
                 x0 + lx as i64,
                 z0 + lz as i64,
-                lx,
-                lz,
+                [lx, lz],
+                &mut openings[lz + 1][lx + 1],
             )
         })
     });
@@ -619,19 +606,35 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
         bamboo::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
     if generator.has_gardens() {
-        garden::place(generator, seed, &mut column, [x0, z0], &surfaces);
+        garden::place(generator, seed, &mut column, [x0, z0], &surfaces, &openings);
     }
     if generator.has_reefs() {
         reefs::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
     colonies.place(&mut column);
+    if generator.has_watersheds() {
+        cave_rock::border(seed, [x0, z0], &mut openings);
+    }
     // Landmark foundations, vaults and portals are drawn after this pass.
     if generator.has_copper_veins() {
         copper::place(seed, &mut column, pos, &surfaces);
-        crate::quarry::ores::deep(seed, pos, &mut column, &surfaces);
+        crate::quarry::ores::deep(
+            seed,
+            pos,
+            &mut column,
+            &surfaces,
+            generator.has_watersheds().then_some(&openings),
+        );
     }
     if generator.has_trials() || generator.has_watersheds() {
-        cave_rock::place(generator, seed, [x0, z0], &mut column, &surfaces);
+        cave_rock::place(
+            generator,
+            seed,
+            [x0, z0],
+            &mut column,
+            &surfaces,
+            &mut openings,
+        );
     }
     column.compact();
     column

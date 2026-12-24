@@ -1,0 +1,296 @@
+//! Signed cave density in world coordinates. Large rooms come from a
+//! relatively slow field. The intersection of two faster, folded fields
+//! gives narrower passages, including shafts that join distant floors.
+//! Keep the bed and hydraulic head separate from the shape of each opening.
+use crate::Block;
+use crate::climate::{Watershed, field, hash};
+
+type Sample = [i32; 3];
+
+/// Horizontal interpolation weights are constant throughout a vertical ray.
+struct Lattice {
+    seed: u64,
+    x: i64,
+    z: i64,
+    u: i32,
+    v: i32,
+}
+
+fn fade(v: i64, period: i64) -> i32 {
+    let t = (v * 1024 / period) as i32;
+    (((t * t) >> 8) * (3072 - 2 * t)) >> 12
+}
+
+fn blend(a: Sample, b: Sample, t: i32) -> Sample {
+    std::array::from_fn(|i| a[i] + (((b[i] - a[i]) * t) >> 10))
+}
+
+impl Lattice {
+    fn new(seed: u64, x: i64, z: i64, period: i64) -> Self {
+        Self {
+            seed,
+            x: x.div_euclid(period),
+            z: z.div_euclid(period),
+            u: fade(x.rem_euclid(period), period),
+            v: fade(z.rem_euclid(period), period),
+        }
+    }
+
+    fn plane(&self, layer: i64) -> Sample {
+        let corner = |i, k| {
+            let word = hash(self.seed, self.x + i, layer, self.z + k);
+            [0, 22, 44].map(|shift| ((word >> shift) & 2047_u64) as i32 - 1024)
+        };
+        blend(
+            blend(corner(0, 0), corner(1, 0), self.u),
+            blend(corner(0, 1), corner(1, 1), self.u),
+            self.v,
+        )
+    }
+}
+
+struct Rock {
+    resistance: i32,
+    column: i32,
+}
+
+impl Rock {
+    fn density(&self, y: i32, room: Sample, seams: Sample) -> i32 {
+        // Regional variation in resistance leaves broad stretches of
+        // uninterrupted bedrock above the bottom of the build range.
+        let load = (-36 - y).max(0) * 12 + (y - 6).clamp(0, 58) * 2;
+        let reinforcement = (-56 - y).max(0) * 180;
+        let pillars = (95 - self.column + room[1] / 12).max(0) * 3;
+        let chamber = (3 * room[0] + seams[0]) / 4 - 404 - self.resistance - load - pillars;
+        let width = 74 + room[2] / 22 - load / 3;
+        let gallery = width - (seams[1] + room[1] / 3).abs() - (seams[2] + room[2] / 4).abs();
+        chamber.max(gallery) - reinforcement
+    }
+}
+
+/// Bits 0..127 represent heights -64..63. Underground ponds have a
+/// level surface, variable bed, and a rock seal where the head changes.
+fn interval(low: i32, high: i32) -> u128 {
+    if high < low {
+        return 0;
+    }
+    (u128::MAX << (low + 64)) & (u128::MAX >> (63 - high))
+}
+
+struct WaterTable {
+    water: u128,
+    lava: u128,
+    rock: u128,
+}
+
+impl WaterTable {
+    fn new(seed: u64, x: i64, z: i64, r: &Watershed) -> Self {
+        let local = |salt, scale| field(seed ^ salt, x, z, scale);
+        // Groundwater tends to reach the sea along the coast. On drier
+        // ground it forms lower, perched lakes instead.
+        let pressure = local(0xae11, 94) - r.inland / 4;
+        let bed = local(0x2083, 81) / 158 - 1;
+        let head = |p| match p {
+            170.. => 62,
+            120.. => 21,
+            _ => -64,
+        };
+        let upper = if r.erosion < -320 && r.inland >= 0 {
+            0
+        } else {
+            interval(bed, head(pressure))
+        };
+        // Widen the seal by one block of head and erosion gradient.
+        // Include the cell below the bed so a pond cannot hang above air.
+        let shell = interval(bed - 1, head(pressure + 52)) & !upper;
+        let mut water = upper;
+        let mut lava = interval(-64, -54);
+        let mut rock = if r.erosion < -352 && r.inland > 32 {
+            0
+        } else {
+            shell
+        };
+        // Isolated deep pockets avoid the roots of the least eroded hills.
+        let deep = local(0xbee1, 68);
+        if deep > 560 {
+            let floor = -43 + local(0x2a6b, 72) / 127;
+            let top = -19;
+            let melt = local(0x419e, 96);
+            let liquid = if deep > 610 && r.erosion >= -300 && melt.abs_diff(230) > 18 {
+                interval(floor, top)
+            } else {
+                0
+            };
+            if melt > 230 {
+                lava |= liquid;
+            } else {
+                water |= liquid;
+            }
+            rock |= interval(floor - 1, top) & !liquid;
+        }
+        Self { water, lava, rock }
+    }
+}
+
+/// One ray of openings. The upper half is always dry.
+#[derive(Default)]
+pub(super) struct Caverns {
+    lower: u128,
+    upper: u128,
+    water: u128,
+    lava: u128,
+}
+
+impl Caverns {
+    pub(super) fn sample(seed: u64, x: i64, z: i64, r: &Watershed) -> Self {
+        let top = (r.surface.height - 4).min(191);
+        let room = Lattice::new(seed ^ 0x91fb, x, z, 54);
+        let seams = Lattice::new(seed ^ 0xe482, x, z, 28);
+        let strata = Rock {
+            resistance: r.erosion / 12,
+            column: field(seed ^ 0x5ab1, x, z, 13).abs(),
+        };
+        let mut coarse = room.plane(-2);
+        let mut fine = seams.plane(-4);
+        let mut previous = -1024;
+        let mut bits = [0_u128; 2];
+        for i in 0..=(top + 64) / 32 {
+            let next = room.plane(i64::from(i) - 1);
+            for half in 0..2 {
+                let end = seams.plane(i64::from(i * 2 + half) - 3);
+                for step in 1..=4 {
+                    let j = half * 4 + step;
+                    let y = i * 32 + j * 4 - 64;
+                    let broad = blend(coarse, next, fade(i64::from(j), 8));
+                    let small = blend(fine, end, fade(i64::from(step), 4));
+                    let current = strata.density(y, broad, small);
+                    if previous.max(current) > 0 {
+                        let mut mask = 0;
+                        for dy in 0..4 {
+                            if y + dy - 4 <= top && previous * (4 - dy) + current * dy > 0 {
+                                mask |= 1_u128 << dy;
+                            }
+                        }
+                        bits[i as usize / 4] |= mask << ((y + 60) % 128);
+                    }
+                    previous = current;
+                }
+                fine = end;
+            }
+            coarse = next;
+        }
+        let table = WaterTable::new(seed, x, z, r);
+        Self {
+            lower: bits[0] & !table.rock,
+            upper: bits[1],
+            water: table.water,
+            lava: table.lava,
+        }
+    }
+
+    pub(super) fn fill(&self, y: i32) -> Option<Block> {
+        if !(-64..192).contains(&y) {
+            return None;
+        }
+        if y < 64 {
+            let bit = 1_u128 << (y + 64);
+            if self.lower & bit != 0 {
+                return Some(if self.water & bit != 0 {
+                    Block::Water
+                } else if self.lava & bit != 0 {
+                    Block::Lava
+                } else {
+                    Block::Air
+                });
+            }
+        } else if self.upper & (1_u128 << (y - 64)) != 0 {
+            return Some(Block::Air);
+        }
+        None
+    }
+
+    /// Air in the wall decoration band, Y -54 through 73.
+    pub(super) fn openings(&self) -> u128 {
+        ((self.lower & !(self.water | self.lava)) >> 10) | (self.upper << 118)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::climate::{Habitat, watershed};
+
+    #[test]
+    fn hydraulic_heads_are_sealed_across_signed_edges() {
+        // Probe the potential fill, even where intact stone masks it.
+        // An adjacent dry cell needs a wall, and a pond needs a bottom.
+        let mut levels = [false; 3];
+        let mut pockets = [false; 2];
+        let mut deep_dark = false;
+        for seed in [64, 3905553, u64::MAX] {
+            for i in -128..128 {
+                for [x, z] in [[16 * i, -417], [-245, 16 * i], [16 * i, 16 * i]] {
+                    let r = watershed(seed, x, z);
+                    let a = WaterTable::new(seed, x, z, &r);
+                    let wet = a.water | a.lava;
+                    assert_eq!(wet & a.rock, 0);
+                    assert_eq!(a.water & a.lava, 0);
+                    assert_eq!((wet >> 1) & !(wet | a.rock), 0);
+                    for (index, y) in [-19, 21, 62].into_iter().enumerate() {
+                        levels[index] |=
+                            a.water & interval(y, y) != 0 && a.water & interval(y + 1, 63) == 0;
+                    }
+                    pockets[0] |= a.lava & interval(-52, -19) != 0;
+                    pockets[1] |= a.water & interval(-52, -19) != 0;
+                    if r.at(-19) == Habitat::DeepDark {
+                        deep_dark = true;
+                        assert_eq!(a.water & interval(-53, -19), 0);
+                    }
+                    for (dx, dz) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
+                        let r = watershed(seed, x + dx, z + dz);
+                        let b = WaterTable::new(seed, x + dx, z + dz, &r);
+                        assert_eq!(
+                            wet & !(b.water | b.lava | b.rock),
+                            0,
+                            "{seed} {x},{z} {dx},{dz}"
+                        );
+                        assert_eq!(a.water & b.lava | a.lava & b.water, 0);
+                    }
+                }
+            }
+        }
+        assert_eq!(levels, [true; 3]);
+        assert_eq!(pockets, [true; 2]);
+        assert!(deep_dark);
+    }
+
+    #[test]
+    fn signed_openings_track_only_dry_cells_across_both_masks() {
+        let mut high = false;
+        let mut low = false;
+        let mut shafts = false;
+        let mut tiers = false;
+        for seed in [64, 3905553, u64::MAX] {
+            for x in -1024..=1024 {
+                let z = x * 7 + 1;
+                let r = watershed(seed, x, z);
+                let a = Caverns::sample(seed, x, z, &r);
+                let air = a.openings();
+                assert_eq!(a.fill(-65), None);
+                assert_eq!(a.fill(192), None);
+                assert_eq!(a.fill(r.surface.height - 3), None);
+                for y in -54..=73 {
+                    assert_eq!(
+                        air & (1_u128 << (y + 54)) != 0,
+                        a.fill(y) == Some(Block::Air)
+                    );
+                }
+                high |= air >> 118 != 0;
+                low |= air as u32 != 0;
+                shafts |= air & ((u32::MAX as u128) << 39) == ((u32::MAX as u128) << 39);
+                tiers |= (air & !(air << 1)).count_ones() >= 3;
+            }
+        }
+        assert!(high && low && shafts && tiers);
+    }
+}

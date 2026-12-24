@@ -370,18 +370,27 @@ fn ore_seams_keep_their_host_and_one_sided_edits_on_reload() {
         (NetherGoldOre, [-160, 102, -13], [1, 0]),
         (AncientDebris, [48, 13, -54], [1, 0]),
     ] {
-        let pairs = if matches!(ore, NetherGoldOre | AncientDebris) {
-            [
+        let pairs: &[_] = if matches!(ore, NetherGoldOre | AncientDebris) {
+            &[
                 (Generator::TallNether, Generator::NetherOres),
                 (Generator::NetherQuarry, Generator::NetherOresWilderness),
             ]
         } else {
-            [
+            &[
+                (Generator::Tall, Generator::Trials),
+                (Generator::TallWilderness, Generator::CopperVeinsWilderness),
                 (Generator::Tall, Generator::CURRENT),
                 (Generator::TallWilderness, Generator::WILDERNESS),
             ]
         };
-        for (old, new) in pairs {
+        for &(old, new) in pairs {
+            // The older seam runs through a new passage. Follow the
+            // same deposit type to an intact crossing in Watersheds.
+            let [x, y, z] = if new.has_watersheds() && ore == DeepslateLapisOre {
+                [-96, 2, 85]
+            } else {
+                [x, y, z]
+            };
             let mut previous = World::with_generator(2, old);
             let mut world = World::with_generator(2, new);
             assert_ne!(ChunkPos::at(x, z), ChunkPos::at(x - dx, z - dz));
@@ -490,7 +499,7 @@ fn legacy_wilderness_fortress_keeps_its_blaze_without_adding_landmarks() {
 
 #[test]
 fn tall_shafts_expose_transition_ores_even_below_y_ten() {
-    for g in [Generator::CURRENT, Generator::WILDERNESS] {
+    for g in [Generator::Trials, Generator::CopperVeinsWilderness] {
         let mut w = crate::World::with_generator(2, g);
         // Only the buried lapis batch reaches this gallery wall.
         assert_eq!(w.get(152, 1, -41), Air);
@@ -504,5 +513,28 @@ fn tall_shafts_expose_transition_ores_even_below_y_ten() {
         }
         assert_eq!(w.get(10, 6, 84), Deepslate);
         assert_eq!(w.get(10, 7, 84), DeepslateGoldOre);
+    }
+}
+
+#[test]
+fn watersheds_expose_transition_ore_in_the_actual_neighboring_gallery() {
+    let mut old = crate::World::with_generator(2, Generator::Trials);
+    // Unchanged placement draws. The newer cavity exposes the buried
+    // lapis and coal and both outcomes of the half-discard gold batch.
+    for (ore, [x, y, z], [dx, dz], kept) in [
+        (DeepslateLapisOre, [216, 7, -241], [0, 1], false),
+        (DeepslateCoalOre, [290, 2, -113], [0, 1], false),
+        (DeepslateGoldOre, [-212, 1, -32], [0, -1], true),
+        (DeepslateGoldOre, [-77, 6, -121], [1, 0], false),
+    ] {
+        assert_eq!(old.get(x, y, z), ore);
+        if dz != 0 {
+            assert_ne!(ChunkPos::at(x, z), ChunkPos::at(x, z + dz));
+        }
+        for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+            let mut w = crate::World::with_generator(2, g);
+            assert_eq!(w.get(x, y, z), if kept { ore } else { Deepslate });
+            assert_eq!(w.get(x + dx, y, z + dz), Air);
+        }
     }
 }

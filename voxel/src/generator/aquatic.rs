@@ -15,24 +15,7 @@ fn protected(g: Generator, x: i64, z: i64) -> bool {
 pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
     let (x0, z0) = (cx * SIDE, cz * SIDE);
-    // A stand can spill across an edge or corner. Replay nearby centers but
-    // validate every stalk against its own biome and uninterrupted water.
-    for az in cz - 1..=cz + 1 {
-        for ax in cx - 1..=cx + 1 {
-            let patch = hash(seed ^ 0x6b65_6c70, ax, 0, az);
-            if !patch.is_multiple_of(if g.has_watersheds() { 6 } else { 18 }) {
-                continue;
-            }
-            let mx = ax * SIDE + ((patch >> 16) % 16) as i64;
-            let mz = az * SIDE + ((patch >> 32) % 16) as i64;
-            stand(g, seed, col, [x0, z0], [mx, mz]);
-        }
-    }
-
-    if g.has_watersheds() {
-        shallows(seed, col, x0, z0, g.spawn_reserve());
-    }
-
+    beds(g, seed, pos, col, g.min_y());
     // Probe a bounded sample of the galleries and upper tunnels. At a seam
     // use only supports from this column, never a cached or edited neighbor.
     for attempt in 0..32 {
@@ -44,7 +27,37 @@ pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     }
 }
 
-fn stand(g: Generator, seed: u64, col: &mut Column, [x0, z0]: [i64; 2], [mx, mz]: [i64; 2]) {
+/// Underground landmarks reserve the rooms and caves around them.
+/// A bed above their roof can still support its normal stand of kelp.
+pub(super) fn beds(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column, roof: i32) {
+    let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
+    let (x0, z0) = (cx * SIDE, cz * SIDE);
+    // A stand can spill across an edge or corner. Replay nearby centers but
+    // validate every stalk against its own biome and uninterrupted water.
+    for az in cz - 1..=cz + 1 {
+        for ax in cx - 1..=cx + 1 {
+            let patch = hash(seed ^ 0x6b65_6c70, ax, 0, az);
+            if !patch.is_multiple_of(if g.has_watersheds() { 6 } else { 18 }) {
+                continue;
+            }
+            let mx = ax * SIDE + ((patch >> 16) % 16) as i64;
+            let mz = az * SIDE + ((patch >> 32) % 16) as i64;
+            stand(g, seed, col, [x0, z0], [mx, mz], roof);
+        }
+    }
+
+    if g.has_watersheds() {
+        shallows(seed, col, x0, z0, g.spawn_reserve(), roof);
+    }
+}
+fn stand(
+    g: Generator,
+    seed: u64,
+    col: &mut Column,
+    [x0, z0]: [i64; 2],
+    [mx, mz]: [i64; 2],
+    roof: i32,
+) {
     for wz in z0.max(mz - 3)..=(z0 + SIDE - 1).min(mz + 3) {
         for wx in x0.max(mx - 3)..=(x0 + SIDE - 1).min(mx + 3) {
             let draw = hash(seed ^ 0x73ea, wx, 0, wz);
@@ -62,7 +75,8 @@ fn stand(g: Generator, seed: u64, col: &mut Column, [x0, z0]: [i64; 2], [mx, mz]
             if g.has_watersheds() {
                 let region = watershed(seed, wx, wz);
                 let bed = region.surface.height;
-                if region.surface.biome == Biome::Ocean
+                if bed > roof
+                    && region.surface.biome == Biome::Ocean
                     && !matches!(
                         region.habitat,
                         Habitat::FrozenOcean | Habitat::DeepFrozenOcean
@@ -84,7 +98,7 @@ fn stand(g: Generator, seed: u64, col: &mut Column, [x0, z0]: [i64; 2], [mx, mz]
 // Plant around finished reefs, kelp and bubble currents. Scattered single
 // blades give way to taller beds in sheltered, deeper water. The tide line
 // stays clear for swimming in rivers and for lilies in the marshes.
-fn shallows(seed: u64, col: &mut Column, x0: i64, z0: i64, reserve: i64) {
+fn shallows(seed: u64, col: &mut Column, x0: i64, z0: i64, reserve: i64, roof: i32) {
     use Habitat::*;
     for z in 0..WIDTH {
         for x in 0..WIDTH {
@@ -104,6 +118,9 @@ fn shallows(seed: u64, col: &mut Column, x0: i64, z0: i64, reserve: i64) {
             }
             let region = watershed(seed, wx, wz);
             let bed = region.surface.height;
+            if bed <= roof {
+                continue;
+            }
             let (threshold, tall) = match region.habitat {
                 WarmOcean | LukewarmOcean => (-250, 4),
                 DeepLukewarmOcean => (-250, 8),
@@ -199,14 +216,16 @@ mod tests {
             WetSeaPickle,
         ] {
             col.set_signed(0, bed + 1, 0, obstacle);
-            shallows(seed, &mut col, wx, wz, 0);
+            shallows(seed, &mut col, wx, wz, 0, -64);
             assert_eq!(col.get_signed(0, bed + 1, 0), obstacle);
             assert_eq!(col.get_signed(0, bed + 2, 0), Water);
         }
         col.set_signed(0, bed + 1, 0, Water);
-        shallows(seed, &mut col, wx, wz, wx.abs());
+        shallows(seed, &mut col, wx, wz, 0, bed);
         assert_eq!(col.get_signed(0, bed + 1, 0), Water);
-        shallows(seed, &mut col, wx, wz, 0);
+        shallows(seed, &mut col, wx, wz, wx.abs(), -64);
+        assert_eq!(col.get_signed(0, bed + 1, 0), Water);
+        shallows(seed, &mut col, wx, wz, 0, -64);
         assert_eq!(col.get_signed(0, bed + 1, 0), TallSeagrass);
         assert_eq!(col.get_signed(0, bed + 2, 0), TallSeagrassUpper);
     }

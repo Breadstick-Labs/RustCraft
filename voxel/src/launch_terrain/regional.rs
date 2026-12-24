@@ -172,33 +172,6 @@ pub(super) fn spire(seed: u64, x: i64, z: i64) -> i32 {
     (10 + ((cell >> 20) % 12) as i32 - 5 * r as i32).max(0)
 }
 
-/// Let the local water table cut gently across the gallery. Keep the
-/// transition from deep rock to stone undisturbed.
-pub(super) struct Basin {
-    mid: i32,
-    radius: i32,
-    water: i32,
-}
-
-impl Basin {
-    pub(super) fn new(seed: u64, x: i64, z: i64) -> Self {
-        let size = field(seed ^ 0xac61, x, z, 49);
-        let mid = -31 + field(seed ^ 0xd089, x, z, 79) / 110;
-        let radius = (size - 320) / 53;
-        let water = -32 + field(seed ^ 0xb492, x, z, 160) / 190;
-        Self { mid, radius, water }
-    }
-    pub(super) fn fill(&self, y: i32) -> Option<Block> {
-        if (y - self.mid).abs() > self.radius {
-            None
-        } else if y <= self.water {
-            Some(Water)
-        } else {
-            Some(Air)
-        }
-    }
-}
-
 pub(super) fn ice_spire(column: &mut Column, [x, z]: [usize; 2], ground: i32, spire: i32) {
     for y in ground + 1..=ground + spire {
         column.set_signed(x, y, z, PackedIce);

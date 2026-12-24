@@ -83,8 +83,11 @@ fn draws(g: Generator, seed: u64, cx: i64, cz: i64) -> impl Iterator<Item = Spri
         }
         let x = cx * SIDE + (bits & 15) as i64;
         let z = cz * SIDE + ((bits >> 4) & 15) as i64;
-        let sulfur = if g.has_watersheds() {
-            crate::climate::watershed(seed, x, z).at(y) == crate::climate::Habitat::SulfurCaves
+        let region = g
+            .has_watersheds()
+            .then(|| crate::climate::watershed(seed, x, z));
+        let sulfur = if let Some(r) = &region {
+            r.at(y) == crate::climate::Habitat::SulfurCaves
         } else {
             sulfur_cave(seed, x, z)
         };
@@ -94,7 +97,13 @@ fn draws(g: Generator, seed: u64, cx: i64, cz: i64) -> impl Iterator<Item = Spri
         let cave = field(seed ^ 110, x, z, 39).abs();
         let tunnel = 19 + field(seed ^ 113, x, z, 71) / 49;
         let deep = galleries(seed, x, z, cave, tunnel);
-        let air = |h| deep(h) || h > 4 && lower_tunnel(cave, tunnel, h);
+        let caverns = region
+            .as_ref()
+            .map(|r| super::Caverns::sample(seed, x, z, r));
+        let air = |h| match &caverns {
+            Some(c) => c.fill(h) == Some(Air),
+            None => deep(h) || h > 4 && lower_tunnel(cave, tunnel, h),
+        };
         if !air(y) {
             return None;
         }
