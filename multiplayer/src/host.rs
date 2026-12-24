@@ -11,19 +11,15 @@ use crate::{
     lan,
     operators::{Action, Id, Operators},
     realm::Realm,
-    wire::PROTOCOL,
 };
 use anyhow::{Result, ensure};
-use rustcraft_discovery::pb;
+
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
 use std::{
     net::SocketAddr,
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::{Arc, atomic::AtomicU32},
     time::Duration,
 };
 use tokio::{
@@ -35,8 +31,6 @@ use tokio::{
 #[derive(Clone)]
 pub struct Config {
     pub bind: SocketAddr,
-    pub advertised: Option<SocketAddr>,
-    pub directory: Option<String>,
     pub name: String,
     pub seed: String,
     pub folder: PathBuf,
@@ -237,16 +231,6 @@ impl RunningHost {
                     && cfg.code.bytes().all(|b| b.is_ascii_graphic())),
             "Use 8 to 64 visible ASCII characters without spaces for a private code"
         );
-        ensure!(
-            cfg.directory.is_none() || cfg.advertised.is_some(),
-            "An advertised game address is required for directory registration"
-        );
-        if let Some(addr) = cfg.advertised {
-            ensure!(
-                addr.port() != 0 && !addr.ip().is_unspecified() && !addr.ip().is_multicast(),
-                "Enter a reachable IP and UDP port for directory registration"
-            );
-        }
         let mut realm = Realm::open_with_rules(
             &cfg.folder,
             &cfg.seed,
@@ -257,17 +241,13 @@ impl RunningHost {
         realm.configure(rules);
         let settings = realm.settings();
         let keys = HostKey::open(&cfg.folder)?;
-        let ticket_key = cfg
-            .directory
-            .as_deref()
-            .map(|url| rustcraft_discovery::registration_secret(&keys.secret, url, &cfg.code));
         let fingerprint = Sha256::digest(&keys.cert).into();
-        let endpoint = endpoint(cfg.bind, keys.cert.clone(), keys.key, cfg.capacity)?;
+        let endpoint = endpoint(cfg.bind, keys.cert, keys.key, cfg.capacity)?;
         let address = endpoint.local_addr()?;
         let game = GameHost::new(
             realm,
             Operators::open(&cfg.folder, permissions)?,
-            session::Admissions::new(&cfg, ticket_key),
+            session::Admissions::private(cfg.capacity, cfg.code.clone()),
         );
         let occupancy = Arc::new(AtomicU32::new(0));
         let mut tasks = JoinSet::new();
@@ -287,13 +267,6 @@ impl RunningHost {
                 {
                     eprintln!("LAN announcement unavailable: {e}");
                 }
-            });
-        }
-        if let Some(secret) = ticket_key {
-            let cfg = cfg.clone();
-            let occ = occupancy.clone();
-            tasks.spawn(async move {
-                register(cfg, keys.cert, secret, occ).await;
             });
         }
         let world = WorldTask::start(game, occupancy, tasks, Some(endpoint), listener);
@@ -463,41 +436,6 @@ impl WorldTask {
 impl Drop for WorldTask {
     fn drop(&mut self) {
         self.stop.send_replace(true);
-    }
-}
-
-async fn register(cfg: Config, cert: Vec<u8>, secret: [u8; 32], occupancy: Arc<AtomicU32>) {
-    let Some(url) = cfg.directory.as_ref() else {
-        return;
-    };
-    let Some(addr) = cfg.advertised else {
-        return;
-    };
-    loop {
-        let operation = async {
-            let mut directory = rustcraft_discovery::connect(url)
-                .await
-                .map_err(anyhow::Error::from_boxed)?;
-            directory
-                .register(pb::Registration {
-                    secret: secret.to_vec(),
-                    name: cfg.name.clone(),
-                    endpoint: addr.to_string(),
-                    certificate: cert.clone(),
-                    players: occupancy.load(Ordering::Relaxed),
-                    capacity: cfg.capacity,
-                    protocol: PROTOCOL,
-                    join_code: cfg.code.clone(),
-                })
-                .await?;
-            anyhow::Ok(())
-        };
-        match time::timeout(Duration::from_secs(5), operation).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => eprintln!("Directory registration will retry: {e}"),
-            Err(_) => eprintln!("Directory registration timed out; retrying"),
-        }
-        time::sleep(Duration::from_secs(10)).await;
     }
 }
 

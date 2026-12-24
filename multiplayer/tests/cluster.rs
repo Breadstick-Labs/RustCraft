@@ -1,8 +1,8 @@
-//! Drive a directory, a dedicated host and two independently authenticated client processes.
+//! Drive a dedicated host and two independent client processes over direct loopback connections.
 use anyhow::{Context, Result, ensure};
 use rustcraft_net::{
-    Edit, Input, PROTOCOL,
-    client::{Client, Target, directory_join},
+    Edit, Input,
+    client::{Client, Target},
 };
 use rustcraft_voxel::{Block, ChunkPos, World};
 use serde::{Deserialize, Serialize};
@@ -37,11 +37,7 @@ fn client_process() -> Result<()> {
         .build()?
         .block_on(async {
             let dir = PathBuf::from(env::var("RC_TEST_ROOT")?).join(&player);
-            let target = if let Ok(id) = env::var("RC_TEST_LISTING") {
-                directory_join(&env::var("RC_TEST_DIRECTORY")?, id, String::new(), &dir).await?
-            } else {
-                Target::direct(env::var("RC_TEST_ADDRESS")?.parse()?, String::new())
-            };
+            let target = Target::direct(env::var("RC_TEST_ADDRESS")?.parse()?, String::new());
             let (mut client, arrival) = Client::connect(target, &player, &dir).await?;
             let mut world = World::new(arrival.seed);
             let mut p = arrival.player;
@@ -197,116 +193,37 @@ impl Drop for Process {
     }
 }
 
-fn client(
-    name: &str,
-    dir: &Path,
-    addr: SocketAddr,
-    listing: Option<(&str, &str)>,
-) -> Result<(Process, Observation)> {
+fn client(name: &str, dir: &Path, addr: SocketAddr) -> Result<(Process, Observation)> {
     let mut command = Command::new(env::current_exe()?);
     command
         .args(["--exact", "client_process", "--nocapture"])
         .env("RC_TEST_PLAYER", name)
         .env("RC_TEST_ADDRESS", addr.to_string())
         .env("RC_TEST_ROOT", dir);
-    if let Some((id, url)) = listing {
-        command
-            .env("RC_TEST_LISTING", id)
-            .env("RC_TEST_DIRECTORY", url);
-    }
     let p = Process::start(command)?;
     let initial = p.obs()?;
     Ok((p, initial))
 }
-fn directory(path: &Path, addr: &str) -> Result<(Process, String)> {
-    let mut c = Command::new(path);
-    c.args(["--bind", addr]);
-    let p = Process::start(c)?;
-    let actual = p.line("Directory listening on ")?;
-    Ok((p, actual))
-}
-fn server(dir: &Path, addr: SocketAddr, url: &str) -> Result<Process> {
+fn server(dir: &Path, addr: SocketAddr) -> Result<Process> {
     let mut c = Command::new(env!("CARGO_BIN_EXE_rustcraft-server"));
-    c.args([
-        "--bind",
-        &addr.to_string(),
-        "--advertise",
-        &addr.to_string(),
-        "--directory",
-        url,
-        "--world",
-    ])
-    .arg(dir.join("world"))
-    .args(["--no-lan", "--import"])
-    .arg(dir.join("course.rcvox"));
+    c.args(["--bind", &addr.to_string(), "--world"])
+        .arg(dir.join("world"))
+        .arg("--import")
+        .arg(dir.join("course.rcvox"));
     let p = Process::start(c)?;
     p.line("Game listening on ")?;
     Ok(p)
 }
-fn listing(rt: &tokio::runtime::Runtime, url: &str) -> Result<String> {
-    rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        let mut last = String::from("directory has no matching host");
-        // The new process can bind its socket before the service or its first lease is ready.
-        // Retry discovery transport only. Game actions below are always single attempts.
-        loop {
-            let poll = async {
-                let mut directory = rustcraft_discovery::connect(url).await?;
-                let reply = directory
-                    .list(rustcraft_discovery::pb::ListRequest { protocol: PROTOCOL })
-                    .await?;
-                Ok::<_, rustcraft_discovery::Error>(reply.into_inner().hosts.into_iter().next())
-            };
-            match tokio::time::timeout_at(deadline, poll).await {
-                Ok(Ok(Some(host))) => return Ok(host.id),
-                Ok(Ok(None)) => last = "directory has no matching host".into(),
-                Ok(Err(error)) => last = error.to_string(),
-                Err(_) => anyhow::bail!(
-                    "Directory listing deadline reached for {url}. Last response: {last}"
-                ),
-            }
-            if tokio::time::Instant::now() >= deadline {
-                anyhow::bail!("Host did not register with {url}: {last}");
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        }
-    })
-}
+
 #[test]
-fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()> {
+fn two_direct_players_continue_through_host_restart() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()?;
-    let profile = Path::new(env!("CARGO_BIN_EXE_rustcraft-server"))
-        .parent()
-        .unwrap();
-    let bin = profile.join(format!("rustcraft-directory{}", env::consts::EXE_SUFFIX));
-    if !bin.is_file() {
-        let profile_name = profile.file_name().unwrap().to_string_lossy();
-        ensure!(
-            Command::new(env!("CARGO"))
-                .args([
-                    "build",
-                    "--locked",
-                    "-p",
-                    "rustcraft-discovery",
-                    "--profile",
-                    if profile_name == "debug" {
-                        "dev"
-                    } else {
-                        &profile_name
-                    }
-                ])
-                .status()?
-                .success(),
-            "Directory build failed"
-        );
+    // Start with fresh, independent profiles. Reuse each one after restart
+    // so both clients must recognize the host and recover their own player.
+    for name in ["Ada", "Bram"] {
+        std::fs::create_dir(dir.join(name))?;
     }
-    let (directory_process, dir_addr) = directory(&bin, "127.0.0.1:0")?;
-    let url = format!("http://{dir_addr}");
     let addr = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
     let seed = 200;
     let mut fixture = World::new(seed);
@@ -321,11 +238,9 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     }
     fixture.set(1, y, 0, Block::Dirt);
     fixture.save(&dir.join("course.rcvox"))?;
-    let mut host = server(dir, addr, &url)?;
-    let id = listing(&rt, &url)?;
-    let (mut a, initial) = client("Ada", dir, addr, Some((&id, &url)))?;
-    let (mut b, _) = client("Bram", dir, addr, None)?;
-    drop(directory_process);
+    let mut host = server(dir, addr)?;
+    let (mut a, initial) = client("Ada", dir, addr)?;
+    let (mut b, _) = client("Bram", dir, addr)?;
     let x = 1;
     ensure!(a.send("idle", x, y)?.peers == 1);
     ensure!(
@@ -370,15 +285,11 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     let last_b = b.send("idle", x, y)?;
     a.stop("quit")?;
     b.stop("quit")?;
-    let (directory2, _) = directory(&bin, &dir_addr)?;
-    ensure!(
-        listing(&rt, &url)? == id,
-        "Host identity changed on directory recovery"
-    );
     host.stop("stop")?;
-    let mut restored = server(dir, addr, &url)?;
-    let (mut a, ra) = client("Ada", dir, addr, None)?;
-    let (mut b, rb) = client("Bram", dir, addr, None)?;
+    let mut restored = server(dir, addr)?;
+    let (mut a, ra) = client("Ada", dir, addr)?;
+    let (mut b, rb) = client("Bram", dir, addr)?;
+    ensure!(b.send("idle", x, y)?.peers == 1);
     ensure!((ra.x, ra.y) == (last_a.x, last_a.y));
     ensure!((rb.x, rb.y) == (last_b.x, last_b.y));
     ensure!(
@@ -389,6 +300,5 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     a.stop("quit")?;
     b.stop("quit")?;
     restored.stop("stop")?;
-    drop(directory2);
     Ok(())
 }

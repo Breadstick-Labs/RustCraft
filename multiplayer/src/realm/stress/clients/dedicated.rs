@@ -60,7 +60,6 @@ impl Server {
                     "--world",
                 ])
                 .arg(folder)
-                .env_remove("RUSTCRAFT_DIRECTORY")
                 .env_remove("RUSTCRAFT_JOIN_CODE")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

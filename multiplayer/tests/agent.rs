@@ -18,8 +18,6 @@ use std::{
 fn config(root: &Path) -> Config {
     Config {
         bind: "127.0.0.1:0".parse().unwrap(),
-        advertised: None,
-        directory: None,
         lan: false,
         name: "Workshop".into(),
         seed: "64".into(),

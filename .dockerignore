@@ -8,10 +8,6 @@
 !src/lib.rs
 !native/Cargo.toml
 !native/src/main.rs
-!discovery/Cargo.toml
-!discovery/build.rs
-!discovery/proto/directory.proto
-!discovery/src/**/*.rs
 !docs/v1/reference/*.csv
 !multiplayer/Cargo.toml
 !multiplayer/src/**/*.rs

@@ -11,8 +11,6 @@ async fn host_modes_persist_and_only_accept_creative_commands_in_creative_worlds
     let root = tempfile::tempdir()?;
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Launch modes".into(),
         seed: "New world".into(),
         folder: root.path().join("world"),

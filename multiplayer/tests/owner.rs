@@ -23,8 +23,6 @@ async fn owner_and_remote_share_time_permissions_and_one_restorable_inventory() 
     let key = hex::encode(profile.verifying_key().to_bytes());
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Owner test".into(),
         seed: "Owner".into(),
         folder: dir.join("host"),

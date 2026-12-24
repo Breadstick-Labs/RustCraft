@@ -81,8 +81,6 @@ async fn market(currency: u16) -> Result<()> {
     }
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "64".into(),
         folder: dir.path().join("market"),
         import: (currency == 371).then_some(import),
@@ -240,8 +238,6 @@ fn merchant_counter(realm: &mut Realm) -> u64 {
 fn visitors(folder: &std::path::Path) -> Config {
     Config {
         bind: ([127, 0, 0, 1], 0).into(),
-        advertised: None,
-        directory: None,
         seed: "64".into(),
         folder: folder.join("visitors"),
         import: None,

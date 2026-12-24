@@ -35,10 +35,10 @@ docker compose exec server cat /data/join-code
 ```
 
 1. Open **Join game** and enter your player name.
-2. Paste the invite into **Private join code** and enter `127.0.0.1:45210` in **Direct IP and UDP port**.
-3. Choose **Direct connect**. The separate **Join by code** button is for directory-hosted games.
+2. On the host computer, enter `127.0.0.1:45210` in **Game address**.
+3. Expand **Private game code**, paste the invite and choose **Direct connect**.
 
-The first launch generates a random 32-character code and a host key. The health check verifies the actual QUIC listener against this world’s certificate without joining as a player. The server runs as an unprivileged user with a read-only root filesystem, writes to the `world` volume at `/data` and maps both game ports to loopback by default. LAN announcements, directory registration, status queries and remote administration are off.
+The first launch generates a random 32-character code and a host key. The health check verifies the actual QUIC listener against this world’s certificate without joining as a player. The server runs as an unprivileged user with a read-only root filesystem, writes to the `world` volume at `/data` and maps both game ports to loopback by default. LAN announcements, status queries and remote administration are off.
 
 ## Pull and run directly
 
@@ -89,7 +89,6 @@ RUSTCRAFT_PVP=false
 | `RUSTCRAFT_WHITELIST` | Override the saved whitelist mode for this run. Set `true` to admit only allowed players and operators, or `false` to turn off that restriction. |
 | `RUSTCRAFT_ALLOWED_KEYS`, `RUSTCRAFT_OPERATOR_KEYS`, `RUSTCRAFT_BANNED_KEYS` | Extra allowed players, server operators and banned players. Use comma-separated public identity keys. Bans always take precedence. |
 | `RUSTCRAFT_NO_LAN` | Docker defaults to `true`. LAN announcements require an open server and a network that carries local broadcasts. |
-| `RUSTCRAFT_DIRECTORY`, `RUSTCRAFT_ADVERTISE` | Optional directory URL and reachable desktop IP and UDP port. For a remote directory, use HTTPS. Advertise the published address. |
 | `RUSTCRAFT_BIND` | UDP listener inside the container, default `0.0.0.0:45210`. |
 | `RUSTCRAFT_WEB` | Browser listener inside the container, default `0.0.0.0:45211`. Set `off` to disable browser joins. |
 | `RUSTCRAFT_WEB_TLS_CERT`, `RUSTCRAFT_WEB_TLS_KEY` | Supply both PEM paths for [direct WSS](#join-from-the-browser). Omit both for local WS or a reverse proxy. |

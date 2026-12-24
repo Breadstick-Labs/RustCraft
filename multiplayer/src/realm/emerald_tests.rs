@@ -28,8 +28,6 @@ async fn start(root: &Path, world: Option<World>, mode: Mode) -> Result<RunningH
     RunningHost::start_with_web(
         Config {
             bind: "127.0.0.1:0".parse()?,
-            advertised: None,
-            directory: None,
             name: "Mountain".into(),
             seed: "79".into(),
             folder: root.join("world"),

@@ -75,10 +75,6 @@ struct Options {
     /// Check the local game socket against the certificate stored in --world, then exit.
     #[arg(long)]
     health_check: bool,
-    #[arg(long, env = "RUSTCRAFT_ADVERTISE")]
-    advertise: Option<SocketAddr>,
-    #[arg(long, env = "RUSTCRAFT_DIRECTORY")]
-    directory: Option<String>,
     #[arg(long, env = "RUSTCRAFT_NAME", default_value = "My world")]
     name: String,
     #[arg(long, env = "RUSTCRAFT_SEED", default_value = "Expedition")]
@@ -337,8 +333,6 @@ async fn main() -> Result<()> {
     let host = RunningHost::start_with_permissions(
         Config {
             bind: o.bind,
-            advertised: o.advertise,
-            directory: o.directory,
             name: o.name.clone(),
             seed: o.seed,
             folder: o.world,

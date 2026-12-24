@@ -73,12 +73,12 @@ export function releaseNotes({ repo, tag, sha, ...changes }) {
   const body = [
     '<!-- rustcraft-release:' + sha + ' -->\n' +
       '[Play in a WebGPU browser](https://rustcraft.breadsticklabs.com/play/) or download RustCraft ' +
-      version + ' for your desktop. Browser worlds stay on this device. Browsers can join a compatible server. Use a desktop or dedicated server to host.',
+      version + ' for your desktop. Use **Export** and **Import world** to move a copy of a solo world between desktop and browser. Browsers can join a compatible server. Use a desktop or dedicated server to host.',
     changelog({ repo, tag, ...changes }),
     '### Downloads',
     'Choose the player archive for your computer to play or host from the title screen. Use matching client and server builds. Back up existing worlds before upgrading.',
     '- Download **RustCraft Studio** separately to [inspect items and actors](' + tree + '/docs/item-studio.md), [script a scene](' + tree + '/docs/shot-scripting.md) or [export a movie](' + tree + '/docs/studio-video.md). Studio runs without the player.\n' +
-      '- The optional **RustCraft-tools** download includes the dedicated server, directory and headless agent.',
+      '- The optional **RustCraft-tools** download includes the dedicated server and headless agent.',
     '[Playing RustCraft](' + tree + '/README.md#play) · [Connect an agent to Studio](' + tree + '/docs/studio-agents.md) · [Docker quickstart](' + tree + '/docs/server.md)',
     'The public server image is ' + image + '. The standalone compose.yaml pins the tested Linux x64 and ARM64 server image by digest. Verify downloads with SHA256SUMS.txt. macOS builds are ad hoc signed and are not notarized.',
   ].join('\n\n') + '\n'

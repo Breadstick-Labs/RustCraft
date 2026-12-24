@@ -40,7 +40,7 @@ Register a local stdio server in your agent's MCP settings. Use an absolute exec
 }
 ```
 
-For multiplayer, add `"--join", "127.0.0.1:45210"` to the argument list. Give each agent a separate process and name. Discovery alone does not join the game. The only tool is **play**. It returns one text content block containing JSON. Tool errors set `isError`. Calls are sequential.
+For multiplayer, add `"--join", "127.0.0.1:45210"` to the argument list. Give each agent a separate process and name. The only tool is **play**. It returns one text content block containing JSON. Tool errors set `isError`. Calls are sequential.
 
 Suggested first task for a model
 

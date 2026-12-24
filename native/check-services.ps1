@@ -13,7 +13,6 @@ function Start-ServiceProcess([string]$Name, [string[]]$Arguments, [string]$Join
     $info.CreateNoWindow = $true
     $info.RedirectStandardInput = $true
     $info.RedirectStandardOutput = $true
-    $info.Environment.Remove('RUSTCRAFT_DIRECTORY') | Out-Null
     $info.Environment.Remove('RUSTCRAFT_JOIN_CODE') | Out-Null
     if ($JoinCode) { $info.Environment['RUSTCRAFT_JOIN_CODE'] = $JoinCode }
     foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
@@ -26,12 +25,7 @@ function Read-StartupLine([Diagnostics.Process]$Process) {
     $read.Result
 }
 
-$directoryProcess = Start-ServiceProcess 'rustcraft-directory' @('--bind', '127.0.0.1:0')
 try {
-    $line = Read-StartupLine $directoryProcess
-    if ($line -notmatch '^Directory listening on (127\.0\.0\.1:\d+)$') { throw "Directory startup failed. $line" }
-    $url = "http://" + $Matches[1]
-    & (Join-Path $package ('rustcraft-directory' + $extension)) --check $url
     $game = Start-ServiceProcess 'rustcraft-server' @('--bind','127.0.0.1:0','--world',$world,'--seed','Cinder shelf','--no-lan','--private')
     try {
         $line = Read-StartupLine $game
@@ -61,6 +55,5 @@ try {
         $game.Dispose()
     }
 } finally {
-    if (!$directoryProcess.HasExited) { $directoryProcess.Kill() }
-    $directoryProcess.Dispose()
+    [IO.Directory]::Delete($world, $true)
 }

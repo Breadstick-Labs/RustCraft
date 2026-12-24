@@ -48,8 +48,6 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
     world.save(&path)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Cart test".into(),
         seed: seed.to_string(),
         folder: folder.path().join("host"),

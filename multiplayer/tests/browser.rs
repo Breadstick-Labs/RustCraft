@@ -49,8 +49,6 @@ async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
     let host = RunningHost::start_with_web(
         Config {
             bind: "127.0.0.1:0".parse()?,
-            advertised: None,
-            directory: None,
             name: "Ground items".into(),
             seed: "64".into(),
             folder: dir.path().join("save"),
@@ -141,8 +139,6 @@ async fn one_world_shares_invites_chat_permissions_and_players() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Bridge".into(),
         seed: "64".into(),
         folder: dir.path().join("save"),
@@ -460,8 +456,6 @@ async fn a_late_quic_observer_sees_the_browser_passenger_take_the_helm() -> Resu
     let host = RunningHost::start_with_web(
         Config {
             bind: "127.0.0.1:0".parse()?,
-            advertised: None,
-            directory: None,
             name: "Dock".into(),
             seed: seed.to_string(),
             folder: dir.path().join("save"),

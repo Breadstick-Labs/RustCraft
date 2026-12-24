@@ -30,7 +30,7 @@ pub use wire::{
     Patch, Peer, Request, SKIN_BYTES, Scene, Welcome, web_proof,
 };
 
-/// Admission matches the directory. A view's peer budget is independent
+/// Maximum admitted players. A view's peer budget is independent
 /// of the number of players the world can host.
 pub const MAX_PLAYERS: u32 = 1024;
 

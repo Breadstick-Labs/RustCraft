@@ -27,8 +27,6 @@ async fn brewed_clouds_reach_both_transports_and_survive_host_restart() -> Resul
     let root = tempfile::tempdir()?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "79".into(),
         folder: root.path().join("elixirs"),
         import: None,

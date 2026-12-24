@@ -5,8 +5,8 @@ use anyhow::{Context, Result};
 use eframe::egui;
 
 use rustcraft_net::{
-    Input, PROTOCOL,
-    client::{Client, Target, directory_join},
+    Input,
+    client::{Client, Target},
     host::sharing::{host_check, lan_ipv4},
     host::{Config, RunningHost},
     identity::HostChanged,
@@ -45,11 +45,6 @@ enum Route {
         address: SocketAddr,
         code: String,
         fingerprint: String,
-    },
-    Directory {
-        url: String,
-        id: String,
-        code: String,
     },
     Host {
         config: Box<Config>,
@@ -102,9 +97,6 @@ impl Connection {
                     } => {
                         manual_pin = fingerprint;
                         Target::direct(address, code)
-                    }
-                    Route::Directory { url, id, code } => {
-                        directory_join(&url, id, code, &identity).await?
                     }
                     Route::Host {
                         config,
@@ -245,9 +237,6 @@ pub struct Online {
     fingerprint: String,
     bind: String,
     browser: browser::Browser,
-    advertise: String,
-    directory: String,
-    listed: bool,
     code: String,
     reveal_code: bool,
     open_access: bool,
@@ -287,9 +276,6 @@ impl Online {
             fingerprint: String::new(),
             bind: "0.0.0.0:45210".into(),
             browser: Default::default(),
-            advertise: String::new(),
-            directory: "http://127.0.0.1:50051".into(),
-            listed: false,
             code: String::new(),
             reveal_code: false,
             open_access: false,
@@ -346,16 +332,6 @@ impl Online {
                 .bind
                 .parse()
                 .context("Enter a bind address and UDP port")?,
-            advertised: if self.listed {
-                Some(
-                    self.advertise
-                        .parse()
-                        .context("Enter the reachable IP and UDP port")?,
-                )
-            } else {
-                None
-            },
-            directory: self.listed.then(|| self.directory.clone()),
             name: self.world_name.clone(),
             seed: self.seed.clone(),
             folder: PathBuf::from(&self.folder),
@@ -369,52 +345,31 @@ impl Online {
             lan: true,
         })
     }
-    fn browse(&mut self, local: bool) {
+    fn browse(&mut self) {
         self.entries.clear();
         self.notice = "Looking for games…".into();
-        let url = self.directory.clone();
+
         let (tx, rx) = mpsc::channel();
         self.discovery = Some(rx);
         self.rt.spawn(async move {
-            let fetch = async {
-                if local {
-                    return Ok(lan::browse()
-                        .await?
-                        .into_iter()
-                        .map(|g| Entry {
-                            label: format!("{}   {}/{}", g.name, g.players, g.capacity),
-                            route: Route::Address(Target {
-                                address: g.address,
-                                fingerprint: Some(g.fingerprint),
-                                ticket: vec![],
-                                code: String::new(),
-                            }),
-                        })
-                        .collect());
-                }
-                let mut client = rustcraft_discovery::connect(&url)
-                    .await
-                    .map_err(anyhow::Error::from_boxed)?;
-                let listings = client
-                    .list(rustcraft_discovery::pb::ListRequest { protocol: PROTOCOL })
-                    .await?
-                    .into_inner()
-                    .hosts;
-                anyhow::Ok(
-                    listings
-                        .into_iter()
-                        .map(|g| Entry {
-                            label: format!("{}   {}/{}", g.name, g.players, g.capacity),
-                            route: Route::Directory {
-                                url: url.clone(),
-                                id: g.id,
-                                code: String::new(),
-                            },
-                        })
-                        .collect(),
-                )
-            };
-            let _ = tx.send(fetch.await.map_err(|e| format!("{e:#}")));
+            let result = lan::browse().await.map(|games| {
+                games
+                    .into_iter()
+                    .map(|g| Entry {
+                        label: format!("{}   {}/{}", g.name, g.players, g.capacity),
+                        route: Route::Address(Target {
+                            address: g.address,
+                            fingerprint: Some(g.fingerprint),
+                            ticket: vec![],
+                            code: String::new(),
+                        }),
+                    })
+                    .collect()
+            });
+            let _ = tx.send(
+                result
+                    .map_err(|_| "Could not look for games. Check your local network.".to_owned()),
+            );
         });
     }
     pub fn leave(&mut self) {
@@ -569,11 +524,6 @@ impl Online {
                                 .range(1..=rustcraft_net::MAX_PLAYERS)
                                 .prefix("Player limit "),
                         );
-                        ui.checkbox(&mut self.listed, "Register with directory");
-                        if self.listed {
-                            field(ui, "Directory URL", &mut self.directory);
-                            field(ui, "Reachable IP and UDP port", &mut self.advertise);
-                        }
                     });
                     if crate::game_app::primary(ui, "Start hosting") {
                         match self
@@ -590,15 +540,9 @@ impl Online {
                         };
                     }
                 } else {
-                    field(ui, "Directory URL", &mut self.directory);
-                    ui.horizontal(|ui| {
-                        if ui.button("Browse directory").clicked() {
-                            self.browse(false);
-                        }
-                        if ui.button("Find LAN games").clicked() {
-                            self.browse(true);
-                        }
-                    });
+                    if ui.button("Find LAN games").clicked() {
+                        self.browse();
+                    }
                     let mut join = None;
                     for (i, e) in self.entries.iter().enumerate() {
                         if ui.button(&e.label).clicked() {
@@ -610,16 +554,8 @@ impl Online {
                         self.start(entry.route);
                     }
                     ui.separator();
-                    ui.small("Leave the code blank for open games.");
-                    self.invite_field(ui);
-                    if ui.button("Join by code").clicked() {
-                        self.start(Route::Directory {
-                            url: self.directory.clone(),
-                            id: String::new(),
-                            code: self.code.clone(),
-                        });
-                    }
                     field(ui, "Game address (IP or IP:port)", &mut self.addr);
+                    ui.collapsing("Private game code (optional)", |ui| self.invite_field(ui));
                     ui.collapsing("Verify host", |ui| {
                         ui.small("An exact match saves this certificate for the address. Ask the host for it privately.");
                         field(ui, "Certificate SHA-256 (optional)", &mut self.fingerprint);

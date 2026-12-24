@@ -56,8 +56,6 @@ fn room(folder: &std::path::Path) -> Result<(Config, i32)> {
     world.save(&path)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Hatchery".into(),
         seed: seed.to_string(),
         folder: folder.join("host"),

@@ -37,8 +37,6 @@ async fn one_lodged_pose_reaches_both_peers_and_survives_a_restart() -> Result<(
     world.save(&path)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Range".into(),
         seed: seed.to_string(),
         folder: folder.path().join("host"),

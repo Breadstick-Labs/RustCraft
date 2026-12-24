@@ -1,6 +1,6 @@
 # Stress testing simulation and multiplayer
 
-The configured maximum of 1,024 follows the directory registration limit.
+The server supports a configured limit of up to 1,024 players.
 Each observer receives up to 32 nearby players, chosen by distance with
 stable identity ordering. Every admitted player still runs in the same
 simulation. The harness checks all sessions and reopens the checkpoint

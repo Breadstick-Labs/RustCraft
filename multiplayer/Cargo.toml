@@ -23,7 +23,6 @@ serde = {version = "1", features = ["derive"]}
 fs2 = "0.4"
 lz4_flex = { version = "0.13", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 socket2 = "0.6"
-rustcraft-discovery = {path = "../discovery"}
 clap = {version = "4", features = ["derive","env"]}
 directories = "6"
 ed25519-dalek = "3"

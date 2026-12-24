@@ -209,8 +209,6 @@ async fn paired_viewers(rolling: bool) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "49".into(),
         folder: dir.path().join("hopper"),
         import: Some(super::coral_tests::previous_landscape(dir.path(), 49)?),

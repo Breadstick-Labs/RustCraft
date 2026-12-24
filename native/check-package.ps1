@@ -53,7 +53,7 @@ try {
     $version = ($metadata.packages | Where-Object name -eq 'rustcraft-native').version
     $common = @('LICENSE', 'Version.txt')
     if ($env:RUSTCRAFT_BUILD_SHA) { $common += 'Revision.txt' }
-    $services = @('rustcraft-server', 'rustcraft-directory', 'rustcraft-agent')
+    $services = @('rustcraft-server', 'rustcraft-agent')
     $player = if ($IsWindows) { 'RustCraft.exe' } elseif ($IsMacOS) { 'RustCraft.app/Contents/MacOS/RustCraft' } else { 'rustcraft' }
     if ($IsWindows) { $services = @($services | ForEach-Object { "$_.exe" }) }
     $clientFiles = $common + $player
