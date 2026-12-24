@@ -34,8 +34,8 @@ def validate_ranch(cases):
 
 
 def validate_farm_pairs(cases):
-    feeds = ("Cow/296", "Mooshroom/296", "Pig/296", "Pig/585", "Sheep/124", "Sheep/296",
-             "Chicken/295", "Chicken/296", "Chicken/361", "Chicken/362")
+    feeds = ("Cow/296", "Mooshroom/296", "Pig/659", "Pig/685", "Pig/585", "Sheep/124", "Sheep/296",
+             "Chicken/295", "Chicken/361", "Chicken/362", "Chicken/684", "Chicken/687", "Chicken/688")
     modes = ("Survival", "Creative", "Hardcore")
     rows = cases.get("farm_pair", {})
     require("farm_pair", rows.keys(),
@@ -43,7 +43,8 @@ def validate_farm_pairs(cases):
     for key, row in rows.items():
         _, item, mode, _ = key.split("/")
         hand = dict(id=int(item), count=3 if mode == "Creative" else 1,
-                    meta={"elixir_item": 0} if item == "585" else 0)
+                    meta={"elixir_item": 0} if item == "585" else (
+                        {"material": 0} if int(item) in (659, 684, 685, 687, 688) else 0))
         expect(row, f"farm_pair/{key}", separated=True, hand=hand, parents=2, young=1)
 
 
@@ -114,7 +115,7 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if item in (199, 620, 656, 657, 659, 660, 661, 677, 682, 685, 686):
+            if item in (199, 411, 412, 413, 423, 424, 620, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701):
                 meta = dict(material=meta)
             elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)
@@ -302,7 +303,7 @@ def validate_uses(cases):
 
 
 def validate_young_aim(cases):
-    focus = {"Chicken": 295, "Cow": 296, "Pig": 296, "Sheep": 124, "Mooshroom": 296, "Wolf": 366}
+    focus = {"Chicken": 295, "Cow": 296, "Pig": 585, "Sheep": 124, "Mooshroom": 296, "Wolf": 366}
     faces = cases.get("young_feed", {})
     require("young_feed", faces.keys(), focus.keys())
     for kind, row in faces.items():
@@ -310,7 +311,7 @@ def validate_young_aim(cases):
 
     modes = ("Survival", "Hardcore", "Creative")
     chicks = cases.get("chick_feed", {})
-    dimensions = (modes, (295, 296, 361, 362), ("wall", "clear"), ("standing", "crouched"),
+    dimensions = (modes, (295, 361, 362, 684, 687, 688), ("wall", "clear"), ("standing", "crouched"),
                   (-1, 0, 1), (12, 22, 30, 40, 48))
     require("chick_feed", chicks.keys(), ("/".join(map(str, parts)) for parts in product(*dimensions)))
     for key, row in chicks.items():

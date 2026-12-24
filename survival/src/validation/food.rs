@@ -306,3 +306,26 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
         }
     }
 }
+
+#[test]
+fn animal_products_reject_corrupt_ingredients_and_full_bowls_do_not_stack() {
+    for id in [411, 412, 413, 415, 423, 424, 701] {
+        let held = Stack::one(id);
+        assert!(held.requires_block_palette());
+        assert!(held.valid());
+        let value = serde_json::to_value(held).unwrap();
+        assert_eq!(value["meta"], serde_json::json!({"material":0}));
+        assert_eq!(serde_json::from_value::<Stack>(value).unwrap(), held);
+        for bad in [
+            Stack { meta: 1, ..held },
+            Stack { count: 0, ..held },
+            Stack {
+                count: if id == 413 { 2 } else { 65 },
+                ..held
+            },
+        ] {
+            assert!(!bad.valid(), "{bad:?}");
+            assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
+        }
+    }
+}

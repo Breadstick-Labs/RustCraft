@@ -47,15 +47,15 @@ class FarmPairs(TestCase):
     def test_all_feeds_produce_one_birth_with_the_right_cost_in_both_pens(self):
         rows = {}
         for animal, feeds in (("Cow", [296]), ("Sheep", [296, 124]), ("Mooshroom", [296]),
-                              ("Chicken", [296, 295, 361, 362]), ("Pig", [296, 585])):
+                              ("Chicken", [295, 361, 362, 684, 687, 688]), ("Pig", [659, 685, 585])):
             for feed, mode, pen in product(feeds, ["Creative", "Survival", "Hardcore"], ["lane", "gate"]):
                 hand = dict(id=feed, count=3 if mode == "Creative" else 1,
-                            meta={"elixir_item": 0} if feed == 585 else 0)
+                            meta={"elixir_item": 0} if feed == 585 else ({"material": 0} if feed >= 659 else 0))
                 rows[f"{animal}/{feed}/{mode}/{pen}"] = dict(separated=True, hand=hand, young=1, parents=2)
         cases = dict(farm_pair=rows)
         interactions.validate_farm_pairs(cases)
         for key, field, bad in [
-            ("Pig/296/Survival/lane", "separated", False),
+            ("Pig/659/Survival/lane", "separated", False),
             ("Sheep/124/Hardcore/gate", "parents", 1),
             ("Chicken/361/Creative/lane", "hand", dict(id=361, count=1, meta=0)),
             ("Mooshroom/296/Survival/gate", "young", 2),
@@ -350,11 +350,11 @@ class JournalUse(TestCase):
 class YoungAnimals(TestCase):
     def test_body_parts_and_wall_occlusion(self):
         faces = {kind: dict(item=item, hint=kind, age=2400, used=1, hand=1, spills=[])
-                 for kind, item in [("Pig", 296), ("Cow", 296), ("Sheep", 124), ("Chicken", 295),
+                 for kind, item in [("Pig", 585), ("Cow", 296), ("Sheep", 124), ("Chicken", 295),
                                     ("Wolf", 366), ("Mooshroom", 296)]}
         rows = {}
         for mode, seed, sight in product(("Hardcore", "Creative", "Survival"),
-                                         [295, 296, 361, 362], ("wall", "clear")):
+                                         [295, 361, 362, 684, 687, 688], ("wall", "clear")):
             for pose, y, h in product(["standing", "crouched"], range(-1, 2), [12, 22, 30, 40, 48]):
                 hand = 2 if mode == "Creative" or sight == "wall" else 1
                 rows[f"{mode}/{seed}/{sight}/{pose}/{y}/{h}"] = dict(
@@ -363,7 +363,7 @@ class YoungAnimals(TestCase):
         cases = dict(young_feed=faces, chick_feed=rows)
         interactions.validate_young_aim(cases)
         for target, field, bad in [(faces["Wolf"], "hint", None), (faces["Sheep"], "age", 0),
-                                   (rows["Hardcore/296/wall/crouched/1/40"], "used", 1),
+                                   (rows["Hardcore/688/wall/crouched/1/40"], "used", 1),
                                    (rows["Survival/295/clear/standing/0/12"], "ready", True),
                                    (rows["Creative/362/clear/crouched/-1/48"], "hand", 1)]:
             with patch.dict(target, {field: bad}), self.assertRaisesRegex(ValueError, field):

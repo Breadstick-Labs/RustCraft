@@ -211,8 +211,8 @@ def validate_mining(cases, states):
 
 
 def validate_families(families):
-    keys = ("Sheep/296 Sheep/124 Cow/296 Chicken/296 Chicken/295 Chicken/361 "
-            "Chicken/362 Mooshroom/296 Pig/296 Pig/585").split()
+    keys = ("Sheep/296 Sheep/124 Cow/296 Chicken/295 Chicken/361 Chicken/362 "
+            "Chicken/684 Chicken/687 Chicken/688 Mooshroom/296 Pig/659 Pig/685 Pig/585").split()
     require("family", families.keys(), keys)
     for key, sample in families.items():
         expect(sample, f"family/{key}", food=int(key.split("/")[1]), servings=2,
