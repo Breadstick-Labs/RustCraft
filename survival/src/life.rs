@@ -852,6 +852,9 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        if old.heart().is_some() && b.heart().is_none() {
+            self.sever_heart(p);
+        }
         if Block::is_logic_item(old.launch_id()) {
             self.logic.forget(p);
             self.forget_test(w, p);

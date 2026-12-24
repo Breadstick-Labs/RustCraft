@@ -795,6 +795,7 @@ impl Life {
             self.conduit_targets.remove(&p);
             self.environment.remove_pale_state(p, block);
             if block.heart().is_some() {
+                self.sever_heart(p);
                 let roll = crate::mining::HarvestRoll::new(w.seed(), self.time, p);
                 if let Some(stack) =
                     roll.product(block, 0, Default::default(), Some(Stack::one(653)))

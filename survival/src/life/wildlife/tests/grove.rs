@@ -252,3 +252,67 @@ fn alignment_cancels_before_birth_and_unloaded_timber_is_not_an_axe() {
     assert_eq!(roots(&l).len(), 1);
     assert_ne!(roots(&l)[0], id);
 }
+
+#[test]
+fn replacement_even_on_the_same_tick_has_no_claim_to_the_old_resident() {
+    for blast in [false, true] {
+        let (mut l, mut w) = garden(true);
+        ticks(&mut l, &mut w, point(6, 0), 27);
+        let id = roots(&l)[0];
+        if blast {
+            let explosion = l.machines.detonate(&mut w, ROOT, 5, l.time);
+            assert!(explosion.broken.contains_key(&ROOT));
+            l.apply_blast(&mut w, explosion);
+        } else {
+            l.change(&mut w, ROOT, Block::Air);
+        }
+        l.change(&mut w, ROOT, Block::creaking_heart(1, 2, true));
+        assert!(roots(&l).is_empty());
+        assert!(!l.brains.contains_key(&id));
+        assert_eq!(mob(&l, id).health, 0);
+        reload(&mut l);
+        ticks(&mut l, &mut w, point(6, 0), 1);
+        assert!(roots(&l).is_empty());
+    }
+}
+
+#[test]
+fn an_older_or_scripted_walker_can_never_claim_a_nearby_heart_by_staring() {
+    for case in ["legacy", "projectile", "blast"] {
+        let (mut l, mut w) = garden(false);
+        let (mut a, mut p) = player(7, 6);
+        p.yaw = -FRAC_PI_2;
+        l.entity(point(4, 0), Body::Creature(Creaking), 1);
+        let id = l.next_id;
+        if case == "legacy" {
+            l.tick_players(&mut w, [(&a, &p)]);
+            assert!(mob(&l, id).creaking_frozen());
+            let mut old = serde_json::to_value(&l).unwrap();
+            old["brains"][id.to_string()]
+                .as_object_mut()
+                .unwrap()
+                .remove("grove")
+                .unwrap();
+            old["environment"]
+                .as_object_mut()
+                .unwrap()
+                .remove("heart_due")
+                .unwrap();
+            l = serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+            l.tick_players(&mut w, [(&a, &p)]);
+            let i = l.entities.iter().position(|e| e.id == id).unwrap();
+            assert!(l.attack(&mut w, aim(6.), 258, &mut a, i));
+        } else if case == "projectile" {
+            l.launch_projectile([2.5, Y as f32 + 1., 0.5], [3., 0., 0.], 262, Some(7));
+            l.tick_players(&mut w, [(&a, &p)]);
+        } else {
+            let explosion = l.machines.detonate(&mut w, [4, Y, 0], 3, l.time);
+            l.apply_blast(&mut w, explosion);
+        }
+        assert!(
+            !l.entities.iter().any(|e| e.id == id && e.health > 0),
+            "{case}"
+        );
+        assert_eq!(clumps(&mut w), 0);
+    }
+}

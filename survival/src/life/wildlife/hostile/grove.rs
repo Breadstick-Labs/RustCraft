@@ -159,6 +159,18 @@ impl Brain {
 }
 
 impl Life {
+    // One player can replace a broken heart before the next world tick.
+    // Sever by the private association while the removal is still known.
+    pub(in crate::life) fn sever_heart(&mut self, p: Cell) {
+        for e in &mut self.entities {
+            if e.linked_creaking() && self.brains.get(&e.id).and_then(Brain::heart) == Some(p) {
+                e.health = 0;
+                e.fleece = 0;
+                self.brains.remove(&e.id);
+            }
+        }
+    }
+
     // Only the persistent brain owns this association. A stale entity
     // marker alone can never grant an unlinked creature immunity.
     pub(in crate::life) fn prepare_hearts(&mut self) {
