@@ -421,6 +421,44 @@ fn natural_escorts_link_only_their_trader_and_each_broken_lead_drops_once() {
 }
 
 #[test]
+fn a_successful_sale_pauses_the_escort_once_but_repeated_failed_uses_do_not() {
+    let (mut l, mut w, trader, a, b) = visit();
+    let mut visitor = Explorer::default();
+    let mut action = aim(point(-1, 1)[0]);
+    action.feet = point(-1, 1);
+    let start = l.families.visitors.clone();
+    for _ in 0..2 {
+        let quote = l
+            .village_view(action.feet, visitor.owner, &l.entities)
+            .trader_offer(mob(&l, trader), 0)
+            .unwrap();
+        assert!(!quote.sold_out);
+        visitor.pack.items.belt[0] = Some(quote.cost);
+        l.act(&mut w, &mut visitor, action, false, Some(Command::Use));
+    }
+    reload(&mut l);
+    l.tick(&mut w, &[action.feet]);
+    assert_eq!(l.families.visitors, start);
+    for _ in 0..4 {
+        let quote = l
+            .village_view(action.feet, visitor.owner, &l.entities)
+            .trader_offer(mob(&l, trader), 0)
+            .unwrap();
+        assert!(quote.sold_out);
+        visitor.pack.items.belt[0] = Some(quote.cost);
+        l.act(&mut w, &mut visitor, action, false, Some(Command::Use));
+        assert_eq!(visitor.pack.items.belt[0], Some(quote.cost));
+    }
+    l.tick(&mut w, &[action.feet]);
+    for id in [a, b, trader] {
+        assert_eq!(l.families.visitors[&id], start[&id] - 1);
+    }
+    l.families.visitors.insert(trader, 1);
+    l.tick(&mut w, &[action.feet]);
+    assert!(l.families.markets.is_empty());
+}
+
+#[test]
 fn a_caravan_leaves_only_after_active_steps_without_dropping_free_leads() {
     let (mut l, mut w, trader, a, b) = visit();
     l.entities.reverse();

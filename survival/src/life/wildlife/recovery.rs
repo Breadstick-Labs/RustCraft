@@ -7,7 +7,8 @@ mod gear;
 #[cfg(test)]
 mod tests;
 mod view;
-pub use view::{Patient, VillageView};
+pub use super::trader::TraderOffer;
+pub use view::{Patient, TraderStock, VillageView};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Recovery {

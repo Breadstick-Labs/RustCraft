@@ -37,6 +37,7 @@ mod spawn;
 mod spawners;
 mod terrain;
 mod throwing;
+mod trader;
 mod waves;
 pub(super) use waves::Waves;
 #[cfg(test)]

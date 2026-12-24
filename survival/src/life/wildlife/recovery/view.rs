@@ -9,6 +9,15 @@ pub struct VillageView {
     pub grateful: Vec<u64>,
     pub dizzy: Vec<u64>,
     pub orders: Vec<villagers::MasonOrders>,
+    #[serde(default)]
+    pub traders: Vec<TraderStock>,
+}
+
+/// One bit per hotbar slot. Offers themselves are reconstructed locally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraderStock {
+    pub id: u64,
+    pub sold_out: u16,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +30,16 @@ pub struct Patient {
 }
 
 impl VillageView {
+    /// Zero-based hotbar slots 0–1 are purchases, 2–3 specialty sales and
+    /// 4–8 common sales. A missing visitor row never implies fresh stock.
+    pub fn trader_offer(&self, e: &Entity, slot: usize) -> Option<TraderOffer> {
+        if e.health == 0 || !matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
+            return None;
+        }
+        let i = self.traders.binary_search_by_key(&e.id, |t| t.id).ok()?;
+        trader::offer(e.id, slot, self.traders[i].sold_out)
+    }
+
     pub fn orders_for(&self, id: u64) -> Option<villagers::MasonOrders> {
         self.orders.iter().find(|o| o.id == id).copied()
     }
@@ -36,9 +55,12 @@ impl VillageView {
             self.grateful.len(),
             self.dizzy.len(),
             self.orders.len(),
+            self.traders.len(),
         ]
         .iter()
         .all(|&len| len <= Life::VIEW_LIMIT)
+            && self.traders.iter().all(|o| o.id != 0 && o.sold_out < 512)
+            && self.traders.windows(2).all(|p| p[0].id < p[1].id)
             && self.patients.iter().all(|p| {
                 p.remaining <= 6000
                     && p.gear
@@ -65,7 +87,16 @@ impl Life {
                 .take(Life::VIEW_LIMIT),
         );
         for e in entities.iter().take(Life::VIEW_LIMIT) {
-            if e.zombie_villager().is_some() {
+            if e.health > 0 && matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
+                view.traders.push(TraderStock {
+                    id: e.id,
+                    sold_out: self
+                        .families
+                        .markets
+                        .get(&e.id)
+                        .map_or(0, |m| m.sold_out(e.id)),
+                });
+            } else if e.zombie_villager().is_some() {
                 let p = self.recovery.patients.get(&e.id);
                 view.patients.push(Patient {
                     id: e.id,
@@ -93,6 +124,7 @@ impl Life {
             }
         }
         view.orders.sort_unstable_by_key(|o| o.id);
+        view.traders.sort_unstable_by_key(|t| t.id);
         view
     }
 }

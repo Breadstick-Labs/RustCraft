@@ -2701,6 +2701,7 @@ impl Life {
             && (self.egg_on_mob(w, a, aim.slot, index)
                 || self.try_cure(w, a, aim, index, player)
                 || self.villager_use(w, a, aim, index, player)
+                || self.trader_use(w, a, aim, index, player)
                 || self.companion_use(w, aim.feet, a, aim.slot, index)
                 || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id))
                 || self.mount_pig(w, a, index))

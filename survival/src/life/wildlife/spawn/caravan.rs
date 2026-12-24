@@ -105,6 +105,15 @@ impl Life {
     }
 
     pub(in crate::life::wildlife) fn retire_visitors(&mut self, w: &World, players: &[Observer]) {
+        if !self.families.markets.is_empty() {
+            let present: BTreeSet<_> = self
+                .entities
+                .iter()
+                .filter(|e| e.health > 0 && matches!(e.body, Body::Creature(WanderingTrader)))
+                .map(|e| e.id)
+                .collect();
+            self.families.markets.retain(|id, _| present.contains(id));
+        }
         if self.families.visitors.is_empty() {
             return;
         }
@@ -133,7 +142,7 @@ impl Life {
                 continue;
             }
             self.families.visitors.insert(id, timers[&id]);
-            if !active(e) {
+            if !active(e) || (trader && self.trading_now(id)) {
                 continue;
             }
             let mut left = timers[&id].saturating_sub(1);
@@ -154,6 +163,9 @@ impl Life {
                         continue;
                     };
                     if let Some(&remaining) = timers.get(&anchor.id) {
+                        if self.trading_now(anchor.id) {
+                            continue;
+                        }
                         left = left.min(remaining.saturating_sub(1 + u32::from(active(anchor))));
                     }
                 }
@@ -166,6 +178,7 @@ impl Life {
             }
         }
         for (id, trader) in leaving {
+            self.families.markets.remove(&id);
             self.retire_escort(id, trader);
             self.entities.retain(|e| e.id != id);
             self.brains.remove(&id);
