@@ -602,3 +602,46 @@ fn horizontal_flight_over_stone_is_not_a_ground_step() {
     }
     assert_eq!(life.machines.sculk_frequency(ear), 1);
 }
+
+#[test]
+fn unloaded_wing_cannot_fake_a_landing_even_across_a_checkpoint() {
+    use rustcraft_voxel::ChunkPos;
+    for water in [false, true] {
+        let mut w = World::new(127);
+        for x in 8..=20 {
+            for z in 3..=14 {
+                w.set(x, 180, z, Block::Stone);
+                if water {
+                    for y in 181..184 {
+                        w.set(x, y, z, Block::Water);
+                    }
+                }
+            }
+        }
+        let mut l = Life::default();
+        l.rules.spawn_animals = false;
+        l.rules.spawn_monsters = false;
+        let player = [10., 181., 7.];
+        l.entity([15.9, 182., 7.], Body::Creature(Parrot), 6);
+        let id = l.entities[0].id;
+        l.tick(&mut w, &[player]);
+        let at = view(&l, id).at;
+        assert!(view(&l, id).parrot_flying());
+        assert!(at[0] > 15.75 && at[0] < 16.);
+        let edge = ChunkPos::at(16, 7);
+        w.unload(edge);
+        for n in 2..=5 {
+            if n == 4 {
+                l = reload(&l);
+            }
+            l.tick(&mut w, &[player]);
+            let e = view(&l, id);
+            assert_eq!(e.at, at, "{water} {n}");
+            assert!(e.parrot_flying(), "{water} {n}");
+            assert!(w.loaded(edge).is_none());
+        }
+        w.get(16, 180, 7);
+        l.tick(&mut w, &[player]);
+        assert_ne!(view(&l, id).at, at);
+    }
+}

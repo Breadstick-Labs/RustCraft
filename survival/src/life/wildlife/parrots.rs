@@ -8,7 +8,7 @@ pub(super) use shoulders::Perch;
 pub(super) struct Bird {
     #[serde(default)]
     ready: u8,
-    #[serde(skip)]
+    #[serde(default)]
     pub(super) airborne: bool,
     music: Option<(Cell, u64)>,
     echo: Option<(u8, u64)>,

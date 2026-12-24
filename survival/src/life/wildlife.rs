@@ -735,8 +735,12 @@ impl Life {
                 && let Some(bird) = &mut brain.bird
             {
                 let here = Mob { at: e.at, ..me };
-                bird.airborne = here.loaded_footprint(w, e.at)
-                    && terrain::floor_here(w, here).is_none_or(|y| (y - e.at[1]).abs() > 0.001);
+                // Movement stalls when the rest of a wing spans a missing
+                // column. Keep the last contact until the floor is known.
+                if here.loaded_footprint(w, e.at) {
+                    bird.airborne =
+                        terrain::floor_here(w, here).is_none_or(|y| (y - e.at[1]).abs() > 0.001);
+                }
             }
             if me.kind == Creature::Bat || me.kind == Creature::Parrot && brain.in_flight() {
                 if me.owner.is_some() && me.kind == Creature::Parrot && e.at != me.at {
