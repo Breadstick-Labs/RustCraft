@@ -53,6 +53,11 @@ fn fonts() -> egui::FontDefinitions {
         chain.insert(0, name.into());
         fonts.families.insert(family, chain);
     }
+    // Put the CJK subset last to preserve the metrics of Studio and egui glyphs.
+    fonts.font_data.insert(
+        "Play CJK".into(),
+        egui::FontData::from_static(include_bytes!("../../assets/fonts/play-cjk.ttf")).into(),
+    );
     let symbols = fonts.families[&FontFamily::Monospace].clone();
     for chain in fonts.families.values_mut() {
         for face in &symbols {
@@ -60,6 +65,7 @@ fn fonts() -> egui::FontDefinitions {
                 chain.push(face.clone());
             }
         }
+        chain.push("Play CJK".into());
     }
     fonts
 }
@@ -399,7 +405,9 @@ fn studio_palette_and_type_are_shared_by_play() {
                 egui::TextStyle::Monospace,
             ] {
                 let font = style.resolve(ui.style());
-                assert!(ui.fonts(|f| f.has_glyphs(&font, "°²³·¹Ä×éøλЖ–’“”•…↑→⏷▶☀")));
+                assert!(ui.fonts(|f| {
+                    f.has_glyphs(&font, "°²³·¹Ä×éøλЖ–’“”•…↑→⏷▶☀你好世界茶日本語かな한글")
+                }));
             }
             assert!(!primary(ui, "Create world"));
         });

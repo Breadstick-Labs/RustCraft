@@ -212,7 +212,7 @@ The [release catalog and roadmap](docs/roadmap/README.md) connects version-by-ve
 
 ### Keeping game menus in sync with Studio
 
-The native game and browser Play share the [egui theme](native/src/game_app/theme.rs). When changing [Studio controls](site/public/studio/studio.css), update the shared widgets and [touch controls](site/public/play/game.css) together. The `studio_palette_and_type_are_shared_by_play` test compares six colors with the [site theme](site/src/theme.css) and checks glyph fallback. The game embeds licensed fonts from [native/assets/fonts](native/assets/fonts) for offline use.
+The native game and browser Play share the [egui theme](native/src/game_app/theme.rs). When changing [Studio controls](site/public/studio/studio.css), update the shared widgets and [touch controls](site/public/play/game.css) together. The `studio_palette_and_type_are_shared_by_play` test compares six colors with the [site theme](site/src/theme.css) and checks glyph fallback. The game embeds licensed fonts from [native/assets/fonts](native/assets/fonts) for offline use. A final fallback covers common Chinese, Japanese and Korean characters. Rare characters and some emoji may still be missing.
 
 Check the Studio search field and selected row alongside **New game → Generate world → Pause → Settings** in both clients. Compare pointer and keyboard focus, pressed buttons, disabled controls and text wrapping at desktop and phone sizes.
 
