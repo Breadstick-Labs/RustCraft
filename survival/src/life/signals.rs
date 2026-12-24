@@ -533,7 +533,10 @@ impl Life {
             if bonded && matches!(kind, Creature::Wolf | Creature::Cat) {
                 e.project_collar(self.families.collars.get(&e.id).copied().unwrap_or(1));
             }
-            bonded && kind.companion() && self.environment.sitting.contains(&e.id)
+            bonded
+                && kind.companion()
+                && self.environment.sitting.contains(&e.id)
+                && !brain.is_some_and(wildlife::Brain::fleeing_danger)
         } else {
             false
         };

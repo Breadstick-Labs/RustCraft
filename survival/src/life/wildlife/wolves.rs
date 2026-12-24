@@ -78,9 +78,58 @@ impl Life {
 }
 
 impl Brain {
-    pub(super) fn wolf(&self, w: &mut World, s: &Senses) -> Plan {
+    pub(in crate::life) fn fleeing_danger(&self) -> bool {
+        self.kind == Creature::Wolf && self.plan.goal == Goal::Flee
+    }
+
+    pub(super) fn panic_run(me: Mob, now: u64, draw: u64) -> Plan {
+        let angle = (draw % 360) as f32 * std::f32::consts::PI / 180.;
+        let (x, z) = angle.sin_cos();
+        let [ox, oy, oz] = me.at;
+        Plan::go(Goal::Flee, [ox + x * 5., oy, oz + z * 5.], 0.24).until(now + 22)
+    }
+
+    // Check for a nearby escape once per run. Search only resident cells
+    // and only on the current level, with path collision left to navigation.
+    fn cooler(w: &mut World, me: Mob) -> Option<Point> {
+        let [x, y, z] = cell(me.at);
+        let mut best = 25.;
+        let mut goal = None;
+        for dx in -5..=5 {
+            for dz in -5..=5 {
+                let p = [x + dx, y, z + dz];
+                if !w.loaded_block(p).is_some_and(terrain::water) {
+                    continue;
+                }
+                let at = [p[0] as f32 + 0.5, me.at[1], p[2] as f32 + 0.5];
+                let d = dist(me.at, at);
+                if d <= best
+                    && me.loaded_footprint(w, at)
+                    && terrain::fits(w, me, at)
+                    && clear_line(w, above(me.at, me.eye_height()), above(at, me.eye_height()))
+                {
+                    best = d;
+                    goal = Some(at);
+                }
+            }
+        }
+        goal
+    }
+
+    pub(super) fn wolf(&self, w: &mut World, s: &Senses, burning: bool) -> Plan {
         use Creature::*;
         let me = s.me;
+        if self.fleeing_danger() && self.plan.until > s.now && !self.plan.reached(me.at) {
+            return self.plan;
+        }
+        if burning {
+            if let Some(pond) = Self::cooler(w, me) {
+                return Plan::go(Goal::Flee, pond, 0.24)
+                    .within(0.15)
+                    .until(s.now + 24);
+            }
+            return Self::panic_run(me, s.now, s.draw(w));
+        }
         let owner = me.owner.and_then(|id| s.player(id));
         if me.owner.is_some() && (s.sitting || owner.is_none()) {
             return Plan::wait(Goal::Sit, me.at);
@@ -89,20 +138,14 @@ impl Brain {
         // Wild animals give llamas room. Strength is stable per animal;
         // one in 25 starts has access to strengths four and five.
         let draw = s.draw(w);
-        if owner.is_none() {
-            if self.plan.goal == Goal::Flee && self.plan.until > s.now && !self.plan.reached(me.at)
-            {
-                return self.plan;
-            }
-            if (s.now ^ me.id).is_multiple_of(4)
-                && let Some(llama) =
-                    s.visible_mob(w, 24., |m| matches!(m.kind, Llama | TraderLlama))
-            {
-                let roll = mix(w.seed() ^ llama.id);
-                let strength = 1 + (roll >> 8) % if roll.is_multiple_of(25) { 5 } else { 3 };
-                if strength >= draw % 5 {
-                    return Plan::escape(me, llama.at, 0.21).until(s.now + 32);
-                }
+        if owner.is_none()
+            && (s.now ^ me.id).is_multiple_of(4)
+            && let Some(llama) = s.visible_mob(w, 24., |m| matches!(m.kind, Llama | TraderLlama))
+        {
+            let roll = mix(w.seed() ^ llama.id);
+            let strength = 1 + (roll >> 8) % if roll.is_multiple_of(25) { 5 } else { 3 };
+            if strength >= draw % 5 {
+                return Plan::escape(me, llama.at, 0.21).until(s.now + 32);
             }
         }
 

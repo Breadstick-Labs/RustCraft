@@ -135,30 +135,34 @@ fn near_bamboo(w: &World, feet: Point) -> bool {
     })
 }
 
+// Collars use dye order, the reverse of the fleece palette.
+fn mix_wool(a: u8, b: u8, roll: u64) -> u8 {
+    let parent = if roll & 1 == 0 { a } else { b };
+    // Two-dye recipes only. Other pairs select one parent's wool.
+    match (a.min(b), a.max(b)) {
+        (0, 7) => 8,
+        (0, 11) => 3,
+        (0, 13) => 5,
+        (0, 14) => 6,
+        (0, 15) => 7,
+        (4, 14) => 1,
+        (6, 10) => 2,
+        (11, 13) => 9,
+        (11, 14) => 10,
+        _ => parent & 15,
+    }
+}
+
 fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
     use Creature::*;
     let parent = if roll & 1 == 0 { left } else { right };
     match kind {
         Pig => piglet(left, right, roll),
-        Sheep => {
-            let (a, b) = (left & 15, right & 15);
-            // Two-dye recipes only. Other pairs select one parent's wool.
-            match (a.min(b), a.max(b)) {
-                (0, 7) => 8,
-                (0, 11) => 3,
-                (0, 13) => 5,
-                (0, 14) => 6,
-                (0, 15) => 7,
-                (4, 14) => 1,
-                (6, 10) => 2,
-                (11, 13) => 9,
-                (11, 14) => 10,
-                _ => parent & 15,
-            }
-        }
+        Sheep => mix_wool(left & 15, right & 15, roll),
         Axolotl if (roll >> 1).is_multiple_of(1200) => 4,
         Axolotl | Chicken | Cow | Fox | Rabbit => parent & 15,
-        Cat | Wolf => parent & !16,
+        Cat => parent & !16,
+        Wolf => (parent & 15) | (((roll >> 1) % kind.voices().len() as u64) as u8) << 5,
         Llama | TraderLlama => parent & 3,
         // A mutation can only reverse a shared mushroom coat.
         Mooshroom if (left ^ right) & 1 == 0 && roll.is_multiple_of(1024) => (parent ^ 1) & 1,
@@ -629,7 +633,21 @@ impl Life {
                 .drop_experience(1 + (roll % 7) as u32, at, self.time);
             if let Some(owner) = young.owner {
                 self.environment.owner.insert(self.next_id, owner);
-                if matches!(kind, Creature::Wolf | Creature::Cat)
+                if kind == Creature::Wolf {
+                    let [a, b] = [id, other].map(|parent| {
+                        15 - self
+                            .families
+                            .collars
+                            .get(&parent)
+                            .copied()
+                            .filter(|dye| *dye < 16)
+                            .unwrap_or(1)
+                    });
+                    let dye = 15 - mix_wool(a, b, mix(roll));
+                    if dye != 1 {
+                        self.families.collars.insert(self.next_id, dye);
+                    }
+                } else if kind == Creature::Cat
                     && let Some(&dye) = self.families.collars.get(&initiator)
                 {
                     self.families.collars.insert(self.next_id, dye);
@@ -650,6 +668,15 @@ impl Life {
 mod coats {
     use super::{Creature::*, family_coat};
 
+    #[test]
+    fn wolf_pups_use_both_coats_and_all_voices_independently() {
+        let voices = Wolf.voices().len();
+        for roll in 0..2 * voices {
+            let pup = family_coat(Wolf, 1 | 16 | 96, 8 | 16 | 96, roll as u64);
+            assert_eq!(pup & 31, if roll % 2 == 0 { 1 } else { 8 });
+            assert_eq!(usize::from(pup >> 5), roll / 2);
+        }
+    }
     #[test]
     fn blue_only_mutates_on_one_in_twelve_hundred_births_but_is_also_inherited() {
         let mut count = [0; 5];

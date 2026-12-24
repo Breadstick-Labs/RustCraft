@@ -447,3 +447,71 @@ fn a_clear_charge_can_leap_but_never_through_a_low_roof() {
         }
     }
 }
+
+#[test]
+fn fire_takes_precedence_over_an_order_until_safe_and_quenched() {
+    let (mut l, mut w) = arena();
+    let (owner, p) = player(35, 7);
+    let id = add(&mut l, Wolf, 0, 0);
+    l.environment.owner.insert(id, owner.owner);
+    l.environment.sitting.insert(id);
+    l.burning.insert(id, 160);
+    w.set(3, Y, 0, Block::Water);
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert_eq!(view(&l, id).mob_signal(), MobSignal::Flee);
+    assert_eq!(l.brains[&id].plan.destination, point(3, 0));
+    let mut l = reload(&l);
+    for _ in 0..30 {
+        l.tick_players(&mut w, [(&owner, &p)]);
+    }
+    assert!(l.environment.sitting.contains(&id));
+    assert!(!l.burning.contains_key(&id));
+    assert!(view(&l, id).wolf_wet());
+    assert!(view(&l, id).seated());
+}
+
+#[test]
+fn idle_wolves_float_in_place_but_do_not_clip_through_ice() {
+    let (base, mut w) = arena();
+    let (owner, p) = player(55, -2);
+    for roof in [false, true] {
+        for y in Y..Y + 3 {
+            w.set(0, y, 0, Block::Water);
+        }
+        if roof {
+            w.set(0, Y + 3, 0, Block::PackedIce);
+        }
+        let mut l = base.clone();
+        let id = add(&mut l, Wolf, 0, 0);
+        l.environment.owner.insert(id, owner.owner);
+        l.environment.sitting.insert(id);
+        for _ in 0..50 {
+            l.tick_players(&mut w, [(&owner, &p)]);
+            let [x, y, z] = mob(&l, id).at;
+            assert_eq!([x, z], [0.5, 0.5]);
+            if roof {
+                assert!(y < Y as f32 + 2.2);
+            }
+        }
+        assert!(mob(&l, id).at[1] > Y as f32 + if roof { 1.4 } else { 2.6 });
+    }
+}
+
+#[test]
+fn a_cold_pet_panics_only_on_frost_damage() {
+    let (mut l, mut w) = arena();
+    let (owner, p) = player(35, 7);
+    let id = add(&mut l, Wolf, 0, 0);
+    l.environment.owner.insert(id, owner.owner);
+    l.environment.sitting.insert(id);
+    w.set(0, Y, 0, Block::PowderSnow);
+    for _ in 0..179 {
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(mob(&l, id).health, 20);
+        assert!(view(&l, id).seated());
+    }
+    let mut l = reload(&l);
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert_eq!(mob(&l, id).health, 19);
+    assert_eq!(view(&l, id).mob_signal(), MobSignal::Flee);
+}

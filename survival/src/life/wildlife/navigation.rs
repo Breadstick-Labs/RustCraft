@@ -433,6 +433,13 @@ impl Navigation {
             return;
         }
         if stride == 0. || plan.reached(e.at) {
+            if me.kind == Creature::Wolf && !current.is_bubble_column() && water(at(w, cell(e.at)))
+            {
+                let up = above(e.at, 0.32);
+                if fits(w, me, up) {
+                    e.at = up;
+                }
+            }
             return;
         }
         let feet = e.at;
@@ -460,7 +467,11 @@ impl Navigation {
             stride
         };
         let next = towards(e.at, destination, stride);
-        if me.amphibian() && plan.goal == Goal::Shelter && me.loaded_footprint(w, next) {
+        let quench = me.kind == Creature::Wolf
+            && plan.goal == Goal::Flee
+            && w.loaded_block(cell(plan.destination)).is_some_and(water);
+        if (me.amphibian() && plan.goal == Goal::Shelter || quench) && me.loaded_footprint(w, next)
+        {
             // Generic ground routes avoid stepping into a pool. Bridge
             // the last fraction of a body width before the center crosses.
             let front = towards(e.at, destination, stride + me.radius());

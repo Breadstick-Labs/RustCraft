@@ -411,7 +411,7 @@ impl Brain {
         w: &mut World,
         e: &mut Entity,
         s: &Senses,
-        (speed, difficulty): (f32, Difficulty),
+        (speed, difficulty, burning): (f32, Difficulty, bool),
         actions: &mut Vec<Action>,
         searches: &mut u8,
     ) {
@@ -484,7 +484,7 @@ impl Brain {
                 // The fuse check already chose this tick's target and movement.
                 Creeper => self.plan,
                 Villager => self.villager(w, s),
-                Wolf => self.wolf(w, s),
+                Wolf => self.wolf(w, s, burning),
                 Cat | Parrot if s.me.owner.is_some() => self.follow_companion(s),
                 Frog if s.me.young => self.plan,
                 Turtle if self.nest_wait.is_some() => {

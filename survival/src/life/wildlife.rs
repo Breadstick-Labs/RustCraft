@@ -682,11 +682,14 @@ impl Life {
             } else {
                 brain.pond_air = None;
             }
+            let too_hot = me.kind == Creature::Wolf
+                && !self.alchemy.fireproof(me.id)
+                && (self.burning.contains_key(&me.id) || me.touches_heat(w));
             brain.step(
                 w,
                 e,
                 &senses,
-                (speed, self.rules.difficulty),
+                (speed, self.rules.difficulty, too_hot),
                 &mut actions,
                 &mut searches,
             );
@@ -1013,6 +1016,7 @@ impl Life {
                     e.age = e.age.saturating_sub(1);
                     continue;
                 }
+                let before_chill = e.health;
                 if self
                     .alchemy
                     .active(e.id, crate::alchemy::Effect::Freezing)
@@ -1046,6 +1050,14 @@ impl Life {
                     if e.health == 0 {
                         continue;
                     }
+                }
+                if simulated && mob.kind == Creature::Wolf && e.health < before_chill {
+                    let brain = self
+                        .brains
+                        .entry(e.id)
+                        .or_insert_with(|| Brain::new(mob, now));
+                    brain.navigation.clear_route();
+                    brain.plan = Brain::panic_run(mob, now, mix(e.id ^ now));
                 }
                 if mob.kind == Creature::GlowSquid {
                     if !simulated {

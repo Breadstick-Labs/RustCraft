@@ -566,6 +566,10 @@ fn healthy_owned_wolves_raise_a_pup_even_with_different_owners() {
         let (mut second, mut q) = player(if same { 4 } else { 7 }, 3);
         for (actor, viewer, x) in [(&mut first, &mut p, 0), (&mut second, &mut q, 3)] {
             let id = add(&mut life, Creature::Wolf, x, -2);
+            if x != 0 {
+                // Blue plus the first parent's default red yields purple.
+                life.families.collars.insert(id, 4);
+            }
             life.entities.last_mut().unwrap().health = 40;
             life.environment.owner.insert(id, actor.owner);
             actor.pack.items.belt[0] = stack(320, 1);
@@ -589,6 +593,7 @@ fn healthy_owned_wolves_raise_a_pup_even_with_different_owners() {
             assert!(matches!(mob(&life, pup).body, Body::Young(Creature::Wolf)));
             assert_eq!(mob(&life, pup).health, 40);
             assert_eq!(life.environment.owner[&pup], 4);
+            assert_eq!(life.families.collars[&pup], 5);
             life.entities[2].age = DAY as u32 - 1;
             life.tick_players(&mut w, [(&first, &p)]);
             assert!(matches!(

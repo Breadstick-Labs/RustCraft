@@ -107,10 +107,16 @@ fn wild_wolves_stalk_sheep_while_tamed_wolves_obey_their_own_player_and_defend_t
     let (mut life, mut w) = arena();
     let wild = add(&mut life, Wolf, 0, 0);
     let sheep = add(&mut life, Sheep, 4, 0);
+    // Acquisition is periodic. Time the pursuit from the first real lock.
+    assert!((0..60).any(|_| {
+        ticks(&mut life, &mut w, point(-10, 0), 1);
+        life.brains[&wild].plan.focus == Some(brain::Focus::Creature(sheep))
+    }));
+    let start = mob(&life, wild).at[0];
     ticks(&mut life, &mut w, point(-10, 0), 12);
-    assert!(mob(&life, wild).at[0] > 1.5);
+    assert!(mob(&life, wild).at[0] > start + 1.5);
     assert!(mob(&life, sheep).at[0] > 5.5);
-    let (owner, p) = player(31, -8);
+    let (mut owner, mut p) = player(31, -8);
     let (other, q) = player(29, 3);
     life.environment.owner.insert(wild, owner.owner);
     life.environment.sitting.insert(wild);
@@ -120,14 +126,22 @@ fn wild_wolves_stalk_sheep_while_tamed_wolves_obey_their_own_player_and_defend_t
     }
     assert_eq!(mob(&life, wild).at, waiting);
     life.environment.sitting.remove(&wild);
+    p.feet[0] = mob(&life, wild).at[0] - 10.5;
     for _ in 0..40 {
         life.tick_players(&mut w, [(&other, &q), (&owner, &p)]);
     }
     assert!(mob(&life, wild).at[0] < -2.);
     let zombie = add(&mut life, Zombie, -6, 0);
+    let [x, y, z] = p.feet;
+    life.entities.last_mut().unwrap().at = [x + 1., y, z];
+    life.tick_players(&mut w, [(&other, &q), (&owner, &p)]);
+    assert_ne!(life.brains[&wild].plan.goal, Goal::Pursue);
+    assert_eq!(mob(&life, zombie).health, 20);
     for _ in 0..30 {
         life.tick_players(&mut w, [(&other, &q), (&owner, &p)]);
+        life.tick_actor(&mut w, &mut owner, p.feet, false);
     }
+    assert!(owner.vitals.health < 20);
     assert!(mob(&life, zombie).health < 20);
 }
 
