@@ -20,6 +20,10 @@ pub(super) struct Attention {
     begging: Option<(u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     damp: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) offering: Option<(u64, Point, Point)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) wary_until: Option<u64>,
 }
 
 fn visible(w: &mut World, me: Mob, eye: Point) -> bool {
@@ -178,6 +182,20 @@ impl Attention {
 }
 
 impl Brain {
+    pub(super) fn feline_gaze(&mut self, w: &mut World, s: &Senses, plan: Plan) {
+        let a = self.attention.get_or_insert_with(Default::default);
+        let eye = match plan.focus {
+            Some(Focus::Creature(id)) => s
+                .neighbors()
+                .find(|m| m.id == id)
+                .map(|m| above(m.at, m.eye_height())),
+            Some(Focus::Player(id)) => s.player(id).map(|p| p.eye),
+            None if plan.goal == Goal::Flee => Some(above(plan.destination, s.me.eye_height())),
+            None => a.watch(w, s, 10., plan.reached(s.me.at)),
+        };
+        a.face(s, eye, plan.focus.is_some());
+    }
+
     pub(in crate::life) fn wolf_pose(&self, now: u64) -> (bool, Option<u8>, bool, bool) {
         let head = self.attention.as_ref();
         let damp = head.and_then(|a| a.damp);
@@ -511,7 +529,16 @@ impl Brain {
         if *fuse == 0 || same || a.pursuit.is_none() {
             a.pursuit = target.map(|t| t.focus);
         }
-        let mut plan = if a.swelling || now < a.resume {
+        let threat = if a.swelling || now < a.resume {
+            None
+        } else {
+            s.visible_mob(w, 6_f32.next_up(), |m| {
+                matches!(m.kind, Creature::Cat | Creature::Ocelot)
+            })
+        };
+        let mut plan = if let Some(cat) = threat {
+            Plan::escape(me, cat.at, 0.148)
+        } else if a.swelling || now < a.resume {
             Plan::wait(Goal::Rest, me.at).until(now + 1)
         } else if let Some(t) = watching {
             a.pace = (a.pace * 0.65 + 0.0483).min(0.138);
@@ -531,7 +558,10 @@ impl Brain {
         if a.swelling || watching.is_none() {
             a.pace = 0.;
         }
-        let gaze = if let Some(t) = watching {
+        let gaze = if threat.is_some() {
+            a.pace = 0.;
+            Some(above(plan.destination, me.eye_height()))
+        } else if let Some(t) = watching {
             plan.focus = Some(t.focus);
             a.watch = None;
             a.idle = None;

@@ -161,8 +161,7 @@ fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
         Sheep => mix_wool(left & 15, right & 15, roll),
         Axolotl if (roll >> 1).is_multiple_of(1200) => 4,
         Axolotl | Chicken | Cow | Fox | Rabbit => parent & 15,
-        Cat => parent & !16,
-        Wolf => (parent & 15) | (((roll >> 1) % kind.voices().len() as u64) as u8) << 5,
+        Cat | Wolf => (parent & 15) | (((roll >> 1) % kind.voices().len() as u64) as u8) << 5,
         Llama | TraderLlama => parent & 3,
         // A mutation can only reverse a shared mushroom coat.
         Mooshroom if (left ^ right) & 1 == 0 && roll.is_multiple_of(1024) => (parent ^ 1) & 1,
@@ -633,7 +632,7 @@ impl Life {
                 .drop_experience(1 + (roll % 7) as u32, at, self.time);
             if let Some(owner) = young.owner {
                 self.environment.owner.insert(self.next_id, owner);
-                if kind == Creature::Wolf {
+                if matches!(kind, Creature::Wolf | Creature::Cat) {
                     let [a, b] = [id, other].map(|parent| {
                         15 - self
                             .families
@@ -647,10 +646,6 @@ impl Life {
                     if dye != 1 {
                         self.families.collars.insert(self.next_id, dye);
                     }
-                } else if kind == Creature::Cat
-                    && let Some(&dye) = self.families.collars.get(&initiator)
-                {
-                    self.families.collars.insert(self.next_id, dye);
                 }
             }
             if kind == Creature::Fox

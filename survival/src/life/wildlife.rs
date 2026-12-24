@@ -17,6 +17,7 @@ mod brain;
 mod cubes;
 mod dolphin;
 mod family;
+mod felines;
 mod frogs;
 pub(super) mod glow;
 mod hatch;

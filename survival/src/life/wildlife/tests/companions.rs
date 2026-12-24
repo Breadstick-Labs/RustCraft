@@ -2,6 +2,7 @@ use super::*;
 use crate::progress::Mode;
 use Creature::*;
 
+mod cats;
 mod wolf;
 
 fn reload(life: &Life) -> Life {
@@ -241,7 +242,7 @@ fn orders_interrupt_follow_through_reload_and_twelve_blocks_regroup_distinct_pet
         life.tick_players(&mut w, [(&owner, &p)]);
         assert_eq!(
             life.brains[&id].plan.goal,
-            if kind == Wolf {
+            if matches!(kind, Wolf | Cat) {
                 Goal::Rest
             } else {
                 Goal::Follow
@@ -362,7 +363,7 @@ fn fox_kits_recognize_both_feeders_and_cats_inherit_the_standing_parents_owner()
                 if x > 0 {
                     life.environment.sitting.insert(id);
                 } else {
-                    life.families.collars.insert(id, 6);
+                    life.families.collars.insert(id, 4);
                 }
             }
             life.environment.love.insert(id, 600);
@@ -376,7 +377,8 @@ fn fox_kits_recognize_both_feeders_and_cats_inherit_the_standing_parents_owner()
         let child = life.entities[2].id;
         assert!(view(&life, child).bonded());
         if kind == Cat {
-            assert_eq!(view(&life, child).collar_dye(), Some(6));
+            // The red and blue collars mix independently of which parent stood.
+            assert_eq!(view(&life, child).collar_dye(), Some(5));
             assert_eq!(life.environment.owner[&child], b.owner);
             assert!(!view(&life, child).seated());
         } else {

@@ -4,6 +4,18 @@
 //! growth, saved ages, coats, or the schema of a scene.
 use super::*;
 
+/// Body posture independent of head direction, orders and attack phase.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FelinePose {
+    #[default]
+    Idle,
+    Stalk,
+    Sprint,
+    Lying,
+    Relax,
+    Hiss,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum MobSignal {
     #[default]
@@ -178,6 +190,34 @@ impl Entity {
     /// player. For a fox or ocelot this denotes trust, not command rights.
     pub fn bonded(&self) -> bool {
         self.fleece & 16 != 0 && self.bond_kind().is_some()
+    }
+
+    /// Felines use bits 6..9 of the view's unused armor area.
+    pub fn feline_pose(&self) -> FelinePose {
+        use FelinePose::*;
+        if self.health == 0 || !matches!(self.bond_kind(), Some(Creature::Cat | Creature::Ocelot)) {
+            return Idle;
+        }
+        match u32::from(self.kit) >> 6 & 7 {
+            1 => Stalk,
+            2 => Sprint,
+            3 => Lying,
+            4 => Relax,
+            5 => Hiss,
+            _ => Idle,
+        }
+    }
+
+    pub fn with_feline_pose(mut self, pose: FelinePose) -> Self {
+        self.project_feline(pose);
+        self
+    }
+
+    fn project_feline(&mut self, pose: FelinePose) {
+        if matches!(self.bond_kind(), Some(Creature::Cat | Creature::Ocelot)) {
+            let bits = (u32::from(self.kit) & !(7 << 6)) | (pose as u32) << 6;
+            self.kit = MobKit::try_from(bits).expect("feline pose fits unused armor bits");
+        }
     }
 
     // Wolves use a separate body-armor item. On their presentation copy,
@@ -529,6 +569,8 @@ impl Life {
                 let (wet, shake, angry, begging) =
                     brain.map(|b| b.wolf_pose(self.time)).unwrap_or_default();
                 e.project_wolf(wet, shake, angry, begging);
+            } else if matches!(kind, Creature::Cat | Creature::Ocelot) {
+                e.project_feline(brain.map(|b| b.feline_pose(self.time)).unwrap_or_default());
             }
             if bonded && matches!(kind, Creature::Wolf | Creature::Cat) {
                 e.project_collar(self.families.collars.get(&e.id).copied().unwrap_or(1));

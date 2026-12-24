@@ -351,7 +351,11 @@ impl Navigation {
         }
         if matches!(
             me.kind,
-            Creature::Spider | Creature::CaveSpider | Creature::Wolf
+            Creature::Spider
+                | Creature::CaveSpider
+                | Creature::Wolf
+                | Creature::Cat
+                | Creature::Ocelot
         ) && plan.goal == Goal::Pursue
             && ground.is_some()
             && self.vertical <= 0.
@@ -360,7 +364,12 @@ impl Navigation {
             && (4.0..=16.0).contains(&dist(me.at, plan.destination))
             && s.draw(w).is_multiple_of(3)
         {
-            self.vertical = traction * 0.283;
+            self.vertical = traction
+                * if matches!(me.kind, Creature::Cat | Creature::Ocelot) {
+                    0.216
+                } else {
+                    0.283
+                };
             self.jump_at = s.now + 20;
         }
         if current.is_bubble_column() {
@@ -433,7 +442,9 @@ impl Navigation {
             return;
         }
         if stride == 0. || plan.reached(e.at) {
-            if me.kind == Creature::Wolf && !current.is_bubble_column() && water(at(w, cell(e.at)))
+            if matches!(me.kind, Creature::Wolf | Creature::Cat | Creature::Ocelot)
+                && !current.is_bubble_column()
+                && water(at(w, cell(e.at)))
             {
                 let up = above(e.at, 0.32);
                 if fits(w, me, up) {

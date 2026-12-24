@@ -79,7 +79,7 @@ impl Life {
 
 impl Brain {
     pub(in crate::life) fn fleeing_danger(&self) -> bool {
-        self.kind == Creature::Wolf && self.plan.goal == Goal::Flee
+        matches!(self.kind, Creature::Wolf | Creature::Cat) && self.plan.goal == Goal::Flee
     }
 
     pub(super) fn panic_run(me: Mob, now: u64, draw: u64) -> Plan {
@@ -91,7 +91,7 @@ impl Brain {
 
     // Check for a nearby escape once per run. Search only resident cells
     // and only on the current level, with path collision left to navigation.
-    fn cooler(w: &mut World, me: Mob) -> Option<Point> {
+    pub(super) fn cooler(w: &mut World, me: Mob) -> Option<Point> {
         let [x, y, z] = cell(me.at);
         let mut best = 25.;
         let mut goal = None;

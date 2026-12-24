@@ -255,7 +255,11 @@ impl Brain {
             Goal::Pursue
                 if matches!(
                     self.kind,
-                    Creature::Axolotl | Creature::Dolphin | Creature::Wolf
+                    Creature::Axolotl
+                        | Creature::Dolphin
+                        | Creature::Wolf
+                        | Creature::Cat
+                        | Creature::Ocelot
                 ) =>
             {
                 MobSignal::Follow
@@ -386,6 +390,8 @@ impl Brain {
                     Creature::Creaking
                         | Creature::Dolphin
                         | Creature::Wolf
+                        | Creature::Cat
+                        | Creature::Ocelot
                         | Creature::Silverfish
                         | Creature::Slime
                         | Creature::MagmaCube
@@ -471,7 +477,7 @@ impl Brain {
                     | Slime
                     | MagmaCube
             )
-            || matches!(self.kind, Armadillo | Wolf)
+            || matches!(self.kind, Armadillo | Wolf | Cat | Ocelot)
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -485,7 +491,8 @@ impl Brain {
                 Creeper => self.plan,
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s, burning),
-                Cat | Parrot if s.me.owner.is_some() => self.follow_companion(s),
+                Cat | Ocelot => self.feline(w, s, burning),
+                Parrot if s.me.owner.is_some() => self.follow_companion(s),
                 Frog if s.me.young => self.plan,
                 Turtle if self.nest_wait.is_some() => {
                     Plan::go(Goal::Follow, self.home, 0.07).within(0.5)
@@ -534,10 +541,8 @@ impl Brain {
                 Allay | Axolotl | Bat | Dolphin => self.plan,
                 Nautilus | ZombieNautilus => self.squid(w, s),
                 Armadillo => self.armadillo_plan(w, s),
-                Camel | CamelHusk | Cat | Donkey | Fox | Goat | Mule | Ocelot | Panda
-                | PolarBear | Rabbit | SkeletonHorse | Strider | ZombieHorse => {
-                    self.farm_animal(w, s)
-                }
+                Camel | CamelHusk | Donkey | Fox | Goat | Mule | Panda | PolarBear | Rabbit
+                | SkeletonHorse | Strider | ZombieHorse => self.farm_animal(w, s),
                 CopperGolem | IronGolem | WanderingTrader | SulfurCube => {
                     self.roam(w, s, 0.055, 12.)
                 }
@@ -559,6 +564,8 @@ impl Brain {
             self.armadillo_gaze(w, s);
         } else if self.kind == Wolf {
             self.wolf_gaze(w, s);
+        } else if matches!(self.kind, Cat | Ocelot) {
+            self.feline_gaze(w, s, self.plan);
         }
         if self.kind == Phantom || e.creaking_frozen() {
             self.navigation.clear_route();

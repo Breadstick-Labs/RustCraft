@@ -152,6 +152,8 @@ impl Life {
                     | Creature::Warden
                     | Creature::Dolphin
                     | Creature::Wolf
+                    | Creature::Cat
+                    | Creature::Ocelot
             )
         {
             source.kind.species().hit

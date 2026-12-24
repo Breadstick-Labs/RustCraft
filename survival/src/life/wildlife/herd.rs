@@ -60,16 +60,12 @@ impl Brain {
         if let Some(mate) = s.mate {
             return court(me, mate);
         }
-        if matches!(me.kind, Cat | Fox | Ocelot)
-            && let Some(player) = s.visible_player(w, if me.kind == Fox { 16. } else { 10. }, |p| {
+        if me.kind == Fox
+            && let Some(player) = s.visible_player(w, 16., |p| {
                 p.vulnerable
                     && !p.quiet
                     && !p.position_only
-                    && match me.kind {
-                        Fox => !s.trusted.is_some_and(|owners| owners.contains(&p.owner)),
-                        Ocelot => s.trusted.is_none() && !me.kind.accepts_food(p.held),
-                        _ => !me.kind.accepts_food(p.held),
-                    }
+                    && !s.trusted.is_some_and(|owners| owners.contains(&p.owner))
             })
         {
             return Plan::escape(me, player.feet, 0.14);
@@ -99,12 +95,7 @@ impl Brain {
             {
                 return Plan::go(Goal::Follow, center(cell(player.feet)), 0.085).within(0.4);
             }
-            let plan = Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
-            return if matches!(me.kind, Cat | Ocelot) {
-                plan.target(Focus::Player(player.owner))
-            } else {
-                plan
-            };
+            return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
         if me.kind == Frog
             && let Some(prey) = s.visible_mob(w, 8., frogs::prey)

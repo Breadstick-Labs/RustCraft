@@ -99,6 +99,21 @@ impl Brain {
                     }
                     return;
                 }
+                if matches!(me.kind, Cat | Ocelot) {
+                    if self.plan.goal == Goal::Pursue
+                        && me.claw_reaches(other)
+                        && clear_line(
+                            w,
+                            above(me.at, me.eye_height()),
+                            above(other.at, other.eye_height()),
+                        )
+                    {
+                        actions.push(Action::Strike(id, me));
+                        self.release = Some((s.now, other.at));
+                        self.next_attack = s.now + 20;
+                    }
+                    return;
+                }
                 if me.kind == Wolf {
                     if self.plan.goal == Goal::Pursue
                         && me.bite_reaches(other.at, other.height(), other.radius())
