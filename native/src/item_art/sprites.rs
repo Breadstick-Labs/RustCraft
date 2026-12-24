@@ -103,7 +103,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         214 => 730,
         601 => 731,
         420 => 155, // First tile after the five armor swatches.
-        421 => 156,
+        421 => 1023,
         256..=382 => u32::from(s.id - 256),
         _ => 255,
     };

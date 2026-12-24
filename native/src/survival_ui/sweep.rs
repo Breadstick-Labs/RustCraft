@@ -10,6 +10,7 @@ type Cell = (Slot, Rect, Option<Stack>);
 pub(super) struct Grid {
     pub cmd: Option<Command>,
     pub slots: Vec<Cell>,
+    pub tag: Option<rustcraft_survival::life::TagOffer>,
     focus: [Option<egui::Id>; 3],
     section: Option<usize>,
 }
@@ -26,15 +27,17 @@ pub(super) struct Press {
     cursor: Option<Stack>,
     ingredients: Option<[Option<Stack>; 9]>,
     quote: Option<rustcraft_survival::workshop::Offer>,
+    tag: Option<rustcraft_survival::life::TagOffer>,
 }
 
 impl Press {
-    fn current(&self, actor: &Explorer, slots: &[Cell]) -> bool {
+    fn current(&self, actor: &Explorer, grid: &Grid) -> bool {
         self.mode == actor.mode
             && self.station == actor.station
             && self.cursor == actor.pack.cursor
-            && (self.slot != Slot::CraftResult || self.quote == actor.workshop())
-            && slots.iter().any(|&(s, rect, item)| {
+            && (self.slot != Slot::CraftResult
+                || (self.quote == actor.workshop() && self.tag == grid.tag))
+            && grid.slots.iter().any(|&(s, rect, item)| {
                 s == self.slot && rect.is_positive() && item == self.original
             })
             && self
@@ -127,10 +130,7 @@ impl Grid {
         actor: &Explorer,
         press: &mut Option<Press>,
     ) {
-        if press
-            .as_ref()
-            .is_some_and(|p| !p.current(actor, &self.slots))
-        {
+        if press.as_ref().is_some_and(|p| !p.current(actor, self)) {
             *press = None;
         }
         let mut release = None;
@@ -179,6 +179,7 @@ impl Grid {
                                 mode: actor.mode,
                                 cursor: actor.pack.cursor,
                                 quote: actor.workshop(),
+                                tag: self.tag,
                                 ingredients: (slot == Slot::CraftResult)
                                     .then_some(actor.pack.grid.slots),
                             });

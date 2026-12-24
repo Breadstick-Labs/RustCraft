@@ -547,6 +547,14 @@ impl Desktop {
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
+        } else if let Some(s) = stack.filter(|s| s.id == 421) {
+            if let Some(text) = self.explorer.books.tag_name(s) {
+                format!("{press} to name a mob · {text}")
+            } else if s.meta == 0 {
+                "Name Tag · Write a name at an anvil".to_owned()
+            } else {
+                "Name Tag".to_owned()
+            }
         } else if let Some((text, charge)) = self.horse_hint(
             target,
             stack,

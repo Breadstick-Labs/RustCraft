@@ -216,6 +216,28 @@ impl Desktop {
         self.inventory_hud(ctx);
     }
 
+    fn aimed_name(&mut self) -> Option<&str> {
+        if self.online.playing {
+            if self.remote.village.names.is_empty() {
+                return None;
+            }
+        } else if !self.life.has_names() {
+            return None;
+        }
+        let player = self.aiming_view();
+        let id = aimed_creature(
+            &self.life,
+            &mut self.world,
+            &player,
+            self.explorer.mode == rustcraft_survival::progress::Mode::Creative,
+        )?;
+        if self.online.playing {
+            self.remote.village.name_for(id)
+        } else {
+            self.life.name_for(id)
+        }
+    }
+
     fn aim_overlay(
         &mut self,
         ctx: &egui::Context,
@@ -233,17 +255,34 @@ impl Desktop {
         if aiming {
             self.paint_weather(&paint, area);
         }
+        // Peers receive only their own labels with the inventory. Compute the
+        // same projection in solo play while inspecting or holding a tag.
+        if !self.online.playing {
+            if !matches!(self.explorer.station, Station::Closed)
+                || self.explorer.pack.items.belt[self.player.slot]
+                    .is_some_and(|s| s.id == 421 && s.meta != 0)
+            {
+                self.explorer.books.tags = self.life.tag_view(&self.explorer);
+            } else {
+                self.explorer.books.tags.clear();
+            }
+        }
         self.held_feedback(&paint, area, target, block);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
                 .filter(|held| matches!(held.id, 259 | 318) && block == Block::Tnt);
-            if block == Block::EndGateway {
+            let name = self.aimed_name();
+            if let Some(name) = name {
+                target_label(&paint, None, name.to_owned(), clue, false);
+            } else if block == Block::EndGateway {
                 target_label(&paint, None, "End Gateway".into(), clue, false);
             } else if let Some((stack, name)) = material(block) {
                 target_label(&paint, Some(stack), name, clue, tool.is_some());
             }
-            if let Some(held) = tool {
+            if name.is_none()
+                && let Some(held) = tool
+            {
                 let light = format!(
                     "{} to light TNT",
                     self.prefs.use_hint(crate::survival_ui::touch())
@@ -454,6 +493,21 @@ fn trail_panel(
     r
 }
 
+// Inspect only the first living hit within interaction range. A wall or
+// a closer unnamed animal must hide the name of a creature behind it.
+fn aimed_creature(
+    life: &rustcraft_survival::life::Life,
+    world: &mut rustcraft_voxel::World,
+    player: &rustcraft_voxel::player::Player,
+    creative: bool,
+) -> Option<u64> {
+    let reach = if creative { 5. } else { 3. };
+    let ray = player.forward();
+    let limit = player.sight(world, ray, reach).map_or(reach, |(_, d)| d);
+    let (i, _) = life.creature_target(player.eye().to_array(), ray.to_array(), limit)?;
+    Some(life.entities[i].id)
+}
+
 fn material(block: Block) -> Option<(Stack, String)> {
     // Preserve visible material variants without revealing hidden states.
     let block = match block {
@@ -574,6 +628,28 @@ fn target_label(
         text,
         cream,
     );
+}
+
+#[test]
+fn mob_labels_stop_at_the_first_body_or_solid_face_and_respect_reach() {
+    use rustcraft_survival::life::{Body, Creature, Life};
+    use rustcraft_voxel::{Generator, World, player::Player};
+    let mut world = World::with_generator(70, Generator::End);
+    let mut life = Life::default();
+    let mut p = Player::new(70);
+    p.feet = [0.5, 100., 0.5];
+    p.pitch = 0.;
+    p.yaw = 0.;
+    life.entity([0.5, 100., -3.5], Body::Creature(Creature::Skeleton), 20);
+    let far = life.entities[0].id;
+    assert_eq!(aimed_creature(&life, &mut world, &p, false), None);
+    assert_eq!(aimed_creature(&life, &mut world, &p, true), Some(far));
+    life.entity([0.5, 100., -1.5], Body::Creature(Creature::Zombie), 20);
+    let near = life.entities[1].id;
+    assert_eq!(aimed_creature(&life, &mut world, &p, false), Some(near));
+    assert_eq!(aimed_creature(&life, &mut world, &p, true), Some(near));
+    assert!(world.set(0, 101, -1, Block::Stone));
+    assert_eq!(aimed_creature(&life, &mut world, &p, true), None);
 }
 
 #[test]

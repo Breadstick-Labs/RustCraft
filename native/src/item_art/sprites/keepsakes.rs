@@ -50,7 +50,7 @@ fn named_and_blank_tags_share_a_cutout_without_borrowing_another_item() {
     }
     let pixels = sheet();
     assert_eq!(pixels[(x + 11, y + 3)][3], 0);
-    assert_eq!(pixels[(x + 5, y + 8)].0, [91, 57, 63, 255]);
+    assert_eq!(pixels[(x + 6, y + 8)].0, [91, 57, 63, 255]);
     assert_eq!(pixels[(x + 11, y + 1)].0, [253, 105, 64, 255]);
 }
 
