@@ -503,27 +503,41 @@ fn check_cart(stack: Stack) -> Result<()> {
         };
         assert!(life.fleet.store(cart, stack.id, stack.meta, 64));
         actor.mode = Mode::Survival;
-        if item == 342 {
-            actor.pack.items.belt[0] = Some(Stack::one(265));
-            press(life, actor, Command::Use);
-            assert_eq!(actor.pack.items.belt[0], None);
-            press(life, actor, Command::Use);
-            assert_eq!(actor.pack.items.belt[0].take(), Some(Stack::one(265)));
-            assert_eq!(
-                life.fleet.stored_stacks().collect::<Vec<_>>(),
-                [(stack.id, stack.meta, stack.count)]
-            );
-        }
+        let ingot = Stack::one(265);
+        actor.pack.items.belt[0] = Some(ingot);
         press(life, actor, Command::Use);
-        if item == 408 {
-            assert_eq!(actor.station, Station::HopperCart(cart));
-            press(
-                life,
-                actor,
-                Command::MoveStack(Slot::Chest(0), Slot::Belt(0)),
-            );
-            press(life, actor, Command::Close);
-        }
+        let (window, last) = match item {
+            342 => (Station::ChestCart(cart), 26),
+            408 => (Station::HopperCart(cart), 4),
+            _ => unreachable!(),
+        };
+        assert_eq!(actor.station, window);
+        assert_eq!(actor.pack.items.belt[0], Some(ingot));
+        press(
+            life,
+            actor,
+            Command::MoveStack(Slot::Belt(0), Slot::Chest(last)),
+        );
+        assert_eq!(actor.pack.items.belt[0], None);
+        press(life, actor, Command::Close);
+        press(life, actor, Command::Use);
+        assert_eq!(actor.station, window);
+        press(
+            life,
+            actor,
+            Command::MoveStack(Slot::Chest(last), Slot::Belt(0)),
+        );
+        assert_eq!(actor.pack.items.belt[0].take(), Some(ingot));
+        assert_eq!(
+            life.fleet.stored_stacks().collect::<Vec<_>>(),
+            [(stack.id, stack.meta, stack.count)]
+        );
+        press(
+            life,
+            actor,
+            Command::MoveStack(Slot::Chest(0), Slot::Belt(0)),
+        );
+        press(life, actor, Command::Close);
         assert_eq!(actor.pack.items.belt[0].take(), Some(stack));
         assert!(life.fleet.store(cart, stack.id, stack.meta, 64));
         actor.mode = Mode::Creative;
@@ -537,7 +551,8 @@ fn check_cart(stack: Stack) -> Result<()> {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        assert_eq!(drops, [stack, Stack::one(item)]);
+        // Creative removes the vehicle and releases only its cargo.
+        assert_eq!(drops, [stack]);
     }
     Ok(())
 }

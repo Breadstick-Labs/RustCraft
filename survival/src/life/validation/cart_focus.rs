@@ -601,8 +601,10 @@ fn cart_attacks_respect_durability_and_release_the_right_drops() {
     ] {
         for mode in [Mode::Survival, Mode::Creative] {
             let (mut w, mut life, id, p) = setup(kind, Block::CraftingTable);
-            let mut actor = Explorer::default();
-            actor.mode = mode;
+            let mut actor = Explorer {
+                mode,
+                ..Default::default()
+            };
             let mut wanted = vec![];
             if kind.has_storage() {
                 assert!(life.fleet.store(id, 263, 0, 64));
