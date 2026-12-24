@@ -675,13 +675,11 @@ impl Life {
                         }
                         continue;
                     }
-                    if stack.id == 359
-                        && stack.valid()
-                        && direction != [0; 3]
-                        && super::at(w, at).bee_home()
-                    {
+                    if stack.id == 359 && stack.valid() && direction != [0; 3] {
                         let mut tool = Some(stack);
-                        if self.shear_home(w, at, None) {
+                        if (super::at(w, at).bee_home() && self.shear_home(w, at, None))
+                            || self.shear_outlet(w, at)
+                        {
                             crate::use_tool(&mut tool, self.time);
                         }
                         let dispenser = std::array::from_fn(|i| at[i] - direction[i]);

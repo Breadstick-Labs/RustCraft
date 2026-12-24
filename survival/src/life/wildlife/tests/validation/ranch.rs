@@ -4,6 +4,8 @@ use super::*;
 use Command::{EndMeal, RepeatUse, Use};
 use Mode::{Creative, Survival};
 
+mod harvest;
+
 fn farmer(mode: Mode) -> (Explorer, Player) {
     let (mut a, mut p) = player(7, 0);
     a.mode = mode;
@@ -126,6 +128,7 @@ fn containers_fill_in_the_hand_or_leave_one_overflow_product() {
     w.set(0, Y, -3, Block::Dispenser);
     for (kind, id, count, product) in [
         (Cow, 325, 1, 335),
+        (Goat, 325, 1, 335),
         (Mooshroom, 325, 1, 335),
         (Mooshroom, 281, 1, 282),
         (Mooshroom, 281, 2, 282),
@@ -159,6 +162,7 @@ fn containers_fill_in_the_hand_or_leave_one_overflow_product() {
                     match space {
                         "belt" => expected.belt[0] = filled,
                         "bag" => expected.bag[0] = filled,
+                        _ if mode == Creative => {}
                         _ => overflow.push(Stack::one(product)),
                     }
                 }

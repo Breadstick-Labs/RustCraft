@@ -1,6 +1,8 @@
 use super::*;
 use crate::environment::mix;
 
+mod harvest;
+
 pub(super) const TAMED_WOLF_HEALTH: u16 = 20;
 
 /// Inspect live bodies only on a solid growth attempt. Loose drops, projectiles
@@ -750,7 +752,10 @@ impl Life {
         // first has already turned it into a cow during this tick.
         if matches!(
             (kind, held),
-            (Creature::Sheep, 351 | 359) | (Creature::Cow | Creature::Mooshroom, 281 | 325 | 359)
+            (Creature::Sheep, 351 | 359)
+                | (Creature::Cow | Creature::Mooshroom, 281 | 325 | 359)
+                | (Creature::Goat, 325)
+                | (Creature::SnowGolem | Creature::Bogged, 359)
         ) {
             let notice = if young {
                 Feedback::NeedsAdult
@@ -843,11 +848,23 @@ impl Life {
         };
         let creative = a.mode == crate::progress::Mode::Creative;
         let animal = &self.entities[i];
-        let id = animal.id;
         let at = animal.at;
         match (kind, held) {
-            (Cow | Mooshroom, 325) | (Mooshroom, 281) => {
+            (Cow | Mooshroom | Goat, 325) | (Mooshroom, 281) => {
                 let product = Stack::one(if held == 325 { 335 } else { 282 });
+                // Infinite buckets supply one example, even on later presses.
+                // Bowls can produce multiple separate servings.
+                if creative
+                    && held == 325
+                    && a.pack
+                        .items
+                        .belt
+                        .iter()
+                        .chain(&a.pack.items.bag)
+                        .any(|s| *s == Some(product))
+                {
+                    return true;
+                }
                 if !creative && tool.count == 1 {
                     // The last container fills in the hand even if a slot
                     // earlier on the belt is empty.
@@ -856,7 +873,9 @@ impl Life {
                     if !creative {
                         consume(&mut a.pack.items.belt[slot]);
                     }
-                    if let Some(left) = a.pack.items.insert(product) {
+                    if let Some(left) = a.pack.items.insert(product)
+                        && !creative
+                    {
                         self.drop_stack(at, left);
                     }
                 }
@@ -868,26 +887,7 @@ impl Life {
                     consume(&mut a.pack.items.belt[slot]);
                 }
             }
-            (Sheep | Mooshroom, 359) => {
-                let harvest = if kind == Sheep {
-                    let color = animal.fleece & 15;
-                    self.environment.shorn.insert(id);
-                    self.entities[i].fleece = color | 16;
-                    Stack {
-                        id: 35,
-                        meta: u64::from(color),
-                        count: 1 + (mix(id ^ self.time) % 3) as u8,
-                    }
-                } else {
-                    self.environment.love.remove(&id);
-                    self.entities[i].body = Body::Creature(Cow);
-                    Stack {
-                        id: 40,
-                        meta: 0,
-                        count: 5,
-                    }
-                };
-                self.drop_stack(at, harvest);
+            (_, 359) if self.shear_animal(i) => {
                 if !creative {
                     crate::use_tool(&mut a.pack.items.belt[slot], self.time);
                 }
