@@ -738,6 +738,28 @@ fn consume(slot: &mut Option<Stack>) {
 }
 
 impl Life {
+    /// A seated player occupies less headroom than a standing player.
+    /// Resolve the saved ticket first, including a promotion to the front
+    /// seat while the player was away. A lost ticket restores on foot.
+    pub fn recover_rider(&self, w: &mut World, player: &mut Player, actor: &mut Explorer) -> bool {
+        let ticket = actor.craft_ticket();
+        if let Some(feet) = ticket.and_then(|t| self.fleet.rider_position(t)) {
+            if player.feet == feet {
+                return false;
+            }
+            player.relocate(feet);
+        } else {
+            if ticket.is_some() {
+                actor.mount = None;
+            }
+            if !self.recover_player(w, player) && ticket.is_none() {
+                return false;
+            }
+        }
+        actor.reset_fall();
+        true
+    }
+
     /// Restore a saved pose after other visitors or a previous simulation
     /// changed its surroundings. Never remove terrain to clear the player.
     pub fn recover_player(&self, w: &mut World, player: &mut Player) -> bool {

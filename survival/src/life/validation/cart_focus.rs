@@ -454,3 +454,27 @@ fn a_second_vehicle_in_hand_does_not_claim_a_mounted_workstation_press() {
         press(&mut w, &mut l, &mut a, &p, Command::Close, Some(BACK));
     }
 }
+
+#[test]
+fn restored_cart_uses_the_seat_beneath_a_tunnel_until_the_ticket_expires() {
+    let (mut world, mut life, id, mut player) = setup(VehicleKind::Cart, Block::Air);
+    let ticket = life.fleet.board(id, life.time).unwrap();
+    let seat = life.fleet.rider_position(ticket).unwrap();
+    let mut actor = Explorer {
+        mount: Some(Ride::Craft(ticket)),
+        ..Default::default()
+    };
+    world.set(8, 118, 8, Block::Stone);
+    world.set(9, 115, 8, Block::Stone);
+    assert!(life.recover_rider(&mut world, &mut player, &mut actor));
+    assert_eq!(player.feet, seat);
+    assert_eq!(actor.craft_ticket(), Some(ticket));
+    assert!(!life.recover_rider(&mut world, &mut player, &mut actor));
+    assert_eq!(player.feet, seat);
+    life.fleet.dismount(ticket);
+    assert!(life.recover_rider(&mut world, &mut player, &mut actor));
+    assert!(actor.mount.is_none());
+    assert_ne!(player.feet, seat);
+    assert!(!life.recover_rider(&mut world, &mut player, &mut actor));
+    assert_eq!(world.get(8, 118, 8), Block::Stone);
+}
