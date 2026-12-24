@@ -252,7 +252,9 @@ impl Brain {
             }
             _ => return None,
         };
-        let target = if self.kind == Creature::Shulker {
+        let target = if self.kind == Creature::Shulker
+            || self.plan.goal == Goal::Skirmish && self.thrower()
+        {
             self.last_seen.filter(|(_, until)| *until >= now)?.0
         } else {
             self.plan.destination

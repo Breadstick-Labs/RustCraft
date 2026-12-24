@@ -51,6 +51,16 @@ fn the_last_eight_visible_ticks_telegraph_each_real_shot_including_after_load() 
             };
             assert_eq!(e.mob_signal(), expected, "{kind:?} young={young} t={t}");
             assert!((e.aim_yaw().unwrap() - std::f32::consts::FRAC_PI_2).abs() < 0.02);
+            if t <= interval + 8 {
+                let target_eye = enemy.species().dimensions(false)[2];
+                let own_eye = kind.species().dimensions(young)[2];
+                let expected_pitch = (target_eye - own_eye).atan2(3.);
+                let pitch = e.aim_pitch().unwrap();
+                assert!(
+                    (pitch - expected_pitch).abs() < 0.02,
+                    "{kind:?} vs {enemy:?} young={young} t={t}: {pitch} vs {expected_pitch}"
+                );
+            }
             if expected == MobSignal::Strike(0) {
                 releases.push(t);
                 let arrivals: Vec<_> = l
@@ -160,6 +170,9 @@ fn a_retaliatory_spit_is_single_and_never_transfers_to_a_different_explorer() {
             }
             let brain = &l.brains[&id];
             assert_ne!(brain.plan.focus, Some(Focus::Player(b.owner)));
+            if disconnect && tick >= 40 {
+                assert_eq!(view(&l, id).aim_pitch(), None);
+            }
             if view(&l, id).mob_signal() == MobSignal::Strike(0) {
                 releases.push(tick);
             }
@@ -200,6 +213,8 @@ fn cover_focus_change_and_skipped_release_samples_cannot_create_a_second_launch(
         }
         if (18..24).contains(&t) {
             assert_eq!(view(&l, id).mob_signal(), MobSignal::Rest);
+            assert_eq!(view(&l, id).aim_pitch(), None);
+            assert_eq!(l.brains[&id].plan.destination, point(6, 0));
         }
         if t == 46 {
             assert_eq!(view(&l, id).mob_signal(), MobSignal::Strike(2));

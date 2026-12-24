@@ -5,6 +5,12 @@ use Creature::*;
 use attention::Mark;
 use brain::{Alarm, Focus};
 
+// Pose projection adds a standing player's eye height to a target point.
+// Cancel that offset for actual creature eyes and crouching players.
+fn gaze_point(target: Mark) -> Point {
+    above(target.eye, -1.62)
+}
+
 impl Life {
     pub(super) fn protect_caravan(&mut self, struck: Mob, threat: Focus) {
         if self.rules.difficulty == Difficulty::Peaceful {
@@ -159,12 +165,18 @@ impl Brain {
             self.next_attack = s.now + interval;
         }
         if visible {
-            self.last_seen = Some((mark.feet, s.now));
+            self.last_seen = Some((gaze_point(mark), s.now));
         } else if s.now >= self.next_attack {
             self.next_attack = s.now + 1 + interval;
         }
-        let Some((point, _)) = self.last_seen else {
+        if self.last_seen.is_none() {
             return Plan::wait(Goal::Rest, s.me.at);
+        }
+        // Chase only as far as the last visible feet, independently of gaze.
+        let point = if visible {
+            mark.feet
+        } else {
+            self.plan.destination
         };
         let (speed, stop) = if self.kind == SnowGolem {
             (0.085, 8.)
@@ -218,7 +230,7 @@ impl Brain {
                 self.defend = None;
             }
         }
-        self.release = Some((s.now, mark.feet));
+        self.release = Some((s.now, gaze_point(mark)));
     }
 }
 
