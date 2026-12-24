@@ -47,7 +47,7 @@ fn replay(g: Generator, seed: u64, kind: Kind, origin: [i32; 3]) -> World {
 fn camps_use_regional_tents_including_both_connector_heights() {
     for (seed, origin, h) in [
         (3905553, [-1064, 68, -232], Forest),
-        (64, [-1640, 96, 984], Meadow),
+        (64, [-1640, 92, 984], Meadow),
         (3905553, [-3688, 62, 4824], Swamp),
         (64, [-5144, 81, -424], WoodedBadlands),
         (64, [-3512, 64, 3016], SparseJungle),
@@ -106,7 +106,7 @@ fn shores_hold_beached_hulls_and_offshore_frames_stay_flooded() {
 #[test]
 fn below_grade_checks_use_the_cave_at_the_anchor() {
     for (kind, seed, origin) in [
-        (Mineshaft, 3905553, [-771, -27, 1029]),
+        (Mineshaft, 3905553, [1594, -46, 13]),
         (Mineshaft, 3905553, [-1224, -48, -1337]),
         (RuinedPortal, 64, [10392, 18, -14040]),
     ] {

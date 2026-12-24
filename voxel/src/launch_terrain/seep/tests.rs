@@ -25,7 +25,7 @@ fn one_open_side_between_a_floor_and_roof() {
         (6, 102, 6),
         (6, 102, 8),
     ];
-    let site = [3178, -4103];
+    let site = [-3942, -4055];
     for (x, y, z) in walls {
         col.set_signed(x, y, z, Stone);
     }
@@ -49,7 +49,7 @@ fn one_open_side_between_a_floor_and_roof() {
     for (x, y, z) in walls.into_iter().chain([(6, 102, 7)]) {
         col.set_signed(x, y, z, PackedIce);
     }
-    assert_eq!(watershed(seed, 3184, -4096).at(102), Habitat::SnowySlopes);
+    assert_eq!(watershed(seed, -3936, -4048).at(102), Habitat::SnowySlopes);
     assert!(outlet(&col, site, Spring::Water).is_some());
     assert!(outlet(&col, site, Spring::Melt).is_some());
     assert!(outlet(&col, site, Spring::Lava).is_none());
@@ -151,11 +151,11 @@ fn hot_attempts_favor_the_base_while_water_spans_the_full_column() {
 #[test]
 fn an_excavation_at_the_city_boundary_leaves_no_stranded_flow() {
     let mut natural = World::with_generator(3_905_553, Generator::WatershedsWilderness);
-    assert_eq!(natural.get(8, -12, 94), Water);
-    assert_eq!(natural.get(8, -12, 95), FlowingWater);
+    assert_eq!(natural.get(3196, -15, 2757), Water);
+    assert_eq!(natural.get(3195, -15, 2757), FlowingWater);
     let mut city = World::with_generator(3_905_553, Generator::Watersheds);
-    assert_eq!(city.get(8, -12, 95), Air);
-    assert_eq!(city.get(8, -12, 94), Air);
+    assert_eq!(city.get(3195, -15, 2757), Air);
+    assert_eq!(city.get(3196, -15, 2757), Air);
 }
 
 #[test]

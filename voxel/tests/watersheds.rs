@@ -184,6 +184,26 @@ fn all_overworld_regions_reachable_without_loading_chunks() {
 }
 
 #[test]
+fn weathered_shoulders_and_resistant_ice_peaks_cross_signed_chunk_edges() {
+    for g in [Watersheds, WatershedsWilderness] {
+        let mut w = World::with_generator(3905553, g);
+        // Exposed foothills lose relief while inland ridges keep their summit.
+        for (x, y, z, habitat, top) in [
+            (-1746, 128, -8206, Habitat::StonyPeaks, Block::Stone),
+            (-1744, 127, -8206, Habitat::StonyPeaks, Block::Calcite),
+            (-11214, 160, 11039, Habitat::FrozenPeaks, Block::PackedIce),
+            (-11214, 160, 11040, Habitat::FrozenPeaks, Block::PackedIce),
+        ] {
+            assert_eq!(w.surface(x, z).height, y);
+            assert_eq!(w.habitat(x, y, z), habitat);
+            assert_eq!(w.get(x, y, z), top);
+            assert_eq!(w.get(x, y + 1, z), Block::Air);
+            assert_eq!(w.get(x, -64, z), Block::Bedrock);
+        }
+    }
+}
+
+#[test]
 fn walk_from_daylight_into_a_chamber_across_a_chunk_edge() {
     for g in [Watersheds, WatershedsWilderness] {
         let seed = (-666_628_951_i64) as u64;
@@ -191,8 +211,9 @@ fn walk_from_daylight_into_a_chamber_across_a_chunk_edge() {
         let x = 6320;
         let z = 16_720;
         assert!((57..320).all(|y| !w.get(x, y, z - 1).is_solid()));
-        assert_eq!(w.get(x, 86, z + 1), Block::Stone);
-        assert_eq!(w.get(x, 91, z + 1), Block::Grass);
+        assert_eq!(w.get(x + 1, 59, z + 1), Block::Stone);
+        assert_eq!(w.get(x, 86, z + 1), Block::Dirt);
+        assert_eq!(w.get(x, 88, z + 1), Block::Grass);
         let mut player = Player::new(seed);
         player.feet = rustcraft_voxel::player::standing_on(&mut w, [x, 56, z - 1]).unwrap();
         player.yaw = std::f32::consts::PI;
@@ -210,10 +231,10 @@ fn walk_from_daylight_into_a_chamber_across_a_chunk_edge() {
 fn underground_regions_line_real_caves() {
     let mut w = World::with_generator(3905553, Watersheds);
     for (x, y, z, key, floor) in [
-        (-128, 41, 0, Habitat::IceCaves, Block::Calcite),
-        (-129, 40, 0, Habitat::IceCaves, Block::PackedIce),
+        (-128, 30, 18, Habitat::IceCaves, Block::Calcite),
+        (-129, 29, 18, Habitat::IceCaves, Block::PackedIce),
         (12, 17, -314, Habitat::SulfurCaves, Block::Sulfur),
-        (48, -48, -24, Habitat::DeepDark, Block::Sculk),
+        (54, -47, -20, Habitat::DeepDark, Block::Sculk),
         (-64, 33, -8, Habitat::DripstoneCaves, Block::DripstoneBlock),
     ] {
         assert_eq!(w.habitat(x, y, z), key);

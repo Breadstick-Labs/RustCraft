@@ -367,14 +367,14 @@ mod tests {
                     assert_eq!(get(1840, 75), Air);
                 }
             }
-            let col = column(64, ChunkPos::at(-3866, -7667), g);
+            let col = column(64, ChunkPos::at(-3888, -7670), g);
             assert_eq!(
-                [95, 96, 97].map(|y| col.get_signed(6, y, 13)),
+                [83, 84, 85].map(|y| col.get_signed(0, y, 10)),
                 [MossBlock, Air, MossBlock]
             );
             for ([x, y, z], wall) in [
                 ([1822, 75, -5410], DripstoneBlock),
-                ([-3887, 101, -7629], MossBlock),
+                ([-3870, 87, -7677], MossBlock),
             ] {
                 let col = column(64, ChunkPos::at(x, z), g);
                 let sample = |dx: i32, dy| {

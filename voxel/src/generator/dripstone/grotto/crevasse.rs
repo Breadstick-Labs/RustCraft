@@ -194,7 +194,7 @@ mod tests {
     use super::*;
     use crate::Generator;
 
-    const BASE: [i64; 2] = [8064, -8028];
+    const BASE: [i64; 2] = [8064, -8044];
     const ORIGIN: Shelf = Shelf {
         bits: 0,
         x: 8,

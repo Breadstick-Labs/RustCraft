@@ -50,16 +50,16 @@ fn deep_galleries_provide_free_water_and_supported_growth() {
 fn colonies_and_patch_plants_keep_their_supports() {
     for g in PROFILES {
         let mut w = World::with_generator(172932, g);
-        assert_eq!(w.habitat(6216, 99, -5095), Habitat::Meadow);
-        assert_eq!(w.get(6216, 99, -5095), BeeNestSouth);
-        assert_eq!(w.get(6216, 99, -5094), Air);
+        assert_eq!(w.habitat(6216, 96, -5095), Habitat::Meadow);
+        assert_eq!(w.get(6216, 96, -5095), BeeNestSouth);
+        assert_eq!(w.get(6216, 96, -5094), Air);
         assert_eq!(w.get(-1285, 85, 4300), CactusFlower);
         assert_eq!(w.get(-1285, 84, 4300), Cactus);
         assert_eq!(w.get(-2203, 76, 1586), SweetBerryBush3);
         assert_eq!(w.get(2023, 63, 1537), FireflyBush);
         for (x, y, z, plant) in [
             (517, 67, -2191, LargeFern),
-            (1892, 95, 1833, DoubleTallGrass),
+            (1892, 90, 1833, DoubleTallGrass),
         ] {
             assert_eq!(w.get(x, y, z), plant);
             let ([_, top, _], partner) = plant.meadow_partner([x, y, z]).unwrap();
@@ -139,13 +139,13 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
     for g in PROFILES {
         let mut w = World::with_generator(3905553, g);
         for (x, y, z, key, plant, support) in [
-            (-11806, 91, -2971, DappledForest, PoplarLogZ, Grass),
+            (-11806, 89, -2971, DappledForest, PoplarLogZ, Grass),
             (159, 19, -27, IceCaves, Air, Calcite),
             (-228, 36, -142, IceCaves, IceCrystal, PackedIce),
             (158, 18, -28, IceCaves, SnowLayer, PackedIce),
-            (52, -47, -20, DeepDark, SculkSensor, Sculk),
+            (59, -46, -20, DeepDark, SculkSensor, Sculk),
             (-244, 12, 531, SulfurCaves, SulfurSpikeFrustum, Sulfur),
-            (-11232, 109, 5014, Grove, PowderSnow, Dirt),
+            (-11232, 100, 5014, Grove, PowderSnow, Dirt),
         ] {
             assert_eq!(w.habitat(x, y, z), key);
             assert_eq!(w.get(x, y, z), plant);

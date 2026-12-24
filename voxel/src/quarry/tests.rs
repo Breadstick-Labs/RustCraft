@@ -561,8 +561,8 @@ fn fresh_dunes_keep_their_color_and_cement_only_the_overhang() {
         }
         assert_eq!(w.get(-4904, 65, 4488), Sandstone);
         assert_eq!(w.get(-4904, 64, 4488), Air);
-        assert_eq!(w.habitat(-893, 103, -758), Habitat::Badlands);
-        assert_eq!(w.get(-893, 103, -758), RedSand);
-        assert_eq!(w.get(-893, 102, -758), YellowTerracotta);
+        assert_eq!(w.habitat(-976, 105, -693), Habitat::Badlands);
+        assert_eq!(w.get(-976, 105, -693), RedSand);
+        assert_eq!(w.get(-976, 104, -693), YellowTerracotta);
     }
 }

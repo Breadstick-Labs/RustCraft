@@ -270,7 +270,13 @@ fn region(seed: u64, x: i64, z: i64) -> Watershed {
     let rolling = local(0x2ba5, 72);
     let rise = (27 + spine + inland.max(0) / 25) * rugged / 1024 + rolling / 133;
     let ground = 64 + inland.max(0) / 168 + detail / 362 + rolling / 319;
-    let hills = ground + ramp(inland, -255, 342) * rise / 1024;
+    // Weather the upper flanks where ridges rise above the foothills.
+    // Only the most resistant inland ranges retain their full relief.
+    let uplift = ramp(inland, -255, 342) * rise;
+    let resistant = ramp(inland - erosion, 990, 205);
+    let exposed = (uplift - 20 * 1024).max(0);
+    let weathered = exposed * (1024 - resistant) / 1024 * 2 / 5;
+    let hills = ground + (uplift - weathered) / 1024;
     // Flatten dry plateaus into benches, preserving a short eroded lip.
     let bench = 3 * hills.div_euclid(3);
     let dry = ramp(heat, 390, 210) * ramp(-erosion, 0, 420) / 1024;
