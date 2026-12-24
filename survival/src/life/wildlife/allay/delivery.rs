@@ -114,12 +114,13 @@ impl Courier {
             away.destination[1] += 0.9;
             return (away, None);
         }
-        let mut destination = None;
+        let mut destination = self.rhythm.depot();
         if let Some((owner, sample)) = self.hand {
-            destination = s
-                .player(owner)
-                .filter(|p| dist(me.at, p.feet) < 64. * 64.)
-                .map(|p| p.eye);
+            destination = destination.or_else(|| {
+                s.player(owner)
+                    .filter(|p| dist(me.at, p.feet) < 64. * 64.)
+                    .map(|p| p.eye)
+            });
             let wanted = (!waiting)
                 .then(|| self.collect(l, w, me, sample, collected))
                 .flatten();
@@ -197,6 +198,7 @@ impl Life {
             e.health = e.health.saturating_add(1).min(20);
         }
         courier.last_health = e.health;
+        courier.rhythm.tick(self, w, s.me.at, courier.panic != 0);
         let route = courier.route(self, w, s, collected);
         self.families.allays.insert(id, courier);
         route

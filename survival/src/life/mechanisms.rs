@@ -327,6 +327,7 @@ impl Life {
             return;
         }
         self.machines.vibrate(w, p, self.time, 10, false);
+        self.hear_note(w, p);
         self.notes.push(Note {
             tick: self.time,
             at: p,

@@ -2690,6 +2690,7 @@ impl Life {
             && let Some(index) = self.animal_target(w, aim, player)
         {
             if self.use_tag(a, aim.slot, index)
+                || self.duplicate_allay(w, a, aim.slot, index)
                 || self.exchange_sample(a, aim.slot, index)
                 || self.golden_dandelion(a, aim.slot, index)
                 || self.capture_pond(a, aim.slot, index)

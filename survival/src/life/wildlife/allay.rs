@@ -3,6 +3,7 @@
 use super::*;
 use crate::progress::Mode;
 mod delivery;
+mod resonance;
 pub(super) use delivery::fly;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -15,6 +16,8 @@ pub(super) struct Courier {
     panic: u8,
     #[serde(default)]
     last_health: u16,
+    #[serde(default)]
+    rhythm: resonance::Rhythm,
 }
 
 impl Courier {
@@ -34,6 +37,7 @@ impl Courier {
         self.pickup_delay <= 60
             && self.panic <= 60
             && self.last_health <= 20
+            && self.rhythm.valid()
             && self.hand.is_none_or(|(_, s)| s.count == 1 && s.valid())
             && self.cargo.is_none_or(|s| {
                 s.valid()
@@ -106,7 +110,7 @@ impl Life {
     /// ready to duplicate. The underlying appearance remains unmodified.
     pub(in crate::life) fn allay_flags(&self, id: u64) -> u8 {
         self.families.allays.get(&id).map_or(8, |c| {
-            8 | u8::from(c.hand.is_some()) | (u8::from(c.cargo.is_some()) << 1)
+            c.rhythm.flags() | u8::from(c.hand.is_some()) | (u8::from(c.cargo.is_some()) << 1)
         })
     }
 
