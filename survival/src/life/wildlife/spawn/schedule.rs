@@ -5,13 +5,14 @@ use super::*;
 const MAX_COLUMNS: usize = 65_536;
 const OBSERVERS_PER_TURN: usize = 4;
 
-pub(super) fn support(w: &World, x: i32, z: i32, lo: i32, hi: i32) -> Option<Cell> {
+pub(super) fn support(w: &World, x: i32, z: i32, lo: i32, hi: i32, trees: bool) -> Option<Cell> {
     for y in ((w.min_y() + 1).max(lo)..=hi.min(w.max_y() - 2)).rev() {
         let floor = w.loaded_block([x, y - 1, z])?;
         if floor.is_fluid() {
             break;
         }
-        if floor.is_solid() && !matches!(floor.launch_id(), 17 | 18) {
+        let wood = matches!(floor.launch_id(), 17 | 18);
+        if (trees && wood) || (floor.is_solid() && !wood) {
             return Some([x, y, z]);
         }
     }
@@ -35,7 +36,23 @@ fn surface_height(w: &World, x: i32, z: i32) -> i32 {
 
 fn surface(w: &World, x: i32, z: i32) -> Option<Cell> {
     let h = surface_height(w, x, z);
-    support(w, x, z, h - 4, h + 9)
+    support(w, x, z, h - 4, h + 9, false)
+}
+
+// Only tree-dwelling species consult the crown, after a single species
+// draw. Never carry a cave or underwater attempt up to a treetop.
+pub(super) fn crown(w: &World, [x, y, z]: Cell, kind: Creature) -> Option<Cell> {
+    if !matches!(kind, Creature::Parrot | Creature::Ocelot)
+        || w.loaded_block([x, y - 1, z]) != Some(Block::Grass)
+        || y < w.surface(x, z).height - 4
+    {
+        return None;
+    }
+    let col = w.loaded(ChunkPos::at(x, z))?;
+    let high = col.min_y() + col.occupied_height() as i32;
+    let perch = support(w, x, z, y + 1, high, true)?;
+    let top = w.loaded_block([x, perch[1] - 1, z])?.launch_id();
+    (top == 18 || kind == Creature::Parrot && top == 17).then_some(perch)
 }
 
 fn floor_near(w: &World, x: i32, z: i32, level: i32) -> Option<Cell> {
@@ -299,9 +316,59 @@ impl Life {
 }
 
 #[cfg(test)]
-mod ice {
+mod columns {
     use super::*;
     use rustcraft_voxel::Generator;
+
+    #[test]
+    fn natural_parrots_find_the_crown_without_moving_ground_animals_up_the_tree() {
+        let mut w = World::with_generator(64, Generator::Watersheds);
+        let (x, z) = (1361, 2550);
+        let c = ChunkPos::at(x, z);
+        for i in -1..=1 {
+            for j in -1..=1 {
+                w.column(ChunkPos {
+                    x: c.x + i,
+                    z: c.z + j,
+                });
+            }
+        }
+        let n = w.loaded_count();
+        let soil = surface(&w, x, z).unwrap();
+        assert_eq!(soil, [x, 68, z]);
+        assert_eq!(w.loaded_block([x, 80, z]), Some(Block::JungleLeaves));
+        let players = [center([1400, 68, 2504])];
+        let area = Area::new(&w, &players);
+        let mut life = Life::default();
+        life.populate_columns(&mut w, &area, players[0]);
+        assert_eq!(life.entities.len(), 1);
+        let e = &life.entities[0];
+        assert!(matches!(e.body, Body::Creature(Creature::Parrot)));
+        assert_eq!(cell(e.at), [x, 81, z]);
+        assert!(area.allows(e.at));
+        let pack = (0..100)
+            .find_map(|r| {
+                Pack::choose(&w, soil, Category::Animal, r)
+                    .filter(|p| p.group.kind == Creature::Pig)
+            })
+            .unwrap();
+        assert_eq!(pack.site, soil);
+        assert_eq!(crown(&w, soil, Creature::Ocelot), Some([x, 81, z]));
+        // Logs can host parrots but not ocelots. A non-tree roof,
+        // deep floor, water or unloaded column cannot supply a perch.
+        w.set(x, 80, z, Block::JungleLog);
+        assert_eq!(crown(&w, soil, Creature::Parrot), Some([x, 81, z]));
+        assert_eq!(crown(&w, soil, Creature::Ocelot), None);
+        w.set(x, 81, z, Block::Stone);
+        assert_eq!(crown(&w, soil, Creature::Parrot), None);
+        w.set(x, 81, z, Block::Air);
+        w.set(x, 39, z, Block::Grass);
+        assert_eq!(crown(&w, [x, 40, z], Creature::Parrot), None);
+        w.set(x, 67, z, Block::Water);
+        assert_eq!(crown(&w, soil, Creature::Parrot), None);
+        assert_eq!(crown(&w, [x + 512, 68, z], Creature::Parrot), None);
+        assert_eq!(n, w.loaded_count());
+    }
 
     #[test]
     fn cold_column_draws_a_family_on_the_sheet_above_deep_water() {

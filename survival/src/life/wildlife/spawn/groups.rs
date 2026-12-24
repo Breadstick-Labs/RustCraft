@@ -325,6 +325,9 @@ impl Pack {
     pub(super) fn choose(w: &World, site: Cell, category: Category, roll: u64) -> Option<Self> {
         let region = Self::region(w, site, category)?;
         let group = habitat::select(region, category, fortress(w, site), roll)?;
+        let site = schedule::crown(w, site, group.kind)
+            .filter(|&p| Self::region(w, p, category) == Some(region))
+            .unwrap_or(site);
         Some(Self {
             category,
             group,
@@ -403,7 +406,7 @@ impl Pack {
             {
                 [sx, y, sz]
             } else {
-                let Some(p) = support(w, sx, sz, y - 2, y + 2) else {
+                let Some(p) = support(w, sx, sz, y - 2, y + 2, kind == Parrot) else {
                     continue;
                 };
                 p
