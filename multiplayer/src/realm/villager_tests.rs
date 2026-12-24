@@ -194,66 +194,81 @@ async fn market(currency: u16) -> Result<()> {
     host.shutdown().await
 }
 
-#[tokio::test]
-async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let cfg = Config {
-        bind: "127.0.0.1:0".parse()?,
+fn merchant_counter(realm: &mut Realm) -> u64 {
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    for x in -3..=3 {
+        for z in -4..=3 {
+            layer.world.set(x, 115, z, Block::Stone);
+            for y in 116..=120 {
+                layer.world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    // The window is above the counter. Nobody can push the seller
+    // out of range between the final two requests.
+    for p in [
+        [0, 116, -3],
+        [-1, 116, -2],
+        [1, 116, -2],
+        [0, 116, -1],
+        [0, 118, -2],
+    ] {
+        layer.world.set(p[0], p[1], p[2], Block::Stone);
+    }
+    let life = &mut layer.life;
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    life.set_world_time(2500);
+    life.entity(
+        [0.5, 116., -1.5],
+        Body::Creature(Creature::WanderingTrader),
+        20,
+    );
+    let e = life.entities.last().unwrap();
+
+    let id = e.id;
+    for user in realm.online.values_mut() {
+        user.relocate(if user.name == "Visitor" {
+            [0.5, 116., 1.5]
+        } else {
+            [0.5, 116., 0.5]
+        });
+    }
+    id
+}
+
+fn visitors(folder: &std::path::Path) -> Config {
+    Config {
+        bind: ([127, 0, 0, 1], 0).into(),
         advertised: None,
         directory: None,
         seed: "64".into(),
-        folder: dir.path().join("visitors"),
+        folder: folder.join("visitors"),
         import: None,
         capacity: 2,
         code: String::new(),
         name: "Visitors".into(),
         lan: false,
-    };
+    }
+}
+
+#[tokio::test]
+async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cfg = visitors(dir.path());
     let host = open(cfg.clone()).await?;
     let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
     let (id, slot, offer) = host
         .with_realm(|realm| {
-            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
-            for x in -3..=3 {
-                for z in -4..=3 {
-                    layer.world.set(x, 115, z, Block::Stone);
-                    for y in 116..=120 {
-                        layer.world.set(x, y, z, Block::Air);
-                    }
-                }
-            }
-            // The window is above the counter. Nobody can push the seller
-            // out of range between the final two requests.
-            for p in [
-                [0, 116, -3],
-                [-1, 116, -2],
-                [1, 116, -2],
-                [0, 116, -1],
-                [0, 118, -2],
-            ] {
-                layer.world.set(p[0], p[1], p[2], Block::Stone);
-            }
-            let life = &mut layer.life;
-            life.rules.spawn_animals = false;
-            life.rules.spawn_monsters = false;
-            life.set_world_time(2500);
-            life.entity(
-                [0.5, 116., -1.5],
-                Body::Creature(Creature::WanderingTrader),
-                20,
-            );
-            let e = life.entities.last().unwrap();
+            let id = merchant_counter(realm);
+            let life = &realm.layers[&Dimension::Overworld].life;
+            let e = life.entities.iter().find(|e| e.id == id).unwrap();
             let view = life.village_view(e.at, 0, std::slice::from_ref(e));
             let (slot, offer) = (4..=8)
                 .map(|s| (s, view.trader_offer(e, s).unwrap()))
                 .min_by_key(|(_, o)| o.stock)
                 .unwrap();
-            for (id, user) in &mut realm.online {
-                user.relocate(if user.name == "Visitor" {
-                    [0.5, 116., 1.5]
-                } else {
-                    [0.5, 116., 0.5]
-                });
+            for id in realm.online.keys() {
                 let pack = &mut realm.explorers.get_mut(id).unwrap().pack.items;
                 *pack = Default::default();
                 pack.belt[slot] = Some(Stack {
@@ -336,6 +351,120 @@ async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() ->
         &browser::exchange(&mut visitor, request(buy)).await?,
         paid[1],
         true,
+    );
+    drop((buyer, visitor));
+    host.shutdown().await
+}
+
+#[tokio::test]
+async fn a_named_wanderer_survives_both_transports_and_a_restart() -> Result<()> {
+    use rustcraft_survival::{Slot, life::Station, stonecutting, workshop};
+    let dir = tempfile::tempdir()?;
+    let cfg = visitors(dir.path());
+    let host = open(cfg.clone()).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let id = host
+        .with_realm(|realm| {
+            let id = merchant_counter(realm);
+            let block = [1, 116, 0];
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            layer.world.set(block[0], block[1], block[2], Block::Anvil);
+            for (key, user) in &realm.online {
+                let a = realm.explorers.get_mut(key).unwrap();
+                a.pack.items = Default::default();
+                if user.name == "Buyer" {
+                    a.gear.levels = 2;
+                    a.pack.items.belt[1] = Some(Stack::one(421));
+                }
+            }
+            id
+        })
+        .await;
+    let look = Input {
+        pitch: -0.22,
+        ..Default::default()
+    };
+    let command = |c| Input {
+        command: Some(c),
+        ..look
+    };
+    let name = "雲の旅人";
+    let open_anvil = buyer
+        .exchange(Input {
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: -0.81,
+            ..command(Command::Use)
+        })
+        .await?;
+    assert_eq!(
+        open_anvil.explorer.station,
+        Station::Workshop([1, 116, 0], workshop::Kind::Anvil)
+    );
+    let preview = buyer
+        .exchange(command(Command::QuickMove(Slot::Belt(1))))
+        .await?;
+    let take = preview
+        .explorer
+        .tag_offer(name)
+        .unwrap()
+        .command(stonecutting::Target::Slot(Slot::Belt(0)));
+    let item = buyer.exchange(command(take)).await?;
+    let tag = item.explorer.pack.items.belt[0].unwrap();
+    assert_eq!(item.explorer.books.tag_name(tag), Some(name));
+    assert_eq!(item.explorer.gear.levels, 1);
+    let other = browser_frame(&mut visitor, false).await?;
+    assert!(other.explorer.books.tag_name(tag).is_none());
+    assert!(other.village.name_for(id).is_none());
+    let repeat = buyer.exchange(command(take)).await?;
+    assert_eq!(repeat.explorer.gear.levels, 1);
+    buyer.exchange(command(Command::Close)).await?;
+    let named = buyer.exchange(command(Command::Use)).await?;
+    assert_eq!(named.village.name_for(id), Some(name));
+    assert!(named.explorer.pack.items.belt[0].is_none());
+    assert!(named.explorer.books.tag_name(tag).is_none());
+    assert_eq!(
+        browser_frame(&mut visitor, false).await?.village.names,
+        named.village.names
+    );
+    for defect in 0..5 {
+        let mut scene = named.decode_scene()?;
+        let view = &mut scene.frame.village.names;
+        match defect {
+            0 => view[0].0 = u64::MAX,
+            1 => view[0].1 = "hidden\ntext".into(),
+            2 => view.push(view[0].clone()),
+            3 => {
+                scene
+                    .frame
+                    .entities
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                    .unwrap()
+                    .health = 0
+            }
+            _ => {
+                scene
+                    .frame
+                    .entities
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                    .unwrap()
+                    .body = Body::Drop(Stack::one(1))
+            }
+        }
+        assert!(Frame::from_scene(scene).is_none());
+    }
+    drop((buyer, visitor));
+    host.shutdown().await?;
+    let host = open(cfg).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let after = buyer.exchange(look).await?;
+    assert_eq!(after.village.name_for(id), Some(name));
+    assert_eq!(after.explorer.gear.levels, 1);
+    assert!(after.explorer.pack.items.belt[0].is_none());
+    assert_eq!(
+        browser_frame(&mut visitor, false).await?.village.names,
+        after.village.names
     );
     drop((buyer, visitor));
     host.shutdown().await

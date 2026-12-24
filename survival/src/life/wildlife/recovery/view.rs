@@ -100,7 +100,7 @@ impl Life {
                 .take(Life::VIEW_LIMIT),
         );
         for e in entities.iter().take(Life::VIEW_LIMIT) {
-            if e.health > 0
+            if e.can_be_named()
                 && let Some(text) = self.names.get(&e.id)
             {
                 view.names.push((e.id, text.clone()));

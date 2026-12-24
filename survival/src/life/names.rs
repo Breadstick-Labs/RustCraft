@@ -108,6 +108,17 @@ impl Explorer {
     }
 }
 
+impl Entity {
+    /// Only living mobs can carry a name in a save or a shared view.
+    pub fn can_be_named(&self) -> bool {
+        self.health > 0
+            && matches!(
+                self.body,
+                Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper
+            )
+    }
+}
+
 impl Life {
     pub fn has_names(&self) -> bool {
         !self.names.is_empty()
@@ -122,12 +133,7 @@ impl Life {
             return false;
         };
         let e = &self.entities[index];
-        if e.health == 0
-            || !matches!(
-                e.body,
-                Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper
-            )
-        {
+        if !e.can_be_named() {
             return false;
         }
         let Some(text) = self.library.tag_name(s) else {

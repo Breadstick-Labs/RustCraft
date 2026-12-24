@@ -371,6 +371,13 @@ impl Frame {
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !frame.village.valid()
+            || !frame.village.names.iter().all(|(id, _)| {
+                frame
+                    .entities
+                    .iter()
+                    .take(Life::VIEW_LIMIT)
+                    .any(|e| e.id == *id && e.can_be_named())
+            })
             || !frame.village.traders.iter().all(|stock| {
                 frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
                     e.id == stock.id
