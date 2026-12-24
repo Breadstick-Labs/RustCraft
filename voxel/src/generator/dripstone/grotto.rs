@@ -22,23 +22,38 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
             let mut key = |y| region.at(y);
             for y in layers.into_iter().flatten() {
                 let cell = col.get_signed(x, y, z);
-                if cell == Water && patch > -280 {
-                    // Leave the water clear above the clay for axolotls.
-                    if matches!(col.get_signed(x, y - 1, z), Deepslate | Stone | MossBlock)
-                        && matches!(col.get_signed(x, y + 1, z), Water | Air)
-                        && key(y) == Habitat::LushCaves
-                        && key(y - 1) == Habitat::LushCaves
-                    {
-                        col.set_signed(x, y - 1, z, Clay);
-                    }
-                    continue;
-                }
-                if cell != Air {
+                if !matches!(cell, Air | Water) {
                     continue;
                 }
                 let above = col.get_signed(x, y + 1, z);
                 let below = col.get_signed(x, y - 1, z);
                 let draw = hash(seed ^ 0x53fe, wx, y.into(), wz);
+                if cell == Water {
+                    // Leave the water clear above the clay for axolotls.
+                    if patch > -280
+                        && matches!(below, Deepslate | Stone | MossBlock)
+                        && matches!(above, Water | Air)
+                        && key(y) == Habitat::LushCaves
+                        && key(y - 1) == Habitat::LushCaves
+                    {
+                        col.set_signed(x, y - 1, z, Clay);
+                    } else if let Some(step) = submerged(below, above)
+                        && let Some(length) = limestone(patch, y, draw)
+                        && key(y) == Habitat::DripstoneCaves
+                        && key(y - step) == Habitat::DripstoneCaves
+                    {
+                        mineral(
+                            col,
+                            [x, z],
+                            y,
+                            step,
+                            Habitat::DripstoneCaves,
+                            (WetPointedDripstone, length),
+                            &mut key,
+                        );
+                    }
+                    continue;
+                }
                 if above == MossBlock
                     && patch > -190
                     && draw.is_multiple_of(4)
@@ -113,6 +128,16 @@ fn limestone(patch: i32, y: i32, draw: u64) -> Option<usize> {
     Some(1 + ((draw >> 8) % limit as u64) as usize)
 }
 
+// A flooded root can coat stone, but never an ore seam, cave boundary
+// or an isolated water source. Grow away from the solid face.
+fn submerged(below: Block, above: Block) -> Option<i32> {
+    match (below, above) {
+        (Stone | Deepslate | DripstoneBlock, Water) => Some(1),
+        (Water, Stone | Deepslate | DripstoneBlock) => Some(-1),
+        _ => None,
+    }
+}
+
 fn mineral_draw(habitat: Habitat, step: i32, bits: u64) -> (Block, usize) {
     let ice = habitat == Habitat::IceCaves;
     if ice && step > 0 && bits & 2 == 0 {
@@ -134,8 +159,10 @@ fn mineral(
 ) {
     // An opposing tip sees the first one. Leave room for a player even if
     // the roof and floor both win a draw in this column.
+    let wet = material.is_waterlogged();
+    let medium = if wet { Water } else { Air };
     let gap = (0..9)
-        .take_while(|i| col.get_signed(x, y + step * i, z) == Air)
+        .take_while(|i| col.get_signed(x, y + step * i, z) == medium)
         .count();
     let room = gap.saturating_sub(2);
     if room == 0 {
@@ -148,6 +175,9 @@ fn mineral(
     let len = (0..room.min(length))
         .take_while(|&i| key(y + step * i as i32) == habitat)
         .count();
+    if wet && len > 0 {
+        col.set_signed(x, y - step, z, DripstoneBlock);
+    }
     super::spike(col, [x, z], y - step, step, len as i32, material);
 }
 
@@ -216,6 +246,89 @@ mod tests {
             assert_eq!(c.get_signed(15, -18, 0), Air);
             assert_eq!(c.get_signed(15, -17, 0), Water);
         }
+    }
+
+    #[test]
+    fn flooded_growth_respects_source_water_ore_and_clearance() {
+        for root in [
+            CopperOre,
+            DeepslateCopperOre,
+            MossBlock,
+            Lava,
+            FlowingWater,
+            Clay,
+            Air,
+        ] {
+            assert_eq!(submerged(root, Water), None);
+            assert_eq!(submerged(Water, root), None);
+        }
+        for step in [-1, 1] {
+            let (below, above) = if step == 1 {
+                (Stone, Water)
+            } else {
+                (Water, Stone)
+            };
+            assert_eq!(submerged(below, above), Some(step));
+            let mut c = Column::empty_for(crate::Generator::Watersheds);
+            let key = Habitat::DripstoneCaves;
+            c.set_signed(3, 0, 9, Stone);
+            for depth in 1..=4 {
+                c.set_signed(3, depth * step, 9, Water);
+            }
+            c.set_signed(3, 5 * step, 9, Deepslate);
+            mineral(
+                &mut c,
+                [3, 9],
+                step,
+                step,
+                key,
+                (WetPointedDripstone, 6),
+                &mut |_| key,
+            );
+            assert_eq!(c.get_signed(3, 0, 9), DripstoneBlock);
+            for (y, thickness) in [(1, 2), (2, 0)] {
+                let piece = c.get_signed(3, step * y, 9);
+                assert_eq!(piece, Block::dripstone(step < 0, thickness, true));
+                assert_eq!(piece.water_material(), Water);
+            }
+            mineral(
+                &mut c,
+                [3, 9],
+                step * 4,
+                -step,
+                key,
+                (WetPointedDripstone, 6),
+                &mut |_| key,
+            );
+            assert_eq!(c.get_signed(3, 5 * step, 9), Deepslate);
+            for y in 3..=4 {
+                assert_eq!(c.get_signed(3, y * step, 9), Water);
+            }
+        }
+    }
+
+    #[test]
+    fn submerged_tip_at_a_signed_seam_survives_a_neighbor_edit() {
+        use crate::{Generator, World};
+        let (x, y, z) = (-7846, -1, -8064);
+        let mut w = World::with_generator(64, Generator::WatershedsWilderness);
+        for (dy, expected) in [
+            (-2, DripstoneBlock),
+            (-1, WetPointedDripstoneFrustum),
+            (0, WetPointedDripstone),
+            (1, Water),
+            (2, Water),
+        ] {
+            assert_eq!(w.get(x, y + dy, z), expected);
+        }
+        assert_eq!(w.habitat(x, y, z), Habitat::DripstoneCaves);
+        assert!(w.set(x, y, z - 1, Glass));
+        let mut buf = vec![];
+        w.snapshot().write_to(&mut buf).unwrap();
+        let mut saved = World::from_bytes(&buf).unwrap();
+        assert_eq!(saved.get(x, y, z - 1), Glass);
+        assert_eq!(saved.get(x, y, z), WetPointedDripstone);
+        assert_eq!(saved.get(x, y - 1, z), WetPointedDripstoneFrustum);
     }
 
     #[test]

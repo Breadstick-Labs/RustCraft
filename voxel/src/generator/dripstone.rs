@@ -97,7 +97,7 @@ fn spike(col: &mut Column, [x, z]: [usize; 2], root: i32, step: i32, len: i32, m
             x,
             root + i * step,
             z,
-            material.spike_pose(step < 0, thickness, false),
+            material.spike_pose(step < 0, thickness, material.is_waterlogged()),
         );
     }
 }
