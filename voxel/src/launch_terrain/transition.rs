@@ -2,27 +2,19 @@
 //! sharp seam at zero and the original higher transition.
 
 use crate::climate::hash;
-use crate::{Block, Block::*, Column, WIDTH};
+use crate::{Block, Block::*};
 
-// For the existing signed gallery pass, keep earlier ore rolls and all
-// old floor cells. Rows 1..3 already contain 1/4 bedrock. Their remaining
-// quotas are 11/15, 7/15, 3/15. Row 4 needs 3/15 without the old floor.
-// Only 207 of 220 roll values are replaceable after ore placement.
+// Decide the substrate before attempting a deposit. Only the first
+// four rows above the foundation mix bedrock and replaceable host.
 pub(super) fn floor(seed: u64, x: i64, row: i32, z: i64) -> bool {
-    let quota = match row {
-        1 => 11,
-        2 => 7,
-        3 | 4 => 3,
-        _ => return false,
-    };
-    hash(seed ^ 0xb3d0, x, i64::from(row), z) % (15 * 207) < quota * 220
+    row == 0 || row < 5 && hash(seed ^ 0xb3d0, x, i64::from(row), z) % 5 < (5 - row) as u64
 }
 
-fn host(seed: u64, x: i64, y: usize, z: i64) -> bool {
+pub(super) fn host(seed: u64, x: i64, y: usize, z: i64) -> bool {
     y < 8 && hash(seed ^ 0x3da1, x, y as i64, z) & 7 < (8 - y) as u64
 }
 
-fn grade(material: Block, deep: bool) -> Block {
+pub(super) fn grade(material: Block, deep: bool) -> Block {
     let pair = match material {
         Stone | Deepslate => [Stone, Deepslate],
         CoalOre | DeepslateCoalOre => [CoalOre, DeepslateCoalOre],
@@ -33,26 +25,10 @@ fn grade(material: Block, deep: bool) -> Block {
         GoldOre | DeepslateGoldOre => [GoldOre, DeepslateGoldOre],
         DiamondOre | DeepslateDiamondOre => [DiamondOre, DeepslateDiamondOre],
         EmeraldOre | DeepslateEmeraldOre => [EmeraldOre, DeepslateEmeraldOre],
+        InfestedStone | InfestedDeepslate => [InfestedStone, InfestedDeepslate],
         other => return other,
     };
     pair[usize::from(deep)]
-}
-
-// Let existing draws, placement and exposure tests see their original
-// inputs. Change the host before cave surfaces and structures are built.
-pub(super) fn finish(column: &mut Column, seed: u64, [x0, z0]: [i64; 2]) {
-    for z in 0..WIDTH {
-        for x in 0..WIDTH {
-            let (wx, wz) = (x0 + x as i64, z0 + z as i64);
-            for y in 0..16 {
-                let before = column.get(x, y, z);
-                let after = grade(before, host(seed, wx, y, wz));
-                if before != after {
-                    column.set(x, y, z, after);
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -63,6 +39,7 @@ mod tests {
     fn one_host_per_cell_for_rock_and_all_ore_families() {
         for [stone, deep] in [
             [Stone, Deepslate],
+            [InfestedStone, InfestedDeepslate],
             [CoalOre, DeepslateCoalOre],
             [CopperOre, DeepslateCopperOre],
             [RedstoneOre, DeepslateRedstoneOre],

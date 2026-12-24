@@ -69,7 +69,7 @@ pub(crate) fn overworld(
 ) {
     let x0 = i64::from(pos.x) * EDGE;
     let z0 = i64::from(pos.z) * EDGE;
-    {
+    if !generator.has_watersheds() {
         let mut paint = c.rock_painter();
         for z in 0..WIDTH {
             for x in 0..WIDTH {

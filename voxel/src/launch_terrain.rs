@@ -10,6 +10,7 @@ pub(crate) use density::Caverns;
 mod copper;
 mod emeralds;
 mod garden;
+mod lodes;
 pub(crate) use garden::lush;
 mod reefs;
 mod regional;
@@ -113,7 +114,12 @@ fn ground(
     let deep = (floor < 0 && region.is_none()).then(|| galleries(seed, x, z, cave, tunnel_y));
     column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
         let row = y - floor;
-        if row == 0 || (row < 4 && (patch >> (row * 2)) & 3 == 0) {
+        let floor_cell = if region.is_some() {
+            transition::floor(seed, x, row, z)
+        } else {
+            row == 0 || (row < 4 && (patch >> (row * 2)) & 3 == 0)
+        };
+        if floor_cell {
             Bedrock
         } else if let Some(fluid) = caverns.as_ref().and_then(|b| b.fill(y)) {
             fluid
@@ -129,6 +135,7 @@ fn ground(
             // Preserve Tall's signed density and cave openings. Only the
             // host material changes below zero in the new generations.
             match vein % 220 {
+                0..=12 if region.is_some() => Deepslate,
                 0..=1 if generator.has_copper_veins() => DeepslateDiamondOre,
                 2..=5 if generator.has_copper_veins() => DeepslateRedstoneOre,
                 6..=7 if generator.has_copper_veins() => DeepslateLapisOre,
@@ -139,7 +146,6 @@ fn ground(
                 6..=7 => LapisOre,
                 8..=9 => GoldOre,
                 10..=12 => IronOre,
-                _ if region.is_some() && transition::floor(seed, x, row, z) => Bedrock,
                 13..=17 => Tuff,
                 _ => Deepslate,
             }
@@ -199,14 +205,17 @@ fn ground(
                 z.div_euclid(3),
             );
             match vein % 220 {
+                26..=29 => Gravel,
+                30..=34 => Dirt,
+                _ if region.is_some() => {
+                    transition::grade(Stone, transition::host(seed, x, y as usize, z))
+                }
                 0..=1 if y < 16 => DiamondOre,
                 2..=5 if y < 17 => RedstoneOre,
                 6..=7 if y < 32 => LapisOre,
                 8..=9 if y < 32 => GoldOre,
                 10..=15 if y < 64 => IronOre,
                 16..=25 => CoalOre,
-                26..=29 => Gravel,
-                30..=34 => Dirt,
                 _ => Stone,
             }
         }
@@ -580,7 +589,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
             )
         })
     });
-    if generator.has_emeralds() {
+    if generator.has_emeralds() && !generator.has_watersheds() {
         emeralds::place(generator, seed, &mut column, pos);
     }
     if generator.has_quarry() {
@@ -613,16 +622,13 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
             &surfaces,
             generator.has_watersheds(),
         );
-        crate::quarry::ores::deep(
-            seed,
-            pos,
-            &mut column,
-            &surfaces,
-            generator.has_watersheds().then_some(&openings.low),
-        );
+        if !generator.has_watersheds() {
+            crate::quarry::ores::deep(seed, pos, &mut column, &surfaces);
+        }
     }
     if generator.has_watersheds() {
-        transition::finish(&mut column, seed, [x0, z0]);
+        cave_rock::strata(generator, seed, [x0, z0], &mut column);
+        lodes::place(seed, pos, &mut column, &surfaces, &openings);
     }
     if generator.has_trials() || generator.has_watersheds() {
         cave_rock::place(

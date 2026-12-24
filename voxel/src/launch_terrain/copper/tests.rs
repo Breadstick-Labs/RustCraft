@@ -342,8 +342,8 @@ fn layered_deposits_taper_within_the_neighbor_search_radius() {
             cells[j] += seen.len();
         }
     }
-    assert!((6 * 512..9 * 512).contains(&cells[0]));
-    assert!((26 * 512..34 * 512).contains(&cells[1]));
+    assert!((8 * 512..9 * 512).contains(&cells[0]));
+    assert!((32 * 512..34 * 512).contains(&cells[1]));
 }
 
 #[test]
@@ -361,5 +361,37 @@ fn fresh_dripstone_deposit_crosses_a_signed_border_and_preserves_a_mined_cell() 
         let mut restored = World::from_bytes(&bytes).unwrap();
         assert_eq!(restored.get(x - 1, y, z), CopperOre);
         assert_eq!(restored.get(x, y, z), Air);
+    }
+}
+
+#[test]
+fn fresh_lodes_leave_both_metal_and_gangue_around_raw_blocks() {
+    for (raw, [x, y, z], host, ore) in [
+        (RawCopperBlock, [929, 9, -4108], Granite, CopperOre),
+        (RawIronBlock, [3512, -49, -3668], Tuff, DeepslateIronOre),
+    ] {
+        for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+            let mut w = World::with_generator(3905553, g);
+            assert_eq!(w.get(x, y, z), raw);
+            let (mut host_cells, mut ore_cells) = (0, 0);
+            for i in x - 3..=x + 3 {
+                for j in y - 3..=y + 3 {
+                    for k in z - 3..=z + 3 {
+                        let b = w.get(i, j, k);
+                        host_cells += usize::from(b == host);
+                        ore_cells += usize::from(b == ore);
+                    }
+                }
+            }
+            assert!(
+                host_cells >= 4 && ore_cells >= 2,
+                "{raw:?}: {host_cells} host, {ore_cells} ore"
+            );
+            assert!(w.set(x, y, z, Air));
+            w.unload(ChunkPos::at(x, z));
+            let mut bytes = vec![];
+            w.snapshot().write_to(&mut bytes).unwrap();
+            assert_eq!(World::from_bytes(&bytes).unwrap().get(x, y, z), Air);
+        }
     }
 }

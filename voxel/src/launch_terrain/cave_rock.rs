@@ -80,11 +80,33 @@ type Band = [[u128; WIDTH + 2]; WIDTH + 2];
 
 #[derive(Default)]
 pub(super) struct Openings {
-    pub(super) low: Band,
+    low: Band,
     high: Band,
 }
 
 impl Openings {
+    // Each band carries an adjacent row, including at the shared seam.
+    fn dry_band(&self, y: i32) -> Option<(&Band, u128)> {
+        if (BOTTOM..=HIGH).contains(&y) {
+            Some((&self.low, 1u128 << (y - BOTTOM)))
+        } else if (HIGH + 1..HIGH + 127).contains(&y) {
+            Some((&self.high, 1u128 << (y - HIGH)))
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn cavity(&self, x: usize, y: i32, z: usize) -> bool {
+        self.dry_band(y)
+            .is_some_and(|(mask, bit)| mask[z + 1][x + 1] & bit != 0)
+    }
+
+    /// Water and lava do not count towards air exposure.
+    pub(super) fn on_wall(&self, x: usize, y: i32, z: usize) -> bool {
+        self.dry_band(y)
+            .is_some_and(|(mask, bit)| faces(mask, x, z) & bit != 0)
+    }
+
     pub(super) fn record(&mut self, x: usize, z: usize, ray: &super::Caverns) {
         self.low[z][x] = ray.openings();
         self.high[z][x] = ray.high_openings();
@@ -159,6 +181,27 @@ fn air(seed: u64, x: i64, z: i64) -> u128 {
     open
 }
 
+// Set up the buried bands before ores are attempted. Exposed moss,
+// dripstone and hanging decorations are applied to the remaining faces.
+pub(super) fn strata(g: Generator, seed: u64, [x0, z0]: [i64; 2], column: &mut Column) {
+    for z in 0..WIDTH {
+        for x in 0..WIDTH {
+            let (wx, wz) = (x0 + x as i64, z0 + z as i64);
+            let r = watershed(seed, wx, wz);
+            let [_, band] = r.cave_layers();
+            if !band.is_empty() {
+                match r.at(band.start) {
+                    Habitat::IceCaves => {
+                        frozen::place(seed, column, [x, z], [wx, wz], band, g.spawn_reserve())
+                    }
+                    Habitat::SulfurCaves => sulfur_strata(column, [x, z], [wx, wz], seed, band),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn place(
     g: Generator,
     seed: u64,
@@ -195,18 +238,6 @@ pub(super) fn place(
             let low = faces(&openings.low, x, z) & (u128::MAX >> 1);
             let high = faces(&openings.high, x, z) & !1;
             let region = g.has_watersheds().then(|| watershed(seed, wx, wz));
-            if let Some(r) = region {
-                let [_, band] = r.cave_layers();
-                if !band.is_empty() {
-                    match r.at(band.start) {
-                        Habitat::IceCaves => {
-                            frozen::place(seed, column, [x, z], [wx, wz], band, g.spawn_reserve())
-                        }
-                        Habitat::SulfurCaves => sulfur_strata(column, [x, z], [wx, wz], seed, band),
-                        _ => {}
-                    }
-                }
-            }
             let mut patch = None;
             for (mut faces, base) in [(low, BOTTOM), (high, HIGH)] {
                 while faces != 0 {
@@ -261,6 +292,38 @@ mod tests {
     use crate::{Block::Air, ChunkPos, World};
 
     #[test]
+    fn ore_exposure_reads_dry_air_across_both_vertical_and_horizontal_edges() {
+        for y in [-53, 0, HIGH, HIGH + 1, HIGH + 2, 130] {
+            for [dx, dy, dz] in [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, -1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ] {
+                let mut openings = Openings::default();
+                let (x, z) = (if dx < 0 { 0 } else { 15 }, if dz < 0 { 0 } else { 15 });
+                let (u, v) = ((x + dx + 1) as usize, (z + dz + 1) as usize);
+                let (x, z) = (x as usize, z as usize);
+                assert!(!openings.on_wall(x, y, z));
+                if y + dy <= HIGH + 1 {
+                    openings.low[v][u] = 1u128 << (y + dy - BOTTOM);
+                }
+                if y + dy >= HIGH {
+                    openings.high[v][u] = 1u128 << (y + dy - HIGH);
+                }
+                assert!(openings.on_wall(x, y, z));
+                assert!(!openings.on_wall(7, y, 7));
+                assert!(!openings.cavity(x, y, z));
+                if dx == 0 && dz == 0 {
+                    assert!(openings.cavity(x, y + dy, z));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn garden_roofs_cross_both_mask_edges_without_clipping() {
         for first in [2, 3, 63, 64, 66, 67, 72, 73, 74, 75, 182] {
             for len in 5..=10 {
@@ -300,15 +363,30 @@ mod tests {
                 assert_eq!(get(1842, 79), DripstoneBlock);
                 assert_eq!(get(1842, 80), Air);
                 if z == -5424 {
-                    assert_eq!(get(1841, 79), CoalOre);
+                    assert_eq!(get(1841, 79), DripstoneBlock);
                     assert_eq!(get(1841, 80), Air);
                 }
             }
             let col = column(64, ChunkPos::at(-3867, -7673), g);
             assert_eq!(
                 [95, 96, 97].map(|y| col.get_signed(5, y, 7)),
-                [CoalOre, Air, MossBlock]
+                [MossBlock, Air, MossBlock]
             );
+            for ([x, y, z], wall) in [
+                ([1754, 74, -5339], DripstoneBlock),
+                ([-3887, 101, -7629], MossBlock),
+            ] {
+                let col = column(64, ChunkPos::at(x, z), g);
+                let sample = |dx: i32, dy| {
+                    col.get_signed(
+                        (x + dx).rem_euclid(16) as usize,
+                        y + dy,
+                        z.rem_euclid(16) as usize,
+                    )
+                };
+                assert_eq!([sample(0, 0), sample(1, 0)], [CoalOre, wall]);
+                assert_eq!([sample(0, 1), sample(1, 1)], [Air, Air]);
+            }
         }
     }
 

@@ -384,12 +384,20 @@ fn ore_seams_keep_their_host_and_one_sided_edits_on_reload() {
             ]
         };
         for &(old, new) in pairs {
-            // The older seam runs through a new passage. Follow the
-            // same deposit type to an intact crossing in Watersheds.
-            let [x, y, z] = if new.has_watersheds() && ore == DeepslateLapisOre {
-                [-96, 2, 85]
+            // Different height bands and source columns on the fresh
+            // profiles. Follow each deposit to an intact crossing.
+            let ([x, y, z], [dx, dz]) = if new.has_watersheds() {
+                match ore {
+                    DeepslateDiamondOre => ([-160, -37, -153], [1, 0]),
+                    DeepslateIronOre => ([-160, -21, -151], [1, 0]),
+                    DeepslateRedstoneOre => ([-149, -42, -160], [0, 1]),
+                    DeepslateGoldOre => ([-160, -23, -121], [1, 0]),
+                    DeepslateLapisOre => ([-150, -47, -96], [0, 1]),
+                    DeepslateCoalOre => ([-118, -2, -48], [0, 1]),
+                    _ => unreachable!(),
+                }
             } else {
-                [x, y, z]
+                ([x, y, z], [dx, dz])
             };
             let mut previous = World::with_generator(2, old);
             let mut world = World::with_generator(2, new);
@@ -517,14 +525,14 @@ fn tall_shafts_expose_transition_ores_even_below_y_ten() {
 }
 
 #[test]
-fn watersheds_expose_transition_ore_in_the_actual_neighboring_gallery() {
+fn old_transition_ores_and_fresh_rock_border_the_neighboring_gallery() {
     let mut old = crate::World::with_generator(2, Generator::Trials);
-    // Unchanged placement draws. The newer cavity exposes the buried
-    // lapis and coal and both outcomes of the half-discard gold batch.
+    // The early profile keeps its veins. The same locations in the fresh
+    // region expose both rock types along the new gallery.
     for (ore, [x, y, z], [dx, dz], expected) in [
         (DeepslateLapisOre, [-206, 3, -17], [0, 1], Deepslate),
         (DeepslateCoalOre, [162, 6, -129], [0, 1], Stone),
-        (DeepslateGoldOre, [-211, 1, -32], [0, -1], DeepslateGoldOre),
+        (DeepslateGoldOre, [-211, 1, -32], [0, -1], Deepslate),
         (DeepslateGoldOre, [141, 8, -123], [1, 0], Stone),
     ] {
         assert_eq!(old.get(x, y, z), ore);

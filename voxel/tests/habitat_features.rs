@@ -209,7 +209,7 @@ fn cave_vents_give_off_gas_without_erupting_and_remember_drainage() {
 
 #[test]
 fn brittle_shelves_cover_connected_pools_and_remember_the_opening() {
-    for (seed, [x, y, z]) in [(64, [221, -13, -396]), (3905553, [-329, -19, -315])] {
+    for (seed, [x, y, z]) in [(64, [221, -13, -396]), (3905553, [-313, -24, -328])] {
         for g in PROFILES {
             let mut w = World::with_generator(seed, g);
             let pos = ChunkPos::at(x, z);
