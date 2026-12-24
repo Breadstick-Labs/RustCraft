@@ -150,7 +150,7 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool)
                 m.part([9 * s, 46, -9], [3, 15, 2], trim);
             }
         }
-        Bogged if shorn => {},
+        Bogged if shorn => {}
         Bogged => {
             m.part([0, 54, 0], [18, 5, 18], cloth);
             m.part([-7, 52, 0], [5, 7, 17], trim);

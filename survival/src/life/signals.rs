@@ -151,6 +151,17 @@ impl Entity {
             )
     }
 
+    /// Project the defensive pose onto an outgoing view or a Studio actor.
+    /// Both ages keep their coat and bucket origin throughout the animation.
+    pub fn set_playing_dead(&mut self, resting: bool) {
+        if matches!(
+            self.body,
+            Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl)
+        ) {
+            self.fleece = (self.fleece & !16) | (u8::from(resting && self.health > 0) << 4);
+        }
+    }
+
     fn bond_kind(&self) -> Option<Creature> {
         use Creature::*;
         match self.body {
@@ -452,12 +463,8 @@ impl Life {
                 .filter(|age| *age < 3)
                 .map(|age| CubePulse::Land(age as u8));
             e.set_cube_pulse(impact);
-        } else if matches!(
-            e.body,
-            Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl)
-        ) {
-            e.fleece = (e.fleece & !16)
-                | (u8::from(e.health > 0 && brain.is_some_and(wildlife::Brain::feigning)) << 4);
+        } else {
+            e.set_playing_dead(brain.is_some_and(wildlife::Brain::feigning));
         }
         let gaze = brain.and_then(|b| b.gaze(self.time));
         let seated = if let Some(kind) = e.bond_kind() {

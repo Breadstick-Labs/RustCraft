@@ -244,3 +244,29 @@ fn inventory(stage: &mut Stage, look: Look) -> Result<()> {
     assert_eq!(covered.len(), 18);
     Ok(())
 }
+
+#[test]
+fn axolotl_defensive_roll_holds_for_ten_seconds_and_releases_the_same_coat() -> Result<()> {
+    for (young, age) in [(false, ""), (true, "young")] {
+        for coat in Creature::Axolotl.coats_at(young) {
+            let d = preview(
+                "mob:Axolotl",
+                &format!("feign variant {coat} {age} frame 219"),
+            )?;
+            assert_eq!(d.frames(), 220);
+            let mut actor = d.actor.at_origin(73, 0).0.entities.remove(0);
+            let start = actor.fleece;
+            for frame in (0..220).chain((0..220).rev()) {
+                d.exercise.unwrap().pose(frame, &mut actor);
+                assert_eq!(actor.playing_dead(), (10..210).contains(&frame));
+                assert_eq!(actor.fleece & !16, start);
+                assert_eq!(d.approach(frame, young), 0.);
+                assert!(actor.health > 0);
+            }
+        }
+    }
+    assert!(preview("mob:Axolotl", "feign frame 220").is_err());
+    assert!(preview("mob:Dolphin", "feign").is_err());
+    assert!(preview("mob:Axolotl", "watch feign").is_err());
+    Ok(())
+}

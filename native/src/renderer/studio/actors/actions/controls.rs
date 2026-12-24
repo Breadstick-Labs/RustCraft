@@ -73,6 +73,7 @@ impl Mode {
             Self::Exercise(Exercise::Cancel) => "Cancel",
             Self::Exercise(Exercise::Hop) => "Hop",
             Self::Exercise(Exercise::Ignite) => "Ignite",
+            Self::Exercise(Exercise::Feign) => "Play dead",
             Self::Attack(Attack::Volley) => "Volley",
             Self::Attack(Attack::Drink) => "Drink",
             Self::Attack(Attack::Cast) => "Cast",

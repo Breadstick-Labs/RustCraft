@@ -364,8 +364,10 @@ impl Nearby {
             let elapsed = now - track.tick;
             let due = track.idle;
             let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
-                // Tadpoles have neither a croak nor footsteps.
-                !(young && kind == Frog && matches!(sound, Sound::Idle | Sound::Motion))
+                // A feigning animal keeps its live track and hurt cues,
+                // but is as quiet as a tadpole between injuries.
+                !((young && kind == Frog || e.playing_dead())
+                    && matches!(sound, Sound::Idle | Sound::Motion))
             });
             use rustcraft_survival::life::{
                 MobSignal::{Draw, Drink, Fuse, Strike},

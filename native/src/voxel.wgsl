@@ -438,7 +438,8 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let step = fract(cycle + select(0., 0.5, (j & 1u) != 0u));
     let wave = sin(step * 6.2831853);
     let swing = cos(step * 6.2831853) * gaze.z;
-    let sea = style == 1u || style == 2u;
+    let pond = style == 15u;
+    let sea = style == 1u || style == 2u || pond;
     let air = (style >= 3u && style <= 5u) || style == 8u || style == 9u;
     var q = p;
     let tree = style >= 10u && style <= 12u;
@@ -449,6 +450,9 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         let idle = select(0.026 * sin(clock), 0., tree);
         let glance = select(gaze.x, gaze.x * 0.55 + 0.28 * sin(clock + sign(root.x)), j == 106u);
         var nod = gaze.y + idle;
+        if pond && pose == 2u {
+            nod -= 0.28 * strike;
+        }
         if style == 13u {
             // The snout hangs low at rest. Drive the entire head, including
             // tusks, up to its crest after five ticks and back by ten.
@@ -487,6 +491,21 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         let lean = 0.09 * sin(clock * 2.) * (0.25 + gaze.z);
         q = select(archer_turn(q, lean), archer_tilt(q, lean), style == 2u);
         q.y += 0.017 * sin(clock);
+        if pond && cycle > 0. {
+            // Fold the feet, still the tail and float on one side.
+            // Blend out the whole swimming transform, including its bob.
+            let t = 0.5 - 0.5 * cos(3.14159265 * cycle);
+            let size = select(1., 0.58, (gait & 16u) != 0u);
+            var resting = p;
+            if j == 98u || j == 99u {
+                let sweep = select(1.03, 0.68, root.z > 0.);
+                resting = root + archer_turn(archer_tilt(v, -0.63), sign(root.x) * sweep);
+            }
+            let center = vec3(0., 0.1875 * size, 0.);
+            let u = archer_tilt(resting - center, 0.15);
+            let rolled = vec3(mat2x2f(cos(0.35), sin(0.35), -sin(0.35), cos(0.35)) * u.xy, u.z);
+            q = mix(q, center + rolled + vec3(0., 0.065 * size, 0.), t);
+        }
     } else if (gait & 15u) == 6u {
         q.y += max(0., 0.15 * sin(6.2831853 * cycle)) * gaze.z;
     }

@@ -37,10 +37,11 @@ pub(super) enum Exercise {
     Cancel,
     Hop,
     Ignite,
+    Feign,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 8] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -49,6 +50,7 @@ impl Exercise {
         Self::Cancel,
         Self::Hop,
         Self::Ignite,
+        Self::Feign,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -61,6 +63,7 @@ impl Exercise {
             Self::Cancel => "cancel",
             Self::Hop => "hop",
             Self::Ignite => "ignite",
+            Self::Feign => "feign",
         }
     }
 
@@ -88,6 +91,9 @@ impl Exercise {
             };
         }
         match mob.body() {
+            Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl) => {
+                matches!(self, Self::Watch | Self::Feign)
+            }
             Body::Creature(Creature::Cat | Creature::Parrot | Creature::Wolf)
             | Body::Young(Creature::Cat | Creature::Wolf) => {
                 matches!(self, Self::Watch | Self::Sit)
@@ -115,6 +121,10 @@ impl Exercise {
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
         let (signal, yaw, pitch) = match self {
+            Self::Feign => {
+                actor.set_playing_dead((10..210).contains(&frame));
+                (Rest, 0., 0.)
+            }
             Self::Ignite if (10..130).contains(&frame) => (
                 rustcraft_survival::life::MobSignal::sulfur_fuse((130 - frame) as u8),
                 0.,
@@ -310,6 +320,7 @@ impl Display {
                     display.walk = true
                 }
                 "watch" | "sit" | "tempt" | "flee" | "prime" | "cancel" | "hop" | "ignite"
+                | "feign"
                     if display.exercise.is_none() && !display.walk =>
                 {
                     display.exercise = Exercise::ALL.into_iter().find(|e| e.key() == opt);
@@ -438,6 +449,8 @@ impl Display {
     pub(super) fn frames(self) -> u32 {
         if let Some(attack) = self.attack {
             attack.period(self.actor)
+        } else if self.exercise == Some(Exercise::Feign) {
+            220
         } else if self.exercise == Some(Exercise::Ignite) {
             140
         } else if self.actor == Actor::Projectile(Projectile::Fangs) {
@@ -531,7 +544,13 @@ impl Display {
         }
         let step = 0.064 * scale;
         let steps = match self.exercise {
-            Some(Exercise::Watch | Exercise::Sit | Exercise::Hop | Exercise::Ignite) => 0,
+            Some(
+                Exercise::Watch
+                | Exercise::Sit
+                | Exercise::Hop
+                | Exercise::Ignite
+                | Exercise::Feign,
+            ) => 0,
             Some(Exercise::Flee) => 2 * n,
             Some(Exercise::Prime | Exercise::Cancel) => {
                 let f = self.frame % FRAMES;

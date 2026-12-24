@@ -797,6 +797,11 @@ pub(super) fn listing() -> serde_json::Value {
             for exercise in display::Exercise::ALL {
                 if exercise.supports(actor) {
                     row[exercise.key()] = json!(true);
+                    if exercise == display::Exercise::Feign {
+                        let mut display = Display::new(actor);
+                        display.exercise = Some(exercise);
+                        row["feign_frames"] = json!(display.frames());
+                    }
                 }
             }
             if actor.name() == "SulfurCube" {

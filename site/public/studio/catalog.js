@@ -30,9 +30,10 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
+  if (actor.feign) motions.feign = 'Play dead'
   const motion = field(parent, 'Motion', motions)
   const scenery = field(parent, 'Stage', { '': 'Isolated', field: 'Field' })
   const gear = (label, values, none = 'None') => choice(label, values && { '': none,

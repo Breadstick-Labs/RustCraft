@@ -684,3 +684,22 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
         }
     }
 }
+
+#[test]
+fn axolotl_plays_dead_quietly_without_losing_the_hurt_or_defeat_event() {
+    for body in [Body::Creature(Axolotl), Body::Young(Axolotl)] {
+        let mut scene = Nearby::default();
+        let mut e = resident(body);
+        assert!(listen(&mut scene, &e, 0).is_none());
+        e.health -= 1;
+        e.set_playing_dead(true);
+        assert_eq!(listen(&mut scene, &e, 1).unwrap().sound, Sound::Hurt);
+        for tick in 2..201 {
+            e.at[0] = (tick % 2) as f32;
+            assert!(listen(&mut scene, &e, tick).is_none());
+        }
+        e.health = 0;
+        assert_eq!(listen(&mut scene, &e, 201).unwrap().sound, Sound::Lost);
+        assert!(listen(&mut scene, &e, 202).is_none());
+    }
+}

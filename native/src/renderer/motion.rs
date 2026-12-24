@@ -663,7 +663,17 @@ impl Motion {
                     Creature::Dolphin => 2,
                     Creature::Bat | Creature::Allay | Creature::Vex => 4,
                     Creature::Phantom => 5,
-                    Creature::Axolotl => 1,
+                    Creature::Axolotl => {
+                        // Swimming uses a clock, so its stride channel can
+                        // carry a reversible ten-tick defensive roll. A new
+                        // view has no prior transition to replay.
+                        let target = if e.playing_dead() { 1_f32 } else { 0. };
+                        let from = prior.map_or(target, |(m, _)| m.phase);
+                        self.phase = from + (target - from).clamp(-0.1 * elapsed, 0.1 * elapsed);
+                        instance.look[3] = from;
+                        instance.stride = self.phase;
+                        15
+                    }
                     _ => match k.species().movement {
                         Movement::Swim => 1,
                         Movement::Fly => 3,
@@ -1722,6 +1732,45 @@ fn only_cube_contacts_drive_the_spring_across_repeats_gaps_and_warps() {
             assert_eq!((i.look[3], i.stride), (0., 0.));
             let (_, i) = sample(&full, 5, Some(b));
             assert_eq!(i.lighting >> 27, 27);
+        }
+    }
+}
+
+#[test]
+fn axolotl_roll_reverses_from_the_current_sample_and_rejoins_at_rest() {
+    use rustcraft_survival::life::{Creature::Axolotl, Life};
+    for body in [Body::Creature(Axolotl), Body::Young(Axolotl)] {
+        let mut life = Life::default();
+        life.entity([0.; 3], body, 10);
+        let mut e = life.entities.pop().unwrap();
+        let mut prior = None;
+        for (tick, resting, start, end) in [
+            (0, false, 0., 0.),
+            (1, true, 0., 0.1),
+            (5, true, 0.1, 0.5),
+            (5, true, 0.5, 0.5),
+            (7, false, 0.5, 0.3),
+            (14, true, 0.3, 1.),
+            (22, true, 1., 1.),
+            (28, false, 1., 0.4),
+            (32, false, 0.4, 0.),
+            (60, true, 1., 1.),
+        ] {
+            e.set_playing_dead(resting);
+            let (mut m, mut i) = Motion::sample(prior, e.at, 10, tick, 142);
+            i.react(&e);
+            m.watch(&mut i, prior.as_ref(), &e, tick);
+            assert_eq!(
+                i.lighting >> 22 & 31,
+                if matches!(body, Body::Young(_)) {
+                    31
+                } else {
+                    15
+                }
+            );
+            assert!((i.look[3] - start).abs() < 1e-5, "start {tick}");
+            assert!((i.stride - end).abs() < 1e-5, "end {tick}");
+            prior = Some(m);
         }
     }
 }
