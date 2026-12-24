@@ -21,6 +21,14 @@ impl Wither {
         self.0.remove(&id);
     }
 
+    pub(super) fn pause(&mut self, id: u64, time: u64) -> u16 {
+        self.0
+            .remove(&id)
+            .unwrap_or_default()
+            .saturating_sub(time)
+            .min(800) as u16
+    }
+
     pub(super) fn suspend(&mut self, id: u64, time: u64) -> Option<u8> {
         let remaining = self.0.remove(&id)?.saturating_sub(time);
         (remaining > 0).then_some(remaining.min(40) as u8)

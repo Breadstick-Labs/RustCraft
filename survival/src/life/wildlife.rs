@@ -88,6 +88,9 @@ pub(super) struct Observer {
     swimming: bool,
     startling: bool,
     pub(super) rowing: bool,
+    ride_or_flight: bool,
+    struck: bool,
+    grounded: bool,
 }
 
 impl Observer {
@@ -115,6 +118,9 @@ impl Observer {
             quiet: false,
             swimming: false,
             startling: false,
+            ride_or_flight: false,
+            struck: false,
+            grounded: true,
             rowing: false,
         }
     }
@@ -151,6 +157,9 @@ impl Observer {
             slow: actor.gear.active(Effect::Slowness).is_some(),
             quiet: player.sneaking,
             rowing: false,
+            ride_or_flight: actor.flying || actor.mount.is_some(),
+            struck: actor.vitals.hurt_phase() > 0.,
+            grounded: player.grounded(),
             swimming: actor.sprint_swim && actor.mount.is_none() && !actor.flying,
             startling: actor.sprinting_now || actor.mount.is_some(),
             weak: actor.gear.active(Effect::Weakness).is_some(),
@@ -409,6 +418,7 @@ impl Life {
         }
         self.city_residents(w, players);
         self.shulker_bullets(w, players);
+        self.shoulder_step(w, players);
         self.step_missiles(w, players);
         self.storm_traps(w, players);
         let seats = self.sync_jockeys();
@@ -438,6 +448,7 @@ impl Life {
 
         let targets = self.lead_targets(w, players);
         let mut mobs = self.prepare_mobs(w, players, night);
+        self.shoulder_calls(&mobs);
         self.armadillo_steps(w, players, &mut mobs);
         let groups = nearby::groups(&mobs);
         self.assign_work(w, &mobs);

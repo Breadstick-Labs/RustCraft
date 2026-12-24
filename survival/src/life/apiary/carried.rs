@@ -262,6 +262,7 @@ impl Life {
             let apiary = &life.apiary;
             if !life.valid_allays()
                 || !life.valid_wolf_armor()
+                || !life.valid_shoulders()
                 || !boxes.layer(dimension, life)
                 || apiary.issued > MAX_ISSUED
                 || !life

@@ -1,8 +1,12 @@
 //! Parrot hearing does not depend on pathfinding or line of sight.
 use super::*;
+mod shoulders;
+pub(super) use shoulders::Perch;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Bird {
+    #[serde(default)]
+    ready: u8,
     music: Option<(Cell, u64)>,
     echo: Option<(u8, u64)>,
 }
@@ -36,7 +40,7 @@ fn audible(at: Point, source: Point, radius: f32, height: f32) -> bool {
 }
 
 impl Life {
-    fn imitation(&self, s: &Senses, random: u64) -> Option<u8> {
+    fn imitation(&self, at: Point, mobs: &[(usize, Mob)], random: u64) -> Option<u8> {
         let mut selected = None;
         let mut count = 0;
         let mut consider = |call: ParrotCall| {
@@ -47,8 +51,8 @@ impl Life {
                 }
             }
         };
-        for &(_, mob) in s.others {
-            if mob.id == s.me.id || !audible(s.me.at, mob.at, mob.radius(), mob.height()) {
+        for &(_, mob) in mobs {
+            if mob.kind == Creature::Parrot || !audible(at, mob.at, mob.radius(), mob.height()) {
                 continue;
             }
             consider(if mob.infected {
@@ -59,7 +63,7 @@ impl Life {
         }
         if let Some(dragon) = &self.encounter.dragon
             && dragon.health != 0
-            && audible(s.me.at, dragon.position, 8., 8.)
+            && audible(at, dragon.position, 8., 8.)
         {
             consider(ParrotCall::EnderDragon);
         }
@@ -74,13 +78,14 @@ impl Life {
         // Most turns do no speaker search, even in crowds.
         let echo = random
             .is_multiple_of(800)
-            .then(|| self.imitation(s, random))
+            .then(|| self.imitation(me.at, s.others, random))
             .flatten();
         let brain = self
             .brains
             .entry(me.id)
             .or_insert_with(|| Brain::new(me, now));
         let bird = brain.bird.get_or_insert_with(Default::default);
+        bird.ready = bird.ready.saturating_add(1).min(100);
         if let Some(code) = echo
             && bird.echo.is_none_or(|(_, until)| until < now)
         {

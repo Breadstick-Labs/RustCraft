@@ -156,12 +156,13 @@ impl Life {
         if self.names.is_empty() {
             return;
         }
-        let live: std::collections::BTreeSet<_> = self
+        let mut live: std::collections::BTreeSet<_> = self
             .entities
             .iter()
             .filter(|e| e.health > 0)
             .map(|e| e.id)
             .collect();
+        live.extend(self.shoulder_ids());
         self.names.retain(|id, _| live.contains(id));
     }
 }

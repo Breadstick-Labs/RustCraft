@@ -131,3 +131,268 @@ fn dance_follows_a_real_start_event_until_stopped_or_out_of_range() {
         assert!(!view(&life, id).parrot_dancing());
     }
 }
+
+fn ready(count: usize) -> (Life, World, Explorer, Player, Vec<u64>) {
+    let (mut l, mut w) = arena();
+    let (owner, p) = player(7, 0);
+    let mut ids = vec![];
+    for i in 0..count {
+        let id = add(&mut l, Parrot, 0, 0);
+        ids.push(id);
+        l.environment.owner.insert(id, owner.owner);
+        l.entities[i].health = 6;
+        l.entities[i].fleece = i as u8;
+    }
+    for _ in 0..100 {
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(l.shoulder_ids().count(), 0);
+        for e in &mut l.entities {
+            e.at = p.feet;
+        }
+    }
+    (l, w, owner, p, ids)
+}
+
+#[test]
+fn two_slots_prefer_left_and_survive_reload_and_visible_limit_for_both_clients() {
+    let (mut l, mut w, owner, mut p, ids) = ready(3);
+    let (peer, other) = player(8, 3);
+    l.entities.reverse();
+    p.yaw = 1.2;
+    p.pitch = 0.4;
+    l.tick_players(&mut w, [(&peer, &other), (&owner, &p)]);
+    assert_eq!(l.shoulder_ids().collect::<Vec<_>>(), ids[..2]);
+    assert_eq!(l.entities.len(), 1);
+    assert_eq!(l.entities[0].id, ids[2]);
+    assert!(l.valid_shoulders());
+    let mut l = reload(&l);
+    assert!(l.valid_shoulders());
+    for _ in 0..Life::VIEW_LIMIT + 7 {
+        add(&mut l, Cow, 0, 0);
+    }
+    for feet in [p.eye().to_array(), other.eye().to_array()] {
+        let frame = l.visible(feet);
+        assert_eq!(frame.len(), Life::VIEW_LIMIT);
+        for (i, &id) in ids.iter().take(2).enumerate() {
+            let mut matching = frame.iter().filter(|e| e.id == id);
+            let e = matching.next().unwrap();
+            assert!(matching.next().is_none());
+            assert_eq!(e.parrot_shoulder(), Some(i == 0));
+            assert_eq!(e.fleece, 16 + i as u8);
+            assert!((e.aim_yaw().unwrap() - p.yaw).abs() < 0.04);
+            assert!((e.aim_pitch().unwrap() - p.pitch).abs() < 0.04);
+            assert!((e.at[1] - Y as f32 - 1.32).abs() < 0.001);
+        }
+    }
+    assert!(l.visible(point(150, 0)).is_empty());
+}
+
+#[test]
+fn attachment_validation_rejects_duplicate_slots_ids_and_coexisting_world_bodies() {
+    let (mut l, mut w, owner, p, ids) = ready(2);
+    let body = l.entities[0].clone();
+    l.tick_players(&mut w, [(&owner, &p)]);
+    let mut bad = l.clone();
+    bad.entities.push(body);
+    assert!(!bad.valid_shoulders());
+    let saved = serde_json::to_value(&l).unwrap();
+    for (key, value) in [
+        ("left", serde_json::json!(true)),
+        ("bird", saved["families"]["shoulders"][0]["bird"].clone()),
+    ] {
+        let mut bad = saved.clone();
+        bad["families"]["shoulders"][1][key] = value;
+        let bad: Life = serde_json::from_value(bad).unwrap();
+        assert!(!bad.valid_shoulders(), "{key}");
+    }
+    let mut bad = l.clone();
+    bad.passengers.insert(ids[0], 71);
+    assert!(!bad.valid_shoulders());
+    let mut legacy = serde_json::to_value(Life::default()).unwrap();
+    if let Some(map) = legacy["families"].as_object_mut() {
+        map.remove("shoulders");
+    }
+    let old: Life = serde_json::from_value(legacy).unwrap();
+    assert!(old.valid_shoulders());
+}
+
+#[test]
+fn guests_orders_active_leads_and_vehicle_riders_cannot_claim_a_bird() {
+    let (base, mut w, owner, p, ids) = ready(1);
+    let (guest, visitor) = player(17, 0);
+    let mut l = base.clone();
+    l.tick_players(&mut w, [(&guest, &visitor)]);
+    assert_eq!(l.shoulder_ids().count(), 0);
+    for condition in [
+        "order",
+        "passenger",
+        "lead",
+        "flight",
+        "riding",
+        "hurt",
+        "water",
+    ] {
+        let mut l = base.clone();
+        let mut owner = owner.clone();
+        let id = ids[0];
+        match condition {
+            "order" => {
+                l.environment.sitting.insert(id);
+            }
+            "passenger" => {
+                l.passengers.insert(id, 71);
+            }
+            "lead" => {
+                l.leads
+                    .push(crate::life::leads::Link::escort(id, 77, p.feet));
+            }
+            "flight" => owner.flying = true,
+            "riding" => owner.mount = Some(Ride::Horse(71)),
+            "hurt" => owner.vitals.hit(2),
+            _ => {
+                w.set(0, Y, 0, Block::Water);
+            }
+        }
+        let obs = Observer::new(&owner, &p);
+        l.shoulder_step(&w, &[obs]);
+        assert_eq!(l.shoulder_ids().count(), 0, "{condition}");
+        assert_eq!(mob(&l, id).health, 6);
+    }
+}
+
+#[test]
+fn shoulder_release_preserves_name_status_ownership_and_identity_across_portal_or_logout() {
+    use crate::alchemy::{Dose, Effect};
+    let (mut l, mut w, owner, p, ids) = ready(1);
+    let id = ids[0];
+    l.names.insert(id, "Copper".into());
+    l.alchemy.absorb(
+        id,
+        Dose {
+            effect: Effect::Speed,
+            ticks: 15,
+            amplifier: 0,
+            splash: true,
+        },
+        true,
+    );
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert_eq!(l.shoulder_ids().next(), Some(id));
+    assert_eq!(l.alchemy.speed(id), 1.);
+    for _ in 0..40 {
+        l.tick_players(&mut w, [(&owner, &p)]);
+    }
+    l.prune_names();
+    let mut departed = reload(&l);
+    let mut actor = owner.clone();
+    let source = point(3, 0);
+    departed.depart_world(&mut w, &mut actor, source);
+    departed.depart(&mut actor, source);
+    assert_eq!(departed.entities.len(), 1);
+    assert_eq!(mob(&departed, id).at, above(source, 0.45));
+    assert_eq!(departed.alchemy.speed(id), 1.2);
+    assert_eq!(departed.environment.owner[&id], owner.owner);
+    assert_eq!(departed.name_for(id), Some("Copper"));
+    assert_eq!(departed.shoulder_ids().count(), 0);
+    assert_eq!(view(&departed, id).parrot_shoulder(), None);
+    l.tick_players(&mut w, []);
+    assert_eq!(l.entities.len(), 1);
+    assert_eq!(l.shoulder_ids().count(), 0);
+    assert_eq!(l.environment.owner[&id], owner.owner);
+}
+
+#[test]
+fn damage_fall_sleep_and_wetness_remove_settled_birds_and_skip_immediate_return() {
+    let (mut base, mut w, owner, p, ids) = ready(1);
+    base.tick_players(&mut w, [(&owner, &p)]);
+    let initial = Observer::new(&owner, &p);
+    let mut wet = base.clone();
+    w.set(0, Y, 0, Block::Water);
+    wet.time += 20;
+    wet.shoulder_step(&w, &[initial]);
+    assert_eq!(wet.shoulder_ids().next(), Some(ids[0]));
+    wet.time += 1;
+    wet.shoulder_step(&w, &[initial]);
+    assert_eq!(wet.shoulder_ids().count(), 0);
+    w.set(0, Y, 0, Block::Air);
+    for condition in [
+        "flight", "riding", "death", "sleep", "damage", "fall", "powder",
+    ] {
+        let mut l = reload(&base);
+        let mut observer = initial;
+        if !matches!(condition, "death" | "flight" | "riding") {
+            l.time += 21;
+        }
+        match condition {
+            "flight" | "riding" => observer.ride_or_flight = true,
+            "death" => observer.active = false,
+            "sleep" => observer.sleep = Some(([0, Y, 0], [1, Y, 0])),
+            "damage" => observer.health -= 1,
+            "fall" => observer.feet[1] -= 0.51,
+            _ => {
+                w.set(0, Y, 0, Block::PowderSnow);
+            }
+        }
+        l.shoulder_step(&w, &[observer]);
+        assert_eq!(l.shoulder_ids().count(), 0, "{condition}");
+        l.shoulder_step(&w, &[initial]);
+        assert_eq!(l.entities.len(), 1);
+        assert_eq!(mob(&l, ids[0]).health, 6);
+    }
+}
+
+#[test]
+fn a_perched_bird_is_not_a_shield_and_only_a_free_world_body_takes_a_hit() {
+    let (mut l, mut w, owner, mut p, ids) = ready(1);
+    let id = ids[0];
+    let (mut guest, _) = player(30, 0);
+    // Approach along the look ray, then separate from the pet.
+    p.feet = point(0, -2);
+    l.entities[0].at = p.feet;
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert_eq!(l.shoulder_ids().next(), Some(id));
+    let target = add(&mut l, Cow, 0, -3);
+    let shot = Aim {
+        feet: point(0, 0),
+        direction: [0., -0.2, -0.979796],
+        ..aim(0.)
+    };
+    l.act(&mut w, &mut guest, shot, false, Some(Command::Attack));
+    assert!(mob(&l, target).health < 20);
+    assert_eq!(
+        l.visible(shot.feet)
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .health,
+        6
+    );
+    l.release_shoulders(owner.owner, p.feet);
+    assert_eq!(mob(&l, id).health, 6);
+    let (mut visitor, _) = player(15, 0);
+    press(&mut l, &mut w, &mut visitor, Command::Attack);
+    assert!(mob(&l, id).health < 6);
+}
+
+#[test]
+fn brushing_the_water_edge_dismounts_and_perched_calls_use_the_moving_owners_location() {
+    let (mut l, mut w, owner, mut p, ids) = ready(1);
+    let id = ids[0];
+    l.tick_players(&mut w, [(&owner, &p)]);
+    p.feet = point(12, 0);
+    p.feet[0] = 12.75;
+    add(&mut l, Frostbite, 22, 0);
+    l.time += 21;
+    outcome(&mut l, mix(id), 400, true);
+    let obs = Observer::new(&owner, &p);
+    l.wildlife_step(&mut w, &[obs]);
+    let frame = l.visible(p.feet);
+    let bird = frame.iter().find(|e| e.id == id).unwrap();
+    assert_eq!(bird.parrot_imitation(), Some(ParrotCall::Mob(Frostbite)));
+    assert_eq!(bird.parrot_shoulder(), Some(true));
+    assert!(dist(bird.at, p.feet) < 2.);
+    w.set(13, Y, 0, Block::Water);
+    l.shoulder_step(&w, &[obs]);
+    assert_eq!(l.shoulder_ids().count(), 0);
+    assert!(dist(mob(&l, id).at, p.feet) < 1.);
+}

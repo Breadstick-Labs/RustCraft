@@ -1217,6 +1217,7 @@ impl Life {
                 self.signal_view(&mut e, until);
                 e
             })
+            .chain(self.shoulder_views(feet))
             .chain(
                 self.lodged_arrows
                     .iter()
@@ -1253,6 +1254,7 @@ impl Life {
             {
                 0
             }
+            Body::Creature(Creature::Parrot) if e.parrot_shoulder().is_some() => 0,
             Body::Vehicle(..) if e.fleece & 3 != 0 => 0,
             Body::Creature(_) | Body::Young(_) | Body::SaddledPig
                 if self.passengers.contains_key(&e.id) =>
@@ -1339,6 +1341,7 @@ impl Life {
     }
 
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
+        self.release_shoulders(actor.owner, feet);
         actor.chart.clear();
         actor.chart_key = None;
         self.furnishings.lines.remove(&actor.owner);

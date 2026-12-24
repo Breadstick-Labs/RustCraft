@@ -21,6 +21,8 @@ const RECOVERY_TICKS: u64 = 6_000;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life) struct Families {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) shoulders: Vec<parrots::Perch>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) allays: BTreeMap<u64, allay::Courier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
