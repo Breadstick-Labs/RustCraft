@@ -269,14 +269,57 @@ test('camera and statistics use browser defaults and restore changed keys on rel
   await cycleViews(page, 'k', 'j')
 })
 
-async function changeRideKeys(page) {
-  await page.evaluate(() => {
-    const key = 'rustcraft/preferences'
-    const prefs = JSON.parse(localStorage.getItem(key) || '{}')
-    prefs.bindings = { ...prefs.bindings, perspective: 'K', debug: 'J', sneak: 'Z', use: 'U' }
-    localStorage.setItem(key, JSON.stringify(prefs))
-  })
+async function changeRideKeys(page, paused = false) {
+  // Drive the same Controls window in a new profile and from an occupied seat.
+  await page.mouse.click(...(paused ? [640, 409] : [550, 515]))
+  await frames(page, 5)
+  await page.mouse.click(640, 225)
+  await frames(page, 5)
+  for (const [search, key] of [['perspective', 'k'], ['debug', 'j'], ['place', 'u'], ['sneak', 'z']]) {
+    await page.mouse.click(510, 270)
+    await frames(page, 5)
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText(search)
+    await frames(page, 5)
+    await page.mouse.click(681, search === 'perspective' ? 378 : 373)
+    await frames(page)
+    await page.keyboard.press(key)
+    await frames(page)
+  }
+  await page.mouse.click(771, 531)
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings
+  )).toMatchObject({ perspective: 'K', debug: 'J', sneak: 'Z', use: 'U' })
 }
+
+test('saved controls take effect immediately in an occupied boat', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+  const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, 'river.json'), 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'river')
+  await reopenWorld(page)
+  await page.mouse.click(640, 360, { button: 'right' })
+  const game = page.locator('#world')
+  await expect(game).toHaveAttribute('data-mounted', '')
+  await cycleViews(page, 'v', 'g')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await changeRideKeys(page, true)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await expect(game).toHaveAttribute('data-mounted', '')
+  await page.keyboard.press('v')
+  await page.keyboard.press('g')
+  await frames(page)
+  await expect(game).not.toHaveAttribute('data-debug', '')
+  await cycleViews(page, 'k', 'j')
+  await page.keyboard.down('z')
+  await expect(game).not.toHaveAttribute('data-mounted', '')
+  await page.keyboard.up('z')
+  await saveAndLeave(page)
+})
 
 for (const route of ['river', 'raft', 'station']) {
   test(`saved controls board, ride and dismount on the ${route} course`, async ({ page }) => {
