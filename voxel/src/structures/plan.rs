@@ -211,22 +211,35 @@ fn grid_sites(
 /// neighborhood. Query the same two site grids as generation without
 /// materializing columns or scanning unrelated cave features each second.
 pub fn allay_homes(g: Generator, seed: u64, center: [i32; 2]) -> Vec<super::AllayHome> {
+    captive_groups(g, seed, center).0
+}
+
+/// Allay rosters and iron cage markers from a single pass over the site grids.
+pub fn captive_groups(
+    g: Generator,
+    seed: u64,
+    center: [i32; 2],
+) -> (Vec<super::AllayHome>, Vec<[i32; 3]>) {
     let mut homes = Vec::new();
+    let mut cages = Vec::new();
     if g != Generator::Watersheds
         || center
             .iter()
             .any(|n| n.unsigned_abs() > i32::MAX as u32 - 1024)
     {
-        return homes;
+        return (homes, cages);
     }
     for kind in [PillagerOutpost, WoodlandMansion] {
         grid_sites(g, seed, kind, center, 64, |site| {
             if site.accepted(g, seed) {
                 site.allay_homes(&mut homes);
+                if let Some(p) = site.iron_prisoner() {
+                    cages.push(p);
+                }
             }
         });
     }
-    homes
+    (homes, cages)
 }
 
 /// Nearest accepted wreck or ocean ruin within fifty chunks. Both ruin
@@ -830,6 +843,63 @@ fn a_low_ocean_shelf_allows_trials_but_a_deep_dark_start_does_not() {
 }
 
 #[test]
+fn iron_prisoners_follow_their_cages() {
+    use crate::{Block::*, World};
+    let g = Generator::Watersheds;
+    let seed = 3905553;
+    for (turn, (origin, marker)) in [
+        ([-3224, 120, -2936], [-3235, 122, -2942]),
+        ([2696, 65, 1656], [2701, 67, 1645]),
+        ([-8104, 74, 4904], [-8094, 76, 4909]),
+        ([-1944, 65, 4184], [-1950, 67, 4194]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let center = [origin[0], origin[2]];
+        let (homes, cages) = captive_groups(g, seed, center);
+        assert!(homes.is_empty());
+        assert_eq!(cages, [marker]);
+        let site = sites_in(g, seed, ChunkPos::at(center[0], center[1]))
+            .into_iter()
+            .find(|s| s.kind == PillagerOutpost && s.origin == origin)
+            .unwrap();
+        assert_eq!(site.variant % 4, turn as u64);
+        assert_eq!(site.iron_prisoner(), Some(marker));
+        for model in 0..3 {
+            let s = Site {
+                variant: model << 4,
+                ..site
+            };
+            assert_eq!(s.iron_prisoner().is_some(), model == 0);
+            let old = Site {
+                generator: Generator::Trials,
+                ..s
+            };
+            assert_eq!(old.iron_prisoner(), None);
+        }
+        let [x, y, z] = marker;
+        for initial in [[x - 1, y, z], [x + 2, y, z]] {
+            let mut w = World::with_generator(seed, g);
+            assert_eq!(w.block_state(initial), DarkOakFence);
+            for a in x..=x + 1 {
+                for b in z..=z + 1 {
+                    for h in y..=y + 2 {
+                        assert_eq!(w.block_state([a, h, b]), Air, "pocket {marker:?}");
+                    }
+                }
+            }
+        }
+        for old in [Generator::WILDERNESS, Generator::Trials, Generator::Void] {
+            assert!(captive_groups(old, seed, center).1.is_empty());
+        }
+    }
+    for edge in [i32::MIN, i32::MAX] {
+        assert!(captive_groups(g, seed, [edge, edge]).1.is_empty());
+    }
+}
+
+#[test]
 fn captive_markers_follow_rotations_and_produce_open_cells_in_either_load_order() {
     use crate::{Block::*, World};
     let g = Generator::Watersheds;
@@ -862,6 +932,7 @@ fn captive_markers_follow_rotations_and_produce_open_cells_in_either_load_order(
                 .unwrap();
             assert_eq!(site.variant % 4, turn as u64);
             let homes = allay_homes(g, seed, [x, z]);
+            assert!(captive_groups(g, seed, [x, z]).1.is_empty());
             let post = kind == PillagerOutpost;
             let expected = if post {
                 &[[-10, 2, -6]][..]

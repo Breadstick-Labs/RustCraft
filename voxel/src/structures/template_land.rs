@@ -107,6 +107,24 @@ impl Site {
             && (self.variant.rotate_right(2) >> 10) % 4 == 2
     }
 
+    /// Lowest corner of the two-by-two pocket inside an occupied iron cage.
+    /// Use both diagonally opposite cells so this corner remains the minimum
+    /// in world coordinates through the cage and outpost turns.
+    pub fn iron_prisoner(self) -> Option<[i32; 3]> {
+        if self.generator != crate::Generator::Watersheds
+            || self.kind != PillagerOutpost
+            || outpost_cage(self.variant.rotate_right(2)) != "cage1"
+        {
+            return None;
+        }
+        let corner = |d| {
+            let p = Brush::turn_point([d, 1, d], CAGE_TURN);
+            Brush::turn_point(std::array::from_fn(|i| CAGE[i] + p[i]), self.variant)
+        };
+        let (a, b) = (corner(0), corner(1));
+        Some(std::array::from_fn(|i| self.origin[i] + a[i].min(b[i])))
+    }
+
     pub(super) fn allay_homes(self, homes: &mut Vec<AllayHome>) {
         let v = self.variant.rotate_right(2);
         let mut group = |offset: [i32; 3], turn, p: [i32; 3], count| {

@@ -3,14 +3,37 @@
 use super::*;
 
 impl Life {
-    pub(in crate::life::wildlife) fn captive_allays(
+    pub(in crate::life::wildlife) fn captive_residents(
         &mut self,
         w: &World,
         feet: Point,
         players: &[Point],
     ) {
         let [x, _, z] = cell(feet);
-        for home in structures::allay_homes(w.generator(), w.seed(), [x, z]) {
+        let (allays, guards) = structures::captive_groups(w.generator(), w.seed(), [x, z]);
+        for marker in guards {
+            let [x, y, z] = marker;
+            let at = [x as f32 + 1., y as f32, z as f32 + 1.];
+            let guard = Mob::unowned(Creature::IronGolem, at, false);
+            // A golem spans the two-by-two pocket. Check every column,
+            // including the wall across a chunk boundary, without loading it.
+            if !self.sentries.occupied.contains(&marker)
+                && dist(at, feet) <= ACTIVE_RADIUS * ACTIVE_RADIUS
+                && (x..=x + 1).all(|a| {
+                    (z..=z + 1).all(|b| {
+                        w.loaded_block([a, y - 1, b])
+                            .is_some_and(|block| !block.tall_barrier())
+                            && (y..=y + 2).all(|h| w.loaded_block([a, h, b]) == Some(Block::Air))
+                    })
+                })
+                && self.room_for(guard)
+                && self.clear_of_travelers(w, guard, players)
+            {
+                self.sentries.occupied.insert(marker);
+                self.spawn_creature(at, Creature::IronGolem);
+            }
+        }
+        for home in allays {
             let [x, y, z] = home.cell;
             let at = base(home.cell);
             if self.sentries.occupied.contains(&home.cell)
@@ -57,6 +80,53 @@ mod tests {
     const SEED: u64 = 3_905_553;
     const CAGE: Cell = [-1346, 68, -2542];
 
+    #[test]
+    fn iron_prisoner_occupies_the_whole_pocket_without_overwriting_travelers_or_returning() {
+        let mut w = World::with_generator(SEED, Generator::Watersheds);
+        let mut l = Life::default();
+        let marker = [2701, 67, 1645];
+        let [x, y, z] = marker;
+        let at = [2702., 67., 1646.];
+        let feet = [2705., 67., 1646.];
+        let visit = |l: &mut Life, w: &World| l.captive_residents(w, feet, &[feet]);
+        visit(&mut l, &w);
+        assert_eq!(w.loaded_count(), 0);
+        assert!(l.entities.is_empty());
+        assert_eq!(w.block_state(marker), Block::Air);
+        for dx in 0..=1 {
+            for dz in 0..=1 {
+                for dy in 0..=2 {
+                    let p = [x + dx, y + dy, z + dz];
+                    assert_eq!(w.block_state(p), Block::Air);
+                    w.set(p[0], p[1], p[2], Block::Stone);
+                    visit(&mut l, &w);
+                    assert!(l.sentries.occupied.is_empty());
+                    assert_eq!(w.block_state(p), Block::Stone);
+                    w.set(p[0], p[1], p[2], Block::Air);
+                }
+            }
+        }
+        l.captive_residents(&w, feet, &[feet, above(at, 1.5)]);
+        assert!(l.entities.is_empty());
+        l.spawn_creature(above(at, 0.5), Creature::Bat);
+        visit(&mut l, &w);
+        assert_eq!(l.entities.len(), 1);
+        assert!(l.sentries.occupied.is_empty());
+        l.entities.clear();
+        visit(&mut l, &w);
+        l = reload(&l);
+        visit(&mut l, &w);
+        assert_eq!(l.entities.len(), 1);
+        let guard = &l.entities[0];
+        assert!(matches!(guard.body, Body::Creature(Creature::IronGolem)));
+        assert_eq!((guard.at, guard.health, guard.fleece), (at, 100, 0));
+        assert!(l.sentries.occupied.contains(&marker));
+        l.entities.clear();
+        l = reload(&l);
+        visit(&mut l, &w);
+        assert!(l.entities.is_empty());
+    }
+
     fn allays(l: &Life) -> Vec<&Entity> {
         l.entities
             .iter()
@@ -74,14 +144,14 @@ mod tests {
         let [x, y, z] = CAGE;
         let at = base(CAGE);
         let feet = [at[0] + 4., at[1], at[2]];
-        let visit = |l: &mut Life, w: &World| l.captive_allays(w, feet, &[feet]);
+        let visit = |l: &mut Life, w: &World| l.captive_residents(w, feet, &[feet]);
         visit(&mut l, &w);
         assert_eq!(w.loaded_count(), 0);
         assert!(l.sentries.occupied.is_empty());
         assert_eq!(w.block_state(CAGE), Block::Air);
         let far = [at[0] + 64.01, at[1], at[2]];
-        l.captive_allays(&w, far, &[far]);
-        l.captive_allays(&w, feet, &[feet, above(at, 1.1)]);
+        l.captive_residents(&w, far, &[far]);
+        l.captive_residents(&w, feet, &[feet, above(at, 1.1)]);
         for dy in [0, 1] {
             w.set(x, y + dy, z, Block::Stone);
             visit(&mut l, &w);
@@ -100,7 +170,7 @@ mod tests {
         assert!(allays(&l).is_empty());
         l.rules.spawn_animals = true;
         let edge = [at[0] + 64., at[1], at[2]];
-        l.captive_allays(&w, edge, &[edge]);
+        l.captive_residents(&w, edge, &[edge]);
         assert_eq!(allays(&l).len(), 2);
         assert_eq!(l.sentries.occupied.len(), 1);
         let mut l = reload(&l);
@@ -138,7 +208,7 @@ mod tests {
         l.time = 20;
         for home in groups.iter().rev() {
             w.block_state(home.cell);
-            l.captive_allays(&w, other, &[feet, other]);
+            l.captive_residents(&w, other, &[feet, other]);
             l = reload(&l);
         }
         l.spawn_near(&mut w, &[feet, other]);

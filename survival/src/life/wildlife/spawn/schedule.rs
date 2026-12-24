@@ -255,7 +255,7 @@ impl Life {
                 self.hut_residents(w, feet, players);
             }
             if self.rules.spawn_animals && overworld {
-                self.captive_allays(w, feet, players);
+                self.captive_residents(w, feet, players);
                 self.populate_columns(w, &area, feet);
                 self.underground_school(w, players, feet, draw);
                 self.attempt(w, &area, feet, Category::Squid, mix(draw ^ 7));
