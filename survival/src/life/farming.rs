@@ -452,13 +452,21 @@ impl Life {
             }
             return true;
         }
-        if (crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET).contains(&id) {
+        if (crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET).contains(&id)
+            || matches!(id, 524 | 525)
+        {
             let destination = if soil == Block::Water { h } else { p };
             if aim.can_place
                 && let Some(held) = a.pack.items.belt[aim.slot]
-                && let Some(result) = self.release_fish(w, destination, held)
+                && let Some(result) = (if matches!(id, 524 | 525) {
+                    self.release_pond(w, destination, held)
+                } else {
+                    self.release_fish(w, destination, held)
+                })
             {
-                a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                if a.mode != crate::progress::Mode::Creative {
+                    a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                }
                 a.journal.use_item(id);
                 out.changed = Some(destination);
                 if !w.generator().is_nether() {

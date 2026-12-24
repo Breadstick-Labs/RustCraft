@@ -471,7 +471,7 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
-                    item: id @ (325..=327 | 519..=523 | 652),
+                    item: id @ (325..=327 | 519..=525 | 652),
                     direction,
                     meta,
                 } if direction != [0; 3] => {
@@ -479,6 +479,8 @@ impl Life {
                     let bucket = Stack { id, meta, count: 1 };
                     let result = if id == 523 {
                         self.release_sulfur_cube(w, at, bucket)
+                    } else if matches!(id, 524 | 525) {
+                        self.release_pond(w, at, bucket)
                     } else if !bucket.valid() || !bucket.fish_item() && meta != 0 {
                         None
                     } else if bucket.fish_item() {

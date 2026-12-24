@@ -336,7 +336,7 @@ impl Life {
                 continue;
             }
             let f = self.apiary.flight.remove(&id).unwrap();
-            self.unclip_bee(id);
+            self.unclip_resident(id);
             let e = self.entities.swap_remove(index);
             let effects = self.alchemy.house_bee(id);
             let cooldown = self

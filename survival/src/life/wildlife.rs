@@ -25,6 +25,7 @@ mod loadout;
 mod losses;
 mod navigation;
 mod nearby;
+mod pond;
 mod projectiles;
 pub mod recovery;
 mod relic;
@@ -1150,6 +1151,9 @@ impl Life {
             .map(|e| e.id)
             .collect();
         self.flowers.prune(self.time, &living);
+        self.families
+            .hunt_pause
+            .retain(|id, until| living.contains(id) && *until > self.time);
         self.wild_since.retain(|id, _| living.contains(id));
         self.families.trust.retain(|id, _| living.contains(id));
         self.families

@@ -146,6 +146,16 @@ impl Flowers {
         self.growth.get(&id).is_some_and(|g| g.locked)
     }
 
+    pub(super) fn restore_lock(&mut self, id: u64) {
+        self.growth.insert(
+            id,
+            Growth {
+                locked: true,
+                ready: 0,
+            },
+        );
+    }
+
     pub(super) fn prune(&mut self, time: u64, living: &BTreeSet<u64>) {
         self.growth
             .retain(|id, g| living.contains(id) && (g.locked || g.ready > time));

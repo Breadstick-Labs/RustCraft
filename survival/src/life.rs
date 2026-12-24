@@ -2507,6 +2507,7 @@ impl Life {
             && let Some(index) = self.animal_target(w, aim, player)
         {
             if self.golden_dandelion(a, aim.slot, index)
+                || self.capture_pond(a, aim.slot, index)
                 || self.capture_fish(a, aim.slot, index)
                 || self.capture_sulfur_cube(a, aim.slot, index)
             {

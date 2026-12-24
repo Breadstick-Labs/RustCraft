@@ -118,7 +118,9 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     let height = match kind {
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
-        Cat | Ocelot | Fox | Parrot => {
+        Frog if matches!(e.body, Body::Young(_)) => return None,
+        Cat | Ocelot | Fox | Parrot | Axolotl | Frog | Sniffer | Dolphin | Nautilus
+        | ZombieNautilus => {
             let height = kind.species().dimensions(matches!(e.body, Body::Young(_)))[1];
             return Some((Subject::Mob(e.id), lift(e.at, height * 0.825)));
         }
@@ -155,10 +157,10 @@ impl Life {
         }
     }
 
-    pub(super) fn unclip_bee(&mut self, id: u64) {
-        let bee = Subject::Mob(id);
-        self.release_at(Anchor::Other(bee), true);
-        if let Some(i) = self.on_lead(bee) {
+    pub(super) fn unclip_resident(&mut self, id: u64) {
+        let resident = Subject::Mob(id);
+        self.release_at(Anchor::Other(resident), true);
+        if let Some(i) = self.on_lead(resident) {
             self.unclip(i, true);
         }
     }
@@ -219,7 +221,8 @@ impl Life {
             };
             let angry = matches!(
                 e.body,
-                Body::Creature(Creature::Wolf) | Body::Young(Creature::Wolf)
+                Body::Creature(Creature::Wolf | Creature::Nautilus | Creature::ZombieNautilus)
+                    | Body::Young(Creature::Wolf)
             ) && self
                 .environment
                 .angry

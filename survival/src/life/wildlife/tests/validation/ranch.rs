@@ -9,6 +9,7 @@ mod carry;
 mod flight;
 mod harvest;
 mod meals;
+mod pond;
 
 fn farmer(mode: Mode) -> (Explorer, Player) {
     let (mut a, mut p) = player(7, 0);
