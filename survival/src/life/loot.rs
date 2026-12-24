@@ -36,6 +36,11 @@ pub(super) fn player_drop(
     looting: u8,
     burning: &std::collections::BTreeMap<u64, u64>,
 ) -> Option<(Point, Stack)> {
+    if matches!(e.body, Body::Creature(Creature::Rabbit)) {
+        let chance = 10 + u64::from(looting.min(3)) * 3;
+        return (mix(time ^ e.id.rotate_left(21) ^ 586) % 100 < chance)
+            .then_some((e.at, Stack::one(586)));
+    }
     if matches!(e.body, Body::Creature(Creature::WitherSkeleton)) {
         let ticket = mix(time ^ e.id.rotate_left(21) ^ 4325) % 200;
         return (ticket < 5 + u64::from(looting.min(3)) * 2).then_some((e.at, Stack::one(4325)));
@@ -123,7 +128,15 @@ impl Life {
                     self.drop_stack(e.at, Stack::one(329));
                 }
             }
+            Body::Creature(Rabbit) => {
+                give(415, roll(415, 2) + bonus(415));
+                give(if burning { 412 } else { 411 }, 1 + bonus(411));
+            }
             Body::Creature(Sheep) => {
+                give(
+                    if burning { 424 } else { 423 },
+                    1 + roll(423, 2) + bonus(423),
+                );
                 if !self.environment.shorn.remove(&e.id) && e.fleece & 16 == 0 {
                     self.drop_stack(
                         e.at,

@@ -60,22 +60,40 @@ impl Creature {
         }
     }
 
-    /// The same species rules drive lures and a direct feeding attempt.
-    /// Ownership, health and cooldown are checked on the individual.
+    /// Foods for the default variant. Use the whole stack for a live hand.
     pub fn accepts_food(self, id: u16) -> bool {
+        self.accepts_food_stack(Stack::one(id))
+    }
+
+    /// Dietary matches do not guarantee a transaction. Health, age, ownership
+    /// and breeding cooldown belong to the individual in the world.
+    pub fn accepts_food_stack(self, item: Stack) -> bool {
+        let id = item.id;
         use Creature::*;
         match self {
+            Armadillo => id == 375,
+            Camel => id == 81,
+            CamelHusk => id == 586,
+            Fox => matches!(id, 199 | crate::orchard::SWEET_BERRIES),
+            Ocelot => matches!(id, 349 | crate::fish::RAW_SALMON),
+            Panda => id == 203,
+            Rabbit => matches!(
+                id,
+                37 | crate::alchemy::CARROT | crate::alchemy::GOLDEN_CARROT
+            ),
+            Hoglin => id == 158 && item.meta == 0,
+            Strider => id == 158 && item.meta == 1,
             Frog => id == 341,
             Turtle => id == 4282,
             Sniffer => id == crate::orchard::TORCHFLOWER_SEEDS,
             HappyGhast => id == 332,
             Horse => horses::food(id),
-            Bee => matches!(id, 37 | 38 | 192 | 194 | 196 | 4369 | 4370),
+            Bee => wildlife::bees::food(item),
+            // Sunreed is also a pasture crop in RustCraft.
             Sheep => matches!(id, 296 | 124),
             Chicken => matches!(
                 id,
-                296 | 295
-                    | 361
+                295 | 361
                     | 362
                     | crate::orchard::BEETROOT_SEEDS
                     | crate::orchard::PITCHER_POD
@@ -85,11 +103,22 @@ impl Creature {
                 id,
                 crate::alchemy::CARROT | crate::orchard::POTATO | crate::orchard::BEETROOT
             ),
-            Cow | Mooshroom => id == 296,
-            Wolf => matches!(id, 319 | 320 | 349 | 350 | 363..=366 | 515..=518),
+            Cow | Mooshroom | Goat => id == 296,
+            Wolf => wolf_healing(id).is_some(),
             _ => false,
         }
     }
+}
+
+fn wolf_healing(id: u16) -> Option<u16> {
+    // Meat and fish each restore one heart per food point. The player-only
+    // poison and hunger rolls are never applied to the animal.
+    Some(match id {
+        319 | 320 | 349 | 350 | 363..=367 | 411..=413 | 423 | 424 | 515..=518 => {
+            2 * u16::from(food::nutrition(id)?.0)
+        }
+        _ => return None,
+    })
 }
 
 impl Explorer {
@@ -514,15 +543,8 @@ impl Life {
         target: Option<Cell>,
         item: Stack,
     ) -> Option<Creature> {
-        let held = item.id;
         use Creature::*;
-        if !wildlife::bees::food(item)
-            && ![
-                Chicken, Cow, Sheep, Pig, Mooshroom, Wolf, Horse, Frog, Turtle, Sniffer, HappyGhast,
-            ]
-            .into_iter()
-            .any(|k| k.accepts_food(held))
-        {
+        if !item.valid() || !Creature::ALL.iter().any(|k| k.accepts_food_stack(item)) {
             return None;
         }
         let i = self.nearest_animal(
@@ -538,10 +560,7 @@ impl Life {
             Body::SaddledPig => Creature::Pig,
             _ => return None,
         };
-        if kind == Bee {
-            return wildlife::bees::food(item).then_some(kind);
-        }
-        kind.accepts_food(held).then_some(kind)
+        kind.accepts_food_stack(item).then_some(kind)
     }
 
     /// Pick the nearest body before considering the held item. A different
@@ -651,25 +670,31 @@ impl Life {
         let e = &mut self.entities[i];
         let id = e.id;
         let env = &mut self.environment;
-        let note = if kind == Creature::Wolf && env.owner.get(&id) != Some(&a.owner) {
+        let healed =
+            matches!(kind, Creature::Camel | Creature::CamelHusk) && e.health < kind.max_hp();
+        if healed {
+            e.health = (e.health + 2).min(kind.max_hp());
+        }
+        let note = if kind == Creature::CamelHusk {
+            Feedback::Recovering
+        } else if kind == Creature::Wolf && env.owner.get(&id) != Some(&a.owner) {
             Feedback::NotOwner
         } else if kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH {
-            let (points, _) = food::nutrition(held).expect("wolf food has a nutrition value");
-            // Fish are safe for a tamed wolf, including pufferfish. Each
-            // food point of fish restores one full heart.
-            let healing = if matches!(held, 349 | 350 | 515..=518) {
-                2 * points
-            } else {
-                points
-            };
-            e.health = (e.health + u16::from(healing)).min(TAMED_WOLF_HEALTH);
+            e.health =
+                (e.health + wolf_healing(held).expect("accepted meat")).min(TAMED_WOLF_HEALTH);
             Feedback::Healed
         } else if matches!(e.body, Body::Young(_)) {
             let remaining = kind.growth_ticks().saturating_sub(e.age);
             if remaining == 0 || self.flowers.locked(id) {
                 Feedback::Recovering
             } else {
-                e.age += remaining.div_ceil(10);
+                // Young camels gain ten seconds. Other young animals gain
+                // one tenth of the remaining time in whole seconds.
+                e.age += if kind == Creature::Camel {
+                    200.min(remaining)
+                } else {
+                    remaining / 200 * 20
+                };
                 Feedback::Grew
             }
         } else if kind == Creature::Wolf && env.sitting.contains(&id) {
@@ -693,9 +718,21 @@ impl Life {
             self.families.fed(id, a.owner);
             Feedback::Fed
         };
+        let note = if healed && matches!(note, Feedback::Recovering | Feedback::Ready) {
+            Feedback::Healed
+        } else {
+            note
+        };
         if matches!(note, Feedback::Healed | Feedback::Grew | Feedback::Fed) {
+            // A naturally spawned hoglin stays in its player's herd.
+            if kind == Creature::Hoglin {
+                self.wild_since.remove(&id);
+            }
             self.affection.insert(id, self.time + 16);
             consume(&mut a.pack.items.belt[slot]);
+            if held == 413 && a.mode != crate::progress::Mode::Creative {
+                a.pack.items.belt[slot] = Some(Stack::one(281));
+            }
             a.journal.use_item(held);
         }
         a.interaction.tell(note, self.time);
@@ -722,6 +759,9 @@ impl Life {
 
     pub(super) fn pet_use(&mut self, a: &mut Explorer, slot: usize, i: usize, held: u16) -> bool {
         let e = &self.entities[i];
+        if e.health == 0 {
+            return false;
+        }
         let (kind, young) = match e.body {
             Body::Creature(k) => (k, false),
             Body::Young(k) => (k, true),
@@ -766,11 +806,8 @@ impl Life {
             }
             return true;
         }
-        let edible = if kind == Creature::Bee {
-            a.pack.items.belt[slot].is_some_and(wildlife::bees::food)
-        } else {
-            kind.accepts_food(held)
-        };
+        let edible = a.pack.items.belt[slot]
+            .is_some_and(|s| s.id == held && s.valid() && kind.accepts_food_stack(s));
         if edible {
             if kind == Creature::Bee && held == 4306 {
                 wildlife::bees::eyeblossom_poison(&mut self.alchemy, e.id, self.rules.difficulty);

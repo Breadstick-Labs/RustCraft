@@ -72,6 +72,49 @@ fn compatible(w: &mut World, a: Mob, b: Mob) -> bool {
         && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
 }
 
+// Check once per interested parent, before considering pair combinations.
+// A stalk level with the animal or up to two blocks above it is enough.
+fn near_bamboo(w: &World, feet: Point) -> bool {
+    let [x, y, z] = cell(feet);
+    (-7..=7).any(|dx| {
+        (-7..=7).any(|dz| {
+            (0..=2).any(|dy| w.loaded_block([x + dx, y + dy, z + dz]) == Some(Block::Bamboo))
+        })
+    })
+}
+
+fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
+    use Creature::*;
+    let parent = if roll & 1 == 0 { left } else { right };
+    match kind {
+        Pig => piglet(left, right, roll),
+        Sheep => {
+            let (a, b) = (left & 15, right & 15);
+            // Two-dye recipes only. Other pairs select one parent's wool.
+            match (a.min(b), a.max(b)) {
+                (0, 7) => 8,
+                (0, 11) => 3,
+                (0, 13) => 5,
+                (0, 14) => 6,
+                (0, 15) => 7,
+                (4, 14) => 1,
+                (6, 10) => 2,
+                (11, 13) => 9,
+                (11, 14) => 10,
+                _ => parent & 15,
+            }
+        }
+        Chicken | Cow | Fox | Rabbit => parent & 15,
+        // A mutation can only reverse a shared mushroom coat.
+        Mooshroom if (left ^ right) & 1 == 0 && roll.is_multiple_of(1024) => (parent ^ 1) & 1,
+        Mooshroom => parent & 1,
+        // Horn loss is not inherited.
+        Goat if (roll >> 1).is_multiple_of(50) => 32,
+        Goat => parent & 32,
+        _ => 0,
+    }
+}
+
 impl Life {
     pub(in crate::life) fn hatch_egg(&mut self, w: &mut World, id: u64, start: Point, end: Point) {
         // Avoid a repeating low-bit pattern when successive throws advance
@@ -156,7 +199,9 @@ impl Life {
                         })
                         && match m.kind {
                             Sheep | Cow | Chicken | Mooshroom | Pig | Bee | Frog | Turtle
-                            | Sniffer => true,
+                            | Sniffer | Armadillo | Camel | Fox | Goat | Hoglin | Ocelot
+                            | Rabbit | Strider => true,
+                            Panda => near_bamboo(w, m.at),
                             Horse => self
                                 .horses
                                 .get(&m.id)
@@ -304,7 +349,13 @@ impl Life {
             if gap <= 0.
                 || !matches!(
                     young.kind,
-                    Creature::Cow | Creature::Sheep | Creature::Mooshroom | Creature::Pig
+                    Creature::Cow
+                        | Creature::Sheep
+                        | Creature::Mooshroom
+                        | Creature::Pig
+                        | Creature::Camel
+                        | Creature::Panda
+                        | Creature::Hoglin
                 )
             {
                 return None;
@@ -376,7 +427,7 @@ impl Life {
             let return_home = kind == Creature::Turtle && w.generator().has_trials();
             let landing = if ticks == COURTSHIP_TICKS
                 && dist(a.at, b.at)
-                    <= if kind == Creature::Sniffer {
+                    <= if matches!(kind, Creature::Sniffer | Creature::Camel) {
                         2.5 * 2.5
                     } else {
                         1.5 * 1.5
@@ -421,18 +472,9 @@ impl Life {
                     continue;
                 }
                 villagers::child(w, at, a, b, self.time)
-            } else if kind == Creature::Pig {
-                let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
-                piglet(a.fleece, b.fleece, roll)
-            } else if kind == Creature::Sheep {
-                let parent = if mix(id ^ other ^ self.time) & 1 == 0 {
-                    a
-                } else {
-                    b
-                };
-                parent.fleece & 15
             } else {
-                0
+                let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
+                family_coat(kind, a.fleece, b.fleece, roll)
             };
             // Trials turtles carry the clutch home. For immediate nests,
             // an occupied or rejected site must not consume courtship.
@@ -488,5 +530,51 @@ impl Life {
                 self.environment.owner.insert(self.next_id, owner);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod coats {
+    use super::{Creature::*, family_coat};
+
+    #[test]
+    fn paired_dyes_mix_after_shearing_and_other_wool_stays_in_the_family() {
+        for (a, b, result) in [
+            (0, 7, 8),
+            (0, 11, 3),
+            (0, 13, 5),
+            (14, 0, 6),
+            (15, 0, 7),
+            (4, 14, 1),
+            (6, 10, 2),
+            (13, 11, 9),
+            (14, 11, 10),
+        ] {
+            for roll in [0, 1] {
+                assert_eq!(family_coat(Sheep, a | 16, b, roll), result);
+                assert_eq!(family_coat(Sheep, b, a, roll), result);
+            }
+        }
+        assert_eq!(family_coat(Sheep, 16 | 6, 14, 0), 6);
+        assert_eq!(family_coat(Sheep, 16 | 6, 14, 1), 14);
+    }
+
+    #[test]
+    fn mutations_respect_mushroom_coats_and_goats_keep_both_horns() {
+        for coat in 0..=1 {
+            let changes = (0..1024)
+                .filter(|&roll| family_coat(Mooshroom, coat, coat, roll) != coat)
+                .count();
+            assert_eq!(changes, 1);
+            assert_eq!(family_coat(Mooshroom, coat, 1 - coat, 0), coat);
+        }
+        assert_eq!(
+            (0..100)
+                .filter(|&roll| family_coat(Goat, 1, 3, roll) == 32)
+                .count(),
+            2
+        );
+        assert_eq!(family_coat(Goat, 3 | 32, 2, 8), 32);
+        assert_eq!(family_coat(Goat, 3 | 32, 2, 9), 0);
     }
 }

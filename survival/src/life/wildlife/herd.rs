@@ -3,14 +3,18 @@ use super::*;
 use brain::Focus;
 use terrain::{landing, water};
 
+mod forage;
+
 const HOME_STOP: f32 = 0.5;
 
 // Stop short of pushing both heads through each other. Chickens have
 // shorter bodies. Partners on a step still need to get closer in X/Z
 // to meet the three-dimensional birth distance.
-fn court(me: Mob, mate: Point) -> Plan {
-    let stop = if me.kind == Creature::Chicken || me.at[1] != mate[1] {
+pub(super) fn court(me: Mob, mate: Point) -> Plan {
+    let stop: f32 = if me.kind == Creature::Chicken || me.at[1] != mate[1] {
         0.95
+    } else if me.kind == Creature::Camel {
+        2. * me.radius()
     } else {
         1.49
     };
@@ -64,12 +68,13 @@ impl Brain {
         }
         if !s.ridden
             && me.kind != Pig
-            && let Some(player) = s.visible_player(w, 9., |p| {
-                if me.kind == Horse {
-                    matches!(p.held, 322 | crate::alchemy::GOLDEN_CARROT)
-                } else {
-                    me.kind.accepts_food(p.held)
-                }
+            && let Some(player) = s.visible_player(w, 10., |p| match me.kind {
+                Horse => matches!(p.held, 322 | crate::alchemy::GOLDEN_CARROT),
+                Fox => false,
+                _ => me.kind.accepts_food_stack(Stack {
+                    meta: p.held_meta,
+                    ..Stack::one(p.held)
+                }),
             })
         {
             // Normal following stops short of a one-cell portal. Aim for
@@ -86,6 +91,13 @@ impl Brain {
             && let Some(prey) = s.visible_mob(w, 8., frogs::prey)
         {
             return chase(prey, 0.10);
+        }
+        if matches!(me.kind, Fox | Rabbit)
+            && self.plan.until <= s.now
+            && self.next_growth_bonus <= s.now
+            && let Some(plan) = self.find_crop(w, s)
+        {
+            return plan;
         }
         // Without a steering item a mounted pig can still wander.
         if !s.ridden

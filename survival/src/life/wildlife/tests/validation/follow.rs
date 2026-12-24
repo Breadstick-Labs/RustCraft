@@ -79,6 +79,8 @@ fn followers_already_in_water_can_reach_a_dry_bank_after_reload() {
     for kind in [Wolf, Cow, Sheep, Pig, Chicken, Mooshroom] {
         owner.pack.items.belt[0] = Some(Stack::one(if kind == Pig {
             crate::alchemy::CARROT
+        } else if kind == Chicken {
+            295
         } else {
             296
         }));

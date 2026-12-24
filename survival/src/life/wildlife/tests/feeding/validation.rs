@@ -13,7 +13,7 @@ fn followers_can_be_aimed_at_individually_after_a_gate_and_a_checkpoint() {
             &[crate::orchard::BEETROOT, crate::orchard::POTATO, 585],
         ),
         (Mooshroom, &[296]),
-        (Chicken, &[295, 296, 361, 362]),
+        (Chicken, &[295, 361, 362, 684, 687, 688]),
     ] {
         for &feed in feeds {
             for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {

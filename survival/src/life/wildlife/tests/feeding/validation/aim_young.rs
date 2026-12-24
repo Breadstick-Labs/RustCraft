@@ -82,7 +82,7 @@ fn chick_body_sweep_grows_only_the_visible_child() {
             for crouched in [true, false] {
                 for cm in [12, 22, 30, 40, 48] {
                     let height = cm as f32 / 100.;
-                    for seed in [295, 296, 361, 362] {
+                    for seed in [295, 361, 362, 684, 687, 688] {
                         for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
                             let mut life = Life::default();
                             let (mut a, mut p) = player(13, 0);
@@ -134,7 +134,7 @@ fn chick_body_sweep_grows_only_the_visible_child() {
             }
         }
     }
-    assert_eq!(trials, 720);
+    assert_eq!(trials, 1080);
 }
 
 #[test]

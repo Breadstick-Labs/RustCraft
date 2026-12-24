@@ -8,6 +8,7 @@ mod bucket;
 mod carry;
 mod flight;
 mod harvest;
+mod meals;
 
 fn farmer(mode: Mode) -> (Explorer, Player) {
     let (mut a, mut p) = player(7, 0);
@@ -368,7 +369,14 @@ fn either_saved_shorn_marker_blocks_new_wool_until_a_complete_graze() {
             assert!(drops(&l).is_empty());
             let mut lost = l.clone();
             lost.creature_loot(mob(&l, id), 0);
-            assert!(drops(&lost).is_empty());
+            assert!(matches!(
+                drops(&lost).as_slice(),
+                [Stack {
+                    id: 423,
+                    count: 1..=2,
+                    meta: 0
+                }]
+            ));
             for t in 1..=67 {
                 if t == 34 {
                     l = reload(&l);

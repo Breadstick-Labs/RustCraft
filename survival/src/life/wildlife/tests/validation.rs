@@ -80,7 +80,7 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
             20,
             &[(367, 0, 2), (585, 0, 1), (crate::orchard::POTATO, 0, 1)],
         ),
-        Sheep => (91, 8, &[(35, 1, 1)]),
+        Sheep => (91, 8, &[(35, 1, 1), (423, 1, 2)]),
         Cow => (92, 10, &[(334, 0, 2), (363, 1, 3)]),
         Pig => (90, 10, &[(319, 1, 3)]),
         Chicken => (93, 4, &[(288, 0, 2), (365, 1, 1)]),
@@ -122,7 +122,7 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         // Added species have registry keys instead of numeric world IDs.
         // Pack animals use the cap on the inherited health trait.
         Creaking => return (None, 1, &[]),
-        Rabbit => return (None, 3, &[]),
+        Rabbit => return (None, 3, &[(411, 1, 1), (415, 0, 1)]),
         Bat | Parrot => return (None, 6, &[]),
         Endermite | SulfurCube => return (None, 8, &[]),
         Cat | Dolphin | Fox | Goat | Ocelot => return (None, 10, &[]),
@@ -592,7 +592,9 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         (Sheep, 296),
         (Sheep, 124),
         (Cow, 296),
-        (Chicken, 296),
+        (Chicken, 684),
+        (Chicken, 687),
+        (Chicken, 688),
         (Chicken, 295),
         (Chicken, 361),
         (Chicken, 362),
@@ -771,12 +773,18 @@ fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
         count: 3,
         ..Stack::one(364)
     });
-    for health in [18, 20, 20] {
+    for health in [20, 20, 20] {
         life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
         assert_eq!(mob(&life, id).health, health);
         assert!(life.environment.sitting.contains(&id));
     }
-    assert_eq!(owner.pack.items.belt[0], Some(Stack::one(364)));
+    assert_eq!(
+        owner.pack.items.belt[0],
+        Some(Stack {
+            count: 2,
+            ..Stack::one(364)
+        })
+    );
     record(
         "husbandry",
         "wolf",

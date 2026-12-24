@@ -60,6 +60,7 @@ pub(super) struct Observer {
     eye: Point,
     pub(super) gaze: Point,
     held: u16,
+    held_meta: u64,
     bee_lure: bool,
     helmet: u16,
     pub(super) active: bool,
@@ -83,6 +84,7 @@ impl Observer {
             gaze: [0.; 3],
             owner: 0,
             held: 0,
+            held_meta: 0,
             bee_lure: false,
             helmet: 0,
             active: true,
@@ -109,6 +111,7 @@ impl Observer {
             eye: player.eye().to_array(),
             gaze: player.forward().to_array(),
             held: actor.pack.items.belt[player.slot].map_or(0, |s| s.id),
+            held_meta: actor.pack.items.belt[player.slot].map_or(0, |s| s.meta),
             helmet: actor.gear.armor[0].map_or(0, |s| s.id),
             bee_lure: actor.pack.items.belt[player.slot].is_some_and(bees::food),
             active,
@@ -397,6 +400,7 @@ impl Life {
         let mut actions = Vec::new();
         let mut arrivals = Vec::new();
         let mut guards = Vec::new();
+        let mut bites = Vec::new();
         let mut searches = DETOURS_PER_TICK;
         let mut moved_pets = Vec::new();
         // Rotate priority so the same individuals cannot take every search.
@@ -486,7 +490,8 @@ impl Life {
             let terrain = at(w, cell(e.at));
             let speed = self.alchemy.terrain_speed(terrain, e, me.kind);
             let thorns = |e: &Entity| {
-                matches!(terrain.sweet_berry_age(), Some(1..))
+                !matches!(me.kind, Creature::Fox | Creature::Bee)
+                    && matches!(terrain.sweet_berry_age(), Some(1..))
                     && now.is_multiple_of(10)
                     && ((me.at[0] - e.at[0]).abs() >= 0.003 || (me.at[2] - e.at[2]).abs() >= 0.003)
             };
@@ -611,6 +616,11 @@ impl Life {
                     self.machines.vibrate(w, [x, y, z], now, 1, false);
                 }
             }
+            if matches!(me.kind, Creature::Fox | Creature::Rabbit)
+                && let Some(site) = brain.bite_site(w, e, now)
+            {
+                bites.push((me.kind, site));
+            }
             if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
                 self.machines.vibrate(w, cell(e.at), now, 8, false);
                 // A completed graze clears both records even in a checkpoint
@@ -632,6 +642,9 @@ impl Life {
         // movement so each relocation sees any earlier arrivals this tick.
         for (index, target, roll) in guards {
             self.guard(w, index, players, target, roll, &mut actions);
+        }
+        for (kind, site) in bites {
+            self.forage_bite(w, kind, site);
         }
         self.resolve_actions(w, actions);
         self.waves(players);

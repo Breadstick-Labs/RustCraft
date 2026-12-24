@@ -207,7 +207,7 @@ impl Alchemy {
         if let Some(&cold) = self.powder.get(&e.id) {
             speed *= 1. - f32::from(cold.min(140)) / 280.;
         }
-        if block.sweet_berry_age().is_some() && kind != Creature::Bee {
+        if block.sweet_berry_age().is_some() && !matches!(kind, Creature::Bee | Creature::Fox) {
             speed *= 0.34;
         }
         if block == Block::PowderSnow && kind != Creature::Silverfish {

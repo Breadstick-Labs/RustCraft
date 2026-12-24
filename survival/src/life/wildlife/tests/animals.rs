@@ -33,7 +33,8 @@ fn each_farm_species_visits_its_own_habitat_and_pauses_there() {
 #[test]
 fn food_draws_each_farm_species_and_young_follow_an_adult_until_they_grow() {
     for (food, kinds) in [
-        (296, &[Sheep, Cow, Mooshroom, Chicken][..]),
+        (296, &[Sheep, Cow, Mooshroom][..]),
+        (295, &[Chicken][..]),
         (crate::alchemy::CARROT, &[Pig][..]),
     ] {
         let (mut life, mut w) = arena();
