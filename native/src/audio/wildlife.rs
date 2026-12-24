@@ -85,7 +85,7 @@ pub(super) struct Nearby {
     next_idle: u64,
 }
 
-fn balance(yaw: f32, delta: Vec3) -> f32 {
+pub(super) fn balance(yaw: f32, delta: Vec3) -> f32 {
     let (s, c) = yaw.sin_cos();
     0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5)
 }
