@@ -55,11 +55,11 @@ fn the_last_whole_charge_is_owned_by_one_player_even_at_a_save_boundary() {
     for meta in [0, 1] {
         for mode in [Mode::Survival, Mode::Creative] {
             for before in [
-                0u16, 28800, 29166, 29167, 29168, 32400, 32767, 32768, 61200, 61934, 61935, 61936,
-                64800, 65535,
+                0u16, 28399, 28400, 28401, 28800, 29166, 29167, 29168, 32000, 32400, 32767, 32768,
+                61200, 61934, 61935, 61936, 64800, 65535,
             ] {
                 let (mut life, mut w) = setup();
-                if before > 32400 {
+                if before > 28800 {
                     // An imported cart, possibly above the new limit.
                     // Preserve paid fuel until ordinary use consumes it.
                     let mut saved = serde_json::to_value(&life.fleet).unwrap();
@@ -67,12 +67,12 @@ fn the_last_whole_charge_is_owned_by_one_player_even_at_a_save_boundary() {
                     life.fleet = serde_json::from_value(saved).unwrap();
                 } else if before > 0 {
                     let mut filler = operator(3, Mode::Survival, meta);
-                    for _ in 0..9 {
+                    for _ in 0..8 {
                         life.act(&mut w, &mut filler, aim(1.), false, Some(Command::Use));
                     }
-                    assert_eq!(filler.pack.items.belt[0].unwrap().count, 55);
+                    assert_eq!(filler.pack.items.belt[0].unwrap().count, 56);
                     // An isolated rail consumes one powered step without travel.
-                    for t in 0..32400 - before {
+                    for t in 0..28800 - before {
                         life.fleet
                             .tick(&mut w, &mut life.machines, &[aim(1.).feet], u64::from(t));
                     }
@@ -85,7 +85,7 @@ fn the_last_whole_charge_is_owned_by_one_player_even_at_a_save_boundary() {
                 let mut accepted = 0;
                 for (owner, sign) in [(1, -1.), (2, 1.)] {
                     let mut a = operator(owner, mode, meta);
-                    let expected = after.checked_add(3600).filter(|&total| total <= 32767);
+                    let expected = after.checked_add(3600).filter(|&total| total <= 32000);
                     life.act(&mut w, &mut a, aim(sign), false, Some(Command::Use));
                     if let Some(new) = expected {
                         after = new;

@@ -152,7 +152,7 @@ fn carts_follow_all_four_bends_in_either_direction() {
     }
 }
 const FURNACE_CHARGE: u16 = 3_600;
-const FURNACE_CAPACITY: u16 = 32_767;
+const FURNACE_CAPACITY: u16 = 32_000;
 const FURNACE_SPEED: f32 = 4. / 20.;
 
 fn cell(p: Point) -> Cell {
