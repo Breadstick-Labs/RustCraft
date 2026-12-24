@@ -212,11 +212,8 @@ fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reope
         Block::Chest,
         Block::CraftingTable,
     ] {
-        for kind in [
-            VehicleKind::Cart,
-            VehicleKind::Boat,
-            VehicleKind::WoodBoat(641),
-        ] {
+        for item in [328, 333].into_iter().chain(621..=641) {
+            let kind = VehicleKind::from_item(item).unwrap();
             let mut slot = SlotState {
                 player: &mut Player::new(61),
                 explorer: &mut Explorer::default(),
