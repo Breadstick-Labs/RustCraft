@@ -30,8 +30,11 @@ pub(super) fn draw(
     use Creature::*;
     // Finer grids for the two small crawlers keep the joints readable.
     let unit = match kind {
+        Silverfish if !ornate => 1. / 72.,
         Silverfish => 1. / 64.,
+        CaveSpider if !ornate => 1. / 54.,
         CaveSpider => 1. / 52.,
+        Squid if !ornate => 1. / 34.,
         _ => 1. / 32.,
     };
     let mut model = Model { vertices, at, unit };

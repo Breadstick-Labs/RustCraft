@@ -818,7 +818,8 @@ impl Actors {
         blend: bool,
     ) {
         if let Some(key) = CreatureModel::of(entity) {
-            let previous = self.instance_creature(vertices, device, columns, frame, entity, key);
+            let previous =
+                self.instance_creature(Some(vertices), device, columns, frame, entity, key);
             let start = vertices.len();
             if !frame
                 .elixirs
@@ -960,7 +961,7 @@ impl Actors {
 
     fn instance_creature(
         &mut self,
-        vertices: &mut Vec<Vertex>,
+        vertices: Option<&mut Vec<Vertex>>,
         device: &wgpu::Device,
         columns: &Columns,
         frame: &ActorFrame<'_>,
@@ -1157,11 +1158,15 @@ impl Actors {
             let copies = instance.mirrors(entity.id, frame.tick, &motion);
             // Every image makes the same gesture. Drawing the particles at
             // the hidden body's origin instead would disclose the target.
-            if entity.spell().is_some() {
+            if entity.spell().is_some()
+                && let Some(vertices) = vertices
+            {
                 let mut mirror = entity.clone();
                 for copy in copies {
                     mirror.at = copy.position();
+                    let start = vertices.len();
                     avatars::projectiles::casting(vertices, &mirror, frame.tick, self.ornate);
+                    columns.illuminate(&mut vertices[start..], mirror.at);
                 }
             }
             for layer in gear.into_iter().flatten() {

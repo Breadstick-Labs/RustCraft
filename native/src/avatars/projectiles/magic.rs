@@ -91,7 +91,7 @@ pub(super) fn bite(out: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
     // Keep the outer edge of the base on the supporting surface.
     pivot[1] += 0.215 * lift * opening.sin();
     for half in [0., PI] {
-        let transform = Mat3::from_rotation_y(facing + half)
+        let transform = Mat3::from_rotation_y(-facing + half)
             * Mat3::from_diagonal(Vec3::new(1., lift, 1.))
             * Mat3::from_rotation_z(-opening);
         Model::Jaw.append(out, pivot, transform, ornate);
@@ -354,6 +354,21 @@ mod tests {
                     assert!(tip > 0.12, "{t} {tip}");
                 } else {
                     assert!(tip < 1e-5, "{t} {tip}");
+                }
+                if t == 5 {
+                    // The jaw's local -Z points down the wave, +X/-Z on
+                    // the first diagonal. Axis-aligned bites are symmetric.
+                    let mut diagonal = trap.clone();
+                    diagonal.fleece = 32;
+                    let mut turned = vec![];
+                    draw(&mut turned, &diagonal, ornate);
+                    assert_eq!(turned.len(), mesh.len());
+                    for (orig, angled) in mesh.iter().zip(turned) {
+                        let [x, y, z] = orig.pos;
+                        let s = std::f32::consts::FRAC_1_SQRT_2;
+                        let expected = Vec3::new((x - z) * s, y, (x + z) * s);
+                        assert!(expected.distance(Vec3::from(angled.pos)) < 1e-5);
+                    }
                 }
                 if t == 8 {
                     assert!(highest > 0.93);

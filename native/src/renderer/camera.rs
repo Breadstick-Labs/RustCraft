@@ -117,15 +117,22 @@ fn sky_rays(view: glam::Mat4) -> glam::Mat4 {
 // Curses alter only the affected viewer's fog. Keep the streaming and
 // simulation ranges intact even while the player cannot see the horizon.
 fn obscurity(vision: super::Vision, far: f32) -> [f32; 4] {
-    let (limit, start, amount): (f32, f32, f32) = if vision.blindness > 0 {
-        (5., 0.25, f32::from(vision.blindness.min(20)) / 20.)
-    } else if vision.darkness > 0 {
-        (15., 0.75, f32::from(vision.darkness.min(22)) / 22.)
-    } else {
+    let blind = f32::from(vision.blindness.min(20)) / 20.;
+    let dark = f32::from(vision.darkness.min(22)) / 22.;
+    if blind == 0. && dark == 0. {
         return [0.; 4];
+    }
+    // Fading one effect cannot reveal terrain concealed by the other.
+    let fog = |limit: f32, amount| far + (limit.min(far) - far) * amount;
+    let blind_end = fog(5., blind);
+    let dark_end = fog(15., dark);
+    let near = if blind > 0. { blind_end * 0.25 } else { far };
+    let near = if dark > 0. {
+        near.min(dark_end * 0.75)
+    } else {
+        near
     };
-    let end = far + (limit.min(far) - far) * amount;
-    [end * start, end, amount, 0.]
+    [near, blind_end.min(dark_end), blind.max(dark), 0.]
 }
 
 impl CameraUniform {
@@ -420,6 +427,9 @@ mod tests {
         for (darkness, blindness, expected) in [
             (260, 0, [11.25, 15., 1., 0.]),
             (260, 400, [1.25, 5., 1., 0.]),
+            (260, 1, [11.25, 15., 1., 0.]),
+            (1, 260, [1.25, 5., 1., 0.]),
+            (11, 10, [16.625, 66.5, 0.5, 0.]),
             (0, 10, [16.625, 66.5, 0.5, 0.]),
             (11, 0, [53.625, 71.5, 0.5, 0.]),
             (0, 0, [0.; 4]),

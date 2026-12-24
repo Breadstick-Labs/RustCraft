@@ -269,8 +269,7 @@ impl Display {
                     display.frame = opts
                         .next()
                         .and_then(|s| s.parse().ok())
-                        .filter(|&n| n < FRAMES)
-                        .context("choose a frame from 0 to 79")?;
+                        .context("choose a nonnegative frame number")?;
                     frame = true;
                 }
                 _ => bail!("Unknown, duplicate or unsupported actor preview option '{opt}'"),
@@ -333,7 +332,8 @@ impl Display {
         display.resolve_attack()?;
         ensure!(
             display.frame < display.frames(),
-            "Frame exceeds this motion's period"
+            "Choose a frame from 0 to {}",
+            display.frames() - 1
         );
         Ok(display)
     }

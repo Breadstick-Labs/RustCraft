@@ -11,7 +11,7 @@ pub(super) fn draw(m: &mut Model, kind: Creature, charged: bool) {
         Slime => head(
             m,
             [0, 15, 0],
-            [29, 30, 29],
+            [28, 30, 28],
             [139, 199, 105],
             Coat::StillWater,
         ),
@@ -121,10 +121,10 @@ fn cinder(m: &mut Model) {
 
 fn magma(m: &mut Model) {
     // A single hot seam between two dark slabs.
-    m.block([0, 4, 0], [29, 8, 29], [71, 38, 42]);
+    m.block([0, 4, 0], [28, 8, 28], [71, 38, 42]);
     m.wrap(Coat::Fleck);
     m.glow([0, 9, 0], [27, 4, 27], [247, 98, 27]);
-    head(m, [0, 20, 0], [29, 20, 29], [84, 43, 46], Coat::BasaltFace);
+    head(m, [0, 20, 0], [28, 20, 28], [84, 43, 46], Coat::BasaltFace);
 }
 
 fn squid(m: &mut Model) {
