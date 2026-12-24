@@ -19,6 +19,31 @@ pub fn frame_ticks(elapsed: &mut f32, dt: f32) -> u32 {
     count
 }
 
+/// A tick can span several input frames. Retain just the controls for each
+/// stride that has started, never an action, inventory selection or pose.
+#[derive(Clone, Copy)]
+pub(crate) struct Controls {
+    movement: [i8; 2],
+    yaw: f32,
+    jump: bool,
+    descend: bool,
+    sprint: bool,
+}
+
+impl From<Input> for Controls {
+    fn from(input: Input) -> Self {
+        Self {
+            movement: input.movement,
+            yaw: input.yaw.rem_euclid(std::f32::consts::TAU),
+            jump: input.jump,
+            descend: input.descend,
+            sprint: input.sprint,
+        }
+    }
+}
+
+pub(crate) type Strides = [Option<Controls>; 3];
+
 impl Input {
     /// Returns whether the player sprinted, or None for a rider, death or the ending.
     /// Menus use neutral controls and keep simulating gravity.
@@ -29,7 +54,7 @@ impl Input {
         player: &mut Player,
         actor: &Explorer,
     ) -> Option<bool> {
-        self.player_strides(world, player, actor, |_, _| {})
+        self.player_strides(world, player, actor, &[None; 3], |_, _, _, _| {})
             .map(|steps| steps[0].sprint)
     }
 
@@ -42,28 +67,33 @@ impl Input {
         world: &mut World,
         player: &mut Player,
         actor: &Explorer,
-        mut landed: impl FnMut(&mut World, &Player),
+        strides: &Strides,
+        mut observe: impl FnMut(usize, &mut World, &Player, bool),
     ) -> Option<[Effort; 3]> {
-        player.yaw = self.yaw.rem_euclid(std::f32::consts::TAU);
+        let latest = Controls::from(self);
+        player.yaw = latest.yaw;
         player.pitch = self.pitch.clamp(-1.54, 1.54);
         player.slot = usize::from(self.slot);
         if !Self::can_stride(actor) {
             return None;
         }
-        Some(std::array::from_fn(|_| {
+        let efforts = std::array::from_fn(|i| {
+            let controls = strides[i].unwrap_or(latest);
+            player.yaw = controls.yaw;
             let grounded = player.grounded();
             let effort = actor.move_player(
                 world,
                 player,
-                self.movement.map(f32::from),
-                self.jump,
-                self.descend,
-                self.sprint,
+                controls.movement.map(f32::from),
+                controls.jump,
+                controls.descend,
+                controls.sprint,
             );
-            if !grounded && player.grounded() {
-                landed(world, player);
-            }
+            observe(i, world, player, !grounded && player.grounded());
             effort
-        }))
+        });
+        // An edit still uses the aim that arrived with its action edge.
+        player.yaw = latest.yaw;
+        Some(efforts)
     }
 }

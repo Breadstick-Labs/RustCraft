@@ -89,6 +89,13 @@ pub(super) struct Stride {
 }
 
 impl Stride {
+    // The embedded owner updates the gait once per world tick. Spread
+    // its camera roll and held-item motion over the same interval.
+    fn sample(&self, elapsed: f32) -> glam::Vec2 {
+        let t = elapsed / rustcraft_net::TICK_DURATION.as_secs_f32();
+        self.previous.lerp(self.current, t.clamp(0., 1.))
+    }
+
     // Drive the gait by actual travel, so pushing against a wall stays still.
     pub fn advance(&mut self, start: [f32; 3], end: [f32; 3], grounded: bool) {
         let distance = (end[0] - start[0]).hypot(end[2] - start[2]);
@@ -113,6 +120,12 @@ fn walking_motion_fades_on_stop_and_ignores_warps() {
         stride.advance([0.; 3], [0.07, 0., 0.], true);
     }
     assert!(stride.current.x > 0.75);
+    let step = (stride.current - stride.previous) / 3.;
+    assert!(step.length() > 0.001);
+    for i in 0..=3 {
+        let shown = stride.sample(i as f32 / PHYSICS_HZ);
+        assert!(shown.abs_diff_eq(stride.previous + step * i as f32, 1e-6));
+    }
     for _ in 0..40 {
         stride.advance([0.; 3], [0.; 3], true);
     }
@@ -164,16 +177,6 @@ fn camera_offset(previous: [f32; 3], current: [f32; 3], elapsed: f32) -> glam::V
         return glam::Vec3::ZERO;
     }
     step * ((elapsed * PHYSICS_HZ).clamp(0., 1.) - 1.)
-}
-
-// The owner has already run every complete tick. Show the fraction
-// of the next stride on the same clock, without changing gameplay.
-fn preview_offset(current: [f32; 3], next: [f32; 3], elapsed: f32) -> glam::Vec3 {
-    let step = glam::Vec3::from(next) - glam::Vec3::from(current);
-    if step.length_squared() >= 1. {
-        return glam::Vec3::ZERO;
-    }
-    step * (elapsed / rustcraft_net::TICK_DURATION.as_secs_f32()).clamp(0., 1.)
 }
 
 // The actor mesh is uploaded on a world tick. The solo player can take
@@ -243,9 +246,11 @@ fn the_first_walk_frame_moves_the_view_at_every_tick_phase() -> anyhow::Result<(
             let next = driver.preview_feet(&mut world, player, &actor).unwrap();
             let steps = super::embedded::ticks(&mut elapsed, 1. / fps as f32);
             let eye = if steps == 0 {
-                let offset = preview_offset(player.feet, next, elapsed);
+                let feet = driver
+                    .frame_feet(&mut world, player, &actor, elapsed)
+                    .unwrap();
                 assert_eq!(player.feet, start.feet);
-                Vec3::from(player.feet) + offset
+                Vec3::from(feet)
             } else {
                 slot.state(&mut world, &mut life, &mut player, &mut actor)
                     .advance(&mut driver);
@@ -258,7 +263,6 @@ fn the_first_walk_frame_moves_the_view_at_every_tick_phase() -> anyhow::Result<(
             );
         }
     }
-    assert_eq!(preview_offset(start.feet, [0.; 3], 0.025), Vec3::ZERO);
     Ok(())
 }
 
@@ -560,8 +564,8 @@ impl Desktop {
         let offset = if self.online.playing {
             self.remote.offset
         } else if self.menu == Menu::Play && self.explorer.mount.is_none() {
-            self.preview_feet.map_or(glam::Vec3::ZERO, |next| {
-                preview_offset(self.player.feet, next, self.elapsed)
+            self.preview_feet.map_or(glam::Vec3::ZERO, |shown| {
+                glam::Vec3::from(shown) - glam::Vec3::from(self.player.feet)
             })
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
@@ -625,10 +629,7 @@ impl Desktop {
             && self.view_mode == ViewMode::FirstPerson
             && self.explorer.mount.is_none()
         {
-            self.stride.previous.lerp(
-                self.stride.current,
-                (self.elapsed * PHYSICS_HZ).clamp(0., 1.),
-            )
+            self.stride.sample(self.elapsed)
         } else {
             glam::Vec2::ZERO
         }

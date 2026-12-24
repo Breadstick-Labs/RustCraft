@@ -1,5 +1,8 @@
 //! Exercise both owner paths without a window. The browser test loads a
 //! wasm-bindgen build of this example and compares it to native stdout.
+#[path = "../tests/owner_motion.rs"]
+mod owner_motion;
+
 use rustcraft_net::{Edit, Input, Simulation, SlotState, frame_ticks};
 use rustcraft_survival::{
     Slot, Stack,
@@ -12,6 +15,7 @@ use std::collections::BTreeMap;
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn trace() -> String {
+    owner_motion::quick_turns_and_releases_never_rewrite_travel_already_shown().unwrap();
     let id = [9; 32];
     let mut rows = Vec::new();
     for fps in [30, 60, 144] {
@@ -86,6 +90,17 @@ pub fn trace() -> String {
                 }
                 host.input(&id, input).unwrap();
                 driver.submit(input).unwrap();
+                if step == 23 && batch > 0 {
+                    // Look away after the click. Both authorities must still
+                    // apply the original edit exactly once.
+                    let turn = Input {
+                        edit: None,
+                        pitch: 1.2,
+                        ..input
+                    };
+                    host.input(&id, turn).unwrap();
+                    driver.submit(turn).unwrap();
+                }
                 let feet = slot.player.feet;
                 let _ = driver.preview_feet(slot.world, *slot.player, slot.explorer);
                 assert_eq!(slot.player.feet, feet);
@@ -123,6 +138,7 @@ pub fn trace() -> String {
                         assert_eq!(slot.explorer.pack.items.belt[3..6], [held; 3]);
                     }
                     if step == 23 && mode == Mode::Creative {
+                        assert_eq!(slot.player.pitch, 1.2);
                         let cell = local.actions.iter().find_map(|a| a.changed).unwrap();
                         assert_eq!(
                             local

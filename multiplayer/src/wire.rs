@@ -53,13 +53,15 @@ impl Input {
     }
 }
 
-/// Continuous movement is sampled at the host tick. Action edges keep their original aim and slot.
+/// The host samples movement once per tick. A local frame clock can also
+/// supply controls for individual strides. Action edges keep their aim and slot.
 #[derive(Default)]
 pub struct InputBuffer {
     latest: Input,
     edges: std::collections::VecDeque<(u64, Input, bool)>,
     sequence: u64,
     pub(crate) applied: u64,
+    strides: crate::movement::Strides,
     tap: Option<[i8; 2]>,
     jump: bool,
 }
@@ -101,6 +103,7 @@ impl InputBuffer {
         {
             let edge = if self.edges.len() >= Self::LIMIT {
                 self.edges.clear();
+                self.strides = Default::default();
                 self.tap = None;
                 self.jump = false;
                 held = sample.released();
@@ -167,6 +170,44 @@ impl InputBuffer {
         input
     }
 
+    // Only the in-process owner knows how much of the tick was drawn.
+    // A press belongs to the first new stride. Holding continues via latest.
+    pub(crate) fn record_strides(&mut self, count: usize) {
+        for i in 0..count {
+            if self.strides[i].is_none() {
+                self.strides[i] = Some(self.local_controls());
+                self.tap = None;
+                self.jump = false;
+            }
+        }
+    }
+
+    // An older queued action still needs its own ray. Walking and looking
+    // around continue in the direction of the live camera.
+    fn local_controls(&self) -> crate::movement::Controls {
+        Input {
+            yaw: self.latest.yaw,
+            ..self.preview()
+        }
+        .into()
+    }
+
+    pub(crate) fn local_strides(&self) -> crate::movement::Strides {
+        let mut strides = self.strides;
+        if !self.edges.is_empty() {
+            let controls = self.local_controls();
+            for stride in &mut strides {
+                stride.get_or_insert(controls);
+            }
+        }
+        strides
+    }
+
+    pub(crate) fn restore_look(&self, player: &mut Player) {
+        player.yaw = self.latest.yaw.rem_euclid(std::f32::consts::TAU);
+        player.pitch = self.latest.pitch.clamp(-1.54, 1.54);
+    }
+
     pub fn sample(&mut self) -> Input {
         let input = self.preview();
         let (sequence, pulse) = self
@@ -176,10 +217,13 @@ impl InputBuffer {
                 (sequence, pulse)
             });
         self.applied = sequence;
-        if !pulse {
+        // If all three strides were already shown, a late tap must
+        // survive into the next tick instead of being silently discarded.
+        if !pulse && self.strides[2].is_none() {
             self.tap = None;
             self.jump = false;
         }
+        self.strides = Default::default();
         input
     }
 }

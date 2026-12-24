@@ -45,6 +45,12 @@ the renderer and save writer. Local draws accumulate at most 100 ms per
 update, so a stall can trigger at most two ticks. Releasing input on
 pause clears queued actions while preserving aim and the selected slot.
 
+On desktop and in the browser, the local owner samples movement as each
+of the three 60 Hz steps begins. Once a frame has shown part of a step,
+a new direction or release applies to the next step. The camera follows
+the same path the server will commit, including turns within a tick.
+Actions retain their original aim and execute once on the 20 Hz clock.
+
 The first share checks the backup before opening admission. If the
 interface disappears or a save fails, sharing closes. Check the error
 and retry from pause. The host certificate stays outside the portable
@@ -89,7 +95,9 @@ server. For a disposable self-signed certificate, set
 ### Replay a loaded slot in Chromium
 
 Build the test example separately so the production browser player never
-exports a test interface. Compare 360 ticks of play across Survival,
+exports a test interface. The [movement regression](../native/tests/owner_motion.rs)
+checks quick reversals, releases and turns during Creative flight at
+30, 60, 90, 120, 144 and 240 Hz on both builds. Compare 360 ticks of play across Survival,
 Creative and Hardcore at 30, 60 and 144 Hz. Another 24 ticks cover a
 fatal burn, a single inventory drop and a respawn request during a long
 frame. Only Survival allows the respawn. Run from the repository root

@@ -1,6 +1,8 @@
 //! A slot lends its layers to the simulation for the whole tick, then
 //! takes them back for rendering and its existing snapshot writer. Only
 //! empty placeholders remain in the adapter between ticks.
+mod motion;
+
 use super::session::{LocalSession, OWNER};
 use super::simulation::Tick;
 use super::*;
@@ -179,24 +181,6 @@ impl Embedded {
     pub fn submit(&mut self, input: Input) -> Result<u64> {
         self.local.submit(input)
     }
-    /// Visual endpoint only. Collision queries can warm terrain, but the
-    /// step runs on a copy and never applies effort or executes commands.
-    pub fn preview_feet(
-        &self,
-        world: &mut World,
-        mut player: Player,
-        actor: &Explorer,
-    ) -> Option<[f32; 3]> {
-        let input = self.local.simulation.online[&OWNER]
-            .inbox
-            .lock()
-            .expect("player inbox")
-            .pending
-            .preview();
-        input.step_player(world, &mut player, actor)?;
-        Some(player.feet)
-    }
-
     pub fn suspend(&mut self) {
         self.local.suspend();
     }
