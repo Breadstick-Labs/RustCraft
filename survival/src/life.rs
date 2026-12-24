@@ -748,13 +748,11 @@ impl Life {
                 return false;
             }
             player.relocate(feet);
-        } else {
-            if ticket.is_some() {
-                actor.mount = None;
-            }
-            if !self.recover_player(w, player) && ticket.is_none() {
-                return false;
-            }
+        } else if ticket.is_some() {
+            actor.mount = None;
+            player.recover_ejection(w);
+        } else if !self.recover_player(w, player) {
+            return false;
         }
         actor.reset_fall();
         true
@@ -1473,6 +1471,15 @@ impl Life {
         player: &mut Player,
         moving: bool,
     ) {
+        // A submerged or destroyed hull can leave a standing player
+        // intersecting a roof that cleared their seated head.
+        if let Some(ticket) = a.craft_ticket()
+            && self.fleet.rider_kind(ticket).is_none()
+        {
+            a.mount = None;
+            a.reset_fall();
+            player.recover_ejection(w);
+        }
         // A selection that no longer holds the rod ends its cast here,
         // before drops can land a fresh rod in the empty slot this tick.
         self.reel_in_if_not_holding_rod(a, player.slot);
