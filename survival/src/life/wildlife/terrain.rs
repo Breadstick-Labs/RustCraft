@@ -312,6 +312,7 @@ impl Entity {
         let (kind, young) = match self.body {
             // The defeat view retains its charge during the final sweep.
             Body::ChargedCreeper => (Creature::Creeper, false),
+            Body::SaddledPig => (Creature::Pig, false),
             Body::Creature(kind) => (kind, false),
             Body::Young(kind) => (kind, true),
             _ => return None,

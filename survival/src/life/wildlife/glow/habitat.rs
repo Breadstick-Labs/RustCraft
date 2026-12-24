@@ -70,6 +70,7 @@ impl Life {
         // simulation clocks. No world reads and no loot on distance removal.
         self.entities.retain(|e| {
             if !e.glow_squid()
+                || self.passengers.contains_key(&e.id)
                 || self.flowers.locked(e.id)
                 || !self.glow_squids.get(&e.id).is_some_and(|v| v.wild)
             {

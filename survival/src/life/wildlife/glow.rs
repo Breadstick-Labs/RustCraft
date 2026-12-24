@@ -91,7 +91,7 @@ impl Swimmer {
         self.dry < AIR && self.fall.is_finite() && self.fall >= 0. && self.health <= 10
     }
 
-    pub(super) fn step(&mut self, w: &mut World, e: &mut Entity) {
+    pub(super) fn step(&mut self, w: &mut World, e: &mut Entity, seated: bool) {
         let dark = e.dark_ticks();
         if e.health < self.health && dark < DARK {
             e.fleece = DARK;
@@ -102,7 +102,7 @@ impl Swimmer {
             }
         }
         let fluid = at(w, cell(e.at));
-        if terrain::breathable_water(fluid) {
+        if terrain::breathable_water(fluid) || (seated && fluid.is_waterlogged()) {
             self.dry = 0;
             self.fall = 0.;
         } else {
@@ -111,7 +111,7 @@ impl Swimmer {
                 e.health = 0;
                 return;
             }
-            if fluid.is_bubble_column() {
+            if seated || fluid.is_bubble_column() {
                 self.fall = 0.;
                 self.health = e.health;
                 return;

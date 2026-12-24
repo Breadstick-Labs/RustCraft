@@ -107,6 +107,7 @@ impl Life {
             a.interaction.tell(Feedback::NeedsAdult, self.time);
         } else if !player.is_some_and(|p| p.sneaking)
             && a.mount.is_none()
+            && !self.passengers.contains_key(&id)
             && room_for_rider(w, e.at)
             && horse.board(
                 a.owner,

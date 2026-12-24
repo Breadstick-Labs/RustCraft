@@ -331,7 +331,8 @@ impl Life {
             // Bucket releases are permanent. Remove only distant wild
             // swimmers, leaving no loot or unowned behavior records.
             self.entities.retain(|e| {
-                if self.swimmers.get(&e.id).is_some_and(|fish| fish.wild())
+                if !self.passengers.contains_key(&e.id)
+                    && self.swimmers.get(&e.id).is_some_and(|fish| fish.wild())
                     && (!active(e.at, players)
                         || self.time.is_multiple_of(20)
                             && e.age > 600
@@ -382,6 +383,9 @@ impl Life {
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
             if self.passengers.contains_key(&me.id) {
+                if let Some(fish) = self.swimmers.get_mut(&me.id) {
+                    fish.breathe(at(w, cell(me.at)), &mut self.entities[index]);
+                }
                 continue;
             }
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
@@ -636,6 +640,8 @@ impl Life {
         for e in fallen {
             self.finish_creature(w, e, 0);
         }
+        // A passenger may have died or received knockback this step.
+        self.sync_passengers();
         self.clean_attackers();
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
@@ -798,7 +804,7 @@ impl Life {
                         continue;
                     }
                     if let Some(swimmer) = self.glow_squids.get_mut(&e.id) {
-                        swimmer.step(w, e);
+                        swimmer.step(w, e, self.passengers.contains_key(&e.id));
                         mob.at = e.at;
                         if e.health == 0 {
                             continue;

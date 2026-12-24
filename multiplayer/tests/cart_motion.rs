@@ -485,3 +485,65 @@ fn an_idle_host_blocks_a_train_until_stepping_off_the_track() -> Result<()> {
     assert!(slot.life.fleet.views().last().unwrap().at[0] > 4.);
     Ok(())
 }
+
+#[test]
+fn hosted_cart_keeps_a_mob_pushed_in_by_player_input() -> Result<()> {
+    use rustcraft_net::SlotState;
+    use rustcraft_survival::life::{Creature, Explorer, Life};
+    use rustcraft_voxel::player::Player;
+
+    let mut slot = SlotState {
+        player: &mut Player::new(61),
+        explorer: &mut Explorer::default(),
+        world: &mut World::new(61),
+        life: &mut Life::default(),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    slot.life.rules.spawn_animals = false;
+    slot.life.rules.spawn_monsters = false;
+    for x in 3..=7 {
+        for z in -4..=4 {
+            slot.world.set(x, 114, z, Block::Stone);
+            slot.world
+                .set(x, 115, z, if x == 5 { Block::Rail } else { Block::Air });
+            slot.world.set(x, 116, z, Block::Air);
+        }
+    }
+    slot.life
+        .fleet
+        .launch(slot.world, VehicleKind::Cart, [5, 115, 0], [0., 0., 1.])
+        .unwrap();
+    slot.player.relocate([5.5, 115., -1.18]);
+    slot.life
+        .entity([5.5, 115., -0.46], Body::Creature(Creature::Cow), 8);
+    let mut host = slot.open()?;
+    for t in 0..5 {
+        host.submit(Input {
+            yaw: std::f32::consts::PI,
+            movement: [0, i8::from(t > 0)],
+            ..Default::default()
+        })?;
+        slot.advance(&mut host);
+        let (_, count) = slot.life.fleet.occupied_views().next().unwrap();
+        if t == 0 {
+            assert_eq!(count, 0);
+        }
+        if count == 1 {
+            break;
+        }
+    }
+    let (cart, count) = slot.life.fleet.occupied_views().next().unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(cart.at[2], 0.5);
+    assert_eq!(Some(slot.life.entities[0].at), cart.seat(0));
+    drop(host);
+    let mut host = slot.open()?;
+    for _ in 0..16 {
+        slot.advance(&mut host);
+        let (cart, count) = slot.life.fleet.occupied_views().next().unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(Some(slot.life.entities[0].at), cart.seat(0));
+    }
+    Ok(())
+}

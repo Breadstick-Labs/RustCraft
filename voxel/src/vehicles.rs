@@ -350,7 +350,7 @@ impl Vehicle {
     }
     fn accepts_mob(&self) -> bool {
         match self.view.kind {
-            VehicleKind::Cart => self.rider.is_none() && !self.eject && self.speed.abs() > 0.1,
+            VehicleKind::Cart => self.rider.is_none() && !self.eject,
             kind => {
                 kind.boat()
                     && self.submerged == 0
@@ -512,12 +512,21 @@ impl Fleet {
         Some(self.next)
     }
     /// Only an empty boat or a boat with a non-player controller can
-    /// pick up another mob. A moving ordinary cart can pick up one mob.
+    /// pick up another mob. An ordinary cart can take one mob,
+    /// including a mob pushed into it or landing in it while stopped.
     pub fn pickup_candidates(&self) -> impl Iterator<Item = VehicleView> + '_ {
-        self.crafts
-            .iter()
-            .filter(|v| v.accepts_mob())
-            .map(|v| v.view)
+        self.pickup_contacts().map(|(view, _)| view)
+    }
+    /// The extra reach applies to rolling carts after direct contact.
+    pub fn pickup_contacts(&self) -> impl Iterator<Item = (VehicleView, f32)> + '_ {
+        self.crafts.iter().filter(|v| v.accepts_mob()).map(|v| {
+            let reach = if v.view.kind == VehicleKind::Cart && v.speed.abs() >= 0.1 {
+                0.2
+            } else {
+                0.
+            };
+            (v.view, reach)
+        })
     }
     /// Unlike a player, a second mob must leave the first one in front.
     /// Check contact and clearance before issuing either kind of ticket.

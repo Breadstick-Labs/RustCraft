@@ -1241,6 +1241,12 @@ impl Life {
                 let observer = wildlife::Observer::new(actor, player);
                 if observer.active && actor.mount.is_none() {
                     self.fleet.cart_obstacle(player.feet);
+                    if player.grounded()
+                        && !actor.flying
+                        && let Some(from) = actor.last_position
+                    {
+                        self.nudge_cart_mobs(w, from, player.feet);
+                    }
                 }
                 observer
             })
