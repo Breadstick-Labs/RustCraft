@@ -322,10 +322,16 @@ impl Alchemy {
         owners: &BTreeMap<u64, u64>,
         mounts: &BTreeMap<u64, horses::Horse>,
     ) -> Vec<(u64, Creature, Entity)> {
-        self.tick_protected(impacts, entities, owners, mounts, &BTreeMap::new())
-            .into_iter()
-            .filter_map(|hit| Some((hit.owner, hit.reward?, hit.victim)))
-            .collect()
+        self.tick_protected(
+            impacts,
+            entities,
+            owners,
+            mounts,
+            &wildlife::Families::default(),
+        )
+        .into_iter()
+        .filter_map(|hit| Some((hit.owner, hit.reward?, hit.victim)))
+        .collect()
     }
     /// Return only new, owner-attributed kills. Wildlife cleanup owns the item drops.
     pub(super) fn tick_protected(
@@ -334,7 +340,7 @@ impl Alchemy {
         entities: &mut [Entity],
         owners: &BTreeMap<u64, u64>,
         mounts: &BTreeMap<u64, horses::Horse>,
-        primer: &BTreeMap<u64, u8>,
+        families: &wildlife::Families,
     ) -> Vec<PotionKill> {
         let mut kills = Vec::new();
         self.burst.clear();
@@ -353,7 +359,7 @@ impl Alchemy {
         'creatures: for e in entities {
             if e.health == 0
                 || (matches!(e.body, Body::Creature(Creature::SulfurCube))
-                    && primer.contains_key(&e.id))
+                    && families.primer.contains_key(&e.id))
             {
                 continue;
             }
@@ -364,7 +370,7 @@ impl Alchemy {
             let cap = vitality_cap(e, kind, owners, mounts);
             let undead = conditions::undead(kind);
             if live {
-                let killer = self.live_creature(e, kind, cap, undead);
+                let killer = self.live_creature(e, kind, cap, undead, families);
                 if e.health == 0 {
                     if let Some(owner) = killer {
                         kills.push(PotionKill::new(owner, kind, e));
@@ -381,6 +387,9 @@ impl Alchemy {
                     Effect::Healing | Effect::Harming => {
                         let harm = (d.effect == Effect::Harming) ^ undead;
                         if harm {
+                            if owner.is_some_and(|player| families.liked_by(e.id, player)) {
+                                continue;
+                            }
                             e.health = e.health.saturating_sub(self.damage(e, instant));
                             if e.health == 0 {
                                 if let Some(owner) = owner {

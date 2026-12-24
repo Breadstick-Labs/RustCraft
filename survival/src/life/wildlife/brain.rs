@@ -235,6 +235,11 @@ impl Brain {
         let to_go = self.next_attack.saturating_sub(now);
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
+            Goal::Rest | Goal::Investigate
+                if self.kind == Creature::Allay && self.plan.focus.is_some() =>
+            {
+                MobSignal::Rest
+            }
             Goal::Pursue if self.kind == Creature::Axolotl => MobSignal::Follow,
             Goal::Skirmish if self.thrower() && self.last_seen.is_some_and(|(_, t)| t == now) => {
                 if (1..=8).contains(&to_go) {
@@ -486,8 +491,8 @@ impl Brain {
                 Silverfish => self.skitter(w, s),
                 Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
-                Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
-                Axolotl => self.plan,
+                Parrot | Bat => self.roam(w, s, 0.07, 12.),
+                Allay | Axolotl => self.plan,
                 Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
                 Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Mule | Ocelot
                 | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | ZombieHorse => {

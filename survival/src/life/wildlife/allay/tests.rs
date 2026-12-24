@@ -1,6 +1,7 @@
 use super::*;
 use Command::{Attack, RepeatUse, Use};
 use Creature::Allay;
+mod reactions;
 mod resonance;
 
 const HOME: Point = [0.5, 100., 0.5];

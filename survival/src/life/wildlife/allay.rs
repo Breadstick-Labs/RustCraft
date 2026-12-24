@@ -18,6 +18,8 @@ pub(super) struct Courier {
     last_health: u16,
     #[serde(default)]
     rhythm: resonance::Rhythm,
+    #[serde(default)]
+    idle: u8,
 }
 
 impl Courier {
@@ -38,6 +40,7 @@ impl Courier {
             && self.panic <= 60
             && self.last_health <= 20
             && self.rhythm.valid()
+            && self.idle <= 60
             && self.hand.is_none_or(|(_, s)| s.count == 1 && s.valid())
             && self.cargo.is_none_or(|s| {
                 s.valid()

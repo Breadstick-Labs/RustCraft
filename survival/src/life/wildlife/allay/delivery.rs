@@ -102,6 +102,10 @@ impl Courier {
         let me = s.me;
         let waiting = self.pickup_delay != 0;
         self.pickup_delay = self.pickup_delay.saturating_sub(1);
+        if w.loaded_block(cell(me.at)).is_some_and(terrain::water) {
+            self.panic = self.panic.saturating_sub(1);
+            return (Plan::go(Goal::Swim, above(me.at, 1.), 0.18), None);
+        }
         if self.panic != 0 {
             self.panic -= 1;
             let attacker = l
@@ -148,30 +152,77 @@ impl Courier {
                 return (Plan::go(Goal::Follow, target, 0.225).within(4.), None);
             }
         }
-        let roll = s.draw(w);
-        let next = if let Some(p) = previous
-            && p.goal == Goal::Roam
-            && s.now % 50 != me.id % 50
-        {
-            p
-        } else {
-            let (x, z) = ((roll % 360) as f32).to_radians().sin_cos();
-            let altitude = ((roll >> 12) % 33) as f32 * 0.1 - 1.6;
-            let center = destination
-                .filter(|p| dist(*p, me.at) > 36.)
-                .unwrap_or(me.at);
-            Plan::go(
-                Goal::Roam,
-                [
-                    center[0] + 2.5 * x,
-                    center[1] + altitude,
-                    center[2] + 2.5 * z,
-                ],
-                0.07,
-            )
-        };
-        (next, None)
+        (self.rest(w, s, previous, destination), None)
     }
+
+    fn rest(
+        &mut self,
+        w: &mut World,
+        s: &Senses,
+        previous: Option<Plan>,
+        destination: Option<Point>,
+    ) -> Plan {
+        if self.idle > 0
+            && let Some(mut plan) = previous
+        {
+            self.idle -= 1;
+            match plan.goal {
+                Goal::Roam | Goal::Rest if plan.focus.is_none() => return plan,
+                Goal::Investigate | Goal::Rest => {
+                    if let Some((eye, _)) = watch(s, w, plan.focus) {
+                        plan.destination = eye;
+                        return plan;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let roll = s.draw(w);
+        self.idle = 29 + ((roll >> 18) % 31) as u8;
+        let choice = (roll >> 32) % 5;
+        if choice <= 2
+            && let Some((eye, focus)) = watch(s, w, None)
+        {
+            return if choice == 0 {
+                Plan::wait(Goal::Rest, eye).target(focus)
+            } else {
+                Plan::go(Goal::Investigate, eye, 0.1)
+                    .within(3.)
+                    .target(focus)
+            };
+        }
+        if choice == 0 {
+            return Plan::wait(Goal::Rest, s.me.at);
+        }
+        let (x, z) = ((roll % 360) as f32).to_radians().sin_cos();
+        let altitude = ((roll >> 12) % 33) as f32 * 0.1 - 1.6;
+        let center = destination
+            .filter(|p| dist(*p, s.me.at) > 36.)
+            .unwrap_or(s.me.at);
+        Plan::go(
+            Goal::Roam,
+            [
+                center[0] + 2.5 * x,
+                center[1] + altitude,
+                center[2] + 2.5 * z,
+            ],
+            0.1,
+        )
+    }
+}
+
+fn watch(s: &Senses, w: &mut World, focus: Option<brain::Focus>) -> Option<(Point, brain::Focus)> {
+    use brain::Focus;
+    let player = s
+        .visible_player(w, 6., |p| focus.is_none_or(|f| f == Focus::Player(p.owner)))
+        .map(|p| (p.eye, Focus::Player(p.owner)));
+    let mob = s
+        .visible_mob(w, 6., |m| focus.is_none_or(|f| f == Focus::Creature(m.id)))
+        .map(|m| (above(m.at, m.eye_height()), Focus::Creature(m.id)));
+    player
+        .into_iter()
+        .chain(mob)
+        .min_by(|a, b| dist(s.me.at, a.0).total_cmp(&dist(s.me.at, b.0)))
 }
 
 impl Life {
@@ -217,7 +268,7 @@ pub(in crate::life::wildlife) fn fly(w: &mut World, me: Mob, plan: Plan, stride:
         std::array::from_fn(|k| me.at[k] + (plan.destination[k] - me.at[k]) * step / distance);
     let mut safe = |to: Point| {
         me.loaded_footprint(w, to)
-            && !terrain::water(at(w, cell(to)))
+            && (plan.goal == Goal::Swim || !terrain::water(at(w, cell(to))))
             && terrain::fits(w, me, to)
             && terrain::fits(w, me, std::array::from_fn(|i| (to[i] + me.at[i]) * 0.5))
     };

@@ -1546,7 +1546,7 @@ impl Life {
             &mut self.entities,
             &self.environment.owner,
             &self.horses,
-            &self.families.primer,
+            &self.families,
         ) {
             self.families
                 .assist(&self.brains, &kill.victim, kill.owner, self.time);

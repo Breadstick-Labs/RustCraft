@@ -125,6 +125,7 @@ impl Alchemy {
         kind: Creature,
         cap: u16,
         undead: bool,
+        families: &wildlife::Families,
     ) -> Option<u64> {
         let PressureBody::Creature { radius, height } = e.pressure_body() else {
             return None;
@@ -154,6 +155,12 @@ impl Alchemy {
                     let harm = (hit.dose.effect == Effect::Harming) ^ undead;
                     let delta = hit.instant(harm);
                     if harm {
+                        if hit
+                            .owner
+                            .is_some_and(|player| families.liked_by(e.id, player))
+                        {
+                            continue;
+                        }
                         e.health = e.health.saturating_sub(self.damage(e, delta));
                         if e.health == 0 {
                             killed_by = hit.owner;
