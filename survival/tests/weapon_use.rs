@@ -386,3 +386,66 @@ fn charge_belongs_to_the_attacker_and_resets_on_misses_and_equipment_changes() {
     command(&mut life, &mut world, &mut actor, 0, Command::Attack);
     assert_eq!(life.entities.last().unwrap().health, 15);
 }
+
+#[test]
+fn creative_sword_attack_neither_breaks_wood_nor_uses_a_chest() {
+    use rustcraft_survival::life::Station;
+    let mut actor = Explorer::default();
+    actor.mode = Mode::Creative;
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    let cell = [3, 113, 0];
+    let target = Aim {
+        hit: Some((cell, [2, 113, 0])),
+        ..aim(2)
+    };
+    for block in [Block::Log, Block::Planks, Block::Chest] {
+        world.set(3, 113, 0, block);
+        for sword in [268, 272, 267, 283, 276] {
+            actor.pack.items.belt[2] = Some(Stack::one(sword));
+            for tick in 0..80 {
+                let attack = (tick == 0).then_some(Command::Attack);
+                let out = life.act(&mut world, &mut actor, target, true, attack);
+                assert_eq!(out.changed, None);
+                assert_eq!(world.get(3, 113, 0), block);
+                assert_eq!(actor.station, Station::Closed);
+            }
+            assert_eq!(actor.pack.items.belt[2], Some(Stack::one(sword)));
+        }
+    }
+    life.act(&mut world, &mut actor, target, false, Some(Command::Use));
+    assert_eq!(actor.station, Station::Chest(cell));
+}
+
+#[test]
+fn survival_swords_mine_wood_at_hand_speed_and_take_wear() {
+    for block in [Block::Log, Block::Planks] {
+        let mine = |tool: Option<u16>| {
+            let mut actor = Explorer::default();
+            actor.mode = Mode::Survival;
+            actor.pack.items.belt[0] = tool.map(Stack::one);
+            let mut life = Life::default();
+            let mut world = World::new(123);
+            world.set(3, 113, 0, block);
+            let target = Aim {
+                hit: Some(([3, 113, 0], [2, 113, 0])),
+                ..aim(0)
+            };
+            life.act(&mut world, &mut actor, target, true, Some(Command::Attack));
+            life.act(&mut world, &mut actor, target, false, None);
+            assert_eq!(world.get(3, 113, 0), block);
+            for tick in 1..=400 {
+                life.act(&mut world, &mut actor, target, true, None);
+                if world.get(3, 113, 0) == Block::Air {
+                    return (tick, actor.pack.items.belt[0].map(|s| s.meta));
+                }
+            }
+            panic!("failed to mine {block:?} with {tool:?}");
+        };
+        let hand = mine(None).0;
+        assert!(mine(Some(258)).0 < hand);
+        for sword in [268, 272, 267, 283, 276] {
+            assert_eq!(mine(Some(sword)), (hand, Some(2)));
+        }
+    }
+}

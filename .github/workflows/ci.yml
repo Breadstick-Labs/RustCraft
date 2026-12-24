@@ -100,6 +100,7 @@ jobs:
     outputs:
       site_only: ${{ steps.scope.outputs.site_only }}
       tag: ${{ steps.scope.outputs.tag }}
+      dependencies: ${{ steps.scope.outputs.dependencies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,7 +143,8 @@ jobs:
           path: |
             ~/.cargo/registry
             target/debug
-          key: workspace-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+            target/desktop
+          key: workspace-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Lint the workspace
@@ -166,7 +168,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target/desktop
-          key: registry-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: registry-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
       - name: Verify gameplay coverage against the live registries
         env:
           PYTHONUTF8: '1'
@@ -193,9 +195,9 @@ jobs:
             ~/.cargo/registry
             target/desktop
             target/release
-          key: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.event_name }}
+          key: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}-${{ github.event_name }}
           # New pull requests can reuse dependencies built on the default branch.
-          restore-keys: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-push
+          restore-keys: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}-push
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
@@ -316,7 +318,7 @@ jobs:
             target/tools
             target/wasm32-unknown-unknown
             target/desktop
-          key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
       - name: Build and lint the browser client and matching test server
         if: needs.changes.outputs.site_only != 'true'
         working-directory: .

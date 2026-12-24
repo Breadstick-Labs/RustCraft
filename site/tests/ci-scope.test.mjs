@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { canPublish, scope } from '../../scripts/ci-scope.mjs'
+import { canPublish, dependencyKey, scope } from '../../scripts/ci-scope.mjs'
 import { packages, studio, server, sums } from '../../scripts/release.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -125,4 +125,10 @@ test('a queued footer edit keeps the tested game release and replaces only its w
   assert.equal(canPublish('game', footer, game), false)
   writeFileSync('Cargo.toml', 'new game')
   check(commit(), [false, false])
+})
+
+test('patch releases reuse compiled dependencies but dependency upgrades invalidate them', () => {
+  const lock = 'name = "rustcraft-native"\nversion = "1.5.0"\n\nname = "serde"\nversion = "1.0.0"\n'
+  assert.equal(dependencyKey(lock), dependencyKey(lock.replace('1.5.0', '1.5.1')))
+  assert.notEqual(dependencyKey(lock), dependencyKey(lock.replace('1.0.0', '1.0.1')))
 })
