@@ -1846,9 +1846,16 @@ test.describe('touch controls', () => {
     await screen(page, 'load')
     await tap(130, 348)
     await screen(page, 'solo')
+    // The hold above covers different distances on software renderers.
+    // Aim at a clear grass face on seed 5652 instead of grazing a flower.
+    const { feet: [x, y, z], yaw, pitch } = info.player
+    const dx = 1.5 - x, dz = -7.5 - z
+    const turn = Math.atan2(dx, -dz) - yaw
+    const tilt = pitch + Math.atan2(y + 1.62 - 68, Math.hypot(dx, dz))
+    const radiansPerPixel = 0.0021 * 990 / 390
     for (let i = 0; i < 2; i++) {
-      await touch('touchStart', { x: 64, y: 214 })
-      await touch('touchMove', { x: 324, y: 253 })
+      await touch('touchStart', { x: 300, y: 214 })
+      await touch('touchMove', { x: 300 + turn / (2 * radiansPerPixel), y: 214 + tilt / (2 * radiansPerPixel) })
       await touch('touchEnd')
       await frames(page, 4)
     }
