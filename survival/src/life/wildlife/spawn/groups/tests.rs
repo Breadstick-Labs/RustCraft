@@ -231,6 +231,17 @@ fn polar_bears_reach_open_sea_ice_only_in_daylight_and_a_second_member_is_a_cub(
     let mut life = Life::default();
     life.set_world_time(6000);
     assert!(life.natural_position(PolarBear, &mut w, site, 0).is_some());
+    w.set(x, y, z, Block::SnowLayer);
+    let feet = life.natural_position(PolarBear, &mut w, site, 0).unwrap();
+    assert_eq!(feet[1], y as f32 + 0.0625);
+    assert!(life.natural_position(Pig, &mut w, site, 0).is_none());
+    w.set(x, y + 1, z, Block::Ice);
+    assert!(life.natural_position(PolarBear, &mut w, site, 0).is_none());
+    w.set(x, y + 1, z, Block::Air);
+    w.set(x, y, z, Block::Air);
+    w.set(x, y - 1, z, Block::PackedIce);
+    assert!(life.natural_position(PolarBear, &mut w, site, 0).is_none());
+    w.set(x, y - 1, z, Block::Ice);
     life.set_world_time(18000);
     assert!(life.natural_position(PolarBear, &mut w, site, 0).is_none());
     for region in [SnowyPlains, IceSpikes] {

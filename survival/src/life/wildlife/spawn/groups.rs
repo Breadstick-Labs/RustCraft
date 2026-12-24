@@ -189,9 +189,7 @@ impl Life {
                 {
                     return None;
                 }
-                if floor == Block::Ice
-                    || matches!(kind, Parrot | Ocelot) && matches!(floor.launch_id(), 0 | 17 | 18)
-                {
+                if matches!(kind, Parrot | Ocelot) && matches!(floor.launch_id(), 0 | 17 | 18) {
                     return (w.get(x, y, z) == Block::Air).then_some(feet);
                 }
             }

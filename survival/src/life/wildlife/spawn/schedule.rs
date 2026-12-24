@@ -18,8 +18,23 @@ pub(super) fn support(w: &World, x: i32, z: i32, lo: i32, hi: i32) -> Option<Cel
     None
 }
 
-fn surface(w: &World, x: i32, z: i32) -> Option<Cell> {
+// The terrain sampler reports the seabed. A frozen surface can be
+// well outside the short floor search, even in a fully loaded column.
+fn surface_height(w: &World, x: i32, z: i32) -> i32 {
+    const SEA_LEVEL: i32 = 62;
     let h = w.surface(x, z).height;
+    if h < SEA_LEVEL
+        && w.generator().is_overworld()
+        && w.loaded_block([x, SEA_LEVEL, z]) == Some(Block::Ice)
+    {
+        SEA_LEVEL
+    } else {
+        h
+    }
+}
+
+fn surface(w: &World, x: i32, z: i32) -> Option<Cell> {
+    let h = surface_height(w, x, z);
     support(w, x, z, h - 4, h + 9)
 }
 
@@ -117,7 +132,7 @@ impl Life {
                 if !population::ready(w, x, z) {
                     continue;
                 }
-                let y = w.surface(x, z).height + 1;
+                let y = surface_height(w, x, z) + 1;
                 if !area.allows(center([x, y, z])) {
                     continue;
                 }
@@ -280,5 +295,53 @@ impl Life {
                 self.attempt(w, &area, feet, Category::Monster, mix(draw ^ 23));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod ice {
+    use super::*;
+    use rustcraft_voxel::Generator;
+
+    #[test]
+    fn cold_column_draws_a_family_on_the_sheet_above_deep_water() {
+        let mut w = World::with_generator(3_905_553, Generator::Watersheds);
+        let (x, z) = (1321, -1559);
+        let c = ChunkPos::at(x, z);
+        for i in -1..=1 {
+            for j in -1..=1 {
+                w.column(ChunkPos {
+                    x: c.x + i,
+                    z: c.z + j,
+                });
+            }
+        }
+        let count = w.loaded_count();
+        assert!(w.surface(x, z).height < 54);
+        assert_eq!(w.loaded_block([x, 62, z]), Some(Block::Ice));
+        assert_eq!(surface(&w, x, z), Some([x, 63, z]));
+        let feet = center([1352, 63, -1559]);
+        let mut life = Life::default();
+        let players = [feet];
+        let area = Area::new(&w, &players);
+        life.populate_columns(&mut w, &area, feet);
+        assert_eq!(life.entities.len(), 2);
+        assert!(matches!(
+            life.entities[0].body,
+            Body::Creature(Creature::PolarBear)
+        ));
+        assert!(matches!(
+            life.entities[1].body,
+            Body::Young(Creature::PolarBear)
+        ));
+        for e in &life.entities {
+            assert!(area.allows(e.at));
+            assert_eq!(e.at[1], 63.);
+        }
+        life.populate_columns(&mut w, &area, feet);
+        assert_eq!(life.entities.len(), 2);
+        assert_eq!(count, w.loaded_count());
+        w.set(x, 62, z, Block::Water);
+        assert_eq!(surface(&w, x, z), None);
     }
 }

@@ -398,7 +398,8 @@ pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Poin
                 | Block::RedMushroom
         );
     let on_mud = kind == Creature::Frog && floor == Block::Mud;
-    if !(on_mud || spawn_floor(floor)) || !open {
+    let on_ice = kind == Creature::PolarBear && floor == Block::Ice;
+    if !(on_mud || on_ice || spawn_floor(floor)) || !open {
         return None;
     }
     let top = if on_mud || floor == Block::SoulSand {
