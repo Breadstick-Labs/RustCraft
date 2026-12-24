@@ -1001,6 +1001,7 @@ impl Actors {
                     Creature::Pig
                         | Creature::Creeper
                         | Creature::Ghast
+                        | Creature::SnowGolem
                         | Creature::Blaze
                         | Creature::Slime
                         | Creature::MagmaCube

@@ -2,6 +2,7 @@
 use super::{Design::*, Face::*, *};
 
 pub(super) fn porter(m: &mut Model<'_>, sheared: bool) {
+    let body = m.mark();
     let snow = 0xe3ebeb;
     m.part([0, 2, 0], [18, 4, 18], 0xb9cfdc);
     m.part([0, 10, 0], [22, 14, 22], snow)
@@ -28,6 +29,7 @@ pub(super) fn porter(m: &mut Model<'_>, sheared: bool) {
     for (y, z) in [(29, -9), (23, -9), (14, -11), (7, -11)] {
         m.part([0, y, z], [3, 3, 2], 0x35303b).art(Front, Coal);
     }
+    m.joint(body, SNOW_BODY);
     for side in [-1, 1] {
         let start = m.mark();
         m.part([side * 14, 30, 0], [16, 3, 3], 0x71503c)
@@ -42,6 +44,7 @@ pub(super) fn porter(m: &mut Model<'_>, sheared: bool) {
             [side * 7, 30, 0],
             [0, side * 9, if side > 0 { 22 } else { 8 }],
         );
+        m.joint(start, SNOW_MITTEN);
     }
     let start = m.mark();
     if sheared {
@@ -54,6 +57,7 @@ pub(super) fn porter(m: &mut Model<'_>, sheared: bool) {
             m.part([side * 6, 45, -8], [2, 1, 2], 0xe78f77);
         }
         m.pose(start, [0, 38, 0], [0, 4, 5]);
+        m.joint(start, SNOW_HEAD);
         return;
     }
     let rind = 0xde7632;
@@ -66,10 +70,13 @@ pub(super) fn porter(m: &mut Model<'_>, sheared: bool) {
     m.part([0, 54, -1], [19, 3, 16], snow).art(Front, Drift);
     m.part([5, 52, -8], [5, 4, 2], 0xe8f6ff);
     m.part([-5, 52, 6], [6, 6, 5], 0xe9f0eb);
-    for side in [-1, 1] {
-        m.part([side * 4, 47, -9], [2, 2, 2], 0xffdf75).glow();
-    }
     m.part([-1, 55, 0], [4, 5, 4], 0x597344);
+    m.joint(start, SNOW_HEAD);
+    let eyes = m.mark();
+    for side in [-1, 1] {
+        m.part([side * 4, 47, -9], [2, 2, 2], 0xffdf75);
+    }
+    m.joint(eyes, SNOW_EYES);
     m.pose(start, [0, 38, 0], [0, 4, 5]);
 }
 

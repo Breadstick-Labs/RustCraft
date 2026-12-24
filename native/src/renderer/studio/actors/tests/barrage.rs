@@ -122,3 +122,62 @@ fn charge_and_drink_use_dedicated_hinges_in_both_packs() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn lobbers_acquire_launch_and_follow_through_at_both_sizes() -> Result<()> {
+    for (name, young, interval, height, lead) in [
+        ("SnowGolem", false, 20, 1.6, 0.),
+        ("Llama", false, 40, 1.6765, 0.95),
+        ("TraderLlama", false, 40, 1.6765, 0.95),
+        ("Llama", true, 40, 0.78825, 0.725),
+        ("TraderLlama", true, 40, 0.78825, 0.725),
+    ] {
+        let key = format!("mob:{name}");
+        let d = preview(&key, if young { "volley young" } else { "volley" })?;
+        let period = interval * 2 + 8;
+        assert_eq!(d.frames(), period);
+        for frame in (0..period * 2).rev() {
+            let f = frame % period;
+            let (mut life, _) = d.actor.at_origin(77, f);
+            d.attack.unwrap().enact(d.actor, frame, &mut life);
+            let caster = &life.entities[0];
+            let age = f % interval;
+            let winding = interval - age;
+            let released = f >= interval;
+            let want = if released && age < 8 {
+                Strike(age as u8)
+            } else if winding <= 8 {
+                Draw(((8 - winding) * 19 / 7) as u8)
+            } else {
+                Follow
+            };
+            assert_eq!(caster.mob_signal(), want, "{name} {young} {frame}");
+            assert_eq!(life.entities.len(), 1 + usize::from(released && age <= 1));
+            if let Some(e) = life.entities.get(1) {
+                match e.body {
+                    Body::Missile { arrow: false, .. } => assert_eq!(name, "SnowGolem"),
+                    Body::Shot { kind: Spit, .. } => assert_ne!(name, "SnowGolem"),
+                    _ => panic!("unexpected launch {:?}", e.body),
+                }
+                let (v, ticks) = e.projectile_sample().unwrap();
+                assert_eq!(ticks, age);
+                assert!(v[2] < -1.4);
+                if age == 0 {
+                    assert_eq!(e.at, [0., height, -lead]);
+                    let speed = if name == "SnowGolem" { 1.6 } else { 1.5 };
+                    assert!((Vec3::from(v).length() - speed).abs() < 0.0001);
+                } else {
+                    assert!(e.at[2] < -lead - 1.4);
+                }
+                for ornate in [false, true] {
+                    let mut mesh = vec![];
+                    crate::avatars::append_entity(&mut mesh, e, ornate);
+                    assert!(!mesh.is_empty());
+                }
+            }
+        }
+    }
+    assert!(preview("mob:SnowGolem", "volley young").is_err());
+    assert!(preview("mob:Llama", "volley left").is_err());
+    Ok(())
+}

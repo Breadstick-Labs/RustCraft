@@ -361,7 +361,7 @@ Player poses use feet position and radians. Yaw 0 faces −Z. Yaw `pi/2` faces +
 
 Creature kinds are `Blaze`, `CaveSpider`, `Chicken`, `Cow`, `Creeper`, `Enderman`, `Ghast`, `GlowSquid`, `MagmaCube`, `Mooshroom`, `Pig`, `Pigman`, `Sheep`, `Silverfish`, `Skeleton`, `Slime`, `SnowGolem`, `Spider`, `Squid`, `Villager`, `Wolf`, `Zombie` and `ZombieVillager`.
 
-Projectile kinds are `Eye`, `Arrow`, `Snowball`, `Egg`, `Pearl`, `Splash`, `GhastFireball`, `BlazeFireball`, `SkeletonArrow` and `GolemSnowball`. The model follows its pose keys. Studio uses the direction of travel for models with a heading. Script landings and transformations explicitly, as in [First Flight](../examples/shots/flight.shot). There is no automatic gravity, collision or hatching.
+Projectile kinds are `Eye`, `Arrow`, `Snowball`, `Egg`, `Pearl`, `Splash`, `GhastFireball`, `BlazeFireball`, `SkeletonArrow`, `GolemSnowball`, `Spit`, `ShulkerBullet`, `WindCharge`, `Trident`, `IceBall`, `Skull`, `BlueSkull`, `DragonFireball` and `Fangs`. The model follows its pose keys. Studio uses the direction of travel for models with a heading. Script landings and transformations explicitly, as in [First Flight](../examples/shots/flight.shot). There is no automatic gravity, collision or hatching.
 
 ### Expressions and timing
 

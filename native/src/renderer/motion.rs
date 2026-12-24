@@ -13,6 +13,7 @@ struct Arrow {
     tick: u64,
     age: u32,
     skeleton: bool,
+    snowball: bool,
     shot: Option<rustcraft_survival::life::ShotKind>,
     launch: Vec3,
 }
@@ -39,6 +40,7 @@ impl Arrows {
     ) -> Option<[f32; 4]> {
         let at = Vec3::from(e.at);
         let skeleton = matches!(e.body, Body::Missile { arrow: true, .. });
+        let snowball = matches!(e.body, Body::Missile { arrow: false, .. });
         let shot = if let Body::Shot { kind, .. } = e.body {
             Some(kind)
         } else {
@@ -52,6 +54,7 @@ impl Arrows {
                 tick,
                 age,
                 skeleton,
+                snowball,
                 shot,
                 launch: Vec3::ZERO,
             },
@@ -59,6 +62,7 @@ impl Arrows {
         let prior = self.previous.get(&e.id)?;
         if prior.shot != shot
             || prior.skeleton != skeleton
+            || prior.snowball != snowball
             || prior.tick.checked_add(1) != Some(tick)
             || prior.age.checked_add(1) != Some(age)
         {
@@ -76,7 +80,8 @@ impl Arrows {
             return None;
         }
         // Thrown charges accelerate before movement, shafts afterwards.
-        let axis = if shot.is_some_and(|k| k != rustcraft_survival::life::ShotKind::Trident) {
+        use rustcraft_survival::life::ShotKind::{Spit, Trident};
+        let axis = if snowball || shot.is_some_and(|k| !matches!(k, Trident | Spit)) {
             velocity
         } else {
             prior.velocity
@@ -506,12 +511,24 @@ impl Motion {
         // Turn the shoulders under the hands before loading, including
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
-            Blaze, Breeze, ElderGuardian, Ghast, Guardian, Piglin, Pillager, Warden, Witch, Wither,
+            Blaze, Breeze, ElderGuardian, Ghast, Guardian, Llama, Piglin, Pillager, SnowGolem,
+            TraderLlama, Warden, Witch, Wither,
         };
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
         let caster = matches!(
             e.body,
-            Body::Creature(Blaze | Breeze | Ghast | Wither | Guardian | ElderGuardian | Warden)
+            Body::Creature(
+                Blaze
+                    | Breeze
+                    | Ghast
+                    | Wither
+                    | Guardian
+                    | ElderGuardian
+                    | Warden
+                    | SnowGolem
+                    | Llama
+                    | TraderLlama
+            ) | Body::Young(Llama | TraderLlama)
         );
         if armed && e.kit.left_handed() {
             instance.lighting |= 1 << 13;
@@ -661,6 +678,7 @@ impl Motion {
                     Creature::Hoglin | Creature::Zoglin => 13,
                     Creature::Parrot if e.seated() => 0,
                     Creature::Dolphin => 2,
+                    Creature::Llama | Creature::TraderLlama => 7,
                     Creature::Bat | Creature::Allay | Creature::Vex => 4,
                     Creature::Phantom => 5,
                     Creature::Axolotl => {
@@ -1571,18 +1589,19 @@ fn attack_pose_distinguishes_hands_charge_contact_and_recovery() {
 }
 
 #[test]
-fn ice_and_three_pronged_shots_follow_their_own_integration_order() {
+fn ice_snow_spit_and_three_pronged_shots_follow_their_own_integration_order() {
     use rustcraft_survival::life::{Life, ShotKind::*};
-    for kind in [IceBall, Trident] {
+    for kind in [Some(IceBall), Some(Trident), Some(Spit), None] {
         let mut life = Life::default();
-        life.entity(
-            [3., 5., 6.],
-            Body::Shot {
-                kind,
-                velocity: [1.2, 0.2, -1.],
+        let velocity = [1.2, 0.2, -1.];
+        let body = match kind {
+            None => Body::Missile {
+                arrow: false,
+                velocity,
             },
-            1,
-        );
+            Some(kind) => Body::Shot { kind, velocity },
+        };
+        life.entity([3., 5., 6.], body, 1);
         let e = &mut life.entities[0];
         let mut tracks = Arrows::default();
         let mut position = Vec3::from(e.at);
@@ -1603,7 +1622,11 @@ fn ice_and_three_pronged_shots_follow_their_own_integration_order() {
         }
         let (velocity, age) = e.projectile_sample().unwrap();
         e.body = Body::Shot {
-            kind: if kind == Trident { IceBall } else { Trident },
+            kind: if kind == Some(Trident) {
+                IceBall
+            } else {
+                Trident
+            },
             velocity,
         };
         assert!(tracks.offset(e, velocity.into(), age, 4, [0.; 3]).is_none());

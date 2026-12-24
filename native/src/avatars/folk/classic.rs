@@ -100,10 +100,13 @@ fn boar(m: &mut Model<'_>) {
 }
 
 fn porter(m: &mut Model<'_>, sheared: bool) {
+    let body = m.mark();
     m.part([0, 6, 0], [12, 12, 12], 0xe3ebec)
         .art(Front, Coalface);
     m.part([0, 17, 0], [10, 10, 10], 0xeaf1f2)
         .art(Front, Coalface);
+    m.joint(body, SNOW_BODY);
+    let head = m.mark();
     if sheared {
         let charcoal = 0x383642;
         m.part([0, 26, 0], [9, 8, 9], 0xf4faf9);
@@ -120,11 +123,13 @@ fn porter(m: &mut Model<'_>, sheared: bool) {
             .art(NegX, Rind)
             .art(Top, Cap);
     }
+    m.joint(head, SNOW_HEAD);
     for side in [-1, 1] {
         let start = m.mark();
         m.part([side * 9, 18, 0], [10, 1, 1], 0x81533b)
             .art(Front, Twig);
         m.pose(start, [side * 4, 18, 0], [0, 0, -side * 63]);
+        m.joint(start, SNOW_BRANCH);
     }
 }
 

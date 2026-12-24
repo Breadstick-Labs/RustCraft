@@ -453,6 +453,13 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         if pond && pose == 2u {
             nod -= 0.28 * strike;
         }
+        if style == 7u {
+            // Lift the chin during the inhale, then push the muzzle down
+            // and forward at release. The ears and markings ride with it.
+            let rear = select(0., smoothstep(0., 19., age), pose == 3u);
+            let spit = select(0., 1. - smoothstep(0., 7., age), pose == 2u);
+            nod = clamp(nod, -0.39, 0.41) + 0.265 * rear - 0.21 * spit;
+        }
         if style == 13u {
             // The snout hangs low at rest. Drive the entire head, including
             // tusks, up to its crest after five ticks and back by ten.
@@ -659,6 +666,32 @@ fn creature_surface(
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
         let posed = soldier(pos / scale, joint, gaze, mix(look.w, stride, blend), lighting, pose, progress);
         local = scale * archer_turn(posed, look.x * (1. - blend));
+    } else if joint >= 175u && joint <= 179u {
+        // Both snow rigs throw from the right with a counterbalancing
+        // left branch. The carved head and glowing eyes turn together.
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let t = progress + blend;
+        let pull = select(0., smoothstep(0., 19., t), pose == 3u);
+        let toss = select(0., 1. - smoothstep(0., 7., t), pose == 2u);
+        let bob = 0.036 * sin((f32(lighting >> 27u) + blend) * 0.31415927);
+        var q = pos;
+        if joint == 176u || joint == 177u {
+            let base = vec3(0., 1.2075, 0.);
+            let lift = clamp(gaze.y, -0.48, 0.48) + bob + 0.12 * pull - 0.13 * toss;
+            q = base + archer_turn(archer_tilt(pos - base, lift), gaze.x);
+        } else if joint >= 178u {
+            let side = sign(pos.x);
+            let twig = joint == 178u;
+            let root = select(vec3(side * 7., 30., 0.), vec3(side * 4., 18., 0.) * 1.8, twig) / 32.;
+            let swing = select(0.33 * pull - 0.21 * toss, 0.86 * pull - 1.10 * toss, side > 0.);
+            let raise = select(0.21 * toss, 0.86 * pull + 0.33 * toss, side > 0.);
+            let roll = side * (bob + raise + select(0., 0.65 * max(pull, toss), twig));
+            let arm = pos - root;
+            let raised = vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * arm.xy, arm.z);
+            q = root + archer_turn(raised, swing);
+        }
+        local = archer_turn(q, look.x * (1. - blend));
     } else if joint >= 168u && joint <= 174u {
         // The muzzle, ears and face inlays share one poll. Distinct grids
         // retain the neck and brush pivots for each coat and age.
@@ -944,7 +977,7 @@ fn creature_surface(
     if joint == 107u && !ember {
         out.color *= vec3(0.17, 0.22, 0.24);
     }
-    let self_lit = ember || (joint >= 160u && joint <= 167u && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let self_lit = ember || joint == 177u || (joint >= 160u && joint <= 167u && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.

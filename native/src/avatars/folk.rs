@@ -33,6 +33,11 @@ const HIGH_HIP: u32 = 4;
 const SHOULDER: u32 = 6;
 const HIGH_SHOULDER: u32 = 8;
 const REACH: u32 = 10;
+const SNOW_BODY: u32 = 175;
+const SNOW_HEAD: u32 = 176;
+const SNOW_EYES: u32 = 177;
+const SNOW_BRANCH: u32 = 178;
+const SNOW_MITTEN: u32 = 179;
 
 pub(super) fn draw(
     vertices: &mut Vec<Vertex>,

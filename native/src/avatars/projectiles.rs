@@ -19,6 +19,7 @@ enum Model {
     SkeletonArrow,
     Snowball,
     GolemSnowball,
+    Spit,
     Egg,
     Pearl,
     Splash,
@@ -39,6 +40,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
     let (model, velocity) = match e.body {
         Body::Shot { kind, velocity } => (
             match kind {
+                ShotKind::Spit => Model::Spit,
                 ShotKind::Trident => Model::Trident,
                 ShotKind::IceBall => Model::IceBall,
                 ShotKind::WindCharge => Model::WindCharge,
@@ -90,6 +92,34 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
         }
     }
     model.append(vertices, e.at, basis, ornate);
+}
+
+// Keep the leading drop inside the quarter-block contact box. Tiny
+// flecks peel away behind it, along local +Z, even on a steep arc.
+fn spit(out: &mut Vec<Vertex>, ornate: bool) {
+    let foam = if ornate {
+        [1., 0.96, 0.77]
+    } else {
+        [0.94, 0.98, 0.93]
+    };
+    let shadow = if ornate {
+        [0.62, 0.79, 0.62]
+    } else {
+        [0.65, 0.83, 0.79]
+    };
+    block(out, [0.; 3], [0.074, 0.07, 0.084], foam);
+    block(out, [0., -0.063, 0.032], [0.056, 0.033, 0.064], shadow);
+    block(out, [0.053, 0.046, -0.069], [0.045, 0.04, 0.037], [1.; 3]);
+    block(out, [-0.065, 0.024, 0.087], [0.041, 0.039, 0.055], foam);
+    for (pos, extent) in [
+        ([0.066, -0.037, 0.16], 0.031),
+        ([-0.024, 0.072, 0.24], 0.024),
+    ] {
+        block(out, pos, [extent; 3], foam);
+    }
+    if ornate {
+        block(out, [-0.09, -0.06, 0.29], [0.018; 3], shadow);
+    }
 }
 
 // The middle point is at the swept contact, with the grip one block
@@ -243,6 +273,7 @@ impl Model {
                 Self::Skull | Self::BlueSkull => {
                     magic::skull(&mut mesh, ornate, matches!(self, Self::BlueSkull))
                 }
+                Self::Spit => spit(&mut mesh, ornate),
                 Self::Dragon => dragon(&mut mesh, ornate),
                 Self::Jaw => magic::jaw(&mut mesh, ornate),
                 Self::WindCharge => wind(&mut mesh, ornate),
@@ -1227,6 +1258,7 @@ mod tests {
             Model::SkeletonArrow,
             Model::Snowball,
             Model::GolemSnowball,
+            Model::Spit,
             Model::IceBall,
             Model::Egg,
             Model::Pearl,

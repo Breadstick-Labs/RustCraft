@@ -274,6 +274,7 @@ pub(super) enum Projectile {
     BlazeFireball,
     SkeletonArrow,
     GolemSnowball,
+    Spit,
     ShulkerBullet,
     WindCharge,
     Trident,
@@ -285,7 +286,7 @@ pub(super) enum Projectile {
 }
 
 impl Projectile {
-    pub(super) const ALL: [Self; 17] = [
+    pub(super) const ALL: [Self; 18] = [
         Self::Arrow,
         Self::Snowball,
         Self::Egg,
@@ -295,6 +296,7 @@ impl Projectile {
         Self::BlazeFireball,
         Self::SkeletonArrow,
         Self::GolemSnowball,
+        Self::Spit,
         Self::ShulkerBullet,
         Self::WindCharge,
         Self::Trident,
@@ -316,6 +318,7 @@ impl Projectile {
             Self::BlazeFireball => "BlazeFireball",
             Self::SkeletonArrow => "SkeletonArrow",
             Self::GolemSnowball => "GolemSnowball",
+            Self::Spit => "Spit",
             Self::ShulkerBullet => "ShulkerBullet",
             Self::WindCharge => "WindCharge",
             Self::Trident => "Trident",
@@ -335,6 +338,7 @@ impl Projectile {
         let item = match self {
             Self::WindCharge
             | Self::Trident
+            | Self::Spit
             | Self::IceBall
             | Self::Skull
             | Self::BlueSkull
@@ -345,6 +349,7 @@ impl Projectile {
                     Self::WindCharge => ShotKind::WindCharge,
                     Self::Trident => ShotKind::Trident,
                     Self::IceBall => ShotKind::IceBall,
+                    Self::Spit => ShotKind::Spit,
                     Self::Skull => ShotKind::Skull,
                     Self::BlueSkull => ShotKind::BlueSkull,
                     Self::DragonFireball => ShotKind::DragonFireball,

@@ -554,7 +554,7 @@ at 15 lid 0 0 0 close
     const filter = actors.getByLabel('Catalog filter')
     const preview = () => expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
     const snapshot = () => actors.locator('[data-id=model]').evaluate(c => c.toDataURL())
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 110')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 111')
     await filter.selectOption('mobs')
     await expect(actors.locator('[data-id=count]')).toHaveText('1 of 92')
     for (const [name, frames] of [['Guardian', 100], ['ElderGuardian', 80], ['Warden', 102],
@@ -728,6 +728,8 @@ at 15 lid 0 0 0 close
       ['Piglin', 'volley', 54, 39], ['Pillager', 'volley', 61, 55],
       ['Witch', 'drink', 59, 26], ['Witch', 'volley', 59, 59],
       ['Ghast', 'volley', 59, 19], ['Blaze', 'volley', 171, 71],
+      ['SnowGolem', 'volley', 47, 20], ['Llama', 'volley', 87, 40],
+      ['TraderLlama', 'volley', 87, 81],
       ['Shulker', 'volley', 79, 24], ['Breeze', 'volley', 35, 30],
     ]) {
       await search.fill('mob:' + name)
@@ -791,9 +793,9 @@ at 15 lid 0 0 0 close
     await search.fill('')
     await filter.selectOption('projectiles')
     await preview()
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 18')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 19')
     await expect(actors.locator('[data-id=key]')).toContainText('projectile:')
-    for (const key of ['Trident', 'IceBall', 'DragonFireball', 'Skull', 'BlueSkull', 'Fangs']) {
+    for (const key of ['Trident', 'IceBall', 'DragonFireball', 'Skull', 'BlueSkull', 'Spit', 'Fangs']) {
       await search.fill('projectile:' + key)
       await preview()
       await expect(actors.locator('[data-id=key]')).toHaveText('projectile:' + key)

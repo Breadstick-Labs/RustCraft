@@ -7,8 +7,12 @@ use MobSignal::*;
 pub(super) fn caster(actor: Actor) -> Option<Creature> {
     match actor {
         Actor::Mob(Mob::Creature {
-            kind: k @ (Piglin | Pillager | Witch | Blaze | Breeze | Shulker | Ghast),
+            kind: k @ (Piglin | Pillager | Witch | Blaze | Breeze | Shulker | Ghast | SnowGolem),
             young: false,
+            ..
+        }) => Some(k),
+        Actor::Mob(Mob::Creature {
+            kind: k @ (Llama | TraderLlama),
             ..
         }) => Some(k),
         _ => None,
@@ -28,6 +32,8 @@ pub(super) fn period(actor: Actor) -> u32 {
         Breeze => 36,
         Ghast | Witch => 60,
         Shulker => 80,
+        SnowGolem => 48,
+        Llama | TraderLlama => 88,
         _ => unreachable!(),
     }
 }
@@ -36,6 +42,19 @@ pub(super) fn pose(actor: Actor, frame: u32) -> MobSignal {
     let k = caster(actor).unwrap();
     let period = period(actor);
     let f = frame % period;
+    if matches!(k, SnowGolem | Llama | TraderLlama) {
+        // Acquire on frame zero. Replay two full windups and the last
+        // follow-through, then start a new engagement on the next loop.
+        let interval = (period - 8) / 2;
+        let phase = f % interval;
+        return if f >= interval && phase < 8 {
+            Strike(phase as u8)
+        } else if phase >= interval - 8 {
+            Draw(((phase + 8 - interval) * 19 / 7) as u8)
+        } else {
+            Follow
+        };
+    }
     if matches!(k, Pillager | Piglin) {
         // A new load begins during the previous follow-through.
         // Display that release first, then join the draw in progress.
@@ -86,6 +105,7 @@ pub(in super::super) fn bounds(actor: Actor) -> (Vec3, f32) {
             };
             (Vec3::Y * 0.5 + axis(mob.fleece()) * 0.5, 1.53)
         }
+        SnowGolem | Llama | TraderLlama => (Vec3::new(0., 1.02, -0.83), 2.08),
         Witch => (Vec3::new(0., 1.25, -0.43), 1.62),
         _ => (Vec3::new(0., 1.03, -0.38), 1.45),
     }
@@ -94,7 +114,8 @@ pub(in super::super) fn bounds(actor: Actor) -> (Vec3, f32) {
 pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
     let k = caster(actor).unwrap();
     let e = &mut life.entities[0];
-    let pitch = (1.62 - k.species().dimensions(false)[2]).atan2(6.);
+    let young = matches!(e.body, Body::Young(_));
+    let pitch = (1.62 - k.species().dimensions(young)[2]).atan2(6.);
     *e = e.clone().with_mob_pose(signal, 0., pitch, false);
     if k == Shulker && matches!(signal, Draw(_) | Strike(_)) {
         e.fleece |= 8;
@@ -128,6 +149,22 @@ pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
                 let h = k.species().dimensions(false)[2] - 0.1;
                 (h, 0., 0.6 - h + 1.2, 1.6, None, 1)
             }
+            SnowGolem => (1.6, 0., 1.62 - 1.1 - 1.6 + 1.2, 1.6, None, 1),
+            Llama | TraderLlama => {
+                let (h, lead) = if young {
+                    (0.78825, 0.725)
+                } else {
+                    (1.6765, 0.95)
+                };
+                (
+                    h,
+                    lead,
+                    0.6 - h + (6. - lead) * 0.2,
+                    1.5,
+                    Some(ShotKind::Spit),
+                    1,
+                )
+            }
             Witch => (1.52, 0., 1.62 - 1.1 + 1.2, 0.75, Some(ShotKind::Potion), 3),
             Blaze => (1.4, 0., 0., 0.1, Some(ShotKind::SmallFireball), 5),
             Breeze => (1.185, 0., 0.6 - 1.185, 0.7, Some(ShotKind::WindCharge), 3),
@@ -139,7 +176,7 @@ pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
         (
             match kind {
                 None => Body::Missile {
-                    arrow: true,
+                    arrow: k != SnowGolem,
                     velocity,
                 },
                 Some(kind) => Body::Shot { kind, velocity },

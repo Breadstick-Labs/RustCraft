@@ -121,6 +121,7 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 - Choose **Pig** and **Watch**. Follow the eyes from the front and the head tilt from the side. Try **Tempt** and **Flee**, then switch to **Saddled Pig**.
 - Choose **Creeper** or **Charged Creeper**. In **Prime** the approach ends at frame 10 and the blast begins at frame 40. **Cancel** lets the fuse wind down after frame 25.
 - Use **Cast** on a guardian, evoker or warden. The slider includes the last frames of the longer attacks. Use **Volley** on a blaze to see each fireball leave.
+- Try **Volley** on a snow golem. Step from frame 19 to 20 to see the release, then to 40 for the second throw. Try a llama or trader llama at frames 40 and 80. Switch to **Young** to see the lower launch point.
 - Choose **Sit** for a cat, wolf or parrot. Their heads follow the viewer as they sit still. Choose **Bonded** for a standing pet. Dye a cat or wolf collar, then switch to **Young** to see how it fits a smaller animal.
 - For a slime, magma cube or empty sulfur cube, try **Hop**. The camera holds still so you can compare launch and landing across sizes. An adult sulfur cube carrying **Tnt** can **Ignite**. Its fuse runs from frame 10 through 129 and the blast starts at 130.
 
@@ -134,7 +135,7 @@ For a bee, switch between **Adult** and **Young**, then turn on **Hover**. Scrub
 
 Search for a hive or nest in the item viewer. The placed state shows the entrance direction and honey level. Search for **ready** to find the level 5 fronts. The first five levels share a dry entrance.
 
-The catalog contains **92 mob entries** and **18 projectile entries**. Some entries share a species. Select a row to see its supported combinations.
+The catalog contains **92 mob entries** and **19 projectile entries**. Some entries share a species. Select a row to see its supported combinations.
 
 | Actors | Previews |
 | --- | --- |
