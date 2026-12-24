@@ -338,67 +338,65 @@ fn only_the_author_can_edit_and_page_one_hundred_is_the_last() {
 
 #[test]
 fn typing_and_escape_never_move_attack_change_slots_or_drop_items_after_close() {
-    for online in [true, false] {
-        let ctx = Context::default();
-        let view = authored();
-        let stack = Some(Stack {
-            meta: 8,
-            ..Stack::one(386)
-        });
-        let mut book = Book::open(0, stack, None, false, &view).unwrap();
-        let mut actor = Explorer::default();
-        actor.pack.items.belt[0] = stack;
-        let mut input = input::PlayInput::default();
-        let prefs = crate::preferences::Preferences::default();
-        let use_press = Event::PointerButton {
-            pos: Pos2::ZERO,
-            button: egui::PointerButton::Secondary,
-            pressed: true,
-            modifiers: Default::default(),
-        };
-        ctx.begin_pass(RawInput {
-            events: vec![use_press],
-            ..Default::default()
-        });
-        ctx.input(|i| {
-            let frame = input.sample(i, &prefs, &mut actor, 0, online);
-            assert_eq!(frame.edit, Some(input::EditIntent::Use));
-            input.suspend(i);
-        });
-        let _ = ctx.end_pass();
-        assert!(input.next_command().is_none());
-        for _ in 0..3 {
-            draw(&ctx, &mut book, &view, vec![]);
-        }
-        ctx.begin_pass(RawInput {
-            events: vec![
-                key(Key::W),
-                key(Key::Q),
-                key(Key::Space),
-                key(Key::Num5),
-                key(Key::E),
-                key(Key::T),
-                Event::Text("wq 5et".into()),
-            ],
-            ..Default::default()
-        });
-        ctx.input(|i| input.suspend(i));
-        assert!(matches!(
-            book.panel(&ctx, 0, stack, None, &view),
-            Step::Stay
-        ));
-        let _ = ctx.end_pass();
-        let Book::Held(d) = &book else { panic!() };
-        assert!(d.pages[0].contains("wq 5et"));
-        assert!(matches!(
-            draw(&ctx, &mut book, &view, vec![key(Key::Escape)]).0,
-            Step::Close
-        ));
-        ctx.begin_pass(Default::default());
-        let frame = ctx.input(|i| input.sample(i, &prefs, &mut actor, 0, online));
-        let _ = ctx.end_pass();
-        assert!(frame.slot.is_none() && frame.edit.is_none() && !frame.jump);
-        assert_eq!(frame.walk, glam::Vec2::ZERO);
-        assert!(input.next_command().is_none());
+    let ctx = Context::default();
+    let view = authored();
+    let stack = Some(Stack {
+        meta: 8,
+        ..Stack::one(386)
+    });
+    let mut book = Book::open(0, stack, None, false, &view).unwrap();
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = stack;
+    let mut input = input::PlayInput::default();
+    let prefs = crate::preferences::Preferences::default();
+    let use_press = Event::PointerButton {
+        pos: Pos2::ZERO,
+        button: egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: Default::default(),
+    };
+    ctx.begin_pass(RawInput {
+        events: vec![use_press],
+        ..Default::default()
+    });
+    ctx.input(|i| {
+        let frame = input.sample(i, &prefs, &mut actor, 0);
+        assert_eq!(frame.edit, Some(input::EditIntent::Use));
+        input.suspend(i);
+    });
+    let _ = ctx.end_pass();
+    assert!(input.next_command().is_none());
+    for _ in 0..3 {
+        draw(&ctx, &mut book, &view, vec![]);
     }
+    ctx.begin_pass(RawInput {
+        events: vec![
+            key(Key::W),
+            key(Key::Q),
+            key(Key::Space),
+            key(Key::Num5),
+            key(Key::E),
+            key(Key::T),
+            Event::Text("wq 5et".into()),
+        ],
+        ..Default::default()
+    });
+    ctx.input(|i| input.suspend(i));
+    assert!(matches!(
+        book.panel(&ctx, 0, stack, None, &view),
+        Step::Stay
+    ));
+    let _ = ctx.end_pass();
+    let Book::Held(d) = &book else { panic!() };
+    assert!(d.pages[0].contains("wq 5et"));
+    assert!(matches!(
+        draw(&ctx, &mut book, &view, vec![key(Key::Escape)]).0,
+        Step::Close
+    ));
+    ctx.begin_pass(Default::default());
+    let frame = ctx.input(|i| input.sample(i, &prefs, &mut actor, 0));
+    let _ = ctx.end_pass();
+    assert!(frame.slot.is_none() && frame.edit.is_none() && !frame.jump);
+    assert_eq!(frame.walk, glam::Vec2::ZERO);
+    assert!(input.next_command().is_none());
 }

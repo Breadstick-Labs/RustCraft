@@ -57,9 +57,9 @@ impl LocalSession {
     /// resetting the acknowledged sequence.
     pub fn suspend(&mut self) {
         let p = self.simulation.online.get_mut(&OWNER).unwrap();
-        p.input = p.input.released();
         let inbox = p.inbox.get_mut().expect("player inbox");
-        inbox.pending.reset(p.input);
+        // A draw can change aim or selection after the last committed tick.
+        p.input = inbox.pending.suspend();
         inbox.wake_requested = false;
     }
 
@@ -329,19 +329,29 @@ mod tests {
             command: Some(Command::Inventory),
             ..Default::default()
         })?;
+        owner.submit(Input {
+            yaw: 1.25,
+            pitch: -0.25,
+            slot: 4,
+            jump: true,
+            ..Default::default()
+        })?;
         owner.suspend();
         for _ in 0..=HISTORY {
             owner.advance();
         }
         let snapshot = owner.read(&mut cursor);
         assert!(snapshot.baseline && snapshot.events.count() == 0);
+        assert_eq!(snapshot.player.yaw, 1.25);
+        assert_eq!(snapshot.player.pitch, -0.25);
+        assert_eq!(snapshot.player.slot, 4);
         assert!(matches!(snapshot.explorer.station, Station::Closed));
         assert_eq!(
             owner.submit(Input {
                 command: Some(Command::Inventory),
                 ..Default::default()
             })?,
-            2
+            3
         );
         owner.advance();
         let update = owner.read(&mut cursor);

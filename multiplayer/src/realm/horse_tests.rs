@@ -161,6 +161,75 @@ async fn reclaim_gold(
 }
 
 #[tokio::test]
+async fn loaded_rider_matches_host_through_sharing_jump_and_dismount() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let key = [17; 32];
+    let mut host = Realm::open(root.path(), "79", None)?;
+    host.join(key, "Rider".into(), 1)?;
+    let horse = yard(&mut host);
+    let layer = &host.layers[&Dimension::Overworld];
+    let mut world = World::with_generator(layer.world.seed(), layer.world.generator());
+    for pos in layer.world.edited_positions() {
+        assert!(world.apply_edits(pos, &layer.world.column_edits(pos).collect::<Vec<_>>()));
+    }
+    let mut player = host.online[&key].player;
+    let mut slot = super::embedded::SlotState {
+        world: &mut world,
+        player: &mut player,
+        explorer: &mut host.explorers[&key].clone(),
+        life: &mut layer.life.clone(),
+        parked: &mut BTreeMap::new(),
+        other_life: &mut BTreeMap::new(),
+    };
+    let mut driver = slot.open()?;
+    let mut max_y = 0.0_f32;
+    let mut seat_y = 0.0;
+    for t in 0..43 {
+        if t == 4 {
+            driver.start_sharing(&root.path().join("lan"), "127.0.0.1:0".parse()?, 3, vec![])?;
+        } else if t == 14 {
+            slot.stop_sharing(&mut driver);
+        }
+        let input = match t {
+            0..=2 => use_slot(t),
+            _ => Input {
+                movement: if t < 20 { [0, 1] } else { [0, 0] },
+                jump: (6..12).contains(&t),
+                descend: t == 40,
+                ..Default::default()
+            },
+        };
+        driver.submit(input)?;
+        host.input(&key, input)?;
+        host.step();
+        let event = slot.advance(&mut driver);
+        assert_eq!(slot.player.feet, host.online[&key].player.feet);
+        assert_eq!(
+            postcard::to_allocvec(&slot.explorer.mount)?,
+            postcard::to_allocvec(&host.explorers[&key].mount)?
+        );
+        assert_eq!(
+            postcard::to_allocvec(&slot.explorer.pack)?,
+            postcard::to_allocvec(&host.explorers[&key].pack)?
+        );
+        assert_eq!(
+            event.actions.iter().filter(|a| a.command.is_some()).count(),
+            usize::from(t < 3 || t == 40)
+        );
+        if t == 2 {
+            assert!(matches!(slot.explorer.mount, Some(Ride::Horse(id)) if id == horse));
+            seat_y = slot.player.feet[1];
+        }
+        if (12..40).contains(&t) {
+            max_y = max_y.max(slot.player.feet[1]);
+        }
+    }
+    assert!(max_y > seat_y && slot.player.feet[2] < MOUNT[2] - 1.);
+    assert!(slot.explorer.mount.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn rider_and_guests_share_one_horse_without_sharing_controls() -> Result<()> {
     let root = tempfile::tempdir()?;
     let map = root.path().join("pasture.rcvox");

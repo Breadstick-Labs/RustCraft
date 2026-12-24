@@ -3,38 +3,21 @@ use super::{Desktop, Menu, input};
 use eframe::egui;
 use rustcraft_voxel::Block;
 
-pub(super) fn enabled(_prefs: &crate::preferences::Preferences) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::env::var_os("RUSTCRAFT_INTEGRATED_SERVER")
-            .map_or(_prefs.integrated_server, |s| s == "1")
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        option_env!("RUSTCRAFT_INTEGRATED_SERVER") == Some("1")
-    }
-}
-
-pub(super) fn ticks(elapsed: &mut f32, dt: f32) -> u32 {
-    let step = rustcraft_net::TICK_DURATION.as_secs_f32();
-    *elapsed += dt.clamp(0., 0.1);
-    let count = ((*elapsed + 1e-7) / step).floor() as u32;
-    *elapsed = (*elapsed - count as f32 * step).max(0.);
-    count
-}
+pub(super) use rustcraft_net::frame_ticks as ticks;
 
 impl Desktop {
-    pub(super) fn advance_embedded(
+    pub(super) fn advance_private(
         &mut self,
         ctx: &egui::Context,
         dt: f32,
-        mut frame: input::FrameInput,
+        frame: input::FrameInput,
     ) {
         self.saves.dirty |= frame.look != egui::Vec2::ZERO || frame.slot.is_some();
-        (frame.walk, frame.jump) = self.input.physics_input(frame.walk, frame.jump);
         let steps = ticks(&mut self.elapsed, dt);
         let (controls, _) = self.authoritative_input(frame, steps == 0);
-        if let Err(error) = self.embedded.as_mut().unwrap().submit(controls) {
+        let driver = self.embedded.as_mut().unwrap();
+        let mut samples = frame.tap(controls).into_iter().chain([controls]);
+        if let Err(error) = samples.try_for_each(|input| driver.submit(input).map(drop)) {
             self.error = error.to_string();
             self.pause(ctx);
             return;
@@ -75,10 +58,18 @@ impl Desktop {
         let before = input::locked(&self.explorer);
         let alive = self.explorer.vitals.health > 0;
         let order = crate::audio::stonecutter::Order::active(&self.explorer);
-        let hit = self
-            .aimed_block()
-            .map(|h| h.hit.0)
-            .map(|[x, y, z]| ([x, y, z], self.world.get(x, y, z)));
+        if self
+            .benchmark
+            .as_ref()
+            .is_some_and(|b| b.route == crate::benchmark::Route::Crowd)
+        {
+            crate::benchmark::move_crowd(
+                &mut self.life,
+                start,
+                self.player.yaw,
+                self.tick.wrapping_add(super::play::STEPS_PER_TICK),
+            );
+        }
         let tick = self
             .slot
             .as_mut()
@@ -96,6 +87,7 @@ impl Desktop {
                 .receive(&self.embedded.as_mut().unwrap().messages());
         }
         self.tick = self.tick.wrapping_add(super::play::STEPS_PER_TICK);
+        self.saves.dirty |= self.player.feet != start;
         self.previous_feet = Some(start);
         if dim != self.explorer.journey.dimension {
             self.previous_feet = None;
@@ -106,6 +98,23 @@ impl Desktop {
                 if change.dimension == dim {
                     self.scene.invalidate_column(change.chunk);
                 }
+            }
+            if self.gameplay_audio() && self.prefs.sound > 0. {
+                if let Some(bounce) = tick.effects.shelf_bounce {
+                    self.audio.shelf_landing(bounce, self.prefs.sound);
+                }
+                let manual = tick
+                    .actions
+                    .iter()
+                    .find(|a| rustcraft_net::Embedded::owner(a.id))
+                    .and_then(|a| a.changed);
+                self.audio.chorus_changes(
+                    &self.world,
+                    self.player.feet,
+                    &tick.effects.changed_cells,
+                    manual,
+                    self.prefs.sound,
+                );
             }
             for result in tick.actions {
                 if !rustcraft_net::Embedded::owner(result.id) {
@@ -125,7 +134,9 @@ impl Desktop {
                     self.field_feedback(action);
                 } else if let Some(cell) = result.changed {
                     let after = self.world.get(cell[0], cell[1], cell[2]);
-                    let old = hit
+                    let old = tick
+                        .effects
+                        .owner_hit
                         .filter(|(p, _)| *p == cell)
                         .map_or(Block::Air, |(_, b)| b);
                     if old == Block::Tnt
@@ -197,7 +208,7 @@ fn offline_owner_reopens_on_the_same_slot_and_clock() -> anyhow::Result<()> {
     let mut life = slot.info.life.clone();
     let mut actor = slot.info.explorer.clone();
     let mut player = slot.info.player;
-    // Simulate pressing Invite after play, with a stale checkpoint.
+    // Restore live slot data newer than the last checkpoint.
     life.time += 137;
     actor.pack.items.belt[5] = Some(Stack::one(12));
     player.slot = 5;
@@ -241,85 +252,45 @@ fn offline_owner_reopens_on_the_same_slot_and_clock() -> anyhow::Result<()> {
 #[ignore = "Local timing probe. Run with --ignored --nocapture on an idle machine"]
 fn compare_local_ticks() -> anyhow::Result<()> {
     use crate::slots::Slot;
-    use rustcraft_survival::life::Aim;
     use std::time::Instant;
     for fps in [30, 60, 144] {
-        for embedded in [false, true] {
-            let root = tempfile::tempdir()?;
-            let (mut slot, mut world) = Slot::create(root.path(), "Timing".into(), 77)?;
-            let mut actor = slot.info.explorer.clone();
-            let mut player = slot.info.player;
-            let mut life = slot.info.life.clone();
-            let mut elapsed = 0.;
-            let mut steps = 0;
-            let mut driver = if embedded {
-                Some(
-                    slot.state(&mut world, &mut life, &mut player, &mut actor)
-                        .open()?,
-                )
-            } else {
-                None
-            };
-            let start = Instant::now();
-            let mut longest = std::time::Duration::ZERO;
-            for _ in 0..5 * fps {
-                let draw = Instant::now();
-                if let Some(driver) = &mut driver {
-                    driver.submit(rustcraft_net::Input {
-                        yaw: player.yaw,
-                        pitch: player.pitch,
-                        ..Default::default()
-                    })?;
-                    for _ in 0..ticks(&mut elapsed, 1. / fps as f32) {
-                        slot.state(&mut world, &mut life, &mut player, &mut actor)
-                            .advance(driver);
-                    }
-                    if elapsed > 1e-7 {
-                        std::hint::black_box(driver.preview_feet(&mut world, player, &actor));
-                    }
-                } else {
-                    elapsed += 1. / fps as f32;
-                    while elapsed >= super::play::PHYSICS_STEP - 1e-7 {
-                        elapsed = (elapsed - super::play::PHYSICS_STEP).max(0.);
-                        actor
-                            .move_player(&mut world, &mut player, [0., 0.], false, false, false)
-                            .apply(&mut actor);
-                        steps += 1;
-                        if steps % 3 == 0 {
-                            life.tick_players(&mut world, [(&actor, &player)]);
-                            player.apply_push(&world);
-                            life.tick_avatar(&mut world, &mut actor, &mut player, false);
-                            let target = rustcraft_survival::placement::target(
-                                &mut world,
-                                &player,
-                                actor.pack.items.belt[player.slot],
-                            );
-                            let aim = Aim {
-                                feet: player.feet,
-                                direction: player.forward().to_array(),
-                                slot: player.slot,
-                                hit: target.map(|h| h.hit),
-                                can_place: target.is_some_and(|h| h.clear_of(&player)),
-                            };
-                            life.act_from(&mut world, &mut actor, aim, false, None, Some(&player));
-                        }
-                    }
-                }
-                longest = longest.max(draw.elapsed());
+        let root = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(root.path(), "Timing".into(), 77)?;
+        let mut actor = slot.info.explorer.clone();
+        let mut player = slot.info.player;
+        let mut life = slot.info.life.clone();
+        let mut elapsed = 0.;
+        let mut driver = slot.attach(&mut world, &mut life, &mut player, &mut actor)?;
+        let start = Instant::now();
+        let mut longest = std::time::Duration::ZERO;
+        for _ in 0..5 * fps {
+            let draw = Instant::now();
+            driver.submit(rustcraft_net::Input {
+                yaw: player.yaw,
+                pitch: player.pitch,
+                ..Default::default()
+            })?;
+            for _ in 0..ticks(&mut elapsed, 1. / fps as f32) {
+                slot.state(&mut world, &mut life, &mut player, &mut actor)
+                    .advance(&mut driver);
             }
-            let cpu = start.elapsed();
-            let rss = memory_stats::memory_stats().map(|m| m.physical_mem);
-            assert_eq!(life.time, 100);
-            slot.info.life = life;
-            slot.info.player = player;
-            slot.info.explorer = actor;
-            let start = Instant::now();
-            slot.save(&world)?;
-            eprintln!(
-                "fps={fps} embedded={embedded} 100ticks={cpu:?} longest_update={longest:?} rss={rss:?} save={:?}",
-                start.elapsed()
-            );
+            if elapsed > 1e-7 {
+                std::hint::black_box(driver.preview_feet(&mut world, player, &actor));
+            }
+            longest = longest.max(draw.elapsed());
         }
+        let cpu = start.elapsed();
+        let rss = memory_stats::memory_stats().map(|m| m.physical_mem);
+        assert_eq!(life.time, 100);
+        slot.info.life = life;
+        slot.info.player = player;
+        slot.info.explorer = actor;
+        let start = Instant::now();
+        slot.save(&world)?;
+        eprintln!(
+            "fps={fps} 100ticks={cpu:?} longest_update={longest:?} rss={rss:?} save={:?}",
+            start.elapsed()
+        );
     }
     Ok(())
 }

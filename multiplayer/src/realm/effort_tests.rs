@@ -282,12 +282,22 @@ fn a_creative_inventory_keeps_a_flying_player_aloft_and_still() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn loaded_slot_matches_server_interactions_drops_sleep_and_steering_each_tick() -> Result<()> {
+#[tokio::test]
+async fn loaded_slot_matches_server_interactions_drops_sleep_and_steering_each_tick() -> Result<()>
+{
+    for fps in [30, 60, 144] {
+        compare_interactions(fps)?;
+    }
+    Ok(())
+}
+
+fn compare_interactions(fps: u32) -> Result<()> {
     use super::embedded::SlotState;
+    use rustcraft_survival::Slot::{Belt, CraftResult, Grid};
     for fixture in [
         Block::Furnace,
         Block::Chest,
+        Block::CraftingTable,
         Block::BedFootNorth,
         Block::Rail,
     ] {
@@ -317,6 +327,9 @@ fn loaded_slot_matches_server_interactions_drops_sleep_and_steering_each_tick() 
         } else {
             layer.life.change(&mut layer.world, [0, 117, -2], fixture);
             layer.life.drop_stack(START, Stack::one(264));
+            let belt = &mut host.explorers.get_mut(&A).unwrap().pack.items.belt;
+            belt[1] = Some(Stack::one(if fixture == Block::Furnace { 15 } else { 17 }));
+            belt[2] = Some(Stack::one(263));
         }
         let mut world = World::with_generator(layer.world.seed(), layer.world.generator());
         for pos in layer.world.edited_positions() {
@@ -335,57 +348,109 @@ fn loaded_slot_matches_server_interactions_drops_sleep_and_steering_each_tick() 
         };
         let mut driver = slot.open()?;
         let mut commands = 0;
-        for t in 0..32 {
-            let input = if cart {
-                Input {
-                    jump: true,
-                    ..walk()
+        let mut elapsed = 0.;
+        let mut t = 0;
+        while t < 32 {
+            let dt = if t == 10 { 0.4 } else { 1. / fps as f32 };
+            for _ in 0..crate::frame_ticks(&mut elapsed, dt) {
+                if t == 1 {
+                    driver.start_sharing(root.path(), "127.0.0.1:0".parse()?, 3, vec![])?;
+                } else if t == 20 {
+                    slot.stop_sharing(&mut driver);
                 }
-            } else {
-                Input {
-                    pitch: if fixture == Block::BedFootNorth {
-                        -0.55
-                    } else {
-                        0.
-                    },
-                    command: match t {
-                        0 => Some(Command::Use),
-                        4 => Some(Command::Close),
-                        _ => None,
-                    },
-                    jump: t == 4 && fixture == Block::BedFootNorth,
-                    ..Default::default()
+                let input = if cart {
+                    Input {
+                        jump: true,
+                        ..walk()
+                    }
+                } else {
+                    Input {
+                        pitch: if fixture == Block::BedFootNorth {
+                            -0.55
+                        } else {
+                            0.
+                        },
+                        command: match t {
+                            0 => Some(Command::Use),
+                            1 if fixture == Block::CraftingTable => {
+                                Some(Command::Click(Belt(1), false))
+                            }
+                            2 if fixture == Block::CraftingTable => {
+                                Some(Command::Click(Grid(0), false))
+                            }
+                            3 if fixture == Block::CraftingTable => {
+                                Some(Command::SwapBelt(CraftResult, 8))
+                            }
+                            1 if matches!(fixture, Block::Chest | Block::Furnace) => {
+                                Some(Command::QuickMove(Belt(1)))
+                            }
+                            2 if fixture == Block::Furnace => Some(Command::QuickMove(Belt(2))),
+                            4 => Some(Command::Close),
+                            _ => None,
+                        },
+                        jump: t == 4 && fixture == Block::BedFootNorth,
+                        ..Default::default()
+                    }
+                };
+                host.input(&A, input)?;
+                driver.submit(input)?;
+                host.step();
+                let receipt = slot.advance(&mut driver);
+                assert_eq!(
+                    receipt
+                        .actions
+                        .iter()
+                        .filter(|a| a.command.is_some())
+                        .count(),
+                    usize::from(input.command.is_some())
+                );
+                commands += receipt
+                    .actions
+                    .iter()
+                    .filter(|a| matches!(a.command, Some(Command::Use)))
+                    .count();
+                assert_eq!(receipt.tick, host.tick);
+                assert_eq!(slot.life.time, host.layers[&Dimension::Overworld].life.time);
+                assert_eq!(slot.player.feet, host.online[&A].player.feet);
+                let server = &host.explorers[&A];
+                assert_eq!(slot.explorer.station, server.station);
+                assert_eq!(
+                    slot.explorer.interaction.resting(),
+                    server.interaction.resting()
+                );
+                assert_eq!(
+                    postcard::to_allocvec(&slot.explorer.pack)?,
+                    postcard::to_allocvec(&server.pack)?
+                );
+                if t == 0 {
+                    match fixture {
+                        Block::Chest => assert_eq!(server.station, Station::Chest([0, 117, -2])),
+                        Block::CraftingTable => {
+                            assert_eq!(server.station, Station::Table([0, 117, -2]))
+                        }
+                        Block::Furnace => {
+                            assert_eq!(server.station, Station::Furnace([0, 117, -2]))
+                        }
+                        Block::BedFootNorth => assert!(server.interaction.resting()),
+                        _ => assert!(server.mount.is_some()),
+                    }
                 }
-            };
-            host.input(&A, input)?;
-            driver.submit(input)?;
-            host.step();
-            let receipt = slot.advance(&mut driver);
-            commands += receipt
-                .actions
-                .iter()
-                .filter(|a| matches!(a.command, Some(Command::Use)))
-                .count();
-            assert_eq!(receipt.tick, host.tick);
-            assert_eq!(slot.life.time, host.layers[&Dimension::Overworld].life.time);
-            assert_eq!(slot.player.feet, host.online[&A].player.feet);
-            let server = &host.explorers[&A];
-            assert_eq!(slot.explorer.station, server.station);
-            assert_eq!(
-                slot.explorer.interaction.resting(),
-                server.interaction.resting()
-            );
-            assert_eq!(
-                postcard::to_allocvec(&slot.explorer.pack)?,
-                postcard::to_allocvec(&server.pack)?
-            );
-            if t == 0 {
-                match fixture {
-                    Block::Chest => assert_eq!(server.station, Station::Chest([0, 117, -2])),
-                    Block::Furnace => assert_eq!(server.station, Station::Furnace([0, 117, -2])),
-                    Block::BedFootNorth => assert!(server.interaction.resting()),
-                    _ => assert!(server.mount.is_some()),
+                if t == 3 {
+                    let belt = &slot.explorer.pack.items.belt;
+                    match fixture {
+                        Block::CraftingTable => assert_eq!(
+                            belt[8],
+                            Some(Stack {
+                                count: 4,
+                                ..Stack::one(5)
+                            })
+                        ),
+                        Block::Chest => assert!(belt[1].is_none()),
+                        Block::Furnace => assert!(belt[1].is_none() && belt[2].is_none()),
+                        _ => {}
+                    }
                 }
+                t += 1;
             }
         }
         assert_eq!(commands, usize::from(!cart));
@@ -405,6 +470,46 @@ fn loaded_slot_matches_server_interactions_drops_sleep_and_steering_each_tick() 
                 1
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_first_shelf_landing_emits_one_cue_even_between_draws() -> Result<()> {
+    for sneaking in [false, true] {
+        let root = tempfile::tempdir()?;
+        let mut host = rig(root.path())?;
+        let layer = host.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.world.set(0, 115, 0, Block::shelf_mushroom(0, true));
+        layer.world.set(0, 115, 1, Block::Stone);
+        let player = &mut host.online.get_mut(&A).unwrap().player;
+        player.relocate([0.5, 119., 0.5]);
+        let mut slot = super::embedded::SlotState {
+            world: &mut layer.world,
+            player,
+            explorer: host.explorers.get_mut(&A).unwrap(),
+            life: &mut layer.life,
+            parked: &mut BTreeMap::new(),
+            other_life: &mut BTreeMap::new(),
+        };
+        let mut driver = slot.open()?;
+        let input = Input {
+            descend: sneaking,
+            ..Default::default()
+        };
+        let mut cues = Vec::new();
+        for _ in 0..20 {
+            driver.submit(input)?;
+            let _ = driver.preview_feet(slot.world, *slot.player, slot.explorer);
+            let tick = slot.advance(&mut driver);
+            cues.extend(tick.effects.shelf_bounce);
+            if !cues.is_empty() {
+                driver.submit(input)?;
+                assert!(slot.advance(&mut driver).effects.shelf_bounce.is_none());
+                break;
+            }
+        }
+        assert_eq!(cues, [!sneaking]);
     }
     Ok(())
 }

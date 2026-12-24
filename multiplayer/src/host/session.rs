@@ -27,7 +27,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 
 pub(super) struct Admissions {
-    capacity: u32,
+    pub(super) capacity: u32,
     code: String,
     ticket_key: Option<[u8; 32]>,
     tickets: Tickets,
@@ -311,12 +311,16 @@ async fn exchange(
 /// A trusted in-process handle. Only the creator of a running host can
 /// attach one. Dropping it releases the seat by the next tick.
 pub struct LocalOwner<'a> {
-    host: &'a super::RunningHost,
+    host: &'a HostState,
+    seat: LocalSeat,
+    baseline: Baseline,
+}
+
+struct LocalSeat {
     id: Id,
     session: watch::Sender<()>,
     kicked: watch::Receiver<()>,
     tick: watch::Receiver<u64>,
-    baseline: Baseline,
 }
 
 impl super::RunningHost {
@@ -326,6 +330,25 @@ impl super::RunningHost {
         name: String,
         skin: Vec<u8>,
     ) -> Result<(LocalOwner<'_>, Arrival)> {
+        let (seat, snapshot, baseline) = self.world.attach(profile, name, skin).await?;
+        Ok((
+            LocalOwner {
+                host: &self.world.state,
+                seat,
+                baseline,
+            },
+            snapshot,
+        ))
+    }
+}
+
+impl super::WorldTask {
+    async fn attach(
+        &self,
+        profile: &ed25519_dalek::SigningKey,
+        name: String,
+        skin: Vec<u8>,
+    ) -> Result<(LocalSeat, Arrival, Baseline)> {
         validate_profile(&skin, &name)?;
         let id = profile.verifying_key().to_bytes();
         let (session, kicked) = watch::channel(());
@@ -337,15 +360,14 @@ impl super::RunningHost {
         state.local_owner = Some((id, session.clone()));
         self.occupancy.store(state.realm.count(), Ordering::Relaxed);
         Ok((
-            LocalOwner {
-                host: self,
+            LocalSeat {
                 id,
                 session,
                 kicked,
                 tick: self.ticks.clone(),
-                baseline,
             },
             snapshot,
+            baseline,
         ))
     }
 }
@@ -356,10 +378,63 @@ impl LocalOwner<'_> {
         input: wire::Input,
         chat: Option<String>,
     ) -> Result<wire::Frame> {
+        let seat = &mut self.seat;
         tokio::select! {
-            _ = self.kicked.changed() => anyhow::bail!("Session ended"),
-            frame = exchange(&self.host.state, self.id, &self.session, &mut self.tick, &mut self.baseline, wire::Request { input, chat }) => frame,
+            _ = seat.kicked.changed() => anyhow::bail!("Session ended"),
+            frame = exchange(self.host, seat.id, &seat.session, &mut seat.tick, &mut self.baseline, wire::Request { input, chat }) => frame,
         }
+    }
+}
+
+/// Solo stdio player. Uses the server-folder format and the same filtered
+/// actions and observations as a remote agent, without a socket or certificate.
+pub struct LocalAgent {
+    world: super::WorldTask,
+    seat: LocalSeat,
+}
+
+impl LocalAgent {
+    pub async fn open(root: &std::path::Path, name: String) -> Result<Self> {
+        let key = identity::player_key(&root.join("network"))?;
+        let folder = root.join("world");
+        let seed = rand::random::<u64>().to_string();
+        let realm =
+            crate::realm::Realm::open_with_rules(&folder, &seed, None, Default::default(), true)?;
+        let world = super::WorldTask::start(
+            GameHost::new(
+                realm,
+                crate::operators::Operators::open(&folder, Default::default())?,
+                Admissions::private(1, String::new()),
+            ),
+            Arc::new(AtomicU32::new(0)),
+            Default::default(),
+            None,
+            None,
+        );
+        match world.attach(&key, name, Vec::new()).await {
+            Ok((seat, _, _)) => Ok(Self { world, seat }),
+            Err(error) => {
+                world.shutdown().await?;
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn play(&mut self, action: &crate::agent::Action) -> Result<serde_json::Value> {
+        let seat = &mut self.seat;
+        agent::play(
+            &seat.session,
+            &self.world.state,
+            seat.id,
+            &mut seat.tick,
+            action,
+        )
+        .await
+    }
+
+    pub async fn shutdown(self) -> Result<()> {
+        drop(self.seat);
+        self.world.shutdown().await
     }
 }
 
@@ -384,15 +459,11 @@ mod tests {
     #[test]
     fn input_reaches_the_next_tick_while_another_view_is_being_built() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut host = GameHost {
-            realm: Realm::open(dir.path(), "1", None)?,
-            operators: Operators::open(dir.path(), Default::default())?,
-            admissions: Admissions::private(4, String::new()),
-            local_owner: None,
-            connections: Default::default(),
-            save_requested: false,
-            stop_requested: false,
-        };
+        let mut host = GameHost::new(
+            Realm::open(dir.path(), "1", None)?,
+            Operators::open(dir.path(), Default::default())?,
+            Admissions::private(4, String::new()),
+        );
         let id = [7; 32];
         let (session, _peer) = watch::channel(());
         let (_, mut baseline) = host.join_player(&session, id, "Player".into(), Vec::new())?;

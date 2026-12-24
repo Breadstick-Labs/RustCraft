@@ -439,18 +439,23 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
     slot.info.player = player;
     let mut life = slot.info.life.clone();
     let mut actor = slot.info.explorer.clone();
-    // The owner opted in from pause after playing on the original driver.
-    // The unsaved owner, clock and glass block must survive attachment.
+    // The private session must preserve the unsaved owner, clock and glass block.
     actor.owner = 971;
     life.time = 291;
     let before = (player.feet, actor.owner, life.time);
     let mut driver = slot.attach(&mut world, &mut life, &mut player, &mut actor)?;
     assert_eq!((player.feet, actor.owner, life.time), before);
     assert_eq!(world.get(2, y, 0), Block::Glass);
+    slot.state(&mut world, &mut life, &mut player, &mut actor)
+        .advance(&mut driver);
+    let paused = (player.feet, actor.owner, life.time, driver.tick());
+    driver.suspend();
     slot.info.life = life.clone();
+    slot.info.player = player;
     slot.info.explorer = actor.clone();
     slot.upgrade(&world, driver.tick())?;
     driver.start_sharing(&root.path().join("keys"), "127.0.0.1:0".parse()?, 3, vec![])?;
+    assert_eq!((player.feet, actor.owner, life.time, driver.tick()), paused);
     let invite = driver.sharing().unwrap().invitation();
     let target = Target::direct(invite.address, invite.code.clone());
     let code = invite.code.clone();
@@ -466,7 +471,25 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
                 p.x == 0 && p.z == 0 && p.cells.contains(&(index, Block::Glass.state_id()))
             }));
         }
-        anyhow::Ok((a, b))
+        use rustcraft_survival::life::Command;
+        let mut view = a.exchange(Input::default()).await?;
+        let identity = view.explorer.owner;
+        assert_ne!(identity, 971);
+        assert_eq!(view.explorer.pack.items.belt[6], None);
+        for command in [
+            Command::Inventory,
+            Command::CreativeAssign(0, 6),
+            Command::Close,
+        ] {
+            view = a
+                .exchange(Input {
+                    command: Some(command),
+                    ..Default::default()
+                })
+                .await?;
+        }
+        let stack = view.explorer.pack.items.belt[6].unwrap();
+        anyhow::Ok((a, b, identity, stack))
     });
     for _ in 0..300 {
         if users.is_finished() {
@@ -476,7 +499,7 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
             .advance(&mut driver);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let (mut a, mut b) = users.await??;
+    let (mut a, mut b, identity, stack) = users.await??;
     let at = driver.tick();
     let save = slot.live_snapshot(&world, player, &life, &actor, Some(&driver));
     let writer = std::thread::spawn(move || save.write());
@@ -533,8 +556,44 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
     let mut life = reopened.info.life.clone();
     let mut player = reopened.info.player;
     let mut actor = reopened.info.explorer.clone();
-    let resumed = reopened.attach(&mut after, &mut life, &mut player, &mut actor)?;
+    let mut resumed = reopened.attach(&mut after, &mut life, &mut player, &mut actor)?;
     assert_eq!(resumed.tick(), driver.tick());
     assert!(resumed.sharing().is_none());
+    assert_eq!(actor.pack.items.belt[6], None);
+    resumed.start_sharing(&root.path().join("keys"), "127.0.0.1:0".parse()?, 3, vec![])?;
+    let invite = resumed.sharing().unwrap().invitation();
+    let target = Target::direct(invite.address, invite.code.clone());
+    let profile = root.path().join("a");
+    let rejoin = tokio::spawn(async move {
+        let (mut guest, _) = Client::connect(target, "Renamed", &profile).await?;
+        let view = guest
+            .exchange_chat(Input::default(), Some("/stop".into()))
+            .await?;
+        assert_eq!(view.explorer.owner, identity);
+        assert_eq!(view.explorer.pack.items.belt[6], Some(stack));
+        assert!(
+            view.chat
+                .iter()
+                .any(|line| line.contains("Operator permission required"))
+        );
+        assert!(guest.exchange(Input::default()).await?.tick > view.tick);
+        anyhow::Ok(())
+    });
+    for _ in 0..300 {
+        if rejoin.is_finished() {
+            break;
+        }
+        reopened
+            .state(&mut after, &mut life, &mut player, &mut actor)
+            .advance(&mut resumed);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    rejoin.await??;
+    reopened
+        .state(&mut after, &mut life, &mut player, &mut actor)
+        .stop_sharing(&mut resumed);
+    let mut saved = Guests::default();
+    resumed.checkpoint_guests(&mut saved);
+    assert_eq!(saved.records.len(), 2);
     Ok(())
 }

@@ -261,6 +261,28 @@ fn cli(args: &[&str], data: &str) -> Result<Vec<Value>> {
         .collect()
 }
 
+#[tokio::test]
+async fn solo_reopens_a_loopback_profile_without_replacing_the_keys() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let cfg = config(tmp.path());
+    let profile = tmp.path().join("network");
+    let host = RunningHost::start(cfg.clone()).await?;
+    let target = Target::direct(host.address, cfg.code);
+    let mut client = AgentClient::connect(target, "Agent", &profile).await?;
+    assert_eq!(play(&mut client, json!({"slot":7})).await?["slot"], 7);
+    drop(client);
+    host.shutdown().await?;
+    let player = std::fs::read(profile.join("player.key"))?;
+    let cert = std::fs::read(cfg.folder.join("host.key"))?;
+    let args = ["--profile", tmp.path().to_str().unwrap()];
+    let out = cli(&args, "{}\n{\"action\":\"chat\",\"text\":\"/stop\"}\n{}\n")?;
+    assert_eq!(out[0]["slot"], 7);
+    assert_eq!(out[2]["screen"], "play");
+    assert_eq!(std::fs::read(profile.join("player.key"))?, player);
+    assert_eq!(std::fs::read(cfg.folder.join("host.key"))?, cert);
+    Ok(())
+}
+
 #[test]
 fn json_lines_recover_and_save_on_eof() -> Result<()> {
     let tmp = tempfile::tempdir()?;
@@ -273,7 +295,12 @@ fn json_lines_recover_and_save_on_eof() -> Result<()> {
     assert_eq!(out.len(), 5);
     assert!(out[..4].iter().all(|v| v["error"].is_string()));
     assert_eq!(out[4]["slot"], 7);
+    let profile = tmp.path().join("network");
+    let original = std::fs::read(profile.join("player.key"))?;
     assert_eq!(cli(&args, "{}\n")?[0]["slot"], 7);
+    assert_eq!(std::fs::read(profile.join("player.key"))?, original);
+    assert!(!tmp.path().join("world/host.key").exists());
+    assert!(!profile.join("trusted-hosts").exists());
     Ok(())
 }
 

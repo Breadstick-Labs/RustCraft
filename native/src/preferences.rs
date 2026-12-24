@@ -43,8 +43,6 @@ pub struct Preferences {
     pub open_folder: Option<std::path::PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     pub save_folder: Option<std::path::PathBuf>,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub integrated_server: bool,
     #[serde(skip)]
     packs: Vec<String>,
     #[serde(skip)]
@@ -92,8 +90,6 @@ impl Default for Preferences {
             open_folder: None,
             #[cfg(not(target_arch = "wasm32"))]
             save_folder: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            integrated_server: false,
             packs: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
@@ -254,8 +250,12 @@ impl Preferences {
                         (Section::Folders, "Folders"),
                     ];
                     let step = crate::game_app::pad_ui::navigation(ctx).section;
-                    if !capturing && step != 0 && let Some(i) = sections.iter().position(|s| s.0 == self.section) {
-                        self.section = sections[(i as i8 + step).rem_euclid(sections.len() as i8) as usize].0;
+                    if !capturing
+                        && step != 0
+                        && let Some(i) = sections.iter().position(|s| s.0 == self.section)
+                    {
+                        self.section =
+                            sections[(i as i8 + step).rem_euclid(sections.len() as i8) as usize].0;
                         self.waiting = None;
                         self.controller.cancel();
                     }
@@ -295,43 +295,41 @@ impl Preferences {
                         .id_salt(self.section)
                         .max_height(height)
                         .auto_shrink([false, false])
-                        .show(ui, |ui| { match self.section {
-                            Section::Pad => self.controller.show(ui),
-                            Section::Display => self.display(ui),
-                            Section::Audio => self.audio(ui),
-                            Section::Controls => {
-                                ui.set_width(width - 18.);
-                                self.controls(ui);
+                        .show(ui, |ui| {
+                            match self.section {
+                                Section::Pad => self.controller.show(ui),
+                                Section::Display => self.display(ui),
+                                Section::Audio => self.audio(ui),
+                                Section::Controls => {
+                                    ui.set_width(width - 18.);
+                                    self.controls(ui);
+                                }
+                                Section::Packs => self.texture_packs(ui, root),
+                                #[cfg(not(target_arch = "wasm32"))]
+                                Section::Folders => {
+                                    ui.label("Open worlds from");
+                                    crate::folders::chooser(
+                                        ui,
+                                        root,
+                                        &mut self.open_folder,
+                                        "Default Open folder",
+                                    );
+                                    ui.add_space(6.);
+                                    ui.label("Save As and new worlds");
+                                    crate::folders::chooser(
+                                        ui,
+                                        root,
+                                        &mut self.save_folder,
+                                        "Default Save As folder",
+                                    );
+                                    ui.add_space(6.);
+                                    ui.colored_label(
+                                        crate::game_app::HINT,
+                                        "Changing folders leaves existing worlds where they are.",
+                                    );
+                                }
                             }
-                            Section::Packs => self.texture_packs(ui, root),
-                            #[cfg(not(target_arch = "wasm32"))]
-                            Section::Folders => {
-                                ui.label("Open worlds from");
-                                crate::folders::chooser(
-                                    ui,
-                                    root,
-                                    &mut self.open_folder,
-                                    "Default Open folder",
-                                );
-                                ui.add_space(6.);
-                                ui.label("Save As and new worlds");
-                                crate::folders::chooser(
-                                    ui,
-                                    root,
-                                    &mut self.save_folder,
-                                    "Default Save As folder",
-                                );
-                                ui.add_space(6.);
-                                ui.colored_label(
-                                    crate::game_app::HINT,
-                                    "Changing folders leaves existing worlds where they are.",
-                                );
-                                ui.separator();
-                                ui.checkbox(&mut self.integrated_server, "Integrated server (preview)");
-                                ui.label("Applies to the next world you open. Solo worlds stay private until you choose Invite to LAN in the pause menu.");
-                            }
-                        }
-                        crate::game_app::pad_ui::scroll(ui);
+                            crate::game_app::pad_ui::scroll(ui);
                         });
                     ui.separator();
                     ui.columns(2, |cols| {
@@ -704,15 +702,26 @@ fn independent_world_folders_survive_restart_and_restore() -> io::Result<()> {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[test]
-fn legacy_settings_stay_private_and_preview_is_reversible() -> io::Result<()> {
+fn obsolete_driver_setting_is_ignored_on_load_and_removed_on_save() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
-    let mut p: Preferences = serde_json::from_str("{}")?;
-    assert!(!p.integrated_server);
-    p.integrated_server = true;
-    p.save(dir.path())?;
-    let mut restored = Preferences::load(dir.path());
-    assert!(restored.integrated_server);
-    restored.restore();
-    assert!(!restored.integrated_server);
+    for old in [true, false] {
+        let p: Preferences = serde_json::from_value(serde_json::json!({
+            "integrated_server":old, "sound":0.25,
+            "bindings":["G","X","A","D","Space","T"]
+        }))?;
+        p.save(dir.path())?;
+        let restored = Preferences::load(dir.path());
+        assert_eq!(restored.sound, 0.25);
+        assert_eq!(
+            restored.button(Binding::Inventory),
+            Some(Button::Key(Key::T))
+        );
+        assert_eq!(restored.button(Binding::Chat), None);
+        assert!(
+            serde_json::to_value(restored)?
+                .get("integrated_server")
+                .is_none()
+        );
+    }
     Ok(())
 }

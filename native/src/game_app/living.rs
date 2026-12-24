@@ -1,8 +1,8 @@
-//! Advance a local survival tick and forward world changes to the UI.
+//! Present the results of an authoritative tick.
 use super::{Desktop, Menu, input};
-use crate::{controller::Player, renderer::TerrainGpu};
+use crate::renderer::TerrainGpu;
 use eframe::egui;
-use rustcraft_survival::life::{Aim, Collection, Command, FieldAction, Ride};
+use rustcraft_survival::life::{Collection, FieldAction, Ride};
 use rustcraft_voxel::Block;
 
 // Fleet corrections share the relocation channel with respawns and
@@ -228,144 +228,6 @@ impl Desktop {
             .block_effect(cell, block, self.life.time, Some(point), &self.world);
     }
 
-    pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {
-        let p = self.player.feet;
-        let before = input::locked(&self.explorer);
-        let was_alive = self.explorer.vitals.health > 0;
-        let mount = self.explorer.mount;
-        if self
-            .benchmark
-            .as_ref()
-            .is_some_and(|b| b.route == crate::benchmark::Route::Crowd)
-        {
-            crate::benchmark::move_crowd(&mut self.life, p, self.player.yaw, self.tick);
-        }
-        self.life
-            .tick_players(&mut self.world, [(&self.explorer, &self.player)]);
-        self.player.apply_push(&self.world);
-        if self.player.feet != p {
-            self.previous_feet = None;
-        }
-        let p = self.player.feet;
-        self.life.tick_avatar(
-            &mut self.world,
-            &mut self.explorer,
-            &mut self.player,
-            moving,
-        );
-        let hit = rustcraft_survival::placement::target(
-            &mut self.world,
-            &self.explorer.aiming_player(&self.player),
-            self.explorer.pack.items.belt[self.player.slot],
-        );
-        let aim = Aim {
-            feet: p,
-            direction: self.player.forward().to_array(),
-            slot: self.player.slot,
-            can_place: hit.is_some_and(|h| h.clear_of(&self.player)),
-            hit: hit.map(|h| h.hit),
-        };
-        let cmd = if self.input.descend
-            && self.explorer.station == rustcraft_survival::life::Station::Closed
-            && matches!(self.explorer.mount, Some(Ride::Horse(_)))
-        {
-            self.input.cancel_use();
-            Some(Command::Dismount)
-        } else {
-            self.input.next_command()
-        };
-        let before_hit = aim
-            .hit
-            .map(|([x, y, z], _)| self.world.get(x, y, z))
-            .unwrap_or(Block::Air);
-        let order = crate::audio::stonecutter::Order::active(&self.explorer);
-        let result = self.life.operator_action(
-            &mut self.world,
-            &mut self.explorer,
-            aim,
-            self.input.mine_held || matches!(cmd, Some(Command::Attack)),
-            cmd,
-            &self.player,
-        );
-        if !self.life.blasts().is_empty() {
-            self.blast_feedback(
-                self.life.time.saturating_sub(1),
-                &self.life.blast_effects(p),
-            );
-        }
-        if let Some(order) = order
-            && self.gameplay_audio()
-        {
-            self.audio
-                .cutter_result(order, &self.explorer, self.prefs.sound);
-        }
-        let changes = self.life.take_changes();
-        for &[x, _, z] in &changes {
-            self.scene.invalidate(x, z);
-        }
-        if self.gameplay_audio() && self.prefs.sound > 0. {
-            self.audio.chorus_changes(
-                &self.world,
-                self.player.feet,
-                &changes,
-                result.changed,
-                self.prefs.sound,
-            );
-        }
-        // A sign can change ink without changing the terrain mesh.
-        if let Some(action) = result.field_action {
-            self.field_feedback(action);
-        } else if let Some(q) = result.changed {
-            let after = self.world.get(q[0], q[1], q[2]);
-            let before = if aim.hit.is_some_and(|(hit, _)| hit == q) || after == Block::Air {
-                before_hit
-            } else {
-                Block::Air
-            };
-            if before == Block::Tnt && after == Block::Air && matches!(cmd, Some(Command::Use)) {
-                self.audio.ignite(self.prefs.sound);
-            } else if (before.campfire_lit() && after.is_waterlogged())
-                || !self.explorer.interaction.sounded_use(self.life.time)
-            {
-                self.edit_feedback(q, before, after);
-            }
-        }
-        if let Some(q) = result.changed {
-            self.scene.invalidate(q[0], q[2]);
-        }
-        if let Some(q) = result.teleport {
-            if !craft_step(mount, self.explorer.mount, p, q)
-                || matches!(cmd, Some(Command::Respawn))
-            {
-                self.previous_feet = None;
-            }
-            if matches!(cmd, Some(Command::Respawn)) {
-                self.player = Player::in_world(&self.world);
-            }
-            self.player.relocate(q);
-        }
-        if self.explorer.vitals.health > 0
-            && let Some(travel) = result.travel.or_else(|| {
-                self.explorer
-                    .journey
-                    .contact(&mut self.world, self.player.feet)
-            })
-            && let Some(slot) = &mut self.slot
-        {
-            self.life
-                .depart_world(&mut self.world, &mut self.explorer, self.player.feet);
-            let feet = slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
-            if result.travel.is_some() && matches!(cmd, Some(Command::Respawn)) {
-                self.player = Player::in_world(&self.world);
-            }
-            self.player.relocate(feet);
-            self.player.sneaking = false;
-            self.input.reset_commands();
-            self.reset_scene();
-        }
-        self.present_survival(ctx, before, was_alive, p);
-    }
-
     pub(super) fn present_survival(
         &mut self,
         ctx: &egui::Context,
@@ -400,11 +262,7 @@ impl Desktop {
             &self.life.collections(&self.explorer, self.player.feet),
         );
         #[cfg(not(target_arch = "wasm32"))]
-        let mut peers = self
-            .embedded
-            .as_mut()
-            .map(|driver| driver.take_peers())
-            .unwrap_or_default();
+        let mut peers = self.embedded.as_mut().expect("active slot").take_peers();
         #[cfg(target_arch = "wasm32")]
         let mut peers = Vec::new();
         self.action_sounds(previous, &peers, true);
