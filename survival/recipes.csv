@@ -1126,3 +1126,6 @@ HUNT003,shaped,2,2,334:0:1,Leather,415:0:1 | 415:0:1 / 415:0:1 | 415:0:1,Rabbit 
 HUNT004,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 39:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Brown Mushroom
 HUNT005,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 40:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Red Mushroom
 HUNT006,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 4304:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Shelf Mushroom
+TAG001,shaped,2,2,421:0:1,Name Tag,- | 452:0:1 / 339:0:1 | -,_ | Iron Nugget / Paper | _
+TAG002,shaped,2,2,421:0:1,Name Tag,- | 371:0:1 / 339:0:1 | -,_ | Gold Nugget / Paper | _
+TAG003,shaped,2,2,421:0:1,Name Tag,- | 606:0:1 / 339:0:1 | -,_ | Copper Nugget / Paper | _

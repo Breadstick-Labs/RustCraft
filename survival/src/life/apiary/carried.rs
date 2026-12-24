@@ -69,6 +69,7 @@ pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Sta
 pub struct MovingHomes {
     homes: Vec<(u64, Parcel)>,
     books: Vec<(u64, village::Volume)>,
+    tags: Vec<(u64, String)>,
     boxes: Vec<(u64, crate::environment::Chest)>,
 }
 
@@ -98,14 +99,17 @@ impl Life {
                 }
             }
         }
-        let books = self.library.take(
+        let portable = || {
             possessions(actor).chain(
                 boxes
                     .iter()
                     .flat_map(|(_, slots)| slots.iter().flatten().copied()),
-            ),
-        );
+            )
+        };
+        let books = self.library.take(portable());
+        let tags = self.library.take_tags(portable());
         MovingHomes {
+            tags,
             homes,
             boxes,
             books,
@@ -114,6 +118,7 @@ impl Life {
 
     pub fn bring_homes(&mut self, homes: MovingHomes) {
         self.library.bring(homes.books);
+        self.library.bring_tags(homes.tags);
         for (id, slots) in homes.boxes {
             self.shulkers.packed.entry(id).or_insert(slots);
         }

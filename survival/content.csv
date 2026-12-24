@@ -534,3 +534,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 423,Raw Mutton,,raw_mutton,64,0,0
 424,Cooked Mutton,,cooked_mutton,64,0,0
 701,Enchanted Golden Apple,,enchanted_golden_apple,64,0,0
+421,Name Tag,,name_tag,64,0,0

@@ -64,7 +64,7 @@ pub(super) fn quote(id: u64, slot: usize) -> TraderOffer {
                 item
             }
         },
-        _ => common(select::<79>(id, slot - 4)),
+        _ => common(select::<80>(id, slot - 4)),
     }
 }
 
@@ -110,6 +110,7 @@ fn common(choice: usize) -> TraderOffer {
         ),
         76 => sell(12, 0, 8, 1, 8),
         77 => sell(163, 0, 4, 1, 6),
-        _ => sell(4304, 0, 3, 1, 12),
+        78 => sell(4304, 0, 3, 1, 12),
+        _ => sell(421, 0, 1, 1, 5),
     }
 }

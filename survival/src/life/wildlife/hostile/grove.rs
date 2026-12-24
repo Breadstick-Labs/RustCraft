@@ -216,7 +216,7 @@ impl Life {
                 continue;
             };
             let center = above(center(root), 0.2);
-            if !night
+            if (!night && !self.names.contains_key(&e.id))
                 || dist(e.at, center) > 32. * 32.
                 || w.loaded_block(root).is_some_and(|b| b.heart().is_none())
             {

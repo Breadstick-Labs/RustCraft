@@ -61,8 +61,10 @@ mod legacy;
 mod loot;
 mod maps;
 mod mechanisms;
+mod names;
 mod passage;
 mod passengers;
+pub use names::{TagName, TagOffer};
 mod village;
 pub(crate) use village::BONE_MEAL;
 pub use village::{BookView, Manuscript, Reading};
@@ -212,6 +214,7 @@ pub enum Command {
         primary: u8,
         secondary: u8,
     },
+    NameTag(TagOffer, crate::stonecutting::Target),
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -506,6 +509,8 @@ pub struct Life {
     campfires: std::collections::BTreeMap<Cell, campfires::Rack>,
     #[serde(default, skip_serializing_if = "village::Library::is_empty")]
     library: village::Library,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    names: std::collections::BTreeMap<u64, String>,
     #[serde(default)]
     compost_roll: u64,
     #[serde(default, skip_serializing_if = "wildlife::Relics::empty")]
@@ -1595,6 +1600,7 @@ impl Life {
         self.attack_conduits(w, players);
         self.wildlife_step(w, observers);
         self.alchemy.finish_step(&self.entities, self.time);
+        self.prune_names();
     }
     fn release_mounts(&mut self, w: &mut World) {
         for p in self.machines.take_lost_supports() {
@@ -2679,7 +2685,8 @@ impl Life {
             && !self.arrivals.contains_key(&a.owner)
             && let Some(index) = self.animal_target(w, aim, player)
         {
-            if self.golden_dandelion(a, aim.slot, index)
+            if self.use_tag(a, aim.slot, index)
+                || self.golden_dandelion(a, aim.slot, index)
                 || self.capture_pond(a, aim.slot, index)
                 || self.capture_fish(a, aim.slot, index)
                 || self.capture_sulfur_cube(a, aim.slot, index)
@@ -2853,6 +2860,9 @@ impl Life {
                 out.changed = Some(at);
             }
             return out;
+        }
+        if let Some(Command::NameTag(offer, target)) = cmd {
+            return self.take_tag(w, a, aim.feet, offer, target);
         }
         if let Some(Command::Workshop(offer, target)) = cmd {
             return self.take_workshop(w, a, aim.feet, offer, target);

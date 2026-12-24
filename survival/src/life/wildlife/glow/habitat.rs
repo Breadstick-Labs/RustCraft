@@ -47,7 +47,10 @@ impl Life {
             if !e.glow_squid() {
                 return true;
             }
-            if self.flowers.locked(e.id) || !self.glow_squids.get(&e.id).is_some_and(|v| v.wild) {
+            if self.names.contains_key(&e.id)
+                || self.flowers.locked(e.id)
+                || !self.glow_squids.get(&e.id).is_some_and(|v| v.wild)
+            {
                 self.wild_since.remove(&e.id);
                 return true;
             }

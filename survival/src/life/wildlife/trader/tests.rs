@@ -97,7 +97,7 @@ fn all_shipments_are_distinct_and_stack_safe() {
         }
     }
     assert_eq!(prices, (6..=20).collect());
-    assert_eq!(all.len(), 101);
+    assert_eq!(all.len(), 102);
 }
 
 #[test]

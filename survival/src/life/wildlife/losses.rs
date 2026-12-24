@@ -213,12 +213,17 @@ impl Life {
                 let mut at = e.at;
                 at[0] += side;
                 self.entity(at, Body::Young(SulfurCube), 4);
-                self.wild_since.insert(self.next_id, self.time);
+                if let Some(name) = self.names.get(&id).cloned() {
+                    self.names.insert(self.next_id, name);
+                } else {
+                    self.wild_since.insert(self.next_id, self.time);
+                }
             }
         }
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
             self.split_cube(w, kind, &e);
         }
+        self.names.remove(&id);
         self.environment.love.remove(&id);
         self.environment.cooldown.remove(&id);
         self.environment.angry.remove(&id);
@@ -296,6 +301,10 @@ impl Life {
                     self.entity(candidate.at, Body::Young(kind), 2);
                 } else {
                     self.cube_arrival(candidate);
+                }
+                if let Some(name) = self.names.get(&id).cloned() {
+                    self.names.insert(self.next_id, name);
+                    self.wild_since.remove(&self.next_id);
                 }
                 remaining -= 1;
                 if remaining == 0 {

@@ -11,6 +11,8 @@ pub struct VillageView {
     pub orders: Vec<villagers::MasonOrders>,
     #[serde(default)]
     pub traders: Vec<TraderStock>,
+    #[serde(default)]
+    pub names: Vec<(u64, String)>,
 }
 
 /// One bit per hotbar slot. Offers themselves are reconstructed locally.
@@ -30,6 +32,11 @@ pub struct Patient {
 }
 
 impl VillageView {
+    pub fn name_for(&self, id: u64) -> Option<&str> {
+        let index = self.names.binary_search_by_key(&id, |p| p.0).ok()?;
+        Some(&self.names[index].1)
+    }
+
     /// Zero-based hotbar slots 0–1 are purchases, 2–3 specialty sales and
     /// 4–8 common sales. A missing visitor row never implies fresh stock.
     pub fn trader_offer(&self, e: &Entity, slot: usize) -> Option<TraderOffer> {
@@ -56,9 +63,15 @@ impl VillageView {
             self.dizzy.len(),
             self.orders.len(),
             self.traders.len(),
+            self.names.len(),
         ]
         .iter()
         .all(|&len| len <= Life::VIEW_LIMIT)
+            && self
+                .names
+                .iter()
+                .all(|(id, text)| *id != 0 && TagName::new(text).is_some())
+            && self.names.windows(2).all(|p| p[0].0 < p[1].0)
             && self.traders.iter().all(|o| o.id != 0 && o.sold_out < 512)
             && self.traders.windows(2).all(|p| p[0].id < p[1].id)
             && self.patients.iter().all(|p| {
@@ -87,6 +100,11 @@ impl Life {
                 .take(Life::VIEW_LIMIT),
         );
         for e in entities.iter().take(Life::VIEW_LIMIT) {
+            if e.health > 0
+                && let Some(text) = self.names.get(&e.id)
+            {
+                view.names.push((e.id, text.clone()));
+            }
             if e.health > 0 && matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
                 view.traders.push(TraderStock {
                     id: e.id,
@@ -123,6 +141,7 @@ impl Life {
                 }
             }
         }
+        view.names.sort_unstable_by_key(|p| p.0);
         view.orders.sort_unstable_by_key(|o| o.id);
         view.traders.sort_unstable_by_key(|t| t.id);
         view

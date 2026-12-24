@@ -156,6 +156,7 @@ impl<'a> Area<'a> {
                 _ => continue,
             };
             if e.health == 0
+                || life.names.contains_key(&e.id)
                 || Category::of(kind) != Some(category)
                 || life.environment.owner.contains_key(&e.id)
                 || life.flowers.locked(e.id)
@@ -238,7 +239,7 @@ impl Life {
             return;
         }
         self.entities.retain(|e| {
-            if e.glow_squid() || e.health == 0 {
+            if e.glow_squid() || e.health == 0 || self.names.contains_key(&e.id) {
                 return true;
             }
             let fish = self.swimmers.get(&e.id).is_some_and(|fish| fish.wild());

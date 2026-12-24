@@ -40,7 +40,7 @@ impl Kind {
     pub(crate) fn accepts(self, index: u8, stack: Stack) -> bool {
         let equipment = stack.id == 403 || stack.durability().is_some();
         match self {
-            Self::Anvil => index == 1 || (index == 0 && equipment),
+            Self::Anvil => index == 1 || (index == 0 && (equipment || stack.id == 421)),
             Self::Grindstone => index < 2 && equipment,
             Self::Smithing => match index {
                 0 => stack.id == 662,
