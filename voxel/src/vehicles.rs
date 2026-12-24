@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 mod activator;
 mod boat;
 mod cargo;
+mod contact;
 mod track;
 pub use boat::{boat_position, boat_surface};
 pub use track::RailPath;
@@ -309,6 +310,8 @@ struct Vehicle {
     eject: bool,
     #[serde(skip)]
     hurt: u8,
+    #[serde(skip)]
+    motion: contact::Motion,
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
@@ -334,6 +337,9 @@ impl Vehicle {
         } else {
             None
         }
+    }
+    fn powered_engine(&self) -> bool {
+        self.view.kind == VehicleKind::FurnaceCart && self.fuel > 0
     }
     fn accepts_mob(&self) -> bool {
         match self.view.kind {
@@ -398,7 +404,14 @@ impl Fleet {
         };
         if self.crafts.len() >= 1024
             || self.views().any(|v| {
-                d2(v.at, at) < 0.65 || kind.boat() && v.kind.boat() && boat::close(v.at, at)
+                d2(v.at, at) < 0.65
+                    || kind.boat() && v.kind.boat() && boat::close(v.at, at)
+                    || !kind.boat()
+                        && !v.kind.boat()
+                        && (at[1] - v.at[1]).abs() < 0.7
+                        && [0, 2]
+                            .into_iter()
+                            .all(|k| (at[k] - v.at[k]).abs() < 2. * CART_HALF_WIDTH)
             })
         {
             return None;
@@ -425,6 +438,7 @@ impl Fleet {
             submerged: 0,
             eject: false,
             hurt: 0,
+            motion: Default::default(),
             fuel: 0,
             cargo: if matches!(kind, VehicleKind::ChestBoat(_) | VehicleKind::ChestCart) {
                 vec![cargo::EMPTY; 27]
@@ -626,7 +640,7 @@ impl Fleet {
             let at = v.view.at;
             if !v.view.kind.boat()
                 && v.rider.is_none()
-                && v.fuel == 0
+                && !v.powered_engine()
                 && PressureBody::Player.overlaps(feet, PressureBody::Cart, at)
                 && dx * (at[0] - feet[0]) + dz * (at[2] - feet[2]) > 0.
             {
@@ -795,8 +809,8 @@ impl Fleet {
             .map(|v| (v.id, v.at))
             .collect();
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
-        let mut pushers = vec![];
         for v in &mut self.crafts {
+            v.motion.begin(v.view.at, v.powered_engine());
             let mut push = std::mem::take(&mut v.push);
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
@@ -829,29 +843,47 @@ impl Fleet {
                     .into_iter()
                     .find(|&y| rail(w.get(p[0], y, p[2])));
                 let Some(y) = level else {
-                    v.speed = 0.;
+                    v.off_track(w);
                     continue;
                 };
                 let track = w.get(p[0], y, p[2]);
                 let here = [p[0], y, p[2]];
                 let path = RailPath::at(here, track, |[x, y, z]| w.get(x, y, z));
+                v.motion.on_rail(
+                    y as f32
+                        + 0.14
+                        + path.height(v.view.at[0] - p[0] as f32, v.view.at[2] - p[2] as f32),
+                );
                 // Resolve switch entry before controls change the incoming velocity.
                 let bend = if track.launch_id() == 66 && path.bend.is_none() {
                     junction_bend(w, m, here, v, path)
                 } else {
                     path.bend
                 };
-                let driven = v.fuel > 0;
+                let driven = v.powered_engine();
+                let brake = track.launch_id() == 27 && track == Block::PoweredRail;
                 if driven {
                     v.fuel -= 1;
                     v.speed = FURNACE_SPEED;
-                    pushers.push((v.view.id, v.view.at, v.dir));
-                } else if track == Block::PoweredRail {
-                    v.speed = if v.speed < 0.03 { 0. } else { v.speed * 0.5 };
                 } else {
+                    // A slow rider can start a stopped cart on an unpowered
+                    // rail. In the absence of thrust it brakes to rest.
+                    let starting = brake
+                        && v.rider.is_some()
+                        && v.speed < 0.1
+                        && path.edges().any(|[x, _, z]| {
+                            (push[0] * x as f32 + push[1] * z as f32).abs() > 0.001
+                        });
                     path.propel(v, push);
                     v.speed = match track {
-                        Block::ActiveRail => (v.speed + 0.06).min(0.4),
+                        _ if brake && !starting => {
+                            if v.speed < 0.03 {
+                                0.
+                            } else {
+                                v.speed * 0.5
+                            }
+                        }
+                        _ if !brake && track.launch_id() == 27 => (v.speed + 0.06).min(0.4),
                         _ if v.view.kind.hopper() => v.freight_speed(&limit),
                         _ if v.rider.is_some() => v.speed * 0.997,
                         _ => v.speed * 0.995,
@@ -886,12 +918,12 @@ impl Fleet {
                     })
                     .max_by(|a, b| a.0.total_cmp(&b.0));
                 let Some((_, [mut dx, mut dz])) = candidate else {
-                    v.speed = 0.;
+                    v.end_of_track(w, here);
                     path.align(w, here, &mut v.view.at);
                     continue;
                 };
                 if !driven
-                    && track != Block::PoweredRail
+                    && !brake
                     && let Some(up) = path.rise()
                 {
                     if up == [dx, dz] {
@@ -921,6 +953,7 @@ impl Fleet {
             }
             v.view.yaw = v.dir[0].atan2(v.dir[1]);
         }
+        self.resolve_contacts(w);
         // Sample the position visible at the end of this step, including
         // bends, stops and parked vehicles outside the motion radius.
         for v in self.views() {
@@ -930,23 +963,6 @@ impl Fleet {
                 PressureBody::Cart
             };
             m.press(w, v.at, body, time);
-        }
-        for (id, p, d) in pushers {
-            for v in &mut self.crafts {
-                if v.view.id == id || v.view.kind.boat() || d2(v.view.at, p) >= 2.2 {
-                    continue;
-                }
-                // Test the swept front of the engine. Adjacent tracks are a
-                // block apart and two cart half-widths leave a gap between them.
-                let dx = v.view.at[0] - p[0];
-                let dz = v.view.at[2] - p[2];
-                let ahead = dx * d[0] + dz * d[1];
-                let across = dx * d[1] - dz * d[0];
-                if ahead > 0. && ahead < 0.98 + FURNACE_SPEED && across.abs() < 0.98 {
-                    v.speed = v.speed.max(FURNACE_SPEED);
-                    v.dir = d;
-                }
-            }
         }
     }
 }

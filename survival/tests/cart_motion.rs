@@ -197,18 +197,28 @@ fn a_rider_can_climb_and_coast_through_a_bend_and_brake_on_a_slope() {
     lane.w.set(1, 115, 0, Block::PoweredRail);
     lane.w.set(2, 115, 0, Block::Stone);
     lane.w.set(2, 116, 0, Block::Rail);
-    for _ in 0..40 {
+    for _ in 0..20 {
+        if lane.x() >= 0.5 {
+            break;
+        }
         lane.tick([0., 1.], None);
+    }
+    for _ in 0..10 {
+        lane.tick([0.; 2], None);
     }
     let stop = lane.x();
     assert!((0.5..0.7).contains(&stop), "{stop}");
-    for _ in 0..20 {
-        lane.tick([0., -1.], None);
+    for _ in 0..10 {
+        lane.tick([0.; 2], None);
     }
     assert_eq!(lane.x(), stop);
+    // A deliberate rider input releases the brake at low speed.
+    lane.tick([0., -1.], None);
+    assert!(lane.x() < stop);
+    lane.tick([0., 1.], None);
+    lane.tick([0., 1.], None);
+    assert!(lane.x() >= stop);
     lane.w.set(1, 115, 0, Block::Rail);
-    // The brake stops at the toe. Move up most of the grade so the
-    // downhill check measures gravity across more than a single tick.
     for _ in 0..21 {
         lane.tick([0., 1.], None);
     }
@@ -247,4 +257,208 @@ fn a_tap_in_any_solo_substep_gives_the_same_impulse_as_one_host_sample() {
             .tick_players(&mut lane.w, [(&lane.actor, &lane.p)]);
         assert!((0. ..impulse).contains(&(lane.x() - impulse)));
     }
+}
+
+const EAST: [f32; 3] = [1., 0., 0.];
+const WATCHER: [f32; 3] = [0., 115., 6.];
+
+impl Lane {
+    fn roll(&mut self, t: u64) {
+        self.life
+            .fleet
+            .tick(&mut self.w, &mut self.life.machines, &[WATCHER], t);
+    }
+
+    fn launch(&mut self, kind: VehicleKind, x: i32) -> u64 {
+        self.life
+            .fleet
+            .launch(&mut self.w, kind, [x, 115, 0], EAST)
+            .unwrap()
+    }
+
+    fn cart(&self, id: u64) -> [f32; 3] {
+        self.life.fleet.views().find(|v| v.id == id).unwrap().at
+    }
+
+    fn shove(&mut self, x: f32, speed: f32) {
+        let hand = x - speed.signum() * 0.5;
+        self.life
+            .fleet
+            .push_carts([hand - speed, 115., 0.5], [hand, 115., 0.5]);
+    }
+}
+
+#[test]
+fn a_rolling_cart_transfers_momentum_instead_of_crossing_a_parked_cart() {
+    for id in [328, 342, 343, 408] {
+        let mut lane = Lane::new();
+        let front = lane.launch(VehicleKind::from_item(id).unwrap(), 2);
+        lane.shove(0.5, 0.35);
+        for t in 1..=18 {
+            lane.roll(t);
+            let gap = lane.cart(front)[0] - (lane.x() + 0.5);
+            assert!(gap >= 0.979, "item {id} tick {t} gap {gap}");
+        }
+        assert!(lane.cart(front)[0] > 3., "item {id}");
+    }
+}
+
+#[test]
+fn a_player_standing_in_the_lane_stops_an_oncoming_cart() {
+    let mut lane = Lane::new();
+    lane.p.feet = [3.5, 115., 0.5];
+    lane.shove(0.5, 0.35);
+    for t in 1..=20 {
+        lane.tick([0.; 2], None);
+        assert!(lane.x() <= 2.2201, "tick {t} distance {}", lane.x());
+    }
+    assert!(lane.x() > 1.9);
+}
+
+#[test]
+fn a_furnace_moves_a_loaded_train_across_a_brake_in_both_orders() {
+    for reverse in [false, true] {
+        let mut lane = Lane::new();
+        lane.life.fleet = Default::default();
+        let mut ids = [0; 4];
+        for i in 0..4 {
+            let n = if reverse { 3 - i } else { i };
+            let kind = VehicleKind::from_item([343, 342, 328, 408][n]).unwrap();
+            ids[n] = lane.launch(kind, n as i32);
+        }
+        for id in [ids[1], ids[3]] {
+            assert!(lane.life.fleet.store(id, 4, 0, 64));
+        }
+        lane.w.set(6, 115, 0, Block::PoweredRail);
+        assert!(lane.life.fleet.fuel(ids[0], EAST));
+        for t in 1..=65 {
+            lane.roll(t);
+            let positions = ids.map(|id| lane.cart(id)[0]);
+            for pair in positions.windows(2) {
+                assert!(pair[1] - pair[0] >= 0.979, "tick {t} {positions:?}");
+            }
+            if t == 22 {
+                lane.life =
+                    serde_json::from_slice(&serde_json::to_vec(&lane.life).unwrap()).unwrap();
+            }
+        }
+        assert!(lane.cart(ids[0])[0] > 8.);
+        for id in [ids[1], ids[3]] {
+            assert_eq!(lane.life.fleet.take_cargo_if(id, |_, _| true), Some((4, 0)));
+        }
+    }
+}
+
+#[test]
+fn opposing_carts_separate_and_never_change_tracks_or_sides() {
+    let mut lane = Lane::new();
+    let front = lane.launch(VehicleKind::ChestCart, 4);
+    lane.shove(0.5, 0.39);
+    lane.shove(4.5, -0.39);
+    let mut gap = 4.;
+    for t in 1..=30 {
+        lane.roll(t);
+        gap = lane.cart(front)[0] - lane.x() - 0.5;
+        assert!(gap >= 0.979, "{t} {gap}");
+    }
+    assert!(gap > 2.);
+    assert!((lane.cart(front)[0] + lane.x() - 4.5).abs() < 0.01);
+}
+
+#[test]
+fn a_furnace_does_not_push_a_parallel_lane_or_a_stopped_train_through_a_wall() {
+    let mut lane = Lane::new();
+    for x in -8..=8 {
+        for z in [0, 1] {
+            lane.w
+                .set(x, 115, z, Block::activator(true, None, false, false));
+        }
+    }
+    let parallel = lane
+        .life
+        .fleet
+        .launch(&mut lane.w, VehicleKind::Cart, [2, 115, 1], EAST)
+        .unwrap();
+    let engine = lane.launch(VehicleKind::FurnaceCart, -2);
+    let first = lane.launch(VehicleKind::ChestCart, 2);
+    lane.w.set(5, 115, 0, Block::Stone);
+    assert!(lane.life.fleet.fuel(engine, EAST));
+    for t in 1..=80 {
+        lane.roll(t);
+        let x = lane.x() + 0.5;
+        assert_eq!(lane.cart(parallel)[0], 2.5, "tick {t}");
+        assert!(x - lane.cart(engine)[0] >= 0.979);
+        assert!(lane.cart(first)[0] - x >= 0.979);
+        assert!(lane.cart(first)[0] <= 4.511);
+    }
+    assert!(lane.cart(first)[0] > 4.);
+    lane.w.set(5, 115, 0, Block::Rail);
+    assert!(lane.life.fleet.fuel(engine, [-1., 0., 0.]));
+    let stopped = lane.cart(engine)[0];
+    for t in 81..=92 {
+        lane.roll(t);
+    }
+    assert!(lane.cart(engine)[0] < stopped - 2.);
+}
+
+#[test]
+fn a_train_rounds_a_bend_via_a_grade_without_dropping_cargo() {
+    let mut lane = Lane::new();
+    for x in 3..=25 {
+        lane.w.set(x, 115, 0, Block::Air);
+    }
+    for z in 0..=15 {
+        lane.w.set(3, 115, z, Block::Stone);
+        lane.w.set(3, 116, z, Block::Rail);
+    }
+    let front = lane.launch(VehicleKind::ChestCart, 1);
+    assert!(lane.life.fleet.store(front, 4, 0, 64));
+    let engine = lane.launch(VehicleKind::FurnaceCart, -1);
+    assert!(lane.life.fleet.fuel(engine, EAST));
+    let middle = lane.life.fleet.views().next().unwrap().id;
+    for t in 1..=100 {
+        lane.roll(t);
+        let positions = [engine, middle, front].map(|id| lane.cart(id));
+        for pair in positions.windows(2) {
+            let dx = pair[1][0] - pair[0][0];
+            let dz = pair[1][2] - pair[0][2];
+            assert!(dx.max(dz) >= 0.979, "tick {t} {positions:?}");
+        }
+    }
+    assert!(lane.cart(engine)[2] > 4., "engine {:?}", lane.cart(engine));
+    assert_eq!(
+        lane.life.fleet.take_cargo_if(front, |_, _| true),
+        Some((4, 0))
+    );
+}
+
+#[test]
+fn impact_distinguishes_horizontal_stone_a_missing_rail_and_a_three_block_landing() {
+    let mut lane = Lane::new();
+    let id = lane.life.fleet.views().next().unwrap().id;
+    lane.w.set(2, 115, 0, Block::Stone);
+    lane.shove(0.5, 0.35);
+    let mut impacts = 0;
+    for t in 1..=12 {
+        lane.roll(t);
+        let (_, impact, derailed, fall) = lane.life.fleet.cart_motion(id).unwrap();
+        assert!(!derailed && fall == 0.);
+        impacts += usize::from(impact >= 0.1);
+    }
+    assert_eq!(impacts, 1);
+    for x in 0..=1 {
+        lane.w.set(x, 111, 0, Block::Stone);
+        for y in 112..=115 {
+            lane.w.set(x, y, 0, Block::Air);
+        }
+    }
+    let mut landings = 0;
+    for t in 13..=40 {
+        lane.roll(t);
+        let (_, impact, derailed, fall) = lane.life.fleet.cart_motion(id).unwrap();
+        assert!(derailed && impact == 0.);
+        landings += usize::from(fall >= 3.);
+    }
+    assert_eq!(landings, 1);
+    assert_eq!(lane.cart(id)[1], 112.);
 }

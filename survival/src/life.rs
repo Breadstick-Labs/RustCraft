@@ -1238,7 +1238,11 @@ impl Life {
                 {
                     self.environment.step_on_ore(w, self.time, player.feet);
                 }
-                wildlife::Observer::new(actor, player)
+                let observer = wildlife::Observer::new(actor, player);
+                if observer.active && actor.mount.is_none() {
+                    self.fleet.cart_obstacle(player.feet);
+                }
+                observer
             })
             .collect();
         let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();

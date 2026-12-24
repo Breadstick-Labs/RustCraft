@@ -1,0 +1,275 @@
+//! Resolve the whole fleet before sensors or riders observe a step. Carts
+//! propose motion on their own rails, then contacts limit that motion and
+//! transfer an impulse for the next tick. No fixed couplers or saved links.
+use super::{CART_HALF_WIDTH, Cell, Fleet, Point, Vehicle, World, cell};
+use crate::player::{HALF, HEIGHT, block_shape};
+use glam::{IVec3, Vec3};
+
+const WIDTH: f32 = 2. * CART_HALF_WIDTH;
+const CART_HEIGHT: f32 = 0.7;
+const MAX_SPEED: f32 = 0.4;
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Motion {
+    start: Point,
+    driven: bool,
+    players: Vec<Point>,
+    impact: f32,
+    derailed: bool,
+    falling: f32,
+    landed: f32,
+    clipped: bool,
+}
+
+impl Motion {
+    pub(super) fn begin(&mut self, at: Point, driven: bool) {
+        self.start = at;
+        self.driven = driven;
+        self.impact = 0.;
+        self.landed = 0.;
+        self.clipped = false;
+    }
+
+    pub(super) fn on_rail(&mut self, surface: f32) {
+        self.derailed = false;
+        if self.falling > 0. {
+            self.landed = std::mem::take(&mut self.falling) + (self.start[1] - surface).max(0.);
+        }
+    }
+}
+
+impl Fleet {
+    /// Horizontal speed, incoming speed at a solid wall, off-rail state,
+    /// and distance fallen on landing. Impact and landing last one tick.
+    pub fn cart_motion(&self, id: u64) -> Option<(f32, f32, bool, f32)> {
+        let v = self
+            .crafts
+            .iter()
+            .find(|v| v.view.id == id && !v.view.kind.boat())?;
+        let motion = &v.motion;
+        Some((v.speed, motion.impact, motion.derailed, motion.landed))
+    }
+
+    /// Register actual unmounted players once per tick, independently of
+    /// activity centers (which also include riders and headless observers).
+    pub fn cart_obstacle(&mut self, feet: Point) {
+        for v in &mut self.crafts {
+            let [x, y, z] = v.view.at;
+            if !v.view.kind.boat()
+                && (feet[0] - x).abs() < 1.5
+                && (feet[2] - z).abs() < 1.5
+                && (feet[1] - y).abs() < HEIGHT + MAX_SPEED
+            {
+                v.motion.players.push(feet);
+            }
+        }
+    }
+
+    pub(super) fn resolve_contacts(&mut self, w: &mut World) {
+        let mut carts = Vec::new();
+        for v in &mut self.crafts {
+            if v.view.kind.boat() {
+                continue;
+            }
+            if !v.motion.players.is_empty() {
+                let mut players = std::mem::take(&mut v.motion.players);
+                for feet in players.drain(..) {
+                    if feet[1] < v.view.at[1] + CART_HEIGHT
+                        && v.view.at[1] < feet[1] + HEIGHT
+                        && limit(v, None, feet, HALF + CART_HALF_WIDTH)
+                    {
+                        v.speed = 0.;
+                    }
+                }
+                v.motion.players = players;
+            }
+            carts.push(v);
+        }
+        if carts.iter().all(|v| v.motion.start == v.view.at) {
+            return;
+        }
+        // Sort by position so vehicle creation and save order cannot decide
+        // who receives a push. A cart travels at most .4 blocks per tick.
+        carts.sort_unstable_by(|a, b| a.motion.start.partial_cmp(&b.motion.start).unwrap());
+        let mut pairs = Vec::new();
+        for (i, a) in carts.iter().enumerate() {
+            for (j, b) in carts.iter().enumerate().skip(i + 1) {
+                if b.motion.start[0] - a.motion.start[0] > WIDTH + 2. * MAX_SPEED {
+                    break;
+                }
+                if (b.motion.start[2] - a.motion.start[2]).abs() <= WIDTH + 2. * MAX_SPEED {
+                    pairs.push((i, j, false));
+                }
+            }
+        }
+        // Clipping the front of a queue can constrain a following cart.
+        // Each pair transfers momentum once, regardless of queue length.
+        for _ in 0..carts.len() {
+            let mut changed = false;
+            for &mut (i, j, ref mut touched) in &mut pairs {
+                let (left, right) = carts.split_at_mut(j);
+                let a = &mut *left[i];
+                let b = &mut *right[0];
+                // Neighboring carts on a 1:1 ramp are up to one block apart
+                // vertically. Independent flat tracks one block apart do not touch.
+                let dy = (a.view.at[1] - b.view.at[1]).abs();
+                if dy >= WIDTH + 0.001 {
+                    continue;
+                }
+                let at = b.view.at;
+                if limit(a, Some(b), at, WIDTH) {
+                    if !*touched {
+                        transfer(a, b);
+                        *touched = true;
+                    }
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for v in carts {
+            if v.motion.clipped && v.motion.start[1] != v.view.at[1] && !v.motion.derailed {
+                let [x, y, z] = cell(v.view.at);
+                for level in [y, y - 1] {
+                    if let Some(path) = super::RailPath::in_world(w, [x, level, z]) {
+                        path.align(w, [x, level, z], &mut v.view.at);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Vehicle {
+    pub(super) fn end_of_track(&mut self, w: &mut World, [x, y, z]: Cell) {
+        let [dx, dz] = self.dir;
+        let ahead = if dx.abs() > dz.abs() {
+            [dx.signum() as i32, 0]
+        } else {
+            [0, dz.signum() as i32]
+        };
+        if w.get(x + ahead[0], y, z + ahead[1]).is_solid() {
+            // Entering the final rail still leaves up to half a block
+            // before the leading face actually reaches the wall.
+            let axis = if ahead[0] != 0 { 0 } else { 2 };
+            let sign = self.dir[axis].signum();
+            let center = [x, y, z][axis] as f32 + 0.5;
+            let clearance = (center - self.view.at[axis]) * sign + (0.5 - CART_HALF_WIDTH);
+            self.view.at[axis] += sign * self.speed.min(clearance.max(0.));
+            if self.speed < clearance {
+                return;
+            }
+            self.motion.impact = self.speed;
+        }
+        self.speed = 0.;
+    }
+
+    /// After losing a support, settle on actual block tops. An empty rail
+    /// endpoint alone isn't a wall or a fall.
+    pub(super) fn off_track(&mut self, w: &mut World) {
+        self.speed = 0.;
+        self.motion.derailed = true;
+        let p = Vec3::from(self.view.at);
+        let drop = (0.04 + (self.motion.falling * 0.08).sqrt()).min(0.8);
+        let low = p - Vec3::new(CART_HALF_WIDTH, drop, CART_HALF_WIDTH);
+        let high = p + Vec3::new(CART_HALF_WIDTH, 0.0001, CART_HALF_WIDTH);
+        let mut floor = 0_f32;
+        for x in low.x.floor() as i32..=high.x.floor() as i32 {
+            for z in low.z.floor() as i32..=high.z.floor() as i32 {
+                for y in low.y.floor() as i32 - 1..=p.y.floor() as i32 {
+                    let q = IVec3::new(x, y, z);
+                    let b = w.get(x, y, z);
+                    for part in block_shape(w, q, b, true).parts() {
+                        let top = y as f32 + f32::from(part.max[1]) / 16.;
+                        if top <= high.y && part.overlaps(low - q.as_vec3(), high - q.as_vec3()) {
+                            floor = floor.max(top);
+                        }
+                    }
+                }
+            }
+        }
+        self.view.at[1] = low.y.max(floor);
+        self.motion.falling += p.y - self.view.at[1];
+        if self.view.at[1] == floor {
+            self.motion.landed = std::mem::take(&mut self.motion.falling);
+        }
+    }
+}
+
+// Clamp motion along a cart's own path. If both carts approach, they share
+// the available space in proportion to their travel. Separating bodies,
+// including a player behind a walking push, must be able to move apart.
+fn limit(a: &mut Vehicle, b: Option<&mut Vehicle>, at: Point, clearance: f32) -> bool {
+    if [0, 2]
+        .into_iter()
+        .any(|k| (at[k] - a.view.at[k]).abs() >= clearance)
+    {
+        return false;
+    }
+    let from = b.as_ref().map_or(at, |v| v.motion.start);
+    let delta = |k: usize| from[k] - a.motion.start[k];
+    let k = if delta(0).abs() > delta(2).abs() {
+        0
+    } else {
+        2
+    };
+    let sign = delta(k).signum();
+    let closing_a = (a.view.at[k] - a.motion.start[k]) * sign;
+    let closing_b = (from[k] - at[k]) * sign;
+    let excess = closing_a + closing_b - (delta(k).abs() - clearance).max(0.);
+    if excess < 0.00001 {
+        return false;
+    }
+    let fraction = (1. - excess / (closing_a.max(0.) + closing_b.max(0.))).max(0.);
+    let clip = |v: &mut Vehicle| {
+        let start = Vec3::from(v.motion.start);
+        v.view.at = start.lerp(v.view.at.into(), fraction).to_array();
+        v.motion.clipped = true;
+        v.motion.impact = 0.;
+    };
+    if closing_a > 0. {
+        clip(a);
+    }
+    if closing_b > 0.
+        && let Some(b) = b
+    {
+        clip(b);
+    }
+    true
+}
+
+fn transfer(a: &mut Vehicle, b: &mut Vehicle) {
+    let dx = b.motion.start[0] - a.motion.start[0];
+    let dz = b.motion.start[2] - a.motion.start[2];
+    let speed = |v: &Vehicle| v.speed * (dx * v.dir[0] + dz * v.dir[1]).signum();
+    let (left, right) = (speed(a), speed(b));
+    // Furnace thrust dominates an ordinary impact. Two free carts share
+    // momentum, retaining a small separating impulse.
+    let mean = (left + right) * 0.5;
+    let (u, v) = match (a.motion.driven, b.motion.driven) {
+        (true, false) if left > 0. => (left * 0.95, left + right * 0.2 + 0.05),
+        (false, true) if right < 0. => (right + left * 0.2 - 0.05, right * 0.95),
+        _ => {
+            let impulse = ((left - right) * 0.5).clamp(0., 0.05);
+            (mean - impulse, mean + impulse)
+        }
+    };
+    let set = |cart: &mut Vehicle, next: f32| {
+        if next == 0. {
+            cart.speed = 0.;
+            return;
+        }
+        if cart.speed == 0. {
+            let scale = next.signum() / dx.hypot(dz).max(0.001);
+            cart.dir = [dx * scale, dz * scale];
+        } else if speed(cart) * next < 0. {
+            cart.dir = cart.dir.map(|n| -n);
+        }
+        cart.speed = next.abs().min(MAX_SPEED);
+    };
+    set(a, u);
+    set(b, v);
+}
