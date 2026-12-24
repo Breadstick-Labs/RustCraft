@@ -500,8 +500,20 @@ impl Display {
             display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
         }
         if display.collar.is_some() {
+            let accepts = match display.actor {
+                Actor::Mob(Mob::Creature {
+                    kind: kind @ (Creature::Wolf | Creature::Cat),
+                    fleece,
+                    ..
+                }) => {
+                    fleece & 16 != 0
+                        || display.exercise == Some(Exercise::Sit)
+                        || (kind == Creature::Cat && display.exercise == Some(Exercise::Nap))
+                }
+                _ => false,
+            };
             ensure!(
-                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf|Creature::Cat, fleece,..}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit) || (display.exercise==Some(Exercise::Nap) && matches!(display.actor, Actor::Mob(Mob::Creature{kind:Creature::Cat,..})))),
+                accepts,
                 "Choose a bonded or sitting wolf or cat for a collar"
             );
         }

@@ -527,17 +527,23 @@ fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting:
         // Keep the toes planted while folding the knees under the body.
         let distal = clamp((root.y - p.y) / max(root.y, 0.0625), 0., 1.);
         let front = root.z < 0.;
-        let lead = front && root.x < 0.;
+        let lead = front && root.x > 0.;
         let phase = fract(cycle + select(0., 0.5, front) + sign(root.x) * 0.085);
         let sweep = mix(0.25 - abs(step - 0.5), 0.25 - abs(phase - 0.5), run);
         let lift = mix(-sin(step * 6.2831853), -sin(phase * 6.2831853), run);
         let pace = sample.z * (1. - quiet);
         let raise = max(0., lift) * (0.091 + 0.053 * run) * pace;
-        q.y += distal * size * (raise + select(0., 0.16 * claw, lead)) - (1. - distal) * low;
+        q.y += distal * size * raise - (1. - distal) * low;
         q.z += (1. - distal) * reach + distal * size
-              * (sweep * 0.64 * pace - select(0.09, 0.145, front) * quiet
-                 - select(0., 0.296 * claw, lead));
+              * (sweep * 0.64 * pace - select(0.09, 0.145, front) * quiet);
         q.x += sign(root.x) * (0.044 * quiet + 0.034 * hiss) * distal * size;
+        if lead && claw > 0. {
+            // Sweep from the shoulder, preserving the thickness of the paw
+            // and the sole as the cat reaches forward and takes its weight back.
+            let joint = root + vec3(0., -low, reach);
+            let planted = mix(q, joint + (p - root), claw);
+            q = joint + archer_tilt(planted - joint, 1.09 * claw);
+        }
         return q;
     }
     if j == 183u || j == 191u || j == 192u {
