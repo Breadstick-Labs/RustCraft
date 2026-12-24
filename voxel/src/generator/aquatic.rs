@@ -2,7 +2,7 @@
 use crate::{
     Block::{self, *},
     ChunkPos, Column, Generator, WIDTH,
-    climate::{Biome, SEA_LEVEL, hash},
+    climate::{Biome, Habitat, SEA_LEVEL, field, hash, watershed},
 };
 
 const SIDE: i64 = WIDTH as i64;
@@ -20,13 +20,17 @@ pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     for az in cz - 1..=cz + 1 {
         for ax in cx - 1..=cx + 1 {
             let patch = hash(seed ^ 0x6b65_6c70, ax, 0, az);
-            if !patch.is_multiple_of(18) {
+            if !patch.is_multiple_of(if g.has_watersheds() { 6 } else { 18 }) {
                 continue;
             }
             let mx = ax * SIDE + ((patch >> 16) % 16) as i64;
             let mz = az * SIDE + ((patch >> 32) % 16) as i64;
             stand(g, seed, col, [x0, z0], [mx, mz]);
         }
+    }
+
+    if g.has_watersheds() {
+        shallows(seed, col, x0, z0, g.spawn_reserve());
     }
 
     // Probe a bounded sample of the galleries and upper tunnels. At a seam
@@ -55,10 +59,82 @@ fn stand(g: Generator, seed: u64, col: &mut Column, [x0, z0]: [i64; 2], [mx, mz]
             if col.get_signed(x, SEA_LEVEL, z) != Water {
                 continue;
             }
-            let bed = g.base_surface(seed, wx, wz);
-            if bed.biome == Biome::Ocean && col.get_signed(x, bed.height, z) == Sand {
-                kelp(col, x, z, bed.height, draw);
+            if g.has_watersheds() {
+                let region = watershed(seed, wx, wz);
+                let bed = region.surface.height;
+                if region.surface.biome == Biome::Ocean
+                    && !matches!(
+                        region.habitat,
+                        Habitat::FrozenOcean | Habitat::DeepFrozenOcean
+                    )
+                    && matches!(col.get_signed(x, bed, z), Sand | Gravel)
+                {
+                    kelp(col, x, z, bed, draw);
+                }
+            } else {
+                let bed = g.base_surface(seed, wx, wz);
+                if bed.biome == Biome::Ocean && col.get_signed(x, bed.height, z) == Sand {
+                    kelp(col, x, z, bed.height, draw);
+                }
             }
+        }
+    }
+}
+
+// Plant around finished reefs, kelp and bubble currents. Scattered single
+// blades give way to taller beds in sheltered, deeper water. The tide line
+// stays clear for swimming in rivers and for lilies in the marshes.
+fn shallows(seed: u64, col: &mut Column, x0: i64, z0: i64, reserve: i64) {
+    use Habitat::*;
+    for z in 0..WIDTH {
+        for x in 0..WIDTH {
+            let cover = col.get_signed(x, SEA_LEVEL, z);
+            let lily = col.get_signed(x, SEA_LEVEL + 1, z) == LilyPad;
+            // A neighboring mangrove can replace the water under a pad.
+            if lily && !cover.is_water_source() && cover != Ice {
+                col.set_signed(x, SEA_LEVEL + 1, z, Air);
+            }
+            if cover != Water {
+                continue;
+            }
+            let (wx, wz) = (x0 + x as i64, z0 + z as i64);
+            let draw = hash(seed ^ 0x516a, wx, 0, wz);
+            if draw % 16 >= 5 || wx.abs().max(wz.abs()) <= reserve {
+                continue;
+            }
+            let region = watershed(seed, wx, wz);
+            let bed = region.surface.height;
+            let (threshold, tall) = match region.habitat {
+                WarmOcean | LukewarmOcean => (-250, 4),
+                DeepLukewarmOcean => (-250, 8),
+                Ocean | River => (70, 4),
+                DeepOcean => (70, 8),
+                ColdOcean => (270, 4),
+                DeepColdOcean => (170, 8),
+                Swamp | MangroveSwamp => (-120, 2),
+                _ => continue,
+            };
+            if !matches!(col.get_signed(x, bed, z), Sand | Gravel | Dirt | Mud | Clay)
+                || col.get_signed(x, bed + 1, z) != Water
+                || lily && bed + 1 == SEA_LEVEL
+            {
+                continue;
+            }
+            let depth = SEA_LEVEL - bed;
+            let plant = if region.habitat == WarmOcean && (draw >> 12).is_multiple_of(48) {
+                Block::sea_pickle(1 + ((draw >> 24) % 4) as u8, true)
+            } else if field(seed ^ 0x97bd, wx, wz, 9) < threshold {
+                continue;
+            } else if depth >= 3
+                && (draw >> 16) % 10 < tall
+                && col.get_signed(x, bed + 2, z) == Water
+            {
+                col.set_signed(x, bed + 2, z, TallSeagrassUpper);
+                TallSeagrass
+            } else {
+                Seagrass
+            };
+            col.set_signed(x, bed + 1, z, plant);
         }
     }
 }
@@ -104,6 +180,36 @@ fn lichen(g: Generator, seed: u64, col: &mut Column, [wx, wz]: [i64; 2], y: i32,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shallows_preserve_existing_currents_and_living_beds() {
+        let seed = 3905553;
+        let (wx, wz) = (-1697i64, 397i64);
+        let bed = watershed(seed, wx, wz).surface.height;
+        let mut col = Column::empty_for(Generator::Watersheds);
+        col.set_signed(0, bed, 0, Gravel);
+        for y in bed + 1..=SEA_LEVEL {
+            col.set_signed(0, y, 0, Water);
+        }
+        for obstacle in [
+            BubbleColumn,
+            WaterFlow7,
+            WetHornCoral,
+            KelpPlant,
+            WetSeaPickle,
+        ] {
+            col.set_signed(0, bed + 1, 0, obstacle);
+            shallows(seed, &mut col, wx, wz, 0);
+            assert_eq!(col.get_signed(0, bed + 1, 0), obstacle);
+            assert_eq!(col.get_signed(0, bed + 2, 0), Water);
+        }
+        col.set_signed(0, bed + 1, 0, Water);
+        shallows(seed, &mut col, wx, wz, wx.abs());
+        assert_eq!(col.get_signed(0, bed + 1, 0), Water);
+        shallows(seed, &mut col, wx, wz, 0);
+        assert_eq!(col.get_signed(0, bed + 1, 0), TallSeagrass);
+        assert_eq!(col.get_signed(0, bed + 2, 0), TallSeagrassUpper);
+    }
 
     #[test]
     fn reserved_columns_skip_otherwise_viable_cave_patches() {

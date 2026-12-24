@@ -11,6 +11,7 @@ pub(super) fn place(
     [x0, z0]: [i64; 2],
     surfaces: &[[Surface; WIDTH]; WIDTH],
 ) {
+    let mut nearby = None;
     for (z, row) in surfaces.iter().enumerate() {
         for (x, ground) in row.iter().enumerate() {
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
@@ -51,6 +52,28 @@ pub(super) fn place(
                 continue;
             }
             if middle >= 14 && middle + 5 < ground.height {
+                // Gardens precede the landmark painter. Avoid growing
+                // plants or pooling water on a room's north approach
+                // before the reservations block the later cave passes.
+                if generator == Generator::Watersheds {
+                    let sites = nearby.get_or_insert_with(|| {
+                        let pos = crate::ChunkPos {
+                            x: (x0 / WIDTH as i64) as i32,
+                            z: (z0 / WIDTH as i64) as i32,
+                        };
+                        crate::structures::sites_in(generator, seed, pos)
+                    });
+                    if sites.iter().any(|s| {
+                        let [a, b, c] = s.origin;
+                        s.kind == crate::structures::Kind::MonsterRoom
+                            && i64::from(a) == wx
+                            && i64::from(c - 5) == wz
+                            && b < middle + 4
+                            && b + 2 >= middle - 4
+                    }) {
+                        continue;
+                    }
+                }
                 let pool = field(seed ^ 0xcd81, wx, wz, 6) > 380;
                 cave_plants(column, location, middle as usize, pool, bits, generator);
             }

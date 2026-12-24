@@ -242,6 +242,17 @@ fn ground(
             }
         }
     });
+    if let Some(h @ (Habitat::FrozenOcean | Habitat::DeepFrozenOcean)) = habitat {
+        regional::floe(
+            column,
+            [lx, lz],
+            roof,
+            seed,
+            [x, z],
+            h == Habitat::DeepFrozenOcean,
+        );
+        return s;
+    }
     if marsh && roof < SEA_LEVEL && patch.is_multiple_of(13) {
         column.set(lx, (SEA_LEVEL + 1) as usize, lz, LilyPad);
     }
@@ -250,6 +261,12 @@ fn ground(
         return s;
     }
     let floor_block = column.get(lx, top, lz);
+    if habitat.is_some() && floor_block == MossyCobblestone {
+        for dy in 1..=1 + (noise - 738) / 165 {
+            column.set_signed(lx, roof + dy, lz, MossyCobblestone);
+        }
+        return s;
+    }
     if habitat == Some(Habitat::IceSpikes) && floor_block == Snow {
         regional::ice_spire(column, [lx, lz], roof, regional::spire(seed, x, z));
         return s;
@@ -260,6 +277,7 @@ fn ground(
         Grass if let Some(bloom) = habitat.and_then(|h| regional::flowers(h, patch, noise)) => {
             bloom
         }
+        RedSand if region.is_some() && patch.is_multiple_of(203) => Cactus,
         RedSand if patch.is_multiple_of(27) => DeadBush,
         Grass if modern && s.biome == Biome::BirchGrove && patch.is_multiple_of(23) => Flower,
         Grass
@@ -271,6 +289,7 @@ fn ground(
             TallGrass
         }
         Grass if marsh && patch.is_multiple_of(9) => BrownMushroom,
+        Grass if habitat == Some(Habitat::PaleGarden) => return s,
         Grass if patch.is_multiple_of(121) => Rose,
         Grass if patch.is_multiple_of(97) => Flower,
         Grass if patch.is_multiple_of(13) => TallGrass,
@@ -296,9 +315,13 @@ fn ground(
             // cactus. Sample across borders without loading the next column.
             for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
                 let other = hash(seed ^ 69, nx, 0, nz);
-                if generator.base_surface(seed, nx, nz).height > roof
-                    || (other.is_multiple_of(101) && other < patch)
-                {
+                let conflict = if region.is_some() {
+                    (other.is_multiple_of(101) || other.is_multiple_of(203))
+                        && (other, nx, nz) < (patch, x, z)
+                } else {
+                    other.is_multiple_of(101) && other < patch
+                };
+                if generator.base_surface(seed, nx, nz).height > roof || conflict {
                     return s;
                 }
             }
@@ -308,6 +331,9 @@ fn ground(
         };
         for dy in 1..=count {
             column.set(lx, top + dy, lz, vegetation);
+        }
+        if region.is_some() && vegetation == Cactus && (patch >> 23).is_multiple_of(7) {
+            column.set(lx, top + count + 1, lz, CactusFlower);
         }
     }
     s
@@ -343,11 +369,9 @@ fn forest(
                     || key.is_beach()
                     || matches!(
                         key,
-                        Habitat::StonyShore
-                            | Habitat::IceSpikes
-                            | Habitat::SnowySlopes
-                            | Habitat::WindsweptGravellyHills
+                        Habitat::StonyShore | Habitat::IceSpikes | Habitat::SnowySlopes
                     )
+                    || regional::bare(seed, key, ax, az)
                     || key == Habitat::SparseJungle && !(h >> 20).is_multiple_of(5))
             {
                 continue;
@@ -356,13 +380,17 @@ fn forest(
                 .as_ref()
                 .map_or_else(|| generator.base_surface(seed, ax, az), |r| r.surface);
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
-            if generator.has_woodlands()
+            // The closed canopy also has occasional gaps containing an
+            // oak, birch, or a broad mushroom. Plan from the same anchor.
+            let clearing = habitat == Some(Habitat::DarkForest) && (h >> 42).is_multiple_of(3);
+            if !clearing
+                && generator.has_woodlands()
                 && woodlands::stand(
                     generator,
                     column,
                     seed,
                     [[x0, z0], [ax, az]],
-                    s,
+                    (s, habitat),
                     h,
                     colonies,
                 )
@@ -370,6 +398,8 @@ fn forest(
                 continue;
             }
             let chance = match s.biome {
+                Biome::DarkForest if clearing => 2,
+                Biome::Plains if habitat == Some(Habitat::Meadow) => 78,
                 Biome::BirchGrove => 1,
                 Biome::SandstoneBluffs if habitat == Some(Habitat::WoodedBadlands) => 4,
                 // Cluster trees into stands and leave walkable clearings.
@@ -397,7 +427,8 @@ fn forest(
             if field(seed ^ 171, ax, az, 180) > 428 && field(seed ^ 160, ax, az, 94).abs() < 65 {
                 continue;
             }
-            let mushroom = s.biome == Biome::MushroomIsland;
+            let mushroom =
+                s.biome == Biome::MushroomIsland || clearing && (h >> 48).is_multiple_of(5);
             if mushroom && generator.has_copper_veins() {
                 // Plan the whole cap from the shared anchor before clipping it
                 // to this column. Include the tall variant and exposed pores.
@@ -411,15 +442,35 @@ fn forest(
                     let x = (ax - x0 + i64::from(dx)) as usize;
                     let z = (az - z0 + i64::from(dz)) as usize;
                     let y = (s.height + 1 + dy) as usize;
-                    if x < WIDTH && z < WIDTH && column.get(x, y, z) == Air {
+                    if x < WIDTH
+                        && z < WIDTH
+                        && (column.get(x, y, z) == Air
+                            || habitat.is_some()
+                                && dx == 0
+                                && dz == 0
+                                && !column.get(x, y, z).is_solid())
+                    {
                         column.set(x, y, z, block);
                     }
                 }
                 continue;
             }
-            let spruce = s.biome == Biome::Taiga;
+            let spruce = s.biome == Biome::Taiga
+                || habitat == Some(Habitat::SnowyPlains)
+                || matches!(
+                    habitat,
+                    Some(
+                        Habitat::WindsweptHills
+                            | Habitat::WindsweptForest
+                            | Habitat::WindsweptGravellyHills
+                    )
+                ) && !(h >> 37).is_multiple_of(3);
             let birch = s.biome == Biome::BirchGrove
-                || modern && s.biome == Biome::Forest && (h >> 32).is_multiple_of(5);
+                || habitat == Some(Habitat::Meadow) && h & 1 == 1
+                || modern
+                    && (clearing
+                        || s.biome == Biome::Forest && habitat != Some(Habitat::WindsweptForest))
+                    && (h >> 32).is_multiple_of(5);
             let trunk = if mushroom {
                 BrownMushroomBlock
             } else if birch {
@@ -443,9 +494,11 @@ fn forest(
                 Leaves
             };
             let age = match habitat {
-                Some(Habitat::OldGrowthBirchForest) => 4,
-                Some(Habitat::OldGrowthSpruceTaiga) => 7,
-                Some(Habitat::OldGrowthPineTaiga) => 9,
+                Some(Habitat::OldGrowthBirchForest) if h & 1 == 0 => 4 + ((h >> 16) % 4) as i32,
+                Some(Habitat::OldGrowthSpruceTaiga | Habitat::OldGrowthPineTaiga) => {
+                    ((h >> 53) % 5) as i32
+                }
+                Some(Habitat::Meadow) => 3,
                 _ => 0,
             };
             let top = s.height
@@ -511,9 +564,21 @@ fn forest(
                         };
                         column.set(lx, y as usize, lz, b);
                     }
+                    if habitat == Some(Habitat::Swamp) && dx + dz == 2 {
+                        let strands = hash(h, wx, 0, wz);
+                        let low = top - 2;
+                        if column.get_signed(lx, low, lz) == Leaves {
+                            for i in 1..=1 + (strands % 4) as i32 {
+                                if column.get_signed(lx, low - i, lz) != Air {
+                                    break;
+                                }
+                                column.set_signed(lx, low - i, lz, Vines);
+                            }
+                        }
+                    }
                 }
             }
-            colonies.offer([ax, az], s.biome, s.height + 1, top);
+            colonies.offer([ax, az], s.biome, habitat, s.height + 1, top);
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Regional surface and underground details. Everything is a function of
 //! signed world coordinates. Neighboring columns may be generated in any order.
+use crate::climate::SEA_LEVEL;
 use crate::climate::{Habitat, field, hash};
 use crate::{Block, Column};
 use Block::*;
@@ -22,6 +23,22 @@ pub(super) fn cold(h: Habitat) -> bool {
     )
 }
 
+/// Evaluate the anchor's crust even when only the crown reaches this chunk.
+/// Soft snow pockets and bare rock cannot hold a trunk.
+pub(super) fn bare(seed: u64, h: Habitat, x: i64, z: i64) -> bool {
+    matches!(
+        h,
+        Grove
+            | WindsweptGravellyHills
+            | WindsweptSavanna
+            | OldGrowthPineTaiga
+            | OldGrowthSpruceTaiga
+    ) && matches!(
+        crust(h, field(seed ^ 0xdf68, x, z, 11), 0),
+        Some(PowderSnow | Stone | Gravel | MossyCobblestone)
+    )
+}
+
 pub(super) fn crust(h: Habitat, noise: i32, patch: u64) -> Option<Block> {
     Some(match h {
         Beach | SnowyBeach => Sand,
@@ -32,7 +49,11 @@ pub(super) fn crust(h: Habitat, noise: i32, patch: u64) -> Option<Block> {
                 Stone
             }
         }
-        WindsweptGravellyHills => Gravel,
+        WindsweptGravellyHills if noise > -440 => Gravel,
+        WindsweptSavanna if noise > 390 => Stone,
+        WindsweptSavanna if noise < -270 => CoarseDirt,
+        DappledForest if noise > 425 => CoarseDirt,
+        OldGrowthPineTaiga | OldGrowthSpruceTaiga if noise > 737 => MossyCobblestone,
         OldGrowthPineTaiga | OldGrowthSpruceTaiga if noise > -365 => {
             if patch.is_multiple_of(5) {
                 CoarseDirt
@@ -48,7 +69,9 @@ pub(super) fn crust(h: Habitat, noise: i32, patch: u64) -> Option<Block> {
                 Grass
             }
         }
-        IceSpikes | SnowySlopes | JaggedPeaks => Snow,
+        SnowySlopes | Grove if noise < -660 => PowderSnow,
+        JaggedPeaks if noise > 200 => Stone,
+        IceSpikes | SnowySlopes | JaggedPeaks | Grove => Snow,
         FrozenPeaks => {
             if noise > 100 {
                 PackedIce
@@ -56,7 +79,9 @@ pub(super) fn crust(h: Habitat, noise: i32, patch: u64) -> Option<Block> {
                 Snow
             }
         }
-        FrozenOcean | DeepFrozenOcean | ColdOcean | DeepColdOcean | DeepOcean if noise < 300 => {
+        FrozenOcean | DeepFrozenOcean | ColdOcean | DeepColdOcean | DeepOcean | Ocean
+            if noise < 300 =>
+        {
             Gravel
         }
         River | FrozenRiver if noise < -455 => Clay,
@@ -88,9 +113,52 @@ pub(super) fn flowers(h: Habitat, patch: u64, noise: i32) -> Option<Block> {
             _ => Allium,
         }),
         Swamp if patch.is_multiple_of(36) => Some(BlueOrchid),
-        CherryGrove if patch.is_multiple_of(4) => Some(PinkPetals),
+        CherryGrove if patch.is_multiple_of(4) => Some(petals(PinkPetals, patch)),
+        BirchForest | OldGrowthBirchForest | Meadow if patch.is_multiple_of(9) && noise > -120 => {
+            Some(petals(Wildflowers, patch))
+        }
+        Forest | BirchForest | OldGrowthBirchForest | DarkForest if patch.is_multiple_of(87) => {
+            Some(LilyOfTheValley)
+        }
         Taiga | OldGrowthPineTaiga | OldGrowthSpruceTaiga if patch.is_multiple_of(12) => Some(Fern),
         _ => None,
+    }
+}
+
+fn petals(flower: Block, draw: u64) -> Block {
+    flower.flower_patch((draw >> 15) as u8, 1 + ((draw >> 23) % 4) as u8)
+}
+
+/// Narrow leads interrupt the frozen shelf. The tallest compression ridges
+/// have a blue core and a snow cap. Leave the bed and its ores intact.
+pub(super) fn floe(
+    column: &mut Column,
+    [x, z]: [usize; 2],
+    bed: i32,
+    seed: u64,
+    [wx, wz]: [i64; 2],
+    deep: bool,
+) {
+    let shelf = field(seed ^ 0x109a, wx, wz, 31);
+    let fracture = field(seed ^ 0x3803, wx, wz, 10);
+    let ridge = shelf + fracture / 2;
+    if ridge < 735 {
+        if deep || shelf + fracture / 3 < -495 {
+            column.set_signed(x, SEA_LEVEL, z, Water);
+        }
+        return;
+    }
+    let crest = SEA_LEVEL + 1 + (ridge - 735) / 135;
+    let keel = (SEA_LEVEL - (crest - SEA_LEVEL) * 2).max(bed + 1);
+    for y in keel..=crest {
+        let layer = if y == crest {
+            Snow
+        } else if ridge > 1080 && (SEA_LEVEL - 2..=SEA_LEVEL).contains(&y) {
+            BlueIce
+        } else {
+            PackedIce
+        };
+        column.set_signed(x, y, z, layer);
     }
 }
 

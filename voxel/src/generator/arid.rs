@@ -5,6 +5,7 @@ use crate::{
     ChunkPos, Column, Generator, WIDTH,
     climate::{Biome, field, hash},
 };
+mod thickets;
 
 fn candidate(g: Generator, seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
     // Thin the patch before resampling terrain. Even a dense stand leaves
@@ -49,6 +50,13 @@ pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let z0 = i64::from(pos.z) * WIDTH as i64;
     for z in 0..WIDTH {
         for x in 0..WIDTH {
+            if g.has_watersheds() {
+                let wx = x0 + x as i64;
+                let wz = z0 + z as i64;
+                if wx.abs().max(wz.abs()) > g.spawn_reserve() {
+                    thickets::plant(seed, [wx, wz], col, [x, z], g.spawn_reserve());
+                }
+            }
             let Some((y, plant)) = candidate(g, seed, x0 + x as i64, z0 + z as i64) else {
                 continue;
             };

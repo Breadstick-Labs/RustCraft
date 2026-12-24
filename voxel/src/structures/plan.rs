@@ -86,7 +86,15 @@ pub(crate) fn sites_near(g: Generator, seed: u64, pos: ChunkPos, padding: i32) -
     candidates(g, seed, [x + 7, z + 7], 11 + padding, |s| {
         let [a, _, b] = s.origin;
         let r = s.terrain_radius() + padding;
-        if a + r >= x && a - r <= x + 15 && b + r >= z && b - r <= z + 15 && s.accepted(g, seed) {
+        let overlaps = a + r >= x && a - r <= x + 15 && b + r >= z && b - r <= z + 15;
+        // The north approach tested by chamber_fits lies one cell beyond
+        // the four-block wall. Keep late decorations off that step even
+        // across a column seam, without increasing the collision radius.
+        let entrance = g.has_watersheds()
+            && s.kind == MonsterRoom
+            && (x - padding..=x + 15 + padding).contains(&a)
+            && (z - padding..=z + 15 + padding).contains(&(b - 5));
+        if (overlaps || entrance) && s.accepted(g, seed) {
             result.push(s);
         }
     });
