@@ -525,3 +525,10 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 698,Mourner Pottery Sherd,,mourner_pottery_sherd,64,0,0
 699,Plenty Pottery Sherd,,plenty_pottery_sherd,64,0,0
 700,Shield,,shield,1,336,0
+411,Raw Rabbit,,raw_rabbit,64,0,0
+412,Cooked Rabbit,,cooked_rabbit,64,0,0
+413,Rabbit Stew,,rabbit_stew,1,0,0
+415,Rabbit Hide,,rabbit_hide,64,0,0
+423,Raw Mutton,,raw_mutton,64,0,0
+424,Cooked Mutton,,cooked_mutton,64,0,0
+701,Enchanted Golden Apple,,enchanted_golden_apple,64,0,0

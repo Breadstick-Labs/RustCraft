@@ -15,6 +15,7 @@ mod channel;
 mod chorus;
 mod fittings;
 mod food;
+mod game_meals;
 mod gear;
 mod harvest;
 mod hopper;
@@ -75,6 +76,10 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         692 => 1008,
         700 => 1017,
         523 => 1018,
+        411..=413 => 1000 + u32::from(s.id - 411),
+        423..=424 => 1003 + u32::from(s.id - 423),
+        415 => 1019,
+        701 => 1020,
         693..=699 => 1010 + u32::from(s.id - 693),
         644..=646 => 942 + u32::from(s.id - 644),
         647 => 949,
@@ -467,6 +472,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),
+        411..=413 | 415 | 423 | 424 | 701 => game_meals::draw(c, id),
         261 => gear::bow(c),
         // Banded oak, a split chevron and a raised brass boss.
         700 => c.stamp(
@@ -887,11 +893,11 @@ fn unrelated_items_do_not_share_a_cutout() {
         &[259, 359],
         &[280, 352, 369, 679],
         &[336, 337, 680, 681, 693, 694, 695, 696, 697, 698, 699],
-        &[281, 282, 682],
+        &[281, 282, 413, 682],
         &[296, 338, 372],
-        &[329, 334],
+        &[329, 334, 415],
         &[345, 347, 2256],
-        &[319, 363, 365, 367],
+        &[319, 363, 365, 367, 411, 423],
     ] {
         let mut seen = std::collections::HashSet::new();
         for &id in group {
