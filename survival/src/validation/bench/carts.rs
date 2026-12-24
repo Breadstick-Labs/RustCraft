@@ -249,3 +249,25 @@ fn one_charge_has_a_fixed_range_across_grades_tracks_and_reload() {
         }
     }
 }
+
+#[test]
+fn cart_additions_accept_both_orders_in_a_pocket_or_table() {
+    for (part, cart) in [(54, 342), (61, 343), (210, 408)] {
+        for i in 0..9 {
+            for j in 0..9 {
+                if i == j {
+                    continue;
+                }
+                let mut grid = crate::CraftGrid::default();
+                grid.slots[i] = Some(Stack::one(328));
+                grid.slots[j] = Some(Stack::one(part));
+                let product = Some(Stack::one(cart));
+                assert_eq!(grid.result(true), product, "{cart} {i} {j}");
+                let pocket = [0, 1, 3, 4];
+                if pocket.contains(&i) && pocket.contains(&j) {
+                    assert_eq!(grid.result(false), product, "{cart} {i} {j}");
+                }
+            }
+        }
+    }
+}
