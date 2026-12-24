@@ -7,6 +7,7 @@ mod bench;
 mod display;
 mod fish;
 mod horse;
+mod scutes;
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
 #[cfg(not(target_arch = "wasm32"))]
@@ -817,10 +818,10 @@ pub(super) fn listing() -> serde_json::Value {
             for exercise in display::Exercise::ALL {
                 if exercise.supports(actor) {
                     row[exercise.key()] = json!(true);
-                    if exercise == display::Exercise::Feign {
+                    if matches!(exercise, display::Exercise::Feign | display::Exercise::Curl) {
                         let mut display = Display::new(actor);
                         display.exercise = Some(exercise);
-                        row["feign_frames"] = json!(display.frames());
+                        row[format!("{}_frames", exercise.key())] = json!(display.frames());
                     }
                 }
             }

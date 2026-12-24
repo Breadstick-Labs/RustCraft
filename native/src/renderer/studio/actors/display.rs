@@ -43,10 +43,13 @@ pub(super) enum Exercise {
     Roost,
     Breach,
     Ram,
+    Curl,
+    Shake,
+    Beg,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 14] = [
+    pub(super) const ALL: [Self; 17] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -61,6 +64,9 @@ impl Exercise {
         Self::Roost,
         Self::Breach,
         Self::Ram,
+        Self::Curl,
+        Self::Shake,
+        Self::Beg,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -79,6 +85,9 @@ impl Exercise {
             Self::Roost => "roost",
             Self::Breach => "breach",
             Self::Ram => "ram",
+            Self::Curl => "curl",
+            Self::Shake => "shake",
+            Self::Beg => "beg",
         }
     }
 
@@ -117,8 +126,13 @@ impl Exercise {
             Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl) => {
                 matches!(self, Self::Watch | Self::Feign)
             }
-            Body::Creature(Creature::Cat | Creature::Parrot | Creature::Wolf)
-            | Body::Young(Creature::Cat | Creature::Wolf) => {
+            Body::Creature(Creature::Armadillo) | Body::Young(Creature::Armadillo) => {
+                matches!(self, Self::Watch | Self::Curl)
+            }
+            Body::Creature(Creature::Wolf) | Body::Young(Creature::Wolf) => {
+                matches!(self, Self::Watch | Self::Sit | Self::Shake | Self::Beg)
+            }
+            Body::Creature(Creature::Cat | Creature::Parrot) | Body::Young(Creature::Cat) => {
                 matches!(self, Self::Watch | Self::Sit)
             }
             Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
@@ -153,6 +167,27 @@ impl Exercise {
                 (Rest, 0.25 * phase.sin(), 0.28 * (3. * phase).cos())
             }
             Self::Breach => (Rest, 0., 0.),
+            Self::Curl => {
+                actor.fleece = match frame % 140 {
+                    10..=20 => 1,
+                    49..=56 => 6,
+                    21..=100 => 2,
+                    101..=130 => 3,
+                    _ => 0,
+                };
+                (Rest, 0.26 * phase.sin(), 0.1)
+            }
+            Self::Beg => {
+                *actor = actor
+                    .clone()
+                    .with_wolf_pose(false, None, false, (8..62).contains(&f));
+                (Rest, 0.4 * phase.sin(), -0.23)
+            }
+            Self::Shake => {
+                let shake = (10..=50).contains(&f).then(|| f - 10);
+                *actor = actor.clone().with_wolf_pose(f <= 50, shake, false, false);
+                (Rest, 0., 0.)
+            }
             Self::Ram => {
                 actor.fleece = 1;
                 let signal = match f {
@@ -212,6 +247,7 @@ pub(in crate::renderer::studio) struct Display {
     pub curing: bool,
     pub gear: rustcraft_survival::life::horses::Tack,
     pub(super) collar: Option<u8>,
+    pub(super) scutes: Option<rustcraft_survival::Stack>,
     pub field: bool,
     pub night: bool,
 }
@@ -236,6 +272,7 @@ impl Display {
             curing: false,
             gear: Default::default(),
             collar: None,
+            scutes: None,
             field: false,
             night: false,
         }
@@ -308,7 +345,13 @@ impl Display {
                         opts.next().context("choose a horse armor material")?,
                     )?);
                 }
-                "tint" if display.actor.wears(TackSlot::Armor) && tint.is_none() => {
+                "scutes" if display.actor.name() == "Wolf" && display.scutes.is_none() => {
+                    display.scutes = Some(scutes::parse(opts.next())?);
+                }
+                "tint"
+                    if (display.actor.wears(TackSlot::Armor) || display.actor.name() == "Wolf")
+                        && tint.is_none() =>
+                {
                     let value = opts
                         .next()
                         .filter(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -372,9 +415,9 @@ impl Display {
                 "walk" if !display.walk && !display.shoot && display.exercise.is_none() => {
                     display.walk = true
                 }
-                "watch" | "sit" | "tempt" | "flee" | "prime" | "cancel" | "hop" | "ignite"
-                | "feign" | "deliver" | "dance" | "roost" | "breach" | "ram"
-                    if display.exercise.is_none() && !display.walk =>
+                key if display.exercise.is_none()
+                    && !display.walk
+                    && Exercise::ALL.iter().any(|e| e.key() == key) =>
                 {
                     display.exercise = Exercise::ALL.into_iter().find(|e| e.key() == opt);
                 }
@@ -424,13 +467,19 @@ impl Display {
             !display.walk || display.actor.walks(),
             "This form cannot walk"
         );
-        if let Some(meta) = tint {
+        if let Some(piece) = &mut display.scutes {
+            ensure!(
+                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf, fleece,young:false}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit)),
+                "Armor requires an adult bonded wolf"
+            );
+            piece.meta |= tint.unwrap_or(0) << 13;
+        } else if let Some(meta) = tint {
             display
                 .gear
                 .armor
                 .as_mut()
                 .filter(|s| s.id == 512)
-                .context("tint requires leather horse armor")?
+                .context("tint requires leather horse armor or wolf armor")?
                 .meta = meta;
         }
         ensure!(
@@ -504,7 +553,7 @@ impl Display {
             attack.period(self.actor)
         } else if self.exercise == Some(Exercise::Feign) {
             220
-        } else if self.exercise == Some(Exercise::Ignite) {
+        } else if matches!(self.exercise, Some(Exercise::Ignite | Exercise::Curl)) {
             140
         } else if self.actor == Actor::Projectile(Projectile::Fangs) {
             22
@@ -605,6 +654,9 @@ impl Display {
                 | Exercise::Feign
                 | Exercise::Dance
                 | Exercise::Deliver
+                | Exercise::Curl
+                | Exercise::Beg
+                | Exercise::Shake
                 | Exercise::Roost,
             ) => 0,
             Some(Exercise::Flee) => 2 * n,
@@ -651,6 +703,10 @@ impl Display {
         if let Some(entity) = life.entities.first_mut() {
             entity.kit = self.kit;
             self.companion(entity);
+            if let Some(piece) = self.scutes {
+                crate::avatars::CreatureModel::wolf_armor(piece, entity.seated())
+                    .append_with_style(&mut mesh, entity.at, ornate);
+            }
             if let Actor::Mob(Mob::Fish(animal)) = self.actor {
                 crate::avatars::CreatureModel::Fish(animal)
                     .append_with_style(&mut mesh, entity.at, ornate);
@@ -795,6 +851,9 @@ impl Display {
         let focus = FEET + Vec3::Y * lift(lo) + center;
         let mut village = rustcraft_survival::life::recovery::VillageView::default();
         let carrying = matches!(self.exercise, Some(Exercise::Deliver | Exercise::Dance));
+        if let Some(piece) = self.scutes {
+            village.wolf_armor.push((life.entities[0].id, piece));
+        }
         if carrying {
             // Only the visible filter item is shared with observers.
             village
@@ -840,7 +899,8 @@ impl Display {
                         entities: &life.entities[..count],
                         courting: &[],
                         leads: &[],
-                        village: (self.curing || carrying).then_some(&village),
+                        village: (self.curing || carrying || self.scutes.is_some())
+                            .then_some(&village),
                         horses: Some(&horses),
                         fish: Some(&fish),
                         elixirs: mirrors.as_ref(),
@@ -877,6 +937,15 @@ impl Display {
         let burst = self.blast_age();
         let steps = if burst.is_some() {
             0
+        } else if self.exercise == Some(Exercise::Curl) {
+            // Start in the last stable posture before a peek or unroll.
+            let frame = self.frame % self.frames();
+            frame
+                - match frame {
+                    101.. => 100,
+                    49.. => 48,
+                    _ => 0,
+                }
         } else if matches!(self.exercise, Some(Exercise::Hop | Exercise::Dance)) {
             self.frame % FRAMES
         } else if horse_walk || self.walk && actions::soldier(self.actor).is_some() {

@@ -143,6 +143,7 @@ impl Workbench {
         self.display.attack = None;
         self.display.gear = Default::default();
         self.display.collar = None;
+        self.display.scutes = None;
         actions::controls::refresh(&mut self.display);
         self.display.curing &= actor.infected();
         self.notice = None;
@@ -338,7 +339,13 @@ impl Workbench {
                                 }
                             });
                         self.display.collar = (dye != 1).then_some(dye);
+                        if *kind == Creature::Wolf && !*young {
+                            scutes::controls(ui, &mut self.display.scutes);
+                        } else {
+                            self.display.scutes = None;
+                        }
                     } else {
+                        self.display.scutes = None;
                         self.display.collar = None;
                     }
                 }
@@ -501,6 +508,7 @@ impl Workbench {
                 || d.curing != self.display.curing
                 || d.gear != self.display.gear
                 || d.collar != self.display.collar
+                || d.scutes != self.display.scutes
                 || (d.fixed_angle() && d.frame != self.display.frame)
         }) {
             for ((target, _), (_, angle)) in self.angles.iter().zip(angles(self.display.actor)) {

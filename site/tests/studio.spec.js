@@ -690,7 +690,28 @@ at 15 lid 0 0 0 close
     await actors.getByLabel('Young').check()
     await preview()
     await expect(actors.getByLabel('Bonded')).toBeDisabled()
-    for (const [kind, motion] of [['Allay', 'deliver'], ['Allay', 'dance'], ['Bat', 'roost'], ['Dolphin', 'breach'], ['Dolphin', 'ram']]) {
+    await search.fill('mob:Wolf')
+    const scutes = actors.getByLabel('Wolf armor')
+    await expect(scutes).toBeDisabled()
+    await actors.getByLabel('Bonded').check()
+    await scutes.selectOption('New')
+    await preview()
+    const freshArmor = await snapshot()
+    await scutes.selectOption('Heavy')
+    await preview()
+    const wornArmor = await snapshot()
+    expect(wornArmor !== freshArmor).toBe(true)
+    await actors.getByLabel('Dyed scutes').check()
+    await preview()
+    expect(await snapshot() !== wornArmor).toBe(true)
+    await actors.getByLabel('Young').check()
+    await expect(scutes).toBeDisabled()
+    await preview()
+    await actors.getByLabel('Young').uncheck()
+    for (const [kind, motion] of [
+      ['Wolf', 'shake'], ['Wolf', 'beg'], ['Armadillo', 'curl'], ['Allay', 'deliver'], ['Allay', 'dance'],
+      ['Bat', 'roost'], ['Dolphin', 'breach'], ['Dolphin', 'ram'],
+    ]) {
       await search.fill('mob:' + kind)
       await actors.getByLabel('Motion').selectOption(motion)
       const frame = actors.locator('[data-id=frame]')

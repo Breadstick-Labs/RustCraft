@@ -140,6 +140,9 @@ pub(super) fn describe(row: &mut Value, kind: Creature) {
             row["young_bond"] = json!(true);
         }
         if matches!(kind, Creature::Wolf | Creature::Cat) {
+            if kind == Creature::Wolf {
+                row["scutes"] = json!(super::scutes::CONDITION);
+            }
             row["collars"] = json!(rustcraft_survival::fish::COLORS.map(|v| v.replace(' ', "")));
         }
     }

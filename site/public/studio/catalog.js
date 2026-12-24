@@ -30,7 +30,7 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign', 'deliver', 'dance', 'roost', 'breach', 'ram']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign', 'deliver', 'dance', 'roost', 'breach', 'ram', 'curl', 'shake', 'beg']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   if (actor.feign) motions.feign = 'Play dead'
@@ -53,6 +53,13 @@ function actorControls(parent, actor) {
   }
   const bonded = actor.bonded && field(parent, 'Bonded')
   const collar = actor.collars && field(parent, 'Collar', actor.collars, 'Red')
+  const scutes = gear('Wolf armor', actor.scutes)
+  const dyed = scutes && field(parent, 'Dyed scutes')
+  const scuteTint = scutes && field(parent, 'Armor color')
+  if (scuteTint) {
+    scuteTint.type = 'color'
+    scuteTint.value = '#2c9b9d'
+  }
   const saddle = actor.saddle && field(parent, 'Saddle')
   const tint = actor.armor && field(parent, 'Leather dye')
   if (tint) {
@@ -71,7 +78,7 @@ function actorControls(parent, actor) {
       gait.value = young.checked ? 'swim' : 'walk'
       gait.text = young.checked ? 'Swim' : 'Walk'
     }
-    for (const key of ['shoot', 'volley', 'drink', 'cast']) {
+    for (const key of ['shoot', 'volley', 'drink', 'cast', 'ram']) {
       if (!actor[key]) continue
       const action = motion.querySelector('[value=' + key + ']')
       const canSpit = key === 'volley' && ['Llama', 'TraderLlama'].includes(actor.name)
@@ -106,6 +113,13 @@ function actorControls(parent, actor) {
         collar.disabled = !sit && (bonded.disabled || !bonded.checked)
         if (!collar.disabled) args.push('collar', collar.value)
       }
+    }
+    if (scutes) {
+      scutes.disabled = collar.disabled || young.checked
+      dyed.disabled = scutes.disabled || !scutes.value
+      scuteTint.parentElement.hidden = dyed.disabled || !dyed.checked
+      if (!dyed.disabled) args.push('scutes', scutes.value)
+      if (!scuteTint.parentElement.hidden) args.push('tint', scuteTint.value.slice(1))
     }
     if (appearance?.value) args.push(...appearance.value.split(' '))
     for (const [key, control] of Object.entries(selects)) {

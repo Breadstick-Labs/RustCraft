@@ -103,3 +103,68 @@ fn couriers_and_cave_bats_replay_their_own_exercises_both_ways() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn rehearsals_share_armor_and_postures_with_living_animals() -> Result<()> {
+    for young in ["", "young"] {
+        let d = preview("mob:Armadillo", &format!("{young} curl frame 105"))?;
+        let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
+        assert_eq!(d.frames(), 140);
+        for (f, flags) in [
+            (0, 0),
+            (10, 1),
+            (20, 1),
+            (21, 2),
+            (49, 6),
+            (57, 2),
+            (100, 2),
+            (101, 3),
+            (130, 3),
+            (131, 0),
+            (50, 6),
+        ] {
+            d.exercise.unwrap().pose(f, &mut e);
+            assert_eq!(e.fleece, flags);
+            assert_eq!(d.approach(f, false), 0.);
+        }
+        for action in ["beg", "shake"] {
+            let d = preview("mob:Wolf", &format!("bonded {young} {action}"))?;
+            let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
+            for f in (0..d.frames()).rev() {
+                d.exercise.unwrap().pose(f, &mut e);
+                assert!(e.bonded());
+                assert_eq!(e.wolf_begging(), action == "beg" && (8..62).contains(&f));
+                assert_eq!(e.wolf_wet(), action == "shake" && f <= 50);
+                assert_eq!(
+                    e.wolf_shake(),
+                    (action == "shake" && (10..=50).contains(&f)).then(|| (f - 10) as u8)
+                );
+            }
+        }
+    }
+    for (grade, wear) in [("New", 0), ("Light", 4), ("Medium", 20), ("Heavy", 44)] {
+        for pose in ["sit", "bonded watch", "bonded shake"] {
+            let d = preview(
+                "mob:Wolf",
+                &format!("{pose} collar Blue scutes {grade} tint 04c0aa"),
+            )?;
+            let piece = d.scutes.unwrap();
+            assert!(piece.valid());
+            assert_eq!(piece.damage(), wear);
+            assert_eq!(piece.wolf_tint(), Some([4, 192, 170]));
+        }
+    }
+    for args in [
+        "tint a0b0c0",
+        "scutes New",
+        "young sit scutes Heavy",
+        "sit scutes Bad",
+        "bonded scutes Medium scutes New",
+        "curl",
+    ] {
+        assert!(preview("mob:Wolf", args).is_err(), "{args}");
+    }
+    assert!(preview("mob:Cat", "sit scutes New").is_err());
+    assert!(preview("mob:Armadillo", "shake").is_err());
+    Ok(())
+}
