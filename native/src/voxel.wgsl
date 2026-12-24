@@ -641,6 +641,56 @@ fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting:
     return q + vec3(0., -low, reach);
 }
 
+// The horn state comes from the mesh. Duck toward the selected runway
+// independently of the gaze, tuck the feet in flight and relax on impact.
+fn alpine_pose(word: u32) -> vec3<f32> {
+    let n = word & 31u;
+    return vec3(select(0., f32(n) / 15., n < 16u),
+                select(0., (f32(n) - 16.) / 7., n >= 16u && n <= 23u),
+                select(0., 1., n == 31u));
+}
+
+fn billy(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32,
+         lighting: u32, blend: f32, pose: u32, age: f32) -> vec3<f32> {
+    let joint = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let action = mix(alpine_pose(lighting >> 22u), alpine_pose(lighting >> 27u), blend);
+    let low = smoothstep(0., 1., action.x);
+    let hop = action.z;
+    let hit = select(0., 1. - smoothstep(0., 4., age), pose == 2u);
+    let size = select(1., 0.5, root.y < 0.46);
+    let step = cycle * 6.2831853;
+    let pace = gaze.z * (1. - hop);
+    let drop = (0.172 * action.y + 0.057 * low + 0.03 * hit -
+                0.025 * pace * abs(cos(step))) * size;
+    let lean = (0.11 * hop - 0.114 * low + 0.064 * action.y);
+    let chest = vec3(0., 0.625 * size, 0.);
+    let seat = chest + vec3(0., -drop, 0.071 * hit * size);
+    if joint == 216u {
+        return seat + archer_tilt(p - chest, lean);
+    }
+    if joint == 217u {
+        let neck = seat + archer_tilt(root - chest, lean);
+        let chin = mix(clamp(gaze.y, -0.52, 0.49), -1.18, low) + 0.19 * hit + 0.13 * hop;
+        let look_at = gaze.x * (1. - 0.86 * low);
+        return neck + archer_turn(archer_tilt(p - root, chin), look_at);
+    }
+    let side = select(-1., 1., joint == 219u || joint == 220u);
+    let back = joint >= 220u;
+    let swing = 0.68 * cos(step) * pace * side;
+    let bend = select(0.82, -0.62, back) * hop;
+    let tuck = select(-0.27, 0.31, back) * action.y;
+    let angle = swing + bend + tuck;
+    // Hold the bottom corner of the cloven hoof at ground during support.
+    let heel = max(0.125 * sin(angle), -0.0625 * sin(angle)) * size;
+    let support = smoothstep(-0.15, 0.2, side * sin(step)) * pace;
+    let floor = (root.y * (1. - cos(angle)) - heel) * (1. - hop) *
+                max(1. - pace, support);
+    return root + archer_tilt(p - root, angle) + vec3(0., 0.09 * hop * size - floor, 0.);
+}
+
 // Rear on the hind legs. The public fraction rises in sixths, and the
 // body, head and dangling paws follow their own arcs from the same hip.
 fn ice_bear(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, lighting: u32,
@@ -957,6 +1007,7 @@ fn creature_surface(
     let feline = joint >= 182u && joint <= 192u;
     let parrot = joint >= 193u && joint <= 201u;
     let iron_guard = joint >= 202u && joint <= 208u;
+    let caprine = joint >= 216u && joint <= 221u;
     let polar = joint >= 209u && joint <= 215u;
     let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
@@ -1044,6 +1095,11 @@ fn creature_surface(
         }
         let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
                            left, crossbow, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if caprine {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let posed = billy(pos, part, gaze, mix(look.w, stride, blend), lighting, blend, pose, progress + blend);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if polar {
         let blend = camera.range_data.y;
@@ -1415,7 +1471,7 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot && !iron_guard && !polar;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot && !iron_guard && !polar && !caprine;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     // The charging and armored phases share the ordinary flying rig.

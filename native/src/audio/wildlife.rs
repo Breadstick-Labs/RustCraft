@@ -461,13 +461,14 @@ impl Nearby {
                 {
                     Some(Sound::Action(calls::Action::Shake))
                 }
-                _ if matches!(kind, Allay | Armadillo | Bat | Dolphin | PolarBear)
+                _ if matches!(kind, Allay | Armadillo | Bat | Dolphin | Goat | PolarBear)
                     && (kind != PolarBear || !young && e.bear_warning())
                     && track.kind == kind
                     && e.health >= track.health
                     && track.tick != now =>
                 {
                     calls::change(kind, track.inflation, e.fleece)
+                        .filter(|sound| !young || *sound != Sound::Action(calls::Action::SnapHorn))
                 }
                 _ if kind == Pig
                     && track.kind == Pig
@@ -546,6 +547,8 @@ impl Nearby {
                     return false;
                 }
                 !((young && kind == Frog
+                    || e.goat_airborne()
+                    || e.goat_crouching()
                     || e.playing_dead()
                     || kind == Armadillo && e.fleece & 3 != 0)
                     && matches!(sound, Sound::Idle | Sound::Motion))
@@ -569,6 +572,15 @@ impl Nearby {
                 cast::event(e, old, elapsed)
             };
             let warning = match (kind, old, track.signal) {
+                (Goat, Draw(_), Draw(_)) => None,
+                (Goat, _, Draw(age))
+                    if e.health > 0
+                        && u64::from(age) < elapsed
+                        && age < 20
+                        && heard != Some(Sound::Hurt) =>
+                {
+                    Some(Sound::Action(calls::Action::Prepare))
+                }
                 (Creeper, Fuse(_), Fuse(_)) => None,
                 // A salvo crosses release every six ticks without a new draw.
                 // Never infer a new shot from a stale repeated pose.
@@ -603,7 +615,7 @@ impl Nearby {
                         (Allay, _) if e.fleece & 1 != 0 && heard != Some(Sound::Hurt) => {
                             Some(Sound::Action(calls::Action::Deliver))
                         }
-                        (Dolphin | Wolf | IronGolem, _) if heard != Some(Sound::Hurt) => {
+                        (Dolphin | Wolf | IronGolem | Goat, _) if heard != Some(Sound::Hurt) => {
                             Some(Sound::Action(calls::Action::Attack))
                         }
                         (Illusioner, Weapon::Bow) if e.spell().is_none() => Some(Sound::Release),
@@ -707,6 +719,9 @@ impl Nearby {
             };
             let event = match (sound, track.signal) {
                 (Sound::Idle, _) => due,
+                (Sound::Action(calls::Action::Prepare), Draw(age)) => {
+                    now.saturating_sub(u64::from(age))
+                }
                 (
                     Sound::Contact(
                         cube::Contact::Jump | cube::Contact::Land | cube::Contact::Bounce,
@@ -723,6 +738,9 @@ impl Nearby {
                 _ => now,
             };
             let mut seed = perch::inflection(kind, e, young, draw(e.id, event));
+            if kind == Goat {
+                seed = (seed & !(1 << 30)) | (u32::from(e.fleece & 32) << 25);
+            }
             if kind == Wolf {
                 seed = companions::wolf_voice(e, young, seed);
             }

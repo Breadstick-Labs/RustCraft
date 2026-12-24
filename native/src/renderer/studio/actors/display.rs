@@ -55,10 +55,11 @@ pub(super) enum Exercise {
     Lift,
     Offer,
     Rear,
+    Leap,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 26] = [
+    pub(super) const ALL: [Self; 27] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -85,6 +86,7 @@ impl Exercise {
         Self::Lift,
         Self::Offer,
         Self::Rear,
+        Self::Leap,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -115,6 +117,7 @@ impl Exercise {
             Self::Lift => "lift",
             Self::Offer => "offer",
             Self::Rear => "rear",
+            Self::Leap => "leap",
         }
     }
 
@@ -142,6 +145,9 @@ impl Exercise {
             };
         }
         match mob.body() {
+            Body::Creature(Creature::Goat) | Body::Young(Creature::Goat) => {
+                matches!(self, Self::Watch | Self::Ram | Self::Leap)
+            }
             Body::Creature(Creature::PolarBear) => matches!(self, Self::Watch | Self::Rear),
             Body::Creature(Creature::IronGolem) => {
                 matches!(self, Self::Watch | Self::Lift | Self::Offer)
@@ -325,6 +331,29 @@ impl Exercise {
                 let shake = (10..=50).contains(&f).then(|| f - 10);
                 *actor = actor.clone().with_wolf_pose(f <= 50, shake, false, false);
                 (Rest, 0., 0.)
+            }
+            Self::Leap => {
+                actor.fleece &= !24;
+                actor.fleece |= match f {
+                    8..=47 => 8,
+                    48..=62 => 16,
+                    _ => 0,
+                };
+                (Rest, 0., if f < 48 { -0.18 } else { 0.07 })
+            }
+            Self::Ram
+                if matches!(
+                    actor.body,
+                    Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
+                ) =>
+            {
+                let signal = match f {
+                    10..=29 => Draw(f - 10),
+                    30..=42 => Draw(20),
+                    43..=50 => Strike(f - 43),
+                    _ => Rest,
+                };
+                (signal, 0., -0.09)
             }
             Self::Ram => {
                 actor.fleece = 1;
@@ -775,7 +804,7 @@ impl Display {
     // Prime/cancel approach for ten frames, then stay put during the fuse.
     pub(super) fn approach(self, n: u32, young: bool) -> f32 {
         let scale = match (young, self.actor.name()) {
-            (true, "Pig" | "Cat" | "Ocelot") => 0.5,
+            (true, "Pig" | "Cat" | "Ocelot" | "Goat" | "PolarBear") => 0.5,
             (true, _) if actions::soldier(self.actor).is_some() => 0.5,
             (true, _) => 0.58,
             _ => 1.,
@@ -793,6 +822,19 @@ impl Display {
                 1.75 * scale
             };
             return n as f32 * distance / 20.;
+        }
+        if self.actor.name() == "Goat"
+            && matches!(self.exercise, Some(Exercise::Ram | Exercise::Leap))
+        {
+            return (0..n)
+                .map(
+                    |i| match (self.exercise, (self.frame + FRAMES - i % FRAMES) % FRAMES) {
+                        (Some(Exercise::Ram), 30..=42) => 0.31,
+                        (Some(Exercise::Leap), 48..=63) => 0.28125,
+                        _ => 0.,
+                    },
+                )
+                .sum();
         }
         if self.exercise == Some(Exercise::Pounce) {
             return (0..n)
@@ -823,6 +865,7 @@ impl Display {
                 | Exercise::Mimic
                 | Exercise::Lift
                 | Exercise::Rear
+                | Exercise::Leap
                 | Exercise::Offer
                 | Exercise::Roost,
             ) => 0,
@@ -997,6 +1040,10 @@ impl Display {
             (Vec3::new(0., 1.35, -0.40), 1.81)
         } else if self.exercise == Some(Exercise::Breach) {
             (Vec3::Y * 1.49, 2.39)
+        } else if self.exercise == Some(Exercise::Leap) {
+            (Vec3::new(0., 2., -0.15), 2.44)
+        } else if self.exercise == Some(Exercise::Ram) && self.actor.name() == "Goat" {
+            (Vec3::new(0., 0.75, -0.22), 1.22)
         } else if self.exercise == Some(Exercise::Ram) {
             (Vec3::new(0., 0.32, 0.05), 1.55)
         } else if self.exercise == Some(Exercise::Hop) {
@@ -1159,6 +1206,12 @@ impl Display {
                     let f = (FRAMES + self.frame % FRAMES - n) % FRAMES;
                     let lift = f.saturating_sub(8).min(62u32.saturating_sub(f)).min(8);
                     entity.at[1] += 0.021 * lift as f32;
+                }
+                if self.exercise == Some(Exercise::Leap) {
+                    // A 4.5-block, 16-tick arc at the simulation's 0.08 gravity.
+                    let f = (FRAMES + self.frame % FRAMES - n) % FRAMES;
+                    let step = f.saturating_sub(47).min(16) as f32;
+                    entity.at[1] += 0.04 * step * (16. - step);
                 }
                 if self.exercise == Some(Exercise::Breach) {
                     let frame = (FRAMES + self.frame % FRAMES - n) % FRAMES;

@@ -30,7 +30,7 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign', 'deliver', 'dance', 'roost', 'breach', 'ram', 'curl', 'shake', 'beg', 'bite', 'pounce', 'nap', 'hiss', 'flight', 'mimic', 'lift', 'offer', 'rear']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign', 'deliver', 'dance', 'roost', 'breach', 'ram', 'curl', 'shake', 'beg', 'bite', 'pounce', 'nap', 'hiss', 'flight', 'mimic', 'lift', 'offer', 'rear', 'leap']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   if (actor.feign) motions.feign = 'Play dead'
@@ -82,7 +82,8 @@ function actorControls(parent, actor) {
       if (!actor[key]) continue
       const action = motion.querySelector('[value=' + key + ']')
       const canSpit = key === 'volley' && ['Llama', 'TraderLlama'].includes(actor.name)
-      action.disabled = !!young?.checked && !canSpit
+      const canRam = key === 'ram' && actor.name === 'Goat'
+      action.disabled = !!young?.checked && !canSpit && !canRam
       if (action.disabled && motion.value === key) motion.value = ''
     }
     // The inspector and the CLI use the same compatibility lists and default

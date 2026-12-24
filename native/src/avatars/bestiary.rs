@@ -1,6 +1,7 @@
 //! Hinged creature models. Each design uses a local 24 by 32 by 24
 //! grid, scaled once per mesh from its adult or juvenile envelope.
 //! Keep the same hinge on every inset, trim and marking of a moving part.
+mod alpine;
 mod burrows;
 mod deep;
 mod forge;
@@ -157,7 +158,8 @@ pub(super) fn draw(
         Armadillo | Rabbit | Endermite => burrows::dig(&mut m),
         Panda => burrows::panda(&mut m),
         PolarBear => polar::bear(&mut m),
-        Llama | TraderLlama | Camel | CamelHusk | Goat => graze::herd(&mut m),
+        Llama | TraderLlama | Camel | CamelHusk => graze::herd(&mut m),
+        Goat => alpine::goat(&mut m),
         Donkey | Mule | ZombieHorse | SkeletonHorse => graze::steed(&mut m),
         Hoglin | Zoglin | Ravager => graze::charge(&mut m),
         Axolotl | Dolphin => deep::swim(&mut m),

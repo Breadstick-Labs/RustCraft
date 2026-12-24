@@ -5,6 +5,9 @@ use super::{Creature, Creature::*, Sound, Voice, sample_clip};
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Action {
     TakeOff,
+    Prepare,
+    SnapHorn,
+    Jump,
     Breach,
     Splash,
     Play,
@@ -35,6 +38,10 @@ pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
     let rose = after & !before;
     let fell = before & !after;
     Some(Sound::Action(match kind {
+        Goat if (after & 3).count_ones() == (before & 3).count_ones() + 1 && fell & 3 == 0 => {
+            SnapHorn
+        }
+        Goat if before & 24 == 8 && after & 24 == 16 => Jump,
         PolarBear if rose & 8 != 0 => Warn,
         Armadillo if rose & 64 != 0 => Deflect,
         Armadillo if rose & 32 != 0 => Feed,
@@ -70,6 +77,29 @@ pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
     // Keep pitch variation independent of the item / submerged flag.
     let alternative = v.seed & (1 << 31) != 0;
     let (clip, rate, level): (&[u8], f32, f32) = match (v.kind, v.sound) {
+        // Bit 30 carries the voice, independent of coat and sound variation.
+        (Goat, Idle | Lost) if v.seed & (1 << 30) != 0 && (alternative || v.sound == Lost) => {
+            (include_bytes!("alpine/yell.ulaw"), 1., 0.48)
+        }
+        (Goat, Idle | Hurt) if v.seed & (1 << 30) != 0 => {
+            (include_bytes!("alpine/alarm.ulaw"), 0.86, 0.51)
+        }
+        (Goat, Idle) if v.young => (include_bytes!("alpine/kid.ulaw"), 0.72, 0.28),
+        (Goat, Idle) if alternative => (include_bytes!("alpine/chirp.ulaw"), 0.94, 0.27),
+        (Goat, Idle) => (include_bytes!("alpine/call.ulaw"), 1., 0.32),
+        (Goat, Motion) if alternative => (include_bytes!("alpine/step.ulaw"), 1., 0.36),
+        (Goat, Motion) => (include_bytes!("alpine/hoof.ulaw"), 1., 0.39),
+        (Goat, Hurt) => (include_bytes!("alpine/hurt.ulaw"), 1.12, 0.45),
+        (Goat, Lost) => (include_bytes!("alpine/hurt.ulaw"), 0.73, 0.56),
+        (Goat, Action(Jump)) => (include_bytes!("alpine/grit.ulaw"), 0.87, 0.48),
+        (Goat, Action(Prepare)) if v.seed & (1 << 30) != 0 => {
+            (include_bytes!("alpine/alarm.ulaw"), 0.77, 0.52)
+        }
+        (Goat, Action(Prepare)) => (include_bytes!("alpine/lower.ulaw"), 0.83, 0.57),
+        (Goat, Action(SnapHorn)) => (include_bytes!("alpine/break.ulaw"), 1., 0.82),
+        (Goat, Action(Attack)) if v.young => (include_bytes!("alpine/clop.ulaw"), 0.98, 0.53),
+        (Goat, Action(Attack)) if alternative => (include_bytes!("alpine/knock.ulaw"), 1.1, 0.67),
+        (Goat, Action(Attack)) => (include_bytes!("alpine/butt.ulaw"), 1.07, 0.71),
         (PolarBear, Idle) if v.young && alternative => {
             (include_bytes!("frost/call.ulaw"), 0.63, 0.24)
         }

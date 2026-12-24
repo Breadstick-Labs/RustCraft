@@ -414,3 +414,48 @@ fn bear_warning_follows_the_first_rise_and_never_a_cub_or_a_swipe() {
         }
     }
 }
+
+#[test]
+fn a_goat_announces_one_windup_and_only_real_contacts_and_leaps() {
+    use rustcraft_survival::life::MobSignal::{Draw, Rest, Strike};
+    for (body, kid) in [(Body::Creature(Goat), false), (Body::Young(Goat), true)] {
+        for voice in [0, 32] {
+            let mut e = resident(body);
+            let mut scene = Nearby::default();
+            for (tick, signal, coat, cue) in [
+                (1, Rest, 0, None),
+                (4, Draw(1), 0, Some(Prepare)),
+                (5, Draw(2), 0, None),
+                (8, Rest, 0, None),
+                (9, Draw(0), 0, Some(Prepare)),
+                (29, Draw(20), 0, None),
+                (35, Strike(2), 0, Some(Attack)),
+                (36, Strike(3), 0, None),
+                (38, Rest, 0, None),
+                (39, Rest, 1, (!kid).then_some(SnapHorn)),
+                (40, Rest, 1, None),
+                (41, Rest, 9, None),
+                (44, Rest, 17, Some(Jump)),
+                (46, Rest, 17, None),
+                (48, Rest, 1, None),
+            ] {
+                e.fleece = coat | voice;
+                e = e.with_mob_pose(signal, 0., 0., false);
+                let observed = listen(&mut scene, &e, tick);
+                assert_eq!(
+                    observed.map(|v| v.sound),
+                    cue.map(Sound::Action),
+                    "tick {tick}"
+                );
+                if let Some(v) = observed {
+                    assert_eq!(v.seed >> 30 & 1, u32::from(voice >> 5));
+                    let audible = render(v, 1.);
+                    assert!(audible[..480].iter().any(|x| x.abs() > 0.01));
+                    assert!(audible.iter().all(|x| x.is_finite() && x.abs() < 0.65));
+                }
+                assert!(listen(&mut scene, &e, tick).is_none());
+                assert!(listen(&mut Nearby::default(), &e, tick).is_none());
+            }
+        }
+    }
+}

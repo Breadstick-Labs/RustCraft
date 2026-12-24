@@ -713,6 +713,7 @@ at 15 lid 0 0 0 close
       ['Wolf', 'shake'], ['Wolf', 'beg'], ['Wolf', 'bite'], ['Armadillo', 'curl'], ['Allay', 'deliver'], ['Allay', 'dance'],
       ['Parrot', 'flight'], ['Parrot', 'dance'], ['Parrot', 'mimic'],
       ['IronGolem', 'lift'], ['IronGolem', 'offer'], ['PolarBear', 'rear'],
+      ['Goat', 'ram'], ['Goat', 'leap'],
       ['Bat', 'roost'], ['Dolphin', 'breach'], ['Dolphin', 'ram'],
     ]) {
       await search.fill('mob:' + kind)
@@ -728,6 +729,13 @@ at 15 lid 0 0 0 close
       await frame.press('Home')
       await preview()
       expect(await snapshot()).toBe(start)
+      if (kind === 'Goat') {
+        await actors.getByLabel('Young').check()
+        await expect(actors.getByLabel('Motion')).toHaveValue(motion)
+        await preview()
+        expect(await snapshot() !== start).toBe(true)
+        await actors.getByLabel('Young').uncheck()
+      }
     }
     await search.fill('mob:Axolotl')
     await actors.getByLabel('Motion').selectOption('feign')

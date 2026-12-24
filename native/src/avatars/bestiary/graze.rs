@@ -2,17 +2,15 @@
 use super::*;
 
 pub(super) fn herd(m: &mut Model) {
-    let goat = m.kind == Goat;
     let camel = matches!(m.kind, Camel | CamelHusk);
     let trader = m.kind == TraderLlama;
     let husk = m.kind == CamelHusk;
     let coat = match m.kind {
-        Goat => 0xe1dfcd,
         Camel => 0xd5a056,
         CamelHusk => 0x827358,
         _ => [0xe1bd85, 0xfff7de, 0x925c3b, 0x8f8888][m.skin],
     };
-    let cuff = if goat { EARTH } else { shade(coat, -45) };
+    let cuff = shade(coat, -45);
     let h = if m.small { 11 } else { 14 };
     let z = if camel { 13 } else { 9 };
     m.paws([6, h, z], 5, coat, cuff);
@@ -35,7 +33,7 @@ pub(super) fn herd(m: &mut Model) {
     } else {
         m.pair(BODY, [8, h + 1, 2], [3, 7, 8], shade(coat, 11));
     }
-    let y = if goat { 22 } else { 27 };
+    let y = 27;
     let j = head([0, y - 3, -z - 2]);
     let w = if m.small { 16 } else { 13 };
     m.part(BODY, [0, (h + y) / 2, -z - 1], [11, y - h, 9], coat);
@@ -44,7 +42,7 @@ pub(super) fn herd(m: &mut Model) {
         j,
         [0, y - 2, -z - 11],
         [10, 5, if camel { 11 } else { 6 }],
-        if goat { 0xb89f83 } else { shade(coat, 22) },
+        shade(coat, 22),
     );
     m.pair(
         j,
@@ -57,22 +55,11 @@ pub(super) fn herd(m: &mut Model) {
         [w / 2 - 1, y + 1, -z - 9],
         if husk { HONEY } else { SHELL },
     );
-    if goat {
-        m.part(j, [0, y - 7, -z - 9], [6, 9, 4], shade(coat, -24));
-        m.pair(j, [8, y + 2, -z - 3], [6, 3, 4], cuff);
-        for (s, missing) in [(-1, 2), (1, 1)] {
-            if m.skin != missing && m.skin != 3 && !m.small {
-                m.part(j, [s * 4, y + 6, -z - 4], [4, 5, 4], EARTH);
-                m.part(j, [s * 5, y + 9, -z - 1], [3, 3, 5], COAL);
-            }
-        }
-    } else {
-        m.pair(j, [6, y + 5, -z - 1], [4, 5, 3], cuff);
-        m.pair(j, [6, y + 5, -z - 3], [2, 3, 1], ROSE);
-        if trader {
-            m.part(BODY, [0, y - 6, -z - 1], [12, 3, 10], RED);
-            m.part(BODY, [0, y - 7, -z - 7], [4, 4, 2], HONEY);
-        }
+    m.pair(j, [6, y + 5, -z - 1], [4, 5, 3], cuff);
+    m.pair(j, [6, y + 5, -z - 3], [2, 3, 1], ROSE);
+    if trader {
+        m.part(BODY, [0, y - 6, -z - 1], [12, 3, 10], RED);
+        m.part(BODY, [0, y - 7, -z - 7], [4, 4, 2], HONEY);
     }
     m.part(tail([0, h + 6, z + 2]), [0, h + 4, z + 5], [4, 6, 4], cuff);
     if m.ornate {

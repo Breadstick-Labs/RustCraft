@@ -87,3 +87,49 @@ fn polar_bears_brace_for_two_swipes_without_changing_their_mesh() -> Result<()> 
     assert!(preview("mob:Panda", "rear").is_err());
     Ok(())
 }
+
+#[test]
+fn goats_lower_the_whole_skull_and_keep_their_horns_during_the_jump() -> Result<()> {
+    for option in ["ram", "leap", "young ram", "young leap"] {
+        let d = preview("mob:Goat", option)?;
+        let young = option.starts_with("young");
+        let jump = option.ends_with("leap");
+        for frame in (0..80).rev() {
+            let mut e = d.actor.at_origin(13, 0).0.entities.remove(0);
+            e.fleece = if young { 32 } else { 33 };
+            d.exercise.unwrap().pose(frame, &mut e);
+            let expected = match frame {
+                10..=29 if !jump => MobSignal::Draw((frame - 10) as u8),
+                30..=42 if !jump => MobSignal::Draw(20),
+                43..=50 if !jump => MobSignal::Strike((frame - 43) as u8),
+                _ => MobSignal::Rest,
+            };
+            assert_eq!(e.mob_signal(), expected);
+            assert_eq!(e.goat_crouching(), jump && (8..=47).contains(&frame));
+            assert_eq!(e.goat_airborne(), jump && (48..=62).contains(&frame));
+            assert_ne!(e.fleece & 32, 0);
+            let mesh = if young {
+                CreatureModel::Young(Creature::Goat, 0)
+            } else {
+                CreatureModel::Adult(Creature::Goat, 1)
+            };
+            assert!(CreatureModel::of(&e) == Some(mesh));
+        }
+    }
+    assert!(preview("mob:Sheep", "leap").is_err());
+    for ornate in [false, true] {
+        for horns in 0..=3 {
+            let mut mesh = vec![];
+            CreatureModel::Adult(Creature::Goat, horns)
+                .append_with_style(&mut mesh, [0.; 3], ornate);
+            let ids: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
+            assert_eq!(ids, (216..=221).collect());
+            for (side, flag) in [(-1., 1), (1., 2)] {
+                let horn = mesh.iter().any(|v| v.pos[0] * side > 0. && v.pos[1] > 1.36);
+                assert_eq!(horn, horns == 0 || horns == flag);
+            }
+            assert!(mesh.iter().all(|v| v.pos[1] >= 0.));
+        }
+    }
+    Ok(())
+}

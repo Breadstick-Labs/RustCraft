@@ -592,8 +592,8 @@ impl Motion {
         // Turn the shoulders under the hands before loading, including
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
-            Blaze, Breeze, Cat, Dolphin, ElderGuardian, Ghast, Guardian, Llama, Ocelot, Piglin,
-            Pillager, SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
+            Blaze, Breeze, Cat, Dolphin, ElderGuardian, Ghast, Goat, Guardian, Llama, Ocelot,
+            Piglin, Pillager, SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
         };
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
         let caster = matches!(
@@ -615,7 +615,10 @@ impl Motion {
             instance.lighting |= 1 << 13;
         }
         // A perch follows its carrier's gaze through strafing and reversals.
-        let sighted = (armed || caster)
+        let sighted = (armed
+            || caster
+            || (matches!(e.body, Body::Creature(Goat) | Body::Young(Goat))
+                && matches!(e.mob_signal(), MobSignal::Draw(_))))
             && e.aim_yaw().is_some()
             && matches!(
                 e.mob_signal(),
@@ -685,6 +688,7 @@ impl Motion {
                 rustcraft_survival::life::Creature::Pig
                 | Cat
                 | Ocelot
+                | Goat
                 | rustcraft_survival::life::Creature::PolarBear,
             ) => 0.5,
             Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 0.5,
@@ -696,6 +700,7 @@ impl Motion {
         let cycle = match e.body {
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 1.75,
             Body::Creature(Piglin) => 1.75,
+            Body::Creature(Goat) | Body::Young(Goat) => 1.48,
             Body::Creature(rustcraft_survival::life::Creature::IronGolem) => 3.25,
             Body::Creature(rustcraft_survival::life::Creature::PolarBear)
             | Body::Young(rustcraft_survival::life::Creature::PolarBear) => 2.1,
@@ -752,6 +757,28 @@ impl Motion {
             instance.look[3] = old.amount / (1. + side);
             instance.stride = self.spring.amount / (1. + side);
             instance.lighting |= 14 << 22 | u32::from(last.fuse) << 27;
+            return;
+        }
+        if matches!(e.body, Body::Creature(Goat) | Body::Young(Goat)) {
+            // One five-bit sample per endpoint. Decode the three mutually
+            // exclusive postures before mixing, including a cancelled run.
+            let goal = match e.mob_signal() {
+                _ if e.health == 0 => 0,
+                _ if e.goat_airborne() => 31,
+                _ if e.goat_crouching() => 23,
+                MobSignal::Draw(n) => n.min(14) + 1,
+                MobSignal::Strike(n) => 15u8.saturating_sub(n.saturating_mul(2)),
+                _ => 0,
+            };
+            let start = prior.map_or(goal, |(_, g)| g.beat);
+            let step = elapsed as u8;
+            let end = match (start, goal) {
+                (0..=15, 0) => start.saturating_sub(3 * step),
+                (0..=23, 23) => start.max(16).saturating_add(step).min(23),
+                _ => goal,
+            };
+            self.gaze = Some(Gaze { beat: end, ..gaze });
+            instance.lighting |= u32::from(start) << 22 | u32::from(end) << 27;
             return;
         }
         if matches!(
