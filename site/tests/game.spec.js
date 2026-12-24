@@ -321,7 +321,7 @@ test('saved controls take effect immediately in an occupied boat', async ({ page
   await saveAndLeave(page)
 })
 
-for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'cart_push', 'cart_loop']) {
+for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'cart_push', 'cart_loop', 'cart_block']) {
   test('minecart course ' + route, async ({ page }) => {
     test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
     const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, route + '.json'), 'utf8')
@@ -355,6 +355,20 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
       await page.keyboard.up('Shift')
       await page.keyboard.press('e')
       await screen(page, 'solo')
+    } else if (route === 'cart_block') {
+      // Stay on the track under sustained pressure, reload and step aside.
+      await Promise.all([frames(page, 46), page.waitForTimeout(2300)])
+      await saveAndLeave(page)
+      const { life, player } = (await savedWorld(page)).info
+      const [engine, front] = life.fleet.crafts
+      expect(player.feet[0]).toBeCloseTo(6.5)
+      expect(front.view.at[0]).toBeCloseTo(5.72)
+      expect(front.view.at[0] - engine.view.at[0]).toBeCloseTo(0.98)
+      await reopenWorld(page)
+      await page.keyboard.down('a')
+      await Promise.all([frames(page, 10), page.waitForTimeout(500)])
+      await page.keyboard.up('a')
+      await Promise.all([frames(page, 36), page.waitForTimeout(1800)])
     } else if (route === 'cart_loop') {
       // Let the furnace take the pig and the chest through the first U-turn.
       await Promise.all([frames(page, 80), page.waitForTimeout(4000)])
@@ -387,6 +401,13 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
     const { life, explorer } = (await savedWorld(page)).info
     // Guarded item identities, including TNT carts in storage, wrap the fleet.
     const carts = (Array.isArray(life.fleet) ? life.fleet[1] : life.fleet).crafts
+    if (route === 'cart_block') {
+      const [engine, front] = carts
+      expect(carts).toHaveLength(2)
+      expect(engine.view.at[0]).toBeGreaterThan(7)
+      expect(front.view.at[0] - engine.view.at[0]).toBeGreaterThanOrEqual(0.979)
+      return
+    }
     if (route === 'cart_loop') {
       expect(carts).toHaveLength(3)
       const ride = carts.find(c => c.view.kind === 'Cart')

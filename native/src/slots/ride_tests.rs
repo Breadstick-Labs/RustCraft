@@ -18,6 +18,7 @@ fn browser_riding_courses() -> anyhow::Result<()> {
         ("station", 22, VehicleKind::Cart),
         ("cart_chest", 22, VehicleKind::ChestCart),
         ("cart_furnace", 22, VehicleKind::FurnaceCart),
+        ("cart_block", 22, VehicleKind::FurnaceCart),
         ("cart_tnt", 22, VehicleKind::TntCart),
         ("cart_loop", 79, VehicleKind::FurnaceCart),
         ("cart_drop", 22, VehicleKind::Cart),
@@ -129,10 +130,22 @@ fn browser_riding_courses() -> anyhow::Result<()> {
                 }
                 _ => (),
             }
-            info.life
+            let look = [1., 0., 0.];
+            let id = info
+                .life
                 .fleet
-                .launch(&mut world, kind, [0, 115, 0], [1., 0., 0.])
+                .launch(&mut world, kind, [0, 115, 0], look)
                 .unwrap();
+            if name == "cart_block" {
+                info.player.relocate([6.5, 115., 0.5]);
+                info.player.yaw = -std::f32::consts::FRAC_PI_2;
+                info.player.pitch = -0.31;
+                assert!(info.life.fleet.fuel(id, look));
+                info.life
+                    .fleet
+                    .launch(&mut world, VehicleKind::Cart, [2, 115, 0], look)
+                    .unwrap();
+            }
         }
         slot.save(&world)?;
         let mut terrain = Vec::new();
