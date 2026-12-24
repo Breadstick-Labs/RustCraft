@@ -14,6 +14,7 @@ mod lodes;
 pub(crate) use garden::lush;
 mod reefs;
 mod regional;
+mod seep;
 pub(crate) mod spring;
 mod transition;
 pub(crate) mod woodlands;
@@ -570,6 +571,34 @@ fn forest(
     }
 }
 
+// Reserve both the footprint and the foundations of nearby buildings.
+// Decide in world space before clipping a spring or basin to either edge.
+fn built(
+    g: Generator,
+    seed: u64,
+    [x, z]: [i64; 2],
+    reach: i32,
+    span: std::ops::RangeInclusive<i32>,
+) -> bool {
+    if !g.structures() {
+        return false;
+    }
+    let pos = ChunkPos {
+        x: x.div_euclid(16) as i32,
+        z: z.div_euclid(16) as i32,
+    };
+    crate::structures::sites_near(g, seed, pos, reach)
+        .into_iter()
+        .any(|s| {
+            let [a, y, b] = s.origin;
+            let radius = s.radius() + 3;
+            let height = radius.max(24);
+            (i64::from(a) - x).abs().max((i64::from(b) - z).abs()) <= i64::from(radius + reach)
+                && y + height >= *span.start()
+                && y - height <= *span.end()
+        })
+}
+
 pub fn launch_column(seed: u64, pos: ChunkPos) -> Column {
     column(seed, pos, Generator::Launch)
 }
@@ -592,6 +621,10 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
             )
         })
     });
+    if generator.has_watersheds() {
+        openings.border(seed, [x0, z0]);
+        seep::place(generator, seed, [x0, z0], &mut column, &openings);
+    }
     if generator.has_emeralds() && !generator.has_watersheds() {
         emeralds::place(generator, seed, &mut column, pos);
     }
@@ -613,9 +646,6 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
         reefs::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
     colonies.place(&mut column);
-    if generator.has_watersheds() {
-        openings.border(seed, [x0, z0]);
-    }
     // Landmark foundations, vaults and portals are drawn after this pass.
     if generator.has_copper_veins() {
         copper::place(
