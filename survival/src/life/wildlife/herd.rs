@@ -324,9 +324,6 @@ impl Brain {
         if self.alarm.is_some() {
             return self.retaliate(w, s, 0.145);
         }
-        if let Some(player) = s.visible_player(w, 7., |p| p.held == 352) {
-            return Plan::go(Goal::Follow, player.feet, 0.095).within(1.75);
-        }
         if let Some(prey) = s.visible_mob(w, 10., |m| {
             matches!(m.kind, Creature::Skeleton | Creature::Sheep)
         }) {

@@ -548,6 +548,8 @@ impl Brain {
 
         if self.kind == Armadillo {
             self.armadillo_gaze(w, s);
+        } else if self.kind == Wolf {
+            self.wolf_gaze(w, s);
         }
         if self.kind == Phantom || e.creaking_frozen() {
             self.navigation.clear_route();

@@ -16,6 +16,10 @@ pub(super) struct Attention {
     swelling: bool,
     #[serde(default)]
     resume: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    begging: Option<(u64, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    damp: Option<u8>,
 }
 
 fn visible(w: &mut World, me: Mob, eye: Point) -> bool {
@@ -174,6 +178,90 @@ impl Attention {
 }
 
 impl Brain {
+    pub(in crate::life) fn wolf_pose(&self, now: u64) -> (bool, Option<u8>, bool, bool) {
+        let head = self.attention.as_ref();
+        let damp = head.and_then(|a| a.damp);
+        (
+            damp.is_some(),
+            damp.and_then(|n| n.checked_sub(1)),
+            self.plan.goal == Goal::Pursue || self.alarm.is_some_and(|a| a.until > now),
+            head.is_some_and(|a| a.updated == now && a.begging.is_some()),
+        )
+    }
+
+    /// Unlike extinguishing fire, a wet coat never drains a basin. Wait
+    /// for a grounded pause to shake, and restart if the coat gets soaked.
+    pub(super) fn wet_coat(
+        &mut self,
+        w: &mut World,
+        me: Mob,
+        weather: crate::environment::Weather,
+    ) {
+        let a = self.attention.get_or_insert_with(Default::default);
+        let [x, _, z] = cell(me.at);
+        let top = (me.at[1] + me.height()).ceil() as i32;
+        let body = rustcraft_voxel::player::body_contact(me.at, me.radius(), me.height(), |q| {
+            w.loaded_block(q).unwrap_or(Block::Air)
+        });
+        if body.water
+            || weather.precipitation_from(w, [x, top, z])
+                == Some(crate::environment::Precipitation::Rain)
+        {
+            a.damp = Some(0);
+        } else if let Some(n) = a.damp {
+            if n == 0
+                && ((self.plan.speed > 0. && !self.plan.reached(me.at))
+                    || terrain::floor_here(w, me) != Some(me.at[1]))
+            {
+                return;
+            }
+            a.damp = n.checked_add(1).filter(|n| *n <= 41);
+        }
+    }
+
+    pub(super) fn wolf_gaze(&mut self, w: &mut World, s: &Senses) {
+        let mut a = self.attention.take().unwrap_or_default();
+        let me = s.me;
+        let busy = matches!(self.plan.goal, Goal::Flee | Goal::Pursue | Goal::Court);
+        let previous = a.begging.take();
+        let mut eye = match self.plan.focus {
+            Some(Focus::Creature(id)) => s
+                .neighbors()
+                .find(|m| m.id == id)
+                .map(|m| above(m.at, m.eye_height())),
+            Some(Focus::Player(id)) => s.player(id).map(|p| p.eye),
+            _ => None,
+        };
+        // A bone or meat wins a head tilt, never a steering command.
+        if !busy {
+            let interested = |p: Observer| p.held == 352 || Creature::Wolf.accepts_food(p.held);
+            if let Some((id, until)) = previous
+                && s.now < until
+                && let Some(p) = s.player(id)
+                && dist(me.at, p.feet) <= 64.
+                && interested(p)
+                && visible(w, me, p.eye)
+            {
+                eye = Some(p.eye);
+                a.begging = previous;
+            } else if previous.is_none()
+                && let Some(p) = nearest(s, 8., |p| visible(w, me, p.eye))
+                && interested(p)
+            {
+                eye = Some(p.eye);
+                a.begging = Some((p.owner, s.now + 40 + s.draw(w) % 40));
+            }
+        }
+        if eye.is_some() || busy {
+            a.watch = None;
+            a.idle = None;
+        } else {
+            eye = a.watch(w, s, 8., self.plan.reached(me.at));
+        }
+        a.face(s, eye, busy);
+        self.attention = Some(a);
+    }
+
     pub(in crate::life) fn gaze(&self, now: u64) -> Option<(f32, f32)> {
         self.attention
             .as_ref()

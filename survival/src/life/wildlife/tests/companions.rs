@@ -2,6 +2,8 @@ use super::*;
 use crate::progress::Mode;
 use Creature::*;
 
+mod wolf;
+
 fn reload(life: &Life) -> Life {
     serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap()
 }

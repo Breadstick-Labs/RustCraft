@@ -4,12 +4,28 @@ use super::*;
 use brain::Focus;
 
 impl Life {
+    fn interrupt_companion(&mut self, id: u64) {
+        if let Some(b) = self.brains.get_mut(&id)
+            && b.kind == Creature::Wolf
+        {
+            // A new order cancels the pursuit, without magically drying
+            // the coat, clearing recoil or granting an extra attack.
+            b.plan = Plan::wait(Goal::Rest, b.plan.destination).until(self.time);
+            b.next_thought = self.time;
+            b.defend = None;
+            b.alarm = None;
+            b.navigation.clear_route();
+        } else {
+            self.brains.remove(&id);
+        }
+    }
+
     pub(in crate::life) fn command_pet(&mut self, id: u64) {
         if !self.environment.sitting.insert(id) {
             self.environment.sitting.remove(&id);
         }
         // Discard the old pursuit before another contact can land.
-        self.brains.remove(&id);
+        self.interrupt_companion(id);
     }
 
     pub(in crate::life) fn companion_use(
@@ -101,7 +117,7 @@ impl Life {
                     self.environment.sitting.insert(id);
                 }
             }
-            self.brains.remove(&id);
+            self.interrupt_companion(id);
             self.environment.angry.remove(&id);
             self.wild_since.remove(&id);
             self.affection.insert(id, self.time + 24);

@@ -180,6 +180,57 @@ impl Entity {
         self.fleece & 16 != 0 && self.bond_kind().is_some()
     }
 
+    // Wolves use a separate body-armor item. On their presentation copy,
+    // the two unused armor slots and two low leg bits carry the pose.
+    // The collar remains in bits 14..18 and the coat and voice in fleece.
+    fn wolf_pose(&self) -> u8 {
+        if self.health > 0 && self.bond_kind() == Some(Creature::Wolf) {
+            (u32::from(self.kit) >> 6) as u8
+        } else {
+            0
+        }
+    }
+
+    pub fn wolf_wet(&self) -> bool {
+        self.wolf_pose() & 63 != 0
+    }
+
+    /// Elapsed shake ticks, from 0 through 40. The fur stays wet throughout.
+    pub fn wolf_shake(&self) -> Option<u8> {
+        (self.wolf_pose() & 63).checked_sub(2).filter(|n| *n <= 40)
+    }
+
+    pub fn wolf_angry(&self) -> bool {
+        self.wolf_pose() & 64 != 0
+    }
+
+    pub fn wolf_begging(&self) -> bool {
+        self.wolf_pose() & 128 != 0
+    }
+
+    /// For staging a public view. Do not apply to authoritative inventory.
+    #[must_use]
+    pub fn with_wolf_pose(
+        mut self,
+        wet: bool,
+        shake: Option<u8>,
+        angry: bool,
+        begging: bool,
+    ) -> Self {
+        self.project_wolf(wet, shake, angry, begging);
+        self
+    }
+
+    fn project_wolf(&mut self, wet: bool, shake: Option<u8>, angry: bool, begging: bool) {
+        if self.bond_kind() != Some(Creature::Wolf) {
+            return;
+        }
+        let damp = shake.map_or(u8::from(wet), |n| 2 + n.min(40));
+        let pose = damp | (u8::from(angry) << 6) | (u8::from(begging) << 7);
+        let bits = (u32::from(self.kit) & !(255 << 6)) | (u32::from(pose) << 6);
+        self.kit = MobKit::try_from(bits).expect("wolf pose fits unused armor bits");
+    }
+
     /// The view reserves the four highest legal kit bits for a collar
     /// where leg and foot armor are impossible. Empty means red (dye 1).
     pub fn collar_dye(&self) -> Option<u8> {
@@ -474,6 +525,11 @@ impl Life {
                 self.environment.owner.contains_key(&e.id)
             };
             e.fleece = (e.fleece & !16) | (u8::from(bonded) << 4);
+            if kind == Creature::Wolf {
+                let (wet, shake, angry, begging) =
+                    brain.map(|b| b.wolf_pose(self.time)).unwrap_or_default();
+                e.project_wolf(wet, shake, angry, begging);
+            }
             if bonded && matches!(kind, Creature::Wolf | Creature::Cat) {
                 e.project_collar(self.families.collars.get(&e.id).copied().unwrap_or(1));
             }

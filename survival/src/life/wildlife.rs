@@ -550,6 +550,8 @@ impl Life {
             }
             if me.kind == Creature::Enderman {
                 brain.watch_gaze(w, &senses, &mut self.environment.angry);
+            } else if me.kind == Creature::Wolf {
+                brain.wet_coat(w, me, self.environment.weather);
             }
             let terrain = at(w, cell(e.at));
             let speed = self.alchemy.terrain_speed(terrain, e, me.kind);
