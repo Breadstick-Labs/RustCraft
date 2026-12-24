@@ -259,9 +259,8 @@ fn village_doors_turn_and_open_as_pairs() {
             assert!(view.blocks.iter().all(|(_, b)| *b != Block::Gravel));
         } else {
             let expected = match kind {
-                Kind::Village => 7,
-                Kind::DesertVillage => 6,
-                Kind::SavannaVillage => 5,
+                Kind::Village => 9,
+                Kind::DesertVillage | Kind::SavannaVillage => 5,
                 Kind::SnowyVillage | Kind::TaigaVillage => 4,
                 _ => unreachable!(),
             };

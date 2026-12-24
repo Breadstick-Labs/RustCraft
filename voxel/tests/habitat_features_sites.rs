@@ -46,13 +46,13 @@ fn replay(g: Generator, seed: u64, kind: Kind, origin: [i32; 3]) -> World {
 #[test]
 fn camps_use_regional_tents_including_both_connector_heights() {
     for (seed, origin, h) in [
-        (3905553, [-152, 74, 280], Forest),
-        (64, [968, 89, 1016], Meadow),
-        (3905553, [-4056, 64, -1672], Swamp),
-        (64, [12024, 120, 7736], WoodedBadlands),
-        (64, [2616, 106, 4760], SparseJungle),
-        (64, [4280, 62, 360], DappledForest),
-        (3905553, [-20536, 106, 16200], BambooJungle),
+        (3905553, [-1064, 68, -232], Forest),
+        (64, [-1640, 96, 984], Meadow),
+        (3905553, [-3688, 62, 4824], Swamp),
+        (64, [-5144, 81, -424], WoodedBadlands),
+        (64, [-3512, 64, 3016], SparseJungle),
+        (64, [792, 67, 1816], DappledForest),
+        (3905553, [3992, 76, -5608], BambooJungle),
     ] {
         let [x, y, z] = origin;
         assert_eq!(
@@ -65,19 +65,33 @@ fn camps_use_regional_tents_including_both_connector_heights() {
 #[test]
 fn shores_hold_beached_hulls_and_offshore_frames_stay_flooded() {
     for (seed, origin, h) in [
-        (3905553, [-1720, 62, 3960], Beach),
-        (64, [-1992, 62, -72], SnowyBeach),
+        (3905553, [2728, 62, -3960], Beach),
+        (64, [-25192, 62, -24680], SnowyBeach),
     ] {
         let [x, y, z] = origin;
-        assert_eq!(
-            replay(Watersheds, seed, Shipwreck, origin).habitat(x, y, z),
-            h
-        );
+        let w = replay(Watersheds, seed, Shipwreck, origin);
+        assert_eq!(w.habitat(x, y, z), h);
+        assert!(w.surface(x, z).height >= 62);
+        assert!([-14, 0, 14].into_iter().any(|dx| {
+            [-14, 0, 14]
+                .into_iter()
+                .any(|dz| w.surface(x + dx, z + dz).height < 62)
+        }));
     }
+    // A sloping shelf in the beach biome cannot support a stranded hull.
+    let w = World::with_generator(3905553, Watersheds);
+    let (x, z) = (-3976, -7528);
+    assert_eq!(w.habitat(x, 53, z), Beach);
+    assert_eq!(w.surface(x, z).height, 53);
+    assert!(
+        sites_in(Watersheds, 3905553, ChunkPos::at(x, z))
+            .iter()
+            .all(|s| s.kind != Shipwreck)
+    );
     for (seed, origin, opening) in [
-        (3905553, [376, 33, 296], Water),
-        (3905553, [-424, 32, -488], Water),
-        (3905553, [-312, 71, 232], Air),
+        (3905553, [376, 42, 296], Water),
+        (3905553, [-424, 35, -488], Water),
+        (3905553, [-312, 62, 232], Air),
         (64, [776, 39, 152], Water),
     ] {
         let [x, y, z] = origin;

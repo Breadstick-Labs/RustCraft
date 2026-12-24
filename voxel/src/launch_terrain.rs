@@ -98,7 +98,7 @@ fn ground(
     } else {
         0
     };
-    let crust = habitat.and_then(|h| regional::crust(h, noise, patch));
+    let crust = habitat.and_then(|h| regional::crust(h, noise, patch, roof < SEA_LEVEL));
     let bend = if region.is_some() && bluffs {
         field(seed ^ 0xde2a, x, z, 67)
     } else {

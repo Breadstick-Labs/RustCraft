@@ -120,12 +120,16 @@ fn vegetation(y: i32, heat: i32, rain: i32, erosion: i32, aspect: i32) -> Habita
             SnowyPlains
         };
     }
-    if y >= 86 && erosion > 160 && aspect < -120 {
+    // Exposed savannas occupy low, eroded shelves. The cooler hills
+    // form on the shoulders below the steepest mountain belts.
+    if (heat > 210 && y >= 66 && erosion > 160 && aspect < -635)
+        || (heat <= 210 && y >= 79 && (-305..-198).contains(&erosion) && aspect < -260)
+    {
         return if heat > 210 {
             WindsweptSavanna
         } else if rain > 190 {
             WindsweptForest
-        } else if aspect < -510 {
+        } else if aspect < -705 {
             WindsweptGravellyHills
         } else {
             WindsweptHills
@@ -256,26 +260,39 @@ fn region(seed: u64, x: i64, z: i64) -> Watershed {
     let aspect = regional(0xf619, 271);
     let detail = local(0xa853, 24);
     let ridges = 1024 - regional(0x980f, 121).abs();
-    let coast = ramp(inland, -220, 355);
-    let rugged = ramp(-erosion, -140, 920);
+    let rugged = ramp(-erosion, -95, 780);
     let spine = ridges * ridges / 17200;
     let rolling = local(0x2ba5, 72);
-    let rise = (23 + spine) * rugged / 1024 + rolling / 120;
-    let ground = 65 + inland / 20 + detail / 500;
-    let hills = ground + coast * rise / 1024;
+    let rise = (27 + spine + inland.max(0) / 25) * rugged / 1024 + rolling / 133;
+    let ground = 64 + inland.max(0) / 168 + detail / 362 + rolling / 319;
+    let hills = ground + ramp(inland, -255, 342) * rise / 1024;
     // Flatten dry plateaus into benches, preserving a short eroded lip.
     let bench = 3 * hills.div_euclid(3);
     let dry = ramp(heat, 390, 210) * ramp(-erosion, 0, 420) / 1024;
-    let mut height = blend(hills, bench, dry);
-    let drainage = (regional(0x6a23, 238) + local(0x5817, 77) / 7).abs();
-    let valley = SEA_LEVEL - 4 + drainage / 18 + drainage * drainage / 6600;
-    height = height.min(valley);
-    // Low erosion favors cliffs. High erosion deposits silt in sheltered
-    // estuaries. Isolated oceanic rises are rare even on the abyssal plain.
-    let wet = ramp(erosion, 335, 420) * ramp(rain, 0, 310) / 1024;
-    if heat > -320 && inland > -240 {
-        let shoal = ramp(11 - (height - SEA_LEVEL).abs(), 0, 8);
-        height = blend(height, SEA_LEVEL + detail / 500, wet * shoal / 1024);
+    let upland = blend(hills, bench, dry);
+    // Shelves roll over into deep basins beyond the continental margin.
+    // Waves cut small coves across the wider sandy or rocky shoreline.
+    let shelf = 48 + (inland + 327) / 70 + detail / 255 + rolling / 164;
+    let basin = shelf - 8 * ramp(-inland, 425, 135) / 1024;
+    let surf = ramp(inland + rolling / 17 + detail / 29 - rugged / 48, -252, 88);
+    let mut height = blend(basin, upland, surf);
+    // A meander has a deeper bed in the lowlands. The valley above it
+    // widens smoothly where it reaches the floodplain.
+    let drainage = (regional(0x6a23, 238) + local(0x5817, 77) / 7 + detail / 23).abs();
+    let pool = (-aspect - 475).max(0) / 32;
+    let channel = SEA_LEVEL - 11 + rolling / 105 + detail / 260 + inland / 230 - pool;
+    let valley = channel + drainage / 10 + drainage * drainage / 1350 + (drainage - 65).max(0) / 10;
+    let wet = ramp(erosion, 155, 360) * ramp(rain, -80, 320) / 1024 * ramp(heat, -390, 170) / 1024;
+    let shelter = ramp(inland, -182, 64).min(ramp(426 - inland, 0, 125));
+    let marsh = wet * shelter / 1024;
+    // Sediment fills a stream where it enters a marsh. Terminate the
+    // channel without cutting a dry ridge between the two water tables.
+    let bed = blend(valley, valley.max(SEA_LEVEL - 2), marsh);
+    height = height.min(bed);
+    if marsh > 0 {
+        let shoal = ramp(13 - (height - SEA_LEVEL).abs(), 0, 10);
+        let level = marsh * shoal / 1024;
+        height = blend(height, SEA_LEVEL + (detail + 104).div_euclid(650), level);
     }
     let island = ramp(-inland, 550, 195) * ramp(aspect, 450, 300) / 1024;
     height = blend(height, 73 + rolling / 180 + detail / 355, island);
@@ -291,20 +308,23 @@ fn region(seed: u64, x: i64, z: i64) -> Watershed {
         height = blend(start, height, ramp(distance, 6, 72));
     }
     height = height.clamp(18, 244);
+    // The habitat belt is wider than the instantaneous shoreline.
+    // Exposed channel beds and submerged beaches keep their climate.
     let habitat = if distance <= 6 {
         Plains
-    } else if island > 0 && height > SEA_LEVEL {
+    } else if island > 0 && height >= SEA_LEVEL {
         MushroomFields
-    } else if height < SEA_LEVEL && inland < -205 {
-        ocean(heat, height <= 42)
-    } else if height < SEA_LEVEL && drainage <= 90 {
-        if heat < -435 { FrozenRiver } else { River }
-    } else if wet > 460 && heat > -320 && inland > -240 && (60..=65).contains(&height) {
+    } else if inland < -220 && height < SEA_LEVEL {
+        ocean(
+            heat,
+            inland < -485 && (distance == 128 || height < SEA_LEVEL - 8),
+        )
+    } else if marsh > 790 {
         if heat > 210 { MangroveSwamp } else { Swamp }
-    } else if height < SEA_LEVEL {
-        ocean(heat, height <= 42)
-    } else if inland < -105 && height <= 66 {
-        if erosion < -310 {
+    } else if drainage < 66 {
+        if heat < -435 { FrozenRiver } else { River }
+    } else if inland < -151 && (erosion < -293 || aspect > -121) {
+        if erosion < -293 {
             StonyShore
         } else if heat < -435 {
             SnowyBeach

@@ -8,20 +8,20 @@ fn marine_plants_share_the_reef_but_stop_at_the_ice() {
         let mut ocean = World::with_generator(64, g);
         assert_eq!(ocean.habitat(894, 51, -3649), Habitat::WarmOcean);
         assert_eq!(ocean.get(894, 51, -3649), WetHornCoral);
-        assert_eq!(ocean.get(-3568, 57, 3912), KelpPlant);
-        assert_eq!(ocean.get(-3568, 61, 3912), Kelp4);
+        assert_eq!(ocean.get(-3523, 47, 4002), KelpPlant);
+        assert_eq!(ocean.get(-3523, 51, 4002), Kelp4);
         assert_eq!(ocean.get(938, 60, 6324), BlueIce);
         assert_eq!(ocean.get(784, 62, -1361), Ice);
         let mut cold = World::with_generator(3905553, g);
-        assert_eq!(cold.get(-1697, 50, 397), TallSeagrass);
-        assert_eq!(cold.get(-1697, 51, 397), TallSeagrassUpper);
+        assert_eq!(cold.get(-1700, 47, 384), TallSeagrass);
+        assert_eq!(cold.get(-1700, 48, 384), TallSeagrassUpper);
         assert_eq!(cold.habitat(-11136, 62, -12048), Habitat::DeepFrozenOcean);
         let bed = cold.surface(-11136, -12048).height;
         for y in bed + 1..=62 {
             assert_eq!(cold.get(-11136, y, -12048), Water);
         }
         let mut warm = World::with_generator(172932, g);
-        assert_eq!(warm.get(-2903, 58, 593), WetSeaPickle);
+        assert_eq!(warm.get(-2886, 48, 603), WetSeaPickle);
     }
 }
 
@@ -50,16 +50,16 @@ fn deep_galleries_provide_free_water_and_supported_growth() {
 fn colonies_and_patch_plants_keep_their_supports() {
     for g in PROFILES {
         let mut w = World::with_generator(172932, g);
-        assert_eq!(w.habitat(6216, 111, -5095), Habitat::Meadow);
-        assert_eq!(w.get(6216, 111, -5095), BeeNestSouth);
-        assert_eq!(w.get(6216, 111, -5094), Air);
-        assert_eq!(w.get(-1274, 92, 4273), CactusFlower);
-        assert_eq!(w.get(-1274, 91, 4273), Cactus);
-        assert_eq!(w.get(-2203, 71, 1586), SweetBerryBush3);
-        assert_eq!(w.get(2016, 64, 1550), FireflyBush);
+        assert_eq!(w.habitat(6216, 99, -5095), Habitat::Meadow);
+        assert_eq!(w.get(6216, 99, -5095), BeeNestSouth);
+        assert_eq!(w.get(6216, 99, -5094), Air);
+        assert_eq!(w.get(-1285, 85, 4300), CactusFlower);
+        assert_eq!(w.get(-1285, 84, 4300), Cactus);
+        assert_eq!(w.get(-2203, 76, 1586), SweetBerryBush3);
+        assert_eq!(w.get(2023, 63, 1537), FireflyBush);
         for (x, y, z, plant) in [
-            (512, 80, -2177, LargeFern),
-            (1904, 94, 1849, DoubleTallGrass),
+            (517, 67, -2191, LargeFern),
+            (1892, 95, 1833, DoubleTallGrass),
         ] {
             assert_eq!(w.get(x, y, z), plant);
             let ([_, top, _], partner) = plant.meadow_partner([x, y, z]).unwrap();
@@ -139,11 +139,11 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
     for g in PROFILES {
         let mut w = World::with_generator(3905553, g);
         for (x, y, z, key, plant, support) in [
-            (-11832, 77, -2970, DappledForest, PoplarLogZ, Grass),
+            (-11837, 79, -2954, DappledForest, PoplarLogZ, Grass),
             (-79, -32, -457, IceCaves, IceCrystal, PackedIce),
             (-97, -7, -528, DeepDark, SculkSensor, Sculk),
             (-12071, -13, -9020, SulfurCaves, SulfurSpikeFrustum, Sulfur),
-            (-11216, 122, 5024, Grove, PowderSnow, Dirt),
+            (-11232, 109, 5014, Grove, PowderSnow, Dirt),
         ] {
             assert_eq!(w.habitat(x, y, z), key);
             assert_eq!(w.get(x, y, z), plant);
@@ -151,10 +151,10 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
         }
         assert_eq!(w.get(-12071, -12, -9020), SulfurSpike);
         assert_eq!(w.get(-12071, -11, -9020), Air);
-        let shelf = w.get(-11825, 79, -2975);
+        let shelf = w.get(-11825, 82, -2975);
         assert_eq!(shelf, ShelfMushroomSouth);
         let [dx, dy, dz] = shelf.support().unwrap();
-        assert_eq!(w.get(-11825 + dx, 79 + dy, -2975 + dz), PoplarLog);
+        assert_eq!(w.get(-11825 + dx, 82 + dy, -2975 + dz), PoplarLog);
         for (y, expected) in [
             (-27, PackedIce),
             (-28, HangingIcicleBase),
@@ -241,7 +241,7 @@ fn an_empty_treasure_roll_still_has_a_supported_room_and_a_cage() {
 
 #[test]
 fn fissures_cross_water_and_land_seams_without_floating_soil() {
-    for (x, z, h, state) in [(-912, 337, 71, Air), (720, 0, 33, Water)] {
+    for (x, z, h, state) in [(-976, 245, 66, Air), (720, 0, 31, Water)] {
         assert_ne!(ChunkPos::at(x - 1, z), ChunkPos::at(x, z));
         for first in [x - 1, x] {
             let mut world = World::with_generator(64, Generator::WatershedsWilderness);
@@ -255,6 +255,37 @@ fn fissures_cross_water_and_land_seams_without_floating_soil() {
                         "{a},{y},{z} {b:?}"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn tidal_deposits_and_river_banks_cross_signed_chunk_boundaries() {
+    use Habitat::*;
+    // The waterline travels through biome belts. A beach and a river
+    // each contain exposed banks as well as submerged sediments.
+    for (x, z, y, key, bed, cap) in [
+        (-3472, -4096, 63, Beach, Sand, Air),
+        (-3456, -4096, 54, Beach, Sand, Water),
+        (-1088, -4048, 44, StonyShore, Stone, Water),
+        (-1696, -4096, 65, River, Grass, Air),
+        (-320, -4096, 54, River, Gravel, Water),
+        (416, -4096, 45, FrozenRiver, Dirt, Ice),
+        (2304, -4096, 60, Swamp, Dirt, Water),
+        (-1392, -4064, 57, Forest, Dirt, Water),
+    ] {
+        assert_ne!(ChunkPos::at(x - 1, z), ChunkPos::at(x, z));
+        for g in PROFILES {
+            let mut w = World::with_generator(3905553, g);
+            for a in [x, x - 1] {
+                assert_eq!(w.habitat(a, y, z), key);
+                assert_eq!(w.surface(a, z).height, y);
+                assert_eq!(w.get(a, y, z), bed);
+                for level in y + 1..62 {
+                    assert!(w.get(a, level, z).is_water());
+                }
+                assert_eq!(w.get(a, 62.max(y + 1), z), cap);
             }
         }
     }

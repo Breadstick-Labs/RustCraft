@@ -34,12 +34,25 @@ pub(super) fn bare(seed: u64, h: Habitat, x: i64, z: i64) -> bool {
             | OldGrowthPineTaiga
             | OldGrowthSpruceTaiga
     ) && matches!(
-        crust(h, field(seed ^ 0xdf68, x, z, 11), 0),
+        crust(h, field(seed ^ 0xdf68, x, z, 11), 0, false),
         Some(PowderSnow | Stone | Gravel | MossyCobblestone)
     )
 }
 
-pub(super) fn crust(h: Habitat, noise: i32, patch: u64) -> Option<Block> {
+pub(super) fn crust(h: Habitat, noise: i32, patch: u64, submerged: bool) -> Option<Block> {
+    // A flooded riverbank may still be in the neighboring forest or
+    // snowfield. Deposit alluvium wherever water covers the ground.
+    if submerged
+        && !h.is_ocean()
+        && !matches!(h, Beach | SnowyBeach | StonyShore | Swamp | MangroveSwamp)
+    {
+        return Some(match noise {
+            ..=-456 if h.is_river() => Clay,
+            246.. => Gravel,
+            ..=-80 => Dirt,
+            _ => Sand,
+        });
+    }
     Some(match h {
         Beach | SnowyBeach => Sand,
         StonyShore | StonyPeaks => {

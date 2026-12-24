@@ -466,9 +466,9 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
             return make(k, SEA_LEVEL);
         }
         Shipwreck if ocean && y <= SEA_LEVEL - 4 => return make(k, SEA_LEVEL),
-        Shipwreck if key.is_some_and(Habitat::is_beach) => {
-            // Embed the keel in a gradual strand facing the water. A
-            // beach inland of the surf or at a cliff cannot carry a hull.
+        Shipwreck if y >= SEA_LEVEL && key.is_some_and(Habitat::is_beach) => {
+            // A beach extends offshore. Strand a hull across the actual
+            // waterline, with a dry anchor and a gentle slope to the surf.
             let r = k.profile_for(g).radius;
             let mut coast = false;
             for dx in [-r, 0, r] {
@@ -477,7 +477,7 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
                     if (edge.height - y).abs() > 5 {
                         return None;
                     }
-                    coast |= matches!(edge.biome, Ocean | WarmOcean);
+                    coast |= edge.height < SEA_LEVEL;
                 }
             }
             return coast.then_some(Site::new(g, k, [x, y, z], variant));
@@ -567,30 +567,30 @@ pub(super) fn example(k: Kind) -> Site {
         TrialChambers => [792, -1368],
         MonsterRoom => [54, 48],
         Mineshaft => [-182, -24],
-        WoodlandMansion => [5432, -2360],
-        Village => [4696, 2312],
-        DesertVillage => [-8104, 2488],
-        SavannaVillage => [-264, 392],
-        TaigaVillage => [-280, -3624],
-        SnowyVillage => [1928, -232],
-        AbandonedVillage => [-8024, -408],
+        WoodlandMansion => [-6200, 6760],
+        Village => [1672, 2808],
+        DesertVillage => [-1336, 40],
+        SavannaVillage => [-1336, 856],
+        TaigaVillage => [888, 1432],
+        SnowyVillage => [-3448, 3832],
+        AbandonedVillage => [-4216, 10696],
         PillagerOutpost => [-1336, -2536],
         DesertPyramid => [-392, 760],
         JunglePyramid => [2856, -3240],
         Igloo => [2056, -792],
-        SwampHut => [1176, 3592],
+        SwampHut => [-2024, -408],
         TrailRuins => [-408, -1768],
-        AbandonedCamp => [-152, 280],
+        AbandonedCamp => [-1064, -232],
         RuinedPortal => [-312, 232],
         OceanMonument => [600, 216],
         Shipwreck => [280, 24],
         WarmOceanRuins => [376, -1208],
         ColdOceanRuins => [184, 184],
-        BuriedTreasure => [649, -711],
+        BuriedTreasure => [1289, -1623],
         DesertWell => [-184, 664],
         Fossil => [-232, 536],
         Geode => [-120, 184],
-        Iceberg => [-216, -504],
+        Iceberg => [520, 360],
         NetherFortress => [133, 123],
         BastionRemnant => [-72, -200],
         NetherRuinedPortal => [-424, -488],
