@@ -142,6 +142,7 @@ impl Workbench {
         self.display.kit = Default::default();
         self.display.attack = None;
         self.display.gear = Default::default();
+        self.display.collar = None;
         actions::controls::refresh(&mut self.display);
         self.display.curing &= actor.infected();
         self.notice = None;
@@ -323,6 +324,23 @@ impl Workbench {
                 }
                 if forms::applies(*kind) {
                     forms::controls(ui, *kind, *young, fleece);
+                    if matches!(kind, Creature::Cat | Creature::Wolf)
+                        && (*fleece & 16 != 0
+                            || self.display.exercise == Some(super::display::Exercise::Sit))
+                    {
+                        let colors = rustcraft_survival::fish::COLORS;
+                        let mut dye = self.display.collar.unwrap_or(1);
+                        egui::ComboBox::from_label("Collar")
+                            .selected_text(colors[usize::from(15 - dye)])
+                            .show_ui(ui, |ui| {
+                                for (i, name) in colors.iter().enumerate() {
+                                    ui.selectable_value(&mut dye, 15 - i as u8, *name);
+                                }
+                            });
+                        self.display.collar = (dye != 1).then_some(dye);
+                    } else {
+                        self.display.collar = None;
+                    }
                 }
                 if kind.horse_mount() {
                     horse::controls(ui, *kind, fleece, *young, &mut self.display.gear);
@@ -482,6 +500,7 @@ impl Workbench {
                 || d.hover != self.display.hover
                 || d.curing != self.display.curing
                 || d.gear != self.display.gear
+                || d.collar != self.display.collar
                 || (d.fixed_angle() && d.frame != self.display.frame)
         }) {
             for ((target, _), (_, angle)) in self.angles.iter().zip(angles(self.display.actor)) {

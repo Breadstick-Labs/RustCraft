@@ -627,6 +627,31 @@ fn creature_surface(
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
         let posed = soldier(pos / scale, joint, gaze, mix(look.w, stride, blend), lighting, pose, progress);
         local = scale * archer_turn(posed, look.x * (1. - blend));
+    } else if joint >= 168u && joint <= 174u {
+        // The muzzle, ears and face inlays share one poll. Distinct grids
+        // retain the neck and brush pivots for each coat and age.
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let young = (lighting & 1024u) != 0u;
+        var q = pos / size;
+        if joint <= 169u {
+            let base = select(vec3(0., 10.5, -6.5), vec3(0., 8.5, -4.), young) / 17.5;
+            let root = select(base, vec3(0., 24., -12.) / 32., joint == 169u);
+            let pitch = clamp(gaze.y + 0.024 * sin(clock), -0.53, 0.47);
+            q = root + archer_turn(archer_tilt(q - root, pitch), gaze.x);
+        } else if joint == 171u || joint == 174u {
+            let base = select(vec3(0.,12.,6.5), vec3(0.,10.,5.), young) / 17.5;
+            let root = select(base, vec3(0.,21.,14.) / 32., joint == 171u);
+            let wag = (0.09 + 0.24 * gaze.z + select(0., 0.35, pose == 3u)) * sin(clock * 3.);
+            q = root + archer_turn(q - root, wag);
+        } else if joint >= 172u {
+            let t = fract(mix(look.w, stride, blend) + select(0., 0.5, joint == 173u));
+            let amount = clamp(1. - q.y / 0.4, 0., 1.) * gaze.z;
+            q.y += 0.08 * max(0., -sin(t * 6.2831853)) * amount;
+            q.z += 0.64 * (0.25 - abs(t - 0.5)) * amount;
+        }
+        local = size * archer_turn(q, look.x * (1. - blend));
     } else if joint >= 80u && joint <= 95u {
         let blend = camera.range_data.y;
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);

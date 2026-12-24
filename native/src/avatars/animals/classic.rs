@@ -209,7 +209,9 @@ impl Animal<'_> {
         }
     }
 
-    pub(super) fn classic_wolf(&mut self, code: u8) {
+    pub(super) fn classic_wolf(&mut self, code: u8, collar: Rgb) {
+        let seated = code & 32 != 0;
+        let torso = self.vertices.len();
         let [back_coat, coat, muzzle, tips] = wolf_fur(
             code,
             [
@@ -228,10 +230,20 @@ impl Animal<'_> {
         };
         let chin = belly + 0.5;
         let brow = chin + 6.;
-        self.section([-3., belly, front + 9.], [3., belly + 6., back], back_coat)
-            .sides(wolf_pattern(code, Pelt))
-            .paint(Top, WolfBack)
-            .paint(Back, Cheeks);
+        let seat = if self.young { 3. } else { 4. };
+        self.section(
+            [-3., if seated { seat } else { belly }, front + 9.],
+            [3., belly + 6., if seated { back - 3. } else { back }],
+            back_coat,
+        )
+        .sides(wolf_pattern(code, Pelt))
+        .paint(Top, WolfBack)
+        .paint(Back, Cheeks);
+        if seated {
+            self.section([-3., 1., 0.5], [3., seat + 5., back], back_coat)
+                .sides(Pelt)
+                .paint(Back, Cheeks);
+        }
         self.section(
             [-4., belly, front + 6.],
             [4., belly + 7., front + 12.],
@@ -245,9 +257,11 @@ impl Animal<'_> {
             self.section(
                 [-4.2, belly - 0.2, front + 7.],
                 [4.2, belly + 7.2, front + 8.5],
-                [195, 43, 42],
+                collar,
             );
         }
+        self.joint(torso, 170);
+        let head = self.vertices.len();
         self.section([-3., chin, front + 3.], [3., brow, front + 7.], coat)
             .paint(Front, Eyes)
             .sides(Cheeks)
@@ -265,13 +279,38 @@ impl Animal<'_> {
                 tips,
             )
             .paint(Front, Ear);
+        }
+        self.joint(head, 168);
+        for side in [-1., 1.] {
             let x = side * 1.5;
             for z in hips {
                 let first = self.vertices.len();
-                self.section([x - 1., 0., z - 1.], [x + 1., belly + 0.5, z + 1.], coat)
-                    .wrap(Paws);
-                self.joint(first, 24 + u32::from(x * z > 0.));
+                if seated && z > 0. {
+                    let h = side * 2.5;
+                    self.section([h - 1.5, 1., 0.], [h + 1.5, seat + 3., back - 1.], coat)
+                        .sides(Pelt);
+                    self.section([h - 1.2, 0., -1.], [h + 1.2, 2., back - 1.], muzzle)
+                        .wrap(Paws);
+                } else {
+                    self.section([x - 1., 0., z - 1.], [x + 1., belly + 0.5, z + 1.], coat)
+                        .wrap(Paws);
+                }
+                self.joint(
+                    first,
+                    if seated {
+                        170
+                    } else {
+                        172 + u32::from(x * z > 0.)
+                    },
+                );
             }
+        }
+        if seated {
+            let first = self.vertices.len();
+            self.section([-1., 1., back - 0.5], [1., 3., back + tail], coat)
+                .wrap(Brush);
+            self.joint(first, 170);
+            return;
         }
         // A single, low, sloping brush, pivoting under the back.
         let start = self.vertices.len();
@@ -283,6 +322,7 @@ impl Animal<'_> {
             coat,
         )
         .wrap(Brush);
+        self.joint(start, 174);
         let (s, c) = (-36_f32).to_radians().sin_cos();
         let anchor_y = self.at[1] + root_y / 17.5;
         let anchor_z = self.at[2] + root_z / 17.5;

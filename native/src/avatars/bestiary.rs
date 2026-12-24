@@ -65,6 +65,8 @@ struct Model<'a> {
     ornate: bool,
     skin: usize,
     bonded: bool,
+    seated: bool,
+    collar: Dye,
 }
 
 impl Model<'_> {
@@ -132,8 +134,11 @@ pub(super) fn draw(
     code: u8,
     small: bool,
     ornate: bool,
+    collar: [u8; 3],
 ) {
     let mut m = rig(vertices, at, kind, code, small, ornate);
+    let [r, g, b] = collar;
+    m.collar = u32::from_be_bytes([0, r, g, b]);
     match kind {
         Cat | Ocelot | Fox => burrows::stalk(&mut m),
         Armadillo | Rabbit | Endermite => burrows::dig(&mut m),
@@ -175,6 +180,8 @@ fn rig(
         ornate,
         skin: usize::from(code & 15),
         bonded: code & 16 != 0,
+        seated: matches!(kind, Cat | Parrot) && code & 48 == 48,
+        collar: RED,
     }
 }
 

@@ -66,6 +66,7 @@ impl Mode {
             Self::Hover => "Hover",
             Self::Shoot => "Shoot",
             Self::Exercise(Exercise::Watch) => "Watch",
+            Self::Exercise(Exercise::Sit) => "Sit",
             Self::Exercise(Exercise::Tempt) => "Tempt",
             Self::Exercise(Exercise::Flee) => "Flee",
             Self::Exercise(Exercise::Prime) => "Prime",

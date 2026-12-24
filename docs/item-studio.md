@@ -121,6 +121,7 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 - Choose **Pig** and **Watch**. Follow the eyes from the front and the head tilt from the side. Try **Tempt** and **Flee**, then switch to **Saddled Pig**.
 - Choose **Creeper** or **Charged Creeper**. In **Prime** the approach ends at frame 10 and the blast begins at frame 40. **Cancel** lets the fuse wind down after frame 25.
 - Use **Cast** on a guardian, evoker or warden. The slider includes the last frames of the longer attacks. Use **Volley** on a blaze to see each fireball leave.
+- Choose **Sit** for a cat, wolf or parrot. Their heads follow the viewer as they sit still. Choose **Bonded** for a standing pet. Dye a cat or wolf collar, then switch to **Young** to see how it fits a smaller animal.
 - For a slime, magma cube or empty sulfur cube, try **Hop**. The camera holds still so you can compare launch and landing across sizes. An adult sulfur cube carrying **Tnt** can **Ignite**. Its fuse runs from frame 10 through 129 and the blast starts at 130.
 
 These are repeatable pose previews on a fixed stage. Play Survival to test detection, cover, collision and damage.
@@ -168,6 +169,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Horse riderless.png coat Brown marking Stockings saddle armor Leather tint 2A65BD walk frame 7
 ./rustcraft-studio preview mob:ChargedCreeper charged.png night field prime frame 39
 ./rustcraft-studio preview mob:Pig watch.png watch front frame 20
+./rustcraft-studio preview mob:Wolf pup.png young sit collar LightBlue frame 20
 ./rustcraft-studio preview mob:Skeleton bow.png shoot side frame 29
 ./rustcraft-studio preview mob:Warden spell.png cast iso frame 90
 ./rustcraft-studio preview mob:MagmaCube hop.png variant Big hop side frame 17

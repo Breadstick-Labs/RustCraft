@@ -30,6 +30,7 @@ pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Exercise {
     Watch,
+    Sit,
     Tempt,
     Flee,
     Prime,
@@ -39,8 +40,9 @@ pub(super) enum Exercise {
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::Watch,
+        Self::Sit,
         Self::Tempt,
         Self::Flee,
         Self::Prime,
@@ -52,6 +54,7 @@ impl Exercise {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::Watch => "watch",
+            Self::Sit => "sit",
             Self::Tempt => "tempt",
             Self::Flee => "flee",
             Self::Prime => "prime",
@@ -85,6 +88,10 @@ impl Exercise {
             };
         }
         match mob.body() {
+            Body::Creature(Creature::Cat | Creature::Parrot | Creature::Wolf)
+            | Body::Young(Creature::Cat | Creature::Wolf) => {
+                matches!(self, Self::Watch | Self::Sit)
+            }
             Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
                 matches!(self, Self::Watch | Self::Tempt | Self::Flee)
             }
@@ -113,6 +120,7 @@ impl Exercise {
                 0.,
                 0.,
             ),
+            Self::Sit => (Rest, 0.5 * phase.sin(), -0.22 + 0.16 * phase.cos()),
             Self::Watch if (8..=64).contains(&f) => {
                 (Rest, 0.56 * phase.sin(), -0.37 * (2. * phase).cos())
             }
@@ -125,6 +133,9 @@ impl Exercise {
             _ => return,
         };
         *actor = actor.clone().with_mob_pose(signal, yaw, pitch, false);
+        if self == Self::Sit {
+            *actor = actor.clone().with_companion_pose(true, true);
+        }
     }
 }
 
@@ -145,6 +156,7 @@ pub(in crate::renderer::studio) struct Display {
     pub hover: bool,
     pub curing: bool,
     pub gear: rustcraft_survival::life::horses::Tack,
+    pub(super) collar: Option<u8>,
     pub field: bool,
     pub night: bool,
 }
@@ -168,6 +180,7 @@ impl Display {
             hover: false,
             curing: false,
             gear: Default::default(),
+            collar: None,
             field: false,
             night: false,
         }
@@ -240,6 +253,14 @@ impl Display {
                     tint = Some(u64::from_str_radix(value, 16)? + 1);
                 }
                 "bonded" => appearance.push_str(" bonded"),
+                "collar" if display.collar.is_none() => {
+                    let color = opts.next().context("Choose a collar color")?;
+                    let index = rustcraft_survival::fish::COLORS
+                        .iter()
+                        .position(|name| name.replace(' ', "") == color)
+                        .context("Unknown collar color")?;
+                    display.collar = Some(15 - index as u8);
+                }
                 "variant" | "voice" | "carrying" => {
                     let value = opts
                         .next()
@@ -288,7 +309,7 @@ impl Display {
                 "walk" if !display.walk && !display.shoot && display.exercise.is_none() => {
                     display.walk = true
                 }
-                "watch" | "tempt" | "flee" | "prime" | "cancel" | "hop" | "ignite"
+                "watch" | "sit" | "tempt" | "flee" | "prime" | "cancel" | "hop" | "ignite"
                     if display.exercise.is_none() && !display.walk =>
                 {
                     display.exercise = Exercise::ALL.into_iter().find(|e| e.key() == opt);
@@ -312,6 +333,12 @@ impl Display {
                 bail!("Age and appearance options are unavailable for this model")
             };
             display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
+        }
+        if display.collar.is_some() {
+            ensure!(
+                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf|Creature::Cat, fleece,..}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit)),
+                "Choose a bonded or sitting wolf or cat for a collar"
+            );
         }
         // Age can appear after the motion option. Check the resolved body.
         if let Some(exercise) = display.exercise {
@@ -504,7 +531,7 @@ impl Display {
         }
         let step = 0.064 * scale;
         let steps = match self.exercise {
-            Some(Exercise::Watch | Exercise::Hop | Exercise::Ignite) => 0,
+            Some(Exercise::Watch | Exercise::Sit | Exercise::Hop | Exercise::Ignite) => 0,
             Some(Exercise::Flee) => 2 * n,
             Some(Exercise::Prime | Exercise::Cancel) => {
                 let f = self.frame % FRAMES;
@@ -513,6 +540,15 @@ impl Display {
             _ => n,
         };
         steps as f32 * step
+    }
+
+    pub(super) fn companion(self, entity: &mut rustcraft_survival::life::Entity) {
+        if self.exercise == Some(Exercise::Sit) {
+            Exercise::Sit.pose(self.frame, entity);
+        }
+        if let Some(dye) = self.collar {
+            *entity = entity.clone().with_collar_dye(dye);
+        }
     }
 
     fn orbit(self) -> f32 {
@@ -539,6 +575,7 @@ impl Display {
         }
         if let Some(entity) = life.entities.first_mut() {
             entity.kit = self.kit;
+            self.companion(entity);
             if let Actor::Mob(Mob::Fish(animal)) = self.actor {
                 crate::avatars::CreatureModel::Fish(animal)
                     .append_with_style(&mut mesh, entity.at, ornate);

@@ -1,5 +1,6 @@
 use super::*;
 mod bees;
+mod companions;
 mod cubes;
 mod glow;
 mod hatchlings;

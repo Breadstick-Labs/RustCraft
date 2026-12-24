@@ -1009,7 +1009,10 @@ impl Actors {
                 ) | CreatureModel::Young(
                     Creature::Pig | Creature::Creeper | Creature::Slime | Creature::MagmaCube,
                     _
-                ) | CreatureModel::SaddledPig(_)
+                ) | CreatureModel::Adult(Creature::Wolf, _)
+                    | CreatureModel::Young(Creature::Wolf, _)
+                    | CreatureModel::Companion { .. }
+                    | CreatureModel::SaddledPig(_)
                     | CreatureModel::ChargedCreeper
             ) || matches!(key, CreatureModel::Adult(k, _) | CreatureModel::Young(k, _) if CreatureModel::hinged(k) && !matches!(entity.body, Body::Creature(Creature::Piglin)))
             {
@@ -1121,7 +1124,7 @@ impl Actors {
                 0.42
             }
             CreatureModel::Adult(Creature::Horse, _) => 0.64,
-            CreatureModel::Young(..) => {
+            CreatureModel::Young(..) | CreatureModel::Companion { young: true, .. } => {
                 // The shader uses a lower hip pivot on young models.
                 instance.lighting |= 1 << 10;
                 0.27

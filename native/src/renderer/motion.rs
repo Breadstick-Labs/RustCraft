@@ -659,6 +659,7 @@ impl Motion {
                     Creature::Creaking if e.creaking_frozen() => 11,
                     Creature::Creaking => 12,
                     Creature::Hoglin | Creature::Zoglin => 13,
+                    Creature::Parrot if e.seated() => 0,
                     Creature::Dolphin => 2,
                     Creature::Bat | Creature::Allay | Creature::Vex => 4,
                     Creature::Phantom => 5,

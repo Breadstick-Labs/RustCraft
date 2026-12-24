@@ -59,7 +59,13 @@ pub(super) fn soar(m: &mut Model) {
     } else {
         0xbf8061
     };
-    let y = if night { 12 } else { 21 };
+    let y = if night {
+        12
+    } else if m.seated {
+        18
+    } else {
+        21
+    };
     let z = if night { -16 } else { -5 };
     let j = head([0, y - 3, z + 3]);
     m.part(j, [0, y, z], [15, 12, 13], coat);
@@ -92,7 +98,11 @@ pub(super) fn soar(m: &mut Model) {
     }
     for s in [-1, 1] {
         let w = wing([6 * s, y - 4, 1]);
-        if bird {
+        if m.seated {
+            m.part(BODY, [8 * s, 11, 4], [5, 12, 12], shade(coat, -19));
+            m.part(BODY, [9 * s, 8, 7], [4, 7, 10], feathers);
+            m.part(BODY, [8 * s, 6, 12], [4, 4, 7], 0x34588b);
+        } else if bird {
             m.part(w, [10 * s, 14, 3], [7, 12, 11], shade(coat, -19));
             m.part(w, [11 * s, 12, 7], [7, 8, 10], feathers);
             m.part(w, [10 * s, 11, 13], [6, 6, 7], 0x34588b);
@@ -112,7 +122,7 @@ pub(super) fn soar(m: &mut Model) {
             }
         }
         if !night {
-            let foot = leg([s * 4, 10, 3]);
+            let foot = if m.seated { BODY } else { leg([s * 4, 10, 3]) };
             m.part(foot, [s * 4, 6, 3], [4, 8, 4], shade(coat, -18));
             m.part(
                 foot,
@@ -121,6 +131,11 @@ pub(super) fn soar(m: &mut Model) {
                 if bird { EARTH } else { COAL },
             );
         }
+    }
+    if m.seated {
+        m.part(BODY, [0, 7, 12], [9, 6, 11], shade(coat, -18));
+        m.pair(BODY, [3, 3, 19], [5, 4, 11], feathers);
+        return;
     }
     let t = tail([0, y - 7, 9]);
     m.part(t, [0, y - 7, 15], [8, 5, 14], shade(coat, -18));
@@ -172,7 +187,15 @@ pub(super) fn storm(m: &mut Model) {
 fn side_heads_straddle_their_own_launch_positions() {
     for ornate in [true, false] {
         let mut vertices = Vec::new();
-        draw(&mut vertices, [0.; 3], Wither, 0, false, ornate);
+        draw(
+            &mut vertices,
+            [0.; 3],
+            Wither,
+            0,
+            false,
+            ornate,
+            crate::item_art::DYES[14],
+        );
         let mut count = [0; 2];
         for v in &vertices {
             if v.tile & 255 != 106 {

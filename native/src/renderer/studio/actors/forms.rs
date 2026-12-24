@@ -77,7 +77,7 @@ pub(super) fn parse<'a>(
             "variant" if skin.is_none() => (k.coats_at(young), &mut skin),
             "voice" if voice.is_none() => (k.voices(), &mut voice),
             "carrying" if held.is_none() && !young => (carrying(k), &mut held),
-            "bonded" if !bonded && k.bondable() && !young => {
+            "bonded" if !bonded && k.bondable_at(young) => {
                 bonded = true;
                 continue;
             }
@@ -107,7 +107,7 @@ pub(super) fn write(line: &mut String, kind: Creature, young: bool, code: u8) {
     {
         line.push_str(&format!(" variant {name}"));
     }
-    if kind.bondable() && !young && code & 16 != 0 {
+    if kind.bondable_at(young) && code & 16 != 0 {
         line.push_str(" bonded");
     }
     if !young && let Some(index) = carried_index(kind, code) {
@@ -136,6 +136,12 @@ pub(super) fn describe(row: &mut Value, kind: Creature) {
     }
     if kind.bondable() {
         row["bonded"] = json!(true);
+        if kind.bondable_at(true) {
+            row["young_bond"] = json!(true);
+        }
+        if matches!(kind, Creature::Wolf | Creature::Cat) {
+            row["collars"] = json!(rustcraft_survival::fish::COLORS.map(|v| v.replace(' ', "")));
+        }
     }
 }
 
@@ -159,7 +165,7 @@ pub(super) fn controls(ui: &mut egui::Ui, kind: Creature, young: bool, code: &mu
             });
         value = (value & !(mask << shift)) | current << shift;
     }
-    if kind.bondable() && !young {
+    if kind.bondable_at(young) {
         let mut bonded = value & 16 != 0;
         ui.checkbox(&mut bonded, "Bonded");
         value = (value & !16) | u8::from(bonded) << 4;
@@ -208,7 +214,7 @@ fn options_are_species_bound_and_round_trip() -> Result<()> {
         }
     }
     for (k, young, spec) in [
-        (Creature::Cat, true, "bonded"),
+        (Creature::Donkey, true, "bonded"),
         (Creature::Cat, false, "carrying Poppy"),
         (Creature::CopperGolem, false, "bonded"),
         (Creature::CopperGolem, false, "carrying Tnt"),

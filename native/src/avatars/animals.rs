@@ -35,6 +35,7 @@ pub(super) fn draw(
     fleece: u8,
     young: bool,
     ornate: bool,
+    collar: Rgb,
 ) {
     let mut animal = Animal {
         vertices,
@@ -49,7 +50,7 @@ pub(super) fn draw(
             }
             Creature::Sheep => animal.classic_sheep(fleece),
             Creature::Pig => animal.classic_pig(fleece),
-            Creature::Wolf => animal.classic_wolf(fleece),
+            Creature::Wolf => animal.classic_wolf(fleece, collar),
             _ => unreachable!("not a farm animal: {kind:?}"),
         };
     }
@@ -58,7 +59,7 @@ pub(super) fn draw(
         Creature::Cow | Creature::Mooshroom => animal.cow(kind == Creature::Mooshroom, fleece),
         Creature::Sheep => animal.sheep(fleece),
         Creature::Pig => animal.pig(fleece),
-        Creature::Wolf => animal.wolf(fleece),
+        Creature::Wolf => animal.wolf(fleece, collar),
         _ => unreachable!("not a farm animal: {kind:?}"),
     }
 }
@@ -364,7 +365,9 @@ impl Animal<'_> {
         self.pair([11, 10, -3], [12, 11, 3], [208, 209, 187]);
     }
 
-    fn wolf(&mut self, coat: u8) {
+    fn wolf(&mut self, coat: u8, collar: Rgb) {
+        let seated = coat & 32 != 0;
+        let torso = self.vertices.len();
         let mantle = if self.young {
             [134, 127, 118]
         } else {
@@ -373,11 +376,21 @@ impl Animal<'_> {
         let ash = [165, 165, 157];
         let cream = [235, 220, 190];
         let [mantle, ash, cream, coal] = wolf_fur(coat, [mantle, ash, cream, [56, 55, 62]]);
-        self.part([-8, 15, -12], [8, 27, 14], mantle)
-            .sides(wolf_pattern(coat, GuardHair))
-            .paint(Back, GuardHair);
-        self.part([-6, 27, -6], [6, 28, 11], mantle)
-            .paint(Top, Mantle);
+        if seated {
+            self.part([-8, 9, -9], [8, 26, 4], mantle)
+                .sides(wolf_pattern(coat, GuardHair))
+                .paint(Back, GuardHair);
+            self.part([-8, 3, 2], [8, 19, 12], mantle)
+                .paint(Back, GuardHair);
+            self.part([-6, 26, -6], [6, 28, 2], mantle)
+                .paint(Top, Mantle);
+        } else {
+            self.part([-8, 15, -12], [8, 27, 14], mantle)
+                .sides(wolf_pattern(coat, GuardHair))
+                .paint(Back, GuardHair);
+            self.part([-6, 27, -6], [6, 28, 11], mantle)
+                .paint(Top, Mantle);
+        }
         self.part([-9, 13, -15], [9, 26, -6], ash)
             .paint(Front, Ruff)
             .sides(Ruff);
@@ -385,17 +398,35 @@ impl Animal<'_> {
         self.part([-5, 14, -16], [5, 20, -15], cream)
             .paint(Front, Ruff);
         if coat & 16 != 0 {
-            self.part([-10, 12, -14], [10, 27, -11], [184, 41, 46]);
+            self.part([-10, 12, -14], [10, 27, -11], collar);
             self.part([-2, 10, -15], [2, 14, -13], [245, 178, 54]);
         }
-        self.legs(4, 9, ash, cream, [192, 178, 155]);
-        self.part([-3, 18, 14], [3, 25, 17], mantle);
-        if self.young {
-            self.part([-3, 23, 17], [3, 28, 20], cream);
+        self.joint(torso, 170);
+        let legs = self.vertices.len();
+        if seated {
+            self.pair([2, 2, -12], [7, 17, -7], ash);
+            self.pair([2, 0, -14], [7, 4, -7], cream);
+            self.pair([4, 2, -1], [10, 15, 11], ash);
+            self.pair([4, 0, -5], [10, 5, 8], cream);
+            self.part([-3, 3, 10], [3, 10, 18], mantle);
+            self.part([-3, 1, 15], [3, 7, 24], cream);
+            self.joint(legs, 170);
         } else {
-            self.part([-3, 13, 17], [3, 21, 21], ash);
-            self.part([-2, 9, 17], [2, 13, 21], cream);
+            self.legs(4, 9, ash, cream, [192, 178, 155]);
+            for v in &mut self.vertices[legs..] {
+                v.tile += 172;
+            }
+            let tail = self.vertices.len();
+            self.part([-3, 18, 14], [3, 25, 17], mantle);
+            if self.young {
+                self.part([-3, 23, 17], [3, 28, 20], cream);
+            } else {
+                self.part([-3, 13, 17], [3, 21, 21], ash);
+                self.part([-2, 9, 17], [2, 13, 21], cream);
+            }
+            self.joint(tail, 171);
         }
+        let head = self.vertices.len();
         self.part([-7, 21, -20], [7, 34, -10], ash)
             .paint(Top, Mantle)
             .eyes(WolfFace, WolfProfile);
@@ -410,5 +441,6 @@ impl Animal<'_> {
         } else {
             self.pair([5, 37, -15], [7, 39, -12], coal);
         }
+        self.joint(head, 169);
     }
 }

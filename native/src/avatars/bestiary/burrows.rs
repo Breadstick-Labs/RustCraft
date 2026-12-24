@@ -20,14 +20,37 @@ pub(super) fn stalk(m: &mut Model) {
     };
     let stripes = if m.skin == 3 { COPPER } else { shade(fur, -62) };
     let height = if m.small { 10 } else { 13 };
-    let y = if m.small || wild { 23 } else { 19 };
+    let y = if m.small || wild {
+        23
+    } else if m.seated {
+        22
+    } else {
+        19
+    };
     let j = head([0, y - 3, -9]);
     let width = if m.small || fox { 18 } else { 14 };
-    m.paws([5, height, 8], 4, fur, if fox { EARTH } else { mask });
-    m.part(BODY, [0, height + 3, 0], [13, 10, 23], fur);
-    m.part(BODY, [0, height - 1, 0], [11, 4, 19], mask);
+    if m.seated {
+        // A raised chest over two straight forepaws, thighs tucked beside them.
+        m.part(BODY, [0, height + 3, -5], [13, 11, 13], fur);
+        m.part(BODY, [0, 9, 1], [13, 13, 12], fur);
+        m.part(BODY, [0, 6, 6], [14, 11, 10], fur);
+        m.part(BODY, [0, height - 1, -9], [8, 7, 6], mask);
+        m.pair(BODY, [4, 7, -7], [4, 12, 4], fur);
+        m.pair(BODY, [4, 2, -8], [4, 4, 6], mask);
+        m.pair(BODY, [6, 5, 4], [6, 9, 10], fur);
+        m.pair(BODY, [6, 2, 0], [5, 4, 9], mask);
+    } else {
+        m.paws([5, height, 8], 4, fur, if fox { EARTH } else { mask });
+        m.part(BODY, [0, height + 3, 0], [13, 10, 23], fur);
+        m.part(BODY, [0, height - 1, 0], [11, 4, 19], mask);
+    }
     if wild || !fox && matches!(m.skin, 0 | 3 | 4 | 7) {
         for z in [-6, 0, 6] {
+            let height = if m.seated && z >= 0 {
+                if z == 0 { 7 } else { 4 }
+            } else {
+                height
+            };
             m.pair(BODY, [6, height + 5, z], [2, 5, 3], stripes);
             m.part(BODY, [0, height + 8, z], [10, 1, 3], stripes);
             if wild {
@@ -57,9 +80,17 @@ pub(super) fn stalk(m: &mut Model) {
         m.pair(j, [width / 2 - 1, y - 4, -19], [4, 1, 1], shade(mask, -26));
         m.part(j, [1, y + 4, -18], [3, 3, 1], stripes);
     }
-    if m.bonded {
-        m.part(BODY, [0, height + 4, -9], [15, 11, 3], RED);
+    if m.kind == Cat && m.bonded {
+        m.part(BODY, [0, height + 4, -9], [15, 11, 3], m.collar);
         m.part(BODY, [0, height - 2, -10], [3, 3, 2], HONEY);
+    }
+    if m.seated {
+        // Curl along the floor, clear of the rear paws.
+        m.part(BODY, [0, 3, 13], [4, 4, 8], fur);
+        m.part(BODY, [6, 2, 16], [11, 4, 4], stripes);
+        m.part(BODY, [12, 2, 11], [4, 4, 11], fur);
+        m.part(BODY, [12, 2, 4], [4, 4, 4], mask);
+        return;
     }
     let t = tail([0, height + 4, 10]);
     if fox {

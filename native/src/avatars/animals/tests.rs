@@ -14,7 +14,7 @@ fn young_pose(vertex: Vertex, stride: f32) -> [f32; 3] {
     let joint = vertex.tile & 255;
     let [x, y, z] = vertex.pos;
     let (hip, pivot, swing) = match joint {
-        80..=83 | 93 | 95 | 255 => return vertex.pos,
+        80..=83 | 93 | 95 | 168..=171 | 174 | 255 => return vertex.pos,
         0 | 1 => (0.2726, z.signum() * 0.2726 * 0.68, stride),
         84 | 85 => {
             let side = if joint == 84 { -1. } else { 1. };
@@ -26,11 +26,15 @@ fn young_pose(vertex: Vertex, stride: f32) -> [f32; 3] {
             if z > 0. { 5. } else { -3. } * 0.58 / 17.5,
             stride,
         ),
-        24 | 25 => (
-            5. * 0.58 / 17.5,
-            if z > 0. { 4. } else { -3. } * 0.58 / 17.5,
-            stride,
-        ),
+        172 | 173 => {
+            let sign = if joint == 172 { -1. } else { 1. };
+            let weight = (1. - y / (0.4 * 0.58)).clamp(0., 1.);
+            return [
+                x,
+                y + 0.08 * 0.58 * weight,
+                z + weight * stride * sign * 0.36 * 0.58,
+            ];
+        }
         12 | 13 => (6. / 32. * 0.58, 0., stride * (7. / 9.)),
         _ => panic!("unexpected joint {joint}"),
     };
@@ -113,7 +117,7 @@ fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
                                 + match (kind, ornate) {
                                     (Pig, _) => 84,
                                     (Sheep, false) => 22,
-                                    (Wolf, false) => 24,
+                                    (Wolf, _) => 172,
                                     (Cow | Mooshroom, false)
                                         if matches!(model, CreatureModel::Adult(..)) =>
                                     {

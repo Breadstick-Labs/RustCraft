@@ -30,7 +30,7 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   const motion = field(parent, 'Motion', motions)
@@ -50,6 +50,7 @@ function actorControls(parent, actor) {
     size: choice('Size', actor.sizes), puff: choice('Inflation', actor.puffs),
   }
   const bonded = actor.bonded && field(parent, 'Bonded')
+  const collar = actor.collars && field(parent, 'Collar', actor.collars, 'Red')
   const saddle = actor.saddle && field(parent, 'Saddle')
   const tint = actor.armor && field(parent, 'Leather dye')
   if (tint) {
@@ -95,8 +96,13 @@ function actorControls(parent, actor) {
     if (left?.checked) args.push('left')
     if (young?.checked) args.push('young')
     if (bonded) {
-      bonded.disabled = !!young?.checked
-      if (!bonded.disabled && bonded.checked) args.push('bonded')
+      const sit = motion.value === 'sit'
+      bonded.disabled = sit || (!!young?.checked && !actor.young_bond)
+      if (sit || (!bonded.disabled && bonded.checked)) args.push('bonded')
+      if (collar) {
+        collar.disabled = !sit && (bonded.disabled || !bonded.checked)
+        if (!collar.disabled) args.push('collar', collar.value)
+      }
     }
     if (appearance?.value) args.push(...appearance.value.split(' '))
     for (const [key, control] of Object.entries(selects)) {

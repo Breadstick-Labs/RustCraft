@@ -92,6 +92,13 @@ impl Creature {
         )
     }
 
+    /// Dependent pets can inherit trust. A foal still has to grow before
+    /// an adult mount can be tamed or equipped.
+    pub fn bondable_at(self, young: bool) -> bool {
+        self.bondable()
+            && (!young || matches!(self, Self::Cat | Self::Wolf | Self::Fox | Self::Ocelot))
+    }
+
     pub fn coats_at(self, young: bool) -> &'static [&'static str] {
         if young && matches!(self, Self::Frog | Self::Slime | Self::MagmaCube) {
             &[]
@@ -116,7 +123,7 @@ impl Creature {
         } else {
             0
         };
-        skin | if (self.bondable() || self == Self::CopperGolem) && !young {
+        skin | if self.bondable_at(young) || self == Self::CopperGolem && !young {
             code & 16
         } else {
             0
@@ -152,7 +159,15 @@ mod tests {
                     assert_eq!(k.appearance(base, small), base);
                     assert_eq!(
                         base & 16 != 0,
-                        (k.bondable() || k == Creature::CopperGolem) && !small && code & 16 != 0
+                        (if small {
+                            matches!(
+                                k,
+                                Creature::Cat | Creature::Wolf | Creature::Fox | Creature::Ocelot
+                            )
+                        } else {
+                            k.bondable() || k == Creature::CopperGolem
+                        }) && code & 16 != 0,
+                        "{k:?} young={small} code={code}"
                     );
                     assert_eq!(k.voice(code & !31), k.voice(code));
                 }

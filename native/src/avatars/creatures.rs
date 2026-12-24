@@ -47,6 +47,13 @@ pub enum CreatureModel {
         archer: bool,
         tall: bool,
     },
+    Companion {
+        kind: Creature,
+        coat: u8,
+        young: bool,
+        seated: bool,
+        dye: u8,
+    },
     Tack(Creature, Harness),
     SaddledPig(u8),
     ChargedCreeper,
@@ -154,6 +161,20 @@ impl CreatureModel {
     }
 
     pub fn of(entity: &Entity) -> Option<Self> {
+        // Voice, owner and transient attention never multiply cached meshes.
+        // A seated pet keeps its regional coat and the owner's chosen collar.
+        if let Body::Creature(kind) | Body::Young(kind) = entity.body
+            && (entity.collar_dye().is_some() || entity.seated())
+        {
+            let young = matches!(entity.body, Body::Young(_));
+            return Some(Self::Companion {
+                kind,
+                coat: kind.appearance(entity.fleece, young) & 15,
+                young,
+                seated: entity.seated(),
+                dye: entity.collar_dye().unwrap_or(1),
+            });
+        }
         let fleece = |kind| match kind {
             Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
             k if k.fish() => entity.fleece,
@@ -206,7 +227,18 @@ impl CreatureModel {
 
     pub fn append_with_style(self, vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
         use Creature::*;
+        let mut collar = crate::item_art::DYES[14];
         let (kind, fleece, young) = match self {
+            Self::Companion {
+                kind,
+                coat,
+                young,
+                seated,
+                dye,
+            } => {
+                collar = crate::item_art::DYES[usize::from(15 - (dye & 15))];
+                (kind, coat | 16 | (u8::from(seated) << 5), young)
+            }
             Self::Fish(fish) => return super::fish::draw(vertices, at, fish, ornate),
             Self::Adult(kind, fleece) => (kind, fleece, false),
             Self::Young(kind, fleece) => (kind, fleece, true),
@@ -265,7 +297,7 @@ impl CreatureModel {
             | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama | Vex
             | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin | ZombieHorse
             | ZombieNautilus => {
-                return super::bestiary::draw(vertices, at, kind, fleece, young, ornate);
+                return super::bestiary::draw(vertices, at, kind, fleece, young, ornate, collar);
             }
             HappyGhast | Frog | Turtle | Sniffer => {
                 return wild::hatchlings::draw(vertices, at, kind, young, fleece, ornate);
@@ -291,7 +323,7 @@ impl CreatureModel {
                 return super::horse::draw(vertices, at, coat, young, ornate);
             }
             Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => {
-                animals::draw(vertices, at, kind, fleece, young, ornate);
+                animals::draw(vertices, at, kind, fleece, young, ornate, collar);
             }
             Drowned | Frostbite | Parched | WitherSkeleton | Bogged | Enderman | Husk | Pigman
             | Skeleton | Stray | SnowGolem | Villager | Zombie => {
