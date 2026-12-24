@@ -34,7 +34,7 @@ for (const path of paths) {
       expect(tags['twitter:' + key]).toBe(tags['og:' + key])
     }
 
-    const file = path === '/' ? '/share/rustcraft-ridge-150-v2.jpg' : '/share/rustcraft-porch-150-v2.jpg'
+    const file = path === '/' ? '/share/rustcraft-ridge-150-v3.jpg' : '/share/rustcraft-porch-150-v3.jpg'
     expect(tags['og:image']).toBe(origin + file)
     expect(tags['og:image:secure_url']).toBe(tags['og:image'])
     expect(tags['og:image:alt']).toMatch(/RustCraft/)
