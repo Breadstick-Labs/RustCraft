@@ -152,6 +152,10 @@ impl Life {
     }
 
     pub(super) fn ride_passengers(&mut self, w: &mut World, players: &[Point]) {
+        // Cooldown follows the mob across vehicles. Expire entries even
+        // when the last cart has been removed or the mob has despawned.
+        self.cart_ejections
+            .retain(|_, tick| self.time.wrapping_sub(*tick) < 60);
         if self.passengers.is_empty() && self.fleet.views().next().is_none() {
             return;
         }
@@ -162,6 +166,7 @@ impl Life {
                 {
                     e.at = exit;
                     self.passengers.remove(&e.id);
+                    self.cart_ejections.insert(e.id, self.time);
                 }
             }
             self.sync_passengers();
@@ -189,6 +194,7 @@ impl Life {
         };
         let Some(i) = self.entities.iter().position(|e| {
             self.can_board(e, v.kind)
+                && !self.cart_ejections.contains_key(&e.id)
                 && if v.kind.boat() {
                     (e.at[1] - y).abs() < 0.75 && (e.at[0] - x).hypot(e.at[2] - z) < 0.82
                 } else {

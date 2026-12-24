@@ -512,6 +512,8 @@ pub struct Life {
     pub fleet: rustcraft_voxel::vehicles::Fleet,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     passengers: std::collections::BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    cart_ejections: std::collections::BTreeMap<u64, u64>,
     #[serde(default)]
     atlas: rustcraft_voxel::maps::Atlas,
     #[serde(skip)]

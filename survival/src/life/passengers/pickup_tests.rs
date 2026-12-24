@@ -548,3 +548,55 @@ fn wide_mob_stays_on_the_track_it_lands_on_in_either_order() {
         }
     }
 }
+
+#[test]
+fn an_ejected_mob_cannot_switch_to_an_adjacent_cart_for_sixty_ticks() {
+    let (mut life, mut w) = stationary_cart();
+    // Force the exit onto the adjacent track. Even an empty cart must
+    // wait to collect this mob, including across a save and load.
+    for x in 4..=6 {
+        for z in -1..=1 {
+            if z != 0 || x == 6 {
+                for y in 115..=117 {
+                    w.set(x, y, z, Block::Stone);
+                }
+            }
+        }
+    }
+    w.set(4, 115, 0, Block::Rail);
+    let first = life.fleet.views().next().unwrap();
+    let next = life
+        .fleet
+        .launch(&mut w, VehicleKind::Cart, [4, 115, 0], [0., 0., 1.])
+        .unwrap();
+    let observers = [[5.5, 115., -3.5]];
+    life.entity(first.at, Body::Creature(Cow), 10);
+    let cow = life.entities[0].id;
+    life.tick(&mut w, &observers);
+    assert_eq!(
+        life.fleet.rider_view(life.passengers[&cow]).unwrap().id,
+        first.id
+    );
+    w.set(5, 115, 0, Block::activator(false, None, true, false));
+    life.tick(&mut w, &observers);
+    assert!(!life.vehicle_passenger(cow));
+    assert!((life.entities[0].at[0] - 4.5).abs() < 0.1);
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(life.cart_ejections.get(&cow), Some(&life.time));
+    let mut removed = life.clone();
+    removed.fleet.break_vehicle(first.id);
+    removed.fleet.break_vehicle(next);
+    let mut empty = World::new(61);
+    for elapsed in 1..=60 {
+        life.entities[0].at = [4.5, 115., 0.5];
+        life.tick(&mut w, &observers);
+        assert_eq!(life.vehicle_passenger(cow), elapsed == 60, "tick {elapsed}");
+        removed.tick(&mut empty, &observers);
+    }
+    assert!(removed.cart_ejections.is_empty());
+    assert!(life.cart_ejections.is_empty());
+    assert_eq!(
+        life.fleet.rider_view(life.passengers[&cow]).unwrap().id,
+        next
+    );
+}

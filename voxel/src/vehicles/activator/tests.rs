@@ -327,3 +327,46 @@ fn a_braking_rail_halves_before_travel_and_still_applies_drag() {
         assert!((v.speed - 0.96 * travel).abs() < 0.00001);
     }
 }
+
+#[test]
+fn a_cart_on_the_exit_side_is_only_a_last_resort() {
+    for (occupied, boxed) in [(false, false), (true, false), (true, true)] {
+        let (mut w, mut fleet) = (World::new(79), Fleet::default());
+        for x in -1..=1 {
+            for z in -1..=1 {
+                w.set(x, 110, z, Block::Stone);
+                for y in 111..=113 {
+                    w.set(
+                        x,
+                        y,
+                        z,
+                        if boxed && (x != 0 || z < 0) {
+                            Block::Stone
+                        } else {
+                            Block::Air
+                        },
+                    );
+                }
+            }
+        }
+        w.set(0, 111, 0, Block::ActiveActivatorRailEastWest);
+        w.set(0, 111, 1, Block::RailEastWest);
+        let east = [1., 0., 0.];
+        let first = fleet
+            .launch(&mut w, VehicleKind::Cart, [0, 111, 0], east)
+            .unwrap();
+        let next = fleet
+            .launch(&mut w, VehicleKind::Cart, [0, 111, 1], east)
+            .unwrap();
+        let ticket = fleet.board_cart(&mut w, first, 0).unwrap();
+        let neighbor = occupied.then(|| fleet.board_cart(&mut w, next, 0).unwrap());
+        let expected = Some([0.5, 111., if boxed { 1.5 } else { -0.5 }]);
+        assert_eq!(fleet.rider_exit(&mut w, ticket, east), expected);
+        fleet.activators(&w, &[[0.5, 111., 0.5]]);
+        assert_eq!(fleet.eject_cart(&mut w, ticket), expected);
+        if let Some(other) = neighbor {
+            assert_eq!(fleet.rider_view(other).unwrap().id, next);
+        }
+        assert!(fleet.board_cart(&mut w, first, 1).is_some());
+    }
+}

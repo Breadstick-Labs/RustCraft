@@ -1,6 +1,9 @@
 //! The end-of-tick footprint, including any overhang, decides contact.
 //! Read after redstone propagation and before this tick's item transfers.
-use super::{CART_HALF_WIDTH, Fleet, Point, Vehicle, VehicleKind, World, cell, d2, occupied_cells};
+use super::{
+    CART_HALF_WIDTH, Fleet, Point, PressureBody, Vehicle, VehicleKind, World, cell, d2,
+    occupied_cells,
+};
 use crate::player::standing_on;
 
 pub(super) fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
@@ -62,13 +65,16 @@ impl Fleet {
 
     /// A pending ejection is consumed exactly once, by this seat's ticket.
     pub fn eject_cart(&mut self, w: &mut World, ticket: u64) -> Option<Point> {
-        let cart = self
+        let i = self
             .crafts
-            .iter_mut()
-            .find(|v| v.rider == Some(ticket) && v.eject)?;
+            .iter()
+            .position(|v| v.rider == Some(ticket) && v.eject)?;
+        let cart = &self.crafts[i];
+        let exit = self.cart_exit(w, cart).unwrap_or(cart.view.at);
+        let cart = &mut self.crafts[i];
         cart.eject = false;
         cart.release_driver();
-        Some(Self::cart_exit(w, cart).unwrap_or(cart.view.at))
+        Some(exit)
     }
 
     pub fn rider_exit(&self, w: &mut World, ticket: u64, look: Point) -> Option<Point> {
@@ -76,11 +82,11 @@ impl Fleet {
         if v.view.kind.boat() {
             self.boat_exit(w, ticket, look)
         } else {
-            Self::cart_exit(w, v)
+            self.cart_exit(w, v)
         }
     }
 
-    fn cart_exit(w: &mut World, cart: &Vehicle) -> Option<Point> {
+    fn cart_exit(&self, w: &mut World, cart: &Vehicle) -> Option<Point> {
         let [x, y, z] = cell(cart.view.at);
         let [dx, dz] = cart.dir;
         let [dx, dz] = if dx.abs() > dz.abs() {
@@ -99,7 +105,9 @@ impl Fleet {
             [0, -1],
             [0, 1],
         ];
-        // Exhaust level exits before stepping up or down.
+        // Prefer a clear landing. In a confined station keep the first
+        // safe floor as a fallback, even if another cart overlaps it.
+        let mut fallback = None;
         for floor in [y - 1, y, y - 2] {
             for [right, front] in sides {
                 let u = x + front * dx - right * dz;
@@ -107,11 +115,21 @@ impl Fleet {
                 if let Some(feet) = standing_on(w, [u, floor, v])
                     && (feet[1] - cart.view.at[1]).abs() <= 1.25
                 {
-                    return Some(feet);
+                    if !self.views().any(|v| {
+                        let body = if v.kind.boat() {
+                            PressureBody::Boat
+                        } else {
+                            PressureBody::Cart
+                        };
+                        PressureBody::Player.overlaps(feet, body, v.at)
+                    }) {
+                        return Some(feet);
+                    }
+                    fallback.get_or_insert(feet);
                 }
             }
         }
-        None
+        fallback
     }
 
     /// Each damage point adds ten units. Damage decays by one unit per
