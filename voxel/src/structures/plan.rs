@@ -567,7 +567,7 @@ pub(super) fn example(k: Kind) -> Site {
         TrialChambers => [792, -1368],
         MonsterRoom => [54, 48],
         Mineshaft => [-182, -24],
-        WoodlandMansion => [-6200, 6760],
+        WoodlandMansion => [-8520, 30152],
         Village => [1672, 2808],
         DesertVillage => [-1336, 40],
         SavannaVillage => [-1336, 856],
