@@ -381,3 +381,39 @@ pub(super) fn density(region: Habitat, kind: Creature) -> Option<(f32, f32)> {
         _ => None,
     }
 }
+
+#[test]
+fn ambient_bats_are_an_independent_pool_in_all_eligible_habitats() {
+    let mut eligible = 0;
+    for &h in Habitat::ALL {
+        let absent = matches!(
+            h,
+            DeepDark
+                | TheVoid
+                | TheEnd
+                | EndBarrens
+                | EndMidlands
+                | EndHighlands
+                | SmallEndIslands
+                | NetherWastes
+                | SoulSandValley
+                | WarpedForest
+                | CrimsonForest
+                | BasaltDeltas
+        );
+        with_groups(h, Category::Ambient, false, |list| {
+            if absent {
+                assert!(list.is_empty(), "{h:?}");
+            } else {
+                assert_eq!(list, &[group(Bat, 10, 8, 8)], "{h:?}");
+                eligible += 1;
+            }
+        });
+        for category in [Category::Animal, Category::Monster] {
+            assert!(with_groups(h, category, false, |list| list
+                .iter()
+                .all(|g| g.kind != Bat)));
+        }
+    }
+    assert_eq!(eligible, 56);
+}

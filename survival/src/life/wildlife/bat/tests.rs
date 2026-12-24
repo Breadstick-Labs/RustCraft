@@ -200,3 +200,40 @@ fn a_flier_finds_a_new_perch_but_not_a_glass_lid() {
     assert_eq!(l.entities[0].fleece, 1);
     assert_eq!(w.block_state(ROOF), Block::Stone);
 }
+
+#[test]
+fn a_real_hit_wakes_a_sleeper_without_arming_the_flock() {
+    let (mut l, mut w) = room(Block::Stone);
+    w.set(11, 111, 6, Block::Dirt);
+    l.spawn_creature([11.5, 110., 6.5], Bat);
+    let players = [Observer::at([6.5, 110., 14.5])];
+    step(&mut l, &mut w, &players);
+    assert!(l.entities.iter().all(|e| e.fleece == 1));
+    let aim = Aim {
+        feet: [4.5, 110., 6.5],
+        direction: [1., 0., 0.],
+        slot: 0,
+        can_place: false,
+        hit: None,
+    };
+    let mut actor = Explorer::default();
+    assert!(l.attack(&mut w, aim, 0, &mut actor, 0));
+    assert_eq!(l.entities[0].fleece, 0);
+    assert!((1..6).contains(&l.entities[0].health));
+    let victim = l.entities[0].id;
+    l = checkpoint(&l);
+    assert_eq!(l.entities[0].fleece, 0);
+    let mut seen = false;
+    for _ in 0..20 {
+        step(&mut l, &mut w, &players);
+        let view = l.visible(players[0].feet);
+        assert_eq!(view.len(), 2);
+        assert!(view.iter().all(|e| e.mob_signal() == MobSignal::Rest));
+        assert!(
+            view.iter()
+                .any(|e| e.id != victim && e.fleece == 1 && e.health == 6)
+        );
+        seen |= view.iter().any(|e| e.id == victim && e.at[0] > HOME[0]);
+    }
+    assert!(seen);
+}

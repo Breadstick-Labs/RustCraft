@@ -146,7 +146,6 @@ impl Life {
             Category::Ambient => {
                 if !self.rules.spawn_animals
                     || draw & 1 != 0
-                    || y > w.surface(x, z).height
                     || !matches!(
                         floor,
                         Block::Stone
@@ -158,6 +157,7 @@ impl Life {
                             | Block::DeepslateX
                             | Block::DeepslateZ
                     )
+                    || !bat::covered(w, site)
                     || w.light_at(site, sky) > ((draw >> 8) & 3) as u8
                 {
                     return None;
@@ -350,9 +350,10 @@ impl Pack {
         let [x, y, z] = self.site;
         let mut seats = Vec::with_capacity(count);
         let mut draw = self.roll;
-        // A failed first monster does not end a pack. The remaining
-        // members continue the same horizontal walk at the selected Y.
-        let patrol = self.category == Category::Monster;
+        // A failed first monster or bat does not end a pack. Continue
+        // the horizontal walk at the selected Y, counting failed attempts
+        // against the pack's budget even when clearance or lighting fails.
+        let patrol = matches!(self.category, Category::Monster | Category::Ambient);
         let attempts = if patrol {
             count
         } else if kind == Turtle {

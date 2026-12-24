@@ -252,8 +252,11 @@ impl Life {
                 self.attempt(w, &area, feet, Category::Squid, mix(draw ^ 7));
                 self.attempt(w, &area, feet, Category::Fish, mix(draw ^ 11));
                 let [x, y, z] = cell(feet);
-                if y < w.surface(x, z).height {
+                let underground = y < w.surface(x, z).height;
+                if underground || bat::sheltered(w, [x, y, z]) {
                     self.attempt(w, &area, feet, Category::Ambient, mix(draw ^ 29));
+                }
+                if underground {
                     self.attempt(w, &area, feet, Category::Axolotl, mix(draw ^ 31));
                 }
             }

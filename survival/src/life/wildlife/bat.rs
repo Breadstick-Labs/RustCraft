@@ -38,6 +38,23 @@ fn open(w: &World, p: Point, height: f32) -> bool {
     true
 }
 
+/// The live column may differ from the generated height after building
+/// a roof or opening a shaft. Never load a column to schedule an attempt.
+pub(super) fn sheltered(w: &mut World, [x, y, z]: Cell) -> bool {
+    let overhead = [x, y + 1, z];
+    w.loaded_block(overhead).is_some()
+        && crate::environment::upper_blocks(w, overhead).any(|(_, b)| b != Block::Air)
+}
+
+/// Natural arrivals need extra open space to unfold beneath a slab.
+pub(super) fn covered(w: &mut World, site: Cell) -> bool {
+    let [x, y, z] = site;
+    w.loaded_block([x, y + 1, z])
+        .is_some_and(|b| !b.is_fluid() && !b.is_waterlogged())
+        && open(w, [x as f32 + 0.5, y as f32, z as f32 + 0.5], 1.5)
+        && sheltered(w, site)
+}
+
 fn perch(w: &World, me: Mob) -> Option<Point> {
     let [x, y, z] = cell(me.at);
     if !w
@@ -101,7 +118,7 @@ impl Brain {
             || q[1] <= w.min_y()
             || w.loaded_block(q) != Some(Block::Air)
             || (draw >> 16).is_multiple_of(30)
-            || dist(center(q), e.at) < 4.
+            || dist(q.map(|v| v as f32 + 0.5), e.at) < 4.
         {
             let [x, y, z] = cell(me.at);
             let spread = |bits: u64| (bits % 7) as i32 - ((bits >> 8) % 7) as i32;
@@ -137,5 +154,7 @@ impl Brain {
     }
 }
 
+#[cfg(test)]
+mod spawning;
 #[cfg(test)]
 mod tests;
