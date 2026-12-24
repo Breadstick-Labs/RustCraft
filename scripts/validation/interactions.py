@@ -17,7 +17,7 @@ def validate_ranch(cases):
                tool=359, wear=wear, damage=236+wear, dye_uses=1, shear_uses=1)
 
     containers = cases.get("ranch_container", {})
-    sources = ("Cow/325/1", "Mooshroom/325/1", "Mooshroom/281/1", "Mooshroom/281/2")
+    sources = ("Cow/325/1", "Goat/325/1", "Mooshroom/325/1", "Mooshroom/281/1", "Mooshroom/281/2")
     location = {"belt": 0, "bag": 9, "full": None}
     require("ranch_container", containers.keys(),
             ("/".join(parts) for parts in product(sources, modes, location)))

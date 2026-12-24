@@ -206,9 +206,14 @@ impl Life {
             {
                 return;
             }
-            if matches!(block, Block::Water | Block::Lava) {
+            // A fluid source is itself the destination. It has no solid
+            // face for a wider mob to clear, even on a horizontal ray.
+            let face = if matches!(block, Block::Water | Block::Lava) {
                 p = hit;
-            }
+                [0; 3]
+            } else {
+                face
+            };
             if !self.hatch_at(w, egg, p, face) {
                 return;
             }

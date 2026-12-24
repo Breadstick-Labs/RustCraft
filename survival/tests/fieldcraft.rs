@@ -156,9 +156,9 @@ fn a_creeper_killed_by_a_skeleton_arrow_drops_a_playable_disc() {
     }
     life.entity([4.5, 119., 0.5], Body::Creature(Creature::Creeper), 4);
     life.entity(
-        [4.1, 119.85, 0.5],
+        [3.2, 119.85, 0.5],
         Body::Missile {
-            velocity: [0.3, 0., 0.],
+            velocity: [1.6, 0., 0.],
             arrow: true,
         },
         1,

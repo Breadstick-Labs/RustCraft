@@ -172,11 +172,14 @@ fn ordinary_placement_constructs_snow_golem() {
     let p = [1, 112, 2];
     w.set(1, 111, 2, Block::Snow);
     w.set(1, 110, 2, Block::Snow);
-    a.pack.items.belt[0] = Some(Stack::one(86));
+    a.pack.items.belt[0] = Some(Stack::one(Block::CarvedPumpkin.launch_id()));
     l.act(
         &mut w,
         &mut a,
-        aim(0, [1, 111, 2], p),
+        Aim {
+            feet: [1.5, 111., 4.5],
+            ..aim(0, [1, 111, 2], p)
+        },
         false,
         Some(Command::Use),
     );

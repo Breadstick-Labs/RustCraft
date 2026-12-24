@@ -15,7 +15,7 @@ class AnimalCare(TestCase):
                     item=351, dye=dye, wool=wool, fleece=color+16, damage=236+cost,
                     tool=359, wear=cost, dye_uses=1, shear_uses=1)
             for animal, item, count, output in [
-                ("Cow", 325, 1, 335), ("Mooshroom", 325, 1, 335),
+                ("Cow", 325, 1, 335), ("Goat", 325, 1, 335), ("Mooshroom", 325, 1, 335),
                 ("Mooshroom", 281, 1, 282), ("Mooshroom", 281, 2, 282),
             ]:
                 for space, slot in [("belt", 0), ("bag", 9), ("full", None)]:
