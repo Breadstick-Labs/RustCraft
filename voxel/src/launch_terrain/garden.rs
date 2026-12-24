@@ -10,7 +10,7 @@ pub(super) fn place(
     column: &mut Column,
     [x0, z0]: [i64; 2],
     surfaces: &[[Surface; WIDTH]; WIDTH],
-    openings: &[[u128; WIDTH + 2]; WIDTH + 2],
+    openings: &super::cave_rock::Openings,
 ) {
     let mut nearby = None;
     for (z, row) in surfaces.iter().enumerate() {
@@ -35,16 +35,14 @@ pub(super) fn place(
                 }
             }
             let [floor, roof] = if generator.has_watersheds() {
-                let Some(span) = garden_span(openings[z + 1][x + 1], ground.height) else {
+                let mut region = None;
+                let Some(span) = openings.garden(x, z, |span| {
+                    let r = region.get_or_insert_with(|| crate::climate::watershed(seed, wx, wz));
+                    span.into_iter()
+                        .all(|y| r.at(y) == crate::climate::Habitat::LushCaves)
+                }) else {
                     continue;
                 };
-                let r = crate::climate::watershed(seed, wx, wz);
-                if !span
-                    .iter()
-                    .all(|y| r.at(*y) == crate::climate::Habitat::LushCaves)
-                {
-                    continue;
-                }
                 span
             } else {
                 if !lush(seed, wx, wz, ground.biome) {
@@ -96,24 +94,6 @@ pub(super) fn place(
             );
         }
     }
-}
-
-/// Find a complete dry chamber above the transition to deep gardens.
-/// Bit zero corresponds to Y = -54. Do not truncate long openings at
-/// either limit, or a garden could grow in mid-air.
-fn garden_span(mask: u128, height: i32) -> Option<[i32; 2]> {
-    let mut starts = mask & !(mask << 1) & (u128::MAX << 57);
-    while starts != 0 {
-        let offset = starts.trailing_zeros();
-        let first = offset as i32 - 54;
-        let gap = (mask >> offset).trailing_ones() as i32;
-        let roof = first + gap;
-        if gap >= 7 && roof < height - 1 && roof <= 62 {
-            return Some([first - 1, roof]);
-        }
-        starts &= starts - 1;
-    }
-    None
 }
 
 pub(crate) fn lush(seed: u64, wx: i64, wz: i64, biome: Biome) -> bool {

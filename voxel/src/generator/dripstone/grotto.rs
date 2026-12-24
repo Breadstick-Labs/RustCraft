@@ -10,12 +10,17 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
             if wx.abs().max(wz.abs()) <= reserve {
                 continue;
             }
-            // Most walls are bare rock. Resample the climate only at
-            // exposed supports, at most once per vertical run.
+            let region = watershed(seed, wx, wz);
+            let mut layers = region.cave_layers();
+            for range in &mut layers {
+                range.start = range.start.max(-53);
+            }
+            if layers.iter().all(|band| band.is_empty()) {
+                continue;
+            }
             let patch = field(seed ^ 0xe4cf, wx, wz, 9);
-            let mut region = None;
-            let mut key = |y| region.get_or_insert_with(|| watershed(seed, wx, wz)).at(y);
-            for y in -53..=41 {
+            let mut key = |y| region.at(y);
+            for y in layers.into_iter().flatten() {
                 let cell = col.get_signed(x, y, z);
                 if cell == Water && patch > -280 {
                     // Leave the water clear above the clay for axolotls.
@@ -34,8 +39,7 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                 let above = col.get_signed(x, y + 1, z);
                 let below = col.get_signed(x, y - 1, z);
                 let draw = hash(seed ^ 0x53fe, wx, y.into(), wz);
-                if y <= 0
-                    && above == MossBlock
+                if above == MossBlock
                     && patch > -190
                     && draw.is_multiple_of(4)
                     && key(y) == Habitat::LushCaves

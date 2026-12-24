@@ -30,6 +30,20 @@ impl Watershed {
             self.habitat
         }
     }
+    /// Separate, non-overlapping height ranges for cave decoration.
+    /// Leave the rock between the deep layer and an upland gallery alone.
+    pub(crate) fn cave_layers(&self) -> [std::ops::Range<i32>; 2] {
+        let top = self.surface.height - 7;
+        let dark = (i32::from(self.dark_roof) + 1).min(top).max(-64);
+        let center = i32::from(self.center);
+        let reach = i32::from(self.reach);
+        let middle = if self.cave.is_cave() {
+            (center - reach).max(dark)..(center + reach + 1).min(top)
+        } else {
+            0..0
+        };
+        [-64..dark, middle]
+    }
 }
 
 // Keep historic palette consumers (ore bands, trees, structures) working.
@@ -377,6 +391,7 @@ fn underground_bands_follow_relief_and_leave_the_surface_intact() {
             for y in [i32::MIN, -65, top - 7, top, i32::MAX] {
                 assert_eq!(r.at(y), r.habitat);
             }
+            let mut bands = r.cave_layers().into_iter().flatten();
             let mut layer = None;
             let mut end = -65;
             let dark = r.at(-64) == DeepDark;
@@ -386,6 +401,9 @@ fn underground_bands_follow_relief_and_leave_the_surface_intact() {
             }
             for y in -64..=top {
                 let key = r.at(y);
+                if key.is_cave() {
+                    assert_eq!(bands.next(), Some(y));
+                }
                 if key == DeepDark {
                     assert!(dark && layer.is_none());
                     assert!(y == -64 || r.at(y - 1) == DeepDark);
@@ -398,6 +416,7 @@ fn underground_bands_follow_relief_and_leave_the_surface_intact() {
                     end = y;
                 }
             }
+            assert_eq!(bands.next(), None);
             if let Some(key) = layer {
                 if dark {
                     stacked += 1;

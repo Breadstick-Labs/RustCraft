@@ -266,7 +266,13 @@ impl Caverns {
         None
     }
 
-    /// Air in the wall decoration band, Y -54 through 73.
+    /// Upper galleries are dry. Keep Y72 and Y73 in both masks so
+    /// floor and ceiling tests can see their neighbor across the boundary.
+    pub(super) fn high_openings(&self) -> u128 {
+        self.upper >> 8
+    }
+
+    /// Air in the lower wall decoration band, Y -54 through 73.
     pub(super) fn openings(&self) -> u128 {
         ((self.lower & !(self.water | self.lava)) >> 10) | (self.upper << 118)
     }
@@ -394,6 +400,12 @@ mod tests {
                 for y in -54..=73 {
                     assert_eq!(
                         air & (1_u128 << (y + 54)) != 0,
+                        a.fill(y) == Some(Block::Air)
+                    );
+                }
+                for y in 72..=191 {
+                    assert_eq!(
+                        a.high_openings() & (1_u128 << (y - 72)) != 0,
                         a.fill(y) == Some(Block::Air)
                     );
                 }

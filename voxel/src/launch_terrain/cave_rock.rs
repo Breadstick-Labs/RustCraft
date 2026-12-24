@@ -1,5 +1,5 @@
-//! Trials' sulfur and cinnabar line existing lower cavities. Ore and rock
-//! deposits take precedence, and landmarks still carve through the result.
+//! Line exposed galleries without replacing ores or opening water pockets.
+//! Trials retain their original lower sulfur and cinnabar pass.
 use super::{Block, Column, Generator, WIDTH, field, galleries, hash, lower_tunnel, sulfur_cave};
 use crate::climate::{Habitat, Surface, watershed};
 use Block::{Cinnabar, Deepslate, Stone, Sulfur};
@@ -51,16 +51,73 @@ fn rock(n: f64) -> Option<Block> {
 // One bit per open height, leaving room for both floor and ceiling. Replay
 // the ground rules even across a seam. Out-of-column reads would return air.
 const BOTTOM: i32 = -54;
-pub(super) fn border(seed: u64, [x0, z0]: [i64; 2], openings: &mut [[u128; WIDTH + 2]; WIDTH + 2]) {
-    for (z, row) in openings.iter_mut().enumerate() {
-        for (x, mask) in row.iter_mut().enumerate() {
-            if (1..=WIDTH).contains(&x) && (1..=WIDTH).contains(&z) {
-                continue;
+const HIGH: i32 = BOTTOM + 126;
+type Band = [[u128; WIDTH + 2]; WIDTH + 2];
+
+#[derive(Default)]
+pub(super) struct Openings {
+    pub(super) low: Band,
+    high: Band,
+}
+
+impl Openings {
+    pub(super) fn record(&mut self, x: usize, z: usize, ray: &super::Caverns) {
+        self.low[z][x] = ray.openings();
+        self.high[z][x] = ray.high_openings();
+    }
+
+    pub(super) fn border(&mut self, seed: u64, [x0, z0]: [i64; 2]) {
+        for z in 0..WIDTH + 2 {
+            for x in 0..WIDTH + 2 {
+                if (1..=WIDTH).contains(&x) && (1..=WIDTH).contains(&z) {
+                    continue;
+                }
+                let (wx, wz) = (x0 + x as i64 - 1, z0 + z as i64 - 1);
+                self.record(
+                    x,
+                    z,
+                    &super::Caverns::sample(seed, wx, wz, &watershed(seed, wx, wz)),
+                );
             }
-            let (wx, wz) = (x0 + x as i64 - 1, z0 + z as i64 - 1);
-            *mask = super::Caverns::sample(seed, wx, wz, &watershed(seed, wx, wz)).openings();
         }
     }
+
+    /// Look for the first complete dry chamber above the deep gardens.
+    /// Ignore entrances from below Y3. A chamber crossing Y73 continues
+    /// into the second mask without gaining an artificial ceiling.
+    pub(super) fn garden(
+        &self,
+        x: usize,
+        z: usize,
+        mut eligible: impl FnMut([i32; 2]) -> bool,
+    ) -> Option<[i32; 2]> {
+        let low = self.low[z + 1][x + 1];
+        let high = self.high[z + 1][x + 1];
+        for (mask, base, skip) in [(low, BOTTOM, 3 - BOTTOM), (high, HIGH, 2)] {
+            let mut starts = mask & !(mask << 1) & (u128::MAX << skip);
+            while starts != 0 {
+                let offset = starts.trailing_zeros();
+                starts &= starts - 1;
+                let first = base + offset as i32;
+                let mut roof = first + (mask >> offset).trailing_ones() as i32;
+                if base == BOTTOM && roof == HIGH + 2 {
+                    roof += (high >> 2).trailing_ones() as i32;
+                }
+                let span = [first - 1, roof];
+                if roof - first >= 7 && eligible(span) {
+                    return Some(span);
+                }
+            }
+        }
+        None
+    }
+}
+
+fn faces(openings: &Band, x: usize, z: usize) -> u128 {
+    let here = openings[z + 1][x + 1];
+    let sides =
+        openings[z][x + 1] | openings[z + 2][x + 1] | openings[z + 1][x] | openings[z + 1][x + 2];
+    (sides | (here << 1) | (here >> 1)) & !here
 }
 
 fn air(seed: u64, x: i64, z: i64) -> u128 {
@@ -84,7 +141,7 @@ pub(super) fn place(
     [x0, z0]: [i64; 2],
     column: &mut Column,
     surfaces: &[[Surface; WIDTH]; WIDTH],
-    openings: &mut [[u128; WIDTH + 2]; WIDTH + 2],
+    openings: &mut Openings,
 ) {
     use std::array::from_fn;
     let selected: [[bool; WIDTH]; WIDTH] = from_fn(|z| {
@@ -101,7 +158,7 @@ pub(super) fn place(
     }
 
     if !g.has_watersheds() {
-        *openings = from_fn(|z| from_fn(|x| air(seed, x0 + x as i64 - 1, z0 + z as i64 - 1)));
+        openings.low = from_fn(|z| from_fn(|x| air(seed, x0 + x as i64 - 1, z0 + z as i64 - 1)));
     }
     for (z, row) in selected.iter().enumerate() {
         for (x, &eligible) in row.iter().enumerate() {
@@ -109,37 +166,37 @@ pub(super) fn place(
                 continue;
             }
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
-            let here = openings[z + 1][x + 1];
-            let sides = openings[z][x + 1]
-                | openings[z + 2][x + 1]
-                | openings[z + 1][x]
-                | openings[z + 1][x + 2];
-            let mut faces = (sides | (here << 1) | (here >> 1)) & !here;
-            let region = (g.has_watersheds() && faces != 0).then(|| watershed(seed, wx, wz));
-            while faces != 0 {
-                let y = BOTTOM + faces.trailing_zeros() as i32;
-                faces &= faces - 1;
-                if y + 4 <= surfaces[z][x].height
-                    && matches!(column.get_signed(x, y, z), Stone | Deepslate)
-                {
-                    let material = match region.as_ref().map(|r| r.at(y)) {
-                        None | Some(Habitat::SulfurCaves) => rock(gradient(seed, wx, y, wz)),
-                        Some(Habitat::LushCaves) => Some(Block::MossBlock),
-                        Some(Habitat::DripstoneCaves) => Some(Block::DripstoneBlock),
-                        Some(Habitat::IceCaves) => {
-                            Some(if y < -25 && gradient(seed, wx, y, wz) > 0.25 {
-                                Block::BlueIce
-                            } else {
-                                Block::PackedIce
-                            })
+            // Leave the top bit of the lower mask and bottom bit of
+            // the upper mask for the adjacent face test only.
+            let low = faces(&openings.low, x, z) & (u128::MAX >> 1);
+            let high = faces(&openings.high, x, z) & !1;
+            let region = (g.has_watersheds() && (low | high) != 0).then(|| watershed(seed, wx, wz));
+            for (mut faces, base) in [(low, BOTTOM), (high, HIGH)] {
+                while faces != 0 {
+                    let y = base + faces.trailing_zeros() as i32;
+                    faces &= faces - 1;
+                    if y + 4 <= surfaces[z][x].height
+                        && matches!(column.get_signed(x, y, z), Stone | Deepslate)
+                    {
+                        let material = match region.as_ref().map(|r| r.at(y)) {
+                            None | Some(Habitat::SulfurCaves) => rock(gradient(seed, wx, y, wz)),
+                            Some(Habitat::LushCaves) => Some(Block::MossBlock),
+                            Some(Habitat::DripstoneCaves) => Some(Block::DripstoneBlock),
+                            Some(Habitat::IceCaves) => {
+                                Some(if y < -25 && gradient(seed, wx, y, wz) > 0.25 {
+                                    Block::BlueIce
+                                } else {
+                                    Block::PackedIce
+                                })
+                            }
+                            Some(Habitat::DeepDark) if gradient(seed, wx, y, wz) > -0.12 => {
+                                Some(Block::Sculk)
+                            }
+                            _ => None,
+                        };
+                        if let Some(material) = material {
+                            column.set_signed(x, y, z, material);
                         }
-                        Some(Habitat::DeepDark) if gradient(seed, wx, y, wz) > -0.12 => {
-                            Some(Block::Sculk)
-                        }
-                        _ => None,
-                    };
-                    if let Some(material) = material {
-                        column.set_signed(x, y, z, material);
                     }
                 }
             }
@@ -151,6 +208,58 @@ pub(super) fn place(
 mod tests {
     use super::*;
     use crate::{Block::Air, ChunkPos, World};
+
+    #[test]
+    fn garden_roofs_cross_both_mask_edges_without_clipping() {
+        for first in [2, 3, 63, 64, 66, 67, 72, 73, 74, 75, 182] {
+            for len in 5..=10 {
+                let mut air = Openings::default();
+                let roof = first + len;
+                for y in first..roof {
+                    if y < HIGH + 2 {
+                        air.low[1][1] |= 1 << (y - BOTTOM);
+                    }
+                    if y >= HIGH {
+                        air.high[1][1] |= 1 << (y - HIGH);
+                    }
+                }
+                let span = (first >= 3 && len >= 7).then_some([first - 1, roof]);
+                assert_eq!(air.garden(0, 0, |_| true), span, "{first}..{roof}");
+                assert_eq!(air.garden(0, 0, |_| false), None);
+            }
+        }
+        // An earlier chamber outside the garden does not hide a later one.
+        let mut air = Openings::default();
+        air.low[1][1] = 255 << 60;
+        air.high[1][1] = 255 << 8;
+        assert_eq!(air.garden(0, 0, |[y, _]| y >= 64), Some([79, 88]));
+    }
+
+    #[test]
+    fn upper_walls_cross_a_chunk_edge_but_stop_at_exposed_ore() {
+        use super::super::column;
+        use Block::{CoalOre, DripstoneBlock, MossBlock};
+        // Sample before pointed growth and landmark placement.
+        for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+            for z in [-5424, -5425, -5424] {
+                let col = column(64, ChunkPos::at(1842, z), g);
+                let get = |x: i32, y| {
+                    col.get_signed(x.rem_euclid(16) as usize, y, z.rem_euclid(16) as usize)
+                };
+                assert_eq!(get(1842, 79), DripstoneBlock);
+                assert_eq!(get(1842, 80), Air);
+                if z == -5424 {
+                    assert_eq!(get(1841, 79), CoalOre);
+                    assert_eq!(get(1841, 80), Air);
+                }
+            }
+            let col = column(64, ChunkPos::at(-3867, -7673), g);
+            assert_eq!(
+                [95, 96, 97].map(|y| col.get_signed(5, y, 7)),
+                [CoalOre, Air, MossBlock]
+            );
+        }
+    }
 
     #[test]
     fn ordered_material_bands_keep_the_unpainted_gaps() {

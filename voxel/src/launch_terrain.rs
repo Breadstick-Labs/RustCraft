@@ -51,7 +51,7 @@ fn ground(
     x: i64,
     z: i64,
     [lx, lz]: [usize; 2],
-    openings: &mut u128,
+    openings: &mut cave_rock::Openings,
 ) -> crate::climate::Surface {
     use Block::*;
     let region = generator.has_watersheds().then(|| watershed(seed, x, z));
@@ -61,7 +61,7 @@ fn ground(
         .map_or_else(|| generator.base_surface(seed, x, z), |r| r.surface);
     let caverns = region.as_ref().map(|r| Caverns::sample(seed, x, z, r));
     if let Some(caverns) = &caverns {
-        *openings = caverns.openings();
+        openings.record(lx + 1, lz + 1, caverns);
     }
     let modern = generator.uplands() && x.abs().max(z.abs()) > 16;
     let bluffs = s.biome == Biome::SandstoneBluffs;
@@ -564,7 +564,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     let mut column = Column::empty_for(generator);
     // Retain the exact ground samples through ore placement so the
     // quarry pass need not resample woodland climate for each cell.
-    let mut openings = [[0; WIDTH + 2]; WIDTH + 2];
+    let mut openings = cave_rock::Openings::default();
     let surfaces = std::array::from_fn(|lz| {
         std::array::from_fn(|lx| {
             ground(
@@ -574,7 +574,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
                 x0 + lx as i64,
                 z0 + lz as i64,
                 [lx, lz],
-                &mut openings[lz + 1][lx + 1],
+                &mut openings,
             )
         })
     });
@@ -600,7 +600,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     }
     colonies.place(&mut column);
     if generator.has_watersheds() {
-        cave_rock::border(seed, [x0, z0], &mut openings);
+        openings.border(seed, [x0, z0]);
     }
     // Landmark foundations, vaults and portals are drawn after this pass.
     if generator.has_copper_veins() {
@@ -610,7 +610,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
             pos,
             &mut column,
             &surfaces,
-            generator.has_watersheds().then_some(&openings),
+            generator.has_watersheds().then_some(&openings.low),
         );
     }
     if generator.has_trials() || generator.has_watersheds() {
