@@ -537,3 +537,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 421,Name Tag,,name_tag,64,0,0
 702,Armadillo Scute,,armadillo_scute,64,0,0
 703,Wolf Armor,,wolf_armor,1,64,0
+704,Goat Horn,,goat_horn,1,0,0

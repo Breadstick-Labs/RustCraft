@@ -90,6 +90,7 @@ mod cubes;
 mod decisions;
 mod ecology;
 mod feeding;
+mod goats;
 mod grove;
 mod hops;
 mod losses;

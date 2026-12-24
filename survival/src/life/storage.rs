@@ -294,6 +294,16 @@ impl Life {
                 {
                     *slot = Some(Stack::one(421));
                 }
+                // A separate half-chance pool, never a replacement roll.
+                // Only the first four instruments can occur at an outpost.
+                if kind == ChestSource::Landmark(Kind::PillagerOutpost) {
+                    let roll = mix(site_seed(seed, p) ^ 704);
+                    if roll & 4 != 0
+                        && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
+                    {
+                        *slot = Some(GoatHorn::ALL[roll as usize & 3].stack());
+                    }
+                }
             }
             slots
         });

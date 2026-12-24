@@ -30,7 +30,7 @@ pub use activity::{
     Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable, consumable_stack,
     meal_ticks,
 };
-pub use gesture::{ActionSound, Gesture};
+pub use gesture::{ActionSound, Gesture, GoatHorn};
 pub mod combat;
 mod sensors;
 mod shulkers;
@@ -241,6 +241,12 @@ pub struct Explorer {
     // private to the simulation and never restored from a checkpoint.
     #[serde(skip)]
     serving: Option<Stack>,
+    #[serde(
+        default,
+        with = "rustcraft_voxel::player::checkpoint",
+        skip_serializing_if = "gesture::HornCooldown::ready"
+    )]
+    horn_cooldown: gesture::HornCooldown,
     #[serde(skip)]
     placing: Option<(usize, u16, u64)>,
     #[serde(default)]
@@ -1696,6 +1702,7 @@ impl Life {
         player: &mut Player,
         moving: bool,
     ) {
+        a.horn_cooldown.tick();
         // A submerged or destroyed hull can leave a standing player
         // intersecting a roof that cleared their seated head.
         if let Some(ticket) = a.craft_ticket()
@@ -3053,7 +3060,13 @@ impl Life {
                 if self.use_target(w, a, aim, held, &mut out, player) {
                     return out;
                 }
-                a.start_meal(aim.slot, self.time);
+                if let Some(horn) = held.and_then(GoatHorn::from_stack) {
+                    if a.horn_cooldown.start() {
+                        a.interaction.last_sound = Some((self.time, ActionSound::GoatHorn(horn)));
+                    }
+                } else {
+                    a.start_meal(aim.slot, self.time);
+                }
                 return out;
             }
             _ => {}

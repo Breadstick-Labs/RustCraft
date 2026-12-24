@@ -2,6 +2,83 @@
 use super::{Activity, Feedback, Interaction, MEAL_TICKS, meal_ticks};
 use serde::{Deserialize, Serialize};
 
+/// Portable horn data, in instrument order. The final four come from
+/// screaming goats. An observer receives the sound, never the held item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum GoatHorn {
+    Ponder,
+    Sing,
+    Seek,
+    Feel,
+    Admire,
+    Call,
+    Yearn,
+    Dream,
+}
+
+impl GoatHorn {
+    pub const ALL: [Self; 8] = [
+        Self::Ponder,
+        Self::Sing,
+        Self::Seek,
+        Self::Feel,
+        Self::Admire,
+        Self::Call,
+        Self::Yearn,
+        Self::Dream,
+    ];
+
+    pub fn from_stack(stack: super::Stack) -> Option<Self> {
+        if stack.id != 704 || !stack.valid() {
+            return None;
+        }
+        Self::ALL.get(stack.meta as usize).copied()
+    }
+
+    pub fn stack(self) -> super::Stack {
+        super::Stack {
+            meta: self as u64,
+            ..super::Stack::one(704)
+        }
+    }
+}
+
+/// Shared by all horns carried by one player, including after changing slots.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(try_from = "u8")]
+pub(super) struct HornCooldown(u8);
+
+impl HornCooldown {
+    const TICKS: u8 = 7 * 20;
+
+    pub(super) fn ready(&self) -> bool {
+        self.0 == 0
+    }
+
+    pub(super) fn tick(&mut self) {
+        self.0 = self.0.saturating_sub(1);
+    }
+
+    pub(super) fn start(&mut self) -> bool {
+        if !self.ready() {
+            return false;
+        }
+        self.0 = Self::TICKS;
+        true
+    }
+}
+
+impl TryFrom<u8> for HornCooldown {
+    type Error = &'static str;
+
+    fn try_from(ticks: u8) -> Result<Self, Self::Error> {
+        (ticks <= Self::TICKS)
+            .then_some(Self(ticks))
+            .ok_or("Invalid horn cooldown")
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionSound {
     Bite,
@@ -18,6 +95,7 @@ pub enum ActionSound {
     PourWater,
     ShieldBlock,
     ShieldBreak,
+    GoatHorn(GoatHorn),
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -33,13 +111,18 @@ impl Gesture {
     /// Each reply can span several ticks or repeat the previous snapshot.
     pub fn audible(self, previous: u64, now: u64, distance: f32) -> Option<(ActionSound, f32)> {
         let (tick, sound) = self.sound?;
+        let range = if matches!(sound, ActionSound::GoatHorn(_)) {
+            256.
+        } else {
+            16.
+        };
         if previous < tick
             && tick <= now
             && now - tick < rustcraft_voxel::SOUND_WINDOW
             && distance.is_finite()
-            && distance < 16.
+            && distance < range
         {
-            Some((sound, 1. - distance.max(0.) / 16.))
+            Some((sound, 1. - distance.max(0.) / range))
         } else {
             None
         }
