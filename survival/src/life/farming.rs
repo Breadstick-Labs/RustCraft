@@ -717,7 +717,7 @@ impl Life {
             .cooldown
             .get(&id)
             .is_some_and(|&until| until > self.time)
-            || kind == Creature::Turtle
+            || matches!(kind, Creature::Frog | Creature::Turtle)
                 && self
                     .brains
                     .get(&id)

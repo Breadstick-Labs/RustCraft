@@ -229,6 +229,11 @@ impl Life {
                 .filter(|&(index, m)| {
                     use Creature::*;
                     !m.young
+                        && !(m.kind == Frog
+                            && self
+                                .brains
+                                .get(&m.id)
+                                .is_some_and(|b| b.nest_wait.is_some()))
                         && !m.feigning()
                         && env.love.contains_key(&m.id)
                         && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
@@ -418,11 +423,25 @@ impl Life {
         let Some(parent) = self.entities.iter().find(|e| e.id == id && e.health > 0) else {
             return;
         };
+        if matches!(parent.body, Body::Creature(Creature::Frog)) {
+            if self.brains[&id].nest_wait.is_some()
+                && let Some(site) = frogs::spawn_site(w, parent.at)
+                && let Some(me) = parent.collision_body()
+                && me.loaded_footprint(w, me.at)
+                && terrain::floor_here(w, me) == Some(me.at[1])
+                && self.change(w, site, Block::Frogspawn)
+            {
+                let brain = self.brains.get_mut(&id).unwrap();
+                brain.nest_wait = None;
+                brain.next_thought = self.time;
+            }
+            return;
+        }
         let home = self.brains[&id].home;
         if w.generator().has_trials()
             && dist(parent.at, home) <= 9. * 9.
             && !terrain::water(at(w, cell(parent.at)))
-            && let Some(site) = incubation::nest(w, parent.at, Creature::Turtle)
+            && let Some(site) = incubation::turtle_nest(w, parent.at)
             && dist(site, home) <= 9. * 9.
             && dist(site, parent.at) <= 2.5 * 2.5
             && clear_line(w, above(parent.at, 0.2), site)
@@ -499,8 +518,8 @@ impl Life {
                     Creature::Bee => self.bee_baby_site(w, young),
                     Creature::Axolotl => self.pond_baby_site(w, young),
                     Creature::Turtle if return_home => Some(middle),
-                    Creature::Frog | Creature::Turtle => incubation::nest(w, middle, kind),
-                    Creature::Sniffer => Some(middle),
+                    Creature::Turtle => incubation::turtle_nest(w, middle),
+                    Creature::Frog | Creature::Sniffer => Some(middle),
                     _ => self.newborn_landing(w, young, [a.at, b.at]),
                 }
             } else {
@@ -538,17 +557,17 @@ impl Life {
                 let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
                 family_coat(kind, a.fleece, b.fleece, roll)
             };
-            // Trials turtles carry the clutch home. For immediate nests,
-            // an occupied or rejected site must not consume courtship.
-            if return_home {
-                self.brains.get_mut(&id).unwrap().nest_wait = Some(40);
-            } else if matches!(kind, Creature::Frog | Creature::Turtle) {
-                let spawn = if kind == Creature::Frog {
-                    Block::Frogspawn
-                } else {
-                    let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
-                    Block::turtle_egg(1 + (roll % 4) as u8, 0)
+            // A frog or returning turtle carries the clutch until it finds
+            // a bank. Earlier turtle worlds still require immediate space.
+            if return_home || kind == Creature::Frog {
+                let Some(parent) = self.brains.get_mut(&id) else {
+                    self.families.pairs.insert(id, (other, ticks));
+                    continue;
                 };
+                parent.nest_wait = Some(if return_home { 40 } else { 0 });
+            } else if kind == Creature::Turtle {
+                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
+                let spawn = Block::turtle_egg(1 + (roll % 4) as u8, 0);
                 if !self.change(w, cell(at), spawn) {
                     self.families.pairs.insert(id, (other, ticks));
                     continue;

@@ -111,6 +111,9 @@ impl Brain {
         {
             return chase(prey, 0.10);
         }
+        if me.kind == Frog && self.nest_wait.is_some() {
+            return self.frog_nest(w, s);
+        }
         if matches!(me.kind, Fox | Rabbit)
             && self.plan.until <= s.now
             && self.next_growth_bonus <= s.now

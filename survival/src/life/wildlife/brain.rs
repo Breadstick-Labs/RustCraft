@@ -164,8 +164,8 @@ pub(in crate::life) struct Brain {
     pub(super) navigation: Navigation,
     #[serde(default)]
     pub(super) egg_wait: u16,
-    // A carrying turtle remembers its own beach independently of its mate.
-    // Only active ticks near home count toward the next nesting attempt.
+    // Turtles count down on their own beach. A pregnant frog holds zero
+    // until she reaches land bordering a suitable patch of open water.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::life) nest_wait: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -519,6 +519,13 @@ impl Brain {
             if self.egg_wait == 0 {
                 actions.push(Action::Drop(e.at, Stack::one(344)));
             }
+        } else if self.kind == Frog
+            && !s.me.young
+            && self.nest_wait.is_some()
+            && !matches!(self.plan.goal, Goal::Flee | Goal::Pursue | Goal::Tether)
+            && frogs::spawn_site(w, e.at).is_some()
+        {
+            actions.push(Action::Nest(e.id));
         } else if self.kind == Turtle
             && !s.me.young
             && let Some(wait) = &mut self.nest_wait
