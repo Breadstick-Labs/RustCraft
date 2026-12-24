@@ -28,13 +28,16 @@ impl Animal<'_> {
         }
     }
 
-    pub(super) fn classic_cow(&mut self, fungal: bool) {
+    pub(super) fn classic_cow(&mut self, fungal: bool, coat: u8) {
         let hide = match (fungal, self.young) {
             (false, false) => [85, 59, 47],
             (false, true) => [123, 80, 58],
             (true, false) => [188, 55, 40],
             (true, true) => [217, 93, 65],
         };
+        let hide = self.cow_hide(fungal, coat, hide);
+        let shaggy = !fungal && coat == 2;
+        let flank = if shaggy { Shag } else { Saddleback };
         let (bottom, top, length, head, chin) = if self.young {
             (11, 28, 13, 9, 16)
         } else {
@@ -42,11 +45,11 @@ impl Animal<'_> {
         };
         // Dark hide carries a few broad patches across the spine and flanks.
         self.part([-12, bottom, 1 - length], [12, top, 1 + length], hide)
-            .paint(NegX, Saddleback)
+            .paint(NegX, flank)
             .paint(Top, Withers)
             .paint(Front, Bib)
             .paint(Back, Hip);
-        paint::coat_flipped(self.vertices, PosX, Saddleback as usize);
+        paint::coat_flipped(self.vertices, PosX, flank as usize);
         if self.young {
             self.stockings(6, 3, 16, hide, CowLeg);
         } else {
@@ -74,19 +77,35 @@ impl Animal<'_> {
                 [207, 201, 176],
             );
         }
+        if shaggy {
+            self.part(
+                [-head - 1, crown - 5, front - 1],
+                [head + 1, crown + 2, front + 5],
+                hide,
+            )
+            .paint(Front, Shag);
+            let horn = [232, 207, 163];
+            self.pair([6, crown, front + 5], [13, crown + 2, front + 8], horn);
+            self.pair([12, crown + 2, front + 5], [14, crown + 5, front + 8], horn);
+        }
         if fungal {
-            if self.young {
-                self.mushroom(3, 6, top, 4);
+            let cap = if coat == 1 {
+                [155, 97, 63]
             } else {
-                self.mushroom(4, 9, top, 6);
-                self.mushroom(-5, -4, top, 5);
+                [215, 51, 37]
+            };
+            if self.young {
+                self.mushroom(3, 6, top, 4, cap);
+            } else {
+                self.mushroom(4, 9, top, 6, cap);
+                self.mushroom(-5, -4, top, 5, cap);
             }
         }
     }
 
-    fn mushroom(&mut self, x: i16, z: i16, y: i16, r: i16) {
+    fn mushroom(&mut self, x: i16, z: i16, y: i16, r: i16, cap: Rgb) {
         self.part([x - 2, y, z - 2], [x + 2, y + 3, z + 2], [235, 215, 167]);
-        self.part([x - r, y + 3, z - r], [x + r, y + 5, z + r], [215, 51, 37])
+        self.part([x - r, y + 3, z - r], [x + r, y + 5, z + r], cap)
             .paint(Top, CapSpots);
     }
 
@@ -190,8 +209,16 @@ impl Animal<'_> {
         }
     }
 
-    pub(super) fn classic_wolf(&mut self) {
-        let coat = [206, 202, 201];
+    pub(super) fn classic_wolf(&mut self, code: u8) {
+        let [back_coat, coat, muzzle, tips] = wolf_fur(
+            code,
+            [
+                [206, 202, 201],
+                [206, 202, 201],
+                [192, 169, 154],
+                [57, 54, 52],
+            ],
+        );
         // In profile the shoulders stand half a pixel above the brow
         // and a full pixel above the back. The ears sit behind the eyes.
         let (front, belly, back, hips, tail) = if self.young {
@@ -201,8 +228,8 @@ impl Animal<'_> {
         };
         let chin = belly + 0.5;
         let brow = chin + 6.;
-        self.section([-3., belly, front + 9.], [3., belly + 6., back], coat)
-            .sides(Pelt)
+        self.section([-3., belly, front + 9.], [3., belly + 6., back], back_coat)
+            .sides(wolf_pattern(code, Pelt))
             .paint(Top, WolfBack)
             .paint(Back, Cheeks);
         self.section(
@@ -214,25 +241,28 @@ impl Animal<'_> {
         .paint(Front, WolfChest)
         .paint(Back, WolfChest)
         .paint(Top, RuffCrown);
+        if code & 16 != 0 {
+            self.section(
+                [-4.2, belly - 0.2, front + 7.],
+                [4.2, belly + 7.2, front + 8.5],
+                [195, 43, 42],
+            );
+        }
         self.section([-3., chin, front + 3.], [3., brow, front + 7.], coat)
             .paint(Front, Eyes)
             .sides(Cheeks)
             .paint(Top, WolfBrow);
-        self.section(
-            [-1.5, chin, front],
-            [1.5, chin + 3., front + 3.],
-            [192, 169, 154],
-        )
-        .paint(Front, Nose)
-        .paint(Top, SnoutTop)
-        .sides(SnoutSide)
-        .paint(Bottom, Jaw);
+        self.section([-1.5, chin, front], [1.5, chin + 3., front + 3.], muzzle)
+            .paint(Front, Nose)
+            .paint(Top, SnoutTop)
+            .sides(SnoutSide)
+            .paint(Bottom, Jaw);
         for side in [-1., 1.] {
             let ear = side * 2.;
             self.section(
                 [ear - 1., brow, front + 5.],
                 [ear + 1., brow + 2., front + 6.],
-                [57, 54, 52],
+                tips,
             )
             .paint(Front, Ear);
             let x = side * 1.5;
@@ -274,21 +304,20 @@ impl Animal<'_> {
         }
     }
 
-    pub(super) fn classic_chicken(&mut self) {
+    pub(super) fn classic_chicken(&mut self, coat: u8) {
         let bill = [241, 167, 56];
         if self.young {
-            let butter = [255, 220, 110];
+            let (butter, wing) = self.plumage(coat, [255, 220, 110], [238, 179, 76]);
             self.part([-5, 5, -4], [5, 14, 8], butter);
-            self.pair([5, 7, 1], [7, 12, 8], [238, 179, 76]);
+            self.pair([5, 7, 1], [7, 12, 8], wing);
             self.part([-7, 10, -9], [7, 22, 1], butter)
                 .paint(Front, Chick);
             self.part([-3, 12, -12], [3, 15, -9], bill);
         } else {
-            let down = [242, 240, 226];
+            let (down, wing) = self.plumage(coat, [242, 240, 226], [228, 228, 215]);
             self.part([-5, 8, -7], [5, 18, 7], down)
                 .paint(Back, Feathers);
-            self.part([-7, 9, -5], [7, 17, 6], [228, 228, 215])
-                .sides(Feathers);
+            self.part([-7, 9, -5], [7, 17, 6], wing).sides(Feathers);
             self.part([-4, 14, -10], [4, 26, -2], down)
                 .paint(Front, HenEyes);
             self.part([-4, 16, -14], [4, 19, -10], bill);

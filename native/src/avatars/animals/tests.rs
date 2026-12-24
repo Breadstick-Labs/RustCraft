@@ -285,3 +285,47 @@ fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
         }
     }
 }
+
+#[test]
+fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
+    for ornate in [false, true] {
+        for kind in [Cow, Mooshroom, Wolf, Pig, Chicken, SnowGolem] {
+            for young in [false, true] {
+                if young && kind == SnowGolem {
+                    continue;
+                }
+                let mut looks = std::collections::BTreeSet::new();
+                for code in 0..kind.coats().len() as u8 {
+                    let model = if young {
+                        CreatureModel::Young(kind, code)
+                    } else {
+                        CreatureModel::Adult(kind, code)
+                    };
+                    let vertices = mesh(ornate, model);
+                    assert!(
+                        looks.insert(bytemuck::cast_slice::<_, u8>(&vertices).to_vec()),
+                        "{kind:?} {code} young={young} ornate={ornate}"
+                    );
+                    for voice in 0..kind.voices().len() as u8 {
+                        let mut life = Life::default();
+                        life.entity(
+                            [0.; 3],
+                            if young {
+                                Body::Young(kind)
+                            } else {
+                                Body::Creature(kind)
+                            },
+                            10,
+                        );
+                        life.entities[0].fleece = code | voice << 5;
+                        assert!(CreatureModel::of(&life.entities[0]) == Some(model));
+                    }
+                }
+                if kind == Wolf && !young {
+                    let collared = mesh(ornate, CreatureModel::Adult(Wolf, 16));
+                    assert!(looks.insert(bytemuck::cast_slice::<_, u8>(&collared).to_vec()));
+                }
+            }
+        }
+    }
+}

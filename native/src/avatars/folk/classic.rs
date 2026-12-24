@@ -2,13 +2,13 @@
 //! A single face painting carries the expression even from across a field.
 use super::{Design::*, Face::*, *};
 
-pub(super) fn draw(m: &mut Model<'_>, kind: Creature) {
+pub(super) fn draw(m: &mut Model<'_>, kind: Creature, appearance: u8) {
     match kind {
         Creature::Zombie => lost(m),
         Creature::Skeleton => skeleton(m),
         Creature::Pigman => boar(m),
         Creature::Enderman => watcher(m),
-        Creature::SnowGolem => porter(m),
+        Creature::SnowGolem => porter(m, appearance == 1),
         _ => unreachable!("unexpected biped {kind:?}"),
     }
 }
@@ -99,17 +99,27 @@ fn boar(m: &mut Model<'_>) {
     }
 }
 
-fn porter(m: &mut Model<'_>) {
+fn porter(m: &mut Model<'_>, sheared: bool) {
     m.part([0, 6, 0], [12, 12, 12], 0xe3ebec)
         .art(Front, Coalface);
     m.part([0, 17, 0], [10, 10, 10], 0xeaf1f2)
         .art(Front, Coalface);
-    m.part([0, 27, 0], [11, 10, 11], 0xdf792a)
-        .art(Front, Jack)
-        .art(Back, Rind)
-        .art(PosX, Rind)
-        .art(NegX, Rind)
-        .art(Top, Cap);
+    if sheared {
+        let charcoal = 0x383642;
+        m.part([0, 26, 0], [9, 8, 9], 0xf4faf9);
+        for side in [-1, 1] {
+            m.part([2 * side, 27, -5], [1, 1, 2], charcoal);
+            m.part([3 * side, 25, -5], [1, 1, 2], charcoal);
+            m.part([side, 24, -5], [1, 1, 2], charcoal);
+        }
+    } else {
+        m.part([0, 27, 0], [11, 10, 11], 0xdf792a)
+            .art(Front, Jack)
+            .art(Back, Rind)
+            .art(PosX, Rind)
+            .art(NegX, Rind)
+            .art(Top, Cap);
+    }
     for side in [-1, 1] {
         let start = m.mark();
         m.part([side * 9, 18, 0], [10, 1, 1], 0x81533b)

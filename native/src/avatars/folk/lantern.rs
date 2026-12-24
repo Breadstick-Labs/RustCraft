@@ -1,7 +1,7 @@
 //! A winter companion and the tall inhabitants of the far islands.
 use super::{Design::*, Face::*, *};
 
-pub(super) fn porter(m: &mut Model<'_>) {
+pub(super) fn porter(m: &mut Model<'_>, sheared: bool) {
     let snow = 0xe3ebeb;
     m.part([0, 2, 0], [18, 4, 18], 0xb9cfdc);
     m.part([0, 10, 0], [22, 14, 22], snow)
@@ -44,6 +44,18 @@ pub(super) fn porter(m: &mut Model<'_>) {
         );
     }
     let start = m.mark();
+    if sheared {
+        m.part([0, 45, 0], [15, 15, 15], 0xe8f4f6).art(Top, Drift);
+        for side in [-1, 1] {
+            m.part([side * 4, 47, -8], [3, 3, 2], 0x38303c)
+                .art(Front, Coal);
+            m.part([side * 5, 43, -8], [2, 2, 2], 0x38303c);
+            m.part([side * 2, 42, -8], [2, 2, 2], 0x38303c);
+            m.part([side * 6, 45, -8], [2, 1, 2], 0xe78f77);
+        }
+        m.pose(start, [0, 38, 0], [0, 4, 5]);
+        return;
+    }
     let rind = 0xde7632;
     m.part([0, 46, 0], [18, 17, 17], rind)
         .art(Front, Carving)

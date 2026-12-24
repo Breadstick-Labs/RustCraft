@@ -72,14 +72,14 @@ pub(super) fn draw(
     } else if kind == Creature::Villager || infected {
         village::resident(&mut model, appearance, young, ornate, infected, helmeted);
     } else if !ornate {
-        classic::draw(&mut model, kind);
+        classic::draw(&mut model, kind, appearance);
     } else {
         match kind {
             Creature::Zombie => foundry::miner(&mut model),
             Creature::Pigman => foundry::boar(&mut model),
             Creature::Skeleton => foundry::scout(&mut model),
             Creature::Enderman => lantern::watcher(&mut model),
-            Creature::SnowGolem => lantern::porter(&mut model),
+            Creature::SnowGolem => lantern::porter(&mut model, appearance == 1),
             _ => unreachable!("unexpected biped {kind:?}"),
         }
     }
