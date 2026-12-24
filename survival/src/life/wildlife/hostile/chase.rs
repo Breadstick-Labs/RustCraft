@@ -444,6 +444,14 @@ impl Brain {
         if self.kind == Creature::Phantom {
             return self.in_sweep(e, feet, now);
         }
+        if self.kind == Creature::Silverfish {
+            let [x, y, z] = e.at;
+            return self.plan.until == now + 1
+                && self.plan.goal == Goal::Follow
+                && y < feet[1] + 1.8
+                && feet[1] < y + 0.3
+                && (x - feet[0]).abs().max((z - feet[2]).abs()) <= 1.26;
+        }
         if matches!(self.kind, Creature::Hoglin | Creature::Zoglin) {
             return e
                 .collision_body()

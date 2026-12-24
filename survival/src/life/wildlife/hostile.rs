@@ -23,23 +23,49 @@ use std::collections::BTreeMap;
 use terrain::{exposed, landing, water};
 
 impl Brain {
-    pub(super) fn monster(&mut self, w: &mut World, s: &Senses) -> Plan {
-        use Creature::*;
+    pub(super) fn skitter(&mut self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
-        let range = match me.kind {
-            Silverfish => 9.,
-            _ => 18.,
+        let player = attention::nearest(s, 16., |p| {
+            p.vulnerable && attention::Mark::player(p).visible(w, me)
+        });
+        let Some(player) = player else {
+            if let Some((last, until)) = self.last_seen
+                && until > s.now
+                && dist(last, me.at) > 1.
+            {
+                return Plan::go(Goal::Investigate, last, 0.075)
+                    .within(0.5)
+                    .until(until);
+            }
+            if let Some(alarm) = self.alarm {
+                return Plan::go(Goal::Investigate, alarm.origin, 0.095).within(1.);
+            }
+            if let Some(group) = self.group(s, 5.) {
+                return group;
+            }
+            return self.roam(w, s, 0.048, 15.);
         };
-        let disguise = me.kind.head_item();
-        let player = s.visible_player(w, range, |p| {
-            let range = if disguise == Some(p.helmet) {
-                range * 0.5
-            } else {
-                range
-            };
+        self.last_seen = Some((player.feet, s.now + 60));
+        // The group approaches from several angles but bites the same
+        // visible target. The host refreshes that permission each tick.
+        let mut aim = player.feet;
+        if s.closest(3., |m| m.kind == me.kind).is_some() {
+            let angle = (mix(me.id) % 360) as f32 * std::f32::consts::PI / 180.;
+            aim[0] += angle.cos() * 0.8;
+            aim[2] += angle.sin() * 0.8;
+        }
+        Plan::go(Goal::Follow, aim, 0.135)
+            .within(0.35)
+            .target(Focus::Player(player.owner))
+            .until(s.now + 1)
+    }
+
+    pub(super) fn monster(&mut self, w: &mut World, s: &Senses) -> Plan {
+        let me = s.me;
+        let player = s.visible_player(w, 18., |p| {
             p.vulnerable
                 && (matches!(self.plan.focus,Some(Focus::Player(id)) if id==p.owner)
-                    || dist(me.at, p.feet) <= (range * p.visibility).max(2.).powi(2))
+                    || dist(me.at, p.feet) <= (18. * p.visibility).max(2.).powi(2))
         });
         let Some(player) = player else {
             if let Some((point, until)) = self.last_seen
@@ -50,37 +76,17 @@ impl Brain {
                     .within(0.5)
                     .until(until);
             }
-            if let Some(alarm) = self.alarm {
-                return Plan::go(Goal::Investigate, alarm.origin, 0.095).within(1.);
-            }
-            if matches!(me.kind, Silverfish)
-                && let Some(group) = self.group(s, 5.)
-            {
-                return group;
-            }
             return self.roam(w, s, 0.048, 15.);
         };
         self.last_seen = Some((player.feet, s.now + 70));
-        let focus = Focus::Player(player.owner);
-        {
-            let (speed, stop) = match me.kind {
-                Silverfish => (0.109, 0.6),
-                Slime => (0.121, 0.7),
-                MagmaCube => (0.142, 0.8),
-                _ => (0.076, 0.9),
-            };
-            // Nearby pursuers fan out around their quarry instead of all
-            // converging on one point. Leave room for melee reach.
-            if matches!(me.kind, Silverfish) && s.closest(3., |m| m.kind == me.kind).is_some() {
-                let angle = (mix(me.id) % 360) as f32 * std::f32::consts::PI / 180.;
-                let [x, y, z] = player.feet;
-                let flank = [x + angle.cos() * 0.8, y, z + angle.sin() * 0.8];
-                Plan::go(Goal::Pursue, flank, speed).within(0.35)
-            } else {
-                Plan::go(Goal::Pursue, player.feet, speed).within(stop)
-            }
-        }
-        .target(focus)
+        let (speed, stop) = if me.kind == Creature::Slime {
+            (0.121, 0.7)
+        } else {
+            (0.142, 0.8)
+        };
+        Plan::go(Goal::Pursue, player.feet, speed)
+            .within(stop)
+            .target(Focus::Player(player.owner))
     }
 
     fn refuge(&mut self, w: &mut World, s: &Senses) -> Option<Plan> {

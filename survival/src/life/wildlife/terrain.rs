@@ -125,6 +125,7 @@ impl Mob {
                 self.kind,
                 Creature::Guardian
                     | Creature::Phantom
+                    | Creature::Silverfish
                     | Creature::ElderGuardian
                     | Creature::Warden
                     | Creature::Evoker

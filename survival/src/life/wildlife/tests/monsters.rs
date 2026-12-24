@@ -128,11 +128,17 @@ fn dawn_cancels_a_spiders_pending_attack_unless_provoked() {
 }
 
 #[test]
-fn nearby_silverfish_hear_an_attack_and_move_to_investigate_beyond_their_sight_range() {
+fn nearby_silverfish_hear_an_attack_and_move_to_investigate_out_of_sight() {
     let (mut life, mut w) = arena();
     let id = add(&mut life, Silverfish, 2, 0);
     let group = add(&mut life, Silverfish, 12, 0);
     let far = add(&mut life, Silverfish, -14, 0);
+    // The group at x12 is now inside normal sight range. Isolate hearing.
+    for z in -2..=2 {
+        for y in Y..=Y + 2 {
+            w.set(6, y, z, Block::Stone);
+        }
+    }
     life.alarm(id, 0, point(0, 0));
     ticks(&mut life, &mut w, point(0, 0), 15);
     assert_eq!(life.brains[&group].plan.goal, Goal::Investigate);

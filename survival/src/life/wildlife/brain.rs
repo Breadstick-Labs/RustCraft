@@ -300,7 +300,7 @@ impl Brain {
             next_attack: if me.archer()
                 || me.hunter()
                 || me.salvo()
-                || me.kind == Creature::Creaking
+                || matches!(me.kind, Creature::Creaking | Creature::Silverfish)
             {
                 now
             } else {
@@ -358,6 +358,7 @@ impl Brain {
                     | Wither
                     | Creaking
                     | Phantom
+                    | Silverfish
             )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
@@ -413,7 +414,8 @@ impl Brain {
                 Ravager | Vex | Vindicator | PiglinBrute | Skeleton | Stray | Bogged | Parched
                 | Zombie | Husk | Frostbite | Drowned | Pigman | Enderman | Endermite | Spider
                 | CaveSpider | WitherSkeleton => self.hunt(w, s, e.weapon(), difficulty, actions),
-                Silverfish | Slime | MagmaCube => self.monster(w, s),
+                Silverfish => self.skitter(w, s),
+                Slime | MagmaCube => self.monster(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
                 Axolotl | Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
@@ -565,7 +567,19 @@ impl Brain {
     ) {
         if now < self.next_attack
             || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
-            || self.kind != Creature::Vex && !clear_line(w, above(e.at, 0.65), above(feet, 0.9))
+            || self.kind != Creature::Vex
+                && !clear_line(
+                    w,
+                    above(
+                        e.at,
+                        if self.kind == Creature::Silverfish {
+                            e.gaze_height()
+                        } else {
+                            0.65
+                        },
+                    ),
+                    above(feet, 0.9),
+                )
         {
             return;
         }
@@ -577,12 +591,13 @@ impl Brain {
                 Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
                 Creature::Blaze => arrows::flight::scaled(6, combat.2),
                 Creature::Phantom => arrows::flight::scaled(2, combat.2),
+                Creature::Silverfish => arrows::flight::scaled(1, combat.2),
                 Creature::Creaking if !e.creaking_frozen() => arrows::flight::scaled(3, combat.2),
                 Creature::Hoglin | Creature::Zoglin => arrows::flight::scaled(
                     Mob::tusk_damage(matches!(e.body, Body::Young(_)), e.id, now),
                     combat.2,
                 ),
-                Creature::MagmaCube | Creature::Wolf | Creature::Slime | Creature::Silverfish => 3,
+                Creature::MagmaCube | Creature::Wolf | Creature::Slime => 3,
                 _ => return,
             }
         };
@@ -601,8 +616,8 @@ impl Brain {
         }
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
-        if self.kind == Creature::Phantom {
-            // Persist the end of a dive even if the world saves on contact.
+        if matches!(self.kind, Creature::Phantom | Creature::Silverfish) {
+            // Persist the follow-through even if the world saves on contact.
             self.release = self.strike;
         }
         self.record_contact(now);
