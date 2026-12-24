@@ -50,9 +50,9 @@ impl ShotKind {
                 let next = v.map(|x| x * if in_water { 0.8 } else { 0.99 });
                 (next, next)
             }
-            Self::Trident => {
+            Self::Trident | Self::Spit => {
                 let mut next = v.map(|x| x * 0.99);
-                next[1] -= 0.05;
+                next[1] -= if self == Self::Spit { 0.06 } else { 0.05 };
                 (v, next)
             }
         }
@@ -64,13 +64,14 @@ impl Entity {
     /// Advance one unobstructed tick with the live integration order.
     #[cfg(feature = "studio")]
     pub fn stage_bow_step(&mut self) {
-        if let Body::Missile {
-            arrow: true,
-            velocity,
-        } = &mut self.body
-        {
-            self.at = std::array::from_fn(|axis| self.at[axis] + velocity[axis]);
-            *velocity = flight::velocity_after_step(*velocity, false);
+        if let Body::Missile { arrow, velocity } = &mut self.body {
+            let (delta, next) = if *arrow {
+                (*velocity, flight::velocity_after_step(*velocity, false))
+            } else {
+                ShotKind::IceBall.step(*velocity, false)
+            };
+            self.at = std::array::from_fn(|axis| self.at[axis] + delta[axis]);
+            *velocity = next;
             self.age = self.age.saturating_add(1);
         }
         if let Body::Shot { kind, velocity } = &mut self.body {
@@ -83,7 +84,9 @@ impl Entity {
 
     pub fn projectile_sample(&self) -> Option<(Point, u32)> {
         match self.body {
-            Body::Shot { velocity, .. } => Some((velocity, self.age)),
+            Body::Shot { velocity, .. } | Body::Missile { velocity, .. } => {
+                Some((velocity, self.age))
+            }
             _ => self.arrow_sample(),
         }
     }
@@ -152,6 +155,16 @@ fn collision(p: Cell, mut get: impl FnMut(Cell) -> Option<Block>) -> Option<shap
 /// Sweep the exact segment through the nearby collision boxes. The extra
 /// row accounts for fences extending above the cell that supports them.
 pub(super) fn contact(w: &mut World, start: Point, velocity: Point) -> Option<Contact> {
+    sweep_blocks(w, start, velocity, false)
+}
+
+// Spit dissipates on contact with liquid or vegetation as well as solid
+// faces. Sweep the whole segment so a fast drop cannot skip a narrow stream.
+pub(super) fn spit_contact(w: &mut World, start: Point, velocity: Point) -> Option<Contact> {
+    sweep_blocks(w, start, velocity, true)
+}
+
+fn sweep_blocks(w: &mut World, start: Point, velocity: Point, spit: bool) -> Option<Contact> {
     // Air drag bounds terminal fall at 5 blocks/tick. Avoid unbounded
     // cell searches on invalid vectors from older or edited saves.
     if velocity.iter().any(|v| !v.is_finite() || v.abs() > 8.)
@@ -171,6 +184,24 @@ pub(super) fn contact(w: &mut World, start: Point, velocity: Point) -> Option<Co
             for z in zs.clone() {
                 let p = [x, y, z];
                 let origin: Point = std::array::from_fn(|i| start[i] - p[i] as f32);
+                if spit && y >= *ys.start() && at(w, p) != Block::Air {
+                    let face = shape::Bounds {
+                        min: [0; 3],
+                        max: [16; 3],
+                    };
+                    if let Some(t) = face.ray(origin.into(), velocity.into(), 1.)
+                        && nearest
+                            .as_ref()
+                            .is_none_or(|hit: &Contact| t < hit.fraction)
+                    {
+                        nearest = Some(Contact {
+                            fraction: t,
+                            at: std::array::from_fn(|i| start[i] + velocity[i] * t),
+                            support: p,
+                        });
+                    }
+                    continue;
+                }
                 let Some(shape) = collision(p, |p| Some(at(w, p))) else {
                     continue;
                 };

@@ -233,6 +233,13 @@ impl Brain {
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
             Goal::Pursue if self.kind == Creature::Axolotl => MobSignal::Follow,
+            Goal::Skirmish if self.thrower() && self.last_seen.is_some_and(|(_, t)| t == now) => {
+                if (1..=8).contains(&to_go) {
+                    MobSignal::Draw(((8 - to_go) * 19 / 7) as u8)
+                } else {
+                    MobSignal::Follow
+                }
+            }
             Goal::Flee => MobSignal::Flee,
             _ if self.kind == Creature::Shulker
                 && self.last_seen.is_some_and(|(_, t)| t == now) =>
@@ -375,6 +382,7 @@ impl Brain {
             self.next_thought = s.now;
         }
         if s.me.archer()
+            || self.thrower()
             || s.me.tusked()
             || s.me.hunter()
             || s.me.salvo()
@@ -433,7 +441,7 @@ impl Brain {
                 // Pollinators use a separate flight controller.
                 Bee => Plan::wait(Goal::Rest, e.at),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
-                SnowGolem => self.golem(w, s),
+                SnowGolem | Llama | TraderLlama => self.throw_plan(w, s, difficulty),
                 Skeleton | Stray | Bogged | Parched if e.weapon() == Weapon::Bow => {
                     self.pursuit = None;
                     self.archery(w, s, difficulty, actions)
@@ -453,9 +461,10 @@ impl Brain {
                 Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
                 Axolotl => self.plan,
                 Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
-                Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Llama | Mule
-                | Ocelot | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | TraderLlama
-                | ZombieHorse => self.farm_animal(w, s),
+                Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Mule | Ocelot
+                | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | ZombieHorse => {
+                    self.farm_animal(w, s)
+                }
                 CopperGolem | IronGolem | WanderingTrader | SulfurCube => {
                     self.roam(w, s, 0.055, 12.)
                 }
@@ -561,7 +570,11 @@ impl Brain {
             self.next_thought = s.now + 1;
             return;
         }
-        self.attack(w, s, actions);
+        if self.thrower() {
+            self.throw(w, s, actions);
+        } else {
+            self.attack(w, s, actions);
+        }
         self.navigation.advance(w, e, s, self.plan, speed, searches);
     }
 
@@ -747,6 +760,13 @@ impl Life {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if matches!(
+            struck.kind,
+            Creature::Llama | Creature::TraderLlama | Creature::WanderingTrader
+        ) {
+            self.protect_caravan(struck, Focus::Player(owner));
+            return;
+        }
         if struck.kind == Creature::Bee {
             if self.entities.iter().any(|e| e.id == id && e.health > 0) {
                 self.bee_alarm(struck.at, owner);

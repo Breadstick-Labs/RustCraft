@@ -336,20 +336,6 @@ impl Brain {
             .unwrap_or_else(|| self.roam(w, s, 0.068, 18.))
     }
 
-    pub(super) fn golem(&self, w: &mut World, s: &Senses) -> Plan {
-        if let Some(enemy) = s.visible_mob(w, 14., |m| m.threat) {
-            let d = dist(s.me.at, enemy.at);
-            let mut plan = if d < 16. {
-                Plan::escape(s.me, enemy.at, 0.07)
-            } else {
-                Plan::go(Goal::Skirmish, enemy.at, 0.06).within(8.)
-            };
-            plan.goal = Goal::Skirmish;
-            return plan.target(Focus::Creature(enemy.id));
-        }
-        self.roam(w, s, 0.046, 6.)
-    }
-
     pub(super) fn squid(&self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
         if me.kind == Creature::Squid

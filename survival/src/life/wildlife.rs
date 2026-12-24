@@ -36,6 +36,7 @@ mod sniffer;
 mod spawn;
 mod spawners;
 mod terrain;
+mod throwing;
 mod waves;
 pub(super) use waves::Waves;
 #[cfg(test)]

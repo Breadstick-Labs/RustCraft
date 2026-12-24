@@ -97,6 +97,10 @@ impl Sweep {
             hit: None,
         }
     }
+    pub fn thrown(&mut self) {
+        self.padding = 0.3;
+    }
+
     pub fn test(&mut self, who: BodyHit, mut feet: Point, radius: f32, height: f32) {
         feet[1] -= self.padding;
         let Some(t) = combat::contact(
@@ -153,7 +157,7 @@ impl ShotKind {
             Self::Trident => 8,
             Self::Fireball => 6,
             Self::SmallFireball => 5,
-            Self::WindCharge => 1,
+            Self::Spit | Self::WindCharge => 1,
             Self::Skull | Self::BlueSkull => 8,
             Self::Fangs => 6,
             Self::Potion | Self::DragonFireball => 0,

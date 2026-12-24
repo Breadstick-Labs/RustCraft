@@ -34,7 +34,7 @@ impl Brain {
         if s.now < self.next_attack {
             return;
         }
-        let point = match self.plan.focus {
+        match self.plan.focus {
             Some(Focus::Creature(id)) => {
                 let Some(other) = s.neighbors().find(|m| m.id == id) else {
                     return;
@@ -116,29 +116,9 @@ impl Brain {
                         self.next_attack = s.now + 20;
                         self.record_contact(s.now);
                     }
-                    return;
                 }
-                above(other.at, 0.7)
             }
-            Some(Focus::Player(_)) | None => return,
-        };
-        let start = above(me.at, me.eye_height());
-        let len = dist(start, point).sqrt();
-        let range = match me.kind {
-            SnowGolem => 12.,
-            _ => return,
-        };
-        if !(0.1..range).contains(&len) || !clear_line(w, start, point) {
-            return;
-        }
-        let direction: Point = std::array::from_fn(|axis| (point[axis] - start[axis]) / len);
-        {
-            let speed = 0.5;
-            let mut velocity = direction.map(|d| d * speed);
-            velocity[1] += 0.004 * (len / speed - 1.).max(0.);
-            actions.push(Action::Missile(start, velocity, false, me.id));
-            self.strike = Some((s.now, point));
-            self.next_attack = s.now + 35;
+            Some(Focus::Player(_)) | None => {}
         }
     }
 }
@@ -198,6 +178,7 @@ impl Life {
                 _ => continue,
             };
             let hostile = arrow || shot.is_some();
+            let spit = shot == Some(ShotKind::Spit);
             let mut flight = self.arrow_flights.remove(&e.id).unwrap_or_else(|| Flight {
                 source: self
                     .apiary
@@ -211,9 +192,14 @@ impl Life {
             let lifetime = if hostile { 1200 } else { 100 };
             if e.age > lifetime
                 || e.health == 0
-                || (spells && self.rules.difficulty == Difficulty::Peaceful)
+                || ((spells || spit || !hostile) && self.rules.difficulty == Difficulty::Peaceful)
                 || flight.pending.is_some()
                 || (shot.is_some() && flight.source.is_none())
+                || (spit
+                    && !flight.source.is_some_and(|(id, kind)| {
+                        matches!(kind, Creature::Llama | Creature::TraderLlama)
+                            && bodies.iter().any(|(m, _)| m.id == id && m.kind == kind)
+                    }))
                 || (shot == Some(ShotKind::Potion)
                     && !self.alchemy.payloads.get(&e.id).is_some_and(|s| {
                         matches!(
@@ -228,7 +214,7 @@ impl Life {
                 continue;
             }
             if !active(e.at, players) {
-                if hostile {
+                if hostile || flight.source.is_some() {
                     self.arrow_flights.insert(e.id, flight);
                 }
                 continue;
@@ -239,9 +225,21 @@ impl Life {
                 velocity = segment;
                 (kind, next)
             });
-            let wall = arrows::contact(w, start, velocity);
+            let wall = if spit {
+                arrows::spit_contact(w, start, velocity)
+            } else {
+                if !hostile {
+                    velocity = ShotKind::IceBall
+                        .step(velocity, at(w, cell(start)).is_water())
+                        .0;
+                }
+                arrows::contact(w, start, velocity)
+            };
             let mut sweep = Sweep::new(start, velocity, e.age, wall.as_ref());
-            if hostile {
+            if !hostile || spit {
+                sweep.thrown();
+            }
+            if hostile || flight.source.is_some() {
                 for p in players
                     .iter()
                     .filter(|p| p.active && p.vulnerable && flight.deflected != Some(p.owner))
@@ -281,7 +279,7 @@ impl Life {
                     {
                         continue;
                     }
-                } else if !m.threat {
+                } else if flight.source.map_or(!m.threat, |(id, _)| id == m.id) {
                     continue;
                 }
                 sweep.test(BodyHit::Creature(m.id), m.at, m.radius(), m.height());
@@ -342,6 +340,7 @@ impl Life {
                 }
             }
             match sweep.hit {
+                Some(BodyHit::Player(_)) if !hostile => e.health = 0,
                 Some(BodyHit::Player(owner)) => {
                     if let Some(kind) = shot {
                         e.body = Body::Shot { kind, velocity };
@@ -404,8 +403,8 @@ impl Life {
                     if arrow {
                         self.arrow_flights.insert(e.id, flight);
                         velocity = arrows::flight::advance(w, start, velocity);
-                    } else {
-                        velocity[1] -= 0.008;
+                    } else if flight.source.is_some() {
+                        self.arrow_flights.insert(e.id, flight);
                     }
                     e.body = Body::Missile { velocity, arrow };
                 }
@@ -437,7 +436,20 @@ impl Life {
                     continue;
                 }
                 let [x, y, z] = e.at;
-                e.displace(w, [x + velocity[0] * 0.7, y, z + velocity[2] * 0.7], false);
+                let push = 0.35 / velocity[0].hypot(velocity[2]).max(0.5);
+                e.displace(
+                    w,
+                    [x + velocity[0] * push, y, z + velocity[2] * push],
+                    false,
+                );
+                if let Some((source, Creature::SnowGolem)) = flight.source
+                    && (me.archer() || me.hunter() || me.salvo() || me.kind == Creature::Creeper)
+                {
+                    self.brains
+                        .entry(id)
+                        .or_insert_with(|| Brain::new(me, self.time))
+                        .defend = Some((source, self.time + 200));
+                }
                 if me.kind != Creature::Blaze {
                     continue;
                 }
@@ -540,6 +552,11 @@ impl Life {
             if let Some((source, _)) = flight.source {
                 if me.kind == Creature::Bee {
                     self.alarmed_by_mob(point, source);
+                } else if matches!(
+                    me.kind,
+                    Creature::Llama | Creature::TraderLlama | Creature::WanderingTrader
+                ) {
+                    self.protect_caravan(me, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Hoglin {
                     self.warn_herd(me, source);
                 } else if me.archer() || me.hunter() || me.salvo() || me.kind == Creature::Creeper {
@@ -721,21 +738,19 @@ impl Life {
                         _ => unreachable!(),
                     };
                     self.entity(point, body, 1);
-                    if !matches!(body, Body::Missile { arrow: false, .. }) {
-                        let id = self.entities.last().unwrap().id;
-                        if let Action::Potion(_, _, stack, _) = action {
-                            self.alchemy.payloads.insert(id, stack);
-                        }
-                        self.arrow_flights.insert(
-                            id,
-                            arrows::flight::Flight {
-                                source: Some((shooter, kind)),
-                                ..Default::default()
-                            },
-                        );
-                        if kind == Creature::Skeleton && !self.apiary.flight.is_empty() {
-                            self.apiary.shooters.insert(id, shooter);
-                        }
+                    let id = self.entities.last().unwrap().id;
+                    if let Action::Potion(_, _, stack, _) = action {
+                        self.alchemy.payloads.insert(id, stack);
+                    }
+                    self.arrow_flights.insert(
+                        id,
+                        arrows::flight::Flight {
+                            source: Some((shooter, kind)),
+                            ..Default::default()
+                        },
+                    );
+                    if kind == Creature::Skeleton && !self.apiary.flight.is_empty() {
+                        self.apiary.shooters.insert(id, shooter);
                     }
                 }
             }

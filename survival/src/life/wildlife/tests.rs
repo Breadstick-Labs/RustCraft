@@ -98,6 +98,7 @@ mod sizes;
 mod spells;
 mod swarm;
 mod swoop;
+mod throwing;
 mod turtles;
 mod tusks;
 mod validation;

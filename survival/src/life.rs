@@ -455,6 +455,7 @@ pub enum ShotKind {
     BlueSkull,
     Fangs,
     DragonFireball,
+    Spit,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -1829,6 +1830,10 @@ impl Life {
                 continue;
             }
             if let Some((velocity, _)) = e.projectile_sample() {
+                if matches!(e.body, Body::Missile { arrow: false, .. }) {
+                    // A golem's snowball can be intercepted, but cannot injure a player.
+                    continue;
+                }
                 let Some(flight) = self.arrow_flights.get_mut(&e.id) else {
                     continue;
                 };
@@ -1876,6 +1881,7 @@ impl Life {
                         e.body,
                         Body::Shot {
                             kind: ShotKind::IceBall
+                                | ShotKind::Spit
                                 | ShotKind::Skull
                                 | ShotKind::BlueSkull
                                 | ShotKind::WindCharge
