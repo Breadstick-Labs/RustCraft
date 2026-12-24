@@ -334,7 +334,11 @@ impl Preferences {
                         ui.columns(count, |columns| {
                             for (column, &(section, label)) in columns.iter_mut().zip(row) {
                                 let selected = self.section == section;
-                                let size = if column.available_width() < 86. { 14. } else { 17. };
+                                let size = if column.available_width() < 86. {
+                                    14.
+                                } else {
+                                    17.
+                                };
                                 let text = egui::RichText::new(label).size(size);
                                 column.spacing_mut().button_padding = egui::vec2(3., 4.);
                                 let response = column.add_sized(
@@ -392,12 +396,13 @@ impl Preferences {
                         });
                     ui.separator();
                     ui.columns(2, |cols| {
-                        let restore = if width < 340. { "Reset" } else { "Restore defaults" };
+                        let restore = if width < 340. {
+                            "Reset"
+                        } else {
+                            "Restore defaults"
+                        };
                         if cols[0]
-                            .add_sized(
-                                [cols[0].available_width(), 36.],
-                                egui::Button::new(restore),
-                            )
+                            .add_sized([cols[0].available_width(), 36.], egui::Button::new(restore))
                             .on_hover_text("Restore defaults")
                             .clicked()
                         {

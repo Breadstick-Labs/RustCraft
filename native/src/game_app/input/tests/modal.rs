@@ -222,40 +222,38 @@ fn a_brief_blur_cancels_use_even_when_focus_is_back_before_the_next_draw() {
 #[test]
 fn chat_releases_held_actions_on_foot_and_riding_without_waking_a_sleeper() {
     use rustcraft_survival::life::{Activity, Ride};
-    for online in [false, true] {
-        for mount in [None, Some(Ride::Horse(3))] {
-            let ctx = egui::Context::default();
-            let mut input = PlayInput::default();
-            let mut actor = Explorer::default();
-            actor.mount = mount;
-            let active = frame(&ctx, &mut input, &mut actor, online, held(controls(true)));
-            assert!(active.jump && input.mine_held);
-            assert_eq!(active.walk, Vec2::Y);
-            input.begin_chat(&actor);
-            ctx.input(|i| input.suspend(i));
-            assert!(matches!(input.next_command(), Some(Command::CancelWeapon)));
-            assert_idle(&mut input, FrameInput::default());
-            // Continue holding buttons through typing and dismissal.
-            ctx.begin_pass(held(vec![
-                Event::Text("wasd".into()),
-                Event::MouseMoved(egui::vec2(1., 2.)),
-            ]));
-            ctx.input(|i| input.suspend(i));
-            let _ = ctx.end_pass();
-            for raw in [
-                held(vec![]),
-                RawInput {
-                    events: controls(false),
-                    ..Default::default()
-                },
-            ] {
-                let resumed = frame(&ctx, &mut input, &mut actor, online, raw);
-                assert_idle(&mut input, resumed);
-            }
-            assert_eq!(actor.mount.is_some(), mount.is_some());
-            let active = frame(&ctx, &mut input, &mut actor, online, held(controls(true)));
-            assert_eq!(active.walk, Vec2::Y);
+    for mount in [None, Some(Ride::Horse(3))] {
+        let ctx = egui::Context::default();
+        let mut input = PlayInput::default();
+        let mut actor = Explorer::default();
+        actor.mount = mount;
+        let active = frame(&ctx, &mut input, &mut actor, held(controls(true)));
+        assert!(active.jump && input.mine_held);
+        assert_eq!(active.walk, Vec2::Y);
+        input.begin_chat(&actor);
+        ctx.input(|i| input.suspend(i));
+        assert!(matches!(input.next_command(), Some(Command::CancelWeapon)));
+        assert_idle(&mut input, FrameInput::default());
+        // Continue holding buttons through typing and dismissal.
+        ctx.begin_pass(held(vec![
+            Event::Text("wasd".into()),
+            Event::MouseMoved(egui::vec2(1., 2.)),
+        ]));
+        ctx.input(|i| input.suspend(i));
+        let _ = ctx.end_pass();
+        for raw in [
+            held(vec![]),
+            RawInput {
+                events: controls(false),
+                ..Default::default()
+            },
+        ] {
+            let resumed = frame(&ctx, &mut input, &mut actor, raw);
+            assert_idle(&mut input, resumed);
         }
+        assert_eq!(actor.mount.is_some(), mount.is_some());
+        let active = frame(&ctx, &mut input, &mut actor, held(controls(true)));
+        assert_eq!(active.walk, Vec2::Y);
     }
     let mut sleeper = Explorer::default();
     sleeper.interaction.activity = Activity::Resting {

@@ -258,7 +258,10 @@ impl Desktop {
                                 &mut self.player,
                                 &mut self.explorer,
                             )
-                            .private_command(self.embedded.as_ref().expect("private owner"), command);
+                            .private_command(
+                                self.embedded.as_ref().expect("private owner"),
+                                command,
+                            );
                         self.saves.dirty |= result.is_ok();
                         result.map_err(anyhow::Error::msg)
                     })
