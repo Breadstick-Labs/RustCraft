@@ -207,6 +207,8 @@ fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reope
         Block::Lever,
         Block::StoneButton,
         Block::WoodDoorEast,
+        Block::Stone,
+        Block::Dirt,
         Block::Chest,
         Block::CraftingTable,
     ] {
@@ -262,6 +264,21 @@ fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reope
                 .fleet
                 .launch(slot.world, kind, [0, 115, -2], [0., 0., -1.])
                 .unwrap();
+            // A plain wall tests a Survival placement (stone backing)
+            // and a Creative placement followed by a break (dirt backing).
+            let building = matches!(device, Block::Stone | Block::Dirt);
+            if building {
+                slot.explorer.pack.items.belt[1] = Some(rustcraft_survival::Stack::one(3));
+                if device == Block::Dirt {
+                    slot.explorer.mode = Mode::Creative;
+                } else {
+                    use rustcraft_survival::Stack;
+                    slot.explorer.pack.items.belt[2] = Some(Stack::one(261));
+                    slot.explorer.pack.items.bag[0] = Some(Stack::one(262));
+                    slot.explorer.pack.items.belt[3] = Some(Stack::one(260));
+                    slot.explorer.vitals.food = 10;
+                }
+            }
             let mut host = slot.open()?;
             host.submit(Input {
                 pitch: -(if kind.boat() { 1.43_f32 } else { 1.18_f32 }).atan2(2.),
@@ -280,7 +297,7 @@ fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reope
             slot.advance(&mut host);
             let moving = slot.player.feet[2];
             assert!(moving < start, "{kind:?} did not start");
-            host.submit(Input {
+            let use_input = Input {
                 yaw: 2_f32.atan2(slot.player.feet[2] - z as f32 - 0.5),
                 pitch: (y as f32
                     + if matches!(device, Block::Lever | Block::StoneButton) {
@@ -292,13 +309,35 @@ fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reope
                     - rustcraft_voxel::vehicles::SEATED_EYE)
                     .atan2(2.),
                 command: Some(Command::Use),
+                slot: u8::from(building),
+                edit: building.then_some(rustcraft_net::Edit::Place([x - 1, y, z])),
                 ..Default::default()
-            })?;
+            };
+            host.submit(use_input)?;
             slot.advance(&mut host);
             // Switches publish their changed block state on the next mechanism tick.
             slot.advance(&mut host);
             let block = slot.world.get(x, y, z);
             match device {
+                Block::Stone | Block::Dirt => {
+                    assert_eq!(
+                        slot.world.get(x - 1, y, z),
+                        Block::Dirt,
+                        "{kind:?} {device:?}"
+                    );
+                    let creative = device == Block::Dirt;
+                    assert_eq!(slot.explorer.pack.items.belt[1].is_some(), creative);
+                    if creative {
+                        host.submit(Input {
+                            command: Some(Command::Attack),
+                            edit: Some(rustcraft_net::Edit::Mine([x - 1, y, z])),
+                            ..use_input
+                        })?;
+                        slot.advance(&mut host);
+                        assert_eq!(slot.world.get(x - 1, y, z), Block::Air);
+                        assert_eq!(slot.world.get(x, y, z), device);
+                    }
+                }
                 Block::Lever => assert_eq!(block, Block::OnLever),
                 Block::StoneButton => assert_eq!(block, Block::DownButton),
                 Block::WoodDoorEast => assert_eq!(block, Block::OpenWoodDoorEast),
@@ -322,6 +361,10 @@ fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reope
             drop(host);
             let mut host = slot.open()?;
             assert_eq!(slot.explorer.mount, Some(Ride::Craft(ticket)));
+            if device == Block::Stone {
+                fire_and_eat(&mut slot, &mut host)?;
+                assert_eq!(slot.explorer.mount, Some(Ride::Craft(ticket)));
+            }
             host.submit(Input {
                 command: Some(Command::Dismount),
                 ..Default::default()
@@ -331,5 +374,58 @@ fn embedded_host_uses_devices_from_a_moving_seat_and_retains_control_after_reope
             assert_eq!(slot.life.fleet.rider_position(ticket), None);
         }
     }
+    Ok(())
+}
+
+fn fire_and_eat(
+    slot: &mut rustcraft_net::SlotState<'_>,
+    host: &mut rustcraft_net::Embedded,
+) -> Result<()> {
+    // The bow and apple each consume one item, independently of
+    // station closure, vehicle motion and the prior placement.
+    host.submit(Input {
+        slot: 2,
+        command: Some(Command::Use),
+        ..Default::default()
+    })?;
+    slot.advance(host);
+    for _ in 0..20 {
+        host.submit(Input {
+            slot: 2,
+            ..Default::default()
+        })?;
+        slot.advance(host);
+    }
+    host.submit(Input {
+        slot: 2,
+        command: Some(Command::ReleaseWeapon),
+        ..Default::default()
+    })?;
+    slot.advance(host);
+    let arrows: Vec<_> = slot
+        .life
+        .entities
+        .iter()
+        .filter(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
+        .collect();
+    assert_eq!(arrows.len(), 1);
+    assert!((arrows[0].at[1] - slot.explorer.aiming_player(slot.player).eye().y).abs() < 0.001);
+    assert!(slot.explorer.pack.items.bag[0].is_none());
+    host.submit(Input {
+        slot: 3,
+        command: Some(Command::Eat),
+        ..Default::default()
+    })?;
+    slot.advance(host);
+    // A silent client releases held controls after five ticks.
+    for _ in 0..rustcraft_survival::life::meal_ticks(260) {
+        host.submit(Input {
+            slot: 3,
+            ..Default::default()
+        })?;
+        slot.advance(host);
+    }
+    assert!(slot.explorer.vitals.food > 10);
+    assert!(slot.explorer.pack.items.belt[3].is_none());
     Ok(())
 }
