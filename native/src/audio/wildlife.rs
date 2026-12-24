@@ -8,6 +8,7 @@ use std::collections::HashMap;
 mod bee;
 mod cast;
 mod cube;
+mod launch;
 mod voice;
 pub(super) use voice::render;
 #[cfg(test)]
@@ -420,7 +421,9 @@ impl Nearby {
                         (Skeleton | Stray | Bogged | Parched, Weapon::Bow)
                         | (Drowned, Weapon::Trident)
                         | (Pillager | Piglin, Weapon::Crossbow)
-                        | (Witch | Ghast | Shulker | Breeze, _) => Some(Sound::Release),
+                        | (Witch | Ghast | Shulker | Breeze | SnowGolem | Llama | TraderLlama, _) => {
+                            Some(Sound::Release)
+                        }
                         // A close hit can interrupt ignition. Require the
                         // last observed charge to agree with a full windup.
                         (Blaze, _)
@@ -485,8 +488,8 @@ impl Nearby {
                 Sound::Sting if now >= self.next_voice => (16., 1.),
                 Sound::Hurt | Sound::Lost if kind == Bee && now >= self.next_voice => (16., 0.4),
                 Sound::Motion if now >= self.next_motion => match kind {
-                    Zombie | Husk | Spider | Skeleton | Stray | Bogged | CaveSpider | Pigman
-                    | Silverfish => (13., 0.48),
+                    Zombie | Husk | Spider | Skeleton | Stray | Bogged | Parched | CaveSpider
+                    | Pigman | Silverfish => (13., 0.48),
                     _ => (9., 0.27),
                 },
                 Sound::Idle if now >= self.next_idle => (

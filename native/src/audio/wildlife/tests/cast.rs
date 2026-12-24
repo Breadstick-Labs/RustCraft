@@ -106,7 +106,9 @@ fn bite_is_local_to_one_ring_when_crossing_tick_eight() {
 #[test]
 fn original_effects_fade_out_and_leave_headroom_in_the_stereo_mixer() {
     use Cast::*;
-    for cue in [Gather, Lock, Charge, Charm, Raise, Skull, Snap, Boom] {
+    for cue in [
+        Gather, Lock, Charge, Charm, Raise, Stock, Crank, Latch, Inhale, Warn, Skull, Snap, Boom,
+    ] {
         for seed in [0, 121, u32::MAX] {
             let a = cue.samples(seed, 1.);
             let b = cue.samples(seed, 0.25);
@@ -119,5 +121,79 @@ fn original_effects_fade_out_and_leave_headroom_in_the_stereo_mixer() {
             assert!(a[0].abs() < 0.001 && a.last().unwrap().abs() < 0.001);
             assert!(a.iter().zip(b).all(|(x, y)| x * 0.25 == y));
         }
+    }
+}
+
+#[test]
+fn crossbow_load_clicks_follow_progress_and_never_repeat_during_the_hold() {
+    use Cast::*;
+    for kind in [Pillager, Piglin] {
+        for hop in [1, 2, 3, 4, 5] {
+            let mut scene = Nearby::default();
+            let mut cues = vec![];
+            for t in (0..=55).step_by(hop) {
+                let e = action(kind, 0, Draw((t.min(25) * 4 / 5) as u8));
+                if let Some(v) = listen(&mut scene, &e, t) {
+                    cues.push((t, v.sound));
+                }
+                assert!(listen(&mut scene, &e, t).is_none());
+            }
+            let sample = |n: u64| n.div_ceil(hop as u64) * hop as u64;
+            assert_eq!(
+                cues,
+                [
+                    (sample(5), Sound::Cast(Stock)),
+                    (sample(13), Sound::Cast(Crank)),
+                    (sample(25), Sound::Cast(Latch))
+                ]
+            );
+        }
+
+        let mut scene = Nearby::default();
+        let mut step = |n, t| listen(&mut scene, &action(kind, 0, n), t).map(|v| v.sound);
+        assert_eq!(step(Draw(20), 0), None);
+        assert_eq!(step(Draw(20), 4), None);
+        assert_eq!(step(Rest, 5), None);
+        assert_eq!(step(Draw(0), 6), None);
+        assert_eq!(step(Draw(3), 10), None);
+        assert_eq!(step(Rest, 11), None);
+        assert_eq!(step(Draw(0), 12), None);
+        assert_eq!(step(Draw(5), 19), Some(Sound::Cast(Stock)));
+        assert_eq!(step(Draw(11), 26), Some(Sound::Cast(Crank)));
+        assert_eq!(step(Draw(16), 33), None);
+        assert_eq!(step(Draw(20), 37), Some(Sound::Cast(Latch)));
+        assert_eq!(step(Draw(20), 44), None);
+        assert_eq!(step(Draw(20), 51), None);
+        assert_eq!(step(Strike(0), 57), Some(Sound::Release));
+        assert_eq!(step(Strike(1), 58), None);
+        // An outage beyond the sound window discards the old track.
+        assert_eq!(step(Draw(0), 60), None);
+        assert_eq!(step(Draw(11), 74), None);
+        assert_eq!(step(Strike(1), 110), None);
+
+        let mut unarmed = action(kind, 0, Draw(20));
+        unarmed.kit = unarmed
+            .kit
+            .with_weapon(rustcraft_survival::life::Weapon::Bare);
+        assert_eq!(super::super::cast::event(&unarmed, Draw(19), 1), None);
+    }
+}
+
+#[test]
+fn an_air_attack_can_be_interrupted_after_the_warning() {
+    for (kind, alert) in [(Ghast, Cast::Warn), (Breeze, Cast::Inhale)] {
+        let mut scene = Nearby::default();
+        let mut step = |pose, t| listen(&mut scene, &action(kind, 0, pose), t).map(|v| v.sound);
+        assert_eq!(step(Draw(13), 0), None);
+        assert_eq!(step(Rest, 1), None);
+        assert_eq!(step(Draw(0), 3), Some(Sound::Cast(alert)));
+        assert_eq!(step(Draw(0), 3), None);
+        assert_eq!(step(Draw(6), 8), None);
+        assert_eq!(step(Rest, 9), None);
+        assert_eq!(step(Rest, 20), None);
+        assert_eq!(step(Draw(2), 23), Some(Sound::Cast(alert)));
+        assert_eq!(step(Draw(10), 29), None);
+        assert_eq!(step(Strike(0), 37), Some(Sound::Release));
+        assert_eq!(step(Strike(0), 37), None);
     }
 }

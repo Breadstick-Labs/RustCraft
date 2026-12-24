@@ -176,7 +176,18 @@ fn thrown_weapons_have_separate_cues_and_never_sound_on_swipes() {
 #[test]
 fn barrage_cues_only_on_witnessed_releases_and_drinks() {
     use rustcraft_survival::life::{MobSignal::Drink, Weapon};
-    for k in [Blaze, Ghast, Breeze, Shulker, Witch, Pillager, Piglin] {
+    for k in [
+        Blaze,
+        Ghast,
+        Breeze,
+        Shulker,
+        Witch,
+        Pillager,
+        Piglin,
+        Llama,
+        TraderLlama,
+        SnowGolem,
+    ] {
         for step in 1..=6 {
             let mut scene = Nearby::default();
             let resident = resident(Body::Creature(k));
@@ -227,5 +238,51 @@ fn fire_spirit_breaking_off_ignition_for_a_swipe_has_no_shot() {
         let swipe = mob.clone().with_mob_pose(Strike(0), 0., 0., false);
         assert!(listen(&mut scene, &drawing, 0).is_none());
         assert!(listen(&mut scene, &swipe, step).is_none());
+    }
+}
+
+#[test]
+fn launch_and_parched_recordings_vary_with_pitch_and_leave_mixer_headroom() {
+    for (kind, sound) in [
+        (Parched, Sound::Motion),
+        (Parched, Sound::Lost),
+        (Parched, Sound::Idle),
+        (Parched, Sound::Hurt),
+        (Frostbite, Sound::Release),
+        (Drowned, Sound::Release),
+        (Witch, Sound::Release),
+        (Shulker, Sound::Release),
+        (Blaze, Sound::Release),
+        (Ghast, Sound::Release),
+        (Breeze, Sound::Release),
+        (Pillager, Sound::Release),
+        (Piglin, Sound::Release),
+        (Llama, Sound::Release),
+        (TraderLlama, Sound::Release),
+    ] {
+        let sample = |seed, gain| {
+            render(
+                Voice {
+                    kind,
+                    young: false,
+                    sound,
+                    seed,
+                },
+                gain,
+            )
+        };
+        let a = sample(0, 1.);
+        assert_ne!(a, sample(u32::MAX, 1.), "{kind:?} {sound:?}");
+        assert!(a.iter().zip(sample(0, 0.25)).all(|(x, y)| x * 0.25 == y));
+        for seed in [0, 119, 255, 511] {
+            let a = sample(seed, 1.);
+            let peak = a.iter().map(|v| v.abs()).fold(0., f32::max);
+            assert!((0.15..0.36).contains(&peak), "{kind:?} {sound:?} {peak}");
+            assert!(a[0].abs() < 0.001 && a.last().unwrap().abs() < 0.001);
+            if sound == Sound::Release {
+                let start = a.iter().position(|s| s.abs() > 0.01).unwrap();
+                assert!(start < 1200, "{kind:?} onset {start}");
+            }
+        }
     }
 }

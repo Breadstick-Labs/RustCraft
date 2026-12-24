@@ -7,12 +7,7 @@ pub(super) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     let scale = if voice.young { 1.28 } else { 1. };
     let tune = scale * (1. + 0.105 * noise(&mut seed));
     let mut samples = if voice.sound == Sound::Release {
-        match voice.kind {
-            Drowned | Frostbite | Blaze | Ghast | Witch | Shulker | Breeze => {
-                cast(&mut seed, tune, voice.kind == Drowned)
-            }
-            _ => release(&mut seed, tune),
-        }
+        release(&mut seed, tune)
     } else {
         rattle(&mut seed, voice.kind, voice.sound, tune)
     };
@@ -26,38 +21,6 @@ pub(super) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         *sample *= level / peak * gain;
     }
     samples
-}
-
-// A fork rings after the air stroke. Thrown ice has a shorter, brighter
-// puff with a crystalline attack. Both start inside the release sample.
-fn cast(seed: &mut u32, tune: f32, fork: bool) -> Vec<f32> {
-    let duration = if fork { 1.18 } else { 0.475 };
-    let delay = if fork { 0.01 } else { 0.023 };
-    let mut wind = Band::new(if fork { 1200. } else { 2240. } * tune, 1150.);
-    let mut pop = Band::new(if fork { 473. } else { 675. } * tune, 158.);
-    let mut phase = 0.;
-    (0..=(duration * RATE) as usize)
-        .map(|i| {
-            let t = (i as f32 / RATE - delay).max(0.);
-            let gate = (t * 150.).min(1.) * (1. - t / (duration - delay)).max(0.).powi(2);
-            let brush = wind.sample(noise(seed));
-            let hit = pop.sample(noise(seed));
-            phase += TAU
-                * tune
-                * if fork {
-                    725. + 116. / (1. + t * 34.)
-                } else {
-                    379. + 668. / (1. + t * 26.)
-                }
-                / RATE;
-            let tones = if fork {
-                phase.sin() + 0.39 * (2.107 * phase).sin()
-            } else {
-                phase.sin() * 0.42
-            };
-            gate * ((0.54 * brush + hit) * (-22. * t).exp() + 0.21 * tones * (-6.5 * t).exp())
-        })
-        .collect()
 }
 
 fn release(seed: &mut u32, tune: f32) -> Vec<f32> {
