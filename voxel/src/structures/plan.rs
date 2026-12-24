@@ -564,7 +564,7 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
 pub(super) fn example(k: Kind) -> Site {
     let [x, z] = match k {
         Stronghold => [-2472, -616],
-        AncientCity => [8, -712],
+        AncientCity => [-1752, -552],
         // Chamber 4 shows both kinds of reward pedestal in a single visit.
         TrialChambers => [792, -1368],
         MonsterRoom => [54, 48],
@@ -664,7 +664,7 @@ pub(super) fn legacy_example(k: Kind) -> Site {
 fn a_low_ocean_shelf_allows_trials_but_a_deep_dark_start_does_not() {
     let seed = 3_905_553;
     let g = Generator::Watersheds;
-    for (i, j, eligible) in [(-4, 4, true), (-6, -5, false)] {
+    for (i, j, eligible) in [(-4, 4, true), (-6, 5, false)] {
         let (x, z, h) = anchor(g, seed, TrialChambers, i, j);
         let y = -40 + (h % 21) as i32;
         let habitat = g.habitat(seed, x, y, z);

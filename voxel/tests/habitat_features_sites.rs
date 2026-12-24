@@ -106,9 +106,9 @@ fn shores_hold_beached_hulls_and_offshore_frames_stay_flooded() {
 #[test]
 fn below_grade_checks_use_the_cave_at_the_anchor() {
     for (kind, seed, origin) in [
-        (Mineshaft, 3905553, [-1534, -14, -1403]),
+        (Mineshaft, 3905553, [-771, -27, 1029]),
         (Mineshaft, 3905553, [-1224, -48, -1337]),
-        (RuinedPortal, 64, [19416, 18, -17672]),
+        (RuinedPortal, 64, [10392, 18, -14040]),
     ] {
         let [x, y, z] = origin;
         assert_eq!(Watersheds.habitat(seed, x, y, z), DeepDark);
@@ -129,7 +129,7 @@ fn mesa_supports_span_both_crossings_without_repainting_legacy_mines() {
         (
             Watersheds,
             64,
-            [-2024, 32, 1974],
+            [1135, 31, 1942],
             DarkOakPlanks,
             DarkOakFence,
         ),
@@ -143,7 +143,7 @@ fn mesa_supports_span_both_crossings_without_repainting_legacy_mines() {
         (
             Watersheds,
             3905553,
-            [-504, -16, 2475],
+            [-896, -48, 255],
             DarkOakPlanks,
             DarkOakFence,
         ),

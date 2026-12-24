@@ -8,33 +8,24 @@ use Habitat::*;
 pub(crate) struct Watershed {
     pub surface: Surface,
     pub habitat: Habitat,
-    heat: i32,
-    rain: i32,
     pub(crate) inland: i32,
     pub(crate) erosion: i32,
-    aspect: i32,
+    cave: Habitat,
+    center: i16,
+    reach: i16,
+    dark_roof: i16,
 }
 
 impl Watershed {
-    /// Caves can cross surface boundaries. Drift their edges with depth, but
-    /// leave enough cover that a shallow river bed cannot turn into a cavern.
+    /// Caves occupy bounded layers beneath local relief. A deep, sheltered
+    /// root can sit below the main cave layer in the same column.
     pub(crate) fn at(&self, y: i32) -> Habitat {
-        if !(-64..=62).contains(&y) || self.surface.height - y < 8 {
-            return self.habitat;
-        }
-        let deep = (self.surface.height - y - 8).min(96);
-        let fringe = (48 - deep).max(0) * 9;
-        if y < 2 + self.inland / 40 && self.erosion < -350 - fringe && self.inland > 0 {
+        if y < -64 || y > self.surface.height - 8 {
+            self.habitat
+        } else if y <= i32::from(self.dark_roof) {
             DeepDark
-        } else if self.rain > 445 + fringe + (y + 5).abs() {
-            LushCaves
-        } else if self.heat < -166 && self.aspect > 255 + self.inland / 3 + fringe + (y + 17).abs()
-        {
-            IceCaves
-        } else if self.heat > 0 && self.aspect < -370 - fringe - (y + 4).abs() {
-            SulfurCaves
-        } else if self.inland > 390 + fringe + y.abs() {
-            DripstoneCaves
+        } else if (y - i32::from(self.center)).abs() <= i32::from(self.reach) {
+            self.cave
         } else {
             self.habitat
         }
@@ -334,16 +325,104 @@ fn region(seed: u64, x: i64, z: i64) -> Watershed {
     } else {
         vegetation(height, heat, rain, erosion, aspect)
     };
+    // Use regional relief for depth. Remove the small surface ripples
+    // so a patch of rough ground doesn't fragment a cavern below it.
+    let relief = height - detail / 362 - rolling / 319;
+    let dark_roof = if erosion < -300 && inland > -142 {
+        relief - 143 - (relief - 78).max(0) / 10
+    } else {
+        -65
+    };
+    // Humidity favors gardens. Far inland, limestone takes over. Cold
+    // maritime slopes and dry, eroded lowlands occupy opposite aspects,
+    // leaving a strip of ordinary rock between ice and sulfur outcrops.
+    let lush = rain - 385 - (inland - 290).max(0) / 5;
+    let cold = aspect - 235 - inland / 4;
+    let sulfur = -aspect - 575;
+    let (cave, reach) = if lush > 0 {
+        (LushCaves, lush * 2 / 19)
+    } else if heat < -417 && cold > 0 {
+        (IceCaves, cold / 16)
+    } else if erosion > -52 && sulfur > 0 && (-520..495).contains(&inland) && !habitat.is_river() {
+        (SulfurCaves, sulfur * 2 / 17)
+    } else if inland > 260 {
+        (DripstoneCaves, (inland - 260) * 2 / 15)
+    } else {
+        (habitat, 0)
+    };
     Watershed {
         surface: Surface {
             height,
             biome: palette(habitat),
         },
         habitat,
-        heat,
-        rain,
         inland,
         erosion,
-        aspect,
+        cave,
+        center: (relief - 66) as i16,
+        reach: reach.min(54) as i16,
+        dark_roof: dark_roof as i16,
     }
+}
+
+#[test]
+fn underground_bands_follow_relief_and_leave_the_surface_intact() {
+    let mut count = [0; 5];
+    let mut stacked = 0;
+    let mut upland = 0;
+    for x in -48..48 {
+        for z in -48..48 {
+            let r = watershed(3905553, 173 * x, 173 * z);
+            let top = r.surface.height;
+            for y in [i32::MIN, -65, top - 7, top, i32::MAX] {
+                assert_eq!(r.at(y), r.habitat);
+            }
+            let mut layer = None;
+            let mut end = -65;
+            let dark = r.at(-64) == DeepDark;
+            if dark {
+                assert!(!r.habitat.is_ocean());
+                count[0] += 1;
+            }
+            for y in -64..=top {
+                let key = r.at(y);
+                if key == DeepDark {
+                    assert!(dark && layer.is_none());
+                    assert!(y == -64 || r.at(y - 1) == DeepDark);
+                } else if key.is_cave() {
+                    if let Some(prior) = layer {
+                        assert_eq!(prior, key);
+                        assert_eq!(end + 1, y);
+                    }
+                    layer = Some(key);
+                    end = y;
+                }
+            }
+            if let Some(key) = layer {
+                if dark {
+                    stacked += 1;
+                }
+                if end > 62 {
+                    upland += 1;
+                }
+                match key {
+                    LushCaves => count[1] += 1,
+                    DripstoneCaves => {
+                        assert!(!r.habitat.is_ocean());
+                        count[2] += 1;
+                    }
+                    IceCaves => count[3] += 1,
+                    SulfurCaves => {
+                        assert!(!r.habitat.is_river());
+                        count[4] += 1;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
+    assert!(stacked > 0 && upland > 0);
+    let [dark, lush, stone, ice, sulfur] = count;
+    assert!(ice > 0 && sulfur > 0);
+    assert!(ice.max(sulfur) < dark.min(lush).min(stone));
 }

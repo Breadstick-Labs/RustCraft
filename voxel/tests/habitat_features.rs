@@ -29,14 +29,14 @@ fn marine_plants_share_the_reef_but_stop_at_the_ice() {
 fn deep_galleries_provide_free_water_and_supported_growth() {
     for g in PROFILES {
         let mut cave = World::with_generator(3905553, g);
-        assert_eq!(cave.habitat(-11412, -34, -8647), Habitat::LushCaves);
-        assert_eq!(cave.get(-11412, -35, -8647), Clay);
-        for y in -34..=-32 {
-            assert_eq!(cave.get(-11412, y, -8647), Water);
+        assert_eq!(cave.habitat(470, -36, -912), Habitat::LushCaves);
+        assert_eq!(cave.get(470, -37, -912), Clay);
+        for y in -36..=-34 {
+            assert_eq!(cave.get(470, y, -912), Water);
         }
         for (x, y, z, plant) in [
-            (-11072, -3, 1336, FruitCaveVines8),
-            (-44, -44, -458, SporeBlossom),
+            (-7, -23, -385, FruitCaveVines8),
+            (-15, -19, -363, SporeBlossom),
         ] {
             assert_eq!(cave.get(x, y + 1, z), MossBlock);
             assert_eq!(cave.get(x, y, z), plant);
@@ -140,30 +140,30 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
         let mut w = World::with_generator(3905553, g);
         for (x, y, z, key, plant, support) in [
             (-11837, 79, -2954, DappledForest, PoplarLogZ, Grass),
-            (-79, -32, -457, IceCaves, IceCrystal, PackedIce),
-            (-97, -7, -528, DeepDark, SculkSensor, Sculk),
-            (-12071, -13, -9020, SulfurCaves, SulfurSpikeFrustum, Sulfur),
+            (159, 19, -27, IceCaves, IceCrystal, PackedIce),
+            (52, -47, -20, DeepDark, SculkSensor, Sculk),
+            (-204, -4, 486, SulfurCaves, SulfurSpikeFrustum, Sulfur),
             (-11232, 109, 5014, Grove, PowderSnow, Dirt),
         ] {
             assert_eq!(w.habitat(x, y, z), key);
             assert_eq!(w.get(x, y, z), plant);
             assert_eq!(w.get(x, y - 1, z), support);
         }
-        assert_eq!(w.get(-12071, -12, -9020), SulfurSpike);
-        assert_eq!(w.get(-12071, -11, -9020), Air);
+        assert_eq!(w.get(-204, -3, 486), SulfurSpike);
+        assert_eq!(w.get(-204, -2, 486), Air);
         let shelf = w.get(-11825, 82, -2975);
         assert_eq!(shelf, ShelfMushroomSouth);
         let [dx, dy, dz] = shelf.support().unwrap();
         assert_eq!(w.get(-11825 + dx, 82 + dy, -2975 + dz), PoplarLog);
         for (y, expected) in [
-            (-27, PackedIce),
-            (-28, HangingIcicleBase),
-            (-29, HangingIcicleFrustum),
-            (-30, HangingIcicle),
-            (-31, Air),
-            (-32, Air),
+            (39, PackedIce),
+            (38, HangingIcicleBase),
+            (37, HangingIcicleFrustum),
+            (36, HangingIcicle),
+            (35, Air),
+            (34, Air),
         ] {
-            assert_eq!(w.get(-124, y, -495), expected);
+            assert_eq!(w.get(-205, y, -161), expected);
         }
     }
 }
