@@ -300,3 +300,160 @@ fn lead_care_respects_species_anger_and_release_on_capture() {
         }
     }
 }
+
+#[test]
+fn only_a_live_reef_fish_feeds_an_axolotl_and_water_is_returned_once() {
+    for mode in [Survival, Creative] {
+        for young in [false, true] {
+            let (mut l, mut w) = arena();
+            let (mut a, mut p) = farmer(mode);
+            p.pitch = -0.64;
+            l.entity(
+                point(0, -2),
+                if young {
+                    Body::Young(Axolotl)
+                } else {
+                    Body::Creature(Axolotl)
+                },
+                3,
+            );
+            let id = l.next_id;
+            for held in [349, 341, 520, 521, 522] {
+                assert!(!Axolotl.accepts_food(held));
+            }
+            for n in 1..=2 {
+                a.pack.items.belt[0] = Some(Stack::one(519));
+                press(&mut l, &mut w, &mut a, &p, Use);
+                l = reload(&l);
+                let e = mob(&l, id);
+                assert_eq!(e.health, 3);
+                if young {
+                    assert_eq!(e.age, if n == 1 { 2400 } else { 4560 });
+                    assert!(!l.environment.love.contains_key(&id));
+                } else {
+                    assert_eq!(l.environment.love[&id], l.time + 600);
+                }
+                let fed = young || n == 1;
+                assert_eq!(
+                    a.pack.items.belt[0],
+                    Some(Stack::one(if mode == Survival && fed { 326 } else { 519 }))
+                );
+                assert_eq!(
+                    a.pack.items.belt[1],
+                    (mode == Creative).then_some(Stack::one(326))
+                );
+                assert_eq!(a.pack.items.belt[2], None);
+                assert_eq!(l.entities.len(), 1);
+            }
+        }
+    }
+}
+
+fn pond_lane(w: &mut World) {
+    for x in -10..=10 {
+        for z in -2..=2 {
+            for h in Y..=Y + 2 {
+                w.set(x, h, z, Block::Water);
+            }
+        }
+    }
+}
+
+#[test]
+fn both_ages_swim_to_a_bucket_and_a_tadpole_accepts_only_slime() {
+    for (body, food, hp) in [
+        (Body::Creature(Axolotl), 519, 14),
+        (Body::Young(Axolotl), 519, 14),
+        (Body::Young(Frog), 341, 6),
+    ] {
+        let (mut l, mut w) = arena();
+        pond_lane(&mut w);
+        let (mut a, p) = player(44, 4);
+        a.pack.items.belt[0] = Some(Stack::one(food));
+        l.entity(point(-4, 0), body, hp);
+        let id = l.next_id;
+        for _ in 0..20 {
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        assert!(mob(&l, id).at[0] > -2.);
+        assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
+        l = reload(&l);
+        for _ in 0..65 {
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        let delta = dist(mob(&l, id).at, p.feet).sqrt();
+        assert!((1.3..1.5).contains(&delta), "{body:?} {delta}");
+        a.pack.items.belt[0] = Some(Stack::one(if food == 341 { 519 } else { 341 }));
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_ne!(l.brains[&id].plan.goal, Goal::Follow);
+        a.pack.items.belt[0] = Some(Stack::one(food));
+        w.set(4, Y, 0, Block::Stone);
+        w.set(4, Y + 1, 0, Block::Stone);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_ne!(l.brains[&id].plan.goal, Goal::Follow);
+    }
+}
+
+#[test]
+fn an_aquatic_birth_requires_room_and_water_and_keeps_the_coat_through_growth() {
+    let (mut l, mut w) = arena();
+    for x in [-2, 2] {
+        l.entity(point(x, 0), Body::Creature(Axolotl), 14);
+        l.entities.last_mut().unwrap().fleece = 4;
+        l.environment.love.insert(l.next_id, l.time + 600);
+    }
+    let spectator = point(8, 5);
+    ticks(&mut l, &mut w, spectator, 70);
+    assert_eq!(l.entities.len(), 2);
+    assert!(l.environment.cooldown.is_empty());
+    pond_lane(&mut w);
+    ticks(&mut l, &mut w, spectator, 18);
+    l = reload(&l);
+    ticks(&mut l, &mut w, spectator, 60);
+    assert_eq!(l.environment.cooldown.len(), 2);
+    let child = l
+        .entities
+        .iter_mut()
+        .find(|e| matches!(e.body, Body::Young(Axolotl)))
+        .unwrap();
+    assert_eq!((child.health, child.fleece), (14, 4));
+    assert_eq!(w.loaded_block(cell(child.at)), Some(Block::Water));
+    let id = child.id;
+    child.age = 23_999;
+    ticks(&mut l, &mut w, spectator, 1);
+    assert!(matches!(mob(&l, id).body, Body::Creature(Axolotl)));
+    assert_eq!(mob(&l, id).fleece, 4);
+}
+
+#[test]
+fn beached_amphibians_reach_a_pool_and_recover_full_air_before_the_damage_boundary() {
+    for (body, supply, hp) in [
+        (Body::Creature(Axolotl), 6000, 14),
+        (Body::Young(Axolotl), 6000, 14),
+        (Body::Young(Frog), 300, 6),
+    ] {
+        let (mut l, mut w) = arena();
+        l.entity(point(-2, 0), body, hp);
+        let id = l.next_id;
+        let viewer = point(8, 0);
+        ticks(&mut l, &mut w, viewer, 2);
+        assert_eq!(l.brains[&id].pond_air, Some(2));
+        l.brains.get_mut(&id).unwrap().pond_air = Some(supply + 18);
+        l = reload(&l);
+        ticks(&mut l, &mut w, viewer, 1);
+        assert_eq!(mob(&l, id).health, hp);
+        ticks(&mut l, &mut w, viewer, 1);
+        assert_eq!(mob(&l, id).health, hp - 2);
+        l.brains.get_mut(&id).unwrap().pond_air = Some(supply - 200);
+        w.set(0, Y, 0, Block::Water);
+        if !matches!(body, Body::Young(Frog)) {
+            ticks(&mut l, &mut w, viewer, 25);
+            assert_eq!(mob(&l, id).at, point(-2, 0));
+            w.set(0, Y + 1, 0, Block::Water);
+        }
+        ticks(&mut l, &mut w, viewer, 80);
+        assert_eq!(cell(mob(&l, id).at), [0, Y, 0], "{body:?}");
+        assert_eq!(l.brains[&id].pond_air, None);
+        assert_eq!(mob(&l, id).health, hp - 2);
+    }
+}

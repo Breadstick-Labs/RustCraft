@@ -134,7 +134,8 @@ fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
                 _ => parent & 15,
             }
         }
-        Chicken | Cow | Fox | Rabbit => parent & 15,
+        Axolotl if (roll >> 1).is_multiple_of(1200) => 4,
+        Axolotl | Chicken | Cow | Fox | Rabbit => parent & 15,
         Cat | Wolf => parent & !16,
         Llama | TraderLlama => parent & 3,
         // A mutation can only reverse a shared mushroom coat.
@@ -233,6 +234,7 @@ impl Life {
                             Sheep | Cow | Chicken | Mooshroom | Pig | Bee | Frog | Turtle
                             | Sniffer | Armadillo | Camel | Fox | Goat | Hoglin | Ocelot
                             | Rabbit | Strider => true,
+                            Axolotl => w.loaded_block(cell(m.at)).is_some_and(terrain::water),
                             Panda => near_bamboo(w, m.at),
                             Horse | Donkey | Llama | TraderLlama => {
                                 self.horses.get(&m.id).is_some_and(|h| {
@@ -300,7 +302,7 @@ impl Life {
         result
     }
 
-    fn room_for_young(&self, child: Mob) -> bool {
+    pub(super) fn room_for_young(&self, child: Mob) -> bool {
         use rustcraft_voxel::machines::PressureBody;
         self.room_for(child)
             && !self.growth_players.iter().any(|&feet| {
@@ -490,6 +492,7 @@ impl Life {
             {
                 match kind {
                     Creature::Bee => self.bee_baby_site(w, young),
+                    Creature::Axolotl => self.pond_baby_site(w, young),
                     Creature::Turtle if return_home => Some(middle),
                     Creature::Frog | Creature::Turtle => incubation::nest(w, middle, kind),
                     Creature::Sniffer => Some(middle),
@@ -604,6 +607,17 @@ impl Life {
 #[cfg(test)]
 mod coats {
     use super::{Creature::*, family_coat};
+
+    #[test]
+    fn blue_only_mutates_on_one_in_twelve_hundred_births_but_is_also_inherited() {
+        let mut count = [0; 5];
+        for roll in 0..2400 {
+            count[family_coat(Axolotl, 1, 3, roll) as usize] += 1;
+        }
+        assert_eq!(count, [0, 1199, 0, 1199, 2]);
+        assert_eq!(family_coat(Axolotl, 4, 2, 2), 4);
+        assert_eq!(family_coat(Axolotl, 1, 4, 3), 4);
+    }
 
     #[test]
     fn paired_dyes_mix_after_shearing_and_other_wool_stays_in_the_family() {

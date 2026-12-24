@@ -357,7 +357,7 @@ impl Brain {
         // Active glow squid have already hydrated their own cell. A
         // speculative turn must not generate new terrain at the rim.
         let submerged = |w: &mut World, p| {
-            if me.kind == Creature::GlowSquid {
+            if me.kind == Creature::GlowSquid || me.amphibian() {
                 w.loaded_block(p).is_some_and(water)
             } else {
                 water(at(w, p))

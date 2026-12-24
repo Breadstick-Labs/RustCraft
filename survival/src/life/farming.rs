@@ -84,6 +84,7 @@ impl Creature {
             Hoglin => id == 158 && item.meta == 0,
             Strider => id == 158 && item.meta == 1,
             Frog => id == 341,
+            Axolotl => id == crate::fish::REEF_BUCKET,
             Turtle => id == 4282,
             Sniffer => id == crate::orchard::TORCHFLOWER_SEEDS,
             HappyGhast => id == 332,
@@ -742,7 +743,24 @@ impl Life {
                 self.wild_since.remove(&id);
             }
             self.affection.insert(id, self.time + 16);
-            consume(&mut a.pack.items.belt[slot]);
+            if held == crate::fish::REEF_BUCKET {
+                // Only the fish is eaten. Keep the filled bucket in Creative
+                // and never displace it while inserting the water sample.
+                let items = &mut a.pack.items;
+                if a.mode != crate::progress::Mode::Creative {
+                    items.belt[slot] = Some(Stack::one(326));
+                } else if !items
+                    .belt
+                    .iter()
+                    .chain(&items.bag)
+                    .flatten()
+                    .any(|s| s.id == 326)
+                {
+                    let _ = items.insert(Stack::one(326));
+                }
+            } else {
+                consume(&mut a.pack.items.belt[slot]);
+            }
             if held == 413 && a.mode != crate::progress::Mode::Creative {
                 a.pack.items.belt[slot] = Some(Stack::one(281));
             }

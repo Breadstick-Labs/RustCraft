@@ -97,6 +97,10 @@ pub(super) struct Alarm {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life) struct Brain {
+    // Air spent since this amphibian last touched water. A missing
+    // counter is a full supply, including on older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pond_air: Option<u16>,
     pub(super) kind: Creature,
     pub(super) home: Point,
     pub(super) plan: Plan,
@@ -305,6 +309,7 @@ impl Brain {
             herd: None,
             flight: None,
             cube_contacts: Vec::new(),
+            pond_air: None,
             drink: None,
             stare: None,
             attention: None,
@@ -392,7 +397,7 @@ impl Brain {
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
                 Cat | Parrot if s.me.owner.is_some() => self.follow_companion(s),
-                Frog if s.me.young => self.squid(w, s),
+                Frog if s.me.young => self.plan,
                 Turtle if self.nest_wait.is_some() => {
                     Plan::go(Goal::Follow, self.home, 0.07).within(0.5)
                 }
@@ -437,7 +442,8 @@ impl Brain {
                 Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
-                Axolotl | Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
+                Axolotl => self.plan,
+                Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
                 Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Llama | Mule
                 | Ocelot | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | TraderLlama
                 | ZombieHorse => self.farm_animal(w, s),
@@ -482,9 +488,6 @@ impl Brain {
         }
         if s.now.is_multiple_of(20) {
             match self.kind {
-                Frog if s.me.young && !terrain::breathable_water(at(w, cell(e.at))) => {
-                    e.health = e.health.saturating_sub(1);
-                }
                 Squid if !terrain::breathable_water(at(w, cell(e.at))) => {
                     e.health = e.health.saturating_sub(1);
                 }

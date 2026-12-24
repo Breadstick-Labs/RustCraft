@@ -615,6 +615,19 @@ impl Life {
                     self.burning.contains_key(&me.id),
                 );
             }
+            if me.amphibian() {
+                let wet = terrain::water(at(w, cell(e.at)));
+                let rain = !wet
+                    && me.kind == Creature::Axolotl
+                    && self.environment.weather.precipitation(w, e.at)
+                        == Some(crate::environment::Precipitation::Rain);
+                brain.pond_turn(w, e, &senses, wet, rain);
+                if e.health == 0 {
+                    continue;
+                }
+            } else {
+                brain.pond_air = None;
+            }
             brain.step(
                 w,
                 e,

@@ -288,7 +288,7 @@ impl Navigation {
                 && water(current)
                 && water(at(w, cell(plan.destination)))
             || me.kind == Creature::HappyGhast
-            || me.kind == Creature::Frog && me.young
+            || me.amphibian() && water(current)
             || me.kind == Creature::Turtle && plan.goal == Goal::Swim
             || matches!(
                 me.kind,
@@ -450,6 +450,20 @@ impl Navigation {
             stride
         };
         let next = towards(e.at, destination, stride);
+        if me.amphibian() && plan.goal == Goal::Shelter && me.loaded_footprint(w, next) {
+            // Generic ground routes avoid stepping into a pool. Bridge
+            // the last fraction of a body width before the center crosses.
+            let front = towards(e.at, destination, stride + me.radius());
+            if [next, front].into_iter().any(|p| {
+                [p, above(p, -0.5)]
+                    .into_iter()
+                    .any(|q| w.loaded_block(cell(q)).is_some_and(water))
+            }) && fits(w, me, next)
+            {
+                e.at = next;
+                return;
+            }
+        }
         if let Some(place) = walk_step(w, me, e.at, next) {
             e.at = place;
             return;
@@ -683,7 +697,7 @@ fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
         me.kind,
         Creature::Guardian | Creature::ElderGuardian | Creature::Squid | Creature::GlowSquid
     ) || me.kind.fish()
-        || me.kind == Creature::Frog && me.young
+        || me.amphibian()
         || me.kind == Creature::Turtle && plan.goal == Goal::Swim;
     if swimming && !water(at(w, cell(me.at))) {
         if me.kind == Creature::GlowSquid {
@@ -696,10 +710,18 @@ fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
     }
     let mut p = me.at;
     let len = dist(p, plan.destination).sqrt().max(0.01);
+    let stride = if me.amphibian() {
+        stride.min((len - plan.stop).max(0.))
+    } else {
+        stride
+    };
     let scale = (stride / len).min(1.);
     for axis in [1, 0, 2] {
         let mut next = p;
         next[axis] += (plan.destination[axis] - me.at[axis]) * scale;
+        if me.amphibian() && !me.loaded_footprint(w, next) {
+            continue;
+        }
         if fits(w, me, next) && (!swimming || water(at(w, cell(next)))) {
             p = next;
         }

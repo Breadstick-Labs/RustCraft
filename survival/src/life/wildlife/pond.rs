@@ -3,6 +3,126 @@
 use super::*;
 use Creature::{Axolotl, Frog};
 
+impl Mob {
+    pub(super) fn amphibian(self) -> bool {
+        self.kind == Axolotl || self.kind == Frog && self.young
+    }
+
+    // Probe both sides of a seam before a detailed collision test. The
+    // center of a small swimmer can still be in the previous chunk.
+    pub(super) fn loaded_footprint(self, w: &World, [x, y, z]: Point) -> bool {
+        let r = self.radius();
+        [x - r, x + r].into_iter().all(|x| {
+            [z - r, z + r]
+                .into_iter()
+                .all(|z| w.loaded_block(cell([x, y, z])).is_some())
+        })
+    }
+}
+
+impl Life {
+    pub(super) fn pond_baby_site(&self, w: &mut World, young: Mob) -> Option<Point> {
+        let [x, y, z] = young.at;
+        [[0., 0.], [0., 1.], [0., -1.], [1., 0.], [-1., 0.]]
+            .into_iter()
+            .map(|[dx, dz]| [x + dx, y, z + dz])
+            .find(|&p| {
+                young.loaded_footprint(w, p)
+                    && w.loaded_block(cell(p)).is_some_and(terrain::water)
+                    && terrain::fits(w, young, p)
+                    && clear_line(w, young.at, p)
+                    && self.room_for_young(Mob { at: p, ..young })
+            })
+    }
+}
+
+impl Brain {
+    pub(super) fn pond_turn(
+        &mut self,
+        w: &mut World,
+        e: &mut Entity,
+        s: &Senses,
+        wet: bool,
+        rain: bool,
+    ) {
+        if wet || rain {
+            self.pond_air = None;
+        } else {
+            let spent = self.pond_air.get_or_insert(0);
+            *spent = spent.saturating_add(1);
+            let supply = if self.kind == Axolotl { 6000 } else { 300 };
+            if *spent >= supply + 20 {
+                e.health = e.health.saturating_sub(2);
+                *spent = supply;
+            }
+        }
+        self.plan = self.pond_plan(w, s, wet);
+    }
+
+    fn pond_plan(&self, w: &mut World, s: &Senses, wet: bool) -> Plan {
+        if !wet {
+            return self.bank(w, s);
+        }
+        if let Some(mate) = s.mate {
+            return herd::court(s.me, mate);
+        }
+        if let Some(p) = s.visible_player(w, 10., |p| {
+            let item = Stack {
+                meta: p.held_meta,
+                ..Stack::one(p.held)
+            };
+            s.me.kind.accepts_food_stack(item) && item.valid()
+        }) {
+            return Plan::go(Goal::Follow, p.feet, 0.10).within(1.35);
+        }
+        if self.kind == Axolotl
+            && s.me.young
+            && let Some(adult) = s.closest(16., |m| m.kind == Axolotl && !m.young)
+            && dist(adult.at, s.me.at) > 4.
+        {
+            return Plan::go(Goal::Follow, adult.at, 0.09).within(1.4);
+        }
+        self.squid(w, s)
+    }
+
+    fn bank(&self, w: &World, s: &Senses) -> Plan {
+        let pool = |p: Cell| {
+            let [x, y, z] = p;
+            w.loaded_block(p).is_some_and(terrain::water)
+                && (self.kind != Axolotl
+                    || [y - 1, y + 1]
+                        .into_iter()
+                        .any(|h| w.loaded_block([x, h, z]).is_some_and(terrain::water)))
+        };
+        // Retry a failed search once a second. Never hydrate a new column
+        // just to check if there might be water there.
+        if self.plan.until > s.now
+            && (self.plan.goal == Goal::Shelter && pool(cell(self.plan.destination))
+                || self.plan.goal == Goal::Rest && self.plan.until != u64::MAX)
+        {
+            return self.plan;
+        }
+        let [x, y, z] = cell(s.me.at);
+        let reach = if self.kind == Axolotl { 16 } else { 8 };
+        for d in 1..=reach {
+            for n in -d..d {
+                for [dx, dz] in [[d, n], [-n, d], [-d, -n], [n, -d]] {
+                    if dx * dx + dz * dz > reach * reach {
+                        continue;
+                    }
+                    for h in [y, y - 1, y + 1] {
+                        let p = [x + dx, h, z + dz];
+                        if pool(p) {
+                            return Plan::go(Goal::Shelter, center(p), 0.065).until(s.now + 40);
+                        }
+                    }
+                }
+            }
+        }
+        Plan::wait(Goal::Rest, s.me.at).until(s.now + 20)
+    }
+}
+
 struct Specimen {
     body: Body,
     health: u16,
