@@ -12,18 +12,60 @@ const AIR: u16 = 4800;
 const MOISTURE: u16 = 2400;
 const WET: u8 = 1;
 const BREACH: u8 = 2;
+const GUIDE: u8 = 8;
 
 // Counters are spent ticks. Old brains and fresh arrivals start full.
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Pod {
     submerged: u16,
     dry: u16,
     motion: Point,
     jumping: bool,
+    fed: bool,
+    goal: Option<[i32; 2]>,
+    lookup_after: u64,
+    stuck: u8,
     #[serde(skip)]
     swimmer: Option<u64>,
     #[serde(skip)]
     refresh: Option<u64>,
+}
+
+impl Life {
+    pub(in crate::life) fn feed_dolphin(
+        &mut self,
+        i: usize,
+        a: &mut Explorer,
+        slot: usize,
+        held: u16,
+    ) {
+        let e = &mut self.entities[i];
+        let Some(me) = Mob::snapshot(e, &self.environment, false, self.time) else {
+            return;
+        };
+        let feedback = if me.young {
+            if self.flowers.locked(me.id) {
+                a.interaction.tell(Feedback::Recovering, self.time);
+                return;
+            }
+            e.age += me.kind.growth_ticks().saturating_sub(e.age) / 200 * 20;
+            Feedback::Grew
+        } else {
+            let brain = self
+                .brains
+                .entry(me.id)
+                .or_insert_with(|| Brain::new(me, self.time));
+            brain.dolphin.get_or_insert_with(Default::default).fed = true;
+            Feedback::Fed
+        };
+        if a.mode != crate::progress::Mode::Creative {
+            consume(&mut a.pack.items.belt[slot]);
+        }
+        self.affection.insert(me.id, self.time + 16);
+        a.journal.use_item(held);
+        a.interaction.tell(feedback, self.time);
+    }
 }
 
 fn wet(w: &World, p: Point, radius: f32, height: f32) -> bool {
@@ -111,11 +153,63 @@ impl Brain {
         }
         state.move_body(w, e, me, self.plan, water, speed);
         e.fleece = (u8::from(wet(w, e.at, me.radius(), me.height())) * WET)
-            | (u8::from(state.jumping) * BREACH);
+            | (u8::from(state.jumping) * BREACH)
+            | (u8::from(self.plan.goal == Goal::Gather) * GUIDE);
     }
 }
 
 impl Pod {
+    // Search once per feeding, never send the remote anchor to observers.
+    // Use a short local waypoint and turn around intervening walls.
+    fn guide(&mut self, w: &World, s: &Senses, old: Plan) -> Option<Plan> {
+        let me = s.me;
+        if self.goal.is_none() && self.fed && s.now >= self.lookup_after {
+            self.fed = false;
+            self.lookup_after = s.now + 20;
+            let [x, _, z] = cell(me.at);
+            let site = rustcraft_voxel::structures::dolphin_site(w.generator(), w.seed(), [x, z])?;
+            self.goal = Some([site.origin[0], site.origin[2]]);
+        }
+        let [x, z] = self.goal?;
+        self.fed = false;
+        let dx = x as f32 + 0.5 - me.at[0];
+        let dz = z as f32 + 0.5 - me.at[2];
+        let len = dx.hypot(dz);
+        if len < 4. || self.stuck >= 30 {
+            self.goal = None;
+            self.stuck = 0;
+            return None;
+        }
+        if old.goal == Goal::Gather && old.until > s.now && dist(old.destination, me.at) > 0.16 {
+            return Some(old);
+        }
+        let (dx, dz) = (dx / len, dz / len);
+        for angle in [0f32, 0.65, -0.65, 1.3, -1.3] {
+            let (sin, cos) = angle.sin_cos();
+            let x = cos * dx - sin * dz;
+            let z = sin * dx + cos * dz;
+            for rise in [0., 0.5, -0.5] {
+                let mut waypoint = None;
+                for i in 1..=12 {
+                    let d = i as f32 * 0.5;
+                    let p = [me.at[0] + x * d, me.at[1] + rise * d, me.at[2] + z * d];
+                    if !covered(w, me, p) || !clear(w, me, p) {
+                        break;
+                    }
+                    if i >= 3 {
+                        waypoint = Some(p);
+                    }
+                }
+                if let Some(p) = waypoint {
+                    self.stuck = 0;
+                    return Some(Plan::go(Goal::Gather, p, 0.28).until(s.now + 12));
+                }
+            }
+        }
+        self.stuck += 1;
+        Some(Plan::wait(Goal::Gather, me.at))
+    }
+
     fn partner(&mut self, w: &World, s: &Senses) -> Option<Plan> {
         let me = s.me;
         let p = s
@@ -155,6 +249,14 @@ impl Pod {
         let me = s.me;
         let now = s.now;
         let roll = s.draw(w);
+        if water
+            && self.submerged < AIR - 140
+            && s.lead.is_none()
+            && let Some(plan) = self.guide(w, s, old)
+        {
+            self.swimmer = None;
+            return plan;
+        }
         if water
             && self.submerged < AIR - 140
             && let Some(plan) = self.partner(w, s)

@@ -174,6 +174,9 @@ impl Life {
             // Looting adds one favorable draw per level, never a second shell.
             Body::Creature(Shulker) => give(683, u8::from(roll(683, 16) < 8 + looting.min(3))),
             Body::Creature(Turtle) => give(4282, roll(4282, 3) + bonus(4282)),
+            Body::Creature(Dolphin) => {
+                give(if burning { 350 } else { 349 }, roll(349, 2) + bonus(349))
+            }
             Body::Creature(kind @ (Cod | Salmon | TropicalFish | Pufferfish)) => {
                 let item = match kind {
                     Cod if burning => 350,

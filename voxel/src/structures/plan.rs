@@ -229,6 +229,35 @@ pub fn allay_homes(g: Generator, seed: u64, center: [i32; 2]) -> Vec<super::Alla
     homes
 }
 
+/// Nearest accepted wreck or ocean ruin within fifty chunks. Both ruin
+/// temperatures use one candidate grid, classified by the local climate.
+/// Consult the saved planner without opening or populating any columns.
+pub fn dolphin_site(g: Generator, seed: u64, center: [i32; 2]) -> Option<Site> {
+    const RADIUS: i32 = 50 * 16;
+    if !g.has_landmarks()
+        || center
+            .iter()
+            .any(|n| n.unsigned_abs() > i32::MAX as u32 - 2048)
+    {
+        return None;
+    }
+    let mut options = Vec::new();
+    for kind in [Shipwreck, WarmOceanRuins] {
+        grid_sites(g, seed, kind, center, RADIUS, |site| {
+            let [x, _, z] = site.origin;
+            let d = x.abs_diff(center[0]).pow(2) + z.abs_diff(center[1]).pow(2);
+            if d <= (RADIUS as u32).pow(2) {
+                options.push((d, site));
+            }
+        });
+    }
+    options.sort_unstable_by_key(|&(distance, s)| (distance, s.origin, s.kind));
+    options
+        .into_iter()
+        .map(|(_, s)| s)
+        .find(|s| s.accepted(g, seed))
+}
+
 // The original underworld and gallery coordinates are part of existing
 // gameplay routes. The other rows express spacing in chunks in the catalog.
 fn grid(g: Generator, k: Kind) -> Option<(i32, i32, u64)> {
@@ -691,6 +720,38 @@ pub(super) fn legacy_example(k: Kind) -> Site {
         .into_iter()
         .find(|s| s.kind == k && s.origin[0] == x && s.origin[2] == z)
         .expect("Studio fixture must be reachable through the world planner")
+}
+
+#[test]
+fn dolphin_site_matches_materialized_hulls_and_both_ruin_temperatures() {
+    let seed = 3905553;
+    use Generator::{Trials, Watersheds, WatershedsWilderness};
+    for (g, kind, x, z) in [
+        (Watersheds, Shipwreck, -4568, -4456),
+        (Watersheds, Shipwreck, 2728, -3960),
+        (Watersheds, WarmOceanRuins, -3832, -3816),
+        (Watersheds, ColdOceanRuins, -3656, -632),
+        (Trials, Shipwreck, -456, 856),
+        (Trials, WarmOceanRuins, 1000, 1624),
+        (Trials, ColdOceanRuins, -904, 1368),
+    ] {
+        let site = dolphin_site(g, seed, [x + 8, z + 8]).unwrap();
+        assert_eq!((site.kind, site.origin[0], site.origin[2]), (kind, x, z));
+        assert!(sites_in(g, seed, ChunkPos::at(x, z)).contains(&site));
+        let mut w = crate::World::with_generator(seed, g);
+        let frame = super::preview_at(seed, site);
+        let (p, expected) = frame
+            .blocks
+            .iter()
+            .find(|(_, block)| block.is_chest())
+            .unwrap();
+        assert_eq!(w.get(x + p[0], site.origin[1] + p[1], z + p[2]), *expected);
+        assert!(dolphin_site(WatershedsWilderness, seed, [x, z]).is_none());
+    }
+    for x in [i32::MIN, i32::MAX] {
+        assert!(dolphin_site(Watersheds, seed, [x, 0]).is_none());
+        assert!(dolphin_site(Watersheds, seed, [0, x]).is_none());
+    }
 }
 
 #[test]

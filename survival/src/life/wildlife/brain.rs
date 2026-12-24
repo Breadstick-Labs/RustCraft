@@ -242,6 +242,7 @@ impl Brain {
         let to_go = self.next_attack.saturating_sub(now);
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
+            Goal::Gather if self.kind == Creature::Dolphin => MobSignal::Follow,
             Goal::Rest | Goal::Investigate
                 if matches!(self.kind, Creature::Allay | Creature::Dolphin)
                     && self.plan.focus.is_some() =>

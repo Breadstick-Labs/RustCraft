@@ -76,6 +76,14 @@ impl Creature {
             CamelHusk => id == 586,
             Fox => matches!(id, 199 | crate::orchard::SWEET_BERRIES),
             Cat | Ocelot => matches!(id, 349 | crate::fish::RAW_SALMON),
+            Dolphin => matches!(
+                id,
+                349 | 350
+                    | crate::fish::RAW_SALMON
+                    | crate::fish::COOKED_SALMON
+                    | crate::fish::REEF
+                    | crate::fish::PUFFER
+            ),
             Panda => id == 203,
             Rabbit => matches!(
                 id,
@@ -846,6 +854,10 @@ impl Life {
         let edible = a.pack.items.belt[slot]
             .is_some_and(|s| s.id == held && s.valid() && kind.accepts_food_stack(s));
         if edible {
+            if kind == Creature::Dolphin {
+                self.feed_dolphin(i, a, slot, held);
+                return true;
+            }
             if kind == Creature::Bee && held == 4306 {
                 wildlife::bees::eyeblossom_poison(&mut self.alchemy, e.id, self.rules.difficulty);
                 consume(&mut a.pack.items.belt[slot]);

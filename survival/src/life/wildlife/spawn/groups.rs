@@ -432,10 +432,14 @@ impl Pack {
             }
             // Reserve the exact body that admit_natural will materialize.
             // The same draw drives both decisions.
+            // A pod always has an adult leader. Only subsequent arrivals
+            // roll for a calf, before checking the body's clearance.
+            let calf =
+                kind == Dolphin && !seats.is_empty() && mix(draw ^ 0xfee1).is_multiple_of(10);
             let mut mob = if matches!(kind, Slime | MagmaCube) {
                 life.wild_cube(kind, pos, draw)
             } else {
-                Mob::unowned(kind, pos, false)
+                Mob::unowned(kind, pos, calf)
             };
             let variant = match kind {
                 TropicalFish if self.roll.is_multiple_of(10) => draw - draw % 10,
@@ -471,6 +475,9 @@ impl Pack {
                 life.spawn_hatchling(w, recovery::infected(pos, draw), draw);
             } else {
                 life.admit_natural(w, pos, kind, draw);
+                if calf {
+                    life.entities.last_mut().unwrap().body = Body::Young(Dolphin);
+                }
             }
             seats.push(pos);
             if seats.len() == limit {
