@@ -921,7 +921,6 @@ impl Fleet {
                     // A slow rider can start a stopped cart on an unpowered
                     // rail. In the absence of thrust it brakes to rest.
                     let starting = brake
-                        && path.rise().is_none()
                         && v.rider.is_some()
                         && v.speed < 0.1
                         && path.edges().any(|[x, _, z]| {

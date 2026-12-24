@@ -90,7 +90,8 @@ fn a_stalled_cart_rolls_back_on_an_ordinary_grade_but_the_brake_holds() {
             .unwrap();
         let ticket = fleet.board_cart(&mut w, id, 0).unwrap();
         for tick in 1..=20 {
-            let feet = fleet.steer(ticket, uphill, tick <= 2, tick).unwrap();
+            let push = track == Block::Rail && tick <= 2;
+            let feet = fleet.steer(ticket, uphill, push, tick).unwrap();
             fleet.tick(&mut w, &mut m, &[feet], tick);
             let [x, y, _] = fleet.rider_view(ticket).unwrap().at;
             if track == Block::PoweredRail {

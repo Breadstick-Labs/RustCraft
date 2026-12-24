@@ -11,6 +11,15 @@ pub struct CartBurst {
 }
 
 impl Vehicle {
+    fn burst(&self, w: &World, time: u64, speed: f32) -> CartBurst {
+        let roll = (entropy(self.view.id ^ w.seed(), time) >> 40) as f32 / 16777216.;
+        CartBurst {
+            at: cell(self.view.at),
+            power: 4. + 1.5 * speed.min(5.) * roll,
+            primed: self.fuel > 0,
+        }
+    }
+
     fn short_fuse(&mut self, time: u64) {
         if self.fuel == 0 {
             let bits = entropy(self.view.id, time);
@@ -29,6 +38,40 @@ fn entropy(id: u64, time: u64) -> u64 {
 }
 
 impl Fleet {
+    /// First cart along a projectile segment, before the nearest obstruction.
+    pub fn tnt_intercept(&self, start: Point, delta: Point, limit: f32) -> Option<(u64, f32)> {
+        let (cart, t) = self
+            .crafts
+            .iter()
+            .filter(|v| !v.view.kind.boat())
+            .filter_map(|v| {
+                super::contact::cart_hit(v.view.at, start, delta, limit).map(|t| (v, t))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        (cart.view.kind == VehicleKind::TntCart && t < limit).then_some((cart.view.id, t))
+    }
+
+    /// A burning arrow triggers an immediate burst. A direct fire hit
+    /// starts a short fuse and never restarts a fuse already running.
+    pub fn ignite_cart(
+        &mut self,
+        id: u64,
+        w: &World,
+        time: u64,
+        arrow_speed: Option<f32>,
+    ) -> Option<CartBurst> {
+        let i = self
+            .crafts
+            .iter()
+            .position(|v| v.view.id == id && v.view.kind == VehicleKind::TntCart)?;
+        if let Some(speed) = arrow_speed {
+            Some(self.crafts.swap_remove(i).burst(w, time, speed))
+        } else {
+            self.crafts[i].short_fuse(time);
+            None
+        }
+    }
+
     /// A slow, unlit cart breaks into an item. Moving or already primed
     /// carts must not also give the attacker that item.
     pub fn hit_tnt(&mut self, id: u64, time: u64) -> bool {
@@ -74,12 +117,7 @@ impl Fleet {
                 } else {
                     impact.max(v.speed.abs())
                 };
-                let roll = (entropy(v.view.id ^ w.seed(), time) >> 40) as f32 / 16777216.;
-                bursts.push(CartBurst {
-                    at: p,
-                    power: 4. + 1.5 * speed.min(5.) * roll,
-                    primed: lit,
-                });
+                bursts.push(v.burst(w, time, speed));
                 return false;
             }
             if lit {

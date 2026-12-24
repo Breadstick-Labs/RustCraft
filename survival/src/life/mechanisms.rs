@@ -1,5 +1,6 @@
 use super::*;
 use crate::alchemy::ICE_BALL;
+mod cart_ignition;
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
     vehicles::VehicleKind,
@@ -820,6 +821,7 @@ impl Life {
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         let mut impacts = Vec::new();
         let mut shattered = Vec::new();
+        let mut cart_bursts = Vec::new();
         let bodies = self.projectile_targets();
         let targets: Vec<_> = if self
             .entities
@@ -934,6 +936,20 @@ impl Life {
                         break;
                     }
                 }
+            }
+            if matches!(item, 262 | 51 | 377)
+                && !boss_hit
+                && cart_ignition::strike(
+                    &mut self.fleet,
+                    w,
+                    projectile,
+                    dest,
+                    self.time,
+                    &mut cart_bursts,
+                )
+            {
+                projectile.health = 0;
+                continue;
             }
             let ice_hit = if ice {
                 splash::ice::Shot {
@@ -1089,6 +1105,10 @@ impl Life {
                 ice,
                 ice_hit,
             ));
+        }
+        for burst in cart_bursts {
+            let blast = self.machines.detonate_cart(w, burst, self.time);
+            self.apply_blast(w, blast);
         }
         for p in shattered {
             let pot = at(w, p);
@@ -1544,17 +1564,18 @@ impl Life {
             return true;
         }
         if let Some(kind) = launch {
-            if self
-                .fleet
-                .launch(w, kind, h, aim.direction)
-                .or_else(|| {
-                    if ticket.is_none() {
-                        self.fleet.launch(w, kind, p, aim.direction)
-                    } else {
-                        None
-                    }
-                })
-                .is_some()
+            if hand.is_some_and(|s| s.meta == 0 && s.valid())
+                && self
+                    .fleet
+                    .launch(w, kind, h, aim.direction)
+                    .or_else(|| {
+                        if ticket.is_none() {
+                            self.fleet.launch(w, kind, p, aim.direction)
+                        } else {
+                            None
+                        }
+                    })
+                    .is_some()
             {
                 self.machines.vibrate(w, h, self.time, 14, true);
                 a.journal.use_item(held);

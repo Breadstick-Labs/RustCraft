@@ -357,7 +357,9 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         "leaf_litter" => Block::litter(dir as u8, number("segment_amount")),
         _ => base,
     };
-    if wet {
+    // Historical templates predate waterloggable rails. Regenerating those
+    // chunks must produce the original dry palette, including city detectors.
+    if wet && !(materials == Materials::Historical && crate::vehicles::rail(block)) {
         block.with_waterlogged(true)
     } else {
         block
