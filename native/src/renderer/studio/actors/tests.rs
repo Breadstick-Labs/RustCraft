@@ -30,6 +30,15 @@ fn variants() -> Vec<Actor> {
                 }
                 if forms::applies(kind) {
                     for c in 0..kind.coats_at(young).len().max(1) as u8 {
+                        if !young {
+                            for i in 0..forms::carrying(kind).len() {
+                                actors.push(Actor::Mob(Mob::Creature {
+                                    kind,
+                                    young,
+                                    fleece: c | 16 | i as u8,
+                                }));
+                            }
+                        }
                         for bond in 0..=u8::from(kind.bondable() && !young) {
                             actors.push(Actor::Mob(Mob::Creature {
                                 kind,
@@ -107,7 +116,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
         }
     }
     assert_eq!(keys.len(), 110);
-    assert_eq!(variants().len(), 709);
+    assert_eq!(variants().len(), 726);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -145,7 +154,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (690, 17));
+    assert_eq!((models.len(), projectiles.len()), (707, 17));
     Ok(())
 }
 

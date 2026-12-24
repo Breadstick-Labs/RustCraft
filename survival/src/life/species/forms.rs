@@ -103,13 +103,20 @@ impl Creature {
     /// Keep cosmetic choices out of the mesh cache when only the voice differs.
     /// A visible collar does not grant ownership or access to a mount.
     pub fn appearance(self, code: u8, young: bool) -> u8 {
+        if self == Self::SulfurCube {
+            return if !young && self.swallowed(code).is_some() {
+                code & 31
+            } else {
+                0
+            };
+        }
         let coat = code & 15;
         let skin = if usize::from(coat) < self.coats_at(young).len() {
             coat
         } else {
             0
         };
-        skin | if self.bondable() && !young {
+        skin | if (self.bondable() || self == Self::CopperGolem) && !young {
             code & 16
         } else {
             0
@@ -136,9 +143,17 @@ mod tests {
             for small in [false, true] {
                 for code in 0..=u8::MAX {
                     let base = k.appearance(code, small);
+                    if k == Creature::SulfurCube {
+                        let swallowed = !small && k.swallowed(code).is_some();
+                        assert_eq!(base, if swallowed { code & 31 } else { 0 });
+                        continue;
+                    }
                     assert_eq!(k.appearance(code & 15, small), base & 15);
                     assert_eq!(k.appearance(base, small), base);
-                    assert_eq!(base & 16 != 0, k.bondable() && !small && code & 16 != 0);
+                    assert_eq!(
+                        base & 16 != 0,
+                        (k.bondable() || k == Creature::CopperGolem) && !small && code & 16 != 0
+                    );
                     assert_eq!(k.voice(code & !31), k.voice(code));
                 }
             }

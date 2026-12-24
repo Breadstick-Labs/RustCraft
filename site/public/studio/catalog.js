@@ -43,6 +43,7 @@ function actorControls(parent, actor) {
     weapon, helmet: gear('Helmet', actor.materials), chest: gear('Chestplate', actor.materials),
     legs: gear('Leggings', actor.materials), boots: gear('Boots', actor.materials),
     variant: choice('Variant', actor.variants), voice: choice('Voice', actor.voices),
+    carrying: gear('Carrying', actor.carrying),
     biome: choice('Region', actor.biomes), job: choice('Job', actor.professions),
     coat: choice('Coat', actor.coats), marking: choice('Marking', actor.markings),
     armor: choice('Armor', actor.armor && { '': 'None', ...Object.fromEntries(actor.armor.map(s => [s, s])) }),
@@ -92,7 +93,7 @@ function actorControls(parent, actor) {
     if (appearance?.value) args.push(...appearance.value.split(' '))
     for (const [key, control] of Object.entries(selects)) {
       if (!control) continue
-      control.disabled = !!young?.checked && (key === 'job' || key === 'armor' ||
+      control.disabled = !!young?.checked && (key === 'job' || key === 'armor' || key === 'carrying' ||
         (key === 'variant' && actor.adult_variants))
       if (!control.disabled && control.value) args.push(key, control.value)
     }

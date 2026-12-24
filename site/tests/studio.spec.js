@@ -588,6 +588,22 @@ at 15 lid 0 0 0 close
     await actors.getByLabel('Variant').selectOption('Warm')
     await preview()
     expect(await snapshot() !== coldPig).toBe(true)
+    for (const [name, variant, item] of [['CopperGolem', 'Weathered', 'Poppy'], ['SulfurCube', null, 'Tnt']]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      if (variant) await actors.getByLabel('Variant').selectOption(variant)
+      await preview()
+      const empty = await snapshot()
+      await actors.getByLabel('Carrying').selectOption(item)
+      await preview()
+      expect(await snapshot() !== empty).toBe(true)
+      if (variant) await expect(actors.getByLabel('Variant')).toHaveValue(variant)
+      else {
+        await actors.getByLabel('Young').check()
+        await expect(actors.getByLabel('Carrying')).toBeDisabled()
+        await preview()
+      }
+    }
     await search.fill('mob:Cat')
     await actors.getByLabel('Variant').selectOption('Jellie')
     await actors.getByLabel('Bonded').check()

@@ -169,7 +169,7 @@ impl CreatureModel {
             }
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
-            k if k.bondable() || !k.coats().is_empty() => {
+            k if k.bondable() || !k.coats().is_empty() || k == Creature::SulfurCube => {
                 k.appearance(entity.fleece, matches!(entity.body, Body::Young(_)))
             }
             _ => 0,

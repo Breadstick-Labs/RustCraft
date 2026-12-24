@@ -25,7 +25,42 @@ pub(super) fn young_form(kind: Creature) -> bool {
 }
 
 pub(super) fn applies(k: Creature) -> bool {
-    k.bondable() || !k.coats().is_empty() || !k.voices().is_empty()
+    k.bondable() || !k.coats().is_empty() || !k.voices().is_empty() || !carrying(k).is_empty()
+}
+
+// The poppy is independent of copper oxidation. Sulfur's material is
+// projected by the simulation without exposing the stored inventory item.
+pub(super) fn carrying(kind: Creature) -> &'static [&'static str] {
+    match kind {
+        Creature::CopperGolem => &["Poppy"],
+        Creature::SulfurCube => &[
+            "Stone",
+            "Wood",
+            "Earth",
+            "Metal",
+            "Coral",
+            "Wool",
+            "PackedIce",
+            "Mushroom",
+            "Honeycomb",
+            "SoulSand",
+            "Tnt",
+            "Magma",
+            "BlueIce",
+        ],
+        _ => &[],
+    }
+}
+
+fn carried_index(kind: Creature, code: u8) -> Option<u8> {
+    if code & 16 == 0 {
+        return None;
+    }
+    match kind {
+        Creature::CopperGolem => Some(0),
+        Creature::SulfurCube => kind.swallowed(code).map(|s| s as u8),
+        _ => None,
+    }
 }
 
 pub(super) fn parse<'a>(
@@ -35,11 +70,13 @@ pub(super) fn parse<'a>(
 ) -> Result<u8> {
     let mut skin = None;
     let mut voice = None;
+    let mut held = None;
     let mut bonded = false;
     while let Some(word) = words.next() {
         let (list, to) = match word {
             "variant" if skin.is_none() => (k.coats_at(young), &mut skin),
             "voice" if voice.is_none() => (k.voices(), &mut voice),
+            "carrying" if held.is_none() && !young => (carrying(k), &mut held),
             "bonded" if !bonded && k.bondable() && !young => {
                 bonded = true;
                 continue;
@@ -58,7 +95,10 @@ pub(super) fn parse<'a>(
                 })? as u8,
         );
     }
-    Ok(skin.unwrap_or(0) | (u8::from(bonded) << 4) | (voice.unwrap_or(0) << 5))
+    Ok(skin.unwrap_or(0)
+        | (u8::from(bonded) << 4)
+        | (voice.unwrap_or(0) << 5)
+        | held.map_or(0, |i| 16 | i))
 }
 
 pub(super) fn write(line: &mut String, kind: Creature, young: bool, code: u8) {
@@ -69,6 +109,9 @@ pub(super) fn write(line: &mut String, kind: Creature, young: bool, code: u8) {
     }
     if kind.bondable() && !young && code & 16 != 0 {
         line.push_str(" bonded");
+    }
+    if !young && let Some(index) = carried_index(kind, code) {
+        line.push_str(&format!(" carrying {}", carrying(kind)[usize::from(index)]));
     }
     if kind.voice(code) != 0 {
         line.push_str(&format!(
@@ -87,6 +130,9 @@ pub(super) fn describe(row: &mut Value, kind: Creature) {
     }
     if !kind.voices().is_empty() {
         row["voices"] = json!(kind.voices());
+    }
+    if !carrying(kind).is_empty() {
+        row["carrying"] = json!(carrying(kind));
     }
     if kind.bondable() {
         row["bonded"] = json!(true);
@@ -118,6 +164,24 @@ pub(super) fn controls(ui: &mut egui::Ui, kind: Creature, young: bool, code: &mu
         ui.checkbox(&mut bonded, "Bonded");
         value = (value & !16) | u8::from(bonded) << 4;
     }
+    if !young && !carrying(kind).is_empty() {
+        let items = carrying(kind);
+        let mut choice = carried_index(kind, value);
+        egui::ComboBox::from_label("Carrying")
+            .selected_text(choice.map_or("None", |i| items[usize::from(i)]))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut choice, None, "None");
+                for (i, &name) in items.iter().enumerate() {
+                    ui.selectable_value(&mut choice, Some(i as u8), name);
+                }
+            });
+        let coat = if kind == Creature::CopperGolem {
+            value & 15
+        } else {
+            0
+        };
+        value = coat | choice.map_or(0, |i| 16 | i);
+    }
     *code = value;
 }
 
@@ -145,6 +209,11 @@ fn options_are_species_bound_and_round_trip() -> Result<()> {
     }
     for (k, young, spec) in [
         (Creature::Cat, true, "bonded"),
+        (Creature::Cat, false, "carrying Poppy"),
+        (Creature::CopperGolem, false, "bonded"),
+        (Creature::CopperGolem, false, "carrying Tnt"),
+        (Creature::SulfurCube, true, "carrying BlueIce"),
+        (Creature::SulfurCube, false, "carrying Tnt carrying Tnt"),
         (Creature::Pig, false, "variant Snow"),
         (Creature::Frog, true, "variant Warm"),
         (Creature::Pig, false, "voice Big voice Classic"),

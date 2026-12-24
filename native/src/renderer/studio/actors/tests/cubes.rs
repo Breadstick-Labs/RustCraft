@@ -61,3 +61,43 @@ fn cube_forms_scale_the_live_body_at_the_feet_in_both_packs() -> Result<()> {
     assert!(preview("mob:MagmaCube", "variant SemiLarge").is_err());
     Ok(())
 }
+
+#[test]
+fn the_poppy_and_material_are_visible_without_changing_ownership() -> Result<()> {
+    for ornate in [false, true] {
+        let mut fingerprints = HashSet::new();
+        for kind in [Creature::CopperGolem, Creature::SulfurCube] {
+            let key = format!("mob:{}", kind.symbol());
+            let options = forms::carrying(kind);
+            let mut forms = vec!["".to_string()];
+            forms.extend(options.iter().map(|s| format!("carrying {s}")));
+            for option in forms {
+                let args = if kind == Creature::CopperGolem {
+                    format!("variant Weathered {option}")
+                } else {
+                    option.clone()
+                };
+                let actor = preview(&key, &args)?.actor;
+                let (life, _) = actor.at_origin(64, 0);
+                let e = &life.entities[0];
+                if kind == Creature::SulfurCube {
+                    let item = kind.swallowed(e.fleece);
+                    assert_eq!(
+                        item.map(|s| format!("carrying {s:?}")).unwrap_or_default(),
+                        option
+                    );
+                } else {
+                    assert_eq!(e.fleece & 15, 2);
+                }
+                assert_eq!(e.fleece & 16 != 0, !option.is_empty());
+                assert!(!kind.bondable());
+                let mut mesh = vec![];
+                crate::avatars::append_entity(&mut mesh, e, ornate);
+                let bytes: &[u8] = bytemuck::cast_slice(&mesh);
+                assert!(fingerprints.insert(bytes.to_vec()), "{key} {option}");
+            }
+        }
+        assert_eq!(fingerprints.len(), 16);
+    }
+    Ok(())
+}
