@@ -192,30 +192,48 @@ pub(super) fn paint(b: &mut Brush<'_>, variant: u64) {
 }
 
 type Key = (Generator, u64, i32, i32);
-thread_local! {
-    // A candidate may be requested by several overlapping columns, ore
-    // passes and conflict checks. Cache only immutable pre-conflict plans.
-    static PLANS:RefCell<std::collections::VecDeque<(Key,Vec<Site>)>>=const { RefCell::new(std::collections::VecDeque::new()) };
+// A room survey is expensive compared with drawing its center. Only fit
+// candidates within reach, keeping the other slots available when a
+// different neighbor asks about this source. A collision only evicts the
+// memoized fits. Emit successful rooms in draw order, never request order.
+struct Survey {
+    key: Key,
+    seen: u16,
+    fits: [Option<Site>; 14],
 }
 
-fn plans(key: Key) -> Vec<Site> {
+thread_local! {
+    static PLANS: RefCell<Vec<Option<Survey>>> =
+        RefCell::new(std::iter::repeat_with(|| None).take(64).collect());
+}
+
+fn plans(key: Key, [x, z]: [i32; 2], reach: u32) -> Vec<Site> {
     PLANS.with_borrow_mut(|cache| {
-        if let Some((_, sites)) = cache.iter().rev().find(|(k, _)| *k == key) {
-            return sites.clone();
-        }
         let (g, seed, cx, cz) = key;
-        let sites = chamber_draws(seed, cx, cz)
-            .filter_map(|(x, y, z, bits)| {
-                let doors = Room::new(bits).fit(seed, [x, y, z])?;
-                let variant = bits & 0xffff_fffc | (u64::from(doors) << 32);
-                Some(Site::new(g, Kind::MonsterRoom, [x, y - 1, z], variant))
-            })
-            .collect::<Vec<_>>();
-        if cache.len() == 128 {
-            cache.pop_front();
+        let slot = &mut cache[((cx & 7) + 8 * (cz & 7)) as usize];
+        if slot.as_ref().is_none_or(|s| s.key != key) {
+            *slot = Some(Survey {
+                key,
+                seen: 0,
+                fits: [None; 14],
+            });
         }
-        cache.push_back((key, sites.clone()));
-        sites
+        let survey = slot.as_mut().unwrap();
+        chamber_draws(seed, cx, cz)
+            .enumerate()
+            .filter_map(|(i, (a, y, b, bits))| {
+                if x.abs_diff(a).max(z.abs_diff(b)) > reach {
+                    return None;
+                }
+                if survey.seen & (1 << i) == 0 {
+                    survey.seen |= 1 << i;
+                    let doors = Room::new(bits).fit(seed, [a, y, b])?;
+                    let variant = bits & 0xffff_fffc | (u64::from(doors) << 32);
+                    survey.fits[i] = Some(Site::new(g, Kind::MonsterRoom, [a, y - 1, b], variant));
+                }
+                survey.fits[i]
+            })
+            .collect()
     })
 }
 
@@ -228,12 +246,24 @@ pub(super) fn visit(
 ) {
     for j in (z - reach).div_euclid(16)..=(z + reach).div_euclid(16) {
         for i in (x - reach).div_euclid(16)..=(x + reach).div_euclid(16) {
-            for s in plans((g, seed, i, j)) {
-                let [a, _, b] = s.origin;
-                if x.abs_diff(a).max(z.abs_diff(b)) <= reach as u32 {
-                    visit(s);
-                }
+            for s in plans((g, seed, i, j), [x, z], reach as u32) {
+                visit(s);
             }
         }
     }
+}
+
+#[test]
+fn clipped_queries_keep_other_draws_and_survive_collision() {
+    let key = (Generator::Watersheds, 3905553, 3, 3);
+    let query = |at, reach| plans(key, at, reach);
+    assert!(query([63, 63], 0).is_empty());
+    let selected = query([54, 48], 0);
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].origin, [54, -43, 48]);
+    let full = query([55, 55], 8);
+    assert!(full.contains(&selected[0]));
+    plans((Generator::Watersheds, 64, -5, 11), [-73, 183], 8);
+    assert_eq!(query([55, 55], 8), full);
+    assert_eq!(query([54, 48], 0), selected);
 }

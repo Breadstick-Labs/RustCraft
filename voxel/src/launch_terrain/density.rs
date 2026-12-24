@@ -77,6 +77,7 @@ fn interval(low: i32, high: i32) -> u128 {
     (u128::MAX << (low + 64)) & (u128::MAX >> (63 - high))
 }
 
+#[derive(Default)]
 struct WaterTable {
     water: u128,
     lava: u128,
@@ -204,8 +205,13 @@ impl Caverns {
             }
             coarse = next;
         }
-        let table = WaterTable::new(seed, x, z, r);
         let cut = super::carver::at(seed, x, z);
+        // A hydraulic head cannot alter solid rock or a high dry gallery.
+        let table = if bits[0] | cut[0] == 0 {
+            WaterTable::default()
+        } else {
+            WaterTable::new(seed, x, z, r)
+        };
         // Below low tide a fissure can meet the sea only in saturated
         // rock. A dry tunnel keeps its roof. The central landing also
         // keeps its roof even if a course crosses the origin.

@@ -1,11 +1,28 @@
 //! Long, curved fissures cut through the local density field. Trace each
-//! course in fixed point relative to the receiving chunk. Nothing here
+//! course in fixed point relative to the receiving window. Nothing here
 //! reads neighboring chunks or depends on the order in which they load.
 use crate::climate::hash;
 use std::cell::RefCell;
 
 type Ray = [u128; 2];
-type Page = Box<[Ray; 256]>;
+// One trace covers a chunk and the neighbors sampled for decoration
+// and room support. Align the window so that spawn is at its center.
+const SIDE: i64 = 48;
+const PAGES: usize = 4;
+
+struct Page {
+    width: i32,
+    rays: Box<[Ray]>,
+}
+
+impl Page {
+    fn new(width: i32) -> Self {
+        Self {
+            width,
+            rays: vec![[0; 2]; (width * width) as usize].into_boxed_slice(),
+        }
+    }
+}
 
 struct Cuts {
     key: (u64, i64, i64),
@@ -19,24 +36,29 @@ thread_local! {
 }
 
 pub(super) fn at(seed: u64, x: i64, z: i64) -> Ray {
-    let key = (seed, x.div_euclid(16), z.div_euclid(16));
-    let index = (16 * z.rem_euclid(16) + x.rem_euclid(16)) as usize;
+    let (x, z) = (x + 16, z + 16);
+    let key = (
+        seed,
+        x.div_euclid(SIDE) * (SIDE / 16) - 1,
+        z.div_euclid(SIDE) * (SIDE / 16) - 1,
+    );
+    let index = (SIDE * z.rem_euclid(SIDE) + x.rem_euclid(SIDE)) as usize;
     RECENT.with_borrow_mut(|pages| {
         if let Some(i) = pages.iter().position(|c| c.key == key) {
-            pages.swap(0, i);
+            pages[..=i].rotate_right(1);
         } else {
-            if pages.len() == 24 {
+            if pages.len() == PAGES {
                 pages.pop();
             }
             pages.insert(
                 0,
                 Cuts {
                     key,
-                    page: trace(key),
+                    page: trace(key, SIDE as i32),
                 },
             );
         }
-        pages[0].page[index]
+        pages[0].page.rays[index]
     })
 }
 
@@ -49,11 +71,13 @@ pub(super) fn reaches(seed: u64, x: i64, z: i64, roof: i32) -> bool {
     at(seed, x, z)[i / 128] & (1_u128 << (i % 128)) != 0
 }
 
-fn trace((seed, x, z): (u64, i64, i64)) -> Page {
-    let mut page = Box::new([[0; 2]; 256]);
-    for j in -8..=8 {
-        for i in -8..=8 {
-            if i * i + j * j > 81 {
+fn trace((seed, x, z): (u64, i64, i64), width: i32) -> Page {
+    let mut page = Page::new(width);
+    let last = i64::from(width / 16 - 1);
+    for j in -8..=last + 8 {
+        for i in -8..=last + 8 {
+            let (dx, dz) = (i - i.clamp(0, last), j - j.clamp(0, last));
+            if dx * dx + dz * dz > 81 {
                 continue;
             }
             let h = hash(seed ^ 0x3a90, x + i, 0, z + j);
@@ -174,12 +198,14 @@ impl Cross {
     }
 
     fn cut(self, page: &mut Page, rx: i32, ry: i32, floor: i32) {
-        if self.x + rx < 8 || self.z + rx < 8 || self.x - rx > 248 || self.z - rx > 248 {
+        let edge = page.width * 16 - 8;
+        if self.x + rx < 8 || self.z + rx < 8 || self.x - rx > edge || self.z - rx > edge {
             return;
         }
-        for z in ((self.z - rx + 7) >> 4).max(0)..=((self.z + rx - 8) >> 4).min(15) {
+        for z in ((self.z - rx + 7) >> 4).max(0)..=((self.z + rx - 8) >> 4).min(page.width - 1) {
             let dz = z * 16 + 8 - self.z;
-            for x in ((self.x - rx + 7) >> 4).max(0)..=((self.x + rx - 8) >> 4).min(15) {
+            for x in ((self.x - rx + 7) >> 4).max(0)..=((self.x + rx - 8) >> 4).min(page.width - 1)
+            {
                 let dx = x * 16 + 8 - self.x;
                 let inside = rx * rx - dx * dx - dz * dz;
                 if inside <= 0 {
@@ -188,7 +214,7 @@ impl Cross {
                 let rise = inside.isqrt() * ry / rx;
                 let low = ((self.y - rise.min(floor * ry / 16) + 7) >> 4).max(-58);
                 let high = ((self.y + rise - 8) >> 4).min(191);
-                let ray = &mut page[(16 * z + x) as usize];
+                let ray = &mut page.rays[(page.width * z + x) as usize];
                 if low <= high && low < 64 {
                     ray[0] |= (u128::MAX << (low + 64)) & (u128::MAX >> (63 - high.min(63)));
                 }
@@ -218,9 +244,9 @@ mod tests {
                     bearing: seed as i32 & 15,
                 };
                 let draw = |start: Cross| {
-                    let mut page = Box::new([[0; 2]; 256]);
+                    let mut page = Page::new(16);
                     start.extend(&mut page, &mut Stream(seed), 53, canyon, true);
-                    page
+                    page.rays
                 };
                 let first = draw(course);
                 let shifted = draw(Cross {
@@ -252,7 +278,7 @@ mod tests {
             let mut cells = 0;
             let mut occupied = 0;
             for seed in 0..64 {
-                let direct = trace((seed, x, z));
+                let direct = trace((seed, x, z), 16).rays;
                 for i in (0..256).rev() {
                     let cut = at(seed, x * 16 + (i % 16) as i64, z * 16 + (i / 16) as i64);
                     assert_eq!(cut, direct[i]);
@@ -265,6 +291,6 @@ mod tests {
             assert!((3000..15000).contains(&occupied));
             assert!((24000..180000).contains(&cells));
         }
-        RECENT.with_borrow(|pages| assert_eq!(pages.len(), 24));
+        RECENT.with_borrow(|pages| assert_eq!(pages.len(), PAGES));
     }
 }
