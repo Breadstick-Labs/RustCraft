@@ -127,6 +127,9 @@ impl Life {
 }
 
 #[cfg(test)]
+mod pickup_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use rustcraft_voxel::vehicles::VehicleKind;
