@@ -30,7 +30,7 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign', 'deliver', 'dance', 'roost', 'breach', 'ram', 'curl', 'shake', 'beg', 'bite', 'pounce', 'nap', 'hiss']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign', 'deliver', 'dance', 'roost', 'breach', 'ram', 'curl', 'shake', 'beg', 'bite', 'pounce', 'nap', 'hiss', 'flight', 'mimic']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   if (actor.feign) motions.feign = 'Play dead'

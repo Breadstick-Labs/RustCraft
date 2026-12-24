@@ -13,6 +13,7 @@ mod glow;
 mod hearth;
 mod leads;
 mod motes;
+mod perched;
 mod rides;
 mod shelves;
 mod signals;
@@ -859,6 +860,9 @@ impl Actors {
     ) {
         self.begin_entities();
         for entity in frame.entities.iter().take(MAX_ACTORS) {
+            if perched::in_camera(frame, entity) {
+                continue;
+            }
             self.append_entity(vertices, device, columns, frame, entity, true);
             if let MobSignal::Defeat(n) = entity.mob_signal() {
                 self.death_clouds.insert(
@@ -1314,7 +1318,10 @@ impl Actors {
                 (ride.view, index),
                 entity,
             );
-        } else if !status.invisible && !matches!(key, CreatureModel::Adult(Creature::Shulker, _)) {
+        } else if !status.invisible
+            && entity.parrot_shoulder().is_none()
+            && !matches!(key, CreatureModel::Adult(Creature::Shulker, _))
+        {
             self.contacts
                 .add(frame.world, entity.at, instance.previous, radius);
         }

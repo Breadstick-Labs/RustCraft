@@ -74,10 +74,8 @@ impl Perch {
         let yaw = x.atan2(-z);
         let pitch = y.atan2(x.hypot(z));
         let mut e = self.bird.clone();
-        let side = if self.left { -0.4 } else { 0.4 };
-        e.at[0] += yaw.cos() * side;
-        e.at[1] += 1.32;
-        e.at[2] += yaw.sin() * side;
+        let shift = perch_offset(self.left, yaw);
+        e.at = std::array::from_fn(|i| e.at[i] + shift[i]);
         e.fleece |= 16;
         let call = self
             .echo
@@ -85,6 +83,20 @@ impl Perch {
             .and_then(|(code, _)| ParrotCall::decode(code));
         e.with_mob_pose(MobSignal::Rest, yaw, pitch, false)
             .with_parrot_pose(false, Some(self.left), call)
+    }
+}
+
+fn perch_offset(left: bool, yaw: f32) -> Point {
+    let side = if left { -0.4 } else { 0.4 };
+    [yaw.cos() * side, 1.32, yaw.sin() * side]
+}
+
+impl Entity {
+    /// Estimate the wearer's feet from a visible bird and its quantized yaw.
+    /// This is for camera occlusion only. It does not identify the player.
+    pub fn parrot_carrier_position(&self) -> Option<Point> {
+        let shift = perch_offset(self.parrot_shoulder()?, self.aim_yaw()?);
+        Some(std::array::from_fn(|i| self.at[i] - shift[i]))
     }
 }
 

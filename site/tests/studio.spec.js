@@ -711,6 +711,7 @@ at 15 lid 0 0 0 close
     for (const [kind, motion] of [
       ['Cat', 'pounce'], ['Cat', 'nap'], ['Cat', 'hiss'], ['Ocelot', 'pounce'],
       ['Wolf', 'shake'], ['Wolf', 'beg'], ['Wolf', 'bite'], ['Armadillo', 'curl'], ['Allay', 'deliver'], ['Allay', 'dance'],
+      ['Parrot', 'flight'], ['Parrot', 'dance'], ['Parrot', 'mimic'],
       ['Bat', 'roost'], ['Dolphin', 'breach'], ['Dolphin', 'ram'],
     ]) {
       await search.fill('mob:' + kind)

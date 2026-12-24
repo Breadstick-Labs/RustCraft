@@ -2,6 +2,7 @@
 //! geometry across instances. Loose items only need the previous position.
 mod feline;
 mod flight;
+mod plumage;
 mod shell;
 mod wolf;
 use glam::{Vec2, Vec3};
@@ -613,13 +614,14 @@ impl Motion {
         if armed && e.kit.left_handed() {
             instance.lighting |= 1 << 13;
         }
-        if (armed || caster)
+        // A perch follows its carrier's gaze through strafing and reversals.
+        let sighted = (armed || caster)
             && e.aim_yaw().is_some()
             && matches!(
                 e.mob_signal(),
                 MobSignal::Draw(_) | MobSignal::Strike(_) | MobSignal::Follow
-            )
-        {
+            );
+        if sighted || e.parrot_shoulder().is_some() {
             body += yaw;
             yaw = 0.;
             self.heading = Vec2::new(body.sin(), body.cos());
@@ -744,6 +746,13 @@ impl Motion {
             instance.lighting |= 14 << 22 | u32::from(last.fuse) << 27;
             return;
         }
+        if matches!(
+            e.body,
+            Body::Creature(rustcraft_survival::life::Creature::Parrot)
+        ) {
+            self.parrot(instance, e, prior.map(|(_, g)| g), elapsed as u8, tick);
+            return;
+        }
         let clock = (tick.wrapping_add(e.id.wrapping_mul(7)) % 20) as u32;
         if matches!(
             e.body,
@@ -768,7 +777,6 @@ impl Motion {
                     Creature::Creaking if e.creaking_frozen() => 11,
                     Creature::Creaking => 12,
                     Creature::Hoglin | Creature::Zoglin => 13,
-                    Creature::Parrot if e.seated() => 0,
                     Creature::Armadillo => self.shell(instance, e, prior, elapsed as u8),
                     Creature::Dolphin => {
                         // The spine follows the observed slope, not the

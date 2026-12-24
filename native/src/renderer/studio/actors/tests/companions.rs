@@ -238,3 +238,60 @@ fn feline_rehearsals_scrub_in_both_directions_on_the_scene_clock() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn parrot_flight_dance_and_calls_use_the_five_live_coats() -> Result<()> {
+    use rustcraft_survival::life::ParrotCall::Mob;
+    for &coat in Creature::Parrot.coats_at(false) {
+        for exercise in ["flight", "dance", "mimic"] {
+            let d = preview("mob:Parrot", &format!("variant {coat} {exercise} frame 18"))?;
+            for f in [
+                0, 7, 8, 10, 11, 12, 18, 19, 20, 45, 46, 53, 54, 61, 62, 64, 65, 79,
+            ] {
+                let mut e = d.actor.at_origin(15, 0).0.entities.remove(0);
+                let before = e.fleece;
+                d.exercise.unwrap().pose(f, &mut e);
+                assert_eq!(e.fleece, before);
+                assert_eq!(
+                    e.parrot_flying(),
+                    exercise == "flight" && (8..62).contains(&f)
+                );
+                assert_eq!(
+                    e.parrot_dancing(),
+                    exercise == "dance" && (10..65).contains(&f)
+                );
+                assert_eq!(e.parrot_shoulder(), (exercise == "mimic").then_some(true));
+                assert_eq!(
+                    e.parrot_imitation(),
+                    match (exercise, f) {
+                        ("mimic", 12..=19) => Some(Mob(Creature::Skeleton)),
+                        ("mimic", 46..=53) => Some(Mob(Creature::Creeper)),
+                        _ => None,
+                    }
+                );
+                if f != 18 {
+                    continue;
+                }
+                for style in [false, true] {
+                    let mut mesh = Vec::new();
+                    CreatureModel::of(&e)
+                        .unwrap()
+                        .append_with_style(&mut mesh, [0.; 3], style);
+                    let joints: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
+                    assert_eq!(joints, (193..=201).collect());
+                    assert!(mesh.iter().any(|v| v.pos[1] == 0.));
+                    assert!(mesh.iter().all(|v| (0.0..=0.901).contains(&v.pos[1])));
+                }
+            }
+        }
+    }
+    for (key, options) in [
+        ("mob:Allay", "mimic"),
+        ("mob:Cat", "dance"),
+        ("mob:Parrot", "flight sit"),
+        ("mob:Bat", "flight"),
+    ] {
+        assert!(preview(key, options).is_err());
+    }
+    Ok(())
+}

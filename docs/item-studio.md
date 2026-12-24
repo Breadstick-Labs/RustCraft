@@ -129,6 +129,8 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 - Use **Cast** on a guardian, evoker or warden. The slider includes the last frames of the longer attacks. Use **Volley** on a blaze to see each fireball leave.
 - Try **Volley** on a snow golem. Step from frame 19 to 20 to see the release, then to 40 for the second throw. Try a llama or trader llama at frames 40 and 80. Switch to **Young** to see the lower launch point.
 - Choose **Sit** for a cat, wolf or parrot. Their heads follow the viewer as they sit still. Choose **Bonded** for a standing pet. Dye a cat or wolf collar, then switch to **Young** to see how it fits a smaller animal.
+- Pick a parrot and try **Flight** from frames 8 to 61. Switch to **Dance** for a sidestep and head bob from 10 to 64. In **Mimic**, watch the beak during the skeleton call at 12–19 and the creeper call at 46–53. The preview is silent.
+- For a cat or ocelot, choose **Pounce**. Watch the low stalk at frame 4, the sprint at 18 and the strikes at 28 and 48. Cats can also **Nap** or **Hiss**. Try **Shake**, **Beg** and **Bite** on a wolf.
 - For a slime, magma cube or empty sulfur cube, try **Hop**. The camera holds still so you can compare launch and landing across sizes. An adult sulfur cube carrying **Tnt** can **Ignite**. Its fuse runs from frame 10 through 129 and the blast starts at 130.
 
 These are repeatable pose previews on a fixed stage. Play Survival to test detection, cover, collision and damage.

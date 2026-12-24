@@ -45,26 +45,11 @@ pub(super) fn wisp(m: &mut Model) {
 }
 
 pub(super) fn soar(m: &mut Model) {
-    let bird = m.kind == Parrot;
     let night = m.kind == Phantom;
-    let coat = match m.kind {
-        Bat => 0x664640,
-        Phantom => 0x304373,
-        _ => [0xd4443e, 0x397bce, 0x56a347, 0x3abbc4, 0xa9a8a9][m.skin],
-    };
-    let feathers = if bird {
-        [HONEY, CYAN, 0x92d445, 0xf4ea7e, 0xdacec8][m.skin]
-    } else if night {
-        0x7a82a6
+    let (coat, feathers, y) = if night {
+        (0x304373, 0x7a82a6, 12)
     } else {
-        0xbf8061
-    };
-    let y = if night {
-        12
-    } else if m.seated {
-        18
-    } else {
-        21
+        (0x664640, 0xbf8061, 21)
     };
     let z = if night { -16 } else { -5 };
     let j = head([0, y - 3, z + 3]);
@@ -83,13 +68,6 @@ pub(super) fn soar(m: &mut Model) {
         for f in [0, 5, 10] {
             m.part(BODY, [0, y + 2, f], [3, 6, 4], feathers);
         }
-    } else if bird {
-        m.pair(j, [5, y, z - 6], [6, 7, 2], SHELL);
-        m.pair(j, [5, y + 1, z - 7], [3, 3, 1], COAL);
-        m.part(j, [0, y, z - 8], [6, 4, 5], COAL);
-        m.part(j, [0, y - 3, z - 9], [4, 4, 3], HONEY);
-        m.part(j, [0, y + 7, z + 1], [6, 6, 5], feathers);
-        m.part(j, [0, y + 10, z + 4], [4, 4, 4], coat);
     } else {
         m.pair(j, [7, y + 6, z + 2], [7, 10, 5], shade(coat, -27));
         m.pair(j, [7, y + 6, z - 1], [4, 6, 1], ROSE);
@@ -98,15 +76,7 @@ pub(super) fn soar(m: &mut Model) {
     }
     for s in [-1, 1] {
         let w = wing([6 * s, y - 4, 1]);
-        if m.seated {
-            m.part(BODY, [8 * s, 11, 4], [5, 12, 12], shade(coat, -19));
-            m.part(BODY, [9 * s, 8, 7], [4, 7, 10], feathers);
-            m.part(BODY, [8 * s, 6, 12], [4, 4, 7], 0x34588b);
-        } else if bird {
-            m.part(w, [10 * s, 14, 3], [7, 12, 11], shade(coat, -19));
-            m.part(w, [11 * s, 12, 7], [7, 8, 10], feathers);
-            m.part(w, [10 * s, 11, 13], [6, 6, 7], 0x34588b);
-        } else if !night {
+        if !night {
             // Two panels, with the wrist nine units out from the shoulder.
             // A dark spar, warm membrane and scalloped trailing edge stay
             // together when the outer panel folds under the ear.
@@ -143,24 +113,14 @@ pub(super) fn soar(m: &mut Model) {
             }
         }
         if !night {
-            let foot = if m.seated { BODY } else { leg([s * 4, 10, 3]) };
+            let foot = leg([s * 4, 10, 3]);
             m.part(foot, [s * 4, 6, 3], [4, 8, 4], shade(coat, -18));
-            m.part(
-                foot,
-                [s * 4, 2, 1],
-                [4, 4, 7],
-                if bird { EARTH } else { COAL },
-            );
+            m.part(foot, [s * 4, 2, 1], [4, 4, 7], COAL);
         }
-    }
-    if m.seated {
-        m.part(BODY, [0, 7, 12], [9, 6, 11], shade(coat, -18));
-        m.pair(BODY, [3, 3, 19], [5, 4, 11], feathers);
-        return;
     }
     let t = tail([0, y - 7, 9]);
     m.part(t, [0, y - 7, 15], [8, 5, 14], shade(coat, -18));
-    if bird || night {
+    if night {
         m.pair(t, [3, y - 8, 24], [5, 3, 10], feathers);
     }
     if m.ornate {

@@ -496,6 +496,69 @@ fn feline_look(bits: u32) -> vec4<f32> {
     return vec4(unpack_gaze(bits & 65535u).xy, f32((bits >> 16u) & 15u) / 15., f32(bits >> 20u) / 15.);
 }
 
+// Both eyes, the crest and the lower mandible inherit the neck transform.
+// The high byte of each sample holds stride, wing extension and dance.
+fn bird_pose(bits: u32) -> vec3<f32> {
+    return vec3(f32((bits >> 16u) & 7u)/7., f32((bits >> 19u) & 7u)/7., f32(bits >> 22u)/3.);
+}
+
+fn plumage(p: vec3<f32>, part: u32, look: vec4<f32>, stride: f32, lighting: u32, t: f32) -> vec3<f32> {
+    let j = part & 255u;
+    let packed = bitcast<i32>(part);
+    let pivot = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u)*2.,
+                     f32(packed >> 24u)) * 0.03125;
+    let prev = u32(look.y);
+    let now = u32(look.z);
+    let gaze = mix(unpack_gaze(prev & 65535u), unpack_gaze(now & 65535u), t);
+    let pose = mix(bird_pose(prev), bird_pose(now), t);
+    let perch = mix(f32((lighting >> 22u) & 3u), f32((lighting >> 24u) & 3u), t) / 3.;
+    let wing = pose.y;
+    let music = pose.z;
+    // Integer harmonics keep the 64-tick wrap continuous even at low fps.
+    let clock = (f32(lighting >> 26u) + t - 1.) * 0.09817477;
+    let rock = sin(clock * 10.) * music;
+    let pulse = 0.5 + 0.5 * sin(clock * 18.);
+    let walk = sin(6.283185 * mix(look.w, stride, t)) * pose.x * (1. - perch);
+    let step = 0.017 * abs(walk);
+    let voice = select(0., 0.63 + 0.37*sin(clock * 13.), (lighting & 8192u) != 0u);
+    let sink = 0.106 * perch;
+    var q = p;
+    if j == 195u || j == 196u {
+        let side = select(-1., 1., j == 196u);
+        let tread = side * walk;
+        // Keep toe tips out of the floor while the hocks fold behind
+        // the body. The feet stay planted during the lateral sway.
+        let fold = 0.68 * wing + 0.95 * perch;
+        let angle = 0.50*tread - fold;
+        q = pivot + archer_tilt(p - pivot, angle);
+        q.y += 0.044 * abs(sin(angle)) + 0.053 * max(0., tread) - sink * 0.55;
+        q.x += side * 0.027 * music;
+        return q;
+    }
+    if j == 194u || j == 200u || j == 201u {
+        if j == 200u {
+            q = pivot + archer_tilt(p - pivot, -0.58 * voice);
+        } else if j == 201u {
+            q = pivot + archer_tilt(p - pivot, 0.15 + 0.12*sin(3.*clock) - 0.31 * voice + 0.19*wing);
+        }
+        let neck = vec3(0., 0.5, -0.09375);
+        let nod = clamp(gaze.y, -0.55, 0.64)*(1. - music) + 0.09*voice + 0.036*sin(2.*clock);
+        let pan = gaze.x*(1. - music);
+        q = neck + archer_turn(archer_tilt(wolf_roll(q-neck, 0.40*rock), nod), pan);
+    } else if j == 197u || j == 198u {
+        let side = select(-1., 1., j == 198u);
+        let lift = 0.06 + wing * (0.12 + pulse * 1.83) + 0.07 * music;
+        let feather = archer_turn(p - pivot, -side * 0.36 * wing);
+        q = pivot + wolf_roll(feather, side * lift);
+    } else if j == 199u {
+        let sweep = -0.14 * perch - 0.21 * wing + 0.07 * walk;
+        q = pivot + archer_turn(archer_tilt(p - pivot, sweep), 0.10 * rock);
+    }
+    q.x += 0.059 * music * cos(clock * 10.);
+    q.y += step - sink + 0.052*rock + 0.036*wing*pulse + 0.004*sin(2.*clock);
+    return q;
+}
+
 fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting: u32, claw: f32,
                clock: f32) -> vec3<f32> {
     let j = part & 255u;
@@ -811,6 +874,7 @@ fn creature_surface(
     let shoulder = crossbow && (joint == 125u || joint == 126u);
     let rigid = joint >= 96u && joint <= 119u;
     let feline = joint >= 182u && joint <= 192u;
+    let parrot = joint >= 193u && joint <= 201u;
     let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
@@ -897,6 +961,10 @@ fn creature_surface(
         }
         let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
                            left, crossbow, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if parrot {
+        let blend = camera.range_data.y;
+        let posed = plumage(pos, part, look, stride, lighting, blend);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if feline {
         let blend = camera.range_data.y;
@@ -1253,7 +1321,7 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     // The charging and armored phases share the ordinary flying rig.

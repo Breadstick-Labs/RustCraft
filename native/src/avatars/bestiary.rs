@@ -7,6 +7,7 @@ mod graze;
 mod halls;
 mod high;
 mod night;
+mod plumage;
 
 use super::{Vertex, cuboid};
 use Creature::*;
@@ -160,7 +161,8 @@ pub(super) fn draw(
         ElderGuardian | Guardian => deep::sentry(&mut m),
         Nautilus | ZombieNautilus => deep::spiral(&mut m),
         Allay | Vex => high::wisp(&mut m),
-        Parrot | Bat | Phantom => high::soar(&mut m),
+        Parrot => plumage::parrot(&mut m),
+        Bat | Phantom => high::soar(&mut m),
         Wither => high::storm(&mut m),
         CopperGolem | IronGolem | Creaking | Warden => halls::sentinel(&mut m),
         Strider | SulfurCube => halls::mineral(&mut m),

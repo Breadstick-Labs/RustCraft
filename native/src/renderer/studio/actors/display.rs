@@ -50,10 +50,12 @@ pub(super) enum Exercise {
     Pounce,
     Nap,
     Hiss,
+    Flight,
+    Mimic,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 21] = [
+    pub(super) const ALL: [Self; 23] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -75,6 +77,8 @@ impl Exercise {
         Self::Pounce,
         Self::Nap,
         Self::Hiss,
+        Self::Flight,
+        Self::Mimic,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -100,6 +104,8 @@ impl Exercise {
             Self::Pounce => "pounce",
             Self::Nap => "nap",
             Self::Hiss => "hiss",
+            Self::Flight => "flight",
+            Self::Mimic => "mimic",
         }
     }
 
@@ -157,7 +163,10 @@ impl Exercise {
                 matches!(self, Self::Watch | Self::Pounce)
             }
             Body::Creature(Creature::Parrot) => {
-                matches!(self, Self::Watch | Self::Sit)
+                matches!(
+                    self,
+                    Self::Watch | Self::Sit | Self::Dance | Self::Flight | Self::Mimic
+                )
             }
             Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
                 matches!(self, Self::Watch | Self::Tempt | Self::Flee)
@@ -185,6 +194,31 @@ impl Exercise {
             Self::Deliver => {
                 actor.fleece = u8::from((10..68).contains(&frame));
                 (Follow, 0.32 * phase.sin(), -0.18 * phase.cos())
+            }
+            Self::Flight | Self::Mimic | Self::Dance
+                if matches!(actor.body, Body::Creature(Creature::Parrot)) =>
+            {
+                use rustcraft_survival::life::ParrotCall::Mob;
+                let song = self == Self::Dance && (10..65).contains(&f);
+                let side = (self == Self::Mimic).then_some(true);
+                let call = match (self, f) {
+                    (Self::Mimic, 12..=19) => Some(Mob(Creature::Skeleton)),
+                    (Self::Mimic, 46..=53) => Some(Mob(Creature::Creeper)),
+                    _ => None,
+                };
+                *actor = actor.clone().with_parrot_pose(song, side, call);
+                if self == Self::Flight && (8..62).contains(&f) {
+                    *actor = actor.clone().with_parrot_flight();
+                }
+                (
+                    Rest,
+                    0.32 * phase.sin(),
+                    if call.is_some() {
+                        0.26
+                    } else {
+                        0.09 * phase.cos()
+                    },
+                )
             }
             Self::Dance => {
                 actor.fleece = 1 | (u8::from((10..65).contains(&frame)) << 2);
@@ -739,6 +773,8 @@ impl Display {
                 | Exercise::Hiss
                 | Exercise::Nap
                 | Exercise::Shake
+                | Exercise::Flight
+                | Exercise::Mimic
                 | Exercise::Roost,
             ) => 0,
             Some(Exercise::Flee) => 2 * n,
@@ -1063,6 +1099,11 @@ impl Display {
                     n as f32 * TAU / 120.
                 };
                 entity.at = (origin + Vec3::Z * distance).to_array();
+                if self.exercise == Some(Exercise::Flight) {
+                    let f = (FRAMES + self.frame % FRAMES - n) % FRAMES;
+                    let lift = f.saturating_sub(8).min(62u32.saturating_sub(f)).min(8);
+                    entity.at[1] += 0.021 * lift as f32;
+                }
                 if self.exercise == Some(Exercise::Breach) {
                     let frame = (FRAMES + self.frame % FRAMES - n) % FRAMES;
                     entity.at[1] += entity.stage_breach(frame.saturating_sub(12));

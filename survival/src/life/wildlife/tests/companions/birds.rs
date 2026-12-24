@@ -179,6 +179,7 @@ fn two_slots_prefer_left_and_survive_reload_and_visible_limit_for_both_clients()
             assert!(matching.next().is_none());
             assert_eq!(e.parrot_shoulder(), Some(i == 0));
             assert_eq!(e.fleece, 16 + i as u8);
+            assert!(dist(e.parrot_carrier_position().unwrap(), p.feet) < 0.0001);
             assert!((e.aim_yaw().unwrap() - p.yaw).abs() < 0.04);
             assert!((e.aim_pitch().unwrap() - p.pitch).abs() < 0.04);
             assert!((e.at[1] - Y as f32 - 1.32).abs() < 0.001);
