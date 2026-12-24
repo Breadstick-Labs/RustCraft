@@ -118,9 +118,23 @@ fn independent_underground_groups_include_children_and_can_finish_past_the_quota
 #[test]
 fn a_nearby_player_excludes_an_entire_seeded_group() {
     let mut w = chamber(11, -30, 0);
+    let players = [HOME, [-29.5, 30., 0.5]];
+    // Compare the same pack in the same chamber. Once blocked, the
+    // population turn may still find open water in a different cave.
+    let site = [-30, 30, 0];
+    let first = mix(mix(11) ^ 0x676c_6f77_7365_6101);
+    let draw = mix(first.wrapping_add(1));
+    let mut control = Life::default();
+    assert!(control.gather_school(&mut w, &[HOME], site, draw));
+    assert!(!control.glow_squids.is_empty());
     let mut l = Life::default();
-    l.underground_school(&mut w, &[HOME, [-29.5, 30., 0.5]], HOME, mix(11));
+    assert!(!l.gather_school(&mut w, &players, site, draw));
     assert!(l.glow_squids.is_empty());
+    l.underground_school(&mut w, &players, HOME, mix(11));
+    for e in l.entities.iter().filter(|e| e.glow_squid()) {
+        assert!(players.iter().all(|&p| !in_radius(e.at, p, 24.)));
+        assert!(habitat(&mut w, cell(e.at)));
+    }
 }
 
 #[test]

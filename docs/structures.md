@@ -8,10 +8,10 @@ Use **Global** for the footprint, **Outside** for entrances, **Inside** for room
 
 | Realm | Origin (X, Y, Z) | What to try |
 | --- | --- | --- |
-| Overworld | 1224, 70, 888 | Look for the stonecutter at 1235, 71, 877 in the plains village. Use either half of the door. |
-| Overworld | 72, 67, 568 | Follow the stairs into the desert pyramid. Stepping onto the plate in the pit primes the explosives. |
-| Overworld | 0, 24, 877 | Inspect the stronghold library, then follow the passage to the twelve portal frames. |
-| Overworld | 712, 49, −2360 | Dive into the monument and find the gold vault. |
+| Overworld | 1672, 66, 2808 | Look for the stonecutter at 1683, 67, 2797 in the plains village. Use either half of the door. |
+| Overworld | −392, 69, 760 | Follow the stairs into the desert pyramid. Stepping onto the plate in the pit primes the explosives. |
+| Overworld | −2472, 24, −616 | Inspect the stronghold library, then follow the passage to the twelve portal frames. |
+| Overworld | 600, 40, 216 | Dive into the monument and find the gold vault. |
 | Overworld | 792, −22, −1368 | Find the Breeze cage, then look for the ordinary vaults and an ominous vault on an upper pedestal. |
 | Nether | −72, 43, −200 | Look for the treasure chamber above the lava basin. |
 | End | 60, 67, 0 | Defeat the dragon to activate the gateway above the light. Enter at 60, 68, 0. The far gateway is at 1152, 65, 0. Keep both lights intact and leave the landing one block east of each gateway clear. |
@@ -23,13 +23,15 @@ On seed `3905553`, look for the cage at the coordinates below. The Studio origin
 
 | Structure | Example cage (X, Y, Z) | Creature |
 | --- | --- | --- |
-| Monster room | 0, 10, 95 | Spider on this seed. Other rooms choose Zombie, Skeleton or Spider with weights 2, 1 and 1. |
+| Monster room | 54, −42, 48 | Spider on this seed. Other rooms choose Zombie, Skeleton or Spider with weights 2, 1 and 1. |
 | Mineshaft | −182, 26, −9 | Cave Spider |
-| Stronghold | 0, 25, 882 | Silverfish |
-| Woodland mansion | 12244, 71, −11025 | Spider in the hidden room, when present |
+| Stronghold | −2472, 25, −611 | Silverfish |
+| Woodland mansion | −8529, 66, 30140 | Spider in the hidden room, when present |
 | Nether fortress | 172, 63, 123 | Blaze |
 | Bastion remnant | −79, 45, −201 | Magma Cube in the treasure basin |
 | Trial chambers | 792, −20, −1368 | Breeze in the center of the Studio sample. A second Breeze cage is at 104, −36, 200 in a different chamber. |
+
+In an existing generator 46 world with this seed, the Spider cage is at 0, 10, 95. Both Breeze cages are at the same coordinates on generators 46 and 47.
 
 For an in-game check, enable hostile mobs, leave Peaceful difficulty and approach within 16 blocks. Look for a miniature through the bars. Ordinary monsters need room to spawn and can be sensitive to light. Breaking or reconfiguring a cage takes precedence over its original occupant when a column reloads.
 
@@ -45,7 +47,7 @@ Chambers have different layouts. Some have only an ominous vault, so you may hav
 
 Look for suspicious sand in warm ruins and suspicious gravel in cold ruins. Hold a brush on the block to reveal one item. The generated pieces can each contribute up to five suspicious blocks. A small ruin can contain two pieces. Buried or overlapping blocks may be hard to find.
 
-Try the warm ruin at −1134, 55, −3494 and the cold ruin at −901, 52, 1374 on the sample seed. Both kinds can yield pottery sherds. Only warm ruin sand can yield a Sniffer Egg, with a one in fifteen chance per brush reward.
+On the sample seed, brush the top of the suspicious sand at −824, 55, 1765 to recover a Sniffer Egg. Try another warm ruin at 372, 34, −1214 and a cold ruin at 185, 48, 191. In a generator 46 world, use −1134, 55, −3494 for the egg and −901, 52, 1374 for cold ruin gravel. Both kinds can yield pottery sherds. Only warm ruin sand can yield a Sniffer Egg, with a one in fifteen chance per brush reward.
 
 ## Catalog
 
@@ -77,9 +79,9 @@ The generator chooses pieces and assembles rooms, roads and foundations with Rus
 
 ## How placement works
 
-A new Overworld spans Y −64 through 319. With structures enabled it uses generator 46 and travels to Nether 43. Wilderness uses 42 and travels to Nether 44. Both use End 45. The Nether and End span Y 0 through 255. Automatic Nether portals stay within the lower 128 blocks.
+A new Overworld spans Y −64 through 319. With structures enabled it uses generator 47, Nether 50 and End 52. Wilderness uses 48, Nether 51 and End 53. Existing worlds keep their generation rules, including the previous Overworld 46 and 42, Nether 43 and 44, and End 45. The Nether and End span Y 0 through 255. Automatic Nether portals stay within the lower 128 blocks.
 
-Look for the ancient city at 568, −27, −136 and a second trial chamber at 104, −38, 200. Mines and monster rooms can also extend below zero. Rock galleries connect to some existing tunnels.
+Look for the ancient city at 8, −27, −712 and a second trial chamber at 104, −38, 200. Mines and monster rooms can also extend below zero. Rock galleries connect to some existing tunnels.
 
 Each column enumerates nearby candidates, including starts across its borders. The planner uses signed coordinates, separate placement and layout seeds, biome and height checks, and a fixed priority for intersecting volumes. It protects the spawn clearing, separates outposts from villages and can reject a whole site before it writes a block. Foundations blend into nearby slopes. Buried rooms carve their own space. The drawing pass clips writes to the current column without generating neighbors.
 

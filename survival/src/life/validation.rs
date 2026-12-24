@@ -351,6 +351,7 @@ fn healing_preserves_tame_wolves_and_the_two_hp_split_forms() {
     for (body, hp) in [
         (Body::Creature(Wolf), 7),
         (Body::Creature(Wolf), 19),
+        (Body::Creature(Wolf), 39),
         (Body::Young(Slime), 1),
         (Body::Young(MagmaCube), 1),
         (Body::Young(Chicken), 1),
@@ -359,6 +360,7 @@ fn healing_preserves_tame_wolves_and_the_two_hp_split_forms() {
         life.entity(AIM.feet, body, hp);
     }
     life.environment.owner.insert(life.entities[1].id, 9);
+    life.environment.owner.insert(life.entities[2].id, 9);
     life = reload(&life);
     splash(&mut life, &[16389, 16385]);
     for _ in 0..50 {
@@ -366,7 +368,7 @@ fn healing_preserves_tame_wolves_and_the_two_hp_split_forms() {
     }
     assert_eq!(
         life.entities.iter().map(|e| e.health).collect::<Vec<_>>(),
-        [8, 20, 2, 2, 4, 40]
+        [8, 26, 40, 2, 2, 4, 40]
     );
 }
 

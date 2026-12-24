@@ -23,7 +23,8 @@ fn rods_use_the_signed_world_height_of_the_edit() {
 fn radius_is_spherical_ties_are_stable_and_ceiling_checks_every_block() {
     for x in [-144, -129, -16, 0, 15, 128] {
         let mut w = World::new(72);
-        let y = 116;
+        // Leave eight blocks for the cover test above an open sky column.
+        let y = w.max_y() - 10;
         let z = -17;
         let origin = [x, y, z];
         for side in [-1, 1] {

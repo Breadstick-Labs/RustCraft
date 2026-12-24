@@ -30,7 +30,16 @@ fn tick(
 
 #[test]
 fn warm_ruin_egg_yields_a_plantable_seed_in_survival() {
-    let mut w = World::with_generator(3905553, Generator::Trials);
+    for (generator, ruin) in [
+        (Generator::Trials, [-1134, 55, -3494]),
+        (Generator::Watersheds, [-824, 55, 1765]),
+    ] {
+        egg_to_seed(generator, ruin);
+    }
+}
+
+fn egg_to_seed(generator: Generator, ruin: [i32; 3]) {
+    let mut w = World::with_generator(3905553, generator);
     let mut life = Life::default();
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
@@ -39,9 +48,9 @@ fn warm_ruin_egg_yields_a_plantable_seed_in_survival() {
     actor.pack.items.belt[0] = Some(Stack::one(679)); // brush
     actor.pack.items.belt[1] = Some(Stack::one(290)); // wooden hoe
     let mut player = Player::in_world(&w);
-    player.relocate([-1133.5, 56., -3493.5]);
+    let [x, y, z] = ruin;
+    player.relocate([x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5]);
     player.pitch = -1.55;
-    let ruin = [-1134, 55, -3494];
     assert_eq!(w.block_state(ruin), WarmRuinSand);
     for i in 0..96 {
         let action = if i == 0 {
