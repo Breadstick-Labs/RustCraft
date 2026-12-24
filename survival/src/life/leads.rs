@@ -118,6 +118,10 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     let height = match kind {
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
+        Cat | Ocelot | Fox | Parrot => {
+            let height = kind.species().dimensions(matches!(e.body, Body::Young(_)))[1];
+            return Some((Subject::Mob(e.id), lift(e.at, height * 0.825)));
+        }
         GlowSquid => 0.55,
         Bee => 0.25,
         SulfurCube if e.fleece & 16 != 0 => 0.49,

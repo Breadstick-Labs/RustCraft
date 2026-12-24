@@ -6,7 +6,7 @@ pub(super) use carry::POPPY;
 pub use carry::Swallowed;
 mod harvest;
 
-pub(super) const TAMED_WOLF_HEALTH: u16 = 20;
+pub(super) const TAMED_WOLF_HEALTH: u16 = 40;
 
 /// Inspect live bodies only on a solid growth attempt. Loose drops, projectiles
 /// and offline players do not reserve space. A scripted Use can precede a tick.
@@ -75,7 +75,7 @@ impl Creature {
             Camel => id == 81,
             CamelHusk => id == 586,
             Fox => matches!(id, 199 | crate::orchard::SWEET_BERRIES),
-            Ocelot => matches!(id, 349 | crate::fish::RAW_SALMON),
+            Cat | Ocelot => matches!(id, 349 | crate::fish::RAW_SALMON),
             Panda => id == 203,
             Rabbit => matches!(
                 id,
@@ -91,7 +91,7 @@ impl Creature {
             Bee => wildlife::bees::food(item),
             // Sunreed is also a pasture crop in RustCraft.
             Sheep => matches!(id, 296 | 124),
-            Chicken => matches!(
+            Chicken | Parrot => matches!(
                 id,
                 295 | 361
                     | 362
@@ -677,9 +677,16 @@ impl Life {
         }
         let note = if kind == Creature::CamelHusk {
             Feedback::Recovering
-        } else if kind == Creature::Wolf && env.owner.get(&id) != Some(&a.owner) {
-            Feedback::NotOwner
-        } else if kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH {
+        } else if kind == Creature::Cat
+            && env.owner.get(&id) == Some(&a.owner)
+            && e.health < kind.max_hp()
+        {
+            e.health = (e.health + 2).min(kind.max_hp());
+            Feedback::Healed
+        } else if kind == Creature::Wolf
+            && env.owner.contains_key(&id)
+            && e.health < TAMED_WOLF_HEALTH
+        {
             e.health =
                 (e.health + wolf_healing(held).expect("accepted meat")).min(TAMED_WOLF_HEALTH);
             Feedback::Healed
@@ -697,8 +704,6 @@ impl Life {
                 };
                 Feedback::Grew
             }
-        } else if kind == Creature::Wolf && env.sitting.contains(&id) {
-            Feedback::WolfFull
         } else if env
             .cooldown
             .get(&id)
@@ -734,6 +739,9 @@ impl Life {
                 a.pack.items.belt[slot] = Some(Stack::one(281));
             }
             a.journal.use_item(held);
+        } else if kind.companion() && env.owner.get(&id) == Some(&a.owner) {
+            // Repeated food on a full companion falls through to the order.
+            self.command_pet(id);
         }
         a.interaction.tell(note, self.time);
     }
@@ -789,7 +797,7 @@ impl Life {
             return true;
         }
         // Handled by horse_use, which also needs the rider's head clearance.
-        if kind.horse_mount() {
+        if kind.horse_mount() || kind == Creature::Parrot {
             return true;
         }
         if kind == Creature::HappyGhast && !young {
@@ -870,7 +878,7 @@ impl Life {
             a.interaction.tell(notice, self.time);
             return true;
         }
-        if young && kind != Creature::Wolf {
+        if young {
             return false;
         }
         let id = e.id;
@@ -879,40 +887,6 @@ impl Life {
                 self.saddles.insert(id, None);
                 a.journal.use_item(held);
                 consume(&mut a.pack.items.belt[slot]);
-                true
-            }
-            (Creature::Wolf, 352) => {
-                if let Some(&owner) = self.environment.owner.get(&id) {
-                    if owner != a.owner {
-                        a.interaction.tell(Feedback::NotOwner, self.time);
-                    }
-                    return true;
-                }
-                consume(&mut a.pack.items.belt[slot]);
-                a.journal.use_item(held);
-                if mix(self.time ^ id).is_multiple_of(3) {
-                    if a.owner == 0 {
-                        a.owner = mix(self.time ^ id ^ 49311).max(1);
-                        self.families.assign_solo_owner(a.owner);
-                        self.recovery.assign_solo_owner(a.owner);
-                    }
-                    self.entities[i].health = TAMED_WOLF_HEALTH;
-                    self.environment.owner.insert(id, a.owner);
-                    self.environment.angry.remove(&id);
-                    self.brains.remove(&id);
-                    self.affection.insert(id, self.time + 24);
-                    a.interaction.tell(Feedback::Tamed, self.time);
-                } else {
-                    a.interaction.tell(Feedback::Taming, self.time);
-                }
-                true
-            }
-            (Creature::Wolf, 0) if self.environment.owner.contains_key(&id) => {
-                if self.environment.owner[&id] != a.owner {
-                    a.interaction.tell(Feedback::NotOwner, self.time);
-                } else if !self.environment.sitting.insert(id) {
-                    self.environment.sitting.remove(&id);
-                }
                 true
             }
             _ => false,

@@ -204,7 +204,7 @@ fn new_meats_heal_a_tamed_wolf_and_a_stew_returns_one_bowl() {
         (367, 9),
         (411, 7),
         (412, 11),
-        (413, 20),
+        (413, 21),
         (423, 5),
         (424, 13),
         (364, 17),

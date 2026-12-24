@@ -5,6 +5,7 @@ use farming::TAMED_WOLF_HEALTH;
 use std::collections::BTreeMap;
 
 mod bucket;
+mod companions;
 mod gifts;
 mod sulfur;
 
@@ -22,6 +23,12 @@ pub(in crate::life) struct Families {
     feeders: BTreeMap<u64, u64>,
     // Lower ID -> (higher ID, uninterrupted ticks spent approaching).
     pairs: BTreeMap<u64, (u64, u8)>,
+    // Ocelot trust makes the animal approachable by anyone. A fox kit
+    // remembers one or both of the players who fed its parents.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) trust: BTreeMap<u64, [u64; 2]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) collars: BTreeMap<u64, u8>,
     // A cube's swallowed block or a copper golem's antenna flower. The
     // public coat only shows occupancy (bit 4) and the Swallowed category.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -55,6 +62,11 @@ impl Families {
 
     // Solo explorers acquire a persistent owner ID on the first tame.
     pub(in crate::life) fn assign_solo_owner(&mut self, owner: u64) {
+        for feeder in self.trust.values_mut().flatten() {
+            if *feeder == 0 {
+                *feeder = owner;
+            }
+        }
         for feeder in self.feeders.values_mut() {
             if *feeder == 0 {
                 *feeder = owner;
@@ -80,7 +92,7 @@ fn offspring(a: Creature, b: Creature) -> Option<Creature> {
 
 fn compatible(w: &mut World, a: Mob, b: Mob) -> bool {
     offspring(a.kind, b.kind).is_some()
-        && a.owner == b.owner
+        && (a.owner == b.owner || matches!(a.kind, Creature::Wolf | Creature::Cat))
         && dist(a.at, b.at) <= 8. * 8.
         && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
 }
@@ -118,6 +130,7 @@ fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
             }
         }
         Chicken | Cow | Fox | Rabbit => parent & 15,
+        Cat | Wolf => parent & !16,
         Llama | TraderLlama => parent & 3,
         // A mutation can only reverse a shared mushroom coat.
         Mooshroom if (left ^ right) & 1 == 0 && roll.is_multiple_of(1024) => (parent ^ 1) & 1,
@@ -224,6 +237,7 @@ impl Life {
                                 })
                             }
                             Villager => self.may_court(m),
+                            Cat => m.owner.is_some(),
                             Wolf => {
                                 m.owner.is_some()
                                     && !env.sitting.contains(&m.id)
@@ -436,17 +450,27 @@ impl Life {
                             .get(&e.id)
                             .is_none_or(|h| h.rider().is_some() || e.health != h.traits.health))
                     || (kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH)
-                    || self
-                        .brains
-                        .get(&e.id)
-                        .is_none_or(|brain| brain.plan.goal != Goal::Court)
+                    || !(kind == Creature::Cat && self.environment.sitting.contains(&e.id))
+                        && self
+                            .brains
+                            .get(&e.id)
+                            .is_none_or(|brain| brain.plan.goal != Goal::Court)
             }) {
                 continue;
             }
             ticks = ticks.saturating_add(1).min(COURTSHIP_TICKS);
             let middle = std::array::from_fn(|i| (a.at[i] + b.at[i]) * 0.5);
             let mut young = Mob::unowned(kind, middle, true);
-            young.owner = self.environment.owner.get(&id).copied();
+            // A sitting cat can be approached, but cannot initiate.
+            let initiator = if kind == Creature::Cat && self.environment.sitting.contains(&id) {
+                if self.environment.sitting.contains(&other) {
+                    continue;
+                }
+                other
+            } else {
+                id
+            };
+            young.owner = self.environment.owner.get(&initiator).copied();
             // The parents may have moved or a simulation action may have
             // changed the floor since target selection. Never spawn in a wall.
             let return_home = kind == Creature::Turtle && w.generator().has_trials();
@@ -517,12 +541,14 @@ impl Life {
                     continue;
                 }
             }
-            for parent in [id, other] {
+            let mut feeders = [None; 2];
+            for (index, parent) in [id, other].into_iter().enumerate() {
                 self.environment.love.remove(&parent);
                 self.environment
                     .cooldown
                     .insert(parent, self.time + RECOVERY_TICKS);
                 if let Some(owner) = self.families.feeders.remove(&parent) {
+                    feeders[index] = Some(owner);
                     self.families.births.insert(owner);
                 }
             }
@@ -553,6 +579,18 @@ impl Life {
                 .drop_experience(1 + (roll % 7) as u32, at, self.time);
             if let Some(owner) = young.owner {
                 self.environment.owner.insert(self.next_id, owner);
+                if matches!(kind, Creature::Wolf | Creature::Cat)
+                    && let Some(&dye) = self.families.collars.get(&initiator)
+                {
+                    self.families.collars.insert(self.next_id, dye);
+                }
+            }
+            if kind == Creature::Fox
+                && let Some(first) = feeders[0].or(feeders[1])
+            {
+                self.families
+                    .trust
+                    .insert(self.next_id, [first, feeders[1].unwrap_or(first)]);
             }
         }
     }

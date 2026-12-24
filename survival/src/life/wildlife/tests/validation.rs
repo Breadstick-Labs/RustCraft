@@ -751,7 +751,7 @@ fn shorn_sheep_need_a_complete_graze_and_keep_their_dye() {
 }
 
 #[test]
-fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
+fn a_wounded_tame_wolf_accepts_visitors_food_but_obeys_only_its_owner() {
     let (mut life, mut w) = arena();
     let (mut owner, _) = player(7, 0);
     let (mut guest, _) = player(4, 0);
@@ -763,28 +763,28 @@ fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
     owner.pack.items.belt[0] = Some(Stack::one(352));
     life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
     assert_eq!(life.environment.owner.get(&id), Some(&7));
-    assert_eq!(mob(&life, id).health, 20);
-    life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
+    assert_eq!(mob(&life, id).health, 40);
+    assert!(life.environment.sitting.contains(&id));
     life.entities[0].health = 10;
     life = reload(&life);
     guest.pack.items.belt[0] = Some(Stack::one(364));
     life.act(&mut w, &mut guest, near(0), false, Some(Command::Use));
     let guest_health = mob(&life, id).health;
-    assert_eq!(guest_health, 10);
-    assert_eq!(guest.pack.items.belt[0], Some(Stack::one(364)));
+    assert_eq!(guest_health, 26);
+    assert_eq!(guest.pack.items.belt[0], None);
     owner.pack.items.belt[0] = Some(Stack {
         count: 3,
         ..Stack::one(364)
     });
-    for health in [20, 20, 20] {
+    for seated in [true, true, false] {
         life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
-        assert_eq!(mob(&life, id).health, health);
-        assert!(life.environment.sitting.contains(&id));
+        assert_eq!(mob(&life, id).health, 40);
+        assert_eq!(life.environment.sitting.contains(&id), seated);
     }
     assert_eq!(
         owner.pack.items.belt[0],
         Some(Stack {
-            count: 2,
+            count: 1,
             ..Stack::one(364)
         })
     );

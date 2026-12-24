@@ -60,6 +60,20 @@ impl Brain {
         if let Some(mate) = s.mate {
             return court(me, mate);
         }
+        if matches!(me.kind, Cat | Fox | Ocelot)
+            && let Some(player) = s.visible_player(w, if me.kind == Fox { 16. } else { 10. }, |p| {
+                p.vulnerable
+                    && !p.quiet
+                    && !p.position_only
+                    && match me.kind {
+                        Fox => !s.trusted.is_some_and(|owners| owners.contains(&p.owner)),
+                        Ocelot => s.trusted.is_none() && !me.kind.accepts_food(p.held),
+                        _ => !me.kind.accepts_food(p.held),
+                    }
+            })
+        {
+            return Plan::escape(me, player.feet, 0.14);
+        }
         if me.young
             && let Some(parent) = s.closest(18., |m| !m.young && m.kind == me.kind)
             && dist(me.at, parent.at) > 2.25
@@ -85,7 +99,12 @@ impl Brain {
             {
                 return Plan::go(Goal::Follow, center(cell(player.feet)), 0.085).within(0.4);
             }
-            return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
+            let plan = Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
+            return if matches!(me.kind, Cat | Ocelot) {
+                plan.target(Focus::Player(player.owner))
+            } else {
+                plan
+            };
         }
         if me.kind == Frog
             && let Some(prey) = s.visible_mob(w, 8., frogs::prey)
@@ -249,6 +268,22 @@ impl Brain {
             }
         }
         nearest.map(|p| Plan::go(Goal::Shelter, p, 0.09).until(s.now + 60))
+    }
+
+    pub(super) fn follow_companion(&self, s: &Senses) -> Plan {
+        let me = s.me;
+        let Some(owner) = me.owner.and_then(|id| s.player(id)).filter(|_| !s.sitting) else {
+            return Plan::wait(Goal::Sit, me.at);
+        };
+        if let Some(mate) = s.mate {
+            return court(me, mate);
+        }
+        let destination = if me.kind == Creature::Parrot {
+            above(owner.feet, 1.1)
+        } else {
+            owner.feet
+        };
+        Plan::go(Goal::Follow, destination, 0.13).within(2.5)
     }
 
     pub(super) fn wolf(&self, w: &mut World, s: &Senses) -> Plan {

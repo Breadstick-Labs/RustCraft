@@ -357,7 +357,7 @@ impl Brain {
         {
             self.next_thought = s.now;
         }
-        if self.kind == Wolf && s.sitting != (self.plan.goal == Goal::Sit) {
+        if self.kind.companion() && s.sitting != (self.plan.goal == Goal::Sit) {
             self.next_thought = s.now;
         }
         if s.me.archer()
@@ -391,6 +391,7 @@ impl Brain {
                 Creeper => self.plan,
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
+                Cat | Parrot if s.me.owner.is_some() => self.follow_companion(s),
                 Frog if s.me.young => self.squid(w, s),
                 Turtle if self.nest_wait.is_some() => {
                     Plan::go(Goal::Follow, self.home, 0.07).within(0.5)

@@ -64,7 +64,6 @@ fn only_the_wolfs_owner_can_change_its_sitting_state() {
     a.pack.items.belt[0] = Some(Stack::one(352));
     life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
     assert_eq!(life.environment.owner.get(&id), Some(&a.owner));
-    life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
     assert!(life.environment.sitting.contains(&id));
     life.act(
         &mut w,
@@ -85,6 +84,7 @@ mod barrage;
 mod beam_view;
 mod body_motion;
 mod chase;
+mod companions;
 mod cubes;
 mod decisions;
 mod ecology;

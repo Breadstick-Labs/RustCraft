@@ -252,6 +252,7 @@ pub(super) fn piston_contacts(
 }
 
 struct Senses<'a> {
+    trusted: Option<[u64; 2]>,
     lead: Option<Point>,
     me: Mob,
     others: &'a [(usize, Mob)],
@@ -420,6 +421,7 @@ impl Life {
                     .or_else(|| self.workplace(me))
             };
             let senses = Senses {
+                trusted: self.families.trust.get(&me.id).copied(),
                 lead: targets.get(&me.id).copied(),
                 me,
                 others: &mobs,
@@ -635,7 +637,7 @@ impl Life {
             }
             // Keep the shared perception snapshot intact. A second pet
             // regrouping this tick must also see earlier arrival sites.
-            if me.kind == Creature::Wolf && me.owner.is_some() && e.at != me.at {
+            if me.kind.companion() && me.owner.is_some() && e.at != me.at {
                 moved_pets.push(e.at);
             }
         }
@@ -1111,6 +1113,10 @@ impl Life {
             .collect();
         self.flowers.prune(self.time, &living);
         self.wild_since.retain(|id, _| living.contains(id));
+        self.families.trust.retain(|id, _| living.contains(id));
+        self.families
+            .collars
+            .retain(|id, _| living.contains(id) && self.environment.owner.contains_key(id));
         self.apiary.flight.retain(|id, _| living.contains(id));
         self.horses.retain(|id, _| living.contains(id));
         self.swimmers.retain(|id, _| living.contains(id));

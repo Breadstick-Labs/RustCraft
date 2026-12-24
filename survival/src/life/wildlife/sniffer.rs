@@ -120,6 +120,7 @@ mod tests {
         }
         let me = Mob::unowned(Creature::Sniffer, FEET, false);
         let s = Senses {
+            trusted: None,
             me,
             others: &[],
             groups: &[],

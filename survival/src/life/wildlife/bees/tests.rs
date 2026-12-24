@@ -584,6 +584,7 @@ fn apiary_pollination_needs_nectar_home_and_reach_and_caps_at_ten() {
     me.id = ids[0];
     me.at = [1.5, 113., 16.5];
     let mut s = Senses {
+        trusted: None,
         lead: None,
         me,
         others: &[],

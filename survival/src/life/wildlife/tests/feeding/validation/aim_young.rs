@@ -26,7 +26,7 @@ fn young_faces_take_feed_before_the_dispenser() {
         life.entity(child, Body::Young(kind), kind.max_hp());
         if kind == Wolf {
             life.environment.owner.insert(life.entities[0].id, 13);
-            life.entities[0].health = 20;
+            life.entities[0].health = 40;
         }
         farmer.pack.items.belt[0] = stack(seed, 2);
         let device = [0, Y, -3];

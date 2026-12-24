@@ -151,6 +151,7 @@ fn only_adults_drop_ink_with_the_full_looting_distribution() {
 
 fn sense<'a>(me: Mob, others: &'a [(usize, Mob)], now: u64) -> Senses<'a> {
     Senses {
+        trusted: None,
         lead: None,
         me,
         others,

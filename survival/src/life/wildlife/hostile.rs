@@ -192,9 +192,9 @@ impl Brain {
         }
         let me = s.me;
         let (around, radius) = match self.kind {
-            Creature::Wolf if !s.sitting => {
+            k if k.companion() && !s.sitting => {
                 let owner = s.player(me.owner?)?;
-                if dist(owner.feet, me.at) < 20. * 20. {
+                if dist(owner.feet, me.at) < 12. * 12. {
                     return None;
                 }
                 (owner.feet, 2.)
@@ -222,18 +222,20 @@ impl Brain {
             }
             _ => return None,
         };
-        self.next_blink = s.now + if self.kind == Creature::Wolf { 10 } else { 50 };
+        self.next_blink = s.now + if self.kind.companion() { 10 } else { 50 };
         for i in 0..12 {
             let angle = (s.draw(w) % 36) as f32 * 0.175 + i as f32 * std::f32::consts::TAU / 12.;
             let (dx, dz) = angle.sin_cos();
             let x = (around[0] + dx * radius).floor() + 0.5;
             let z = (around[2] + dz * radius).floor() + 0.5;
+            if self.kind.companion() && w.loaded_block(cell([x, around[1], z])).is_none() {
+                continue;
+            }
             if let Some(dest) = landing(w, me, [x, around[1], z], 3., 2.)
                 && (self.kind != Creature::Enderman || !water(at(w, cell(dest))))
                 && s.players.iter().all(|p| dist(dest, p.feet) > 1.)
                 && s.neighbors().all(|m| dist(dest, m.at) > 0.75)
-                && (self.kind != Creature::Wolf
-                    || s.moved_pets.iter().all(|&p| dist(dest, p) > 0.75))
+                && (!self.kind.companion() || s.moved_pets.iter().all(|&p| dist(dest, p) > 0.75))
             {
                 return Some(dest);
             }

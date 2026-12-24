@@ -68,6 +68,7 @@ impl Brain {
         // Bees and fish have separate flight and swimming controllers.
         if me.kind.fish()
             || me.kind == Creature::HappyGhast
+            || me.kind == Creature::Parrot
             || me.kind == Creature::Frog && me.young
             || me.kind == Creature::Bee
             || water(at(w, cell(me.at)))
@@ -173,6 +174,7 @@ impl Navigation {
             || matches!(
                 me.kind,
                 Creature::Chicken
+                    | Creature::Parrot
                     | Creature::Slime
                     | Creature::MagmaCube
                     | Creature::SulfurCube
@@ -272,6 +274,10 @@ impl Navigation {
         };
         let stride = (plan.speed * speed).min(cap);
         let current = at(w, cell(e.at));
+        if me.kind == Creature::Parrot {
+            e.at = fly_parrot(w, me, plan, stride);
+            return;
+        }
         if me.kind == Creature::Vex {
             let scale = (stride / dist(e.at, plan.destination).sqrt().max(0.001)).min(1.);
             e.at = std::array::from_fn(|i| e.at[i] + (plan.destination[i] - e.at[i]) * scale);
@@ -629,6 +635,47 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
         route.push(center);
     }
     route
+}
+
+/// An owner must be able to call the bird down for a grounded order.
+/// Cross low obstacles in flight, then settle without snapping through
+/// a landing surface. No speculative movement into an unloaded column.
+fn fly_parrot(w: &mut World, me: Mob, mut plan: Plan, stride: f32) -> Point {
+    let settling = plan.reached(me.at) || matches!(plan.goal, Goal::Rest | Goal::Sit);
+    let speed = if settling {
+        let Some(place) = landing(w, me, me.at, 12., 0.001) else {
+            return me.at;
+        };
+        plan.destination = place;
+        0.10
+    } else {
+        if plan.goal == Goal::Roam {
+            plan.destination[1] += 0.75;
+        }
+        stride
+    };
+    let r = me.radius() + speed;
+    let [x, y, z] = me.at;
+    for dx in [-r, r] {
+        for dz in [-r, r] {
+            if w.loaded_block(cell([x + dx, y, z + dz])).is_none() {
+                return me.at;
+            }
+        }
+    }
+    let next = drift(w, me, plan, speed);
+    if next[0] == x && next[2] == z && !settling && plan.destination[1] >= y - 0.1 {
+        let up = above(me.at, speed);
+        if fits(w, me, up) {
+            return up;
+        }
+        // A ceiling prevents climbing. Descend to the nearest foothold
+        // rather than hovering indefinitely in the last crack.
+        if let Some(p) = landing(w, me, me.at, speed, 0.001) {
+            return p;
+        }
+    }
+    next
 }
 
 fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
