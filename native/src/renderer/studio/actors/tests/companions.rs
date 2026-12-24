@@ -192,3 +192,49 @@ fn rehearsals_share_armor_and_postures_with_living_animals() -> Result<()> {
     assert!(preview("mob:Armadillo", "shake").is_err());
     Ok(())
 }
+
+#[test]
+fn feline_rehearsals_scrub_in_both_directions_on_the_scene_clock() -> Result<()> {
+    use rustcraft_survival::life::{FelinePose::*, MobSignal::*};
+    for young in ["", "young"] {
+        for key in ["mob:Cat", "mob:Ocelot"] {
+            let mut display = preview(key, &format!("{young} pounce"))?;
+            let mut e = display.actor.at_origin(73, 0).0.entities.remove(0);
+            for f in (0..display.frames()).rev() {
+                display.frame = f;
+                display.exercise.unwrap().pose(f, &mut e);
+                let (pose, signal, step) = match f {
+                    4..=17 => (Stalk, Follow, 0.071),
+                    18..=27 => (Sprint, Follow, 0.211),
+                    28..=35 | 48..=55 => (Idle, Strike(((f - 28) % 20) as u8), 0.),
+                    36..=47 => (Idle, Follow, 0.),
+                    _ => (Idle, Rest, 0.),
+                };
+                assert_eq!((e.feline_pose(), e.mob_signal()), (pose, signal));
+                assert_eq!(display.approach(1, !young.is_empty()), step);
+            }
+        }
+        for action in ["nap", "hiss"] {
+            assert!(preview("mob:Ocelot", action).is_err());
+            let d = preview("mob:Cat", &format!("{young} {action}"))?;
+            let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
+            for f in 0..d.frames() {
+                d.exercise.unwrap().pose(f, &mut e);
+                assert_eq!(
+                    e.feline_pose(),
+                    match (action, f) {
+                        ("nap", 6..=21) => Relax,
+                        ("nap", 22..=65) => Lying,
+                        ("hiss", 14..=21) => Hiss,
+                        _ => Idle,
+                    }
+                );
+                assert_eq!(e.mob_signal(), Rest);
+                assert_eq!(e.bonded(), action == "nap");
+                assert!(!e.seated());
+                assert_eq!(d.approach(f, !young.is_empty()), 0.);
+            }
+        }
+    }
+    Ok(())
+}

@@ -79,6 +79,9 @@ impl Model<'_> {
         // head and tail pivots for walking, before the limbs retract.
         let id = if self.kind == Armadillo {
             joint.0 + 15
+        } else if matches!(self.kind, Cat | Ocelot) {
+            // Separate the whiskers, paws and two-part tail from the fox rig.
+            joint.0 + 86
         } else {
             joint.0
         };

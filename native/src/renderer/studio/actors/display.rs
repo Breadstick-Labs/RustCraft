@@ -47,10 +47,13 @@ pub(super) enum Exercise {
     Shake,
     Beg,
     Bite,
+    Pounce,
+    Nap,
+    Hiss,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 18] = [
+    pub(super) const ALL: [Self; 21] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -69,6 +72,9 @@ impl Exercise {
         Self::Shake,
         Self::Beg,
         Self::Bite,
+        Self::Pounce,
+        Self::Nap,
+        Self::Hiss,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -91,6 +97,9 @@ impl Exercise {
             Self::Shake => "shake",
             Self::Beg => "beg",
             Self::Bite => "bite",
+            Self::Pounce => "pounce",
+            Self::Nap => "nap",
+            Self::Hiss => "hiss",
         }
     }
 
@@ -138,7 +147,16 @@ impl Exercise {
                     Self::Watch | Self::Sit | Self::Shake | Self::Beg | Self::Bite
                 )
             }
-            Body::Creature(Creature::Cat | Creature::Parrot) | Body::Young(Creature::Cat) => {
+            Body::Creature(Creature::Cat) | Body::Young(Creature::Cat) => {
+                matches!(
+                    self,
+                    Self::Watch | Self::Sit | Self::Pounce | Self::Nap | Self::Hiss
+                )
+            }
+            Body::Creature(Creature::Ocelot) | Body::Young(Creature::Ocelot) => {
+                matches!(self, Self::Watch | Self::Pounce)
+            }
+            Body::Creature(Creature::Parrot) => {
                 matches!(self, Self::Watch | Self::Sit)
             }
             Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
@@ -182,6 +200,28 @@ impl Exercise {
                     _ => 0,
                 };
                 (Rest, 0.26 * phase.sin(), 0.1)
+            }
+            Self::Pounce | Self::Hiss | Self::Nap => {
+                use rustcraft_survival::life::FelinePose::*;
+                let (stance, signal) = match (self, f) {
+                    (Self::Pounce, 4..=17) => (Stalk, Follow),
+                    (Self::Pounce, 18..=27) => (Sprint, Follow),
+                    (Self::Pounce, 28..=35 | 48..=55) => (Idle, Strike((f - 28) % 20)),
+                    (Self::Pounce, 36..=47) => (Idle, Follow),
+                    (Self::Nap, 6..=21) => (Relax, Rest),
+                    (Self::Nap, 22..=65) => (Lying, Rest),
+                    (Self::Hiss, 14..=21) => (Hiss, Rest),
+                    _ => (Idle, Rest),
+                };
+                if self == Self::Nap {
+                    *actor = actor.clone().with_companion_pose(true, false);
+                }
+                *actor = actor.clone().with_feline_pose(stance);
+                (
+                    signal,
+                    0.29 * phase.sin(),
+                    if self == Self::Hiss { 0.35 } else { -0.07 },
+                )
             }
             Self::Bite => {
                 // Two hits at the ordinary twenty-tick interval.
@@ -461,7 +501,7 @@ impl Display {
         }
         if display.collar.is_some() {
             ensure!(
-                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf|Creature::Cat, fleece,..}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit)),
+                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf|Creature::Cat, fleece,..}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit) || (display.exercise==Some(Exercise::Nap) && matches!(display.actor, Actor::Mob(Mob::Creature{kind:Creature::Cat,..})))),
                 "Choose a bonded or sitting wolf or cat for a collar"
             );
         }
@@ -643,7 +683,7 @@ impl Display {
     // Prime/cancel approach for ten frames, then stay put during the fuse.
     pub(super) fn approach(self, n: u32, young: bool) -> f32 {
         let scale = match (young, self.actor.name()) {
-            (true, "Pig") => 0.5,
+            (true, "Pig" | "Cat" | "Ocelot") => 0.5,
             (true, _) if actions::soldier(self.actor).is_some() => 0.5,
             (true, _) => 0.58,
             _ => 1.,
@@ -662,6 +702,15 @@ impl Display {
             };
             return n as f32 * distance / 20.;
         }
+        if self.exercise == Some(Exercise::Pounce) {
+            return (0..n)
+                .map(|i| match (self.frame + FRAMES - i % FRAMES) % FRAMES {
+                    4..=17 => 0.071,
+                    18..=27 => 0.211,
+                    _ => 0.,
+                })
+                .sum();
+        }
         let step = 0.064 * scale;
         let steps = match self.exercise {
             Some(
@@ -675,6 +724,8 @@ impl Display {
                 | Exercise::Curl
                 | Exercise::Beg
                 | Exercise::Bite
+                | Exercise::Hiss
+                | Exercise::Nap
                 | Exercise::Shake
                 | Exercise::Roost,
             ) => 0,

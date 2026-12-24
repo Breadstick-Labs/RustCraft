@@ -1,5 +1,6 @@
 //! Interpolate consecutive creature and item snapshots. Creatures share
 //! geometry across instances. Loose items only need the previous position.
+mod feline;
 mod flight;
 mod shell;
 mod wolf;
@@ -590,8 +591,8 @@ impl Motion {
         // Turn the shoulders under the hands before loading, including
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
-            Blaze, Breeze, Dolphin, ElderGuardian, Ghast, Guardian, Llama, Piglin, Pillager,
-            SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
+            Blaze, Breeze, Cat, Dolphin, ElderGuardian, Ghast, Guardian, Llama, Ocelot, Piglin,
+            Pillager, SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
         };
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
         let caster = matches!(
@@ -678,7 +679,7 @@ impl Motion {
         let last = prior.map_or(gaze, |(_, g)| g);
         let phase = prior.map_or(0., |(p, _)| p.phase);
         let scale = match e.body {
-            Body::Young(rustcraft_survival::life::Creature::Pig) => 0.5,
+            Body::Young(rustcraft_survival::life::Creature::Pig | Cat | Ocelot) => 0.5,
             Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 0.5,
             Body::Young(_) => 0.58,
             _ => 1.,
@@ -744,6 +745,13 @@ impl Motion {
             return;
         }
         let clock = (tick.wrapping_add(e.id.wrapping_mul(7)) % 20) as u32;
+        if matches!(
+            e.body,
+            Body::Creature(Cat | Ocelot) | Body::Young(Cat | Ocelot)
+        ) {
+            self.feline(instance, e, prior.map(|(_, g)| g), elapsed as u8, tick);
+            return;
+        }
         if matches!(e.body, Body::Creature(Wolf) | Body::Young(Wolf)) {
             self.wolf(instance, e, prior, elapsed as u8, clock);
             return;

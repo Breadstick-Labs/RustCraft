@@ -491,6 +491,87 @@ fn tempest(p: vec3<f32>, j: u32, gaze: vec3<f32>, clock: f32, pose: u32, t: f32)
 
 // One pivot per articulated part, in the same space as the mesh. The
 // unsigned height covers tall creatures, including a giant's shoulders.
+// Neck yaw and pitch, leg strength and pose blend at one simulation sample.
+fn feline_look(bits: u32) -> vec4<f32> {
+    return vec4(unpack_gaze(bits & 65535u).xy, f32((bits >> 16u) & 15u) / 15., f32(bits >> 20u) / 15.);
+}
+
+fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting: u32, claw: f32,
+               clock: f32) -> vec3<f32> {
+    let j = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let young = (lighting & 8192u) != 0u;
+    let size = select(1., 0.5, young);
+    let a = (lighting >> 22u) & 7u;
+    let b = (lighting >> 25u) & 7u;
+    // Same order as FelinePose. The smooth transition starts from the
+    // preceding posture, including when the cat wakes partway through a nap.
+    let t = smoothstep(0., 1., sample.w);
+    let stalk = mix(select(0., 1., a == 1u), select(0., 1., b == 1u), t);
+    let run = mix(select(0., 1., a == 2u), select(0., 1., b == 2u), t);
+    let sleep = mix(select(0., 1., a == 3u), select(0., 1., b == 3u), t);
+    let rest = mix(select(0., 1., a == 4u), select(0., 1., b == 4u), t);
+    let hiss = mix(select(0., 1., a == 5u), select(0., 1., b == 5u), t);
+    let quiet = sleep + rest;
+    let stretch = run * sample.z;
+    let step = fract(cycle + select(0., 0.5, j == 185u));
+    let bound = sin(12.5663706 * cycle) * stretch;
+    let low = (stalk * 0.068 + rest * 0.126 + sleep * select(0.191, 0.144, young)
+               - hiss * 0.046 - 0.021 * bound - claw * 0.035) * size;
+    let reach = (-claw * 0.113 + hiss * 0.056) * size;
+    var q = p;
+    if j == 184u || j == 185u {
+        // Short diagonal steps at a walk, forelegs together at full gallop.
+        // Keep the toes planted while folding the knees under the body.
+        let distal = clamp((root.y - p.y) / max(root.y, 0.0625), 0., 1.);
+        let front = root.z < 0.;
+        let lead = front && root.x < 0.;
+        let phase = fract(cycle + select(0., 0.5, front) + sign(root.x) * 0.085);
+        let sweep = mix(0.25 - abs(step - 0.5), 0.25 - abs(phase - 0.5), run);
+        let lift = mix(-sin(step * 6.2831853), -sin(phase * 6.2831853), run);
+        let pace = sample.z * (1. - quiet);
+        let raise = max(0., lift) * (0.091 + 0.053 * run) * pace;
+        q.y += distal * size * (raise + select(0., 0.16 * claw, lead)) - (1. - distal) * low;
+        q.z += (1. - distal) * reach + distal * size
+              * (sweep * 0.64 * pace - select(0.09, 0.145, front) * quiet
+                 - select(0., 0.296 * claw, lead));
+        q.x += sign(root.x) * (0.044 * quiet + 0.034 * hiss) * distal * size;
+        return q;
+    }
+    if j == 183u || j == 191u || j == 192u {
+        let nod = clamp(sample.y, -0.56, 0.62) * (1. - quiet)
+                  - 0.19 * rest - 0.09 * sleep + 0.16 * hiss - 0.16 * claw;
+        let yaw = clamp(sample.x, -0.79, 0.79) * (1. - quiet) + 0.18 * sleep;
+        var h = p - root;
+        if j == 191u {
+            // Close the eyelids around the center of the eye, in head space.
+            h.y = mix(h.y, size * 0.0875, 0.88 * sleep + 0.38 * rest);
+        } else if j == 192u {
+            let base = vec3(sign(p.x) * select(0.125, 0.175, young), 0.154, -0.10) * size;
+            h = base + wolf_roll(h - base, -sign(p.x) * (0.82 * hiss + 0.19 * sleep));
+        }
+        q = root + archer_turn(archer_tilt(wolf_roll(h, -0.33 * sleep), nod), yaw);
+        q.y -= (0.038 * quiet + 0.056 * hiss) * size;
+        q.z -= 0.029 * stalk * size;
+    } else if j == 186u || j == 190u {
+        // Straighten only the tip during pursuit. It remains attached to
+        // the base while the tail swings, or wraps beside the haunch.
+        let elbow = vec3(0., 0., 0.225) * size;
+        let extend = 1.35 * stalk + 1.13 * run + 1.47 * quiet;
+        if j == 186u {
+            q = root + elbow + archer_tilt(p - root - elbow, extend);
+        }
+        let lift = 0.35 * run - 0.19 * stalk + 0.66 * hiss - 0.23 * quiet;
+        let wag = 0.18 * sin(clock) * (1. - quiet) + 0.12 * hiss * sin(3. * clock) + 1.14 * sleep;
+        q = root + archer_turn(archer_tilt(q - root, lift), wag);
+    } else {
+        q.y += smoothstep(0., 0.27 * size, p.y) * (0.004 * sin(clock) + hiss * 0.05) * size;
+    }
+    return q + vec3(0., -low, reach);
+}
+
 fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
           gait: u32, pose: u32, strike: f32, age: f32) -> vec3<f32> {
     let label = part & 255u;
@@ -723,6 +804,7 @@ fn creature_surface(
     let repeater = raiding && crossbow;
     let shoulder = crossbow && (joint == 125u || joint == 126u);
     let rigid = joint >= 96u && joint <= 119u;
+    let feline = joint >= 182u && joint <= 192u;
     let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
@@ -809,6 +891,13 @@ fn creature_surface(
         }
         let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
                            left, crossbow, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if feline {
+        let blend = camera.range_data.y;
+        let sample = mix(feline_look(u32(look.y)), feline_look(u32(look.z)), blend);
+        let clock = (f32(lighting >> 28u) - (1. - blend)) * 0.39269908;
+        let claw = select(0., 1. - smoothstep(0., 7., max(0., progress + blend - 1.)), pose == 2u);
+        let posed = feline_part(pos, part, sample, mix(look.w, stride, blend), lighting, claw, clock);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if rigid {
         let blend = camera.range_data.y;
@@ -1158,7 +1247,7 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     // The charging and armored phases share the ordinary flying rig.

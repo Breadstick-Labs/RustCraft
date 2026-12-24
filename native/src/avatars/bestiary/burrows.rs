@@ -62,10 +62,12 @@ pub(super) fn stalk(m: &mut Model) {
     m.part(j, [0, y - 3, -18], [width - 2, 5, 2], mask);
     m.part(j, [0, y - 2, -20], [6, 4, 5], mask);
     m.part(j, [0, y, -22], [4, 2, 2], if fox { COAL } else { ROSE });
-    m.pair(j, [width / 2 - 2, y + 7, -13], [5, 6, 4], stripes);
-    m.pair(j, [width / 2 - 2, y + 6, -15], [3, 3, 1], ROSE);
+    let ears = if fox { j } else { Joint(106, j.1) };
+    let eyes = if fox { j } else { Joint(105, j.1) };
+    m.pair(ears, [width / 2 - 2, y + 7, -13], [5, 6, 4], stripes);
+    m.pair(ears, [width / 2 - 2, y + 6, -15], [3, 3, 1], ROSE);
     m.eyes(
-        j,
+        eyes,
         [width / 2 - 3, y + 1, -18],
         if fox {
             SHELL
@@ -99,8 +101,9 @@ pub(super) fn stalk(m: &mut Model) {
         m.part(t, [0, height + 8, 31], [5, 5, 3], mask);
     } else {
         m.part(t, [0, height + 5, 15], [4, 4, 10], fur);
-        m.part(t, [0, height + 10, 19], [4, 12, 4], stripes);
-        m.part(t, [0, height + 15, 17], [4, 4, 6], mask);
+        let tip = Joint(100, t.1);
+        m.part(tip, [0, height + 10, 19], [4, 12, 4], stripes);
+        m.part(tip, [0, height + 15, 17], [4, 4, 6], mask);
     }
 }
 
