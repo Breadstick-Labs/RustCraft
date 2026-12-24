@@ -89,6 +89,7 @@ mod cubes;
 mod decisions;
 mod ecology;
 mod feeding;
+mod grove;
 mod losses;
 mod monsters;
 mod simulation;

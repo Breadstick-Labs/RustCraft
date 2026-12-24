@@ -421,6 +421,7 @@ impl Environment {
             }
         }
         hearts.sort_unstable();
+        self.heart_calls.clear();
         for p in hearts {
             self.tick_heart(w, t, hour, p);
         }

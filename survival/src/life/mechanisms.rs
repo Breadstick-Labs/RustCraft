@@ -1219,6 +1219,7 @@ impl Life {
         {
             let mut alarm = None;
             let mut vegetable = None;
+            let mut resin = None;
             let cut = leads::crossed_knot(&self.leads, w, start, dest);
             if let Some(p) = cut {
                 self.cut_knot(p);
@@ -1255,6 +1256,12 @@ impl Life {
                             .touches(dest, self.throwers.get(&id))
                         {
                             return false;
+                        }
+                        if e.linked_creaking() {
+                            if self.throwers.contains_key(&id) {
+                                resin = self.brains.get(&e.id).and_then(wildlife::Brain::heart);
+                            }
+                            return true;
                         }
                         if e.charging() || item == 262 && (e.closed_shell() || e.wither_armor()) {
                             return true;
@@ -1366,6 +1373,10 @@ impl Life {
                         }
                         true
                     });
+            if let Some(root) = resin {
+                self.environment
+                    .linked_creaking_hit(w, self.time, self.world_time(), root);
+            }
             // If another shot killed the first target in this same step,
             // the ice ball still shatters at the recorded intersection.
             let hit =

@@ -1355,6 +1355,7 @@ impl Life {
         self.growth_players.clear();
         self.growth_players
             .extend(observers.iter().filter(|o| o.active).map(|o| o.feet));
+        self.prepare_hearts();
         self.environment.tick_occupied(
             w,
             self.time,
@@ -1366,6 +1367,7 @@ impl Life {
                 user: None,
             },
         );
+        self.awaken_hearts(w, observers);
         self.advance_incubation(w);
         if !self.environment.anvil_impacts.is_empty() {
             self.strike_anvils();
@@ -2032,6 +2034,18 @@ impl Life {
             return true;
         }
         if self.entities[i].charging() {
+            return true;
+        }
+        if self.entities[i].linked_creaking() {
+            if let Some(p) = self
+                .brains
+                .get(&self.entities[i].id)
+                .and_then(wildlife::Brain::heart)
+            {
+                self.environment
+                    .linked_creaking_hit(w, self.time, self.world_time(), p);
+                self.alert_wolves(actor.owner, self.entities[i].id, aim.feet);
+            }
             return true;
         }
         let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);

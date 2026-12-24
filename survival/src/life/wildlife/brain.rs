@@ -114,6 +114,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) crown: Option<Box<hostile::Crown>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) grove: Option<Box<hostile::Grove>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
@@ -163,6 +165,9 @@ pub(in crate::life) struct Brain {
 
 impl Brain {
     pub(in crate::life) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
+        if let Some(g) = &self.grove {
+            return g.signal(now, self.release);
+        }
         // A new rite can begin only two ticks after a mirror cast. Give
         // the next windup its full duration, including the first nock.
         let ritual = self.ritual.as_ref().and_then(|r| r.signal(now));
@@ -281,10 +286,15 @@ impl Brain {
             magic: None,
             ritual: None,
             crown: None,
+            grove: None,
             drink: None,
             stare: None,
             attention: None,
-            next_attack: if me.archer() || me.hunter() || me.salvo() {
+            next_attack: if me.archer()
+                || me.hunter()
+                || me.salvo()
+                || me.kind == Creature::Creaking
+            {
                 now
             } else {
                 now + 5 + mix(me.id) % 12
@@ -332,7 +342,7 @@ impl Brain {
             || s.me.salvo()
             || matches!(
                 self.kind,
-                Guardian | ElderGuardian | Warden | Evoker | Illusioner | Wither
+                Guardian | ElderGuardian | Warden | Evoker | Illusioner | Wither | Creaking
             )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
@@ -401,7 +411,8 @@ impl Brain {
                 Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
                 Evoker | Illusioner => self.ritual(w, s, e.weapon(), difficulty, actions),
                 Wither => self.bombard(w, s, e, difficulty, actions),
-                Creaking | Hoglin | Phantom | Zoglin => self.monster(w, s),
+                Creaking => self.stalk(w, s, e),
+                Hoglin | Phantom | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -410,6 +421,11 @@ impl Brain {
             self.next_thought = s.now + 4 + (s.draw(w) % 4);
         }
 
+        if e.creaking_frozen() {
+            self.navigation.clear_route();
+            self.navigation.recoil = None;
+            return;
+        }
         if self.kind == Vex && self.wake_at.is_some_and(|when| s.now >= when) {
             e.health = e.health.saturating_sub(1);
             self.wake_at = Some(s.now + 20);
@@ -544,6 +560,7 @@ impl Brain {
                 Creature::Slime if matches!(e.body, Body::Young(_)) => return,
                 Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
                 Creature::Blaze => arrows::flight::scaled(6, combat.2),
+                Creature::Creaking if !e.creaking_frozen() => arrows::flight::scaled(3, combat.2),
                 Creature::MagmaCube | Creature::Wolf | Creature::Slime | Creature::Silverfish => 3,
                 _ => return,
             }
@@ -564,6 +581,10 @@ impl Brain {
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
         self.record_contact(now);
+        if self.kind == Creature::Creaking {
+            self.release = Some((now, feet));
+            self.next_attack = now + 41;
+        }
         if actor.vitals.health < health
             && let Some(dose) = self.melee_dose(e.weapon(), combat.2)
         {

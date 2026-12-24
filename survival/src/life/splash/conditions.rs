@@ -132,7 +132,7 @@ impl Alchemy {
     }
 
     pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u16 {
-        if e.charging() {
+        if e.charging() || e.linked_creaking() {
             return 0;
         }
         if amount == 0 || e.health == 0 || self.affected.is_empty() {

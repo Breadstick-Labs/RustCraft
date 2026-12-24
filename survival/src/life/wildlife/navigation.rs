@@ -56,7 +56,7 @@ impl Brain {
         let Some(mut me) = entity.collision_body() else {
             return;
         };
-        if me.kind == Creature::Shulker {
+        if me.kind == Creature::Shulker || entity.creaking_frozen() {
             return;
         }
         me.id = entity.id;
@@ -258,6 +258,8 @@ impl Navigation {
             0.37
         } else if me.kind == Creature::Enderman {
             0.46
+        } else if me.kind == Creature::Creaking {
+            0.34
         } else if me.hunter() && me.young {
             0.3
         } else {

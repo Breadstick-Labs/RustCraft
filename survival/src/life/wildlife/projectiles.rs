@@ -374,6 +374,9 @@ impl Life {
             let Some(me) = Mob::snapshot(e, &self.environment, night, self.time) else {
                 continue;
             };
+            if e.linked_creaking() {
+                continue;
+            }
             if !hostile {
                 if me.kind == Creature::Shulker {
                     continue;
@@ -535,7 +538,16 @@ impl Life {
                 Action::Bullet(origin, target) => self.launch_bullet(origin, target),
                 Action::Eat(frog, prey) => self.eat_cube(w, frog, prey),
                 Action::Sting(target, source) => self.sting(target, source),
-                Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),
+                Action::Strike(id, attacker) => {
+                    if attacker.kind == Creature::Wolf
+                        && attacker.owner.is_some()
+                        && let Some(root) = self.brains.get(&id).and_then(Brain::heart)
+                    {
+                        self.environment
+                            .linked_creaking_hit(w, self.time, self.world_time(), root);
+                    }
+                    self.creature_strike(w, id, attacker)
+                }
                 Action::Wake([x, y, z]) => {
                     // Search loaded stone only. A group alarm must not trigger
                     // one terrain search per ally or recursively wake a cave.

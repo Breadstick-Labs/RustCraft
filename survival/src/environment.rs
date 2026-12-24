@@ -378,6 +378,12 @@ pub struct Environment {
     brittle_pressure: BTreeMap<Cell, u64>,
     #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
     resin_until: BTreeMap<Cell, u64>,
+    #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) heart_due: BTreeMap<Cell, u64>,
+    #[serde(skip)]
+    pub(crate) heart_links: BTreeSet<Cell>,
+    #[serde(skip)]
+    pub(crate) heart_calls: Vec<Cell>,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
     water_drips: Updates,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]

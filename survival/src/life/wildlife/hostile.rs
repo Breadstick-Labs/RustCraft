@@ -4,6 +4,8 @@ mod archery;
 mod barrage;
 pub(super) use barrage::Barrage;
 mod chase;
+mod grove;
+pub(super) use grove::Grove;
 mod ritual;
 mod wither;
 pub(super) use wither::Crown;
