@@ -469,3 +469,123 @@ async fn a_named_wanderer_survives_both_transports_and_a_restart() -> Result<()>
     drop((buyer, visitor));
     host.shutdown().await
 }
+
+#[tokio::test]
+async fn allay_reference_item_can_change_hands_across_clients_and_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cfg = visitors(dir.path());
+    let host = open(cfg.clone()).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let wool = Stack {
+        id: 35,
+        meta: 6,
+        count: 3,
+    };
+    let one = Stack { count: 1, ..wool };
+    let id = host
+        .with_realm(|realm| {
+            let id = merchant_counter(realm);
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for [x, y, z] in [[0, 116, -2], [-1, 117, -2], [1, 117, -2], [0, 117, -3]] {
+                layer.world.set(x, y, z, Block::Stone);
+            }
+            let actor = layer.life.entities.iter_mut().find(|e| e.id == id).unwrap();
+            actor.at[1] = 117.;
+            actor.body = Body::Creature(Creature::Allay);
+            for (key, user) in &realm.online {
+                let a = realm.explorers.get_mut(key).unwrap();
+                a.pack.items = Default::default();
+                if user.name == "Buyer" {
+                    a.pack.items.belt[0] = Some(wool);
+                }
+            }
+            id
+        })
+        .await;
+    let gift = Input {
+        pitch: -0.12,
+        command: Some(Command::Use),
+        ..Default::default()
+    };
+    let look = Input {
+        command: None,
+        ..gift
+    };
+    // The flying target can move by more than its half width between
+    // presses. Reacquire from each player's last frame, including on rejoin.
+    let aim = |view: Frame| {
+        let [x, y, z] = view.entities.iter().find(|e| e.id == id).unwrap().at;
+        let eye = view.player.eye();
+        let (dx, dz) = (x - eye.x, z - eye.z);
+        Input {
+            yaw: dx.atan2(-dz),
+            pitch: (y + 0.3 - eye.y).atan2(dx.hypot(dz)),
+            ..gift
+        }
+    };
+    let send = aim(buyer.exchange(look).await?);
+    let native = buyer.exchange(send).await?;
+    let web = browser::exchange(
+        &mut visitor,
+        Request {
+            input: look,
+            chat: None,
+        },
+    )
+    .await?;
+    assert_eq!(
+        native.explorer.pack.items.belt[0],
+        Some(Stack { count: 2, ..wool })
+    );
+    assert_eq!(web.explorer.pack.items.belt[0], None);
+    assert_eq!(native.village.allay_item(id), Some(one));
+    assert_eq!(native.village.allay_items, web.village.allay_items);
+    for defect in 0..8 {
+        let mut scene = web.decode_scene()?;
+        let items = &mut scene.frame.village.allay_items;
+        let e = scene
+            .frame
+            .entities
+            .iter_mut()
+            .find(|e| e.id == id)
+            .unwrap();
+        match defect {
+            0 => items[0].0 = u64::MAX,
+            1 => items[0].1 = wool,
+            2 => items.push(items[0]),
+            3 => e.health = 0,
+            4 => e.body = Body::Drop(one),
+            5 => e.fleece &= !1,
+            6 => e.fleece |= 128,
+            _ => items.clear(),
+        }
+        assert!(Frame::from_scene(scene).is_none(), "{defect}");
+    }
+    drop((buyer, visitor));
+    host.shutdown().await?;
+    let host = open(cfg).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    assert_eq!(
+        buyer.exchange(look).await?.village.allay_item(id),
+        Some(one)
+    );
+    let take = aim(browser_frame(&mut visitor, false).await?);
+    let back = browser::exchange(
+        &mut visitor,
+        Request {
+            input: take,
+            chat: None,
+        },
+    )
+    .await?;
+    assert_eq!(back.explorer.pack.items.belt[0], Some(one));
+    assert!(back.village.allay_item(id).is_none());
+    let native = buyer.exchange(look).await?;
+    assert_eq!(
+        native.explorer.pack.items.belt[0],
+        Some(Stack { count: 2, ..wool })
+    );
+    assert!(native.village.allay_item(id).is_none());
+    drop((buyer, visitor));
+    host.shutdown().await
+}

@@ -378,6 +378,20 @@ impl Frame {
                     .take(Life::VIEW_LIMIT)
                     .any(|e| e.id == *id && e.can_be_named())
             })
+            || !frame.village.allay_items.iter().all(|(id, _)| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == *id
+                        && e.health > 0
+                        && e.fleece & 1 != 0
+                        && matches!(e.body, Body::Creature(Creature::Allay))
+                })
+            })
+            || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                matches!(e.body, Body::Creature(Creature::Allay))
+                    && e.health > 0
+                    && (e.fleece & !15 != 0
+                        || (e.fleece & 1 != 0 && frame.village.allay_item(e.id).is_none()))
+            })
             || !frame.village.traders.iter().all(|stock| {
                 frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
                     e.id == stock.id
