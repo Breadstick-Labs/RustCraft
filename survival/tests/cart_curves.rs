@@ -4,7 +4,7 @@ use rustcraft_voxel::{Block::*, World, vehicles::VehicleKind::*};
 
 #[test]
 fn a_train_can_clear_both_ends_of_a_two_lane_loop() {
-    for vertical in [false, true] {
+    for (vertical, kind) in [(false, Cart), (true, Cart), (false, FurnaceCart)] {
         let (mut w, mut life) = (World::new(79), Life::default());
         let point = |x, z| if vertical { [z, 115, x] } else { [x, 115, z] };
         let look = if vertical { [0., 0., 1.] } else { [1., 0., 0.] };
@@ -24,15 +24,25 @@ fn a_train_can_clear_both_ends_of_a_two_lane_loop() {
             }
         }
         let mut ids = Vec::new();
-        for (x, kind) in [(12, FurnaceCart), (13, Cart), (14, Cart)] {
+        for (x, kind) in [(12, FurnaceCart), (13, kind), (14, kind)] {
             ids.push(life.fleet.launch(&mut w, kind, point(x, 15), look).unwrap());
         }
         assert!(life.fleet.fuel(ids[0], look));
         let front = life.fleet.views().find(|v| v.id == ids[2]).unwrap();
-        life.entity(front.at, Body::Creature(Creature::Creeper), 12);
+        if kind == Cart {
+            life.entity(front.at, Body::Creature(Creature::Creeper), 12);
+        }
         let mut visited = std::collections::BTreeSet::new();
-        for tick in 1..=250 {
-            life.tick(&mut w, &[[15.5, 115., 13.5]]);
+        // Run the higher-drag empty furnaces long enough for the lead
+        // vehicle to lose its initial momentum on the approach.
+        let warmup = if kind == Cart { 0 } else { 300 };
+        for tick in 1..=warmup + 350 {
+            let players = &[[15.5, 115., 13.5]];
+            if kind == Cart {
+                life.tick(&mut w, players);
+            } else {
+                life.fleet.tick(&mut w, &mut life.machines, players, tick);
+            }
             let carts: Vec<_> = life.fleet.views().collect();
             for (i, a) in carts.iter().enumerate() {
                 for b in carts.iter().skip(i + 1) {
@@ -40,7 +50,12 @@ fn a_train_can_clear_both_ends_of_a_two_lane_loop() {
                     assert!(gap >= 0.979, "{tick} {:?} {:?}", a.at, b.at);
                 }
             }
-            assert_eq!(Some(life.entities[0].at), carts[2].seat(0));
+            if kind == Cart {
+                assert_eq!(Some(life.entities[0].at), carts[2].seat(0));
+            }
+            if tick <= warmup {
+                continue;
+            }
             visited.insert((carts[0].at[0].floor() as i32, carts[0].at[2].floor() as i32));
         }
         assert_eq!(visited.len(), 24, "{visited:?}");

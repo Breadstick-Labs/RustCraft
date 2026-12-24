@@ -277,7 +277,10 @@ fn wait_for_turn(w: &mut World, rear: &mut Vehicle, front: &mut Vehicle) -> bool
     // cross if the cart advanced another half width.
     mouth[axis] = (end[axis] * sign + WIDTH).floor() * sign;
     let past = (lead[axis] - mouth[axis]) * sign;
-    if !(-WIDTH..=0.5).contains(&past) || (lead[cross] == start[cross] && past < 0.) {
+    // The follower stays one cart width away on the cross axis until
+    // it is this far around its radius-0.5 arc.
+    let tangent = (0.25 - (WIDTH - 0.5).powi(2)).sqrt();
+    if !(tangent - WIDTH..=0.5).contains(&past) || (lead[cross] == start[cross] && past < 0.) {
         return false;
     }
     let mut p = cell(mouth);
@@ -311,8 +314,17 @@ fn wait_for_turn(w: &mut World, rear: &mut Vehicle, front: &mut Vehicle) -> bool
     }
     rear.view.at[axis] = start[axis] + sign * allowed;
     rear.motion.clipped = true;
-    if front.speed == 0. && past >= 0. {
-        transfer(rear, front);
+    // Share momentum along the arc while the lead cart is still in it.
+    // A push across the two parallel lanes would reverse the returning
+    // cart instead of helping a heavy load clear the turn.
+    if past >= 0. && rear.speed > front.speed && !front.motion.driven {
+        if front.speed == 0. {
+            transfer(rear, front);
+        } else if front.dir[cross / 2] * turn[cross] >= 0. {
+            let impulse = (rear.speed - front.speed) * 0.5;
+            rear.speed -= impulse;
+            front.speed += impulse;
+        }
     }
     true
 }
