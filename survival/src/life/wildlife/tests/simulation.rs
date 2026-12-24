@@ -252,3 +252,53 @@ fn detour_budget_is_shared_by_a_crowd_waiting_at_the_same_wall() {
         "some mobs never got a route"
     );
 }
+
+#[test]
+fn followers_and_hunters_can_take_a_longer_detour_around_cover() {
+    for kind in [Zombie, Pig] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, kind, 0, 0);
+        let (mut a, p) = player(1, 4);
+        a.pack.items.belt[0] = Some(Stack::one(585));
+        life.tick_players(&mut w, [(&a, &p)]);
+        for z in -5..=3 {
+            for y in Y..Y + 2 {
+                w.set(1, y, z, Block::Stone);
+            }
+        }
+        for _ in 0..170 {
+            life.tick_players(&mut w, [(&a, &p)]);
+        }
+        let pos = mob(&life, id).at;
+        let range = if kind == Zombie { 1.34 } else { 2.5 };
+        assert!(
+            dist(pos, p.feet) < range * range,
+            "{kind:?} stopped at {pos:?}"
+        );
+    }
+}
+
+#[test]
+fn hungry_pig_waits_at_a_sealed_wall_then_finds_a_side_opening() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Pig, 0, 0);
+    let (mut a, p) = player(1, 5);
+    a.pack.items.belt[0] = Some(Stack::one(585));
+    for z in -10..=10 {
+        for y in Y..Y + 2 {
+            w.set(1, y, z, Block::Stone);
+        }
+    }
+    for _ in 0..100 {
+        life.tick_players(&mut w, [(&a, &p)]);
+        assert!(mob(&life, id).at[0] < 1.);
+    }
+    for y in Y..Y + 2 {
+        w.set(1, y, -4, Block::Air);
+    }
+    for _ in 0..170 {
+        life.tick_players(&mut w, [(&a, &p)]);
+    }
+    let pos = mob(&life, id).at;
+    assert!(dist(pos, p.feet) < 6.25, "pig stopped at {pos:?}");
+}

@@ -511,10 +511,12 @@ impl Navigation {
             }
             return;
         }
+        // A broad follower must finish the turn before heading across the
+        // opening. Dropping a waypoint early can clip the inside corner.
         while self
             .route
             .last()
-            .is_some_and(|p| horizontal(*p, e.at) <= 0.13)
+            .is_some_and(|p| horizontal(*p, e.at) <= waypoint_tolerance(me))
         {
             self.route.pop();
         }
@@ -689,20 +691,30 @@ fn climb(w: &mut World, me: Mob, mut next: Point) -> bool {
     !fits(w, me, next) && fits(w, me, above(me.at, 0.14))
 }
 
-/// Breadth-first expansion on cardinal neighbors keeps corners solid. Stop when
-/// we have made progress toward the goal or exhausted the local search budget.
+fn waypoint_tolerance(me: Mob) -> f32 {
+    (0.5 - me.radius()).clamp(0.005, 0.13)
+}
+
+/// Prefer reachable cells near the goal so open ground behind the mob does
+/// not consume the search budget before it finds the end of a wall.
+/// Keep cardinal steps and break ties by discovery order for stable replay.
 /// Return waypoints in reverse order so stepping through the route needs no shifts.
 fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
+    use std::{cmp::Reverse, collections::BinaryHeap};
+
     const LIMIT: usize = 48;
     let [x, _, z] = cell(me.at);
     let center = [x as f32 + 0.5, me.at[1], z as f32 + 0.5];
     let mut queue = Vec::with_capacity(LIMIT);
     queue.push((center, 0));
     let mut visited = BTreeSet::from([[x, z]]);
-    let mut head = 0;
+    let mut frontier = BinaryHeap::with_capacity(LIMIT);
+    frontier.push(Reverse((0, 0)));
     let mut best = 0;
     let mut distance = horizontal(center, target);
-    while head < queue.len() && queue.len() < LIMIT {
+    while queue.len() < LIMIT
+        && let Some(Reverse((_, head))) = frontier.pop()
+    {
         let (here, _) = queue[head];
         for [dx, dz] in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
             let next = [here[0] + dx, here[1], here[2] + dz];
@@ -720,6 +732,8 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
                 distance = d;
                 best = queue.len();
             }
+            // Distance is nonnegative, so the bits preserve its sort order.
+            frontier.push(Reverse((d.to_bits(), queue.len())));
             queue.push((place, head));
             if queue.len() == LIMIT {
                 break;
@@ -728,7 +742,6 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
         if distance < 0.75 {
             break;
         }
-        head += 1;
     }
     let mut route = Vec::new();
     while best != 0 {
@@ -736,7 +749,7 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
         route.push(point);
         best = parent;
     }
-    if !route.is_empty() && horizontal(me.at, center) > 0.15 {
+    if !route.is_empty() && horizontal(me.at, center) > waypoint_tolerance(me) {
         route.push(center);
     }
     route

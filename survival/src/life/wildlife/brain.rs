@@ -599,7 +599,16 @@ impl Brain {
                 Hoglin | Zoglin => self.herd_plan(w, s),
                 Phantom => self.swoop(w, s, e, speed, difficulty, actions),
             };
-            if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
+            // A corner can hide and reveal the same target repeatedly. Keep
+            // the waypoints until the body clears it, even after the eyes do.
+            let same_chase = matches!(
+                (self.plan.goal, plan.goal),
+                (Goal::Investigate, Goal::Pursue) | (Goal::Pursue, Goal::Investigate)
+            ) && plan.destination == self.plan.destination;
+            if !same_chase
+                && (plan.goal != self.plan.goal
+                    || dist(plan.destination, self.plan.destination) > 9.)
+            {
                 self.navigation.clear_route();
             }
             self.plan = plan;
