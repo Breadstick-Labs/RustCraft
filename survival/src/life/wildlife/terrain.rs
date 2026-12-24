@@ -135,6 +135,7 @@ impl Mob {
                     | Creature::TraderLlama
                     | Creature::SnowGolem
                     | Creature::IronGolem
+                    | Creature::PolarBear
                     | Creature::Wolf
                     | Creature::Parrot
                     | Creature::Phantom

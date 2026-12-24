@@ -73,6 +73,21 @@ impl ParrotCall {
 }
 
 impl Entity {
+    /// Number of sixths through a polar bear's rise onto its hind legs.
+    pub fn bear_stance(&self) -> u8 {
+        if self.health > 0 && matches!(self.body, Body::Creature(Creature::PolarBear)) {
+            (self.fleece & 7).min(6)
+        } else {
+            0
+        }
+    }
+
+    /// The warning is a six-tick pulse with a forty-tick cooldown.
+    pub fn bear_warning(&self) -> bool {
+        self.health > 0
+            && matches!(self.body, Body::Creature(Creature::PolarBear))
+            && self.fleece & 8 != 0
+    }
     // The armor fields are free for parrots. These bits carry only an
     // attachment side and momentary activity, never an owner's identity.
     fn parrot_pose(&self) -> u32 {
@@ -701,6 +716,16 @@ impl Life {
             Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
         ) {
             return;
+        }
+        if matches!(
+            e.body,
+            Body::Creature(Creature::PolarBear) | Body::Young(Creature::PolarBear)
+        ) {
+            e.fleece = self
+                .brains
+                .get(&e.id)
+                .filter(|_| e.health > 0 && matches!(e.body, Body::Creature(_)))
+                .map_or(0, |b| b.bear_pose(self.time));
         }
         if matches!(e.body, Body::Creature(Creature::IronGolem)) {
             // Construction provenance is private. Recompute visible cracks

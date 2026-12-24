@@ -447,8 +447,10 @@ impl Navigation {
             return;
         }
         if stride == 0. || plan.reached(e.at) {
-            if matches!(me.kind, Creature::Wolf | Creature::Cat | Creature::Ocelot)
-                && !current.is_bubble_column()
+            if matches!(
+                me.kind,
+                Creature::Wolf | Creature::Cat | Creature::Ocelot | Creature::PolarBear
+            ) && !current.is_bubble_column()
                 && water(at(w, cell(e.at)))
             {
                 let up = above(e.at, 0.32);
@@ -483,10 +485,13 @@ impl Navigation {
             stride
         };
         let next = towards(e.at, destination, stride);
-        let quench = me.kind == Creature::Wolf
+        let quench = matches!(me.kind, Creature::Wolf | Creature::PolarBear)
             && plan.goal == Goal::Flee
             && w.loaded_block(cell(plan.destination)).is_some_and(water);
-        if (me.amphibian() && plan.goal == Goal::Shelter || quench) && me.loaded_footprint(w, next)
+        let fishing =
+            me.kind == Creature::PolarBear && matches!(plan.goal, Goal::Pursue | Goal::Follow);
+        if (me.amphibian() && plan.goal == Goal::Shelter || quench || fishing)
+            && me.loaded_footprint(w, next)
         {
             // Generic ground routes avoid stepping into a pool. Bridge
             // the last fraction of a body width before the center crosses.
@@ -507,7 +512,9 @@ impl Navigation {
         }
         // A flooded pen offers no dry landing. During a bob the feet
         // can briefly rise above the water by up to one buoyancy step.
-        if matches!(plan.goal, Goal::Follow | Goal::Tether) && (afloat || ground.is_none()) {
+        if (matches!(plan.goal, Goal::Follow | Goal::Tether) || fishing)
+            && (afloat || ground.is_none())
+        {
             let level = if afloat { feet } else { above(feet, -0.32) };
             let wet_step = [next[0], level[1], next[2]];
             if (afloat || water(at(w, cell(level))))

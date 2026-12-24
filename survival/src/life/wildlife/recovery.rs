@@ -153,6 +153,7 @@ impl Life {
                     | Creature::ElderGuardian
                     | Creature::Warden
                     | Creature::Dolphin
+                    | Creature::PolarBear
                     | Creature::Wolf
                     | Creature::Cat
                     | Creature::Ocelot
@@ -202,6 +203,17 @@ impl Life {
             self.alchemy.grant_regeneration(e.id, 200);
         }
         e.health = e.health.saturating_sub(damage);
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::PolarBear) | Body::Young(Creature::PolarBear)
+            )
+            && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.warn_bears(me, brain::Focus::Creature(source.id), source.at);
+            return;
+        }
         if damage > 0
             && e.health > 0
             && source.kind == Creature::IronGolem

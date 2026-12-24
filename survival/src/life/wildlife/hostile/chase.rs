@@ -462,7 +462,7 @@ impl Brain {
                 && e.collision_body()
                     .is_some_and(|m| m.reaches(feet, 1.8, 0.6));
         }
-        if self.kind == Creature::Wolf {
+        if matches!(self.kind, Creature::Wolf | Creature::PolarBear) {
             return self.plan.goal == Goal::Pursue
                 && self.plan.until == now + 1
                 && e.collision_body()

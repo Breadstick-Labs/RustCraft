@@ -40,10 +40,16 @@ impl Brain {
                 let Some(other) = s.neighbors().find(|m| m.id == id) else {
                     return;
                 };
-                if me.kind == IronGolem {
-                    if self.plan.goal == Goal::Pursue
+                if matches!(me.kind, IronGolem | PolarBear) {
+                    let reaches = if me.kind == PolarBear {
+                        me.bite_reaches(other.at, other.height(), other.radius())
+                    } else {
+                        me.reaches(other.at, other.height(), other.radius() * 2.)
+                    };
+                    if !me.young
+                        && self.plan.goal == Goal::Pursue
                         && self.plan.until == s.now + 1
-                        && me.reaches(other.at, other.height(), other.radius() * 2.)
+                        && reaches
                         && terrain::archer_sight(
                             w,
                             above(me.at, me.eye_height()),
@@ -596,7 +602,9 @@ impl Life {
                 self.alchemy.apply_coating(id, me.kind, dose);
             }
             if let Some((source, _)) = flight.source {
-                if me.kind == Creature::Wolf {
+                if me.kind == Creature::PolarBear {
+                    self.warn_bears(me, brain::Focus::Creature(source), point);
+                } else if me.kind == Creature::Wolf {
                     self.warn_pack(me, brain::Focus::Creature(source), point);
                 } else if me.kind == Creature::Bee {
                     self.alarmed_by_mob(point, source);

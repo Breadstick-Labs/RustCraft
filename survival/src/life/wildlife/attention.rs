@@ -198,10 +198,10 @@ impl Brain {
             None => a.watch(
                 w,
                 s,
-                if s.me.kind == Creature::Parrot {
-                    8.
-                } else {
-                    10.
+                match s.me.kind {
+                    Creature::PolarBear => 6.,
+                    Creature::Parrot => 8.,
+                    _ => 10.,
                 },
                 plan.reached(s.me.at),
             ),

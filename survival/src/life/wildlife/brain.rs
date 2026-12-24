@@ -173,6 +173,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) defend: Option<(u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) rearing: Option<polar::Rearing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) protect: Option<(u64, u64)>,
     pub(super) volley: u8,
     pub(super) next_thought: u64,
@@ -250,7 +252,7 @@ impl Brain {
             return bow.signal(now);
         }
         let to_go = self.next_attack.saturating_sub(now);
-        if self.kind == Creature::IronGolem {
+        if matches!(self.kind, Creature::IronGolem | Creature::PolarBear) {
             if self.plan.goal == Goal::Investigate {
                 return Some((MobSignal::Rest, self.plan.destination));
             }
@@ -384,6 +386,7 @@ impl Brain {
             wake_at: None,
             evade: false,
             defend: None,
+            rearing: None,
             protect: None,
             last_seen: None,
             strike: None,
@@ -412,6 +415,7 @@ impl Brain {
                     me.kind,
                     Creature::Creaking
                         | Creature::IronGolem
+                        | Creature::PolarBear
                         | Creature::Dolphin
                         | Creature::Wolf
                         | Creature::Cat
@@ -503,7 +507,7 @@ impl Brain {
             )
             || matches!(
                 self.kind,
-                Armadillo | Wolf | Cat | Ocelot | Parrot | IronGolem
+                Armadillo | Wolf | Cat | Ocelot | Parrot | IronGolem | PolarBear
             )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
@@ -567,8 +571,9 @@ impl Brain {
                 Allay | Axolotl | Bat | Dolphin => self.plan,
                 Nautilus | ZombieNautilus => self.squid(w, s),
                 Armadillo => self.armadillo_plan(w, s),
-                Camel | CamelHusk | Donkey | Fox | Goat | Mule | Panda | PolarBear | Rabbit
-                | SkeletonHorse | Strider | ZombieHorse => self.farm_animal(w, s),
+                PolarBear => self.defend_cubs(w, s, burning),
+                Camel | CamelHusk | Donkey | Fox | Goat | Mule | Panda | Rabbit | SkeletonHorse
+                | Strider | ZombieHorse => self.farm_animal(w, s),
                 IronGolem => self.patrol(w, s, difficulty),
                 CopperGolem | WanderingTrader | SulfurCube => self.roam(w, s, 0.055, 12.),
                 Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
@@ -589,7 +594,7 @@ impl Brain {
             self.armadillo_gaze(w, s);
         } else if self.kind == Wolf {
             self.wolf_gaze(w, s);
-        } else if matches!(self.kind, Cat | Ocelot | Parrot) {
+        } else if matches!(self.kind, Cat | Ocelot | Parrot | PolarBear) {
             self.companion_gaze(w, s, self.plan);
         }
         if self.kind == Phantom || e.creaking_frozen() {
@@ -771,6 +776,7 @@ impl Brain {
                                 | Creature::Dolphin
                                 | Creature::Wolf
                                 | Creature::IronGolem
+                                | Creature::PolarBear
                         ) {
                             e.gaze_height()
                         } else {
@@ -788,6 +794,9 @@ impl Brain {
             match self.kind {
                 Creature::IronGolem if combat.2 != Difficulty::Peaceful && e.fleece & 16 == 0 => {
                     Mob::guard_power(e.id, now, combat.2)
+                }
+                Creature::PolarBear if matches!(e.body, Body::Creature(Creature::PolarBear)) => {
+                    arrows::flight::scaled(6, combat.2)
                 }
                 Creature::Blaze => arrows::flight::scaled(6, combat.2),
                 Creature::Phantom => arrows::flight::scaled(2, combat.2),
@@ -833,6 +842,7 @@ impl Brain {
                 | Creature::Dolphin
                 | Creature::Wolf
                 | Creature::IronGolem
+                | Creature::PolarBear
         ) {
             // Persist the follow-through even if the world saves on contact.
             self.release = self.strike;
@@ -914,6 +924,10 @@ impl Life {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if struck.kind == Creature::PolarBear {
+            self.warn_bears(struck, Focus::Player(owner), origin);
+            return;
+        }
         if struck.kind == Creature::IronGolem {
             self.provoke_guardian(struck, Focus::Player(owner));
             return;

@@ -27,6 +27,7 @@ pub mod horses;
 mod hostile;
 mod insomnia;
 mod parrots;
+mod polar;
 pub(super) use insomnia::NightWatch;
 mod loadout;
 mod losses;
@@ -712,8 +713,10 @@ impl Life {
             } else {
                 brain.pond_air = None;
             }
-            let too_hot = matches!(me.kind, Creature::Wolf | Creature::Parrot)
-                && !self.alchemy.fireproof(me.id)
+            let too_hot = matches!(
+                me.kind,
+                Creature::Wolf | Creature::Parrot | Creature::PolarBear
+            ) && !self.alchemy.fireproof(me.id)
                 && (self.burning.contains_key(&me.id) || me.touches_heat(w));
             brain.step(
                 w,
