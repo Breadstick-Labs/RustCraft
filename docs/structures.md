@@ -10,6 +10,7 @@ Use **Global** for the footprint, **Outside** for entrances, **Inside** for room
 | --- | --- | --- |
 | Overworld | 1672, 66, 2808 | Look for the stonecutter at 1683, 67, 2797 in the plains village. Use either half of the door. |
 | Overworld | −392, 69, 760 | Follow the stairs into the desert pyramid. Stepping onto the plate in the pit primes the explosives. |
+| Overworld | 1208, 75, 1191 | At the desert well, brush the sand under the water at 1208, 74, 1191. Clear the ordinary sand one block west and brush again at 1207, 73, 1191. |
 | Overworld | −2472, 24, −616 | Inspect the stronghold library, then follow the passage to the twelve portal frames. |
 | Overworld | 600, 40, 216 | Dive into the monument and find the gold vault. |
 | Overworld | 792, −22, −1368 | Find the Breeze cage, then look for the ordinary vaults and an ominous vault on an upper pedestal. |
@@ -23,7 +24,7 @@ On seed `3905553`, look for the cage at the coordinates below. The Studio origin
 
 | Structure | Example cage (X, Y, Z) | Creature |
 | --- | --- | --- |
-| Monster room | 54, −42, 48 | Spider on this seed. Other rooms choose Zombie, Skeleton or Spider with weights 2, 1 and 1. |
+| Monster room | −42, −39, 39 | Spider on this seed. Other rooms choose Zombie, Skeleton or Spider with weights 2, 1 and 1. |
 | Mineshaft | −182, 26, −9 | Cave Spider |
 | Stronghold | −2472, 25, −611 | Silverfish |
 | Woodland mansion | −8529, 66, 30140 | Spider in the hidden room, when present |
