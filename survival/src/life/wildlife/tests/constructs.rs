@@ -536,3 +536,104 @@ fn tiny_slimes_fall_on_contact_and_a_second_target_waits_for_a_fresh_swing() {
         assert_eq!(pose(&l, id) == MobSignal::Strike(0), t == 20, "t {t}");
     }
 }
+
+fn sleepers(n: i32, beds: i32) -> (Life, World, Vec<u64>) {
+    let (mut l, mut w) = arena();
+    let mut ids = Vec::new();
+    for x in 0..n {
+        ids.push(add(&mut l, Creature::Villager, x, 0));
+        if x < beds {
+            w.set(x, Y, 1, Block::Bed);
+        }
+    }
+    l.time = 99;
+    ticks(&mut l, &mut w, point(-10, 0), 1);
+    (l, w, ids)
+}
+
+fn guards(l: &Life) -> usize {
+    l.entities
+        .iter()
+        .filter(|m| matches!(m.body, Body::Creature(Creature::IronGolem)) && m.health > 0)
+        .count()
+}
+
+#[test]
+fn a_threat_on_arrival_and_a_players_bed_prevent_rest_before_the_first_plan() {
+    for (danger, occupied, rested) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let (mut l, mut w) = arena();
+        let id = add(&mut l, Creature::Villager, 0, 0);
+        w.set(0, Y, 1, Block::Bed);
+        if occupied {
+            l.occupied = Some([[0, Y, 1]].into());
+        }
+        if danger {
+            add(&mut l, Creature::Husk, -4, 0);
+        }
+        l.time = 99;
+        ticks(&mut l, &mut w, point(-10, 0), 1);
+        assert_eq!(
+            l.brains[&id].last_sleep.is_some(),
+            rested,
+            "danger={danger} occupied={occupied}"
+        );
+    }
+}
+
+#[test]
+fn five_resting_neighbors_exchange_news_and_summon_once_even_with_natural_spawns_off() {
+    for (n, beds, expected) in [(4, 4, 0), (5, 4, 0), (5, 5, 1), (7, 7, 1)] {
+        let (mut l, mut w, ids) = sleepers(n, beds);
+        assert_eq!(
+            ids.iter()
+                .filter(|id| l.brains[id].last_sleep == Some(100))
+                .count(),
+            beds as usize
+        );
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        for x in 0..beds {
+            w.set(x, Y, 1, Block::Air);
+        }
+        l.time = 1199;
+        l.set_world_time(5000);
+        ticks(&mut l, &mut w, point(-10, 0), 1);
+        assert_eq!(guards(&l), expected, "n={n}, beds={beds}");
+        for id in ids {
+            assert_eq!(l.brains[&id].guard_seen, (expected == 1).then_some(1200));
+        }
+    }
+}
+
+#[test]
+fn visible_threat_needs_three_sleepers_and_a_neighbor_guard_blocks_panic_after_reload() {
+    for (n, previous, expected) in [(2, false, 0), (3, false, 1), (3, true, 0)] {
+        let (mut l, mut w, ids) = sleepers(n, n);
+        if previous {
+            l.spawn_creature(point(12, 0), IronGolem);
+        }
+        add(&mut l, Creature::Husk, -5, 0);
+        l.time = 192;
+        ticks(&mut l, &mut w, point(-10, 0), 7);
+        assert!(ids.iter().any(|id| l.brains[id].plan.goal == Goal::Flee));
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        ticks(&mut l, &mut w, point(-10, 0), 1);
+        assert_eq!(
+            guards(&l),
+            expected + usize::from(previous),
+            "n={n}, previous={previous}"
+        );
+        if n == 3 {
+            assert!(ids.iter().all(|id| l.brains[id].guard_seen == Some(200)));
+            l.entities
+                .retain(|m| !matches!(m.body, Body::Creature(Creature::IronGolem)));
+            l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            l.time = 299;
+            ticks(&mut l, &mut w, point(-10, 0), 1);
+            assert_eq!(guards(&l), 0);
+        }
+    }
+}

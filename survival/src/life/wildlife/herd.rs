@@ -204,6 +204,13 @@ impl Brain {
                 .until(until);
         }
         if s.night {
+            if let Some(head) = self.night_bed
+                && w.loaded_block(head).is_some_and(Block::is_bed)
+            {
+                return Plan::go(Goal::Shelter, center(head), 0.08)
+                    .within(1.)
+                    .until(s.now + 100);
+            }
             if let Some(plan) = self.shelter(w, s) {
                 return plan;
             }

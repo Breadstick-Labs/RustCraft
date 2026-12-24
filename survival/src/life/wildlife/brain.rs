@@ -154,6 +154,12 @@ pub(in crate::life) struct Brain {
     pub(super) next_refuge: u64,
     #[serde(skip)]
     pub(super) bell_refuge: Option<(Cell, u64)>,
+    #[serde(skip)]
+    pub(super) night_bed: Option<Cell>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) last_sleep: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) guard_seen: Option<u64>,
     #[serde(default)]
     pub(in crate::life) boost_until: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -369,6 +375,9 @@ impl Brain {
             alarm: None,
             next_refuge: 0,
             bell_refuge: None,
+            night_bed: None,
+            last_sleep: None,
+            guard_seen: None,
             boost_until: 0,
             boost_start: None,
             ignited: false,

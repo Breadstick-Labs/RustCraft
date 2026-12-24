@@ -454,6 +454,7 @@ impl Life {
         let groups = nearby::groups(&mobs);
         self.assign_work(w, &mobs);
         self.hear_bells(w, &mobs);
+        self.village_watch(w, &mobs, players);
         self.scavenge(w, &mobs);
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
