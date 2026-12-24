@@ -97,6 +97,14 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
                 (if arrow { "Arrow" } else { "Projectile" }.into(), 0., 0.1)
             }
             Body::Shot { kind, .. } => match kind {
+                rustcraft_survival::life::ShotKind::WindCharge => {
+                    ("Wind charge".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::Potion => ("Splash potion".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::SmallFireball => {
+                    ("Small fireball".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::Fireball => ("Fireball".into(), 0., 0.5),
                 rustcraft_survival::life::ShotKind::IceBall => ("Ice ball".into(), 0., 0.125),
                 rustcraft_survival::life::ShotKind::Trident => ("Trident".into(), 0., 0.25),
             },

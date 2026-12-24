@@ -132,15 +132,13 @@ impl Entity {
     pub(in crate::life) fn bullet_contact(
         &mut self,
         actor: &mut Explorer,
-        feet: Point,
+        now: u64,
         difficulty: Difficulty,
     ) {
-        if self.health == 0
-            || !matches!(self.body, Body::ShulkerBullet { .. })
-            || (self.at[0] - feet[0]).abs() > 0.3 + BULLET_RADIUS
-            || (self.at[2] - feet[2]).abs() > 0.3 + BULLET_RADIUS
-            || !(feet[1] - BULLET_RADIUS..=feet[1] + 1.8 + BULLET_RADIUS).contains(&self.at[1])
-        {
+        let Body::ShulkerBullet { velocity } = self.body else {
+            return;
+        };
+        if self.health == 0 {
             return;
         }
         self.health = 0;
@@ -150,7 +148,10 @@ impl Entity {
             Difficulty::Normal => 4,
             Difficulty::Hard => 6,
         };
-        if actor.apply_hit(damage, 4, true) && actor.vitals.health > 0 {
+        if !actor.guard_hit(now, velocity, damage)
+            && actor.apply_hit(damage, 4, true)
+            && actor.vitals.health > 0
+        {
             actor.levitate(200);
         }
         actor
@@ -193,10 +194,18 @@ impl Life {
         if self.sentries.targets.is_empty() && self.sentries.falling.is_empty() {
             return;
         }
+        use arrows::flight::{BodyHit, Flight, Sweep};
+        let bodies: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|e| e.health > 0)
+            .filter_map(|e| Mob::snapshot(e, &self.environment, self.night(), self.time))
+            .collect();
+        let mut hits = Vec::new();
         let mut live = BTreeMap::new();
         let mut falling = BTreeSet::new();
         for e in &mut self.entities {
-            let Body::ShulkerBullet { .. } = e.body else {
+            let Body::ShulkerBullet { velocity: old } = e.body else {
                 continue;
             };
             let owner = self.sentries.targets.get(&e.id);
@@ -213,7 +222,7 @@ impl Life {
             let player =
                 owner.and_then(|&id| players.iter().find(|p| p.owner == id && p.vulnerable));
             let velocity = if let Some(p) = player {
-                guide(e.at, above(p.feet, 0.9))
+                guide(e.at, above(p.feet, 0.9), old, e.age)
             } else {
                 [0., -0.2, 0.]
             };
@@ -223,17 +232,86 @@ impl Life {
                 || [cell(e.at), cell(next)]
                     .into_iter()
                     .any(|p| matches!(at(w, p), Block::Lava | Block::FlowingLava))
-                || arrows::contact(w, e.at, velocity).is_some()
             {
                 e.health = 0;
                 continue;
             }
-            e.at = next;
+            let wall = arrows::contact(w, e.at, velocity);
+            let mut sweep = Sweep::new(e.at, velocity, 0, wall.as_ref());
+            let mut test = |who, feet, radius: f32, height: f32| {
+                sweep.test(
+                    who,
+                    above(feet, -BULLET_RADIUS),
+                    radius + BULLET_RADIUS,
+                    height + 2. * BULLET_RADIUS,
+                );
+            };
+            for p in players.iter().filter(|p| p.active && p.vulnerable) {
+                test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+            }
+            for m in &bodies {
+                if m.kind == Creature::Shulker && dist(e.at, m.at) < 4. && e.age < 10 {
+                    continue;
+                }
+                test(BodyHit::Creature(m.id), m.at, m.radius(), m.height());
+            }
+            e.at = sweep.point();
             e.body = Body::ShulkerBullet { velocity };
+            match sweep.hit {
+                Some(BodyHit::Player(id)) => {
+                    self.arrow_flights.insert(
+                        e.id,
+                        Flight {
+                            pending: Some((self.time, id)),
+                            ready: true,
+                            ..Default::default()
+                        },
+                    );
+                }
+                Some(BodyHit::Creature(id)) => {
+                    hits.push(id);
+                    e.health = 0;
+                    continue;
+                }
+                None if wall.is_some() => {
+                    e.health = 0;
+                    continue;
+                }
+                None => {}
+            }
             if let Some(p) = player {
                 live.insert(e.id, p.owner);
             } else {
                 falling.insert(e.id);
+            }
+        }
+        for id in hits {
+            if let Some(e) = self
+                .entities
+                .iter_mut()
+                .find(|e| e.id == id && e.health > 0)
+                && let Body::Creature(kind) | Body::Young(kind) = e.body
+            {
+                if kind == Creature::Enderman {
+                    Brain::dodge(&mut self.brains, e, self.time);
+                    continue;
+                }
+                let (raw, _) =
+                    combat::creature_impact(&mut self.creature_recovery, id, self.time, 4);
+                let damage = self.alchemy.damage(e, e.physical_damage(raw));
+                e.health = e.health.saturating_sub(damage);
+                if damage > 0 && e.health > 0 {
+                    self.alchemy.apply_coating(
+                        id,
+                        kind,
+                        crate::alchemy::Dose {
+                            effect: crate::alchemy::Effect::Levitation,
+                            ticks: 200,
+                            amplifier: 0,
+                            splash: false,
+                        },
+                    );
+                }
             }
         }
         self.sentries.targets = live;
@@ -241,19 +319,22 @@ impl Life {
     }
 
     pub(super) fn launch_bullet(&mut self, start: Point, target: Observer) {
-        let velocity = guide(start, above(target.feet, 0.9));
+        let velocity = [0.; 3];
         self.entity(start, Body::ShulkerBullet { velocity }, 1);
         self.sentries.targets.insert(self.next_id, target.owner);
     }
 }
 
-fn guide(from: Point, to: Point) -> Point {
+fn guide(from: Point, to: Point, old: Point, age: u32) -> Point {
     let delta: Point = std::array::from_fn(|i| to[i] - from[i]);
     let axis = (0..3)
         .max_by(|&a, &b| delta[a].abs().total_cmp(&delta[b].abs()))
         .unwrap();
-    let mut velocity = [0.; 3];
-    velocity[axis] = delta[axis].clamp(-0.2, 0.2);
+    // Accelerate toward the dominant axis, preserving some inertia when
+    // turning a corner. Bound the long-flight speed and the steering step.
+    let speed = 0.1536 * 1.025_f32.powi(age.saturating_sub(1).min(26) as i32);
+    let mut velocity = old.map(|v| v * 0.8);
+    velocity[axis] += delta[axis].clamp(-speed, speed) * 0.2;
     velocity
 }
 
@@ -296,13 +377,19 @@ impl Life {
         };
         let brain = self.brains.get_mut(&e.id).unwrap();
         e.fleece |= OPEN;
-        if !open {
-            brain.next_attack = self.time + 20;
+        let focus = brain::Focus::Player(player.owner);
+        if !open || brain.plan.focus != Some(focus) || brain.plan.until != self.time {
+            brain.next_attack = self.time + 19;
         }
+        brain.plan = Plan::wait(Goal::Pursue, e.at)
+            .target(focus)
+            .until(self.time + 1);
+        brain.last_seen = Some((above(player.eye, -1.62), self.time));
         if brain.next_attack <= self.time {
-            let origin = above(e.lid().unwrap(), 0.5);
+            let lid = e.lid().unwrap();
+            let origin = above(std::array::from_fn(|i| (e.at[i] + lid[i]) * 0.5), 0.5);
             actions.push(Action::Bullet(origin, player));
-            brain.strike = Some((self.time, player.feet));
+            brain.release = Some((self.time, above(player.eye, -1.62)));
             brain.next_attack = self.time + 20 + (roll % 10) * 10;
         }
     }

@@ -81,6 +81,7 @@ fn only_the_wolfs_owner_can_change_its_sitting_state() {
 mod animals;
 mod archery;
 mod attention;
+mod barrage;
 mod body_motion;
 mod chase;
 mod cubes;

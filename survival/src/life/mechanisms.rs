@@ -715,7 +715,14 @@ impl Life {
     ) {
         let mut trophy = None;
         for entity in &mut self.entities {
-            if matches!(entity.body, Body::Drop(s) if s.id == 689) {
+            // A pending shot represents a contact already decided during this
+            // tick. The resulting blast cannot cancel the defender's turn.
+            if self
+                .arrow_flights
+                .get(&entity.id)
+                .is_some_and(|flight| flight.pending.is_some())
+                || matches!(entity.body, Body::Drop(s) if s.id == 689)
+            {
                 continue;
             }
             let damage = blast.damage(w, entity.at);
@@ -1526,7 +1533,17 @@ impl Life {
                 .hit
                 .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
             for e in &mut self.entities {
-                if let Body::Thrown { velocity, item: 51 } = &mut e.body {
+                if e.health > 0
+                    && !self
+                        .arrow_flights
+                        .get(&e.id)
+                        .is_some_and(|flight| flight.pending.is_some())
+                    && let Body::Thrown { velocity, item: 51 }
+                    | Body::Shot {
+                        velocity,
+                        kind: ShotKind::Fireball | ShotKind::WindCharge,
+                    } = &mut e.body
+                {
                     let delta: Point = std::array::from_fn(|i| e.at[i] - eye[i]);
                     let t: f32 = delta.iter().zip(aim.direction).map(|(d, v)| d * v).sum();
                     if (0.0..reach).contains(&t)
@@ -1535,6 +1552,9 @@ impl Life {
                             .sum::<f32>()
                             < 0.85
                     {
+                        if let Some(flight) = self.arrow_flights.get_mut(&e.id) {
+                            flight.deflected = Some(a.owner);
+                        }
                         *velocity = aim.direction.map(|d| d * 1.1);
                         e.at = std::array::from_fn(|i| e.at[i] + aim.direction[i] * 0.6);
                         self.throwers.insert(e.id, a.owner);

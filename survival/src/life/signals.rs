@@ -15,6 +15,7 @@ pub enum MobSignal {
     Flee,
     Defeat(u8),
     Affection,
+    Drink(u8),
 }
 pub const DEATH_TICKS: u8 = 20;
 pub const BOW_DRAW_TICKS: u8 = 20;
@@ -56,6 +57,13 @@ impl Entity {
             4 => MobSignal::Follow,
             5 => MobSignal::Flee,
             6 if n < DEATH_TICKS => MobSignal::Defeat(n),
+            7 if matches!(
+                self.body,
+                Body::Creature(Creature::Witch) | Body::Young(Creature::Witch)
+            ) =>
+            {
+                MobSignal::Drink(n)
+            }
             7 => MobSignal::Affection,
             _ => MobSignal::Rest,
         }
@@ -68,6 +76,10 @@ impl Entity {
                 MobSignal::Fuse(_),
                 Body::Creature(Creature::Creeper) | Body::ChargedCreeper
             ) | (MobSignal::Follow | MobSignal::Flee, Body::SaddledPig)
+                | (
+                    MobSignal::Drink(_),
+                    Body::Creature(Creature::Witch) | Body::Young(Creature::Witch)
+                )
         )
     }
 
@@ -132,6 +144,7 @@ impl Entity {
             MobSignal::Flee => 0x500,
             MobSignal::Defeat(n) => 0x600 + u16::from(n.min(31)),
             MobSignal::Affection => 0x700,
+            MobSignal::Drink(n) => 0x700 + u16::from(n.min(31)),
             MobSignal::Rest if aim.is_some() => 31,
             MobSignal::Rest => 0,
         };
@@ -260,12 +273,15 @@ mod tests {
         let mut l = Life::default();
         l.entity([0.; 3], Body::Creature(Creature::Creeper), 20);
         let mut e = l.entities[0].clone();
-        for (body, signal) in [
-            (Body::Creature(Creature::Creeper), MobSignal::Fuse(0)),
-            (Body::ChargedCreeper, MobSignal::Fuse(29)),
-            (Body::SaddledPig, MobSignal::Follow),
-            (Body::SaddledPig, MobSignal::Flee),
-        ] {
+        for (body, signal) in (0..32)
+            .map(|age| (Body::Creature(Creature::Witch), MobSignal::Drink(age)))
+            .chain([
+                (Body::Creature(Creature::Creeper), MobSignal::Fuse(0)),
+                (Body::ChargedCreeper, MobSignal::Fuse(29)),
+                (Body::SaddledPig, MobSignal::Follow),
+                (Body::SaddledPig, MobSignal::Flee),
+            ])
+        {
             e.body = body;
             for burning in [false, true] {
                 e.set_pose(signal, None, burning);

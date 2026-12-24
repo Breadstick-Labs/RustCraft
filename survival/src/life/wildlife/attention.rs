@@ -32,7 +32,11 @@ pub(super) fn nearest(
         .iter()
         .copied()
         .filter(|p| {
-            let disguise = if !me.infected && me.kind.head_item() == Some(p.helmet) {
+            let disguise = if !me.infected
+                && (me.kind.head_item() == Some(p.helmet)
+                    || matches!(me.kind, Creature::Piglin | Creature::PiglinBrute)
+                        && p.helmet == 4322)
+            {
                 0.5
             } else {
                 1.

@@ -111,7 +111,7 @@ impl Mob {
     pub(super) fn eye_height(self) -> f32 {
         if self.kind == Creature::Pig && self.young {
             0.40625
-        } else if self.archer() || self.hunter() {
+        } else if self.archer() || self.hunter() || self.salvo() {
             self.kind.species().dimensions(self.young)[2]
         } else {
             self.height() * 0.85

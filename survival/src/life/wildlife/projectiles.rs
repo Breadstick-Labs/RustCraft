@@ -16,29 +16,13 @@ pub(super) enum Action {
     Shot(Point, Point, ShotKind, u64),
     BeeSting(u64, u64),
     Bullet(Point, Observer),
-    NetherShot(Point, Point, u16),
+    Potion(Point, Point, Stack, u64),
 }
 
 impl Brain {
     pub(super) fn attack(&mut self, w: &mut World, s: &Senses, actions: &mut Vec<Action>) {
         use Creature::*;
         let me = s.me;
-        if matches!(me.kind, Blaze | Ghast) {
-            let sight = match self.plan.focus {
-                Some(Focus::Player(owner)) => s.player(owner).is_some_and(|p| {
-                    p.vulnerable
-                        && dist(me.at, p.feet) < 32. * 32.
-                        && clear_line(w, above(me.at, me.eye_height()), above(p.feet, 0.9))
-                }),
-                _ => false,
-            };
-            self.charging = sight;
-            if !sight {
-                self.volley = 0;
-                self.next_attack = self.next_attack.max(s.now + 20);
-                return;
-            }
-        }
         if s.now < self.next_attack {
             return;
         }
@@ -84,58 +68,53 @@ impl Brain {
                 }
                 above(other.at, 0.7)
             }
-            Some(Focus::Player(owner)) => {
-                if !matches!(me.kind, Blaze | Ghast) {
-                    return;
-                }
-                let Some(player) = s.player(owner).filter(|p| p.vulnerable) else {
-                    return;
-                };
-                above(player.feet, 0.9)
-            }
-            None => return,
+            Some(Focus::Player(_)) | None => return,
         };
         let start = above(me.at, me.eye_height());
         let len = dist(start, point).sqrt();
         let range = match me.kind {
             SnowGolem => 12.,
-            Blaze | Ghast => 32.,
             _ => return,
         };
         if !(0.1..range).contains(&len) || !clear_line(w, start, point) {
             return;
         }
         let direction: Point = std::array::from_fn(|axis| (point[axis] - start[axis]) / len);
-        if me.kind == SnowGolem {
+        {
             let speed = 0.5;
             let mut velocity = direction.map(|d| d * speed);
             velocity[1] += 0.004 * (len / speed - 1.).max(0.);
             actions.push(Action::Missile(start, velocity, false, me.id));
             self.strike = Some((s.now, point));
             self.next_attack = s.now + 35;
-        } else if len > 1.5 {
-            self.strike = Some((s.now, point));
-            let origin = std::array::from_fn(|axis| start[axis] + direction[axis] * 1.3);
-            if me.kind == Ghast {
-                actions.push(Action::NetherShot(origin, direction, 51));
-                self.next_attack = s.now + 65;
-            } else {
-                actions.push(Action::NetherShot(origin, direction, 377));
-                self.volley = (self.volley + 1) % 3;
-                self.next_attack = s.now + if self.volley == 0 { 70 } else { 8 };
-            }
         }
     }
 }
 
 impl Life {
     pub(super) fn step_missiles(&mut self, w: &mut World, players: &[Observer]) {
+        self.flights(w, players, false);
+    }
+    // Spells resolve before the world's splash and blast pass. Ordinary
+    // missiles remain in the wildlife pass with the usual collision snapshot.
+    pub(in crate::life) fn step_spells(&mut self, w: &mut World, players: &[Observer]) {
+        self.flights(w, players, true);
+    }
+    fn flights(&mut self, w: &mut World, players: &[Observer], spells: bool) {
         use arrows::flight::{BodyHit, Flight, Sweep};
-        if !self
-            .entities
-            .iter()
-            .any(|e| matches!(e.body, Body::Missile { .. } | Body::Shot { .. }))
-        {
+        let selected = |e: &Entity| match e.body {
+            Body::Shot {
+                kind:
+                    ShotKind::WindCharge
+                    | ShotKind::SmallFireball
+                    | ShotKind::Fireball
+                    | ShotKind::Potion,
+                ..
+            } => spells,
+            Body::Shot { .. } | Body::Missile { .. } => !spells,
+            _ => false,
+        };
+        if !self.entities.iter().any(selected) {
             return;
         }
         let night = self.night();
@@ -152,7 +131,8 @@ impl Life {
             .collect();
         let mut hits = Vec::new();
         let mut knots = Vec::new();
-        for e in &mut self.entities {
+        let mut effects = Vec::new();
+        for e in self.entities.iter_mut().filter(|e| selected(e)) {
             let (mut velocity, arrow, shot) = match e.body {
                 Body::Missile { velocity, arrow } => (velocity, arrow, None),
                 Body::Shot { kind, velocity } => (velocity, false, Some(kind)),
@@ -172,10 +152,19 @@ impl Life {
             let lifetime = if hostile { 1200 } else { 100 };
             if e.age > lifetime
                 || e.health == 0
+                || (spells && self.rules.difficulty == Difficulty::Peaceful)
                 || flight.pending.is_some()
                 || (shot.is_some() && flight.source.is_none())
+                || (shot == Some(ShotKind::Potion)
+                    && !self.alchemy.payloads.get(&e.id).is_some_and(|s| {
+                        matches!(
+                            crate::alchemy::Formula::read(*s),
+                            Some((_, crate::alchemy::Delivery::Splash))
+                        )
+                    }))
                 || velocity.iter().any(|d| !d.is_finite() || d.abs() > 8.)
             {
+                self.alchemy.payloads.remove(&e.id);
                 e.health = 0;
                 continue;
             }
@@ -211,7 +200,9 @@ impl Life {
             }
             for &(m, lid) in &bodies {
                 if hostile {
-                    if flight.source.is_some_and(|(id, _)| id == m.id) {
+                    if flight.source.is_some_and(|(id, _)| id == m.id)
+                        && !(spells && flight.deflected.is_some())
+                    {
                         continue;
                     }
                     if m.kind == Creature::Bee
@@ -230,10 +221,30 @@ impl Life {
                 }
             }
             e.at = sweep.point();
-            if let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
+            if !spells && let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
                 knots.push(post);
                 e.health = 0;
                 continue;
+            }
+            if spells && (wall.is_some() || sweep.hit.is_some()) {
+                match shot {
+                    Some(ShotKind::Potion) => {
+                        self.impacts.push(Impact {
+                            projectile: e.id,
+                            item: 373,
+                            at: e.at,
+                            owner: None,
+                        });
+                        e.health = 0;
+                        continue;
+                    }
+                    Some(ShotKind::Fireball | ShotKind::WindCharge) => effects.push((shot, e.at)),
+                    Some(ShotKind::SmallFireball) if sweep.hit.is_none() => {
+                        let impact = std::array::from_fn(|i| e.at[i] - velocity[i] * 0.01);
+                        effects.push((shot, impact));
+                    }
+                    _ => {}
+                }
             }
             match sweep.hit {
                 Some(BodyHit::Player(owner)) => {
@@ -247,7 +258,9 @@ impl Life {
                 Some(BodyHit::Creature(id))
                     if (arrow || shot == Some(ShotKind::Trident))
                         && bodies.iter().any(|(m, lid)| {
-                            m.id == id && m.kind == Creature::Shulker && lid.is_none()
+                            m.id == id
+                                && (m.kind == Creature::Breeze
+                                    || m.kind == Creature::Shulker && lid.is_none())
                         }) =>
                 {
                     // Leave room for the next tick's widening contact margin.
@@ -334,7 +347,17 @@ impl Life {
                 Brain::dodge(&mut self.brains, e, self.time);
                 continue;
             }
-            let amount = if let Some(kind) = shot {
+            if shot == Some(ShotKind::SmallFireball)
+                && (me.kind.fireproof() || self.alchemy.fireproof(id))
+            {
+                continue;
+            }
+            let amount = if shot == Some(ShotKind::Fireball)
+                && me.kind == Creature::Ghast
+                && flight.deflected.is_some()
+            {
+                u8::MAX
+            } else if let Some(kind) = shot {
                 kind.damage(velocity)
             } else if arrow {
                 combat::arrow_damage(velocity, false, 0)
@@ -365,6 +388,10 @@ impl Life {
             if !hostile || damage == 0 {
                 continue;
             }
+            if shot == Some(ShotKind::SmallFireball) {
+                let until = self.burning.entry(id).or_default();
+                *until = (*until).max(self.time + 100);
+            }
             let point = e.at;
             if e.health == 0 {
                 if arrow && me.kind == Creature::Creeper {
@@ -379,13 +406,26 @@ impl Life {
             if let Some((source, _)) = flight.source {
                 if me.kind == Creature::Bee {
                     self.alarmed_by_mob(point, source);
-                } else if me.archer() || me.hunter() || me.kind == Creature::Creeper {
+                } else if me.archer() || me.hunter() || me.salvo() || me.kind == Creature::Creeper {
                     let brain = self
                         .brains
                         .entry(id)
                         .or_insert_with(|| Brain::new(me, self.time));
                     brain.defend = Some((source, self.time + 200));
                 }
+            }
+        }
+        for (kind, point) in effects {
+            match kind {
+                Some(ShotKind::WindCharge) => self.burst(w, point, players),
+                Some(ShotKind::Fireball) => {
+                    let blast = self.machines.detonate(w, cell(point), 1, self.time);
+                    self.apply_blast(w, blast);
+                }
+                Some(ShotKind::SmallFireball) if at(w, cell(point)) == Block::Air => {
+                    self.change(w, cell(point), Block::Fire);
+                }
+                _ => {}
             }
         }
     }
@@ -465,6 +505,7 @@ impl Life {
                 Action::Drop(point, stack) => self.drop_stack(point, stack),
                 Action::BeeSting(bee, target) => self.sting_attacker(w, bee, target),
                 Action::Missile(point, velocity, _, shooter)
+                | Action::Potion(point, velocity, _, shooter)
                 | Action::Shot(point, velocity, _, shooter) => {
                     let Some(Body::Creature(kind) | Body::Young(kind)) = self
                         .entities
@@ -476,12 +517,19 @@ impl Life {
                     };
                     let body = match action {
                         Action::Missile(_, _, arrow, _) => Body::Missile { velocity, arrow },
+                        Action::Potion(..) => Body::Shot {
+                            velocity,
+                            kind: ShotKind::Potion,
+                        },
                         Action::Shot(_, _, kind, _) => Body::Shot { velocity, kind },
                         _ => unreachable!(),
                     };
                     self.entity(point, body, 1);
                     if !matches!(body, Body::Missile { arrow: false, .. }) {
                         let id = self.entities.last().unwrap().id;
+                        if let Action::Potion(_, _, stack, _) = action {
+                            self.alchemy.payloads.insert(id, stack);
+                        }
                         self.arrow_flights.insert(
                             id,
                             arrows::flight::Flight {
@@ -493,9 +541,6 @@ impl Life {
                             self.apiary.shooters.insert(id, shooter);
                         }
                     }
-                }
-                Action::NetherShot(point, direction, item) => {
-                    self.throw_item(point, direction, item, None);
                 }
             }
         }

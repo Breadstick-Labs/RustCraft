@@ -147,6 +147,10 @@ impl ShotKind {
         match self {
             Self::IceBall => (dist(v, [0.; 3]).sqrt() * 1.3).ceil() as u8,
             Self::Trident => 8,
+            Self::Fireball => 6,
+            Self::SmallFireball => 5,
+            Self::WindCharge => 1,
+            Self::Potion => 0,
         }
     }
 }

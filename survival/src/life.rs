@@ -437,6 +437,10 @@ pub enum Body {
 pub enum ShotKind {
     IceBall,
     Trident,
+    WindCharge,
+    SmallFireball,
+    Fireball,
+    Potion,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -1074,7 +1078,7 @@ impl Life {
             .entities
             .iter()
             .filter(move |e| {
-                e.projectile_sample().is_none()
+                (e.projectile_sample().is_none() && !matches!(e.body, Body::ShulkerBullet { .. }))
                     || (e.health > 0
                         && !self
                             .arrow_flights
@@ -1385,6 +1389,7 @@ impl Life {
                 .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster() && k != Creature::Shulker));
             self.recovery.prune(&self.entities, self.time);
         }
+        self.step_spells(w, observers);
         self.release_bottles(w);
         for (owner, kind, victim) in self.alchemy.tick(
             &self.impacts,
@@ -1708,7 +1713,14 @@ impl Life {
                 break;
             }
             if matches!(e.body, Body::ShulkerBullet { .. }) {
-                e.bullet_contact(a, feet, self.rules.difficulty);
+                let Some(flight) = self.arrow_flights.get_mut(&e.id) else {
+                    continue;
+                };
+                if !flight.ready || flight.pending != Some((self.time, a.owner)) {
+                    continue;
+                }
+                self.arrow_flights.remove(&e.id);
+                e.bullet_contact(a, self.time, self.rules.difficulty);
                 if e.health == 0 {
                     self.sentries.discard(e.id);
                 }
@@ -1741,11 +1753,30 @@ impl Life {
                     ),
                     _ => arrows::flight::damage(velocity, self.rules.difficulty),
                 };
+                let ember = matches!(
+                    e.body,
+                    Body::Shot {
+                        kind: ShotKind::SmallFireball,
+                        ..
+                    }
+                );
+                if ember
+                    && a.gear
+                        .active(crate::alchemy::Effect::FireResistance)
+                        .is_some()
+                {
+                    e.health = 0;
+                    self.arrow_flights.remove(&e.id);
+                    continue;
+                }
                 if a.guard_hit(self.time, velocity, damage) {
                     if matches!(
                         e.body,
                         Body::Shot {
-                            kind: ShotKind::IceBall,
+                            kind: ShotKind::IceBall
+                                | ShotKind::WindCharge
+                                | ShotKind::Fireball
+                                | ShotKind::SmallFireball,
                             ..
                         }
                     ) {
@@ -1773,6 +1804,9 @@ impl Life {
                     let health = a.vitals.health;
                     a.arrow_hit(damage, coating);
                     if a.vitals.health < health {
+                        if ember {
+                            a.vitals.fire_ticks = a.vitals.fire_ticks.max(100);
+                        }
                         if let Some(dose) = flight.coating() {
                             a.apply(dose);
                         }

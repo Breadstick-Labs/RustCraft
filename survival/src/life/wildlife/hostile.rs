@@ -1,6 +1,8 @@
 //! Target selection, pursuit, ranged tactics and conditional aggression.
 use super::*;
 mod archery;
+mod barrage;
+pub(super) use barrage::Barrage;
 mod chase;
 pub(super) use archery::Bow;
 use brain::{Alarm, Focus};
@@ -13,7 +15,6 @@ impl Brain {
         use Creature::*;
         let me = s.me;
         let range = match me.kind {
-            Ghast | Blaze => 32.,
             Silverfish => 9.,
             _ => 18.,
         };
@@ -45,30 +46,26 @@ impl Brain {
             {
                 return group;
             }
-            return self.roam(w, s, if me.kind == Ghast { 0.095 } else { 0.048 }, 15.);
+            return self.roam(w, s, 0.048, 15.);
         };
         self.last_seen = Some((player.feet, s.now + 70));
         let focus = Focus::Player(player.owner);
-        match me.kind {
-            Ghast => skirmish(s, player.feet, 14., 24., 0.105, 5.),
-            Blaze => skirmish(s, player.feet, 5., 10., 0.091, 2.6),
-            _ => {
-                let (speed, stop) = match me.kind {
-                    Silverfish => (0.109, 0.6),
-                    Slime => (0.121, 0.7),
-                    MagmaCube => (0.142, 0.8),
-                    _ => (0.076, 0.9),
-                };
-                // Nearby pursuers fan out around their quarry instead of all
-                // converging on one point. Leave room for melee reach.
-                if matches!(me.kind, Silverfish) && s.closest(3., |m| m.kind == me.kind).is_some() {
-                    let angle = (mix(me.id) % 360) as f32 * std::f32::consts::PI / 180.;
-                    let [x, y, z] = player.feet;
-                    let flank = [x + angle.cos() * 0.8, y, z + angle.sin() * 0.8];
-                    Plan::go(Goal::Pursue, flank, speed).within(0.35)
-                } else {
-                    Plan::go(Goal::Pursue, player.feet, speed).within(stop)
-                }
+        {
+            let (speed, stop) = match me.kind {
+                Silverfish => (0.109, 0.6),
+                Slime => (0.121, 0.7),
+                MagmaCube => (0.142, 0.8),
+                _ => (0.076, 0.9),
+            };
+            // Nearby pursuers fan out around their quarry instead of all
+            // converging on one point. Leave room for melee reach.
+            if matches!(me.kind, Silverfish) && s.closest(3., |m| m.kind == me.kind).is_some() {
+                let angle = (mix(me.id) % 360) as f32 * std::f32::consts::PI / 180.;
+                let [x, y, z] = player.feet;
+                let flank = [x + angle.cos() * 0.8, y, z + angle.sin() * 0.8];
+                Plan::go(Goal::Pursue, flank, speed).within(0.35)
+            } else {
+                Plan::go(Goal::Pursue, player.feet, speed).within(stop)
             }
         }
         .target(focus)

@@ -97,6 +97,15 @@ impl ElixirView {
         let mut found = BTreeSet::new();
         for e in entities {
             let valid = match e.body {
+                Body::Shot {
+                    kind: ShotKind::Potion,
+                    ..
+                } => self.projectile(e.id).is_some_and(|s| {
+                    matches!(
+                        crate::alchemy::Formula::read(s),
+                        Some((_, crate::alchemy::Delivery::Splash))
+                    )
+                }),
                 Body::Thrown { item, .. } if let Some(source) = self.projectile(e.id) => {
                     crate::alchemy::projectile_body(source) == Some(item)
                 }
@@ -133,7 +142,11 @@ impl Life {
         if !state.payloads.is_empty() || !state.affected.is_empty() {
             for e in entities.iter().take(Self::VIEW_LIMIT) {
                 match e.body {
-                    Body::Thrown { .. } => {
+                    Body::Thrown { .. }
+                    | Body::Shot {
+                        kind: ShotKind::Potion,
+                        ..
+                    } => {
                         if let Some(&s) = state.payloads.get(&e.id) {
                             view.shots.push((e.id, s));
                         }

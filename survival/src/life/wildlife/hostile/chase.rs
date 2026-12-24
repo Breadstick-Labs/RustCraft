@@ -98,6 +98,7 @@ impl Pursuit {
             Spider | CaveSpider | WitherSkeleton => 0.199,
             Enderman => 0.446,
             Endermite => 0.138,
+            Piglin | PiglinBrute => 0.173,
             Pigman if !me.young => 0.173,
             Frostbite => 0.0971,
             _ => 0.11652,
@@ -128,6 +129,8 @@ impl Mob {
                 | Frostbite
                 | Drowned
                 | Pigman
+                | Piglin
+                | PiglinBrute
                 | WitherSkeleton
                 | Spider
                 | CaveSpider
@@ -207,9 +210,14 @@ impl Brain {
         {
             return None;
         }
+        let willing = |m: Mark| {
+            me.kind != Piglin
+                || !matches!(m.focus,Focus::Player(owner) if s.player(owner).is_some_and(|p|p.gold))
+        };
         if let Some(h) = previous
             && s.now.saturating_sub(h.seen) <= 60
             && let Some(mark) = find(h.focus)
+            && willing(mark)
             && eligible(w, mark)
         {
             return Some(mark);
@@ -219,7 +227,7 @@ impl Brain {
         }
         if let Some(p) = attention::nearest(s, range, |p| {
             let mark = Mark::player(p);
-            p.vulnerable && eligible(w, mark) && mark.visible(w, me)
+            p.vulnerable && willing(mark) && eligible(w, mark) && mark.visible(w, me)
         }) {
             return Some(Mark::player(p));
         }
@@ -227,7 +235,9 @@ impl Brain {
             return None;
         }
         s.closest(range, |m| {
-            (m.kind == IronGolem
+            (m.kind == IronGolem && !matches!(me.kind, Piglin | PiglinBrute)
+                || matches!(me.kind, Piglin | PiglinBrute)
+                    && matches!(m.kind, WitherSkeleton | Wither)
                 || me.kind == WitherSkeleton && matches!(m.kind, Piglin | PiglinBrute)
                 || matches!(me.kind, Zombie | Husk | Drowned | Frostbite)
                     && matches!(m.kind, Villager | WanderingTrader)
@@ -258,6 +268,7 @@ impl Brain {
             .release
             .filter(|(t, _)| matches!(now.checked_sub(*t), Some(0..=7)));
         self.defend = self.defend.filter(|(_, end)| *end > now);
+        self.barrage = None;
         self.bow = None;
         let prior = self
             .pursuit

@@ -106,6 +106,10 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pursuit: Option<Box<hostile::Pursuit>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) barrage: Option<Box<hostile::Barrage>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) drink: Option<(u8, u16)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bow: Option<Box<hostile::Bow>>,
@@ -130,8 +134,6 @@ pub(in crate::life) struct Brain {
     pub(in crate::life) ignited: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) wake_at: Option<u64>,
-    #[serde(skip)]
-    pub(super) charging: bool,
     #[serde(skip)]
     pub(super) evade: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -164,6 +166,17 @@ impl Brain {
         {
             return Some((MobSignal::Strike(age as u8), target));
         }
+        if let Some((n, _)) = self.drink {
+            return Some((
+                MobSignal::Drink(n.min(31)),
+                self.barrage
+                    .as_ref()
+                    .map_or(self.plan.destination, |b| b.aim()),
+            ));
+        }
+        if let Some(b) = &self.barrage {
+            return b.signal(now);
+        }
         if let Some(h) = &self.pursuit {
             return h.signal(now);
         }
@@ -180,12 +193,18 @@ impl Brain {
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
             Goal::Flee => MobSignal::Flee,
-            _ if self.charging && self.plan.focus.is_some() && to_go <= 16 => {
-                MobSignal::Draw(16 - to_go as u8)
+            _ if self.kind == Creature::Shulker
+                && self.last_seen.is_some_and(|(_, t)| t == now) =>
+            {
+                if to_go <= 19 {
+                    MobSignal::Draw(((19 - to_go) * 20 / 19) as u8)
+                } else {
+                    MobSignal::Follow
+                }
             }
             _ => return None,
         };
-        let target = if matches!(action, MobSignal::Draw(_)) {
+        let target = if self.kind == Creature::Shulker {
             self.last_seen.filter(|(_, until)| *until >= now)?.0
         } else {
             self.plan.destination
@@ -230,7 +249,6 @@ impl Brain {
             boost_start: None,
             ignited: false,
             wake_at: None,
-            charging: false,
             evade: false,
             defend: None,
             last_seen: None,
@@ -238,9 +256,11 @@ impl Brain {
             release: None,
             bow: None,
             pursuit: None,
+            barrage: None,
+            drink: None,
             stare: None,
             attention: None,
-            next_attack: if me.archer() || me.hunter() {
+            next_attack: if me.archer() || me.hunter() || me.salvo() {
                 now
             } else {
                 now + 5 + mix(me.id) % 12
@@ -285,6 +305,7 @@ impl Brain {
         }
         if s.me.archer()
             || s.me.hunter()
+            || s.me.salvo()
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -330,11 +351,16 @@ impl Brain {
                     self.pursuit = None;
                     self.archery(w, s, difficulty, actions)
                 }
-                Skeleton | Stray | Bogged | Parched | Zombie | Husk | Frostbite | Drowned
-                | Pigman | Enderman | Endermite | Spider | CaveSpider | WitherSkeleton => {
+                Piglin if !s.me.young && e.weapon() != Weapon::Crossbow => {
                     self.hunt(w, s, e.weapon(), difficulty, actions)
                 }
-                Breeze | Silverfish | Slime | MagmaCube | Blaze | Ghast => self.monster(w, s),
+                Piglin | Pillager | Witch | Blaze | Ghast | Breeze => {
+                    self.barrage(w, s, e.weapon(), difficulty, actions)
+                }
+                PiglinBrute | Skeleton | Stray | Bogged | Parched | Zombie | Husk | Frostbite
+                | Drowned | Pigman | Enderman | Endermite | Spider | CaveSpider
+                | WitherSkeleton => self.hunt(w, s, e.weapon(), difficulty, actions),
+                Silverfish | Slime | MagmaCube => self.monster(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
                 Axolotl | Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
@@ -345,8 +371,7 @@ impl Brain {
                     self.roam(w, s, 0.055, 12.)
                 }
                 Creaking | ElderGuardian | Evoker | Guardian | Hoglin | Illusioner | Phantom
-                | Piglin | PiglinBrute | Pillager | Ravager | Vex | Vindicator | Warden | Witch
-                | Wither | Zoglin => self.monster(w, s),
+                | Ravager | Vex | Vindicator | Warden | Wither | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -479,11 +504,8 @@ impl Brain {
             match self.kind {
                 Creature::Slime if matches!(e.body, Body::Young(_)) => return,
                 Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
-                Creature::Blaze
-                | Creature::MagmaCube
-                | Creature::Wolf
-                | Creature::Slime
-                | Creature::Silverfish => 3,
+                Creature::Blaze => arrows::flight::scaled(6, combat.2),
+                Creature::MagmaCube | Creature::Wolf | Creature::Slime | Creature::Silverfish => 3,
                 _ => return,
             }
         };

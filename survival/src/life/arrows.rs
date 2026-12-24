@@ -27,8 +27,15 @@ impl ShotKind {
     /// but loses much less momentum than a wooden shaft underwater.
     pub(super) fn step(self, mut v: Point, in_water: bool) -> (Point, Point) {
         match self {
-            Self::IceBall => {
-                v[1] -= 0.03;
+            Self::WindCharge => (v, v),
+            Self::SmallFireball | Self::Fireball => {
+                let speed = dist(v, [0.; 3]).sqrt();
+                let drag = if in_water { 0.8 } else { 0.95 };
+                let next = v.map(|component| component * (1.0 + 0.1 / speed.max(0.001)) * drag);
+                (next, next)
+            }
+            Self::IceBall | Self::Potion => {
+                v[1] -= if self == Self::IceBall { 0.03 } else { 0.05 };
                 let next = v.map(|x| x * if in_water { 0.8 } else { 0.99 });
                 (next, next)
             }
@@ -190,7 +197,10 @@ impl Life {
         if !self.arrow_flights.is_empty() {
             let mut live = std::collections::BTreeSet::new();
             for e in &mut self.entities {
-                if e.projectile_sample().is_none() || e.health == 0 {
+                if (e.projectile_sample().is_none()
+                    && !matches!(e.body, Body::ShulkerBullet { .. }))
+                    || e.health == 0
+                {
                     continue;
                 }
                 if self

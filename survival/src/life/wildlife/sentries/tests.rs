@@ -398,7 +398,7 @@ fn bullets_can_be_intercepted_blocked_by_cover_or_resisted() {
 
     w.set(4, 199, 0, Block::Stone);
     l.launch_bullet(shot, target);
-    for _ in 0..5 {
+    for _ in 0..8 {
         l.tick(&mut w, &[TARGET]);
     }
     assert!(l.sentries.targets.is_empty());
@@ -560,7 +560,9 @@ fn either_lava_state_destroys_a_bullet_but_water_does_not() {
         w.set(x, 199, 0, block);
         l.launch_bullet([3.9, 199.5, 0.5], Observer::at(TARGET));
         let shot = l.next_id;
-        l.wildlife_step(&mut w, &[Observer::at(TARGET)]);
+        for _ in 0..3 {
+            l.wildlife_step(&mut w, &[Observer::at(TARGET)]);
+        }
         assert_eq!(
             l.entities.iter().any(|e| e.id == shot),
             survives,

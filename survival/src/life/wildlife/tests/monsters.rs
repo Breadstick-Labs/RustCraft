@@ -176,7 +176,7 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
         let target = point(4, 0);
         let mut shots = Vec::new();
         let mut drew = false;
-        for t in 0..if kind == Skeleton { 85 } else { 65 } {
+        for t in 0..if kind == Skeleton { 85 } else { 75 } {
             life.tick(&mut w, &[target]);
             let pose = life
                 .visible(target)
@@ -189,7 +189,11 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
                 e.age == 0
                     && matches!(
                         e.body,
-                        Body::Missile { arrow: true, .. } | Body::Thrown { item: 51 | 377, .. }
+                        Body::Missile { arrow: true, .. }
+                            | Body::Shot {
+                                kind: ShotKind::SmallFireball | ShotKind::Fireball,
+                                ..
+                            }
                     )
             }) {
                 if kind == Skeleton || shots.is_empty() {
@@ -211,7 +215,7 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
             assert_eq!(shots, [20, 80]);
         }
         if kind == Blaze {
-            assert_eq!(shots[2] - shots[0], 16);
+            assert_eq!(shots, [60, 66, 72]);
         }
         for y in Y..=Y + 9 {
             for z in -10..=10 {
@@ -221,11 +225,11 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
         for _ in 0..50 {
             life.tick(&mut w, &[target]);
             assert!(
-                !life
-                    .entities
-                    .iter()
-                    .any(|e| e.age == 0
-                        && matches!(e.body, Body::Missile { .. } | Body::Thrown { .. })),
+                !life.entities.iter().any(|e| e.age == 0
+                    && matches!(
+                        e.body,
+                        Body::Missile { .. } | Body::Thrown { .. } | Body::Shot { .. }
+                    )),
                 "{kind:?} fired through cover"
             );
         }

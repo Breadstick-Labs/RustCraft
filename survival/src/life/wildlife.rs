@@ -62,6 +62,11 @@ pub(super) struct Observer {
     pub(super) position_only: bool,
     visibility: f32,
     target_visibility: f32,
+    gold: bool,
+    health: u8,
+    poisoned: bool,
+    slow: bool,
+    weak: bool,
 }
 
 impl Observer {
@@ -79,10 +84,16 @@ impl Observer {
             position_only: true,
             visibility: 1.,
             target_visibility: 1.,
+            gold: false,
+            health: 20,
+            poisoned: false,
+            slow: false,
+            weak: false,
         }
     }
 
     pub(super) fn new(actor: &Explorer, player: &Player) -> Self {
+        use crate::alchemy::Effect;
         let active =
             actor.vitals.health > 0 && actor.journey.ending != crate::encounter::Ending::Reading;
         Self {
@@ -97,6 +108,16 @@ impl Observer {
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             position_only: false,
             visibility: actor.gear.visibility(player.sneaking),
+            gold: actor
+                .gear
+                .armor
+                .iter()
+                .flatten()
+                .any(|s| (314..=317).contains(&s.id)),
+            health: actor.vitals.health,
+            poisoned: actor.poison > 0 || actor.gear.active(Effect::Poison).is_some(),
+            slow: actor.gear.active(Effect::Slowness).is_some(),
+            weak: actor.gear.active(Effect::Weakness).is_some(),
             target_visibility: actor.gear.visibility(false)
                 * if player.sneaking { 0.8 } else { 1. },
         }
@@ -420,7 +441,9 @@ impl Life {
                 let target = if self.rules.difficulty == Difficulty::Peaceful {
                     None
                 } else {
-                    senses.visible_player(w, 16., |p| p.vulnerable)
+                    attention::nearest(&senses, 16., |p| {
+                        p.vulnerable && attention::Mark::player(p).visible(w, me)
+                    })
                 };
                 guards.push((index, target, senses.draw(w)));
                 continue;
@@ -517,6 +540,15 @@ impl Life {
                 .until(now + 1);
                 brain.next_thought = now + 1;
                 brain.navigation.clear_route();
+            }
+            if me.kind == Creature::Witch {
+                brain.quaff(
+                    w,
+                    e,
+                    &senses,
+                    &mut self.alchemy,
+                    self.burning.contains_key(&me.id),
+                );
             }
             brain.step(
                 w,
