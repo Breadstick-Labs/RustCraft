@@ -173,3 +173,41 @@ fn roost_grips_and_releases_without_restarting_on_a_repeated_tick() {
         prior = Some(m);
     }
 }
+
+#[test]
+fn a_dolphin_tracks_the_arc_then_levels_out_without_pitching_across_a_cut() {
+    for young in [false, true] {
+        let mut life = rustcraft_survival::life::Life::default();
+        let k = Creature::Dolphin;
+        life.entity(
+            [0.; 3],
+            if young {
+                Body::Young(k)
+            } else {
+                Body::Creature(k)
+            },
+            10,
+        );
+        let mut e = life.entities.pop().unwrap();
+        let mut prior: Option<Motion> = None;
+        for tick in (0..=25).chain([25, 26, 28, 29, 40]) {
+            let h = if tick == 40 { 8. } else { e.stage_breach(tick) };
+            e.at = [0., h, -(tick as f32) * 0.29];
+            let (mut m, mut i) = Motion::sample(prior, e.at, 10, u64::from(tick), 107);
+            i.react(&e);
+            m.watch(&mut i, prior.as_ref(), &e, u64::from(tick));
+            assert_eq!((i.lighting >> 22) & 31, if young { 18 } else { 2 });
+            if let Some(prev) = prior.filter(|_| tick != 40) {
+                assert_eq!(prev.phase, i.look[3]);
+                assert!((i.stride - prev.phase).abs() <= 0.431);
+            }
+            match tick {
+                4 => assert!(i.stride > 0.8),
+                13 => assert!(i.stride < -0.8),
+                23.. => assert_eq!(i.stride, 0.),
+                _ => {}
+            }
+            prior = Some(m);
+        }
+    }
+}

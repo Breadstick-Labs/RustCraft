@@ -41,10 +41,12 @@ pub(super) enum Exercise {
     Deliver,
     Dance,
     Roost,
+    Breach,
+    Ram,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 12] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -57,6 +59,8 @@ impl Exercise {
         Self::Deliver,
         Self::Dance,
         Self::Roost,
+        Self::Breach,
+        Self::Ram,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -73,6 +77,8 @@ impl Exercise {
             Self::Deliver => "deliver",
             Self::Dance => "dance",
             Self::Roost => "roost",
+            Self::Breach => "breach",
+            Self::Ram => "ram",
         }
     }
 
@@ -103,6 +109,10 @@ impl Exercise {
             Body::Creature(Creature::Allay) => {
                 matches!(self, Self::Watch | Self::Deliver | Self::Dance)
             }
+            Body::Creature(Creature::Dolphin) => {
+                matches!(self, Self::Watch | Self::Breach | Self::Ram)
+            }
+            Body::Young(Creature::Dolphin) => matches!(self, Self::Watch | Self::Breach),
             Body::Creature(Creature::Bat) => matches!(self, Self::Watch | Self::Roost),
             Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl) => {
                 matches!(self, Self::Watch | Self::Feign)
@@ -141,6 +151,16 @@ impl Exercise {
             Self::Dance => {
                 actor.fleece = 1 | (u8::from((10..65).contains(&frame)) << 2);
                 (Rest, 0.25 * phase.sin(), 0.28 * (3. * phase).cos())
+            }
+            Self::Breach => (Rest, 0., 0.),
+            Self::Ram => {
+                actor.fleece = 1;
+                let signal = match f {
+                    10..=29 => Follow,
+                    30..=37 => rustcraft_survival::life::MobSignal::Strike(f - 30),
+                    _ => Rest,
+                };
+                (signal, 0.13 * phase.sin(), 0.06)
             }
             Self::Roost => {
                 actor.fleece = u8::from((14..60).contains(&frame));
@@ -353,7 +373,7 @@ impl Display {
                     display.walk = true
                 }
                 "watch" | "sit" | "tempt" | "flee" | "prime" | "cancel" | "hop" | "ignite"
-                | "feign" | "deliver" | "dance" | "roost"
+                | "feign" | "deliver" | "dance" | "roost" | "breach" | "ram"
                     if display.exercise.is_none() && !display.walk =>
                 {
                     display.exercise = Exercise::ALL.into_iter().find(|e| e.key() == opt);
@@ -746,6 +766,10 @@ impl Display {
             )
         } else if self.shoot {
             (Vec3::new(0., 1.08, -0.36), 1.41)
+        } else if self.exercise == Some(Exercise::Breach) {
+            (Vec3::Y * 1.49, 2.39)
+        } else if self.exercise == Some(Exercise::Ram) {
+            (Vec3::new(0., 0.32, 0.05), 1.55)
         } else if self.exercise == Some(Exercise::Hop) {
             // Hold a fixed view across the largest hop in each size family.
             let height = match self.actor.name() {
@@ -888,6 +912,10 @@ impl Display {
                     n as f32 * TAU / 120.
                 };
                 entity.at = (origin + Vec3::Z * distance).to_array();
+                if self.exercise == Some(Exercise::Breach) {
+                    let frame = (FRAMES + self.frame % FRAMES - n) % FRAMES;
+                    entity.at[1] += entity.stage_breach(frame.saturating_sub(12));
+                }
                 if self.exercise == Some(Exercise::Hop) {
                     let height = entity.stage_hop((self.frame % FRAMES - n).saturating_sub(7));
                     entity.at[1] += height;

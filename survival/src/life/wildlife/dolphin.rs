@@ -14,6 +14,31 @@ const WET: u8 = 1;
 const BREACH: u8 = 2;
 const PLAY: u8 = 4;
 const GUIDE: u8 = 8;
+const LIFT: f32 = 0.7;
+
+fn airborne_speed(velocity: f32) -> f32 {
+    (velocity - 0.08) * 0.98
+}
+
+#[cfg(feature = "studio")]
+impl Entity {
+    /// Replay a clear breach from 0.55 blocks under the surface. The
+    /// camera follows along the waterline, leaving the vertical arc visible.
+    pub fn stage_breach(&mut self, step: u32) -> f32 {
+        let mut velocity = LIFT;
+        let mut y = 0.;
+        for _ in 0..step {
+            velocity = airborne_speed(velocity);
+            y += velocity;
+            if y <= 0. {
+                y = 0.;
+                break;
+            }
+        }
+        self.fleece = if y >= 0.55 { BREACH } else { WET };
+        y
+    }
+}
 
 // Counters are spent ticks. Old brains and fresh arrivals start full.
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
@@ -539,7 +564,7 @@ impl Pod {
             self.motion = [delta[0] * thrust, 0.42, delta[2] * thrust];
             self.jumping = false;
         } else {
-            self.motion[1] = (self.motion[1] - 0.08) * 0.98;
+            self.motion[1] = airborne_speed(self.motion[1]);
             self.motion[0] *= 0.96;
             self.motion[2] *= 0.96;
         }
@@ -585,7 +610,7 @@ fn breach(w: &World, me: Mob, goal: Point) -> Option<Point> {
             return None;
         }
     }
-    Some([0.4 * dx, 0.7, 0.4 * dz])
+    Some([0.4 * dx, LIFT, 0.4 * dz])
 }
 
 fn shore(w: &World, me: Mob) -> Option<Point> {

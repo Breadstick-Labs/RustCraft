@@ -3,64 +3,92 @@
 use super::*;
 
 pub(super) fn swim(m: &mut Model) {
-    let river = m.kind == Axolotl;
-    let coat = if river {
-        [0xf69da2, 0x947555, 0xeeb840, 0x8edfd6, 0x7a82c6][m.skin]
-    } else {
-        0x608da8
-    };
-    let fin = if river {
-        [0xbf415c, 0x70463f, 0xed6a30, 0xf4a399, 0xeb8c53][m.skin]
-    } else {
-        shade(coat, -25)
-    };
+    if m.kind == Dolphin {
+        dolphin(m);
+        return;
+    }
+    let coat = [0xf69da2, 0x947555, 0xeeb840, 0x8edfd6, 0x7a82c6][m.skin];
+    let fin = [0xbf415c, 0x70463f, 0xed6a30, 0xf4a399, 0xeb8c53][m.skin];
     let j = head([0, 15, -8]);
     let t = tail([0, 15, 10]);
     let width = if m.small { 23 } else { 20 };
-    if river {
-        m.part(BODY, [0, 12, 0], [14, 12, 22], coat);
-        m.part(j, [0, 13, -12], [width, 15, 12], coat);
-        m.pair(j, [7, 16, -18], [3, 4, 1], COAL);
-        m.part(j, [0, 11, -18], [8, 1, 1], shade(coat, -36));
-        for side in [-1, 1] {
-            for (y, w) in [(10, 7), (16, 10), (22, 6)] {
-                m.part(j, [side * 12, y, -11], [w, 3, 3], fin);
-                m.part(j, [side * 15, y + 2, -11], [3, 4, 3], shade(fin, 38));
-            }
-            for z in [-6, 6] {
-                let foot = leg([6 * side, 9, z]);
-                m.part(foot, [9 * side, 7, z], [8, 5, 5], coat);
-                m.part(foot, [12 * side, 3, z - 1], [4, 6, 5], shade(coat, -18));
-            }
+    m.part(BODY, [0, 12, 0], [14, 12, 22], coat);
+    m.part(j, [0, 13, -12], [width, 15, 12], coat);
+    m.pair(j, [7, 16, -18], [3, 4, 1], COAL);
+    m.part(j, [0, 11, -18], [8, 1, 1], shade(coat, -36));
+    for side in [-1, 1] {
+        for (y, w) in [(10, 7), (16, 10), (22, 6)] {
+            m.part(j, [side * 12, y, -11], [w, 3, 3], fin);
+            m.part(j, [side * 15, y + 2, -11], [3, 4, 3], shade(fin, 38));
         }
-        m.part(BODY, [0, 20, 2], [2, 5, 18], fin);
-        m.part(t, [0, 13, 20], [6, 9, 22], coat);
-        m.part(t, [0, 15, 23], [2, 15, 25], fin);
-        if m.ornate {
-            m.pair(j, [7, 17, -19], [1, 1, 1], SHELL);
-            m.pair(j, [6, 13, -18], [4, 2, 1], shade(fin, 21));
+        for z in [-6, 6] {
+            let foot = leg([6 * side, 9, z]);
+            m.part(foot, [9 * side, 7, z], [8, 5, 5], coat);
+            m.part(foot, [12 * side, 3, z - 1], [4, 6, 5], shade(coat, -18));
         }
+    }
+    m.part(BODY, [0, 20, 2], [2, 5, 18], fin);
+    m.part(t, [0, 13, 20], [6, 9, 22], coat);
+    m.part(t, [0, 15, 23], [2, 15, 25], fin);
+    if m.ornate {
+        m.pair(j, [7, 17, -19], [1, 1, 1], SHELL);
+        m.pair(j, [6, 13, -18], [4, 2, 1], shade(fin, 21));
+    }
+}
+
+fn dolphin(m: &mut Model) {
+    let (back, flank, milk) = if m.small {
+        (0x638ba1, 0x94bdca, 0xd8e7e3)
     } else {
-        m.part(BODY, [0, 16, 1], [17, 17, 27], coat);
-        m.part(BODY, [0, 10, 0], [16, 6, 25], 0xbdd7de);
-        m.part(BODY, [0, 26, 3], [3, 8, 10], fin);
-        m.part(BODY, [0, 30, 6], [3, 5, 5], fin);
-        m.part(j, [0, 16, -13], [17, 16, 13], coat);
-        m.part(j, [0, 12, -22], [10, 6, 12], coat);
-        m.part(j, [0, 10, -22], [11, 2, 13], 0xbdd7de);
-        m.eyes(j, [7, 16, -20], SHELL);
-        for s in [-1, 1] {
-            let w = wing([s * 8, 13, 0]);
-            m.part(w, [s * 11, 11, 1], [8, 5, 7], fin);
-            m.part(w, [s * 16, 9, 4], [4, 4, 6], fin);
-        }
-        m.part(t, [0, 16, 18], [11, 11, 13], coat);
-        m.part(t, [0, 16, 27], [8, 7, 8], coat);
-        m.pair(t, [6, 16, 31], [13, 4, 8], fin);
-        m.pair(t, [10, 16, 35], [7, 3, 5], fin);
-        if m.ornate {
-            m.pair(BODY, [8, 14, 2], [2, 2, 20], 0x99cfd4);
-        }
+        (0x476984, 0x739eaf, 0xcbe1df)
+    };
+    let dark = shade(back, -20);
+    let wide = if m.small { 16 } else { 14 };
+    // Pale scallop from the jaw to the taper, with a darker saddle.
+    m.part(BODY, [0, 14, 1], [wide, 10, 23], flank);
+    m.part(BODY, [0, 23, 1], [wide, 8, 23], back);
+    m.part(BODY, [0, 8, 0], [wide - 1, 6, 21], milk);
+    m.part(BODY, [0, 15, 11], [wide - 2, 11, 6], flank);
+    m.part(BODY, [0, 23, 11], [wide - 2, 5, 6], back);
+    m.part(BODY, [0, 29, 4], [2, 6, 8], dark);
+    m.part(BODY, [0, 33, 6], [2, 4, 4], dark);
+    m.part(BODY, [0, 35, 8], [2, 2, 2], dark);
+    m.pair(BODY, [wide / 2, 16, 1], [1, 3, 8], shade(flank, 11));
+
+    let j = head([0, 16, -8]);
+    let brow = if m.small { 22 } else { 20 };
+    let nose = if m.small { 6 } else { 8 };
+    let tip = -18 - nose / 2;
+    m.part(j, [0, 16, -13], [wide + 1, brow, 13], flank);
+    m.part(j, [0, 26, -12], [wide - 1, brow - 14, 12], back);
+    m.part(j, [0, 8, -14], [wide - 1, 7, 12], milk);
+    m.part(j, [0, 14, tip], [6, 4, nose], flank);
+    m.part(j, [0, 11, tip], [6, 2, nose], dark);
+    m.part(j, [0, 9, tip], [6, 2, nose], milk);
+    m.pair(j, [wide / 2 - 2, 18, -20], [3, 4, 1], COAL);
+    m.pair(j, [wide / 2 + 1, 18, -18], [1, 4, 3], COAL);
+    m.pair(j, [wide / 2 - 2, 19, -21], [1, 1, 1], SHELL);
+    m.part(j, [0, if m.small { 30 } else { 29 }, -11], [3, 1, 1], dark);
+    for s in [-1, 1] {
+        let w = wing([s * 5, 13, -4]);
+        m.part(w, [s * 8, 12, -2], [7, 3, 7], dark);
+        m.part(w, [s * 12, 12, 0], [3, 3, 6], dark);
+        m.part(w, [s * 14, 12, 2], [2, 2, 4], dark);
+    }
+    let t = tail([0, 16, 11]);
+    m.part(t, [0, 14, 17], [10, 10, 10], flank);
+    m.part(t, [0, 21, 17], [10, 4, 10], back);
+    m.part(t, [0, 15, 23], [7, 5, 7], flank);
+    m.part(t, [0, 19, 23], [7, 3, 7], back);
+    // Second hinge one peduncle length beyond the shared root.
+    let fluke = Joint(110, t.1);
+    m.pair(fluke, [4, 16, 28], [8, 3, 8], back);
+    m.pair(fluke, [9, 16, 30], [4, 2, 6], dark);
+    if m.ornate {
+        m.pair(BODY, [wide / 2, 20, -5], [1, 2, 4], 0x9edbdb);
+        m.pair(BODY, [wide / 2, 17, 7], [1, 2, 3], 0x9edbdb);
+        m.pair(j, [wide / 2 + 1, 13, -15], [1, 1, 4], milk);
+        m.pair(fluke, [8, 17, 29], [2, 2, 4], flank);
     }
 }
 

@@ -690,7 +690,7 @@ at 15 lid 0 0 0 close
     await actors.getByLabel('Young').check()
     await preview()
     await expect(actors.getByLabel('Bonded')).toBeDisabled()
-    for (const [kind, motion] of [['Allay', 'deliver'], ['Allay', 'dance'], ['Bat', 'roost']]) {
+    for (const [kind, motion] of [['Allay', 'deliver'], ['Allay', 'dance'], ['Bat', 'roost'], ['Dolphin', 'breach'], ['Dolphin', 'ram']]) {
       await search.fill('mob:' + kind)
       await actors.getByLabel('Motion').selectOption(motion)
       const frame = actors.locator('[data-id=frame]')

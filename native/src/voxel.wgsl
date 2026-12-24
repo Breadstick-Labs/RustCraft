@@ -500,7 +500,14 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         let idle = select(0.026 * sin(clock), 0., tree);
         let glance = select(gaze.x, gaze.x * 0.55 + 0.28 * sin(clock + sign(root.x)), j == 106u);
         var nod = gaze.y + idle;
-        if pond && pose == 2u {
+        if style == 2u {
+            // A short neck keeps the brow joined to the shoulders even
+            // when tracking something immediately above the animal.
+            nod = clamp(nod - cycle, -0.12, 0.12);
+            if pose == 2u {
+                nod -= 0.18 * strike;
+            }
+        } else if pond && pose == 2u {
             nod -= 0.28 * strike;
         }
         if style == 7u {
@@ -516,7 +523,8 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
             let lift = select(0., max(0., 1. - abs(1. - 0.2 * age)), pose == 2u);
             nod = clamp(gaze.y, -0.23, 0.21) - 0.47 + 1.22173 * lift;
         }
-        q = root + archer_turn(archer_tilt(v, nod), glance);
+        let yaw = select(glance, clamp(glance, -0.21, 0.21), style == 2u);
+        q = root + archer_turn(archer_tilt(v, nod), yaw);
     } else if j == 98u || j == 99u {
         if bat {
             // On the last frame of the turn, claws touch the ceiling.
@@ -551,14 +559,27 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
             fan = elbow + vec3(mat2x2f(cos(bend), sin(bend), -sin(bend), cos(bend)) * tip.xy, tip.z);
         }
         q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * fan.xy, fan.z);
+    } else if style == 2u && (j == 102u || j == 103u) {
+        // Pectoral fins trail below the body, banking into a turn.
+        let roll = -sign(root.x) * (0.54 + 0.12 * gaze.z + 0.055 * sin(clock)) + 0.15 * gaze.x;
+        q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
     } else if j == 102u || j == 103u {
         // Sweep the whole fan and all of its inlays about the same root.
         let beat = select(select(4., 2., style == 5u), 6., style == 4u);
         let roll = sign(root.x) * (0.18 - 0.68 * cos(beat * clock));
         q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
+    } else if style == 2u && (j == 104u || j == 110u) {
+        // A fluke hinges independently at the end of the tailstock.
+        let beat = gaze.z * cos(clock);
+        var tail = v;
+        if j == 110u {
+            let tip = vec3(0., 0., select(0.525, 0.34125, (gait & 16u) != 0u));
+            tail = tip + archer_tilt(v - tip, 0.20 * beat);
+        }
+        q = root + archer_tilt(tail, 0.10 * beat);
     } else if j == 104u {
         let arc = (0.19 + 0.39 * gaze.z) * sin(clock * 2. - 0.75);
-        q = root + select(archer_turn(v, arc), archer_tilt(v, arc), style == 2u);
+        q = root + archer_turn(v, arc);
     } else if j == 105u {
         q = root + archer_tilt(v, 0.22 * sin(clock * 2. + root.x * 6.));
     }
@@ -570,9 +591,14 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         q.y += 0.041 * sin(clock * 2.) * (1. - fold);
     } else if air {
         q.y += 0.041 * sin(clock * 2.);
+    } else if style == 2u {
+        let center = vec3(0., select(0.30, 0.195, (gait & 16u) != 0u), 0.);
+        let thrust = select(0., strike, pose == 2u);
+        let lean = cycle + (0.05 + 0.05 * cos(clock)) * gaze.z;
+        q = center + archer_tilt(q - center - vec3(0., 0., 0.11 * thrust), lean);
     } else if sea {
         let lean = 0.09 * sin(clock * 2.) * (0.25 + gaze.z);
-        q = select(archer_turn(q, lean), archer_tilt(q, lean), style == 2u);
+        q = archer_turn(q, lean);
         q.y += 0.017 * sin(clock);
         if pond && cycle > 0. {
             // Fold the feet, still the tail and float on one side.

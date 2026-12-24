@@ -793,10 +793,18 @@ fn breach_tracks_the_whole_dry_arc_until_the_first_splash_after_load() {
         b.plan = Plan::go(Goal::Roam, [11.5, 113.45, 5.5], 0.16).until(200);
         l.brains.insert(me.id, b);
         let mut dry = 0;
+        #[cfg(feature = "studio")]
+        let mut replay = l.entities[0].clone();
         let mut landed = false;
         for t in 1..=40 {
             step(&mut l, &mut w);
             let bits = l.entities[0].fleece;
+            #[cfg(feature = "studio")]
+            if dry > 0 || bits & WET == 0 {
+                let h = replay.stage_breach(dry + 1);
+                assert!((l.entities[0].at[1] - 113.45 - h).abs() < 0.001);
+                assert_eq!(replay.fleece, bits & (WET | BREACH));
+            }
             if bits & WET != 0 {
                 if dry != 0 {
                     assert_eq!(bits & BREACH, 0);

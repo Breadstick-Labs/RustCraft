@@ -77,6 +77,8 @@ impl Mode {
             Self::Exercise(Exercise::Deliver) => "Deliver",
             Self::Exercise(Exercise::Dance) => "Dance",
             Self::Exercise(Exercise::Roost) => "Roost",
+            Self::Exercise(Exercise::Breach) => "Breach",
+            Self::Exercise(Exercise::Ram) => "Ram",
             Self::Attack(Attack::Volley) => "Volley",
             Self::Attack(Attack::Drink) => "Drink",
             Self::Attack(Attack::Cast) => "Cast",

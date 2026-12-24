@@ -574,7 +574,12 @@ impl Motion {
             .filter(|(_, g)| tick.checked_sub(g.tick).is_some_and(|dt| dt <= 8));
         let elapsed = prior.map_or(1., |(_, g)| (tick - g.tick) as f32);
         let travel = Vec3::from(self.at) - Vec3::from(instance.previous);
-        let distance = travel.x.hypot(travel.z);
+        let horizontal = travel.x.hypot(travel.z);
+        let distance = if matches!(e.body, Body::Creature(Dolphin) | Body::Young(Dolphin)) {
+            travel.length()
+        } else {
+            horizontal
+        };
         let mut body = self.heading.x.atan2(self.heading.y);
         let mut yaw = e.aim_yaw().map_or(0., |aim| {
             let d = aim - body;
@@ -583,8 +588,8 @@ impl Motion {
         // Turn the shoulders under the hands before loading, including
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
-            Blaze, Breeze, ElderGuardian, Ghast, Guardian, Llama, Piglin, Pillager, SnowGolem,
-            TraderLlama, Warden, Witch, Wither,
+            Blaze, Breeze, Dolphin, ElderGuardian, Ghast, Guardian, Llama, Piglin, Pillager,
+            SnowGolem, TraderLlama, Warden, Witch, Wither,
         };
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
         let caster = matches!(
@@ -750,7 +755,23 @@ impl Motion {
                     Creature::Creaking => 12,
                     Creature::Hoglin | Creature::Zoglin => 13,
                     Creature::Parrot if e.seated() => 0,
-                    Creature::Dolphin => 2,
+                    Creature::Dolphin => {
+                        // The spine follows the observed slope, not the
+                        // direction of the player's face or the next waypoint.
+                        // Return to level gradually at the waterline.
+                        let from = prior.map_or(0., |(m, _)| m.phase);
+                        let limit = if e.fleece & 2 != 0 { 1.12 } else { 0.57 };
+                        let target = if distance > 0.001 && e.health != 0 {
+                            travel.y.atan2(horizontal.max(0.011)).clamp(-limit, limit)
+                        } else {
+                            0.
+                        };
+                        let step = elapsed * if e.fleece & 2 != 0 { 0.43 } else { 0.19 };
+                        self.phase = from + (target - from).clamp(-step, step);
+                        instance.look[3] = from;
+                        instance.stride = self.phase;
+                        2
+                    }
                     Creature::Llama | Creature::TraderLlama => 7,
                     Creature::Vex => 4,
                     // Neither species has a juvenile form. Use the high
