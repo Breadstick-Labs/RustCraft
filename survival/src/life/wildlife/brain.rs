@@ -259,6 +259,10 @@ impl Brain {
             || self.plan.goal == Goal::Skirmish && self.thrower()
         {
             self.last_seen.filter(|(_, until)| *until >= now)?.0
+        } else if self.kind == Creature::Allay {
+            // The signal's aim adds the standing player's eye offset.
+            // This flight path already points to the drop or actual eyes.
+            above(self.plan.destination, -1.62)
         } else {
             self.plan.destination
         };
@@ -820,6 +824,7 @@ impl Life {
             | Creature::Bogged
             | Creature::Stray => (0., 300),
             Creature::Squid | Creature::GlowSquid => (0., 40),
+            Creature::Allay => (0., 60),
             Creature::Pig
             | Creature::Sheep
             | Creature::Cow

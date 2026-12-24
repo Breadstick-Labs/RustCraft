@@ -2,11 +2,19 @@
 //! stays in its hand until reclaimed. Only its one inventory slot is delivered.
 use super::*;
 use crate::progress::Mode;
+mod delivery;
+pub(super) use delivery::fly;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Courier {
     hand: Option<(u64, Stack)>,
     cargo: Option<Stack>,
+    #[serde(default)]
+    pickup_delay: u8,
+    #[serde(default)]
+    panic: u8,
+    #[serde(default)]
+    last_health: u16,
 }
 
 impl Courier {
@@ -18,15 +26,21 @@ impl Courier {
         }
     }
 
-    fn items(&self) -> impl Iterator<Item = Stack> {
+    pub(super) fn items(&self) -> impl Iterator<Item = Stack> {
         self.hand.map(|h| h.1).into_iter().chain(self.cargo)
     }
 
     fn valid(&self) -> bool {
-        self.hand.is_none_or(|(_, s)| s.count == 1 && s.valid())
-            && self
-                .cargo
-                .is_none_or(|s| s.valid() && self.hand.is_some_and(|(_, h)| h.id == s.id))
+        self.pickup_delay <= 60
+            && self.panic <= 60
+            && self.last_health <= 20
+            && self.hand.is_none_or(|(_, s)| s.count == 1 && s.valid())
+            && self.cargo.is_none_or(|s| {
+                s.valid()
+                    && self
+                        .hand
+                        .is_some_and(|(_, h)| delivery::matches_sample(h, s))
+            })
     }
 }
 

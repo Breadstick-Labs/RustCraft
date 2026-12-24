@@ -417,6 +417,7 @@ impl Life {
         let mut bites = Vec::new();
         let mut searches = DETOURS_PER_TICK;
         let mut moved_pets = Vec::new();
+        let mut collected = BTreeSet::new();
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
@@ -459,6 +460,8 @@ impl Life {
                 self.fly_bee(w, index, &senses, &mut arrivals, &mut actions);
                 continue;
             }
+            let delivery = (me.kind == Creature::Allay && !me.young)
+                .then(|| self.courier_turn(w, index, &senses, &mut collected));
             let sulfur = if me.kind == Creature::SulfurCube {
                 if self.move_sulfur(w, index, &senses, &mut actions) {
                     continue;
@@ -482,6 +485,13 @@ impl Life {
                 brain.alarm = brain.alarm.filter(|a| a.until > now);
                 brain.plan = brain.archery(w, &senses, self.rules.difficulty, &mut actions);
                 continue;
+            }
+            if let Some((plan, toss)) = delivery {
+                brain.plan = plan.until(now + 1);
+                brain.next_thought = now + 1;
+                if let Some(aim) = toss {
+                    brain.strike = Some((now, aim));
+                }
             }
             if let Some(plan) = sulfur {
                 brain.plan = plan.until(now + 1);
@@ -720,11 +730,17 @@ impl Life {
         // split forms take their first turn on the next tick.
         let mut fallen = Vec::new();
         let mut spilled = Vec::new();
+        let mut lost = Vec::new();
         self.entities.retain(|e| {
             // An incomplete checkpoint can omit the entire flight map.
             // Drop orphan shots here even when the guidance pass was idle.
             if matches!(e.body, Body::ShulkerBullet { .. }) {
                 return e.health > 0 && self.sentries.tracks(e.id);
+            }
+            // Items moved into a courier are still in circulation. Deleting
+            // their contents here would invalidate packed homes and books.
+            if collected.contains(&e.id) {
+                return false;
             }
             if e.health == 0 && e.bee() {
                 self.apiary.flight.remove(&e.id);
@@ -733,6 +749,9 @@ impl Life {
                 self.horses.remove(&e.id);
                 self.swimmers.remove(&e.id);
                 self.glow_squids.remove(&e.id);
+                if let Some(c) = self.families.allays.remove(&e.id) {
+                    lost.extend(c.items());
+                }
             }
             if e.health == 0
                 && e.at[1] >= w.min_y() as f32 - 64.
@@ -759,6 +778,9 @@ impl Life {
             }
             e.health > 0
         });
+        for item in lost {
+            self.discard_home(item);
+        }
         for (at, stack) in spilled {
             self.drop_stack(at, stack);
         }

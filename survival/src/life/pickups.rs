@@ -190,8 +190,21 @@ impl Motions {
     }
 
     pub(super) fn can_collect(&self, item: &Entity, feet: Point) -> bool {
+        self.available(item) && player::can_collect(feet, item.at)
+    }
+
+    pub(super) fn deliver(&mut self, id: u64, velocity: Point) {
+        self.0.insert(
+            id,
+            Motion {
+                velocity,
+                ..Motion::default()
+            },
+        );
+    }
+
+    pub(super) fn available(&self, item: &Entity) -> bool {
         item.age >= DROP_DELAY
-            && player::can_collect(feet, item.at)
             && (item.age >= TOSS_DELAY || !self.0.get(&item.id).is_some_and(|m| m.tossed))
     }
 

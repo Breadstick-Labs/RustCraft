@@ -274,6 +274,10 @@ impl Navigation {
         };
         let stride = (plan.speed * speed).min(cap);
         let current = at(w, cell(e.at));
+        if me.kind == Creature::Allay {
+            e.at = allay::fly(w, me, plan, stride);
+            return;
+        }
         if me.kind == Creature::Parrot {
             e.at = fly_parrot(w, me, plan, stride);
             return;
