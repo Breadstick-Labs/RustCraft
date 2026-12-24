@@ -9,7 +9,7 @@ pub(super) const GATES: [[i32; 3]; 2] = [[60, 67, 0], [1152, 64, 0]];
 /// Only the new End converts the two existing landing pads after the
 /// dragon fight. Historical worlds retain their glowstone-only trigger.
 pub fn uses_gateway_blocks(generator: Generator) -> bool {
-    generator == Generator::FurnishedEnd
+    generator.has_furnished_end()
 }
 
 /// Trigger cells directly above the two generated pads.
@@ -103,7 +103,7 @@ pub(super) fn islands(seed: u64, pos: ChunkPos, col: &mut Column) {
 
 /// Use the same anchor and structure exclusion for every column touched
 /// by a fork. Branches extend by at most one cell at each of four levels.
-pub(super) fn chorus(seed: u64, pos: ChunkPos, col: &mut Column) {
+pub(super) fn chorus(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     const R: i64 = 4;
     const STEP: i64 = 14;
     let x0 = i64::from(pos.x) * WIDTH as i64;
@@ -111,7 +111,7 @@ pub(super) fn chorus(seed: u64, pos: ChunkPos, col: &mut Column) {
     if x0.abs().max(z0.abs()) + WIDTH as i64 + R < 1008 {
         return;
     }
-    let sites = super::sites_near(Generator::FurnishedEnd, seed, pos, 2 * R as i32);
+    let sites = super::sites_near(g, seed, pos, 2 * R as i32);
     for gz in (z0 - R).div_euclid(STEP)..=(z0 + WIDTH as i64 - 1 + R).div_euclid(STEP) {
         for gx in (x0 - R).div_euclid(STEP)..=(x0 + WIDTH as i64 - 1 + R).div_euclid(STEP) {
             let bits = crate::climate::hash(seed ^ 0xc406, gx, 0, gz);

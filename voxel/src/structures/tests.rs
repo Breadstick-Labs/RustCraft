@@ -131,11 +131,11 @@ fn furnished_sites_inherit_natural_layouts_and_keep_their_material_version() {
 
 #[test]
 fn versions_preserve_destinations_and_wilderness() {
-    for g in (1..=49).filter_map(Generator::from_version) {
+    for g in (1..=53).filter_map(Generator::from_version) {
         assert_eq!(g.has_copper_veins(), matches!(g as u16, 41 | 42 | 46..=48));
         assert_eq!(
             g.has_furnished_landmarks(),
-            matches!(g as u16, 41 | 43 | 45..=47)
+            matches!(g as u16, 41 | 43 | 45..=47 | 50 | 52)
         );
     }
     for g in [
@@ -158,14 +158,17 @@ fn versions_preserve_destinations_and_wilderness() {
     assert_eq!(Generator::Cages.nether(), Generator::CagesNether);
     assert_eq!(Generator::Tall.nether(), Generator::TallNether);
     assert_eq!(Generator::Natural.end(), Generator::NaturalEnd);
-    assert_eq!(Generator::CURRENT.end(), Generator::FurnishedEnd);
-    assert_eq!(Generator::WILDERNESS.end(), Generator::TallEnd);
+    assert_eq!(Generator::CURRENT.end(), Generator::RegionalEnd);
+    assert_eq!(
+        Generator::WILDERNESS.end(),
+        Generator::RegionalEndWilderness
+    );
     assert_eq!(Generator::Landmarks.nether(), Generator::NetherLandmarks);
     assert_eq!(Generator::Natural.nether(), Generator::NaturalNether);
-    assert_eq!(Generator::CURRENT.nether(), Generator::NetherOres);
+    assert_eq!(Generator::CURRENT.nether(), Generator::RegionalNether);
     assert_eq!(
         Generator::WILDERNESS.nether(),
-        Generator::NetherOresWilderness
+        Generator::RegionalNetherWilderness
     );
     for x in [i32::MIN, i32::MAX] {
         assert!(sites_in(Generator::CURRENT, 42, ChunkPos::at(x, 0)).is_empty());
@@ -179,9 +182,11 @@ fn gateway_arrivals_are_safe_and_never_bounce() {
         Generator::NaturalEnd,
         Generator::TallEnd,
         Generator::FurnishedEnd,
+        Generator::RegionalEnd,
+        Generator::RegionalEndWilderness,
     ] {
         let mut w = World::with_generator(123, generator);
-        if generator == Generator::FurnishedEnd {
+        if generator.has_furnished_end() {
             let sites = gateway_sites(&mut w).expect("unmodified pads");
             for [x, y, z] in sites {
                 let feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];

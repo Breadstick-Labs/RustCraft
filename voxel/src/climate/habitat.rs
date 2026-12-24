@@ -171,8 +171,14 @@ impl Generator {
         }
         let (wx, wz) = (i64::from(x), i64::from(z));
         if g.is_nether() {
+            // Regional climate precedes the fortress mask. Toggling
+            // structures must not cut corridors through a habitat.
+            let legacy = !matches!(
+                g,
+                Generator::RegionalNether | Generator::RegionalNetherWilderness
+            );
             if g != Generator::Nether
-                && let Some((_, soil)) = crate::realms::grove_surface(seed, wx, wz)
+                && let Some((_, soil)) = crate::realms::grove_surface(seed, wx, wz, legacy)
             {
                 return if soil == Block::CrimsonNylium {
                     CrimsonForest

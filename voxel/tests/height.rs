@@ -59,11 +59,11 @@ fn players_can_walk_up_to_a_generated_breeze_below_zero() {
 
 #[test]
 fn old_worlds_and_new_dimensions_retain_their_own_bounds() {
-    for id in 1..=49 {
+    for id in 1..=53 {
         let g = Generator::from_version(id).unwrap();
         let (bottom, top) = match id {
             37 | 38 | 41 | 42 | 46..=49 => (-64, 320),
-            39 | 40 | 43..=45 => (0, 256),
+            39 | 40 | 43..=45 | 50..=53 => (0, 256),
             _ => (0, 128),
         };
         assert_eq!((g.min_y(), g.max_y()), (bottom, top));

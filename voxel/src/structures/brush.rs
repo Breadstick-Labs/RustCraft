@@ -175,7 +175,11 @@ impl Brush<'_> {
                                     | crate::Generator::Watersheds,
                                 Kind::PillagerOutpost,
                                 4257
-                            ) | (crate::Generator::FurnishedEnd, Kind::EndCity, 4259)
+                            ) | (
+                                crate::Generator::FurnishedEnd | crate::Generator::RegionalEnd,
+                                Kind::EndCity,
+                                4259
+                            )
                         ) {
                             self.col.mark_site_banner(x, y, z);
                         }

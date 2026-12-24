@@ -230,7 +230,9 @@ impl World {
                 | crate::Generator::Watersheds,
                 0,
             ) => Some(BannerDesign::Outpost),
-            (crate::Generator::FurnishedEnd, 2) => Some(BannerDesign::EndCity),
+            (crate::Generator::FurnishedEnd | crate::Generator::RegionalEnd, 2) => {
+                Some(BannerDesign::EndCity)
+            }
             _ => None,
         }
     }

@@ -209,16 +209,17 @@ pub(crate) fn delta(seed: u64, ox: i64, oz: i64) -> bool {
     field(seed ^ 0xb454, ox * EDGE + 8, oz * EDGE + 8, 80) > 305
 }
 
-pub(crate) fn nether(seed: u64, pos: ChunkPos, c: &mut Column) {
+pub(crate) fn nether(g: Generator, seed: u64, pos: ChunkPos, c: &mut Column) {
     // Test the existing fortress envelope once per horizontal cell, not
     // once per overlapping vein or per block along the vertical axis.
     let protected: [[bool; WIDTH]; WIDTH] = std::array::from_fn(|z| {
         std::array::from_fn(|x| {
-            crate::realms::protected(
-                seed,
-                i64::from(pos.x) * EDGE + x as i64,
-                i64::from(pos.z) * EDGE + z as i64,
-            )
+            g.has_fortresses()
+                && crate::realms::protected(
+                    seed,
+                    i64::from(pos.x) * EDGE + x as i64,
+                    i64::from(pos.z) * EDGE + z as i64,
+                )
         })
     });
     {

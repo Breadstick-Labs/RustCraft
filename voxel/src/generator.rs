@@ -59,6 +59,10 @@ pub enum Generator {
     WatershedsWilderness = 48,
     /// Explicit flat preset. Never part of natural biome selection.
     Void = 49,
+    RegionalNether = 50,
+    RegionalNetherWilderness = 51,
+    RegionalEnd = 52,
+    RegionalEndWilderness = 53,
 }
 
 impl Generator {
@@ -104,7 +108,11 @@ impl Generator {
             | Self::TallEnd
             | Self::NetherOres
             | Self::NetherOresWilderness
-            | Self::FurnishedEnd => 256,
+            | Self::FurnishedEnd
+            | Self::RegionalNether
+            | Self::RegionalNetherWilderness
+            | Self::RegionalEnd
+            | Self::RegionalEndWilderness => 256,
             _ => crate::HEIGHT as i32,
         }
     }
@@ -131,6 +139,7 @@ impl Generator {
                 | Self::Watersheds
                 | Self::NetherOres
                 | Self::NetherOresWilderness
+                | Self::RegionalNether
         )
     }
     pub const fn is_nether(self) -> bool {
@@ -145,7 +154,14 @@ impl Generator {
                 | Self::TallNether
                 | Self::NetherOres
                 | Self::NetherOresWilderness
+                | Self::RegionalNether
+                | Self::RegionalNetherWilderness
         )
+    }
+    /// Version 44 inherited fortresses in the base terrain even with
+    /// additional landmarks disabled. Preserve those saved routes.
+    pub const fn has_fortresses(self) -> bool {
+        self.is_nether() && !matches!(self, Self::RegionalNetherWilderness)
     }
     pub const fn is_overworld(self) -> bool {
         !self.is_nether() && !self.is_end()
@@ -153,11 +169,40 @@ impl Generator {
     pub const fn is_end(self) -> bool {
         matches!(
             self,
-            Self::End | Self::EndIslands | Self::NaturalEnd | Self::TallEnd | Self::FurnishedEnd
+            Self::End
+                | Self::EndIslands
+                | Self::NaturalEnd
+                | Self::TallEnd
+                | Self::FurnishedEnd
+                | Self::RegionalEnd
+                | Self::RegionalEndWilderness
         )
     }
+    pub const fn has_furnished_end(self) -> bool {
+        matches!(
+            self,
+            Self::FurnishedEnd | Self::RegionalEnd | Self::RegionalEndWilderness
+        )
+    }
+    // Routing follows the saved home and is idempotent for either destination.
+    const fn regional_realms(self) -> Option<(Self, Self)> {
+        match self {
+            Self::Watersheds | Self::RegionalNether | Self::RegionalEnd => {
+                Some((Self::RegionalNether, Self::RegionalEnd))
+            }
+            Self::WatershedsWilderness
+            | Self::Void
+            | Self::RegionalNetherWilderness
+            | Self::RegionalEndWilderness => {
+                Some((Self::RegionalNetherWilderness, Self::RegionalEndWilderness))
+            }
+            _ => None,
+        }
+    }
     pub const fn end(self) -> Self {
-        if self.has_furnished_landmarks() {
+        if let Some((_, end)) = self.regional_realms() {
+            end
+        } else if self.has_furnished_landmarks() {
             Self::FurnishedEnd
         } else if self.height() > crate::HEIGHT {
             Self::TallEnd
@@ -172,14 +217,13 @@ impl Generator {
     /// New realms follow the saved home terrain, even on a first visit
     /// made many versions after the overworld was created.
     pub const fn nether(self) -> Self {
-        if self.has_furnished_landmarks() {
+        if let Some((nether, _)) = self.regional_realms() {
+            nether
+        } else if self.has_furnished_landmarks() {
             Self::NetherOres
         } else if matches!(
             self,
-            Self::CopperVeinsWilderness
-                | Self::WatershedsWilderness
-                | Self::NetherOresWilderness
-                | Self::Void
+            Self::CopperVeinsWilderness | Self::NetherOresWilderness
         ) {
             Self::NetherOresWilderness
         } else if self.height() > crate::HEIGHT {
@@ -220,6 +264,8 @@ impl Generator {
                 | Self::Watersheds
                 | Self::NetherOres
                 | Self::FurnishedEnd
+                | Self::RegionalNether
+                | Self::RegionalEnd
         )
     }
     /// Share reservations and geometry, retaining the saved generator on each site.
@@ -228,8 +274,13 @@ impl Generator {
             Self::Cages | Self::Tall | Self::CopperVeins | Self::Trials | Self::Watersheds => {
                 Self::Natural
             }
-            Self::CagesNether | Self::TallNether | Self::NetherOres => Self::NaturalNether,
-            Self::TallEnd | Self::FurnishedEnd => Self::NaturalEnd,
+            Self::CagesNether | Self::TallNether | Self::NetherOres | Self::RegionalNether => {
+                Self::NaturalNether
+            }
+            Self::TallEnd
+            | Self::FurnishedEnd
+            | Self::RegionalEnd
+            | Self::RegionalEndWilderness => Self::NaturalEnd,
             _ => self,
         }
     }
@@ -301,6 +352,8 @@ impl Generator {
                     | Self::TallNether
                     | Self::NetherOres
                     | Self::NetherOresWilderness
+                    | Self::RegionalNether
+                    | Self::RegionalNetherWilderness
             )
     }
     pub const fn has_mason_houses(self) -> bool {
@@ -436,6 +489,10 @@ impl Generator {
             47 => Some(Self::Watersheds),
             48 => Some(Self::WatershedsWilderness),
             49 => Some(Self::Void),
+            50 => Some(Self::RegionalNether),
+            51 => Some(Self::RegionalNetherWilderness),
+            52 => Some(Self::RegionalEnd),
+            53 => Some(Self::RegionalEndWilderness),
             _ => None,
         }
     }
@@ -461,7 +518,9 @@ impl Generator {
             | Self::CopperVeins
             | Self::Trials
             | Self::Watersheds
-            | Self::FurnishedEnd => {
+            | Self::FurnishedEnd
+            | Self::RegionalEnd
+            | Self::RegionalEndWilderness => {
                 let mut col = match self {
                     Self::Landmarks
                     | Self::Natural
@@ -526,20 +585,26 @@ impl Generator {
             Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, self),
             Self::Nether => crate::realms::nether_column(seed, pos),
             Self::NetherGroves => crate::realms::groves(seed, pos),
-            Self::NetherOres | Self::NetherOresWilderness => {
-                let mut column = Self::NetherQuarry.column(seed, pos);
+            Self::NetherOres
+            | Self::NetherOresWilderness
+            | Self::RegionalNether
+            | Self::RegionalNetherWilderness => {
+                let mut column = crate::realms::groves_for(self, seed, pos);
+                crate::quarry::nether(self, seed, pos, &mut column);
                 column.fit(self);
                 crate::quarry::ores::nether(self, seed, pos, &mut column);
-                column.configure_currents(seed, pos, true);
-                column.configure_fortress();
-                if self == Self::NetherOres {
+                column.nether_currents(seed, pos, self.has_fortresses());
+                if self.has_fortresses() {
+                    column.configure_fortress();
+                }
+                if matches!(self, Self::NetherOres | Self::RegionalNether) {
                     crate::structures::place(self, seed, pos, &mut column);
                 }
                 column
             }
             Self::NetherQuarry => {
                 let mut column = crate::realms::groves(seed, pos);
-                crate::quarry::nether(seed, pos, &mut column);
+                crate::quarry::nether(self, seed, pos, &mut column);
                 column
             }
             Self::End => crate::realms::end_column(seed, pos),
@@ -548,6 +613,7 @@ impl Generator {
     pub fn spawn(self, seed: u64) -> [i32; 3] {
         match self {
             Self::Void => void::SPAWN,
+            Self::RegionalNetherWilderness => crate::realms::wilderness_spawn(seed),
             Self::Nether
             | Self::NetherGroves
             | Self::NetherQuarry
@@ -556,7 +622,8 @@ impl Generator {
             | Self::CagesNether
             | Self::TallNether
             | Self::NetherOres
-            | Self::NetherOresWilderness => {
+            | Self::NetherOresWilderness
+            | Self::RegionalNether => {
                 let h = climate::hash(seed ^ 890, 0, 0, 0);
                 [80 + (h % 61) as i32, 63, 80 + ((h >> 8) % 61) as i32]
             }
@@ -564,7 +631,9 @@ impl Generator {
             | Self::EndIslands
             | Self::NaturalEnd
             | Self::TallEnd
-            | Self::FurnishedEnd => crate::realms::END_ARRIVAL,
+            | Self::FurnishedEnd
+            | Self::RegionalEnd
+            | Self::RegionalEndWilderness => crate::realms::END_ARRIVAL,
             Self::Preview => generation::preview_spawn(seed),
             Self::Launch
             | Self::LaunchWilderness

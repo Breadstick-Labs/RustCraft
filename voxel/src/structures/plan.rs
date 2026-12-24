@@ -136,6 +136,10 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
             for [a, y, b] in super::terrain::GATES {
                 fixed(EndGateway, a, y, b);
             }
+            // The dragon arena and travel pads remain usable without cities.
+            if g == Generator::RegionalEndWilderness {
+                return;
+            }
         }
         Generator::NetherLandmarks | Generator::NaturalNether => {}
         _ => return,
@@ -300,11 +304,24 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
             if k == NetherFossil && (floor < 33 || field(seed ^ 154, a, b, 23) <= 372) {
                 return None;
             }
-            return make(k, floor.max(34));
+            let y = floor.max(34);
+            if g == Generator::RegionalNether
+                && k == BastionRemnant
+                && g.habitat(seed, x, y, z) == Habitat::BasaltDeltas
+            {
+                return None;
+            }
+            return make(k, y);
         }
         EndCity => {
-            return (a.abs().max(b.abs()) > 1060 && field(seed ^ 32003, a, b, 96) > 0)
-                .then_some(Site::new(g, k, [x, 64, z], variant));
+            return (a.abs().max(b.abs()) > 1060
+                && field(seed ^ 32003, a, b, 96) > 0
+                && (g != Generator::RegionalEnd
+                    || matches!(
+                        g.habitat(seed, x, 64, z),
+                        Habitat::EndHighlands | Habitat::EndMidlands
+                    )))
+            .then_some(Site::new(g, k, [x, 64, z], variant));
         }
         _ => {}
     }
@@ -634,7 +651,15 @@ pub(super) fn legacy_example(k: Kind) -> Site {
         Fossil => [-232, 8],
         Geode => [-120, 184],
         Iceberg => [1128, 648],
-        _ => return example(k),
+        _ => {
+            let site = example(k);
+            let generator = if site.generator.is_end() {
+                Generator::FurnishedEnd
+            } else {
+                Generator::NetherOres
+            };
+            return Site { generator, ..site };
+        }
     };
     sites_in(Generator::Trials, super::view::SEED, ChunkPos::at(x, z))
         .into_iter()

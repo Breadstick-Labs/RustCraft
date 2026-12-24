@@ -83,6 +83,10 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         (47, Generator::Watersheds),
         (48, Generator::WatershedsWilderness),
         (49, Generator::Void),
+        (50, Generator::RegionalNether),
+        (51, Generator::RegionalNetherWilderness),
+        (52, Generator::RegionalEnd),
+        (53, Generator::RegionalEndWilderness),
     ] {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
@@ -467,10 +471,11 @@ fn nether_ores_only_replace_eligible_rock_and_debris_stays_buried() {
 }
 
 #[test]
-fn wilderness_fortress_keeps_its_blaze_without_adding_landmarks() {
+fn legacy_wilderness_fortress_keeps_its_blaze_without_adding_landmarks() {
     let seed = 2;
     let [x, y, z] = [143, 63, 86];
-    let g = Generator::WILDERNESS.nether();
+    let g = Generator::CopperVeinsWilderness.nether();
+    assert_eq!(g, Generator::NetherOresWilderness);
     let mut old = crate::World::with_generator(seed, Generator::NetherQuarry);
     let mut new = crate::World::with_generator(seed, g);
     assert!(crate::structures::sites_in(g, seed, ChunkPos::at(x, z)).is_empty());

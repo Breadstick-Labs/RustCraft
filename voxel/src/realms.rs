@@ -3,8 +3,8 @@ use crate::climate::{field, hash};
 use crate::{Block, ChunkPos, Column, HEIGHT, WIDTH};
 
 mod groves;
-pub(crate) use groves::surface as grove_surface;
 pub use groves::{HugeFungus, groves};
+pub(crate) use groves::{groves_for, surface as grove_surface};
 pub const END_ARRIVAL: [i32; 3] = [100, 50, 0];
 pub const EXIT: [i32; 3] = [0, 65, 0];
 
@@ -173,6 +173,39 @@ pub(crate) fn soul_sand(seed: u64, x: i64, z: i64) -> bool {
 }
 
 pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
+    nether_base(seed, pos, true)
+}
+
+// A direct visit to unstructured terrain has no bridge beneath the old
+// arrival point. Search dry ground with free headroom below the roof.
+pub(crate) fn wilderness_spawn(seed: u64) -> [i32; 3] {
+    use crate::Generator::RegionalNetherWilderness;
+    for i in 0..64 {
+        let h = hash(seed ^ 890, i, 0, 0);
+        let pos = ChunkPos {
+            x: ((h & 31) as i32) - 16,
+            z: (((h >> 8) & 31) as i32) - 16,
+        };
+        let column = RegionalNetherWilderness.column(seed, pos);
+        for z in 1..WIDTH - 1 {
+            for x in 1..WIDTH - 1 {
+                let (wx, wz) = (pos.x * 16 + x as i32, pos.z * 16 + z as i32);
+                let y = nether_floor(seed, wx.into(), wz.into());
+                if y >= 32
+                    && column.get(x, y as usize, z).is_solid()
+                    && column.get(x, y as usize, z) != Block::MagmaBlock
+                    && (1..=3).all(|rise| column.get(x, y as usize + rise, z) == Block::Air)
+                {
+                    return [wx, y + 1, wz];
+                }
+            }
+        }
+    }
+    // Above the roof is always solid underfoot even if all draws fail.
+    [0, 128, 0]
+}
+
+fn nether_base(seed: u64, pos: ChunkPos, fortified: bool) -> Column {
     let mut c = Column::empty();
     let x0 = i64::from(pos.x) * 16;
     let z0 = i64::from(pos.z) * 16;
@@ -200,7 +233,9 @@ pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
                 };
                 c.set(x, y, z, b);
             }
-            fortress(&mut c, x, z, wx, wz, seed);
+            if fortified {
+                fortress(&mut c, x, z, wx, wz, seed);
+            }
         }
     }
     c.compact();

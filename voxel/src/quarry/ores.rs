@@ -176,7 +176,7 @@ pub(crate) fn nether(g: Generator, seed: u64, pos: ChunkPos, c: &mut Column) {
     use Band::*;
     let sites = structures::sites_near(g, seed, pos, 1);
     let protected = |x: i64, z: i64| {
-        realms::protected(seed, x, z)
+        g.has_fortresses() && realms::protected(seed, x, z)
             || sites.iter().any(|s| {
                 let [a, _, b] = s.origin;
                 (x - i64::from(a)).abs().max((z - i64::from(b)).abs()) <= i64::from(s.radius()) + 1
