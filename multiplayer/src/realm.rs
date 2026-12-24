@@ -1,7 +1,7 @@
 //! Server-side player sessions, simulation and per-client updates.
 use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
-use rustcraft_survival::life::{Aim, Command, Entity, Explorer, FieldAction, Life, Station};
+use rustcraft_survival::life::{Aim, Command, Entity, Explorer, FieldAction, Life, Ride, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -327,6 +327,31 @@ impl<S> Simulation<S> {
         };
         Ok(format!("Gave {given} of item {key}"))
     }
+
+    /// The fleet owns seat positions. Moving a promoted passenger must
+    /// preserve queued input, unlike teleporting the departing driver.
+    fn align_craft_rider(life: &Life, actor: &Explorer, player: &mut Player) {
+        if let Some(Ride::Craft(ticket)) = actor.mount
+            && let Some(at) = life.fleet.rider_position(ticket)
+            && player.feet != at
+        {
+            player.relocate(at);
+        }
+    }
+
+    /// A frame or checkpoint can precede the next step, or the source
+    /// dimension can be parked indefinitely after its last player leaves.
+    fn sync_promotions(&mut self, dim: Dimension) {
+        let life = &mut self.layers.get_mut(&dim).unwrap().life;
+        life.sync_passengers();
+        for (id, p) in &mut self.online {
+            let actor = &self.explorers[id];
+            if actor.journey.dimension == dim {
+                Self::align_craft_rider(life, actor, &mut p.player);
+            }
+        }
+    }
+
     pub(crate) fn teleport_to(&mut self, id: Id, target: Id) -> Result<()> {
         let destination = self
             .online
@@ -337,10 +362,9 @@ impl<S> Simulation<S> {
         let dest_dim = self.explorers[&target].journey.dimension;
         let session = self.online.get_mut(&id).context("Player is offline")?;
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
-        let layer = self
-            .layers
-            .get_mut(&actor.journey.dimension)
-            .expect("loaded dimension");
+        let source = actor.journey.dimension;
+        let seated = matches!(actor.mount, Some(Ride::Craft(_)));
+        let layer = self.layers.get_mut(&source).expect("loaded dimension");
         layer
             .life
             .depart_world(&mut layer.world, actor, session.player.feet);
@@ -357,6 +381,9 @@ impl<S> Simulation<S> {
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
         session.relocate(destination);
+        if seated {
+            self.sync_promotions(source);
+        }
         self.locations.take();
         Ok(())
     }
@@ -398,17 +425,16 @@ impl<S> Simulation<S> {
             .remove(&id)
             .unwrap_or_else(|| Player::at_spawn(&mut layer.world));
         layer.life.leave_bed(&mut layer.world, actor);
-        // A saved hot checkpoint may still show the previous connection's
-        // passenger. Never let the replacement session inherit controls.
-        if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_)))
-            || matches!(actor.station, Station::Horse(_))
+        // Horse controls belong to the previous connection. Craft tickets
+        // survive hot checkpoints, but can expire while peers are online.
+        if matches!(actor.mount, Some(Ride::Horse(_))) || matches!(actor.station, Station::Horse(_))
         {
             layer.life.depart(actor, player.feet);
             actor.reset_fall();
         }
-        if layer.life.recover_player(&mut layer.world, &mut player) {
-            actor.reset_fall();
-        }
+        layer
+            .life
+            .recover_rider(&mut layer.world, &mut player, actor);
         // A restored menu can straddle a column boundary. Reattach the
         // nearby stand before the first world step so a paid batch or its
         // cancellation advances on exactly the same step as a live session.
@@ -437,13 +463,14 @@ impl<S> Simulation<S> {
             self.locations.take();
             p.player.reconcile_launch(None);
             let actor = self.explorers.entry(*id).or_default();
-            let layer = self.layers.get_mut(&actor.journey.dimension).unwrap();
+            let dim = actor.journey.dimension;
+            let layer = self.layers.get_mut(&dim).unwrap();
             let life = &mut layer.life;
             life.leave_bed(&mut layer.world, actor);
             if actor.mount.is_some() {
                 life.depart(actor, p.player.feet);
-                life.sync_passengers();
                 actor.reset_fall();
+                self.sync_promotions(dim);
             } else {
                 life.close(actor, p.player.feet);
             }

@@ -3,6 +3,8 @@ use super::*;
 use rustcraft_survival::{Stack, life::Body, progress::Mode};
 use rustcraft_voxel::{Block, vehicles::VehicleKind};
 
+mod transitions;
+
 const A: Id = [1; 32];
 const B: Id = [2; 32];
 const BANK: [f32; 3] = [0.5, 116., 0.5];

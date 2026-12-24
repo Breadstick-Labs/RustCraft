@@ -130,6 +130,7 @@ impl<S> Simulation<S> {
         self.locations.take();
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
+        let mut promotions = BTreeSet::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
         for id in self.online.keys() {
             members
@@ -343,6 +344,9 @@ impl<S> Simulation<S> {
                     // A Nether crossing needs an available return gate. Keep
                     // the source session intact until all layers have stepped.
                     let gate = !travel.return_home && travel.dest != Dimension::End;
+                    if matches!(actor.mount, Some(Ride::Craft(_))) {
+                        promotions.insert(dim);
+                    }
                     if !gate {
                         layer
                             .life
@@ -360,9 +364,13 @@ impl<S> Simulation<S> {
                     for (&other, &feet) in ids.iter().zip(&positions) {
                         let peer = self.explorers.get_mut(&other).unwrap();
                         if other != id && peer.journey.dimension == dim {
+                            let seated = matches!(peer.mount, Some(Ride::Craft(_)));
                             layer
                                 .life
                                 .action_damage(&mut layer.world, peer, feet, before_blasts);
+                            if seated && peer.mount.is_none() {
+                                promotions.insert(dim);
+                            }
                         }
                     }
                 }
@@ -382,12 +390,7 @@ impl<S> Simulation<S> {
                 layer.life.validate_ride(actor);
                 // A later driver's departure can promote an earlier
                 // passenger. Publish the final seat for both viewpoints.
-                if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
-                    && let Some(at) = layer.life.fleet.rider_position(ticket)
-                    && player.feet != at
-                {
-                    player.relocate(at);
-                }
+                Self::align_craft_rider(&layer.life, actor, player);
                 // A later player can seal a lid or remove another player's
                 // station in this tick. Close that view before sending frames.
                 layer
@@ -497,6 +500,11 @@ impl<S> Simulation<S> {
                     );
                 }
             }
+        }
+        // A gate can still fail after contact. Wait for all decisions so a
+        // promoted rider always reads the fleet in their final dimension.
+        for dim in promotions {
+            self.sync_promotions(dim);
         }
         for (dest, frogs, feet) in arrivals {
             self.layers
