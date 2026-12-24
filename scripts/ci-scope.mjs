@@ -68,7 +68,21 @@ function reusableTag(before, api) {
 
 export function scope(event, payload, api) {
   if (event === 'pull_request') {
-    const { base, head } = payload.pull_request
+    const { base, head, number } = payload.pull_request
+    // Native stacks land together. Only their tip exercises the combined tree.
+    // An old event, missing stack data or API failure must never narrow CI.
+    if (api && Number.isSafeInteger(number)) {
+      const current = api('pulls/' + number)
+      const stack = current.stack
+      if (stack?.base?.ref === 'main' && current.head?.sha === head.sha &&
+          current.base?.sha === base.sha && Number.isSafeInteger(stack.position) &&
+          Number.isSafeInteger(stack.size) && stack.position > 0 && stack.position < stack.size) {
+        return { siteOnly: false, intermediate: true }
+      }
+      if (stack || current.head?.sha !== head.sha || current.base?.sha !== base.sha) {
+        return { siteOnly: false }
+      }
+    }
     return { siteOnly: scopeOfDiff(base.sha + '...' + head.sha) !== 'game' }
   }
   if (event === 'workflow_dispatch' && payload.ref === 'refs/heads/main') {
@@ -112,7 +126,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } catch (error) {
     console.warn('Could not establish website-only scope. Running full CI.', error.message)
   }
-  console.log(result.siteOnly ? 'Website and tooling checks' : 'Full CI', result.tag ?? '')
+  console.log(result.intermediate ? 'Intermediate stack checks' : result.siteOnly ? 'Website and tooling checks' : 'Full CI', result.tag ?? '')
   const dependencies = dependencyKey(readFileSync('Cargo.lock', 'utf8'))
-  appendFileSync(GITHUB_OUTPUT, `dependencies=${dependencies}\nsite_only=${result.siteOnly}\ntag=${result.tag ?? ''}\n`)
+  appendFileSync(GITHUB_OUTPUT, `dependencies=${dependencies}\nintermediate=${!!result.intermediate}\nsite_only=${result.siteOnly}\ntag=${result.tag ?? ''}\n`)
 }

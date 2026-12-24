@@ -132,3 +132,22 @@ test('patch releases reuse compiled dependencies but dependency upgrades invalid
   assert.equal(dependencyKey(lock), dependencyKey(lock.replace('1.5.0', '1.5.1')))
   assert.notEqual(dependencyKey(lock), dependencyKey(lock.replace('1.0.0', '1.0.1')))
 })
+
+test('only confirmed lower layers use quick checks, even with a site-only tip', t => {
+  const base = repository(t)
+  writeFileSync('site/index.html', 'updated')
+  const head = commit()
+  const pr = { number: 7, base: { sha: base }, head: { sha: head } }
+  const check = (position, size, overrides = {}) => scope('pull_request', { pull_request: pr }, path => {
+    assert.equal(path, 'pulls/7')
+    return { ...pr, stack: { base: { ref: 'main' }, position, size }, ...overrides }
+  })
+  assert.deepEqual(check(1, 3), { siteOnly: false, intermediate: true })
+  assert.deepEqual(check(2, 3), { siteOnly: false, intermediate: true })
+  assert.deepEqual(check(3, 3), { siteOnly: false })
+  assert.deepEqual(check(0, 3), { siteOnly: false })
+  assert.deepEqual(check(1, '3'), { siteOnly: false })
+  assert.deepEqual(check(1, 3, { head: { sha: base } }), { siteOnly: false })
+  assert.deepEqual(check(1, 3, { base: { sha: head } }), { siteOnly: false })
+  assert.deepEqual(check(1, 3, { stack: null }), { siteOnly: true })
+})
