@@ -73,7 +73,8 @@ impl Life {
             if kind == TraderLlama && dist(at, center(origin)) > 12. * 12. {
                 return None;
             }
-            (!players.iter().any(|&feet| dist(feet, at) < 1.)).then_some(at)
+            self.clear_of_travelers(w, Mob::unowned(kind, at, false), players)
+                .then_some(at)
         })
     }
 
@@ -261,6 +262,58 @@ fn fresh_watersheds_host_a_full_caravan_without_growing_the_active_area() {
         for llama in &l.entities[1..] {
             let [a, _, b] = cell(llama.at);
             assert!((-4..4).contains(&(a - x)) && (-4..4).contains(&(b - z)));
+        }
+    }
+}
+
+#[test]
+fn a_bystander_jumping_through_the_proposed_visitor_or_escort_is_not_clear() {
+    use rustcraft_voxel::player::Player;
+    let mut w = World::with_generator(3_905_553, Generator::Watersheds);
+    for x in -2..2 {
+        for z in -2..2 {
+            w.column(ChunkPos { x, z });
+        }
+    }
+    let home = [0.5, w.surface(0, 0).height as f32 + 1., 0.5];
+    let visit = |w: &mut World, players: &[Point]| {
+        let mut life = Life {
+            time: 864_000,
+            ..Default::default()
+        };
+        life.families.caravan_attempts = Some(2);
+        life.try_caravan(w, players);
+        life
+    };
+    let first = visit(&mut w, &[home]);
+    assert_eq!(first.entities.len(), 3);
+    for e in &first.entities {
+        let mut player = Player::in_world(&w);
+        player.relocate(e.at);
+        player.step(&mut w, Default::default(), false, 0.05);
+        for i in 0..10 {
+            player.step(&mut w, Default::default(), i == 0, 0.05);
+            if player.feet[1] >= e.at[1] + 1. {
+                break;
+            }
+        }
+        assert!((1.0..1.75).contains(&(player.feet[1] - e.at[1])));
+        let Body::Creature(kind) = e.body else {
+            panic!()
+        };
+        let m = Mob::unowned(kind, e.at, false);
+        assert!(!first.clear_of_travelers(&w, m, &[player.feet]));
+        assert!(first.clear_of_travelers(&w, m, &[above(e.at, 3.)]));
+        let again = visit(&mut w, &[player.feet, home]);
+        for actor in &again.entities {
+            let Body::Creature(kind) = actor.body else {
+                panic!()
+            };
+            assert!(again.clear_of_travelers(
+                &w,
+                Mob::unowned(kind, actor.at, false),
+                &[player.feet]
+            ));
         }
     }
 }

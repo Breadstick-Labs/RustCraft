@@ -73,6 +73,25 @@ impl Life {
         self.room_for(Mob::unowned(kind, feet, false))
     }
 
+    // Visitors and structure residents can arrive inside the ordinary
+    // spawn exclusion radius. Their feet alone do not describe the space
+    // occupied by someone jumping, climbing, or sitting in a boat.
+    pub(super) fn clear_of_travelers(&self, w: &World, mob: Mob, players: &[Point]) -> bool {
+        use rustcraft_voxel::machines::PressureBody;
+        let body = mob.pressure_body();
+        !players.iter().any(|&feet| {
+            let feet = w.after_push(feet);
+            dist(feet, mob.at) < 1. || body.overlaps(mob.at, PressureBody::Player, feet)
+        }) && !self.fleet.views().any(|v| {
+            let other = if v.kind.boat() {
+                PressureBody::Boat
+            } else {
+                PressureBody::Cart
+            };
+            body.overlaps(mob.at, other, v.at)
+        })
+    }
+
     pub(super) fn room_for(&self, candidate: Mob) -> bool {
         !self.entities.iter().filter(|e| e.health > 0).any(|e| {
             e.collision_body()
