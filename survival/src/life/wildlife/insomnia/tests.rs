@@ -228,7 +228,7 @@ fn real_player_poll_keeps_creative_eligibility_and_each_natural_body_clock() {
         owner: 45,
         ..Explorer::default()
     };
-    let mut p2 = p.clone();
+    let mut p2 = p;
     p2.feet[0] = 120.;
     l.time = 3;
     l.tick_players(&mut w, [(&rested, &p2), (&a, &p)]);

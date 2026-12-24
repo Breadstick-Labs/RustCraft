@@ -347,3 +347,86 @@ fn launched_bodies_float_or_sink_and_do_not_load_a_missing_column() {
     assert!(mob(&l, edge).at[0] < 31.5);
     assert!(w.loaded_block([32, Y, -2]).is_none());
 }
+
+#[test]
+fn corner_contacts_have_one_age_and_disappear_across_restart() {
+    use crate::life::CubePulse::Land;
+    let (mut l, mut w) = arena();
+    let id = equip(&mut l, 0, 5);
+    for dy in 0..=6 {
+        for x in -4..=2 {
+            w.set(2, Y + dy, x, Block::Stone);
+            w.set(x, Y + dy, -4, Block::Stone);
+        }
+    }
+    let cube = mob(&l, id).clone();
+    assert!(l.families.launch_cube(&cube, [1., 0., -1.], 4., 0.5));
+    let pulse = |l: &Life| {
+        l.visible(point(0, 0))
+            .into_iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .cube_pulse()
+    };
+    for t in 1..=5 {
+        l.tick(&mut w, &[point(0, 0)]);
+        assert_eq!(
+            pulse(&l),
+            match t {
+                2..=4 => Some(Land(t - 2)),
+                _ => None,
+            },
+            "tick {t} {:?}",
+            mob(&l, id).at
+        );
+        if t == 2 {
+            let resumed: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            assert!(pulse(&resumed).is_none());
+            let mut replay = resumed;
+            let [x, _, z] = mob(&l, id).at;
+            replay.tick(&mut w, &[point(0, 0)]);
+            let [after_x, _, after_z] = mob(&replay, id).at;
+            assert!(after_x < x && after_z > z);
+        }
+    }
+}
+
+#[test]
+fn tempting_food_accelerates_launches_without_turning_a_cube_hostile() {
+    use crate::life::CubePulse::{Jump, Land};
+    let (base, mut w) = arena();
+    for (young, food) in [(false, 35), (true, 341)] {
+        let mut l = base.clone();
+        let id = add(&mut l, SulfurCube, 0, -2);
+        if young {
+            l.entities.last_mut().unwrap().body = Body::Young(SulfurCube);
+        }
+        let (mut a, mut p) = farmer(Survival);
+        a.pack.items.belt[0] = Some(Stack::one(food));
+        p.feet = point(6, -2);
+        let mut landed = None;
+        let mut intervals = Vec::new();
+        for t in 1..=120 {
+            l.tick_players(&mut w, [(&a, &p)]);
+            let view = l.visible(p.feet).into_iter().find(|e| e.id == id).unwrap();
+            match view.cube_pulse() {
+                Some(Land(0)) => landed = Some(t),
+                Some(Jump(0)) if t > 1 => intervals.push(t - landed.take().unwrap()),
+                _ => {}
+            }
+            assert!(!matches!(
+                view.mob_signal(),
+                crate::life::MobSignal::Strike(_)
+            ));
+        }
+        assert!(
+            intervals.len() >= 5 && intervals.iter().all(|d| (4..=10).contains(d)),
+            "{young} {intervals:?}"
+        );
+        assert!(
+            (5.5..=6.5).contains(&mob(&l, id).at[0]),
+            "{young} {:?}",
+            mob(&l, id).at
+        );
+    }
+}
