@@ -17,6 +17,7 @@ use rustcraft_survival::{
     encounter,
     life::{
         Creature,
+        horses::TackSlot,
         villagers::{Origin, Outfit, Profession},
     },
 };
@@ -387,6 +388,10 @@ enum Actor {
 }
 
 impl Actor {
+    fn wears(self, slot: TackSlot) -> bool {
+        matches!(self,Self::Mob(Mob::Creature{kind,young:false,..}) if slot.allowed(kind))
+    }
+
     fn all() -> impl Iterator<Item = Self> {
         Mob::all()
             .map(Self::Mob)
@@ -839,7 +844,11 @@ pub(super) fn listing() -> serde_json::Value {
             if actor.name() == "Horse" {
                 row["coats"] = json!(horse::COATS);
                 row["markings"] = json!(horse::MARKINGS);
+            }
+            if actor.wears(TackSlot::Armor) {
                 row["armor"] = json!(horse::PLATES);
+            }
+            if actor.wears(TackSlot::Saddle) {
                 row["saddle"] = json!(true);
             }
             if actor.infected() {

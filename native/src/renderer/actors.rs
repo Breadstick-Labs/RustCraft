@@ -272,7 +272,7 @@ fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw:
     let phase = ((tick % 32 + entity.id % 32) % 32) as f32 * std::f32::consts::TAU / 32.;
     let height = match entity.body {
         Body::Creature(Creature::Chicken) => 1.13,
-        Body::Creature(Creature::Horse) => 2.2,
+        Body::Creature(k) if k.horse_mount() => k.species().adult[1] + 0.6,
         Body::Creature(Creature::Sheep) => 1.60,
         Body::Creature(Creature::Cow | Creature::Mooshroom) => 1.70,
         _ => 1.55,
@@ -1034,27 +1034,31 @@ impl Actors {
                 }
             }
         }
-        // Horse gait uses the same bits as the death roll.
+        // Full horse gait and the other equines' hinged joints share only
+        // the rider anchor. Neither may overwrite the death pose.
         if entity.health > 0
-            && matches!(
-                key,
-                CreatureModel::Adult(Creature::Horse, _) | CreatureModel::Young(Creature::Horse, _)
-            )
+            && let CreatureModel::Adult(kind, _) | CreatureModel::Young(kind, _) = key
+            && kind.horse_mount()
         {
             let look = frame.horses.and_then(|h| h.animal(entity.id));
             let rider_yaw = look.and_then(|h| h.rider).and_then(|index| match index {
                 0 => Some(frame.view_yaw),
                 n => frame.peers.get(usize::from(n - 1)).map(|p| p.yaw),
             });
-            motion.horse(
-                &mut instance,
-                self.previous_motion.get(&entity.id),
-                look,
-                rider_yaw,
-                self.horse_blend,
-            );
+            let previous = self.previous_motion.get(&entity.id);
+            if kind == Creature::Horse {
+                motion.horse(&mut instance, previous, look, rider_yaw, self.horse_blend);
+            } else {
+                let steer = rider_yaw.filter(|_| look.is_some_and(|h| h.tack.saddle.is_some()));
+                motion.mount_anchor(&mut instance, previous, steer, self.horse_blend);
+                if let CreatureModel::Adult(_, ref mut code) = key
+                    && look.is_some_and(|h| h.tame)
+                {
+                    *code |= 16;
+                }
+            }
             if let Some(appearance) = look {
-                for gear in CreatureModel::tack(appearance) {
+                for gear in CreatureModel::tack(kind, appearance) {
                     self.herd(device, gear).instances.push(instance);
                 }
             }
@@ -1268,10 +1272,7 @@ impl Actors {
         // process, even if cache entries were created in a different order.
         let mut layered = false;
         let mut body = |key: &CreatureModel, herd: &Herd| {
-            if matches!(
-                key,
-                CreatureModel::HorseArmor { .. } | CreatureModel::HorseSaddle { .. }
-            ) {
+            if key.tack_layer().is_some() {
                 layered |= !herd.range.is_empty();
             } else {
                 draw(herd);
@@ -1291,17 +1292,11 @@ impl Actors {
             }
         }
         if layered {
-            for (key, herd) in &self.creature_models {
-                if matches!(key, CreatureModel::HorseArmor { .. }) {
-                    draw(herd);
-                }
-            }
-            for ridden in [false, true] {
-                if let Some(herd) = self
-                    .creature_models
-                    .get(&CreatureModel::HorseSaddle { ridden })
-                {
-                    draw(herd);
+            for pass in 0..=2 {
+                for (key, herd) in &self.creature_models {
+                    if key.tack_layer() == Some(pass) {
+                        draw(herd);
+                    }
                 }
             }
         }

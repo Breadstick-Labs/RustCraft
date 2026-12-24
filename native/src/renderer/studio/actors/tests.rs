@@ -945,3 +945,52 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
 }
 
 mod barrage;
+
+#[test]
+fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
+    use rustcraft_survival::life::horses::Appearance;
+    for kind in [
+        Creature::Horse,
+        Creature::Mule,
+        Creature::Donkey,
+        Creature::SkeletonHorse,
+        Creature::ZombieHorse,
+        Creature::Llama,
+        Creature::TraderLlama,
+    ] {
+        let key = format!("mob:{}", kind.symbol());
+        for (option, slot) in [
+            ("saddle", TackSlot::Saddle),
+            ("armor Leather tint 81306d", TackSlot::Armor),
+        ] {
+            assert!(preview(&key, &format!("{option} young")).is_err());
+            let result = preview(&key, option);
+            assert_eq!(result.is_ok(), slot.allowed(kind), "{key} {option}");
+            if let Ok(d) = result {
+                for ornate in [false, true] {
+                    let mut v = Vec::new();
+                    let h = Appearance {
+                        id: 1,
+                        tame: true,
+                        tack: d.gear,
+                        max_health: kind.species().health,
+                        grazing: false,
+                        airborne: false,
+                        rider: None,
+                        charge: 0,
+                    };
+                    let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
+                    assert_eq!(layers.len(), 1);
+                    assert_eq!(layers[0].custom_dye(), slot == TackSlot::Armor);
+                    layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                    assert!(!v.is_empty());
+                    assert!(
+                        v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.0),
+                        "{key} {option}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}

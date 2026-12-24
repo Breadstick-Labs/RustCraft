@@ -323,8 +323,9 @@ impl Workbench {
                 }
                 if forms::applies(*kind) {
                     forms::controls(ui, *kind, *young, fleece);
-                } else if *kind == Creature::Horse {
-                    horse::controls(ui, fleece, *young, &mut self.display.gear);
+                }
+                if kind.horse_mount() {
+                    horse::controls(ui, *kind, fleece, *young, &mut self.display.gear);
                 } else if *kind == Creature::Bee {
                     let mut marked = *fleece & 1 != 0;
                     ui.checkbox(&mut marked, "Nectar");

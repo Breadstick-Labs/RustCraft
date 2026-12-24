@@ -2,10 +2,14 @@
 use super::Desktop;
 use rustcraft_survival::{
     Stack,
-    life::{Body, Creature, Ride, horses::Appearance},
+    life::{
+        Body, Creature, Ride,
+        horses::{Appearance, TackSlot},
+    },
 };
 
 fn prompt(
+    kind: Creature,
     h: &Appearance,
     hp: u16,
     young: bool,
@@ -18,6 +22,8 @@ fn prompt(
     if h.rider == Some(0) {
         let task = if !h.tame {
             "Stay aboard to tame"
+        } else if !TackSlot::Saddle.allowed(kind) {
+            "Follows its own path"
         } else if h.tack.saddle.is_none() {
             "Open inventory to saddle"
         } else {
@@ -28,26 +34,42 @@ fn prompt(
             h.tack.saddle.is_some().then_some(f32::from(h.charge) / 10.),
         );
     }
-    let name = if young {
-        "Foal"
-    } else if h.tame {
-        "Tame horse"
-    } else {
-        "Wild horse"
+    let species = kind.species().name;
+    let name = match (kind, young, h.tame) {
+        (Creature::Horse, true, _) => "Foal".to_owned(),
+        (_, true, _) => format!("Young {species}"),
+        (_, _, true) => format!("Tame {species}"),
+        _ => format!("Wild {species}"),
     };
+    let saddle = TackSlot::Saddle.allowed(kind);
     let line = match stack.map(|s| s.id) {
-        Some(id) if Creature::Horse.accepts_food(id) => format!("{use_item} to feed"),
-        Some(383) if stack.is_some_and(|s| s.meta == 100) => format!("{use_item} for a foal"),
+        Some(id) if kind.accepts_food(id) => format!("{use_item} to feed"),
+        Some(383)
+            if stack
+                .and_then(|s| rustcraft_survival::eggs::from_meta(s.meta))
+                .is_some_and(|egg| egg.kind == kind) =>
+        {
+            format!("{use_item} for a baby")
+        }
+        _ if young && matches!(kind, Creature::ZombieHorse | Creature::SkeletonHorse) => {
+            "Too young to ride".to_owned()
+        }
         _ if young => "Feed to help it grow".to_owned(),
         _ if h.rider.is_some() => "Occupied".to_owned(),
-        Some(329) if h.tame && h.tack.saddle.is_none() => format!("{use_item} to saddle"),
-        Some(417..=419 | 512..=514) if h.tame && h.tack.armor.is_none() => {
+        _ if kind == Creature::SkeletonHorse && !h.tame => "Cannot be tamed by riding".to_owned(),
+        Some(329) if h.tame && saddle && h.tack.saddle.is_none() => format!("{use_item} to saddle"),
+        _ if h.tame
+            && TackSlot::Armor.allowed(kind)
+            && h.tack.armor.is_none()
+            && stack.and_then(TackSlot::accepts) == Some(TackSlot::Armor) =>
+        {
             format!("{use_item} to equip")
         }
         Some(359) if h.tack.armor.is_some() || h.tack.saddle.is_some() => {
             format!("{use_item} to remove gear")
         }
-        None if h.tame => format!("{use_item} to ride  ·  Sneak and use for gear"),
+        None if h.tame && saddle => format!("{use_item} to ride  ·  Sneak and use for gear"),
+        None if h.tame => format!("{use_item} to ride"),
         None => format!("{use_item} to try taming"),
         _ => "Use an empty hand to ride".to_owned(),
     };
@@ -64,7 +86,7 @@ impl Desktop {
         let horse = |e: &rustcraft_survival::life::Entity| {
             matches!(
                 e.body,
-                Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+                Body::Creature(kind) | Body::Young(kind) if kind.horse_mount()
             )
         };
         let e = match self.explorer.mount {
@@ -88,7 +110,11 @@ impl Desktop {
             );
             &local
         };
+        let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
+            return None;
+        };
         Some(prompt(
+            kind,
             view.animal(e.id)?,
             e.health,
             matches!(e.body, Body::Young(_)),
@@ -112,25 +138,80 @@ fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
         airborne: false,
         rider: None,
     };
-    assert!(prompt(&h, 21, false, None, false).0.contains("taming"));
-    assert!(prompt(&h, 21, true, None, false).0.contains("Foal"));
-    for id in [CARROT, GOLDEN_CARROT, 260, 296, 322, 353] {
+    assert!(
+        prompt(Creature::Horse, &h, 21, false, None, false)
+            .0
+            .contains("taming")
+    );
+    assert!(
+        prompt(Creature::Horse, &h, 21, true, None, false)
+            .0
+            .contains("Foal")
+    );
+    for id in [CARROT, GOLDEN_CARROT, 260, 296, 322, 353, 701, 4099] {
         for young in [false, true] {
             for (touch, action) in [(false, "Right-click to feed"), (true, "Tap Use to feed")] {
-                let (label, _) = prompt(&h, 21, young, Some(Stack::one(id)), touch);
+                let (label, _) =
+                    prompt(Creature::Horse, &h, 21, young, Some(Stack::one(id)), touch);
                 assert!(label.contains(action), "{id} {label}");
             }
         }
     }
     h.rider = Some(0);
-    assert!(prompt(&h, 25, false, None, false).0.contains("Stay aboard"));
+    assert!(
+        prompt(Creature::Horse, &h, 25, false, None, false)
+            .0
+            .contains("Stay aboard")
+    );
     h.tame = true;
-    assert!(prompt(&h, 25, false, None, false).0.contains("to saddle"));
+    assert!(
+        prompt(Creature::Horse, &h, 25, false, None, false)
+            .0
+            .contains("to saddle")
+    );
     h.tack.saddle = Some(Stack::one(329));
     h.charge = 7;
-    let (label, meter) = prompt(&h, 25, false, None, false);
+    let (label, meter) = prompt(Creature::Horse, &h, 25, false, None, false);
     assert!(label.contains("Shift") && label.contains("25/27 HP"));
     assert_eq!(meter, Some(0.7));
+    h.charge = 0;
+    h.tack.saddle = None;
+    let (text, meter) = prompt(Creature::Llama, &h, 23, false, None, true);
+    assert!(text.contains("own path") && !text.contains("saddle"));
+    assert_eq!(meter, None);
+    h.rider = None;
+    for kind in [
+        Creature::Horse,
+        Creature::Donkey,
+        Creature::Mule,
+        Creature::Llama,
+        Creature::TraderLlama,
+        Creature::SkeletonHorse,
+        Creature::ZombieHorse,
+    ] {
+        let hint = |id| prompt(kind, &h, 23, false, Some(Stack::one(id)), false).0;
+        assert_eq!(
+            hint(329).contains("to saddle"),
+            TackSlot::Saddle.allowed(kind)
+        );
+        assert_eq!(
+            hint(417).contains("to equip"),
+            TackSlot::Armor.allowed(kind)
+        );
+        for id in [40, 296, 701, 4099] {
+            assert_eq!(hint(id).contains("to feed"), kind.accepts_food(id));
+        }
+    }
+    h.tame = false;
+    assert!(
+        !prompt(Creature::SkeletonHorse, &h, 4, false, None, false)
+            .0
+            .contains("try taming")
+    );
     h.rider = Some(1);
-    assert!(prompt(&h, 25, false, None, false).0.contains("Occupied"));
+    assert!(
+        prompt(Creature::Horse, &h, 25, false, None, false)
+            .0
+            .contains("Occupied")
+    );
 }

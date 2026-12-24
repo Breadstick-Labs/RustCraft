@@ -291,11 +291,22 @@ impl Desktop {
         self.palette.beacon(&self.explorer, &self.world);
         self.palette
             .horse(if let Station::Horse(id) = self.explorer.station {
-                if self.online.playing {
+                let gear = if self.online.playing {
                     self.remote.horses.animal(id).map(|h| h.tack)
                 } else {
                     self.life.horse_tack(id)
-                }
+                };
+                self.life
+                    .entities
+                    .iter()
+                    .find(|e| e.id == id)
+                    .and_then(|e| match e.body {
+                        rustcraft_survival::life::Body::Creature(kind) if kind.horse_mount() => {
+                            Some(kind)
+                        }
+                        _ => None,
+                    })
+                    .zip(gear)
             } else {
                 None
             });

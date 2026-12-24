@@ -22,6 +22,11 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::Block;
 
+type MountGear = (
+    rustcraft_survival::life::Creature,
+    rustcraft_survival::life::horses::Tack,
+);
+
 fn side(ctx: &egui::Context) -> f32 {
     // Leave room for equipment, three bag rows and the belt in a short window.
     let screen = ctx.screen_rect();
@@ -329,7 +334,7 @@ impl Palette {
     pub fn shulker(&mut self, open: bool) {
         self.panel.shulker = open;
     }
-    pub fn horse(&mut self, tack: Option<rustcraft_survival::life::horses::Tack>) {
+    pub fn horse(&mut self, tack: Option<MountGear>) {
         self.panel.tack = tack;
     }
     pub fn cancel_drag(&mut self) {

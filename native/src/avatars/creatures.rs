@@ -9,6 +9,17 @@ use rustcraft_survival::{
     },
 };
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Harness {
+    Saddle {
+        ridden: bool,
+    },
+    Armor {
+        material: Armor,
+        dye: Option<[u8; 3]>,
+    },
+}
+
 /// Creature shape and base colors are shared across positions, light levels,
 /// and damage flashes. Vehicles and projectiles have per-instance orientations.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -36,13 +47,7 @@ pub enum CreatureModel {
         archer: bool,
         tall: bool,
     },
-    HorseSaddle {
-        ridden: bool,
-    },
-    HorseArmor {
-        kind: Armor,
-        dye: Option<[u8; 3]>,
-    },
+    Tack(Creature, Harness),
     SaddledPig(u8),
     ChargedCreeper,
 }
@@ -63,16 +68,27 @@ impl CreatureModel {
         Self::Equipment { id, young }
     }
 
-    pub fn tack(view: &Appearance) -> impl Iterator<Item = Self> {
+    pub fn tack(kind: Creature, view: &Appearance) -> impl Iterator<Item = Self> {
         let gear = view.tack;
-        let armor = gear.material().map(|kind| Self::HorseArmor {
-            kind,
+        let armor = gear.material().map(|material| Harness::Armor {
+            material,
             dye: gear.armor.and_then(Armor::tint),
         });
-        let saddle = gear.saddle.map(|_| Self::HorseSaddle {
+        let saddle = gear.saddle.map(|_| Harness::Saddle {
             ridden: view.rider.is_some(),
         });
-        armor.into_iter().chain(saddle)
+        armor
+            .into_iter()
+            .chain(saddle)
+            .map(move |layer| Self::Tack(kind, layer))
+    }
+
+    pub fn tack_layer(self) -> Option<u8> {
+        match self {
+            Self::Tack(_, Harness::Armor { .. }) => Some(0),
+            Self::Tack(_, Harness::Saddle { ridden }) => Some(1 + u8::from(ridden)),
+            _ => None,
+        }
     }
 
     // Release these after a frame of disuse. The leather colors are
@@ -80,7 +96,7 @@ impl CreatureModel {
     pub fn custom_dye(self) -> bool {
         matches!(
             self,
-            Self::HorseArmor { dye: Some(_), .. } | Self::Fish(Fish::Tropical(_))
+            Self::Tack(_, Harness::Armor { dye: Some(_), .. }) | Self::Fish(Fish::Tropical(_))
         )
     }
 
@@ -210,7 +226,13 @@ impl CreatureModel {
             Self::Equipment { id, young } => {
                 return folk::equipment(vertices, at, id, young, ornate);
             }
-            Self::HorseArmor { kind, dye } => {
+            Self::Tack(
+                Horse,
+                Harness::Armor {
+                    material: kind,
+                    dye,
+                },
+            ) => {
                 let plain = Stack::one(kind as u16);
                 let armor = dye
                     .and_then(|rgb| Armor::dye(plain, &[rgb]))
@@ -221,12 +243,15 @@ impl CreatureModel {
                 };
                 return super::horse::equipment(vertices, at, gear, false, ornate);
             }
-            Self::HorseSaddle { ridden } => {
+            Self::Tack(Horse, Harness::Saddle { ridden }) => {
                 let gear = Tack {
                     saddle: Some(Stack::one(329)),
                     armor: None,
                 };
                 return super::horse::equipment(vertices, at, gear, ridden, ornate);
+            }
+            Self::Tack(kind, layer) => {
+                return super::bestiary::tack(vertices, at, kind, ornate, layer);
             }
             Self::ChargedCreeper => (Creeper, 0, false),
             Self::SaddledPig(coat) => return animals::saddled_pig(vertices, at, ornate, coat),

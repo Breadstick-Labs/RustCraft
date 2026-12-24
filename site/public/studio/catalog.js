@@ -105,10 +105,12 @@ function actorControls(parent, actor) {
         (key === 'variant' && actor.adult_variants))
       if (!control.disabled && control.value) args.push(key, control.value)
     }
-    if (saddle) {
+    if (tint) {
       tint.parentElement.hidden = selects.armor.disabled || selects.armor.value !== 'Leather'
       if (!tint.parentElement.hidden) args.push('tint', tint.value.slice(1))
-      saddle.disabled = !!young.checked
+    }
+    if (saddle) {
+      saddle.disabled = !!young?.checked
       if (saddle.checked && !saddle.disabled) args.push('saddle')
     }
     if (dye) {

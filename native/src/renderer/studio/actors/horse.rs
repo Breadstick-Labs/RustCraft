@@ -80,18 +80,30 @@ fn select<T: Copy + PartialEq>(
             }
         });
 }
-pub(super) fn controls(ui: &mut egui::Ui, code: &mut u8, young: bool, gear: &mut Tack) {
-    let mut coat = Coat::from_code(*code).unwrap();
-    select(ui, "Coat", &mut coat.color, &COATS, &Color::ALL);
-    select(ui, "Marks", &mut coat.marking, &MARKINGS, &Marking::ALL);
-    *code = coat.code();
-    if young {
+pub(super) fn controls(
+    ui: &mut egui::Ui,
+    kind: Creature,
+    code: &mut u8,
+    young: bool,
+    gear: &mut Tack,
+) {
+    if kind == Creature::Horse {
+        let mut coat = Coat::from_code(*code).unwrap();
+        select(ui, "Coat", &mut coat.color, &COATS, &Color::ALL);
+        select(ui, "Marks", &mut coat.marking, &MARKINGS, &Marking::ALL);
+        *code = coat.code();
+    }
+    if young || !TackSlot::Saddle.allowed(kind) {
         *gear = Tack::default();
         return;
     }
     let mut saddle = gear.saddle.is_some();
     if ui.checkbox(&mut saddle, "Saddle").changed() {
         gear.saddle = saddle.then(|| Stack::one(329));
+    }
+    if !TackSlot::Armor.allowed(kind) {
+        gear.armor = None;
+        return;
     }
     let mut armor = gear.material();
     let prev = armor;

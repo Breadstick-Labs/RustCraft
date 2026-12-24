@@ -159,10 +159,10 @@ pub(super) fn steed(m: &mut Model) {
     m.part(t, [0, h + 3, 14], [3, 10, 4], mane);
     m.part(t, [0, h - 2, 16], [5, 8, 5], mane);
     if m.bonded {
-        m.part(j, [0, y - 2, -20], [10, 8, 2], EARTH);
-        m.pair(j, [5, y - 2, -19], [2, 2, 3], HONEY);
-        m.part(BODY, [0, h + 9, 1], [16, 3, 13], 0x833730);
-        m.pair(BODY, [8, h + 3, 0], [2, 9, 4], EARTH);
+        // A halter follows the head. A saddle is a separate, removable layer.
+        m.part(j, [0, y - 4, -22], [10, 7, 2], EARTH);
+        m.pair(j, [5, y - 2, -21], [2, 2, 3], HONEY);
+        m.pair(j, [5, y - 1, -16], [1, 2, 9], EARTH);
     }
     if m.ornate {
         m.part(j, [0, y + 3, -17], [4, 4, 6], mane);
@@ -210,5 +210,64 @@ pub(super) fn charge(m: &mut Model) {
     if m.ornate {
         m.pair(BODY, [11, 20, 9], [2, 4, 5], shade(coat, 23));
         m.pair(j, [9, 19, -22], [3, 3, 3], shade(coat, -23));
+    }
+}
+
+pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
+    use super::super::creatures::Harness;
+    match layer {
+        Harness::Saddle { ridden } => {
+            // Rider support points are in thirty-seconds of a block. The
+            // working animals instead have their own height and shoulder width.
+            let y = |v: f32| (v / (32. * m.unit[1])).round() as i16;
+            let x = |v: f32| (v / (32. * m.unit[0])).round() as i16;
+            let seat = y(39.);
+            let sole = y(if ridden {
+                super::super::rider::sole(m.ornate)
+            } else {
+                19.
+            });
+            let span = x(if ridden { 15.5 } else { 16.5 });
+            let hide = 0x7b402c;
+            m.part(BODY, [0, seat, 1], [16, 2, 12], hide);
+            m.part(BODY, [0, seat + 1, 6], [15, 2, 3], 0xae7954);
+            m.part(BODY, [0, seat + 1, -4], [13, 2, 2], 0xc68e57);
+            m.pair(BODY, [8, 17, 2], [1, 12, 3], EARTH);
+            m.pair(
+                BODY,
+                [span, (seat + sole) / 2, -1],
+                [1, seat - sole, 2],
+                0x503430,
+            );
+            m.pair(
+                BODY,
+                [span, sole - 1, -1],
+                [if ridden { 4 } else { 2 }, 1, 4],
+                IRON,
+            );
+            if m.ornate {
+                m.pair(BODY, [8, 19, 2], [2, 2, 2], HONEY);
+                m.part(BODY, [0, seat + 1, 1], [12, 1, 7], 0x48302a);
+            }
+        }
+        Harness::Armor { material, dye } => {
+            let (plate, cloth, edge) = super::super::horse::colors(material, dye);
+            let j = head([0, 25, -11]);
+            m.part(BODY, [0, 21, 0], [16, 6, 23], cloth);
+            m.pair(BODY, [8, 17, 1], [1, 7, 22], cloth);
+            m.pair(BODY, [8, 21, 1], [2, 6, 22], plate);
+            m.pair(BODY, [8, 16, 1], [2, 1, 22], edge);
+            m.part(BODY, [0, 19, -12], [14, 7, 3], plate);
+            m.part(BODY, [0, 19, -14], [4, 4, 2], edge);
+            m.part(j, [0, 31, -15], [11, 3, 11], plate);
+            m.part(j, [0, 29, -20], [4, 5, 2], plate);
+            m.pair(j, [5, 28, -16], [2, 6, 6], plate);
+            if m.ornate {
+                m.part(j, [0, 31, -21], [2, 3, 1], edge);
+                for z in [-7, 0, 7] {
+                    m.pair(BODY, [9, 21, z], [1, 2, 2], edge);
+                }
+            }
+        }
     }
 }

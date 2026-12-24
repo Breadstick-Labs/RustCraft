@@ -133,17 +133,7 @@ pub(super) fn draw(
     small: bool,
     ornate: bool,
 ) {
-    let [width, height, _] = kind.species().dimensions(small);
-    let mut m = Model {
-        vertices,
-        at,
-        unit: [width / 24., height / 32., width / 24.],
-        kind,
-        small,
-        ornate,
-        skin: usize::from(code & 15),
-        bonded: code & 16 != 0,
-    };
+    let mut m = rig(vertices, at, kind, code, small, ornate);
     match kind {
         Cat | Ocelot | Fox => burrows::stalk(&mut m),
         Armadillo | Rabbit | Endermite => burrows::dig(&mut m),
@@ -165,4 +155,35 @@ pub(super) fn draw(
         Giant | Piglin | PiglinBrute => night::wander(&mut m),
         _ => unreachable!("specialized model"),
     }
+}
+
+fn rig(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    kind: Creature,
+    code: u8,
+    small: bool,
+    ornate: bool,
+) -> Model<'_> {
+    let [width, height, _] = kind.species().dimensions(small);
+    Model {
+        vertices,
+        at,
+        unit: [width / 24., height / 32., width / 24.],
+        kind,
+        small,
+        ornate,
+        skin: usize::from(code & 15),
+        bonded: code & 16 != 0,
+    }
+}
+
+pub(super) fn tack(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    kind: Creature,
+    ornate: bool,
+    layer: super::creatures::Harness,
+) {
+    graze::tack(&mut rig(vertices, at, kind, 0, false, ornate), layer)
 }

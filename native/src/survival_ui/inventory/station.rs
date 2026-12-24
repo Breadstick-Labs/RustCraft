@@ -100,12 +100,12 @@ pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace) {
 pub(super) fn horse(
     ui: &mut egui::Ui,
     id: u64,
-    tack: Option<rustcraft_survival::life::horses::Tack>,
+    tack: Option<MountGear>,
     cmd: &mut Option<Command>,
 ) {
     use rustcraft_survival::life::horses::TackSlot;
-    let Some(tack) = tack else {
-        ui.label("Waiting for the horse…");
+    let Some((kind, tack)) = tack else {
+        ui.label("Waiting for the mount…");
         return;
     };
     ui.horizontal(|ui| {
@@ -113,6 +113,9 @@ pub(super) fn horse(
             (TackSlot::Saddle, "Saddle", 329),
             (TackSlot::Armor, "Armor", 417),
         ] {
+            if !slot.allowed(kind) {
+                continue;
+            }
             let stack = tack.get(slot);
             ui.push_id((id, ghost), |ui| {
                 let size = side(ui.ctx());

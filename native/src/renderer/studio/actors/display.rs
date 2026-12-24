@@ -222,15 +222,17 @@ impl Display {
                         .context("Choose a value from actors list")?;
                     appearance.push_str(&format!(" {opt} {value}"));
                 }
-                "saddle" if display.actor.name() == "Horse" && display.gear.saddle.is_none() => {
+                "saddle"
+                    if display.actor.wears(TackSlot::Saddle) && display.gear.saddle.is_none() =>
+                {
                     display.gear.saddle = Some(rustcraft_survival::Stack::one(329));
                 }
-                "armor" if display.actor.name() == "Horse" && display.gear.armor.is_none() => {
+                "armor" if display.actor.wears(TackSlot::Armor) && display.gear.armor.is_none() => {
                     display.gear.armor = Some(horse::plate(
                         opts.next().context("choose a horse armor material")?,
                     )?);
                 }
-                "tint" if display.actor.name() == "Horse" && tint.is_none() => {
+                "tint" if display.actor.wears(TackSlot::Armor) && tint.is_none() => {
                     let value = opts
                         .next()
                         .filter(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -549,18 +551,20 @@ impl Display {
             {
                 layer.append_with_style(&mut mesh, entity.at, ornate);
             }
-            if self.actor.name() == "Horse" {
+            if let Body::Creature(kind) | Body::Young(kind) = entity.body
+                && kind.horse_mount()
+            {
                 let look = rustcraft_survival::life::horses::Appearance {
                     id: entity.id,
                     tame: self.gear != Default::default(),
                     tack: self.gear,
-                    max_health: 30,
+                    max_health: kind.species().health,
                     charge: 0,
                     grazing: false,
                     airborne: false,
                     rider: None,
                 };
-                for layer in crate::avatars::CreatureModel::tack(&look) {
+                for layer in crate::avatars::CreatureModel::tack(kind, &look) {
                     layer.append_with_style(&mut mesh, entity.at, ornate);
                 }
                 horses.animals.push(look);

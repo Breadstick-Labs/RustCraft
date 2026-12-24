@@ -714,11 +714,6 @@ impl Motion {
         let distance = d.x.hypot(d.z);
         let phase = distance * Self::HORSE_PHASE;
         self.phase = (prior.map_or(0., |p| p.phase) + phase / (1. + phase)) % std::f32::consts::TAU;
-        if let Some(yaw) = rider_yaw {
-            let (s, c) = yaw.sin_cos();
-            self.heading = Vec2::new(s, c);
-            instance.facing = self.heading.to_array();
-        }
         let grazing = appearance.is_some_and(|h| h.grazing && h.rider.is_none());
         let airborne = appearance.is_some_and(|h| h.airborne);
         let mut pose = prior.map_or_else(HorseGait::default, |p| p.horse);
@@ -726,19 +721,37 @@ impl Motion {
         pose.lift = (pose.lift + if airborne { 0.35 } else { -0.45 }).clamp(0., 1.);
         let pace = (distance * 3.).min(1.);
         pose.pace += (pace - pose.pace).clamp(-0.35, 0.5);
-        let start = prior
-            .and_then(|m| m.displayed_horse(blend))
-            .filter(|&p| p.distance_squared(self.at.into()) <= 4.)
-            .unwrap_or_else(|| self.at.into());
-        instance.previous = start.to_array();
-        pose.start = Some(start);
         self.horse = pose;
+        self.mount_anchor(instance, previous, rider_yaw, blend);
         // Light, hurt, age and preview occupy bits 0..11. Horse layers
         // share one snapshot of the gait and a single facing direction.
         let encode = |v: f32| (v * 63.).round() as u32;
         instance.lighting |=
             1 << 12 | encode(pose.pace) << 13 | encode(pose.graze) << 19 | encode(pose.lift) << 25;
         instance.stride = self.phase;
+    }
+
+    // The other ridable species have mesh-local leg and head pivots.
+    // Share the saddle anchor without overwriting their joint signals.
+    pub fn mount_anchor(
+        &mut self,
+        instance: &mut Instance,
+        previous: Option<&Self>,
+        rider_yaw: Option<f32>,
+        blend: f32,
+    ) {
+        let prior = previous.filter(|p| p.at == instance.previous && p.horse.start.is_some());
+        if let Some(yaw) = rider_yaw {
+            let (s, c) = yaw.sin_cos();
+            self.heading = Vec2::new(s, c);
+            instance.facing = self.heading.to_array();
+        }
+        let start = prior
+            .and_then(|m| m.displayed_horse(blend))
+            .filter(|&p| p.distance_squared(self.at.into()) <= 4.)
+            .unwrap_or_else(|| self.at.into());
+        instance.previous = start.to_array();
+        self.horse.start = Some(start);
     }
 
     pub fn pickup(previous: Option<Self>, at: [f32; 3]) -> (Self, [f32; 3]) {
