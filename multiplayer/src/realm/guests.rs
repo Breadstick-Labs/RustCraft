@@ -330,19 +330,77 @@ mod tests {
             .await
             .is_err()
         );
+        assert_eq!(
+            driver.messages(),
+            ["Owner joined", "Twin joined", "Twin joined"]
+        );
         assert!(driver.chat("hello"));
+        assert_eq!(driver.messages(), ["<Owner> hello"]);
+        assert!(driver.messages().is_empty());
+        assert!(driver.chat("/give @s 4390:8"));
+        assert!(
+            driver
+                .messages()
+                .iter()
+                .any(|line| line.contains("Operator permission required"))
+        );
+        assert!(driver.chat("/help"));
+        let help = driver.messages();
+        assert!(
+            help.iter()
+                .any(|line| line.contains("/tell") && !line.contains("/give"))
+        );
+        assert!(driver.chat("/w Twin ambiguous"));
+        assert!(
+            driver
+                .messages()
+                .iter()
+                .any(|line| line.contains("Multiple players"))
+        );
         let reply = drive(
             &mut slot,
             &mut driver,
             first.exchange_chat(Input::default(), Some("/stop".into())),
         )
         .await?;
-        assert!(reply.chat.iter().any(|line| line == "<Owner> hello"));
+        assert_eq!(
+            reply.chat.iter().filter(|s| *s == "<Owner> hello").count(),
+            1
+        );
+        assert!(
+            !reply
+                .chat
+                .iter()
+                .any(|s| s.contains("ambiguous") || s.contains("@s"))
+        );
         assert!(
             reply
                 .chat
                 .iter()
                 .any(|line| line.contains("Operator permission required"))
+        );
+        let private = drive(
+            &mut slot,
+            &mut driver,
+            first.exchange_chat(Input::default(), Some("/msg Owner found ore".into())),
+        )
+        .await?;
+        assert_eq!(private.chat, ["To Owner: found ore"]);
+        assert_eq!(driver.messages(), ["From Twin: found ore"]);
+        let witness = drive(&mut slot, &mut driver, second.exchange(Input::default())).await?;
+        assert_eq!(
+            witness
+                .chat
+                .iter()
+                .filter(|s| *s == "<Owner> hello")
+                .count(),
+            1
+        );
+        assert!(
+            !witness
+                .chat
+                .iter()
+                .any(|s| s.contains("ambiguous") || s.contains("ore"))
         );
         driver.rotate_invite();
         let later = drive(&mut slot, &mut driver, first.exchange(Input::default())).await?;
@@ -361,12 +419,19 @@ mod tests {
         );
         let invite = driver.sharing().unwrap().invitation();
         let fresh = Target::direct(invite.address, invite.code.clone());
-        let (_replacement, _) = drive(
+        let (mut replacement, _) = drive(
             &mut slot,
             &mut driver,
             Client::connect(fresh.clone(), "Twin", &a),
         )
         .await?;
+        let joined = drive(
+            &mut slot,
+            &mut driver,
+            replacement.exchange(Input::default()),
+        )
+        .await?;
+        assert_eq!(joined.chat, ["Twin joined"]);
         driver.remove_guest(key, true);
         slot.advance(&mut driver);
         let mut saved = Guests::default();
@@ -389,6 +454,7 @@ mod tests {
         assert_eq!(pin, invite.fingerprint);
         assert_ne!(fresh.code, invite.code);
         let next = Target::direct(invite.address, invite.code.clone());
+        assert_eq!(driver.messages(), ["Owner joined"]);
         assert!(
             drive(
                 &mut slot,

@@ -26,15 +26,17 @@ mod session;
 #[cfg(not(target_arch = "wasm32"))]
 mod sharing;
 mod shortcuts;
-mod theme;
+pub(crate) mod theme;
 pub(crate) mod tooltip;
 mod view;
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+mod walkthrough;
 mod weather;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use menus::mode_select;
 pub(crate) use theme::{
-    HINT, control_edges, dialog, heading, menu_frame, menu_style, primary, slot_well,
+    GOLD, HINT, control_edges, dialog, heading, menu_frame, menu_style, primary, slot_well,
 };
 
 use crate::{
@@ -129,6 +131,8 @@ pub struct Desktop {
     audio: crate::audio::Audio,
     chime: crate::chime::Chime,
 
+    #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+    walkthrough: Option<walkthrough::Walkthrough>,
     smoke: Option<WindowSmoke>,
     peer_probe: Option<PathBuf>,
     benchmark: Option<crate::benchmark::Benchmark>,
@@ -150,6 +154,10 @@ impl Desktop {
             .expect("wgpu renderer")
             .clone();
 
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        let walkthrough = smoke
+            .then(|| walkthrough::Walkthrough::new(&mut prefs))
+            .flatten();
         let (wardrobe, error) =
             appearance::install(&cc.egui_ctx, &root, &mut prefs, &renderer, smoke);
         let mut online = crate::online::Online::new(&root);
@@ -256,6 +264,8 @@ impl Desktop {
             audio: Default::default(),
             chime: Default::default(),
 
+            #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+            walkthrough,
             smoke: smoke.then(WindowSmoke::new),
             peer_probe: None,
             benchmark,
@@ -300,6 +310,10 @@ impl Desktop {
 
 impl eframe::App for Desktop {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        if let Some(walk) = &mut self.walkthrough {
+            walk.input(input);
+        }
         self.controller_input(ctx, input);
         #[cfg(target_arch = "wasm32")]
         {
@@ -382,6 +396,7 @@ impl eframe::App for Desktop {
         self.update_audio(home);
         let screen_before = self.screen();
         self.brief_messages(ctx);
+        tooltip::set_advanced(ctx, self.prefs.advanced_tooltips);
         self.controls(ctx, target);
         self.controller_hud(ctx);
         // A second layout pass must not repeat a slot change or a tap.
@@ -414,7 +429,15 @@ impl eframe::App for Desktop {
             &self.interaction_label(),
             self.saves.protect_tab(self.menu, self.slot.is_some()),
             self.menu == Menu::Play && self.explorer.interaction.resting(),
+            self.menu == Menu::Play && self.chat.open,
         );
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        if let Some(mut walk) = self.walkthrough.take() {
+            walk.advance(self, ctx);
+            self.walkthrough = Some(walk);
+            ctx.request_repaint();
+            return;
+        }
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(
                 ctx,

@@ -1,7 +1,7 @@
 //! Recipe buttons select a result. Only the input and
 //! the selected preview participate in ordinary inventory gestures.
 use super::{
-    Command, Explorer, Slot, Stack, Station, grid_button, inventory, name, paint_slot, side, sweep,
+    Command, Explorer, Slot, Stack, Station, grid_button, inventory, paint_slot, side, sweep,
     tooltip,
 };
 use eframe::egui::{self, Align, Align2, Color32, Rect};
@@ -96,12 +96,9 @@ impl Selection {
                             output.meta,
                         ));
                         let button = ui.interact(rect, id, egui::Sense::click());
-                        let label = || name(Some(output));
-                        button.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label())
-                        });
-                        tooltip::show(&button, label);
-                        if button.clicked() {
+                        if !tooltip::item(&button, output, "Select this cut", true)
+                            && button.clicked()
+                        {
                             self.selected = Some((cell, source, output));
                         }
                         let selected = self.selected.is_some_and(|(_, _, s)| s == output);

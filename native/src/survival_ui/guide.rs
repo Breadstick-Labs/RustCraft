@@ -5,8 +5,7 @@ use super::{
 };
 use egui::{Button, FontId, Rect, RichText, ScrollArea, Sense, Ui, Vec2, vec2};
 
-const GOLD: Color32 = Color32::from_rgb(255, 211, 136);
-const CREAM: Color32 = Color32::from_rgb(255, 241, 216);
+use crate::game_app::theme::{GOLD, PAPER as CREAM};
 
 struct Page {
     item: usize,
@@ -199,16 +198,16 @@ impl Guide {
 fn item_row(ui: &mut Ui, stack: Stack, label: &str, caption: &str) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width() - 9., 44.), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let inspecting = super::tooltip::item(&response, stack, caption, true);
     let painter = ui.painter();
     let hover = response.hovered() || response.has_focus();
     painter.rect_filled(
         rect,
-        2.,
+        0.,
         if hover {
-            Color32::from_rgb(102, 70, 61)
+            crate::game_app::theme::SELECTED
         } else {
-            Color32::from_rgb(49, 50, 69)
+            crate::game_app::theme::NIGHT
         },
     );
     crate::game_app::control_edges(&response, ui);
@@ -236,7 +235,7 @@ fn item_row(ui: &mut Ui, stack: Stack, label: &str, caption: &str) -> bool {
         (rect.right_center() - vec2(12., 0.), Align2::RIGHT_CENTER)
     };
     painter.text(point, align, caption, FontId::proportional(13.), GOLD);
-    response.clicked()
+    !inspecting && response.clicked()
 }
 
 fn detail(
@@ -253,7 +252,8 @@ fn detail(
         page.index = 0;
     }
     ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(32.), Sense::hover());
+        let (r, response) = ui.allocate_exact_size(Vec2::splat(32.), Sense::click());
+        super::tooltip::item(&response, entry.stack, "", false);
         crate::item_art::icon(ui.painter(), r, entry.stack);
         ui.label(RichText::new(&entry.label).size(19.));
     });
@@ -372,7 +372,7 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
         let response = ui.interact(
             r,
             ui.id().with(("recipe_cell", id)),
-            if enabled {
+            if stack.is_some() {
                 Sense::click()
             } else {
                 Sense::hover()
@@ -382,16 +382,18 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
         crate::game_app::slot_well(ui.painter(), r, hot, id == 9);
         if let Some(s) = stack {
             paint_slot(ui.painter(), r, Slot::CraftResult, Some(s));
-            if enabled && response.clicked() {
+            let hint = plan
+                .cells
+                .get(id)
+                .copied()
+                .flatten()
+                .map(|i| i.label())
+                .filter(|label| *label != name(Some(s)))
+                .unwrap_or_default();
+            if !super::tooltip::item(&response, s, &hint, enabled) && enabled && response.clicked()
+            {
                 link = Some(Stack { count: 1, ..s });
             }
-            super::tooltip::show(&response, || {
-                plan.cells
-                    .get(id)
-                    .copied()
-                    .flatten()
-                    .map_or_else(|| name(Some(s)), |ingredient| ingredient.label())
-            });
         }
     };
     for y in 0..plan.side {

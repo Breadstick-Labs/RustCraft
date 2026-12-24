@@ -57,7 +57,7 @@ pub(super) fn install(
 }
 
 impl Desktop {
-    fn save_preferences(&mut self) {
+    pub(super) fn save_preferences(&mut self) {
         if let Err(error) = self.prefs.save(&self.root) {
             self.error = error.to_string();
         }

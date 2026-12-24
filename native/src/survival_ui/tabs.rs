@@ -29,7 +29,7 @@ const TABS: [(Tab, &str, u16); 9] = [
     (Creatures, "Creatures", 52),
 ];
 
-fn category(id: u16) -> Tab {
+pub(super) fn category(id: u16) -> Tab {
     match id {
         35 | 159 | 160 | 171 | 235 | 251..=253 | 351 | 355 | 4200..=4216 => Colors,
         52 | 329 | 383 | 417..=420 | 512..=514 => Creatures,
@@ -181,25 +181,15 @@ impl Tab {
                 let p = ui.painter();
                 let focus = response.hovered() || response.has_focus();
                 let fill = match (active, focus) {
-                    (true, _) => egui::Color32::from_rgb(155, 70, 38),
-                    (_, true) => egui::Color32::from_rgb(95, 99, 120),
-                    _ => egui::Color32::from_rgb(60, 64, 83),
+                    (true, _) => crate::game_app::theme::SELECTED,
+                    (_, true) => crate::game_app::theme::RIDGE,
+                    _ => crate::game_app::theme::NIGHT,
                 };
                 p.rect_filled(r, 0., fill);
-                crate::game_app::control_edges(&response, ui);
+                crate::game_app::theme::tab_edges(&response, ui, active);
                 let center = r.center() - egui::vec2(0., 1.);
                 let icon = egui::Rect::from_center_size(center, egui::Vec2::splat(height * 0.76));
                 crate::item_art::icon(p, icon, Stack::one(id));
-                if active {
-                    p.rect_filled(
-                        egui::Rect::from_min_max(
-                            r.left_bottom() - egui::vec2(0., 3.),
-                            r.right_bottom(),
-                        ),
-                        0.,
-                        egui::Color32::from_rgb(255, 211, 136),
-                    );
-                }
                 response.widget_info(|| {
                     egui::WidgetInfo::selected(
                         egui::WidgetType::SelectableLabel,

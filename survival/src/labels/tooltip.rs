@@ -1,0 +1,647 @@
+//! A stack's visible item facts, shared between inspection surfaces and
+//! accessibility. Never display raw metadata, which can be a private ticket.
+use crate::{
+    Stack,
+    alchemy::{Dose, Effect, Formula},
+    creative, equipment, item,
+    life::{combat::weapon, equipment::Gear, horses::Armor},
+};
+use rustcraft_voxel::Block;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct View {
+    pub creative: bool,
+    pub advanced: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Common,
+    Uncommon,
+    Rare,
+    Epic,
+    Muted,
+    Technical,
+    Total,
+    Bonus,
+    Penalty,
+    Enchantment,
+    Curse,
+    Lore,
+    Dyed,
+    Hint,
+}
+
+use Style::*;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Description {
+    pub lines: Vec<(Style, String)>,
+}
+
+impl Description {
+    pub fn plain(&self) -> String {
+        self.lines
+            .iter()
+            .map(|(_, line)| line.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub fn line(&mut self, style: Style, line: impl Into<String>) {
+        self.lines.push((style, line.into()));
+    }
+
+    fn section(&mut self, heading: &str) {
+        self.line(Muted, "");
+        self.line(Muted, heading);
+    }
+
+    fn attributes(&mut self, stack: Stack) {
+        if let Some(attack) = weapon(stack.id) {
+            self.section("When in Main Hand:");
+            self.line(Total, format!(" {} Attack Damage", attack.damage));
+            self.line(Total, format!(" {} Attack Speed", attack.speed));
+        }
+        let gear = equipment(stack.id);
+        let (armor, toughness, resistance) = if let Some(slot) = gear.armor_slot() {
+            self.section(
+                [
+                    "When on Head:",
+                    "When on Chest:",
+                    "When on Legs:",
+                    "When on Feet:",
+                ][usize::from(slot)],
+            );
+            (
+                gear.armor,
+                stack.armor_toughness(),
+                stack.knockback_resistance(),
+            )
+        } else if let Some(tack) = Armor::from_item(stack.id) {
+            self.section("When equipped:");
+            (
+                tack.points(),
+                tack.toughness(),
+                ((1. - tack.knockback_scale()) * 10.).round() as u8,
+            )
+        } else {
+            return;
+        };
+        for (value, name) in [
+            (armor, "Armor"),
+            (toughness, "Armor Toughness"),
+            (resistance, "Knockback Resistance"),
+        ] {
+            if value > 0 {
+                self.line(Bonus, format!("+{value} {name}"));
+            }
+        }
+    }
+
+    fn effects(&mut self, doses: impl Iterator<Item = Dose>) {
+        use Effect::*;
+        let mut changes = vec![];
+        for dose in doses {
+            let name = match dose.effect {
+                Speed => "Speed",
+                Slowness => "Slowness",
+                Strength => "Strength",
+                Healing => "Instant Health",
+                Harming => "Instant Damage",
+                Regeneration => "Regeneration",
+                FireResistance => "Fire Resistance",
+                Weakness => "Weakness",
+                Poison => "Poison",
+                Hunger => "Hunger",
+                Nausea => "Nausea",
+                WaterBreathing => "Water Breathing",
+                NightVision => "Night Vision",
+                Invisibility => "Invisibility",
+                JumpBoost => "Jump Boost",
+                Luck => "Luck",
+                Resistance => "Resistance",
+                SlowFalling => "Slow Falling",
+                Infested => "Infested",
+                Oozing => "Oozing",
+                Weaving => "Weaving",
+                WindCharged => "Wind Charged",
+                Freezing => "Freezing",
+                Glowing => "Glowing",
+                Haste => "Haste",
+                ConduitPower => "Conduit Power",
+                Levitation => "Levitation",
+            };
+            let tone = match dose.effect {
+                Slowness | Harming | Weakness | Poison | Hunger | Nausea | Freezing
+                | Levitation => Penalty,
+                _ => Bonus,
+            };
+            let level = dose.amplifier + 1;
+            let mut text = name.to_owned();
+            if level > 1 {
+                text.push_str(rank(level));
+            }
+            if dose.ticks > 1 {
+                let sec = dose.ticks / 20;
+                text.push_str(&format!(" ({}:{:02})", sec / 60, sec % 60));
+            }
+            self.line(tone, text);
+            let change = match dose.effect {
+                Speed => format!("+{}% Speed", Gear::SPEED_PERCENT * level),
+                Slowness => format!("-{}% Speed", Gear::SLOW_PERCENT * level),
+                Strength => format!("+{} Attack Damage", Gear::STRENGTH * level),
+                Weakness => format!("-{} Attack Damage", Gear::LIVE_WEAKNESS),
+                Luck => format!("+{level} Luck"),
+                _ => continue,
+            };
+            changes.push((tone, change));
+        }
+        if self.lines.len() == 1 {
+            self.line(Muted, "No Effects");
+        }
+        if !changes.is_empty() {
+            self.section("When Applied:");
+            self.lines.extend(changes);
+        }
+    }
+
+    fn details(&mut self, s: Stack, view: View) {
+        match s.id {
+            52 | 4318 => {
+                self.line(Muted, "Interact with Spawn Egg:");
+                self.line(Bonus, " Sets Mob Type");
+            }
+            358 if s.meta != 0 => {
+                self.line(Muted, format!("ID #{}", s.meta as u16));
+                if let Some(dim) = s.map_dimension() {
+                    self.line(Muted, format!("{dim:?}"));
+                }
+            }
+            662 => {
+                self.line(Muted, "Smithing Template");
+                self.section("Applies to:");
+                self.line(Bonus, " Diamond Equipment");
+                self.line(Muted, "Ingredients:");
+                self.line(Bonus, " Netherite Ingot");
+            }
+            677 => self.line(Penalty, "Bad Omen (100:00)"),
+            682 if view.creative && s.stew_effect().is_some() => {
+                self.effects(s.stew_effect().into_iter())
+            }
+            692 if view.advanced => {
+                if let Some((_, dim)) = s.lodestone_binding() {
+                    self.line(Muted, format!("Bound in the {dim:?}"));
+                }
+            }
+            2256..=2266 => {
+                if let Some(track) = item(s.id).and_then(|def| def.name.strip_prefix("Music disc "))
+                {
+                    self.line(Muted, track);
+                }
+            }
+            4328 => {
+                let mut materials = String::new();
+                super::append_pot_materials(&mut materials, s);
+                for side in materials.lines().skip(1) {
+                    self.line(Muted, side);
+                }
+            }
+            4399 | 4400 => self.line(Hint, "Creative operators · /test help"),
+            id if Block::is_logic_item(id) => self.line(Hint, "Creative operators · /logic help"),
+            id if Block::is_operator_item(id) => self.line(Hint, "Creative operators only"),
+            _ if s.is_shulker_box() && s.meta != 0 => {
+                self.line(Muted, "Contains items · Place and open to inspect")
+            }
+            _ => {}
+        }
+        if let Some((recipe, form)) = Formula::read(s) {
+            self.effects(recipe.doses(form));
+        }
+        if let Some(count) = s.hive_bees() {
+            self.line(Muted, format!("Bees: {count} / 3"));
+            self.line(Muted, format!("Honey: {} / 5", s.meta & 7));
+        }
+        if let Some(detail) = crate::fish::Fish::bucket_detail(s) {
+            self.line(Muted, detail);
+        }
+        if !s.is_ominous_banner() {
+            for (pattern, dye) in s.banner_layers() {
+                let pigment = super::variant_name(Stack {
+                    meta: u64::from(15 - dye),
+                    ..Stack::one(351)
+                });
+                let motif = crate::stations::PATTERNS[usize::from(pattern - 1)];
+                self.line(Muted, format!("{motif} · {pigment}"));
+            }
+        }
+        for (name, level) in s.spells().names() {
+            let suffix = if level == 1 && matches!(name, "Silk Touch" | "Aqua Affinity") {
+                ""
+            } else {
+                rank(level)
+            };
+            self.line(Enchantment, format!("{name}{suffix}"));
+        }
+        if let Some([r, g, b]) = Armor::tint(s) {
+            if view.advanced {
+                self.line(Muted, format!("Color: #{r:02X}{g:02X}{b:02X}"));
+            } else {
+                self.line(Dyed, "Dyed");
+            }
+        }
+    }
+}
+
+fn rank(level: u8) -> &'static str {
+    ["", " I", " II", " III", " IV", " V", " VI", " VII"][usize::from(level)]
+}
+
+fn rarity(s: Stack) -> Style {
+    let base = match s.id {
+        122 | 678 | 4317 | 4321 | 4389 | 4391 | 4394..=4400 => Epic,
+        403 | 689 | 4325 | 4380 => Rare,
+        302..=305
+        | 583
+        | 662
+        | 677
+        | 680
+        | 681
+        | 690
+        | 691
+        | 693..=699
+        | 2256..=2266
+        | 4320
+        | 4322..=4324
+        | 4326
+        | 4381 => Uncommon,
+        _ if s.is_ominous_banner() => Uncommon,
+        _ => Common,
+    };
+    if s.id == 403 || s.spells().0 == 0 {
+        return base;
+    }
+    match base {
+        Common | Uncommon => Rare,
+        _ => Epic,
+    }
+}
+
+fn title(s: Stack) -> String {
+    if Formula::read(s).is_some() {
+        return super::elixir_title(s);
+    }
+    if s.id == 4390 {
+        return super::name(Some(Stack { count: 1, ..s }));
+    }
+    if matches!(s.id, 2256..=2266) {
+        return "Music Disc".into();
+    }
+    if s.id == 662 {
+        return "Netherite Upgrade".into();
+    }
+    if s.hive_bees().is_some()
+        || Armor::tint(s).is_some()
+        || crate::fish::Fish::bucket_detail(s).is_some()
+    {
+        return item(s.id).map_or("?", |def| def.name).to_owned();
+    }
+    super::variant_name(s)
+}
+
+fn key(s: Stack) -> Option<&'static str> {
+    let meta = if s.is_ominous_banner() {
+        1
+    } else if s.id == crate::fish::REEF_BUCKET {
+        // A fish's health occupies the high bits of a captured bucket.
+        s.meta & 4095
+    } else if let Some((recipe, form)) = Formula::read(s) {
+        recipe.stack(form).meta
+    } else {
+        s.meta
+    };
+    creative::variant_key(s.id, meta)
+        .or_else(|| creative::variant_key(s.id, 0))
+        .or_else(|| item(s.id).and_then(|def| def.item_key.or(def.block_key)))
+}
+
+/// Villager trades are single-line world prompts. Keep lot sizes and
+/// summarize the same equipment totals without expanding the HUD.
+pub fn trade_label(s: Stack) -> String {
+    let label = super::name(Some(s));
+    if let Some(attack) = weapon(s.id) {
+        format!("{label} ({} damage, {}/s)", attack.damage, attack.speed)
+    } else if equipment(s.id).armor > 0 {
+        format!("{label} (+{} armor)", equipment(s.id).armor)
+    } else {
+        label
+    }
+}
+
+pub fn describe(s: Stack, view: View) -> Description {
+    let mut tip = Description::default();
+    tip.line(rarity(s), title(s));
+    tip.details(s, view);
+    tip.attributes(s);
+    if view.advanced {
+        if let Some(wear) = s.durability().filter(|d| d.remaining < d.total) {
+            tip.line(
+                Common,
+                format!("Durability: {} / {}", wear.remaining, wear.total),
+            );
+        }
+        if let Some(key) = key(s) {
+            tip.line(Technical, format!("rustcraft:{key}"));
+        }
+        tip.line(Technical, format!("Item ID {}", s.id));
+    }
+    tip
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ITEMS,
+        alchemy::{Delivery, Grade, Kind},
+    };
+
+    const NORMAL: View = View {
+        creative: false,
+        advanced: false,
+    };
+    const ADVANCED: View = View {
+        creative: false,
+        advanced: true,
+    };
+
+    fn verify(stack: Stack) {
+        let ordinary = describe(stack, NORMAL);
+        let advanced = describe(stack, ADVANCED);
+        let title = &ordinary.lines[0].1;
+        assert!(!title.is_empty() && title != "?", "{stack:?}");
+        assert_eq!(advanced.lines[0], ordinary.lines[0]);
+        assert_eq!(ordinary, describe(Stack { count: 1, ..stack }, NORMAL));
+        assert!(advanced.plain().ends_with(&format!("Item ID {}", stack.id)));
+        if stack.id != 682 {
+            assert_eq!(
+                ordinary,
+                describe(
+                    stack,
+                    View {
+                        creative: true,
+                        ..NORMAL
+                    }
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn registry_including_noncreative_variants_and_damaged_equipment() {
+        for item in ITEMS {
+            let stack = Stack::one(item.id);
+            verify(stack);
+            if item.wear > 1 {
+                let used = Stack {
+                    meta: u64::from(item.wear - 1),
+                    ..stack
+                };
+                verify(used);
+                assert!(
+                    describe(used, ADVANCED)
+                        .plain()
+                        .contains("Durability: 1 / ")
+                );
+                assert!(!describe(stack, ADVANCED).plain().contains("Durability"));
+            }
+        }
+        for row in include_str!("../../variants.csv").lines().skip(1) {
+            let [slot, id, meta, name, _]: [&str; 5] =
+                row.split(',').collect::<Vec<_>>().try_into().unwrap();
+            let id: u16 = id.parse().unwrap();
+            let meta: u64 = meta.parse().unwrap();
+            let stack = if name == "ominous_banner" {
+                Stack::ominous_banner()
+            } else {
+                Stack {
+                    meta,
+                    ..Stack::one(id)
+                }
+            };
+            assert_eq!(creative::variant_key(id, meta), Some(name));
+            verify(stack);
+            if let Ok(index) = slot.parse::<usize>()
+                && let Some(selected) = creative::stack(index)
+            {
+                assert_eq!(describe(stack, NORMAL), describe(selected, NORMAL));
+            }
+        }
+        for egg in crate::eggs::EGGS {
+            let stack = Stack {
+                meta: egg.meta.into(),
+                ..Stack::one(383)
+            };
+            verify(stack);
+            assert!(describe(stack, NORMAL).plain().contains(egg.name));
+        }
+        for recipe in Formula::all() {
+            for form in [
+                Delivery::Drink,
+                Delivery::Splash,
+                Delivery::Lingering,
+                Delivery::Tipped,
+            ] {
+                let s = recipe.stack(form);
+                verify(s);
+                assert_eq!(
+                    describe(s, NORMAL).plain().contains("No Effects"),
+                    recipe.doses(form).next().is_none()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn goldens_separate_totals_bonuses_penalties_and_wear() {
+        let mut sword = Stack::one(272);
+        let tip = describe(sword, NORMAL);
+        assert_eq!(
+            tip.plain(),
+            "Stone Sword\n\nWhen in Main Hand:\n 5 Attack Damage\n 1.6 Attack Speed"
+        );
+        assert_eq!(
+            tip.lines.iter().map(|l| l.0).collect::<Vec<_>>(),
+            [Common, Muted, Muted, Total, Total]
+        );
+        sword.meta = 3;
+        let mut spells = crate::enchant::Enchantments::default();
+        spells.add(16, 3);
+        sword.enchant(spells);
+        let tip = describe(sword, ADVANCED);
+        assert_eq!(tip.lines[0].0, Rare);
+        assert_eq!(tip.lines[1], (Enchantment, "Sharpness III".into()));
+        assert!(
+            tip.plain()
+                .ends_with("Durability: 128 / 131\nrustcraft:stone_sword\nItem ID 272")
+        );
+        assert!(
+            describe(Stack::one(669), NORMAL)
+                .plain()
+                .ends_with("When on Chest:\n+8 Armor\n+3 Armor Toughness\n+1 Knockback Resistance")
+        );
+        let slow = Formula::find(Kind::Slowness, Grade::Strong)
+            .unwrap()
+            .stack(Delivery::Drink);
+        let tip = describe(slow, NORMAL);
+        assert_eq!(tip.lines.last(), Some(&(Penalty, "-60% Speed".into())));
+        let haste = Formula::find(Kind::Swiftness, Grade::Strong)
+            .unwrap()
+            .stack(Delivery::Tipped);
+        assert_eq!(
+            describe(haste, NORMAL).plain(),
+            "Arrow of Swiftness\nSpeed II (0:11)\n\nWhen Applied:\n+40% Speed"
+        );
+    }
+
+    #[test]
+    fn inspection_respects_hidden_details() {
+        for meta in 1..=5 {
+            let stew = Stack {
+                meta,
+                ..Stack::one(682)
+            };
+            assert_eq!(describe(stew, NORMAL).plain(), "Suspicious Stew");
+            assert!(
+                describe(
+                    stew,
+                    View {
+                        creative: true,
+                        ..NORMAL
+                    }
+                )
+                .lines
+                .len()
+                    > 1
+            );
+            assert_eq!(
+                describe(stew, ADVANCED),
+                describe(Stack::one(682), ADVANCED)
+            );
+        }
+        for id in [386, 4337, 4353] {
+            let s = Stack {
+                meta: 123456789,
+                ..Stack::one(id)
+            };
+            for view in [NORMAL, ADVANCED] {
+                let text = describe(s, view).plain();
+                assert!(!text.contains("123456789"));
+                assert_eq!(text.contains("Contains items"), id != 386);
+            }
+        }
+        assert_eq!(
+            describe(Stack::ominous_banner(), ADVANCED).plain(),
+            "Ominous Banner\nrustcraft:ominous_banner\nItem ID 4257"
+        );
+        let horse = Stack {
+            meta: 0x123457,
+            ..Stack::one(512)
+        };
+        assert_eq!(describe(horse, NORMAL).lines[1], (Dyed, "Dyed".into()));
+        assert_eq!(describe(horse, ADVANCED).lines[1].1, "Color: #123456");
+    }
+
+    #[test]
+    fn trades_keep_quantities_and_equipment_totals() {
+        assert_eq!(trade_label(Stack::one(258)), "Iron Axe (9 damage, 0.9/s)");
+        assert_eq!(trade_label(Stack::one(306)), "Iron Helmet (+2 armor)");
+        assert_eq!(
+            trade_label(Stack {
+                count: 6,
+                ..Stack::one(297)
+            }),
+            "Bread ×6"
+        );
+    }
+
+    #[test]
+    fn inspect_dynamic_stacks_without_losing_their_variant() {
+        use crate::{
+            fish::{Fish, Pattern, Size, Tropical},
+            stations::{PATTERNS, preview},
+        };
+        for pattern in Pattern::ALL {
+            for colors in u8::MIN..=u8::MAX {
+                let t = Tropical { pattern, colors };
+                let s = Fish::Tropical(t).bucket(3).unwrap();
+                assert_eq!(describe(s, NORMAL).lines[1].1, t.label());
+                assert_eq!(
+                    describe(s, ADVANCED),
+                    describe(Fish::Tropical(t).bucket(1).unwrap(), ADVANCED)
+                );
+            }
+        }
+        for size in Size::ALL {
+            let s = Fish::Salmon(size).bucket(2).unwrap();
+            assert_eq!(describe(s, NORMAL).lines[1].1, format!("{size:?}"));
+        }
+        for (i, pattern) in PATTERNS.iter().enumerate() {
+            for meta in 0..16 {
+                let dye = Stack {
+                    meta,
+                    ..Stack::one(351)
+                };
+                let banner = preview([Stack::one(4257), dye], i as u8 + 1).unwrap();
+                let label = describe(banner, NORMAL);
+                assert_eq!(
+                    label.lines[1].1,
+                    format!("{pattern} · {}", super::super::variant_name(dye))
+                );
+            }
+        }
+        for bees in 0..=3 {
+            for honey in 0..=5 {
+                let stack = Stack {
+                    meta: bees * 8 + honey,
+                    ..Stack::one(237)
+                };
+                let label = describe(stack, NORMAL);
+                assert_eq!(label.lines[1].1, format!("Bees: {bees} / 3"));
+                assert_eq!(label.lines[2].1, format!("Honey: {honey} / 5"));
+            }
+        }
+        for dim in 1..=3 {
+            let s = Stack {
+                meta: dim << 16 | 128,
+                ..Stack::one(358)
+            };
+            assert_eq!(describe(s, NORMAL).lines[1].1, "ID #128");
+            assert_eq!(
+                describe(s, NORMAL).lines[2].1,
+                format!("{:?}", s.map_dimension().unwrap())
+            );
+        }
+        for level in 0..=15 {
+            let s = Stack {
+                meta: level + 1,
+                ..Stack::one(4390)
+            };
+            assert!(
+                describe(s, NORMAL)
+                    .plain()
+                    .starts_with(&format!("Light {level}\n"))
+            );
+        }
+        for (meta, rank) in [(0, "I"), (1, "II")] {
+            let s = Stack {
+                meta,
+                ..Stack::one(403)
+            };
+            assert_eq!(
+                describe(s, NORMAL).plain(),
+                format!("Enchanted Book\nFrost Walker {rank}")
+            );
+        }
+    }
+}

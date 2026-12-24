@@ -42,3 +42,14 @@ fn fall_damage_and_creative_do_not_wear_protective_gear() {
     assert_eq!(player.vitals.health, 16);
     assert_eq!(player.gear.armor[0].unwrap().damage(), 0);
 }
+
+#[test]
+fn tougher_equipment_reduces_heavy_contact_damage_and_impulse() {
+    for (first, loss, scale) in [(310, 3, 1.), (668, 2, 0.6)] {
+        let mut player = Explorer::default();
+        player.gear.armor = std::array::from_fn(|i| Some(Stack::one(first + i as u16)));
+        player.hurt(10, 0, true);
+        assert_eq!(20 - player.vitals.health, loss);
+        assert_eq!(player.gear.knockback_scale(), scale);
+    }
+}

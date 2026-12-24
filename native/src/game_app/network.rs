@@ -172,6 +172,10 @@ impl Desktop {
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
         if probe {
             self.peer_probe = Some(self.root.clone());
+            #[cfg(debug_assertions)]
+            if address.ip().is_loopback() && std::env::var_os("RUSTCRAFT_DATA_DIR").is_some() {
+                self.walkthrough = super::walkthrough::Walkthrough::peer();
+            }
         }
         self.menu = Menu::Multiplayer;
         self.online.direct(address);
@@ -266,7 +270,7 @@ impl Desktop {
     }
 
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
-        self.chat = Default::default();
+        self.chat.clear();
         self.online.leave();
 
         self.reset_scene();
@@ -320,6 +324,7 @@ impl Desktop {
     }
 
     fn join_world(&mut self, ctx: &egui::Context, arrival: Arrival) {
+        self.chat.clear();
         self.life = Life::default();
         self.explorer = Explorer::default();
         self.input.reset_commands();

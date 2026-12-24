@@ -186,6 +186,8 @@ fn creative_swords_protect_blocks_but_still_damage_creatures() {
     );
 
     actor.pack.items.belt[0] = Some(Stack::one(267));
+    life.act(&mut world, &mut actor, aim(0), false, None);
+    life.time += 12; // Ready the newly equipped sword.
     life.entity([2.5, 113., 0.5], Body::Creature(Creature::Cow), 20);
     command(&mut life, &mut world, &mut actor, 0, Command::Attack);
     assert_eq!(life.entities[0].health, 14);
@@ -336,4 +338,51 @@ fn the_last_point_launches_one_arrow_and_creative_needs_no_ammo_or_wear() {
             (mode == Mode::Creative).then_some(bow)
         );
     }
+}
+
+#[test]
+fn stone_sword_speed_limits_damage_after_swings_and_victim_immunity_end() {
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    actor.pack.items.belt[0] = Some(Stack::one(272));
+    let target = [2.5, 113., 0.5];
+    life.entity(target, Body::Creature(Creature::Cow), 20);
+    for (tick, health) in [(10, 15), (20, 11), (32, 6)] {
+        life.time = tick;
+        life.entities[0].at = target;
+        actor.swing = 0;
+        command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+        assert_eq!(actor.swing, 6);
+        assert_eq!(life.entities[0].health, health);
+    }
+    assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 3);
+}
+
+#[test]
+fn charge_belongs_to_the_attacker_and_resets_on_misses_and_equipment_changes() {
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    let target = [2.5, 113., 0.5];
+    actor.pack.items.belt[0] = Some(Stack::one(272));
+    actor.pack.items.belt[1] = Some(Stack::one(275));
+
+    // No target means no wear, but the attack still spent charge.
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 0);
+    for (tick, slot, damage) in [(6, 0, 2), (18, 0, 5), (24, 0, 2), (80, 1, 2), (105, 1, 9)] {
+        life.time = tick;
+        life.entity(target, Body::Creature(Creature::Cow), 20);
+        command(&mut life, &mut world, &mut actor, slot, Command::Attack);
+        let victim = life.entities.last_mut().unwrap();
+        assert_eq!(victim.health, 20 - damage, "tick {tick}");
+        victim.at[2] += 10.;
+    }
+    // Selecting an item in advance gives the new weapon time to recharge.
+    life.act(&mut world, &mut actor, aim(0), false, None);
+    life.time += 12;
+    life.entity(target, Body::Creature(Creature::Cow), 20);
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    assert_eq!(life.entities.last().unwrap().health, 15);
 }

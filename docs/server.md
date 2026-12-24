@@ -104,6 +104,23 @@ Start privately, let a trusted player join, then type `list` in the server conso
 
 The three key lists add roles for this run only. They leave the saved permissions intact. A saved ban still blocks a startup operator, and a startup ban still blocks a saved operator. To remove a role supplied by the environment, remove its key there and recreate the container. Console commands can manage other identities. If the player also has a saved role, remove it separately in the console. Everyone still needs the invite on a private server.
 
+### Chat and commands
+
+In game start with **/**. In the server terminal omit the slash. Run `help` to check your current role and `help give` for syntax and an example. The authority checks permissions again when the command arrives. A rejection goes back to the sender. A busy server limits each player to six submissions per 40 ticks, including commands.
+
+| Role | Commands |
+| --- | --- |
+| Everyone, including offline players | `/help [command]` or `/?`, `/list`, `/me <action>` |
+| Multiplayer guests, shared owners and agents | Also `/tell <player> <message>`, `/msg` and `/w` |
+| Private Creative owner | Also `/give @s <operator-item-id>`, `/logic`, `/test` |
+| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
+
+Use a unique single-word name or a full identity key from `/list`. Use the key for names containing spaces or matching multiple people. For example, `/time set night` sets the clock to 13000 and `/give Pat 272 1` grants a stone sword. Logic blocks require an operator recipient. To manage admission use `whitelist on`, `off`, `list`, `add <player>` or `remove <player>` after the command name. Use a full key to manage an offline player. The server checkpoints on `stop`.
+
+RustCraft uses numeric IDs and its own aimed block editor and test actions. Try `/logic help items` or `/test help`. The console can show help for these actions. Editing requires a player facing the block. Sharing an existing solo world grants no server operator powers. Agent sessions stay restricted.
+
+The [Java 26.4.1 command inventory](https://github.com/Breadstick-Labs/RustCraft/issues/2786#issuecomment-8012129557) covers 98 registered commands and five aliases. Later work covers [selectors and coordinates](https://github.com/Breadstick-Labs/RustCraft/issues/2789), [item and block arguments](https://github.com/Breadstick-Labs/RustCraft/issues/2790), [world and player commands](https://github.com/Breadstick-Labs/RustCraft/issues/2791), [execution contexts](https://github.com/Breadstick-Labs/RustCraft/issues/2792), [data and scores](https://github.com/Breadstick-Labs/RustCraft/issues/2793), [presentation](https://github.com/Breadstick-Labs/RustCraft/issues/2794) and [administration](https://github.com/Breadstick-Labs/RustCraft/issues/2795).
+
 ### Compose ports and files
 
 Use the following host settings with Compose. Keep the internal port numbers above for Compose. With `docker run`, change the corresponding `-p` or `-v` arguments instead.

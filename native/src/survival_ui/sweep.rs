@@ -337,7 +337,7 @@ impl Grid {
                 && d.preview.contains(&slot)
                 && let Some(next) = d.targets.placement(slot, d.held, value)
             {
-                painter.rect_filled(rect.shrink(1.), 2., Color32::from_rgb(112, 74, 62));
+                painter.rect_filled(rect.shrink(1.), 2., crate::game_app::theme::SELECTED);
                 paint_slot(&painter, rect, slot, Some(next));
             }
         }

@@ -17,7 +17,7 @@ mod workshop;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
     Furnace, Slot, Stack, creative,
-    labels::{append_pot_materials, durability, name},
+    labels::name,
     life::{Command, Explorer, Station},
 };
 use rustcraft_voxel::Block;
@@ -140,50 +140,23 @@ fn interact_hint(
     cmd: &mut Option<Command>,
     hint: Option<&str>,
 ) {
-    let mut label = match (value, index) {
-        (None, Slot::Armor(i)) => {
-            ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize].to_owned()
-        }
-        (None, Slot::CraftResult) => "Crafted item".to_owned(),
-        (value, Slot::Brew(i @ 0..=4)) => {
-            let slot = [
+    let label = hint
+        .unwrap_or_else(|| match (value, index) {
+            (None, Slot::Armor(i)) => ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize],
+            (None, Slot::CraftResult) => "",
+            (None, Slot::SmeltInput) => "Add an item to smelt",
+            (None, Slot::Fuel) => "Add fuel",
+            (None, Slot::SmeltResult) => "Smelting result",
+            (_, Slot::Brew(i @ 0..=4)) => [
                 "Left bottle",
                 "Middle bottle",
                 "Right bottle",
                 "Ingredient",
                 "Blaze powder fuel",
-            ][usize::from(i)];
-            if value.is_some() {
-                format!("{slot} · {}", name(value))
-            } else {
-                slot.to_owned()
-            }
-        }
-        _ => name(value),
-    };
-    if let Some(stack) = value {
-        use std::fmt::Write;
-        if matches!(stack.id, 4399 | 4400) {
-            label.push_str("\nCreative operators · /test help");
-        } else if rustcraft_voxel::Block::is_logic_item(stack.id) {
-            label.push_str("\nCreative operators · /logic help");
-        }
-        if !stack.is_ominous_banner() {
-            for (id, dye) in stack.banner_layers() {
-                let pigment = name(Some(Stack {
-                    meta: u64::from(15 - dye),
-                    ..Stack::one(351)
-                }));
-                let motif = rustcraft_survival::stations::PATTERNS[usize::from(id - 1)];
-                write!(label, "\n{motif} · {pigment}").unwrap();
-            }
-        }
-        if let Some(hint) = hint {
-            label = format!("{hint} · {label}");
-        }
-    } else if let Some(hint) = hint {
-        label = hint.to_owned();
-    }
+            ][usize::from(i)],
+            _ => "",
+        })
+        .to_owned();
     interact_named(response, value, index, cmd, label, true);
 }
 
@@ -192,47 +165,23 @@ fn interact_named(
     value: Option<Stack>,
     index: Slot,
     cmd: &mut Option<Command>,
-    mut label: String,
+    label: String,
     enabled: bool,
 ) {
     if let Some(stack) = value {
-        append_pot_materials(&mut label, stack);
-    }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::WidgetType::Button,
-            enabled,
-            if label.is_empty() {
-                "Empty slot"
-            } else {
-                &label
-            },
-        )
-    });
-    if let Some(stack) = value {
-        tooltip::show(&response, || {
-            use std::fmt::Write;
-            let mut text = label;
-            if stack.id != 373 {
-                if let Some(points) = durability(stack) {
-                    write!(text, "\n{points}").unwrap();
-                }
-                for (name, level) in stack.spells().names() {
-                    write!(text, "\n{name} {level}").unwrap();
-                }
-            }
-            text
-        });
+        if tooltip::item(&response, stack, &label, enabled) {
+            return;
+        }
         if enabled && response.drag_started_by(egui::PointerButton::Primary) {
             response.dnd_set_drag_payload(DragStack {
                 stack,
                 source: DragSource::Slot(index),
             });
         }
-    } else if !label.is_empty()
-        && matches!(index, Slot::Brew(_) | Slot::Grid(_) | Slot::CraftResult)
-    {
-        tooltip::show(&response, || label);
+    } else {
+        // An empty cell has no item to inspect. Keep egui's long-touch
+        // secondary click so a carried stack can place one into the grid.
+        tooltip::hint(&response, &label, enabled);
     }
     if !enabled {
         return;
@@ -507,7 +456,7 @@ impl Palette {
                         }
                         for row in rows {
                             ui.horizontal(|ui| {
-                                for (index, stack, label) in
+                                for (index, stack, _) in
                                     self.entries.iter().skip(row * cols).take(cols)
                                 {
                                     let (r, response) = ui
@@ -523,14 +472,14 @@ impl Palette {
                                         r.shrink(side * 0.12),
                                         *stack,
                                     );
-                                    response.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::WidgetType::Button,
-                                            true,
-                                            label,
-                                        )
-                                    });
-                                    tooltip::show(&response, || label.clone());
+                                    let category = if self.query.trim().is_empty() {
+                                        ""
+                                    } else {
+                                        tabs::category(stack.id).label()
+                                    };
+                                    if tooltip::item(&response, *stack, category, true) {
+                                        continue;
+                                    }
                                     if response.drag_started_by(egui::PointerButton::Primary) {
                                         response.dnd_set_drag_payload(DragStack {
                                             stack: *stack,
@@ -574,7 +523,7 @@ impl Palette {
                         ui.label("A  Pick    X  Split    Y  Assign    B  Back");
                         ui.label("LB / RB  Slot    LT / RT  Category");
                     } else if touch() {
-                        ui.label(format!("Tap a stack for slot {}", active + 1));
+                        ui.label(format!("Tap for slot {} · Hold to inspect", active + 1));
                     } else if carrying {
                         ui.label("Drag • Left shares • Right adds 1 • Middle fills");
                     } else if compact {
@@ -619,6 +568,10 @@ pub fn hud(
     furnace: Option<(Block, &Furnace)>,
     chest: Option<&[Option<Stack>]>,
 ) -> Option<Command> {
+    tooltip::set_creative(
+        ctx,
+        actor.mode == rustcraft_survival::progress::Mode::Creative,
+    );
     let mut belt = sweep::Grid::default();
     let catalog_open = matches!(actor.station, Station::Pack)
         && actor.mode == rustcraft_survival::progress::Mode::Creative;

@@ -342,18 +342,12 @@ impl Life {
             }
             Some(Command::Attack) if self.encounter.dragon.is_some() => {
                 let dragon = self.encounter.dragon.as_mut().unwrap();
-                let weapon = match item {
-                    268 | 283 => 4,
-                    272 => 5,
-                    267 => 6,
-                    276 => 7,
-                    _ => 1,
-                };
-                let damage = weapon
-                    + u16::from(actor.gear.strength())
-                    + actor.pack.items.belt[aim.slot]
-                        .map_or(0, |s| u16::from(s.spells().level(16)));
-                let damage = damage.saturating_sub(u16::from(actor.gear.weakness()));
+                let damage = u16::from(actor.contact_damage(
+                    item,
+                    self.time,
+                    actor.pack.items.belt[aim.slot].map_or(0, |s| s.spells().level(16)),
+                    false,
+                ));
                 for step in 1..=24 {
                     let p =
                         std::array::from_fn(|i| origin[i] + aim.direction[i] * step as f32 / 6.);
@@ -362,6 +356,7 @@ impl Life {
                         break;
                     }
                     if dragon.hit_at(w.seed(), p, damage) {
+                        actor.record_attack(self.time);
                         if actor.mode != crate::progress::Mode::Creative {
                             crate::wear_on_hit(&mut actor.pack.items.belt[aim.slot], self.time);
                         }
