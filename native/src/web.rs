@@ -15,6 +15,7 @@ extern "C" {
     #[wasm_bindgen(catch)]
     async fn prepare() -> Result<(), JsValue>;
     pub fn capture(on: bool);
+    pub fn menu_keys(on: bool);
     pub fn control_hints(look: &str, use_button: i8);
     pub fn gamepad_sample() -> Vec<f32>;
     pub fn gamepad_mode(active: bool, connected: bool, overlay: u8);

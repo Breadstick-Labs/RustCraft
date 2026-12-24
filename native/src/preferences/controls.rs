@@ -340,6 +340,11 @@ impl Proposal {
 }
 
 impl Preferences {
+    #[cfg(target_arch = "wasm32")]
+    pub fn waiting_for_binding(&self) -> bool {
+        self.waiting.is_some()
+    }
+
     pub fn button(&self, a: Binding) -> Option<Button> {
         self.bindings.0[a as usize]
     }

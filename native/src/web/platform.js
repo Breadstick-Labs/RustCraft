@@ -103,6 +103,8 @@ const delta = [0, 0]
 // KeyboardEvent.key can change when Shift is released before a punctuation
 // key. Match the release to the same control egui saw on keydown.
 const playKeys = new Map()
+let menuKeys = false
+export function menu_keys(on) { menuKeys = on }
 function unavailable() {
   if (!mouseMode() || !requested || document.pointerLockElement === canvas) return
   // Automatic capture can lose its gesture while terrain loads. Allow a real
@@ -123,7 +125,8 @@ function lock() {
   }
 }
 export function capture(on, automatic = true) {
-  if (!on) playKeys.clear()
+  // A key can open a menu and be released there under a different
+  // modifier. Keep its original identity until keyup or window blur.
   requested = on
   clicked = lost = fallback = false
   delta.fill(0)
@@ -314,11 +317,12 @@ export async function prepare() {
     }
   })
   window.addEventListener('blur', () => playKeys.clear())
-  canvas.addEventListener('keyup', event => {
+  window.addEventListener('keyup', event => {
     const key = playKeys.get(event.code)
     playKeys.delete(event.code)
-    if (requested && key && key !== event.key) {
-      event.stopImmediatePropagation()
+    if (key && key !== event.key) {
+      // A newly focused text field still gets its own unmodified event.
+      if (event.target === canvas) event.stopImmediatePropagation()
       canvas.dispatchEvent(new KeyboardEvent('keyup', { code: event.code, key, bubbles: true,
         shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey }))
     }
@@ -328,8 +332,9 @@ export async function prepare() {
     // Keep browser commands available, including on non-US layouts.
     // Let egui handle cursor navigation when its text inputs are active.
     const command = event.ctrlKey || event.metaKey
-    if (requested && event.target === canvas && event.code && !command && !event.altKey) {
-      // eframe web receives the logical symbol only. In play, keep the
+    if (!event.repeat) playKeys.delete(event.code)
+    if ((requested || menuKeys) && event.target === canvas && event.code && !command && !event.altKey) {
+      // eframe web receives the logical symbol only. Keep the
       // hotbar row available while sneaking and across keyboard layouts.
       // Preserve a logical slash (e.g. German Shift+7). Pin the initial
       // symbol through OS repeats even when Shift changes mid-press.

@@ -389,6 +389,55 @@ test('legacy browser inventory key takes priority and survives reload', async ({
   }
 })
 
+test('number-row bindings work in menus and release held keys across inventory', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({ bindings: { slot_6: null, debug: 'Semicolon' } }))
+    }
+  })
+  await page.goto('/play/')
+  await screen(page, 'title')
+  const game = page.locator('#world')
+  const send = (type, code, key, shiftKey = false) => game.evaluate((canvas, event) => {
+    canvas.dispatchEvent(new KeyboardEvent(event.type, { bubbles: true, ...event }))
+  }, { type, code, key, shiftKey })
+  // On French AZERTY keyboards the unshifted 6 key produces a minus.
+  const digit = async () => {
+    await send('keydown', 'Digit6', '-')
+    await send('keyup', 'Digit6', '-')
+  }
+  for (const [x, y] of [[550, 515], [640, 225], [510, 270]]) {
+    await page.mouse.click(x, y)
+    await frames(page, 5)
+  }
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.insertText('Open / close inventory')
+  await frames(page, 5)
+  await page.mouse.click(681, 373)
+  await frames(page)
+  await digit()
+  await frames(page)
+  await page.mouse.click(771, 531)
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings
+  )).toMatchObject({ inventory: '6', slot_6: null, debug: 'Semicolon' })
+
+  await survivalFixture(page, () => {})
+  await send('keydown', 'Semicolon', ';')
+  await expect(game).toHaveAttribute('data-debug', '')
+  await digit()
+  await screen(page, 'inventory')
+  await send('keyup', 'Semicolon', ':', true)
+  await digit()
+  await screen(page, 'solo')
+  // An unmatched release would make egui discard this as an OS repeat.
+  await send('keydown', 'Semicolon', ';')
+  await send('keyup', 'Semicolon', ';')
+  await expect(game).not.toHaveAttribute('data-debug', '')
+  await saveAndLeave(page)
+})
+
 test('play keeps a held symbol stable and recognizes a shifted command slash', async ({ page }) => {
   await survivalFixture(page, () => {})
   const keys = await page.locator('#world').evaluate(canvas => {
