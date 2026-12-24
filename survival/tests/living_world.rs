@@ -190,10 +190,10 @@ fn ordinary_placement_constructs_snow_golem() {
 #[test]
 fn the_same_stronghold_has_the_same_loot_and_breaking_an_unopened_chest_spills_it() {
     let seed = 91;
-    let [x, z] = strongholds(seed)[0];
+    let mut world = World::new(seed);
+    let [x, z] = world.generator().strongholds(seed).next().unwrap();
     let p = [x + 9, 25, z + 19];
     let mut life = Life::default();
-    let mut world = World::new(seed);
     assert_eq!(world.get(p[0], p[1], p[2]), Block::Chest);
     let mut actor = Explorer::default();
     life.act(

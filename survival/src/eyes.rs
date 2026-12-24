@@ -181,7 +181,25 @@ mod tests {
         );
         let modern = PortalEyes::for_world(&w);
         let old = PortalEyes::for_world(&World::with_generator(seed, Generator::Trials));
-        assert!(old.inserted.is_subset(&modern.inserted));
+        // The frame rolls stay in layout order even where a new ring
+        // rotates. Check each original socket at both world positions.
+        assert!(!old.inserted.is_empty());
+        assert!(old.inserted.is_disjoint(&modern.inserted));
+        for ([ox, oz], [nx, nz]) in Generator::Trials
+            .strongholds(seed)
+            .zip(Generator::Watersheds.strongholds(seed))
+        {
+            for side in [-2, 2] {
+                for offset in -1..=1 {
+                    for [dx, dz] in [[side, offset], [offset, side]] {
+                        assert_eq!(
+                            old.inserted.contains(&[ox + dx, 25, oz + dz]),
+                            modern.inserted.contains(&[nx + dx, 25, nz + dz])
+                        );
+                    }
+                }
+            }
+        }
         assert!(modern.inserted.len() > 36);
         for generator in [
             Generator::Void,
@@ -199,8 +217,8 @@ mod tests {
     #[test]
     fn twelve_distinct_frames_open_three_by_three_surface() {
         let seed = 239;
-        let [x, z] = rustcraft_voxel::strongholds(seed)[0];
         let mut w = World::new(seed);
+        let [x, z] = w.generator().strongholds(seed).next().unwrap();
         let (_, frames) = portals::end_frame(&mut w, [x + 2, 25, z]).unwrap();
         let mut eyes = PortalEyes::default();
         assert_eq!(eyes.insert(&mut w, frames[0]), InsertResult::Added);

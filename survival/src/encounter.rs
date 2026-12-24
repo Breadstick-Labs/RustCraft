@@ -375,8 +375,7 @@ impl Life {
 mod tests {
     use super::*;
     use crate::{CraftGrid, Inventory, progress::Mode, travel::Dimension};
-    use rustcraft_voxel::Generator;
-    use rustcraft_voxel::{portals, strongholds};
+    use rustcraft_voxel::{Generator, portals};
 
     #[test]
     fn only_an_orb_transfer_emits_a_collection_even_across_a_level_boundary() {
@@ -715,7 +714,7 @@ mod tests {
             Some(Command::Use),
         );
         assert_eq!(life.encounter.view(home).eyes.len(), 1);
-        let [x, z] = strongholds(world.seed())[0];
+        let [x, z] = world.generator().strongholds(world.seed()).next().unwrap();
         let (_, frames) = portals::end_frame(&mut world, [x + 2, 25, z]).unwrap();
         let feet = [x as f32 + 0.5, 26., z as f32 + 0.5];
         let count = actor.pack.items.belt[0].unwrap().count;
