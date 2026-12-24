@@ -321,3 +321,15 @@ fn chest_boats_launch_board_and_retain_cargo_through_reload() {
         );
     }
 }
+
+#[test]
+fn every_packaged_hull_fuels_six_smelts_and_round_trips_as_one_item() {
+    for id in std::iter::once(333).chain(621..=641) {
+        let hull = Stack::one(id);
+        assert!(hull.valid());
+        let saved = serde_json::to_vec(&hull).unwrap();
+        let restored: Stack = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(restored, hull);
+        assert_eq!(restored.fuel_ticks(), 1200, "hull {id}");
+    }
+}
