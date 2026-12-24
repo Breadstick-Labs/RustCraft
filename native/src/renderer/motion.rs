@@ -691,6 +691,7 @@ impl Motion {
         let cycle = match e.body {
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 1.75,
             Body::Creature(Piglin) => 1.75,
+            Body::Creature(rustcraft_survival::life::Creature::IronGolem) => 3.25,
             _ => 0.64,
         };
         instance.stride = phase + distance / (cycle * scale);
@@ -744,6 +745,29 @@ impl Motion {
             instance.look[3] = old.amount / (1. + side);
             instance.stride = self.spring.amount / (1. + side);
             instance.lighting |= 14 << 22 | u32::from(last.fuse) << 27;
+            return;
+        }
+        if matches!(
+            e.body,
+            Body::Creature(rustcraft_survival::life::Creature::IronGolem)
+        ) {
+            // Offer the poppy with the right hand. Give a newly observed
+            // gift its current pose and let established arms lift over five
+            // ticks. A strike immediately claims both shoulders.
+            let offer = if e.health > 0
+                && e.fleece & 4 != 0
+                && !matches!(e.mob_signal(), MobSignal::Strike(_))
+            {
+                let t = (tick % 70) as f32 / 70.;
+                31 - (4. * (t - 0.5).abs()).round() as u8
+            } else {
+                0
+            };
+            let start = prior.map_or(offer, |(_, g)| g.beat.min(31));
+            let step = 7 * elapsed as u8;
+            let end = offer.clamp(start.saturating_sub(step), start.saturating_add(step));
+            self.gaze = Some(Gaze { beat: end, ..gaze });
+            instance.lighting |= u32::from(start) << 22 | u32::from(end) << 27;
             return;
         }
         if matches!(

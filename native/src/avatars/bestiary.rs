@@ -3,6 +3,7 @@
 //! Keep the same hinge on every inset, trim and marking of a moving part.
 mod burrows;
 mod deep;
+mod forge;
 mod graze;
 mod halls;
 mod high;
@@ -164,7 +165,8 @@ pub(super) fn draw(
         Parrot => plumage::parrot(&mut m),
         Bat | Phantom => high::soar(&mut m),
         Wither => high::storm(&mut m),
-        CopperGolem | IronGolem | Creaking | Warden => halls::sentinel(&mut m),
+        IronGolem => forge::watchman(&mut m),
+        CopperGolem | Creaking | Warden => halls::sentinel(&mut m),
         Strider | SulfurCube => halls::mineral(&mut m),
         WanderingTrader | Witch | Vindicator | Pillager | Illusioner | Evoker => {
             night::cloak(&mut m)

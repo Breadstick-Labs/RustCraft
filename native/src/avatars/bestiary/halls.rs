@@ -9,13 +9,13 @@ pub(super) fn sentinel(m: &mut Model) {
         CopperGolem => [0xda804a, 0xae8457, 0x5e9a76, 0x4ba497][m.skin],
         Creaking => 0x6e695b,
         Warden => 0x12353d,
-        _ => 0xdedbc9,
+        _ => unreachable!(),
     };
     let trim = match m.kind {
         CopperGolem => shade(coat, -41),
         Creaking => 0x443930,
         Warden => 0x3f7970,
-        _ => 0x929188,
+        _ => unreachable!(),
     };
     let width = if tree {
         11
@@ -92,39 +92,26 @@ pub(super) fn sentinel(m: &mut Model) {
         }
         m.part(BODY, [1, 18, -6], [2, 4, 2], 0xee8933);
     } else {
-        if copper {
-            m.part(j, [0, 23, -1], [23, 10, 15], coat);
-            m.part(j, [0, 29, 0], [3, 6, 3], trim);
-            m.part(j, [0, 32, 0], [7, 3, 6], coat);
-            if m.bonded {
-                // The flower sits on the rod. Move every petal with the head.
-                m.part(j, [0, 35, 0], [2, 4, 2], REED);
-                m.part(j, [-2, 35, 0], [3, 1, 2], 0x75b14b);
-                m.part(j, [0, 37, -1], [6, 3, 4], 0xbd273b);
-                m.pair(j, [3, 38, -1], [3, 3, 4], 0xec3942);
-                m.part(j, [0, 39, 1], [5, 3, 3], 0xff5340);
-                m.part(j, [0, 38, -2], [3, 2, 3], 0x491e30);
-                if m.ornate {
-                    m.part(j, [1, 39, -3], [1, 1, 2], HONEY);
-                }
-            }
-            m.part(BODY, [0, 15, -6], [9, 5, 2], trim);
-            m.part(BODY, [0, 15, -7], [5, 3, 1], HONEY);
-            m.pair(j, [10, 24, -3], [4, 5, 12], trim);
-        } else {
-            m.part(j, [0, 27, -1], [13, 10, 11], coat);
-            for (x, y) in [(-8, 23), (-6, 20), (-5, 17), (-8, 16), (6, 12)] {
-                m.part(BODY, [x, y, -7], [4, 3, 2], REED);
-            }
-            for i in 0..m.skin as i16 {
-                let x = 7 - i * 4;
-                m.part(BODY, [x, 21 - i, -7], [2, 4, 1], EARTH);
-                m.part(BODY, [x - 1, 19 - i, -7], [4, 1, 1], EARTH);
-                m.part(j, [x - 2, 30 - i, -7], [1, 3, 1], trim);
+        m.part(j, [0, 23, -1], [23, 10, 15], coat);
+        m.part(j, [0, 29, 0], [3, 6, 3], trim);
+        m.part(j, [0, 32, 0], [7, 3, 6], coat);
+        if m.bonded {
+            // The flower sits on the rod. Move every petal with the head.
+            m.part(j, [0, 35, 0], [2, 4, 2], REED);
+            m.part(j, [-2, 35, 0], [3, 1, 2], 0x75b14b);
+            m.part(j, [0, 37, -1], [6, 3, 4], 0xbd273b);
+            m.pair(j, [3, 38, -1], [3, 3, 4], 0xec3942);
+            m.part(j, [0, 39, 1], [5, 3, 3], 0xff5340);
+            m.part(j, [0, 38, -2], [3, 2, 3], 0x491e30);
+            if m.ornate {
+                m.part(j, [1, 39, -3], [1, 1, 2], HONEY);
             }
         }
-        let [y, z] = if copper { [24, -9] } else { [28, -7] };
-        m.eyes(j, [5, y, z], if copper { CYAN } else { RED });
+        m.part(BODY, [0, 15, -6], [9, 5, 2], trim);
+        m.part(BODY, [0, 15, -7], [5, 3, 1], HONEY);
+        m.pair(j, [10, 24, -3], [4, 5, 12], trim);
+        let [y, z] = [24, -9];
+        m.eyes(j, [5, y, z], CYAN);
         m.part(j, [0, y - 3, z - 1], [4, 6, 4], shade(coat, -19));
     }
 }

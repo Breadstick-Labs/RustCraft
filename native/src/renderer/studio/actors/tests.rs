@@ -3,6 +3,7 @@ mod bees;
 mod companions;
 mod cubes;
 mod glow;
+mod guards;
 mod hatchlings;
 mod spells;
 use crate::avatars::CreatureModel;

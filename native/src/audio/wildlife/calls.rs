@@ -13,6 +13,8 @@ pub(super) enum Action {
     Return,
     Feed,
     Attack,
+    Repair,
+    Crack,
     Roll,
     Close,
     Peek,
@@ -66,6 +68,20 @@ pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
     // Keep pitch variation independent of the item / submerged flag.
     let alternative = v.seed & (1 << 31) != 0;
     let (clip, rate, level): (&[u8], f32, f32) = match (v.kind, v.sound) {
+        (IronGolem, Motion) if alternative => (include_bytes!("forge/tread.ulaw"), 1., 0.24),
+        (IronGolem, Motion) => (include_bytes!("forge/plant.ulaw"), 1., 0.24),
+        (IronGolem, Action(Attack)) if alternative => {
+            (include_bytes!("forge/launch.ulaw"), 1., 0.54)
+        }
+        (IronGolem, Action(Attack)) => (include_bytes!("forge/heave.ulaw"), 1., 0.54),
+        (IronGolem, Action(Crack)) => (include_bytes!("forge/crack.ulaw"), 1., 0.65),
+        (IronGolem, Action(Repair)) => (include_bytes!("forge/hammer.ulaw"), 1., 0.50),
+        (IronGolem, Hurt) => (include_bytes!("forge/dent.ulaw"), 0.71, 0.59),
+        (IronGolem, Lost) => (include_bytes!("forge/break.ulaw"), 0.84, 0.69),
+        (CopperGolem, Motion) if alternative => (include_bytes!("forge/tick.ulaw"), 1., 0.51),
+        (CopperGolem, Motion) => (include_bytes!("forge/pot.ulaw"), 1., 0.51),
+        (CopperGolem, Hurt) => (include_bytes!("forge/dent.ulaw"), 1.16, 0.56),
+        (CopperGolem, Lost) => (include_bytes!("forge/clatter.ulaw"), 1., 0.73),
         (Allay, Idle) if alternative => (include_bytes!("calls/purr.ulaw"), 0.94, 0.38),
         (Allay, Idle) => (include_bytes!("calls/wonder.ulaw"), 0.86, 0.40),
         (Allay, Action(Receive)) => (include_bytes!("calls/receive.ulaw"), 1., 0.54),

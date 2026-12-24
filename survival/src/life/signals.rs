@@ -250,7 +250,7 @@ impl Entity {
 
 impl Creature {
     pub(super) fn strike_ticks(self) -> u8 {
-        if matches!(self, Self::Hoglin | Self::Zoglin) {
+        if matches!(self, Self::Hoglin | Self::Zoglin | Self::IronGolem) {
             10
         } else {
             8
@@ -1016,10 +1016,11 @@ mod tests {
     }
 
     #[test]
-    fn tusks_follow_through_for_ten_samples_without_lengthening_other_attacks() {
+    fn tusks_and_iron_arms_follow_through_for_ten_samples_without_lengthening_other_attacks() {
         for (kind, ticks) in [
             (Creature::Hoglin, 10),
             (Creature::Zoglin, 10),
+            (Creature::IronGolem, 10),
             (Creature::Zombie, 8),
             (Creature::Phantom, 8),
         ] {

@@ -321,3 +321,65 @@ fn wolf_ambient_branch_uses_owner_health_and_anger_before_voice() {
         assert_eq!(barks, 60);
     }
 }
+
+#[test]
+fn heavy_swings_sound_at_contact_once_across_skipped_poses() {
+    use rustcraft_survival::life::MobSignal::Strike;
+    for (gap, age, hear) in [
+        (1, 0, true),
+        (2, 1, true),
+        (1, 1, false),
+        (5, 4, true),
+        (2, 7, false),
+        (1, 9, false),
+    ] {
+        let mut e = resident(Body::Creature(IronGolem));
+        let mut scene = Nearby::default();
+        assert!(listen(&mut scene, &e, 0).is_none());
+        e = e.with_mob_pose(Strike(age), 0., 0., false);
+        let heard = listen(&mut scene, &e, gap);
+        assert_eq!(
+            heard.map(|v| v.sound),
+            hear.then_some(Sound::Action(Attack))
+        );
+        if let Some(v) = heard {
+            let samples = render(v, 1.);
+            assert!(samples[..360].iter().any(|x| x.abs() > 0.02));
+        }
+        assert!(listen(&mut scene, &e, gap).is_none());
+        for n in age + 1..10 {
+            e = e.with_mob_pose(Strike(n), 0., 0., false);
+            assert!(listen(&mut scene, &e, gap + u64::from(n - age)).is_none());
+        }
+        assert!(listen(&mut Nearby::default(), &e, 101).is_none());
+    }
+}
+
+#[test]
+fn a_poppy_does_not_crack_or_repair_iron() {
+    for (prior, next, a, b, expected) in [
+        (75, 74, 4, 1, Some(Sound::Action(Crack))),
+        (49, 74, 2, 1, Some(Sound::Action(Repair))),
+        (99, 100, 0, 0, Some(Sound::Action(Repair))),
+        (100, 99, 0, 4, Some(Sound::Hurt)),
+        (24, 0, 3, 3, Some(Sound::Lost)),
+        (24, 24, 3, 7, None),
+        (60, 60, 5, 1, None),
+    ] {
+        let mut e = resident(Body::Creature(IronGolem));
+        let mut scene = Nearby::default();
+        e.health = prior;
+        e.fleece = a;
+        assert!(listen(&mut scene, &e, 0).is_none());
+        e.health = next;
+        e.fleece = b;
+        let hit = listen(&mut scene, &e, 1);
+        assert_eq!(hit.map(|v| v.sound), expected);
+        if let Some(v) = hit {
+            let samples = render(v, 1.);
+            assert!(samples.iter().all(|x| x.is_finite() && x.abs() < 0.65));
+            assert!(samples[..420].iter().any(|x| x.abs() > 0.02));
+        }
+        assert!(listen(&mut scene, &e, 2).is_none());
+    }
+}

@@ -223,7 +223,7 @@ impl CreatureModel {
                 coat @ 0..=2 => coat,
                 _ => 0,
             },
-            Creature::Bee => entity.fleece & 7,
+            Creature::Bee | Creature::IronGolem => entity.fleece & 7,
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
             }

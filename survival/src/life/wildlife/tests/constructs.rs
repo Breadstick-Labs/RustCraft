@@ -411,6 +411,14 @@ fn pursuit_releases_on_real_contact_and_resumes_after_saving_mid_launch() {
             ticks(&mut l, &mut w, point(-14, 0), 1);
             assert!(mob(&l, other).at[1] > Y as f32 + 0.7);
             assert_eq!(pose(&l, id), MobSignal::Strike(1));
+            let after = mob(&l, other).health;
+            for age in 2..10 {
+                ticks(&mut l, &mut w, point(-14, 0), 1);
+                assert_eq!(pose(&l, id), MobSignal::Strike(age));
+                assert_eq!(mob(&l, other).health, after);
+            }
+            ticks(&mut l, &mut w, point(-14, 0), 1);
+            assert!(!matches!(pose(&l, id), MobSignal::Strike(_)));
             return;
         }
     }

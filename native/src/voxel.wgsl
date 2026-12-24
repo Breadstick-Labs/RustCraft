@@ -641,6 +641,45 @@ fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting:
     return q + vec3(0., -low, reach);
 }
 
+// Foot, hand and wrist marks share a pivot even during an upward blow.
+// Time comes from the same ten authoritative samples as the attack sound.
+fn watchman(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32,
+            gift: f32, pose: u32, age: f32) -> vec3<f32> {
+    let joint = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let step = (4. * abs(fract(cycle) - 0.5) - 1.) * gaze.z;
+    let side = select(-1., 1., joint == 205u || joint == 207u);
+    var q = p;
+    if joint == 203u {
+        q = root + archer_turn(archer_tilt(p - root, clamp(gaze.y, -0.39, 0.44)), gaze.x);
+    } else if joint == 204u || joint == 205u {
+        let swing = 0.56 * side * step;
+        q = root + archer_tilt(p - root, swing);
+        // Lower the planted sole during the back half of each step.
+        let planted = smoothstep(-0.25, 0.25, side * sin(cycle * 6.2831853));
+        q.y -= (root.y * (1. - cos(swing)) - 0.21 * abs(sin(swing))) * planted;
+    } else if joint >= 206u {
+        let wrist = joint == 208u;
+        var lift = (0.08 * gaze.z - 0.56 * side * step);
+        lift = mix(lift, select(0., 0.825 * gift / 31., side < 0.), min(1., gift / 7.));
+        if pose == 2u {
+            let raised = 1. - abs(1. - 0.2 * age);
+            lift = mix(lift, 0.5 + 3. * raised, smoothstep(0., 1., min(age, 10. - age)));
+        }
+        if wrist {
+            let shoulder = vec3(-0.6875, 1.9375, 0.);
+            q = shoulder + archer_tilt(root - shoulder, lift) + (p - root);
+        } else {
+            q = root + archer_tilt(p - root, lift);
+        }
+    }
+    let sway = 0.064 * sin(cycle * 6.2831853) * gaze.z;
+    return vec3(q.x * cos(sway) - q.y * sin(sway),
+                q.x * sin(sway) + q.y * cos(sway) + 0.28 * abs(sin(sway)), q.z);
+}
+
 fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
           gait: u32, pose: u32, strike: f32, age: f32) -> vec3<f32> {
     let label = part & 255u;
@@ -875,6 +914,7 @@ fn creature_surface(
     let rigid = joint >= 96u && joint <= 119u;
     let feline = joint >= 182u && joint <= 192u;
     let parrot = joint >= 193u && joint <= 201u;
+    let iron_guard = joint >= 202u && joint <= 208u;
     let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
@@ -961,6 +1001,12 @@ fn creature_surface(
         }
         let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
                            left, crossbow, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if iron_guard {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let gift = mix(f32((lighting >> 22u) & 31u), f32(lighting >> 27u), blend);
+        let posed = watchman(pos, part, gaze, mix(look.w, stride, blend), gift, pose, progress + blend);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if parrot {
         let blend = camera.range_data.y;
@@ -1321,7 +1367,7 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot && !iron_guard;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     // The charging and armored phases share the ordinary flying rig.

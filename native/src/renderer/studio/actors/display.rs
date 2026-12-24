@@ -52,10 +52,12 @@ pub(super) enum Exercise {
     Hiss,
     Flight,
     Mimic,
+    Lift,
+    Offer,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 23] = [
+    pub(super) const ALL: [Self; 25] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -79,6 +81,8 @@ impl Exercise {
         Self::Hiss,
         Self::Flight,
         Self::Mimic,
+        Self::Lift,
+        Self::Offer,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -106,6 +110,8 @@ impl Exercise {
             Self::Hiss => "hiss",
             Self::Flight => "flight",
             Self::Mimic => "mimic",
+            Self::Lift => "lift",
+            Self::Offer => "offer",
         }
     }
 
@@ -133,6 +139,9 @@ impl Exercise {
             };
         }
         match mob.body() {
+            Body::Creature(Creature::IronGolem) => {
+                matches!(self, Self::Watch | Self::Lift | Self::Offer)
+            }
             Body::Creature(Creature::Allay) => {
                 matches!(self, Self::Watch | Self::Deliver | Self::Dance)
             }
@@ -191,6 +200,18 @@ impl Exercise {
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
         let (signal, yaw, pitch) = match self {
+            Self::Offer => {
+                actor.fleece = (actor.fleece & 3) | (u8::from((10..65).contains(&f)) << 2);
+                (Rest, -0.27, -0.24)
+            }
+            Self::Lift => {
+                let signal = match f {
+                    28..=37 | 48..=57 => Strike((f - 28) % 20),
+                    9..=61 => Follow,
+                    _ => Rest,
+                };
+                (signal, 0.10 * phase.sin(), -0.16)
+            }
             Self::Deliver => {
                 actor.fleece = u8::from((10..68).contains(&frame));
                 (Follow, 0.32 * phase.sin(), -0.18 * phase.cos())
@@ -775,6 +796,8 @@ impl Display {
                 | Exercise::Shake
                 | Exercise::Flight
                 | Exercise::Mimic
+                | Exercise::Lift
+                | Exercise::Offer
                 | Exercise::Roost,
             ) => 0,
             Some(Exercise::Flee) => 2 * n,
@@ -940,6 +963,10 @@ impl Display {
             )
         } else if self.shoot {
             (Vec3::new(0., 1.08, -0.36), 1.41)
+        } else if self.exercise == Some(Exercise::Lift) {
+            (Vec3::new(0., 1.86, -0.16), 2.23)
+        } else if self.exercise == Some(Exercise::Offer) {
+            (Vec3::new(0., 1.35, -0.40), 1.81)
         } else if self.exercise == Some(Exercise::Breach) {
             (Vec3::Y * 1.49, 2.39)
         } else if self.exercise == Some(Exercise::Ram) {
@@ -968,7 +995,8 @@ impl Display {
         };
         let focus = FEET + Vec3::Y * lift(lo) + center;
         let mut village = rustcraft_survival::life::recovery::VillageView::default();
-        let carrying = matches!(self.exercise, Some(Exercise::Deliver | Exercise::Dance));
+        let carrying = self.actor.name() == "Allay"
+            && matches!(self.exercise, Some(Exercise::Deliver | Exercise::Dance));
         if let Some(piece) = self.scutes {
             village.wolf_armor.push((life.entities[0].id, piece));
         }

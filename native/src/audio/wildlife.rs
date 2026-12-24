@@ -435,6 +435,21 @@ impl Nearby {
             };
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                _ if kind == IronGolem
+                    && track.kind == kind
+                    && now > track.tick
+                    && e.health > track.health =>
+                {
+                    Some(Sound::Action(calls::Action::Repair))
+                }
+                _ if kind == IronGolem
+                    && track.kind == kind
+                    && now > track.tick
+                    && e.health < track.health
+                    && e.fleece & 3 > track.inflation & 3 =>
+                {
+                    Some(Sound::Action(calls::Action::Crack))
+                }
                 _ if phrase.is_some() && e.health >= track.health => phrase,
                 _ if kind == Wolf
                     && track.kind == kind
@@ -586,7 +601,7 @@ impl Nearby {
                         (Allay, _) if e.fleece & 1 != 0 && heard != Some(Sound::Hurt) => {
                             Some(Sound::Action(calls::Action::Deliver))
                         }
-                        (Dolphin | Wolf, _) if heard != Some(Sound::Hurt) => {
+                        (Dolphin | Wolf | IronGolem, _) if heard != Some(Sound::Hurt) => {
                             Some(Sound::Action(calls::Action::Attack))
                         }
                         (Illusioner, Weapon::Bow) if e.spell().is_none() => Some(Sound::Release),
