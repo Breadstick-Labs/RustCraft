@@ -563,7 +563,13 @@ at 15 lid 0 0 0 close
       await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
       await actors.getByLabel('Motion').selectOption('cast')
       await preview()
-      await expect(actors.locator('[data-id=frame]')).toHaveAttribute('max', String(frames - 1))
+      const scrub = actors.locator('[data-id=frame]')
+      await expect(scrub).toHaveAttribute('max', String(frames - 1))
+      await scrub.press('End')
+      await expect(scrub).toHaveValue(String(frames - 1))
+      await preview()
+      await scrub.press('Home')
+      await preview()
     }
     for (const [name, actions] of [['Pig', ['watch', 'tempt', 'flee']],
       ['ChargedCreeper', ['watch', 'prime', 'cancel']], ['Creeper', ['prime', 'cancel']]]) {
