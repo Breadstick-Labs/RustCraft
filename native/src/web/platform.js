@@ -69,25 +69,50 @@ export function manual_input() { return manualInput() }
 // vendor-specific layout or disable touch for an unusable device.
 const sample = new Float32Array(6)
 const empty = new Float32Array(0)
-export function gamepad_sample() {
+function standardPad() {
   let pads
-  try { pads = navigator.getGamepads?.() } catch { return empty }
-  if (!pads) return empty
+  try { pads = navigator.getGamepads?.() } catch { return }
+  if (!pads) return
   for (const pad of pads) {
     if (!pad?.connected || pad.mapping !== 'standard' || pad.buttons.length < 16 || pad.axes.length < 4) continue
+    return pad
+  }
+}
+
+const down = button => button.pressed || button.value > 0.55
+let controllerConnected = false, chatOpen = false, dismissed = false
+function unfocusedGame() {
+  return document.activeElement === document.body && !document.hidden && document.hasFocus()
+}
+
+export function take_chat_dismissal() {
+  const result = dismissed
+  dismissed = false
+  return result
+}
+
+export function gamepad_sample() {
+  const pad = standardPad()
+  if (pad) {
     let buttons = 0
     for (let i = 0; i < 16; i++) {
-      if (pad.buttons[i].pressed || pad.buttons[i].value > 0.55) buttons |= 1 << i
+      if (down(pad.buttons[i])) buttons |= 1 << i
     }
     sample[0] = pad.index
     sample[1] = buttons
     for (let i = 0; i < 4; i++) sample[i + 2] = pad.axes[i]
+    // Recover on deliberate input after Safari drops focus to the page.
+    // Never steal focus from a text field, another control or a background tab.
+    if (unfocusedGame() && (buttons || pad.axes.slice(0, 4).some(axis => Math.abs(axis) > 0.5))) {
+      canvas.focus({ preventScroll: true })
+    }
     return sample
   }
   return empty
 }
 
 export function gamepad_mode(active, connected, overlay) {
+  controllerConnected = connected
   // Never suppress the only available way to control a phone.
   if (setController(active, connected ? overlay : overlay === 2 ? 0 : overlay)) capture(requested, false)
 }
@@ -174,6 +199,7 @@ export function screen(name, activity, unsaved, resting, view, debug, mounted, c
   if (canvas.dataset.view !== view) canvas.dataset.view = view
   if (canvas.hasAttribute('data-debug') !== debug) canvas.toggleAttribute('data-debug', debug)
   if (canvas.hasAttribute('data-mounted') !== mounted) canvas.toggleAttribute('data-mounted', mounted)
+  chatOpen = chatting
   showChat(chatting)
   if (inspection) {
     activity = inspection
@@ -341,6 +367,32 @@ export async function prepare() {
   document.addEventListener('pointerup', event => {
     if (event.pointerType !== 'mouse') unlock()
   }, true)
+  document.addEventListener('focusout', event => {
+    if (!controllerConnected || !chatOpen || !event.target.matches('body > input[type=text]')) return
+    // eframe briefly blurs and refocuses its editor during normal IME input.
+    queueMicrotask(() => {
+      if (!chatOpen || !unfocusedGame()) return
+      canvas.focus({ preventScroll: true })
+      dismissed = true
+    })
+  })
+  // A controller mapped as a pointer can emit a second primary click for
+  // RT. Intercept it before touch/mouse handoff, even before the next poll.
+  let triggerClick = false
+  function filterTrigger(event) {
+    if (event.button !== 0 || (event.pointerType && event.pointerType !== 'mouse')) return
+    if (event.type === 'pointerdown' || event.type === 'mousedown') {
+      const pad = requested && event.target === canvas && standardPad()
+      triggerClick = !!pad && down(pad.buttons[7])
+    }
+    if (!triggerClick || event.target !== canvas) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (event.type === 'click') triggerClick = false
+  }
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    document.addEventListener(type, filterTrigger, true)
+  }
   installTouch(canvas, delta, (event, changed) => {
     if (mouseMode()) unlock()
     if (changed) capture(requested, false)

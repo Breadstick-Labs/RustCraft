@@ -25,6 +25,8 @@ The stick selects one of eight movement directions in every world. Adjust the de
 
 Use the right stick to scroll, triggers to page, and bumpers to switch settings tabs. In world creation you can accept the default name with **A**. To enter a custom name, server address, sign or chat message, use the system keyboard. On phones you may need to tap the field to open it. In chat, press **D-pad up or down** to browse suggestions or history. **X** completes the selected suggestion, **A** sends and **B** cancels.
 
+In the browser, dismissing the on-screen chat keyboard with a controller connected returns you to play without sending the message. While you hold **RT** to mine, the game ignores duplicate primary clicks on the canvas. Release **RT** before switching to the mouse.
+
 In Survival, use **LB** and **RB** to jump between the station or equipment area, bag and hotbar. Use the D-pad to choose a slot and read its item details. Press **A** to pick up or place a stack, **X** to split or place one, and **Y** to quick-move. Put ingredients into the crafting grid and choose the result with **A**. Press **B** to leave the guide or close the inventory.
 
 In the Creative catalog, **LT** and **RT** switch categories. Select a hotbar slot with the bumpers and press **Y** on an item to assign it. In the recipe guide, triggers browse results or recipe variants, and bumpers switch between recipes and uses when both are available.

@@ -216,6 +216,10 @@ impl Desktop {
     }
 
     pub(super) fn controller_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::take_chat_dismissal() && self.chat.open {
+            tap(raw, Key::Escape, false);
+        }
         let screen = self.pad_screen();
         let playing = self.menu == Menu::Play
             && !input::locked(&self.explorer)

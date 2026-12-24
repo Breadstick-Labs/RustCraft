@@ -1280,6 +1280,48 @@ test('gamepad opens chat, cancels, completes and sends without pausing', async (
   await screen(page, 'solo')
 })
 
+test('gamepad recovers from keyboard dismissal and RT cannot also click the canvas', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await survivalFixture(page, () => {})
+  const editor = page.locator('input[type=text]')
+  const canvas = page.locator('#world')
+  await update({}, 5)
+  await press(15)
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('unsent')
+  await update({}, 3)
+  await expect(editor).toBeFocused()
+  await editor.evaluate(input => input.blur())
+  await update({}, 4)
+  await expect(canvas).toBeFocused()
+  await expect(page.locator('#chat-log > div')).toHaveCount(0)
+  await screen(page, 'solo')
+
+  // The pointer press can beat the next gamepad sample. Release RT before
+  // the compatibility click and make sure the entire sequence stays owned.
+  await canvas.evaluate(el => {
+    window.clicks = []
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      el.addEventListener(type, () => window.clicks.push(type), true)
+    }
+    window.pad.buttons[7].pressed = true
+    el.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true, button: 0 }))
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  })
+  await update({ buttons: [7] }, 5)
+  await expect(page.locator('#capture')).toBeHidden()
+  await update({})
+  await canvas.evaluate(el => {
+    el.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', bubbles: true, button: 0 }))
+    for (const type of ['mouseup', 'click']) el.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+  })
+  expect(await page.evaluate(() => window.clicks)).toEqual([])
+  await press(3)
+  await screen(page, 'inventory')
+  await canvas.click()
+  expect(await page.evaluate(() => window.clicks)).toContain('click')
+})
+
 test('gamepad navigates title, creates a world and saves without pointer lock', async ({ page }) => {
   const { press, update } = await virtualGamepad(page)
   await page.goto('/play/')

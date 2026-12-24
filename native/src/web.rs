@@ -19,6 +19,7 @@ extern "C" {
     pub fn control_hints(look: &str, use_button: i8);
     pub fn gamepad_sample() -> Vec<f32>;
     pub fn gamepad_mode(active: bool, connected: bool, overlay: u8);
+    pub fn take_chat_dismissal() -> bool;
     pub fn manual_input() -> bool;
     pub fn mobile_layout() -> bool;
     pub fn escaped() -> bool;
