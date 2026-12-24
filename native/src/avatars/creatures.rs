@@ -148,7 +148,11 @@ impl CreatureModel {
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
             }
-            k if Self::archer(k) => u8::from(entity.weapon() != Weapon::Bow),
+            k if Self::archer(k) => {
+                // The bow and the Bogged's cap are independent mesh choices.
+                let shorn = k == Creature::Bogged && entity.fleece & 15 == 1;
+                u8::from(entity.weapon() != Weapon::Bow) | (u8::from(shorn) << 1)
+            }
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
             k if k.bondable() || !k.coats().is_empty() => {

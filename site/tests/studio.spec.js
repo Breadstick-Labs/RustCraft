@@ -603,7 +603,7 @@ at 15 lid 0 0 0 close
     await attachment.selectOption('east open')
     await preview()
     expect(await snapshot() !== closedShell).toBe(true)
-    for (const [archer, end] of [['Skeleton', '79'], ['Stray', '79'], ['Bogged', '69']]) {
+    for (const [archer, end] of [['Skeleton', '79'], ['Stray', '79'], ['Bogged', '69'], ['Parched', '69']]) {
       await search.fill('mob:' + archer)
       await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + archer)
       const motion = actors.getByLabel('Motion')
@@ -626,6 +626,43 @@ at 15 lid 0 0 0 close
       await expect(motion).toHaveValue('')
       await expect(frame).toHaveAttribute('max', '79')
       await preview()
+    }
+    for (const [name, action, weapon, end, release] of [
+      ['Drowned', 'throw', 'Trident', 39, 16], ['Frostbite', 'throw', 'IceBall', 23, 16],
+      ['Husk', 'thrust', 'IronSpear', 79, 36], ['WitherSkeleton', 'melee', 'IronSword', 79, 28],
+    ]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      const motion = actors.getByLabel('Motion')
+      const frame = actors.getByLabel('Animation frame')
+      const hand = actors.getByLabel('Weapon')
+      await motion.selectOption(action)
+      await hand.selectOption(weapon)
+      await actors.getByLabel('Helmet').selectOption('Copper')
+      await actors.getByLabel('Chestplate').selectOption('Diamond')
+      await expect(frame).toHaveAttribute('max', String(end))
+      const seek = async value => {
+        await frame.evaluate((el, n) => {
+          el.value = n
+          el.dispatchEvent(new Event('input'))
+        }, value)
+        await preview()
+        return snapshot()
+      }
+      const right = await seek(release - 1)
+      await actors.getByLabel('Left-handed').check()
+      await preview()
+      const left = await snapshot()
+      expect(left !== right).toBe(true)
+      expect(await seek(release) !== left).toBe(true)
+      expect(await seek(release - 1) === left).toBe(true)
+      if (action !== 'melee') {
+        await motion.selectOption('melee')
+        await expect(hand).toHaveValue('')
+        await expect(hand.locator('option[value=' + weapon + ']')).toBeDisabled()
+        await expect(frame).toHaveAttribute('max', '79')
+        await preview()
+      }
     }
     await search.fill('mob:Sheep')
     await preview()

@@ -30,12 +30,18 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'watch', 'tempt', 'flee', 'prime', 'cancel']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'watch', 'tempt', 'flee', 'prime', 'cancel']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   const motion = field(parent, 'Motion', motions)
   const scenery = field(parent, 'Stage', { '': 'Isolated', field: 'Field' })
+  const gear = (label, values, none = 'None') => choice(label, values && { '': none,
+    ...Object.fromEntries(values.map(v => [v, v.replace(/([a-z])([A-Z])/g, '$1 $2')])) })
+  const weapon = gear('Weapon', actor.weapons, 'Automatic')
+  const left = actor.left && field(parent, 'Left-handed')
   const selects = {
+    weapon, helmet: gear('Helmet', actor.materials), chest: gear('Chestplate', actor.materials),
+    legs: gear('Leggings', actor.materials), boots: gear('Boots', actor.materials),
     variant: choice('Variant', actor.variants), voice: choice('Voice', actor.voices),
     biome: choice('Region', actor.biomes), job: choice('Job', actor.professions),
     coat: choice('Coat', actor.coats), marking: choice('Marking', actor.markings),
@@ -66,7 +72,17 @@ function actorControls(parent, actor) {
       shot.disabled = !!young?.checked
       if (shot.disabled && motion.value === 'shoot') motion.value = ''
     }
+    // The inspector and the CLI use the same compatibility lists and default
+    // weapons. Never submit the weapon from an incompatible previous pose.
+    if (weapon) {
+      const allowed = actor[motion.value + '_weapons'] || actor.weapons
+      for (const option of weapon.options) {
+        option.disabled = option.value !== '' && !allowed.includes(option.value)
+      }
+      if (weapon.selectedOptions[0].disabled) weapon.value = ''
+    }
     const args = [motion.value, scenery.value].filter(Boolean)
+    if (left?.checked) args.push('left')
     if (young?.checked) args.push('young')
     if (bonded) {
       bonded.disabled = !!young?.checked

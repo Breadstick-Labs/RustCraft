@@ -2,7 +2,7 @@
 use super::*;
 use Creature::*;
 
-pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool) {
+pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool) {
     let (skin, cloth, trim, eyes) = match kind {
         Frostbite => (0x87b7c8, 0x305976, 0xcfdde0, 0x95eafc),
         Drowned => (0x4e807c, 0x304b50, 0x83b7a4, 0x9feede),
@@ -150,6 +150,7 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool) {
                 m.part([9 * s, 46, -9], [3, 15, 2], trim);
             }
         }
+        Bogged if shorn => {},
         Bogged => {
             m.part([0, 54, 0], [18, 5, 18], cloth);
             m.part([-7, 52, 0], [5, 7, 17], trim);

@@ -68,7 +68,7 @@ pub(super) fn draw(
         1.8 / 32.
     };
     if trial {
-        trials::draw(&mut model, kind, ornate);
+        trials::draw(&mut model, kind, ornate, appearance & 2 != 0);
     } else if kind == Creature::Villager || infected {
         village::resident(&mut model, appearance, young, ornate, infected, helmeted);
     } else if !ornate {
@@ -101,7 +101,7 @@ pub(super) fn draw(
                 v.pos[1] += 4.;
             }
         }
-        let bow = kind != Creature::WitherSkeleton && appearance != 1;
+        let bow = kind != Creature::WitherSkeleton && appearance & 1 == 0;
         archer::equip(&mut model, kind, ornate, bow);
         if !bow {
             combat::swordsman(&mut model, start, kind == Creature::WitherSkeleton);
