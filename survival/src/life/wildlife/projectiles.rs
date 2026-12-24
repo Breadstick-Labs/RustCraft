@@ -583,7 +583,7 @@ impl Life {
                 Some(ShotKind::WindCharge) => self.burst(w, point, players),
                 Some(ShotKind::Fireball) => {
                     let blast = self.machines.detonate(w, cell(point), 1, self.time);
-                    self.apply_blast(w, blast);
+                    self.apply_blast_from(w, blast, mechanisms::BlastSource::BlockOrMob);
                 }
                 Some(ShotKind::SmallFireball) if at(w, cell(point)) == Block::Air => {
                     self.change(w, cell(point), Block::Fire);
@@ -689,7 +689,7 @@ impl Life {
                 }
                 Action::Awaken(id, point) => {
                     let blast = self.machines.detonate(w, point, 7, self.time);
-                    self.apply_blast(w, blast);
+                    self.apply_blast_from(w, blast, mechanisms::BlastSource::BlockOrMob);
                     if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
                         e.health = Creature::Wither.max_hp();
                         e.fleece = 0;
@@ -712,7 +712,7 @@ impl Life {
                     self.apply_blast_from(
                         w,
                         blast,
-                        charged.map_or(BlastSource::Ordinary, BlastSource::Charged),
+                        charged.map_or(BlastSource::BlockOrMob, BlastSource::Charged),
                     );
                 }
                 Action::Drop(point, stack) => self.drop_stack(point, stack),

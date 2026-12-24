@@ -6,8 +6,11 @@ use rustcraft_voxel::{
     vehicles::VehicleKind,
 };
 
+mod debris;
+
 pub(super) enum BlastSource {
-    Ordinary,
+    Tnt,
+    BlockOrMob,
     Charged(u64),
     Skull(Option<BodyHit>),
 }
@@ -740,8 +743,9 @@ impl Life {
         self.dispenser_flight(w, players, observers);
     }
 
+    /// Resolve a primed TNT burst, including one lit by another blast.
     pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
-        self.apply_blast_from(w, blast, BlastSource::Ordinary);
+        self.apply_blast_from(w, blast, BlastSource::Tnt);
     }
 
     pub(super) fn apply_blast_from(
@@ -822,17 +826,13 @@ impl Life {
         for &p in &blast.site_pots {
             self.prepare_trial_pot(w.seed(), p);
         }
+        let mut debris = debris::Debris::new(w.seed(), self.time, &blast, &source);
         for (&p, &block) in &blast.broken {
+            self.torches.remove(&p);
             self.conduit_targets.remove(&p);
             self.environment.remove_pale_state(p, block);
             if block.heart().is_some() {
                 self.sever_heart(p);
-                let roll = crate::mining::HarvestRoll::new(w.seed(), self.time, p);
-                if let Some(stack) =
-                    roll.product(block, 0, Default::default(), Some(Stack::one(653)))
-                {
-                    self.drop_stack(center(p), stack);
-                }
             }
             if block.infested_host().is_some() {
                 self.release_silverfish(p);
@@ -846,15 +846,17 @@ impl Life {
                 };
                 let stack = self.furnishings.unmount(p, initial);
                 self.drop_stack(center(p), stack);
-            } else if block.is_campfire() {
-                self.release_campfire(p);
             } else if let Some(pot) = self.pot_item(p, block) {
                 self.drop_pot(p, pot, block.pot_cracked());
-            } else if block.is_head()
-                || matches!(block.launch_id(), 4380 | 4381)
-                || block.is_shulker_box() && !self.shulker_filled(p)
-            {
-                self.drop_stack(center(p), Stack::one(block.launch_id()));
+            } else if block.is_head() || block.is_shulker_box() {
+                if !block.is_shulker_box() || !self.shulker_filled(p) {
+                    self.drop_stack(center(p), Stack::one(block.launch_id()));
+                }
+            } else {
+                debris.collect(self, w.seed(), p, block);
+            }
+            if block.is_campfire() {
+                self.release_campfire(p);
             }
             if block.bee_home() {
                 self.release_lost_home(w, p, blast.wild_nests.contains(&p));
@@ -876,6 +878,7 @@ impl Life {
             }
             self.environment.wake_in(w.generator(), self.time, p);
         }
+        debris.spill(self);
         self.drop_machine_contents();
         if self.recent_blasts.len() == 32 {
             self.recent_blasts.pop_front();
@@ -1828,3 +1831,6 @@ mod outlet_tests;
 
 #[cfg(test)]
 mod switch_tests;
+
+#[cfg(test)]
+mod debris_tests;
