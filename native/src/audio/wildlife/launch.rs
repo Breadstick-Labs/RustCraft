@@ -1,23 +1,23 @@
 //! Short release recordings. Start once at the transition, independent of
 //! projectile lifetime, renderer frame rate and observer interpolation.
-use super::{Creature::*, Sound, Voice, cast::sample_clip};
+use super::{Creature::*, Sound, Voice, sample_clip};
 
 pub(super) fn samples(voice: Voice, gain: f32) -> Option<Vec<f32>> {
     use Sound::*;
     let (clip, level): (&[u8], f32) = match (voice.kind, voice.sound) {
-        (Drowned, Release) => (include_bytes!("launch/fork.pcm"), 0.29),
-        (Frostbite, Release) => (include_bytes!("launch/ice.pcm"), 0.29),
-        (Pillager | Piglin, Release) => (include_bytes!("launch/bolt.pcm"), 0.32),
-        (Witch, Release) => (include_bytes!("launch/phial.pcm"), 0.26),
-        (Shulker, Release) => (include_bytes!("launch/shell.pcm"), 0.34),
-        (Blaze | Ghast, Release) => (include_bytes!("launch/ember.pcm"), 0.23),
-        (Breeze, Release) => (include_bytes!("launch/gust.pcm"), 0.28),
-        (Llama | TraderLlama, Release) => (include_bytes!("launch/spit.pcm"), 0.26),
-        (Parched, Idle) => (include_bytes!("launch/parched.pcm"), 0.18),
-        (Parched, Hurt) => (include_bytes!("launch/chip.pcm"), 0.29),
-        (Parched, Lost) => (include_bytes!("launch/scatter.pcm"), 0.34),
-        (Parched, Motion) if voice.seed & 256 == 0 => (include_bytes!("launch/sand.pcm"), 0.24),
-        (Parched, Motion) => (include_bytes!("launch/stone.pcm"), 0.24),
+        (Drowned, Release) => (include_bytes!("launch/fork.ulaw"), 0.29),
+        (Frostbite, Release) => (include_bytes!("launch/ice.ulaw"), 0.29),
+        (Pillager | Piglin, Release) => (include_bytes!("launch/bolt.ulaw"), 0.32),
+        (Witch, Release) => (include_bytes!("launch/phial.ulaw"), 0.26),
+        (Shulker, Release) => (include_bytes!("launch/shell.ulaw"), 0.34),
+        (Blaze | Ghast, Release) => (include_bytes!("launch/ember.ulaw"), 0.23),
+        (Breeze, Release) => (include_bytes!("launch/gust.ulaw"), 0.28),
+        (Llama | TraderLlama, Release) => (include_bytes!("launch/spit.ulaw"), 0.26),
+        (Parched, Idle) => (include_bytes!("launch/parched.ulaw"), 0.18),
+        (Parched, Hurt) => (include_bytes!("launch/chip.ulaw"), 0.29),
+        (Parched, Lost) => (include_bytes!("launch/scatter.ulaw"), 0.34),
+        (Parched, Motion) if voice.seed & 256 == 0 => (include_bytes!("launch/sand.ulaw"), 0.24),
+        (Parched, Motion) => (include_bytes!("launch/stone.ulaw"), 0.24),
         _ => return None,
     };
     let variant = (voice.seed & 255) as f32 / 255.;
@@ -35,8 +35,8 @@ pub(super) fn samples(voice: Voice, gain: f32) -> Option<Vec<f32>> {
         *s *= level / peak * gain;
     }
     if thrown {
-        // One 12 kHz signed 16-bit sample becomes two 24 kHz mixer frames.
-        samples.resize(clip.len(), 0.);
+        // One 12 kHz sample becomes two 24 kHz mixer frames.
+        samples.resize(2 * clip.len(), 0.);
     }
     Some(samples)
 }

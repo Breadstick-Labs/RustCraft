@@ -71,7 +71,7 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         ShieldBlock => {
             let speed = 0.94 + 0.12 * (tone.variant.wrapping_mul(113) & 255) as f32 / 255.;
             return super::wildlife::sample_clip(
-                include_bytes!("wildlife/launch/deflect.pcm"),
+                include_bytes!("wildlife/launch/deflect.ulaw"),
                 speed,
                 tone.gain * 0.61,
             );

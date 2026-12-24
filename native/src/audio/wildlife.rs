@@ -5,6 +5,7 @@ use glam::Vec3;
 use rustcraft_survival::life::{Body, Creature, Creature::*, Entity, recovery::VillageView};
 use std::collections::HashMap;
 
+mod bank;
 mod bee;
 mod calls;
 mod cast;
@@ -13,7 +14,7 @@ mod cube;
 mod launch;
 mod perch;
 mod voice;
-pub(super) use cast::sample_clip;
+pub(super) use bank::sample_clip;
 pub(super) use voice::render;
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,6 @@
 //! One live transition per impulse. A push by itself is silent. The
 //! impact plays at the new contact, even after a missed snapshot.
-use super::{Creature, Creature::*, Entity, Sound, Voice, cast::sample_clip};
+use super::{Creature, Creature::*, Entity, Sound, Voice, sample_clip};
 use rustcraft_survival::life::{CubePulse, MobSignal};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -51,18 +51,18 @@ pub(super) fn event(
 }
 
 /// Original OpenAI Sound effects for RustCraft, edited and faded as
-/// signed little-endian 12 kHz mono. Reuse variations of the material
+/// 12 kHz mono. Reuse variations of the material
 /// contacts for damage, with distinct attacks for the final split.
 pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
     use Contact::*;
-    let spring = &include_bytes!("cube/spring.pcm")[..];
-    let wet = &include_bytes!("cube/slap.pcm")[..];
-    let grit = &include_bytes!("cube/grit.pcm")[..];
-    let crust = &include_bytes!("cube/crust.pcm")[..];
-    let rock = &include_bytes!("cube/rock.pcm")[..];
-    let swallow = &include_bytes!("cube/gulp.pcm")[..];
-    let eject = &include_bytes!("cube/eject.pcm")[..];
-    let hiss = &include_bytes!("cube/fuse.pcm")[..];
+    let spring = &include_bytes!("cube/spring.ulaw")[..];
+    let wet = &include_bytes!("cube/slap.ulaw")[..];
+    let grit = &include_bytes!("cube/grit.ulaw")[..];
+    let crust = &include_bytes!("cube/crust.ulaw")[..];
+    let rock = &include_bytes!("cube/rock.ulaw")[..];
+    let swallow = &include_bytes!("cube/gulp.ulaw")[..];
+    let eject = &include_bytes!("cube/eject.ulaw")[..];
+    let hiss = &include_bytes!("cube/fuse.ulaw")[..];
     let pitch = if v.young { 1.4 } else { 0.8 };
     let spread = ((v.seed & 255) as f32 - ((v.seed >> 8) & 255) as f32) / 255.;
     let variation = 1. + 0.2 * spread;

@@ -130,7 +130,7 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Lodged(seed, _) => {
             let speed = 0.93 + 0.14 * (seed & 255) as f32 / 255.;
             return wildlife::sample_clip(
-                include_bytes!("audio/wildlife/launch/thunk.pcm"),
+                include_bytes!("audio/wildlife/launch/thunk.ulaw"),
                 speed,
                 t.gain * 0.46,
             );

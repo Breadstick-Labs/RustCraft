@@ -1,7 +1,7 @@
 //! Short, non-looping warnings. The authoritative pose starts a warning,
 //! but only a witnessed release can trigger the impact. The mixer never
 //! schedules a future hit that would survive interruption or scene reset.
-use super::{Creature::*, Entity};
+use super::{Creature::*, Entity, sample_clip};
 use rustcraft_survival::life::{Body, MobSignal, Spell, Weapon};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -61,23 +61,23 @@ pub(super) fn event(e: &Entity, old: MobSignal, elapsed: u64) -> Option<Cast> {
 }
 
 impl Cast {
-    // Mono signed little-endian 12 kHz. These six original effects were
+    // These original effects were
     // made for RustCraft with OpenAI Sound, trimmed, faded and levelled.
     fn clip(self) -> (&'static [u8], f32, f32) {
         match self {
-            Self::Gather => (include_bytes!("cast/grit.pcm"), 1.38, 1.54),
-            Self::Lock => (include_bytes!("cast/grit.pcm"), 0.72, 1.36),
-            Self::Charge => (include_bytes!("cast/rumble.pcm"), 1., 1.24),
-            Self::Raise => (include_bytes!("cast/shale.pcm"), 1., 0.9),
-            Self::Charm => (include_bytes!("cast/mirror.pcm"), 1., 0.91),
-            Self::Stock => (include_bytes!("launch/stock.pcm"), 1., 0.38),
-            Self::Crank => (include_bytes!("launch/crank.pcm"), 1., 0.35),
-            Self::Latch => (include_bytes!("launch/latch.pcm"), 1., 0.44),
-            Self::Inhale => (include_bytes!("launch/inhale.pcm"), 1., 0.28),
-            Self::Warn => (include_bytes!("launch/warn.pcm"), 1.32, 0.42),
-            Self::Skull => (include_bytes!("launch/skull.pcm"), 1., 0.48),
-            Self::Snap => (include_bytes!("cast/fang.pcm"), 1., 0.72),
-            Self::Boom => (include_bytes!("cast/boom.pcm"), 1., 1.45),
+            Self::Gather => (include_bytes!("cast/grit.ulaw"), 1.38, 1.54),
+            Self::Lock => (include_bytes!("cast/grit.ulaw"), 0.72, 1.36),
+            Self::Charge => (include_bytes!("cast/rumble.ulaw"), 1., 1.24),
+            Self::Raise => (include_bytes!("cast/shale.ulaw"), 1., 0.9),
+            Self::Charm => (include_bytes!("cast/mirror.ulaw"), 1., 0.91),
+            Self::Stock => (include_bytes!("launch/stock.ulaw"), 1., 0.38),
+            Self::Crank => (include_bytes!("launch/crank.ulaw"), 1., 0.35),
+            Self::Latch => (include_bytes!("launch/latch.ulaw"), 1., 0.44),
+            Self::Inhale => (include_bytes!("launch/inhale.ulaw"), 1., 0.28),
+            Self::Warn => (include_bytes!("launch/warn.ulaw"), 1.32, 0.42),
+            Self::Skull => (include_bytes!("launch/skull.ulaw"), 1., 0.48),
+            Self::Snap => (include_bytes!("cast/fang.ulaw"), 1., 0.72),
+            Self::Boom => (include_bytes!("cast/boom.ulaw"), 1., 1.45),
         }
     }
 
@@ -91,21 +91,4 @@ impl Cast {
         };
         sample_clip(data, rate * pitch, gain * level)
     }
-}
-
-/// Linear playback of a signed 12 kHz mono recording into the 24 kHz mixer.
-pub(in crate::audio) fn sample_clip(data: &[u8], rate: f32, gain: f32) -> Vec<f32> {
-    let frames = data.as_chunks::<2>().0;
-    let step = rate * 0.5;
-    let scale = gain / 32768.;
-    let count = ((frames.len() - 1) as f32 / step).floor() as usize;
-    (0..count)
-        .map(|i| {
-            let pos = i as f32 * step;
-            let j = pos as usize;
-            let a = f32::from(i16::from_le_bytes(frames[j]));
-            let b = f32::from(i16::from_le_bytes(frames[j + 1]));
-            (a + (b - a) * (pos - j as f32)) * scale
-        })
-        .collect()
 }

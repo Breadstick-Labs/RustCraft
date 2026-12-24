@@ -163,21 +163,23 @@ fn feline(v: Voice) -> Option<Clip> {
     let tame = v.kind == Cat && v.seed & (1 << 30) != 0;
     let register = if royal { 1.16 } else { 1. };
     let (clip, speed, level): Clip = match v.sound {
-        Motion => return Some((include_bytes!("den/paws.pcm"), 1.21, 0.17)),
-        Action(self::Action::Feed) => (include_bytes!("den/munch.pcm"), 1.25, 0.48),
-        Action(self::Action::Spit) => (include_bytes!("perch/spit.pcm"), 0.86, 0.57),
-        Action(self::Action::Beg) if v.young => (include_bytes!("perch/mew.pcm"), 0.89, 0.36),
-        Action(self::Action::Beg) => (include_bytes!("perch/chirrup.pcm"), 0.93, 0.50),
-        Action(self::Action::Purr) => (include_bytes!("perch/purr.pcm"), 1., 0.23),
-        Hurt => (include_bytes!("perch/yelp.pcm"), 1., 0.30),
-        Lost => (include_bytes!("perch/moan.pcm"), 0.93, 0.32),
-        Idle if v.kind == Ocelot => (include_bytes!("perch/feral.pcm"), 1.08, 0.37),
-        Idle if tame && v.seed & (1 << 29) != 0 => (include_bytes!("perch/purr.pcm"), 0.98, 0.27),
-        Idle if v.young => (include_bytes!("perch/mew.pcm"), 0.85, 0.38),
-        Idle if !tame && v.seed & 0x300 == 0 => (include_bytes!("perch/snarl.pcm"), 1.19, 0.36),
-        Idle if !tame => (include_bytes!("perch/feral.pcm"), 0.93, 0.31),
-        Idle if (v.seed & 0x300 == 0) != royal => (include_bytes!("perch/chirrup.pcm"), 1.04, 0.53),
-        Idle => (include_bytes!("perch/greet.pcm"), 1., 0.33),
+        Motion => return Some((include_bytes!("den/paws.ulaw"), 1.21, 0.17)),
+        Action(self::Action::Feed) => (include_bytes!("den/munch.ulaw"), 1.25, 0.48),
+        Action(self::Action::Spit) => (include_bytes!("perch/spit.ulaw"), 0.86, 0.57),
+        Action(self::Action::Beg) if v.young => (include_bytes!("perch/mew.ulaw"), 0.89, 0.36),
+        Action(self::Action::Beg) => (include_bytes!("perch/chirrup.ulaw"), 0.93, 0.50),
+        Action(self::Action::Purr) => (include_bytes!("perch/purr.ulaw"), 1., 0.23),
+        Hurt => (include_bytes!("perch/yelp.ulaw"), 1., 0.30),
+        Lost => (include_bytes!("perch/moan.ulaw"), 0.93, 0.32),
+        Idle if v.kind == Ocelot => (include_bytes!("perch/feral.ulaw"), 1.08, 0.37),
+        Idle if tame && v.seed & (1 << 29) != 0 => (include_bytes!("perch/purr.ulaw"), 0.98, 0.27),
+        Idle if v.young => (include_bytes!("perch/mew.ulaw"), 0.85, 0.38),
+        Idle if !tame && v.seed & 0x300 == 0 => (include_bytes!("perch/snarl.ulaw"), 1.19, 0.36),
+        Idle if !tame => (include_bytes!("perch/feral.ulaw"), 0.93, 0.31),
+        Idle if (v.seed & 0x300 == 0) != royal => {
+            (include_bytes!("perch/chirrup.ulaw"), 1.04, 0.53)
+        }
+        Idle => (include_bytes!("perch/greet.ulaw"), 1., 0.33),
         _ => return None,
     };
     Some((clip, speed * register, level))
@@ -189,16 +191,16 @@ fn bird(v: Voice) -> Option<Clip> {
         Action(self::Action::Imitate(index)) => {
             return echo::call(*ParrotCall::ALL.get(usize::from(index))?);
         }
-        Action(self::Action::Feed) => (include_bytes!("perch/nibble.pcm"), 1.25, 0.63),
-        Motion if v.seed >> 31 != 0 => (include_bytes!("calls/flutter.pcm"), 1.18, 0.46),
-        Motion => (include_bytes!("perch/skip.pcm"), 1.28, 0.48),
-        Hurt => (include_bytes!("perch/squeal.pcm"), 0.97, 0.36),
-        Lost => (include_bytes!("perch/keel.pcm"), 0.94, 0.44),
+        Action(self::Action::Feed) => (include_bytes!("perch/nibble.ulaw"), 1.25, 0.63),
+        Motion if v.seed >> 31 != 0 => (include_bytes!("calls/flutter.ulaw"), 1.18, 0.46),
+        Motion => (include_bytes!("perch/skip.ulaw"), 1.28, 0.48),
+        Hurt => (include_bytes!("perch/squeal.ulaw"), 0.97, 0.36),
+        Lost => (include_bytes!("perch/keel.ulaw"), 0.94, 0.44),
         Idle => match v.seed >> 8 & 3 {
-            0 => (include_bytes!("perch/peep.pcm"), 1., 0.43),
-            1 => (include_bytes!("perch/pip.pcm"), 1., 0.43),
-            2 => (include_bytes!("perch/rasp.pcm"), 1., 0.36),
-            _ => (include_bytes!("perch/chatter.pcm"), 1., 0.63),
+            0 => (include_bytes!("perch/peep.ulaw"), 1., 0.43),
+            1 => (include_bytes!("perch/pip.ulaw"), 1., 0.43),
+            2 => (include_bytes!("perch/rasp.ulaw"), 1., 0.36),
+            _ => (include_bytes!("perch/chatter.ulaw"), 1., 0.63),
         },
         _ => return None,
     })
