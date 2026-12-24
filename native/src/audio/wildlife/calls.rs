@@ -11,6 +11,8 @@ pub(super) enum Action {
     Deliver,
     Receive,
     Return,
+    Feed,
+    Attack,
 }
 
 pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
@@ -20,8 +22,8 @@ pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
     Some(Sound::Action(match kind {
         Allay if rose & 1 != 0 => Receive,
         Allay if fell & 1 != 0 => Return,
-        Allay if fell & 2 != 0 && after & 1 != 0 => Deliver,
         Bat if fell & 1 != 0 => TakeOff,
+        Dolphin if rose & 32 != 0 => Feed,
         Dolphin if rose & 4 != 0 => Play,
         Dolphin if rose & 2 != 0 => Breach,
         Dolphin if rose & 1 != 0 && before & 2 != 0 => Splash,
@@ -48,6 +50,9 @@ pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
         (Bat, Idle) => (include_bytes!("calls/tweet.pcm"), 0.95, 0.76),
         (Bat, Hurt) => (include_bytes!("calls/tweet.pcm"), 1.17, 0.84),
         (Bat, Lost) => (include_bytes!("calls/peep.pcm"), 0.53, 0.89),
+        (Dolphin, Action(Feed)) => (include_bytes!("calls/gulp.pcm"), 1., 0.39),
+        (Dolphin, Action(Attack)) => (include_bytes!("calls/chatter.pcm"), 1., 0.46),
+        (Dolphin, Motion) => (include_bytes!("calls/stroke.pcm"), 1., 0.44),
         (Dolphin, Idle) if alternative => (include_bytes!("calls/echo.pcm"), 1., 0.19),
         (Dolphin, Idle) => (include_bytes!("calls/whistle.pcm"), 1.13, 0.34),
         (Dolphin, Action(Breach)) => (include_bytes!("calls/whistle.pcm"), 0.85, 0.42),

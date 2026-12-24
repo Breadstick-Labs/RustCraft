@@ -6,7 +6,7 @@ fn repeated_and_discontinuous_frames_never_replay_a_one_shot() {
     for (kind, before, after, action) in [
         (Allay, 0, 1, Receive),
         (Allay, 3, 0, Return),
-        (Allay, 3, 1, Deliver),
+        (Dolphin, 1, 33, Feed),
         (Bat, 1, 0, TakeOff),
         (Dolphin, 1, 3, Breach),
         (Dolphin, 2, 1, Splash),
@@ -55,6 +55,67 @@ fn repeated_and_discontinuous_frames_never_replay_a_one_shot() {
                 clip.iter()
                     .zip(render(v, 0.5))
                     .all(|(x, y)| (*x * 0.5 - y).abs() < 1e-6)
+            );
+        }
+    }
+}
+
+#[test]
+fn releasing_one_item_triggers_delivery_even_when_the_remaining_cargo_flag_is_unchanged() {
+    use rustcraft_survival::life::MobSignal::Strike;
+    for (before, after) in [(1, 1), (3, 3), (3, 1)] {
+        for (delta, age, audible) in [(1, 0, true), (2, 1, true), (1, 1, false), (40, 0, false)] {
+            let mut e = resident(Body::Creature(Allay));
+            let mut scene = Nearby::default();
+            e.fleece = before;
+            assert!(listen(&mut scene, &e, 1).is_none());
+            e.fleece = after;
+            e = e.with_mob_pose(Strike(age), 0., 0., false);
+            assert_eq!(
+                listen(&mut scene, &e, 1 + delta).map(|v| v.sound),
+                audible.then_some(Sound::Action(Deliver))
+            );
+            assert!(listen(&mut scene, &e, 1 + delta).is_none());
+            assert!(listen(&mut scene, &e, 2 + delta).is_none());
+        }
+    }
+}
+
+#[test]
+fn attacks_sound_once_on_release_and_yield_to_hurt() {
+    use rustcraft_survival::life::MobSignal::Strike;
+    for hurt in [true, false] {
+        let mut e = resident(Body::Creature(Dolphin));
+        let mut scene = Nearby::default();
+        e.fleece = 1;
+        assert!(listen(&mut scene, &e, 0).is_none());
+        e.health -= u16::from(hurt);
+        e = e.with_mob_pose(Strike(0), 0., 0., false);
+        let v = listen(&mut scene, &e, 1).unwrap();
+        assert_eq!(
+            v.sound,
+            if hurt {
+                Sound::Hurt
+            } else {
+                Sound::Action(Attack)
+            }
+        );
+        assert!(render(v, 1.).iter().any(|x| x.abs() > 0.01));
+        assert!(listen(&mut scene, &e, 2).is_none());
+    }
+}
+
+#[test]
+fn only_wet_strokes_move_water_including_vertical_swims() {
+    for wet in [false, true] {
+        let mut e = resident(Body::Creature(Dolphin));
+        e.fleece = u8::from(wet);
+        let mut scene = Nearby::default();
+        for t in 1..=11 {
+            e.at[1] += 0.18;
+            assert_eq!(
+                listen(&mut scene, &e, t).map(|v| v.sound),
+                (t == 11 && wet).then_some(Sound::Motion)
             );
         }
     }

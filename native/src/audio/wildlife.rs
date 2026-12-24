@@ -167,6 +167,21 @@ impl Track {
             return None;
         }
 
+        // Measure a swimmer in three dimensions, including the ascent.
+        // A dry slide, breach or large correction resets the stroke.
+        if self.kind == Dolphin {
+            if self.inflation & 1 == 0 || delta.length() > 0.5 * ticks as f32 {
+                self.stride = 0.;
+            } else {
+                self.stride += delta.length();
+                if self.stride >= 1.7 {
+                    self.stride %= 1.7;
+                    return Some(Sound::Motion);
+                }
+            }
+            return None;
+        }
+
         // Count short level strides and swimming strokes. Cubes have
         // authoritative contact edges separate from these distances.
         let distance = delta.x.hypot(delta.z);
@@ -179,7 +194,7 @@ impl Track {
             Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid | Shulker | Allay | Vex
             | Phantom | Bat | Wither | Giant => return None,
             Slime | MagmaCube | SulfurCube => return None,
-            Squid | Dolphin | Guardian | ElderGuardian | Nautilus | ZombieNautilus => 1.7,
+            Squid | Guardian | ElderGuardian | Nautilus | ZombieNautilus => 1.7,
             Cat | Ocelot | Fox | Rabbit | Armadillo | Endermite => 0.72,
             Warden | IronGolem | Ravager | Camel | CamelHusk => 1.64,
             Chicken | Silverfish | CaveSpider => 0.78,
@@ -525,6 +540,15 @@ impl Nearby {
                 // must be silent on join, unmute, teleport or reappearance.
                 (_, _, Strike(age)) if e.health > 0 && u64::from(age) < elapsed => {
                     match (kind, e.weapon()) {
+                        // A courier can collect and return in one tick, or
+                        // send one from a larger stack. Neither changes
+                        // the public "has cargo" bit.
+                        (Allay, _) if e.fleece & 1 != 0 && heard != Some(Sound::Hurt) => {
+                            Some(Sound::Action(calls::Action::Deliver))
+                        }
+                        (Dolphin, _) if heard != Some(Sound::Hurt) => {
+                            Some(Sound::Action(calls::Action::Attack))
+                        }
                         (Illusioner, Weapon::Bow) if e.spell().is_none() => Some(Sound::Release),
                         (Skeleton | Stray | Bogged | Parched, Weapon::Bow)
                         | (Drowned, Weapon::Trident)
@@ -633,9 +657,12 @@ impl Nearby {
                     _,
                 ) => now.saturating_sub(e.cube_pulse().map_or(0, |p| u64::from(p.age()))),
                 (Sound::Cast(cast::Cast::Snap), Draw(n)) => now.saturating_sub(u64::from(n - 8)),
-                (Sound::Cast(_) | Sound::Release, Strike(age)) => {
-                    now.saturating_sub(u64::from(age))
-                }
+                (
+                    Sound::Cast(_)
+                    | Sound::Release
+                    | Sound::Action(calls::Action::Deliver | calls::Action::Attack),
+                    Strike(age),
+                ) => now.saturating_sub(u64::from(age)),
                 _ => now,
             };
             let mut seed = draw(e.id, event);

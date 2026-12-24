@@ -80,6 +80,8 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         let mut e = resident(Body::Creature(kind));
         if kind == Bat {
             e.fleece = 0; // A hanging bat can skip its ambient call.
+        } else if kind == Dolphin {
+            e.fleece = 1; // Strokes are only audible underwater.
         }
         let calls: Vec<_> = (0..180)
             .filter_map(|tick| listen(&mut scene, &e, tick))
