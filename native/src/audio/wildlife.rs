@@ -6,6 +6,7 @@ use rustcraft_survival::life::{Body, Creature, Creature::*, Entity, recovery::Vi
 use std::collections::HashMap;
 
 mod bee;
+mod cast;
 mod voice;
 pub(super) use voice::render;
 #[cfg(test)]
@@ -28,6 +29,7 @@ enum Sound {
     Lost,
     Treatment,
     Recovered,
+    Cast(cast::Cast),
     Release,
     Hiss,
 }
@@ -256,6 +258,12 @@ impl Nearby {
                 Body::Young(k) => (k, true),
                 Body::SaddledPig => (Pig, false),
                 Body::ChargedCreeper => (Creeper, false),
+                // A bite belongs to the trap's ID and world position, even
+                // when its caster is out of earshot or already dead.
+                Body::Shot {
+                    kind: rustcraft_survival::life::ShotKind::Fangs,
+                    ..
+                } => (Evoker, false),
                 _ => continue,
             };
             if kind == Bee && e.fleece & !15 != 0 {
@@ -365,6 +373,19 @@ impl Nearby {
                 Weapon,
             };
             let old = std::mem::replace(&mut track.signal, e.mob_signal());
+            let cast = if let Some((_, age)) = e.projectile_sample() {
+                // Store the previously seen age to suppress repeated views.
+                // A whole ring receives at most one slot per observation.
+                let age = age.min(22) as u8;
+                track.signal = Draw(age);
+                (e.health > 0
+                    && age >= 8
+                    && u64::from(age - 8) < elapsed
+                    && matches!(old,Draw(n) if n<8))
+                .then_some(cast::Cast::Snap)
+            } else {
+                cast::event(e, old, elapsed)
+            };
             let warning = match (kind, old, track.signal) {
                 (Creeper, Fuse(_), Fuse(_)) => None,
                 // A salvo crosses release every six ticks without a new draw.
@@ -394,6 +415,7 @@ impl Nearby {
                 // must be silent on join, unmute, teleport or reappearance.
                 (_, _, Strike(age)) if e.health > 0 && u64::from(age) < elapsed => {
                     match (kind, e.weapon()) {
+                        (Illusioner, Weapon::Bow) if e.spell().is_none() => Some(Sound::Release),
                         (Skeleton | Stray | Bogged | Parched, Weapon::Bow)
                         | (Drowned, Weapon::Trident)
                         | (Pillager | Piglin, Weapon::Crossbow)
@@ -415,7 +437,11 @@ impl Nearby {
                 }
                 _ => None,
             };
-            let Some(sound) = warning.or(change).or(heard) else {
+            let Some(sound) = warning
+                .or_else(|| cast.map(Sound::Cast))
+                .or(change)
+                .or(heard)
+            else {
                 continue;
             };
             // Consume every transition, even when another resident gets
@@ -427,6 +453,8 @@ impl Nearby {
                     (16., if young { 1. } else { 0.15 })
                 }
                 Sound::Motion if kind == Creeper && now >= self.next_motion => (16., 0.15),
+                Sound::Cast(cast::Cast::Snap) => (16., 0.7),
+                Sound::Cast(_) => (16., 1.),
                 Sound::Release => (16., 0.8),
                 Sound::Inflate | Sound::Deflate if now >= self.next_motion => (10., 0.60),
                 Sound::Motion | Sound::Alarm if kind == Bee && now >= self.next_motion => {
@@ -468,7 +496,10 @@ impl Nearby {
             };
             let event = match (sound, track.signal) {
                 (Sound::Idle, _) => due,
-                (Sound::Release, Strike(age)) => now.saturating_sub(u64::from(age)),
+                (Sound::Cast(cast::Cast::Snap), Draw(n)) => now.saturating_sub(u64::from(n - 8)),
+                (Sound::Cast(_) | Sound::Release, Strike(age)) => {
+                    now.saturating_sub(u64::from(age))
+                }
                 _ => now,
             };
             let mut seed = draw(e.id, event);
@@ -522,7 +553,7 @@ impl Nearby {
             self.volley.remove(0);
         }
         match voice.sound {
-            Sound::Hiss | Sound::Release => {}
+            Sound::Hiss | Sound::Release | Sound::Cast(_) => {}
             Sound::Motion | Sound::Alarm | Sound::Inflate | Sound::Deflate => {
                 self.next_motion = now.saturating_add(5)
             }

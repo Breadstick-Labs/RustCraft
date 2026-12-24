@@ -56,6 +56,9 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         sound,
         mut seed,
     } = voice;
+    if let Sound::Cast(cue) = sound {
+        return cue.samples(seed, gain);
+    }
     if sound == Sound::Release || matches!(kind, Skeleton | Stray | Bogged) {
         return archer::render(voice, gain);
     }
