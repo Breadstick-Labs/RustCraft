@@ -139,7 +139,9 @@ impl Life {
     }
 
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
-        let mut base = if source.tusked() {
+        let mut base = if source.cube_size().is_some() {
+            source.cube_damage()
+        } else if source.tusked() {
             Mob::tusk_damage(source.young, source.id, self.time)
         } else if source.hunter()
             || matches!(

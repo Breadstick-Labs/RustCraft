@@ -90,6 +90,7 @@ mod decisions;
 mod ecology;
 mod feeding;
 mod grove;
+mod hops;
 mod losses;
 mod monsters;
 mod simulation;

@@ -119,6 +119,9 @@ pub(in crate::life) struct Brain {
     pub(super) herd: Option<Box<hostile::Herd>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) flight: Option<Box<hostile::Swoop>>,
+    // Contact hurts each player independently, even while following a golem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) cube_contacts: Vec<(u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -294,14 +297,20 @@ impl Brain {
             grove: None,
             herd: None,
             flight: None,
+            cube_contacts: Vec::new(),
             drink: None,
             stare: None,
             attention: None,
             next_attack: if me.archer()
                 || me.hunter()
                 || me.salvo()
-                || matches!(me.kind, Creature::Creaking | Creature::Silverfish)
-            {
+                || matches!(
+                    me.kind,
+                    Creature::Creaking
+                        | Creature::Silverfish
+                        | Creature::Slime
+                        | Creature::MagmaCube
+                ) {
                 now
             } else {
                 now + 5 + mix(me.id) % 12
@@ -359,6 +368,8 @@ impl Brain {
                     | Creaking
                     | Phantom
                     | Silverfish
+                    | Slime
+                    | MagmaCube
             )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
@@ -415,7 +426,7 @@ impl Brain {
                 | Zombie | Husk | Frostbite | Drowned | Pigman | Enderman | Endermite | Spider
                 | CaveSpider | WitherSkeleton => self.hunt(w, s, e.weapon(), difficulty, actions),
                 Silverfish => self.skitter(w, s),
-                Slime | MagmaCube => self.monster(w, s),
+                Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
                 Axolotl | Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
@@ -565,6 +576,38 @@ impl Brain {
             &mut afflictions::Afflictions,
         ),
     ) {
+        if e.cube_size().is_some() {
+            let Some(m) = e.collision_body() else { return };
+            if e.health == 0
+                || m.cube_damage() == 0
+                || combat.2 == Difficulty::Peaceful
+                || self
+                    .cube_contacts
+                    .iter()
+                    .any(|&(id, until)| id == actor.owner && now < until)
+                || !terrain::archer_sight(w, above(e.at, m.eye_height()), above(feet, 1.62))
+            {
+                return;
+            }
+            let raw = arrows::flight::scaled(m.cube_damage(), combat.2);
+            let damage = combat.1.attack(combat.0, e.id, raw);
+            let incoming = std::array::from_fn(|i| feet[i] - e.at[i]);
+            if !actor.guard_hit(now, incoming, damage) {
+                actor.hurt(damage, 0, true);
+            }
+            self.cube_contacts.retain(|&(_, until)| now < until);
+            self.cube_contacts.push((actor.owner, now + 10));
+            self.cube_contacts.sort_unstable();
+            // Simultaneous contacts use the lowest owner for the presentation.
+            if !self
+                .cube_contacts
+                .iter()
+                .any(|&(id, until)| id < actor.owner && until == now + 10)
+            {
+                self.release = Some((now, feet));
+            }
+            return;
+        }
         if now < self.next_attack
             || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
             || self.kind != Creature::Vex
@@ -587,8 +630,6 @@ impl Brain {
             arrows::flight::scaled(self.hit_strength(e), combat.2)
         } else {
             match self.kind {
-                Creature::Slime if matches!(e.body, Body::Young(_)) => return,
-                Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
                 Creature::Blaze => arrows::flight::scaled(6, combat.2),
                 Creature::Phantom => arrows::flight::scaled(2, combat.2),
                 Creature::Silverfish => arrows::flight::scaled(1, combat.2),
@@ -597,7 +638,7 @@ impl Brain {
                     Mob::tusk_damage(matches!(e.body, Body::Young(_)), e.id, now),
                     combat.2,
                 ),
-                Creature::MagmaCube | Creature::Wolf | Creature::Slime => 3,
+                Creature::Wolf => 3,
                 _ => return,
             }
         };

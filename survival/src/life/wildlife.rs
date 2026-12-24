@@ -66,7 +66,6 @@ pub(super) struct Observer {
     pub(super) vulnerable: bool,
     pub(super) position_only: bool,
     awake_ticks: u32,
-    visibility: f32,
     target_visibility: f32,
     gold: bool,
     health: u8,
@@ -90,7 +89,6 @@ impl Observer {
             vulnerable: true,
             position_only: true,
             awake_ticks: 0,
-            visibility: 1.,
             target_visibility: 1.,
             gold: false,
             health: 20,
@@ -117,7 +115,6 @@ impl Observer {
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             position_only: false,
             awake_ticks: actor.awake_ticks,
-            visibility: actor.gear.visibility(player.sneaking),
             gold: actor
                 .gear
                 .armor

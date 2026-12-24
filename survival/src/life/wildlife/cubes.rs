@@ -71,6 +71,24 @@ impl Entity {
 }
 
 impl Mob {
+    pub(super) fn cube_damage(self) -> u8 {
+        match (self.kind, self.cube_size()) {
+            (Slime, Some(1)) => 0,
+            (Slime, Some(n)) => n,
+            (MagmaCube, Some(n)) => n + 2,
+            _ => 0,
+        }
+    }
+
+    pub(super) fn touches_player(self, feet: Point) -> bool {
+        // The contact envelope expands horizontally, never vertically.
+        let [x, y, z] = self.at;
+        let reach = self.radius() + 1.1;
+        y < feet[1] + 1.8
+            && feet[1] < y + self.height()
+            && (feet[0] - x).abs().max((feet[2] - z).abs()) < reach
+    }
+
     pub(super) fn cube_size(self) -> Option<u8> {
         size(self.kind, self.young, self.appearance)
     }

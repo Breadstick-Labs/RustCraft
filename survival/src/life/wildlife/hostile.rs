@@ -60,33 +60,47 @@ impl Brain {
             .until(s.now + 1)
     }
 
-    pub(super) fn monster(&mut self, w: &mut World, s: &Senses) -> Plan {
+    pub(super) fn cube_plan(&mut self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
-        let player = s.visible_player(w, 18., |p| {
-            p.vulnerable
-                && (matches!(self.plan.focus,Some(Focus::Player(id)) if id==p.owner)
-                    || dist(me.at, p.feet) <= (18. * p.visibility).max(2.).powi(2))
-        });
-        let Some(player) = player else {
-            if let Some((point, until)) = self.last_seen
-                && until > s.now
-                && dist(point, me.at) > 1.
-            {
-                return Plan::go(Goal::Investigate, point, 0.075)
-                    .within(0.5)
-                    .until(until);
-            }
-            return self.roam(w, s, 0.048, 15.);
-        };
-        self.last_seen = Some((player.feet, s.now + 70));
-        let (speed, stop) = if me.kind == Creature::Slime {
-            (0.121, 0.7)
-        } else {
-            (0.142, 0.8)
-        };
-        Plan::go(Goal::Pursue, player.feet, speed)
-            .within(stop)
-            .target(Focus::Player(player.owner))
+        self.cube_contacts.retain(|&(_, until)| s.now < until);
+        let speed = 0.047 + 0.026 * f32::from(me.cube_size().unwrap());
+        let eye = above(me.at, me.eye_height());
+        let player = s
+            .players
+            .iter()
+            .filter(|p| {
+                p.active
+                    && p.vulnerable
+                    && dist(me.at, p.feet) <= (16. * p.target_visibility).clamp(2., 16.).powi(2)
+                    && terrain::archer_sight(w, eye, p.eye)
+            })
+            .min_by(|a, b| {
+                dist(a.feet, me.at)
+                    .total_cmp(&dist(b.feet, me.at))
+                    .then(a.owner.cmp(&b.owner))
+            });
+        if let Some(p) = player {
+            return Plan::go(Goal::Follow, p.feet, speed)
+                .target(Focus::Player(p.owner))
+                .until(s.now + 1);
+        }
+        if let Some(m) = s.visible_kind(w, 16., Creature::IronGolem) {
+            return Plan::go(Goal::Follow, m.at, speed)
+                .target(Focus::Creature(m.id))
+                .until(s.now + 1);
+        }
+        if self.plan.goal == Goal::Roam && self.plan.until > s.now && !self.plan.reached(me.at) {
+            return self.plan;
+        }
+        let draw = s.draw(w);
+        let angle = (draw % 360) as f32 * std::f32::consts::PI / 180.;
+        let [x, y, z] = me.at;
+        Plan::go(
+            Goal::Roam,
+            [x + angle.sin() * 8., y, z + angle.cos() * 8.],
+            speed,
+        )
+        .until(s.now + 40 + (draw >> 9) % 61)
     }
 
     fn refuge(&mut self, w: &mut World, s: &Senses) -> Option<Plan> {

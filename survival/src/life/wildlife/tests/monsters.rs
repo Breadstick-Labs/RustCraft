@@ -148,8 +148,13 @@ fn nearby_silverfish_hear_an_attack_and_move_to_investigate_out_of_sight() {
 
 #[test]
 fn cubes_hop_at_different_heights_and_their_small_offspring_keep_moving() {
-    for (kind, minimum, maximum) in [(Slime, 0.65, 1.), (MagmaCube, 1.2, 1.6)] {
+    for kind in [Slime, MagmaCube] {
         for body in [Body::Creature(kind), Body::Young(kind)] {
+            let peak = match body {
+                Body::Young(MagmaCube) => 1.836,
+                Body::Creature(MagmaCube) => 2.517,
+                _ => 1.252,
+            };
             let (mut life, mut w) = arena();
             life.entity(point(0, 0), body, 10);
             let mut highest = 0.;
@@ -162,7 +167,7 @@ fn cubes_hop_at_different_heights_and_their_small_offspring_keep_moving() {
                 landed |= highest > 0. && y == 0.;
             }
             assert!(
-                landed && (minimum..maximum).contains(&highest),
+                landed && (peak - highest).abs() < 0.002,
                 "{body:?} peak {highest}"
             );
             assert!(life.entities[0].at[0] > 1.3);

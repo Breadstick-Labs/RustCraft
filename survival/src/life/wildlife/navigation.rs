@@ -1,6 +1,7 @@
 //! Continuous movement, with a bounded local path search only on obstruction.
 use super::*;
 use terrain::{fits, floor_here, landing, water};
+mod hopping;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Navigation {
@@ -309,7 +310,10 @@ impl Navigation {
         }
         let traction = rustcraft_voxel::player::honey_factor(w, e.at);
         let stride = stride * traction;
-        let cube = matches!(me.kind, Creature::Slime | Creature::MagmaCube);
+        if me.cube_size().is_some() && !current.is_bubble_column() && plan.goal != Goal::Tether {
+            self.hop(w, e, s, plan, stride, traction);
+            return;
+        }
         let mut ground = floor_here(w, me);
         // A taut vertical rope suspends a mob. Clamp both the upward
         // motion and the downward step so it cannot clip into a ceiling.
@@ -334,11 +338,6 @@ impl Navigation {
         {
             self.vertical = traction * 0.283;
             self.jump_at = s.now + 20;
-        }
-        if cube && ground.is_some() && self.vertical <= 0. && s.now >= self.jump_at && stride > 0. {
-            let fiery = me.kind == Creature::MagmaCube;
-            self.vertical = traction * if fiery { 0.32 } else { 0.24 };
-            self.jump_at = s.now + if fiery { 28 } else { 20 } + s.draw(w) % 10;
         }
         if current.is_bubble_column() {
             let step = if current == Block::BubbleColumn {
@@ -409,7 +408,7 @@ impl Navigation {
             e.at = place;
             return;
         }
-        if stride == 0. || plan.reached(e.at) || (cube && ground.is_some() && self.vertical == 0.) {
+        if stride == 0. || plan.reached(e.at) {
             return;
         }
         let feet = e.at;
@@ -437,7 +436,7 @@ impl Navigation {
             stride
         };
         let next = towards(e.at, destination, stride);
-        if let Some(place) = walk_step(w, me, e.at, next, cube) {
+        if let Some(place) = walk_step(w, me, e.at, next) {
             e.at = place;
             return;
         }
@@ -545,12 +544,11 @@ fn towards(start: Point, to: Point, stride: f32) -> Point {
     ]
 }
 
-fn walk_step(w: &mut World, me: Mob, start: Point, next: Point, jumping: bool) -> Option<Point> {
+fn walk_step(w: &mut World, me: Mob, start: Point, next: Point) -> Option<Point> {
     // Climbers can carry their center across the lip once their front feet
-    // reach the top. Cubes need room to clear their own jump arc.
+    // reach the top.
     let down = match me.kind {
         Creature::Spider | Creature::CaveSpider => 4.25,
-        _ if jumping => 2.5,
         _ => 1.25,
     };
     let mut step = landing(w, me, next, down, 1.001)?;
