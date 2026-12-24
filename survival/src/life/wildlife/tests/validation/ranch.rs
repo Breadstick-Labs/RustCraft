@@ -4,6 +4,7 @@ use super::*;
 use Command::{EndMeal, RepeatUse, Use};
 use Mode::{Creative, Survival};
 
+mod carry;
 mod harvest;
 
 fn farmer(mode: Mode) -> (Explorer, Player) {

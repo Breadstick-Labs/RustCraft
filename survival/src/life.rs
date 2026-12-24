@@ -40,6 +40,7 @@ pub use signals::{BOW_DRAW_TICKS, DEATH_TICKS, MobSignal, Spell};
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
+pub use farming::Swallowed;
 mod afflictions;
 mod automation;
 mod earthen;

@@ -1,6 +1,9 @@
 use super::*;
 use crate::environment::mix;
 
+mod carry;
+pub(super) use carry::POPPY;
+pub use carry::Swallowed;
 mod harvest;
 
 pub(super) const TAMED_WOLF_HEALTH: u16 = 20;
@@ -723,6 +726,17 @@ impl Life {
         if kind == Creature::HappyGhast && !young {
             return false;
         }
+        if kind == Creature::SulfurCube
+            && let Some(item) = a.pack.items.belt[slot].filter(|s| Swallowed::of(*s).is_some())
+        {
+            if young {
+                a.interaction.tell(Feedback::NeedsAdult, self.time);
+            } else if self.give_block(i, item) {
+                consume(&mut a.pack.items.belt[slot]);
+                a.journal.use_item(held);
+            }
+            return true;
+        }
         let edible = if kind == Creature::Bee {
             a.pack.items.belt[slot].is_some_and(wildlife::bees::food)
         } else {
@@ -755,7 +769,13 @@ impl Life {
             (Creature::Sheep, 351 | 359)
                 | (Creature::Cow | Creature::Mooshroom, 281 | 325 | 359)
                 | (Creature::Goat, 325)
-                | (Creature::SnowGolem | Creature::Bogged, 359)
+                | (
+                    Creature::SnowGolem
+                        | Creature::Bogged
+                        | Creature::CopperGolem
+                        | Creature::SulfurCube,
+                    359
+                )
         ) {
             let notice = if young {
                 Feedback::NeedsAdult

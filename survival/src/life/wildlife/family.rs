@@ -4,6 +4,8 @@ use super::*;
 use farming::TAMED_WOLF_HEALTH;
 use std::collections::BTreeMap;
 
+mod gifts;
+
 // The regional coat follows one parent. Voice is chosen separately.
 pub(super) fn piglet(left: u8, right: u8, roll: u64) -> u8 {
     let coat = if roll & 1 == 0 { left } else { right };
@@ -18,6 +20,14 @@ pub(in crate::life) struct Families {
     feeders: BTreeMap<u64, u64>,
     // Lower ID -> (higher ID, uninterrupted ticks spent approaching).
     pairs: BTreeMap<u64, (u64, u8)>,
+    // A cube's swallowed block or a copper golem's antenna flower. The
+    // public coat only shows occupancy (bit 4) and the Swallowed category.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) carried: BTreeMap<u64, Stack>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) pickup_delay: BTreeMap<u64, u8>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    offers: BTreeMap<u64, (u64, u16)>,
     #[serde(skip)]
     births: BTreeSet<u64>,
 }
@@ -112,6 +122,7 @@ impl Life {
         w: &mut World,
         mobs: &[(usize, Mob)],
     ) -> BTreeMap<u64, (usize, Mob)> {
+        self.gifts(w, mobs);
         let mut result = BTreeMap::new();
         self.families.births.clear();
         let env = &mut self.environment;
