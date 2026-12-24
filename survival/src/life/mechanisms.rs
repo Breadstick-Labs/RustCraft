@@ -6,6 +6,8 @@ use rustcraft_voxel::{
     vehicles::VehicleKind,
 };
 
+mod cart_dispenser;
+
 // Dispenser effects name the cell ahead of the nozzle. Start 0.7
 // blocks from the dispenser center and 0.1 blocks higher.
 fn nozzle(at: Cell, direction: Cell) -> Point {
@@ -605,6 +607,9 @@ impl Life {
                         meta,
                         count: 1,
                     };
+                    if self.dispense_cart(w, at, direction, stack) {
+                        continue;
+                    }
                     if item == 89 && meta == 0 && direction != [0; 3] && self.charge_anchor(w, at) {
                         continue;
                     }
