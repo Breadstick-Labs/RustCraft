@@ -82,6 +82,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         415 => 1019,
         701 => 1020,
         702 => 959,
+        703 => 960,
         524 => 1021,
         525 => 1022,
         693..=699 => 1010 + u32::from(s.id - 693),
@@ -160,9 +161,13 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
 }
 
 pub(crate) fn dyed_tack(stack: Stack) -> Option<image::RgbaImage> {
-    rustcraft_survival::life::horses::Armor::tint(stack)?;
+    rustcraft_survival::life::horses::Armor::tint(stack).or_else(|| stack.wolf_tint())?;
     let mut sprite = Sprite::default();
-    barding::draw(&mut sprite, stack);
+    if stack.id == 703 {
+        scutes::armor(&mut sprite, stack);
+    } else {
+        barding::draw(&mut sprite, stack);
+    }
     let mut image = image::RgbaImage::new(16, 16);
     paint(&mut image, [0, 0], &sprite, false);
     Some(image)
@@ -480,6 +485,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         411..=413 | 415 | 423 | 424 | 701 => game_meals::draw(c, id),
         261 => gear::bow(c),
         702 => scutes::draw(c),
+        703 => scutes::armor(c, s),
         // Banded oak, a split chevron and a raised brass boss.
         700 => c.stamp(
             [2, 1],
