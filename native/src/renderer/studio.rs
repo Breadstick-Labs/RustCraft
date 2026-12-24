@@ -844,7 +844,11 @@ impl Stage {
         item_art::install(ctx, &art.terrain);
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
         let mut gpu = TerrainGpu::new(&state, art);
-        gpu.upload_skin(&state.queue, 0, skin::ranger().as_raw());
+        // Explorer previews use the local layer. Named riders use the
+        // default peer layer when they have no custom skin.
+        let ranger = skin::ranger();
+        gpu.upload_skin(&state.queue, 0, ranger.as_raw());
+        gpu.upload_skin(&state.queue, 1, ranger.as_raw());
         let mut world = World::new(73);
         for x in 0..WIDTH as i32 {
             for z in 0..WIDTH as i32 {
@@ -1228,7 +1232,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
     }
     let (mut focus, distance, mut yaw, mut pitch) = match view {
         View::Model if controls.riders != [0; 2] && !controls.grip => {
-            (FEET + Vec3::Y * 0.72, 3.8, 0.62, 0.32)
+            (FEET + Vec3::Y * 0.72, 3.8, 1.29, 0.32)
         }
         View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
         View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),

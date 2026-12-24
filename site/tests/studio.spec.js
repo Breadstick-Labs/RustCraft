@@ -66,6 +66,18 @@ test.describe('Browser Studio', () => {
       await items.getByLabel('Look').selectOption(look)
       await expect(items.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
       await expect(passenger.locator('option:checked')).toHaveText('Chick')
+      // A missing default peer skin leaves a solid black silhouette in
+      // the placed preview even when the exported script is correct.
+      const unlit = await items.locator('[data-id=model]').evaluate(canvas => {
+        const { width, height } = canvas
+        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+        let black = 0
+        for (let i = 0; i < data.length; i += 4) {
+          if (!(data[i] || data[i + 1] || data[i + 2]) && data[i + 3] === 255) black++
+        }
+        return black / (width * height)
+      })
+      expect(unlit).toBeLessThan(0.01)
     }
     await items.getByRole('button', { name: 'Swap seats' }).click()
     await expect(driver.locator('option:checked')).toHaveText('Chick')

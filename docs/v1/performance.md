@@ -2,7 +2,7 @@
 
 For TNT bursts, piston clocks, automated farms and networked play, use the [simulation and multiplayer stress suite](simulation-stress.md).
 
-Press **F3** while playing to display frame time, the outstanding terrain jobs, resident columns, mesh count and GPU vertex payload. Choose a horizontal radius of 4–12 chunks in **Settings → Display**. The default is eight and multiplayer caps it at eight. A one-chunk apron supplies neighboring blocks for meshing. At radius r, the renderer maintains (2r + 1)² meshes and the terrain stream needs (2r + 3)² columns when settled. Simulation can load extra columns. Frustum culling reduces actual draws.
+Press **F3** on desktop or **G** in a browser while playing to display frame time, the outstanding terrain jobs, resident columns, mesh count and GPU vertex payload. Choose a horizontal radius of 4–12 chunks in **Settings → Display**. The default is eight and multiplayer caps it at eight. A one-chunk apron supplies neighboring blocks for meshing. At radius r, the renderer maintains (2r + 1)² meshes and the terrain stream needs (2r + 3)² columns when settled. Simulation can load extra columns. Frustum culling reduces actual draws.
 
 | Chunk radius | Meshes | Columns including apron |
 | ---: | ---: | ---: |
@@ -16,7 +16,7 @@ Up to six workers generate terrain and build greedy meshes. The queue holds at m
 
 ## Physical GPU route
 
-F3 reports application frame intervals over roughly one second. The benchmark additionally waits for the GPU to complete each submission. Neither counts physical monitor refreshes. For the same world resolution at different window sizes, set `RUSTCRAFT_BENCHMARK_SIZE` to `854x480`, `1280x720` or the default `1920x1080`. Verify the actual framebuffer size in the report.
+The statistics overlay reports application frame intervals over roughly one second. The benchmark additionally waits for the GPU to complete each submission. Neither counts physical monitor refreshes. For the same world resolution at different window sizes, set `RUSTCRAFT_BENCHMARK_SIZE` to `854x480`, `1280x720` or the default `1920x1080`. Verify the actual framebuffer size in the report.
 
 Check `average_fps`, `frame_max_ms`, `over_5_ms` and `over_16_67_ms` alongside percentiles. Five milliseconds is the 200 FPS budget. Compare `moving_frames` to `frames` during steady walking. This counts changes in camera position between successive observations within a stage, so the first observation has no movement sample.
 
