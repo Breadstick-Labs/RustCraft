@@ -75,7 +75,7 @@ def validate_body_paths(cases):
     # A closed shulker fills its block. It fits under a one-block ceiling,
     # but the offset side passage catches the edge of its full-width shell.
     short.add("Shulker")
-    wide = {"Cow", "Mooshroom", "Pig", "Sheep", "SnowGolem", "Squid", "Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid", "Turtle", "HappyGhast", "Sniffer", "Shulker"}
+    wide = {"Cow", "Mooshroom", "Pig", "Sheep", "SnowGolem", "Squid", "Ghast", "Spider", "CaveSpider", "Slime", "MagmaCube", "Horse", "GlowSquid", "Turtle", "HappyGhast", "Sniffer", "Shulker"}
     for key, row in rows.items():
         kind, form = key.split("/")
         # A foal still needs more than one full block of headroom and shoulder clearance.

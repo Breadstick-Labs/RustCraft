@@ -45,6 +45,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         kind,
                         Ghast
                             | Spider
+                            | CaveSpider
                             | Slime
                             | MagmaCube
                             | GlowSquid
