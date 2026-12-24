@@ -67,6 +67,26 @@ impl Player {
         if !blocked(world, self.feet.into()) {
             return false;
         }
+        self.recover_occupied_seat(world)
+    }
+
+    /// An old save can put an unmounted visitor inside an occupied
+    /// cart with no side exit. Try the floor under the seat as well.
+    pub fn recover_occupied_seat(&mut self, world: &mut World) -> bool {
+        let Some(p) = self.vehicle_landing(world, true) else {
+            return false;
+        };
+        self.relocate(p);
+        true
+    }
+
+    /// An unmounted visitor at someone else's seat needs a separate
+    /// column, even in open water with no solid obstruction.
+    pub fn landing_beside_vehicle(&self, world: &mut World) -> Option<[f32; 3]> {
+        self.vehicle_landing(world, false)
+    }
+
+    fn vehicle_landing(&self, world: &mut World, allow_origin: bool) -> Option<[f32; 3]> {
         let [x, y, z] = self.feet.map(|v| v.floor() as i32);
         // Two passengers in one column usually have different nearest sides.
         let mut sides = SIDES;
@@ -76,7 +96,7 @@ impl Player {
         };
         sides.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
         for h in [y - 1, y, y - 2] {
-            for [dx, dz] in std::iter::once([0, 0]).chain(sides) {
+            for [dx, dz] in allow_origin.then_some([0, 0]).into_iter().chain(sides) {
                 let [u, v] = [x + dx, z + dz];
                 if let Some(p) = standing_on(world, [u, h, v])
                     && (p[1] - self.feet[1]).abs() <= 1.
@@ -89,8 +109,7 @@ impl Player {
                     })
                     && !exposed(world, p)
                 {
-                    self.relocate(p);
-                    return true;
+                    return Some(p);
                 }
             }
         }
@@ -131,12 +150,11 @@ impl Player {
                     && !blocked(world, p.into())
                     && !exposed(world, p)
                 {
-                    self.relocate(p);
-                    return true;
+                    return Some(p);
                 }
             }
         }
-        false
+        None
     }
 
     /// Only move a genuinely obstructed visitor. A free airborne or

@@ -519,6 +519,21 @@ impl Fleet {
         }
         self.board(id, time)
     }
+    /// A peer snapshot identifies seats by position, with 0.001 tolerance
+    /// per axis. A matching ticket is for exit planning only, never boarding.
+    pub fn occupied_seat_at(&self, feet: Point) -> Option<u64> {
+        self.crafts.iter().find_map(|v| {
+            let matches = |index| {
+                v.view
+                    .seat(index)
+                    .is_some_and(|p| glam::Vec3::from(p).abs_diff_eq(feet.into(), 0.001))
+            };
+            v.rider
+                .filter(|_| matches(0))
+                .or_else(|| v.passenger.map(|(ticket, _)| ticket).filter(|_| matches(1)))
+        })
+    }
+
     /// A departure can promote a passenger after it already moved this tick.
     /// Reading the final position must not renew a lease or apply controls.
     pub fn rider_position(&self, ticket: u64) -> Option<Point> {

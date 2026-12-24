@@ -46,6 +46,7 @@ fn leaving_promotes_the_remaining_player_before_a_frame_or_checkpoint() -> Resul
     let fleet = &r.layers[&Dimension::Overworld].life.fleet;
     assert_eq!(fleet.rider_position(driver), None);
     assert_eq!(fleet.rider_position(rear), Some(front));
+    assert_ne!(r.offline[&A].feet, front);
     assert_eq!(after.explorer.mount, Some(Ride::Craft(rear)));
     assert_eq!(after.player.feet, front);
     r.checkpoint().write()?;
@@ -78,6 +79,7 @@ fn rejoining_after_a_saved_driver_lease_expires_does_not_publish_a_ghost_ride() 
     r.join(A, "First".into(), 2)?;
     let first = frame(&r, A, &mut Baseline::default())?;
     assert!(first.explorer.mount.is_none());
+    assert_ne!(first.player.feet, first.peers[0].feet);
     assert_eq!(r.explorers[&B].mount, Some(Ride::Craft(rear)));
     Ok(())
 }
@@ -138,6 +140,15 @@ fn a_late_blast_promotes_the_surviving_mob_before_the_next_frame() -> Result<()>
     assert!(r.explorers[&A].mount.is_none());
     assert_eq!(life.fleet.rider_position(ticket), None);
     assert_eq!(cow(life), front);
+    // The body and its drops stay at the death location. Do not also
+    // present it to the survivor as a second rider in the cow's seat.
+    assert_eq!(r.online[&A].player.feet, front);
+    assert_eq!(r.count(), 2);
+    assert!(frame(&r, B, &mut Baseline::default())?.peers.is_empty());
+    assert!(r.local_peers(&B, &mut Baseline::default()).is_empty());
+    input(&mut r, A, Some(Command::Respawn), 0)?;
+    r.step();
+    assert!(r.explorers[&A].vitals.health > 0);
     Ok(())
 }
 
@@ -309,5 +320,151 @@ fn a_returning_rider_clears_a_submerged_seat_lost_while_offline() -> Result<()> 
             .player
             .obstructed_by_edit(&r.layers[&Dimension::Overworld].world)
     );
+    Ok(())
+}
+
+#[test]
+fn an_unmounted_arrival_does_not_share_the_promoted_drivers_seat() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = dock(dir.path(), Mode::Survival)?;
+    let (_, rear) = two_riders(&mut r);
+    let front = r.online[&A].player.feet;
+    r.leave(&A);
+    let (arrival, _) = r.join(A, "First".into(), 2)?;
+    let view = frame(&r, B, &mut Baseline::default())?;
+    assert_eq!(view.player.feet, front);
+    assert_eq!(view.peers[0].feet, arrival.player.feet);
+    assert_ne!(view.peers[0].feet, front);
+    assert!(r.explorers[&A].mount.is_none());
+
+    // A save made before the exit was corrected can still contain
+    // the exact coordinates of the driver, without a ticket.
+    r.leave(&A);
+    r.offline.get_mut(&A).unwrap().relocate(front);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(1, 115, -10, Block::Stone);
+    let (arrival, _) = r.join(A, "First".into(), 2)?;
+    assert_eq!(arrival.player.feet, [1.5, 116., -9.5]);
+    assert_eq!(r.explorers[&B].mount, Some(Ride::Craft(rear)));
+    assert_eq!(
+        r.local_peers(&B, &mut Baseline::default())[0].feet,
+        arrival.player.feet
+    );
+    Ok(())
+}
+
+#[test]
+fn teleporting_to_a_driver_uses_adjacent_water_and_preserves_their_ticket() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = dock(dir.path(), Mode::Creative)?;
+    let (driver, rear) = two_riders(&mut r);
+    let front = r.online[&A].player.feet;
+    r.teleport_to(B, A)?;
+    let f = frame(&r, B, &mut Baseline::default())?;
+    assert!(f.explorer.mount.is_none());
+    assert!((f.player.feet[0] - front[0]).hypot(f.player.feet[2] - front[2]) >= 0.6);
+    assert_eq!(f.peers[0].feet, front);
+    let layer = &r.layers[&Dimension::Overworld];
+    assert!(!f.player.obstructed_by_edit(&layer.world));
+    assert_eq!(layer.life.fleet.rider_position(driver), Some(front));
+    assert_eq!(layer.life.fleet.rider_position(rear), None);
+    Ok(())
+}
+
+#[test]
+fn a_blocked_cart_destination_does_not_discard_a_ride_or_queued_input() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = dock(dir.path(), Mode::Survival)?;
+    let boat = launch(&mut r);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    let fleet = &mut layer.life.fleet;
+    let (driver, front) = fleet
+        .board_boat(&mut layer.world, boat, layer.life.time)
+        .unwrap();
+    r.explorers.get_mut(&A).unwrap().mount = Some(Ride::Craft(driver));
+    r.online.get_mut(&A).unwrap().player.relocate(front);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            for y in 115..=118 {
+                layer.world.set(x, y, z, Block::Stone);
+            }
+        }
+    }
+    layer.world.set(0, 116, 0, Block::Rail);
+    layer.world.set(0, 117, 0, Block::Air);
+    let cart = fleet
+        .launch(
+            &mut layer.world,
+            VehicleKind::Cart,
+            [0, 116, 0],
+            [1., 0., 0.],
+        )
+        .unwrap();
+    let ticket = fleet
+        .board_cart(&mut layer.world, cart, layer.life.time)
+        .unwrap();
+    let at = fleet.rider_position(ticket).unwrap();
+    r.explorers.get_mut(&B).unwrap().mount = Some(Ride::Craft(ticket));
+    r.online.get_mut(&B).unwrap().player.relocate(at);
+    input(&mut r, A, Some(Command::Inventory), 0)?;
+    assert!(r.teleport_to(A, B).is_err());
+    assert_eq!(r.explorers[&A].mount, Some(Ride::Craft(driver)));
+    assert_eq!(r.online[&A].player.feet, front);
+    input(&mut r, B, Some(Command::Dismount), 0)?;
+    r.step();
+    assert_eq!(r.explorers[&A].station, Station::Pack);
+    assert_eq!(r.explorers[&B].mount, Some(Ride::Craft(ticket)));
+
+    // A returning visitor has no ticket to retain. The only safe floor
+    // in this sealed tunnel is beneath the cart.
+    let guest = [3; 32];
+    r.join(guest, "Third".into(), 3)?;
+    r.leave(&guest);
+    r.offline.get_mut(&guest).unwrap().relocate(at);
+    let (arrival, _) = r.join(guest, "Third".into(), 3)?;
+    assert_eq!(arrival.player.feet, BANK);
+    assert_eq!(r.online[&B].player.feet, at);
+
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(1, 116, 0, Block::Air);
+    layer.world.set(1, 117, 0, Block::Air);
+    r.teleport_to(A, B)?;
+    assert_eq!(r.online[&A].player.feet, [1.5, 116., 0.5]);
+    assert!(r.explorers[&A].mount.is_none());
+    assert_eq!(r.explorers[&B].mount, Some(Ride::Craft(ticket)));
+    Ok(())
+}
+
+#[test]
+fn a_dead_driver_does_not_take_a_visible_peer_slot_from_a_crowded_dock() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = dock(dir.path(), Mode::Survival)?;
+    let (_, rear) = two_riders(&mut r);
+    let front = r.online[&A].player.feet;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    let actor = r.explorers.get_mut(&A).unwrap();
+    assert!(layer.life.hit_player(actor, front, 40, false));
+    assert_eq!(actor.vitals.health, 0);
+    r.sync_promotions(Dimension::Overworld);
+    assert_eq!(r.explorers[&B].mount, Some(Ride::Craft(rear)));
+    assert_eq!(r.online[&B].player.feet, front);
+
+    for i in 0..crate::MAX_PEERS {
+        let key = [i as u8 + 3; 32];
+        r.join(key, format!("Guest{i}"), crate::MAX_PLAYERS)?;
+        r.online.get_mut(&key).unwrap().player.relocate(BANK);
+    }
+    let f = frame(&r, B, &mut Baseline::default())?;
+    assert_eq!(f.peers.len(), crate::MAX_PEERS);
+    assert!(f.peers.iter().all(|peer| peer.name != "First"));
+    assert_eq!(r.count(), crate::MAX_PEERS as u32 + 2);
+
+    // As soon as the seat is empty, other death-screen behavior is unchanged.
+    let guest = [3; 32];
+    r.teleport_to(B, guest)?;
+    r.leave(&guest);
+    let f = frame(&r, B, &mut Baseline::default())?;
+    assert_eq!(f.peers[0].name, "First");
+    assert_eq!(f.peers[0].feet, front);
     Ok(())
 }

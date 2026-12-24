@@ -216,6 +216,39 @@ struct Layer {
 }
 
 impl Layer {
+    /// Standing at the exact anchor of a rider would present a second
+    /// seated player. Use the normal dismount search without releasing
+    /// or renewing the actual rider's ticket.
+    fn standing_arrival(&mut self, player: &Player) -> Option<[f32; 3]> {
+        let fleet = &self.life.fleet;
+        let Some(ticket) = fleet.occupied_seat_at(player.feet) else {
+            return Some(player.feet);
+        };
+        let exit = fleet.rider_exit(&mut self.world, ticket, player.forward().into())?;
+        // An empty boat deck is a valid ordinary dismount. Here a pilot
+        // remains aboard, so prefer a clear bank or adjacent water.
+        if fleet.rider_kind(ticket)?.boat()
+            && let Some(at) = player.landing_beside_vehicle(&mut self.world)
+            && fleet.occupied_seat_at(at).is_none()
+        {
+            return Some(at);
+        }
+        fleet.occupied_seat_at(exit).is_none().then_some(exit)
+    }
+
+    // Unlike an optional teleport, a returning player cannot cancel a
+    // forced exit and continue riding on someone else's ticket.
+    fn recover_standing(&mut self, player: &mut Player) -> bool {
+        match self.standing_arrival(player) {
+            None => player.recover_occupied_seat(&mut self.world),
+            Some(at) if at == player.feet => false,
+            Some(at) => {
+                player.relocate(at);
+                true
+            }
+        }
+    }
+
     fn new(world: World, life: Life) -> Self {
         let revisions = world.edited_positions().map(|p| (p, 1)).collect();
         Self {
@@ -357,10 +390,17 @@ impl<S> Simulation<S> {
             .online
             .get(&target)
             .context("Destination player is offline")?
-            .player
-            .feet;
+            .player;
         let dest_dim = self.explorers[&target].journey.dimension;
         let session = self.online.get_mut(&id).context("Player is offline")?;
+        // A seated target can fit under a ceiling that blocks a visitor.
+        // Resolve the destination before discarding input or leaving a ride.
+        let destination = self
+            .layers
+            .get_mut(&dest_dim)
+            .expect("loaded dimension")
+            .standing_arrival(&destination)
+            .context("No safe place beside the destination vehicle")?;
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
         let source = actor.journey.dimension;
         let seated = matches!(actor.mount, Some(Ride::Craft(_)));
@@ -435,6 +475,11 @@ impl<S> Simulation<S> {
         layer
             .life
             .recover_rider(&mut layer.world, &mut player, actor);
+        // A saved driver may have been replaced while offline. Even a
+        // clear standing pose can now coincide with the promoted rider.
+        if actor.mount.is_none() && actor.vitals.health > 0 && layer.recover_standing(&mut player) {
+            actor.reset_fall();
+        }
         // A restored menu can straddle a column boundary. Reattach the
         // nearby stand before the first world step so a paid batch or its
         // cancellation advances on exactly the same step as a live session.
@@ -474,6 +519,7 @@ impl<S> Simulation<S> {
                 // ticket that would otherwise trigger recovery on rejoin.
                 if matches!(ride, Ride::Craft(_)) {
                     p.player.recover_ejection(&mut layer.world);
+                    layer.recover_standing(&mut p.player);
                 }
                 self.sync_promotions(dim);
             } else {
@@ -550,13 +596,24 @@ impl<S> Simulation<S> {
         let feet = self.online[id].player.feet;
         let c = center(&self.online[id].player);
         let dim = self.explorers[id].journey.dimension;
+        // A dead driver stays at the death location until respawn, but
+        // must not appear as a second rider over the promoted passenger.
+        // Filter before assigning peer indices to gear, effects and skins.
+        let visible = |actor: &Explorer, v: &Connected| {
+            actor.vitals.health > 0
+                || self.layers[&actor.journey.dimension]
+                    .life
+                    .fleet
+                    .occupied_seat_at(v.player.feet)
+                    .is_none()
+        };
         if self.online.len() <= crate::MAX_PEERS + 1 {
             return self
                 .online
                 .iter()
                 .filter(|(k, v)| *k != id && nearby(center(&v.player), c))
                 .map(|(k, v)| (&self.explorers[k], v))
-                .filter(|(actor, _)| actor.journey.dimension == dim)
+                .filter(|(actor, v)| actor.journey.dimension == dim && visible(actor, v))
                 .collect();
         }
         let locations = &self
@@ -565,11 +622,14 @@ impl<S> Simulation<S> {
                 Population::new(
                     self.online
                         .iter()
-                        .map(|(&id, v)| Location {
-                            id,
-                            dim: self.explorers[&id].journey.dimension,
-                            chunk: center(&v.player),
-                            feet: v.player.feet,
+                        .filter_map(|(&id, v)| {
+                            let actor = &self.explorers[&id];
+                            visible(actor, v).then(|| Location {
+                                id,
+                                dim: actor.journey.dimension,
+                                chunk: center(&v.player),
+                                feet: v.player.feet,
+                            })
                         })
                         .collect(),
                 )
