@@ -1431,11 +1431,12 @@ impl Life {
         }
         self.step_spells(w, observers);
         self.release_bottles(w);
-        for (owner, kind, victim) in self.alchemy.tick(
+        for (owner, kind, victim) in self.alchemy.tick_protected(
             &self.impacts,
             &mut self.entities,
             &self.environment.owner,
             &self.horses,
+            &self.families.primer,
         ) {
             self.recovery
                 .reward(&mut self.encounter, &victim, self.time);
@@ -1923,6 +1924,16 @@ impl Life {
                 if let Some(f) = self.apiary.flight.get_mut(&e.id) {
                     f.touch(w, e, a, feet, self.rules.difficulty, &self.alchemy);
                 }
+            } else if matches!(e.body, Body::Creature(Creature::SulfurCube))
+                && self.families.carried.get(&e.id) == Some(&Stack::one(4230))
+                && [0, 2].into_iter().all(|i| (e.at[i] - feet[i]).abs() < 0.79)
+                && feet[1] < e.at[1] + 0.98
+                && e.at[1] < feet[1] + 1.8
+                && a.gear
+                    .active(crate::alchemy::Effect::FireResistance)
+                    .is_none()
+            {
+                a.hurt(1, 1, true);
             } else if matches!(e.body, Body::Creature(Creature::Pufferfish)) {
                 schools::touch(w, e, a, feet, self.rules.difficulty);
             } else if matches!(e.body, Body::Creature(_) | Body::Young(_))
@@ -2124,6 +2135,20 @@ impl Life {
         if let Some(h) = self.horses.get_mut(&e.id) {
             damage = h.physical_damage(damage);
             push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
+        }
+        if fresh && matches!(e.body, Body::Creature(Creature::SulfurCube)) {
+            let distance = (aim.feet[0] - e.at[0]).hypot(aim.feet[2] - e.at[2]);
+            let height = aim.feet[1] + 1.62 - e.at[1]
+                + aim.direction[1] * distance / aim.direction[0].hypot(aim.direction[2]).max(0.001);
+            if self.families.launch_cube(
+                e,
+                aim.direction,
+                f32::from(damage) + f32::from(spells.level(19)),
+                height,
+            ) && spells.level(20) > 0
+            {
+                self.families.prime_cube(e.id, 120);
+            }
         }
         let damage = self.alchemy.damage(e, e.physical_damage(damage));
         if e.glow_squid() && damage > 0 {

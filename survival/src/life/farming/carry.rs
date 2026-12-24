@@ -128,6 +128,18 @@ pub(in crate::life) const POPPY: Stack = Stack {
 };
 
 impl Life {
+    pub(in crate::life) fn cube_outlet(&self, at: [i32; 3]) -> Option<usize> {
+        self.entities.iter().position(|e| {
+            e.health > 0
+                && matches!(e.body, Body::Creature(Creature::SulfurCube))
+                && [0, 2]
+                    .into_iter()
+                    .all(|i| (e.at[i] - at[i] as f32 - 0.5).abs() < 0.99)
+                && e.at[1] + 0.98 > at[1] as f32
+                && e.at[1] < at[1] as f32 + 1.
+        })
+    }
+
     pub(in crate::life) fn carried(&self, e: &Entity) -> Option<Stack> {
         let item = *self.families.carried.get(&e.id)?;
         match e.body {
@@ -143,7 +155,10 @@ impl Life {
 
     pub(in crate::life) fn give_block(&mut self, index: usize, stack: Stack) -> bool {
         let e = &self.entities[index];
-        if e.health == 0 || !matches!(e.body, Body::Creature(Creature::SulfurCube)) {
+        if e.health == 0
+            || !matches!(e.body, Body::Creature(Creature::SulfurCube))
+            || self.families.primer.contains_key(&e.id)
+        {
             return false;
         }
         let Some(group) = Swallowed::of(stack) else {

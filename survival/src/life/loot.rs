@@ -53,7 +53,7 @@ impl Life {
     pub(super) fn creature_loot(&mut self, e: &Entity, looting: u8) {
         use Creature::*;
         if let Some(stack) = self.carried(e) {
-            self.families.carried.remove(&e.id);
+            self.families.eject(e.id);
             self.drop_stack(e.at, stack);
         }
         self.families.pickup_delay.remove(&e.id);

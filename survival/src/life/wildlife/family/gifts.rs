@@ -13,7 +13,7 @@ fn near(iron: Mob, target: Mob) -> bool {
             .all(|&i| (iron.at[i] - target.at[i]).abs() < 6. + (width + other) * 0.5)
 }
 
-fn visible(w: &mut World, a: Point, b: Point) -> bool {
+pub(super) fn visible(w: &mut World, a: Point, b: Point) -> bool {
     // Both ranges are shorter than a column. Check all four corners,
     // since a diagonal sight line may cross a third column at a seam.
     [a, b].into_iter().all(|p| {
@@ -28,6 +28,8 @@ impl Life {
         if !self.families.carried.is_empty()
             || !self.families.pickup_delay.is_empty()
             || !self.families.offers.is_empty()
+            || !self.families.flight.is_empty()
+            || !self.families.primer.is_empty()
         {
             // Include inactive entities and pending deaths. Loot settlement
             // takes the real stack before the defeated body is discarded.
@@ -55,6 +57,14 @@ impl Life {
             self.families.offers.retain(|id, (target, _)| {
                 owners.get(id) == Some(&IronGolem)
                     && matches!(owners.get(target), Some(CopperGolem | Villager))
+            });
+            self.families.flight.retain(|id, _| {
+                owners.get(id) == Some(&SulfurCube) && self.families.carried.contains_key(id)
+            });
+            self.families.primer.retain(|id, left| {
+                owners.get(id) == Some(&SulfurCube)
+                    && self.families.carried.get(id) == Some(&Stack::one(46))
+                    && (1..=120).contains(left)
             });
         }
         for &(index, mob) in mobs {

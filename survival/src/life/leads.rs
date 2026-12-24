@@ -120,6 +120,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Wolf | Pig | Squid => 0.74,
         GlowSquid => 0.55,
         Bee => 0.25,
+        SulfurCube if e.fleece & 16 != 0 => 0.49,
         Cow | Sheep | Mooshroom => 1.12,
         Horse => 1.32,
         SnowGolem => 1.45,

@@ -407,6 +407,9 @@ impl Life {
                 continue;
             }
             if !hostile {
+                if self.families.launch_cube(e, velocity, 1., 0.5) {
+                    continue;
+                }
                 if me.kind == Creature::Shulker {
                     continue;
                 }
@@ -447,6 +450,15 @@ impl Life {
             } else {
                 3
             };
+            if self
+                .families
+                .launch_cube(e, velocity, f32::from(amount.max(1)), 0.5)
+            {
+                if matches!(shot, Some(ShotKind::SmallFireball | ShotKind::Fireball)) {
+                    self.families.prime_cube(id, 120);
+                }
+                continue;
+            }
             let (raw, fresh) =
                 combat::creature_impact(&mut self.creature_recovery, id, self.time, amount);
             let raw = self.recovery.protect(id, raw);

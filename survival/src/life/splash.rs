@@ -295,13 +295,24 @@ impl Alchemy {
             }
         }
     }
-    /// Return only newly credited kills. Wildlife cleanup owns the item drops.
+    #[cfg(test)]
     pub(super) fn tick(
         &mut self,
         impacts: &[Impact],
         entities: &mut [Entity],
         owners: &BTreeMap<u64, u64>,
         mounts: &BTreeMap<u64, horses::Horse>,
+    ) -> Vec<(u64, Creature, Entity)> {
+        self.tick_protected(impacts, entities, owners, mounts, &BTreeMap::new())
+    }
+    /// Return only newly credited kills. Wildlife cleanup owns the item drops.
+    pub(super) fn tick_protected(
+        &mut self,
+        impacts: &[Impact],
+        entities: &mut [Entity],
+        owners: &BTreeMap<u64, u64>,
+        mounts: &BTreeMap<u64, horses::Horse>,
+        primer: &BTreeMap<u64, u8>,
     ) -> Vec<(u64, Creature, Entity)> {
         let mut rewards = Vec::new();
         self.burst.clear();
@@ -318,7 +329,10 @@ impl Alchemy {
             return rewards;
         }
         'creatures: for e in entities {
-            if e.health == 0 {
+            if e.health == 0
+                || (matches!(e.body, Body::Creature(Creature::SulfurCube))
+                    && primer.contains_key(&e.id))
+            {
                 continue;
             }
             let (Body::Creature(kind) | Body::Young(kind)) = e.body else {

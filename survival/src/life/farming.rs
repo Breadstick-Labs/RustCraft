@@ -727,6 +727,21 @@ impl Life {
             Body::Young(k) => (k, true),
             _ => return false,
         };
+        if kind == Creature::SulfurCube && held == 259 {
+            if !young
+                && a.pack.items.belt[slot].is_some_and(|s| s.valid())
+                && self.families.prime_cube(e.id, 120)
+            {
+                crate::use_tool(&mut a.pack.items.belt[slot], self.time);
+            }
+            return true;
+        }
+        if kind == Creature::SulfurCube && held == 341 {
+            if young {
+                self.feed(a, slot, i, kind, held);
+            }
+            return true;
+        }
         if kind == Creature::Creeper && held == 259 {
             if self.light_creeper(i) {
                 crate::use_tool(&mut a.pack.items.belt[slot], self.time);

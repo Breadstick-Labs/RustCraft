@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 mod bucket;
 mod gifts;
+mod sulfur;
 
 // The regional coat follows one parent. Voice is chosen separately.
 pub(super) fn piglet(left: u8, right: u8, roll: u64) -> u8 {
@@ -27,6 +28,12 @@ pub(in crate::life) struct Families {
     pub(in crate::life) carried: BTreeMap<u64, Stack>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::life) pickup_delay: BTreeMap<u64, u8>,
+    // Active physics and fuses sleep with the owner. A stationary body
+    // needs neither entry. Reuse the ID, never the volatile vector slot.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    flight: BTreeMap<u64, Point>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) primer: BTreeMap<u64, u8>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     offers: BTreeMap<u64, (u64, u16)>,
     #[serde(skip)]

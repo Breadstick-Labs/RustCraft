@@ -444,16 +444,22 @@ impl Life {
                     item: 259,
                     meta,
                     direction,
-                } if direction != [0; 3] && super::at(w, at).is_campfire() => {
+                } if direction != [0; 3]
+                    && (super::at(w, at).is_campfire() || self.cube_outlet(at).is_some()) =>
+                {
                     let fire = super::at(w, at);
                     let mut tool = Some(Stack {
                         meta,
                         ..Stack::one(259)
                     });
                     if tool.is_some_and(|s| s.valid())
-                        && !fire.is_waterlogged()
-                        && !fire.campfire_lit()
-                        && self.change(w, at, fire.with_campfire_lit(true))
+                        && (self
+                            .cube_outlet(at)
+                            .is_some_and(|i| self.families.prime_cube(self.entities[i].id, 120))
+                            || fire.is_campfire()
+                                && !fire.is_waterlogged()
+                                && !fire.campfire_lit()
+                                && self.change(w, at, fire.with_campfire_lit(true)))
                     {
                         crate::use_tool(&mut tool, self.time);
                     }
@@ -637,6 +643,13 @@ impl Life {
                         meta,
                         count: 1,
                     };
+                    if direction != [0; 3]
+                        && Swallowed::of(stack).is_some()
+                        && let Some(i) = self.cube_outlet(at)
+                        && self.give_block(i, stack)
+                    {
+                        continue;
+                    }
                     if item == 89 && meta == 0 && direction != [0; 3] && self.charge_anchor(w, at) {
                         continue;
                     }
@@ -755,6 +768,20 @@ impl Life {
                 continue;
             }
             let damage = blast.damage(w, entity.at);
+            if damage > 0
+                && self.families.launch_cube(
+                    entity,
+                    std::array::from_fn(|i| entity.at[i] - center(blast.at)[i]),
+                    f32::from(damage),
+                    0.5,
+                )
+            {
+                self.families.prime_cube(
+                    entity.id,
+                    15 + (crate::environment::mix(entity.id ^ self.time) % 30) as u8,
+                );
+                continue;
+            }
             let damage = self
                 .horses
                 .get_mut(&entity.id)
@@ -1269,6 +1296,17 @@ impl Life {
                         }
                         if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
                             wildlife::Brain::dodge(&mut self.brains, e, self.time);
+                            return true;
+                        }
+                        if self.families.launch_cube(
+                            e,
+                            std::array::from_fn(|i| dest[i] - start[i]),
+                            f32::from(arrow_damage.max(1)),
+                            dest[1] - e.at[1],
+                        ) {
+                            if matches!(item, 51 | 377) {
+                                self.families.prime_cube(e.id, 120);
+                            }
                             return true;
                         }
                         let damage = match item {

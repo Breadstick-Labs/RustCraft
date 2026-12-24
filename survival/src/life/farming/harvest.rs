@@ -11,7 +11,9 @@ impl Life {
             Body::Creature(Sheep) => e.fleece & 16 == 0 && !self.environment.shorn.contains(&e.id),
             Body::Creature(Mooshroom) => true,
             Body::Creature(Bogged | SnowGolem) => e.fleece & 15 == 0,
-            Body::Creature(CopperGolem | SulfurCube) => self.carried(e).is_some(),
+            Body::Creature(CopperGolem | SulfurCube) => {
+                self.carried(e).is_some() && !self.families.primer.contains_key(&e.id)
+            }
             _ => false,
         }
     }
@@ -55,7 +57,7 @@ impl Life {
                 Stack::one(4256)
             }
             Body::Creature(k @ (CopperGolem | SulfurCube)) => {
-                let Some(stack) = self.families.carried.remove(&id) else {
+                let Some(stack) = self.families.eject(id) else {
                     return false;
                 };
                 if k == SulfurCube {

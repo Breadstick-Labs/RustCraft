@@ -673,6 +673,34 @@ fn dense_station_pulses_reach_every_active_beacon_across_reload() {
 }
 
 #[test]
+fn conduit_skips_only_primed_explosives_even_after_reloading_a_previous_target() {
+    let mut w = World::new(48);
+    let mut l = Life::default();
+    for [x, y, z] in frame(&mut w) {
+        w.set(x, y, z, Prismarine);
+    }
+    for (i, x) in [11, 12].into_iter().enumerate() {
+        w.set(x, 112, 8, Water);
+        l.entity(
+            [x as f32 + 0.5, 112.5, 8.5],
+            Body::Creature(Creature::SulfurCube),
+            8,
+        );
+        assert!(l.give_block(i, Stack::one(46)));
+    }
+    l.time = 40;
+    l.attack_conduits(&mut w, &[FEET]);
+    assert_eq!(l.entities[0].health, 4);
+    assert_eq!(l.entities[1].health, 8);
+    assert!(l.families.prime_cube(l.entities[0].id, 120));
+    reload(&mut w, &mut l);
+    l.time = 80;
+    l.attack_conduits(&mut w, &[FEET]);
+    assert_eq!(l.entities[0].health, 4);
+    assert_eq!(l.entities[1].health, 4);
+}
+
+#[test]
 fn conduit_attack_rotates_on_its_own_clock_and_skips_dry_replacements() {
     let mut w = World::new(48);
     let mut l = Life::default();

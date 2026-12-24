@@ -76,6 +76,9 @@ impl Life {
             let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
                 continue;
             };
+            if kind == Creature::SulfurCube && self.families.carried.contains_key(&entity.id) {
+                continue;
+            }
             let mob = Mob::unowned(kind, entity.at, matches!(entity.body, Body::Young(_)));
             let [x, y, z] = entity.at;
             let r = mob.radius();
@@ -112,6 +115,11 @@ impl Life {
                 continue;
             }
             let id = entity.id;
+            if kind == SulfurCube
+                && (self.families.prime_cube(id, 120) || self.families.primer.contains_key(&id))
+            {
+                continue;
+            }
             if kind == Pig
                 && self.rules.allows_monsters()
                 && terrain::fits(w, Mob::unowned(Pigman, entity.at, false), entity.at)
@@ -197,6 +205,14 @@ impl Life {
             self.creature_loot(&e, looting);
         }
         self.release_gear(&e, Some(looting));
+        if matches!(e.body, Body::Creature(SulfurCube)) {
+            for side in [-0.25, 0.25] {
+                let mut at = e.at;
+                at[0] += side;
+                self.entity(at, Body::Young(SulfurCube), 4);
+                self.wild_since.insert(self.next_id, self.time);
+            }
+        }
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
             self.split_cube(w, kind, &e);
         }

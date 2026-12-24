@@ -437,6 +437,14 @@ impl Life {
                 self.fly_bee(w, index, &senses, &mut arrivals, &mut actions);
                 continue;
             }
+            let sulfur = if me.kind == Creature::SulfurCube {
+                if self.move_sulfur(w, index, &senses, &mut actions) {
+                    continue;
+                }
+                self.sulfur_destination(w, &senses)
+            } else {
+                None
+            };
             let e = &mut self.entities[index];
             let brain = self
                 .brains
@@ -445,6 +453,10 @@ impl Life {
             if brain.kind != me.kind {
                 // A shorn mooshroom or a lightning-struck pig keeps its identity.
                 *brain = Brain::new(me, now);
+            }
+            if let Some(plan) = sulfur {
+                brain.plan = plan.until(now + 1);
+                brain.next_thought = now + 1;
             }
             if me.kind == Creature::Shulker {
                 let target = if self.rules.difficulty == Difficulty::Peaceful {
@@ -731,6 +743,22 @@ impl Life {
                     .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());
             }
             if let Some(mut mob) = Mob::snapshot(e, &self.environment, night, now) {
+                // Public appearance alone cannot grant protection. Restore
+                // the projection from the host's actual item after reload.
+                let material = if mob.kind == Creature::SulfurCube {
+                    let group = self
+                        .families
+                        .carried
+                        .get(&e.id)
+                        .filter(|s| !mob.young && s.count == 1)
+                        .and_then(|&s| Swallowed::of(s));
+                    e.fleece = (e.fleece & !31) | group.map_or(0, |m| 16 | m as u8);
+                    mob.appearance = e.fleece;
+                    group
+                } else {
+                    None
+                };
+                let loaded_cube = material.is_some();
                 // A pre-treatment host may have re-saved just the public body.
                 if mob.infected {
                     self.recovery.admit(e.id);
@@ -740,6 +768,18 @@ impl Life {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
                     });
+                if material == Some(Swallowed::Tnt) {
+                    if simulated && (self.burning.contains_key(&e.id) || mob.touches_heat(w)) {
+                        self.families.prime_cube(e.id, 120);
+                    }
+                    if self.families.primer.contains_key(&e.id) {
+                        self.burning.remove(&e.id);
+                        if simulated {
+                            mobs.push((index, mob));
+                        }
+                        continue;
+                    }
+                }
                 if simulated {
                     if matches!(
                         mob.kind,
@@ -765,9 +805,10 @@ impl Life {
                         dose.ticks += 1;
                         self.alchemy.absorb(e.id, dose, true);
                     }
-                    if let Some(damage) =
-                        self.environment
-                            .spike_damage(e.at, mob.radius(), mob.height())
+                    if !loaded_cube
+                        && let Some(damage) =
+                            self.environment
+                                .spike_damage(e.at, mob.radius(), mob.height())
                     {
                         e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
                         if e.health == 0 {
@@ -831,7 +872,7 @@ impl Life {
                         .get(&e.id)
                         .is_some_and(|h| h.tack.material() == Some(horses::Armor::Leather));
                     use splash::conditions::Exposure;
-                    let exposure = if self.burning.contains_key(&e.id) || leather {
+                    let exposure = if loaded_cube || self.burning.contains_key(&e.id) || leather {
                         Exposure::Insulated
                     } else if simulated {
                         Exposure::Active
@@ -843,7 +884,8 @@ impl Life {
                         continue;
                     }
                 } else if simulated {
-                    let exposed = at(w, cell(e.at)) == Block::PowderSnow
+                    let exposed = !loaded_cube
+                        && at(w, cell(e.at)) == Block::PowderSnow
                         && !self.burning.contains_key(&e.id)
                         && !self
                             .horses
@@ -902,7 +944,8 @@ impl Life {
                             2
                         } else {
                             u8::from(
-                                e.at[1] - y as f32 <= 3. / 16.
+                                !loaded_cube
+                                    && e.at[1] - y as f32 <= 3. / 16.
                                     && at(w, [x, y - 1, z]) == Block::MagmaBlock,
                             )
                         };
@@ -988,6 +1031,8 @@ impl Life {
                     {
                         if mob.kind == Creature::Turtle {
                             scutes.push(e.at);
+                        } else if mob.kind == Creature::SulfurCube {
+                            e.health = mob.kind.max_hp();
                         } else if mob.kind == Creature::Frog {
                             e.health = mob.kind.max_hp();
                             e.fleece = frogs::variant(w, e.at);

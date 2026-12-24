@@ -178,6 +178,14 @@ impl Life {
             return;
         }
         let damage = self.recovery.attack(&self.alchemy, source.id, base);
+        if self.families.launch_cube(
+            e,
+            std::array::from_fn(|i| e.at[i] - source.at[i]),
+            f32::from(damage),
+            0.5,
+        ) {
+            return;
+        }
         let damage = self
             .alchemy
             .damage(e, e.physical_damage(self.recovery.protect(id, damage)));

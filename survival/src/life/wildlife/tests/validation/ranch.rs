@@ -6,6 +6,7 @@ use Mode::{Creative, Survival};
 
 mod bucket;
 mod carry;
+mod flight;
 mod harvest;
 
 fn farmer(mode: Mode) -> (Explorer, Player) {

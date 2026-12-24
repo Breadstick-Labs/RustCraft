@@ -87,6 +87,9 @@ impl Entity {
         if self.closed_shell() {
             return self.shell_damage(damage);
         }
+        if matches!(self.body, Body::Creature(Creature::SulfurCube)) && self.fleece & 16 != 0 {
+            return 0;
+        }
         if damage == 0 || self.zombie_villager().is_some() {
             return damage;
         }

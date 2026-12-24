@@ -48,6 +48,7 @@ impl Life {
         }
         if !matches!(e.body, Body::Creature(SulfurCube))
             || e.health == 0
+            || self.families.primer.contains_key(&e.id)
             || actor.pack.items.belt[slot] != Some(Stack::one(325))
         {
             return true;
@@ -63,7 +64,7 @@ impl Life {
         };
         let id = e.id;
         self.wild_since.remove(&id);
-        self.families.carried.remove(&id);
+        self.families.eject(id);
         self.families.pickup_delay.remove(&id);
         self.families.forget(id);
         self.affection.remove(&id);
