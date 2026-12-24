@@ -369,12 +369,18 @@ impl Senses<'_> {
 }
 
 fn hot(w: &World, p: Point) -> bool {
-    use rustcraft_voxel::climate::Biome;
-    let [x, _, z] = cell(p);
+    use rustcraft_voxel::climate::Habitat::*;
+    let [x, y, z] = cell(p);
     w.generator().is_nether()
         || matches!(
-            w.surface(x, z).biome,
-            Biome::Desert | Biome::SandstoneBluffs | Biome::Savanna
+            w.habitat(x, y, z),
+            Desert
+                | Badlands
+                | ErodedBadlands
+                | WoodedBadlands
+                | Savanna
+                | SavannaPlateau
+                | WindsweptSavanna
         )
 }
 
@@ -1124,12 +1130,17 @@ impl Life {
                         }
                     }
                 }
+                // A melting snow golem takes its first hit on exposure.
+                // Reuse the species timer for its ten-tick hurt interval.
+                let snow = mob.kind == Creature::SnowGolem;
                 if simulated
-                    && now.is_multiple_of(20)
-                    && matches!(
-                        mob.kind,
-                        Creature::SnowGolem | Creature::Blaze | Creature::Enderman
-                    )
+                    && (snow
+                        && self
+                            .brains
+                            .get(&e.id)
+                            .is_none_or(|b| b.next_growth_bonus <= now)
+                        || now.is_multiple_of(20)
+                            && matches!(mob.kind, Creature::Blaze | Creature::Enderman))
                 {
                     let wet = terrain::water(at(w, cell(e.at)))
                         || self.environment.weather.precipitation(w, e.at)
@@ -1138,6 +1149,12 @@ impl Life {
                         && hot(w, e.at)
                         && !self.alchemy.fireproof(e.id);
                     if wet || melt {
+                        if snow {
+                            self.brains
+                                .entry(e.id)
+                                .or_insert_with(|| Brain::new(mob, now))
+                                .next_growth_bonus = now + 10;
+                        }
                         e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
                         if e.health == 0 {
                             continue;

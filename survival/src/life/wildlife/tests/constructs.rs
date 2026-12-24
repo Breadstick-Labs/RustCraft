@@ -645,3 +645,109 @@ fn visible_threat_needs_three_sleepers_and_a_neighbor_guard_blocks_panic_after_r
         }
     }
 }
+
+#[test]
+fn snow_trail_checks_four_loaded_corners_and_each_support_without_overwriting() {
+    use Block::*;
+    let (mut l, mut w) = arena();
+    let p = [0., Y as f32, 0.];
+    for (base, expected) in [
+        (Stone, true),
+        (PackedIce, true),
+        (BlueIce, true),
+        (HoneyBlock, true),
+        (SoulSand, true),
+        (Mud, true),
+        (Glass, true),
+        (Leaves, true),
+        (Chest, false),
+        (Slab, false),
+        (Ice, false),
+        (Barrier, false),
+        (PowderSnow, false),
+        (Fence, false),
+        (Water, false),
+    ] {
+        for x in -1..=0 {
+            for z in -1..=0 {
+                w.set(x, Y - 1, z, base);
+                w.set(x, Y, z, Air);
+            }
+        }
+        l.trail_snow(&mut w, p);
+        for x in -1..=0 {
+            for z in -1..=0 {
+                assert_eq!(w.get(x, Y, z) == SnowLayer, expected, "{base:?} x{x} z{z}");
+            }
+        }
+    }
+    w.set(-1, Y - 1, 0, Stone);
+    w.set(0, Y - 1, 0, Stone);
+    w.set(-1, Y, 0, Water);
+    l.trail_snow(&mut w, p);
+    assert_eq!(w.get(-1, Y, 0), Water);
+    assert_eq!(w.get(0, Y, 0), SnowLayer);
+    w.set(0, Y, 0, Air);
+    w.unload(rustcraft_voxel::ChunkPos::at(-1, 0));
+    l.trail_snow(&mut w, p);
+    assert_eq!(w.get(0, Y, 0), SnowLayer);
+    assert_eq!(w.loaded_block([-1, Y, 0]), None);
+}
+
+#[test]
+fn continuous_exposure_ticks_even_in_heat_and_rinsing_is_not_fire_damage() {
+    for (wet, proof) in [(false, false), (false, true), (true, true)] {
+        let (mut l, mut w) = arena_in(rustcraft_voxel::Generator::NetherOres);
+        let id = add(&mut l, SnowGolem, 0, 0);
+        if proof {
+            l.alchemy.apply_coating(
+                id,
+                SnowGolem,
+                crate::alchemy::Dose {
+                    effect: crate::alchemy::Effect::FireResistance,
+                    ticks: 200,
+                    amplifier: 0,
+                    splash: false,
+                },
+            );
+        }
+        for t in 1..=31 {
+            l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(0, 0);
+            w.set(0, Y, 0, if wet { Block::Water } else { Block::Air });
+            ticks(&mut l, &mut w, point(5, 0), 1);
+            assert_eq!(
+                w.get(0, Y, 0),
+                if wet { Block::Water } else { Block::SnowLayer }
+            );
+            let losses = if proof && !wet { 0 } else { 1 + (t - 1) / 10 };
+            assert_eq!(
+                mob(&l, id).health,
+                20 - losses,
+                "t {t} proof {proof} wet {wet}"
+            );
+            if t == 6 {
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn unpowered_golems_settle_in_water_even_while_pursuing_a_target() {
+    for kind in [CopperGolem, IronGolem, SnowGolem] {
+        let (mut l, mut w) = arena();
+        for x in -6..=6 {
+            for z in -5..=5 {
+                for y in Y..=Y + 4 {
+                    w.set(x, y, z, Block::Water);
+                }
+            }
+        }
+        let id = add(&mut l, kind, 0, 0);
+        l.entities[0].at[1] += 4.;
+        add(&mut l, Creature::Zombie, 4, 0);
+        ticks(&mut l, &mut w, point(-18, 0), 20);
+        let height = mob(&l, id).at[1] - Y as f32;
+        assert!((3.3..3.85).contains(&height), "{kind:?} height {height}");
+    }
+}

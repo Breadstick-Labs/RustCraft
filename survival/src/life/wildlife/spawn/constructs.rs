@@ -188,3 +188,36 @@ fn shape_offsets_do_not_wrap_into_a_distant_column() {
         }
     }
 }
+
+// Leave a layer under each distinct foot corner, even on hot ground.
+// The melt timer belongs to the golem and does not govern placement.
+impl Life {
+    pub(in crate::life::wildlife) fn trail_snow(&mut self, w: &mut World, [x, y, z]: Point) {
+        let [x0, y, z0] = cell([x - 0.25, y, z - 0.25]);
+        if !w.contains_y(y) {
+            return;
+        }
+        let [x1, _, z1] = cell([x + 0.25, y as f32, z + 0.25]);
+        let Some(below) = y.checked_sub(1) else {
+            return;
+        };
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                let p = [x, y, z];
+                if w.loaded_block(p) != Some(Block::Air) {
+                    continue;
+                }
+                let Some(base) = w.loaded_block([x, below, z]) else {
+                    continue;
+                };
+                if !crate::placement::rejects_snow_layer(base)
+                    && base != Block::Ice
+                    && (matches!(base, Block::SoulSand | Block::HoneyBlock | Block::Mud)
+                        || rustcraft_voxel::shape::full_face(base, [0, -1, 0]))
+                {
+                    self.change(w, p, Block::SnowLayer);
+                }
+            }
+        }
+    }
+}

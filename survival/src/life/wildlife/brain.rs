@@ -619,16 +619,13 @@ impl Brain {
                 actions.push(Action::Burrow(e.id, cell(e.at)));
             }
         }
-        if s.now.is_multiple_of(20) {
-            match self.kind {
-                Squid if !terrain::breathable_water(at(w, cell(e.at))) => {
-                    e.health = e.health.saturating_sub(1);
-                }
-                SnowGolem if !hot(w, e.at) && !terrain::water(at(w, cell(e.at))) => {
-                    actions.push(Action::Snow(cell(e.at)))
-                }
-                _ => {}
-            }
+        if self.kind == SnowGolem {
+            actions.push(Action::Snow(e.at));
+        } else if self.kind == Squid
+            && s.now.is_multiple_of(20)
+            && !terrain::breathable_water(at(w, cell(e.at)))
+        {
+            e.health = e.health.saturating_sub(1);
         }
         if e.health == 0 {
             return;

@@ -3,7 +3,7 @@ use super::*;
 use brain::Focus;
 
 pub(super) enum Action {
-    Snow(Cell),
+    Snow(Point),
     Summon(Mob, Focus),
     Awaken(u64, Cell),
     Sunder(Cell, bool),
@@ -754,11 +754,7 @@ impl Life {
                         }
                     }
                 }
-                Action::Snow([x, y, z]) => {
-                    if w.get(x, y, z) == Block::Air && w.get(x, y - 1, z).is_solid() {
-                        self.change(w, [x, y, z], Block::SnowLayer);
-                    }
-                }
+                Action::Snow(feet) => self.trail_snow(w, feet),
                 Action::Awaken(id, point) => {
                     let blast = self.machines.detonate(w, point, 7, self.time);
                     self.apply_blast_from(w, blast, mechanisms::BlastSource::BlockOrMob);

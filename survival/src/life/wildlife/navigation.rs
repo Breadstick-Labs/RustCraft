@@ -194,6 +194,8 @@ impl Navigation {
                     | Creature::HappyGhast
                     | Creature::Phantom
                     | Creature::SnowGolem
+                    | Creature::IronGolem
+                    | Creature::CopperGolem
             )
             || water(at(w, cell(feet)))
         {
@@ -342,6 +344,10 @@ impl Navigation {
             return;
         }
         let mut ground = floor_here(w, me);
+        let sinking = matches!(
+            me.kind,
+            Creature::IronGolem | Creature::CopperGolem | Creature::SnowGolem
+        ) && water(current);
         // A taut vertical rope suspends a mob. Clamp both the upward
         // motion and the downward step so it cannot clip into a ceiling.
         if plan.goal == Goal::Tether {
@@ -401,7 +407,9 @@ impl Navigation {
                 self.vertical = 0.;
             }
         } else {
-            let fall = if at(w, cell(e.at)) == Block::PowderSnow {
+            let fall = if sinking {
+                0.025
+            } else if at(w, cell(e.at)) == Block::PowderSnow {
                 0.075
             } else if matches!(me.kind, Creature::Spider | Creature::CaveSpider)
                 && e.at[1] > plan.destination[1] + 1.3
@@ -462,7 +470,7 @@ impl Navigation {
         }
         let feet = e.at;
         let afloat = water(at(w, cell(feet)));
-        if afloat && !current.is_bubble_column() {
+        if afloat && !sinking && !current.is_bubble_column() {
             let up = above(e.at, 0.32);
             if fits(w, me, up) {
                 e.at = up;
