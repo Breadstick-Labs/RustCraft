@@ -151,3 +151,124 @@ async fn one_lodged_pose_reaches_both_peers_and_survives_a_restart() -> Result<(
     drop((watcher, shooter));
     host.shutdown().await
 }
+
+mod range;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn skeleton_draw_release_and_flight_agree_across_both_views() -> Result<()> {
+    use rustcraft_survival::life::{BOW_DRAW_TICKS, MobSignal};
+    use std::collections::BTreeMap;
+    let folder = tempfile::tempdir()?;
+    let config = range::skeleton(folder.path()).await?;
+    let host = RunningHost::start(config).await?;
+    let target = || Target::direct(host.address, String::new());
+    let (mut defender, _) = Client::connect(target(), "Target", &folder.path().join("a")).await?;
+    let (mut watcher, _) = Client::connect(target(), "Observer", &folder.path().join("b")).await?;
+    #[derive(Debug, PartialEq, Clone, Copy)]
+    struct Shaft {
+        id: u64,
+        at: [f32; 3],
+        velocity: [f32; 3],
+        age: u32,
+    }
+    #[derive(Debug, PartialEq)]
+    struct Pose {
+        id: u64,
+        at: [f32; 3],
+        signal: MobSignal,
+        yaw: Option<f32>,
+        pitch: Option<f32>,
+        arrow: Option<Shaft>,
+    }
+    let mut front = BTreeMap::new();
+    let mut side = BTreeMap::new();
+    let mut hp = 20;
+    let mut hits = 0;
+    let mut skip = false;
+    for n in 0..39 {
+        let watch = Input {
+            movement: if n < 14 { [1, 0] } else { [0, 0] },
+            ..Default::default()
+        };
+        // Skip side snapshots mid-draw and just after the launch. The host
+        // must never hold back a tick to wait for either peer.
+        let (a, b) = if skip || n == 10 {
+            (defender.exchange(Input::default()).await?, None)
+        } else {
+            let (a, b) =
+                tokio::try_join!(defender.exchange(Input::default()), watcher.exchange(watch))?;
+            assert_eq!(b.explorer.vitals.health, 20);
+            (a, Some(b))
+        };
+        if a.explorer.vitals.health < hp {
+            assert!(range::shot(&a).is_none());
+            hits += 1;
+        }
+        hp = a.explorer.vitals.health;
+        skip = range::shot(&a).is_some_and(|e| e.arrow_sample().unwrap().1 == 0);
+        for (history, f) in [(&mut front, Some(a)), (&mut side, b)] {
+            let Some(f) = f else { continue };
+            let e = range::archer(&f);
+            let arrow = range::shot(&f).map(|shot| {
+                let (velocity, age) = shot.arrow_sample().unwrap();
+                Shaft {
+                    id: shot.id,
+                    at: shot.at,
+                    velocity,
+                    age,
+                }
+            });
+            history.insert(
+                f.simulation_clock,
+                Pose {
+                    id: e.id,
+                    at: e.at,
+                    signal: e.mob_signal(),
+                    yaw: e.aim_yaw(),
+                    pitch: e.aim_pitch(),
+                    arrow,
+                },
+            );
+        }
+    }
+    drop((defender, watcher));
+    host.shutdown().await?;
+    assert_eq!(hits, 1);
+    let mut samples = 0;
+    let mut last: Option<Shaft> = None;
+    let mut start = None;
+    for (t, pose) in &front {
+        if let Some(other) = side.get(t) {
+            assert_eq!(pose, other);
+            samples += usize::from(pose.arrow.is_some());
+        }
+        if let MobSignal::Draw(n) = pose.signal {
+            assert!(pose.yaw.is_some() && pose.pitch.is_some() && pose.arrow.is_none());
+            let first = *t - u64::from(n);
+            assert_eq!(*start.get_or_insert(first), first);
+        }
+        let Some(arrow) = pose.arrow else { continue };
+        let release = start.unwrap() + u64::from(BOW_DRAW_TICKS);
+        assert_eq!(*t, release + u64::from(arrow.age));
+        if arrow.age == 0 {
+            assert_eq!(pose.signal, MobSignal::Strike(0));
+            assert!((1.2..2.).contains(&arrow.velocity[2]));
+        }
+        if let Some(mut expected) = last {
+            while expected.age < arrow.age {
+                for (p, v) in expected.at.iter_mut().zip(expected.velocity) {
+                    *p += v;
+                }
+                expected.velocity = expected.velocity.map(|x| x * 0.99);
+                expected.velocity[1] -= 0.05;
+                expected.age += 1;
+            }
+            assert_eq!(expected, arrow);
+        }
+        last = Some(arrow);
+    }
+    assert!(samples >= 3);
+    assert!(front.last_key_value().unwrap().1.arrow.is_none());
+    assert!(side.last_key_value().unwrap().1.arrow.is_none());
+    Ok(())
+}
