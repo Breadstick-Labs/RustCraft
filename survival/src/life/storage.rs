@@ -48,6 +48,22 @@ fn add_city_sculk(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slo
     }
 }
 
+// An independent stream keeps every pre-existing prize and slot stable.
+fn name_tags(seed: u64, p: Cell, source: ChestSource) -> usize {
+    let mut r = mix(site_seed(seed, p) ^ 421);
+    let (rolls, weight, total) = match source {
+        ChestSource::Dungeon => (1 + r % 3, 20, 144),
+        ChestSource::Mine => (1, 30, 71),
+        _ => return 0,
+    };
+    (0..rolls)
+        .filter(|_| {
+            r = mix(r.wrapping_add(1));
+            r % total < weight
+        })
+        .count()
+}
+
 fn initial_contents(seed: u64, p: Cell, source: ChestSource) -> Chest {
     let mut chest = [None; 27];
     use rustcraft_voxel::structures::Kind::*;
@@ -266,6 +282,17 @@ impl Life {
                         count: 1 + (roll >> 63) as u8,
                         ..Stack::one(4383)
                     });
+                }
+            }
+            if generator == rustcraft_voxel::Generator::Watersheds
+                && let Some(kind) = source
+            {
+                for slot in slots
+                    .iter_mut()
+                    .filter(|s| s.is_none())
+                    .take(name_tags(seed, p, kind))
+                {
+                    *slot = Some(Stack::one(421));
                 }
             }
             slots
@@ -737,6 +764,46 @@ fn horse_armor_rolls_preserve_existing_chest_slots_and_never_refill() {
                 serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
             restored.prepare_chest(seed, rustcraft_voxel::Generator::Apiaries, pos, Some(site));
             assert_eq!(restored.chest(pos).unwrap(), &[None; 27]);
+        }
+    }
+}
+
+#[test]
+fn generated_name_tags_respect_site_weights_history_and_spent_containers() {
+    use rustcraft_voxel::Generator;
+    let p = [171, 11, -119];
+    for (site, expected) in [(ChestSource::Mine, 423), (ChestSource::Dungeon, 253)] {
+        let hits = (0..50000)
+            .filter(|&seed| name_tags(seed, p, site) > 0)
+            .count();
+        assert!(hits.abs_diff(50 * expected) < 600, "{site:?} {hits}");
+        let seed = (0..1000)
+            .find(|&seed| name_tags(seed, p, site) > 0)
+            .unwrap();
+        let old = initial_contents(seed, p, site);
+        for generator in [
+            Generator::Trials,
+            Generator::WatershedsWilderness,
+            Generator::Watersheds,
+        ] {
+            let mut l = Life::default();
+            l.prepare_chest(seed, generator, p, Some(site));
+            let slots = l.chest(p).unwrap();
+            if generator == Generator::Watersheds {
+                assert!(slots.contains(&Some(Stack::one(421))));
+                assert!(
+                    old.iter()
+                        .zip(slots)
+                        .all(|(a, b)| a == b || a.is_none() && *b == Some(Stack::one(421)))
+                );
+            } else {
+                assert_eq!(&old, slots);
+            }
+            l.environment.chests.insert(p, [None; 27]);
+            let mut resumed: Life =
+                serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            resumed.prepare_chest(seed, Generator::Watersheds, p, Some(site));
+            assert_eq!(resumed.chest(p).unwrap(), &[None; 27]);
         }
     }
 }
