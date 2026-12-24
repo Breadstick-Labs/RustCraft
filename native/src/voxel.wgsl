@@ -476,7 +476,9 @@ fn tempest(p: vec3<f32>, j: u32, gaze: vec3<f32>, clock: f32, pose: u32, t: f32)
 // unsigned height covers tall creatures, including a giant's shoulders.
 fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
           gait: u32, pose: u32, strike: f32, age: f32) -> vec3<f32> {
-    let j = part & 255u;
+    let label = part & 255u;
+    let carapace = label >= 111u;
+    let j = select(label, label - 15u, carapace);
     let style = gait & 15u;
     let courier = gait == 20u;
     let bat = gait == 21u;
@@ -485,6 +487,30 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
                     f32(packed >> 24u)) * 0.03125;
     let v = p - root;
+    if carapace && style == 1u {
+        // The leg hinges retract inside the lip before the dome settles.
+        // The second half of this channel extends just the nose and eyes.
+        let size = select(1., 0.60, (gait & 16u) != 0u);
+        let tuck = smoothstep(0., 0.83, cycle);
+        let settle = smoothstep(0.12, 1., cycle);
+        let peek = smoothstep(1., 2., cycle);
+        var q = p;
+        if j == 97u {
+            let free = 1. - tuck + 0.27 * peek;
+            let nod = clamp(gaze.y, -0.44, 0.393) + 0.026 * sin(clock);
+            let yaw = clamp(gaze.x, -0.567, 0.567);
+            q = root + archer_turn(archer_tilt(v, nod * free), yaw * free);
+            q.z += (0.50 * tuck - 0.34 * peek) * size;
+            q.y += 0.048 * peek * size;
+        } else if j == 98u || j == 99u {
+            q += vec3(0., 0.16, -sign(root.z) * 0.08) * tuck * size;
+        } else if j == 104u {
+            q = root + archer_tilt(v, tuck * -0.21);
+            q.z -= 0.373 * tuck * size;
+        }
+        q.y -= 0.1015625 * settle * size;
+        return q;
+    }
     let step = fract(cycle + select(0., 0.5, (j & 1u) != 0u));
     let wave = sin(step * 6.2831853);
     let swing = cos(step * 6.2831853) * gaze.z;
@@ -523,7 +549,11 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
             let lift = select(0., max(0., 1. - abs(1. - 0.2 * age)), pose == 2u);
             nod = clamp(gaze.y, -0.23, 0.21) - 0.47 + 1.22173 * lift;
         }
-        let yaw = select(glance, clamp(glance, -0.21, 0.21), style == 2u);
+        var yaw = select(glance, clamp(glance, -0.21, 0.21), style == 2u);
+        if carapace {
+            yaw = clamp(yaw, -0.567, 0.567);
+            nod = clamp(nod, -0.44, 0.393);
+        }
         q = root + archer_turn(archer_tilt(v, nod), yaw);
     } else if j == 98u || j == 99u {
         if bat {

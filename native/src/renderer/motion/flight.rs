@@ -32,14 +32,14 @@ impl Motion {
         // A record starts two turns in fifteen ticks, once every 55.
         // Leave the path heading alone. Interpolate through the seam,
         // including a skipped packet or an early stop during a turn.
-        let previous = prior.map_or(0, |(_, g)| g.dance);
+        let previous = prior.map_or(0, |(_, g)| g.beat);
         let beat = if e.health > 0 && e.fleece & 4 != 0 {
             (previous + elapsed as u8) % 55
         } else {
             0
         };
         if let Some(gaze) = &mut self.gaze {
-            gaze.dance = beat;
+            gaze.beat = beat;
         }
         let angle = spin(beat);
         if prior.is_some() {
@@ -52,7 +52,7 @@ impl Motion {
 
     fn palms(&self, id: u64) -> (Vec3, f32) {
         let gaze = self.gaze.expect("sampled Allay pose");
-        let yaw = self.heading.x.atan2(self.heading.y) + spin(gaze.dance);
+        let yaw = self.heading.x.atan2(self.heading.y) + spin(gaze.beat);
         let beat = gaze.tick.wrapping_add(id.wrapping_mul(7)) % 20;
         let bob = 0.041 * (beat as f32 * TAU / 10.).sin();
         let reach = 0.112 + self.phase * 0.028;

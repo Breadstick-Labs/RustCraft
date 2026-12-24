@@ -75,7 +75,14 @@ impl Model<'_> {
         let scale = |grid: Grid| std::array::from_fn(|i| self.unit[i] * f32::from(grid[i]));
         let [x, y, z]: Point = scale(joint.1);
         let signed = |v: f32| (v * 32.).round().clamp(-128., 127.) as i8 as u8;
-        let tag = u32::from_le_bytes([joint.0, signed(x), (y * 16.).round() as u8, signed(z)]);
+        // Reserve 111..119 for the armadillo. Keep the ordinary leg,
+        // head and tail pivots for walking, before the limbs retract.
+        let id = if self.kind == Armadillo {
+            joint.0 + 15
+        } else {
+            joint.0
+        };
+        let tag = u32::from_le_bytes([id, signed(x), (y * 16.).round() as u8, signed(z)]);
         let [_, r, g, b] = dye.to_be_bytes();
         let mut color = [r, g, b].map(|v| f32::from(v) / 255.);
         if self.ornate {

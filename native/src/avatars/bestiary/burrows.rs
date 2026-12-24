@@ -129,22 +129,30 @@ pub(super) fn dig(m: &mut Model) {
     }
     if m.kind == Armadillo {
         m.paws([6, 8, 8], 5, 0xb5715a, EARTH);
-        m.part(BODY, [0, 15, 1], [19, 19, 22], EARTH);
-        for (z, h) in [(-9, 16), (-4, 19), (1, 20), (6, 18), (11, 16)] {
-            let shell = if z == 1 { 0xc9845c } else { 0xb16c50 };
-            m.part(BODY, [0, h, z], [22, 18, 4], shell);
-            m.pair(BODY, [11, h - 6, z], [2, 4, 4], shade(shell, -32));
+        m.part(BODY, [0, 15, 0], [20, 20, 22], 0x80493e);
+        // High dome, overlapping scutes and a darker scalloped lip.
+        for (i, z) in [-9, -5, -1, 3, 7, 10].into_iter().enumerate() {
+            let h = [16, 19, 21, 21, 19, 16][i];
+            let shell = [0xaf644c, 0xc37b55, 0xb9674d, 0xcd8056, 0xb6684b, 0x9a5548][i];
+            m.part(BODY, [0, h, z], [21, 18, 4], shell);
+            m.pair(BODY, [10, h - 4, z], [3, 11, 4], shade(shell, -14));
+            m.pair(BODY, [11, h - 8, z], [2, 3, 4], shade(shell, -37));
+            m.part(BODY, [0, h + 9, z], [14, 1, 4], shade(shell, 14));
             if m.ornate {
-                m.pair(BODY, [7, h + 9, z], [5, 1, 3], shade(shell, 26));
+                m.pair(BODY, [8, h + 8, z - 1], [3, 2, 1], shade(shell, 36));
             }
         }
         let j = head([0, 13, -10]);
-        m.part(j, [0, 12, -15], [13, 11, 10], 0xce8162);
-        m.part(j, [0, 9, -21], [6, 5, 6], 0xdf9a72);
+        let width = if m.small { 15 } else { 13 };
+        m.part(j, [0, 12, -15], [width, 11, 10], 0xce8162);
+        m.part(j, [0, 9, -21], [7, 5, 6], 0xdf9a72);
         m.part(j, [0, 10, -24], [5, 3, 1], EARTH);
-        m.pair(j, [6, 19, -14], [4, 6, 3], WINE);
+        m.pair(j, [5, 19, -14], [4, 7, 3], WINE);
+        m.pair(j, [5, 20, -16], [2, 4, 1], 0xf29b85);
         m.eyes(j, [5, 14, -20], SHELL);
-        m.part(tail([0, 11, 12]), [0, 9, 16], [4, 4, 10], 0x8f5344);
+        let t = tail([0, 11, 10]);
+        m.part(t, [0, 9, 14], [5, 4, 8], 0x995045);
+        m.part(t, [0, 8, 19], [3, 3, 4], 0x743d39);
         return;
     }
     let fur = [
