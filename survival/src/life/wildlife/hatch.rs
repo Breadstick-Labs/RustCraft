@@ -4,7 +4,7 @@ use super::*;
 use crate::eggs::{EGGS, Egg, from_meta};
 use rustcraft_voxel::machines::PressureBody;
 
-pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
+pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
     if egg.infected() {
         return recovery::infected(feet, roll);
     }
@@ -15,7 +15,7 @@ pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
         return Mob::sized_cube(kind, feet, units);
     }
     if matches!(kind, Creature::Slime | Creature::MagmaCube) {
-        return Mob::wild_cube(kind, feet, roll);
+        return life.wild_cube(kind, feet, roll);
     }
     let small = egg.spawner == Block::TrialBabyZombieSpawner;
     let mut mob = Mob::unowned(kind, feet, small);
@@ -232,7 +232,7 @@ impl Life {
             return false;
         }
         let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
-        let mut mob = hatchling(egg, [x as f32 + 0.5, y as f32, z as f32 + 0.5], roll);
+        let mut mob = hatchling(self, egg, [x as f32 + 0.5, y as f32, z as f32 + 0.5], roll);
         if face[1] > 0 {
             // Let partial supports (slabs, snow and fences) set the actual height.
             if let Some(top) =

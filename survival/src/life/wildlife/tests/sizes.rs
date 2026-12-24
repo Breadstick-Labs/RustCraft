@@ -63,7 +63,7 @@ fn eggs_and_natural_arrivals_use_the_exact_size_checked_for_space() {
         for roll in 0..64 {
             life.time = roll;
             life.entities.clear();
-            let checked = Mob::wild_cube(egg.kind, point(0, 0), roll);
+            let checked = life.wild_cube(egg.kind, point(0, 0), roll);
             life.admit_natural(&w, point(0, 0), egg.kind, roll);
             assert_eq!(life.entities[0].cube_size(), checked.cube_size());
             collect_sizes(&life, &mut natural);
@@ -173,4 +173,42 @@ fn two_generations_split_after_reload_and_only_the_smallest_stop() {
             }
         }
     }
+}
+
+#[test]
+fn regional_promotion_raises_at_most_one_size_and_never_overrides_trial_sizes() {
+    let mut easy = Life::default();
+    easy.rules.difficulty = Difficulty::Easy;
+    let mut hard = Life::default();
+    hard.rules.difficulty = Difficulty::Hard;
+    hard.set_world_time(DAY * 80);
+    let pos = point(0, 0);
+    let egg = crate::eggs::configured(Block::TrialSlimeSpawner).unwrap();
+    // Day 80, full moon, no inhabited time in this column. On Hard,
+    // 3.75 effective difficulty promotes 43.75% of the eligible draws.
+    assert_eq!(hard.local_difficulty(cell(pos)), 3.75);
+    let mut counts = [(0, 0); 3];
+    for draw in 0..30_000 {
+        let base = easy.wild_cube(Slime, pos, draw).cube_size().unwrap();
+        let promoted = hard.wild_cube(Slime, pos, draw).cube_size().unwrap();
+        assert_eq!(base, 1 << (mix(draw) % 3));
+        assert!(promoted == base || promoted == 2 * base && base < 4);
+        let c = &mut counts[base.trailing_zeros() as usize];
+        c.0 += 1;
+        c.1 += usize::from(promoted != base);
+        assert_eq!(
+            hard.wild_cube(MagmaCube, pos, draw).cube_size(),
+            Some(promoted)
+        );
+        let trial = hatch::hatchling(&hard, egg, pos, draw).cube_size();
+        assert!(matches!(trial, Some(2 | 3)));
+        assert_eq!(trial, hatch::hatchling(&easy, egg, pos, draw).cube_size());
+    }
+    for (n, higher) in &counts[..2] {
+        assert!(
+            (*higher as f32 / *n as f32 - 0.4375).abs() < 0.02,
+            "{counts:?}"
+        );
+    }
+    assert_eq!(counts[2].1, 0);
 }

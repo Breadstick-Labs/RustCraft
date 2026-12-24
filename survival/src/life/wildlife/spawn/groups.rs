@@ -200,7 +200,7 @@ impl Life {
             }
         }
         if matches!(kind, Slime | MagmaCube) {
-            let mut mob = Mob::wild_cube(kind, feet, draw);
+            let mut mob = self.wild_cube(kind, feet, draw);
             mob.at = terrain::spawn_point_for(w, site, mob)?;
             return self.room_for(mob).then_some(mob.at);
         }
@@ -432,7 +432,7 @@ impl Pack {
             // Reserve the exact body that admit_natural will materialize.
             // The same draw drives both decisions.
             let mut mob = if matches!(kind, Slime | MagmaCube) {
-                Mob::wild_cube(kind, pos, draw)
+                life.wild_cube(kind, pos, draw)
             } else {
                 Mob::unowned(kind, pos, false)
             };

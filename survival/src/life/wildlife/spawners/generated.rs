@@ -237,7 +237,7 @@ fn all_trial_pieces_hatch_their_configured_species() {
             };
             total += 1;
             let egg = crate::eggs::configured(b).unwrap();
-            let mob = hatch::hatchling(egg, [0.; 3], 0);
+            let mob = hatch::hatchling(&Life::default(), egg, [0.; 3], 0);
             let species = piece.name().rsplit('/').next().unwrap();
             let expected = match species {
                 "baby_zombie" => "zombie",

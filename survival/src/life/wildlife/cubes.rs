@@ -81,13 +81,19 @@ impl Mob {
             ..Self::unowned(kind, at, units == 1)
         }
     }
-
-    pub(super) fn wild_cube(kind: Creature, at: Point, draw: u64) -> Self {
-        Self::sized_cube(kind, at, 1 << (mix(draw) % 3))
-    }
 }
 
 impl Life {
+    // Use the same roll when checking the room and when creating the entity.
+    // A second, independent roll can promote one size in well-established areas.
+    pub(super) fn wild_cube(&self, kind: Creature, at: Point, draw: u64) -> Mob {
+        let base = mix(draw) % 3;
+        let chance = ((self.local_difficulty(cell(at)) - 2.) * 0.25).clamp(0., 0.5);
+        let roll = (mix(draw ^ 0x4355_4245_5349_5a45) >> 40) as f32 / 16_777_216.;
+        let index = base + u64::from(base < 2 && roll < chance);
+        Mob::sized_cube(kind, at, 1 << index)
+    }
+
     pub(super) fn cube_arrival(&mut self, m: Mob) {
         let units = m.cube_size().expect("cube arrival");
         self.entity(m.at, Body::Creature(m.kind), u16::from(units).pow(2));
