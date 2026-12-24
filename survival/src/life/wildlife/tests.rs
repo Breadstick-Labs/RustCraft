@@ -85,6 +85,7 @@ mod beam_view;
 mod body_motion;
 mod chase;
 mod companions;
+mod constructs;
 mod cubes;
 mod decisions;
 mod ecology;

@@ -732,6 +732,12 @@ impl Life {
                             continue;
                         }
                     }
+                    if stack == Stack::one(4256)
+                        && direction != [0; 3]
+                        && self.construct_golem(w, at, true)
+                    {
+                        continue;
+                    }
                     if stack == Stack::one(4325)
                         && direction != [0; 3]
                         && self.construct_wither(w, at, true)

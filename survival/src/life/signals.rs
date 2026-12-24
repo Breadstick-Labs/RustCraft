@@ -651,6 +651,16 @@ impl Life {
         ) {
             return;
         }
+        if matches!(e.body, Body::Creature(Creature::IronGolem)) {
+            // Construction provenance is private. Recompute visible cracks
+            // at the time of the snapshot, including repairs between ticks.
+            e.fleece = match e.health {
+                75.. => 0,
+                50.. => 1,
+                25.. => 2,
+                _ => 3,
+            };
+        }
         if matches!(
             e.body,
             Body::Creature(Creature::Squid) | Body::Young(Creature::Squid)

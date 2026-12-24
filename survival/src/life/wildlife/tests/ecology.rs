@@ -635,9 +635,11 @@ fn snow_golems_start_on_the_cleared_base() {
         w.set(0, h, 0, Block::Snow);
     }
     w.set(0, Y + 2, 0, Block::Pumpkin);
-    life.construct_golem(&mut w, [0, Y + 2, 0]);
+    assert!(!life.construct_golem(&mut w, [0, Y + 2, 0], false));
+    w.set(0, Y + 2, 0, Block::CarvedPumpkin);
+    assert!(life.construct_golem(&mut w, [0, Y + 2, 0], false));
     assert_eq!(life.entities.len(), 1);
-    assert_eq!(life.entities[0].at, point(0, 0));
+    assert_eq!(life.entities[0].at, [0.5, Y as f32 + 0.05, 0.5]);
     assert!(matches!(life.entities[0].body, Body::Creature(SnowGolem)));
     assert!((Y..=Y + 2).all(|h| w.get(0, h, 0) == Block::Air));
 }

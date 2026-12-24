@@ -200,6 +200,20 @@ impl Life {
                 }
                 self.swimmers.remove(&e.id);
             }
+            Body::Creature(IronGolem) => {
+                give(265, 3 + roll(265, 3));
+                let count = roll(250, 3);
+                if count > 0 {
+                    self.drop_stack(
+                        e.at,
+                        Stack {
+                            count,
+                            ..farming::POPPY
+                        },
+                    );
+                }
+            }
+            Body::Creature(CopperGolem) => give(605, 1 + roll(605, 3) + bonus(605)),
             Body::Creature(SnowGolem) => give(332, roll(332, 16)),
             Body::Young(Slime) => give(341, roll(341, 3) + bonus(341)),
             Body::Young(MagmaCube) if e.fleece & 3 == 0 => give(378, 1 + bonus(378)),

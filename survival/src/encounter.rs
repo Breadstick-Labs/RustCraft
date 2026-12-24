@@ -63,6 +63,8 @@ impl Encounter {
         match kind {
             Creature::Villager
             | Creature::SnowGolem
+            | Creature::IronGolem
+            | Creature::CopperGolem
             | Creature::Creaking
             | Creature::Allay
             | Creature::Bat => 0,

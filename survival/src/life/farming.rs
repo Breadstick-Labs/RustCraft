@@ -290,7 +290,7 @@ impl Life {
                 }
                 a.journal.use_item(id);
                 out.changed = Some(h);
-                self.construct_golem(w, h);
+                self.construct_golem(w, h, false);
             }
             return true;
         }
@@ -812,6 +812,20 @@ impl Life {
             Body::Young(k) => (k, true),
             _ => return false,
         };
+        if kind == Creature::IronGolem
+            && !young
+            && held == 265
+            && e.health < kind.max_hp()
+            && a.pack.items.belt[slot].is_some_and(|stack| stack.id == held && stack.valid())
+        {
+            self.entities[i].health = (e.health + 25).min(kind.max_hp());
+            if a.mode != crate::progress::Mode::Creative {
+                consume(&mut a.pack.items.belt[slot]);
+            }
+            a.journal.use_item(held);
+            a.interaction.tell(Feedback::Healed, self.time);
+            return true;
+        }
         if kind == Creature::Armadillo && held == 679 {
             if young {
                 a.interaction.tell(Feedback::NeedsAdult, self.time);

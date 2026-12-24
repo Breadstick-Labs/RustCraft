@@ -2,6 +2,7 @@ use super::*;
 use rustcraft_voxel::ChunkPos;
 
 mod caravan;
+mod constructs;
 mod groups;
 mod regional;
 pub(super) use regional::regional_coat;
@@ -207,22 +208,6 @@ impl Life {
                     return;
                 }
             }
-        }
-    }
-
-    pub(in crate::life) fn construct_golem(&mut self, w: &mut World, p: Cell) {
-        let [x, y, z] = p;
-        if y >= w.min_y() + 2
-            && at(w, [x, y - 1, z]) == Block::Snow
-            && at(w, [x, y - 2, z]) == Block::Snow
-        {
-            for yy in y - 2..=y {
-                self.change(w, [x, yy, z], Block::Air);
-            }
-            self.spawn_creature(
-                [x as f32 + 0.5, (y - 2) as f32, z as f32 + 0.5],
-                Creature::SnowGolem,
-            );
         }
     }
 }
