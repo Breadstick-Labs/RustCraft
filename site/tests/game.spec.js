@@ -321,7 +321,7 @@ test('saved controls take effect immediately in an occupied boat', async ({ page
   await saveAndLeave(page)
 })
 
-for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'cart_push']) {
+for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'cart_push', 'cart_loop']) {
   test('minecart course ' + route, async ({ page }) => {
     test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
     const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, route + '.json'), 'utf8')
@@ -330,7 +330,9 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
     await insertWorld(page, data, route)
     await reopenWorld(page)
     const use = async () => {
-      await page.mouse.click(640, 360, { button: 'right' })
+      // A synthetic move to the canvas center turns the locked camera on reload.
+      await page.mouse.down({ button: 'right' })
+      await page.mouse.up({ button: 'right' })
       await frames(page, 6)
     }
     if (route === 'cart_chest') {
@@ -353,6 +355,9 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
       await page.keyboard.up('Shift')
       await page.keyboard.press('e')
       await screen(page, 'solo')
+    } else if (route === 'cart_loop') {
+      // Let the furnace take the pig and the chest through the first U-turn.
+      await Promise.all([frames(page, 80), page.waitForTimeout(4000)])
     } else if (route === 'cart_push' || route === 'cart_drop') {
       if (route === 'cart_push') {
         await page.keyboard.down('w')
@@ -382,11 +387,37 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
     const { life, explorer } = (await savedWorld(page)).info
     // Guarded item identities, including TNT carts in storage, wrap the fleet.
     const carts = (Array.isArray(life.fleet) ? life.fleet[1] : life.fleet).crafts
+    if (route === 'cart_loop') {
+      expect(carts).toHaveLength(3)
+      const ride = carts.find(c => c.view.kind === 'Cart')
+      const pig = life.entities.find(e => e.body.Creature === 'Pig')
+      expect(ride.rider).toBeTruthy()
+      expect(life.passengers[pig.id]).toBe(ride.rider)
+      expect(pig.at[0]).toBeCloseTo(ride.view.at[0])
+      expect(pig.at[2]).toBeCloseTo(ride.view.at[2])
+      expect(carts.find(c => c.view.kind === 'FurnaceCart').fuel).toBeGreaterThan(0)
+      expect(carts.some(c => c.view.at[2] > -2)).toBe(true)
+      return
+    }
     expect(carts).toHaveLength(route === 'cart_tnt' ? 0 : 1)
     if (route === 'cart_chest') {
       expect(carts[0].cargo.filter(slot => slot[2])).toEqual([[407, 0, 1]])
       expect(explorer.pack.items.belt[0]).toBeNull()
       expect(explorer.pack.cursor).toBeNull()
+      await reopenWorld(page)
+      await use()
+      await screen(page, 'inventory')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(468, 233)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+      await saveAndLeave(page)
+      const recovered = (await savedWorld(page)).info
+      expect(recovered.explorer.pack.items.belt[0]).toMatchObject({ id: 407, count: 1 })
+      expect(recovered.explorer.pack.cursor).toBeNull()
+      expect(recovered.life.fleet.crafts[0].cargo.some(slot => slot[2])).toBe(false)
     } else if (route === 'cart_furnace') {
       expect(carts[0].fuel).toBeGreaterThan(0)
       expect(carts[0].view.at[0]).toBeGreaterThan(0.5)
