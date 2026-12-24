@@ -2265,6 +2265,16 @@ impl Life {
         } else if e.bee() && damage != 0 {
             let point = e.at;
             self.bee_alarm(point, actor.owner);
+        } else if damage != 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::Skeleton | Creature::SkeletonHorse)
+            )
+            && !self.horses.is_empty()
+        {
+            // A checkpoint can be written between consecutive inputs.
+            // A punch may displace the mount, never its passenger alone.
+            self.sync_jockeys();
         }
         true
     }

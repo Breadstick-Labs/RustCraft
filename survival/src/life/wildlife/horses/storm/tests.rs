@@ -358,3 +358,44 @@ fn removing_either_entity_expires_the_pair_without_a_death_callback() {
         assert_eq!(loaded.entities.len(), 1);
     }
 }
+
+#[test]
+fn knockback_can_be_saved_before_the_next_tick() {
+    for passenger in [false, true] {
+        let (mut life, mut world, mount, rider) = one();
+        life.time = 65;
+        let aim = Aim {
+            feet: [6.5, 109., 8.5],
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        let victim = if passenger { rider } else { mount };
+        let index = life.entities.iter().position(|e| e.id == victim).unwrap();
+        let health = get(&life, victim).health;
+        assert!(life.attack(&mut world, aim, 0, &mut Explorer::default(), index));
+        assert!((1..health).contains(&get(&life, victim).health));
+        let mut life = checkpoint(&life);
+        let at = get(&life, mount).at;
+        assert_eq!(at == PLACE, passenger);
+        assert_eq!(get(&life, rider).at, above(at, JOCKEY_SEAT));
+        life.tick(&mut world, &[aim.feet]);
+        checkpoint(&life);
+    }
+}
+
+#[test]
+fn a_wind_burst_moves_the_pair_and_preserves_the_seat_in_both_orders() {
+    for reversed in [true, false] {
+        let (mut life, mut world, mount, rider) = one();
+        if reversed {
+            life.entities.reverse();
+        }
+        life.burst(&mut world, [6.5, 109., 7.5], &[]);
+        let life = checkpoint(&life);
+        let at = get(&life, mount).at;
+        assert!(at[2] < PLACE[2]);
+        assert_eq!(get(&life, rider).at, above(at, JOCKEY_SEAT));
+    }
+}

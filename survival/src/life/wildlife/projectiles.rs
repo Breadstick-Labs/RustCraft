@@ -532,6 +532,9 @@ impl Life {
                     brain.defend = Some((source, self.time + 200));
                 }
             }
+            if fresh && matches!(me.kind, Creature::Skeleton | Creature::SkeletonHorse) {
+                self.sync_jockeys();
+            }
         }
         for (point, blue, hit) in skulls {
             let blast = self.machines.detonate(w, cell(point), 1, self.time);

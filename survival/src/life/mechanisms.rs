@@ -1411,6 +1411,9 @@ impl Life {
                         }
                         true
                     });
+            if hit && !self.horses.is_empty() {
+                self.sync_jockeys();
+            }
             if let Some(root) = resin {
                 self.environment
                     .linked_creaking_hit(w, self.time, self.world_time(), root);

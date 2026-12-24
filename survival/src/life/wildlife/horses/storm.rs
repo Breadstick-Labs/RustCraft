@@ -242,7 +242,7 @@ impl Life {
 
     /// Also handles administrative removal and the switch to Peaceful.
     /// Pair only the original IDs, never a replacement at the same location.
-    pub(in crate::life::wildlife) fn sync_jockeys(&mut self) -> BTreeMap<u64, u64> {
+    pub(in crate::life) fn sync_jockeys(&mut self) -> BTreeMap<u64, u64> {
         let mut seats = BTreeMap::new();
         let mut detached = Vec::new();
         for (&mount, h) in &self.horses {
