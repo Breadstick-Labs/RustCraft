@@ -19,6 +19,7 @@ fn browser_riding_courses() -> anyhow::Result<()> {
         ("cart_chest", 22, VehicleKind::ChestCart),
         ("cart_furnace", 22, VehicleKind::FurnaceCart),
         ("cart_tnt", 22, VehicleKind::TntCart),
+        ("cart_loop", 79, VehicleKind::FurnaceCart),
         ("cart_drop", 22, VehicleKind::Cart),
         ("cart_push", 22, VehicleKind::Cart),
     ] {
@@ -47,7 +48,7 @@ fn browser_riding_courses() -> anyhow::Result<()> {
                             _ => Block::Stone,
                         },
                     );
-                } else if a >= 0 && b == 0 {
+                } else if name != "cart_loop" && a >= 0 && b == 0 {
                     world.set(
                         x,
                         115,
@@ -73,6 +74,13 @@ fn browser_riding_courses() -> anyhow::Result<()> {
                 .fleet
                 .launch(&mut world, kind, [0, 115, -2], [0., 0., -1.])
                 .unwrap();
+        } else if name == "cart_loop" {
+            info.player.relocate([16., 119., 5.5]);
+            info.player.yaw = 0.;
+            info.player.pitch = -5.1_f32.atan2(7.5);
+            world.set(16, 118, 5, Block::Stone);
+            world.set(15, 118, 5, Block::Stone);
+            train_loop(&mut world, &mut info.life);
         } else {
             info.player.relocate([-1.5, 115., 0.5]);
             info.player.yaw = std::f32::consts::FRAC_PI_2;
@@ -137,4 +145,44 @@ fn browser_riding_courses() -> anyhow::Result<()> {
         )?;
     }
     Ok(())
+}
+
+// Place both tracks through Use. Pre-baking the four corners would hide
+// a failure to join the return track beside an already connected rail.
+fn train_loop(world: &mut World, life: &mut rustcraft_survival::life::Life) {
+    use rustcraft_survival::life::{Aim, Command, Explorer};
+    let mut actor = Explorer::default();
+    for (x, z, sign) in (11..=20)
+        .map(|x| (x, -3, 1.))
+        .chain((11..=20).rev().map(|x| (x, -2, -1.)))
+    {
+        actor.pack.items.belt[0] = Some(Stack::one(66));
+        let aim = Aim {
+            feet: [x as f32 + 0.5, 115., z as f32 + 2.5],
+            direction: [sign, -0.5, 0.],
+            slot: 0,
+            hit: Some(([x, 114, z], [x, 115, z])),
+            can_place: true,
+        };
+        assert_eq!(
+            life.act(world, &mut actor, aim, false, Some(Command::Use))
+                .changed,
+            Some([x, 115, z])
+        );
+        life.machines.tick(world, life.time);
+        life.time += 1;
+    }
+    let look = [1., 0., 0.];
+    let engine = life
+        .fleet
+        .launch(world, VehicleKind::FurnaceCart, [12, 115, -3], look)
+        .unwrap();
+    assert!(life.fleet.fuel(engine, look));
+    life.fleet
+        .launch(world, VehicleKind::ChestCart, [13, 115, -3], look)
+        .unwrap();
+    life.fleet
+        .launch(world, VehicleKind::Cart, [14, 115, -3], look)
+        .unwrap();
+    life.entity([14.5, 115., -2.5], Body::Creature(Creature::Pig), 10);
 }
