@@ -9,6 +9,14 @@ const WIDTH: f32 = 2. * CART_HALF_WIDTH;
 const CART_HEIGHT: f32 = 0.7;
 const MAX_SPEED: f32 = 0.4;
 
+/// Scale both vectors into the unit box. Its entry parameter remains in
+/// world units, so a wall or a device clips the ray at its actual face.
+pub(super) fn cart_hit(at: Point, eye: Point, look: Point, reach: f32) -> Option<f32> {
+    let size = Vec3::new(WIDTH, CART_HEIGHT, WIDTH);
+    let local = Vec3::from(eye) - Vec3::from(at) + Vec3::new(CART_HALF_WIDTH, 0., CART_HALF_WIDTH);
+    crate::shape::Bounds::FULL.ray(local / size, Vec3::from(look) / size, reach)
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Motion {
     start: Point,
@@ -110,6 +118,10 @@ impl Fleet {
                 let (left, right) = carts.split_at_mut(j);
                 let a = &mut *left[i];
                 let b = &mut *right[0];
+                if let Some(raised) = stack(a, b) {
+                    changed |= raised;
+                    continue;
+                }
                 // Neighboring carts on a 1:1 ramp are up to one block apart
                 // vertically. Independent flat tracks one block apart do not touch.
                 let dy = (a.view.at[1] - b.view.at[1]).abs();
@@ -144,6 +156,11 @@ impl Fleet {
 }
 
 impl Vehicle {
+    pub(super) fn hit_wall(&mut self) {
+        self.motion.impact = self.speed;
+        self.speed = 0.;
+    }
+
     pub(super) fn end_of_track(&mut self, w: &mut World, [x, y, z]: Cell) {
         let [dx, dz] = self.dir;
         let ahead = if dx.abs() > dz.abs() {
@@ -162,9 +179,10 @@ impl Vehicle {
             if self.speed < clearance {
                 return;
             }
-            self.motion.impact = self.speed;
+            self.hit_wall();
+        } else {
+            self.speed = 0.;
         }
-        self.speed = 0.;
     }
 
     /// After losing a support, settle on actual block tops. An empty rail
@@ -197,6 +215,37 @@ impl Vehicle {
             self.motion.landed = std::mem::take(&mut self.motion.falling);
         }
     }
+}
+
+// A top contact starts with clear vertical separation and overlapping
+// footprints. Side contacts on a grade still use the horizontal solver.
+// Return whether the correction moved a cart, so a stack can settle in
+// either iteration order. As soon as the bottom rolls clear, gravity wins.
+fn stack(a: &mut Vehicle, b: &mut Vehicle) -> Option<bool> {
+    let (lo, hi) = if a.motion.start[1] < b.motion.start[1] {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let top = lo.view.at[1] + CART_HEIGHT;
+    if hi.motion.start[1] < lo.motion.start[1] + CART_HEIGHT
+        || hi.view.at[1] > top
+        || [0, 2].into_iter().any(|i| {
+            (hi.motion.start[i] - lo.motion.start[i]).abs() >= WIDTH - 0.00001
+                || (hi.view.at[i] - lo.view.at[i]).abs() >= WIDTH
+        })
+    {
+        return None;
+    }
+    let lift = top - hi.view.at[1];
+    if lift > 0. {
+        let motion = &mut hi.motion;
+        let fall = motion.landed + std::mem::take(&mut motion.falling);
+        motion.landed = (fall - lift).max(0.);
+        motion.derailed = true;
+        hi.view.at[1] = top;
+    }
+    Some(lift > 0.)
 }
 
 // Clamp motion along a cart's own path. If both carts approach, they share

@@ -202,7 +202,7 @@ fn foreground_blocks_and_five_unit_reach_still_limit_the_ray() {
     assert_eq!(spills(&l, [8, 116, 10]), vec![([8, 116, 10], 264, 0, 1)]);
     assert_eq!(l.fleet.unload(id), None);
     w.set(8, 116, 10, Block::Air);
-    for (z, expected) in [(13.51, None), (13.5, Some(OpenChest::Vehicle(id)))] {
+    for (z, expected) in [(14.0, None), (13.99, Some(OpenChest::Vehicle(id)))] {
         p.feet[2] = z;
         press(&mut w, &mut l, &mut a, &p, Command::Use, None);
         assert_eq!(l.open_chest(&a), expected);

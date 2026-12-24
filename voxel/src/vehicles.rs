@@ -51,7 +51,7 @@ impl RailBend {
             0.5 + self.z * (0.5 - radius * angle.sin()),
         ]
     }
-    fn advance(self, v: &mut Vehicle, [x, y, z]: Cell) {
+    fn advance(self, v: &mut Vehicle, [x, y, z]: Cell, w: &mut World, path: RailPath) {
         use std::f32::consts::FRAC_PI_2;
         let dx = 0.5 - self.x * (v.view.at[0] - x as f32 - 0.5);
         let dz = 0.5 - self.z * (v.view.at[2] - z as f32 - 0.5);
@@ -62,7 +62,29 @@ impl RailBend {
         } else {
             -1.
         };
-        let next = angle + sign * v.speed * 2.;
+        let mut next = angle + sign * v.speed * 2.;
+        // A saved bend survives the loss of its exit rail. If the player
+        // builds a wall there, stop on the arc when the leading face meets it.
+        let exit = if sign > 0. {
+            usize::from(self.x < 0.)
+        } else {
+            2 + usize::from(self.z < 0.)
+        };
+        if path.links[exit].is_none() {
+            let [dx, dz] = CARDINAL[exit];
+            if w.get(x + dx, y, z + dz).is_solid() {
+                let clearance = (2. * CART_HALF_WIDTH).acos();
+                let limit = if sign > 0. {
+                    clearance
+                } else {
+                    FRAC_PI_2 - clearance
+                };
+                if (next - limit) * sign >= 0. {
+                    next = limit;
+                    v.hit_wall();
+                }
+            }
+        }
         let end = next.clamp(0., FRAC_PI_2);
         let [px, pz] = self.point(end, 0.5);
         v.dir = if next >= FRAC_PI_2 {
@@ -486,6 +508,9 @@ impl Fleet {
             .filter(|v| ticket.is_none_or(|id| v.index(id).is_none()))
             .map(|v| v.view)
             .filter_map(|v| {
+                if !v.kind.boat() {
+                    return contact::cart_hit(v.at, eye, look, reach).map(|entry| (entry, v));
+                }
                 let d = [v.at[0] - eye[0], v.at[1] + 0.32 - eye[1], v.at[2] - eye[2]];
                 let depth = d.iter().zip(look).map(|(a, b)| a * b).sum::<f32>();
                 let ofs = (0..3)
@@ -922,7 +947,7 @@ impl Fleet {
                     continue;
                 }
                 if let Some(bend) = bend {
-                    bend.advance(v, here);
+                    bend.advance(v, here, w, path);
                     if !driven && track.launch_id() != 27 {
                         v.coast(track.is_waterlogged(), &limit);
                     }
