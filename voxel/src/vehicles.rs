@@ -691,7 +691,6 @@ impl Fleet {
             let at = v.view.at;
             let (x, z) = (at[0] - feet[0], at[2] - feet[2]);
             if !v.view.kind.boat()
-                && v.rider.is_none()
                 && !v.powered_engine()
                 && PressureBody::Player.overlaps(feet, PressureBody::Cart, at)
                 && dx * x + dz * z > 0.
@@ -705,8 +704,10 @@ impl Fleet {
                     } else {
                         0.
                     };
-                    let impulse = (0.05 / distance.max(1.)).min((walking - along).max(0.));
-                    v.push = [x * impulse / distance, z * impulse / distance];
+                    let impulse =
+                        (contact::WALK_IMPULSE / distance.max(1.)).min((walking - along).max(0.));
+                    v.motion
+                        .walk_into(glam::Vec2::new(x, z) * (impulse / distance));
                 }
             }
         }
@@ -874,6 +875,7 @@ impl Fleet {
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
         for v in &mut self.crafts {
             v.motion.begin(v.view.at, v.powered_engine());
+            let walking = v.motion.take_walk();
             let mut push = std::mem::take(&mut v.push);
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
@@ -939,7 +941,10 @@ impl Fleet {
                         && path.edges().any(|[x, _, z]| {
                             (push[0] * x as f32 + push[1] * z as f32).abs() > 0.001
                         });
-                    path.propel(v, push);
+                    // Outside contact applies to occupied carts too. Only a
+                    // rider can steer against it or start through the brake.
+                    path.propel(v, walking, false);
+                    path.propel(v, push, true);
                     v.speed = match track {
                         _ if brake && !starting => {
                             if v.speed < 0.03 {

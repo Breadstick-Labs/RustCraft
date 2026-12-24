@@ -3,11 +3,12 @@
 //! transfer an impulse for the next tick. No fixed couplers or saved links.
 use super::{CART_HALF_WIDTH, Cell, Fleet, Point, RailPath, Vehicle, VehicleView, World, cell};
 use crate::player::{HALF, HEIGHT, block_shape};
-use glam::{IVec3, Vec3};
+use glam::{IVec3, Vec2, Vec3};
 
 const WIDTH: f32 = 2. * CART_HALF_WIDTH;
 const CART_HEIGHT: f32 = 0.7;
 const MAX_SPEED: f32 = 0.4;
+pub(super) const WALK_IMPULSE: f32 = 0.05;
 
 /// Scale both vectors into the unit box. Its entry parameter remains in
 /// world units, so a wall or a device clips the ray at its actual face.
@@ -22,6 +23,7 @@ pub(super) struct Motion {
     start: Point,
     driven: bool,
     players: Vec<Point>,
+    walking: [Vec2; 2],
     pub(super) impact: f32,
     pub(super) derailed: bool,
     falling: f32,
@@ -30,12 +32,24 @@ pub(super) struct Motion {
 }
 
 impl Motion {
+    /// Take the strongest contact from each side. Repeated samples cannot
+    /// stack and two equal opposing pushes cancel in either player order.
+    pub(super) fn walk_into(&mut self, impulse: Vec2) {
+        self.walking[0] = self.walking[0].min(impulse);
+        self.walking[1] = self.walking[1].max(impulse);
+    }
+
     pub(super) fn begin(&mut self, at: Point, driven: bool) {
         self.start = at;
         self.driven = driven;
         self.impact = 0.;
         self.landed = 0.;
         self.clipped = false;
+    }
+
+    pub(super) fn take_walk(&mut self) -> [f32; 2] {
+        let [low, high] = std::mem::take(&mut self.walking);
+        (low + high).clamp_length_max(WALK_IMPULSE).to_array()
     }
 
     pub(super) fn on_rail(&mut self, surface: f32) {

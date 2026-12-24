@@ -635,3 +635,71 @@ fn leaving_a_parked_cart_never_queues_a_push() {
         assert_eq!(lane.x(), 0.);
     }
 }
+
+#[test]
+fn a_walker_can_start_a_cart_with_a_mob_aboard_after_reload() {
+    use rustcraft_survival::life::{Body, Creature};
+    let mut lane = Lane::new();
+    lane.life
+        .entity([0.5, 115., 0.5], Body::Creature(Creature::Cow), 10);
+    lane.tick([0.; 2], None);
+    let (cart, flags) = lane.life.fleet.occupied_views().next().unwrap();
+    assert_eq!(flags & 3, 1);
+    for _ in 0..5 {
+        lane.tick([0., 1.], None);
+        assert_eq!(lane.x(), 0.);
+    }
+    // The saved seat is valid before the first passenger refresh.
+    lane.life = serde_json::from_slice(&serde_json::to_vec(&lane.life).unwrap()).unwrap();
+    lane.tick([0., 1.], None);
+    assert!((lane.x() - 0.05 * 0.75).abs() < 1e-6);
+    assert!((lane.life.fleet.cart_motion(cart.id).unwrap().0 - 0.05 * 0.997).abs() < 1e-6);
+    for _ in 0..20 {
+        lane.tick([0., 1.], None);
+        let (cart, flags) = lane.life.fleet.occupied_views().next().unwrap();
+        assert_eq!(flags & 3, 1);
+        assert_eq!(Some(lane.life.entities[0].at), cart.seat(0));
+        assert!(lane.p.feet[0] <= cart.at[0] - 0.779);
+    }
+    assert!(lane.x() > 2.);
+}
+
+#[test]
+fn seat_controls_and_outside_pushes_do_not_overwrite_one_another() {
+    // Walkers approach from behind and optionally from the opposite side.
+    // A stationary rider cannot bypass an unpowered rail's brake.
+    for (rail, opposite, walk, expected) in [
+        (Block::Rail, false, 0., 0.05),
+        (Block::Rail, false, -1., 0.038),
+        (Block::Rail, true, 0., 0.),
+        (Block::Rail, true, 1., 0.012),
+        (Block::PoweredRail, false, 0., 0.025),
+        (Block::PoweredRail, false, 1., 0.05),
+        (Block::PoweredRail, true, 1., 0.012),
+    ] {
+        for reverse in [false, true] {
+            let mut lane = Lane::new();
+            lane.w.set(0, 115, 0, rail);
+            lane.board();
+            for i in 0..3 {
+                match if reverse { 2 - i } else { i } {
+                    0 => lane.life.control_carts(&lane.actor, &lane.p, [0., walk]),
+                    1 => lane.shove(0.5, 0.2),
+                    _ if opposite => lane.shove(0.5, -0.2),
+                    _ => {}
+                }
+            }
+            let mut saved: Life =
+                serde_json::from_slice(&serde_json::to_vec(&lane.life).unwrap()).unwrap();
+            saved.tick_players(&mut lane.w, [(&lane.actor, &lane.p)]);
+            assert_eq!(saved.fleet.views().next().unwrap().at[0], 0.5);
+            lane.tick([0.; 2], None);
+            assert!(
+                (lane.x() - expected * 0.75).abs() < 1e-6,
+                "{rail:?} opposite={opposite} walk={walk} reverse={reverse} x={}",
+                lane.x()
+            );
+            assert_eq!(lane.p.feet[0], lane.x() + 0.5);
+        }
+    }
+}

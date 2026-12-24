@@ -261,9 +261,12 @@ impl RailPath {
     }
 
     /// Project one walking contact or rider input onto the available rails.
-    pub(super) fn propel(self, v: &mut super::Vehicle, mut push: [f32; 2]) {
+    pub(super) fn propel(self, v: &mut super::Vehicle, mut push: [f32; 2], rider: bool) {
         const RIDER_LIMIT: f32 = 1. / 20.;
         const RIDER_ACCELERATION: f32 = 0.012;
+        if push == [0.; 2] {
+            return;
+        }
         for (axis, d) in push.iter_mut().enumerate() {
             if self.links[axis * 2..axis * 2 + 2]
                 .iter()
@@ -276,7 +279,6 @@ impl RailPath {
         if !speed.is_finite() || speed < 0.001 {
             return;
         }
-        let rider = v.rider.is_some();
         let impulse = if rider { RIDER_ACCELERATION } else { speed };
         if v.speed > 0. && push[0] * v.dir[0] + push[1] * v.dir[1] < -0.001 {
             v.speed = (v.speed - impulse).max(0.);
