@@ -2,6 +2,7 @@
 //! geometry across instances. Loose items only need the previous position.
 mod flight;
 mod shell;
+mod wolf;
 use glam::{Vec2, Vec3};
 use rustcraft_survival::life::{Body, Entity};
 use std::collections::HashMap;
@@ -590,7 +591,7 @@ impl Motion {
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
             Blaze, Breeze, Dolphin, ElderGuardian, Ghast, Guardian, Llama, Piglin, Pillager,
-            SnowGolem, TraderLlama, Warden, Witch, Wither,
+            SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
         };
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
         let caster = matches!(
@@ -743,6 +744,10 @@ impl Motion {
             return;
         }
         let clock = (tick.wrapping_add(e.id.wrapping_mul(7)) % 20) as u32;
+        if matches!(e.body, Body::Creature(Wolf) | Body::Young(Wolf)) {
+            self.wolf(instance, e, prior, elapsed as u8, clock);
+            return;
+        }
         // A fuse only exists on creepers. Other hinged models use the
         // same five bits for their gait and the length of a juvenile step.
         let gesture = match e.body {

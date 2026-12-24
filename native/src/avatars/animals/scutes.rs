@@ -112,7 +112,7 @@ pub(in crate::avatars) fn draw(
         animal.pair([shoulder + 2, 17, -4], [shoulder + 3, 22, -3], split);
         animal.pair([width + 2, edge, -1], [width + 3, crown - 7, 0], split);
     }
-    animal.joint(first, 170);
+    animal.joint(first, 180);
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn scutes_cover_both_torsos_and_cracks_share_only_matching_meshes() {
                 tint.append_with_style(&mut mesh, [0.; 3], ornate);
                 assert!(
                     mesh.iter()
-                        .all(|v| v.tile == 170 && v.pos[1] > 0. && v.pos[1] <= 1.)
+                        .all(|v| v.tile == 180 && v.pos[1] > 0. && v.pos[1] <= 1.)
                 );
                 assert!(mesh.iter().any(|v| v.pos[2] > 0.35));
                 assert!(mesh.iter().any(|v| v.pos[2] < -0.22));

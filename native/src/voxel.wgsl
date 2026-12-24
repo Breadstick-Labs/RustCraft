@@ -319,6 +319,21 @@ fn unpack_gaze(bits: u32) -> vec3<f32> {
     return vec3((pair - 127.) / 127., f32(bits >> 16u) / 255.);
 }
 
+fn wolf_gaze(bits: u32) -> vec4<f32> {
+    return vec4(unpack_gaze(bits & 65535u).xy, f32((bits >> 16u) & 15u) / 15., f32(bits >> 20u) / 15.);
+}
+
+fn wolf_roll(q: vec3<f32>, a: f32) -> vec3<f32> {
+    return vec3(q.x*cos(a) - q.y*sin(a), q.x*sin(a) + q.y*cos(a), q.z);
+}
+
+// The crest reaches the shoulders after the muzzle, then the brush.
+// The last four ticks let the tip settle before the coat is dry.
+fn shake_roll(t: f32) -> f32 {
+    let u = clamp(t / 36., 0., 1.);
+    return 0.471239 * sin(u * 3.141593) * sin(u * 34.55752);
+}
+
 fn watch(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32) -> vec3<f32> {
     var q = p;
     if j == 84u || j == 85u || j == 88u || j == 89u {
@@ -836,24 +851,37 @@ fn creature_surface(
             q = root + archer_turn(raised, swing);
         }
         local = archer_turn(q, look.x * (1. - blend));
-    } else if joint >= 168u && joint <= 174u {
+    } else if (joint >= 168u && joint <= 174u) || joint == 180u {
         // The muzzle, ears and face inlays share one poll. Distinct grids
         // retain the neck and brush pivots for each coat and age.
         let blend = camera.range_data.y;
-        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
-        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let gaze = mix(wolf_gaze(u32(look.y)), wolf_gaze(u32(look.z)), blend);
+        let raw = lighting >> 22u;
+        let mood = raw % 23u;
+        let wet = (lighting & 8192u) != 0u;
+        let ticks = f32(raw / 23u) - (1. - blend);
+        let clock = select(ticks * 0.31415927, 0., wet);
+        let shake = select(-1., ticks - 1., wet);
         let young = (lighting & 1024u) != 0u;
         var q = pos / size;
         if joint <= 169u {
             let base = select(vec3(0., 10.5, -6.5), vec3(0., 8.5, -4.), young) / 17.5;
             let root = select(base, vec3(0., 24., -12.) / 32., joint == 169u);
             let pitch = clamp(gaze.y + 0.024 * sin(clock), -0.53, 0.47);
-            q = root + archer_turn(archer_tilt(q - root, pitch), gaze.x);
+            let tilt = 0.261799 * gaze.w + shake_roll(shake);
+            q = root + archer_turn(archer_tilt(wolf_roll(q - root, tilt), pitch), gaze.x);
+        } else if joint == 170u || joint == 180u {
+            // Armor follows the ribcage. Pin the seated paws to the floor.
+            let spine = vec3(0., 0.605, 0.);
+            q = spine + wolf_roll(q - spine, shake_roll(shake - 3.2) * smoothstep(0., 0.4, q.y));
         } else if joint == 171u || joint == 174u {
             let base = select(vec3(0.,12.,6.5), vec3(0.,10.,5.), young) / 17.5;
             let root = select(base, vec3(0.,21.,14.) / 32., joint == 171u);
-            let wag = (0.09 + 0.24 * gaze.z + select(0., 0.35, pose == 3u)) * sin(clock * 3.);
-            q = root + archer_turn(q - root, wag);
+            let wag = select(0.09 + 0.24 * gaze.z, 0., mood == 1u) * sin(clock * 3.);
+            let lift = select(0., select(0.94, 0.03 + 0.05*(f32(mood) - 2.), mood >= 2u), mood != 0u);
+            let angle = -min(lift, select(1.03, 0.18, young && joint == 171u));
+            let brush = archer_turn(archer_tilt(q - root, angle), wag);
+            q = root + wolf_roll(brush, shake_roll(shake - 4.));
         } else if joint >= 172u {
             let t = fract(mix(look.w, stride, blend) + select(0., 0.5, joint == 173u));
             let amount = clamp(1. - q.y / 0.4, 0., 1.) * gaze.z;
@@ -1118,6 +1146,10 @@ fn creature_surface(
     }
     var out = surface(vertex, world, color, 0u);
     out.light = lighting & 511u;
+    if joint >= 168u && joint <= 174u && (lighting & 8192u) != 0u {
+        let dry = clamp((f32((lighting >> 22u) / 23u) - 1.) / 40., 0., 1.);
+        out.color *= mix(0.5, 1., dry);
+    }
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
