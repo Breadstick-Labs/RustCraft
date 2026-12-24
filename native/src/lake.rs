@@ -219,14 +219,26 @@ mod tests {
     #[test]
     fn camera_is_time_based_and_crosses_the_seam_at_constant_speed() {
         let mut lake = Lake::default();
+        let pivot = lake.pivot;
         let mut frame = |t| lake.view(t, 16. / 9., &Preferences::default());
         let first = frame(0.);
         let last = frame(PERIOD);
         assert_eq!(first.view, last.view);
         assert_eq!(first.clock, last.clock);
         let step = 1. / 30.;
-        let before = first.eye - frame(PERIOD - step).eye;
-        let after = frame(PERIOD + step).eye - first.eye;
+        // At the village's world Z, one f32 step exceeds the velocity tolerance.
+        // Measure in orbit space and check the exact world translation at the seam.
+        let mut orbit = Lake {
+            pivot: Vec3::ZERO,
+            ..Lake::default()
+        };
+        let [previous, current, next] = [PERIOD - step, PERIOD, PERIOD + step].map(|t| {
+            let offset = orbit.view(t, 16. / 9., &Preferences::default()).eye;
+            assert_eq!(frame(t).eye, pivot + offset);
+            offset
+        });
+        let before = current - previous;
+        let after = next - current;
         assert!((before - after).length() < 0.0001);
         assert!(
             (after.length() - DISTANCE * std::f32::consts::TAU / (PERIOD * 30.) as f32).abs()
