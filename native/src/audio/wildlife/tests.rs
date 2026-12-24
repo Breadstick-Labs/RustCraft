@@ -10,11 +10,11 @@ use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{Block, World, player::Player};
 use std::sync::mpsc;
 
-const ALL: [Creature; 34] = [
-    Allay, Bat, Dolphin, Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager,
-    SnowGolem, Zombie, Spider, Creeper, Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze,
-    Ghast, Pigman, MagmaCube, Husk, Stray, Bogged, Breeze, HappyGhast, Frog, Sniffer, Turtle,
-    Shulker,
+const ALL: [Creature; 35] = [
+    Armadillo, Allay, Bat, Dolphin, Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid,
+    Villager, SnowGolem, Zombie, Spider, Creeper, Skeleton, CaveSpider, Silverfish, Slime,
+    Enderman, Blaze, Ghast, Pigman, MagmaCube, Husk, Stray, Bogged, Breeze, HappyGhast, Frog,
+    Sniffer, Turtle, Shulker,
 ];
 
 fn resident(body: Body) -> Entity {
@@ -344,7 +344,7 @@ fn voice_bank_is_bounded_varied_and_linear_through_the_real_mixer_path() {
     for kind in ALL
         .into_iter()
         // Longer recordings have their own mixing, onset and level checks.
-        .filter(|kind| !matches!(kind, Allay | Bat | Dolphin))
+        .filter(|kind| !matches!(kind, Allay | Armadillo | Bat | Dolphin | Wolf))
         .chain([Cod, Salmon, TropicalFish, Pufferfish])
     {
         for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {

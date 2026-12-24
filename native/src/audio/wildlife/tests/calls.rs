@@ -4,6 +4,14 @@ use crate::audio::wildlife::calls::Action::*;
 #[test]
 fn repeated_and_discontinuous_frames_never_replay_a_one_shot() {
     for (kind, before, after, action) in [
+        (Armadillo, 0, 1, Roll),
+        (Armadillo, 1, 2, Close),
+        (Armadillo, 2, 6, Peek),
+        (Armadillo, 2, 3, Open),
+        (Armadillo, 0, 8, Brush),
+        (Armadillo, 0, 16, Shed),
+        (Armadillo, 0, 32, Feed),
+        (Armadillo, 2, 66, Deflect),
         (Allay, 0, 1, Receive),
         (Allay, 3, 0, Return),
         (Dolphin, 1, 33, Feed),
@@ -170,7 +178,7 @@ fn a_roost_resets_wingbeats_and_takeoff_pans_from_the_roost() {
 
 #[test]
 fn sampled_voices_vary_in_pitch_and_preserve_headroom_at_the_mix_bus() {
-    for kind in [Allay, Bat, Dolphin] {
+    for kind in [Allay, Armadillo, Bat, Dolphin, Wolf] {
         for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {
             if kind == Allay && sound == Sound::Motion {
                 continue;
@@ -230,4 +238,86 @@ fn resting_bats_skip_three_of_four_ambient_rolls_without_a_motion_loop() {
         voiced += usize::from(sound.is_some());
     }
     assert!((16..49).contains(&voiced));
+}
+
+#[test]
+fn an_enclosed_shell_has_no_ambient_voice_or_footsteps() {
+    let mut scene = Nearby::default();
+    let mut e = resident(Body::Creature(Armadillo));
+    e.fleece = 2;
+    for tick in 0..400 {
+        e.at[0] = 0.15 * (tick % 2) as f32;
+        assert_eq!(listen(&mut scene, &e, tick), None);
+    }
+}
+
+#[test]
+fn wolf_voices_are_independent_of_coat_and_a_new_observer_wont_restart_a_shake() {
+    use rustcraft_survival::life::MobSignal;
+    let mut barks = vec![];
+    for bank in 0..7 {
+        for coat in 0..9 {
+            let mut scene = Nearby::default();
+            let mut e = resident(Body::Creature(Wolf));
+            e.fleece = bank << 5 | coat;
+            let voice = (0..200)
+                .find_map(|tick| listen(&mut scene, &e, tick))
+                .unwrap();
+            assert_eq!(voice.sound, Sound::Idle);
+            let bark = render(voice, 1.);
+            if coat == 0 {
+                assert!(!barks.contains(&bark), "duplicate bank {bank}");
+                barks.push(bark);
+            } else {
+                assert_eq!(bark, barks[bank as usize]);
+            }
+        }
+    }
+
+    let mut scene = Nearby::default();
+    let mut e = resident(Body::Creature(Wolf)).with_wolf_pose(true, None, false, false);
+    assert_eq!(listen(&mut scene, &e, 0), None);
+    e = e.with_wolf_pose(true, Some(2), false, false);
+    let wring = listen(&mut scene, &e, 3).expect("dropped first two frames");
+    assert_eq!(listen(&mut scene, &e, 3), None);
+    assert_eq!(listen(&mut Nearby::default(), &e, 3), None);
+    for t in 4..=9 {
+        e = e.with_wolf_pose(true, Some((t - 1) as u8), false, false);
+        assert_eq!(listen(&mut scene, &e, t), None);
+    }
+    e = e.with_wolf_pose(true, None, false, false);
+    assert_eq!(listen(&mut scene, &e, 10), None);
+    e = e.with_wolf_pose(true, Some(0), false, false);
+    assert_eq!(listen(&mut scene, &e, 11).unwrap().sound, wring.sound);
+    e = e.with_mob_pose(MobSignal::Strike(0), 0., 0., false);
+    assert_ne!(listen(&mut scene, &e, 12).unwrap().sound, wring.sound);
+    e = e.with_mob_pose(MobSignal::Strike(1), 0., 0., false);
+    assert_eq!(listen(&mut scene, &e, 13), None);
+}
+
+#[test]
+fn wolf_ambient_branch_uses_owner_health_and_anger_before_voice() {
+    let mut e = resident(Body::Creature(Wolf));
+    for bank in 0..7 {
+        let mut barks = 0;
+        for seed in 0..90 {
+            e.fleece = (bank << 5) | 7;
+            e.health = 8;
+            let wild = companions::wolf_voice(&e, false, seed);
+            assert_eq!(wild >> 29, u32::from(bank));
+            assert_eq!(companions::wolf_voice(&e, true, seed) >> 29, 0);
+            let state = (wild >> 27) & 3;
+            assert!(matches!(state, 0 | 2));
+            barks += usize::from(state == 0);
+            e.fleece |= 16;
+            e.health = 20;
+            assert_eq!(companions::wolf_voice(&e, false, seed), wild);
+            e.health = 19;
+            let low = companions::wolf_voice(&e, false, seed);
+            assert_eq!((low >> 27) & 3, if state == 0 { 0 } else { 3 });
+            let angry = e.clone().with_wolf_pose(false, None, true, false);
+            assert_eq!((companions::wolf_voice(&angry, false, seed) >> 27) & 3, 1);
+        }
+        assert_eq!(barks, 60);
+    }
 }

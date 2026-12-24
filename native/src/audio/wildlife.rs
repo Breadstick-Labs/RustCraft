@@ -8,6 +8,7 @@ use std::collections::HashMap;
 mod bee;
 mod calls;
 mod cast;
+mod companions;
 mod cube;
 mod launch;
 mod voice;
@@ -59,6 +60,7 @@ struct Track {
     treating: Option<bool>,
     inflation: u8,
     saddled: bool,
+    shake: Option<u8>,
 }
 
 #[derive(Default)]
@@ -394,6 +396,7 @@ impl Nearby {
             let saddled = matches!(e.body, Body::SaddledPig);
             let first = || Track {
                 saddled,
+                shake: e.wolf_shake(),
                 treating,
                 signal: Default::default(),
                 inflation: e.fleece,
@@ -411,7 +414,16 @@ impl Nearby {
             // first seen during treatment or after a rejoin is silent.
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
-                _ if matches!(kind, Allay | Bat | Dolphin)
+                _ if kind == Wolf
+                    && track.kind == kind
+                    && e.health >= track.health
+                    && track.shake.is_none()
+                    && e.wolf_shake()
+                        .is_some_and(|age| u64::from(age) < now - track.tick) =>
+                {
+                    Some(Sound::Action(calls::Action::Shake))
+                }
+                _ if matches!(kind, Allay | Armadillo | Bat | Dolphin)
                     && track.kind == kind
                     && e.health >= track.health
                     && track.tick != now =>
@@ -476,6 +488,7 @@ impl Nearby {
             track.treating = treating;
             let previous_coat = std::mem::replace(&mut track.inflation, e.fleece);
             track.saddled = saddled;
+            track.shake = e.wolf_shake();
             if track.kind != kind {
                 *track = first();
             }
@@ -490,7 +503,9 @@ impl Nearby {
             let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
                 // A feigning animal keeps its live track and hurt cues,
                 // but is as quiet as a tadpole between injuries.
-                !((young && kind == Frog || e.playing_dead())
+                !((young && kind == Frog
+                    || e.playing_dead()
+                    || kind == Armadillo && e.fleece & 3 != 0)
                     && matches!(sound, Sound::Idle | Sound::Motion))
             });
             use rustcraft_survival::life::{
@@ -546,7 +561,7 @@ impl Nearby {
                         (Allay, _) if e.fleece & 1 != 0 && heard != Some(Sound::Hurt) => {
                             Some(Sound::Action(calls::Action::Deliver))
                         }
-                        (Dolphin, _) if heard != Some(Sound::Hurt) => {
+                        (Dolphin | Wolf, _) if heard != Some(Sound::Hurt) => {
                             Some(Sound::Action(calls::Action::Attack))
                         }
                         (Illusioner, Weapon::Bow) if e.spell().is_none() => Some(Sound::Release),
@@ -666,6 +681,9 @@ impl Nearby {
                 _ => now,
             };
             let mut seed = draw(e.id, event);
+            if kind == Wolf {
+                seed = companions::wolf_voice(e, young, seed);
+            }
             if matches!(kind, Allay | Dolphin) && sound == Sound::Idle {
                 seed = (seed & 0x7fff_ffff) | (u32::from(e.fleece & 1) << 31);
             }

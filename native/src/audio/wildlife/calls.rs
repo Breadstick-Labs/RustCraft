@@ -13,6 +13,14 @@ pub(super) enum Action {
     Return,
     Feed,
     Attack,
+    Roll,
+    Close,
+    Peek,
+    Open,
+    Brush,
+    Shed,
+    Deflect,
+    Shake,
 }
 
 pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
@@ -20,6 +28,17 @@ pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
     let rose = after & !before;
     let fell = before & !after;
     Some(Sound::Action(match kind {
+        Armadillo if rose & 64 != 0 => Deflect,
+        Armadillo if rose & 32 != 0 => Feed,
+        Armadillo if rose & 8 != 0 => Brush,
+        Armadillo if rose & 16 != 0 => Shed,
+        Armadillo if rose & 4 != 0 => Peek,
+        Armadillo if before & 3 != after & 3 => match after & 3 {
+            1 => Roll,
+            2 => Close,
+            3 => Open,
+            _ => return None,
+        },
         Allay if rose & 1 != 0 => Receive,
         Allay if fell & 1 != 0 => Return,
         Bat if fell & 1 != 0 => TakeOff,
@@ -34,6 +53,9 @@ pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
 pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
     use self::Action::*;
     use Sound::*;
+    if matches!(v.kind, Wolf | Armadillo) {
+        return super::companions::samples(v, gain);
+    }
     // Keep pitch variation independent of the item / submerged flag.
     let alternative = v.seed & (1 << 31) != 0;
     let (clip, rate, level): (&[u8], f32, f32) = match (v.kind, v.sound) {
