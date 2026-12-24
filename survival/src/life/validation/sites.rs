@@ -264,7 +264,10 @@ fn destroying_a_chest_before_or_after_opening_spills_only_its_remaining_contents
                 w.set(x, y + 1, z, Block::Stone);
                 restart(&mut w, &mut life);
                 assert!(!life.open_storage(&mut w, p));
+                let mut contents: Vec<_> = expected.into_iter().flatten().collect();
+                let spilled = contents.len();
                 if action == "mine" {
+                    contents.push(Stack::one(54));
                     let mut a = Explorer::default();
                     for _ in 0..200 {
                         if life.act(&mut w, &mut a, aim(p), true, None).changed == Some(p) {
@@ -272,16 +275,32 @@ fn destroying_a_chest_before_or_after_opening_spills_only_its_remaining_contents
                         }
                     }
                 } else {
+                    // Measure the same TNT crater with an empty replacement.
+                    // Its drops include the block itself and surrounding rubble.
+                    let mut data = vec![];
+                    w.snapshot().write_to(&mut data).unwrap();
+                    let mut control = World::from_bytes(&data).unwrap();
+                    control.set(x, y, z, Block::Air);
+                    control.set(x, y, z, Block::Chest);
+                    assert_eq!(control.chest_source(p), None);
+                    let mut empty = Life::default();
+                    let crater = empty.machines.detonate(&mut control, p, 4, 0);
+                    empty.apply_blast(&mut control, crater);
+                    let rubble = stacks(&empty);
+                    assert_eq!(
+                        rubble
+                            .iter()
+                            .filter(|s| s.id == 54)
+                            .copied()
+                            .collect::<Vec<_>>(),
+                        [Stack::one(54)]
+                    );
+                    contents.extend(rubble);
                     let removal = life.machines.detonate(&mut w, p, 4, 0);
                     life.apply_blast(&mut w, removal);
                 }
                 assert_eq!(at(&mut w, p), Block::Air);
                 assert!(life.chest(p).is_none());
-                let mut contents: Vec<_> = expected.into_iter().flatten().collect();
-                let spilled = contents.len();
-                if action == "mine" {
-                    contents.push(Stack::one(54));
-                }
                 contents.sort_unstable_by_key(|s| (s.id, s.meta, s.count));
                 assert_eq!(stacks(&life), contents);
                 restart(&mut w, &mut life);
@@ -420,7 +439,16 @@ fn nearby_generated_chests_spill_at_their_own_cells_only() {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(actual, contents.into_iter().flatten().collect::<Vec<_>>());
+            // TNT pools identical block drops at the first broken chest.
+            // Stored items must still spill separately at the original cells.
+            let mut expected: Vec<_> = contents.into_iter().flatten().collect();
+            if p == first {
+                expected.push(Stack {
+                    count: 2,
+                    ..Stack::one(54)
+                });
+            }
+            assert_eq!(actual, expected);
         }
     }
 }
