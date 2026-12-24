@@ -16,7 +16,7 @@ use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     path::Path,
     sync::{
         Arc,
@@ -30,6 +30,61 @@ use tokio::{
     time::timeout,
 };
 const TIMEOUT: Duration = Duration::from_secs(6);
+
+/// Compare the two screens only. Certificate checks use the full fingerprint.
+pub fn host_check(fingerprint: &[u8; 32]) -> String {
+    let prefix = hex::encode(&fingerprint[..6]);
+    format!("{}-{}-{}", &prefix[..4], &prefix[4..8], &prefix[8..])
+}
+
+/// Ask the OS which interface it would use. UDP connect chooses a route
+/// without sending a datagram. Try directly connected LANs if offline.
+pub fn lan_ipv4() -> Option<Ipv4Addr> {
+    private_route(|peer| {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+        socket.connect((peer, 9)).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    })
+}
+
+fn private_route(mut lookup: impl FnMut(Ipv4Addr) -> Option<IpAddr>) -> Option<Ipv4Addr> {
+    [
+        Ipv4Addr::new(192, 0, 2, 1),
+        Ipv4Addr::new(192, 168, 1, 1),
+        Ipv4Addr::new(192, 168, 0, 1),
+        Ipv4Addr::new(10, 0, 0, 1),
+        Ipv4Addr::new(172, 16, 0, 1),
+    ]
+    .into_iter()
+    .find_map(|peer| match lookup(peer)? {
+        IpAddr::V4(ip) if ip.is_private() => Some(ip),
+        _ => None,
+    })
+}
+
+#[test]
+fn host_check_preserves_leading_zeroes() {
+    let mut fingerprint = [255; 32];
+    fingerprint[..6].copy_from_slice(&[0, 1, 0xab, 0xcd, 0x0e, 0xf0]);
+    assert_eq!(host_check(&fingerprint), "0001-abcd-0ef0");
+}
+
+#[test]
+fn lan_routes_require_a_private_interface() {
+    assert_eq!(private_route(|_| None), None);
+    for ip in [
+        Ipv4Addr::UNSPECIFIED,
+        Ipv4Addr::LOCALHOST,
+        Ipv4Addr::new(203, 0, 113, 9),
+    ] {
+        assert_eq!(private_route(|_| Some(ip.into())), None);
+    }
+    let private = Ipv4Addr::new(192, 168, 0, 8);
+    assert_eq!(
+        private_route(|peer| (peer == Ipv4Addr::new(192, 168, 0, 1)).then_some(private.into())),
+        Some(private)
+    );
+}
 
 pub struct Invitation {
     pub address: SocketAddr,
