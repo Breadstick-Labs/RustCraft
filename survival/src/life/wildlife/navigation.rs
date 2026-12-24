@@ -175,6 +175,7 @@ impl Navigation {
                     | Creature::Blaze
                     | Creature::Breeze
                     | Creature::Ghast
+                    | Creature::Wither
                     | Creature::HappyGhast
                     | Creature::SnowGolem
             )
@@ -282,6 +283,7 @@ impl Navigation {
                     | Creature::ElderGuardian
                     | Creature::Blaze
                     | Creature::Ghast
+                    | Creature::Wither
                     | Creature::Squid
                     | Creature::GlowSquid
             )

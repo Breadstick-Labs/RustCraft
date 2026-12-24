@@ -7,6 +7,7 @@ impl Creature {
         let head = match self {
             Creeper => Block::CreeperHead,
             Skeleton => Block::SkeletonSkull,
+            WitherSkeleton => Block::WitherSkeletonSkull,
             Zombie => Block::ZombieHead,
             _ => return None,
         };

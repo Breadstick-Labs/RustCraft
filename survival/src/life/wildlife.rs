@@ -648,8 +648,8 @@ impl Life {
             {
                 fallen.push(e.clone());
             }
-            if (e.health == 0 || e.age >= 6000)
-                && let Body::Drop(item) = e.body
+            if let Body::Drop(item) = e.body
+                && (e.health == 0 || e.age >= if item.id == 689 { 12_000 } else { 6000 })
             {
                 if let Some(contents) = self.shulkers.take(item) {
                     for stack in contents.into_iter().flatten() {
@@ -771,6 +771,7 @@ impl Life {
                 if simulated
                     && (w.has_wither_roses()
                         || !self.flowers.mobs.empty()
+                        || !self.flowers.skull_mobs.empty()
                         || !self.flowers.struck_mobs.empty()
                         || !self.flowers.fed_bees.is_empty())
                 {
@@ -1002,7 +1003,7 @@ impl Life {
                     }
                     self.environment.step_on_ore(w, now, e.at);
                 }
-                if e.age < 6000 {
+                if e.age < 6000 || matches!(e.body,Body::Drop(s) if s.id==689 && e.age<12_000) {
                     drops.push(index);
                     regroup |=
                         landed || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != previous));

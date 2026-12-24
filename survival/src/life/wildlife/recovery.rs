@@ -203,12 +203,15 @@ impl Life {
         if e.health == 0 && source.kind == Creature::Wolf && source.owner.is_some() {
             if e.zombie_villager().is_some()
                 || e.glow_squid()
-                || matches!(e.body, Body::Creature(Creature::Shulker))
+                || matches!(
+                    e.body,
+                    Body::Creature(Creature::Shulker | Creature::Wither | Creature::WitherSkeleton)
+                )
             {
                 self.recovery.reward(&mut self.encounter, e, self.time);
             }
             if let Some((at, stack)) =
-                crate::life::loot::vegetable_loot(e, self.time, 0, &self.burning)
+                crate::life::loot::player_drop(e, self.time, 0, &self.burning)
             {
                 self.drop_stack(at, stack);
             }

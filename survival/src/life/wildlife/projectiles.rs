@@ -5,6 +5,8 @@ use brain::Focus;
 pub(super) enum Action {
     Snow(Cell),
     Summon(Mob, Focus),
+    Awaken(u64, Cell),
+    Sunder(Cell, bool),
     Roar(Point),
     Fangs(Point, Point),
     Dye(u64),
@@ -118,6 +120,8 @@ impl Life {
                     ShotKind::WindCharge
                     | ShotKind::SmallFireball
                     | ShotKind::Fireball
+                    | ShotKind::Skull
+                    | ShotKind::BlueSkull
                     | ShotKind::Potion,
                 ..
             } => spells,
@@ -141,6 +145,7 @@ impl Life {
             .collect();
         let mut hits = Vec::new();
         let mut knots = Vec::new();
+        let mut skulls = Vec::new();
         let mut effects = Vec::new();
         for e in self.entities.iter_mut().filter(|e| selected(e)) {
             let (mut velocity, arrow, shot) = match e.body {
@@ -273,6 +278,9 @@ impl Life {
                         e.health = 0;
                         continue;
                     }
+                    Some(ShotKind::Skull | ShotKind::BlueSkull) => {
+                        skulls.push((e.at, shot == Some(ShotKind::BlueSkull), sweep.hit))
+                    }
                     Some(ShotKind::Fireball | ShotKind::WindCharge) => effects.push((shot, e.at)),
                     Some(ShotKind::SmallFireball) if sweep.hit.is_none() => {
                         let impact = std::array::from_fn(|i| e.at[i] - velocity[i] * 0.01);
@@ -376,6 +384,16 @@ impl Life {
                     continue;
                 }
             }
+            if e.charging()
+                || (e.wither_armor()
+                    && (arrow || matches!(shot, Some(ShotKind::WindCharge | ShotKind::Trident))))
+                || me.kind == Creature::Wither
+                    && flight
+                        .source
+                        .is_some_and(|(_, k)| splash::conditions::undead(k))
+            {
+                continue;
+            }
             if hostile && me.kind == Creature::Enderman {
                 Brain::dodge(&mut self.brains, e, self.time);
                 continue;
@@ -426,6 +444,19 @@ impl Life {
                 *until = (*until).max(self.time + 100);
             }
             let point = e.at;
+            if matches!(shot, Some(ShotKind::Skull | ShotKind::BlueSkull)) {
+                if e.health == 0 {
+                    if let Some((source, Creature::Wither)) = flight.source {
+                        self.heal_crown(source);
+                    }
+                    self.rose(w, point);
+                    continue;
+                } else if !matches!(me.kind, Creature::Wither | Creature::WitherSkeleton) {
+                    self.flowers
+                        .skull_mobs
+                        .skull(id, self.time, self.rules.difficulty);
+                }
+            }
             if e.health == 0 {
                 if arrow && me.kind == Creature::Creeper {
                     let disc = 2256 + (mix(w.seed() ^ self.time ^ id) % 11) as u16;
@@ -446,6 +477,13 @@ impl Life {
                         .or_insert_with(|| Brain::new(me, self.time));
                     brain.defend = Some((source, self.time + 200));
                 }
+            }
+        }
+        for (point, blue, hit) in skulls {
+            let blast = self.machines.detonate(w, cell(point), 1, self.time);
+            self.apply_blast_from(w, blast, mechanisms::BlastSource::Skull(hit));
+            if blue {
+                self.sunder(w, cell(point), true);
             }
         }
         for (kind, point) in effects {
@@ -548,6 +586,15 @@ impl Life {
                         self.change(w, [x, y, z], Block::SnowLayer);
                     }
                 }
+                Action::Awaken(id, point) => {
+                    let blast = self.machines.detonate(w, point, 7, self.time);
+                    self.apply_blast(w, blast);
+                    if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
+                        e.health = Creature::Wither.max_hp();
+                        e.fleece = 0;
+                    }
+                }
+                Action::Sunder(point, blue) => self.sunder(w, point, blue),
                 Action::Blast(id, point, power) => {
                     // Self-detonation consumes the source without a combat drop.
                     self.entities.retain(|e| {
@@ -560,7 +607,12 @@ impl Life {
                     });
                     let blast = self.machines.detonate(w, point, power, self.time);
                     let charged = self.charged_creepers.contains(&id).then_some(id);
-                    self.apply_blast_from(w, blast, charged);
+                    use mechanisms::BlastSource;
+                    self.apply_blast_from(
+                        w,
+                        blast,
+                        charged.map_or(BlastSource::Ordinary, BlastSource::Charged),
+                    );
                 }
                 Action::Drop(point, stack) => self.drop_stack(point, stack),
                 Action::BeeSting(bee, target) => self.sting_attacker(w, bee, target),

@@ -452,13 +452,13 @@ fn heart_preserves_old_treasure_and_never_refills() {
 }
 
 #[test]
-fn temporary_star_requires_player_blaze_kill_in_nether_ores_worlds() {
+fn the_old_blaze_roll_no_longer_yields_a_star() {
     let seed = (0..1000)
         .find(|&s| crate::environment::mix(s ^ 1u64.rotate_left(21) ^ 689).is_multiple_of(16))
         .unwrap();
     for (g, health, expected) in [
-        (Generator::NetherOres, 1, 1),
-        (Generator::NetherOresWilderness, 1, 1),
+        (Generator::NetherOres, 1, 0),
+        (Generator::NetherOresWilderness, 1, 0),
         (Generator::TallNether, 1, 0),
         (Generator::NetherOres, 20, 0),
         (Generator::CagesNether, 1, 0),

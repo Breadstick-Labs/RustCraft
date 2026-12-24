@@ -37,7 +37,15 @@ impl Wither {
         self.expose(id, time, 200);
     }
 
-    fn pulse(&mut self, id: u64, time: u64, enabled: bool) -> bool {
+    pub(super) fn skull(&mut self, id: u64, time: u64, difficulty: Difficulty) {
+        match difficulty {
+            Difficulty::Normal => self.expose(id, time, 200),
+            Difficulty::Hard => self.expose(id, time, 800),
+            _ => {}
+        }
+    }
+
+    fn pulse(&mut self, id: u64, time: u64, enabled: bool, period: u64) -> bool {
         let Some(&end) = self.0.get(&id) else {
             return false;
         };
@@ -45,7 +53,7 @@ impl Wither {
             self.clear(id);
             return false;
         }
-        (end - time) % 40 == 39
+        (end - time) % period == period - 1
     }
 
     pub(super) fn tick(&mut self, id: u64, time: u64, touching: bool, enabled: bool) -> bool {
@@ -73,6 +81,10 @@ pub(super) struct Flowers {
     pub(super) struck_mobs: Wither,
     #[serde(skip_serializing_if = "Wither::empty")]
     pub(super) struck_players: Wither,
+    #[serde(skip_serializing_if = "Wither::empty")]
+    pub(super) skull_mobs: Wither,
+    #[serde(skip_serializing_if = "Wither::empty")]
+    pub(super) skull_players: Wither,
     // A single dose of Wither I, separate from continually renewed contact.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) fed_bees: BTreeMap<u64, u8>,
@@ -82,6 +94,8 @@ impl Flowers {
     pub(super) fn empty(&self) -> bool {
         self.growth.is_empty()
             && self.players.empty()
+            && self.skull_mobs.empty()
+            && self.skull_players.empty()
             && self.struck_mobs.empty()
             && self.struck_players.empty()
             && self.mobs.empty()
@@ -90,6 +104,7 @@ impl Flowers {
 
     pub(super) fn clear_player(&mut self, id: u64) {
         self.players.clear(id);
+        self.skull_players.clear(id);
         self.struck_players.clear(id);
     }
 
@@ -100,7 +115,10 @@ impl Flowers {
         touching: bool,
         enabled: bool,
     ) -> bool {
-        let pulse = self.struck_players.pulse(id, time, enabled);
+        let strong = self.skull_players.pulse(id, time, enabled, 20);
+        let pulse = strong
+            || (!self.skull_players.0.contains_key(&id)
+                && self.struck_players.pulse(id, time, enabled, 40));
         self.players.tick(id, time, touching, enabled) || pulse
     }
 
@@ -117,7 +135,10 @@ impl Flowers {
                 self.fed_bees.remove(&id);
             }
         }
-        let pulse = self.struck_mobs.pulse(id, time, enabled);
+        let strong = self.skull_mobs.pulse(id, time, enabled, 20);
+        let pulse = strong
+            || (!self.skull_mobs.0.contains_key(&id)
+                && self.struck_mobs.pulse(id, time, enabled, 40));
         self.mobs.tick(id, time, touching, enabled) || fed || pulse
     }
 
@@ -134,6 +155,10 @@ impl Flowers {
         self.struck_mobs
             .0
             .retain(|id, until| living.contains(id) && *until > time);
+        self.skull_mobs
+            .0
+            .retain(|id, until| living.contains(id) && *until > time);
+        self.skull_players.0.retain(|_, until| *until > time);
         self.struck_players.0.retain(|_, until| *until > time);
         self.fed_bees.retain(|id, _| living.contains(id));
         // Actor contacts are applied after the world tick.

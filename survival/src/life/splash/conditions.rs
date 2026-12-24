@@ -4,7 +4,7 @@ use super::*;
 use crate::environment::mix;
 use equipment::conditions::{chill, resist};
 
-pub(super) fn undead(kind: Creature) -> bool {
+pub(in crate::life) fn undead(kind: Creature) -> bool {
     use Creature::*;
     matches!(
         kind,
@@ -30,6 +30,9 @@ pub(super) fn undead(kind: Creature) -> bool {
 
 pub(super) fn accepts(kind: Creature, effect: Effect) -> bool {
     use Creature::*;
+    if kind == Wither {
+        return matches!(effect, Effect::Healing | Effect::Harming);
+    }
     match effect {
         Effect::Freezing => !undead(kind) && !matches!(kind, PolarBear | SnowGolem),
         Effect::Poison => !undead(kind) && !matches!(kind, Nautilus | Spider | CaveSpider),
@@ -129,6 +132,9 @@ impl Alchemy {
     }
 
     pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u16 {
+        if e.charging() {
+            return 0;
+        }
         if amount == 0 || e.health == 0 || self.affected.is_empty() {
             return amount.into();
         }

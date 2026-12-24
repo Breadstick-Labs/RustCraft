@@ -30,9 +30,22 @@ pub(super) fn vegetable_loot(
     Some((e.at, Stack::one(id)))
 }
 
+pub(super) fn player_drop(
+    e: &Entity,
+    time: u64,
+    looting: u8,
+    burning: &std::collections::BTreeMap<u64, u64>,
+) -> Option<(Point, Stack)> {
+    if matches!(e.body, Body::Creature(Creature::WitherSkeleton)) {
+        let ticket = mix(time ^ e.id.rotate_left(21) ^ 4325) % 200;
+        return (ticket < 5 + u64::from(looting.min(3)) * 2).then_some((e.at, Stack::one(4325)));
+    }
+    vegetable_loot(e, time, looting, burning)
+}
+
 impl Life {
     pub(super) fn player_loot(&mut self, e: &Entity, looting: u8) {
-        if let Some((at, stack)) = vegetable_loot(e, self.time, looting, &self.burning) {
+        if let Some((at, stack)) = player_drop(e, self.time, looting, &self.burning) {
             self.drop_stack(at, stack);
         }
     }
@@ -74,6 +87,11 @@ impl Life {
                         self.drop_stack(e.at, stack);
                     }
                 }
+            }
+            Body::Creature(Wither) => give(689, 1),
+            Body::Creature(WitherSkeleton) => {
+                give(263, (roll(263, 3) + bonus(263)).saturating_sub(1));
+                give(352, roll(352, 3) + bonus(352));
             }
             Body::Creature(Skeleton) => {
                 for id in [262, 352] {

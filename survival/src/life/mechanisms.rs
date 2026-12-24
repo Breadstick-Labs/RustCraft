@@ -6,6 +6,12 @@ use rustcraft_voxel::{
     vehicles::VehicleKind,
 };
 
+pub(super) enum BlastSource {
+    Ordinary,
+    Charged(u64),
+    Skull(Option<BodyHit>),
+}
+
 // Dispenser effects name the cell ahead of the nozzle. Start 0.7
 // blocks from the dispenser center and 0.1 blocks higher.
 fn nozzle(at: Cell, direction: Cell) -> Point {
@@ -698,6 +704,12 @@ impl Life {
                             continue;
                         }
                     }
+                    if stack == Stack::one(4325)
+                        && direction != [0; 3]
+                        && self.construct_wither(w, at, true)
+                    {
+                        continue;
+                    }
                     if direction == [0; 3] || !self.dispense_tack(at, stack) {
                         self.drop_stack(loose_outlet(w, at, direction), stack);
                     }
@@ -712,15 +724,18 @@ impl Life {
     }
 
     pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
-        self.apply_blast_from(w, blast, None);
+        self.apply_blast_from(w, blast, BlastSource::Ordinary);
     }
 
     pub(super) fn apply_blast_from(
         &mut self,
         w: &mut World,
         blast: rustcraft_voxel::machines::Blast,
-        charged_creeper: Option<u64>,
+        source: BlastSource,
     ) {
+        if let BlastSource::Skull(Some(BodyHit::Player(id))) = source {
+            self.direct_skulls.push((self.blasts.len(), id));
+        }
         let mut trophy = None;
         for entity in &mut self.entities {
             // A pending shot represents a contact already decided during this
@@ -730,6 +745,12 @@ impl Life {
                 .get(&entity.id)
                 .is_some_and(|flight| flight.pending.is_some())
                 || matches!(entity.body, Body::Drop(s) if s.id == 689)
+            {
+                continue;
+            }
+            if let BlastSource::Skull(hit) = source
+                && (hit == Some(BodyHit::Creature(entity.id))
+                    || matches!(entity.body, Body::Creature(Creature::Wither)))
             {
                 continue;
             }
@@ -744,7 +765,7 @@ impl Life {
                 .saturating_sub(self.alchemy.damage(entity, entity.physical_damage(damage)));
             // Select one newly killed victim per charged creeper. Rank by ID
             // and blast seed so entity iteration order cannot bias the drop.
-            if let Some(source) = charged_creeper
+            if let BlastSource::Charged(source) = source
                 && alive
                 && entity.health == 0
                 && let Body::Creature(kind) | Body::Young(kind) = entity.body
@@ -1215,7 +1236,7 @@ impl Life {
                         {
                             return false;
                         }
-                        if item == 262 && e.closed_shell() {
+                        if e.charging() || item == 262 && (e.closed_shell() || e.wither_armor()) {
                             return true;
                         }
                         if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
@@ -1313,7 +1334,7 @@ impl Life {
                                 e.body
                             && kind.monster()
                         {
-                            vegetable = super::loot::vegetable_loot(e, self.time, 0, &self.burning);
+                            vegetable = super::loot::player_drop(e, self.time, 0, &self.burning);
                             let entry = self.ranged_kills.entry(*owner).or_default();
                             entry.0 += 1;
                             entry.1 |= kind == Creature::Skeleton

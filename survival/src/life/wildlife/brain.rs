@@ -112,6 +112,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) ritual: Option<Box<hostile::Ritual>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) crown: Option<Box<hostile::Crown>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
@@ -183,6 +185,9 @@ impl Brain {
                     .as_ref()
                     .map_or(self.plan.destination, |b| b.aim()),
             ));
+        }
+        if let Some(m) = &self.crown {
+            return m.signal(now);
         }
         if self.ritual.is_some() {
             return ritual;
@@ -275,6 +280,7 @@ impl Brain {
             barrage: None,
             magic: None,
             ritual: None,
+            crown: None,
             drink: None,
             stare: None,
             attention: None,
@@ -326,7 +332,7 @@ impl Brain {
             || s.me.salvo()
             || matches!(
                 self.kind,
-                Guardian | ElderGuardian | Warden | Evoker | Illusioner
+                Guardian | ElderGuardian | Warden | Evoker | Illusioner | Wither
             )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
@@ -394,7 +400,8 @@ impl Brain {
                 }
                 Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
                 Evoker | Illusioner => self.ritual(w, s, e.weapon(), difficulty, actions),
-                Creaking | Hoglin | Phantom | Wither | Zoglin => self.monster(w, s),
+                Wither => self.bombard(w, s, e, difficulty, actions),
+                Creaking | Hoglin | Phantom | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();

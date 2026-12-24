@@ -5,6 +5,8 @@ mod barrage;
 pub(super) use barrage::Barrage;
 mod chase;
 mod ritual;
+mod wither;
+pub(super) use wither::Crown;
 mod spells;
 pub(super) use archery::Bow;
 use brain::{Alarm, Focus};

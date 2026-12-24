@@ -90,7 +90,11 @@ impl Entity {
         if damage == 0 || self.zombie_villager().is_some() {
             return damage;
         }
-        let mut armor = 0;
+        let mut armor = if matches!(self.body, Body::Creature(Creature::Wither)) {
+            4
+        } else {
+            0
+        };
         let mut toughness = 0;
         for i in 0..4 {
             let (points, hard) = match self.kit.armor(i) {

@@ -58,6 +58,7 @@ impl Encounter {
         match kind {
             Creature::Villager | Creature::SnowGolem => 0,
             Creature::Blaze => 10,
+            Creature::Wither => 50,
             k if k.monster() => 5,
             _ => 1 + (crate::environment::mix(time) % 3) as u32,
         }

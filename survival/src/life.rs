@@ -82,6 +82,7 @@ mod transfers;
 #[cfg(test)]
 mod validation;
 mod wildlife;
+mod wither;
 mod workshop;
 pub use wildlife::{horses, recovery, schools, villagers};
 
@@ -616,6 +617,10 @@ pub struct Life {
     affection: std::collections::BTreeMap<u64, u64>,
     #[serde(skip)]
     blasts: Vec<rustcraft_voxel::machines::Blast>,
+    // The direct skull impact is resolved through the normal guard path.
+    // Exclude only its own blast, never another simultaneous explosion.
+    #[serde(skip)]
+    direct_skulls: Vec<(usize, u64)>,
     // The simulation resolves damage once. Keep a short window of locations
     // for spectators whose next network frame skips the exact tick.
     #[serde(skip)]
@@ -1317,6 +1322,7 @@ impl Life {
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
         }
+        self.direct_skulls.clear();
         self.blasts.clear();
         self.action_blasts = 0;
         self.recent_blasts
@@ -1678,7 +1684,9 @@ impl Life {
             .blasts
             .iter()
             .take(self.blasts.len().saturating_sub(self.action_blasts))
-            .map(|burst| burst.damage(w, feet))
+            .enumerate()
+            .filter(|(i, _)| !self.direct_skulls.contains(&(*i, a.owner)))
+            .map(|(_, burst)| burst.damage(w, feet))
             .max()
             && damage > 0
         {
@@ -1726,6 +1734,7 @@ impl Life {
             let scale = 1.2 / dx.hypot(dz).max(0.001);
             body.knockback(w, [dx * scale, 0.3, dz * scale].into());
         }
+        let mut skull_kill = None;
         let mut attacker = None;
         for e in &mut self.entities {
             if a.vitals.health == 0 {
@@ -1793,6 +1802,8 @@ impl Life {
                         e.body,
                         Body::Shot {
                             kind: ShotKind::IceBall
+                                | ShotKind::Skull
+                                | ShotKind::BlueSkull
                                 | ShotKind::WindCharge
                                 | ShotKind::Fireball
                                 | ShotKind::SmallFireball,
@@ -1823,6 +1834,22 @@ impl Life {
                     let health = a.vitals.health;
                     a.arrow_hit(damage, coating);
                     if a.vitals.health < health {
+                        if matches!(
+                            e.body,
+                            Body::Shot {
+                                kind: ShotKind::Skull | ShotKind::BlueSkull,
+                                ..
+                            }
+                        ) {
+                            self.flowers.skull_players.skull(
+                                a.owner,
+                                self.time,
+                                self.rules.difficulty,
+                            );
+                            if a.vitals.health == 0 {
+                                skull_kill = flight.source.map(|pair| pair.0);
+                            }
+                        }
                         if ember {
                             a.vitals.fire_ticks = a.vitals.fire_ticks.max(100);
                         }
@@ -1908,6 +1935,9 @@ impl Life {
                 a.vitals.fatal(FatalHit::Mob(kind));
             }
         }
+        if let Some(source) = skull_kill {
+            self.heal_crown(source);
+        }
         if let Some(id) = attacker {
             self.alert_wolves(a.owner, id, feet);
         }
@@ -1977,10 +2007,19 @@ impl Life {
             self.sentries.discard(self.entities.swap_remove(i).id);
             return true;
         }
+        if self.entities[i].charging() {
+            return true;
+        }
         let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);
         let mut damage = combat::base_hit(held, spells, &actor.gear);
         match self.entities[i].body {
-            Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton)
+            Body::Creature(
+                Creature::Zombie
+                | Creature::Pigman
+                | Creature::Skeleton
+                | Creature::WitherSkeleton
+                | Creature::Wither,
+            )
             | Body::Young(Creature::Zombie) => damage = damage.saturating_add(2 * spells.level(17)),
             Body::Creature(Creature::Spider | Creature::Bee) | Body::Young(Creature::Bee) => {
                 damage = damage.saturating_add(2 * spells.level(18))
@@ -2009,7 +2048,7 @@ impl Life {
             actor.hurt(arrows::flight::scaled(2, self.rules.difficulty), 0, false);
             actor.vitals.fatal(crate::vitals::FatalHit::Mob(kind));
         }
-        let mut push = if matches!(e.body, Body::Creature(Creature::Warden)) {
+        let mut push = if matches!(e.body, Body::Creature(Creature::Warden | Creature::Wither)) {
             0.
         } else {
             1.
@@ -2055,6 +2094,8 @@ impl Life {
                         | Creature::Ghast
                         | Creature::Pigman
                         | Creature::Shulker
+                        | Creature::Wither
+                        | Creature::WitherSkeleton
                 )
             )
         {
@@ -2094,21 +2135,13 @@ impl Life {
                             | Creature::Slime
                             | Creature::Pigman
                             | Creature::Shulker
+                            | Creature::Wither
+                            | Creature::WitherSkeleton
                     )
             ) {
                 actor.journal.award(crate::progress::Goal::Enemy);
             }
             let e = self.entities.swap_remove(i);
-            // Temporary survival source until the Wither is available.
-            if matches!(
-                w.generator(),
-                rustcraft_voxel::Generator::NetherOres
-                    | rustcraft_voxel::Generator::NetherOresWilderness
-            ) && matches!(e.body, Body::Creature(Creature::Blaze))
-                && crate::environment::mix(w.seed() ^ e.id.rotate_left(21) ^ 689).is_multiple_of(16)
-            {
-                self.drop_stack(e.at, Stack::one(689));
-            }
             self.player_loot(&e, spells.level(21));
             self.finish_creature(w, e, spells.level(21));
         } else if e.bee() && damage != 0 {

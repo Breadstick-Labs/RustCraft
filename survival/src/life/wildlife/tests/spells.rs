@@ -422,3 +422,243 @@ fn a_blocked_axe_disables_only_the_owner_and_a_stunned_beast_roars_once() {
         }
     }
 }
+
+fn crown(l: &mut Life, x: i32) -> u64 {
+    l.entity(point(x, 0), Body::Creature(Wither), Wither.max_hp());
+    l.next_id
+}
+
+#[test]
+fn a_crown_stays_invulnerable_until_a_single_seven_power_blast() {
+    let (mut l, mut w) = arena();
+    l.rules.difficulty = Difficulty::Normal;
+    l.summon_wither(point(0, 0));
+    let id = l.next_id;
+    let (mut a, p) = player(41, 1);
+    for t in 1..=221 {
+        if matches!(t, 1 | 85 | 219) {
+            let hp = mob(&l, id).health;
+            assert!(l.attack(
+                &mut w,
+                Aim {
+                    feet: p.feet,
+                    ..aim(0.)
+                },
+                0,
+                &mut a,
+                0
+            ));
+            assert_eq!(mob(&l, id).health, hp);
+            reload(&mut l);
+        }
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(mob(&l, id).fleece, 220_u8.saturating_sub(t));
+        assert_eq!(
+            l.blasts().iter().filter(|b| b.power == 7).count(),
+            usize::from(t == 220)
+        );
+        if t <= 220 {
+            assert_eq!(mob(&l, id).at, point(0, 0));
+            assert!(
+                !l.entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Shot { .. }))
+            );
+        }
+    }
+    assert_eq!(mob(&l, id).health, 300);
+}
+#[test]
+fn each_head_reloads_on_its_own_clock_and_lost_sight_restarts_the_center() {
+    for cancel in [false, true] {
+        let (mut l, mut w) = arena();
+        let id = crown(&mut l, 0);
+        let (a, p) = player(43, 10);
+        let mut launches = [vec![], vec![], vec![]];
+        for t in 1..=101 {
+            if cancel && t == 41 {
+                cover(&mut w, Block::Stone);
+            }
+            if cancel && t == 42 {
+                cover(&mut w, Block::Air);
+            }
+            if t == 36 || t == 75 {
+                reload(&mut l);
+            }
+            l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(0, 0);
+            l.tick_players(&mut w, [(&a, &p)]);
+            for e in &l.entities {
+                if let Body::Shot {
+                    kind: ShotKind::Skull | ShotKind::BlueSkull,
+                    velocity,
+                } = e.body
+                {
+                    assert!((dist(velocity, [0.; 3]) - 0.01).abs() < 0.0001);
+                    let side = if e.at[2] < -0.5 {
+                        0
+                    } else if e.at[2] > 1.5 {
+                        2
+                    } else {
+                        1
+                    };
+                    assert!(
+                        (e.at[1] - point(0, 0)[1] - if side == 1 { 3. } else { 2.2 }).abs() < 0.01
+                    );
+                    launches[side].push(t);
+                }
+            }
+            l.entities.retain(|e| e.id == id);
+        }
+        assert_eq!(launches[1], if cancel { vec![82] } else { vec![41, 81] });
+        for side in [0, 2] {
+            let times = &launches[side];
+            assert!(
+                (11..=20).contains(&times[0]) && (40..=59).contains(&(times[1] - times[0])),
+                "{launches:?}"
+            );
+        }
+    }
+}
+#[test]
+fn outside_forty_or_a_hidden_undead_or_creative_target_never_charges_the_center() {
+    for case in 0..5 {
+        let (mut l, mut w) = arena();
+        let id = crown(&mut l, 0);
+        let (mut a, mut p) = player(42, 40);
+        for x in 25..=41 {
+            for y in Y..=Y + 5 {
+                w.set(x, y, 0, Block::Air);
+            }
+        }
+        match case {
+            1 => p.feet[0] += 0.05,
+            2 => cover(&mut w, Block::Glass),
+            3 => a.mode = crate::progress::Mode::Creative,
+            4 => {
+                a.mode = crate::progress::Mode::Creative;
+                add(&mut l, WitherSkeleton, 4, 0);
+            }
+            _ => {}
+        }
+        for _ in 1..=41 {
+            l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(0, 0);
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        assert_eq!(
+            l.entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Shot { .. })),
+            case == 0,
+            "case={case}"
+        );
+    }
+}
+#[test]
+fn a_skull_cannot_hit_its_direct_defender_twice_through_its_own_blast() {
+    for (diff, hp, duration) in [
+        (Difficulty::Easy, 15, 0),
+        (Difficulty::Normal, 12, 200),
+        (Difficulty::Hard, 8, 800),
+    ] {
+        for guard in [false, true] {
+            let (mut l, mut w) = arena();
+            l.rules.difficulty = diff;
+            let id = crown(&mut l, 0);
+            let (mut a, p) = player(20, 3);
+            let (mut b, q) = player(21, 7);
+            if guard {
+                shield(&mut l, &mut w, &mut a, &p);
+                l.time += 6;
+            }
+            l.resolve_actions(
+                &mut w,
+                vec![Action::Shot(
+                    above(point(0, 0), 1.2),
+                    [5., 0., 0.],
+                    ShotKind::Skull,
+                    id,
+                )],
+            );
+            reload(&mut l);
+            l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+            assert_eq!(l.blasts().len(), 1);
+            l.tick_actor(&mut w, &mut b, q.feet, false);
+            l.tick_actor(&mut w, &mut a, p.feet, false);
+            assert_eq!(a.vitals.health, if guard { 20 } else { hp });
+            assert_eq!(b.vitals.health, 20);
+            reload(&mut l);
+            let pulses = (1..=801)
+                .filter(|&t| l.flowers.tick_player(20, l.time + t, false, true))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                pulses,
+                if guard {
+                    vec![]
+                } else {
+                    (1..duration).step_by(20).collect::<Vec<_>>()
+                }
+            );
+        }
+    }
+}
+#[test]
+fn mounted_armor_sheds_arrows_until_health_recovers_above_half() {
+    for hp in [150, 151] {
+        let (mut l, mut w) = arena();
+        let id = crown(&mut l, 3);
+        l.entities[0].health = hp;
+        let shooter = add(&mut l, IronGolem, 0, 0);
+        l.resolve_actions(
+            &mut w,
+            vec![Action::Missile(
+                above(point(0, 0), 1.),
+                [5., 0., 0.],
+                true,
+                shooter,
+            )],
+        );
+        let (a, p) = player(42, 8);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(mob(&l, id).health < hp, hp > 150);
+    }
+}
+
+#[test]
+fn a_lethal_direct_skull_heals_the_shooter_and_only_blue_skulls_crack_obsidian() {
+    for (kind, victim) in [
+        (ShotKind::Skull, true),
+        (ShotKind::Skull, false),
+        (ShotKind::BlueSkull, false),
+    ] {
+        let (mut l, mut w) = arena();
+        let id = crown(&mut l, 0);
+        l.entities[0].health = 200;
+        if victim {
+            l.entity(point(3, 0), Body::Creature(Cow), 1);
+        } else {
+            w.set(3, Y + 1, 0, Block::Obsidian);
+            w.set(3, Y + 2, 0, Block::Bedrock);
+        }
+        l.resolve_actions(
+            &mut w,
+            vec![Action::Shot(above(point(0, 0), 1.), [5., 0., 0.], kind, id)],
+        );
+        let (a, p) = player(53, 9);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(mob(&l, id).health, if victim { 205 } else { 200 });
+        assert_eq!(l.blasts().len(), 1);
+        if victim {
+            assert!(
+                !l.entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Creature(Cow)))
+            );
+        } else {
+            assert_eq!(
+                at(&mut w, [3, Y + 1, 0]) == Block::Air,
+                kind == ShotKind::BlueSkull
+            );
+            assert_eq!(at(&mut w, [3, Y + 2, 0]), Block::Bedrock);
+        }
+    }
+}

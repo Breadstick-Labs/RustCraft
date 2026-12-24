@@ -121,6 +121,7 @@ impl Mob {
                     | Creature::Warden
                     | Creature::Evoker
                     | Creature::Illusioner
+                    | Creature::Wither
             )
         {
             self.kind.species().dimensions(self.young)[2]
