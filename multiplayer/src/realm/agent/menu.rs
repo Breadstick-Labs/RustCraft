@@ -41,8 +41,18 @@ pub(super) fn instrument(
 ) {
     use rustcraft_voxel::maps::{WINDOW, ink};
     match held {
-        Some(345) => {
-            let spawn = layer.world.generator().spawn(layer.world.seed());
+        Some(345 | 692) => {
+            let spawn = if held == Some(692) {
+                let Some(point) =
+                    actor.pack.items.belt[p.slot].and_then(|s| s.lodestone_target(&layer.world))
+                else {
+                    view["compass_spinning"] = json!(true);
+                    return;
+                };
+                point
+            } else {
+                layer.world.generator().spawn(layer.world.seed())
+            };
             let dx = spawn[0] as f32 - p.feet[0];
             let dz = spawn[2] as f32 - p.feet[2];
             let turn = dx.atan2(-dz) - p.yaw;
@@ -82,13 +92,8 @@ pub(super) fn label(s: Option<Stack>) -> Option<String> {
             text.push_str(&format!(" {name} {level}"));
         }
     }
-    if let Some(def) = rustcraft_survival::item(stack.id)
-        && def.wear > 0
-        && stack.damage() > 0
-    {
-        let percent =
-            100 * u32::from(def.wear.saturating_sub(stack.damage())) / u32::from(def.wear);
-        text.push_str(&format!(" ({percent}%)"));
+    if let Some(points) = labels::durability(stack) {
+        text.push_str(&format!(" {points}"));
     }
     Some(text)
 }
@@ -128,14 +133,44 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
             }
             slots.push(("result".into(), Slot::CraftResult, pack.grid.result(table)));
         }
-        Station::Chest(pos) => {
+        Station::Loom(_) | Station::Cartography(..) => {
+            slots.push(("input".into(), Slot::Grid(0), pack.grid.slots[0]));
+            slots.push(("material".into(), Slot::Grid(1), pack.grid.slots[1]));
+        }
+        Station::Workshop(_, kind) => {
+            for i in 0..kind.inputs() {
+                slots.push((
+                    format!("input{}", i + 1),
+                    Slot::Grid(i),
+                    pack.grid.slots[i as usize],
+                ));
+            }
+        }
+        Station::Beacon(_) | Station::Stonecutter(_) => slots.push((
+            "input".into(),
+            rustcraft_survival::stonecutting::INPUT,
+            pack.grid.slots[0],
+        )),
+        Station::Chest(_)
+        | Station::Hopper(_)
+        | Station::ChestCart(_)
+        | Station::HopperCart(_)
+        | Station::Crafter(..)
+        | Station::Dropper(_) => {
+            let name = if matches!(actor.station, Station::Crafter(..) | Station::Dropper(_)) {
+                "slot"
+            } else if matches!(actor.station, Station::Chest(_)) {
+                "chest"
+            } else {
+                "hopper"
+            };
             for (i, item) in life
-                .chest_view(pos)
+                .viewer_storage(actor)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
             {
-                slots.push((format!("chest{}", i + 1), Slot::Chest(i as u8), item));
+                slots.push((format!("{name}{}", i + 1), Slot::Chest(i as u8), item));
             }
         }
         Station::Furnace(pos) => {
@@ -153,6 +188,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
                     slots.push((format!("bottle{}", i + 1), Slot::Brew(i as u8), *item));
                 }
                 slots.push(("ingredient".into(), Slot::Brew(3), b.ingredient));
+                slots.push(("fuel".into(), Slot::Brew(4), b.fuel.powder));
             }
         }
         _ => {}
@@ -168,7 +204,20 @@ pub(super) fn click(actor: &Explorer, life: &Life, target: &str) -> Result<Slot>
         .context("Slot is not on the current screen")
 }
 
-pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
+// A blank reverse is omitted from the save. The editor still has four empty lines.
+pub(super) fn sign_lines(life: &Life, p: [i32; 3], back: bool) -> [&str; 4] {
+    life.furnishings
+        .signs
+        .face(&p, back)
+        .map_or([""; 4], |lines| lines.each_ref().map(String::as_str))
+}
+
+pub(super) fn panel(
+    actor: &Explorer,
+    life: &Life,
+    world: &rustcraft_voxel::World,
+    action: &Action,
+) -> Value {
     if palette(actor) {
         let mut result = json!({"screen":"creative","actions":["search","choose","close"]});
         if action.action == Verb::Search {
@@ -182,15 +231,122 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     let mut result = json!({"cursor":label(actor.pack.cursor)});
     let screen = match actor.station {
         Station::Closed => unreachable!(),
-        Station::Sign(p) => return json!({"screen":"sign","lines":life.furnishings.signs.get(&p)}),
+        Station::Sign(p) => {
+            return json!({"screen":"sign","lines":sign_lines(life, p, actor.editing_back())});
+        }
+        Station::Horse(_) => "horse",
         Station::Pack => "inventory",
         Station::Table(_) => "table",
+        Station::Beacon(p) => {
+            let info = rustcraft_survival::channel::beacon(world, p);
+            let mut choices = Vec::new();
+            for (s, suffix) in ["", " II", " + Regeneration"].iter().enumerate() {
+                for (i, name) in ["Speed", "Haste", "Resistance", "Jump Boost", "Strength"]
+                    .iter()
+                    .enumerate()
+                {
+                    if info.permits(i as u8 + 1, s as u8) {
+                        choices.push(
+                            json!({"index": s * 5 + i + 1, "name": format!("{name}{suffix}")}),
+                        );
+                    }
+                }
+            }
+            result["tier"] = json!(info.tier);
+            result["actions"] = json!(["click", "choose", "close"]);
+            result["choices"] = json!(choices);
+            "beacon"
+        }
+        Station::Loom(_) | Station::Cartography(..) => {
+            result["actions"] = json!(["click", "choose", "close"]);
+            if let Station::Cartography(_, info) = actor.station {
+                if let Some((level, locked)) = info {
+                    result["level"] = json!(level);
+                    result["locked"] = json!(locked);
+                }
+                let choices =
+                    rustcraft_survival::stations::map_action(info, actor.pack.grid.slots[1])
+                        .map(|name| json!({"index":1,"name":name}))
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                result["choices"] = json!(choices);
+                "cartography"
+            } else {
+                let choices = rustcraft_survival::stations::PATTERNS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| json!({"index":i+1,"name":name}))
+                    .collect::<Vec<_>>();
+                result["choices"] = json!(choices);
+                "loom"
+            }
+        }
+        Station::Workshop(_, kind) => {
+            result["actions"] = json!(["click", "choose", "close"]);
+            let choices: Vec<_> = actor
+                .workshop()
+                .into_iter()
+                .map(|o| {
+                    json!({
+                        "index": 1, "name": label(Some(o.result)),
+                        "levels": o.levels, "affordable": o.affordable
+                    })
+                })
+                .collect();
+            result["choices"] = json!(choices);
+            match kind {
+                rustcraft_survival::workshop::Kind::Anvil => "anvil",
+                rustcraft_survival::workshop::Kind::Grindstone => "grindstone",
+                rustcraft_survival::workshop::Kind::Smithing => "smithing_table",
+            }
+        }
+        Station::Stonecutter(_) => {
+            let choices: Vec<_> = actor.pack.grid.slots[0]
+                .into_iter()
+                .flat_map(rustcraft_survival::stonecutting::choices)
+                .enumerate()
+                .map(|(i, output)| json!({"index":i+1,"name":label(Some(output))}))
+                .collect();
+            result["actions"] = json!(["click", "choose", "close"]);
+            result["choices"] = json!(choices);
+            "stonecutter"
+        }
         Station::Chest(_) => "chest",
+        Station::Dropper(_) => "dropper",
+        Station::Crafter(_, mask) => {
+            result["disabled_slots"] = json!(
+                (1..=9)
+                    .filter(|i| mask & (1 << (i - 1)) != 0)
+                    .collect::<Vec<_>>()
+            );
+            let preview = life
+                .viewer_storage(actor)
+                .and_then(|s| rustcraft_survival::life::crafter_result(&s));
+            result["result"] = json!(label(preview));
+            "crafter"
+        }
+        Station::ChestCart(id) => {
+            result["vehicle_id"] = json!(id);
+            "chest_minecart"
+        }
+        Station::HopperCart(id) => {
+            result["vehicle_id"] = json!(id);
+            "hopper_minecart"
+        }
+        Station::Hopper(p) => {
+            result["comparator_signal"] = json!(life.hopper_signal(p));
+            "hopper"
+        }
         Station::Brew(_) => {
-            if let Some(b) = &actor.gear.stand
-                && b.remaining > 0
-            {
-                result["brewing_percent"] = json!(100u16.saturating_sub(b.remaining.div_ceil(4)));
+            if let Some(b) = &actor.gear.stand {
+                result["fuel_charges"] = json!(b.fuel.charges);
+                result["bottle_mask"] = json!(b.occupancy());
+                result["comparator_signal"] = json!(b.signal());
+                result["brew_ticks"] = json!(b.remaining);
+                if b.remaining > 0 {
+                    result["brewing_percent"] =
+                        json!(100u16.saturating_sub(b.remaining.div_ceil(4)));
+                }
             }
             "brew"
         }
@@ -199,10 +355,18 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
             "enchant"
         }
         Station::Furnace(p) => {
+            let block = world
+                .edited_block(p)
+                .unwrap_or(rustcraft_voxel::Block::Furnace);
             if let Some(f) = life.furnace_at(p) {
-                result["smelting_percent"] = json!(f.cook_ticks / 2);
+                let time = rustcraft_survival::Furnace::cook_time(block);
+                result["smelting_percent"] = json!(u32::from(f.cook_ticks) * 100 / u32::from(time));
             }
-            "furnace"
+            match block.launch_id() {
+                4294 => "blast_furnace",
+                4295 => "smoker",
+                _ => "furnace",
+            }
         }
     };
     result["screen"] = json!(screen);
@@ -210,6 +374,31 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     for (name, _, item) in slots(actor, life) {
         items.insert(name, json!(label(item)));
     }
+    if let Station::Horse(id) = actor.station
+        && let Some(tack) = life.horse_tack(id)
+    {
+        items.insert("saddle".into(), json!(label(tack.saddle)));
+        items.insert("barding".into(), json!(label(tack.armor)));
+    }
     result["slots"] = Value::Object(items);
     result
+}
+
+#[test]
+fn damaged_labels_keep_the_final_point_visible() {
+    let mut pick = Stack::one(278);
+    assert_eq!(label(Some(Stack::one(4))), Some("Cobblestone".into()));
+    for (damage, expected) in [
+        (0, "1561/1561 (100%)"),
+        (1, "1560/1561 (99%)"),
+        (780, "781/1561 (50%)"),
+        (781, "780/1561 (49%)"),
+        (1560, "1/1561 (<1%)"),
+    ] {
+        pick.meta = damage;
+        assert_eq!(
+            label(Some(pick)).unwrap(),
+            format!("Diamond Pickaxe Durability {expected}")
+        );
+    }
 }

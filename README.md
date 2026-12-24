@@ -2,43 +2,83 @@
 
 [RustCraft by Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) · [Noncommercial license](LICENSE)
 
-Inspired by Minecraft. RustCraft is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.
+RustCraft is an independent project by Breadstick Labs. All third-party trademarks belong to their respective owners.
 
-RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The game draws on the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
+RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
-[Download RustCraft](https://rustcraft.breadsticklabs.com/#download) · [Play in a browser](https://rustcraft.breadsticklabs.com/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
+[Download RustCraft](https://rustcraft.breadsticklabs.com/#download) · [Play in a browser](https://rustcraft.breadsticklabs.com/play/) · [RustCraft Studio](#make-a-film-with-rustcraft-studio) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
 
 ## In this checkout
 
-Start a **RustCraft 1.4** world with seed **64** and [explore the Uplands](docs/uplands.md). Head southwest to a birch grove, follow a frozen river or climb above the spruce trees to the snow line. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
+Start a **RustCraft 1.5** world with seed **0** and [visit a coral reef](docs/farming.md#visit-a-coral-reef) at **125, 58, −97**. Look for a bubble coral fan on the wall. Take a Silk Touch pickaxe to bring it home and keep it in water.
 
-Try [a flood harvester](docs/farming.md). Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
+For a walk on land, [explore the Uplands](docs/uplands.md) in a world created in 1.4 with seed **64**. Aim at a block within reach to see its material and icon. Press **F1** on desktop or **H** in a browser to hide the HUD.
 
-Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
+Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain.
+
+Select food on the hotbar and **hold F** or the touch **Eat** button until the progress bar fills. Drinks show **Drink**. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. Holding right-click or touch **Use** also works when you're aiming away from stations, animals and vehicles. Ordinary food needs room in the food meter.
+
+Use a bed at night or during a thunderstorm. Rest takes just over five seconds. Move or use it again to get up early. Using a nearby bed sets your return point at the pillow, even in daylight.
+
+Watch the belt for Hunger after eating raw chicken or rotten flesh. Drink milk to clear active effects. Feed an injured tame wolf meat to help it recover, or bring shorn sheep to grass so their wool can grow back.
+
+Try [a flood harvester](docs/farming.md#build-a-flood-harvester). Send a stream across a row of golden wheat and press the button again to return the water to the dispenser. Loose items float in a still pool. Open **Pause** to see or copy your world seed.
+
+When [fishing](docs/farming.md#fish-from-the-bank), switch directly to another rod to keep your line out. Selecting an empty slot or another kind of item ends the cast. A worn rod still gives a furnace 15 seconds of fuel.
+
+Start a new world with structures enabled and seed **3905553**. Follow the [sample routes](docs/structures.md) to explore a village, a stronghold and an ocean monument. Use [Studio](docs/item-studio.md#inspect-structures) for a cutaway view of each site.
 
 The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
 
-Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** in play to see the same outfit from different angles.
+Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** on desktop or **V** in a browser during play to see the same outfit from different angles.
 
 - On desktop, drop a 64×32 or 64×64 PNG up to 1 MiB onto the Character screen. The classic layout mirrors the limbs. The square layout supports independent limbs and outer layers. Both use four-pixel arms.
 - On desktop, to draw your own, select one of the three built-in outfits and choose **Export template**. Choose **Copy path** and paste the path into your file manager. Edit a copy of the PNG, choose **Refresh**, then select the file. Imports and exports preserve existing files.
 - Your profile remembers your selection. On joining a multiplayer game, the host receives the outfit pixels so nearby players can see them. This works without an external account or skin service.
 
-Press **E** in Survival to see your character, equipment, backpack and crafting grid. Click a stack and its destination or drag it across. Right-click to split a stack or place one item. While carrying a stack, hold the right button and drag over slots. Release to place one in each highlighted slot, even if you cross it twice. Hover over a slot and press **1–9** to swap it with a hotbar slot. **Shift-click** moves items between your bag and hotbar, equips armor or transfers items into and out of a station. Click a crafting result to pick it up. Shift-click to craft as many as fit.
+Press **E** in Survival to see your character, equipment, backpack and crafting grid. Click a stack and its destination or drag it across. Right-click to split a stack or place one item. If another item occupies the destination, your stack stays in your hand. While carrying a stack, hold the right button and drag over slots. Release to place one in each highlighted slot, even if you cross it twice. Hover over a slot and press **1–9** to swap it with a hotbar slot. **Shift-click** moves items between your bag and hotbar, equips armor or transfers items into and out of a station. Click a crafting result to pick it up. Shift-click to craft as many as fit.
 
-Choose **Recipes** from your inventory or a crafting table. Search for an item or ID. **Make** shows the ingredients, layout, station and output. **Uses** shows recipes that accept the item. Select an ingredient to follow it, **Back** to retrace your steps or **Done** to return to your grid. The guide counts items in your bag, hotbar, crafting grid and hand.
+Choose **Recipes** from your inventory or a crafting table. Search for an item or ID. **Make** shows the ingredients, layout, station and output. **Uses** shows recipes that accept the item. Select an ingredient to follow it, **Back** to retrace your steps or **Done** to return to your grid. The guide counts items in your bag, hotbar, crafting grid and hand. Ingredients such as **Any Log** accept all variants. Other recipes require an exact match. Equipment shows remaining durability points, including the last one.
 
-In Creative, press **E** to browse 270 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
+Smelt stone or sandstone for a **smooth** surface. Stack two matching stone brick, sandstone or Nether brick slabs vertically for a **chiseled** block. A square of four sandstone blocks makes four cut sandstone blocks. A square of four End Stone blocks makes four End Stone Bricks.
 
-Press **Q** or tap **Drop** to toss one item. Walk over it after two seconds to pick it up in any mode. Creative keeps the original stack, so a recovered item may go into another slot. Anything that won't fit stays on the ground.
+Cut three matching blocks or planks in a row at a crafting table for six **slabs**. Mixed planks make the original wooden slab. Aim at the upper or lower half of a side to choose the height. Place a matching slab in the empty half to make a double slab.
+
+Arrange six blocks in rows of one, two and three at a crafting table for four **stairs**. The high end faces away from you. Aim above the middle of a side or at the underside of a block to place inverted stairs. Turn a stair at either end of a run to make a corner. Different materials connect on the same half. Fill or drain a stair with a bucket.
+
+Grow an oak sapling on open ground in a swamp to get **vines**, even in an older world. Give the canopy two clear blocks on each side. Use shears to gather a vine, then combine it with cobblestone or plain stone bricks for a mossy finish.
+
+Smelt netherrack to get a loose **Nether Brick**. Arrange four in a square to make a block of **Nether Bricks**. For red Nether bricks, put two loose bricks on one diagonal and Nether wart on the other. For six fences, fill two crafting table rows with a loose brick between two Nether brick blocks. Smelt a block of plain stone bricks or Nether bricks to crack it.
+
+For **concrete powder**, fill a crafting table with four sand, four gravel and one dye. Put one ingredient in each square in any order to make eight blocks. The dye sets the color. Use a shovel to gather dry powder quickly. Place it beside water or let it fall into water to make **concrete**. Mine the hardened block with a pickaxe to keep it. Loose items stay dry, even in water.
+
+To make **stained glass**, surround one dye with eight glass blocks at the crafting table. Fill two rows with six matching stained glass blocks for sixteen panes. You can also dye eight clear panes at once by putting the dye in the middle. Use Silk Touch to recover either material. A single pane forms a narrow post and joins nearby panes, bars and walls.
+
+Place two matching wool blocks side by side in the crafting grid to make three **carpets**. Combine one carpet with a different dye to change its color. Lay carpet over a lamp to keep the light. To place it over water, aim at the side of a neighboring block just above the surface. A current crossing over the carpet washes it away.
+
+Place a stained pane in a water source or pour a water bucket onto the pane. An empty bucket drains it. Breaking a wet pane leaves the water behind. A piston moves just the pane.
+
+Smelt a **clay block** in a furnace for terracotta. Surround one dye with eight plain terracotta blocks at the crafting table to color them, then fire a colored block again for **glazed terracotta**. Turn before placing the block to rotate its pattern. Try placing four matching blocks from different sides to create a medallion. Mine both kinds with a pickaxe. A sticky piston can push glazed terracotta and leaves it in place when it retracts.
+
+In Creative, press **E** to browse the catalog. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
+
+With a Creative stack on the cursor, click an empty slot to move it there. To keep the original stack, drag across multiple slots. Left-drag shares the stack evenly (at least one per slot), right-drag adds one per slot and middle-drag fills each slot to its limit.
+
+Press **Q** or tap **Drop** to toss one item from the selected stack, even in Creative. Walk over it after two seconds to pick it up. Anything that won't fit stays on the ground.
 
 Middle-click a block to pick its inventory form in Creative. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster.
 
 To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at the block itself and right-click or tap **Use**. The block flashes for four seconds. Plain **Flint** (318) is a crafting ingredient.
 
-Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
+Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two clear, level blocks and aim at the mattress to use it. Click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.4 clients, agents and hosts (graphical protocol 23). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Older builds cannot read the new generator IDs.
+**Playing together.** Use the same build for the [server](docs/server.md), game and agents. Two 1.5.0 previews can be incompatible. [Back up your world](docs/server.md#keep-and-manage-your-world) before changing builds. Start a new world to explore the latest terrain and structures.
+
+## Make a film with RustCraft Studio
+
+[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio) separately for Windows, macOS or Linux. It runs on its own. Choose **Scripts → Examples → Before Nightfall** to load the homepage film. Select **Prepare** to render a preview on your computer, then **Play**. Start with **Workshop** to change a camera move or time a block break. Use **Actors** to inspect mobs and projectiles and open a shot with the selected model. With FFmpeg installed separately, choose **Export…** to save a single WebM video. The arrow beside it offers MP4 and separate PNG captures. PNGs work with Studio alone.
+
+[Inspect items and try a texture pack](docs/item-studio.md) · [Write your first shot](docs/shot-scripting.md#your-first-shot) · [Browse example scripts](examples/shots/) · [Direct a film with an agent](docs/studio-agents.md) · [Video export](docs/studio-video.md) · [Studio roadmap](docs/studio-roadmap.md)
 
 ## Play with AI agents
 
@@ -57,15 +97,17 @@ cd target/desktop
 
 For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `--fingerprint` with the host's verified certificate fingerprint to check its identity before sending the invite.
 
-[Agent setup, controls and fairness](docs/agents.md) includes an MCP configuration and a [multi-agent example](examples/agent_party.py). In an extracted package, see `Agents.md` and `agent_party.py` beside the executables.
+[Agent setup, controls and fairness](docs/agents.md) includes an MCP configuration and a [multi-agent example](examples/agent_party.py). The examples live in the repository.
 
 ## Play
+
+Use an [Xbox-style controller](docs/gamepad.md) on desktop or in a compatible browser. Press a button to navigate menus. On phones, the touch controls hide when you use the controller and return when you tap the screen. Change bindings and touch visibility under **Settings → Pad**.
 
 [Play in your browser](https://rustcraft.breadsticklabs.com/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
 
 With a mouse, click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
 
-[Download the latest version](https://rustcraft.breadsticklabs.com/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
+[Download the latest version](https://rustcraft.breadsticklabs.com/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Choose the player archive for your computer below. To run a dedicated server, directory or headless agent, download the matching [standalone tools](https://rustcraft.breadsticklabs.com/#tools) separately. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
 
 | Computer | Archive | Start the game |
 | --- | --- | --- |
@@ -82,32 +124,60 @@ Choose **New game**, give your world a name, and enter seed `64` to try the veri
 
 Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)
 
-| Default control | Action |
-| --- | --- |
-| W, A, S, D and mouse | Move and look around |
-| Space | Jump or swim upward |
-| Shift | Crouch at a ledge or descend during Creative flight |
-| Ctrl + forward, or double-tap forward | Sprint while sufficiently fed |
-| Primary mouse button | Hold to mine a block or click to attack |
-| Secondary mouse button | Use a held item, place a block or open a station. Hold to draw a bow or guard with a sword |
-| Mouse wheel | Step through the hotbar one slot at a time, wrapping between 1 and 9 |
-| 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |
-| Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
-| T or / | Open multiplayer chat or enter a command |
-| F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
-| F11 | Toggle fullscreen |
-| Esc | Open the pause menu, view or copy the world seed, release the mouse or save and return to the title |
+### Keyboard and mouse
 
+Use **Settings → Controls** to search by action, group or current key. Select a binding and press a key, mouse button or scroll the wheel. **Esc** cancels. If a key is taken, choose **Swap**, **Replace** or **Cancel**. Replace unbinds the other action. Choose **Unbind**, **Reset** for a single action or **Reset all keys** for the defaults below. Double-tap gestures follow your new Forward and Jump controls.
 
-Open **Achievements and statistics** from the pause menu to see a player’s progress. Use **Settings → Controls** to change the key bindings. In **Settings → Packs**, export the original atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory, and choose **Refresh packs**. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
+| Action | Desktop | Browser |
+| --- | --- | --- |
+| Move forward / left / back / right | W / A / S / D | W / A / S / D |
+| Look around | Mouse or arrow keys | Mouse or arrow keys |
+| Jump, swim up or fly up | Space | Space |
+| Sneak, descend or dismount | Left Shift | Left Shift |
+| Sprint or fly faster | Ctrl + forward | R + forward |
+| Attack or hold to mine | Left-click | Left-click |
+| Use, place, mount or hold to draw a bow or guard with a sword | Right-click | Right-click |
+| Pick block in Creative | Middle-click | Middle-click |
+| Hold to eat or drink | F | F |
+| Drop one item | Q | Q |
+| Open or close inventory | E | E |
+| Quick move in inventory | Shift-click | Shift-click |
+| Select a hotbar slot | 1–9 or wheel | 1–9 or wheel |
+| Open chat / start a command in any world | T or / | T or / |
+| Toggle advanced item details | I | I |
+| Turn book pages | Page Up / Page Down | Page Up / Page Down |
+| Hide or show the HUD | F1 | H |
+| Take a screenshot | F2 | P |
+| Show frame and terrain statistics | F3 | G |
+| Cycle perspective (first / third person) | F5 | V |
+| Toggle fullscreen | F11 | M |
+| Pause or release the mouse | Esc | Esc |
+
+Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to toggle Creative flight. From a minecart or boat, aim at a nearby station and press **Use** to open it. Stop rowing first if you’re steering a boat. Press **Sneak** to get out. See [Minecarts and rails](docs/minecarts.md) for cargo, passengers, engines and TNT triggers.
+
+**Quick move** can share a key with an action used outside inventory. Hold it while clicking a stack to transfer it or a crafting result to make as many as fit. Choose a different key from Inventory, Advanced tooltips and your hotbar slots. Inventory clicks and drags, text editing and menu navigation keep their usual controls. **Esc** always works, even if you assign an extra pause key. Browser shortcuts can take priority over game keys.
+
+When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
+
+Open **Achievements and statistics** from the pause menu to see a player’s progress. Choose **Classic** or **Storybook** in **Settings → Packs** on desktop or in the browser. In Studio, use the [Look menu](docs/item-studio.md#choose-a-look). On desktop you can export either atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory and choose **Refresh packs**. A PNG replaces terrain only. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
+
+### Chat and server operators
+
+Press **T** or tap the speech bubble in any world. **Enter** sends once. **Escape** closes the editor. In an empty editor press **Down** to recover a canceled draft. **Up** recalls a sent line and **Down** returns to your draft. Scroll the open log to read older messages. Each session keeps up to 100 messages and 100 sent lines. The limit per message is 256 UTF-8 bytes. Time continues while you type. In a solo world your messages stay on this device and appear under **Owner**.
+
+Press **/**, type `he` and press **Tab** to complete `/help`. Choose suggestions with the arrows or tap one. **Enter** runs a completed command. Try `/help me`, `/me waves` and `/list` in any world. Private Creative owners can also use `/give @s 4390:8`, `/logic` and `/test`. Opening a world to guests changes which commands are available. In multiplayer, whisper with `/tell Scout hello`, `/msg` or `/w`. See the [server guide](docs/server.md#chat-and-commands) for operators, console commands and ambiguous names.
+
+### Inspect an item
+
+Hover over an item, focus its slot or hold a finger still on it. Longer descriptions page automatically. A plain stone sword gives **5 Attack Damage** at full charge and **1.6 Attack Speed** in the main hand. Rapid swings can deal less damage. Use **I** for extra details such as wear, registry keys and numeric IDs. **Settings → Controls** lets you rebind **Open chat**, **Open command** and **Advanced tooltips** or set the detail level directly. Advanced details respect private container contents.
 
 ### Update the desktop game
 
 If you’re playing 1.3.0 or earlier, [download the latest release](https://rustcraft.breadsticklabs.com/#download) once. From 1.3.1 onward, RustCraft checks GitHub Releases in the background at launch. Choose **Download and verify** to fetch the matching build, then **Install and restart** on the title screen. **Later** lets you keep playing. Click the version button at the bottom left to return or check again. Quitting discards an uninstalled download.
 
-Back up your worlds before upgrading. Only the client changes. Your worlds, settings, server tools and guides stay in place. The title screen shows the installed client version. The archive’s `Version.txt` still describes the original download. For updated tools, a renamed or read-only installation, or a failed check, use the [manual download](https://rustcraft.breadsticklabs.com/#download). You can keep playing offline.
+Back up your worlds before upgrading. Only the client changes. Your worlds, settings, server tools and guides stay in place. The title screen shows the installed client version. The archive’s `Version.txt` still describes the original download. For a renamed or read-only installation or a failed check, use the [manual download](https://rustcraft.breadsticklabs.com/#download). You can keep playing offline.
 
 ### Desktop world folders
 
@@ -117,7 +187,7 @@ Choose **Open world** to see your most recent saves first. Use **Browse** to sel
 - In a solo game, press **Esc → Save As**. Name the copy, choose **Browse** for a one-time location, then **Save copy**. If the name matches an existing world there, check its path before choosing **Replace world**. Future autosaves follow the copy. To find it, use **Open world → Browse** or the **Save As folder** shortcut.
 - If a drive is unavailable, reconnect it or choose another location. Keep each world’s whole folder together when backing it up. Two clients cannot write the same world at once. Set `RUSTCRAFT_DATA_DIR` for a portable profile.
 
-Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
+Gameplay requests uncapped frames by default. On desktop, choose a **Frame limit** in **Settings → Display** to cap gameplay immediately. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **FOV effects** adjusts how much the view widens during sprinting and Creative flight. Set it to 0% to keep the field of view fixed. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** on desktop or **G** in a browser to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
 
 ## Multiplayer
 
@@ -136,21 +206,17 @@ docker compose exec server cat /data/join-code
 
 From a source checkout, use `docker compose up -d --build --wait` for the first command to build locally. In **Join game**, paste the code into **Private join code**, enter `127.0.0.1:45210` in **Direct IP and UDP port** and choose **Direct connect**. The separate **Join by code** button uses a directory. Run `docker compose down` to save and stop. Keep the same project folder and volume to resume.
 
-In a browser on the host computer, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. On a phone, tablet or another computer use a trusted `wss://` address. Configure the dedicated server with `RUSTCRAFT_WEB_TLS_CERT` and `RUSTCRAFT_WEB_TLS_KEY` or use a TLS reverse proxy. The [server guide](docs/server.md) covers networking, certificates, administration, backups and troubleshooting. Extracted archives include `Server.md` and `server.env.example`.
+In a browser on the host computer, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. From a second computer on a trusted LAN, use the [local browser launcher](docs/server.md#join-a-trusted-lan-without-a-certificate) to connect over unencrypted `ws://` without a certificate. For phones, tablets or the published site on a different device, use a trusted `wss://` address. Configure the dedicated server with `RUSTCRAFT_WEB_TLS_CERT` and `RUSTCRAFT_WEB_TLS_KEY` or use a TLS reverse proxy. The [server guide](docs/server.md) covers networking, certificates, administration, backups and troubleshooting. Download the [settings template](server.env.example) separately.
 
 ### Run without Docker
 
-Launch `./rustcraft-server --world shared-world --seed Highlands --private` in the extracted folder. On Windows use `.\rustcraft-server.exe`. The invitation is in `shared-world/join-code`. Type `stop` to checkpoint and shut down. Supply `--import PATH_TO_TERRAIN_RCV` on first creation to import terrain edits. A non-loopback bind requires an explicit access choice.
+Launch `./rustcraft-server --world shared-world --seed Highlands --private` in the extracted standalone tools folder. On Windows use `.\rustcraft-server.exe`. The invitation is in `shared-world/join-code`. Type `stop` to checkpoint and shut down. Supply `--import PATH_TO_TERRAIN_RCV` on first creation to import terrain edits. A non-loopback bind requires an explicit access choice.
 
-For optional discovery, run `rustcraft-directory --bind 127.0.0.1:50051` locally. Remote directories require TLS. See the [directory guide](discovery/README.md) or `Directory.md` in the archive. Direct gameplay uses QUIC. The client accepts `--join IP:PORT` for open servers. Set different `RUSTCRAFT_DATA_DIR` profiles for multiple clients on one machine.
+For optional discovery, run `rustcraft-directory --bind 127.0.0.1:50051` locally. Remote directories require TLS. See the [directory guide](discovery/README.md). Direct gameplay uses QUIC. The client accepts `--join IP:PORT` for open servers. Set different `RUSTCRAFT_DATA_DIR` profiles for multiple clients on one machine.
 
-When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, `--spawn-animals true|false`, `--spawn-monsters true|false`, and `--pvp true|false` to change its gameplay rules. Omitted values come from the saved world. New worlds default to Normal with spawning and player combat enabled.
+When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, `--spawn-animals true|false`, `--spawn-monsters true|false`, `--pvp true|false`, and `--advance-time true|false` to change its gameplay rules. Omitted values come from the saved world. New worlds default to Normal with spawning and player combat enabled.
 
-### Chat and server operators
-
-Press **T** to chat in multiplayer or **/** to enter a command. Use `/tell <player> <message>` for a private message, `/list` for names and identity keys, and `/help` to see available commands. The player who starts a listen server receives operator privileges on that world.
-
-On the dedicated server, type commands into its terminal. Use `op <player>`, `deop`, `kick`, `ban`, `pardon`, and `whitelist on|off|add|remove|list` to manage access. Commands accept a connected player's name or a full public identity key. Use the key if names overlap or the player is offline. Permissions survive restarts. Operators can use `give <player> <item ID> [count]`, `tp <player> <destination player>`, `time set day|night|<ticks>`, `say`, `save-all` and `stop`. The final checkpoint completes before exit.
+### Server status and remote console
 
 For a status dashboard, add `--query` to serve GameSpy4 status over UDP on `127.0.0.1:25565`. Pass `--query <address:port>` for another interface. The challenge and both status formats report the game name, player count and gameplay address. Full status also lists connected names.
 
@@ -158,7 +224,13 @@ To enable an RCON console, put the password in the server process environment va
 
 ## Development
 
-The [release catalog and roadmap](docs/roadmap/README.md) connects version-by-version research to [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones). The [v1 launch study](docs/v1/README.md) documents the historical reference and crafting and content tables.
+Explore the [v1 playtest guides](docs/v1/README.md) or follow upcoming work on [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones).
+
+### Keeping game menus in sync with Studio
+
+The native game and browser Play share the [egui theme](native/src/game_app/theme.rs). When changing [Studio controls](site/public/studio/studio.css), update the shared widgets and [touch controls](site/public/play/game.css) together. The `studio_palette_and_type_are_shared_by_play` test compares six colors with the [site theme](site/src/theme.css) and checks glyph fallback. The game embeds licensed fonts from [native/assets/fonts](native/assets/fonts) for offline use. A final fallback covers common Chinese, Japanese and Korean characters. Rare characters and some emoji may still be missing.
+
+Check the Studio search field and selected row alongside **New game → Generate world → Pause → Settings** in both clients. Compare pointer and keyboard focus, pressed buttons, disabled controls and text wrapping at desktop and phone sizes.
 
 ### Install Rust on Windows with WinGet
 
@@ -202,7 +274,7 @@ cargo --version
 
 ### Install Rust on Linux
 
-On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev`.
+On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev libudev-dev`.
 
 ### Build and test
 
@@ -215,5 +287,7 @@ cargo test --locked --profile desktop --workspace
 cargo fmt --all --check
 cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
 ```
+
+Run `python3 scripts/validation/run.py` to exercise blocks, creatures, circuits, crafting and survival. Open `target/validation/report/index.html` to explore the results. The [behavior guide](docs/validation.md) explains how to compare a local reference and replay the shared workshop.
 
 The source tree includes camera, flight and crowd measurements in `docs/v1/lantern.md`. See `docs/v1/performance.md` to repeat them on another GPU.

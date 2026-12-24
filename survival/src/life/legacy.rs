@@ -41,8 +41,9 @@ impl From<LegacyEntity> for Entity {
             id: old.id,
             at: old.at,
             body: old.body,
-            health: old.health,
+            health: old.health.into(),
             age: old.age,
+            kit: Default::default(),
             fleece: 0,
         }
     }

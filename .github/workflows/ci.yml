@@ -2,9 +2,14 @@ name: RustCraft
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'issue/validation-1.5.0']
   pull_request:
   workflow_dispatch:
+    inputs:
+      preview_branch:
+        description: Source branch for preview (defaults to selected non-main branch)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -18,7 +23,74 @@ env:
   WRANGLER_SEND_METRICS: 'false'
 
 jobs:
+  preview:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/issue/validation-1.5.0' && !github.event.deleted) ||
+      (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && (github.ref_name != 'main' || inputs.preview_branch != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/heads/{0}', inputs.preview_branch || github.ref_name) }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build and verify the game, Studio and preview website
+        run: |
+          export RUSTCRAFT_BUILD_SHA=$(git rev-parse HEAD)
+          rustup target add wasm32-unknown-unknown
+          version=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"$/\1/p' native/Cargo.toml)
+          cargo install --locked --root target/tools --version "=$version" wasm-bindgen-cli
+          ./scripts/build-web.sh
+          test -s target/web/rustcraft_bg.wasm
+          cd site
+          npm ci --no-audit --no-fund
+          npm run build
+          test -s dist/play/index.html
+          test -s dist/studio/engine/studio_bg.wasm
+          test ! -e dist/play/engine/studio
+          npx --no-install playwright install --only-shell chromium
+          npm run test:browser -- studio.spec.js
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-site
+          path: site/dist/
+          include-hidden-files: true
+          retention-days: 1
+
+  deploy-preview:
+    needs: preview
+    environment: rustcraft-preview
+    concurrency: rustcraft-preview
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-site
+          path: dist
+      - run: |
+          npm install --no-save wrangler@4.173.1
+          echo '{"name":"rustcraft-preview","workers_dev":true,"compatibility_date":"2026-12-01","assets":{"directory":"./dist","not_found_handling":"404-page"}}' > wrangler.json
+      - name: Replace preview
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx wrangler deploy
+          echo '[Preview website](https://rustcraft-preview.breadsticklabs.com/) · [Play in browser](https://rustcraft-preview.breadsticklabs.com/play/) · [Studio](https://rustcraft-preview.breadsticklabs.com/studio/)' >> "$GITHUB_STEP_SUMMARY"
+
+
   changes:
+    if: >-
+      ${{ !(github.event_name == 'push' && (github.ref != 'refs/heads/main' || github.event.deleted)) &&
+          !(github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && (github.ref_name != 'main' || inputs.preview_branch != '')) }}
     name: Check changed paths and release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -45,23 +117,72 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/changelog.mjs --preview >> "$GITHUB_STEP_SUMMARY"
-      - name: Check the release catalog and milestone links offline
+      - name: Test gameplay validation and structure tooling
         if: steps.scope.outputs.site_only != 'true'
         run: |
-          python3 scripts/roadmap/catalog.py check
-          python3 -m unittest discover -s scripts/roadmap
+          python3 -B scripts/structure_qa_test.py
+          python3 -m unittest discover -s scripts/validation
+
+  workspace:
+    name: Check Windows workspace
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_TEST_INCREMENTAL: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/debug
+          key: workspace-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Lint the workspace
+        run: cargo clippy --locked --profile desktop --workspace --all-targets --features rustcraft-native/item-studio -- -D warnings
+      # The registry job runs the exhaustive mining probe with report collection.
+      - name: Test the workspace
+        run: cargo test --locked --profile test --workspace --features rustcraft-native/item-studio -- --skip validation::blocks::mining::every_tool_finishes_the_advertised_work_and_observes_held_cadence
+
+  registry:
+    name: Check gameplay registry
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/desktop
+          key: registry-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Verify gameplay coverage against the live registries
+        env:
+          PYTHONUTF8: '1'
+        run: python scripts/validation/run.py
 
   native:
     name: Package on ${{ matrix.runner }}
     needs: changes
     if: needs.changes.outputs.site_only != 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        # Keep the existing Windows PR check. Build every archive for a release.
-        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025"]' || '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
+        # Test packaged DirectX and Vulkan clients before merge.
+        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025","ubuntu-24.04"]' || '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,16 +200,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev
-      - name: Check formatting
-        if: runner.os == 'Windows'
-        run: cargo fmt --all --check
-      - name: Lint the workspace
-        if: runner.os == 'Windows'
-        run: cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
-      - name: Test the workspace
-        if: runner.os == 'Windows'
-        run: cargo test --locked --profile desktop --workspace
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev libudev-dev mesa-vulkan-drivers xvfb xauth
       - name: Build and check native package
         shell: pwsh
         env:
@@ -99,8 +211,35 @@ jobs:
           $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
           $platform = "$os-$($env:RUNNER_ARCH.ToLowerInvariant())"
           cargo build --locked --profile $env:PROFILE --workspace
-          ./native/package.ps1 -Platform $platform -Profile $env:PROFILE
-          ./native/check-package.ps1 -Platform $platform -Graphical:$IsWindows
+          ./native/package.ps1 -Platform $platform -Profile $env:PROFILE -OutputDirectory (Join-Path $PWD dist)
+          if ($IsLinux) {
+            $env:WGPU_BACKEND = 'vulkan'
+            xvfb-run -a pwsh -NoProfile -NonInteractive -File ./native/check-package.ps1 -Platform $platform -Graphical
+          } else {
+            ./native/check-package.ps1 -Platform $platform -Graphical:$IsWindows
+          }
+      - name: Install an external encoder for the Studio video checks
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Package and test standalone RustCraft Studio
+        shell: pwsh
+        env:
+          PROFILE: ${{ github.event_name == 'pull_request' && 'desktop' || 'release' }}
+          WGPU_BACKEND: ${{ runner.os == 'Windows' && 'dx12' || runner.os == 'Linux' && 'vulkan' || '' }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
+          $platform = "$os-$($env:RUNNER_ARCH.ToLowerInvariant())"
+          cargo build --locked --profile $env:PROFILE -p rustcraft-native --features item-studio --bin rustcraft-studio
+          ./scripts/package-studio.ps1 -Platform $platform -Profile $env:PROFILE -OutputDirectory (Join-Path $PWD dist/studio) -Graphical:(!$IsMacOS) -Video:$IsLinux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-studio-${{ matrix.runner }}
+          path: dist/studio/RustCraft-studio-*
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
       - name: Update a running copy and check rollback using the Windows package
         if: runner.os == 'Windows'
         run: cargo test --locked --profile desktop -p rustcraft-native updates::install::tests::local_package -- --ignored --exact --nocapture
@@ -186,13 +325,32 @@ jobs:
           version=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"$/\1/p' native/Cargo.toml)
           cargo install --locked --root target/tools --version "=$version" wasm-bindgen-cli
           cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native --bin rustcraft-studio --features item-studio -- -D warnings
           ./scripts/build-web.sh
           cargo build --locked --profile desktop -p rustcraft-net --bin rustcraft-server
           mkdir -p dist
-          tar -czf dist/RustCraft-web.tar.gz LICENSE -C target/web rustcraft.js rustcraft_bg.wasm snippets
+          tar -czf dist/RustCraft-web.tar.gz LICENSE -C target/web rustcraft.js rustcraft_bg.wasm snippets studio
           tar -xOzf dist/RustCraft-web.tar.gz LICENSE | cmp - LICENSE
+          # Run the website checks on the same extracted files used by release deployment.
+          mv target/web "$RUNNER_TEMP/web-original"
+          mkdir target/web
+          tar -xzf dist/RustCraft-web.tar.gz -C target/web
+          test -s target/web/studio/studio_bg.wasm
       - run: npm run check
       - run: npm run test:browser:ci
+        if: needs.changes.outputs.site_only == 'true'
+      - name: Bundle the tested browser files and matching executable
+        if: needs.changes.outputs.site_only != 'true'
+        working-directory: .
+        run: tar -cf browser.tar site/dist target/desktop/rustcraft-server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.changes.outputs.site_only != 'true'
+        with:
+          name: browser-fixture
+          path: browser.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request' && needs.changes.outputs.site_only != 'true'
         with:
@@ -203,10 +361,61 @@ jobs:
           overwrite: true
           retention-days: 7
 
+  browser:
+    name: Browser tests ${{ matrix.shard }}/4
+    needs: [changes, site]
+    if: needs.changes.outputs.site_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      RUSTCRAFT_PRIVATE: 'false'
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-fixture
+      - name: Restore the exact website and executable
+        working-directory: .
+        run: |
+          tar -xf browser.tar
+          test -x target/desktop/rustcraft-server
+          test -s site/dist/play/engine/rustcraft_bg.wasm
+          test -s site/dist/studio/engine/studio_bg.wasm
+      # One worker per VM keeps clipboard and local server state isolated.
+      - run: npx --no-install playwright install --only-shell chromium
+      - name: Spread long game specs across isolated runners
+        run: |
+          npx --no-install playwright test --list --reporter=list > "$RUNNER_TEMP/all-tests"
+          awk -v shard=${{ matrix.shard }} '/^  / && (n++ % 4 == shard - 1)' "$RUNNER_TEMP/all-tests" > "$RUNNER_TEMP/selected"
+          test -s "$RUNNER_TEMP/selected"
+          npm run test:browser -- --workers=1 --reporter=line --test-list="$RUNNER_TEMP/selected"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-screenshots-${{ matrix.shard }}
+          path: site/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 3
+
   gate:
     name: Gate
     if: always() && github.event_name == 'pull_request'
-    needs: [changes, native, server, site]
+    needs: [changes, workspace, registry, native, server, site, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -216,12 +425,15 @@ jobs:
         run: |
           test "${{ needs.changes.result }}" = success
           test "${{ needs.site.result }}" = success
+          test "${{ needs.workspace.result }}" = "$EXPECTED"
+          test "${{ needs.registry.result }}" = "$EXPECTED"
+          test "${{ needs.browser.result }}" = "$EXPECTED"
           test "${{ needs.native.result }}" = "$EXPECTED"
           test "${{ needs.server.result }}" = "$EXPECTED"
 
   publish:
     name: Publish verified packages
-    needs: [changes, native, server, site]
+    needs: [changes, workspace, registry, native, server, site, browser]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -266,7 +478,7 @@ jobs:
       ((needs.publish.result == 'success' && needs.publish.outputs.tag != '') ||
        (needs.publish.result == 'skipped' && needs.changes.outputs.site_only == 'true' && needs.changes.outputs.tag != ''))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: site
@@ -299,19 +511,17 @@ jobs:
       - run: npm run check
       - if: needs.changes.outputs.site_only == 'true'
         run: npm run test:browser:ci
-      - name: Publish only when configured and still current
+      - name: Deploy the current release
         id: deploy
         env:
           GH_TOKEN: ${{ github.token }}
+          RUSTCRAFT_SITE_URL: ${{ vars.RUSTCRAFT_SITE_URL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" && -z "$CLOUDFLARE_API_TOKEN" ]]; then
-            echo 'Cloudflare skipped. Configure both secrets in docs/delivery.md.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
           : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare token}"
+          : "${RUSTCRAFT_SITE_URL:?Missing production verification URL}"
           current=$(cd .. && node scripts/ci-scope.mjs --can-publish website)
           if [[ "$current" == yes ]]; then
             npm run deploy
@@ -320,7 +530,7 @@ jobs:
             echo 'A newer main commit superseded this website.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Check the public website against this release
-        if: steps.deploy.outputs.deployed == 'true' && vars.RUSTCRAFT_SITE_URL != ''
+        if: steps.deploy.outputs.deployed == 'true'
         env:
           RUSTCRAFT_SITE_URL: ${{ vars.RUSTCRAFT_SITE_URL }}
         run: |

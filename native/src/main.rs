@@ -1,8 +1,12 @@
-#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#![cfg_attr(
+    all(target_os = "windows", not(feature = "item-studio")),
+    windows_subsystem = "windows"
+)]
 
 mod audio;
 mod avatars;
 mod benchmark;
+mod chest;
 mod chime;
 mod connection;
 mod contact;
@@ -51,6 +55,20 @@ mod workers;
 use rustcraft_voxel::Block;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{error::Error, path::PathBuf};
+
+#[cfg(not(target_arch = "wasm32"))]
+const GAME_TITLE: &str = concat!("RustCraft ", env!("CARGO_PKG_VERSION"));
+
+#[cfg(not(target_arch = "wasm32"))]
+fn game_window(size: [f32; 2]) -> eframe::egui::ViewportBuilder {
+    // The app ID used for window persistence stays stable between releases.
+    eframe::egui::ViewportBuilder::default()
+        .with_title(GAME_TITLE)
+        .with_icon(preview::app_icon())
+        .with_inner_size(size)
+        .with_min_inner_size([480., 340.])
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn smoke() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -73,6 +91,10 @@ fn smoke() -> anyhow::Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(feature = "item-studio")]
+    if args.first().is_some_and(|arg| arg == "--item-studio") {
+        return renderer::studio::run(&args[1..]);
+    }
     let mut connect = None;
     let benchmark_path = match args.as_slice() {
         [arg, path] => benchmark::Route::parse(arg).map(|route| (PathBuf::from(path), route)),
@@ -81,7 +103,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let window = match args.as_slice() {
         [] => false,
         [arg] if arg == "--version" || arg == "-V" => {
-            println!("RustCraft {}", env!("CARGO_PKG_VERSION"));
+            println!("{GAME_TITLE}");
             return Ok(());
         }
         _ if benchmark_path.is_some() => false,
@@ -100,7 +122,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "--window-smoke" => true,
         _ => {
             return Err(
-                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-walk FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
+                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-pan FILE, --benchmark-walk FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
                     .into(),
             );
         }
@@ -113,19 +135,47 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => slots::root()?,
     };
     let bench = benchmark_path.is_some();
-    let prefs = preferences::Preferences::load(&root);
-    let vsync = !bench && (window || prefs.vsync);
+    let mut prefs = preferences::Preferences::load(&root);
+    let presentation = bench.then(benchmark::Presentation::from_env).transpose()?;
+    if let Some(options) = presentation {
+        prefs.vsync = options.timing == benchmark::Timing::Vsync;
+        prefs.frame_limit = options.frame_limit;
+    }
+    let vsync = window || prefs.vsync;
+    let queue_depth = match presentation {
+        Some(options) => options.queue_depth,
+        None => benchmark::Presentation::gameplay_queue(vsync),
+    };
     let size = if bench {
         benchmark::framebuffer().map(|n| n as f32)
     } else {
         [1280., 720.]
     };
+    #[cfg(target_os = "windows")]
+    let mut setup = windows_gpu::setup();
+    #[cfg(not(target_os = "windows"))]
+    let mut setup = eframe::egui_wgpu::WgpuSetup::default();
+    if std::env::var_os("RUSTCRAFT_FRAME_TRACE").is_some()
+        && std::env::var("RUSTCRAFT_TRACE_GPU").as_deref() == Ok("1")
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(options) = &mut setup
+    {
+        let original = options.device_descriptor.clone();
+        options.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut desc = original(adapter);
+            let timer = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+            if timer.is_empty() {
+                eprintln!("World timestamps unavailable on this adapter");
+            }
+            desc.required_features |= timer;
+            desc
+        });
+    }
     let options = eframe::NativeOptions {
         persist_window: !bench,
         vsync,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
-            #[cfg(target_os = "windows")]
-            wgpu_setup: windows_gpu::setup(),
+            wgpu_setup: setup,
+            desired_maximum_frame_latency: queue_depth,
             present_mode: if vsync {
                 wgpu::PresentMode::AutoVsync
             } else {
@@ -135,10 +185,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         renderer: eframe::Renderer::Wgpu,
         depth_buffer: 24,
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_icon(preview::app_icon())
-            .with_inner_size(size)
-            .with_min_inner_size([480., 340.]),
+        viewport: game_window(size),
         ..Default::default()
     };
     let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -151,7 +198,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 root,
                 prefs,
                 window,
-                benchmark_path,
+                benchmark_path
+                    .zip(presentation)
+                    .map(|((path, route), presentation)| benchmark::Request {
+                        path,
+                        route,
+                        presentation,
+                    }),
                 bench.then_some(done_tx),
             );
             if !window && !bench && !connect.is_some_and(|(_, probe)| probe) {
@@ -173,3 +226,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn game_window_displays_the_package_version() {
+    let window = game_window([1280., 720.]);
+    assert_eq!(
+        window.title.unwrap_or_default(),
+        format!("RustCraft {}", env!("CARGO_PKG_VERSION"))
+    );
+}

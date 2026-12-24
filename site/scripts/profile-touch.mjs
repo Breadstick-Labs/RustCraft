@@ -84,7 +84,7 @@ async function measure(directory) {
       window.next = requestAnimationFrame(sample)
       return { vendor, architecture, description }
     })
-    // Two full sweeps from the starting view to the wharf path and back.
+    // Two full sweeps from the starting view to the eastern horizon and back.
     await touch('touchStart', { x: 118, y: 245 })
     for (let step = 1; step <= 160; step++) {
       const x = 118 + (40 - Math.abs(step % 80 - 40)) * 5

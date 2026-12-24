@@ -38,7 +38,8 @@ fn every_registered_state_persists_and_has_a_consistent_pick_result() {
     let mut life = Life::default();
     for (i, &block) in Block::ALL.iter().enumerate() {
         let [x, y, z] = cell(i);
-        assert_eq!(world.get(x, y, z), block);
+        assert_eq!(world.block_state([x, y, z]), block);
+        assert_eq!(world.get(x, y, z), block.effective());
         let mut target = aim(cell(i), [x, y + 1, z]);
         target.feet = [x as f32 + 0.5, y as f32, z as f32 + 2.5];
         actor.pack.items.belt[0] = None;
@@ -50,12 +51,15 @@ fn every_registered_state_persists_and_has_a_consistent_pick_result() {
             Some(Command::PickBlock),
         );
         let picked = actor.pack.items.belt[0];
-        if matches!(block.launch_id(), 0 | 8..=11 | 34 | 36 | 51 | 90 | 119) {
+        if matches!(
+            block.launch_id(),
+            0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 | 4389..=4400
+        ) {
             assert!(picked.is_none(), "{block:?}");
         } else {
             assert!(picked.is_some_and(Stack::valid), "{block:?} -> {picked:?}");
         }
-        assert_eq!(world.get(x, y, z), block);
+        assert_eq!(world.block_state([x, y, z]), block);
     }
     println!(
         "Checked {} saved block states and their pick behavior",
@@ -85,15 +89,54 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         }
         let p = [0, 110, 0];
         match expected {
+            Block::ChorusFlower | Block::ChorusPlant => {
+                world.set(0, 109, 0, Block::EndStone);
+            }
+            Block::Wheat0
+            | Block::Beetroots
+            | Block::PitcherCrop
+            | Block::TorchflowerCrop
+            | Block::Carrots
+            | Block::Potatoes
+            | Block::MelonStem
+            | Block::PumpkinStem => {
+                world.set(0, 109, 0, Block::Farmland);
+            }
+            Block::SmallDripleaf => {
+                world.set(0, 109, 0, Block::Clay);
+            }
+            Block::NetherWart => {
+                world.set(0, 109, 0, Block::SoulSand);
+            }
             Block::Cactus => {
                 world.set(0, 109, 0, Block::Sand);
             }
             Block::SugarCane => {
                 world.set(1, 109, 0, Block::Water);
             }
+            Block::LilyPad | Block::Frogspawn => {
+                world.set(0, 109, 0, Block::Water);
+            }
+            Block::BrownMushroom | Block::RedMushroom => {
+                world.set(0, 109, 0, Block::Mycelium);
+            }
             _ => {}
         }
-        let support = if matches!(expected.launch_id(), 65 | 96) {
+        let ceiling = match expected {
+            Block::WeepingVines => Some(Block::NetherWartBlock),
+            Block::PaleHangingMoss
+            | Block::HangingRoots
+            | Block::SporeBlossom
+            | Block::CaveVines => Some(Block::Stone),
+            _ => None,
+        };
+        let support = if let Some(top) = ceiling {
+            world.set(0, 111, 0, top);
+            [0, 111, 0]
+        } else if expected == Block::Cocoa {
+            world.set(0, 110, -1, Block::JungleLog);
+            [0, 110, -1]
+        } else if matches!(expected.launch_id(), 65 | 96 | 106 | 247 | 4304) {
             world.set(0, 110, -1, Block::Stone);
             [0, 110, -1]
         } else {
@@ -105,6 +148,21 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         actor.mode = Mode::Survival;
         let one = Stack { count: 1, ..stack };
         actor.pack.items.belt[0] = Some(one);
+        if let Some(top) = ceiling {
+            // A solid floor alone cannot support a hanging plant.
+            world.set(0, 111, 0, Block::Air);
+            let out = life.act(
+                &mut world,
+                &mut actor,
+                aim([0, 109, 0], p),
+                false,
+                Some(Command::Use),
+            );
+            assert_eq!(out.changed, None);
+            assert_eq!(world.get(0, 110, 0), Block::Air);
+            assert_eq!(actor.pack.items.belt[0], Some(one));
+            world.set(0, 111, 0, top);
+        }
         for (block, can_place) in [(Block::Stone, true), (Block::Air, false)] {
             world.set(0, 110, 0, block);
             let out = life.act(
@@ -117,6 +175,9 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             assert_eq!(out.changed, None, "Blocked {name}");
             assert_eq!(world.get(0, 110, 0), block, "Blocked {name}");
             assert_eq!(actor.pack.items.belt[0], Some(one), "Lost {name}");
+        }
+        if expected.requires_water() {
+            world.set(0, 110, 0, Block::Water);
         }
         actor.mode = Mode::Creative;
         for cmd in [
@@ -145,7 +206,12 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         let picked = actor.pack.items.belt[0].unwrap_or_else(|| panic!("Pick {name}"));
         assert_eq!((picked.id, picked.meta), (stack.id, stack.meta), "{name}");
         life.act(&mut world, &mut actor, target, true, Some(Command::Attack));
-        assert_eq!(world.get(0, 110, 0), Block::Air, "Break {name}");
+        let empty = if expected.requires_water() {
+            Block::Water
+        } else {
+            Block::Air
+        };
+        assert_eq!(world.get(0, 110, 0), empty, "Break {name}");
         actor.mode = Mode::Survival;
         actor.pack.items.belt[0] = Some(one);
         let out = life.act(&mut world, &mut actor, place, false, Some(Command::Use));
@@ -166,6 +232,8 @@ fn special_placement_items_use_the_selected_material_and_return_the_right_contai
     for (id, support, expected) in [
         (323, Block::Stone, Block::StandingSign),
         (295, Block::Farmland, Block::Wheat0),
+        (585, Block::Farmland, Block::Carrots),
+        (181, Block::Stone, Block::SlimeBlock),
         (361, Block::Farmland, Block::PumpkinStem),
         (362, Block::Farmland, Block::MelonStem),
         (372, Block::SoulSand, Block::NetherWart),
@@ -264,5 +332,60 @@ fn using_flint_and_steel_on_tnt_starts_one_visible_saved_countdown() {
         assert_eq!(life.blast_effects(target.feet), [(80, [0, 110, 0])]);
         life.tick(&mut world, &[target.feet]);
         assert!(life.blast_effects(target.feet).is_empty());
+    }
+}
+
+#[test]
+fn infested_masonry_places_and_picks_one_item_per_host_regardless_of_axis() {
+    use Block::*;
+    let mut world = World::new(64);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let at = [0, 110, 0];
+    for &expected in Block::ALL.iter().filter(|b| b.infested_host().is_some()) {
+        let item = Stack::one(expected.launch_id());
+        let support = match expected {
+            InfestedDeepslateX => [-1, 110, 0],
+            InfestedDeepslateZ => [0, 110, -1],
+            _ => [0, 109, 0],
+        };
+        let [x, y, z] = support;
+        world.set(x, y, z, Stone);
+        let place = aim(support, at);
+        actor.mode = Mode::Survival;
+        actor.pack.items.belt[0] = Some(item);
+        world.set(0, 110, 0, Stone);
+        assert_eq!(
+            life.act(&mut world, &mut actor, place, false, Some(Command::Use))
+                .changed,
+            None
+        );
+        assert_eq!(actor.pack.items.belt[0], Some(item));
+        world.set(0, 110, 0, Air);
+        assert_eq!(
+            life.act(&mut world, &mut actor, place, false, Some(Command::Use))
+                .changed,
+            Some(at)
+        );
+        assert_eq!(actor.pack.items.belt[0], None);
+        world = round_trip(&world);
+        assert_eq!(world.get(0, 110, 0), expected);
+        actor.mode = Mode::Creative;
+        life.act(
+            &mut world,
+            &mut actor,
+            aim(at, [0, 110, 1]),
+            false,
+            Some(Command::PickBlock),
+        );
+        assert_eq!(actor.pack.items.belt[0], Some(item));
+        world.set(0, 110, 0, Air);
+        assert_eq!(
+            life.act(&mut world, &mut actor, place, false, Some(Command::Use))
+                .changed,
+            Some(at)
+        );
+        assert_eq!(world.get(0, 110, 0), expected);
+        assert_eq!(actor.pack.items.belt[0], Some(item));
     }
 }

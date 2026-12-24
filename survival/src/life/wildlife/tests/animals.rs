@@ -32,37 +32,45 @@ fn each_farm_species_visits_its_own_habitat_and_pauses_there() {
 
 #[test]
 fn food_draws_each_farm_species_and_young_follow_an_adult_until_they_grow() {
-    let (mut life, mut w) = arena();
-    let (mut farmer, p) = player(4, 7);
-    farmer.pack.items.belt[0] = Some(Stack::one(296));
-    let mut animals = vec![];
-    for (i, kind) in [Sheep, Cow, Mooshroom, Chicken, Pig]
-        .into_iter()
-        .enumerate()
-    {
-        let z = i as i32 - 2;
-        let adult = add(&mut life, kind, 0, z);
-        life.entity(point(-6, z), Body::Young(kind), 8);
-        animals.push((adult, life.entities.last().unwrap().id));
-    }
-    for _ in 0..40 {
-        life.tick_players(&mut w, [(&farmer, &p)]);
-    }
-    for &(adult, child) in &animals {
-        assert!(mob(&life, adult).at[0] > 3.);
-        assert!(mob(&life, child).at[0] > -2.);
-        assert_eq!(life.brains[&child].plan.goal, Goal::Follow);
-    }
-    for e in &mut life.entities {
-        e.age = DAY as u32;
-    }
-    farmer.pack.items.belt[0] = None;
-    for _ in 0..10 {
-        life.tick_players(&mut w, [(&farmer, &p)]);
-    }
-    for (adult, child) in animals {
-        assert!(matches!(mob(&life, child).body, Body::Creature(_)));
-        assert_ne!(life.brains[&adult].plan.goal, Goal::Follow);
+    for (food, kinds) in [
+        (296, &[Sheep, Cow, Mooshroom][..]),
+        (295, &[Chicken][..]),
+        (crate::alchemy::CARROT, &[Pig][..]),
+    ] {
+        let (mut life, mut w) = arena();
+        let (mut farmer, p) = player(4, 7);
+        farmer.pack.items.belt[0] = Some(Stack::one(food));
+        let mut animals = vec![];
+        for (i, kind) in kinds.iter().copied().enumerate() {
+            let z = i as i32 - kinds.len() as i32 / 2;
+            let adult = add(&mut life, kind, 0, z);
+            life.entity(point(-6, z), Body::Young(kind), 8);
+            animals.push((adult, life.entities.last().unwrap().id));
+        }
+        for _ in 0..40 {
+            life.tick_players(&mut w, [(&farmer, &p)]);
+        }
+        for &(adult, child) in &animals {
+            assert!(
+                mob(&life, adult).at[0] > 3.,
+                "{:?} {:?}",
+                mob(&life, adult).body,
+                mob(&life, adult).at
+            );
+            assert!(mob(&life, child).at[0] > -2.);
+            assert_eq!(life.brains[&child].plan.goal, Goal::Follow);
+        }
+        for e in &mut life.entities {
+            e.age = DAY as u32;
+        }
+        farmer.pack.items.belt[0] = None;
+        for _ in 0..10 {
+            life.tick_players(&mut w, [(&farmer, &p)]);
+        }
+        for (adult, child) in animals {
+            assert!(matches!(mob(&life, child).body, Body::Creature(_)));
+            assert_ne!(life.brains[&adult].plan.goal, Goal::Follow);
+        }
     }
 }
 
@@ -99,10 +107,16 @@ fn wild_wolves_stalk_sheep_while_tamed_wolves_obey_their_own_player_and_defend_t
     let (mut life, mut w) = arena();
     let wild = add(&mut life, Wolf, 0, 0);
     let sheep = add(&mut life, Sheep, 4, 0);
+    // Acquisition is periodic. Time the pursuit from the first real lock.
+    assert!((0..60).any(|_| {
+        ticks(&mut life, &mut w, point(-10, 0), 1);
+        life.brains[&wild].plan.focus == Some(brain::Focus::Creature(sheep))
+    }));
+    let start = mob(&life, wild).at[0];
     ticks(&mut life, &mut w, point(-10, 0), 12);
-    assert!(mob(&life, wild).at[0] > 1.5);
+    assert!(mob(&life, wild).at[0] > start + 1.5);
     assert!(mob(&life, sheep).at[0] > 5.5);
-    let (owner, p) = player(31, -8);
+    let (mut owner, mut p) = player(31, -8);
     let (other, q) = player(29, 3);
     life.environment.owner.insert(wild, owner.owner);
     life.environment.sitting.insert(wild);
@@ -112,19 +126,27 @@ fn wild_wolves_stalk_sheep_while_tamed_wolves_obey_their_own_player_and_defend_t
     }
     assert_eq!(mob(&life, wild).at, waiting);
     life.environment.sitting.remove(&wild);
+    p.feet[0] = mob(&life, wild).at[0] - 10.5;
     for _ in 0..40 {
         life.tick_players(&mut w, [(&other, &q), (&owner, &p)]);
     }
     assert!(mob(&life, wild).at[0] < -2.);
     let zombie = add(&mut life, Zombie, -6, 0);
+    let [x, y, z] = p.feet;
+    life.entities.last_mut().unwrap().at = [x + 1., y, z];
+    life.tick_players(&mut w, [(&other, &q), (&owner, &p)]);
+    assert_ne!(life.brains[&wild].plan.goal, Goal::Pursue);
+    assert_eq!(mob(&life, zombie).health, 20);
     for _ in 0..30 {
         life.tick_players(&mut w, [(&other, &q), (&owner, &p)]);
+        life.tick_actor(&mut w, &mut owner, p.feet, false);
     }
+    assert!(owner.vitals.health < 20);
     assert!(mob(&life, zombie).health < 20);
 }
 
 #[test]
-fn villagers_seek_shelter_then_flee_a_zombie_that_prefers_the_nearer_villager() {
+fn villagers_flee_while_a_zombie_prioritizes_a_visible_player() {
     let (mut life, mut w) = arena();
     let resident = add(&mut life, Villager, 0, 0);
     w.set(3, Y + 3, 0, Block::Planks);
@@ -135,7 +157,7 @@ fn villagers_seek_shelter_then_flee_a_zombie_that_prefers_the_nearer_villager() 
     ticks(&mut life, &mut w, viewer, 15);
     assert_eq!(life.brains[&resident].plan.goal, Goal::Flee);
     assert!(mob(&life, resident).at[0] > 4.);
-    assert!(mob(&life, zombie).at[0] > 1.);
+    assert!(mob(&life, zombie).at[0] < 0.);
 }
 
 #[test]
@@ -176,7 +198,7 @@ fn golems_patrol_leave_snow_and_throw_only_at_visible_hostiles() {
     let zombie = add(&mut life, Zombie, 10, 0);
     let viewer = point(20, 0);
     ticks(&mut life, &mut w, viewer, 55);
-    assert!(mob(&life, zombie).health < 20);
+    assert_eq!(mob(&life, zombie).health, 20);
     assert_eq!(mob(&life, pig).health, 20);
     assert!(mob(&life, golem).at[0] > 1.);
     assert!((0..=4).any(|x| w.get(x, Y, 0) == Block::SnowLayer));
@@ -200,4 +222,40 @@ fn tamed_wolf_can_regroup_on_level_ground_but_not_when_sitting_or_abandoned() {
     let arrived = mob(&life, wolf).at;
     assert!(dist(arrived, p.feet) < 9.);
     assert_eq!(arrived[1], Y as f32);
+}
+
+#[test]
+fn hatched_sniffer_digs_one_ancient_seed_only_after_growing_up() {
+    use crate::orchard::{PITCHER_POD, TORCHFLOWER_SEEDS};
+
+    let (mut life, mut w) = arena();
+    for x in -12..=12 {
+        for z in -10..=10 {
+            w.set(x, Y - 1, z, Block::MossBlock);
+        }
+    }
+    let viewer = point(-9, 0);
+    life.growth_players = vec![viewer];
+    assert!(life.change(&mut w, [0, Y, 0], Block::SnifferEgg));
+    for _ in 0..12000 {
+        life.time += 1;
+        life.advance_incubation(&mut w);
+    }
+    let id = life.entities[0].id;
+    assert!(matches!(mob(&life, id).body, Body::Young(Sniffer)));
+    ticks(&mut life, &mut w, viewer, 300);
+    assert_eq!(life.entities.len(), 1);
+    life.entities[0].age = Sniffer.growth_ticks() - 1;
+    ticks(&mut life, &mut w, viewer, 500);
+    assert!(matches!(mob(&life, id).body, Body::Creature(Sniffer)));
+    let seeds: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(stack) if matches!(stack.id, PITCHER_POD | TORCHFLOWER_SEEDS) => Some(stack),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seeds.len(), 1);
+    assert!([Stack::one(PITCHER_POD), Stack::one(TORCHFLOWER_SEEDS)].contains(&seeds[0]));
 }

@@ -9,7 +9,9 @@ pub enum Difficulty {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Vitals {
+    /// Java's rounded-up HUD value. Use exact_health for simulation.
     pub health: u8,
     pub food: u8,
     pub saturation: f32,
@@ -17,8 +19,68 @@ pub struct Vitals {
     pub air: i16,
     pub fire_ticks: u16,
     food_timer: u8,
+    #[serde(default)]
+    health_gap: f32,
+    #[serde(default)]
+    peaceful_ticks: u8,
     hurt_ticks: u8,
     last_hit: u8,
+    // Reset on bed entry. Healing later in the same tick must not erase a hit.
+    #[serde(skip)]
+    pub(crate) damaged_since_rest: bool,
+}
+
+// Saves and web JSON retain fractional HP. Postcard peers and older
+// positional checkpoints use the original nine fields in this order.
+impl Serialize for Vitals {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if s.is_human_readable() {
+            return Self::serialize(self, s);
+        }
+        (
+            self.health,
+            self.food,
+            self.saturation,
+            self.exhaustion,
+            self.air,
+            self.fire_ticks,
+            self.food_timer,
+            self.hurt_ticks,
+            self.last_hit,
+        )
+            .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Vitals {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        if d.is_human_readable() {
+            return Self::deserialize(d);
+        }
+        let (
+            health,
+            food,
+            saturation,
+            exhaustion,
+            air,
+            fire_ticks,
+            food_timer,
+            hurt_ticks,
+            last_hit,
+        ) = Deserialize::deserialize(d)?;
+        Ok(Self {
+            health,
+            food,
+            saturation,
+            exhaustion,
+            air,
+            fire_ticks,
+            food_timer,
+            hurt_ticks,
+            last_hit,
+            ..Self::default()
+        })
+    }
 }
 
 impl Default for Vitals {
@@ -31,13 +93,102 @@ impl Default for Vitals {
             air: 300,
             fire_ticks: 0,
             food_timer: 0,
+            health_gap: 0.0,
+            peaceful_ticks: 0,
             hurt_ticks: 0,
             last_hit: 0,
+            damaged_since_rest: false,
         }
     }
 }
 
+// The recovery counter is idle while dead. Reserve values above its
+// 0..=20 live range for terminal causes so existing peers and saves keep
+// the same layout. Respawn replaces the entire Vitals record.
+#[derive(Clone, Copy)]
+pub(crate) enum FatalHit {
+    Mob(crate::life::Creature),
+    Arrow,
+    Blast,
+    Stalactite,
+    Stalagmite,
+    Anvil,
+}
+
 impl Vitals {
+    pub fn hurt_phase(&self) -> f32 {
+        if self.health == 0 {
+            return 0.;
+        }
+        f32::from(self.hurt_ticks.min(20).saturating_sub(10)) / 10.
+    }
+
+    pub(crate) fn fatal(&mut self, source: FatalHit) {
+        if self.health != 0 {
+            return;
+        }
+        use crate::life::Creature::*;
+        self.hurt_ticks = match source {
+            FatalHit::Arrow => 21,
+            FatalHit::Blast => 22,
+            FatalHit::Stalactite => 36,
+            FatalHit::Stalagmite => 37,
+            FatalHit::Anvil => 38,
+            FatalHit::Mob(kind) => match kind {
+                Zombie => 23,
+                Spider => 24,
+                CaveSpider => 25,
+                Wolf => 26,
+                Slime => 27,
+                MagmaCube => 28,
+                Silverfish => 29,
+                Enderman => 30,
+                Blaze => 31,
+                Pigman => 32,
+                Bee => 33,
+                Pufferfish => 34,
+                Husk => 39,
+                Drowned => 40,
+                Frostbite => 41,
+                Endermite => 42,
+                WitherSkeleton => 43,
+                _ => 35,
+            },
+        };
+    }
+
+    pub fn death_message(&self) -> &'static str {
+        match self.hurt_ticks {
+            21 => "Struck by an arrow",
+            22 => "Caught in an explosion",
+            23 => "Slain by a zombie",
+            24 => "Slain by a spider",
+            25 => "Bitten by a cave spider",
+            26 => "Mauled by a wolf",
+            27 => "Slain by a slime",
+            28 => "Slain by a magma cube",
+            29 => "Slain by a silverfish",
+            30 => "Slain by an enderman",
+            31 => "Slain by a blaze",
+            32 => "Slain by a zombified piglin",
+            33 => "Stung by a bee",
+            34 => "Stung by a pufferfish",
+            35 => "Slain by a creature",
+            36 => "Skewered by a falling stalactite",
+            37 => "Impaled on a stalagmite",
+            38 => "Squashed by a falling anvil",
+            39 => "Slain by a husk",
+            40 => "Slain by a drowned",
+            41 => "Slain by a frostbite",
+            42 => "Bitten by an endermite",
+            43 => "Slain by a wither skeleton",
+            _ if self.air <= 0 => "Ran out of air",
+            _ if self.fire_ticks > 0 => "Died while burning",
+            _ if self.food == 0 => "Died while starving",
+            _ => "You died",
+        }
+    }
+
     pub fn sprint_allowed(&self) -> bool {
         self.food > 6 && self.health > 0
     }
@@ -47,7 +198,10 @@ impl Vitals {
         }
     }
     pub fn eat(&mut self, points: u8, modifier: f32) -> bool {
-        if self.food >= 20 || self.health == 0 {
+        self.eat_meal(points, modifier, false)
+    }
+    pub(crate) fn eat_meal(&mut self, points: u8, modifier: f32, allow_full: bool) -> bool {
+        if (self.food >= 20 && !allow_full) || self.health == 0 {
             return false;
         }
         self.food = self.food.saturating_add(points).min(20);
@@ -55,11 +209,34 @@ impl Vitals {
             (self.saturation + f32::from(points) * modifier * 2.0).min(f32::from(self.food));
         true
     }
-    pub fn hit(&mut self, damage: u8) {
-        let applied = self.accept_hit(damage);
-        self.health = self.health.saturating_sub(applied);
+    pub fn exact_health(&self) -> f32 {
+        (f32::from(self.health) - self.health_gap).max(0.)
     }
-    pub(crate) fn accept_hit(&mut self, damage: u8) -> u8 {
+
+    fn set_health(&mut self, hp: f32) {
+        let hp = hp.clamp(0., 20.);
+        self.health = hp.ceil() as u8;
+        self.health_gap = f32::from(self.health) - hp;
+    }
+
+    pub(crate) fn heal(&mut self, points: u8) {
+        if self.health > 0 {
+            self.set_health(self.exact_health() + f32::from(points));
+        }
+    }
+    pub fn hit(&mut self, damage: u8) {
+        let applied = self.accept_hit(damage, false);
+        self.lose_health(applied);
+    }
+    pub(crate) fn lose_health(&mut self, damage: u8) {
+        self.damaged_since_rest |= damage > 0 && self.health > 0;
+        if damage > 0 {
+            self.set_health(self.exact_health() - f32::from(damage));
+        }
+    }
+    /// Only a distinct, armor-eligible impact has an exertion cost.
+    /// Falling, drowning, starvation and lingering effects bypass it.
+    pub(crate) fn accept_hit(&mut self, damage: u8, physical: bool) -> u8 {
         if damage == 0 || self.health == 0 {
             return 0;
         }
@@ -71,7 +248,9 @@ impl Vitals {
         };
         if applied > 0 {
             self.last_hit = damage;
-            self.exhaust(0.3);
+            if physical {
+                self.exhaust(0.1);
+            }
         }
         applied
     }
@@ -85,14 +264,21 @@ impl Vitals {
         fire: bool,
         lava: bool,
     ) {
-        self.tick_with_heat(difficulty, submerged, wet, fire, lava, |damage, _| damage);
+        self.tick_with_heat(
+            difficulty,
+            submerged,
+            wet,
+            u8::from(fire),
+            lava,
+            |damage, _| damage,
+        );
     }
     pub(crate) fn tick_with_heat(
         &mut self,
         difficulty: Difficulty,
         submerged: bool,
         wet: bool,
-        fire: bool,
+        fire: u8,
         lava: bool,
         mut reduce: impl FnMut(u8, bool) -> u8,
     ) {
@@ -104,7 +290,8 @@ impl Vitals {
             self.air -= 1;
             if self.air <= -20 {
                 self.air = 0;
-                self.hit(2);
+                let d = self.accept_hit(2, false);
+                self.lose_health(reduce(d, false));
             }
         } else {
             self.air = 300
@@ -112,9 +299,9 @@ impl Vitals {
         let heat = if lava {
             self.fire_ticks = 300;
             4
-        } else if fire {
+        } else if fire > 0 {
             self.fire_ticks = 160;
-            1
+            fire
         } else if wet {
             self.fire_ticks = 0;
             0
@@ -125,8 +312,22 @@ impl Vitals {
         } else {
             0
         };
-        let accepted = self.accept_hit(heat);
-        self.health = self.health.saturating_sub(reduce(accepted, fire || lava));
+        let accepted = self.accept_hit(heat, fire > 0 || lava);
+        self.lose_health(reduce(accepted, fire > 0 || lava));
+        // A lethal contact wins even when natural recovery is due on this tick.
+        if self.health == 0 {
+            return;
+        }
+        // Peaceful recovery runs alongside food-based regeneration.
+        self.peaceful_ticks = (self.peaceful_ticks + 1) % 20;
+        if difficulty == Difficulty::Peaceful {
+            if self.peaceful_ticks.is_multiple_of(10) && self.food < 20 {
+                self.food += 1;
+            }
+            if self.peaceful_ticks == 0 {
+                self.heal(1);
+            }
+        }
         if self.exhaustion > 4.0 {
             self.exhaustion -= 4.0;
             if self.saturation > 0.0 {
@@ -135,11 +336,15 @@ impl Vitals {
                 self.food = self.food.saturating_sub(1)
             }
         }
-        if self.food >= 18 && self.health < 20 {
-            self.food_timer += 1;
-            if self.food_timer == 80 {
-                self.health += 1;
-                self.exhaust(3.0);
+        if self.food >= 18 && self.exact_health() < 20. {
+            let fast = self.food == 20 && self.saturation > 0.0;
+            // Eating can switch to the fast interval mid-count.
+            self.food_timer = self.food_timer.saturating_add(1);
+            let interval = if fast { 10 } else { 80 };
+            if self.food_timer >= interval {
+                let cost = if fast { self.saturation.min(6.0) } else { 6.0 };
+                self.exhaust(cost);
+                self.set_health(self.exact_health() + cost / 6.);
                 self.food_timer = 0;
             }
         } else if self.food == 0 {
@@ -158,6 +363,134 @@ impl Vitals {
             }
         } else {
             self.food_timer = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn advance(v: &mut Vitals, ticks: usize) {
+        for _ in 0..ticks {
+            v.tick(Difficulty::Normal, false, false, false, false);
+        }
+    }
+
+    #[test]
+    fn saturated_healing_spends_at_most_six_and_stops_at_full_health() {
+        let mut v = Vitals {
+            health: 18,
+            saturation: 12.,
+            ..Vitals::default()
+        };
+        advance(&mut v, 9);
+        assert_eq!((v.health, v.exhaustion), (18, 0.));
+        advance(&mut v, 1);
+        assert_eq!((v.health, v.exhaustion), (19, 6.));
+        advance(&mut v, 10);
+        assert_eq!((v.health, v.exhaustion), (20, 8.));
+        advance(&mut v, 100);
+        assert_eq!((v.health, v.saturation, v.exhaustion), (20, 10., 4.));
+    }
+
+    #[test]
+    fn small_saturation_payments_add_up_without_rounding_each_pulse() {
+        let mut v = Vitals {
+            health: 15,
+            saturation: 3.,
+            ..Vitals::default()
+        };
+        advance(&mut v, 10);
+        assert_eq!((v.exact_health(), v.exhaustion), (15.5, 3.));
+        advance(&mut v, 10);
+        assert_eq!((v.health, v.exhaustion), (16, 6.));
+        advance(&mut v, 10);
+        assert_eq!((v.health, v.saturation, v.exhaustion), (17, 2., 4.));
+    }
+
+    #[test]
+    fn fractional_health_survives_damage_and_save_reload() {
+        let mut v = Vitals {
+            health: 1,
+            saturation: 3.,
+            ..Vitals::default()
+        };
+        advance(&mut v, 10);
+        v.hit(1);
+        let saved = serde_json::to_value(&v).unwrap();
+        let mut restored: Vitals = serde_json::from_value(saved).unwrap();
+        assert_eq!((restored.health, restored.exact_health()), (1, 0.5));
+        restored.lose_health(1);
+        assert_eq!(restored.health, 0);
+    }
+
+    #[test]
+    fn rounded_full_hearts_still_receive_the_last_fraction() {
+        let mut v = Vitals {
+            health: 19,
+            saturation: 3.,
+            ..Vitals::default()
+        };
+        advance(&mut v, 10);
+        assert_eq!((v.health, v.exact_health()), (20, 19.5));
+        advance(&mut v, 10);
+        assert_eq!(v.exact_health(), 20.);
+    }
+
+    #[test]
+    fn slow_healing_requires_nine_drumsticks_and_resets_when_hungry() {
+        for food in 18..=20 {
+            let mut v = Vitals {
+                health: 18,
+                food,
+                saturation: 0.,
+                ..Vitals::default()
+            };
+            advance(&mut v, 79);
+            assert_eq!(v.health, 18);
+            v.food = 17;
+            advance(&mut v, 100);
+            v.food = food;
+            advance(&mut v, 79);
+            assert_eq!(v.health, 18);
+            advance(&mut v, 1);
+            assert_eq!((v.health, v.exhaustion), (19, 6.));
+            advance(&mut v, 1);
+            assert_eq!(v.food, food - 1);
+        }
+    }
+
+    #[test]
+    fn eating_mid_interval_and_reloading_cannot_strand_the_timer() {
+        let mut v = Vitals {
+            health: 19,
+            food: 18,
+            saturation: 0.,
+            ..Vitals::default()
+        };
+        advance(&mut v, 45);
+        assert!(v.eat(6, 0.8));
+        let mut restored: Vitals =
+            serde_json::from_value(serde_json::to_value(v).unwrap()).unwrap();
+        advance(&mut restored, 1);
+        assert_eq!(restored.health, 20);
+    }
+
+    #[test]
+    fn peaceful_recovery_is_independent_and_never_revives_the_dead() {
+        for (health, expected) in [(0, 0), (15, 16)] {
+            let mut v = Vitals {
+                health,
+                food: 0,
+                saturation: 0.,
+                ..Vitals::default()
+            };
+            for _ in 0..20 {
+                v.tick(Difficulty::Peaceful, false, false, false, false);
+            }
+            assert_eq!(v.health, expected);
+            assert_eq!(v.food, if health == 0 { 0 } else { 2 });
         }
     }
 }

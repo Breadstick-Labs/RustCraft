@@ -1,11 +1,79 @@
 //! In-world overlays, active stations and frame statistics.
 use super::{Desktop, Menu, theme::panel, view::ViewMode};
-use eframe::egui::{self, Color32, Key};
+use eframe::egui::{self, Color32};
 use rustcraft_survival::{
-    Stack, labels,
+    Stack,
+    dragon::{Dragon, Phase},
+    labels,
     life::{Command, Station},
 };
 use rustcraft_voxel::Block;
+
+// Stepped eye sockets leave the crosshair and action target clear.
+// A narrow amber bevel separates the cut rind from the dark interior.
+fn pumpkin_mask(ctx: &egui::Context) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("pumpkin-mask"),
+    ));
+    let screen = ctx.screen_rect();
+    let step = screen.size() / 16.;
+    let rows = [
+        "################",
+        "################",
+        "###..######..###",
+        "##....####....##",
+        "#......##......#",
+        "#..............#",
+        "#..............#",
+        "##............##",
+        "####........####",
+        "#######..#######",
+        "###..######..###",
+        "##.....##.....##",
+        "###..........###",
+        "#####..##..#####",
+        "################",
+        "################",
+    ];
+    let mut mask = egui::Mesh::default();
+    for (y, row) in rows.iter().enumerate() {
+        for (x, mark) in row.bytes().enumerate() {
+            if mark == b'#' {
+                let pos = screen.min + egui::vec2(x as f32 * step.x, y as f32 * step.y);
+                let edge = rows
+                    .get(y + 1)
+                    .is_some_and(|below| below.as_bytes()[x] == b'.');
+                let color = if edge {
+                    Color32::from_rgba_unmultiplied(103, 49, 12, 201)
+                } else {
+                    Color32::from_rgba_unmultiplied(29, 13, 10, 230)
+                };
+                mask.add_colored_rect(egui::Rect::from_min_size(pos, step), color);
+            }
+        }
+    }
+    painter.add(mask);
+}
+
+fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
+    let Some(d) = dragon.filter(|d| d.phase != Phase::Finished) else {
+        return;
+    };
+    let top = 18.;
+    #[cfg(target_arch = "wasm32")]
+    let top = crate::web::hud_top(ctx, top, None);
+    egui::Area::new("end-dragon-health".into())
+        .anchor(egui::Align2::CENTER_TOP, [0., top])
+        .show(ctx, |ui| {
+            ui.set_width(280.);
+            ui.add(
+                egui::ProgressBar::new(f32::from(d.health) / 200.)
+                    .fill(egui::Color32::from_rgb(123, 86, 167))
+                    .text("Ender Dragon"),
+            );
+        });
+}
 
 #[derive(Default)]
 pub(super) struct FrameStats {
@@ -41,13 +109,57 @@ fn fps_counts_elapsed_time_including_slow_frames() {
 
 impl Desktop {
     pub(super) fn hud(&mut self, ctx: &egui::Context, target: Option<[i32; 3]>) {
+        if self.book.is_some() && self.book_hud(ctx, target) {
+            return;
+        }
         if self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading {
             if crate::ending::credits(ctx) {
                 self.input.command = Some(Command::DismissEnding);
             }
             return;
         }
-        crate::ending::boss_bar(ctx, self.encounter.dragon.as_ref());
+        if self.sleep_hud(ctx) {
+            return;
+        }
+        if !self.hide_hud
+            && self.view_mode == ViewMode::FirstPerson
+            && self.explorer.gear.armor[0].is_some_and(|s| s.id == 4256)
+            && self.explorer.vitals.health > 0
+            && matches!(self.explorer.station, Station::Closed)
+        {
+            pumpkin_mask(ctx);
+        }
+        let hit = self.explorer.vitals.hurt_phase();
+        if hit > 0. {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Middle,
+                egui::Id::new("damage"),
+            ));
+            let screen = ctx.screen_rect();
+            painter.rect_filled(
+                screen,
+                0.,
+                egui::Color32::from_rgba_unmultiplied(220, 12, 8, (hit * 32.) as u8),
+            );
+            let width = screen.height().min(screen.width()) * 0.014;
+            for i in 0..8 {
+                painter.rect_stroke(
+                    screen.shrink(width * i as f32),
+                    0.,
+                    egui::Stroke::new(
+                        width,
+                        egui::Color32::from_rgba_unmultiplied(
+                            232,
+                            24,
+                            10,
+                            (hit * (8 - i) as f32 * 12.) as u8,
+                        ),
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+        boss_bar(ctx, self.encounter.dragon.as_ref());
         if self.hide_hud
             && matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
@@ -55,8 +167,20 @@ impl Desktop {
             return;
         }
         if let Station::Sign(p) = self.explorer.station {
-            if let Some(cmd) = self.inscription.panel(ctx, p, &self.furnishings) {
-                self.input.command = Some(cmd);
+            let hanging = self
+                .world
+                .loaded_block(p)
+                .or_else(|| self.world.edited_block(p))
+                .and_then(Block::sign)
+                .is_some_and(|b| b.mount.hanging());
+            if let Some(cmd) = self.inscription.panel(
+                ctx,
+                p,
+                self.explorer.editing_back(),
+                hanging,
+                &self.furnishings,
+            ) {
+                self.input.inventory_action(cmd);
             }
             return;
         }
@@ -66,14 +190,21 @@ impl Desktop {
         let block = target.map_or(Block::Air, |[x, y, z]| self.world.get(x, y, z));
         let mut clue = None;
         if let Some(cell) = &target
-            && let Some(lines) = self.furnishings.signs.get(cell)
+            && let Some(sign) = block.sign()
+            && let Some((lines, dye, glowing)) = {
+                let signs = &self.furnishings.signs;
+                let back = sign.back_from(*cell, self.player.feet);
+                signs
+                    .face(cell, back)
+                    .map(|text| (text, signs.dye(cell, back), signs.glowing(cell, back)))
+            }
             && lines.iter().any(|s| !s.is_empty())
         {
-            crate::field_art::read_sign(ctx, lines);
+            crate::field_art::read_sign(ctx, lines, dye, glowing);
         } else if matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
             && !self.explorer.pack.items.belt[self.player.slot]
-                .is_some_and(|s| matches!(s.id, 345 | 347 | 358))
+                .is_some_and(|s| crate::navigation::instrument(s.id))
             && let Some(hint) = self
                 .explorer
                 .millwater_hint(&self.world, self.player.feet, block)
@@ -81,11 +212,39 @@ impl Desktop {
             clue = Some(trail_panel(ctx, hint));
         }
 
-        self.aim_overlay(ctx, block, clue);
+        self.aim_overlay(ctx, block, target, clue);
         self.inventory_hud(ctx);
     }
 
-    fn aim_overlay(&mut self, ctx: &egui::Context, block: Block, clue: Option<egui::Rect>) {
+    fn aimed_name(&mut self) -> Option<&str> {
+        if self.online.playing {
+            if self.remote.village.names.is_empty() {
+                return None;
+            }
+        } else if !self.life.has_names() {
+            return None;
+        }
+        let player = self.aiming_view();
+        let id = aimed_creature(
+            &self.life,
+            &mut self.world,
+            &player,
+            self.explorer.mode == rustcraft_survival::progress::Mode::Creative,
+        )?;
+        if self.online.playing {
+            self.remote.village.name_for(id)
+        } else {
+            self.life.name_for(id)
+        }
+    }
+
+    fn aim_overlay(
+        &mut self,
+        ctx: &egui::Context,
+        block: Block,
+        target: Option<[i32; 3]>,
+        clue: Option<egui::Rect>,
+    ) {
         let area = ctx.screen_rect();
         let paint = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
@@ -96,20 +255,42 @@ impl Desktop {
         if aiming {
             self.paint_weather(&paint, area);
         }
+        // Peers receive only their own labels with the inventory. Compute the
+        // same projection in solo play while inspecting or holding a tag.
+        if !self.online.playing {
+            if !matches!(self.explorer.station, Station::Closed)
+                || self.explorer.pack.items.belt[self.player.slot]
+                    .is_some_and(|s| s.id == 421 && s.meta != 0)
+            {
+                self.explorer.books.tags = self.life.tag_view(&self.explorer);
+            } else {
+                self.explorer.books.tags.clear();
+            }
+        }
+        self.held_feedback(&paint, area, target, block);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
                 .filter(|held| matches!(held.id, 259 | 318) && block == Block::Tnt);
-            if let Some((stack, name)) = material(block) {
-                target_label(&paint, stack, name, clue, tool.is_some());
+            let name = self.aimed_name();
+            if let Some(name) = name {
+                target_label(&paint, None, name.to_owned(), clue, false);
+            } else if block == Block::EndGateway {
+                target_label(&paint, None, "End Gateway".into(), clue, false);
+            } else if let Some((stack, name)) = material(block) {
+                target_label(&paint, Some(stack), name, clue, tool.is_some());
             }
-            if let Some(held) = tool {
+            if name.is_none()
+                && let Some(held) = tool
+            {
+                let light = format!(
+                    "{} to light TNT",
+                    self.prefs.use_hint(crate::survival_ui::touch())
+                );
                 let hint = if held.id == 318 {
                     "TNT needs Flint and Steel"
-                } else if crate::survival_ui::touch() {
-                    "Tap Use to light TNT"
                 } else {
-                    "Right-click to light TNT"
+                    light.as_str()
                 };
                 let font = egui::FontId::proportional(14.);
                 let label = paint.layout_no_wrap(hint.into(), font, Color32::WHITE);
@@ -136,6 +317,10 @@ impl Desktop {
             paint.line_segment([left, right], (3., Color32::BLACK));
             let (width, color) = match charge {
                 0 => (20., Color32::LIGHT_BLUE),
+                22.. => (
+                    20. * rustcraft_survival::life::combat::guard_lift(Some(charge)),
+                    Color32::LIGHT_BLUE,
+                ),
                 21.. => (20., Color32::GOLD),
                 draw => (f32::from(draw - 1), Color32::WHITE),
             };
@@ -144,28 +329,55 @@ impl Desktop {
     }
 
     fn inventory_hud(&mut self, ctx: &egui::Context) {
-        let furnace = if self.online.playing {
-            self.remote.furnace.as_ref()
-        } else if let Station::Furnace(p) = self.explorer.station {
-            self.life.furnace_at(p)
+        self.palette.beacon(&self.explorer, &self.world);
+        self.palette
+            .horse(if let Station::Horse(id) = self.explorer.station {
+                let gear = if self.online.playing {
+                    self.remote.horses.animal(id).map(|h| h.tack)
+                } else {
+                    self.life.horse_tack(id)
+                };
+                self.life
+                    .entities
+                    .iter()
+                    .find(|e| e.id == id)
+                    .and_then(|e| match e.body {
+                        rustcraft_survival::life::Body::Creature(kind) if kind.horse_mount() => {
+                            Some(kind)
+                        }
+                        _ => None,
+                    })
+                    .zip(gear)
+            } else {
+                None
+            });
+        let furnace = if let Station::Furnace(p) = self.explorer.station {
+            // Local saves and peers share a furnace payload. Its recipe set
+            // and timing belong to the block at the open station.
+            let state = if self.online.playing {
+                self.remote.furnace.as_ref()
+            } else {
+                self.life.furnace_at(p)
+            };
+            self.world
+                .loaded_block(p)
+                .or_else(|| self.world.edited_block(p))
+                .filter(|b| b.is_furnace())
+                .zip(state)
         } else {
             None
         };
 
-        let local_chest = if !self.online.playing
-            && let Station::Chest(p) = self.explorer.station
-        {
-            self.life.chest_view(p)
-        } else {
+        let local_chest = if self.online.playing {
             None
+        } else {
+            self.life.viewer_storage(&self.explorer)
         };
         let chest = if self.online.playing {
             self.remote.chest.as_deref()
         } else {
             local_chest.as_deref()
         };
-        self.chime
-            .update(&self.life.notes, self.life.time, self.player.feet);
         crate::navigation::hud(
             ctx,
             &self.explorer,
@@ -173,6 +385,8 @@ impl Desktop {
             self.life.world_time(),
             &self.world,
         );
+        self.palette.shulker(matches!(self.explorer.station, Station::Chest(p) if self.world.loaded_block(p).is_some_and(Block::is_shulker_box)));
+        let previous = self.palette.selected_cut(&self.explorer);
         if let Some(cmd) = crate::survival_ui::hud(
             ctx,
             &self.explorer,
@@ -184,12 +398,15 @@ impl Desktop {
         ) {
             self.input.inventory_action(cmd);
         }
+        if self.gameplay_audio()
+            && let Some(chosen) = self.palette.selected_cut(&self.explorer)
+            && Some(chosen) != previous
+        {
+            self.audio.cutter_selection(self.prefs.sound);
+        }
     }
 
     pub(super) fn debug_hud(&mut self, ctx: &egui::Context, dt: f32) {
-        if self.menu == Menu::Play && ctx.input(|i| i.key_pressed(Key::F3)) {
-            self.debug_overlay = !self.debug_overlay;
-        }
         if self.debug_overlay && self.menu == Menu::Play {
             self.frame_stats.record(dt);
             egui::Area::new("frame-times".into())
@@ -276,23 +493,52 @@ fn trail_panel(
     r
 }
 
+// Inspect only the first living hit within interaction range. A wall or
+// a closer unnamed animal must hide the name of a creature behind it.
+fn aimed_creature(
+    life: &rustcraft_survival::life::Life,
+    world: &mut rustcraft_voxel::World,
+    player: &rustcraft_voxel::player::Player,
+    creative: bool,
+) -> Option<u64> {
+    let reach = if creative { 5. } else { 3. };
+    let ray = player.forward();
+    let limit = player.sight(world, ray, reach).map_or(reach, |(_, d)| d);
+    let (i, _) = life.creature_target(player.eye().to_array(), ray.to_array(), limit)?;
+    Some(life.entities[i].id)
+}
+
 fn material(block: Block) -> Option<(Stack, String)> {
     // Preserve visible material variants without revealing hidden states.
     let block = match block {
-        Block::Air => return None,
+        b if b.is_air() || b == Block::EndGateway => return None,
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
         Block::FlowingLava => Block::Lava,
         _ => block,
     };
-    let icon = Stack {
-        id: block.launch_id(),
-        meta: u64::from(block.variant()),
-        count: 1,
-    };
+    let icon = crate::item_art::material_stack(block);
     let label = match block {
+        b if let Some(n) = b.anchor_charges() => format!("Respawn Anchor · {n}/4"),
         Block::Water => "Water".into(),
         Block::Lava => "Lava".into(),
+        b if let Some(level) = b.light_level() => format!("Light · {level}/15"),
+        b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
+        b if b.launch_id() == 92 => format!("Cake · {}/7", b.cake_slices().unwrap()),
+        Block::PowderSnow => "Powder Snow".into(),
+        Block::LavaCauldron => "Lava Cauldron".to_owned(),
+        b if let Some(level) = b.powder_level() => format!("Powder Snow Cauldron · {level}/3"),
+        b if let Some(level) = b.cauldron_level() => format!("Cauldron · {level}/3"),
+        b if b.potato_age() == Some(7) => "Ripe potatoes".into(),
+        b if b.potato_age().is_some() => "Growing potatoes".into(),
+        b if b.cocoa_age() == Some(2) => "Ripe cocoa".into(),
+        b if b.cocoa_age().is_some() => "Growing cocoa".into(),
+        b if matches!(b.sweet_berry_age(), Some(2 | 3)) => "Ripe sweet berries".into(),
+        b if b.sweet_berry_age().is_some() => "Sweet berry bush".into(),
+        b if b.launch_id() == 4273 => "Attached melon stem".into(),
+        b if b.launch_id() == 4274 => "Attached pumpkin stem".into(),
+        b if b.carrot_age() == Some(7) => "Ripe carrots".into(),
+        b if b.carrot_age().is_some() => "Growing carrots".into(),
         b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
         b if b.wheat_age().is_some() => "Growing wheat".into(),
         _ => labels::name(Some(icon)),
@@ -321,7 +567,7 @@ fn label_rect(
 
 fn target_label(
     paint: &egui::Painter,
-    icon: Stack,
+    icon: Option<Stack>,
     name: String,
     clue: Option<egui::Rect>,
     prompt: bool,
@@ -363,19 +609,47 @@ fn target_label(
         egui::StrokeKind::Inside,
     );
     let at = rect.left_center();
-    crate::item_art::icon(
-        paint,
-        egui::Rect::from_center_size(
-            at + egui::vec2(18. / zoom, 0.),
-            egui::Vec2::splat(22. / zoom),
-        ),
-        icon,
+    let image = egui::Rect::from_center_size(
+        at + egui::vec2(18. / zoom, 0.),
+        egui::Vec2::splat(22. / zoom),
     );
+    if let Some(stack) = icon {
+        crate::item_art::icon(paint, image, stack);
+    } else if let Some(gateway) = crate::item_art::block_icon(ctx, Block::EndGateway) {
+        paint.image(
+            gateway.texture,
+            image,
+            gateway.uv(0, 0., 0., 16., 16.),
+            Color32::WHITE,
+        );
+    }
     paint.galley(
         at + egui::vec2(36. / zoom, -text.size().y / 2.),
         text,
         cream,
     );
+}
+
+#[test]
+fn mob_labels_stop_at_the_first_body_or_solid_face_and_respect_reach() {
+    use rustcraft_survival::life::{Body, Creature, Life};
+    use rustcraft_voxel::{Generator, World, player::Player};
+    let mut world = World::with_generator(70, Generator::End);
+    let mut life = Life::default();
+    let mut p = Player::new(70);
+    p.feet = [0.5, 100., 0.5];
+    p.pitch = 0.;
+    p.yaw = 0.;
+    life.entity([0.5, 100., -3.5], Body::Creature(Creature::Skeleton), 20);
+    let far = life.entities[0].id;
+    assert_eq!(aimed_creature(&life, &mut world, &p, false), None);
+    assert_eq!(aimed_creature(&life, &mut world, &p, true), Some(far));
+    life.entity([0.5, 100., -1.5], Body::Creature(Creature::Zombie), 20);
+    let near = life.entities[1].id;
+    assert_eq!(aimed_creature(&life, &mut world, &p, false), Some(near));
+    assert_eq!(aimed_creature(&life, &mut world, &p, true), Some(near));
+    assert!(world.set(0, 101, -1, Block::Stone));
+    assert_eq!(aimed_creature(&life, &mut world, &p, true), None);
 }
 
 #[test]
@@ -387,8 +661,66 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
     assert_eq!(label(Block::from_item(35, 14).unwrap()), "Red Wool");
     assert_eq!(label(Block::wheat(1)), "Growing wheat");
     assert_eq!(label(Block::wheat(7)), "Ripe wheat");
+    for age in 0..=7 {
+        let crop = Block::carrots(age);
+        let (stack, name) = material(crop).unwrap();
+        assert_eq!(Some(stack), rustcraft_survival::placement::pick(crop));
+        assert_eq!(stack, Stack::one(rustcraft_survival::alchemy::CARROT));
+        assert_eq!(
+            name,
+            if age == 7 {
+                "Ripe carrots"
+            } else {
+                "Growing carrots"
+            }
+        );
+    }
+    for (b, id, description) in [
+        (Block::cocoa(0, 1), 658, "Growing cocoa"),
+        (Block::cocoa(3, 2), 658, "Ripe cocoa"),
+        (Block::potatoes(7), 659, "Ripe potatoes"),
+        (Block::potatoes(6), 659, "Growing potatoes"),
+        (Block::sweet_berry_bush(1), 657, "Sweet berry bush"),
+        (Block::sweet_berry_bush(2), 657, "Ripe sweet berries"),
+        (Block::AttachedMelonStem, 362, "Attached melon stem"),
+        (Block::AttachedPumpkinStem, 361, "Attached pumpkin stem"),
+        (Block::CarvedPumpkinSouth, 4256, "Carved Pumpkin"),
+    ] {
+        assert_eq!(material(b), Some((Stack::one(id), description.into())));
+    }
+    assert_eq!(label(Block::SlimeBlock), "Slime Block");
+    for slices in 1..=7 {
+        assert_eq!(label(Block::cake(slices)), format!("Cake · {slices}/7"));
+    }
+    assert_eq!(label(Block::PowderSnow), "Powder Snow");
+    for snow in 1..=3 {
+        assert_eq!(
+            label(Block::powder_cauldron(snow)),
+            format!("Powder Snow Cauldron · {snow}/3")
+        );
+    }
+    for water in 0..=3 {
+        assert_eq!(
+            label(Block::cauldron(water)),
+            format!("Cauldron · {water}/3")
+        );
+    }
+    for power in 0..=15 {
+        assert_eq!(
+            label(Block::tideglass(power)),
+            format!("Tideglass · {power}/15")
+        );
+    }
     for &block in &Block::ALL[1..] {
-        let text = label(block);
+        if block.is_air() || block == Block::EndGateway {
+            assert_eq!(material(block), None);
+            continue;
+        }
+        let (icon, text) = material(block).unwrap();
+        assert!(
+            rustcraft_survival::item(icon.id).is_some(),
+            "{block:?} {icon:?}"
+        );
         assert!(!text.is_empty() && !text.contains('?'), "{block:?}");
     }
 }

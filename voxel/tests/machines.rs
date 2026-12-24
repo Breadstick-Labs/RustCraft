@@ -26,7 +26,7 @@ fn dust_repeater_sticky_door_crosses_chunk_seam_and_retracts() {
     assert_eq!(m.signal([15, y, 1]), 14);
     assert_eq!(w.get(18, y, 1), Block::Stone);
     m.tick(&mut w, 2);
-    assert_eq!(w.get(18, y, 1), Block::PistonHead);
+    assert_eq!(w.get(18, y, 1), Block::PistonHeadEast);
     assert_eq!(w.get(19, y, 1), Block::Stone);
     m.interact(&mut w, [13, y, 1], 3);
     m.tick(&mut w, 3);
@@ -49,7 +49,7 @@ fn piston_rejects_thirteen_blocks_and_obsidian_without_partial_edits() {
         assert_eq!(
             w.get(1, 120, 0),
             if count == 12 {
-                Block::PistonHead
+                Block::PistonHeadEast
             } else {
                 block
             }
@@ -152,4 +152,74 @@ fn blast_primes_nearby_tnt_and_leaves_hard_boundary_intact() {
         m.take_effects()[..],
         [Effect::Blast(ref b)] if b.at==[17,119,0]
     ));
+}
+
+#[test]
+fn isolated_door_tops_cannot_use_the_wrong_controller() {
+    let base = [0, 116, 0];
+    let top = [0, 117, 0];
+    for (upper, unrelated) in [
+        (Block::UpperWoodDoor, Block::NoteBlock),
+        (Block::UpperIronDoor, Block::Lever),
+        (Block::UpperIronDoor, Block::WoodDoor),
+        (Block::UpperWoodDoor, Block::WoodDoorEast),
+        (Block::UpperWoodDoor, Block::UpperWoodDoor),
+    ] {
+        let (mut w, mut m) = (World::new(44), Machines::default());
+        w.set(0, 115, 0, Block::Stone);
+        w.set(0, 116, 0, unrelated);
+        w.set(0, 117, 0, upper);
+        assert!(!m.interact(&mut w, top, 1));
+        m.tick(&mut w, 1);
+        assert_eq!(m.note_pitch(base), 0);
+        assert_eq!(w.get(0, 116, 0), unrelated);
+        assert_eq!(w.get(0, 117, 0), upper);
+        assert!(m.take_effects().is_empty());
+        assert!(m.audible_devices(1, [0., 116., 0.]).next().is_none());
+    }
+}
+
+#[test]
+fn edge_power_checks_generated_support_only_when_driven_and_respects_edits() {
+    use rustcraft_voxel::{ChunkPos, Generator};
+    let at = [15, 14, 8];
+    let edge = ChunkPos::at(16, 8);
+    for driver in [Block::RedstoneWire, Block::Repeater] {
+        let mut w = World::with_generator(64, Generator::LushCaves);
+        let mut m = Machines::default();
+        w.set(15, 14, 8, Block::BigDripleaf);
+        assert_eq!(w.get(16, 14, 8), Block::Stone);
+        assert!(w.edited_block([16, 14, 8]).is_none());
+        w.set(17, 13, 8, Block::Stone);
+        w.set(18, 13, 8, Block::Stone);
+        w.set(17, 14, 8, driver);
+        m.edit(&mut w, [17, 14, 8], [-1., 0., 0.], [0, -1, 0]);
+        let lever = [18, 14, 8];
+        place(&mut w, &mut m, lever, Block::Lever);
+        m.tick(&mut w, 0);
+        w.unload(edge);
+        assert_eq!(m.adjacent(&mut w, at), 0);
+        assert!(w.loaded(edge).is_none());
+
+        assert!(m.interact(&mut w, lever, 1));
+        m.tick(&mut w, 1);
+        m.tick(&mut w, 3);
+        assert_eq!(m.signal([17, 14, 8]), 15);
+        w.unload(edge);
+        assert_eq!(m.adjacent(&mut w, at), 15);
+        let timer = if driver == Block::Repeater { 15 } else { 0 };
+        for (support, expected) in [
+            (Block::Air, 0),
+            (Block::Glass, 0),
+            (Block::Stone, 15),
+            (Block::NoteBlock, timer),
+            (Block::Dispenser, timer),
+        ] {
+            w.set(16, 14, 8, support);
+            assert_eq!(m.adjacent(&mut w, at), expected);
+            w.unload(edge);
+            assert_eq!(m.adjacent(&mut w, at), expected);
+            assert!(w.loaded(edge).is_none(), "{driver:?} through {support:?}");
+        }
+    }
 }

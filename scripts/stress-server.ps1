@@ -4,13 +4,14 @@ param(
     [ValidateSet('All', 'Local', 'Server', 'Dedicated', 'Control', 'Burst', 'Chain', 'Clock', 'Harvest', 'Spawners', 'Mixed')]
     [string]$Scenario = 'All',
     [ValidateRange(1, 4)][int]$Scale = 1,
-    [ValidateRange(2, 32)][int]$Clients = 8,
-    [ValidateRange(0, 32)][int]$WebClients = 0,
+    [ValidateRange(2, 1024)][int]$Clients = 8,
+    [ValidateRange(0, 1024)][int]$WebClients = 0,
     [ValidateRange(1, 100)][int]$Repeat = 1,
     [ValidateRange(1, 72000)][int]$Ticks,
     [ValidateSet('desktop', 'release')][string]$Profile = 'desktop',
     [switch]$RequireSmooth,
-    [switch]$ReplayTerrain
+    [switch]$ReplayTerrain,
+    [switch]$RecordTicks
 )
 
 Set-StrictMode -Version Latest
@@ -18,6 +19,9 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 if ($WebClients -gt $Clients) {
     throw '-WebClients must be a subset of -Clients.'
+}
+if ($RecordTicks -and $Scenario -notin 'Local', 'All') {
+    throw '-RecordTicks needs the local simulation. Select Local or All.'
 }
 $filter = switch ($Scenario) {
     'All'    { '' }
@@ -47,7 +51,7 @@ if ($ReplayTerrain) {
 }
 
 $prior = @{}
-foreach ($name in 'SCALE', 'CLIENTS', 'WEB_CLIENTS', 'TICKS', 'STRICT', 'PROFILE', 'TRACES') {
+foreach ($name in 'SCALE', 'CLIENTS', 'WEB_CLIENTS', 'TICKS', 'STRICT', 'PROFILE', 'TRACES', 'DIGESTS') {
     $key = "RUSTCRAFT_STRESS_$name"
     $prior[$key] = [Environment]::GetEnvironmentVariable($key)
 }
@@ -64,7 +68,9 @@ try {
     $folder = [IO.Directory]::CreateDirectory((Join-Path $PWD 'target/stress'))
     $path = Join-Path $folder.FullName ("{0:yyyyMMdd-HHmmss-fff}-{1}.jsonl" -f [DateTime]::UtcNow, $PID)
     Write-Host "Writing measurements to $path"
+    $firstDigest = $null
     for ($run = 1; $run -le $Repeat; $run++) {
+        $env:RUSTCRAFT_STRESS_DIGESTS = if ($RecordTicks) { "$path.run$run.sha256" } else { $null }
         $env:RUSTCRAFT_STRESS_TRACES = if ($ReplayTerrain) {
             [IO.Directory]::CreateDirectory("$path.run$run").FullName
         } else { $null }
@@ -104,6 +110,16 @@ try {
                 }
             if ($LASTEXITCODE -ne 0 -or $seen -ne $phase.Expected) {
                 throw "Stress run $run failed or incomplete ($seen of $($phase.Expected) measurements for $($phase.Arguments[1])). See $path and Cargo output."
+            }
+        }
+        if ($RecordTicks) {
+            $file = $env:RUSTCRAFT_STRESS_DIGESTS
+            $digest = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
+            Write-Host "Recorded local ticks in $file ($digest)"
+            if ($run -eq 1) {
+                $firstDigest = $digest
+            } elseif ($digest -ne $firstDigest) {
+                throw "Simulation changed between repeats. Compare $path.run1.sha256 with $file."
             }
         }
     }

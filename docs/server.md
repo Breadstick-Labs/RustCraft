@@ -1,6 +1,14 @@
 # Host a private RustCraft world
 
-Use the game, server and any agents from the same release. RustCraft 1.4 uses graphical protocol 23. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
+Use the same build for the game, server and any agents. Desktop and browser players share one world and one private invite. The desktop updater replaces only the game client. Update the host and agents separately.
+
+If you see **RustCraft version mismatch**, check the build on both ends. Two previews can both say 1.5.0 while using different game revisions or block palettes. The server rejects an incompatible join before adding the player. Update the older installation and reload any open browser game before trying again.
+
+[Back up the world](#keep-and-manage-your-world) before switching builds. Preview saves may be incompatible or lack new features. Start a fresh world for the latest terrain and structures.
+
+Operators can use `/give Pat 383:100` for a [horse](horse-care.md) spawn egg or `/give Pat 514` for netherite horse armor. Replace `Pat` with the player’s name. Try `/give Pat 149` for a stonecutter, `/give Pat 150:1` for a cobblestone wall, `/give Pat 167` for deepslate or `/give Pat 560` for Nether Quartz. When players share a stonecutter, each keeps a separate input. Unused blocks return on closing the menu or disconnecting.
+
+During loading the game rejects dispensers with more than nine stacks and chest carts with more than 27. It leaves excess cargo intact.
 
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
@@ -68,11 +76,13 @@ RUSTCRAFT_PVP=false
 
 | Variable | Setting |
 | --- | --- |
-| `RUSTCRAFT_NAME`, `RUSTCRAFT_CAPACITY` | Display name (1–64 bytes, default `My world`) and player limit (1–32, default `8`). |
+| `RUSTCRAFT_NAME`, `RUSTCRAFT_CAPACITY` | Display name (1–64 bytes, default `My world`) and player limit (1–1,024, default `8`). |
 | `RUSTCRAFT_WORLD` | World folder. Use `/data` or a subfolder such as `/data/coast` for persistence. Adjust the invite and backup paths to match. |
 | `RUSTCRAFT_SEED`, `RUSTCRAFT_CREATIVE`, `RUSTCRAFT_NO_STRUCTURES` | New worlds only. Defaults are `Expedition`, `false` and `false`. Existing worlds keep their seed, mode and generator. |
 | `RUSTCRAFT_IMPORT` | Path to an existing terrain file inside the container. On first creation it supplies the seed and generator. |
 | `RUSTCRAFT_DIFFICULTY` | `peaceful`, `easy`, `normal` or `hard`. Defaults to the saved rule, or normal on a new world. |
+| `RUSTCRAFT_SLEEP_PERCENTAGE` | Defaults to `100`. Set `--sleep-percentage 50` for at least half the living players in the Overworld, rounded up. Zero still needs one sleeper. Values above 100 disable the skip. Sleep takes 101 ticks per qualifying player. Each bed holds one person. |
+| `RUSTCRAFT_ADVANCE_TIME` | `true` by default. Start with `--advance-time false` or set this to `false` to fix the sun at the saved hour. Rest still sets a return point. Animals, furnaces, effects and other simulation timers keep running. Omit the setting to keep the saved rule. |
 | `RUSTCRAFT_SPAWN_ANIMALS`, `RUSTCRAFT_SPAWN_MONSTERS`, `RUSTCRAFT_PVP` | `true` or `false`. Omitted values keep the saved rules. All three start enabled on new worlds. |
 | `RUSTCRAFT_ACCESS` | `private` generates or reuses the invite unless you supply one. `public` allows anyone with network access to join without an invite. |
 | `RUSTCRAFT_JOIN_CODE_FILE` or `RUSTCRAFT_JOIN_CODE` | Optional supplied invite, 8–64 visible ASCII characters without spaces. Choose one source. Read it from there instead of the generated `join-code` file. Public access rejects supplied invites. |
@@ -94,6 +104,23 @@ Start privately, let a trusted player join, then type `list` in the server conso
 
 The three key lists add roles for this run only. They leave the saved permissions intact. A saved ban still blocks a startup operator, and a startup ban still blocks a saved operator. To remove a role supplied by the environment, remove its key there and recreate the container. Console commands can manage other identities. If the player also has a saved role, remove it separately in the console. Everyone still needs the invite on a private server.
 
+### Chat and commands
+
+In game start with **/**. In the server terminal omit the slash. Run `help` to check your current role and `help give` for syntax and an example. The authority checks permissions again when the command arrives. A rejection goes back to the sender. A busy server limits each player to six submissions per 40 ticks, including commands.
+
+| Role | Commands |
+| --- | --- |
+| Everyone, including offline players | `/help [command]` or `/?`, `/list`, `/me <action>` |
+| Multiplayer guests, shared owners and agents | Also `/tell <player> <message>`, `/msg` and `/w` |
+| Private Creative owner | Also `/give @s <operator-item-id>`, `/logic`, `/test` |
+| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
+
+Use a unique single-word name or a full identity key from `/list`. Use the key for names containing spaces or matching multiple people. For example, `/time set night` sets the clock to 13000 and `/give Pat 272 1` grants a stone sword. Logic blocks require an operator recipient. To manage admission use `whitelist on`, `off`, `list`, `add <player>` or `remove <player>` after the command name. Use a full key to manage an offline player. The server checkpoints on `stop`.
+
+RustCraft uses numeric IDs and its own aimed block editor and test actions. Try `/logic help items` or `/test help`. The console can show help for these actions. Editing requires a player facing the block. Sharing an existing solo world grants no server operator powers. Agent sessions stay restricted.
+
+The [Java 26.4.1 command inventory](https://github.com/Breadstick-Labs/RustCraft/issues/2786#issuecomment-8012129557) covers 98 registered commands and five aliases. Later work covers [selectors and coordinates](https://github.com/Breadstick-Labs/RustCraft/issues/2789), [item and block arguments](https://github.com/Breadstick-Labs/RustCraft/issues/2790), [world and player commands](https://github.com/Breadstick-Labs/RustCraft/issues/2791), [execution contexts](https://github.com/Breadstick-Labs/RustCraft/issues/2792), [data and scores](https://github.com/Breadstick-Labs/RustCraft/issues/2793), [presentation](https://github.com/Breadstick-Labs/RustCraft/issues/2794) and [administration](https://github.com/Breadstick-Labs/RustCraft/issues/2795).
+
 ### Compose ports and files
 
 Use the following host settings with Compose. Keep the internal port numbers above for Compose. With `docker run`, change the corresponding `-p` or `-v` arguments instead.
@@ -101,7 +128,7 @@ Use the following host settings with Compose. Keep the internal port numbers abo
 | Host settings | Default |
 | --- | --- |
 | `RUSTCRAFT_BIND_IP`, `RUSTCRAFT_PORT` | `127.0.0.1:45210` for desktop UDP. |
-| `RUSTCRAFT_WEB_BIND_IP`, `RUSTCRAFT_WEB_PORT` | `127.0.0.1:45211` for browsers over TCP. Leave it local unless the listener has TLS. |
+| `RUSTCRAFT_WEB_BIND_IP`, `RUSTCRAFT_WEB_PORT` | `127.0.0.1:45211` for browsers over TCP. Keep loopback unless you set up WSS or a [trusted LAN](#join-a-trusted-lan-without-a-certificate). |
 | `RUSTCRAFT_QUERY_BIND_IP`, `RUSTCRAFT_QUERY_PORT` | Loopback and a random host port. The server only answers after you enable `RUSTCRAFT_QUERY`. |
 | `RUSTCRAFT_CONFIG_DIR` | Optional dedicated host folder mounted read-only at `/config`, for example `./server-config`. Defaults to an empty Docker volume. |
 
@@ -115,7 +142,22 @@ Launch [RustCraft for the web](https://rustcraft.breadsticklabs.com/play/), sele
 
 **Upgrading a server from 1.2.1 or earlier?** Version 1.3.0 trusts `https://rustcraft.breadsticklabs.com` by default. If an older server returns 403 “Unknown game origin”, set `RUSTCRAFT_WEB_ORIGINS=https://rustcraft.breadsticklabs.com` and restart the server. If you already trust other origins, append the new origin to the comma-separated list. With Compose, update `.env` and run `docker compose up -d --wait` to apply the change. This workaround only fixes the origin check for a matching client. A 1.3 host uses protocol 22 and needs an upgrade before it can accept a 1.4 client.
 
-**On another device**, including a phone or tablet, `127.0.0.1` refers to that device. Use a [secure WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications) URL for the host. Choose one TLS setup and share the invite privately.
+**On another device**, `127.0.0.1` refers to that device. For the published site, phones and tablets, use a [secure WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications) URL and share the invite privately. On a trusted LAN, a computer can also use the local browser launcher below.
+
+The published HTTPS game's [connection policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/connect-src) permits WSS and limits plain WS to `127.0.0.1` and `localhost`. Granting [local network access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access) cannot add a private address to that list. Browsers also have their own rules for mixed content and local connections. RustCraft never retries a failed WSS connection over plain WS.
+
+### Join a trusted LAN without a certificate
+
+The browser game runs on the player's computer and connects straight to the host over **unencrypted** WebSockets. Anyone able to observe or change this traffic could read the invite and game data. Use a private network you trust, restrict the TCP port to that LAN and keep port forwarding off. Use WSS on shared or public networks.
+
+1. **On the host**, replace the example IP with the server's private IPv4 address. Run `./rustcraft-server --world shared-world --private --no-lan --web 192.168.1.25:45211`. With Compose, set `RUSTCRAFT_WEB_BIND_IP=192.168.1.25` in `.env`, leave both web TLS options unset and run `docker compose up -d --wait`. Give players the address and private invite separately. The UDP and administration listeners can stay on loopback.
+2. **On the player's computer**, download the source ZIP and `RustCraft-web.tar.gz` from the [matching release](https://github.com/Breadstick-Labs/RustCraft/releases). Verify the engine against `SHA256SUMS.txt`. Extract the source ZIP and extract the engine into its own folder named `engine` inside the source root. The folder should contain `rustcraft.js`, `rustcraft_bg.wasm` and `snippets`. No Rust or npm build is needed.
+3. From the source root, run `python3 scripts/lan-browser.py 192.168.1.25:45211 --engine engine` using Python 3.9 or newer. On Windows use `py -3`. A source build can omit `--engine engine` after running `./scripts/build-web.sh`.
+4. Open the printed link, normally `http://127.0.0.1:8794/play/`, in a WebGPU browser **on that same computer**. Choose **Join game**, confirm the prefilled address, enter the invite and choose **Connect**. Leave the launcher running until you finish. Press Ctrl+C to stop it. To change servers, restart it with the new address.
+
+Use a numeric address in the [private IPv4 ranges](https://www.rfc-editor.org/rfc/rfc1918#section-3) starting with 10, 172.16–172.31 or 192.168. The default server port is 45211. The launcher serves only the game files on loopback and pins plain LAN connections to that server. Keep the same browser profile, local page port and server address to retain your player identity. The invite goes in the game, never in a URL.
+
+[WebGPU](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API) requires a [secure context](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy). HTTP on loopback qualifies. A plain HTTP game page at the server's LAN IP does not. If your device cannot run the launcher or your browser blocks the connection, use WSS. Keep browser security settings enabled. This route was tested with Chromium on macOS.
 
 ### Use a reverse proxy
 
@@ -196,7 +238,7 @@ At startup the **World** and **Rules** lines show effective gameplay values. `sa
 
 ## Run the packaged server directly
 
-In the extracted game folder, run the server below. On Windows use `.\rustcraft-server.exe` as the executable.
+Download the [standalone tools](https://rustcraft.breadsticklabs.com/#tools) for your platform and game version. In the extracted tools folder, run the server below. On Windows use `.\rustcraft-server.exe` as the executable.
 
 ```sh
 ./rustcraft-server --world shared-world --private --seed Highlands
@@ -212,12 +254,28 @@ Use `--help` for additional settings. Type `stop` in the server console to save.
 | --- | --- |
 | Image pull denied | Try `docker pull ghcr.io/breadstick-labs/rustcraft-server:latest` and check registry connectivity. A downloaded release Compose file belongs in a separate folder from the source override. |
 | Port already in use | Change `RUSTCRAFT_PORT` (UDP) or `RUSTCRAFT_WEB_PORT` (TCP) in `.env` and restart with `docker compose up -d --wait`. |
+| Browser asks for local network access | Grant it only for a site and server you trust. If you denied it, review that site's permissions and retry. For another computer use WSS or the [local launcher](#join-a-trusted-lan-without-a-certificate). |
+| Browser cannot reach the server | Check the server log for the **Browser** listener and use its TCP port. The desktop UDP port cannot serve WebSockets. [Browser errors can hide the exact cause](https://websockets.spec.whatwg.org/#feedback-from-the-protocol). Check the console for policy or certificate errors. |
+| LAN browser join fails | Open the launcher's local link. Check the host's private IP, TCP web port and LAN firewall rule. Use the current invite. If the local page port is busy, restart the launcher with `--port 8795`. Changing the port creates a new browser identity. |
 | WSS fails | Check the browser hostname, trusted certificate chain and published TCP port. A log line saying **Browser WebSocket listening** means plain WS. Put a TLS proxy in front of it or configure both PEM files. A 403 during upgrade can mean that the game page’s origin is missing or untrusted. |
-| Join times out | Verify `docker compose ps` reports healthy. Check the published host IP, UDP port and firewall. Other machines cannot reach your loopback address. |
+| Desktop join times out | Verify `docker compose ps` reports healthy. Check the published host IP, UDP port and firewall. Other machines cannot reach your loopback address. |
 | Invite rejected | Copy the current invite exactly and use **Direct connect**. After six failed attempts from one IP, wait one minute. |
 | Already connected or incompatible | Give each player a unique profile and use the matching client release. |
 | World appears empty | Check the project folder and `docker volume ls` before creating or deleting anything. |
 
 Developers can run `./scripts/check-server-container.sh` from a source checkout with Rust and Docker to exercise a disposable, isolated world. The check uses two real game clients, tests authorization and shared chat, then recreates the container and verifies the saved player state, identity and invite.
+
+The desktop QUIC listener shares one UDP receive queue across players. To absorb bursts of input, RustCraft requests 8 KiB per configured player, up to 8 MiB at 1,024 players. It keeps larger defaults. If the operating system limits the request, hosting still works. When tuning succeeds, the server logs the requested and effective sizes in bytes. These can differ because of operating system limits and accounting.
+
+On a busy Linux host, check the listener during a burst of joins or movement. Run these commands in the server's network namespace, substituting the configured game port if needed.
+
+```sh
+ss -ulnm 'sport = :45210'
+sysctl net.core.rmem_max
+```
+
+In [the socket memory counters](https://man7.org/linux/man-pages/man8/ss.8.html), `rb` is the receive buffer size and `d` counts drops. Compare `d` on the same socket before and after the burst. [Linux doubles the accepted buffer request](https://man7.org/linux/man-pages/man7/socket.7.html) for accounting. For example, a 512-player listener requests 4,194,304 bytes. A host ceiling of 212,992 can leave it with just 425,984 reported bytes.
+
+If drops increase and the request was capped, an administrator can test a higher `net.core.rmem_max` on the host. Record the existing value, allow at least the requested size if the memory budget permits, then reopen the listener and repeat the same load. Check both drops and reply times. Restore the previous ceiling after the trial. This is a host-wide setting. RustCraft only changes its own socket.
 
 For repeatable TNT, redstone, farm and full-capacity multiplayer tests, see the [simulation stress guide](v1/simulation-stress.md). The suite uses temporary worlds and includes a dedicated server restart during a TNT chain reaction.

@@ -45,6 +45,7 @@ fn reel_only_during_a_bite_then_cook_the_catch() {
     assert!(l.furnishings.lines.contains_key(&e.owner));
     l.act(&mut w, &mut e, a, false, Some(Command::Use));
     assert_eq!(drops(&l, 349), 0);
+    assert_eq!(e.journal.used.get(&346), Some(&1));
     l.act(&mut w, &mut e, a, false, Some(Command::Use));
     let bite = l.furnishings.lines[&e.owner].nibble;
     while l.time < bite {
@@ -84,7 +85,7 @@ fn reachable_furniture_can_be_placed_edited_heard_and_recovered_after_reload() {
     e.pack.items.belt[0] = Some(Stack::one(323));
     l.act(&mut w, &mut e, a, false, Some(Command::Use));
     assert!(matches!(e.station,Station::Sign(p) if p==board));
-    assert_eq!(w.get(2, 120, 0), Block::WallSign);
+    assert_eq!(w.get(2, 120, 0), Block::OakWallSignW);
     assert!(e.pack.items.belt[0].is_none());
     let hand = aim(board, [1, 120, 0]);
     for (row, s) in ["North shore", "Camp", "食堂", "↦"].into_iter().enumerate() {
@@ -155,9 +156,9 @@ fn a_creeper_killed_by_a_skeleton_arrow_drops_a_playable_disc() {
     }
     life.entity([4.5, 119., 0.5], Body::Creature(Creature::Creeper), 4);
     life.entity(
-        [4.1, 119.85, 0.5],
+        [3.2, 119.85, 0.5],
         Body::Missile {
-            velocity: [0.3, 0., 0.],
+            velocity: [1.6, 0., 0.],
             arrow: true,
         },
         1,

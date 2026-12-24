@@ -126,6 +126,7 @@ pub fn run() -> Result<()> {
         route.actor.pack.items.belt.iter().all(Option::is_none),
         "Survival must start empty"
     );
+    let spawn = route.world.generator().spawn(seed);
     let mut logs = Vec::new();
     'trees: for radius in 1..=72i32 {
         for x in -radius..=radius {
@@ -135,7 +136,7 @@ pub fn run() -> Result<()> {
                 }
                 let surface = route.world.surface(x, z).height;
                 for y in surface..=surface + 2 {
-                    if (surface - 65).abs() <= 2 && route.get([x, y, z]) == Block::Log {
+                    if (surface - spawn[1]).abs() <= 8 && route.get([x, y, z]) == Block::Log {
                         logs.push(([x, y, z], surface + 1));
                         if logs.len() == 6 {
                             break 'trees;
@@ -173,7 +174,7 @@ pub fn run() -> Result<()> {
     route.craft(&[(0, 5), (3, 5)], 280)?;
     route.act(Some(Command::Close), false);
 
-    let [x, base_y, z] = route.world.generator().spawn(seed);
+    let [x, base_y, z] = spawn;
     route.waypoint([x, base_y, z]);
     let table = [x + 1, base_y, z];
     route.place(58, [table[0], base_y - 1, z], table)?;
@@ -327,33 +328,44 @@ mod tests {
             hit: None,
         };
         let mut samples = vec![];
-        for (index, &(id, meta)) in creative::PALETTE
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.0 < 256 && entry.1 != 0)
-        {
+        for (index, &(id, meta)) in creative::PALETTE.iter().enumerate().filter(|(_, entry)| {
+            rustcraft_survival::placement::is_block_id(entry.0) && entry.1 != 0
+        }) {
             let x = samples.len() as i32;
-            route.world.set(x, 109, 0, Block::Dirt);
+            // A weeping vine needs an overhead anchor. All other plants
+            // in this pass grow from the block below the placement.
+            let ceiling = id == 158 && meta == 5;
+            let support = if ceiling { 111 } else { 109 };
+            let soil = if ceiling {
+                Block::NetherWartBlock
+            } else if id == 158 {
+                Block::WarpedNylium
+            } else {
+                Block::Dirt
+            };
+            route.world.set(x, support, 0, soil);
             route.world.set(x, 110, 0, Block::Air);
             route.waypoint([x, 110, 1]);
             route.act(Some(Command::Inventory), false);
             route.act(Some(Command::CreativeSlot(index as u16)), false);
             route.act(Some(Command::Close), false);
-            route.place(id, [x, 109, 0], [x, 110, 0]).unwrap();
-            samples.push((x, id, meta));
+            route.place(id, [x, support, 0], [x, 110, 0]).unwrap();
+            let stack = creative::stack(index).unwrap();
+            samples.push((x, id, stack.meta));
         }
         route.world.save(&path).unwrap();
         route.world = World::load(&path).unwrap();
         for &(x, id, meta) in &samples {
             let b = route.get([x, 110, 0]);
-            assert_eq!((b.launch_id(), u16::from(b.variant())), (id, meta));
+            let variant = if b.is_banner() { 0 } else { meta };
+            assert_eq!((b.launch_id(), u64::from(b.variant())), (id, variant));
             route.waypoint([x, 110, 1]);
             route.hit = Some(([x, 110, 0], [x, 110, 1]));
             route.act(Some(Command::PickBlock), false);
             let picked = route.actor.pack.items.belt[route.selected].unwrap();
             assert_eq!(
                 (picked.id, picked.meta),
-                (if id == 43 { 44 } else { id }, u64::from(meta))
+                (if id == 43 { 44 } else { id }, meta)
             );
         }
         let &(x, _, _) = samples

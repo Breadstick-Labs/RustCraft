@@ -21,6 +21,43 @@ fn runway() -> (World, Player, Input) {
 }
 
 #[test]
+fn a_stroke_replaces_the_previous_pose_before_the_next_draw() {
+    for delta in [Vec3::X, Vec3::Y, Vec3::NEG_Z] {
+        let (mut world, mut player, _) = runway();
+        let actor = Explorer::default();
+        let mut motion = Motion::default();
+        let start = Instant::now();
+        motion.receive(start, 1, player, 0, &actor, &mut world);
+        motion.sent(start, Input::default(), None, &actor, &mut world);
+        let pushed = Vec3::from(player.feet) + delta;
+        player.feet = pushed.to_array();
+        world.set(8, 121, 12, Block::piston_head(delta.as_ivec3().to_array()));
+        world.unload(ChunkPos::at(8, 12));
+        let now = start + TICK_DURATION;
+        motion.receive(now, 2, player, 0, &actor, &mut world);
+        assert_eq!(motion.position(now), Some(pushed));
+        assert_eq!(world.loaded_count(), 0);
+    }
+}
+
+#[test]
+fn a_late_patch_stops_interpolation_inside_the_stroke() {
+    let (mut world, mut player, _) = runway();
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    let previous = Vec3::from(player.feet);
+    motion.receive(start, 1, player, 0, &actor, &mut world);
+    player.feet[0] += 1.;
+    let now = start + TICK_DURATION;
+    motion.receive(now, 2, player, 0, &actor, &mut world);
+    assert_eq!(motion.position(now), Some(previous));
+    world.set(8, 121, 12, Block::Stone);
+    motion.receive(now, 3, player, 0, &actor, &mut world);
+    assert_eq!(motion.position(now).unwrap().to_array(), player.feet);
+}
+
+#[test]
 fn steady_walking_advances_every_draw_at_different_refresh_rates() {
     for fps in [60, 120, 144] {
         let (mut world, mut player, input) = runway();
@@ -48,7 +85,7 @@ fn steady_walking_advances_every_draw_at_different_refresh_rates() {
             }
             let z = motion.position(now).unwrap().z;
             if draw > 0 {
-                assert!((last - z - 4.4 / fps as f32).abs() < 0.00001);
+                assert!((last - z - 4.317 / fps as f32).abs() < 0.00001);
             }
             last = z;
         }
@@ -162,7 +199,7 @@ fn a_late_held_step_never_adds_a_burst_or_a_slow_tail_to_a_stop() {
             let shown = motion.position(now).unwrap();
             let step = previous.z - shown.z;
             assert!(
-                (0.0..=4.4 / 120. + 0.00001).contains(&step),
+                (0.0..=4.317 / 120. + 0.00001).contains(&step),
                 "draw {draw} moved {step}"
             );
             if draw >= 6 * (3 + extra) {
@@ -204,7 +241,7 @@ fn a_burst_of_replies_after_a_stall_does_not_double_walking_speed() {
     for frame in 1..=48 {
         let now = resumed + Duration::from_secs_f64(frame as f64 / 120.);
         let shown = motion.position(now).unwrap();
-        assert!(prior.distance(shown) <= 1.05 * 4.4 / 120. + 0.00001);
+        assert!(prior.distance(shown) <= 1.05 * 4.317 / 120. + 0.00001);
         prior = shown;
     }
     assert_eq!(prior.to_array(), host.feet);
@@ -251,7 +288,7 @@ fn a_late_send_cannot_rewrite_the_last_displayed_frame() {
     let before = motion.position(drawn).unwrap();
     motion.sent(start + TICK_DURATION, walk, None, &actor, &mut world);
     let after = motion.position(drawn + Duration::from_millis(2)).unwrap();
-    assert!((before.z - after.z - 4.4 * 0.002).abs() < 0.00001);
+    assert!((before.z - after.z - 4.317 * 0.002).abs() < 0.00001);
 }
 
 #[test]
@@ -427,7 +464,7 @@ fn reversing_during_a_long_gap_cannot_accelerate_the_return_to_the_host() {
         motion.receive(now, 5, host, 1, &actor, &mut world);
         reverse.step_player(&mut world, &mut host, &actor);
         motion.receive(now, 6, host, 0, &actor, &mut world);
-        let speed = if flying { 10.9 } else { 4.4 };
+        let speed = if flying { 10.9 } else { 4.317 };
         for draw in 1..=48 {
             let at = now + Duration::from_secs_f64(draw as f64 / 120.);
             let shown = motion.position(at).unwrap();
@@ -449,7 +486,7 @@ fn movement_checks_collisions_and_does_not_generate_missing_terrain() {
     let actor = Explorer::default();
     let now = Instant::now();
     world.set(8, 121, 11, Block::Stone);
-    let stopped = preview(player, input, &actor, &mut world).unwrap();
+    let stopped = preview(player, input, &actor, &mut world, 0).unwrap();
     assert!(stopped.feet[2] >= 12.29);
     let mut empty = World::new(42);
     let mut motion = Motion::default();
@@ -513,4 +550,179 @@ fn locked_controls_and_warps_use_the_host_position() {
         motion.position(now + TICK_DURATION).unwrap().to_array(),
         player.feet
     );
+}
+
+#[test]
+fn hunger_and_held_meals_use_the_same_speed_when_predicting_and_stepping() {
+    use rustcraft_survival::life::Activity;
+    for (food, eating, sprint, factor) in [
+        (0, false, false, 1.),
+        (6, false, false, 1.),
+        (7, false, true, 1.3),
+        (19, true, false, 0.2),
+    ] {
+        let (mut world, mut player, mut input) = runway();
+        let mut actor = Explorer::default();
+        actor.vitals.food = food;
+        input.sprint = true;
+        if eating {
+            actor.interaction.activity = Activity::Eating {
+                started: 5,
+                slot: 0,
+                item: 366,
+            };
+        }
+        let start = player.feet[2];
+        let expected = preview(player, input, &actor, &mut world, 0).expect("resident terrain");
+        assert_eq!(
+            input.step_player(&mut world, &mut player, &actor),
+            Some(sprint)
+        );
+        assert_eq!(player.feet, expected.feet);
+        assert!(
+            (start - player.feet[2] - 4.317 * factor / 20.).abs() < 1e-5,
+            "{food}"
+        );
+    }
+}
+
+#[test]
+fn climbing_hanging_and_sliding_match_the_host_through_touchdown() {
+    for rung in [Block::Ladder, Block::Vines] {
+        let (mut world, mut host, _) = runway();
+        for y in 121..126 {
+            world.set(8, y, 12, rung);
+            world.set(8, y, 11, Block::Stone);
+        }
+        let mut life = rustcraft_survival::life::Life::default();
+        let mut actor = Explorer::default();
+        let mut now = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        for tick in 0..65 {
+            let input = Input {
+                movement: if tick < 10 { [0, 1] } else { [0, 0] },
+                jump: (10..20).contains(&tick),
+                descend: (20..30).contains(&tick),
+                ..Default::default()
+            };
+            let previous = host.feet[1];
+            motion.sent(now, input, None, &actor, &mut world);
+            input.step_player(&mut world, &mut host, &actor);
+            life.tick_avatar(&mut world, &mut actor, &mut host, false);
+            assert_eq!(
+                motion.pending.back().unwrap().expected.unwrap().feet,
+                host.feet
+            );
+            match tick {
+                2..20 => assert!(host.feet[1] > previous),
+                20..30 => assert_eq!(host.feet[1], previous),
+                30..42 => assert!(host.feet[1] < previous),
+                _ => {}
+            }
+            now += TICK_DURATION;
+            let mut frame = Player::new(42);
+            frame.feet = host.feet;
+            motion.receive(now, tick + 1, frame, 0, &actor, &mut world);
+        }
+        assert!(host.grounded());
+        assert_eq!(host.feet[1], 121.);
+        assert_eq!(actor.vitals.health, 20);
+    }
+}
+
+#[test]
+fn levitation_expires_in_queued_and_replayed_inputs_without_aging_the_frame() {
+    let (mut world, mut host, _) = runway();
+    host.relocate([8.5, 122., 12.5]);
+    let mut actor = Explorer::default();
+    actor.levitate(2);
+    let mut motion = Motion::default();
+    let now = Instant::now();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    let input = Input::default();
+    for t in 0..4 {
+        motion.sent(now + TICK_DURATION * t, input, None, &actor, &mut world);
+    }
+    assert_eq!(actor.gear.effects[0].ticks, 2);
+    input.step_player(&mut world, &mut host, &actor);
+    let confirmed = host;
+    input.step_player(&mut world, &mut host, &actor);
+    for _ in 0..2 {
+        input.step_player(&mut world, &mut host, &Explorer::default());
+    }
+    assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
+    actor.gear.effects[0].ticks = 1;
+    motion.receive(now + TICK_DURATION * 4, 1, confirmed, 3, &actor, &mut world);
+    assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
+    assert_eq!(actor.gear.effects[0].ticks, 1);
+}
+
+#[test]
+fn cart_exit_uses_the_platform_immediately_even_one_cell_away() {
+    let (mut world, mut player, _) = runway();
+    let mut actor = Explorer::default();
+    actor.mount = Some(rustcraft_survival::life::Ride::Craft(7));
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    motion.receive(start, 1, player, 0, &actor, &mut world);
+    actor.mount = None;
+    player.feet[0] += 1.;
+    world.set(9, 120, 12, Block::Stone);
+    let now = start + TICK_DURATION;
+    motion.receive(now, 2, player, 0, &actor, &mut world);
+    for when in [now, now + TICK_DURATION / 2] {
+        assert_eq!(motion.position(when), Some(Vec3::from(player.feet)));
+    }
+}
+
+#[test]
+fn pending_strokes_lose_grace_independently_of_slowness_and_replay_the_same_path() {
+    use rustcraft_survival::alchemy::Dose;
+    for (grace, slow) in [(2, 4), (4, 1), (3, 3)] {
+        let (mut world, mut host, mut input) = runway();
+        for z in 0..16 {
+            for y in 121..=125 {
+                world.set(8, y, z, Block::Water);
+            }
+        }
+        host.relocate([8.5, 122., 12.5]);
+        input.sprint = true;
+        let mut actor = Explorer::default();
+        for (effect, ticks) in [(Effect::DolphinsGrace, grace), (Effect::Slowness, slow)] {
+            actor.gear.effects.push(Dose {
+                effect,
+                ticks,
+                amplifier: 0,
+                splash: false,
+            });
+        }
+        let mut motion = Motion::default();
+        let now = Instant::now();
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        let mut actual = actor.clone();
+        let mut acknowledged = None;
+        for t in 0..5 {
+            motion.sent(now + TICK_DURATION * t, input, None, &actor, &mut world);
+            input.step_player(&mut world, &mut host, &actual).unwrap();
+            assert_eq!(
+                motion.path.as_ref().unwrap().to.feet,
+                host.feet,
+                "stroke {t}, grace {grace}, slow {slow}"
+            );
+            actual.gear.effects.retain_mut(|d| {
+                d.ticks -= 1;
+                d.ticks > 0
+            });
+            if t == 0 {
+                acknowledged = Some((host, actual.clone()));
+            }
+        }
+        assert_eq!(actor.gear.effects[0].ticks, grace);
+        assert_eq!(actor.gear.effects[1].ticks, slow);
+        let (first, remaining) = acknowledged.unwrap();
+        motion.receive(now + TICK_DURATION * 5, 1, first, 4, &remaining, &mut world);
+        assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
+        assert_eq!(remaining.gear.effects[0].ticks, grace - 1);
+    }
 }

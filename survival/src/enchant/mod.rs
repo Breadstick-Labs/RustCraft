@@ -1,6 +1,9 @@
 //! Table offers use the value distributions and equipment eligibility of Java 1.0.
 mod costs;
 mod launch;
+#[cfg(test)]
+mod validation;
+mod workshop;
 
 pub use costs::offers;
 use serde::{Deserialize, Serialize};
@@ -26,7 +29,20 @@ const ENCHANTMENTS: [(u8, &str); 17] = [
     (35, "Fortune"),
 ];
 
+// Treasure spells follow the 17 saved ranks in memory only. Keep the
+// table's sorted launch registry and its draw order unchanged.
+pub const FROST_WALKER: u8 = 9;
+
+fn spells() -> impl Iterator<Item = (u8, &'static str)> {
+    ENCHANTMENTS
+        .into_iter()
+        .chain([(FROST_WALKER, "Frost Walker")])
+}
+
 fn slot(id: u8) -> Option<usize> {
+    if id == FROST_WALKER {
+        return Some(ENCHANTMENTS.len());
+    }
     ENCHANTMENTS.binary_search_by_key(&id, |&(key, _)| key).ok()
 }
 
@@ -43,16 +59,13 @@ impl Enchantments {
     }
 
     pub fn names(self) -> impl Iterator<Item = (&'static str, u8)> {
-        ENCHANTMENTS
-            .into_iter()
-            .enumerate()
-            .filter_map(move |(index, (_, name))| {
-                let level = self.rank(index);
-                (level > 0).then_some((name, level))
-            })
+        spells().enumerate().filter_map(move |(index, (_, name))| {
+            let level = self.rank(index);
+            (level > 0).then_some((name, level))
+        })
     }
 
-    fn add(&mut self, id: u8, level: u8) {
+    pub(crate) fn add(&mut self, id: u8, level: u8) {
         if let Some(index) = slot(id) {
             self.0 |= u64::from(level) << (index * 3);
         }
@@ -82,7 +95,12 @@ pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
     if levels == 0 {
         return None;
     }
-    let i = launch::EQUIPMENT.binary_search_by_key(&id, |v| v.0).ok()?;
+    // Turtle shells and iron helmets share both enchantability (9)
+    // and the eligible armor and breathing enchantments.
+    let equipment = if id == crate::alchemy::SHELL { 306 } else { id };
+    let i = launch::EQUIPMENT
+        .binary_search_by_key(&equipment, |v| v.0)
+        .ok()?;
     let (_, quality, mask) = launch::EQUIPMENT[i];
     let mut rng = Draw(seed);
     let bonus = u32::from(quality) / 4 + 1;

@@ -1,22 +1,30 @@
 //! Drive the benchmark through the same physics clock and draw callback as gameplay.
 
-use super::{
-    Desktop,
-    play::{PHYSICS_STEP, STEPS_PER_TICK},
-};
+use super::{Desktop, play::PHYSICS_STEP};
 use crate::benchmark::{FLIGHT_ORIGIN, Route, RoutePose};
 use eframe::egui;
 use glam::Vec2;
 use rustcraft_voxel::Block;
 use std::{
     io,
-    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 
 impl Desktop {
     /// Return true once the previous draw was measured and the next pose is ready.
     pub(super) fn benchmark_frame(&mut self, ctx: &egui::Context, dt: f32) -> bool {
+        // Only the synthetic camera route skips the world session.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.slot.is_none()
+            && self
+                .benchmark
+                .as_ref()
+                .is_some_and(|b| !b.route.camera_only())
+            && let Err(error) = self.prepare_simulation()
+        {
+            self.finish_benchmark(ctx, Err(io::Error::other(error)));
+            return false;
+        }
         let Some(benchmark) = &self.benchmark else {
             return false;
         };
@@ -24,9 +32,7 @@ impl Desktop {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return false;
         }
-        // Draw counts include a sentinel so zero distinguishes a missing callback.
-        let drawn = benchmark.drawn.swap(0, Ordering::Relaxed);
-        if drawn == 0 {
+        let Some(draw) = benchmark.drawn.take() else {
             if benchmark.render_stalled() {
                 self.finish_benchmark(
                     ctx,
@@ -39,12 +45,17 @@ impl Desktop {
                 ctx.request_repaint();
             }
             return false;
-        }
+        };
 
-        // Include GPU submission completion in each measured frame interval.
-        let wait_start = Instant::now();
-        self.renderer.device.poll(wgpu::Maintain::Wait);
-        let gpu_wait = wait_start.elapsed();
+        // Historical runs include completion. Live modes retain the normal
+        // frame queue and let the surface apply backpressure.
+        let gpu_wait = if benchmark.presentation.timing == crate::benchmark::Timing::Completed {
+            let wait_start = Instant::now();
+            self.renderer.device.poll(wgpu::Maintain::Wait);
+            wait_start.elapsed()
+        } else {
+            Duration::ZERO
+        };
         let route = benchmark.route;
         let target = benchmark.framebuffer;
         let movement = benchmark.flight_input();
@@ -59,7 +70,7 @@ impl Desktop {
         }
 
         let benchmark = self.benchmark.as_mut().expect("active benchmark");
-        match benchmark.step(size, self.scene.metrics, gpu_wait, sim, drawn - 1) {
+        match benchmark.step(size, self.scene.metrics, gpu_wait, sim, draw) {
             Ok(Some(pose)) => {
                 self.apply_pose(pose, route);
                 true
@@ -69,6 +80,19 @@ impl Desktop {
                 false
             }
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_simulation(&mut self) -> anyhow::Result<()> {
+        let (mut slot, _) = super::Slot::create(&self.root, "Walk".into(), self.world.seed())?;
+        self.embedded = Some(slot.attach(
+            &mut self.world,
+            &mut self.life,
+            &mut self.player,
+            &mut self.explorer,
+        )?);
+        self.slot = Some(slot);
+        Ok(())
     }
 
     fn finish_benchmark(&mut self, ctx: &egui::Context, result: io::Result<()>) {
@@ -86,9 +110,9 @@ impl Desktop {
         movement: f32,
     ) -> Duration {
         let start = Instant::now();
-        if route == Route::Walk {
+        if !route.camera_only() {
             let before = self.tick;
-            self.advance_local(
+            self.advance_private(
                 ctx,
                 dt,
                 super::input::FrameInput {
@@ -104,18 +128,8 @@ impl Desktop {
         self.elapsed += dt.min(0.1);
         let mut steps = 0;
         while self.elapsed >= PHYSICS_STEP {
-            if route.flies() {
-                self.previous_feet = Some(self.player.feet);
-                self.player
-                    .fly(&mut self.world, Vec2::Y * movement, 0., PHYSICS_STEP);
-                self.tick = self.tick.wrapping_add(1);
-                if self.tick.is_multiple_of(STEPS_PER_TICK) {
-                    self.advance_survival(ctx, movement != 0.);
-                }
-            } else {
-                self.player
-                    .step(&mut self.world, Vec2::ZERO, false, PHYSICS_STEP);
-            }
+            self.player
+                .step(&mut self.world, Vec2::ZERO, false, PHYSICS_STEP);
             self.elapsed -= PHYSICS_STEP;
             steps += 1;
         }
@@ -124,7 +138,7 @@ impl Desktop {
     }
 
     fn apply_pose(&mut self, pose: RoutePose, route: Route) {
-        if route == Route::Camera {
+        if route.camera_only() {
             self.player.feet = FLIGHT_ORIGIN;
             self.player.feet[0] = pose.x;
         }

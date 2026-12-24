@@ -1,0 +1,47 @@
+// A short surge followed by the full lift. Each brass mark spans four banks.
+film 1
+size 1280 720
+fps 30
+
+shot Breakwater 402
+world 16427 805 76 -660 6
+stage breakwater
+clock 11000
+at 402 clock smooth 13100
+
+// Leave the switch with the first pulse, then catch it from the far end.
+camera -28,4.6,4.8 | -23.8,0.4,0 | 44
+at 72 camera smooth -5,9,9 | 0,0.8,0 | 48
+at 73 camera cut 32,12,15 | 5,1,0 | 44
+at 150 camera smooth 29,8,10 | 16,1,0 | 43
+// The second lift fills both wings. Pull back to see every bank return.
+at 151 camera cut -28,5,4 | -24,0,-0.7 | 43
+at 244 camera smooth -9,22,29 | -3,1,0 | 48
+at 301 camera smooth 0,28,31 | 0,1,0 | 45
+at 402 camera smooth 10,32,30 | 0,1,0 | 45
+
+at 15 use -26 0 0
+at 20 expect -21 1 1 GoldBlock
+at 21 expect -21 1 1 PistonHeadUp
+at 21 expect -21 2 1 GoldBlock
+at 51 use -26 0 0
+at 57 expect -21 1 1 GoldBlock
+at 111 expect 24 2 -9 GoldBlock
+at 147 expect 24 2 -9 Air
+
+// The side repeater locks the drive low while the lever is high.
+at 120 use -25 0 -2
+at 123 expect -25 0 -1 PoweredRepeater
+at 135 use -26 0 0
+at 150 expect -26 0 0 OnLever
+at 161 expect -25 0 0 Repeater
+at 162 use -25 0 -2
+at 165 expect -25 0 -1 Repeater
+at 168 expect -25 0 0 PoweredRepeater
+at 171 expect -21 1 1 PistonHeadUp
+at 260 expect 24 1 9 GoldBlock
+at 261 expect 24 1 9 PistonHeadUp
+at 261 expect 23 0 9 LitWire
+at 285 use -26 0 0
+at 381 expect 24 1 -9 GoldBlock
+at 381 expect 23 0 -9 RedstoneWire

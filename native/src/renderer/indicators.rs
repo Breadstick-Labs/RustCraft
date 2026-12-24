@@ -1,0 +1,182 @@
+//! Camera-facing guide marks live outside the chunk cache. Changing tools
+//! or leaving Creative clears them on the next frame, without remeshing.
+use super::{RenderState, TerrainGpu, Vec3, World};
+use crate::terrain::{BRIGHT, MINIATURE, Vertex, face_tile};
+use rustcraft_survival::{Stack, progress::Mode};
+
+pub(crate) fn held(mode: Mode, stack: Option<Stack>) -> Option<u16> {
+    stack
+        .filter(|s| mode == Mode::Creative && matches!(s.id, 4389..=4391))
+        .map(|s| s.id)
+}
+
+// A granted Light also exposes its selection box outside Creative. The
+// floating marks and HUD identification still require the Creative tool.
+pub(crate) fn light_outline(block: rustcraft_voxel::Block, hand: Option<Stack>) -> bool {
+    block.light_level().is_some() && hand.is_some_and(|s| s.id == 4390 && s.valid())
+}
+
+#[test]
+fn a_held_light_exposes_its_bounds_without_creative_markers() {
+    use rustcraft_voxel::{Block, player::selection_bounds, shape::Bounds};
+    let mut w = World::new(73);
+    let gift = Some(Stack::one(4390));
+    for level in 0..=15 {
+        for wet in [false, true] {
+            let block = Block::light(level, wet);
+            w.set(0, 110, 0, block);
+            assert_eq!(
+                selection_bounds(&mut w, [0, 110, 0]),
+                Some(Bounds {
+                    min: [0; 3],
+                    max: [16; 3]
+                })
+            );
+            let tagged = Some(Stack {
+                meta: u64::from(level) + 1,
+                ..Stack::one(4390)
+            });
+            for stack in [gift, tagged] {
+                assert!(light_outline(block, stack));
+                assert_eq!(held(Mode::Survival, stack), None);
+                assert_eq!(held(Mode::Hardcore, stack), None);
+                assert_eq!(held(Mode::Creative, stack), Some(4390));
+            }
+            for other in [
+                None,
+                Some(Stack::one(4389)),
+                Some(Stack::one(4391)),
+                Some(Stack {
+                    meta: 17,
+                    ..Stack::one(4390)
+                }),
+            ] {
+                assert!(!light_outline(block, other));
+            }
+        }
+    }
+    for other in [
+        Block::Barrier,
+        Block::WetBarrier,
+        Block::StructureVoid,
+        Block::Air,
+    ] {
+        assert!(!light_outline(other, gift));
+    }
+}
+
+// Visit the closest cells first and cap the dynamic draw even inside a
+// densely filled build. Never load terrain on behalf of the renderer.
+fn marks(vertices: &mut Vec<Vertex>, world: &World, eye: Vec3, id: u16) {
+    static OFFSETS: std::sync::LazyLock<Vec<glam::IVec3>> = std::sync::LazyLock::new(|| {
+        let mut cells = Vec::new();
+        for z in -8..=8 {
+            for x in -8..=8 {
+                for y in -8..=8 {
+                    let offset = glam::ivec3(x, y, z);
+                    if offset.length_squared() <= 64 {
+                        cells.push(offset);
+                    }
+                }
+            }
+        }
+        cells.sort_by_key(|p| p.length_squared());
+        cells
+    });
+    let origin = eye.floor().as_ivec3();
+    for &offset in OFFSETS.iter() {
+        let p = origin + offset;
+        let Some(block) = world
+            .loaded_block(p.to_array())
+            .filter(|b| b.operator_indicator(id))
+        else {
+            continue;
+        };
+        let center = p.as_vec3() + Vec3::splat(0.5);
+        let normal = (eye - center).normalize_or(Vec3::Z);
+        let right = Vec3::Y.cross(normal).normalize_or(Vec3::X);
+        let up = normal.cross(right);
+        let tile = face_tile(block, 0) | BRIGHT | MINIATURE;
+        for [x, y] in [
+            [-1., -1.],
+            [1., -1.],
+            [1., 1.],
+            [-1., -1.],
+            [1., 1.],
+            [-1., 1.],
+        ] {
+            vertices.push(Vertex {
+                pos: (center + (x * right + y * up) * 0.29).to_array(),
+                color: [1.; 3],
+                tile,
+            });
+        }
+        if vertices.len() >= 512 * 6 {
+            break;
+        }
+    }
+}
+
+impl TerrainGpu {
+    pub(crate) fn indicators(
+        &mut self,
+        state: &RenderState,
+        world: &World,
+        eye: Vec3,
+        tool: Option<u16>,
+    ) {
+        self.marks.clear();
+        if let Some(id) = tool {
+            marks(&mut self.marks, world, eye, id);
+        }
+        super::upload_mesh(
+            &mut self.indicators,
+            &self.marks,
+            &state.device,
+            &state.queue,
+        );
+    }
+}
+
+#[test]
+fn indicators_require_the_matching_creative_hand_and_follow_edits_across_a_border() {
+    use rustcraft_voxel::Block;
+    let mut world = World::new(73);
+    let eye = Vec3::new(15.5, 110.5, 0.5);
+    for (i, b) in [
+        Block::WetBarrier,
+        Block::WetLight0,
+        Block::StructureVoid,
+        Block::CaveAir,
+        Block::VoidAir,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        world.set(15 + i as i32, 109, 0, b);
+    }
+    let loaded = world.loaded_count();
+    let mut vertices = vec![];
+    for (id, b) in [
+        (4389, Block::Barrier),
+        (4390, Block::Light0),
+        (4391, Block::StructureVoid),
+    ] {
+        let stack = Some(Stack::one(id));
+        assert_eq!(held(Mode::Survival, stack), None);
+        assert_eq!(held(Mode::Creative, stack), Some(id));
+        vertices.clear();
+        marks(&mut vertices, &world, eye, id);
+        assert_eq!(vertices.len(), 6);
+        assert!(vertices.iter().all(
+            |v| v.tile == face_tile(b, 0) | BRIGHT | MINIATURE && Vec3::from(v.pos).is_finite()
+        ));
+    }
+    assert_eq!(held(Mode::Creative, Some(Stack::one(1))), None);
+    assert_eq!(held(Mode::Creative, None), None);
+    world.set(16, 109, 0, Block::Air);
+    vertices.clear();
+    marks(&mut vertices, &world, eye, 4390);
+    assert!(vertices.is_empty());
+    assert_eq!(world.loaded_count(), loaded);
+}

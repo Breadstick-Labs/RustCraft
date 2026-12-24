@@ -1,4 +1,6 @@
 //! Server-owned flight, healing crystals and the one-time End exit.
+pub(crate) mod attacks;
+mod exit;
 use rustcraft_voxel::{Block, World, realms::pillars};
 use serde::{Deserialize, Serialize};
 
@@ -54,10 +56,40 @@ impl Dragon {
             shattered: 0,
         }
     }
+    /// Render a scripted flying pose without advancing a live encounter,
+    /// choosing targets, breaking terrain or placing island crystals.
+    #[cfg(feature = "studio")]
+    pub fn staged(seed: u64, position: [f32; 3], velocity: [f32; 3], age: u64) -> Self {
+        Self {
+            position,
+            velocity,
+            age,
+            crystals: 0,
+            ..Self::new(seed)
+        }
+    }
+
     pub fn crystal_positions(seed: u64) -> [[f32; 3]; 10] {
         pillars(seed).map(|[x, y, z, _]| [x as f32 + 0.5, y as f32 + 1.8, z as f32 + 0.5])
     }
+    const PERCH: [f32; 3] = [0.5, rustcraft_voxel::realms::EXIT[1] as f32 + 3., 0.5];
+
+    /// Reuse the saved flight clock and target. A dragon still approaching
+    /// the fountain remains vulnerable to arrows until it actually lands.
+    fn landing(&self) -> bool {
+        self.target[1] == Self::PERCH[1] && dist(self.target, Self::PERCH) < 0.0625
+    }
+
+    pub(crate) fn perched(&self) -> bool {
+        self.phase == Phase::Flying && self.landing() && dist(self.position, Self::PERCH) < 1.
+    }
+
     pub fn heading(&self) -> f32 {
+        if self.perched() && self.target != Self::PERCH {
+            // The last eighth-block of the landing waypoint records which
+            // way the stationary head is facing, without moving the body.
+            return (Self::PERCH[0] - self.target[0]).atan2(self.target[2] - Self::PERCH[2]);
+        }
         (-self.velocity[0]).atan2(self.velocity[2])
     }
     pub fn head(&self) -> [f32; 3] {
@@ -72,6 +104,15 @@ impl Dragon {
         self.healing
             .map(|i| Self::crystal_positions(seed)[usize::from(i)])
     }
+    pub fn hurt_flash(&self) -> bool {
+        match self.phase {
+            Phase::Flying => self.hurt > 0,
+            // Flight timers stop during the longer ascent.
+            Phase::Dying(t) => t < u16::from(self.hurt),
+            Phase::Finished => false,
+        }
+    }
+
     pub fn wing_phase(&self) -> f32 {
         self.age as f32 * 0.24
     }
@@ -129,11 +170,11 @@ impl Dragon {
     /// Alternate patrols with low passes. A wounded dragon diverts toward a
     /// surviving crystal between passes. The existing age, target and RNG are
     /// sufficient to resume a maneuver exactly after a checkpoint.
-    fn flight_target(&mut self, seed: u64, players: &[[f32; 3]]) -> [f32; 3] {
+    fn flight_target(&mut self, world: &World, players: &[[f32; 3]]) -> [f32; 3] {
         let leg = (self.age / 80) % 4;
         if self.health < 165
             && leg.is_multiple_of(2)
-            && let Some(mut crystal) = Self::crystal_positions(seed)
+            && let Some(mut crystal) = Self::crystal_positions(world.seed())
                 .into_iter()
                 .enumerate()
                 .filter(|(i, _)| self.crystals & (1 << i) != 0)
@@ -150,7 +191,7 @@ impl Dragon {
                 .filter(|p| p[0].hypot(p[2]) < 90.)
                 .min_by(|a, b| dist(*a, self.position).total_cmp(&dist(*b, self.position)))
         {
-            target[1] = (target[1] + 1.8).clamp(50., 115.);
+            target[1] = (target[1] + 1.8).clamp(50., (world.max_y() - 13) as f32);
             return target;
         }
         let angle = (self.draw() % 360) as f32 * std::f32::consts::PI / 180.;
@@ -169,13 +210,20 @@ impl Dragon {
         }
         self.age = self.age.wrapping_add(1);
         if let Phase::Dying(t) = self.phase {
-            self.position[1] += 0.08;
-            if t == 199 {
-                let pos = make_exit(world, &mut out.changes);
-                out.experience = Some((pos, 20_000));
-                self.phase = Phase::Finished;
-            } else {
+            if t < 200 {
+                self.position[1] += 0.08;
+            }
+            if t < 199 {
                 self.phase = Phase::Dying(t + 1);
+            } else if t == 199 || self.age.is_multiple_of(20) {
+                if let Some(pos) = exit::build(world, players, &mut out.changes) {
+                    out.experience = Some((pos, 20_000));
+                    self.phase = Phase::Finished;
+                } else {
+                    // Even an entirely obstructed island must not destroy
+                    // storage. Retry once per second until a site is free.
+                    self.phase = Phase::Dying(200);
+                }
             }
             return out;
         }
@@ -194,23 +242,44 @@ impl Dragon {
             }
         }
         if self.age == 1 || self.age.is_multiple_of(80) {
-            self.target = self.flight_target(world.seed(), players);
+            self.target = if matches!((self.age / 80) % 10, 7 | 8) && !players.is_empty() {
+                if self.perched() {
+                    self.target
+                } else {
+                    Self::PERCH
+                }
+            } else {
+                self.flight_target(world, players)
+            };
         }
-        let d = dist(self.position, self.target).sqrt().max(1.);
-        for i in 0..3 {
-            let desired = 0.82 * (self.target[i] - self.position[i]) / d;
-            self.velocity[i] = self.velocity[i] * 0.92 + desired * 0.08;
-            self.position[i] += self.velocity[i];
+        if self.perched() {
+            self.velocity = [0.; 3];
+        } else {
+            let d = dist(self.position, self.target).sqrt().max(1.);
+            for i in 0..3 {
+                let desired = 0.82 * (self.target[i] - self.position[i]) / d;
+                self.velocity[i] = self.velocity[i] * 0.92 + desired * 0.08;
+                self.position[i] += self.velocity[i];
+            }
         }
         if self.age.is_multiple_of(5) {
             let [x, y, z] = self.position.map(|n| n.floor() as i32);
             for wx in x - 3..=x + 3 {
                 for wy in y - 1..=y + 2 {
                     for wz in z - 3..=z + 3 {
-                        if !matches!(
-                            world.get(wx, wy, wz),
-                            Block::Air | Block::Obsidian | Block::EndStone | Block::Bedrock
-                        ) && world.set(wx, wy, wz, Block::Air)
+                        let block = world.get(wx, wy, wz);
+                        if !Block::is_logic_item(block.launch_id())
+                            && !matches!(block.launch_id(), 4389 | 4390)
+                            && !matches!(
+                                block,
+                                Block::Air
+                                    | Block::Obsidian
+                                    | Block::EndStone
+                                    | Block::Bedrock
+                                    | Block::EndGateway
+                            )
+                            && block.anchor_charges().is_none()
+                            && world.set(wx, wy, wz, Block::Air)
                         {
                             out.changes.push([wx, wy, wz]);
                         }
@@ -218,7 +287,7 @@ impl Dragon {
                 }
             }
             for (i, p) in players.iter().enumerate() {
-                if dist(self.position, *p) < 4.5 * 4.5 {
+                if self.contact(*p).is_some() {
                     out.struck.push(i);
                 }
             }
@@ -227,67 +296,56 @@ impl Dragon {
     }
 }
 
-/// The launch exit fountain first appears after the fight. An intact egg survives re-entry.
-fn make_exit(world: &mut World, changed: &mut Vec<[i32; 3]>) -> [f32; 3] {
-    let y = (0..120)
-        .rev()
-        .find(|&y| world.get(0, y, 0) == Block::EndStone)
-        .unwrap_or(64)
-        + 1;
-    let mut set = |x, y, z, b| {
-        if world.set(x, y, z, b) {
-            changed.push([x, y, z]);
-        }
-    };
-    for x in -3..=3 {
-        for z in -3..=3 {
-            let d = x * x + z * z;
-            if d > 12 {
-                continue;
-            }
-            set(x, y - 1, z, Block::Bedrock);
-            set(
-                x,
-                y,
-                z,
-                if d < 7 {
-                    Block::EndPortal
-                } else {
-                    Block::Bedrock
-                },
-            );
-        }
-    }
-    for dy in 0..4 {
-        set(0, y + dy, 0, Block::Bedrock);
-    }
-    set(0, y + 4, 0, Block::DragonEgg);
-    [0.5, y as f32 + 1., 0.5]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use rustcraft_voxel::Generator;
     #[test]
     fn wounded_dragon_seeks_a_live_crystal_and_alternates_patrol_with_low_passes() {
+        let world = World::with_generator(7, Generator::End);
         let mut d = Dragon::new(7);
         let crystals = Dragon::crystal_positions(7);
         d.health = 120;
         d.position = crystals[1];
         let players = [[18., 70., 0.], [110., 60., 0.]];
-        let goal = d.flight_target(7, &players);
+        let goal = d.flight_target(&world, &players);
         assert_eq!(goal, [crystals[1][0], crystals[1][1] + 5., crystals[1][2]]);
         d.shatter(1);
-        assert_ne!(d.flight_target(7, &players), goal);
+        assert_ne!(d.flight_target(&world, &players), goal);
         d.age = 80;
-        assert_eq!(d.flight_target(7, &players), [18., 71.8, 0.]);
-        assert!(d.flight_target(7, &[])[1] >= 84.);
+        assert_eq!(d.flight_target(&world, &players), [18., 71.8, 0.]);
+        assert!(d.flight_target(&world, &[])[1] >= 84.);
+
+        let tower = [[0., 245., 0.]];
+        assert_eq!(d.flight_target(&world, &tower)[1], 115.);
+        let tall = World::with_generator(7, Generator::TallEnd);
+        assert_eq!(d.flight_target(&tall, &tower)[1], 243.);
 
         d.age = 240;
-        assert!(d.flight_target(7, &players)[1] >= 84.);
+        assert!(d.flight_target(&world, &players)[1] >= 84.);
         d.crystals = 0;
-        assert_eq!(d.flight_target(7, &players), [18., 71.8, 0.]);
+        assert_eq!(d.flight_target(&world, &players), [18., 71.8, 0.]);
+    }
+
+    #[test]
+    fn dragon_lands_at_the_fountain_and_resumes_flight_across_a_save() {
+        let mut world = World::with_generator(1, Generator::End);
+        let mut d = Dragon::new(1);
+        d.age = 559;
+        d.position = Dragon::PERCH;
+        let players = [[10., 66., 0.]];
+        d.tick(&mut world, &players);
+        assert!(d.perched());
+        let mut d: Dragon = serde_json::from_slice(&serde_json::to_vec(&d).unwrap()).unwrap();
+        assert!(d.perched());
+        assert!(d.hit_at(1, d.position, 0));
+        assert_eq!(d.health, 200);
+        assert!(d.hit_at(1, d.position, 8));
+        assert!(d.health < 200);
+        d.age = 719;
+        d.tick(&mut world, &players);
+        assert!(!d.perched());
+        assert_ne!(d.position, Dragon::PERCH);
     }
 
     #[test]
@@ -307,15 +365,20 @@ mod tests {
             d.tick(&mut world, &[[0., 65., 0.]]);
         }
         assert!(d.hit(200, true));
-        let mut xp = 0;
+        let mut rewards = Vec::new();
         for _ in 0..400 {
-            xp += d
-                .tick(&mut world, &[[0., 65., 0.]])
-                .experience
-                .map_or(0, |x| x.1);
+            if let Some(reward) = d.tick(&mut world, &[[0., 65., 0.]]).experience {
+                rewards.push(reward);
+            }
         }
+        assert_eq!(rewards.len(), 1);
+        let ([x, y, z], xp) = rewards[0];
         assert_eq!(xp, 20000);
         assert_eq!(d.phase, Phase::Finished);
-        assert!((50..100).any(|y| world.get(0, y, 0) == Block::DragonEgg));
+        assert!((50.0..100.0).contains(&y));
+        assert_eq!(
+            world.get(x.floor() as i32, y as i32 + 3, z.floor() as i32),
+            Block::DragonEgg
+        );
     }
 }

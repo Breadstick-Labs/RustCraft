@@ -1,31 +1,126 @@
 use super::*;
+#[path = "slime.rs"]
+mod slime;
 
 impl Machines {
+    /// The survival layer confirms that a recipe actually matched. Keep the
+    /// six-tick display separate from the four-tick redstone deadline.
+    pub fn automation_feedback(&mut self, w: &mut World, p: Cell, time: u64, success: bool) {
+        let b = read(w, p);
+        let Some(pose) = b.automation() else { return };
+        self.emit(
+            time,
+            p,
+            if success {
+                DeviceSound::Dispense
+            } else {
+                DeviceSound::Empty
+            },
+        );
+        if b.launch_id() == 4378
+            && success
+            && let Some(node) = self.nodes.get_mut(&p)
+        {
+            let due = time.saturating_add(6);
+            let pending = node.pending;
+            if let Some(old) = node.crafting_until.replace(due)
+                && pending.is_none_or(|(d, _)| d != old)
+            {
+                self.cancel_deadline(p, old);
+            }
+            self.due.entry(due).or_default().insert(p);
+            self.write(
+                w,
+                p,
+                b.automation_pose(pose.front, pose.top, pose.triggered, true),
+            );
+        }
+    }
+
+    /// Only switches need a circuit node. A long track or parallel line
+    /// does not become a row of redstone receivers.
+    pub(super) fn lay_rail(&mut self, w: &mut World, p: Cell, b: Block) {
+        use crate::vehicles::RailPath;
+        for (q, new) in RailPath::join(w, p, b) {
+            self.write(w, q, new);
+            self.wake(q);
+        }
+        for q in std::iter::once(p).chain(
+            NEIGHBORS
+                .into_iter()
+                .filter(|d| d[1] == 0)
+                .map(|d| offset(p, d, 1)),
+        ) {
+            let block = read(w, q);
+            if block.launch_id() != 66 || block.rail_shape().is_none() {
+                continue;
+            }
+            let path = RailPath::at(q, block, |r| read(w, r));
+            if path.switch(block, false).is_some() {
+                self.nodes.entry(q).or_insert_with(|| Node::new(block));
+                self.receivers.insert(q);
+            }
+        }
+    }
+
     pub(super) fn transition(&mut self, w: &mut World, p: Cell, id: u16, on: bool, time: u64) {
         let toggle = |high, low| if on { high } else { low };
         let b = match id {
+            4288 => {
+                let (turn, mount, powered) = read(w, p).bell_state().unwrap();
+                if on && !powered {
+                    self.effects.push(Effect::Ring { at: p });
+                }
+                Block::bell(turn, mount, on)
+            }
+            4290 => {
+                let (turn, book, _) = read(w, p).lectern_state().unwrap();
+                Block::lectern(turn, book, on)
+            }
+            4320..=4326 => {
+                let block = read(w, p);
+                let head = block.head().unwrap();
+                block.head_pose(head.rotation, head.wall, on).unwrap()
+            }
+            4163 => {
+                let mut bulb = read(w, p).copper_bulb().unwrap();
+                if on && !bulb.powered {
+                    bulb.lit = !bulb.lit;
+                    self.emit(time, p, DeviceSound::CopperBulb(bulb.lit));
+                }
+                bulb.powered = on;
+                bulb.block().unwrap()
+            }
+            221 => read(w, p).rod_power(on),
             55 => toggle(Block::LitWire, Block::RedstoneWire),
             123 => Block::tideglass(self.signal(p)),
             69 => toggle(Block::OnLever, Block::Lever),
+            70 if read(w, p).launch_id() == 179 => toggle(
+                Block::DownPolishedBlackstonePressurePlate,
+                Block::PolishedBlackstonePressurePlate,
+            ),
             70 => toggle(Block::DownStonePlate, Block::StonePlate),
-            72 => toggle(Block::DownWoodPlate, Block::WoodPlate),
+            72 => read(w, p).plate_power(self.signal(p)),
+            77 if matches!(read(w, p).launch_id(), 178 | 206) => read(w, p).button_power(on),
             77 => toggle(Block::DownButton, Block::StoneButton),
-            28 => toggle(Block::ActiveDetectorRail, Block::DetectorRail),
-            27 => toggle(Block::ActiveRail, Block::PoweredRail),
-            76 => toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch),
-            93 => toggle(Block::PoweredRepeater, Block::Repeater),
-            71 => {
-                self.door(w, p, id, on);
-                return;
+            27 | 28 | 211 => read(w, p).rail_power(on),
+            76 => {
+                let torch = toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch);
+                read(w, p)
+                    .support()
+                    .and_then(|face| torch.attached(face))
+                    .unwrap_or(torch)
             }
-            29 | 33 => {
-                self.piston(w, p, on);
+            4277 => toggle(Block::LitRedstoneLamp, Block::RedstoneLamp),
+            93 => toggle(Block::PoweredRepeater, Block::Repeater),
+            64 | 71 | 96 | 107 | 228 | 229 | 4275 => {
+                self.door(w, p, on, true, time);
                 return;
             }
             25 if on => {
                 self.effects.push(Effect::Note {
                     at: p,
-                    pitch: self.nodes[&p].setting,
+                    pitch: self.note_pitch(p),
                 });
                 return;
             }
@@ -46,57 +141,229 @@ impl Machines {
                     if slot.2 == 0 {
                         n.magazine.remove(0);
                     }
+                    self.emit(time, p, DeviceSound::Dispense);
+                } else {
+                    self.emit(time, p, DeviceSound::Empty);
                 }
                 return;
             }
             _ => return,
         };
+        let click = match id {
+            69 => Some(DeviceSound::Lever(on)),
+            70 => Some(DeviceSound::StonePlate(on)),
+            72 if (read(w, p).plate_signal().unwrap_or(0) > 0) != on => {
+                Some(DeviceSound::plate(b, on))
+            }
+            77 => Some(DeviceSound::button(b, on)),
+            _ => None,
+        };
+        if let Some(sound) = click
+            && read(w, p) != b
+        {
+            self.emit(time, p, sound);
+            self.vibrate(
+                w,
+                p,
+                time,
+                if on { 10 } else { 9 },
+                id == 69 || (id == 77 && on),
+            );
+        }
         self.write(w, p, b);
     }
 
-    pub(super) fn door(&mut self, w: &mut World, p: Cell, id: u16, open: bool) {
+    pub(super) fn door(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        open: bool,
+        from_signal: bool,
+        time: u64,
+    ) {
         let base = read(w, p);
-        self.write(w, p, base.door_state(false, open));
-        if matches!(id, 64 | 71) {
-            let top = offset(p, [0, 1, 0], 1);
-            if read(w, top).is_upper_door() {
-                self.write(w, top, base.door_state(true, open));
+        let pair = base.door_partner(p);
+        if base.is_upper_door() || pair.is_some_and(|(top, expected)| read(w, top) != expected) {
+            return;
+        }
+        let swung = if base.launch_id() == 4275 {
+            Block::iron_hatch(
+                base.rotation(),
+                base.is_upper_hatch(),
+                open,
+                open,
+                base.is_waterlogged(),
+            )
+        } else {
+            base.door_state(false, open)
+        };
+        // A player or wind may swing a powered leaf shut. A power-only
+        // transition still updates both cells, without another hinge sound.
+        let next = if from_signal && let Some(mut pose) = swung.copper_fixture() {
+            pose.powered = open;
+            pose.block().unwrap()
+        } else {
+            swung
+        };
+        if swung != base && (base.launch_id() != 4275 || base.is_open_trapdoor() != open) {
+            self.vibrate(w, p, time, if open { 10 } else { 9 }, !from_signal);
+            let sound = DeviceSound::fixture(base, open);
+            self.emit(time, p, sound);
+        }
+        self.write(w, p, next);
+        if let Some((top, expected)) = next.door_partner(p) {
+            self.write(w, top, expected);
+            if let Some(n) = self.nodes.get_mut(&p) {
+                n.door_top = Some(expected.state_id());
             }
         }
     }
 
     fn displaced(b: Block) -> bool {
-        b.is_fluid() || matches!(b.launch_id(), 6 | 18 | 59 | 81 | 83 | 104 | 105 | 115)
+        b.is_fluid()
+            || b.is_fire()
+            || matches!(b.launch_id(), 4288 | 4390 | 4391)
+            || b.is_shulker_box()
+            || b.is_straw_bed()
+            || b.is_meadow()
+            || matches!(b.launch_id(), 4235..=4239 | 4253..=4255 | 4367..=4371 | 4374 | 4376 | 4385 | 4387)
+            || b.is_aquatic_plant()
+            || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
+            || b.copper_statue().is_some()
+            || b.is_head()
+            || b.launch_id() == 4328
+            || b.launch_id() == 4334
+            || b.brush_host().is_some()
+            || b.lantern_hanging().is_some()
+            || b.candle().is_some()
+            || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
+            || matches!(b.circuit_id(),
+                6 | 18 | 30..=32 | 37..=40 | 50 | 55 | 59 | 65 | 69 | 70 | 72
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 4284 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203 | 247..=250 | 4256 | 4273 | 4274)
     }
 
-    fn movable(b: Block) -> bool {
+    fn movable(&self, p: Cell, b: Block) -> bool {
         !Self::displaced(b)
+            && !self
+                .nodes
+                .get(&p)
+                .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
+            && b.launch_id() != 4389
             && !b.is_hall_fixture()
-            && !matches!(b.launch_id(), 23 | 26 | 61 | 62 | 64 | 71)
+            && !Block::is_logic_item(b.launch_id())
+            && !b.sculk_listener()
+            && !b.is_chest()
+            && !b.is_furnace()
+            && !b.is_campfire()
+            && !b.is_barrel()
+            && !b.is_banner()
+            && !matches!(
+                b.launch_id(),
+                23 | 26 | 34 | 52 | 61
+                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366 | 4377 | 4378 | 4380..=4384
+            )
             && !matches!(
                 b,
                 Block::Obsidian
+                    | Block::CryingObsidian
+                    | Block::ReinforcedDeepslate
                     | Block::Bedrock
-                    | Block::Chest
-                    | Block::Spawner
                     | Block::NoteBlock
                     | Block::Jukebox
-                    | Block::BrewingStand
                     | Block::EnchantingTable
                     | Block::EndPortalFrame
                     | Block::EndPortal
-                    | Block::PistonHead
                     | Block::MovingPiston
             )
     }
 
-    fn shift(&mut self, w: &mut World, from: Cell, to: Cell) {
+    pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
+        if let Some((other, expected)) = block.door_partner(p).or_else(|| block.bed_partner(p))
+            && read(w, other) == expected
+        {
+            self.remove_node(other);
+            self.write(w, other, Block::Air);
+            self.wake(other);
+        }
+    }
+
+    fn shift(&mut self, w: &mut World, from: Cell, to: Cell, time: u64) {
         let b = read(w, from);
-        self.write(w, to, b);
+        // A piston head or another block can fill the gap in the same
+        // stroke. Release attachments while the old face is identifiable.
+        if b.is_solid() {
+            let mut beside_sign = false;
+            for d in NEIGHBORS {
+                let at = offset(from, d, 1);
+                if at == to {
+                    // A fragile part in the path has already been displaced.
+                    continue;
+                }
+                let block = read(w, at);
+                beside_sign |= block.is_sign();
+                // The anchor and a dead fan can both move, or a second
+                // support can refill this cell. Check after the whole stroke.
+                if let Some(coral) = block.coral() {
+                    if coral
+                        .support()
+                        .is_some_and(|face| offset(at, face, 1) == from)
+                    {
+                        self.effects.push(Effect::RecheckCoral(at));
+                    }
+                    continue;
+                }
+                let face = block.support().or_else(|| self.control_face(at, block));
+                if face.is_some_and(|face| offset(at, face, 1) == from) {
+                    let banner = w.site_banner(at);
+                    self.release_pair(w, at, block);
+                    self.write(
+                        w,
+                        at,
+                        if block.is_waterlogged() {
+                            Block::Water
+                        } else {
+                            Block::Air
+                        },
+                    );
+                    self.edit(w, at, [0.; 3], [0, -1, 0]);
+                    self.effects.push(Effect::Unmounted { at, block, banner });
+                }
+            }
+            if beside_sign {
+                self.effects.push(Effect::SignSupportMoved { at: from });
+            }
+        }
+        // A piston moves the solid without the trapped water. The gap
+        // can fill during this same stroke, so announce the lost supply.
+        if b.is_waterlogged() {
+            self.effects.push(Effect::PistonDisplaced {
+                at: from,
+                site_pot: false,
+                block: Block::Water,
+                direction: std::array::from_fn(|i| to[i] - from[i]),
+            });
+        }
+        self.write(w, to, b.with_waterlogged(false));
+        if b.stem_pores().is_some() {
+            // Recheck the new contacts only after the whole stroke finishes.
+            self.lost_supports.insert(to);
+        }
         self.write(w, from, Block::Air);
-        self.nodes.remove(&to);
-        if let Some(node) = self.nodes.remove(&from) {
+        self.remove_node(to);
+        if let Some(eyes) = b.observer_face() {
+            self.remove_node(from);
+            let resting = Block::observer(eyes, false);
+            self.write(w, to, resting);
+            let mut node = Node::new(resting);
+            node.watched = Some(self.watched_state(w, offset(to, eyes, 1)));
+            self.nodes.insert(to, node);
+            if b.sensor_power() == 0 {
+                self.arm(to, time + 2, 15);
+            }
+        } else if let Some(mut node) = self.nodes.remove(&from) {
+            node.detector_rise = None;
             if let Some((t, _)) = node.pending {
+                self.cancel_deadline(from, t);
                 self.due.entry(t).or_default().insert(to);
             }
             self.nodes.insert(to, node);
@@ -105,66 +372,127 @@ impl Machines {
         self.wake(to);
     }
 
-    fn piston(&mut self, w: &mut World, p: Cell, on: bool) {
+    pub(super) fn piston(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        on: bool,
+        time: u64,
+        push: &mut push::Contact<'_>,
+    ) -> bool {
         let d = self.nodes[&p].facing;
         let head = offset(p, d, 1);
         if on {
             let mut n = 0;
-            loop {
+            let displaced = loop {
                 let q = offset(head, d, n);
-                if !(0..HEIGHT as i32).contains(&q[1]) {
-                    return;
+                if !w.contains_y(q[1]) {
+                    return false;
                 }
                 let block = read(w, q);
-                if block == Block::Air {
-                    break;
+                if block == Block::Air || Self::displaced(block) {
+                    break (block != Block::Air).then_some((q, block));
                 }
-                // This is the terminus of a successful push. Plants break
-                // here even with a wall beyond them. A sticky retraction
-                // must never pull a stalk or a water source back with it.
-                if Self::displaced(block) {
-                    self.effects.push(Effect::PistonDisplaced {
-                        at: q,
-                        block,
-                        direction: d,
-                    });
-                    break;
+                if matches!(block, Block::SlimeBlock | Block::HoneyBlock) {
+                    if !self.move_assembly(w, p, true, time, push) {
+                        return false;
+                    }
+                    self.write(w, head, Block::piston_head(d));
+                    self.vibrate(w, p, time, 10, false);
+                    self.emit(time, p, DeviceSound::Piston(true));
+                    self.wake(head);
+                    return true;
                 }
-                if n == 12
-                    || !Self::movable(block)
-                    || self
-                        .nodes
-                        .get(&q)
-                        .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
-                {
-                    return;
+                if n == 12 || !self.movable(q, block) {
+                    return false;
                 }
                 n += 1;
+            };
+            let sealed = displaced.is_some_and(|(at, block)| {
+                !block.is_fluid()
+                    && block.coral().is_none()
+                    && block.brush_host().is_none()
+                    && !matches!(block.launch_id(), 4236..=4239 | 4390 | 4391)
+                    && !matches!(block, Block::Fire | Block::SoulFire | Block::Vines)
+                    && Self::drop_outlet(w, at, d).is_none()
+            });
+            if sealed || !push(w, Stroke::extension(head, d, n)) {
+                // Actors may walk away or a distant outlet may clear without
+                // notifying the base. Retry next tick, including across a save.
+                self.due
+                    .entry(time.saturating_add(1))
+                    .or_default()
+                    .insert(p);
+                return false;
+            }
+            if let Some((at, block)) = displaced {
+                self.release_pair(w, at, block);
+                self.remove_node(at);
+                self.effects.push(Effect::PistonDisplaced {
+                    at,
+                    site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
+                    block,
+                    direction: d,
+                });
             }
             for i in (0..n).rev() {
                 let from = offset(head, d, i);
-                self.shift(w, from, offset(from, d, 1));
+                self.shift(w, from, offset(from, d, 1), time);
             }
-            self.write(w, head, Block::PistonHead);
-        } else if read(w, head) == Block::PistonHead {
+            self.write(w, head, Block::piston_head(d));
+            self.vibrate(w, p, time, 10, false);
+            self.emit(time, p, DeviceSound::Piston(true));
+        } else if read(w, head).fits_piston(d) {
             self.write(w, head, Block::Air);
+            self.vibrate(w, p, time, 9, false);
+            self.emit(time, p, DeviceSound::Piston(false));
             if self.nodes[&p].id == 29 {
                 let from = offset(head, d, 1);
-                if Self::movable(read(w, from)) {
-                    self.shift(w, from, head);
+                // Glazed terracotta can be pushed, but its smooth surface
+                // never sticks to the retracting head.
+                let block = read(w, from);
+                if block.launch_id() != 235 && self.movable(from, block) {
+                    if matches!(block, Block::SlimeBlock | Block::HoneyBlock) {
+                        // A blocked pull leaves the assembly in place. The
+                        // piston itself can always retract its head.
+                        self.move_assembly(w, p, false, time, push);
+                    } else if block.launch_id() == 171 && d == [0, 1, 0] {
+                        // A downward pull releases the carpet as an item.
+                        self.write(w, from, Block::Air);
+                        self.effects.push(Effect::Unmounted {
+                            at: from,
+                            block,
+                            banner: None,
+                        });
+                    } else if push(w, Stroke::pull(head, d)) {
+                        self.shift(w, from, head, time);
+                    }
                 }
             }
         }
         self.wake(head);
+        true
     }
     pub fn prime(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
         if read(w, p) != Block::Tnt {
             return false;
         }
-        self.nodes.remove(&p);
+        self.remove_node(p);
         self.write(w, p, Block::Air);
+        self.vibrate(w, p, time, 10, false);
         self.fuses.entry(time + 80).or_default().push_back(p);
         self.wake(p);
         true
+    }
+}
+
+#[test]
+fn passage_blocks_resist_pistons() {
+    let machines = Machines::default();
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4382..=4384))
+    {
+        assert!(!machines.movable([0; 3], b));
     }
 }

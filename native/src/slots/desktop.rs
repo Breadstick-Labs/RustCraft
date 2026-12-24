@@ -114,10 +114,14 @@ impl Slot {
         };
         let mut copy = self.snapshot(world);
         copy.info.name = name;
+        if let Some(sharing) = &mut copy.info.sharing {
+            sharing.host_id = uuid::Uuid::new_v4().to_string();
+        }
         copy.path = path;
-        copy.write()?;
+        copy.commit()?;
         self.path = copy.path;
         self.info.name = copy.info.name;
+        self.info.sharing = copy.info.sharing;
         self._lock = lock;
         Ok(())
     }

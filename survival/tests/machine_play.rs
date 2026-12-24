@@ -21,15 +21,15 @@ fn placing_switches_with_inventory_preserves_delayed_cross_chunk_piston_after_re
         w.set(x, Y - 1, 0, Block::Stone);
         player.pack.items.belt[0] = Some(Stack::one(id));
         let p = [x, Y, 0];
+        let mut placement = aim([x, Y - 1, 0], p);
+        if id == 29 {
+            // Stand on the output side so the sticky piston pushes east.
+            placement.feet[0] = x as f32 + 3.;
+            placement.direction = [-1., 0., 0.];
+        }
         assert_eq!(
-            life.act(
-                &mut w,
-                &mut player,
-                aim([x, Y - 1, 0], p),
-                false,
-                Some(Command::Use)
-            )
-            .changed,
+            life.act(&mut w, &mut player, placement, false, Some(Command::Use))
+                .changed,
             Some(p)
         );
         assert!(player.pack.items.belt[0].is_none());
@@ -47,7 +47,7 @@ fn placing_switches_with_inventory_preserves_delayed_cross_chunk_piston_after_re
     for _ in 0..3 {
         life.tick(&mut w, &[]);
     }
-    assert_eq!(w.get(18, Y, 0), Block::PistonHead);
+    assert_eq!(w.get(18, Y, 0), Block::PistonHeadEast);
     assert_eq!(w.get(19, Y, 0), Block::Stone);
     assert!(life.take_changes().contains(&[19, Y, 0]));
     life.act(&mut w, &mut player, click, false, Some(Command::Use));
@@ -101,7 +101,10 @@ fn cart_consumes_item_obeys_one_rider_and_triggers_detector_across_chunk_border(
     }
     assert!(detected);
     assert!(look.feet[0] > 17.);
+    let mount = player.mount;
     life.act(&mut w, &mut player, look, false, Some(Command::Use));
+    assert_eq!(player.mount, mount);
+    life.act(&mut w, &mut player, look, false, Some(Command::Dismount));
     assert!(player.mount.is_none());
 }
 #[test]
@@ -239,20 +242,30 @@ fn saddle_equips_a_pig_and_its_rider_follows_the_animals_own_route() {
         life.act(&mut w, &mut rider, aim, false, None).teleport,
         Some([pig[0], pig[1] + 1., pig[2]])
     );
+    let seated = Aim {
+        feet: [pig[0], pig[1] + 1., pig[2]],
+        ..aim
+    };
+    life.act(&mut w, &mut rider, seated, false, Some(Command::Use));
+    assert!(rider.mount.is_some());
+    let exit = life.act(&mut w, &mut rider, seated, false, Some(Command::Dismount));
+    assert!(rider.mount.is_none());
+    assert_eq!(exit.teleport.unwrap()[1], 119.);
 }
 
 #[test]
-fn tideglass_crafts_places_tracks_each_level_and_breaks_into_one_unpowered_lamp() {
+fn legacy_gauge_is_no_longer_craftable_but_placed_copies_still_work() {
     use rustcraft_survival::{CraftGrid, life::Body, placement};
     let mut grid = CraftGrid::default();
     for (i, id) in [(0, 20), (1, 20), (3, 331), (4, 5)] {
         grid.slots[i] = Some(Stack::one(id));
     }
-    let mut w = World::new(64);
+    let mut w = World::with_generator(64, rustcraft_voxel::Generator::Landmarks);
     let mut life = Life::default();
     let mut player = Explorer::default();
     let lamp = Stack::one(123);
-    assert_eq!(grid.collect(false, &mut player.pack.items), Some(lamp));
+    assert_eq!(grid.collect(false, &mut player.pack.items), None);
+    player.pack.items.belt[0] = Some(lamp);
     w.set(16, Y - 1, 0, Block::Stone);
     let pos = [16, Y, 0];
     let target = aim([16, Y - 1, 0], pos);
@@ -316,4 +329,125 @@ fn tideglass_crafts_places_tracks_each_level_and_breaks_into_one_unpowered_lamp(
         life.tick_actor(&mut w, &mut player, [16.5, Y as f32, 0.5], false);
     }
     assert_eq!(player.pack.items.belt[0], Some(lamp));
+}
+
+#[test]
+fn pistons_face_the_player_and_push_on_the_same_axis_after_reload() {
+    use rustcraft_survival::placement::{pick, target};
+    use rustcraft_voxel::player::Player;
+    for (id, first) in [(29, 289), (33, 295)] {
+        for (index, d) in [
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut w = World::new(41);
+            let mut life = Life::default();
+            let mut actor = Explorer::default();
+            let mut player = Player::in_world(&w);
+            let at = |i| [15 + i * d[0], Y + i * d[1], 15 + i * d[2]];
+            let [x, y, z] = at(-1);
+            w.set(x, y, z, Block::Stone);
+            let [dx, dy, dz] = d.map(|v| v as f32);
+            player.relocate([
+                15.5 + 3. * dx,
+                Y as f32 + 0.5 + 3. * dy - 1.62,
+                15.5 + 3. * dz,
+            ]);
+            player.yaw = (-dx).atan2(dz);
+            player.pitch = (-dy).atan2(dx.hypot(dz));
+            let stack = Stack::one(id);
+            actor.pack.items.belt[0] = Some(stack);
+            let ray = target(&mut w, &player, Some(stack)).unwrap();
+            assert_eq!(ray.hit, (at(-1), at(0)));
+            let use_aim = Aim {
+                feet: player.feet,
+                direction: player.forward().into(),
+                slot: 0,
+                hit: Some(ray.hit),
+                can_place: ray.clear_of(&player),
+            };
+            let action = life.act_from(
+                &mut w,
+                &mut actor,
+                use_aim,
+                false,
+                Some(Command::Use),
+                Some(&player),
+            );
+            assert_eq!(action.changed, Some(at(0)));
+            assert_eq!(actor.pack.items.belt[0], None);
+            let base = w.get(15, Y, 15);
+            assert_eq!(base.device_front(), Some(d), "{id} {d:?}");
+            assert_eq!(base.state_id(), first + index as u16);
+            assert_eq!(pick(base), Some(stack));
+            w.set(x, y, z, Block::Lever);
+            life.machines.edit(&mut w, at(-1), [1., 0., 0.], [0, -1, 0]);
+            let [a, b, c] = at(1);
+            w.set(a, b, c, Block::Stone);
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut w = World::from_bytes(&bytes).unwrap();
+            let mut life: Life =
+                serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            assert_eq!(w.get(15, Y, 15), base);
+            for t in [0, 3] {
+                assert!(life.machines.interact(&mut w, at(-1), t));
+                life.machines.tick(&mut w, t);
+                let pulled = t == 3 && id == 29;
+                let [u, v, r] = at(2);
+                assert_eq!(
+                    w.get(u, v, r),
+                    if pulled { Block::Air } else { Block::Stone }
+                );
+                assert_eq!(
+                    w.get(a, b, c),
+                    if t == 0 {
+                        Block::piston_head(d)
+                    } else if pulled {
+                        Block::Stone
+                    } else {
+                        Block::Air
+                    }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn piston_recipes_and_legacy_parts_keep_distinct_inventory_paths() {
+    use rustcraft_survival::{CraftGrid, creative, placement};
+    let mut grid = CraftGrid {
+        slots: [5, 5, 5, 4, 265, 4, 4, 331, 4].map(|id| Some(Stack::one(id))),
+    };
+    assert_eq!(grid.result(true), Some(Stack::one(33)));
+    grid.slots = [None; 9];
+    grid.slots[3] = Some(Stack::one(33));
+    grid.slots[0] = Some(Stack::one(341));
+    assert_eq!(grid.result(false), Some(Stack::one(29)));
+    for id in [29, 33, 34, 36] {
+        let stack = Stack::one(id);
+        let saved: Stack = serde_json::from_slice(&serde_json::to_vec(&stack).unwrap()).unwrap();
+        assert_eq!(saved, stack);
+        let base = Block::from_launch_id(id).unwrap();
+        let mut world = World::new(41);
+        world.set(15, Y, 15, base);
+        let mut bytes = Vec::new();
+        world.snapshot().write_to(&mut bytes).unwrap();
+        assert_eq!(World::from_bytes(&bytes).unwrap().get(15, Y, 15), base);
+        let portable = matches!(id, 29 | 33);
+        assert_eq!(
+            creative::search("piston").any(|(_, s, _)| s.id == id && s.meta == 0 && s.count == 64),
+            portable
+        );
+        assert_eq!(placement::pick(base), portable.then_some(stack));
+        assert_eq!(placement::block(saved), portable.then_some(base));
+    }
 }

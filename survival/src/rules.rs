@@ -8,6 +8,8 @@ pub struct ServerRules {
     pub spawn_animals: bool,
     pub spawn_monsters: bool,
     pub pvp: bool,
+    pub advance_time: bool,
+    pub sleep_percentage: u8,
 }
 impl Default for ServerRules {
     fn default() -> Self {
@@ -16,6 +18,8 @@ impl Default for ServerRules {
             spawn_animals: true,
             spawn_monsters: true,
             pvp: true,
+            advance_time: true,
+            sleep_percentage: 100,
         }
     }
 }

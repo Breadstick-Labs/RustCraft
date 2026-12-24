@@ -1,5 +1,7 @@
 mod link;
 mod session;
+pub use session::{LocalAgent, LocalOwner};
+pub mod sharing;
 
 pub use crate::operators::StartupPermissions;
 pub use link::BrowserConfig;
@@ -25,7 +27,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{Mutex, watch},
+    sync::{RwLock, watch},
     task::{JoinHandle, JoinSet},
     time::{self, MissedTickBehavior},
 };
@@ -43,20 +45,74 @@ pub struct Config {
     pub code: String,
     pub lan: bool,
 }
+
+// Tokio grants queued readers the lock before their tasks run again.
+// A full tick's worth of requests can otherwise delay the next writer
+// until every one of those tasks has been scheduled.
+struct HostState {
+    game: RwLock<GameHost>,
+    readers: tokio::sync::Semaphore,
+}
+
+impl HostState {
+    // Keep the wake-up burst small enough for the tick timer to run
+    // under load. This limits queued lock acquisitions, not active views.
+    const WAITERS: usize = 3;
+
+    fn new(game: GameHost) -> Self {
+        Self {
+            game: RwLock::new(game),
+            readers: tokio::sync::Semaphore::new(Self::WAITERS),
+        }
+    }
+
+    async fn read(&self) -> tokio::sync::RwLockReadGuard<'_, GameHost> {
+        // Keep expensive views in arrival order, even when a fresh
+        // request could grab the world lock ahead of queued readers.
+        // Release the permit as soon as the world guard is held.
+        let _slot = self.readers.acquire().await.expect("host queue stays open");
+        self.game.read().await
+    }
+
+    async fn write(&self) -> tokio::sync::RwLockWriteGuard<'_, GameHost> {
+        self.game.write().await
+    }
+}
+
 struct GameHost {
     realm: Realm,
     admissions: session::Admissions,
     operators: Operators,
+    local_owner: Option<(Id, watch::Sender<()>)>,
     connections: std::collections::BTreeMap<Id, watch::Sender<()>>,
     save_requested: bool,
     stop_requested: bool,
 }
 impl GameHost {
+    fn new(realm: Realm, operators: Operators, admissions: session::Admissions) -> Self {
+        Self {
+            realm,
+            operators,
+            admissions,
+            local_owner: None,
+            connections: Default::default(),
+            save_requested: false,
+            stop_requested: false,
+        }
+    }
+
+    fn step(&mut self) {
+        // Check even previously queued clicks against the current role.
+        self.realm
+            .refresh_logic_access(|id| self.operators.is_operator(id));
+        self.realm.step();
+    }
     fn command(&mut self, id: Option<Id>, text: &str, tick: u64) -> Result<String> {
         let (action, response) = self.operators.run(id, text, tick)?;
         match action {
             Action::None => {}
-            Action::Give(target, item, count) => return self.realm.give(target, item, count),
+            Action::Logic(player, edit) => return self.realm.edit_logic(player, edit),
+            Action::Give(target, item) => return self.realm.give(target, item),
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
             Action::Kick(target) => {
@@ -73,35 +129,13 @@ impl GameHost {
     }
 }
 #[derive(Clone)]
-pub struct HostConsole(Arc<Mutex<GameHost>>);
+pub struct HostConsole(Arc<HostState>);
 impl HostConsole {
     pub async fn command(&self, command: &str) -> Result<String> {
-        self.0.lock().await.command(None, command, 0)
+        self.0.write().await.command(None, command, 0)
     }
 }
-#[derive(Clone, Copy, Default)]
-pub struct RuleOptions {
-    pub difficulty: Option<rustcraft_survival::Difficulty>,
-    pub spawn_animals: Option<bool>,
-    pub spawn_monsters: Option<bool>,
-    pub pvp: Option<bool>,
-}
-impl RuleOptions {
-    pub(crate) fn apply(self, rules: &mut rustcraft_survival::rules::ServerRules) {
-        if let Some(v) = self.difficulty {
-            rules.difficulty = v;
-        }
-        if let Some(v) = self.spawn_animals {
-            rules.spawn_animals = v;
-        }
-        if let Some(v) = self.spawn_monsters {
-            rules.spawn_monsters = v;
-        }
-        if let Some(v) = self.pvp {
-            rules.pvp = v;
-        }
-    }
-}
+pub use crate::RuleOptions;
 /// Effective values after loading a checkpoint and applying startup overrides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorldSettings {
@@ -112,14 +146,21 @@ pub struct WorldSettings {
     pub resumed: bool,
 }
 
+/// The same real-time clock and checkpoint writer run with or without listeners.
+struct WorldTask {
+    ticks: watch::Receiver<u64>,
+    occupancy: Arc<AtomicU32>,
+    state: Arc<HostState>,
+    stop: watch::Sender<bool>,
+    task: Option<JoinHandle<Result<()>>>,
+}
+
 pub struct RunningHost {
-    state: Arc<Mutex<GameHost>>,
+    world: WorldTask,
     pub address: SocketAddr,
     pub web_address: Option<SocketAddr>,
     pub fingerprint: [u8; 32],
     pub settings: WorldSettings,
-    stop: watch::Sender<bool>,
-    task: Option<JoinHandle<Result<()>>>,
 }
 impl RunningHost {
     pub async fn start(cfg: Config) -> Result<Self> {
@@ -180,8 +221,9 @@ impl RunningHost {
             "Hardcore worlds are single-player"
         );
         ensure!(
-            (1..=32).contains(&cfg.capacity),
-            "Capacity must be 1 through 32"
+            (1..=crate::MAX_PLAYERS).contains(&cfg.capacity),
+            "Capacity must be 1 through {}",
+            crate::MAX_PLAYERS
         );
         ensure!(
             !cfg.name.trim().is_empty()
@@ -220,54 +262,78 @@ impl RunningHost {
             .as_deref()
             .map(|url| rustcraft_discovery::registration_secret(&keys.secret, url, &cfg.code));
         let fingerprint = Sha256::digest(&keys.cert).into();
-        let mut server = quinn::ServerConfig::with_single_cert(
-            vec![CertificateDer::from(keys.cert.clone())],
-            PrivatePkcs8KeyDer::from(keys.key).into(),
-        )?;
-        let mut transport = quinn::TransportConfig::default();
-        transport
-            .max_concurrent_bidi_streams(1u8.into())
-            .max_concurrent_uni_streams(0u8.into())
-            // A skin-bearing hello fits in 18 KiB. Later input frames fit in 1 KiB.
-            .stream_receive_window((32 * 1024u32).into())
-            .receive_window((32 * 1024u32).into())
-            .datagram_receive_buffer_size(None)
-            .max_idle_timeout(Some(Duration::from_secs(12).try_into()?));
-        server.transport_config(Arc::new(transport));
-        let endpoint = quinn::Endpoint::server(server, cfg.bind)?;
+        let endpoint = endpoint(cfg.bind, keys.cert.clone(), keys.key, cfg.capacity)?;
         let address = endpoint.local_addr()?;
-        let (stop, mut stopping) = watch::channel(false);
-        let state = Arc::new(Mutex::new(GameHost {
-            operators: Operators::open(&cfg.folder, permissions)?,
-            connections: Default::default(),
-            save_requested: false,
-            stop_requested: false,
+        let game = GameHost::new(
             realm,
-            admissions: session::Admissions::new(&cfg, ticket_key),
-        }));
+            Operators::open(&cfg.folder, permissions)?,
+            session::Admissions::new(&cfg, ticket_key),
+        );
+        let occupancy = Arc::new(AtomicU32::new(0));
+        let mut tasks = JoinSet::new();
+        if cfg.lan && cfg.code.is_empty() {
+            let occ = occupancy.clone();
+            let config = cfg.clone();
+            tasks.spawn(async move {
+                if let Err(e) = lan::advertise(config, address.port(), fingerprint, occ).await {
+                    eprintln!("LAN announcement unavailable: {e}");
+                }
+            });
+        }
+        if let Some(secret) = ticket_key {
+            let cfg = cfg.clone();
+            let occ = occupancy.clone();
+            tasks.spawn(async move {
+                register(cfg, keys.cert, secret, occ).await;
+            });
+        }
+        let world = WorldTask::start(game, occupancy, tasks, Some(endpoint), listener);
+        Ok(Self {
+            world,
+            address,
+            settings,
+            web_address,
+            fingerprint,
+        })
+    }
+    pub fn console_handle(&self) -> HostConsole {
+        HostConsole(self.world.state.clone())
+    }
+    #[cfg(test)]
+    pub(crate) async fn with_realm<T>(&self, f: impl FnOnce(&mut Realm) -> T) -> T {
+        f(&mut self.world.state.write().await.realm)
+    }
+    pub async fn player_names(&self) -> Vec<String> {
+        self.world.state.read().await.operators.player_names()
+    }
+    pub async fn console(&self, command: &str) -> Result<String> {
+        self.console_handle().command(command).await
+    }
+    pub fn finished(&self) -> bool {
+        self.world.finished()
+    }
+    pub async fn shutdown(self) -> Result<()> {
+        self.world.shutdown().await
+    }
+}
+
+impl WorldTask {
+    fn start(
+        game: GameHost,
+        occupancy: Arc<AtomicU32>,
+        mut tasks: JoinSet<()>,
+        endpoint: Option<quinn::Endpoint>,
+        listener: Option<(tokio::net::TcpListener, BrowserConfig)>,
+    ) -> Self {
+        let max_tasks = game.admissions.capacity as usize + 20;
+        let (stop, mut stopping) = watch::channel(false);
+        let state = Arc::new(HostState::new(game));
         let shared = state.clone();
+        let (tick, ticks) = watch::channel(0u64);
+        let counter = occupancy.clone();
         let task = tokio::spawn(async move {
             let state = shared;
-            let occupancy = Arc::new(AtomicU32::new(0));
-            let mut tasks = JoinSet::new();
-            if cfg.lan && cfg.code.is_empty() {
-                let occ = occupancy.clone();
-                let config = cfg.clone();
-                tasks.spawn(async move {
-                    if let Err(e) = lan::advertise(config, address.port(), fingerprint, occ).await {
-                        eprintln!("LAN announcement unavailable: {e}");
-                    }
-                });
-            }
-            if let Some(secret) = ticket_key {
-                let cfg = cfg.clone();
-                let occ = occupancy.clone();
-                tasks.spawn(async move {
-                    register(cfg, keys.cert, secret, occ).await;
-                });
-            }
-            let max_tasks = cfg.capacity as usize + 20;
-            let (tick, _) = watch::channel(0u64);
+            let occupancy = counter;
             let mut timer = time::interval(crate::TICK_DURATION);
             timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut ticks = 0u64;
@@ -275,14 +341,15 @@ impl RunningHost {
             loop {
                 tokio::select! {
                     _ = stopping.changed() => break,
-                    _ = timer.tick() => {
+                    _scheduled = timer.tick() => {
                         #[cfg(test)]
                         let started = std::time::Instant::now();
-                        let mut state = state.lock().await;
+                        let mut state = state.write().await;
                         if state.stop_requested {
                             break;
                         }
-                        state.realm.step();
+                        state.reap_owner(&occupancy);
+                        state.step();
                         ticks += 1;
                         if saving.as_ref().is_some_and(JoinHandle::is_finished)
                             && let Some(job) = saving.take()
@@ -292,13 +359,21 @@ impl RunningHost {
                                 Err(e) => eprintln!("Autosave failed: {e}"),
                             }
                         }
+                        #[cfg(test)]
+                        let mut capture = None;
                         if (ticks.is_multiple_of(100) || state.save_requested) && saving.is_none() {
                             state.save_requested = false;
+                            #[cfg(test)]
+                            let copying = std::time::Instant::now();
                             let checkpoint = state.realm.checkpoint();
+                            #[cfg(test)]
+                            {
+                                capture = Some(copying.elapsed());
+                            }
                             saving = Some(tokio::task::spawn_blocking(move || checkpoint.write()));
                         }
                         #[cfg(test)]
-                        state.realm.record_tick(started);
+                        state.realm.record_tick(started, _scheduled.into_std(), capture);
                         tick.send_replace(ticks);
                     }
                     Ok((stream, browser)) = async {
@@ -316,7 +391,12 @@ impl RunningHost {
                             }
                         });
                     }
-                    Some(incoming) = endpoint.accept() => {
+                    Some(incoming) = async {
+                        match &endpoint {
+                            Some(socket) => socket.accept().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
                         if tasks.len() >= max_tasks {
                             incoming.refuse();
                             continue;
@@ -335,44 +415,35 @@ impl RunningHost {
                     Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                 }
             }
-            endpoint.close(0u8.into(), b"Server closed");
+            if let Some(endpoint) = &endpoint {
+                endpoint.close(0u8.into(), b"Server closed");
+            }
             tasks.shutdown().await;
             if let Some(job) = saving
                 && job.await?.is_ok()
             {
-                state.lock().await.realm.committed();
+                state.write().await.realm.committed();
             }
-            let checkpoint = state.lock().await.realm.checkpoint();
+            let checkpoint = {
+                let mut state = state.write().await;
+                state.reap_owner(&occupancy);
+                state.realm.checkpoint()
+            };
             tokio::task::spawn_blocking(move || checkpoint.write()).await??;
             Ok(())
         });
-        Ok(Self {
-            address,
-            settings,
-            web_address,
-            fingerprint,
+        Self {
+            ticks,
+            occupancy,
             stop,
             state,
             task: Some(task),
-        })
+        }
     }
-    pub fn console_handle(&self) -> HostConsole {
-        HostConsole(self.state.clone())
-    }
-    #[cfg(test)]
-    pub(crate) async fn with_realm<T>(&self, f: impl FnOnce(&mut Realm) -> T) -> T {
-        f(&mut self.state.lock().await.realm)
-    }
-    pub async fn player_names(&self) -> Vec<String> {
-        self.state.lock().await.operators.player_names()
-    }
-    pub async fn console(&self, command: &str) -> Result<String> {
-        self.console_handle().command(command).await
-    }
-    pub fn finished(&self) -> bool {
+    fn finished(&self) -> bool {
         self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
-    pub async fn shutdown(mut self) -> Result<()> {
+    async fn shutdown(mut self) -> Result<()> {
         self.stop.send_replace(true);
         if let Some(task) = self.task.take() {
             task.await??;
@@ -380,7 +451,7 @@ impl RunningHost {
         Ok(())
     }
 }
-impl Drop for RunningHost {
+impl Drop for WorldTask {
     fn drop(&mut self) {
         self.stop.send_replace(true);
     }
@@ -418,5 +489,159 @@ async fn register(cfg: Config, cert: Vec<u8>, secret: [u8; 32], occupancy: Arc<A
             Err(_) => eprintln!("Directory registration timed out; retrying"),
         }
         time::sleep(Duration::from_secs(10)).await;
+    }
+}
+
+fn endpoint(
+    bind: SocketAddr,
+    cert: Vec<u8>,
+    key: Vec<u8>,
+    capacity: u32,
+) -> Result<quinn::Endpoint> {
+    let mut server = quinn::ServerConfig::with_single_cert(
+        vec![CertificateDer::from(cert)],
+        PrivatePkcs8KeyDer::from(key).into(),
+    )?;
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .max_concurrent_bidi_streams(1u8.into())
+        .max_concurrent_uni_streams(0u8.into())
+        // A skin-bearing hello fits in 18 KiB. Later input frames fit in 1 KiB.
+        .stream_receive_window((32 * 1024u32).into())
+        .receive_window((32 * 1024u32).into())
+        .datagram_receive_buffer_size(None)
+        .max_idle_timeout(Some(Duration::from_secs(12).try_into()?));
+    server.transport_config(Arc::new(transport));
+    let socket = std::net::UdpSocket::bind(bind)?;
+    tune_listener(&socket, capacity);
+    let runtime =
+        quinn::default_runtime().ok_or_else(|| std::io::Error::other("no async runtime found"))?;
+    Ok(quinn::Endpoint::new(
+        Default::default(),
+        Some(server),
+        socket,
+        runtime,
+    )?)
+}
+
+// All connections share this queue. Allow for a tick's burst of inputs,
+// acknowledgements and kernel packet overhead. This is one socket limit,
+// independent of each stream's flow control or the visible peer count.
+fn receive_budget(capacity: u32) -> usize {
+    capacity.min(crate::MAX_PLAYERS) as usize * 8192
+}
+
+fn tune_listener(socket: &std::net::UdpSocket, capacity: u32) {
+    let handle = socket2::SockRef::from(socket);
+    let Ok(current) = handle.recv_buffer_size() else {
+        return;
+    };
+    let mut requested = receive_budget(capacity);
+    // Some systems clamp large requests, others reject them. Keep the
+    // original socket usable even when tuning is unavailable.
+    while requested > current {
+        if handle.set_recv_buffer_size(requested).is_ok() {
+            if let Ok(actual) = handle.recv_buffer_size() {
+                eprintln!("QUIC receive buffer: {actual} bytes (requested {requested})");
+            }
+            break;
+        }
+        requested /= 2;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tick_can_pass_a_burst_without_interrupting_active_snapshots() -> Result<()> {
+        use std::task::{Context, Waker};
+
+        let dir = tempfile::tempdir()?;
+        let state = HostState::new(GameHost::new(
+            Realm::open(dir.path(), "1", None)?,
+            Operators::open(dir.path(), Default::default())?,
+            session::Admissions::private(256, String::new()),
+        ));
+        // Poll in a fixed order instead of relying on scheduler timing.
+        let cx = &mut Context::from_waker(Waker::noop());
+        // With a free world lock, an arrival still waits behind readers
+        // already admitted. Building a view must not retain its slot.
+        {
+            let slots = state.readers.try_acquire_many(HostState::WAITERS as u32)?;
+            let mut next = std::pin::pin!(state.read());
+            assert!(next.as_mut().poll(cx).is_pending());
+            drop(slots);
+            let std::task::Poll::Ready(view) = next.as_mut().poll(cx) else {
+                panic!("reader failed to use a free slot");
+            };
+            assert_eq!(state.readers.available_permits(), HostState::WAITERS);
+            drop(view);
+        }
+        let previous = state.game.try_write().unwrap();
+        let mut readers: Vec<_> = (0..HostState::WAITERS)
+            .map(|_| Box::pin(state.read()))
+            .collect();
+        for reader in &mut readers {
+            assert!(reader.as_mut().poll(cx).is_pending());
+        }
+        let mut overflow = std::pin::pin!(state.read());
+        assert!(overflow.as_mut().poll(cx).is_pending());
+        let mut tick = std::pin::pin!(state.write());
+        assert!(tick.as_mut().poll(cx).is_pending());
+        drop(previous);
+        let guards: Vec<_> = readers
+            .iter_mut()
+            .map(|reader| {
+                let std::task::Poll::Ready(guard) = reader.as_mut().poll(cx) else {
+                    panic!("admitted reader was overtaken");
+                };
+                guard
+            })
+            .collect();
+        assert!(overflow.as_mut().poll(cx).is_pending());
+        assert!(tick.as_mut().poll(cx).is_pending());
+        drop(guards);
+        let std::task::Poll::Ready(writer) = tick.as_mut().poll(cx) else {
+            panic!("overflow reader delayed the tick");
+        };
+        assert!(overflow.as_mut().poll(cx).is_pending());
+        drop(writer);
+        assert!(overflow.as_mut().poll(cx).is_ready());
+        assert_eq!(state.readers.available_permits(), HostState::WAITERS);
+        Ok(())
+    }
+
+    #[test]
+    fn receive_budget_scales_with_admission_not_visibility() {
+        assert_eq!(receive_budget(256), 2 * 1024 * 1024);
+        assert_eq!(receive_budget(1024), 8 * 1024 * 1024);
+        assert_eq!(receive_budget(u32::MAX), receive_budget(crate::MAX_PLAYERS));
+    }
+
+    #[test]
+    fn tuning_keeps_the_selected_address_and_a_larger_default() -> Result<()> {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let address = socket.local_addr()?;
+        let handle = socket2::SockRef::from(&socket);
+        let initial = handle.recv_buffer_size()?;
+        tune_listener(&socket, 1);
+        if initial >= receive_budget(1) {
+            assert_eq!(handle.recv_buffer_size()?, initial);
+        }
+        // Check against what this OS actually grants, including clamping.
+        let reference = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let other = socket2::SockRef::from(&reference);
+        let budget = receive_budget(crate::MAX_PLAYERS);
+        tune_listener(&socket, crate::MAX_PLAYERS);
+        assert_eq!(socket.local_addr()?, address);
+        let bytes = handle.recv_buffer_size()?;
+        if budget > initial && other.set_recv_buffer_size(budget).is_ok() {
+            assert_eq!(bytes, other.recv_buffer_size()?);
+        }
+        tune_listener(&socket, 1);
+        assert_eq!(handle.recv_buffer_size()?, bytes);
+        Ok(())
     }
 }

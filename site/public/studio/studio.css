@@ -1,0 +1,124 @@
+.shell { width: min(94%, 1340px); margin: auto }
+.row { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap }
+.spacer { flex: 1 }
+header .shell { height: 100%; gap: 1.5rem }
+header h1 { margin: 0; border-left: 1px solid var(--color-line); padding-left: 1.5rem; font-size: 1.15rem }
+header nav { margin-left: auto; gap: 1.5rem }
+.tools { padding: 1.3rem 0 }
+.tools label { margin-right: .25rem }
+button:not(.button), select {
+  border: 1px solid #51677d; background: var(--color-night);
+  padding: .5rem .8rem; font-size: .94rem; font-weight: 600; min-height: 40px;
+}
+button:not(.button):enabled:hover, select:enabled:hover { border-color: var(--color-copper); color: var(--color-copper) }
+button:disabled, select:disabled { opacity: .5; cursor: default }
+button.button { min-height: 40px; width: auto; padding-inline: 1.35rem; font-size: 1rem }
+select { max-width: 100%; text-overflow: ellipsis }
+.workspace { display: grid; gap: 1rem; grid-template-columns: 4fr 6fr }
+.panel { background: var(--color-ridge); border: 1px solid var(--color-line); min-width: 0 }
+.bar { min-height: 3.9rem; padding: .65rem 1rem }
+.bar span, #position, #mode { font: .82rem var(--font-mono); color: var(--color-mist) }
+#name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1 }
+#spec { margin-left: auto }
+.editor, .monitor { display: flex; flex-direction: column }
+textarea {
+  width: 100%; flex: 1; min-height: 17rem; resize: vertical; padding: 1rem;
+  font: .9rem/1.75 var(--font-mono); tab-size: 2; background: #080f19; color: #e3eef7;
+  border-block: 1px solid var(--color-line); outline-offset: -3px; caret-color: var(--color-copper);
+}
+#hint, .note, #status { font-size: .93rem; color: var(--color-mist); overflow-wrap: anywhere }
+#hint, .note { padding: .9rem 1rem }
+code, #status.error { color: var(--color-copper) }
+.screen { flex: 1; display: grid; place-items: center; background: #050b12; aspect-ratio: 16/9; min-height: 0; position: relative }
+.screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+#empty { color: var(--color-mist); padding: 1rem; text-align: center }
+.studio-timeline { margin-top: 1rem; padding: 1rem }
+#seek { display: block; width: 100%; margin: .7rem 0; height: 24px; cursor: pointer }
+input, progress { accent-color: var(--color-copper) }
+#shots { max-width: min(14rem,100%) }
+#play { min-width: 6rem }
+#position { color: var(--color-parchment) }
+#status { flex: 1 }
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: 1fr }
+  .tools .spacer { display: none }
+  .editor textarea { min-height: 14rem }
+  header .shell { gap: .8rem }
+  header nav { display: flex; gap: .75rem }
+}
+@media (max-width: 640px) {
+  header { height: auto; padding-block: .8rem }
+  header nav { width: 100%; justify-content: space-between }
+  .bar, .studio-timeline { padding: .75rem }
+  .row { gap: .45rem }
+  .brand img:first-child { width: 34px; height: 34px }
+  .tools label { width: 100% }
+  .tools { padding: .9rem 0 }
+  .studio-timeline .spacer { display: none }
+  #mode { width: 100% }
+}
+
+[hidden] { display: none !important }
+.workspaces { margin-top: 1rem; gap: .25rem; border-bottom: 1px solid var(--color-line) }
+.workspaces button:not(.button) {
+  border: 0; border-bottom: 3px solid transparent; color: var(--color-mist);
+  font-size: 1.05rem; padding: .7rem 1.25rem;
+}
+.workspaces button[aria-pressed=true]:not(.button) {
+  background: var(--color-ridge); color: var(--color-parchment); border-bottom-color: var(--color-copper)
+}
+.site-angles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--color-line) }
+.site-angles button:not(.button) { font-size: .92rem; border: none; padding: .45rem .2rem }
+.site-angles button[aria-pressed=true]:not(.button) {
+  background: #28394b; box-shadow: inset 0 -3px var(--color-copper); color: var(--color-parchment)
+}
+/* Match the renderer's unorm clear color across the full orbit surface. */
+#structures .screen { background: #1f262e }
+#structures .details { font: .85rem/1.7 var(--font-mono); overflow-wrap: anywhere; user-select: all }
+.catalog-grid { display: grid; grid-template-columns: minmax(17rem, 1fr) minmax(0, 2.3fr); gap: 1rem; margin-top: 1rem }
+.library { display: flex; flex-direction: column; align-self: start }
+.filters { padding: .8rem; display: grid; gap: .65rem; grid-template-columns: minmax(0,1fr) }
+.filters input { padding: .65rem; border: 1px solid #51677d; background: #080f19; width: 100% }
+.results { height: clamp(22rem, 55vh, 42rem); overflow-y: auto; position: relative; overscroll-behavior: contain }
+.results button:not(.button) {
+  text-align: left; width: 100%; border: 0; border-top: 1px solid var(--color-line); padding: .65rem 1rem;
+  overflow-wrap: anywhere; outline-offset: -4px;
+}
+.results button[aria-pressed=true]:not(.button) { background: #28394b; box-shadow: inset 4px 0 var(--color-copper) }
+.results canvas { float: left; width: 32px; height: 32px; margin: .25rem .75rem 0 0; image-rendering: pixelated }
+.results code { display: block; font-size: .78rem; color: var(--color-mist); font-weight: 400 }
+.pages { padding: .75rem; justify-content: space-between }
+.viewer h2 { font-size: 1.3rem; overflow-wrap: anywhere }
+.viewer .screen { aspect-ratio: auto; height: clamp(18rem, 50vh, 36rem) }
+.viewer canvas { cursor: grab; touch-action: none }
+.viewer canvas:active { cursor: grabbing }
+.viewer [data-id=message] { max-width: 34rem; text-align: center; padding: 1rem; color: var(--color-mist); overflow-wrap: anywhere }
+.viewer [data-id=frame] { flex: 1; min-width: 4rem; width: 0 }
+.viewer input[type=range] { vertical-align: middle; height: 36px }
+.viewer output, .pages output { font: .82rem var(--font-mono) }
+.viewer label { display: flex; gap: .4rem; align-items: center; max-width: 100% }
+.viewer label input[type=checkbox] { width: 1.1rem; height: 1.1rem }
+.lid-controls { display: flex; flex: 1 0 100%; align-items: center; flex-wrap: wrap; gap: .6rem }
+.lid-controls > span { display: flex; gap: .5rem }
+.lid-controls output { min-width: 3ch }
+.lid-controls input[type=range] { width: min(9rem, 36vw) }
+.viewer .bar + .bar { border-top: 1px solid var(--color-line) }
+.camera, .variants, .details { color: var(--color-mist); font-size: .94rem; column-gap: 1rem }
+.viewer select { min-width: 0; color: var(--color-parchment) }
+.viewer button, .viewer label { overflow-wrap: anywhere }
+.viewer .bar:empty, .viewer .variants:not(:has(> :not([hidden]))) { display: none }
+.details button:not(.button) { font: .8rem var(--font-mono); padding: .35rem .55rem }
+#delivery { position: sticky; bottom: .5rem; z-index: 1; border-color: var(--color-copper); box-shadow: 0 5px 20px #0008 }
+#delivery span { flex: 1; overflow-wrap: anywhere }
+#delivery a { width: auto; padding: .5rem 1rem; min-height: 40px }
+@media (max-width: 800px) {
+  .catalog-grid { grid-template-columns: minmax(0,1fr); gap: .7rem; margin-top: .7rem }
+  .results { height: 8.75rem }
+  .filters { grid-template-columns: 40% minmax(0,1fr); padding: .55rem }
+  .pages { padding: .4rem .6rem }
+  .viewer .screen { height: clamp(13rem, 64vw, 24rem) }
+  .workspaces button:not(.button) { flex: 1; padding: .55rem .2rem; font-size: .92rem }
+  .viewer .bar { gap: .55rem; padding: .65rem }
+  .viewer [data-id=frame] { min-width: 3rem }
+  #delivery span { flex-basis: 100% }
+}

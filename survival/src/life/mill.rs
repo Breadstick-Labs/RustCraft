@@ -124,7 +124,7 @@ impl Mill {
             for (slot, x) in self.herd.iter_mut().zip([24, 27]) {
                 let p = [x, y, 8];
                 if clear(w, p) {
-                    life.entity(stand(p), Body::Creature(Creature::Sheep), 8);
+                    life.spawn_creature(stand(p), Creature::Sheep);
                     *slot = Some(life.next_id);
                 }
             }
@@ -134,7 +134,7 @@ impl Mill {
             && let Some(p) = self.counter.map(behind)
             && clear(w, p)
         {
-            life.entity(stand(p), Body::Creature(Creature::Villager), 20);
+            life.spawn_creature(stand(p), Creature::Villager);
             self.trader = Some(life.next_id);
         }
     }
@@ -253,7 +253,7 @@ impl Life {
         aim: Aim,
         target: Cell,
     ) -> bool {
-        if at(w, target) != Block::MillCounter {
+        if !w.generator().has_millwater() || at(w, target) != Block::MillCounter {
             return false;
         }
         if a.mode == Mode::Creative {

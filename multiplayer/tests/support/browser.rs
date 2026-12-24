@@ -79,5 +79,8 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
         .await?;
     let msg = web.next().await.context("missing frame")??;
-    Ok(postcard::from_bytes(&msg.into_data())?)
+    let data = msg.into_data();
+    let (scene, rest) = postcard::take_from_bytes(&data)?;
+    anyhow::ensure!(rest.is_empty(), "unexpected trailing data in world view");
+    Frame::from_scene(scene).context("Invalid world view")
 }

@@ -4,7 +4,7 @@ RustCraft advances the game world at 20 ticks per second. The numbers below are 
 
 ## Fluids
 
-Measure a new source over a clear shaft and on a level floor. The lookup references were the [fluid behavior history](https://minecraft.wiki/w/Fluid), [water](https://minecraft.wiki/w/Water_source) and [lava](https://minecraft.wiki/w/Lava). They describe multiple game versions. These are RustCraft’s chosen delays.
+Measure a new source over a clear shaft and on a level floor. These are RustCraft’s chosen delays.
 
 | Liquid | Delay per cell | Maximum horizontal reach on the floor |
 | --- | ---: | ---: |
@@ -16,17 +16,17 @@ The [scheduled updates](../../survival/src/environment.rs) keep the first deadli
 
 ## Loose blocks
 
-Remove the support under sand, gravel and sand. Each newly unsupported layer waits two ticks before leaving the terrain. A moving block gains 0.04 blocks per tick of downward speed, advances, then keeps 98% of that speed for the next tick. The motion follows the [falling block](https://minecraft.wiki/w/Falling_block) and [entity motion](https://minecraft.wiki/w/Entities) references. Watch the growing gaps. Replacing support during the delay should cancel the fall.
+Remove the support under sand, gravel and sand. Each newly unsupported layer waits two ticks before leaving the terrain. A moving block gains 0.04 blocks per tick of downward speed, advances, then keeps 98% of that speed for the next tick. Watch the growing gaps. Replacing support during the delay should cancel the fall.
 
 The [simulation](../../survival/src/environment/motion.rs) stores one moving record per detached block. It checks every cell crossed, lands the lower blocks first and pauses far from players. A torch breaks the falling block into a pickup. A checkpoint partway down must leave three recoverable materials. The client interpolates the last fraction of movement each frame.
 
 ## Inventory and block interactions
 
-In Survival, mine the second log of a tree and walk up to the remaining stump. A loose item can enter your pack from chest height after half a second. Press **Q** or tap **Drop** to throw one item toward a friend. A thrown item has a two-second pickup delay for everyone. Walk out of reach before the delay expires to leave it behind. If the receiving pack has room for only part of the stack, the rest stays in the world. Both timings use the [item pickup reference](https://minecraft.wiki/w/Item_%28entity%29).
+In Survival, mine the second log of a tree and walk up to the remaining stump. A loose item can enter your pack from chest height after half a second. Press **Q** or tap **Drop** to throw one item toward a friend. A thrown item has a two-second pickup delay for everyone. Walk out of reach before the delay expires to leave it behind. If the receiving pack has room for only part of the stack, the rest stays in the world.
 
 Check the [ground-item route](../../survival/tests/ground_items.rs) with a wall in front of the player, a half slab under a pickup and a save made while an item is airborne. The host tracks the motion and pickup delay across saves. A client draws between successive positions, including the last step down to the ground.
 
-Use the [Creative playthrough](creative-visuals.md) to check grips and the `motion` smoke scene to see a waterfall, moving column and primed game block together. The [Java 1.2.5 launcher entry](https://mcupdate.tumblr.com/post/20471062706/minecraft-125) records the distinct interactions for breaking and using the TNT block, plus furnace transfers and picking a block. In RustCraft the **Use** action with Flint and Steel starts the countdown. Plain Flint stays a crafting ingredient. The host sends nearby players a short history of visual and sound events so a delayed update can still present the result.
+Use the [Creative playthrough](creative-visuals.md) to check grips and the `motion` smoke scene to see a waterfall, moving column and primed game block together. In RustCraft the **Use** action with Flint and Steel starts the countdown. Plain Flint stays a crafting ingredient. The host sends nearby players a short history of visual and sound events so a delayed update can still present the result.
 
 Run these checks from the repository root.
 

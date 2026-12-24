@@ -51,6 +51,7 @@ goals! {
     Table,"enchantments","Craft an enchanting table",Some(Self::Diamonds),(-4,4);
     HeavyHit,"overkill","Deal nine hearts in one hit",Some(Self::Table),(-4,1);
     Library,"bookcase","Craft a bookshelf",Some(Self::Table),(-3,6);
+    LocalBrewery,"localBrewery","Local Brewery",None,(4,8);
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -80,6 +81,13 @@ impl Progress {
         self.earned |= 1 << g as u8;
         true
     }
+    /// Record a committed use, including when the player keeps the item.
+    /// A terrain edit alone is insufficient evidence of an item use.
+    pub(crate) fn use_item(&mut self, id: u16) -> u32 {
+        let count = self.used.entry(id).or_default();
+        *count = count.saturating_add(1);
+        *count
+    }
     pub fn picked_up(&mut self, id: u16) {
         let g = match id {
             17 => Goal::Wood,
@@ -90,7 +98,20 @@ impl Progress {
         };
         self.award(g);
     }
+    /// Only compare a shared source across a transfer to private storage.
+    /// A swap can replace the source entirely, even with a different log.
+    pub(crate) fn withdrawn(&mut self, before: Option<crate::Stack>, after: Option<crate::Stack>) {
+        if let Some(stack) = before
+            && stack.count > after.filter(|s| s.matches(stack)).map_or(0, |s| s.count)
+        {
+            self.picked_up(stack.id);
+        }
+    }
     pub fn crafted(&mut self, id: u16, count: u8) {
+        // Unpacking a diamond block recovers its contents on commit.
+        if id == 264 && count > 0 {
+            self.picked_up(id);
+        }
         *self.made.entry(id).or_default() += u32::from(count);
         let g = match id {
             58 => Goal::Bench,
@@ -128,7 +149,10 @@ mod tests {
         let rows = include_str!("../../docs/v1/reference/achievements.csv")
             .lines()
             .skip(1);
-        assert_eq!(rows.clone().count(), GOALS.len());
+        let n = rows.clone().count();
+        assert_eq!(n, 27);
+        assert_eq!(&GOALS[n..], &[Goal::LocalBrewery]);
+        assert_eq!(Goal::LocalBrewery as usize, n);
         for (row, goal) in rows.zip(GOALS) {
             let c = row.split(',').collect::<Vec<_>>();
             assert_eq!(goal.key(), c[0]);

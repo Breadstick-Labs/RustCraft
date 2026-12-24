@@ -1,45 +1,58 @@
 //! Resident terrain, column visibility and lighting sampled by nearby actors.
 
-use crate::terrain::{ColumnVertex, Vertex};
+use crate::terrain::{ColumnLighting, ColumnMesh, Draws, Vertex};
 use glam::{Mat4, Vec3, Vec4};
-use rustcraft_voxel::{ChunkPos, HEIGHT, WIDTH};
+use rustcraft_voxel::{ChunkPos, WIDTH};
 use std::collections::HashMap;
+use std::ops::Range;
 use wgpu::util::DeviceExt;
 
-// Reuse one index pattern for every terrain column. Larger meshes bind their
-// next vertex slice and start the pattern again.
-const QUADS_PER_BATCH: u32 = 4096;
+// Every instance uses the same winding and diagonal as the emitted face.
+// The second copy fills just the slice between the eye and the near
+// plane. Only the water pipeline and columns touching the eye use it.
+const FACE: u32 = 6;
+const CORNERS: [u16; 12] = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+
+fn water_indices(pos: ChunkPos, eye: Vec3, perspective: bool) -> u32 {
+    // Allow for a wide field of view at a corner shared by four columns.
+    let touches = |v: f32, p: i32| ((v - p as f32 * WIDTH as f32) - 8.).abs() <= 8.5;
+    if perspective && touches(eye.x, pos.x) && touches(eye.z, pos.z) {
+        CORNERS.len() as u32
+    } else {
+        FACE
+    }
+}
 
 struct Column {
     buffer: wgpu::Buffer,
-    opaque: u32,
-    quads: u32,
-    light: Box<[u8]>,
+    draws: Draws,
+    light: ColumnLighting,
 }
 
 pub(crate) struct Columns {
     quad_indices: wgpu::Buffer,
+    #[cfg(target_arch = "wasm32")]
+    queue: wgpu::Queue,
     order: Vec<ChunkPos>,
     meshes: HashMap<ChunkPos, Column>,
+    pub(super) tall_overworld: bool,
 }
 
 impl Columns {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let indices: Vec<u16> = (0..QUADS_PER_BATCH)
-            .flat_map(|quad| {
-                let first = (quad * 4) as u16;
-                [0, 1, 2, 0, 2, 3].map(|i| first + i)
-            })
-            .collect();
+    pub fn new(state: &super::RenderState) -> Self {
+        let device = &state.device;
         let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Terrain quad indices"),
-            contents: bytemuck::cast_slice(&indices),
+            contents: bytemuck::cast_slice(&CORNERS),
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
             quad_indices,
+            #[cfg(target_arch = "wasm32")]
+            queue: state.queue.clone(),
             order: Vec::new(),
             meshes: HashMap::new(),
+            tall_overworld: false,
         }
     }
 
@@ -55,24 +68,38 @@ impl Columns {
         &mut self,
         device: &wgpu::Device,
         pos: ChunkPos,
-        vertices: &[ColumnVertex],
-        light: Box<[u8]>,
+        mesh: &ColumnMesh,
+        light: ColumnLighting,
     ) {
-        if vertices.is_empty() {
+        self.tall_overworld = light.min_y < 0;
+        if mesh.bytes.is_empty() {
             self.remove(pos);
             return;
         }
+        // Rapid world loads can exhaust Chromium's mapped-at-creation
+        // allocations even for small meshes. Stream whole words via the queue.
+        #[cfg(target_arch = "wasm32")]
+        let buffer = {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Chunk mesh"),
+                size: mesh.bytes.len() as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue.write_buffer(&buffer, 0, &mesh.bytes);
+            buffer
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Chunk mesh"),
-            contents: bytemuck::cast_slice(vertices),
+            contents: &mesh.bytes,
             usage: wgpu::BufferUsages::VERTEX,
         });
         self.meshes.insert(
             pos,
             Column {
                 buffer,
-                opaque: vertices.partition_point(|v| !v.water()) as u32 / 4,
-                quads: vertices.len() as u32 / 4,
+                draws: mesh.draws,
                 light,
             },
         );
@@ -85,6 +112,7 @@ impl Columns {
     pub fn clear(&mut self) {
         self.meshes.clear();
         self.order.clear();
+        self.tall_overworld = false;
     }
 
     pub(super) fn light_at(&self, [x, y, z]: [f32; 3]) -> Option<u8> {
@@ -93,8 +121,8 @@ impl Columns {
     }
 
     pub(super) fn sample(&self, point: [f32; 3]) -> Option<u8> {
-        let (pos, cell) = light_cell(point)?;
-        Some(self.meshes.get(&pos)?.light[cell])
+        let cell @ [x, _, z] = point.map(|n| n.floor() as i32);
+        self.meshes.get(&ChunkPos::at(x, z))?.light.sample(cell)
     }
 
     pub(super) fn illuminate(&self, vertices: &mut [Vertex], [x, y, z]: [f32; 3]) {
@@ -109,88 +137,202 @@ impl Columns {
         }
     }
 
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: Mat4, water: bool) {
+    // Cull once for both passes. Keep the water list inline at the usual
+    // view distance. Larger scenes can spill without a fixed visibility cap.
+    pub(super) fn draw_opaque(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: Mat4,
+        eye: Vec3,
+        pipelines: &super::pipeline::Pipelines,
+    ) -> Water<'_> {
         pass.set_index_buffer(self.quad_indices.slice(..), wgpu::IndexFormat::Uint16);
         let frustum = ColumnFrustum::new(view);
-        for i in 0..self.order.len() {
-            // Blend distant columns first. The opaque depth buffer still
-            // occludes water behind a wall, on both desktop and WebGPU.
-            let pos = self.order[if water { self.order.len() - i - 1 } else { i }];
-            if !frustum.visible(pos) {
-                continue;
-            }
-
+        // Orthographic Studio cameras have parallel rays, not a finite eye.
+        let perspective = view.row(3).truncate() != Vec3::ZERO;
+        let mut water = Water {
+            indices: &self.quad_indices,
+            columns: Default::default(),
+        };
+        let mut compact = None;
+        for &pos in &self.order {
             let Some(column) = self.meshes.get(&pos) else {
                 continue;
             };
-            let range = if water {
-                column.opaque..column.quads
-            } else {
-                0..column.opaque
-            };
-            let end = range.end;
-            for start in range.step_by(QUADS_PER_BATCH as usize) {
-                let offset = u64::from(start) * 4 * std::mem::size_of::<ColumnVertex>() as u64;
-                pass.set_vertex_buffer(0, column.buffer.slice(offset..));
-                let batch = (end - start).min(QUADS_PER_BATCH);
-                pass.draw_indexed(0..batch * 6, 0, 0..1);
+            let light = &column.light;
+            if !frustum.visible(pos, light.min_y - 1, light.top + 1) {
+                continue;
             }
+            let draws = column.draws;
+            if draws.water != 0 {
+                water
+                    .columns
+                    .push((column, water_indices(pos, eye, perspective)));
+            }
+            let end = draws.leading + draws.full;
+            let mut draw = |range: Range<u32>, rectangles| {
+                if range.is_empty() {
+                    return;
+                }
+                if compact != Some(rectangles) {
+                    pass.set_pipeline(if rectangles {
+                        &pipelines.rectangles
+                    } else {
+                        &pipelines.terrain
+                    });
+                    compact = Some(rectangles);
+                }
+                // Slice the binding to keep first_instance zero on WebGL.
+                let offset = if range.start < draws.leading {
+                    u64::from(range.start) * size_of::<crate::terrain::Rectangle>() as u64
+                } else if rectangles {
+                    draws.rectangle_offset()
+                        + u64::from(range.start - end)
+                            * size_of::<crate::terrain::Rectangle>() as u64
+                } else {
+                    draws.full_offset()
+                        + u64::from(range.start - draws.leading)
+                            * size_of::<crate::terrain::ColumnQuad>() as u64
+                };
+                pass.set_vertex_buffer(0, column.buffer.slice(offset..));
+                if rectangles {
+                    pass.set_vertex_buffer(1, column.buffer.slice(draws.origin_offset()..));
+                }
+                pass.draw_indexed(0..FACE, 0, 0..range.end - range.start);
+            };
+            let keep = if perspective {
+                facing(pos, light.min_y, light.top, eye)
+            } else {
+                [true; 6]
+            };
+            visible_runs(draws.ends, keep, |range| {
+                draw(range.start..range.end.min(draws.leading), true);
+                draw(range.start.max(draws.leading)..range.end.min(end), false);
+                draw(range.start.max(end)..range.end, true);
+            });
+        }
+        water
+    }
+}
+
+pub(super) struct Water<'a> {
+    indices: &'a wgpu::Buffer,
+    columns: smallvec::SmallVec<[(&'a Column, u32); 128]>,
+}
+
+impl Water<'_> {
+    pub(super) fn draw(
+        self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &super::pipeline::Pipelines,
+    ) {
+        if self.columns.is_empty() {
+            return;
+        }
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.set_pipeline(&pipelines.water);
+        // Blend distant columns first against the finished opaque depth.
+        for &(column, indices) in self.columns.iter().rev() {
+            pass.set_vertex_buffer(0, column.buffer.slice(column.draws.water_offset()..));
+            pass.draw_indexed(0..indices, 0, 0..column.draws.water);
         }
     }
 }
 
-// Sample just above the actor's feet, using column-local X/Z on either side
-// of the origin. The byte order matches the streamer's light field.
-fn light_cell(point: [f32; 3]) -> Option<(ChunkPos, usize)> {
-    let [x, y, z] = point.map(|n| n.floor() as i32);
-    if !(0..HEIGHT as i32).contains(&y) {
-        return None;
-    }
-    let cell = (y as usize * WIDTH + z.rem_euclid(WIDTH as i32) as usize) * WIDTH
-        + x.rem_euclid(WIDTH as i32) as usize;
-
-    Some((ChunkPos::at(x, z), cell))
+fn facing(pos: ChunkPos, min_y: i32, top: i32, eye: Vec3) -> [bool; 6] {
+    let x = pos.x as f32 * WIDTH as f32;
+    let z = pos.z as f32 * WIDTH as f32;
+    // +X also contains arbitrary models (including animated lids and cloth).
+    [
+        eye.x <= x + WIDTH as f32,
+        true,
+        eye.y <= top as f32,
+        eye.y >= min_y as f32,
+        eye.z <= z + WIDTH as f32,
+        eye.z >= z,
+    ]
 }
 
-// For a fixed-size column, the positive support corner's contribution relative
-// to its origin is constant for every column in the frame.
-struct ColumnFrustum([Vec3; 6]);
+// Never reorder visible quads, even when hiding one or more entire groups.
+fn visible_runs(ends: [u32; 6], keep: [bool; 6], mut draw: impl FnMut(Range<u32>)) {
+    let (mut start, mut previous) = (0, 0);
+    for (end, visible) in ends.into_iter().zip(keep) {
+        if !visible && end > previous {
+            if start < previous {
+                draw(start..previous);
+            }
+            start = end;
+        }
+        previous = end;
+    }
+    if start < previous {
+        draw(start..previous);
+    }
+}
+
+// Fold the X/Z support corner into each plane. Only Y varies between
+// columns, so the frustum can reject empty sky above short terrain.
+struct ColumnFrustum([Vec4; 6]);
 
 impl ColumnFrustum {
     fn new(view: Mat4) -> Self {
         let [x, y, z, w] = [0, 1, 2, 3].map(|i| view.row(i));
-        Self([w + x, w - x, w + y, w - y, z, w - z].map(|p: Vec4| {
-            let offset = p.truncate().max(Vec3::ZERO).dot(Vec3::new(
-                WIDTH as f32,
-                HEIGHT as f32,
-                WIDTH as f32,
-            ));
-            Vec3::new(p.x, p.z, p.w + offset)
+        Self([w + x, w - x, w + y, w - y, z, w - z].map(|mut p: Vec4| {
+            p.w += (p.x.max(0.) + p.z.max(0.)) * WIDTH as f32;
+            p
         }))
     }
 
-    fn visible(&self, pos: ChunkPos) -> bool {
-        let origin = Vec3::new(pos.x as f32 * WIDTH as f32, pos.z as f32 * WIDTH as f32, 1.);
-        self.0.iter().all(|plane| plane.dot(origin) >= 0.)
+    fn visible(&self, pos: ChunkPos, min_y: i32, top: i32) -> bool {
+        let x = pos.x as f32 * WIDTH as f32;
+        let z = pos.z as f32 * WIDTH as f32;
+        self.0.iter().all(|p| {
+            let y = if p.y < 0. { min_y } else { top };
+            p.dot(Vec4::new(x, y as f32, z, 1.)) >= 0.
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn waterline_straddles_negative_borders_without_repeating_distant_faces() {
+        let eye = Vec3::new(-16.01, 79., 0.015);
+        for x in -3..2 {
+            for z in -2..2 {
+                let p = ChunkPos { x, z };
+                assert_eq!(water_indices(p, eye, false), 6);
+                let near = (-2..=-1).contains(&x) && (-1..=0).contains(&z);
+                assert_eq!(water_indices(p, eye, true), if near { 12 } else { 6 });
+            }
+        }
+        for i in 0..6 {
+            assert_eq!(CORNERS[i] + 4, CORNERS[i + 6]);
+        }
+    }
 
     #[test]
-    fn lighting_wraps_negative_cells_and_rejects_out_of_world_heights() {
-        assert_eq!(
-            light_cell([-0.25, 0., -16.]),
-            Some((ChunkPos { x: -1, z: -1 }, WIDTH - 1))
-        );
-        assert_eq!(
-            light_cell([16., 1., 16.]),
-            Some((ChunkPos { x: 1, z: 1 }, WIDTH * WIDTH))
-        );
-        assert_eq!(light_cell([0., -1., 0.]), None);
-        assert_eq!(light_cell([0., HEIGHT as f32, 0.]), None);
+    fn direction_culling_is_conservative_and_keeps_models_and_order() {
+        let pos = ChunkPos { x: -2, z: 4 };
+        assert_eq!(facing(pos, -64, 112, Vec3::new(-24., 90., 70.)), [true; 6]);
+        let keep = facing(pos, -64, 112, Vec3::new(5., 113., 50.));
+        assert_eq!(keep, [false, true, false, true, true, false]);
+        assert!(facing(pos, -64, 112, Vec3::splat(-500.))[1]);
+        let mut ranges = Vec::new();
+        visible_runs([3, 8, 13, 15, 21, 27], keep, |r| ranges.push(r));
+        assert_eq!(ranges, [3..8, 13..21]);
+        for bits in 0..64 {
+            let keep = std::array::from_fn(|i| bits & (1 << i) != 0);
+            let mut visible = Vec::new();
+            visible_runs([1, 2, 2, 3, 3, 4], keep, |r| visible.extend(r));
+            let expected: Vec<u32> = [0, 1, 3, 5]
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, group)| keep[group].then_some(i as u32))
+                .collect();
+            assert_eq!(visible, expected);
+        }
     }
 
     #[test]
@@ -204,17 +346,26 @@ mod tests {
                 for z in -20..=20 {
                     for x in -20..=20 {
                         let pos = ChunkPos { x, z };
-                        assert_eq!(planes.visible(pos), visible(view, pos), "{pos:?}");
+                        for (min_y, top) in [(0, 128), (-64, -16), (-64, 320), (0, 256)] {
+                            assert_eq!(
+                                planes.visible(pos, min_y, top),
+                                visible(view, pos, min_y, top),
+                                "{pos:?} {min_y}..{top}"
+                            );
+                        }
                     }
                 }
             }
         }
     }
     // A column is invisible when all eight corners lie outside the same clip plane.
-    fn visible(view: Mat4, pos: ChunkPos) -> bool {
+    fn visible(view: Mat4, pos: ChunkPos, min_y: i32, top: i32) -> bool {
+        // Compute the reference in f64. In f32, separately projected z and
+        // w can round to the same value for a corner just past the far plane.
+        let view = view.as_dmat4();
         let mut outside = 0b111111;
         for x in [0, WIDTH] {
-            for y in [0, HEIGHT] {
+            for y in [min_y, top] {
                 for z in [0, WIDTH] {
                     let v = view
                         * Vec3::new(
@@ -222,6 +373,7 @@ mod tests {
                             y as f32,
                             pos.z as f32 * WIDTH as f32 + z as f32,
                         )
+                        .as_dvec3()
                         .extend(1.);
                     let bits = [
                         v.x < -v.w,

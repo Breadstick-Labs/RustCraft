@@ -28,12 +28,39 @@ pub struct SampledInput {
 #[derive(Default)]
 pub struct Controls {
     input: InputBuffer,
+    brush_slot: Option<u8>,
+    suppressed: bool,
+    jump_held: bool,
+    jump_pending: bool,
     last_sent: [i8; 2],
     latest: [i8; 2],
     turned: Option<Instant>,
 }
 impl Controls {
+    pub fn push_frame(
+        &mut self,
+        mut input: Input,
+        jump_press: Option<bool>,
+        brushing: bool,
+    ) -> bool {
+        // Keep the initial Use edge. Repeat the held brush at send cadence,
+        // without building an action backlog on high refresh rate displays.
+        self.brush_slot = brushing.then_some(input.slot);
+        if brushing
+            && matches!(
+                input.command,
+                Some(rustcraft_survival::life::Command::RepeatUse)
+            )
+        {
+            input.command = None;
+        }
+        self.suppressed = jump_press.is_none();
+        self.jump_pending = jump_press.is_some_and(|pressed| pressed || self.jump_pending);
+        self.push(input)
+    }
+
     pub fn push(&mut self, input: Input) -> bool {
+        self.jump_held = input.jump;
         let wake = self.latest != input.movement && self.last_sent != input.movement;
         if self.latest != input.movement {
             self.turned =
@@ -48,13 +75,22 @@ impl Controls {
         if now < deadline && self.last_sent == self.latest {
             return None;
         }
-        self.last_sent = self.latest;
-        // A queued action owns its original aim and slot, but must not
-        // resurrect a direction that the player has already released.
+        let mut input = self.input.sample();
+        // A tap from rest can finish before the next send. A stop after
+        // actual travel, or a modal frame, must still be sent immediately.
+        if self.suppressed || self.last_sent != [0, 0] {
+            input.movement = self.latest;
+        }
+        self.last_sent = input.movement;
+        if self.brush_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
+            input.command = Some(rustcraft_survival::life::Command::RepeatUse);
+        }
         Some(SampledInput {
             input: Input {
-                movement: self.latest,
-                ..self.input.sample()
+                // A fresh press survives key-up until the next real sample.
+                // Never replay a queued command's old jump state.
+                jump: std::mem::take(&mut self.jump_pending) || self.jump_held,
+                ..input
             },
             turned: self.turned.take(),
         })
@@ -138,7 +174,15 @@ impl Pace {
                 .max(late.min(TICK_DURATION * 2));
         }
         let ticks = ((elapsed + self.jitter).as_millis() / TICK_DURATION.as_millis()) as usize;
-        let limit = (ticks + 2).min(MAX_PENDING);
+        let mut limit = (ticks + 2).min(MAX_PENDING);
+        if let Some(transit) = rtt {
+            // A stalled QUIC path raises both the RTT and the frame gap.
+            // Counting both in full leaves old inputs queued at the host,
+            // which consumes only one per tick. Allow up to five requests
+            // on shorter routes, then grow with measured transit alone.
+            let in_flight = (transit.as_millis() / TICK_DURATION.as_millis()) as usize;
+            limit = limit.min((in_flight + 2).max(5));
+        }
         if rtt.is_some() || limit <= self.limit {
             self.limit = limit;
             self.late = 0;
@@ -160,6 +204,69 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archaeology_brush_samples_the_current_aim_once_per_send() {
+        use rustcraft_survival::life::Command;
+        let mut c = Controls::default();
+        let now = Instant::now();
+        let aim = |command, yaw| Input {
+            command,
+            yaw,
+            ..Default::default()
+        };
+        c.push_frame(aim(Some(Command::Use), 0.), None, true);
+        for _ in 0..120 {
+            c.push_frame(aim(Some(Command::RepeatUse), 0.8), None, true);
+        }
+        assert!(matches!(
+            c.sample(now, now).unwrap().input.command,
+            Some(Command::Use)
+        ));
+        for _ in 1..96 {
+            let input = c.sample(now, now).unwrap().input;
+            assert!(matches!(input.command, Some(Command::RepeatUse)));
+            assert_eq!(input.yaw, 0.8);
+        }
+        c.push_frame(Input::default(), None, false);
+        assert!(c.sample(now, now).unwrap().input.command.is_none());
+    }
+
+    #[test]
+    fn jump_press_expires_on_send_or_suppression_even_with_queued_actions() {
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        for suppress in [true, false] {
+            let mut c = Controls::default();
+            let held = Input {
+                jump: true,
+                slot: 1,
+                ..Default::default()
+            };
+            c.push_frame(held, Some(true), false);
+            assert!(c.sample(now, next).is_none());
+            c.push_frame(Input { slot: 2, ..held }, Some(false), false);
+            c.push_frame(
+                Input {
+                    slot: 2,
+                    ..Default::default()
+                },
+                (!suppress).then_some(false),
+                false,
+            );
+            let first = c.sample(next, next).unwrap().input;
+            assert_eq!(first.slot, 1);
+            assert_eq!(first.jump, !suppress);
+            let second = c.sample(next, next).unwrap().input;
+            assert_eq!(second.slot, 2);
+            assert!(!second.jump);
+            c.push_frame(held, Some(true), false);
+            assert!(c.sample(next, next).unwrap().input.jump);
+            assert!(c.sample(next, next).unwrap().input.jump);
+            c.push_frame(Input::default(), Some(false), false);
+            assert!(!c.sample(next, next).unwrap().input.jump);
+        }
+    }
 
     fn send(pace: &mut Pace, now: Instant) {
         assert!(pace.deadline().is_some_and(|t| t <= now));
@@ -299,6 +406,26 @@ mod tests {
         assert!(pace.acknowledge(resumed, None).is_err());
         send(&mut pace, resumed);
         assert_eq!(pace.deadline(), Some(resumed + TICK_DURATION));
+    }
+
+    #[test]
+    fn quic_stall_does_not_budget_both_the_gap_and_the_rtt_spike() {
+        for (rtt, expected) in [(90, 5), (210, 6), (270, 7), (310, MAX_PENDING)] {
+            let start = Instant::now();
+            let mut pace = Pace::new(start);
+            send(&mut pace, start);
+            pace.acknowledge(start + TICK_DURATION, Some(Duration::from_millis(60)))
+                .unwrap();
+            send(&mut pace, start + TICK_DURATION);
+            let resumed = start + TICK_DURATION * 7;
+            pace.acknowledge(resumed, Some(Duration::from_millis(rtt)))
+                .unwrap();
+            assert_eq!(pace.limit, expected);
+            for i in 0..expected {
+                send(&mut pace, resumed + TICK_DURATION * i as u32);
+            }
+            assert!(pace.deadline().is_none());
+        }
     }
 
     #[test]

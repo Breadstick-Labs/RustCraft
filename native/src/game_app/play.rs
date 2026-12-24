@@ -1,4 +1,6 @@
-//! Route one frame of play to the server or the fixed-step local simulation.
+//! Sample each frame once and submit it to the active session.
+#[cfg(test)]
+mod effort_tests;
 use super::{
     Desktop, Menu,
     input::{self, FrameInput},
@@ -9,22 +11,55 @@ use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
     life::{Command, Station},
-    progress::Mode,
 };
 
-pub(super) const PHYSICS_HZ: f32 = 60.;
+pub(super) use rustcraft_survival::life::PHYSICS_HZ;
 pub(super) const PHYSICS_STEP: f32 = 1. / PHYSICS_HZ;
 // Survival and world simulation run at 20 Hz.
 pub(super) const STEPS_PER_TICK: u32 = 3;
 
 impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
-        self.input.reset_pointer();
+        if self.chat.open && (self.menu != Menu::Play || input::locked(&self.explorer)) {
+            self.chat.cancel(ctx);
+        }
+        self.player.sneaking = false;
+        ctx.input(|i| self.input.suspend(i));
+        let on = on && self.menu == Menu::Play && !self.chat.open && self.book.is_none();
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::capture(on);
+        {
+            use crate::preferences::Button;
+            use egui::PointerButton::*;
+            let look = [
+                Binding::LookUp,
+                Binding::LookLeft,
+                Binding::LookDown,
+                Binding::LookRight,
+            ];
+            let label = if look
+                .iter()
+                .all(|a| self.prefs.button(*a) == a.default_button())
+            {
+                "arrow keys".to_owned()
+            } else {
+                look.map(|a| self.prefs.hint(a)).join(" / ")
+            };
+            let button = match self.prefs.button(Binding::Use) {
+                Some(Button::Mouse(b)) => match b {
+                    Primary => 0,
+                    Middle => 1,
+                    Secondary => 2,
+                    Extra1 => 3,
+                    Extra2 => 4,
+                },
+                _ => -1,
+            };
+            crate::web::control_hints(&label, button);
+            crate::web::capture(on);
+        }
         let grab = if !on {
             egui::CursorGrab::None
         } else if cfg!(target_os = "macos") {
@@ -42,63 +77,137 @@ impl Desktop {
             self.demo_frame(ctx);
             return;
         }
-        self.input.descend = ctx.input(|i| i.modifiers.shift);
-        if self.online.playing && self.chat_controls(ctx) {
-            self.send_network_input(Vec2::ZERO, false, None);
+        let actions = ctx.input(|i| self.input.actions(i, &self.prefs));
+        let ui_action = |a| {
+            actions.pressed(a)
+                && !self
+                    .prefs
+                    .button(a)
+                    .is_some_and(|button| button.ui_pointer())
+        };
+        let slot = Binding::SLOTS
+            .into_iter()
+            .position(ui_action)
+            .map(|i| i as u8);
+        let open = !matches!(self.explorer.station, Station::Closed);
+        let inventory = if open {
+            ui_action(Binding::Inventory)
+        } else {
+            actions.pressed(Binding::Inventory)
+        };
+        // The inspector is available both in play and over inventory cells.
+        // Keep clicks and scrolling with the inventory, and text with its editor.
+        let advanced = if open {
+            ui_action(Binding::Advanced)
+        } else {
+            !input::locked(&self.explorer) && actions.pressed(Binding::Advanced)
+        };
+        if self.book.is_some() {
+            self.book_frame(ctx, dt, Some(&actions));
             return;
         }
-        ctx.input(|i| {
-            self.input
-                .update_sprint(i, self.prefs.key(Binding::Forward))
-        });
-        self.player.sneaking = self.input.descend && !self.explorer.flying;
-        self.inventory_key(ctx);
-        if self.pause_requested(ctx) {
+        if self.chat_controls(ctx, &actions) {
+            // Typing is a modal input owner, never a pause. Keep the normal
+            // clock, collision, mounts, sleep and damage in every world.
+            let neutral = FrameInput::default();
+            if self.online.playing {
+                self.send_network_input(neutral);
+            } else {
+                self.advance_private(ctx, dt, neutral);
+            }
+            return;
+        }
+        if self.pause_requested(ctx)
+            || (actions.pressed(Binding::Pause) && !input::locked(&self.explorer))
+        {
             self.pause(ctx);
             if self.online.playing {
-                self.send_network_input(Vec2::ZERO, false, None);
+                self.send_network_input(FrameInput::default());
             }
             self.save();
             return;
         }
 
-        let frame = ctx.input(|input| {
-            self.input.sample(
-                input,
-                &self.prefs,
-                &mut self.explorer,
-                self.player.slot,
-                self.online.playing,
-            )
+        if advanced
+            && !self.settings_open
+            && !self.palette.typing
+            && !ctx.wants_keyboard_input()
+            && !matches!(self.explorer.station, Station::Sign(_))
+        {
+            self.toggle_advanced_tooltips();
+        }
+        if open {
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::new("inventory_slot"), slot);
+                d.insert_temp(
+                    egui::Id::new("quick_move"),
+                    self.prefs.button(Binding::QuickMove),
+                );
+            });
+        }
+        self.inventory_key(ctx, inventory);
+        if !input::locked(&self.explorer)
+            && !self.explorer.interaction.resting()
+            && !self.input.opening_inventory()
+        {
+            self.play_shortcuts(ctx, &actions);
+        }
+        let mut frame = ctx.input(|input| {
+            self.input
+                .sample_actions(input, &actions, &mut self.explorer, self.player.slot)
         });
+        self.player.sneaking =
+            self.input.descend && !self.explorer.flying && self.explorer.mount.is_none();
         if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
             self.input.mine_held = true;
+            frame.edit = Some(input::EditIntent::Mine);
         }
-        self.look_around(frame.look);
+        self.fov.sprinting =
+            self.explorer
+                .sprinting(self.input.sprint, frame.walk.y, self.input.descend);
+        if self.input.pad.look != Vec2::ZERO
+            && !input::locked(&self.explorer)
+            && !self.explorer.interaction.resting()
+            && !self.input.opening_inventory()
+        {
+            let pad = &self.prefs.controller;
+            let v = self.input.pad.look * (dt.min(0.1) * 3.6 * pad.sensitivity);
+            frame.look = egui::vec2(v.x, v.y * if pad.invert_y { -1. } else { 1. });
+            self.turn(frame.look);
+        } else {
+            self.look_around(frame.look);
+        }
         if let Some(slot) = frame.slot {
             self.player.slot = slot;
         }
+        if self.open_book(ctx, actions.pressed(Binding::Use)) {
+            self.book_frame(ctx, dt, None);
+            return;
+        }
         if self.online.playing {
-            self.send_network_input(frame.walk, frame.jump, frame.edit);
+            self.send_network_input(frame);
         } else {
-            self.advance_local(ctx, dt, frame);
+            self.advance_private(ctx, dt, frame);
         }
     }
 
-    fn inventory_key(&mut self, ctx: &egui::Context) {
+    fn inventory_key(&mut self, ctx: &egui::Context, inventory: bool) {
         let open = !matches!(self.explorer.station, Station::Closed);
         if !open {
             self.palette.typing = false;
+            if input::locked(&self.explorer) {
+                return;
+            }
         }
-        if open && ctx.input(|i| i.key_pressed(Key::Escape)) && self.palette.close_guide() {
+        // The sign panel owns Escape so it can keep unsaved lines.
+        if matches!(self.explorer.station, Station::Sign(_)) {
             return;
         }
-        if ctx.input(|i| {
-            (input::just_pressed(i, self.prefs.key(Binding::Inventory))
-                && !self.palette.typing
-                && !matches!(self.explorer.station, Station::Sign(_)))
-                || (open && i.key_pressed(Key::Escape))
-        }) {
+        let escape = open && ctx.input(|i| input::just_pressed(i, Key::Escape));
+        if escape && self.palette.back(ctx) {
+            return;
+        }
+        if (inventory && !self.palette.typing && (!open || !ctx.wants_keyboard_input())) || escape {
             self.input.inventory_action(if open {
                 Command::Close
             } else {
@@ -108,22 +217,33 @@ impl Desktop {
     }
 
     fn pause_requested(&self, ctx: &egui::Context) -> bool {
+        let interactive = self.smoke.is_none();
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        let interactive = interactive || self.walkthrough.is_some();
         self.explorer.journey.ending != Ending::Reading
-            && self.smoke.is_none()
+            && interactive
             && self.peer_probe.is_none()
             && ctx.input(|i| {
+                // Switching from touch to a mouse may blur and refocus the
+                // canvas in one pass. Discard stale gestures, but keep playing.
                 !i.focused
                     || lost_pointer()
-                    || (i.key_pressed(Key::Escape)
+                    || (input::just_pressed(i, Key::Escape)
                         && matches!(self.explorer.station, Station::Closed))
             })
     }
 
     pub(super) fn pause(&mut self, ctx: &egui::Context) {
+        self.life.control_horse(&self.explorer, &self.player, None);
+        if let Some(driver) = &mut self.embedded {
+            driver.suspend();
+        }
         self.menu = Menu::Paused;
         self.previous_feet = None;
+        self.preview_feet = None;
         self.palette.cancel_drag();
-        self.input.cancel_weapon();
+        self.palette.crafting_requested = false;
+        self.input.cancel_use();
         self.capture(ctx, false);
     }
 
@@ -134,62 +254,16 @@ impl Desktop {
     }
 
     fn look_around(&mut self, look: egui::Vec2) {
-        self.player.yaw = (self.player.yaw + look.x * 0.0021 * self.prefs.sensitivity)
-            .rem_euclid(std::f32::consts::TAU);
-        self.player.pitch = (self.player.pitch
-            - look.y
-                * 0.0021
-                * self.prefs.sensitivity
-                * if self.prefs.invert_y { -1. } else { 1. })
-        .clamp(-1.54, 1.54);
+        let v = look * (0.0021 * self.prefs.sensitivity);
+        self.turn(egui::vec2(
+            v.x,
+            v.y * if self.prefs.invert_y { -1. } else { 1. },
+        ));
     }
 
-    pub(super) fn advance_local(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
-        let input_locked = input::locked(&self.explorer);
-        let previous = self.player.feet;
-        self.elapsed += dt.min(0.1);
-        while self.elapsed >= PHYSICS_STEP {
-            let start = self.player.feet;
-            self.previous_feet = Some(start);
-            let (walk, jump) = self.input.physics_input(frame.walk, frame.jump);
-            if self.explorer.flying && self.explorer.mode == Mode::Creative {
-                self.player.fly(
-                    &mut self.world,
-                    walk,
-                    f32::from(jump) - f32::from(self.input.descend && !input_locked),
-                    PHYSICS_STEP,
-                );
-            } else if self.explorer.mount.is_none() {
-                let sprint = self
-                    .explorer
-                    .running(self.input.sprint, walk.y, self.input.descend);
-                if sprint && self.tick.is_multiple_of(STEPS_PER_TICK) {
-                    self.explorer.vitals.exhaust(0.01);
-                }
-                self.player.step_with_speed(
-                    &mut self.world,
-                    walk,
-                    jump,
-                    PHYSICS_STEP,
-                    self.explorer.movement_speed(sprint),
-                );
-            }
-            self.stride.advance(
-                start,
-                self.player.feet,
-                self.player.grounded() && !self.explorer.flying && self.explorer.mount.is_none(),
-            );
-            self.elapsed -= PHYSICS_STEP;
-            self.tick = self.tick.wrapping_add(1);
-            if self.tick.is_multiple_of(STEPS_PER_TICK) {
-                self.advance_survival(ctx, walk != Vec2::ZERO);
-            }
-        }
-        self.saves.dirty |=
-            previous != self.player.feet || frame.look != egui::Vec2::ZERO || frame.slot.is_some();
-        if self.saves.due() {
-            self.save();
-        }
+    fn turn(&mut self, radians: egui::Vec2) {
+        self.player.yaw = self.boat_look.turn(self.player.yaw, radians.x);
+        self.player.pitch = (self.player.pitch - radians.y).clamp(-1.54, 1.54);
     }
 }
 

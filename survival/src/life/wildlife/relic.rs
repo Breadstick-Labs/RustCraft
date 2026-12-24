@@ -1,0 +1,256 @@
+//! Trial chambers share the sparse spawner index with ordinary cages.
+//! Phase and facing travel with the voxel. Only the host keeps player IDs,
+//! spawn budgets and outstanding payouts.
+use super::*;
+use crate::eggs::{self, Egg};
+use std::collections::{BTreeMap, VecDeque};
+
+mod loot;
+#[cfg(test)]
+mod tests;
+mod trial;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(in crate::life) struct Relics {
+    #[serde(with = "crate::environment::entries")]
+    waves: BTreeMap<Cell, trial::Wave>,
+    #[serde(with = "crate::environment::entries")]
+    eggs: BTreeMap<Cell, u16>,
+    #[serde(with = "crate::environment::entries")]
+    claims: BTreeMap<Cell, VecDeque<u64>>,
+    #[serde(with = "crate::environment::entries")]
+    vaults: BTreeMap<Cell, Vault>,
+    omens: BTreeMap<u64, Omen>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Vault {
+    next: u64,
+    seed: u64,
+    index: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Omen {
+    trial: bool,
+    until: u64,
+}
+
+impl Relics {
+    pub(in crate::life) fn empty(&self) -> bool {
+        self.waves.is_empty()
+            && self.eggs.is_empty()
+            && self.claims.is_empty()
+            && self.vaults.is_empty()
+            && self.omens.is_empty()
+    }
+
+    pub(in crate::life) fn forget(&mut self, p: Cell) {
+        self.eggs.remove(&p);
+        self.waves.remove(&p);
+        self.claims.remove(&p);
+        self.vaults.remove(&p);
+    }
+
+    pub(in crate::life) fn clear_omen(&mut self, owner: u64) {
+        self.omens.remove(&owner);
+    }
+
+    pub(super) fn custom_egg(&self, p: Cell) -> Option<Egg> {
+        eggs::from_meta(u64::from(*self.eggs.get(&p)?))
+    }
+
+    fn claimed(&self, p: Cell, owner: u64) -> bool {
+        self.claims
+            .get(&p)
+            .is_some_and(|list| list.contains(&owner))
+    }
+}
+
+fn middle(p: Cell) -> Point {
+    p.map(|n| n as f32 + 0.5)
+}
+
+fn draw(p: Cell, seed: u64, time: u64) -> u64 {
+    p.into_iter()
+        .fold(seed ^ time.rotate_left(29), |s, n| mix(s ^ n as u64))
+}
+
+impl Life {
+    // Pose transitions keep the same inventory, claim history and support.
+    // Publish a chunk change without tearing down the device at this cell.
+    fn set_relic(&mut self, w: &mut World, p: Cell, next: Block) -> bool {
+        let changed = w.set(p[0], p[1], p[2], next);
+        if changed {
+            self.environment.mark(p);
+        }
+        changed
+    }
+
+    pub(in crate::life) fn drink_omen(&mut self, actor: &mut Explorer, aim: Aim) {
+        self.relics.omens.insert(
+            actor.owner,
+            Omen {
+                trial: false,
+                until: self.time + 120000,
+            },
+        );
+        consume(&mut actor.pack.items.belt[aim.slot]);
+        actor.journal.use_item(677);
+    }
+
+    pub(in crate::life) fn use_relic(
+        &mut self,
+        w: &mut World,
+        actor: &mut Explorer,
+        aim: Aim,
+        p: Cell,
+        held: Option<Stack>,
+        out: &mut Outcome,
+    ) -> bool {
+        let Some(stack) = held.filter(|s| matches!(s.id, 383 | 675 | 676)) else {
+            return false;
+        };
+        let block = at(w, p);
+        if !matches!(
+            (block.launch_id(), stack.id),
+            (4318, 383) | (4319, 675 | 676)
+        ) {
+            return false;
+        }
+        if !stack.valid() || dist(middle(p), above(aim.feet, 0.9)) > 16. {
+            return true;
+        }
+        if let Some((facing, ominous, state)) = block.vault_state() {
+            if state != 1
+                || stack.id != 675 + u16::from(ominous)
+                || self.relics.claimed(p, actor.owner)
+                || !self.set_relic(w, p, Block::vault(facing, ominous, 2))
+            {
+                return true;
+            }
+            // Commit the claim before processing another player's action.
+            let claims = self.relics.claims.entry(p).or_default();
+            if claims.len() >= 128 {
+                claims.pop_front();
+            }
+            claims.push_back(actor.owner);
+            self.relics.vaults.insert(
+                p,
+                Vault {
+                    seed: draw(p, w.seed() ^ actor.owner, self.time),
+                    index: 0,
+                    next: self.time + 14,
+                },
+            );
+        } else if let Some((_, ominous, 0 | 1)) = block.trial_state()
+            && let Some(egg) = eggs::from_meta(stack.meta)
+        {
+            let next = Block::EmptySpawner.trial_pose(ominous, 1);
+            if next != block && !self.change(w, p, next) {
+                return true;
+            }
+            self.relics.eggs.insert(p, egg.meta);
+        } else {
+            return true;
+        }
+        consume(&mut actor.pack.items.belt[aim.slot]);
+        actor.journal.use_item(stack.id);
+        out.changed = Some(p);
+        true
+    }
+
+    pub(super) fn tick_relics(
+        &mut self,
+        w: &mut World,
+        observers: &[Observer],
+        active: &mut BTreeMap<Cell, Block>,
+    ) {
+        self.relics.omens.retain(|_, o| self.time < o.until);
+        // Keep loaded encounters running even if the last player leaves.
+        // Never force terrain to load for a distant reward or cooldown.
+        for &p in self.relics.waves.keys().chain(self.relics.vaults.keys()) {
+            if let Some(b) = w.loaded_block(p) {
+                active.insert(p, b);
+            }
+        }
+        active.retain(|&p, &mut block| {
+            if let Some(state) = block.trial_state() {
+                self.tick_trial(w, observers, p, state);
+            } else if let Some(state) = block.vault_state() {
+                self.tick_vault(w, observers, p, state);
+            } else {
+                return true;
+            }
+            false
+        });
+    }
+
+    /// Shared by client and host. Uses the simulation clock at 20 Hz.
+    pub fn vault_preview(p: Cell, block: Block, time: u64) -> Option<Stack> {
+        let (_, ominous, 1) = block.vault_state()? else {
+            return None;
+        };
+        let seed = draw(p, 0x5641554c54, time / 20);
+        let items = loot::vault(seed, ominous);
+        Some(items[(mix(seed) % items.len() as u64) as usize])
+    }
+
+    /// Idle previews use a separate stream, never the next opening's rolls.
+    pub fn vault_display(&self, p: Cell, block: Block) -> Option<Stack> {
+        let (_, ominous, state) = block.vault_state()?;
+        if state == 1 {
+            return Self::vault_preview(p, block, self.time);
+        }
+        if state == 0 {
+            return None;
+        }
+        let opening = self.relics.vaults.get(&p)?;
+        loot::vault(opening.seed, ominous)
+            .get(opening.index)
+            .copied()
+    }
+
+    fn tick_vault(
+        &mut self,
+        w: &mut World,
+        observers: &[Observer],
+        p: Cell,
+        (face, ominous, state): (u8, bool, u8),
+    ) {
+        if state < 2 {
+            let limit = if state == 0 { 9. } else { 16. };
+            let nearby = observers.iter().any(|o| {
+                o.active
+                    && dist(above(o.feet, 0.9), middle(p)) <= limit
+                    && !self.relics.claimed(p, o.owner)
+            });
+            if nearby && state == 0 {
+                self.set_relic(w, p, Block::vault(face, ominous, 1));
+                self.relics.vaults.insert(p, Vault::default());
+            } else if !nearby && state == 1 {
+                self.set_relic(w, p, Block::vault(face, ominous, 0));
+                self.relics.vaults.remove(&p);
+            }
+            return;
+        }
+        let Some(opening) = self.relics.vaults.get_mut(&p) else {
+            // A copied pose without a paid claim must never dispense loot.
+            self.set_relic(w, p, Block::vault(face, ominous, 0));
+            return;
+        };
+        if opening.next > self.time {
+            return;
+        }
+        opening.next = self.time + 20;
+        if state == 2 {
+            self.set_relic(w, p, Block::vault(face, ominous, 3));
+        } else if let Some(&stack) = loot::vault(opening.seed, ominous).get(opening.index) {
+            opening.index += 1;
+            self.drop_stack(above(middle(p), 0.7), stack);
+        } else {
+            self.relics.vaults.remove(&p);
+            self.set_relic(w, p, Block::vault(face, ominous, 0));
+        }
+    }
+}

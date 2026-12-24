@@ -1,28 +1,114 @@
 //! Player, held-item and moving entity geometry.
 mod animals;
+mod bestiary;
 mod creatures;
+mod fish;
+mod folk;
+mod horse;
+pub(crate) mod look;
+pub(crate) mod paint;
+pub(crate) mod projectiles;
+pub(crate) mod rider;
+mod shulker;
+mod wild;
+mod worn;
 
 pub use creatures::CreatureModel;
 
-use crate::terrain::Vertex;
+use crate::terrain::{BRIGHT, Vertex};
 use glam::Vec3;
 use rustcraft_net::Peer;
 
 /// One model unit is one skin texel. All faces are wound outwards,
 /// with the explorer looking down -Z at zero yaw.
 pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32) {
-    let rotation = glam::Quat::from_rotation_y(-p.yaw);
+    if let Some((head, foot)) = p.gesture.bed {
+        let sleeping = Peer {
+            gesture: Default::default(),
+            name: String::new(),
+            skin: None,
+            feet: [0.; 3],
+            swing: 0,
+            sneak: false,
+            pitch: 0.,
+            yaw: 0.,
+            held: None,
+            weapon_pose: None,
+            armor: p.armor,
+        };
+        let start = vertices.len();
+        append_standing(vertices, &sleeping, layer, 0., 0.);
+        // Rotate the entire articulated model around the mattress. Keep the
+        // head at the pillow even if the player used the foot of the bed.
+        let pillow = Vec3::from(head.map(|i| i as f32)) + Vec3::new(0.5, 0.85, 0.5);
+        let forward = if foot == head {
+            -Vec3::Z
+        } else {
+            (Vec3::from(head.map(|i| i as f32)) - Vec3::from(foot.map(|i| i as f32)))
+                .normalize_or_zero()
+        };
+        let rotation = glam::Quat::from_rotation_y(forward.x.atan2(forward.z))
+            * glam::Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        for vertex in &mut vertices[start..] {
+            let local = Vec3::from(vertex.pos) - Vec3::Y * 1.5;
+            vertex.pos = (pillow + rotation * local).to_array();
+        }
+        return;
+    }
+    append_standing(vertices, p, layer, stride, p.yaw);
+}
+
+pub(crate) fn append_standing(
+    vertices: &mut Vec<Vertex>,
+    p: &Peer,
+    layer: u32,
+    stride: f32,
+    body_yaw: f32,
+) {
+    append_explorer(vertices, p, layer, stride, body_yaw, false, None);
+}
+
+// Reuse the same skin, active arms, gestures and equipment while riding.
+// The seated rig supplies the folded legs and each hand left on the reins.
+pub(crate) fn append_explorer(
+    vertices: &mut Vec<Vertex>,
+    p: &Peer,
+    layer: u32,
+    stride: f32,
+    body_yaw: f32,
+    seated: bool,
+    walk_tick: Option<u64>,
+) -> [std::ops::Range<usize>; 2] {
+    let head_start = vertices.len();
+    let head = glam::Quat::from_rotation_y(-p.yaw);
+    let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
     let crouch = if p.sneak { 2. } else { 0. };
     let (hand, left) = crate::held::arm_angles(p, stride);
+    let neck = Vec3::Y * (24. - crouch);
+    let nod = glam::Quat::from_rotation_x(p.pitch);
+    if let Some(block) = rustcraft_voxel::Block::from_launch_id(p.armor[0]).filter(|b| b.is_head())
+    {
+        crate::terrain::heads::portable(vertices, block, walk_tick, |v| {
+            let local = (v - Vec3::new(8., 0., 8.)) * Vec3::new(-1.15, 1.15, -1.15);
+            Vec3::from(p.feet) + head * (neck + nod * local) * scale
+        });
+    } else {
+        skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], |v| {
+            Vec3::from(p.feet) + head * (neck + nod * (v + Vec3::Y * 4.)) * scale
+        });
+    }
+    let face = head_start..vertices.len();
     for (center, size, origin, outer, pivot, angle) in [
-        ([0., 28., 0.], [8., 8., 8.], [0, 0], [32, 0], 24., p.pitch),
         ([0., 18., 0.], [8., 12., 4.], [16, 16], [16, 32], 18., 0.),
         ([6., 18., 0.], [4., 12., 4.], [40, 16], [40, 32], 23., hand),
         ([-6., 18., 0.], [4., 12., 4.], [32, 48], [48, 48], 23., left),
         ([2., 6., 0.], [4., 12., 4.], [0, 16], [0, 32], 12., -stride),
         ([-2., 6., 0.], [4., 12., 4.], [16, 48], [0, 48], 12., stride),
     ] {
+        if seated && (pivot == 12. || pivot == 23. && rider::free_hand(p, center[0])) {
+            continue;
+        }
         let joint = Vec3::Y * pivot;
         let offset = if pivot > 12. {
             -Vec3::Y * crouch
@@ -30,82 +116,140 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             Vec3::ZERO
         };
         let bend = glam::Quat::from_rotation_x(angle);
+        if origin == [40, 16] && p.gesture.meal_tick.is_some() {
+            let elbow = offset + Vec3::new(6., 23., 0.) - bend * Vec3::Y * 5.;
+            let forearm = crate::held::forearm(p, angle);
+            // Two six-texel sections keep the original sleeve and skin.
+            // Reuse the original end caps at the new elbow joint.
+            for (upper, part) in [(true, bend), (false, forearm)] {
+                let start = vertices.len();
+                let mid = if upper { 3. } else { -3. };
+                skin_box(vertices, layer, [4., 6., 4.], origin, outer, |v| {
+                    Vec3::from(p.feet) + body * (elbow + part * (v + Vec3::Y * mid)) * scale
+                });
+                if !upper {
+                    for v in &mut vertices[start..] {
+                        let base = if v.color[1] >= 32. { 32. } else { 16. };
+                        if v.color[1] >= base + 4. {
+                            v.color[1] += 6.;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         skin_box(vertices, layer, size, origin, outer, |local| {
             Vec3::from(p.feet)
-                + rotation * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
+                + body * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
         });
     }
-    let mut plate =
-        |slot: usize, center: [f32; 3], half: [f32; 3], pivot: f32, angle: f32, tone: f32| {
-            let tint = match p.armor[slot] {
-                298..=301 => [0.54, 0.31, 0.19],
-                302..=305 => [0.44, 0.48, 0.54],
-                306..=309 => [0.79, 0.84, 0.85],
-                310..=313 => [0.26, 0.85, 0.79],
-                314..=317 => [0.98, 0.72, 0.21],
-                _ => return,
-            };
-            let start = vertices.len();
-            cuboid(
-                vertices,
-                [0.; 3],
-                0.,
-                center,
-                half,
-                tint.map(|v| (v * tone).min(1.)),
-            );
-            let joint = Vec3::Y * pivot;
-            let bend = glam::Quat::from_rotation_x(angle);
-            let offset = if pivot > 12. {
-                -Vec3::Y * crouch
-            } else {
-                Vec3::ZERO
-            };
-            for v in &mut vertices[start..] {
-                let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
-                v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
-            }
+    let hat_start = vertices.len();
+    if p.armor[0] == 4256 {
+        // Fit the full cube over both skin layers. The carved front looks
+        // down local -Z and turns about the same neck joint as the face.
+        let start = vertices.len();
+        miniature_block(
+            vertices,
+            [0.; 3],
+            0.,
+            rustcraft_voxel::Block::CarvedPumpkin,
+            None,
+        );
+        for v in &mut vertices[start..] {
+            let local = Vec3::from(v.pos) * (10. / 0.28) + Vec3::Y * 4.;
+            v.pos = (Vec3::from(p.feet) + head * (neck + nod * local) * scale).to_array();
+        }
+    }
+    let mut hat_end = vertices.len();
+    use worn::Finish::*;
+    let mut plate = |slot: usize,
+                     center: [f32; 3],
+                     half: [f32; 3],
+                     pivot: f32,
+                     angle: f32,
+                     finish: worn::Finish| {
+        if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0])) {
+            return;
+        }
+        let start = vertices.len();
+        worn::plate(vertices, p.armor[slot], center, half, finish);
+        if start == vertices.len() {
+            return;
+        }
+        if slot == 0 {
+            hat_end = vertices.len();
+        }
+        let rotation = if slot == 0 { head } else { body };
+        let joint = Vec3::Y * pivot;
+        let bend = glam::Quat::from_rotation_x(angle);
+        let offset = if pivot > 12. {
+            -Vec3::Y * crouch
+        } else {
+            Vec3::ZERO
         };
-    plate(0, [0., 31.6, 0.], [4.8, 1.25, 4.8], 24., p.pitch, 1.);
-    plate(0, [0., 30.6, -4.85], [4.84, 0.32, 0.14], 24., p.pitch, 0.63);
-    plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., p.pitch, 0.82);
-    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., 1.);
-    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., 0.53);
-    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., 1.28);
-    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., 0.73);
+        for v in &mut vertices[start..] {
+            let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
+            v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
+        }
+    };
+    plate(0, [0., 31.6, 0.], [4.8, 1.25, 4.8], 24., p.pitch, Cap);
+    plate(
+        0,
+        [0., 30.6, -4.85],
+        [4.84, 0.32, 0.14],
+        24.,
+        p.pitch,
+        Solid(0.63),
+    );
+    plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., p.pitch, Cap);
+    // Keep all headgear contiguous for seated gaze interpolation.
     for side in [-1., 1.] {
-        let arm = if side > 0. { hand } else { left };
-        let leg = -side * stride;
         plate(
             0,
             [4.45 * side, 27.5, 0.],
             [0.38, 2.9, 4.6],
             24.,
             p.pitch,
-            0.9,
+            Cap,
         );
-        plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., arm, 1.08);
-        plate(1, [6. * side, 20., 0.], [2.58, 0.55, 2.63], 23., arm, 0.67);
-        plate(2, [2. * side, 8.1, 0.], [2.27, 4.2, 2.35], 12., leg, 0.88);
+    }
+    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., Torso);
+    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., Solid(0.53));
+    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., Clasp);
+    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., Solid(0.73));
+    for side in [-1., 1.] {
+        let arm = if side > 0. { hand } else { left };
+        let leg = -side * stride;
+        plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., arm, Sleeve);
+        plate(
+            1,
+            [6. * side, 20., 0.],
+            [2.58, 0.55, 2.63],
+            23.,
+            arm,
+            Solid(0.67),
+        );
+        plate(2, [2. * side, 8.1, 0.], [2.27, 4.2, 2.35], 12., leg, Leg);
         plate(
             2,
             [2. * side, 6., -2.38],
             [1.65, 1.34, 0.23],
             12.,
             leg,
-            1.13,
+            Solid(1.13),
         );
-        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., leg, 1.);
+        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., leg, Boot);
         plate(
             3,
             [2. * side, 0.47, -0.3],
             [2.43, 0.47, 2.81],
             12.,
             leg,
-            0.52,
+            Solid(0.52),
         );
     }
-    crate::held::attach(vertices, p, hand, crouch);
+    crate::held::attach(vertices, p, body, hand, crouch);
+    [face, hat_start..hat_end]
 }
 
 pub(crate) fn skin_box(
@@ -140,59 +284,197 @@ pub(crate) fn skin_box(
                         top + 0.01 + b * (height - 0.02),
                         shade,
                     ],
-                    tile: (400 + layer) | (511 << 9),
+                    tile: (400 + layer) | BRIGHT,
                 });
             }
         }
     }
 }
 
-pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_survival::Stack) {
-    use rustcraft_voxel::{Block, shape};
-    let block = Block::from_item(s.id, s.meta).filter(|_| s.id > 0);
-    if let Some(b) = block.filter(|&b| !crate::terrain::plant(b)) {
-        let shape = shape::item(b);
-        let height = shape
-            .parts()
-            .iter()
-            .map(|part| part.max[1])
-            .max()
-            .unwrap_or(16);
-        let center = Vec3::new(8., f32::from(height) / 2., 8.);
-        for part in shape.parts() {
-            let start = out.len();
-            let low = Vec3::from(part.min.map(f32::from));
-            let high = Vec3::from(part.max.map(f32::from));
+pub(crate) fn miniature_block(
+    out: &mut Vec<Vertex>,
+    at: [f32; 3],
+    yaw: f32,
+    b: rustcraft_voxel::Block,
+    bed_offset: Option<f32>,
+) {
+    portable_block(out, at, yaw, b, bed_offset, None);
+}
+
+fn portable_block(
+    out: &mut Vec<Vertex>,
+    at: [f32; 3],
+    yaw: f32,
+    b: rustcraft_voxel::Block,
+    bed_offset: Option<f32>,
+    pot_faces: Option<[u16; 4]>,
+) {
+    let shape = rustcraft_voxel::shape::item(b);
+    let parts = crate::terrain::portable_parts(b, &shape);
+    let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
+    let height = if b.campfire_lit() { 16 } else { height };
+    let (center, scale) = if b == rustcraft_voxel::Block::ChorusPlant {
+        (Vec3::splat(8.), 0.28 / 16.)
+    } else if b.launch_id() == 4381 {
+        // The loose shell spins about its own center, slightly enlarged.
+        (Vec3::splat(8.), 0.28 / 9.)
+    } else if b.shelf().is_some() {
+        // A detached bracket no longer has a supporting wall. Spin it
+        // around its own center, not the center of the former block cell.
+        let part = parts[0];
+        let center = Vec3::from(part.min.map(f32::from)) + Vec3::from(part.max.map(f32::from));
+        (center * 0.5, 0.28 / 16.)
+    } else if let Some(offset) = bed_offset {
+        (Vec3::new(8., 5., 16. - offset), 0.28 * 0.7 / 16.)
+    } else if b.is_wood_shelf() {
+        let right = Vec3::from(b.shelf_right().map(|v| v as f32));
+        (Vec3::splat(8.) - right.cross(Vec3::Y) * 5.5, 0.28 / 16.)
+    } else {
+        (Vec3::new(8., f32::from(height) / 2., 8.), 0.28 / 16.)
+    };
+    // A portable button is small enough to disappear against the hand.
+    let scale = if matches!(b.launch_id(), 178 | 206) {
+        1.5 * scale
+    } else {
+        scale
+    };
+    let turn = glam::Quat::from_rotation_y(-yaw);
+    if b.is_head() {
+        let scale = scale
+            * if matches!(b.launch_id(), 4321 | 4322) {
+                1.15
+            } else {
+                1.65
+            };
+        crate::terrain::heads::portable(out, b, None, |v| {
+            Vec3::from(at) + turn * (v - center) * scale
+        });
+        return;
+    }
+    if b.campfire_lit() {
+        crate::terrain::hearth::miniature(out, b, at, turn, scale);
+    }
+    if let Some(faces) = pot_faces {
+        crate::terrain::sherds::panels(out, faces, |p| {
+            Vec3::from(at) + turn * (p - center) * scale
+        });
+    }
+    for (part, inward) in crate::terrain::mesh_parts(b, parts) {
+        let b = crate::terrain::part_material(b, part);
+        let start = out.len();
+        let low = Vec3::from(part.min.map(f32::from));
+        let high = Vec3::from(part.max.map(f32::from));
+        // Partial pieces sample the texels they occupy in a block.
+        // Build those faces in the original grid before rotating them.
+        // The chart wraps a corner and the loom threads cross the lip.
+        // Keep world-space orientation on these full cubes too.
+        let crop = matches!(b.launch_id(), 4291..=4293)
+            || b.automation().is_some()
+            || rustcraft_voxel::Block::is_logic_item(b.launch_id())
+            || !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
+        let tint = crate::terrain::color(b, 1, true);
+        let mid = (low + high) * 0.5;
+        let half = (high - low) * 0.5;
+        if crop {
+            cuboid(out, [0.; 3], 0., mid.to_array(), half.to_array(), tint);
+        } else {
             cuboid(
                 out,
                 at,
                 yaw,
-                (((low + high) * 0.5 - center) * (0.28 / 16.)).to_array(),
-                ((high - low) * (0.14 / 16.)).to_array(),
-                crate::terrain::color(b, 1, true),
+                ((mid - center) * scale).to_array(),
+                (half * scale).to_array(),
+                tint,
             );
-            for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
-                // Cuboid axes cycle XYZ. Rotate X faces into UV order so
-                // directional textures stay upright as the wrist turns.
-                if i < 2 {
-                    let original = *face;
-                    let order = if i == 0 {
-                        [1, 2, 5, 1, 5, 0]
-                    } else {
-                        [5, 0, 1, 5, 1, 2]
-                    };
-                    *face = order.map(|k| original[k]);
-                }
-                let side = match i {
-                    2 => 2,
-                    3 => 1,
-                    _ => 0,
+        }
+        for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
+            // Cuboid axes cycle XYZ. Rotate X faces into UV order so
+            // directional textures stay upright as the wrist turns.
+            if i < 2 {
+                let original = *face;
+                let order = if i == 0 {
+                    [1, 2, 5, 1, 5, 0]
+                } else {
+                    [5, 0, 1, 5, 1, 2]
                 };
-                for v in face {
-                    v.tile =
-                        crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
-                }
+                *face = order.map(|k| original[k]);
             }
+            let side = crate::terrain::part_face(b, part, i / 2, i % 2 == 1);
+            if inward {
+                face.reverse();
+            }
+            let tile = if b == rustcraft_voxel::Block::StructureBlock {
+                crate::terrain::pack_tile(crate::textures::logic::BLANK)
+            } else {
+                crate::terrain::part_tile(b, part, side)
+            } | crate::terrain::MINIATURE
+                | BRIGHT;
+            for v in face {
+                if crop {
+                    if b.launch_id() == 4290 {
+                        let [x, y, z] = v.pos;
+                        v.pos[1] += crate::terrain::lectern_rise(b, x, y, z);
+                    }
+                    v.project_face(i / 2);
+                    if b.launch_id() == 4328 && part.min[1] >= 16 && i / 2 != 1 {
+                        // The raised pot collar samples the next repeat.
+                        v.color[1] -= 1.;
+                    }
+                    v.pos =
+                        (Vec3::from(at) + turn * (Vec3::from(v.pos) - center) * scale).to_array();
+                }
+                v.tile = tile;
+            }
+        }
+    }
+}
+
+// Carry thin cutouts upright. The placed shape still follows its supports.
+pub(crate) fn portable_cutout(block: rustcraft_voxel::Block) -> bool {
+    crate::terrain::plant(block)
+        || block == rustcraft_voxel::Block::SculkVein
+        || matches!(block.launch_id(), 4389..=4391)
+}
+
+pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_survival::Stack) {
+    let block = crate::item_art::model_block(s)
+        .filter(|_| s.id > 0 && !crate::item_art::sprite_block(s.id));
+    if let Some(b) = block.filter(|&b| !portable_cutout(b)) {
+        if let Some(banner) = b.banner() {
+            crate::terrain::pennants::miniature(out, at, yaw, banner, s);
+            return;
+        }
+        if crate::machine_art::special(b) {
+            let turn = glam::Quat::from_rotation_y(-yaw);
+            let size = match b.launch_id() {
+                69 => 0.35,
+                77 => 0.42,
+                _ => 0.28,
+            };
+            out.extend(crate::machine_art::portable(b).iter().map(|v| Vertex {
+                pos: (Vec3::from(at) + turn * Vec3::from(v.pos) * size).to_array(),
+                ..*v
+            }));
+            return;
+        }
+        if matches!(s.id, 64 | 71) {
+            door(out, at, yaw, b);
+            return;
+        }
+        if b.is_bed()
+            && let Some(halves) = crate::terrain::bed_halves(s.id, s.meta)
+        {
+            for (block, offset) in halves {
+                miniature_block(out, at, yaw, block, Some(offset));
+            }
+        } else {
+            let pose = crate::item_art::item_pose(b);
+            let faces = if s.id == 4328 {
+                s.pot_faces(pose.storage_turn())
+            } else {
+                None
+            };
+            portable_block(out, at, yaw, pose, None, faces);
         }
         return;
     }
@@ -201,7 +483,18 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     let [u, v] = crate::item_art::sprite_origin(s).map(|n| n as f32);
     let right = Vec3::new(yaw.cos(), 0., yaw.sin()) * 0.41;
     let tile = block.map_or(480, |b| {
-        crate::terrain::face_tile(b, 0) | crate::terrain::MINIATURE
+        // A tall plant's lower block contains only the stem. Use the same
+        // whole plant portrait in a hand, a dropped stack and a slot.
+        let face = crate::textures::meadow::icon(b.launch_id())
+            .or_else(|| crate::textures::pale::icon(b.launch_id()))
+            .or_else(|| crate::textures::ancient::icon(b.launch_id()))
+            .or_else(|| crate::textures::geodes::icon(b.launch_id()))
+            .or_else(|| crate::textures::rime::icon(b.launch_id()))
+            .or_else(|| crate::textures::sulfur::icon(b.launch_id()))
+            .or_else(|| crate::textures::staves::icon(b.launch_id()))
+            .map(crate::terrain::pack_tile)
+            .unwrap_or_else(|| crate::terrain::face_tile(b, 0));
+        face | crate::terrain::MINIATURE
     });
     for side in [1., -1.] {
         for (a, b) in [(0., 0.), (1., 0.), (1., 1.), (0., 0.), (1., 1.), (0., 1.)] {
@@ -212,8 +505,133 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                     [u + 0.01 + a * 15.98, v + 0.01 + (1. - b) * 15.98, 1.],
                     |b| crate::terrain::color(b, 1, true),
                 ),
-                tile: tile | (511 << 9),
+                tile: tile | BRIGHT,
             });
+        }
+    }
+}
+
+// A door is a two-cell model with an independent texture on each half.
+// Keep the pair one item tall, centered around the hand or pickup.
+fn door(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, block: rustcraft_voxel::Block) {
+    let scale = 0.28 / 32.;
+    for (panel, y) in [(0, -8.), (1, 8.)] {
+        let start = out.len();
+        cuboid(
+            out,
+            at,
+            yaw,
+            [0., y * scale, 0.],
+            [8. * scale, 8. * scale, 1.5 * scale],
+            crate::terrain::color(block, 1, true),
+        );
+        for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
+            let index = if i / 2 == 2 { panel } else { 2 };
+            let tile = crate::terrain::face_tile(block, index) | crate::terrain::MINIATURE | BRIGHT;
+            for v in face {
+                v.tile = tile;
+            }
+        }
+    }
+}
+
+#[test]
+fn portable_doors_have_a_full_upper_and_lower_panel() {
+    for id in [64, 71] {
+        let mut mesh = Vec::new();
+        miniature(&mut mesh, [0.; 3], 0., rustcraft_survival::Stack::one(id));
+        for panel in 0..=1 {
+            let faces = mesh
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .filter(|f| f[0].tile & 511 == 3 * u32::from(id) + panel);
+            assert_eq!(faces.clone().count(), 2);
+            for face in faces {
+                assert!((face[2].pos[1] - face[0].pos[1] - 0.14).abs() < 0.00001);
+                assert_eq!(face[0].pos[1] < 0., panel == 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn carried_cage_has_a_recessed_inward_lattice_as_it_turns() {
+    for yaw in [0., 1.2] {
+        let mut mesh = Vec::new();
+        miniature(&mut mesh, [0.; 3], yaw, rustcraft_survival::Stack::one(52));
+        assert_eq!(mesh.len(), 72);
+        for (index, triangle) in mesh.as_chunks::<3>().0.iter().enumerate() {
+            let [a, b, c] = triangle.map(|v| Vec3::from(v.pos));
+            let distance = (b - a).cross(c - a).normalize().dot(a);
+            let expected = if index < 12 { 0.14 } else { -0.14 * 7. / 8. };
+            assert!((distance - expected).abs() < 0.00001);
+        }
+    }
+}
+
+#[test]
+fn miniature_beds_have_a_wooden_frame_and_keep_both_halves_as_they_turn() {
+    use rustcraft_survival::Stack;
+    use rustcraft_voxel::Block;
+    for meta in 0..16 {
+        let stack = Stack {
+            id: 26,
+            meta,
+            count: 1,
+        };
+        let mut model = vec![];
+        miniature(&mut model, [0.; 3], 0., stack);
+        assert_eq!(model.len(), 7 * 36, "{meta}");
+        for (material, pieces) in [(Block::Planks, 4), (Block::Wool, 1), (Block::Bed, 2)] {
+            let tile = crate::terrain::face_tile(material, 1);
+            assert_eq!(
+                model.iter().filter(|v| v.tile & 511 == tile).count(),
+                6 * pieces
+            );
+        }
+        let bounds = model.iter().map(|v| Vec3::from(v.pos));
+        let high = bounds.clone().fold(Vec3::splat(f32::MIN), Vec3::max);
+        let low = bounds.fold(Vec3::splat(f32::MAX), Vec3::min);
+        let size = high - low;
+        assert!((size.z - size.x * 2.).abs() < 0.0001);
+        assert!((high + low).length() < 0.0001);
+        let mut turned = vec![];
+        miniature(&mut turned, [1., 2., 3.], 1.2, stack);
+        assert_eq!(turned.len(), model.len());
+        for (a, b) in model.iter().zip(turned) {
+            assert_eq!(a.color, b.color);
+            assert_eq!(a.tile, b.tile);
+        }
+    }
+}
+
+#[test]
+fn miniature_texels_follow_the_piece_during_rotation() {
+    use rustcraft_survival::Stack;
+    let mut first = Vec::new();
+    let mut turned = Vec::new();
+    for id in [44, 53, 54, 92, 96, 101, 102, 118] {
+        first.clear();
+        turned.clear();
+        miniature(&mut first, [0.; 3], 0., Stack::one(id));
+        miniature(&mut turned, [1., 2., 3.], 1.2, Stack::one(id));
+        assert_eq!(first.len(), turned.len());
+        for (a, b) in first.iter().zip(&turned) {
+            assert_eq!(a.color, b.color);
+            let [u, v, tag] = a.color;
+            assert!(
+                (0.0..=1.).contains(&u) && (0.0..=1.).contains(&v) && tag < 0.,
+                "{id}"
+            );
+        }
+        if id == 44 {
+            // Slab sides use the lower eight rows. Their top keeps
+            // the entire square, even after the hand has turned it.
+            for (index, face) in first.as_chunks::<6>().0.iter().enumerate() {
+                let high = face.iter().map(|v| v.color[1]).fold(0., f32::max);
+                assert_eq!(high, if index / 2 == 1 { 1. } else { 0.5 });
+            }
         }
     }
 }
@@ -288,50 +706,17 @@ pub(crate) fn cuboid(
     }
 }
 
-pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::Entity) {
+pub fn append_entity(
+    vertices: &mut Vec<Vertex>,
+    e: &rustcraft_survival::life::Entity,
+    ornate: bool,
+) {
     use rustcraft_survival::life::Body;
     match e.body {
-        Body::Missile { arrow, .. } => {
-            cuboid(
-                vertices,
-                e.at,
-                0.,
-                [0.; 3],
-                if arrow { [0.03, 0.03, 0.22] } else { [0.09; 3] },
-                if arrow {
-                    [0.45, 0.28, 0.14]
-                } else {
-                    [0.9, 0.93, 1.]
-                },
-            );
-        }
-        Body::Thrown { item, velocity } => {
-            let arrow = item == 262;
-            cuboid(
-                vertices,
-                e.at,
-                velocity[0].atan2(velocity[2]),
-                [0.; 3],
-                if arrow {
-                    [0.035, 0.035, 0.24]
-                } else {
-                    [0.1; 3]
-                },
-                if arrow {
-                    [0.47, 0.32, 0.16]
-                } else if matches!(item, 51 | 377) {
-                    [1., 0.38, 0.06]
-                } else if item == 373 {
-                    [0.65, 0.36, 0.86]
-                } else if item == 344 {
-                    [0.86, 0.80, 0.69]
-                } else if item == 368 {
-                    [0.12, 0.41, 0.39]
-                } else {
-                    [0.89, 0.95, 1.]
-                },
-            );
-        }
+        Body::Shot { .. }
+        | Body::Missile { .. }
+        | Body::Thrown { .. }
+        | Body::ShulkerBullet { .. } => projectiles::draw(vertices, e, ornate),
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {
@@ -340,7 +725,11 @@ pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::E
                 _ => unreachable!(),
             };
             let start = vertices.len();
-            miniature(vertices, [0.; 3], 0., rustcraft_survival::Stack::one(id));
+            let mut stack = rustcraft_survival::Stack::one(id);
+            if id == 252 {
+                stack.meta = u64::from(e.fleece);
+            }
+            miniature(vertices, [0.; 3], 0., stack);
             for vertex in &mut vertices[start..] {
                 vertex.pos = (Vec3::from(e.at) + Vec3::from(vertex.pos) * (0.98 / 0.28)).to_array();
                 if flash {
@@ -354,7 +743,7 @@ pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::E
         Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {
             CreatureModel::of(e)
                 .expect("creature body")
-                .append(vertices, e.at);
+                .append_with_style(vertices, e.at, ornate);
         }
     }
 }
@@ -364,6 +753,45 @@ mod tests {
     use super::*;
     use rustcraft_survival::life::{Body, Creature, Entity};
     use std::collections::HashMap;
+
+    #[test]
+    fn small_split_bodies_retain_their_own_layers_and_stay_inside_their_target() {
+        for ornate in [false, true] {
+            for kind in [Creature::Slime, Creature::MagmaCube] {
+                let at = Vec3::new(-10.5, 64.125, 16.25);
+                let mut parts = Vec::new();
+                CreatureModel::Adult(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                let split = parts.len();
+                CreatureModel::Young(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                let (adult, small) = parts.split_at(split);
+                assert_eq!(small.len() % 36, 0);
+                // Classic paints a face directly on the shell. Storybook
+                // also sculpts a rim. Verify actual painted front vertices.
+                assert!(
+                    small.as_chunks::<36>().0.iter().any(|cube| cube[24..30]
+                        .iter()
+                        .all(|v| v.tile != u32::MAX && v.tile > 255)),
+                    "missing face for {kind:?}"
+                );
+                if ornate {
+                    assert!(small.len() > 4 * 36, "missing rim for {kind:?}");
+                }
+                assert_eq!(adult.len(), small.len());
+                for (a, b) in adult.iter().zip(small) {
+                    let offset = Vec3::from(b.pos) - at;
+                    assert!(offset.abs_diff_eq((Vec3::from(a.pos) - at) * 0.5, 1e-5));
+                    assert!(offset.x.abs().max(offset.z.abs()) <= 0.3);
+                    assert!((0. ..=0.55).contains(&offset.y));
+                    assert_eq!(a.color, b.color);
+                    assert_eq!(a.tile, b.tile);
+                    assert!(
+                        (b.tile & 255) > 1,
+                        "split bodies cannot receive a walking leg joint"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn shared_creature_models_preserve_shape_and_fleece() {
@@ -376,17 +804,22 @@ mod tests {
         for body in [
             Body::Creature(Creature::Sheep),
             Body::Young(Creature::Sheep),
+            Body::Creature(Creature::Slime),
+            Body::Young(Creature::Slime),
+            Body::Creature(Creature::MagmaCube),
+            Body::Young(Creature::MagmaCube),
             Body::Creature(Creature::Pig),
+            Body::Young(Creature::Pig),
             Body::SaddledPig,
             Body::Creature(Creature::Creeper),
             Body::ChargedCreeper,
         ] {
             e.body = body;
-            for fleece in 0..=63 {
+            for fleece in 0..=u8::MAX {
                 e.fleece = fleece;
                 e.at = [5.25, 64.125, -8.5];
                 let mut direct = Vec::new();
-                append_entity(&mut direct, &e);
+                append_entity(&mut direct, &e, false);
                 let at = Vec3::from(e.at);
                 let key = CreatureModel::of(&e).unwrap();
                 let model = models.entry(key).or_insert_with(|| {
@@ -403,7 +836,31 @@ mod tests {
                 }
             }
         }
-        // Only sheep need distinct meshes for their 32 fleece states.
-        assert_eq!(models.len(), 2 * 32 + 4);
+        // Voice and bonding bits cannot create additional coats. Each coat
+        // must be cached independently for adults, young and saddled pigs.
+        for coat in 0..=2 {
+            assert!(models.contains_key(&CreatureModel::Adult(Creature::Pig, coat)));
+            assert!(models.contains_key(&CreatureModel::Young(Creature::Pig, coat)));
+            assert!(models.contains_key(&CreatureModel::SaddledPig(coat)));
+        }
+        // Exactly one geometry per physical size, independent of jump
+        // phase, including the size-three slime from trial chambers.
+        for kind in [Creature::Slime, Creature::MagmaCube] {
+            for (size, key) in [
+                (1, CreatureModel::Young(kind, 0)),
+                (2, CreatureModel::Adult(kind, 0)),
+                (3, CreatureModel::Adult(kind, 3)),
+                (4, CreatureModel::Adult(kind, 4)),
+            ] {
+                e.body = Body::Creature(kind);
+                let allowed = size != 3 || kind == Creature::Slime;
+                assert_eq!(e.set_cube_size(size), allowed);
+                assert_eq!(models.contains_key(&key), allowed);
+                if allowed {
+                    assert!(CreatureModel::of(&e) == Some(key));
+                }
+            }
+        }
+        assert_eq!(models.len(), 2 * 32 + 3 * 3 + 3 + 2 + 2 + 2);
     }
 }

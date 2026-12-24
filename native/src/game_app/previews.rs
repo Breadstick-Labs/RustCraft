@@ -207,6 +207,22 @@ impl Desktop {
                 self.view_mode = ViewMode::Facing;
             }
         }
+        if scene == "pickups" {
+            let [x, y, z] = self.player.feet.map(|v| v.floor() as i32);
+            self.player
+                .relocate([x as f32 + 0.5, y as f32, z as f32 + 0.5]);
+            self.player.yaw = 0.;
+            self.player.pitch = -0.54;
+            for dx in -4..=4 {
+                for dz in -6..=1 {
+                    self.world.set(x + dx, y - 1, z + dz, Block::Grass);
+                    for dy in 0..=4 {
+                        self.world.set(x + dx, y + dy, z + dz, Block::Air);
+                    }
+                }
+            }
+            self.reset_scene();
+        }
         if scene == "demo" {
             for (index, id) in [257, 267, 260, 17, 58, 275, 269, 261, 264]
                 .into_iter()
@@ -290,18 +306,37 @@ impl Desktop {
         if matches!(scene, "end" | "nether")
             && let Some(slot) = self.slot.as_mut()
         {
-            use rustcraft_survival::travel::{Dimension, Travel};
-            let travel = Travel {
-                dest: if scene == "end" {
-                    Dimension::End
+            // Cross a real portal in the disposable world. This exercises the
+            // same layer handoff as an ordinary save.
+            let end = scene == "end";
+            self.player.relocate([0.5, 100., 0.5]);
+            if end {
+                self.world.set(0, 99, 0, Block::Stone);
+                self.world.set(0, 100, 0, Block::EndPortal);
+                self.world.set(0, 101, 0, Block::Air);
+            } else {
+                self.life.gates.push(rustcraft_voxel::portals::build_gate(
+                    &mut self.world,
+                    [0, 100, 0],
+                ));
+            }
+            let mut state = slot.state(
+                &mut self.world,
+                &mut self.life,
+                &mut self.player,
+                &mut self.explorer,
+            );
+            for _ in 0..if end { 1 } else { 80 } {
+                state.advance(self.embedded.as_mut().unwrap());
+            }
+            assert_eq!(
+                state.explorer.journey.dimension,
+                if end {
+                    rustcraft_survival::travel::Dimension::End
                 } else {
-                    Dimension::Nether
-                },
-                from: [0, 0, 0],
-                return_home: false,
-            };
-            self.explorer.journey.dimension = travel.dest;
-            slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
+                    rustcraft_survival::travel::Dimension::Nether
+                }
+            );
             self.player = Player::in_world(&self.world);
             if scene == "end" {
                 let y = (1..125)
@@ -319,10 +354,29 @@ impl Desktop {
         }
     }
 
-    // Capture a repeatable in-engine gameplay loop for the website. Two
-    // physics steps per image keep the actual 20 Hz mining simulation in sync.
+    // Capture at 30 fps, independently of the 20 Hz simulation clock.
     pub(super) fn demo_frame(&mut self, ctx: &egui::Context) {
-        let frame = (self.tick / 2).saturating_sub(30);
+        let smoke = self.smoke.as_mut().expect("capture in progress");
+        let frame = smoke.demo_frames.saturating_sub(30);
+        smoke.demo_frames += 1;
+        if smoke.pickups {
+            // Watch five separate drops settle before walking within reach.
+            if frame == 5 {
+                let [x, y, z] = self.player.feet;
+                for i in -2..=2 {
+                    self.life.drop_stack(
+                        [x + i as f32 * 0.09, y + 0.6, z - 2.6],
+                        rustcraft_survival::Stack::one(45),
+                    );
+                }
+            }
+            let mut input = super::input::FrameInput::default();
+            if (82..95).contains(&frame) {
+                input.walk = glam::Vec2::Y;
+            }
+            self.advance_private(ctx, 1. / 30., input);
+            return;
+        }
         let ease = |start: f32, end: f32| {
             let t = ((frame as f32 - start) / (end - start)).clamp(0., 1.);
             t * t * (3. - 2. * t)
@@ -334,7 +388,17 @@ impl Desktop {
         if frame == 90 {
             self.input.command = Some(Command::Attack);
         }
-        self.advance_local(ctx, 1. / 30., Default::default());
+        self.advance_private(
+            ctx,
+            1. / 30.,
+            super::input::FrameInput {
+                edit: self
+                    .input
+                    .mine_held
+                    .then_some(super::input::EditIntent::Mine),
+                ..Default::default()
+            },
+        );
     }
 
     /// Flood two real rows across the x=0 seam. Both the waterline and the
@@ -406,11 +470,7 @@ impl Desktop {
                     },
                 );
                 if (-3..=3).contains(&x) {
-                    let p = [x, y, z];
-                    self.life
-                        .environment
-                        .plant(&mut self.world, self.life.time, p, Wheat);
-                    self.life.environment.fertilize(&mut self.world, p);
+                    self.life.change(&mut self.world, [x, y, z], Wheat);
                 }
             }
             self.life

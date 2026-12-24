@@ -1,5 +1,6 @@
 //! Keep the profile, preview, GPU textures and multiplayer skin in sync.
 use super::Desktop;
+use crate::textures::Art;
 use crate::{preferences::Preferences, renderer::TerrainGpu, skin::Wardrobe};
 use eframe::{egui, egui_wgpu::RenderState};
 use std::path::Path;
@@ -9,14 +10,24 @@ fn install_atlas(
     root: &Path,
     prefs: &mut Preferences,
     error: &mut String,
-) -> image::RgbaImage {
-    let pixels = crate::textures::load(root, &prefs.texture_pack).unwrap_or_else(|err| {
-        *error = err.to_string();
-        prefs.texture_pack.clear();
-        crate::textures::original()
-    });
-    crate::item_art::install(ctx, &pixels);
-    pixels
+) -> Art {
+    let art = if prefs.texture_pack.is_empty() {
+        Art::builtin(prefs.look)
+    } else {
+        match crate::textures::load(root, &prefs.texture_pack) {
+            Ok(terrain) => Art {
+                look: prefs.look,
+                terrain,
+            },
+            Err(err) => {
+                *error = err.to_string();
+                prefs.texture_pack.clear();
+                Art::builtin(prefs.look)
+            }
+        }
+    };
+    crate::item_art::install(ctx, &art.terrain);
+    art
 }
 
 pub(super) fn install(
@@ -27,8 +38,8 @@ pub(super) fn install(
     smoke: bool,
 ) -> (Wardrobe, String) {
     let mut error = String::new();
-    let pixels = install_atlas(ctx, root, prefs, &mut error);
-    let gpu = TerrainGpu::new(renderer, &pixels);
+    let art = install_atlas(ctx, root, prefs, &mut error);
+    let gpu = TerrainGpu::new(renderer, &art);
     let skin = crate::skin::load(root, &prefs.skin).unwrap_or_else(|err| {
         prefs.skin.clear();
         error = err.to_string();
@@ -46,7 +57,7 @@ pub(super) fn install(
 }
 
 impl Desktop {
-    fn save_preferences(&mut self) {
+    pub(super) fn save_preferences(&mut self) {
         if let Err(error) = self.prefs.save(&self.root) {
             self.error = error.to_string();
         }
@@ -78,15 +89,15 @@ impl Desktop {
         }
         self.settings_open = false;
         self.prefs.apply_scale(ctx, false);
-        let pixels = install_atlas(ctx, &self.root, &mut self.prefs, &mut self.error);
+        let art = install_atlas(ctx, &self.root, &mut self.prefs, &mut self.error);
         if let Some(gpu) = self
             .renderer
             .renderer
-            .read()
+            .write()
             .callback_resources
-            .get::<TerrainGpu>()
+            .get_mut::<TerrainGpu>()
         {
-            gpu.upload_atlas(&self.renderer.queue, &pixels);
+            gpu.apply_art(&self.renderer.queue, &art);
         }
 
         self.save_preferences();

@@ -2,7 +2,7 @@
 //! advance through the normal world tick, without any remote fixture commands.
 use super::*;
 use rustcraft_survival::life::{Body, Cell, Creature};
-use rustcraft_voxel::Generator;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub(super) enum Scenario {
@@ -23,7 +23,8 @@ pub(super) struct Work {
     pub peak_blasts: usize,
     pub pistons: usize,
     pub extensions: usize,
-    pub melons_lifted: usize,
+    pub melons_harvested: usize,
+    pub melon_slices: usize,
     pub spawned: usize,
     pub seeded: usize,
 }
@@ -35,6 +36,7 @@ pub(super) struct Build {
     pub ticks: usize,
     heads: Vec<(Cell, bool, u32)>,
     cuts: Vec<Cell>,
+    fruit: BTreeSet<Cell>,
     crowd: usize,
 }
 
@@ -43,7 +45,7 @@ const CAVE: i32 = 25;
 
 impl Build {
     pub fn prepare(scenario: Scenario, scale: i32, ticks: usize) -> (Layer, Self) {
-        let mut world = World::with_generator(SEED, Generator::LaunchWilderness);
+        let mut world = World::with_generator(SEED, TERRAIN);
         let mut life = Life::default();
         life.rules.spawn_animals = false;
         life.rules.spawn_monsters = matches!(scenario, Scenario::Spawners | Scenario::Mixed);
@@ -54,6 +56,7 @@ impl Build {
             ticks,
             heads: Vec::new(),
             cuts: Vec::new(),
+            fruit: BTreeSet::new(),
             crowd: 0,
         };
         match scenario {
@@ -108,11 +111,6 @@ impl Build {
     // twenty-tick button press. Twelve dust cells drive twelve sticky pistons.
     fn rows(&mut self, w: &mut World, life: &mut Life, scale: i32) {
         let farm = self.scenario == Scenario::Harvest;
-        if farm {
-            // At tick 720 the growth direction is -Z. The first pulse
-            // arrives *after* that tick, lifting the newly grown melons.
-            life.time = 714;
-        }
         for i in -2 * scale..2 * scale {
             for j in -4 * scale..4 * scale {
                 // Leave space for the first row to push three cells north
@@ -160,6 +158,12 @@ impl Build {
                 }
                 for a in x + 3..=x + 14 {
                     if farm {
+                        // These pistons aren't soil. Preload a quarter of the row
+                        // for a reproducible pulse, independent of growth timing.
+                        let load = if a % 4 == 0 { Block::Melon } else { Block::Air };
+                        w.set(a, Y + 2, z, load);
+                        w.set(a, Y + 2, z + 1, Block::Air);
+                        w.set(a, Y + 3, z, Block::Air);
                         w.set(a, Y + 1, z + 1, Block::Farmland);
                         let stem = [a, Y + 2, z + 1];
                         assert!(life.environment.plant(w, life.time, stem, Block::MelonStem));
@@ -199,18 +203,43 @@ impl Build {
             self.work.last_blast = tick;
             self.work.peak_blasts = self.work.peak_blasts.max(life.blasts().len());
         }
+        let harvesting =
+            self.scenario == Scenario::Harvest && self.work.extensions < self.heads.len();
         for ([x, y, z], extended, strokes) in &mut self.heads {
-            let now = w.get(*x, *y, *z) == Block::PistonHead;
+            let block = w.get(*x, *y, *z);
+            if harvesting && *strokes == 0 && block == Block::Melon {
+                self.fruit.insert([*x, *y + 1, *z]);
+            }
+            let now = block.is_piston_head();
             if now && !*extended {
                 self.work.extensions += 1;
                 *strokes += 1;
                 if self.scenario != Scenario::Harvest {
                     assert_eq!(w.get(*x, *y, *z - 1), Block::Stone);
-                } else if w.get(*x, *y + 1, *z) == Block::Melon {
-                    self.work.melons_lifted += 1;
+                } else {
+                    assert_eq!(w.get(*x, *y + 1, *z), Block::Air);
                 }
             }
             *extended = now;
+        }
+        // Measure the actual crop before the pulse. Each fruit must leave
+        // exactly one stack above its piston, including outside client view.
+        if harvesting && self.work.extensions == self.heads.len() {
+            for e in &life.entities {
+                if let Body::Drop(stack) = e.body
+                    && stack.id == 360
+                {
+                    let cell = e.at.map(|v| v.floor() as i32);
+                    assert!(
+                        self.fruit.remove(&cell),
+                        "unexpected melon drop at {cell:?}"
+                    );
+                    assert!(stack.valid() && (3..=7).contains(&stack.count));
+                    self.work.melons_harvested += 1;
+                    self.work.melon_slices += usize::from(stack.count);
+                }
+            }
+            assert!(self.fruit.is_empty(), "missed {} melons", self.fruit.len());
         }
         // Break the return path, then allow every delayed transition and
         // every client's patch queue to settle before comparing saves.
@@ -221,12 +250,28 @@ impl Build {
             }
         }
         if tick == 1 && self.crowd > 0 {
-            // The real spawn scan visits the first dark cage in range. Only
-            // then seed a much larger queue than the natural population cap.
+            // The nearest dark cages surround the observer at (0, 0).
+            // Their choice can vary on ties. A natural cave spawn is at
+            // least six cells away and must not count as cage activity.
             self.work.spawned = life
                 .entities
                 .iter()
-                .filter(|e| (e.at[0] + 8.5).abs() < 0.5 && (e.at[2] + 9.5).abs() < 0.5)
+                .filter(|e| {
+                    let [x, y, z] = e.at.map(|n| n.floor() as i32);
+                    matches!(
+                        e.body,
+                        Body::Creature(Creature::Zombie | Creature::Skeleton)
+                    ) && y == CAVE
+                        && x.abs().max(z.abs()) <= 4
+                        && w.get(x, y, z) == Block::Air
+                        && w.get(x, y - 1, z).is_solid()
+                        && [-2, 2].into_iter().any(|u| {
+                            [-2, 2].into_iter().any(|v| {
+                                x.abs_diff(u) + z.abs_diff(v) <= 2
+                                    && w.get(u, y, v) == Block::Spawner
+                            })
+                        })
+                })
                 .count();
             for n in 0..self.crowd as i32 {
                 let x = n % 28 - 14;
@@ -270,10 +315,11 @@ impl Build {
                     .iter()
                     .all(|&(_, extended, n)| n == 1 && !extended)
             );
-            assert!(stats.melons_lifted > stats.pistons / 10);
+            assert_eq!(stats.melons_harvested * 4, stats.pistons);
         }
         if self.crowd > 0 {
-            assert!(stats.spawned > 0 && stats.seeded == self.crowd);
+            assert_eq!(stats.spawned, 1, "expected a single occupied cage exit");
+            assert_eq!(stats.seeded, self.crowd);
         }
         assert_eq!(w.get(0, self.floor(), 0), Block::Obsidian);
     }

@@ -35,7 +35,7 @@ impl Desktop {
     }
 
     pub(super) fn open_folder_menu(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Open world");
+        crate::game_app::heading(ui, "Open world");
         let mut changed = chooser(ui, &self.root, &mut self.folder, "Open worlds from");
         ui.horizontal_wrapped(|ui| {
             if self.folder != self.prefs.save_folder
@@ -75,18 +75,21 @@ impl Desktop {
         let copy = self.save_as.as_mut().unwrap();
         let replacing = copy.pending.as_ref().and_then(slots::CopyPlan::replacement);
         if let Some((path, summary)) = replacing {
-            ui.heading("Replace world?");
+            crate::game_app::heading(ui, "Replace world?");
             ui.label(format!("“{}” · {}", summary.name, summary.details));
             ui.label(path.display().to_string());
             ui.label("This replaces its player, terrain and all saved dimensions. This cannot be undone.");
         } else {
-            ui.heading("Save As");
+            crate::game_app::heading(ui, "Save As");
             ui.label("World name");
             ui.add(egui::TextEdit::singleline(&mut copy.name).desired_width(f32::INFINITY));
             if chooser(ui, &self.root, &mut copy.folder, "Save a copy in") {
                 self.error.clear();
             }
-            ui.weak("Continue playing in the copy. Future saves go to this folder.");
+            ui.colored_label(
+                crate::game_app::HINT,
+                "Continue playing in the copy. Future saves go to this folder.",
+            );
         }
         let label = if replacing.is_some() {
             "Replace world"

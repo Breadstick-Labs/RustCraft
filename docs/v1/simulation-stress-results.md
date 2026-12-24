@@ -1,5 +1,53 @@
 # Simulation and multiplayer stress results
 
+## 1.5.0 circuit and piston changes
+
+All 22 [scale 4 checks](simulation-stress.md) passed on `57d1601`. Across seven workloads the hosts finished 2,572 ticks at 20 TPS and processed 82,285 client exchanges. No host tick exceeded 50 ms. Seven terrain replays agreed with independent mesh rebuilds. A separate restart test completed 17,856 exchanges and finished the saved chain.
+
+The mixed case combines 6,144 pistons, 2,048 creatures and 16,384 blasts. The shorter runs compare the same work on either side of a change to circuit lookup and a change that skips distant groups of entities during a piston stroke. The two longer runs also span other changes. Both long runs reached the same final terrain across 32 clients, drained in one extra tick and completed 3,457,727 piston extensions. The latest run averaged 20.00 TPS over 767,623 exchanges. Five ticks took longer than 50 ms and the longest exchange exceeded 150 ms. It missed both maximum latency targets even as the p99 times fell.
+
+Times below are in milliseconds. Skipped is the largest number of intermediate updates a client missed before catching up. The waits include time until the next server update.
+
+| Mixed ticks | Revision | Host p99 | Host max | Over 50 ms | Client p99 | Client max | Skipped |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 852 | `a5cbd46` | 53.66 | 77.56 | 25 | 101.15 | 157.01 | 53 |
+| 852 | `57d1601` | 25.44 | 38.75 | 0 | 67.25 | 102.15 | 1 |
+| 24,000 | `bee550c` | 44.22 | 83.53 | 82 | 81.34 | 199.69 | 199 |
+| 24,000 | `57d1601` | 25.54 | 104.89 | 5 | 64.75 | 184.78 | 13 |
+
+The Apple M2 Pro ran the host, 16 QUIC clients and 16 WebSocket clients together on loopback. These runs measure a local simulation under load. Scheduling, rendering, distance and real network conditions can change what a player experiences. To repeat the timing runs in PowerShell, use a clean checkout with the pinned toolchain.
+
+```powershell
+./scripts/stress-server.ps1 -Scale 4 -Clients 32 -WebClients 16 -Profile release -ReplayTerrain
+./scripts/stress-server.ps1 -Scenario Mixed -Scale 4 -Clients 32 -WebClients 16 -Profile release -Ticks 24000
+```
+
+A separate [tick comparison](simulation-stress.md) of `a5cbd46` and `57d1601` matched across all 2,572 unpaced steps. It covered serialized machine state and entities, changed cells, three device sound samples, player push resolution and 92 terrain snapshots. Both files had SHA-256 digest `ba20e9ac7e80f3a2fd9f15eb12e99547cdb3b16f2f432147facb49e8cd564a30`. This is specific to these scenarios, serialization and platform.
+
+## Earlier 1.5.0 measurements on Apple silicon
+
+The 1.5.0 candidate at `c091586` passed all 22 [scale 4 checks](simulation-stress.md) on an Apple M2 Pro with 12 CPU cores and 16 GiB of memory running macOS 27.2.1. Run `./scripts/stress-server.ps1 -Scale 4 -Clients 32 -WebClients 16 -Profile release -ReplayTerrain` in PowerShell to repeat this test.
+
+Each host sustained 20 ticks per second on loopback with 16 QUIC and 16 WebSocket clients. These clients exercise both protocols without running a browser. Across seven hosts, 2,572 measured ticks produced 82,293 exchanges. Every client converged on the same world. In the mixed workload some observers skipped one intermediate tick. Client times include the wait for a server update. The terrain column measures a separate CPU replay. Each replay rebuilt all 289 visible meshes independently and checked their contents.
+
+All timings below are in milliseconds.
+
+| Workload | Local max | Server p99 | Server max | QUIC p99 | WebSocket p99 | Terrain p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 0.22 | 0.94 | 1.49 | 53.28 | 53.10 | 0.50 |
+| Burst | 9.09 | 13.66 | 14.66 | 59.19 | 59.03 | 0.62 |
+| Chain | 11.81 | 13.72 | 28.27 | 56.90 | 56.70 | 0.55 |
+| Clock | 24.17 | 21.01 | 26.64 | 66.83 | 66.91 | 0.81 |
+| Harvest | 22.61 | 19.09 | 32.84 | 67.00 | 67.35 | 0.77 |
+| Spawners | 17.85 | 8.78 | 22.05 | 54.84 | 55.15 | 0.43 |
+| Mixed | 26.19 | 31.08 | 45.73 | 70.73 | 70.74 | 0.73 |
+
+Both farm runs counted 1,477 harvested melons and 7,428 slices from 6,144 extensions. The dedicated server also resumed a pending chain after a restart and finished it with the returning players connected.
+
+An earlier run at `2f6bfd3` passed the correctness checks but missed the local time target on 7 of 852 mixed ticks. Its slowest local tick was 175.89 ms. All 852 stayed below 50 ms on the repeat. Both runs met the host targets. The cause of the first spike is unknown. These measurements do not predict frame rates, wide-area latency or performance on a different machine.
+
+## 1.0.1 on Windows
+
 **All 26 scale 4 release measurements passed.** The 22 checks in the full suite, three additional mixed runs and a 20-minute endurance run completed without crashes, unexpected disconnects or divergent terrain. The 32-player hosts processed 29,128 timed ticks. None exceeded 50 ms and the slowest took 33.73 ms.
 
 The closest result to the 75 ms client p99 target was the mixed workload, at 74.71 ms over QUIC and 74.67 ms over WebSockets. Clients completed 932,081 exchanges on the timed hosts and another 17,920 across the dedicated server restart.

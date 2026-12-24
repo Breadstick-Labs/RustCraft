@@ -1,0 +1,542 @@
+//! Durable membership of an embedded world. Keys authenticate people.
+//! Numeric references belong to the world and are never derived from a key.
+use super::{embedded::Embedded, session::OWNER, *};
+use rustcraft_survival::progress::Mode;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Guest {
+    pub key: Id,
+    pub player: Player,
+    pub explorer: Explorer,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Guests {
+    pub tick: u64,
+    pub records: Vec<Guest>,
+    pub banned: BTreeSet<Id>,
+}
+
+impl Guests {
+    pub fn validate(&self, owner: &Explorer) -> Result<()> {
+        ensure!(
+            owner.mode != Mode::Hardcore,
+            "Hardcore worlds cannot be shared"
+        );
+        ensure!(
+            self.records.len() < 65536 && !self.banned.contains(&OWNER),
+            "Invalid guest list"
+        );
+        let mut keys = BTreeSet::from([OWNER]);
+        let mut ids = BTreeSet::from([0, owner.owner]);
+        for guest in &self.records {
+            ensure!(
+                keys.insert(guest.key) && ids.insert(guest.explorer.owner),
+                "Duplicate guest identity"
+            );
+            ensure!(
+                guest.player.valid() && guest.explorer.mode == owner.mode,
+                "Invalid saved guest"
+            );
+        }
+        Ok(())
+    }
+}
+
+impl Embedded {
+    pub fn start_sharing(
+        &mut self,
+        folder: &std::path::Path,
+        bind: std::net::SocketAddr,
+        capacity: u32,
+        skin: Vec<u8>,
+    ) -> Result<()> {
+        ensure!(self.sharing.is_none(), "Already sharing");
+        ensure!(
+            self.local.simulation.mode != Mode::Hardcore,
+            "Hardcore worlds cannot be shared"
+        );
+        self.sharing = Some(crate::host::sharing::Sharing::start(
+            folder, bind, capacity, OWNER,
+        )?);
+        self.local.simulation.set_skin(OWNER, skin);
+        Ok(())
+    }
+
+    pub fn sharing(&self) -> Option<&crate::host::sharing::Sharing> {
+        self.sharing.as_ref()
+    }
+    pub fn chat(&mut self, text: &str) -> bool {
+        let tick = self.tick();
+        if let Some(s) = &mut self.sharing {
+            s.message(OWNER, text, tick);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn messages(&mut self) -> Vec<String> {
+        self.sharing
+            .as_mut()
+            .map(|s| s.messages(&OWNER))
+            .unwrap_or_default()
+    }
+    pub fn rotate_invite(&mut self) {
+        if let Some(s) = &mut self.sharing {
+            s.rotate();
+        }
+    }
+    pub fn remove_guest(&mut self, key: Id, ban: bool) {
+        if let Some(s) = &mut self.sharing
+            && s.disconnect(&key)
+            && ban
+        {
+            self.banned.insert(key);
+        }
+    }
+    pub fn take_peers(&mut self) -> Vec<Peer> {
+        self.sharing
+            .as_mut()
+            .map(|s| std::mem::take(&mut s.peers))
+            .unwrap_or_default()
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.local.simulation.tick
+    }
+
+    pub fn restore_guests(&mut self, owner: &Explorer, saved: &Guests) -> Result<()> {
+        saved.validate(owner)?;
+        let sim = &mut self.local.simulation;
+        ensure!(
+            sim.online.len() == 1 && sim.explorers.len() == 1,
+            "Session already populated"
+        );
+        sim.tick = saved.tick;
+        self.banned.clone_from(&saved.banned);
+        for guest in &saved.records {
+            sim.explorers.insert(guest.key, guest.explorer.clone());
+            sim.offline.insert(guest.key, guest.player);
+        }
+        Ok(())
+    }
+
+    // Snapshot on the same thread as the tick. The writer owns this copy.
+    pub fn checkpoint_guests(&self, saved: &mut Guests) {
+        let sim = &self.local.simulation;
+        saved.tick = sim.tick;
+        saved.banned.clone_from(&self.banned);
+        saved.records = sim
+            .explorers
+            .iter()
+            .filter(|(id, _)| **id != OWNER)
+            .map(|(&key, explorer)| {
+                let player = sim
+                    .online
+                    .get(&key)
+                    .map(|p| p.player)
+                    .unwrap_or_else(|| sim.offline[&key]);
+                Guest {
+                    key,
+                    player,
+                    explorer: explorer.clone(),
+                }
+            })
+            .collect();
+    }
+}
+
+impl Simulation {
+    pub(crate) fn tick_number(&self) -> u64 {
+        self.tick
+    }
+
+    pub(crate) fn admit_guest(
+        &mut self,
+        key: Id,
+        name: String,
+        capacity: u32,
+    ) -> Result<(Arrival, Baseline)> {
+        ensure!(
+            self.mode != Mode::Hardcore,
+            "Hardcore worlds cannot be shared"
+        );
+        ensure!(
+            key != OWNER && self.online.contains_key(&OWNER),
+            "Invalid guest key or missing owner"
+        );
+        ensure!(self.count() < capacity, "World full");
+        if !self.explorers.contains_key(&key) {
+            ensure!(self.explorers.len() < 65536, "Saved player limit reached");
+            let used: BTreeSet<_> = self.explorers.values().map(|p| p.owner).collect();
+            let id = (1..=used.len() as u64 + 1)
+                .find(|n| !used.contains(n))
+                .unwrap();
+            self.explorers.entry(key).or_default().owner = id;
+        }
+        self.join(key, name, capacity)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        client::{Client, Target},
+        identity,
+    };
+    use rustcraft_survival::Stack;
+    use rustcraft_voxel::Generator;
+    use std::time::Duration;
+
+    #[test]
+    fn duplicate_names_and_prefixes_cannot_claim_a_saved_owner() -> Result<()> {
+        let mut sim = Simulation::new(91, Generator::CURRENT, Mode::Survival)?;
+        let mut owner = Explorer::default();
+        owner.owner = 1;
+        let player =
+            Player::at_spawn(&mut sim.layers.get_mut(&Dimension::Overworld).unwrap().world);
+        let mut local = super::super::session::LocalSession::new(sim, player, owner)?;
+        let sim = &mut local.simulation;
+        let a = [1; 32];
+        let mut b = a;
+        b[31] = 2;
+        for key in [a, b] {
+            sim.admit_guest(key, "Twin".into(), 3)?;
+        }
+        assert_eq!(sim.explorers[&OWNER].owner, 1);
+        assert_eq!(sim.explorers[&a].owner, 2);
+        assert_eq!(sim.explorers[&b].owner, 3);
+        sim.explorers.get_mut(&a).unwrap().pack.items.belt[1] = Some(Stack::one(264));
+        sim.leave(&a);
+        assert!(sim.admit_guest(b, "Other".into(), 4).is_err());
+        assert!(sim.admit_guest(OWNER, "Twin".into(), 4).is_err());
+        sim.admit_guest(a, "New name".into(), 3)?;
+        assert_eq!(sim.explorers[&a].pack.items.belt[1], Some(Stack::one(264)));
+        assert_ne!(sim.explorers[&b].pack.items.belt[1], Some(Stack::one(264)));
+        Ok(())
+    }
+
+    async fn drive<T>(
+        slot: &mut embedded::SlotState<'_>,
+        driver: &mut Embedded,
+        f: impl Future<Output = T>,
+    ) -> T {
+        tokio::pin!(f);
+        let mut timer = tokio::time::interval(Duration::from_millis(15));
+        loop {
+            tokio::select! {
+                result=&mut f=>return result,
+                _=timer.tick()=>{slot.advance(driver);}
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn real_guests_share_a_running_slot_and_cannot_reuse_credentials() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path();
+        let mut world = World::new(91);
+        let mut player = Player::at_spawn(&mut world);
+        let mut slot = embedded::SlotState {
+            world: &mut world,
+            player: &mut player,
+            explorer: &mut Explorer::default(),
+            life: &mut Life::default(),
+            parked: &mut BTreeMap::new(),
+            other_life: &mut BTreeMap::new(),
+        };
+        slot.explorer.owner = 716;
+        slot.explorer.pack.items.belt[5] = Some(Stack::one(264));
+        let mut driver = slot.open()?;
+        slot.advance(&mut driver);
+        let host = dir.join("host");
+        let busy = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        assert!(
+            driver
+                .start_sharing(&host, busy.local_addr()?, 3, vec![])
+                .is_err()
+        );
+        assert!(
+            driver
+                .start_sharing(&host, "0.0.0.0:0".parse()?, 3, vec![])
+                .is_err()
+        );
+        assert!(driver.sharing().is_none());
+        let bind = "127.0.0.1:0".parse()?;
+        let before = (driver.tick(), slot.player.feet);
+        driver.start_sharing(&host, bind, 3, vec![])?;
+        assert_eq!(before, (driver.tick(), slot.player.feet));
+        let invite = driver.sharing().unwrap().invitation();
+        let pin = invite.fingerprint;
+        let target = Target::direct(invite.address, invite.code.clone());
+        let a = dir.join("a");
+        let b = dir.join("b");
+        let key = identity::player_key(&a)?.verifying_key().to_bytes();
+        // An incompatible peer must fail on the network task itself, before
+        // the owner ticks the world or allocates a guest.
+        for version in [
+            crate::PROTOCOL - 1,
+            crate::wire::COMPACT_PROTOCOL ^ (1 << 8),
+            crate::wire::AGENT_PROTOCOL,
+        ] {
+            let (_, rejection) = Client::connect_version(target.clone(), &a, version).await?;
+            assert!(
+                matches!(rejection, crate::Welcome::Rejected(reason) if reason.contains("version mismatch"))
+            );
+        }
+        assert_eq!(driver.sharing().unwrap().guests().count(), 0);
+        assert_eq!(before, (driver.tick(), slot.player.feet));
+        let (mut first, _) = drive(
+            &mut slot,
+            &mut driver,
+            Client::connect(target.clone(), "Twin", &a),
+        )
+        .await?;
+        assert!(
+            drive(
+                &mut slot,
+                &mut driver,
+                Client::connect(target.clone(), "Duplicate", &a)
+            )
+            .await
+            .is_err()
+        );
+        let (mut second, _) = drive(
+            &mut slot,
+            &mut driver,
+            Client::connect(target.clone(), "Twin", &b),
+        )
+        .await?;
+        let (one, two) = drive(&mut slot, &mut driver, async {
+            tokio::join!(
+                first.exchange(Input::default()),
+                second.exchange(Input::default())
+            )
+        })
+        .await;
+        let one = one?;
+        assert_eq!(one.peers.len(), 2);
+        assert_eq!(two?.peers.len(), 2);
+        assert_eq!(driver.take_peers().len(), 2);
+        assert!(
+            drive(
+                &mut slot,
+                &mut driver,
+                Client::connect(target.clone(), "Full", &dir.join("third"))
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(
+            driver.messages(),
+            ["Owner joined", "Twin joined", "Twin joined"]
+        );
+        assert!(driver.chat("hello"));
+        assert_eq!(driver.messages(), ["<Owner> hello"]);
+        assert!(driver.messages().is_empty());
+        assert!(driver.chat("/give @s 4390:8"));
+        assert!(
+            driver
+                .messages()
+                .iter()
+                .any(|line| line.contains("Operator permission required"))
+        );
+        assert!(driver.chat("/help"));
+        let help = driver.messages();
+        assert!(
+            help.iter()
+                .any(|line| line.contains("/tell") && !line.contains("/give"))
+        );
+        assert!(driver.chat("/w Twin ambiguous"));
+        assert!(
+            driver
+                .messages()
+                .iter()
+                .any(|line| line.contains("Multiple players"))
+        );
+        let reply = drive(
+            &mut slot,
+            &mut driver,
+            first.exchange_chat(Input::default(), Some("/stop".into())),
+        )
+        .await?;
+        assert_eq!(
+            reply.chat.iter().filter(|s| *s == "<Owner> hello").count(),
+            1
+        );
+        assert!(
+            !reply
+                .chat
+                .iter()
+                .any(|s| s.contains("ambiguous") || s.contains("@s"))
+        );
+        assert!(
+            reply
+                .chat
+                .iter()
+                .any(|line| line.contains("Operator permission required"))
+        );
+        let private = drive(
+            &mut slot,
+            &mut driver,
+            first.exchange_chat(Input::default(), Some("/msg Owner found ore".into())),
+        )
+        .await?;
+        assert_eq!(private.chat, ["To Owner: found ore"]);
+        assert_eq!(driver.messages(), ["From Twin: found ore"]);
+        let witness = drive(&mut slot, &mut driver, second.exchange(Input::default())).await?;
+        assert_eq!(
+            witness
+                .chat
+                .iter()
+                .filter(|s| *s == "<Owner> hello")
+                .count(),
+            1
+        );
+        assert!(
+            !witness
+                .chat
+                .iter()
+                .any(|s| s.contains("ambiguous") || s.contains("ore"))
+        );
+        driver.rotate_invite();
+        let later = drive(&mut slot, &mut driver, first.exchange(Input::default())).await?;
+        assert!(later.tick > one.tick);
+        driver.remove_guest(key, false);
+        drive(
+            &mut slot,
+            &mut driver,
+            tokio::time::sleep(Duration::from_millis(60)),
+        )
+        .await;
+        assert!(
+            drive(&mut slot, &mut driver, Client::connect(target, "Twin", &a))
+                .await
+                .is_err()
+        );
+        let invite = driver.sharing().unwrap().invitation();
+        let fresh = Target::direct(invite.address, invite.code.clone());
+        let (mut replacement, _) = drive(
+            &mut slot,
+            &mut driver,
+            Client::connect(fresh.clone(), "Twin", &a),
+        )
+        .await?;
+        let joined = drive(
+            &mut slot,
+            &mut driver,
+            replacement.exchange(Input::default()),
+        )
+        .await?;
+        assert_eq!(joined.chat, ["Twin joined"]);
+        driver.remove_guest(key, true);
+        slot.advance(&mut driver);
+        let mut saved = Guests::default();
+        driver.checkpoint_guests(&mut saved);
+        let frozen = saved.tick;
+        assert_eq!(saved.records.len(), 2);
+        assert!(saved.banned.contains(&key));
+        slot.stop_sharing(&mut driver);
+        slot.stop_sharing(&mut driver);
+        assert!(second.exchange(Input::default()).await.is_err());
+        assert!(driver.sharing().is_none());
+        assert_eq!(driver.tick(), frozen);
+        assert_eq!(slot.explorer.owner, 716);
+        assert_eq!(slot.explorer.pack.items.belt[5], Some(Stack::one(264)));
+        driver.checkpoint_guests(&mut saved);
+        let mut driver = slot.open()?;
+        driver.restore_guests(slot.explorer, &saved)?;
+        driver.start_sharing(&host, bind, 3, vec![])?;
+        let invite = driver.sharing().unwrap().invitation();
+        assert_eq!(pin, invite.fingerprint);
+        assert_ne!(fresh.code, invite.code);
+        let next = Target::direct(invite.address, invite.code.clone());
+        assert_eq!(driver.messages(), ["Owner joined"]);
+        assert!(
+            drive(
+                &mut slot,
+                &mut driver,
+                Client::connect(next.clone(), "Other", &a)
+            )
+            .await
+            .is_err()
+        );
+        let (_third, arrival) =
+            drive(&mut slot, &mut driver, Client::connect(next, "Twin", &b)).await?;
+        assert!(arrival.tick >= frozen);
+        assert_eq!(driver.sharing().unwrap().guests().count(), 1);
+        slot.stop_sharing(&mut driver);
+        slot.explorer.mode = Mode::Hardcore;
+        assert!(slot.open()?.start_sharing(&host, bind, 3, vec![]).is_err());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn large_world_admission_is_independent_of_the_visible_roster() -> Result<()> {
+    let mut sim = Simulation::new(91, rustcraft_voxel::Generator::CURRENT, Mode::Creative)?;
+    let (_, mut baseline) = sim.join(OWNER, "Owner".into(), crate::MAX_PLAYERS)?;
+    let spawn = sim.online[&OWNER].player.feet;
+    for i in 1..crate::MAX_PLAYERS {
+        let mut key = [1; 32];
+        key[..4].copy_from_slice(&i.to_be_bytes());
+        sim.admit_guest(key, format!("Guest{i}"), crate::MAX_PLAYERS)?;
+        let player = &mut sim.online.get_mut(&key).unwrap().player;
+        player.feet = spawn;
+        player.feet[0] += if i == crate::MAX_PLAYERS - 1 { 1. } else { 10. };
+    }
+    assert_eq!(sim.count(), crate::MAX_PLAYERS);
+    assert!(
+        sim.admit_guest([2; 32], "Overflow".into(), crate::MAX_PLAYERS)
+            .is_err()
+    );
+    let mut key = [1; 32];
+    key[..4].copy_from_slice(&(crate::MAX_PLAYERS - 1).to_be_bytes());
+    sim.explorers.get_mut(&key).unwrap().swing = 4;
+    let skin = vec![7; crate::SKIN_BYTES];
+    sim.set_skin(key, skin.clone());
+    let remote = sim.frame(&OWNER, &mut baseline)?;
+    let local = sim.local_peers(&OWNER, &mut baseline);
+    assert_eq!(remote.peers.len(), crate::MAX_PEERS);
+    assert_eq!(remote.peers[0].name, "Guest1");
+    assert_eq!(
+        remote.peers.last().unwrap().name,
+        format!("Guest{}", crate::MAX_PLAYERS - 1)
+    );
+    assert!(
+        remote
+            .peers
+            .iter()
+            .map(|p| &p.name)
+            .eq(local.iter().map(|p| &p.name))
+    );
+    let nearest = remote.peers.last().unwrap();
+    assert_eq!(nearest.swing, 4);
+    assert_eq!(nearest.skin.as_deref(), Some(skin.as_slice()));
+    let repeated = local.last().unwrap();
+    assert_eq!(repeated.swing, 4);
+    assert_eq!(repeated.skin.as_deref(), Some([].as_slice()));
+    // The position cache also has to notice changes between ticks.
+    sim.leave(&key);
+    assert_eq!(
+        sim.frame(&OWNER, &mut baseline)?.peers.last().unwrap().name,
+        "Guest32"
+    );
+    sim.admit_guest(key, "Returned".into(), crate::MAX_PLAYERS)?;
+    sim.teleport_to(key, OWNER)?;
+    assert_eq!(
+        sim.frame(&OWNER, &mut baseline)?.peers.last().unwrap().name,
+        "Returned"
+    );
+    sim.online.get_mut(&key).unwrap().player.feet[0] += 512.;
+    sim.step();
+    assert_eq!(
+        sim.frame(&OWNER, &mut baseline)?.peers.last().unwrap().name,
+        "Guest32"
+    );
+    Ok(())
+}

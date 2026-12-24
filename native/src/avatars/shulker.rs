@@ -1,0 +1,140 @@
+//! Shell panels use the same side seam, pearl caps and dark lining as the
+//! undyed storage box. Each cuboid stays in its own local texture space.
+use super::{Vertex, cuboid};
+use crate::textures::shulker::{FIRST, LINING};
+use glam::{Mat3, Vec3};
+
+pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool) {
+    let start = out.len();
+    let open = f32::from(state & 8 != 0);
+    for lid in [false, true] {
+        let y = if lid { 0.75 + open } else { 0.25 };
+        let first = out.len();
+        cuboid(out, [0.; 3], 0., [0., y, 0.], [0.5, 0.25, 0.5], [1.; 3]);
+        // Fixed-point coordinates relative to the existing shell strip.
+        // Joint 62 is stationary, 63 moves a full block, 64 moves halfway.
+        for (face, panel) in out[first..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
+            for vertex in panel {
+                let [x, h, z] = vertex.pos;
+                let (slot, u, v) = match face {
+                    2 if lid => (LINING - FIRST, x + 0.5, 0.5 - z),
+                    3 if !lid => (LINING - FIRST, x + 0.5, z + 0.5),
+                    2 => (2, x + 0.5, 0.5 - z),
+                    3 => (1, x + 0.5, z + 0.5),
+                    _ => (
+                        0,
+                        0.5 + if face < 2 { z } else { x },
+                        1. - h + if lid { open } else { 0. },
+                    ),
+                };
+                let fixed = |n: f32| 1 + (254. * n) as u32;
+                vertex.tile = (62 + u32::from(lid))
+                    | ((slot % 16 * 256 + fixed(u)) << 8)
+                    | ((slot / 16 * 256 + fixed(v)) << 20);
+            }
+        }
+    }
+
+    let head = out.len();
+    let core = [0., 0.5 + open * 0.5, 0.];
+    let mut part = |offset, half, color| cuboid(out, core, 0., offset, half, color);
+    let gold = if ornate {
+        [1., 0.78, 0.39]
+    } else {
+        [0.98, 0.91, 0.53]
+    };
+    part([0.; 3], [0.25; 3], gold);
+    for side in [-1., 1.] {
+        let x = side * 0.113;
+        part([x, 0., -0.255], [0.041, 0.073, 0.01], [0.13, 0.06, 0.19]);
+        if ornate {
+            part(
+                [x - 0.012, 0.032, -0.269],
+                [0.018, 0.021, 0.006],
+                [1., 0.99, 0.81],
+            );
+            part(
+                [x, 0.113, -0.253],
+                [0.079, 0.018, 0.008],
+                [0.86, 0.46, 0.22],
+            );
+            part(
+                [side * 0.25, -0.09, 0.],
+                [0.01, 0.031, 0.126],
+                [1., 0.64, 0.28],
+            );
+        }
+    }
+    for vertex in &mut out[head..] {
+        vertex.tile = 64;
+    }
+
+    // Rotate about the center of the closed cell. Wall faces keep the
+    // eyes upright relative to the viewer underneath the sentry.
+    let up = match state & 7 {
+        1 => -Vec3::Y,
+        2 => Vec3::Z,
+        3 => -Vec3::Z,
+        4 => Vec3::X,
+        5 => -Vec3::X,
+        _ => Vec3::Y,
+    };
+    let back = if up.y == 0. { Vec3::Y } else { Vec3::Z };
+    let basis = Mat3::from_cols(up.cross(back), up, back);
+    let pivot = Vec3::Y * 0.5;
+    for v in &mut out[start..] {
+        v.pos = (Vec3::from(at) + pivot + basis * (Vec3::from(v.pos) - pivot)).to_array();
+    }
+}
+
+#[test]
+fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
+    use super::CreatureModel;
+    use rustcraft_survival::life::{Body, Creature, Life};
+    let mut life = Life::default();
+    let at = Vec3::new(-4.5, 10., 15.5);
+    life.entity(at.into(), Body::Creature(Creature::Shulker), 30);
+    let e = &mut life.entities[0];
+    for (face, up) in [Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X]
+        .into_iter()
+        .enumerate()
+    {
+        for open in [0, 8] {
+            e.fleece = face as u8 | open | 0xf0;
+            let model = CreatureModel::of(e).unwrap();
+            assert!(model == CreatureModel::Adult(Creature::Shulker, face as u8 | open));
+            for ornate in [false, true] {
+                let mut mesh = Vec::new();
+                model.append_with_style(&mut mesh, e.at, ornate);
+                let delta = if open != 0 { up } else { Vec3::ZERO };
+                let mut low = Vec3::splat(f32::INFINITY);
+                let mut high = -low;
+                let mut slots = std::collections::BTreeSet::new();
+                for v in &mesh {
+                    let p = Vec3::from(v.pos) - at;
+                    low = low.min(p);
+                    high = high.max(p);
+                    match v.tile & 255 {
+                        joint @ (62 | 63) => {
+                            let slot = ((v.tile >> 16) & 15) + (v.tile >> 28) * 16;
+                            slots.insert(slot);
+                            if slot == 0 {
+                                let y = (v.tile >> 24) & 15;
+                                assert!(if joint == 62 { y >= 8 } else { y <= 8 });
+                            }
+                        }
+                        64 => {
+                            let rel = p - Vec3::Y * 0.5 - delta * 0.5;
+                            assert!(rel.abs().max_element() < 0.3);
+                        }
+                        _ => panic!("unexpected joint"),
+                    }
+                }
+                assert_eq!(slots, [0, 1, 2, LINING - FIRST].into());
+                assert_eq!(low, Vec3::new(-0.5, 0., -0.5) + delta.min(Vec3::ZERO));
+                assert_eq!(high, Vec3::new(0.5, 1., 0.5) + delta.max(Vec3::ZERO));
+                assert_eq!(mesh.len(), if ornate { 11 * 36 } else { 5 * 36 });
+            }
+        }
+    }
+}

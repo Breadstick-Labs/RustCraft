@@ -2,7 +2,7 @@
 //! reply replaces one prediction. Only discrepancies need visual correction.
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustcraft_net::{Input, TICK_DURATION};
-use rustcraft_survival::life::Explorer;
+use rustcraft_survival::{alchemy::Effect, life::Explorer};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::VecDeque;
 use web_time::Instant;
@@ -94,6 +94,7 @@ pub(super) struct Motion {
     pending: VecDeque<Sample>,
     path: Option<Path>,
     confirmed: Vec3,
+    craft: Option<u64>,
     tick: u64,
 }
 
@@ -113,7 +114,7 @@ impl Motion {
         world: &mut World,
     ) {
         let expected = self.path.as_mut().and_then(|path| {
-            let next = preview(path.to, input, actor, world)?;
+            let next = preview(path.to, input, actor, world, self.pending.len())?;
             let old = Vec3::from(path.to.feet);
             let goal = Vec3::from(next.feet).xz();
             let stride = old.xz().distance(goal);
@@ -163,15 +164,29 @@ impl Motion {
         } else {
             None
         };
+        // An exit onto the platform can be shorter than the warp threshold.
+        // Retain the input queue but never ease a walk from a seat or vice versa.
+        let craft = match actor.mount {
+            Some(rustcraft_survival::life::Ride::Craft(id)) => Some(id),
+            _ => None,
+        };
+        let expected = if std::mem::replace(&mut self.craft, craft) != craft {
+            self.path = None;
+            None
+        } else {
+            expected
+        };
         let at = Vec3::from(confirmed.feet);
         let error = at - expected.map_or(self.confirmed, |p| p.feet.into());
         let gap = tick.wrapping_sub(self.tick);
         self.confirmed = at;
         self.tick = tick;
         let mut end = confirmed;
-        // Vertical velocity and grounding aren't serialized. Carry them over
-        // only when the server agrees with the predicted elevation.
+        // Carry ordinary jump state over only at matching elevations. A
+        // confirmed start or end of a sprint jump or slime impulse must replace prediction.
         if let Some(predicted) = expected
+            && confirmed.launch_velocity().is_none()
+            && predicted.launch_velocity().is_none()
             && predicted.feet[1] == confirmed.feet[1]
         {
             end = predicted;
@@ -179,8 +194,8 @@ impl Motion {
         }
         // Reapply only continuous movement on a copy. Discrete actions, chat,
         // inventory and world edits are never resubmitted or simulated here.
-        for sample in &mut self.pending {
-            sample.expected = preview(end, sample.input, actor, world);
+        for (elapsed, sample) in self.pending.iter_mut().enumerate() {
+            sample.expected = preview(end, sample.input, actor, world, elapsed);
             if let Some(next) = sample.expected {
                 end = next;
             }
@@ -209,7 +224,14 @@ impl Motion {
         // latest view can be several ticks ahead on a long connection.
         let old = Vec3::from(path.to.feet);
         let shift = to - old;
-        if error.length_squared() > 4. * gap.clamp(1, 5) as f32 {
+        // A stroke can have replaced the previously drawn position with a
+        // solid. A late patch can arrive after the position correction.
+        let embedded = || {
+            let mut shown = confirmed;
+            shown.feet = path.position(now).to_array();
+            shown.obstructed_by_edit(world)
+        };
+        if error.length_squared() > 4. * gap.clamp(1, 5) as f32 || embedded() {
             *path = reset(to);
         } else if expected.is_none() && self.pending.iter().all(|s| s.expected.is_none()) {
             *path = reset(path.position(now));
@@ -243,6 +265,7 @@ fn preview(
     input: Input,
     actor: &Explorer,
     world: &mut World,
+    elapsed: usize,
 ) -> Option<Player> {
     // Reduced movement depends on private action state. In that case, or
     // while nearby terrain streams in, blend confirmed poses only.
@@ -257,6 +280,30 @@ fn preview(
     {
         return None;
     }
+    // A pending stroke can straddle the end of Grace or a simultaneous
+    // movement penalty. Expire each dose independently on the prediction
+    // copy, including during replay. Never age the acknowledged frame.
+    let expired = |d: &rustcraft_survival::alchemy::Dose| {
+        usize::from(d.ticks) <= elapsed
+            && matches!(
+                d.effect,
+                Effect::DolphinsGrace
+                    | Effect::Levitation
+                    | Effect::SlowFalling
+                    | Effect::Speed
+                    | Effect::Slowness
+                    | Effect::JumpBoost
+                    | Effect::Weaving
+            )
+    };
+    let mut predicted;
+    let actor = if actor.gear.effects.iter().any(expired) {
+        predicted = actor.clone();
+        predicted.gear.effects.retain(|d| !expired(d));
+        &predicted
+    } else {
+        actor
+    };
     input.step_player(world, &mut player, actor)?;
     // Only the server can confirm a relocation after a void fall.
     (at.distance_squared(player.feet.into()) <= 4.).then_some(player)

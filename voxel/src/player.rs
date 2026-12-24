@@ -1,12 +1,20 @@
+mod camera;
+pub mod checkpoint;
+mod contact;
+mod landing;
 mod pickup;
+pub use camera::third_person_eye;
+pub use contact::{Contact, Descent, body_contact, contact, support};
+pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
 use crate::{Block, World, spawn};
 use glam::{IVec3, Mat4, Vec2, Vec3};
 pub use pickup::{can_collect, move_pickup};
 use serde::{Deserialize, Serialize};
 
-const HALF: f32 = 0.29;
-const HEIGHT: f32 = 1.8;
+const WALK_SPEED: f32 = 4.317;
+pub(crate) const HALF: f32 = 0.29;
+pub(crate) const HEIGHT: f32 = 1.8;
 pub const BUILD: [Block; 7] = [
     Block::Stone,
     Block::Dirt,
@@ -24,21 +32,66 @@ pub struct Player {
     pub yaw: f32,
     pub pitch: f32,
     pub slot: usize,
-    #[serde(skip)]
+    #[serde(default, with = "checkpoint")]
     velocity: f32,
-    #[serde(skip)]
+    #[serde(default, with = "checkpoint")]
     grounded: bool,
+    #[serde(default, with = "checkpoint")]
+    descent: Descent,
+    #[serde(default, with = "checkpoint", skip_serializing_if = "Option::is_none")]
+    launch: Option<[f32; 2]>,
+    // A sampled displacement is never positional save or protocol data.
+    // Used for projectile release and horizontal momentum on ice.
+    #[serde(skip)]
+    sweep: ([f32; 3], [f32; 3]),
     #[serde(skip)]
     pub sneaking: bool,
 }
+/// Motion resolved by one physical step. The sweep excludes pushes and
+/// relocations, which can happen between two samples of a player's feet.
+#[derive(Clone, Copy, Default)]
+pub struct Stride {
+    pub ground: f32,
+    pub swim: f32,
+    pub jumped: bool,
+}
+
 pub struct Hit {
     pub cell: IVec3,
     pub previous: IVec3,
 }
 enum Ray {
     Pick { bucket: bool },
+    Light,
+    Scaffold,
     Sight,
 }
+/// Parameters sampled from the authoritative actor at the start of
+/// a substep. Passing speed alone retains the original controller.
+#[derive(Debug, Clone, Copy)]
+pub struct Motion {
+    pub speed: f32,
+    pub sprint: bool,
+    pub jump_speed: f32,
+    pub slow_falling: bool,
+    pub levitating: bool,
+    pub weaving: bool,
+    pub leather_boots: bool,
+}
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            speed: 1.,
+            sprint: false,
+            jump_speed: 8.3,
+            slow_falling: false,
+            levitating: false,
+            weaving: false,
+            leather_boots: false,
+        }
+    }
+}
+
 impl Player {
     pub fn new(seed: u64) -> Self {
         let [x, y, z] = spawn(seed);
@@ -49,6 +102,9 @@ impl Player {
             slot: 0,
             velocity: 0.,
             grounded: false,
+            descent: Descent::default(),
+            launch: None,
+            sweep: Default::default(),
             sneaking: false,
         }
     }
@@ -60,13 +116,119 @@ impl Player {
     }
     pub fn relocate(&mut self, feet: [f32; 3]) {
         self.feet = feet;
+        self.sweep = Default::default();
+        self.launch = None;
         self.velocity = 0.;
         self.grounded = false;
+        self.descent = Descent::default();
+    }
+    /// Velocity in blocks per game tick, excluding relocations, wall
+    /// corrections and step-up height. Discarded on relocation.
+    pub fn throw_motion(&self) -> [f32; 3] {
+        if self.sweep.0 == self.feet {
+            self.sweep.1
+        } else {
+            [0.; 3]
+        }
+    }
+
+    fn sample_motion(&mut self, displacement: Vec3, dt: f32) {
+        self.sweep = if dt > 0. {
+            let motion = displacement / (20. * dt);
+            if motion.is_finite() && motion.abs().max_element() <= 3. {
+                (self.feet, motion.to_array())
+            } else {
+                Default::default()
+            }
+        } else {
+            Default::default()
+        };
+    }
+
+    pub fn take_descent(&mut self) -> Descent {
+        self.descent.sneaking = self.sneaking;
+        std::mem::take(&mut self.descent)
+    }
+    /// Resolve a stroke without changing input or inventory. A vertical
+    /// push interrupts the current jump or fall.
+    pub fn apply_push(&mut self, world: &World) {
+        let next = world.after_push(self.feet);
+        if next[1] != self.feet[1] {
+            self.velocity = 0.;
+            self.grounded = false;
+            // A caught fall starts over at the new height. A completed
+            // landing still belongs to its original surface this tick.
+            if self.descent.touchdown.is_none() {
+                self.descent.peak = Some(next[1]);
+                self.descent.interrupted = true;
+            }
+        }
+        if next != self.feet {
+            self.reconcile_launch(world.slime_launch(next));
+        }
+        self.feet = next;
+    }
+
+    /// Sprint jumps, rebounds and levitation carry velocity through corrections.
+    pub fn launch_velocity(&self) -> Option<[f32; 3]> {
+        self.launch.map(|[x, z]| [x, self.velocity, z])
+    }
+
+    /// Blast strength is in blocks per tick. Add it to existing momentum
+    /// and keep the resulting launch inside the shared snapshot bounds.
+    pub fn blast_impulse(&mut self, origin: [f32; 3], strength: f32) {
+        let away = self.eye() - Vec3::from(origin);
+        let Some(direction) = away.try_normalize() else {
+            return;
+        };
+        let impulse = direction * (strength * 20.);
+        let [x, z] = self.launch.unwrap_or_default();
+        self.reconcile_launch(Some([
+            (x + impulse.x).clamp(-20., 20.),
+            (self.velocity + impulse.y).clamp(-35., 35.),
+            (z + impulse.z).clamp(-20., 20.),
+        ]));
+    }
+
+    pub fn reconcile_launch(&mut self, launch: Option<[f32; 3]>) {
+        if let Some([x, y, z]) = launch
+            && x.abs() <= 20.
+            && z.abs() <= 20.
+            && y.abs() <= 35.
+        {
+            self.launch = Some([x, z]);
+            self.velocity = y;
+            self.grounded = false;
+        } else if self.launch.take().is_some() {
+            self.velocity = 0.;
+        }
+    }
+
+    // Some simulations advance the world from a positions-only slice, then
+    // move individual players. Recover before testing the first walk step.
+    fn resolve_overlap(&mut self, world: &mut World) {
+        if !world.pushes.is_empty() && blocked(world, self.feet.into()) {
+            self.apply_push(world);
+        }
+    }
+
+    /// Check an old pose against authoritative patches without generating
+    /// any of the columns that are still streaming in.
+    pub fn obstructed_by_edit(&self, world: &World) -> bool {
+        blocked_by(
+            |x, y, z| world.edited_block([x, y, z]).unwrap_or(Block::Air),
+            self.feet.into(),
+            self.feet.into(),
+            false,
+        )
     }
     pub fn valid(&self) -> bool {
         self.feet
             .iter()
             .all(|v| v.is_finite() && v.abs() < 16_000_000.)
+            && self.velocity.is_finite()
+            && self.velocity.abs() <= 35.
+            && self.launch.is_none_or(|v| v.iter().all(|x| x.abs() <= 20.))
             && self.yaw.is_finite()
             && self.pitch.is_finite()
             && self.slot < 9
@@ -101,40 +263,113 @@ impl Player {
         jump: bool,
         dt: f32,
         speed: f32,
-    ) {
+    ) -> Stride {
+        self.step_with_motion(
+            world,
+            input,
+            jump,
+            dt,
+            Motion {
+                speed,
+                ..Default::default()
+            },
+        )
+    }
+    pub fn step_with_motion(
+        &mut self,
+        world: &mut World,
+        input: Vec2,
+        jump: bool,
+        dt: f32,
+        control: Motion,
+    ) -> Stride {
+        self.resolve_overlap(world);
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let immersed = world.medium([p.x, p.y + 0.5, p.z]);
-        let wet = immersed.is_water();
-        let ladder = matches!(immersed.launch_id(), 65 | 106);
-        let web = immersed == Block::Cobweb;
+        let body = contact(world, self.feet);
+        self.descent.observe(p.y, body);
+        let wet = body.swimming;
+        let ladder = body.climbing;
+        let web = body.web || body.sweet_berry_age.is_some();
+        let powder = body.powder_snow.is_some();
+        let walk_on_powder = control.leather_boots && !self.sneaking;
+        let was_grounded = self.grounded;
         let can_step = self.grounded && !jump;
-        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
-            * speed
-            * if web {
-                1.1
+        let traction = honey_factor(world, self.feet);
+        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.)
+            * control.speed
+            * if !body.web && body.sweet_berry_age.is_some() {
+                WALK_SPEED * 0.34
+            } else if web {
+                WALK_SPEED * if control.weaving { 0.5 } else { 0.25 }
+            } else if powder {
+                WALK_SPEED * 0.25
+            } else if body.scaffolding {
+                WALK_SPEED * 0.6
             } else if wet {
                 2.8
-            } else if world.get(
-                p.x.floor() as i32,
-                (p.y - 0.2).floor() as i32,
-                p.z.floor() as i32,
-            ) == Block::SoulSand
-            {
-                2.2
+            } else if traction < 1. {
+                WALK_SPEED * traction
             } else {
-                4.4
+                match world.get(
+                    p.x.floor() as i32,
+                    (p.y - 0.2).floor() as i32,
+                    p.z.floor() as i32,
+                ) {
+                    Block::SoulSand => WALK_SPEED * 0.5,
+                    Block::SlimeBlock if !self.sneaking => WALK_SPEED * 0.4,
+                    _ => WALK_SPEED,
+                }
             };
-        if jump && self.grounded {
-            self.velocity = 8.3;
+        // A fresh spawn or a removed floor can disagree with the last
+        // grounded flag. Always check the launch surface on a jump.
+        let supported = !jump && was_grounded
+            || (jump || input != Vec2::ZERO)
+                && (support(world, self.feet).is_some()
+                    || walk_on_powder && p.y.fract() == 0. && contact::powder_below(world, p, p.y));
+        if jump && supported {
+            self.velocity = control.jump_speed * traction;
+            // Carry the takeoff direction through turns using the same swept,
+            // drag-limited velocity as rebounds. Never stack consecutive boosts.
+            if control.sprint && !wet && !web && !ladder && traction == 1. {
+                let boost = forward * 2.65;
+                self.launch = Some([boost.x, boost.z]);
+            }
             self.grounded = false;
         }
-        self.velocity = if ladder && (jump || input.length_squared() > 0.) {
-            3.0
+        let water = world.water_contact(self.feet, 0.5);
+        self.velocity = if web {
+            (self.velocity - 2. * dt).clamp(-0.8, 0.8)
+        } else if powder {
+            if jump && walk_on_powder {
+                2.35
+            } else {
+                (self.velocity - 12. * dt).clamp(-1.5, 2.35)
+            }
+        } else if body.scaffolding {
+            if self.sneaking {
+                -3.
+            } else if jump {
+                2.35
+            } else {
+                (self.velocity - 6. * dt).max(-3.)
+            }
         } else if ladder {
-            (self.velocity - 6. * dt).max(-2.)
-        } else if web {
-            (self.velocity - 2. * dt).max(-0.8)
+            let pushing =
+                motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
+            if jump || pushing && !self.sneaking {
+                2.35
+            } else if self.sneaking {
+                0.
+            } else {
+                (self.velocity - 6. * dt).max(-3.)
+            }
+        } else if let Some(current) = water.filter(|c| c.bubbles) {
+            if current.flow[1] > 0. {
+                (self.velocity + 32. * dt).min(11.)
+            } else {
+                (self.velocity - 12. * dt).max(-4.9)
+            }
         } else if wet && jump {
             // Push off a bank only at the waterline. The ordinary movement sweep
             // still checks the wall and headroom throughout the jump.
@@ -150,9 +385,26 @@ impl Player {
             if surface && against_bank { 9.0 } else { 3.0 }
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
+        } else if control.levitating && !body.water && !body.lava {
+            // Reuse the launch snapshot so a midair join or correction
+            // preserves vertical speed without adding horizontal momentum.
+            self.launch.get_or_insert([0.; 2]);
+            // At 20 Hz approach 1 block/s by 20%, then apply 2% drag.
+            // Interpolate that recurrence over the controller substeps.
+            let carry = 0.8_f32 * 0.98;
+            let terminal = 0.2 * 0.98 / (1. - carry);
+            terminal + (self.velocity - terminal) * carry.powf(dt * 20.)
+        } else if control.slow_falling && self.velocity <= 0. {
+            (self.velocity - 3. * dt).max(-9.8)
         } else {
             (self.velocity - 24. * dt).max(-35.)
         };
+        if let Some(top) = world.geyser_top(self.feet, 0.3, 1.8) {
+            // The plume carries a body toward its top. Reduce lift near the
+            // crest so a four-deep column does not launch it twice as high.
+            let lift = ((top as f32 - p.y).max(0.) * 48.).sqrt().min(18.);
+            self.velocity = self.velocity.max(lift);
+        }
         let mut delta = Vec3::new(motion.x, self.velocity, motion.z) * dt;
         if self.sneaking {
             delta.x *= 0.3;
@@ -167,21 +419,170 @@ impl Player {
                 }
             }
         }
-        if let Some(current) = world.water_current(self.feet, 0.5) {
-            delta += Vec3::from(current) * (1.39 * dt);
+        // Sample just below half a block so a low cover retains the
+        // traction of its base. Use resolved travel, never requested speed
+        // through a wall. A piston launch already supplies its own carry.
+        if self.grounded
+            && !wet
+            && !web
+            && !ladder
+            && !self.sneaking
+            && self.launch.is_none()
+            && let Some(friction) = world
+                .get(
+                    p.x.floor() as i32,
+                    (p.y - 0.5001).floor() as i32,
+                    p.z.floor() as i32,
+                )
+                .ice_friction()
+        {
+            let carry = (0.91 * friction).powf(dt * 20.);
+            let previous = self.throw_motion();
+            for axis in [0, 2] {
+                delta[axis] += (previous[axis] * (20. * dt) - delta[axis]) * carry;
+            }
         }
+        let intended = delta;
+        if let Some(current) = water.filter(|c| !c.bubbles) {
+            delta += Vec3::from(current.flow) * (1.39 * dt);
+        }
+        if let Some([x, z]) = self.launch {
+            if wet || web || ladder {
+                self.launch = None;
+            } else {
+                delta += Vec3::new(x, 0., z) * dt;
+            }
+        }
+        let incoming = self.velocity;
         self.move_by(world, p, delta, can_step);
+        // At normal gravity a fall of 2.5 blocks reaches ~11 m/s.
+        // Longer falls sink into powder even in leather boots.
+        let top = p.y.floor();
+        if walk_on_powder
+            && (-11.0..=0.).contains(&incoming)
+            && self.feet[1] <= top
+            && contact::powder_below(world, self.feet.into(), top)
+        {
+            self.feet[1] = top;
+            self.velocity = 0.;
+            self.grounded = true;
+        }
+        if let Some(mut carry) = self.launch {
+            let drag = (if self.grounded { 0.52f32 } else { 0.91f32 }).powf(dt * 20.);
+            for (i, axis) in [0usize, 2].into_iter().enumerate() {
+                let moved = self.feet[axis] - p[axis];
+                carry[i] = if moved.abs() + 0.001 < delta[axis].abs() {
+                    0.
+                } else {
+                    carry[i] * drag
+                };
+            }
+            self.launch = (!self.grounded || carry.iter().any(|v| v.abs() > 0.05)).then_some(carry);
+        }
+        if self.grounded && !was_grounded {
+            let landed = contact(world, self.feet);
+            let floor = support(world, self.feet);
+            let springy = floor.is_some_and(Block::springy_landing);
+            let slime = slime_surface(world, self.feet, floor);
+            if self.descent.touchdown.is_none() {
+                self.descent.observe(self.feet[1], landed);
+                if slime {
+                    self.descent.interrupted = true;
+                    self.descent.peak = Some(self.feet[1]);
+                }
+                self.descent.honey_landing = floor == Some(Block::HoneyBlock);
+                self.descent.hay_landing = floor.is_some_and(Block::is_hay_bale);
+                self.descent.touchdown = Some((self.feet[1], springy));
+            }
+            // The impact remains observable for this substep. On the
+            // next substep the regular sweep takes care of low ceilings.
+            // Settle small bounces so that standing still stays still.
+            if !self.sneaking && !landed.breaks_fall() && incoming < -2.4 {
+                if slime {
+                    self.velocity = -incoming * 0.91;
+                    self.launch.get_or_insert([0.; 2]);
+                } else if springy {
+                    self.velocity = -incoming * 0.75;
+                }
+            }
+        }
+        let mut moved = Vec3::from(self.feet) - p;
+        self.sample_motion(Vec3::new(moved.x, self.velocity * dt, moved.z), dt);
+        if !wet && water.is_some() {
+            // Don't turn slow wading or shallow drift into a dry sprint.
+            for axis in [0, 2] {
+                moved[axis] = (moved[axis] * intended[axis].signum())
+                    .max(0.)
+                    .min(intended[axis].abs());
+            }
+        }
+        if wet {
+            // Water can carry the swimmer in either direction. Measure
+            // the actual sweep, including a current, without billing a
+            // passive sink in still water or a slide off a ladder.
+            if !jump || ladder || web {
+                let current = water.map_or(0., |c| {
+                    if c.bubbles {
+                        moved.y
+                    } else {
+                        c.flow[1] * (1.39 * dt)
+                    }
+                });
+                moved.y = (moved.y * current.signum()).clamp(0., current.abs());
+            }
+            return Stride {
+                swim: moved.length(),
+                ..Stride::default()
+            };
+        }
+        Stride {
+            ground: if supported && self.grounded && !ladder && !web {
+                moved.x.hypot(moved.z)
+            } else {
+                0.
+            },
+            jumped: jump && supported && !ladder && !web && moved.y > 0.,
+            swim: 0.,
+        }
+    }
+
+    /// Finish a descent after starting to rest. Movement inputs can wake
+    /// an explorer without carrying a mattress bounce into the next tick.
+    pub fn settle(&mut self, world: &mut World, dt: f32) {
+        if self.grounded {
+            self.velocity = 0.;
+        }
+        self.step(world, Vec2::ZERO, false, dt);
+        if self.grounded {
+            self.velocity = 0.;
+        }
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {
+        self.fly_with_sprint(world, input, vertical, false, dt);
+    }
+
+    pub fn fly_with_sprint(
+        &mut self,
+        world: &mut World,
+        input: Vec2,
+        vertical: f32,
+        sprint: bool,
+        dt: f32,
+    ) {
+        let speed = if sprint { 21.6 } else { 10.9 };
+        self.resolve_overlap(world);
+        self.launch = None;
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero();
+        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.);
         self.velocity = 0.;
+        let start = self.feet.into();
         self.move_by(
             world,
-            self.feet.into(),
-            (motion * 10.9 + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
+            start,
+            (motion * speed + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
             false,
         );
+        self.sample_motion(Vec3::from(self.feet) - start, dt);
     }
     pub fn knockback(&mut self, world: &mut World, direction: Vec3) {
         self.move_by(
@@ -193,23 +594,74 @@ impl Player {
     }
     fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3, can_step: bool) {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
+        let started_grounded = self.grounded;
         self.grounded = false;
+        let descending = delta.y < 0. && !self.sneaking && self.velocity < 0.;
+        let mut stride = delta / steps as f32;
         for _ in 0..steps {
+            // A fast fall can enter and leave a single rung between two
+            // input samples. Slow it within the same sweep.
+            if stride.y < 0. && self.velocity < -0.8 && (!started_grounded || p.y != self.feet[1]) {
+                let body = contact(world, p.to_array());
+                if body.honey_side && !body.breaks_fall() {
+                    if self.descent.touchdown.is_none() {
+                        self.descent.interrupted = true;
+                        self.descent.peak = Some(p.y);
+                    }
+                    if self.velocity < -1. {
+                        stride.y *= -1. / self.velocity;
+                        self.velocity = -1.;
+                    }
+                } else if p.y != self.feet[1] && body.breaks_fall() {
+                    self.descent.observe(p.y, body);
+                    let floor = if body.web || body.sweet_berry_age.is_some() {
+                        -0.8
+                    } else if body.climbing {
+                        if self.sneaking && !body.scaffolding {
+                            0.
+                        } else {
+                            -3.
+                        }
+                    } else if world.get(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)
+                        == Block::BubbleColumnDown
+                    {
+                        -4.9
+                    } else {
+                        -2.
+                    };
+                    if floor > self.velocity {
+                        stride.y *= floor / self.velocity;
+                        self.velocity = floor;
+                    }
+                }
+            }
             for axis in [0, 2, 1] {
                 let mut next = p;
-                next[axis] += delta[axis] / steps as f32;
-                if blocked(world, next) {
+                next[axis] += stride[axis];
+                if blocked_by(
+                    |x, y, z| world.get(x, y, z),
+                    p,
+                    next,
+                    descending && axis == 1,
+                ) {
                     if axis != 1 && can_step && delta[axis] != 0. {
                         for rise in [0.125, 0.25, 0.375, 0.5] {
                             let raised = next + Vec3::Y * rise;
                             if !blocked(world, p + Vec3::Y * rise) && !blocked(world, raised) {
                                 p = raised;
+                                if let Some((top, _)) = contact::floor_below(world, p, 0.125) {
+                                    p.y = top;
+                                }
                                 break;
                             }
                         }
                     }
                     if axis == 1 {
-                        self.grounded |= delta.y <= 0.;
+                        if stride.y < 0.
+                            && let Some((top, _)) = contact::floor_below(world, p, -stride.y)
+                        {
+                            p.y = top;
+                        }
                         self.velocity = 0.;
                     }
                 } else {
@@ -217,22 +669,64 @@ impl Player {
                 }
             }
         }
+        if delta.y <= 0.
+            && let Some((top, _)) = contact::floor_below(world, p, 0.)
+        {
+            p.y = top;
+            self.grounded = true;
+            self.velocity = 0.;
+        }
         self.feet = p.to_array();
-        if world.generator() == crate::Generator::End {
+        if world.generator().is_end() {
             self.feet[1] = self.feet[1].max(-70.);
-        } else if p.y < -20. {
-            *self = Self::new(world.seed());
+        } else if p.y < world.min_y() as f32 - 20. {
+            *self = Self::in_world(world);
         }
     }
     pub fn overlaps(&self, cell: IVec3) -> bool {
         let (a, b) = bounds(Vec3::from(self.feet));
         cell.cmpge(a).all() && cell.cmple(b).all()
     }
+    /// A held frame extends from the entire face, including the open
+    /// center. Start in the eye cell so builders can work from inside.
+    pub fn target_scaffold(&self, world: &mut World) -> Option<Hit> {
+        self.trace(world, self.forward(), 5., Ray::Scaffold)
+            .map(|(hit, _)| hit)
+    }
+
+    /// A light has a selection box only while another light is held.
+    pub fn target_light(&self, world: &mut World) -> Option<Hit> {
+        self.trace(world, self.forward(), 5., Ray::Light)
+            .map(|(hit, _)| hit)
+    }
+
     pub fn target(&self, world: &mut World) -> Option<Hit> {
         self.target_with_bucket(world, false)
     }
+    /// Return the actual side-hit height, including inset faces and the
+    /// reduced eye height while sneaking. Exactly halfway counts as lower.
+    pub fn target_height(&self, world: &mut World) -> Option<(Hit, f32)> {
+        self.target_local(world).map(|(hit, p)| (hit, p[1]))
+    }
+
+    /// Point on the selected face in cell coordinates. Both hinge and
+    /// half selection use the same authoritative trace as block picking.
+    pub fn target_local(&self, world: &mut World) -> Option<(Hit, [f32; 3])> {
+        let dir = self.forward();
+        let (hit, distance) = self.trace(world, dir, 5., Ray::Pick { bucket: false })?;
+        let local = self.eye() - hit.cell.as_vec3() + dir * distance;
+        Some((hit, local.to_array()))
+    }
+
     pub fn target_with_bucket(&self, world: &mut World, bucket: bool) -> Option<Hit> {
         self.trace(world, self.forward(), 5., Ray::Pick { bucket })
+            .map(|(hit, _)| hit)
+    }
+
+    /// The first visible surface, including moving water. The caller
+    /// decides whether the particular surface can support a craft or item.
+    pub fn target_surface(&self, world: &mut World) -> Option<Hit> {
+        self.trace(world, self.forward(), 5., Ray::Sight)
             .map(|(hit, _)| hit)
     }
 
@@ -263,7 +757,7 @@ impl Player {
                 edge[i] = (cell[i] as f32 + f32::from(step[i] > 0) - origin[i]) / direction[i];
             }
         }
-        let mut check_eye = matches!(ray, Ray::Sight);
+        let mut check_eye = matches!(ray, Ray::Sight | Ray::Scaffold);
         loop {
             let axis = if edge.x <= edge.y && edge.x <= edge.z {
                 0
@@ -283,50 +777,120 @@ impl Player {
             let b = world.get(cell.x, cell.y, cell.z);
             let targetable = match ray {
                 Ray::Sight => true,
+                Ray::Light if b.launch_id() == 4390 => {
+                    let mut previous = cell;
+                    previous[axis] -= step[axis];
+                    return Some((Hit { cell, previous }, edge[axis] - delta[axis]));
+                }
+                Ray::Light => !b.is_fluid(),
+                Ray::Scaffold => {
+                    if b.scaffolding().is_some() {
+                        let mut previous = cell;
+                        previous[axis] -= step[axis];
+                        let distance = (edge[axis] - delta[axis]).max(0.);
+                        return Some((Hit { cell, previous }, distance));
+                    }
+                    !b.is_fluid() && cell != origin.floor().as_ivec3()
+                }
                 Ray::Pick { bucket } => {
-                    !b.is_fluid() || bucket && matches!(b, Block::Water | Block::Lava)
+                    !b.is_fluid() || bucket && (b.is_water_source() || b == Block::Lava)
                 }
             };
             if b != Block::Air
                 && targetable
-                && let Some((distance, face)) =
-                    ray_hit(world, cell, b, origin - cell.as_vec3(), direction, range)
+                && let Some((distance, face)) = ray_hit(
+                    world,
+                    cell,
+                    b,
+                    origin - cell.as_vec3(),
+                    direction,
+                    range,
+                    matches!(ray, Ray::Pick { bucket: true } | Ray::Sight),
+                )
             {
-                let mut previous = cell;
-                previous[face] -= step[face];
+                let previous = cell + face;
                 return Some((Hit { cell, previous }, distance));
             }
         }
     }
 }
-fn bounds(p: Vec3) -> (IVec3, IVec3) {
+pub(crate) fn bounds(p: Vec3) -> (IVec3, IVec3) {
+    body_bounds(p, HALF, HEIGHT)
+}
+
+fn body_bounds(p: Vec3, radius: f32, height: f32) -> (IVec3, IVec3) {
     (
-        (p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001))
+        (p - Vec3::new(radius, 0., radius) + Vec3::splat(0.0001))
             .floor()
             .as_ivec3(),
-        (p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001))
+        (p + Vec3::new(radius, height, radius) - Vec3::splat(0.0001))
             .floor()
             .as_ivec3(),
     )
 }
-fn blocked(world: &mut World, p: Vec3) -> bool {
+/// Cells touched by the player's body, with the same face tolerance as placement.
+pub fn occupied_cells(feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> {
+    let (lo, hi) = bounds(feet.into());
+    (lo.x..=hi.x)
+        .flat_map(move |x| (lo.z..=hi.z).flat_map(move |z| (lo.y..=hi.y).map(move |y| [x, y, z])))
+}
+pub(crate) fn blocked(world: &mut World, p: Vec3) -> bool {
+    blocked_by(|x, y, z| world.get(x, y, z), p, p, false)
+}
+// A door can swing through a standing player. During a single-axis sweep
+// allow a step back out on the player's own side of that panel. Static
+// queries pass the same position twice and still see the obstruction.
+fn leaving_door(panel: crate::shape::Bounds, from: Vec3, to: Vec3) -> bool {
+    let axis = if panel.min[0] == 0 && panel.max[0] == 16 {
+        2
+    } else {
+        0
+    };
+    let mid = (panel.min[axis] + panel.max[axis]) as f32 / 32.;
+    let step = to[axis] - from[axis];
+    // Resolve an exact tie toward the inside of the door's own cell.
+    let side = if from[axis] == mid {
+        0.5 - mid
+    } else {
+        from[axis] - mid
+    };
+    side * step > 0.
+}
+
+fn blocked_by(
+    mut get: impl FnMut(i32, i32, i32) -> Block,
+    from: Vec3,
+    p: Vec3,
+    descending: bool,
+) -> bool {
     let (lo, hi) = bounds(p);
     let a = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
     let b = p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001);
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in lo.y - 1..=hi.y {
-                let block = world.get(x, y, z);
-                if block == Block::Air || (y < lo.y && !matches!(block.launch_id(), 85 | 107 | 113))
-                {
+                let block = get(x, y, z);
+                if block == Block::Air || (y < lo.y && !block.tall_barrier()) {
                     continue;
+                }
+                // One-way platforms catch a descending footprint, without
+                // trapping a body approaching from the side or below.
+                if descending && let Some((_, bottom, _)) = block.scaffolding() {
+                    let crossed = |h: f32| a.y < h && from.y + 0.0001 >= h;
+                    if crossed(y as f32 + 1.) || bottom && crossed(y as f32 + 0.125) {
+                        return true;
+                    }
                 }
                 let cell = IVec3::new(x, y, z);
                 let base = cell.as_vec3();
-                if block_shape(world, cell, block, true)
+                if shape_from(&mut get, cell, block, true)
                     .parts()
                     .iter()
-                    .any(|s| s.overlaps(a - base, b - base))
+                    .any(|s| {
+                        s.overlaps(a - base, b - base)
+                            && !(matches!(block.launch_id(), 64 | 71 | 228)
+                                && leaving_door(*s, from - base, p - base))
+                    })
                 {
                     return true;
                 }
@@ -335,6 +899,68 @@ fn blocked(world: &mut World, p: Vec3) -> bool {
     }
     false
 }
+/// A landing position for a standing player on this surface. Use actual
+/// collision boxes, including fractional steps and connected shapes. A safe
+/// arrival also needs breathable space, even where there is no collision.
+pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
+    let [x, y, z] = floor;
+    if !world.contains_y(y) || x.unsigned_abs() >= 16_000_000 || z.unsigned_abs() >= 16_000_000 {
+        return None;
+    }
+    let block = world.get(x, y, z);
+    if block.is_fluid()
+        || matches!(
+            block,
+            Block::Fire
+                | Block::SoulFire
+                | Block::MagmaBlock
+                | Block::Cactus
+                | Block::NetherPortal
+                | Block::EndPortal
+                | Block::EndGateway
+        )
+    {
+        return None;
+    }
+    let shape = block_shape(world, IVec3::from_array(floor), block, true);
+    let top = shape
+        .parts()
+        .iter()
+        .filter(|b| {
+            [0, 2]
+                .into_iter()
+                .all(|axis| b.min[axis] <= 8 && b.max[axis] >= 8)
+        })
+        .map(|p| p.max[1])
+        .max()?;
+    let feet = Vec3::new(
+        x as f32 + 0.5,
+        y as f32 + f32::from(top) / 16.,
+        z as f32 + 0.5,
+    );
+    if blocked(world, feet) {
+        return None;
+    }
+    for level in feet.y.floor() as i32..=(feet.y + HEIGHT - 0.0001).floor() as i32 {
+        let hit = world.get(x, level, z);
+        if hit.is_fluid()
+            || matches!(
+                hit,
+                Block::Fire
+                    | Block::SoulFire
+                    | Block::MagmaBlock
+                    | Block::Cactus
+                    | Block::NetherPortal
+                    | Block::EndPortal
+                    | Block::EndGateway
+            )
+        {
+            return None;
+        }
+    }
+    Some(feet.to_array())
+}
+
 /// Distance to the selected surface, including partial and connected blocks.
 /// Using the cell center here would let a hit pass through a thin wall.
 pub fn surface_distance(
@@ -352,6 +978,7 @@ pub fn surface_distance(
         Vec3::from(origin) - p.as_vec3(),
         Vec3::from(dir),
         5.,
+        false,
     )
     .map(|(distance, _)| distance)
 }
@@ -365,42 +992,177 @@ fn ray_hit(
     local: Vec3,
     dir: Vec3,
     range: f32,
-) -> Option<(f32, usize)> {
-    if b.is_water() {
+    include_fluid: bool,
+) -> Option<(f32, IVec3)> {
+    // Shear the ray into the rail's local plane. The ray parameter is
+    // unchanged, so reach, mining and placement agree on the hit distance.
+    let (local, dir) = if crate::vehicles::rail(b)
+        && let Some(path) = crate::vehicles::RailPath::in_world(w, cell.to_array())
+        && let Some([dx, dz]) = path.rise()
+    {
+        (
+            local - Vec3::Y * path.height(local.x, local.z),
+            dir - Vec3::Y * (dir.x * dx as f32 + dir.z * dz as f32),
+        )
+    } else {
+        (local, dir)
+    };
+    // Buckets can reach the exposed water beside a pane. Building
+    // and mining only intersect the pane itself.
+    let water = if b.is_water() || (include_fluid && b.is_waterlogged()) {
         let corners = crate::water::corners(cell.to_array(), |[x, y, z]| w.get(x, y, z));
-        return crate::water::intersection(corners, local, dir, range);
-    }
-    block_shape(w, cell, b, false)
-        .parts()
-        .iter()
-        .filter_map(|part| part.intersection(local, dir, range))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        crate::water::intersection(corners, local, dir, range)
+    } else {
+        None
+    };
+    let (distance, axis) = if b.is_water() {
+        water
+    } else {
+        let shape = block_shape(w, cell, b, false);
+        let strands = (b.launch_id() == 55)
+            .then(|| crate::shape::wire_faces(cell.to_array(), |[x, y, z]| w.get(x, y, z)));
+        shape
+            .parts()
+            .iter()
+            .copied()
+            .chain(crate::shape::cauldron_contents(b))
+            .chain(strands.into_iter().flatten())
+            .filter_map(|part| part.intersection(local, dir, range))
+            .chain(water)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }?;
+    // Placement uses the entry face in this same local frame. Looking
+    // slightly uphill can still enter the top of a steeper slope.
+    let mut face = IVec3::ZERO;
+    face[axis] = -dir[axis].signum() as i32;
+    Some((distance, face))
 }
 
 /// Use the same connected neighbors as the picking ray for the focus box.
 pub fn selection_bounds(w: &mut World, cell: [i32; 3]) -> Option<crate::shape::Bounds> {
     let [x, y, z] = cell;
     let block = w.get(x, y, z);
-    block_shape(w, cell.into(), block, false).bounds()
+    if block.launch_id() == 4390 {
+        return Some(crate::shape::Bounds::FULL);
+    }
+    let mut bounds = block_shape(w, cell.into(), block, false).bounds()?;
+    if crate::vehicles::rail(block)
+        && crate::vehicles::RailPath::in_world(w, cell)?
+            .rise()
+            .is_some()
+    {
+        bounds.max[1] += 16;
+    } else if block.launch_id() == 55
+        && crate::shape::wire_faces(cell, |[x, y, z]| w.get(x, y, z))
+            .next()
+            .is_some()
+    {
+        bounds.max[1] = 16;
+    }
+    Some(bounds)
 }
 
-fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate::shape::Shape {
+pub(crate) fn block_shape(
+    w: &mut World,
+    p: IVec3,
+    block: Block,
+    collision: bool,
+) -> crate::shape::Shape {
+    shape_from(|x, y, z| w.get(x, y, z), p, block, collision)
+}
+fn shape_from(
+    mut get: impl FnMut(i32, i32, i32) -> Block,
+    p: IVec3,
+    block: Block,
+    collision: bool,
+) -> crate::shape::Shape {
     let [x, y, z] = p.to_array();
-    let neighbors = if crate::shape::connected(block) {
-        [
-            w.get(x - 1, y, z),
-            w.get(x + 1, y, z),
-            w.get(x, y, z - 1),
-            w.get(x, y, z + 1),
-        ]
-    } else {
-        [Block::Air; 4]
-    };
-    crate::shape::at(block, neighbors, collision)
+    crate::shape::resolve(block, [x, y, z], collision, |[x, y, z]| get(x, y, z))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frost_sliding_tracks_the_last_sweep_and_a_low_cover() {
+        let mut w = World::new(32);
+        let mut coast = |floor, low| {
+            for x in 0..=15 {
+                w.set(x, 115, 0, floor);
+                w.set(x, 116, 0, if low { Block::BrickSlab } else { Block::Air });
+            }
+            let mut p = Player::new(w.seed());
+            p.relocate([1.5, if low { 116.5 } else { 116. }, 0.5]);
+            p.yaw = 0.;
+            for _ in 0..90 {
+                p.step(&mut w, Vec2::X, false, 1. / 60.);
+            }
+            let start = p.feet[0];
+            for _ in 0..45 {
+                p.step(&mut w, Vec2::ZERO, false, 1. / 60.);
+            }
+            assert!(p.grounded());
+            p.feet[0] - start
+        };
+        let packed = coast(Block::PackedIce, false);
+        assert!(packed > 1.);
+        assert_eq!(packed, coast(Block::PackedIce, true));
+        assert!(coast(Block::BlueIce, false) > packed);
+        for b in [
+            Block::ChiseledPackedIce,
+            Block::PackedIceBricks,
+            Block::SnowBricks,
+        ] {
+            assert_eq!(coast(b, false), 0.);
+        }
+    }
+
+    #[test]
+    fn analog_motion_is_proportional_and_diagonals_are_capped() {
+        let mut world = World::new(32);
+        let mut distance = |input| {
+            let mut player = Player::new(world.seed());
+            player.relocate([4.5, 120., 4.5]);
+            let start = Vec3::from(player.feet);
+            player.fly(&mut world, input, 0., 0.05);
+            (Vec3::from(player.feet) - start).length()
+        };
+        let full = distance(Vec2::X);
+        assert!(full > 0.);
+        assert!((distance(Vec2::X * 0.5) - full * 0.5).abs() < 1e-5);
+        assert!((distance(Vec2::ONE) - full).abs() < 1e-5);
+    }
+
+    #[test]
+    fn standing_space_checks_both_body_height_and_fractional_support() {
+        let mut w = World::new(32);
+        for (block, y) in [
+            (Block::Stone, 116.),
+            (Block::Slab, 115.5),
+            (Block::Bed, 115.5625),
+            (Block::SoulSand, 115.875),
+        ] {
+            let p = [4, 115, 4];
+            w.set(4, 115, 4, block);
+            w.set(4, 116, 4, Block::Torch);
+            assert_eq!(standing_on(&mut w, p), Some([4.5, y, 4.5]));
+            for hazard in [
+                Block::Stone,
+                Block::Fire,
+                Block::Water,
+                Block::Lava,
+                Block::EndPortal,
+            ] {
+                w.set(4, 117, 4, hazard);
+                assert_eq!(standing_on(&mut w, p), None, "{block:?} {hazard:?}");
+            }
+            w.set(4, 117, 4, Block::Air);
+        }
+        for floor in [Block::Air, Block::Lava, Block::Cactus] {
+            w.set(4, 115, 4, floor);
+            assert_eq!(standing_on(&mut w, [4, 115, 4]), None);
+        }
+    }
+
     #[test]
     fn a_sneaking_player_stays_on_a_single_block_ledge() {
         let mut w = World::new(145);
@@ -455,6 +1217,104 @@ mod tests {
         assert!((2.6..2.73).contains(&p.feet[0]));
         assert!((p.feet[1] - 119.).abs() < 0.06);
     }
+    #[test]
+    fn walk_and_reverse_each_stair_across_a_seam_without_jumping() {
+        use Block::*;
+        for (facing, [dx, dz]) in [[0, -1], [1, 0], [0, 1], [-1, 0]].into_iter().enumerate() {
+            let mut w = World::new(143);
+            for along in -4..=4 {
+                let (x, z) = (16 + dx * along, 16 + dz * along);
+                w.set(x, 117, z, Stone);
+                w.set(
+                    x,
+                    118,
+                    z,
+                    if along < 0 {
+                        Air
+                    } else if along == 0 {
+                        RedNetherBrickStairs
+                            .stair()
+                            .unwrap()
+                            .block(facing as u8, false, false)
+                    } else {
+                        Stone
+                    },
+                );
+                if along.abs() == 3 {
+                    w.set(x, 119, z, Stone);
+                }
+            }
+            for ceiling in [UpperOakSlab, Air] {
+                w.set(16, 120, 16, ceiling);
+                let mut p = Player::new(w.seed());
+                p.relocate([16.5 - 2. * dx as f32, 118., 16.5 - 2. * dz as f32]);
+                p.yaw = facing as f32 * std::f32::consts::FRAC_PI_2;
+                let along =
+                    |p: &Player| (p.feet[0] - 16.5) * dx as f32 + (p.feet[2] - 16.5) * dz as f32;
+                let mut half = false;
+                for _ in 0..100 {
+                    p.step(&mut w, Vec2::Y, false, 1. / 60.);
+                    half |= (p.feet[1] - 118.5).abs() < 0.01;
+                }
+                assert!(half);
+                let (at, y) = if ceiling == Air {
+                    (2.2, 119.)
+                } else {
+                    (-0.3, 118.5)
+                };
+                assert!(
+                    (along(&p) - at).abs() < 0.09,
+                    "{facing} {ceiling:?} {:?}",
+                    p.feet
+                );
+                assert!((p.feet[1] - y).abs() < 0.01);
+                for _ in 0..100 {
+                    p.step(&mut w, -Vec2::Y, false, 1. / 60.);
+                }
+                assert!((along(&p) + 2.2).abs() < 0.09);
+                assert!((p.feet[1] - 118.).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn slab_steps_cross_chunk_edges_only_with_head_clearance() {
+        use Block::*;
+        let mut w = World::new(143);
+        for x in 13..=20 {
+            for z in -1..=1 {
+                for y in 118..124 {
+                    w.set(x, y, z, Air);
+                }
+                w.set(x, 117, z, Stone);
+            }
+        }
+        w.set(15, 118, 0, BirchSlab);
+        w.set(16, 118, 0, UpperSmoothStoneSlab);
+        w.set(17, 118, 0, DoubleEndStoneBrickSlab);
+        w.set(18, 118, 0, Stone);
+        w.set(18, 119, 0, Stone);
+        for ceiling in [UpperOakSlab, Air] {
+            w.set(16, 120, 0, ceiling);
+            let mut p = Player::new(w.seed());
+            p.feet = [14.5, 118., 0.5];
+            p.yaw = std::f32::consts::FRAC_PI_2;
+            let mut on_lower = false;
+            for _ in 0..100 {
+                p.step(&mut w, Vec2::Y, false, 1. / 60.);
+                on_lower |= (p.feet[1] - 118.5).abs() < 0.06;
+            }
+            assert!(on_lower);
+            let (x, y) = if ceiling == Air {
+                (18., 119.)
+            } else {
+                (16., 118.5)
+            };
+            assert!((x - 0.4..x - 0.27).contains(&p.feet[0]), "{:?}", p.feet);
+            assert!((p.feet[1] - y).abs() < 0.06);
+        }
+    }
+
     #[test]
     fn low_ceiling_blocks_step_up_and_flowing_water_supports_swimming() {
         let mut w = World::new(11);
@@ -546,4 +1406,57 @@ fn lower_slab_top_wins_over_entry_through_empty_side() {
     let hit = p.target(&mut w).unwrap();
     assert_eq!(hit.cell, IVec3::new(0, 118, -1));
     assert_eq!(hit.previous, IVec3::new(0, 119, -1));
+}
+
+impl World {
+    /// Apply a short wind impulse to an observer through the normal body
+    /// sweep. Compose with earlier piston displacements from the same step.
+    pub fn wind_push(&mut self, start: [f32; 3], impulse: [f32; 3]) {
+        if !impulse.iter().all(|v| v.abs() <= 4.) {
+            return;
+        }
+        let mut probe = Player::new(self.seed());
+        probe.relocate(self.after_push(start));
+        let from = probe.feet.into();
+        probe.move_by(self, from, impulse.into(), false);
+        if let Some(pair) = self.pushes.iter_mut().find(|(p, _)| *p == start) {
+            pair.1 = probe.feet;
+        } else if probe.feet != start {
+            self.pushes.push((start, probe.feet));
+        }
+    }
+}
+
+/// The sticky walking surface reaches through a lower slab or thinner cover.
+pub fn honey_factor(world: &mut World, [x, y, z]: [f32; 3]) -> f32 {
+    if world.get(
+        x.floor() as i32,
+        (y - 0.5001).floor() as i32,
+        z.floor() as i32,
+    ) == Block::HoneyBlock
+    {
+        0.4
+    } else {
+        1.
+    }
+}
+
+/// Thin covers leave the elastic base active, unlike slabs and cakes.
+pub fn slime_surface(world: &mut World, feet: [f32; 3], floor: Option<Block>) -> bool {
+    if floor == Some(Block::SlimeBlock) {
+        return true;
+    }
+    if !floor.is_some_and(|b| {
+        matches!(
+            b.launch_id(),
+            27 | 28 | 66 | 70 | 72 | 93 | 94 | 96 | 171 | 211 | 229 | 4275
+        )
+    }) {
+        return false;
+    }
+    world.get(
+        feet[0].floor() as i32,
+        (feet[1] - 0.001).floor() as i32 - 1,
+        feet[2].floor() as i32,
+    ) == Block::SlimeBlock
 }

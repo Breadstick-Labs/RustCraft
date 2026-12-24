@@ -1,3 +1,1133 @@
-row,type,width,height,output_id_meta_count,output_name,input_id_meta_count,input_names
-M001,shaped,2,2,123:0:1,Tideglass,20:0:1 | 20:0:1 / 331:0:1 | 5:-1:1,Glass | Glass / Dust | Planks
-M002,shaped,2,2,125:0:1,Mill Counter,124:0:1 | 124:0:1 / 5:-1:1 | 5:-1:1,Sunreed | Sunreed / Planks | Planks
+reference_row,type,width,height,output_id_meta_count,output_name,input_id_meta_count,input_names
+C137,shaped,1,1,5:0:4,Oak Planks,17:0:1,Oak Log
+M003,shaped,1,1,5:1:4,Spruce Planks,17:1:1,Spruce Log
+M004,shaped,1,1,5:2:4,Birch Planks,17:2:1,Birch Log
+M005,shaped,3,3,420:0:2,Lead,287:0:1 | 287:0:1 | - / 287:0:1 | 287:0:1 | - / - | - | 287:0:1,String | String | - / String | String | - / - | - | String
+C085,shaped,3,2,355:0:1,Red Bed,35:14:1 | 35:14:1 | 35:14:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Red Wool | Red Wool | Red Wool / Planks | Planks | Planks
+B001,shaped,3,2,355:14:1,White Bed,35:0:1 | 35:0:1 | 35:0:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,White Wool | White Wool | White Wool / Planks | Planks | Planks
+B002,shaped,3,2,355:1:1,Orange Bed,35:1:1 | 35:1:1 | 35:1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Orange Wool | Orange Wool | Orange Wool / Planks | Planks | Planks
+B003,shaped,3,2,355:2:1,Magenta Bed,35:2:1 | 35:2:1 | 35:2:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Magenta Wool | Magenta Wool | Magenta Wool / Planks | Planks | Planks
+B004,shaped,3,2,355:3:1,Light Blue Bed,35:3:1 | 35:3:1 | 35:3:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Light Blue Wool | Light Blue Wool | Light Blue Wool / Planks | Planks | Planks
+B005,shaped,3,2,355:4:1,Yellow Bed,35:4:1 | 35:4:1 | 35:4:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Yellow Wool | Yellow Wool | Yellow Wool / Planks | Planks | Planks
+B006,shaped,3,2,355:5:1,Lime Bed,35:5:1 | 35:5:1 | 35:5:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Lime Wool | Lime Wool | Lime Wool / Planks | Planks | Planks
+B007,shaped,3,2,355:6:1,Pink Bed,35:6:1 | 35:6:1 | 35:6:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Pink Wool | Pink Wool | Pink Wool / Planks | Planks | Planks
+B008,shaped,3,2,355:7:1,Gray Bed,35:7:1 | 35:7:1 | 35:7:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Gray Wool | Gray Wool | Gray Wool / Planks | Planks | Planks
+B009,shaped,3,2,355:8:1,Light Gray Bed,35:8:1 | 35:8:1 | 35:8:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Light Gray Wool | Light Gray Wool | Light Gray Wool / Planks | Planks | Planks
+B010,shaped,3,2,355:9:1,Cyan Bed,35:9:1 | 35:9:1 | 35:9:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Cyan Wool | Cyan Wool | Cyan Wool / Planks | Planks | Planks
+B011,shaped,3,2,355:10:1,Purple Bed,35:10:1 | 35:10:1 | 35:10:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Purple Wool | Purple Wool | Purple Wool / Planks | Planks | Planks
+B012,shaped,3,2,355:11:1,Blue Bed,35:11:1 | 35:11:1 | 35:11:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Blue Wool | Blue Wool | Blue Wool / Planks | Planks | Planks
+B013,shaped,3,2,355:12:1,Brown Bed,35:12:1 | 35:12:1 | 35:12:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Brown Wool | Brown Wool | Brown Wool / Planks | Planks | Planks
+B014,shaped,3,2,355:13:1,Green Bed,35:13:1 | 35:13:1 | 35:13:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Green Wool | Green Wool | Green Wool / Planks | Planks | Planks
+B016,shaped,3,2,355:15:1,Black Bed,35:15:1 | 35:15:1 | 35:15:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Black Wool | Black Wool | Black Wool / Planks | Planks | Planks
+B017,shapeless,,,355:14:1,White Bed,355:-1:1 + 351:15:1,Other Bed + White Dye
+B018,shapeless,,,355:1:1,Orange Bed,355:-1:1 + 351:14:1,Other Bed + Orange Dye
+B019,shapeless,,,355:2:1,Magenta Bed,355:-1:1 + 351:13:1,Other Bed + Magenta Dye
+B020,shapeless,,,355:3:1,Light Blue Bed,355:-1:1 + 351:12:1,Other Bed + Light Blue Dye
+B021,shapeless,,,355:4:1,Yellow Bed,355:-1:1 + 351:11:1,Other Bed + Yellow Dye
+B022,shapeless,,,355:5:1,Lime Bed,355:-1:1 + 351:10:1,Other Bed + Lime Dye
+B023,shapeless,,,355:6:1,Pink Bed,355:-1:1 + 351:9:1,Other Bed + Pink Dye
+B024,shapeless,,,355:7:1,Gray Bed,355:-1:1 + 351:8:1,Other Bed + Gray Dye
+B025,shapeless,,,355:8:1,Light Gray Bed,355:-1:1 + 351:7:1,Other Bed + Light Gray Dye
+B026,shapeless,,,355:9:1,Cyan Bed,355:-1:1 + 351:6:1,Other Bed + Cyan Dye
+B027,shapeless,,,355:10:1,Purple Bed,355:-1:1 + 351:5:1,Other Bed + Purple Dye
+B028,shapeless,,,355:11:1,Blue Bed,355:-1:1 + 351:4:1,Other Bed + Blue Dye
+B029,shapeless,,,355:12:1,Brown Bed,355:-1:1 + 351:3:1,Other Bed + Brown Dye
+B030,shapeless,,,355:13:1,Green Bed,355:-1:1 + 351:2:1,Other Bed + Green Dye
+B031,shapeless,,,355:0:1,Red Bed,355:-1:1 + 351:1:1,Other Bed + Red Dye
+B032,shapeless,,,355:15:1,Black Bed,355:-1:1 + 351:0:1,Other Bed + Black Dye
+CP001,shapeless,,,252:0:8,White Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:15:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + White Dye
+CP002,shapeless,,,252:1:8,Orange Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:14:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Orange Dye
+CP003,shapeless,,,252:2:8,Magenta Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:13:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Magenta Dye
+CP004,shapeless,,,252:3:8,Light Blue Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:12:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Light Blue Dye
+CP005,shapeless,,,252:4:8,Yellow Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:11:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Yellow Dye
+CP006,shapeless,,,252:5:8,Lime Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:10:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Lime Dye
+CP007,shapeless,,,252:6:8,Pink Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:9:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Pink Dye
+CP008,shapeless,,,252:7:8,Gray Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:8:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Gray Dye
+CP009,shapeless,,,252:8:8,Light Gray Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:7:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Light Gray Dye
+CP010,shapeless,,,252:9:8,Cyan Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:6:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Cyan Dye
+CP011,shapeless,,,252:10:8,Purple Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:5:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Purple Dye
+CP012,shapeless,,,252:11:8,Blue Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:4:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Blue Dye
+CP013,shapeless,,,252:12:8,Brown Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:3:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Brown Dye
+CP014,shapeless,,,252:13:8,Green Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:2:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Green Dye
+CP015,shapeless,,,252:14:8,Red Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:1:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Red Dye
+CP016,shapeless,,,252:15:8,Black Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:0:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Black Dye
+FT001,furnace,,,172:0:1,Terracotta,82:0:1,Clay Block
+TC001,shaped,3,3,159:0:8,White Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:15:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | White Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC002,shaped,3,3,159:1:8,Orange Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:14:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Orange Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC003,shaped,3,3,159:2:8,Magenta Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:13:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Magenta Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC004,shaped,3,3,159:3:8,Light Blue Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:12:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Light Blue Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC005,shaped,3,3,159:4:8,Yellow Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:11:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Yellow Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC006,shaped,3,3,159:5:8,Lime Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:10:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Lime Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC007,shaped,3,3,159:6:8,Pink Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:9:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Pink Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC008,shaped,3,3,159:7:8,Gray Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:8:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Gray Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC009,shaped,3,3,159:8:8,Light Gray Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:7:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Light Gray Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC010,shaped,3,3,159:9:8,Cyan Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:6:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Cyan Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC011,shaped,3,3,159:10:8,Purple Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:5:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Purple Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC012,shaped,3,3,159:11:8,Blue Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:4:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Blue Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC013,shaped,3,3,159:12:8,Brown Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:3:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Brown Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC014,shaped,3,3,159:13:8,Green Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:2:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Green Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC015,shaped,3,3,159:14:8,Red Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:1:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Red Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC016,shaped,3,3,159:15:8,Black Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:0:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Black Dye | Terracotta / Terracotta | Terracotta | Terracotta
+FG001,furnace,,,235:0:1,White Glazed Terracotta,159:0:1,White Terracotta
+FG002,furnace,,,235:1:1,Orange Glazed Terracotta,159:1:1,Orange Terracotta
+FG003,furnace,,,235:2:1,Magenta Glazed Terracotta,159:2:1,Magenta Terracotta
+FG004,furnace,,,235:3:1,Light Blue Glazed Terracotta,159:3:1,Light Blue Terracotta
+FG005,furnace,,,235:4:1,Yellow Glazed Terracotta,159:4:1,Yellow Terracotta
+FG006,furnace,,,235:5:1,Lime Glazed Terracotta,159:5:1,Lime Terracotta
+FG007,furnace,,,235:6:1,Pink Glazed Terracotta,159:6:1,Pink Terracotta
+FG008,furnace,,,235:7:1,Gray Glazed Terracotta,159:7:1,Gray Terracotta
+FG009,furnace,,,235:8:1,Light Gray Glazed Terracotta,159:8:1,Light Gray Terracotta
+FG010,furnace,,,235:9:1,Cyan Glazed Terracotta,159:9:1,Cyan Terracotta
+FG011,furnace,,,235:10:1,Purple Glazed Terracotta,159:10:1,Purple Terracotta
+FG012,furnace,,,235:11:1,Blue Glazed Terracotta,159:11:1,Blue Terracotta
+FG013,furnace,,,235:12:1,Brown Glazed Terracotta,159:12:1,Brown Terracotta
+FG014,furnace,,,235:13:1,Green Glazed Terracotta,159:13:1,Green Terracotta
+FG015,furnace,,,235:14:1,Red Glazed Terracotta,159:14:1,Red Terracotta
+FG016,furnace,,,235:15:1,Black Glazed Terracotta,159:15:1,Black Terracotta
+SG001,shaped,3,3,253:0:8,White Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:15:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | White Dye | Glass / Glass | Glass | Glass
+SG002,shaped,3,3,253:1:8,Orange Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:14:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Orange Dye | Glass / Glass | Glass | Glass
+SG003,shaped,3,3,253:2:8,Magenta Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:13:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Magenta Dye | Glass / Glass | Glass | Glass
+SG004,shaped,3,3,253:3:8,Light Blue Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:12:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Light Blue Dye | Glass / Glass | Glass | Glass
+SG005,shaped,3,3,253:4:8,Yellow Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:11:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Yellow Dye | Glass / Glass | Glass | Glass
+SG006,shaped,3,3,253:5:8,Lime Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:10:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Lime Dye | Glass / Glass | Glass | Glass
+SG007,shaped,3,3,253:6:8,Pink Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:9:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Pink Dye | Glass / Glass | Glass | Glass
+SG008,shaped,3,3,253:7:8,Gray Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:8:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Gray Dye | Glass / Glass | Glass | Glass
+SG009,shaped,3,3,253:8:8,Light Gray Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:7:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Light Gray Dye | Glass / Glass | Glass | Glass
+SG010,shaped,3,3,253:9:8,Cyan Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:6:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Cyan Dye | Glass / Glass | Glass | Glass
+SG011,shaped,3,3,253:10:8,Purple Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:5:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Purple Dye | Glass / Glass | Glass | Glass
+SG012,shaped,3,3,253:11:8,Blue Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:4:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Blue Dye | Glass / Glass | Glass | Glass
+SG013,shaped,3,3,253:12:8,Brown Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:3:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Brown Dye | Glass / Glass | Glass | Glass
+SG014,shaped,3,3,253:13:8,Green Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:2:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Green Dye | Glass / Glass | Glass | Glass
+SG015,shaped,3,3,253:14:8,Red Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:1:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Red Dye | Glass / Glass | Glass | Glass
+SG016,shaped,3,3,253:15:8,Black Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:0:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Black Dye | Glass / Glass | Glass | Glass
+SP001,shaped,3,2,160:0:16,White Stained Glass Pane,253:0:1 | 253:0:1 | 253:0:1 / 253:0:1 | 253:0:1 | 253:0:1,White Stained Glass | White Stained Glass | White Stained Glass / White Stained Glass | White Stained Glass | White Stained Glass
+SP002,shaped,3,2,160:1:16,Orange Stained Glass Pane,253:1:1 | 253:1:1 | 253:1:1 / 253:1:1 | 253:1:1 | 253:1:1,Orange Stained Glass | Orange Stained Glass | Orange Stained Glass / Orange Stained Glass | Orange Stained Glass | Orange Stained Glass
+SP003,shaped,3,2,160:2:16,Magenta Stained Glass Pane,253:2:1 | 253:2:1 | 253:2:1 / 253:2:1 | 253:2:1 | 253:2:1,Magenta Stained Glass | Magenta Stained Glass | Magenta Stained Glass / Magenta Stained Glass | Magenta Stained Glass | Magenta Stained Glass
+SP004,shaped,3,2,160:3:16,Light Blue Stained Glass Pane,253:3:1 | 253:3:1 | 253:3:1 / 253:3:1 | 253:3:1 | 253:3:1,Light Blue Stained Glass | Light Blue Stained Glass | Light Blue Stained Glass / Light Blue Stained Glass | Light Blue Stained Glass | Light Blue Stained Glass
+SP005,shaped,3,2,160:4:16,Yellow Stained Glass Pane,253:4:1 | 253:4:1 | 253:4:1 / 253:4:1 | 253:4:1 | 253:4:1,Yellow Stained Glass | Yellow Stained Glass | Yellow Stained Glass / Yellow Stained Glass | Yellow Stained Glass | Yellow Stained Glass
+SP006,shaped,3,2,160:5:16,Lime Stained Glass Pane,253:5:1 | 253:5:1 | 253:5:1 / 253:5:1 | 253:5:1 | 253:5:1,Lime Stained Glass | Lime Stained Glass | Lime Stained Glass / Lime Stained Glass | Lime Stained Glass | Lime Stained Glass
+SP007,shaped,3,2,160:6:16,Pink Stained Glass Pane,253:6:1 | 253:6:1 | 253:6:1 / 253:6:1 | 253:6:1 | 253:6:1,Pink Stained Glass | Pink Stained Glass | Pink Stained Glass / Pink Stained Glass | Pink Stained Glass | Pink Stained Glass
+SP008,shaped,3,2,160:7:16,Gray Stained Glass Pane,253:7:1 | 253:7:1 | 253:7:1 / 253:7:1 | 253:7:1 | 253:7:1,Gray Stained Glass | Gray Stained Glass | Gray Stained Glass / Gray Stained Glass | Gray Stained Glass | Gray Stained Glass
+SP009,shaped,3,2,160:8:16,Light Gray Stained Glass Pane,253:8:1 | 253:8:1 | 253:8:1 / 253:8:1 | 253:8:1 | 253:8:1,Light Gray Stained Glass | Light Gray Stained Glass | Light Gray Stained Glass / Light Gray Stained Glass | Light Gray Stained Glass | Light Gray Stained Glass
+SP010,shaped,3,2,160:9:16,Cyan Stained Glass Pane,253:9:1 | 253:9:1 | 253:9:1 / 253:9:1 | 253:9:1 | 253:9:1,Cyan Stained Glass | Cyan Stained Glass | Cyan Stained Glass / Cyan Stained Glass | Cyan Stained Glass | Cyan Stained Glass
+SP011,shaped,3,2,160:10:16,Purple Stained Glass Pane,253:10:1 | 253:10:1 | 253:10:1 / 253:10:1 | 253:10:1 | 253:10:1,Purple Stained Glass | Purple Stained Glass | Purple Stained Glass / Purple Stained Glass | Purple Stained Glass | Purple Stained Glass
+SP012,shaped,3,2,160:11:16,Blue Stained Glass Pane,253:11:1 | 253:11:1 | 253:11:1 / 253:11:1 | 253:11:1 | 253:11:1,Blue Stained Glass | Blue Stained Glass | Blue Stained Glass / Blue Stained Glass | Blue Stained Glass | Blue Stained Glass
+SP013,shaped,3,2,160:12:16,Brown Stained Glass Pane,253:12:1 | 253:12:1 | 253:12:1 / 253:12:1 | 253:12:1 | 253:12:1,Brown Stained Glass | Brown Stained Glass | Brown Stained Glass / Brown Stained Glass | Brown Stained Glass | Brown Stained Glass
+SP014,shaped,3,2,160:13:16,Green Stained Glass Pane,253:13:1 | 253:13:1 | 253:13:1 / 253:13:1 | 253:13:1 | 253:13:1,Green Stained Glass | Green Stained Glass | Green Stained Glass / Green Stained Glass | Green Stained Glass | Green Stained Glass
+SP015,shaped,3,2,160:14:16,Red Stained Glass Pane,253:14:1 | 253:14:1 | 253:14:1 / 253:14:1 | 253:14:1 | 253:14:1,Red Stained Glass | Red Stained Glass | Red Stained Glass / Red Stained Glass | Red Stained Glass | Red Stained Glass
+SP016,shaped,3,2,160:15:16,Black Stained Glass Pane,253:15:1 | 253:15:1 | 253:15:1 / 253:15:1 | 253:15:1 | 253:15:1,Black Stained Glass | Black Stained Glass | Black Stained Glass / Black Stained Glass | Black Stained Glass | Black Stained Glass
+DP001,shaped,3,3,160:0:8,White Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:15:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | White Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP002,shaped,3,3,160:1:8,Orange Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:14:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Orange Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP003,shaped,3,3,160:2:8,Magenta Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:13:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Magenta Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP004,shaped,3,3,160:3:8,Light Blue Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:12:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Light Blue Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP005,shaped,3,3,160:4:8,Yellow Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:11:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Yellow Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP006,shaped,3,3,160:5:8,Lime Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:10:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Lime Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP007,shaped,3,3,160:6:8,Pink Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:9:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Pink Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP008,shaped,3,3,160:7:8,Gray Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:8:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Gray Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP009,shaped,3,3,160:8:8,Light Gray Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:7:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Light Gray Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP010,shaped,3,3,160:9:8,Cyan Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:6:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Cyan Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP011,shaped,3,3,160:10:8,Purple Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:5:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Purple Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP012,shaped,3,3,160:11:8,Blue Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:4:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Blue Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP013,shaped,3,3,160:12:8,Brown Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:3:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Brown Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP014,shaped,3,3,160:13:8,Green Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:2:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Green Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP015,shaped,3,3,160:14:8,Red Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:1:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Red Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP016,shaped,3,3,160:15:8,Black Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:0:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Black Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+WC001,shaped,2,1,171:0:3,White Carpet,35:0:1 | 35:0:1,White Wool | White Wool
+WC002,shaped,2,1,171:1:3,Orange Carpet,35:1:1 | 35:1:1,Orange Wool | Orange Wool
+WC003,shaped,2,1,171:2:3,Magenta Carpet,35:2:1 | 35:2:1,Magenta Wool | Magenta Wool
+WC004,shaped,2,1,171:3:3,Light Blue Carpet,35:3:1 | 35:3:1,Light Blue Wool | Light Blue Wool
+WC005,shaped,2,1,171:4:3,Yellow Carpet,35:4:1 | 35:4:1,Yellow Wool | Yellow Wool
+WC006,shaped,2,1,171:5:3,Lime Carpet,35:5:1 | 35:5:1,Lime Wool | Lime Wool
+WC007,shaped,2,1,171:6:3,Pink Carpet,35:6:1 | 35:6:1,Pink Wool | Pink Wool
+WC008,shaped,2,1,171:7:3,Gray Carpet,35:7:1 | 35:7:1,Gray Wool | Gray Wool
+WC009,shaped,2,1,171:8:3,Light Gray Carpet,35:8:1 | 35:8:1,Light Gray Wool | Light Gray Wool
+WC010,shaped,2,1,171:9:3,Cyan Carpet,35:9:1 | 35:9:1,Cyan Wool | Cyan Wool
+WC011,shaped,2,1,171:10:3,Purple Carpet,35:10:1 | 35:10:1,Purple Wool | Purple Wool
+WC012,shaped,2,1,171:11:3,Blue Carpet,35:11:1 | 35:11:1,Blue Wool | Blue Wool
+WC013,shaped,2,1,171:12:3,Brown Carpet,35:12:1 | 35:12:1,Brown Wool | Brown Wool
+WC014,shaped,2,1,171:13:3,Green Carpet,35:13:1 | 35:13:1,Green Wool | Green Wool
+WC015,shaped,2,1,171:14:3,Red Carpet,35:14:1 | 35:14:1,Red Wool | Red Wool
+WC016,shaped,2,1,171:15:3,Black Carpet,35:15:1 | 35:15:1,Black Wool | Black Wool
+DC001,shapeless,,,171:0:1,White Carpet,171:-1:1 + 351:15:1,Other Carpet + White Dye
+DC002,shapeless,,,171:1:1,Orange Carpet,171:-1:1 + 351:14:1,Other Carpet + Orange Dye
+DC003,shapeless,,,171:2:1,Magenta Carpet,171:-1:1 + 351:13:1,Other Carpet + Magenta Dye
+DC004,shapeless,,,171:3:1,Light Blue Carpet,171:-1:1 + 351:12:1,Other Carpet + Light Blue Dye
+DC005,shapeless,,,171:4:1,Yellow Carpet,171:-1:1 + 351:11:1,Other Carpet + Yellow Dye
+DC006,shapeless,,,171:5:1,Lime Carpet,171:-1:1 + 351:10:1,Other Carpet + Lime Dye
+DC007,shapeless,,,171:6:1,Pink Carpet,171:-1:1 + 351:9:1,Other Carpet + Pink Dye
+DC008,shapeless,,,171:7:1,Gray Carpet,171:-1:1 + 351:8:1,Other Carpet + Gray Dye
+DC009,shapeless,,,171:8:1,Light Gray Carpet,171:-1:1 + 351:7:1,Other Carpet + Light Gray Dye
+DC010,shapeless,,,171:9:1,Cyan Carpet,171:-1:1 + 351:6:1,Other Carpet + Cyan Dye
+DC011,shapeless,,,171:10:1,Purple Carpet,171:-1:1 + 351:5:1,Other Carpet + Purple Dye
+DC012,shapeless,,,171:11:1,Blue Carpet,171:-1:1 + 351:4:1,Other Carpet + Blue Dye
+DC013,shapeless,,,171:12:1,Brown Carpet,171:-1:1 + 351:3:1,Other Carpet + Brown Dye
+DC014,shapeless,,,171:13:1,Green Carpet,171:-1:1 + 351:2:1,Other Carpet + Green Dye
+DC015,shapeless,,,171:14:1,Red Carpet,171:-1:1 + 351:1:1,Other Carpet + Red Dye
+DC016,shapeless,,,171:15:1,Black Carpet,171:-1:1 + 351:0:1,Other Carpet + Black Dye
+C040,shaped,3,3,109:0:4,Stone Brick Stairs,98:0:1 | - | - / 98:0:1 | 98:0:1 | - / 98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | _ | _ / Stone Bricks | Stone Bricks | _ / Stone Bricks | Stone Bricks | Stone Bricks
+C110,shaped,3,1,44:3:6,Cobblestone Slab,4:0:1 | 4:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone
+C111,shaped,3,1,44:0:6,Stone Slab,1:0:1 | 1:0:1 | 1:0:1,Stone | Stone | Stone
+C112,shaped,3,1,44:1:6,Sandstone Slab,24:0:1 | 24:0:1 | 24:0:1,Sandstone or Chiseled Sandstone | Sandstone or Chiseled Sandstone | Sandstone or Chiseled Sandstone
+C113,shaped,3,1,138:0:6,Oak Slab,5:0:1 | 5:0:1 | 5:0:1,Oak Planks | Oak Planks | Oak Planks
+C114,shaped,3,1,44:4:6,Brick Slab,45:0:1 | 45:0:1 | 45:0:1,Bricks | Bricks | Bricks
+C115,shaped,3,1,44:5:6,Stone brick Slab,98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | Stone Bricks | Stone Bricks
+C073,shaped,3,2,113:0:6,Nether Brick Fence,112:0:1 | 405:0:1 | 112:0:1 / 112:0:1 | 405:0:1 | 112:0:1,Nether Bricks | Nether Brick | Nether Bricks / Nether Bricks | Nether Brick | Nether Bricks
+MS01,shaped,1,2,128:0:1,Chiseled Stone Bricks,44:5:1 / 44:5:1,Stone Brick Slab / Stone Brick Slab
+MS02,shaped,1,2,132:0:1,Chiseled Sandstone,44:1:1 / 44:1:1,Sandstone Slab / Sandstone Slab
+MS03,shaped,2,2,130:0:4,Cut Sandstone,24:0:1 | 24:0:1 / 24:0:1 | 24:0:1,Sandstone | Sandstone / Sandstone | Sandstone
+MS04,shaped,2,2,133:0:4,End Stone Bricks,121:0:1 | 121:0:1 / 121:0:1 | 121:0:1,End Stone | End Stone / End Stone | End Stone
+MS05,shaped,2,2,112:0:1,Nether Bricks,405:0:1 | 405:0:1 / 405:0:1 | 405:0:1,Nether Brick | Nether Brick / Nether Brick | Nether Brick
+MS06,shaped,2,2,134:0:1,Red Nether Bricks,372:0:1 | 405:0:1 / 405:0:1 | 372:0:1,Nether Wart | Nether Brick / Nether Brick | Nether Wart
+MS07,shapeless,,,48:0:1,Mossy Cobblestone,4:0:1 + 106:0:1,Cobblestone + Vines
+MS08,shapeless,,,98:1:1,Mossy Stone Bricks,98:0:1 + 106:0:1,Stone Bricks + Vines
+MF01,furnace,,,405:0:1,Nether Brick,87:0:1,Netherrack
+MF02,furnace,,,129:0:1,Smooth Stone,1:0:1,Stone
+MF03,furnace,,,131:0:1,Smooth Sandstone,24:0:1,Sandstone
+MF04,furnace,,,98:2:1,Cracked Stone Bricks,98:0:1,Stone Bricks
+MF05,furnace,,,135:0:1,Cracked Nether Bricks,112:0:1,Nether Bricks
+SL01,shaped,3,1,137:0:6,Mossy Cobblestone Slab,48:0:1 | 48:0:1 | 48:0:1,Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone
+SL02,shaped,3,1,137:1:6,Mossy Stone Brick Slab,98:1:1 | 98:1:1 | 98:1:1,Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks
+SL03,shaped,3,1,137:2:6,Smooth Sandstone Slab,131:0:1 | 131:0:1 | 131:0:1,Smooth Sandstone | Smooth Sandstone | Smooth Sandstone
+SL04,shaped,3,1,137:3:6,End Stone Brick Slab,133:0:1 | 133:0:1 | 133:0:1,End Stone Bricks | End Stone Bricks | End Stone Bricks
+SL05,shaped,3,1,137:4:6,Nether Brick Slab,112:0:1 | 112:0:1 | 112:0:1,Nether Bricks | Nether Bricks | Nether Bricks
+SL06,shaped,3,1,137:5:6,Red Nether Brick Slab,134:0:1 | 134:0:1 | 134:0:1,Red Nether Bricks | Red Nether Bricks | Red Nether Bricks
+SL07,shaped,3,1,137:6:6,Smooth Stone Slab,129:0:1 | 129:0:1 | 129:0:1,Smooth Stone | Smooth Stone | Smooth Stone
+SL08,shaped,3,1,137:7:6,Cut Sandstone Slab,130:0:1 | 130:0:1 | 130:0:1,Cut Sandstone | Cut Sandstone | Cut Sandstone
+SL09,shaped,3,1,138:1:6,Spruce Slab,5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | Spruce Planks | Spruce Planks
+SL10,shaped,3,1,138:2:6,Birch Slab,5:2:1 | 5:2:1 | 5:2:1,Birch Planks | Birch Planks | Birch Planks
+SL11,shaped,3,1,44:2:6,Wood Slab,5:-1:1 | 5:-1:1 | 5:-1:1,Mixed Planks | Mixed Planks | Mixed Planks
+SL12,shaped,1,2,136:0:1,Chiseled Nether Bricks,137:4:1 / 137:4:1,Nether Brick Slab / Nether Brick Slab
+ST01,shaped,3,3,140:0:4,Stone Stairs,1:0:1 | - | - / 1:0:1 | 1:0:1 | - / 1:0:1 | 1:0:1 | 1:0:1,Stone | _ | _ / Stone | Stone | _ / Stone | Stone | Stone
+ST02,shaped,3,3,140:1:4,Mossy Cobblestone Stairs,48:0:1 | - | - / 48:0:1 | 48:0:1 | - / 48:0:1 | 48:0:1 | 48:0:1,Mossy Cobblestone | _ | _ / Mossy Cobblestone | Mossy Cobblestone | _ / Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone
+ST03,shaped,3,3,140:2:4,Mossy Stone Brick Stairs,98:1:1 | - | - / 98:1:1 | 98:1:1 | - / 98:1:1 | 98:1:1 | 98:1:1,Mossy Stone Bricks | _ | _ / Mossy Stone Bricks | Mossy Stone Bricks | _ / Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks
+ST04,shaped,3,3,140:3:4,Sandstone Stairs,24:0:1 | - | - / 24:0:1 | 24:0:1 | - / 24:0:1 | 24:0:1 | 24:0:1,Sandstone | _ | _ / Sandstone | Sandstone | _ / Sandstone | Sandstone | Sandstone
+ST05,shaped,3,3,140:4:4,Smooth Sandstone Stairs,131:0:1 | - | - / 131:0:1 | 131:0:1 | - / 131:0:1 | 131:0:1 | 131:0:1,Smooth Sandstone | _ | _ / Smooth Sandstone | Smooth Sandstone | _ / Smooth Sandstone | Smooth Sandstone | Smooth Sandstone
+ST06,shaped,3,3,140:5:4,End Stone Brick Stairs,133:0:1 | - | - / 133:0:1 | 133:0:1 | - / 133:0:1 | 133:0:1 | 133:0:1,End Stone Bricks | _ | _ / End Stone Bricks | End Stone Bricks | _ / End Stone Bricks | End Stone Bricks | End Stone Bricks
+ST07,shaped,3,3,140:6:4,Red Nether Brick Stairs,134:0:1 | - | - / 134:0:1 | 134:0:1 | - / 134:0:1 | 134:0:1 | 134:0:1,Red Nether Bricks | _ | _ / Red Nether Bricks | Red Nether Bricks | _ / Red Nether Bricks | Red Nether Bricks | Red Nether Bricks
+C036,shaped,3,3,141:0:4,Oak Stairs,5:0:1 | - | - / 5:0:1 | 5:0:1 | - / 5:0:1 | 5:0:1 | 5:0:1,Oak Planks | _ | _ / Oak Planks | Oak Planks | _ / Oak Planks | Oak Planks | Oak Planks
+ST08,shaped,3,3,141:1:4,Spruce Stairs,5:1:1 | - | - / 5:1:1 | 5:1:1 | - / 5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | _ | _ / Spruce Planks | Spruce Planks | _ / Spruce Planks | Spruce Planks | Spruce Planks
+ST09,shaped,3,3,141:2:4,Birch Stairs,5:2:1 | - | - / 5:2:1 | 5:2:1 | - / 5:2:1 | 5:2:1 | 5:2:1,Birch Planks | _ | _ / Birch Planks | Birch Planks | _ / Birch Planks | Birch Planks | Birch Planks
+ST10,shaped,3,3,53:0:4,Wooden Stairs,5:-1:1 | - | - / 5:-1:1 | 5:-1:1 | - / 5:-1:1 | 5:-1:1 | 5:-1:1,Mixed Planks | _ | _ / Mixed Planks | Mixed Planks | _ / Mixed Planks | Mixed Planks | Mixed Planks
+EM01,shaped,3,3,144:0:1,Block of Emerald,388:0:1 | 388:0:1 | 388:0:1 / 388:0:1 | 388:0:1 | 388:0:1 / 388:0:1 | 388:0:1 | 388:0:1,Emerald | Emerald | Emerald / Emerald | Emerald | Emerald / Emerald | Emerald | Emerald
+EM02,shapeless,,,388:0:9,Emerald,144:0:1,Block of Emerald
+EM03,furnace,,,388:0:1,Emerald,142:0:1,Emerald Ore
+EM04,furnace,,,388:0:1,Emerald,143:0:1,Deepslate Emerald Ore
+CS000,shaped,3,1,145:0:6,White Concrete Slab,251:0:1 | 251:0:1 | 251:0:1,White Concrete | White Concrete | White Concrete
+CS001,shaped,3,1,145:1:6,Orange Concrete Slab,251:1:1 | 251:1:1 | 251:1:1,Orange Concrete | Orange Concrete | Orange Concrete
+CS002,shaped,3,1,145:2:6,Magenta Concrete Slab,251:2:1 | 251:2:1 | 251:2:1,Magenta Concrete | Magenta Concrete | Magenta Concrete
+CS003,shaped,3,1,145:3:6,Light Blue Concrete Slab,251:3:1 | 251:3:1 | 251:3:1,Light Blue Concrete | Light Blue Concrete | Light Blue Concrete
+CS004,shaped,3,1,145:4:6,Yellow Concrete Slab,251:4:1 | 251:4:1 | 251:4:1,Yellow Concrete | Yellow Concrete | Yellow Concrete
+CS005,shaped,3,1,145:5:6,Lime Concrete Slab,251:5:1 | 251:5:1 | 251:5:1,Lime Concrete | Lime Concrete | Lime Concrete
+CS006,shaped,3,1,145:6:6,Pink Concrete Slab,251:6:1 | 251:6:1 | 251:6:1,Pink Concrete | Pink Concrete | Pink Concrete
+CS007,shaped,3,1,145:7:6,Gray Concrete Slab,251:7:1 | 251:7:1 | 251:7:1,Gray Concrete | Gray Concrete | Gray Concrete
+CS008,shaped,3,1,145:8:6,Light Gray Concrete Slab,251:8:1 | 251:8:1 | 251:8:1,Light Gray Concrete | Light Gray Concrete | Light Gray Concrete
+CS009,shaped,3,1,145:9:6,Cyan Concrete Slab,251:9:1 | 251:9:1 | 251:9:1,Cyan Concrete | Cyan Concrete | Cyan Concrete
+CS010,shaped,3,1,145:10:6,Purple Concrete Slab,251:10:1 | 251:10:1 | 251:10:1,Purple Concrete | Purple Concrete | Purple Concrete
+CS011,shaped,3,1,145:11:6,Blue Concrete Slab,251:11:1 | 251:11:1 | 251:11:1,Blue Concrete | Blue Concrete | Blue Concrete
+CS012,shaped,3,1,145:12:6,Brown Concrete Slab,251:12:1 | 251:12:1 | 251:12:1,Brown Concrete | Brown Concrete | Brown Concrete
+CS013,shaped,3,1,145:13:6,Green Concrete Slab,251:13:1 | 251:13:1 | 251:13:1,Green Concrete | Green Concrete | Green Concrete
+CS014,shaped,3,1,145:14:6,Red Concrete Slab,251:14:1 | 251:14:1 | 251:14:1,Red Concrete | Red Concrete | Red Concrete
+CS015,shaped,3,1,145:15:6,Black Concrete Slab,251:15:1 | 251:15:1 | 251:15:1,Black Concrete | Black Concrete | Black Concrete
+CS100,shaped,3,3,146:0:4,White Concrete Stairs,251:0:1 | - | - / 251:0:1 | 251:0:1 | - / 251:0:1 | 251:0:1 | 251:0:1,White Concrete | _ | _ / White Concrete | White Concrete | _ / White Concrete | White Concrete | White Concrete
+CS101,shaped,3,3,146:1:4,Orange Concrete Stairs,251:1:1 | - | - / 251:1:1 | 251:1:1 | - / 251:1:1 | 251:1:1 | 251:1:1,Orange Concrete | _ | _ / Orange Concrete | Orange Concrete | _ / Orange Concrete | Orange Concrete | Orange Concrete
+CS102,shaped,3,3,146:2:4,Magenta Concrete Stairs,251:2:1 | - | - / 251:2:1 | 251:2:1 | - / 251:2:1 | 251:2:1 | 251:2:1,Magenta Concrete | _ | _ / Magenta Concrete | Magenta Concrete | _ / Magenta Concrete | Magenta Concrete | Magenta Concrete
+CS103,shaped,3,3,146:3:4,Light Blue Concrete Stairs,251:3:1 | - | - / 251:3:1 | 251:3:1 | - / 251:3:1 | 251:3:1 | 251:3:1,Light Blue Concrete | _ | _ / Light Blue Concrete | Light Blue Concrete | _ / Light Blue Concrete | Light Blue Concrete | Light Blue Concrete
+CS104,shaped,3,3,146:4:4,Yellow Concrete Stairs,251:4:1 | - | - / 251:4:1 | 251:4:1 | - / 251:4:1 | 251:4:1 | 251:4:1,Yellow Concrete | _ | _ / Yellow Concrete | Yellow Concrete | _ / Yellow Concrete | Yellow Concrete | Yellow Concrete
+CS105,shaped,3,3,146:5:4,Lime Concrete Stairs,251:5:1 | - | - / 251:5:1 | 251:5:1 | - / 251:5:1 | 251:5:1 | 251:5:1,Lime Concrete | _ | _ / Lime Concrete | Lime Concrete | _ / Lime Concrete | Lime Concrete | Lime Concrete
+CS106,shaped,3,3,146:6:4,Pink Concrete Stairs,251:6:1 | - | - / 251:6:1 | 251:6:1 | - / 251:6:1 | 251:6:1 | 251:6:1,Pink Concrete | _ | _ / Pink Concrete | Pink Concrete | _ / Pink Concrete | Pink Concrete | Pink Concrete
+CS107,shaped,3,3,146:7:4,Gray Concrete Stairs,251:7:1 | - | - / 251:7:1 | 251:7:1 | - / 251:7:1 | 251:7:1 | 251:7:1,Gray Concrete | _ | _ / Gray Concrete | Gray Concrete | _ / Gray Concrete | Gray Concrete | Gray Concrete
+CS108,shaped,3,3,146:8:4,Light Gray Concrete Stairs,251:8:1 | - | - / 251:8:1 | 251:8:1 | - / 251:8:1 | 251:8:1 | 251:8:1,Light Gray Concrete | _ | _ / Light Gray Concrete | Light Gray Concrete | _ / Light Gray Concrete | Light Gray Concrete | Light Gray Concrete
+CS109,shaped,3,3,146:9:4,Cyan Concrete Stairs,251:9:1 | - | - / 251:9:1 | 251:9:1 | - / 251:9:1 | 251:9:1 | 251:9:1,Cyan Concrete | _ | _ / Cyan Concrete | Cyan Concrete | _ / Cyan Concrete | Cyan Concrete | Cyan Concrete
+CS110,shaped,3,3,146:10:4,Purple Concrete Stairs,251:10:1 | - | - / 251:10:1 | 251:10:1 | - / 251:10:1 | 251:10:1 | 251:10:1,Purple Concrete | _ | _ / Purple Concrete | Purple Concrete | _ / Purple Concrete | Purple Concrete | Purple Concrete
+CS111,shaped,3,3,146:11:4,Blue Concrete Stairs,251:11:1 | - | - / 251:11:1 | 251:11:1 | - / 251:11:1 | 251:11:1 | 251:11:1,Blue Concrete | _ | _ / Blue Concrete | Blue Concrete | _ / Blue Concrete | Blue Concrete | Blue Concrete
+CS112,shaped,3,3,146:12:4,Brown Concrete Stairs,251:12:1 | - | - / 251:12:1 | 251:12:1 | - / 251:12:1 | 251:12:1 | 251:12:1,Brown Concrete | _ | _ / Brown Concrete | Brown Concrete | _ / Brown Concrete | Brown Concrete | Brown Concrete
+CS113,shaped,3,3,146:13:4,Green Concrete Stairs,251:13:1 | - | - / 251:13:1 | 251:13:1 | - / 251:13:1 | 251:13:1 | 251:13:1,Green Concrete | _ | _ / Green Concrete | Green Concrete | _ / Green Concrete | Green Concrete | Green Concrete
+CS114,shaped,3,3,146:14:4,Red Concrete Stairs,251:14:1 | - | - / 251:14:1 | 251:14:1 | - / 251:14:1 | 251:14:1 | 251:14:1,Red Concrete | _ | _ / Red Concrete | Red Concrete | _ / Red Concrete | Red Concrete | Red Concrete
+CS115,shaped,3,3,146:15:4,Black Concrete Stairs,251:15:1 | - | - / 251:15:1 | 251:15:1 | - / 251:15:1 | 251:15:1 | 251:15:1,Black Concrete | _ | _ / Black Concrete | Black Concrete | _ / Black Concrete | Black Concrete | Black Concrete
+CS200,shaped,3,1,147:0:6,White Wool Slab,35:0:1 | 35:0:1 | 35:0:1,White Wool | White Wool | White Wool
+WD000,shapeless,,,147:0:1,White Wool Slab,147:-1:1 + 351:15:1,Other Wool Slab + White Dye
+CS201,shaped,3,1,147:1:6,Orange Wool Slab,35:1:1 | 35:1:1 | 35:1:1,Orange Wool | Orange Wool | Orange Wool
+WD001,shapeless,,,147:1:1,Orange Wool Slab,147:-1:1 + 351:14:1,Other Wool Slab + Orange Dye
+CS202,shaped,3,1,147:2:6,Magenta Wool Slab,35:2:1 | 35:2:1 | 35:2:1,Magenta Wool | Magenta Wool | Magenta Wool
+WD002,shapeless,,,147:2:1,Magenta Wool Slab,147:-1:1 + 351:13:1,Other Wool Slab + Magenta Dye
+CS203,shaped,3,1,147:3:6,Light Blue Wool Slab,35:3:1 | 35:3:1 | 35:3:1,Light Blue Wool | Light Blue Wool | Light Blue Wool
+WD003,shapeless,,,147:3:1,Light Blue Wool Slab,147:-1:1 + 351:12:1,Other Wool Slab + Light Blue Dye
+CS204,shaped,3,1,147:4:6,Yellow Wool Slab,35:4:1 | 35:4:1 | 35:4:1,Yellow Wool | Yellow Wool | Yellow Wool
+WD004,shapeless,,,147:4:1,Yellow Wool Slab,147:-1:1 + 351:11:1,Other Wool Slab + Yellow Dye
+CS205,shaped,3,1,147:5:6,Lime Wool Slab,35:5:1 | 35:5:1 | 35:5:1,Lime Wool | Lime Wool | Lime Wool
+WD005,shapeless,,,147:5:1,Lime Wool Slab,147:-1:1 + 351:10:1,Other Wool Slab + Lime Dye
+CS206,shaped,3,1,147:6:6,Pink Wool Slab,35:6:1 | 35:6:1 | 35:6:1,Pink Wool | Pink Wool | Pink Wool
+WD006,shapeless,,,147:6:1,Pink Wool Slab,147:-1:1 + 351:9:1,Other Wool Slab + Pink Dye
+CS207,shaped,3,1,147:7:6,Gray Wool Slab,35:7:1 | 35:7:1 | 35:7:1,Gray Wool | Gray Wool | Gray Wool
+WD007,shapeless,,,147:7:1,Gray Wool Slab,147:-1:1 + 351:8:1,Other Wool Slab + Gray Dye
+CS208,shaped,3,1,147:8:6,Light Gray Wool Slab,35:8:1 | 35:8:1 | 35:8:1,Light Gray Wool | Light Gray Wool | Light Gray Wool
+WD008,shapeless,,,147:8:1,Light Gray Wool Slab,147:-1:1 + 351:7:1,Other Wool Slab + Light Gray Dye
+CS209,shaped,3,1,147:9:6,Cyan Wool Slab,35:9:1 | 35:9:1 | 35:9:1,Cyan Wool | Cyan Wool | Cyan Wool
+WD009,shapeless,,,147:9:1,Cyan Wool Slab,147:-1:1 + 351:6:1,Other Wool Slab + Cyan Dye
+CS210,shaped,3,1,147:10:6,Purple Wool Slab,35:10:1 | 35:10:1 | 35:10:1,Purple Wool | Purple Wool | Purple Wool
+WD010,shapeless,,,147:10:1,Purple Wool Slab,147:-1:1 + 351:5:1,Other Wool Slab + Purple Dye
+CS211,shaped,3,1,147:11:6,Blue Wool Slab,35:11:1 | 35:11:1 | 35:11:1,Blue Wool | Blue Wool | Blue Wool
+WD011,shapeless,,,147:11:1,Blue Wool Slab,147:-1:1 + 351:4:1,Other Wool Slab + Blue Dye
+CS212,shaped,3,1,147:12:6,Brown Wool Slab,35:12:1 | 35:12:1 | 35:12:1,Brown Wool | Brown Wool | Brown Wool
+WD012,shapeless,,,147:12:1,Brown Wool Slab,147:-1:1 + 351:3:1,Other Wool Slab + Brown Dye
+CS213,shaped,3,1,147:13:6,Green Wool Slab,35:13:1 | 35:13:1 | 35:13:1,Green Wool | Green Wool | Green Wool
+WD013,shapeless,,,147:13:1,Green Wool Slab,147:-1:1 + 351:2:1,Other Wool Slab + Green Dye
+CS214,shaped,3,1,147:14:6,Red Wool Slab,35:14:1 | 35:14:1 | 35:14:1,Red Wool | Red Wool | Red Wool
+WD014,shapeless,,,147:14:1,Red Wool Slab,147:-1:1 + 351:1:1,Other Wool Slab + Red Dye
+CS215,shaped,3,1,147:15:6,Black Wool Slab,35:15:1 | 35:15:1 | 35:15:1,Black Wool | Black Wool | Black Wool
+WD015,shapeless,,,147:15:1,Black Wool Slab,147:-1:1 + 351:0:1,Other Wool Slab + Black Dye
+CS300,shaped,3,3,148:0:4,White Wool Stairs,35:0:1 | - | - / 35:0:1 | 35:0:1 | - / 35:0:1 | 35:0:1 | 35:0:1,White Wool | _ | _ / White Wool | White Wool | _ / White Wool | White Wool | White Wool
+WD100,shapeless,,,148:0:1,White Wool Stairs,148:-1:1 + 351:15:1,Other Wool Stairs + White Dye
+CS301,shaped,3,3,148:1:4,Orange Wool Stairs,35:1:1 | - | - / 35:1:1 | 35:1:1 | - / 35:1:1 | 35:1:1 | 35:1:1,Orange Wool | _ | _ / Orange Wool | Orange Wool | _ / Orange Wool | Orange Wool | Orange Wool
+WD101,shapeless,,,148:1:1,Orange Wool Stairs,148:-1:1 + 351:14:1,Other Wool Stairs + Orange Dye
+CS302,shaped,3,3,148:2:4,Magenta Wool Stairs,35:2:1 | - | - / 35:2:1 | 35:2:1 | - / 35:2:1 | 35:2:1 | 35:2:1,Magenta Wool | _ | _ / Magenta Wool | Magenta Wool | _ / Magenta Wool | Magenta Wool | Magenta Wool
+WD102,shapeless,,,148:2:1,Magenta Wool Stairs,148:-1:1 + 351:13:1,Other Wool Stairs + Magenta Dye
+CS303,shaped,3,3,148:3:4,Light Blue Wool Stairs,35:3:1 | - | - / 35:3:1 | 35:3:1 | - / 35:3:1 | 35:3:1 | 35:3:1,Light Blue Wool | _ | _ / Light Blue Wool | Light Blue Wool | _ / Light Blue Wool | Light Blue Wool | Light Blue Wool
+WD103,shapeless,,,148:3:1,Light Blue Wool Stairs,148:-1:1 + 351:12:1,Other Wool Stairs + Light Blue Dye
+CS304,shaped,3,3,148:4:4,Yellow Wool Stairs,35:4:1 | - | - / 35:4:1 | 35:4:1 | - / 35:4:1 | 35:4:1 | 35:4:1,Yellow Wool | _ | _ / Yellow Wool | Yellow Wool | _ / Yellow Wool | Yellow Wool | Yellow Wool
+WD104,shapeless,,,148:4:1,Yellow Wool Stairs,148:-1:1 + 351:11:1,Other Wool Stairs + Yellow Dye
+CS305,shaped,3,3,148:5:4,Lime Wool Stairs,35:5:1 | - | - / 35:5:1 | 35:5:1 | - / 35:5:1 | 35:5:1 | 35:5:1,Lime Wool | _ | _ / Lime Wool | Lime Wool | _ / Lime Wool | Lime Wool | Lime Wool
+WD105,shapeless,,,148:5:1,Lime Wool Stairs,148:-1:1 + 351:10:1,Other Wool Stairs + Lime Dye
+CS306,shaped,3,3,148:6:4,Pink Wool Stairs,35:6:1 | - | - / 35:6:1 | 35:6:1 | - / 35:6:1 | 35:6:1 | 35:6:1,Pink Wool | _ | _ / Pink Wool | Pink Wool | _ / Pink Wool | Pink Wool | Pink Wool
+WD106,shapeless,,,148:6:1,Pink Wool Stairs,148:-1:1 + 351:9:1,Other Wool Stairs + Pink Dye
+CS307,shaped,3,3,148:7:4,Gray Wool Stairs,35:7:1 | - | - / 35:7:1 | 35:7:1 | - / 35:7:1 | 35:7:1 | 35:7:1,Gray Wool | _ | _ / Gray Wool | Gray Wool | _ / Gray Wool | Gray Wool | Gray Wool
+WD107,shapeless,,,148:7:1,Gray Wool Stairs,148:-1:1 + 351:8:1,Other Wool Stairs + Gray Dye
+CS308,shaped,3,3,148:8:4,Light Gray Wool Stairs,35:8:1 | - | - / 35:8:1 | 35:8:1 | - / 35:8:1 | 35:8:1 | 35:8:1,Light Gray Wool | _ | _ / Light Gray Wool | Light Gray Wool | _ / Light Gray Wool | Light Gray Wool | Light Gray Wool
+WD108,shapeless,,,148:8:1,Light Gray Wool Stairs,148:-1:1 + 351:7:1,Other Wool Stairs + Light Gray Dye
+CS309,shaped,3,3,148:9:4,Cyan Wool Stairs,35:9:1 | - | - / 35:9:1 | 35:9:1 | - / 35:9:1 | 35:9:1 | 35:9:1,Cyan Wool | _ | _ / Cyan Wool | Cyan Wool | _ / Cyan Wool | Cyan Wool | Cyan Wool
+WD109,shapeless,,,148:9:1,Cyan Wool Stairs,148:-1:1 + 351:6:1,Other Wool Stairs + Cyan Dye
+CS310,shaped,3,3,148:10:4,Purple Wool Stairs,35:10:1 | - | - / 35:10:1 | 35:10:1 | - / 35:10:1 | 35:10:1 | 35:10:1,Purple Wool | _ | _ / Purple Wool | Purple Wool | _ / Purple Wool | Purple Wool | Purple Wool
+WD110,shapeless,,,148:10:1,Purple Wool Stairs,148:-1:1 + 351:5:1,Other Wool Stairs + Purple Dye
+CS311,shaped,3,3,148:11:4,Blue Wool Stairs,35:11:1 | - | - / 35:11:1 | 35:11:1 | - / 35:11:1 | 35:11:1 | 35:11:1,Blue Wool | _ | _ / Blue Wool | Blue Wool | _ / Blue Wool | Blue Wool | Blue Wool
+WD111,shapeless,,,148:11:1,Blue Wool Stairs,148:-1:1 + 351:4:1,Other Wool Stairs + Blue Dye
+CS312,shaped,3,3,148:12:4,Brown Wool Stairs,35:12:1 | - | - / 35:12:1 | 35:12:1 | - / 35:12:1 | 35:12:1 | 35:12:1,Brown Wool | _ | _ / Brown Wool | Brown Wool | _ / Brown Wool | Brown Wool | Brown Wool
+WD112,shapeless,,,148:12:1,Brown Wool Stairs,148:-1:1 + 351:3:1,Other Wool Stairs + Brown Dye
+CS313,shaped,3,3,148:13:4,Green Wool Stairs,35:13:1 | - | - / 35:13:1 | 35:13:1 | - / 35:13:1 | 35:13:1 | 35:13:1,Green Wool | _ | _ / Green Wool | Green Wool | _ / Green Wool | Green Wool | Green Wool
+WD113,shapeless,,,148:13:1,Green Wool Stairs,148:-1:1 + 351:2:1,Other Wool Stairs + Green Dye
+CS314,shaped,3,3,148:14:4,Red Wool Stairs,35:14:1 | - | - / 35:14:1 | 35:14:1 | - / 35:14:1 | 35:14:1 | 35:14:1,Red Wool | _ | _ / Red Wool | Red Wool | _ / Red Wool | Red Wool | Red Wool
+WD114,shapeless,,,148:14:1,Red Wool Stairs,148:-1:1 + 351:1:1,Other Wool Stairs + Red Dye
+CS315,shaped,3,3,148:15:4,Black Wool Stairs,35:15:1 | - | - / 35:15:1 | 35:15:1 | - / 35:15:1 | 35:15:1 | 35:15:1,Black Wool | _ | _ / Black Wool | Black Wool | _ / Black Wool | Black Wool | Black Wool
+WD115,shapeless,,,148:15:1,Black Wool Stairs,148:-1:1 + 351:0:1,Other Wool Stairs + Black Dye
+C145,shapeless,,,35:15:1,Black Wool,351:0:1 + 35:-1:1,Black Dye + Other Wool
+C146,shapeless,,,35:14:1,Red Wool,351:1:1 + 35:-1:1,Red Dye + Other Wool
+C147,shapeless,,,35:13:1,Green Wool,351:2:1 + 35:-1:1,Green Dye + Other Wool
+C148,shapeless,,,35:12:1,Brown Wool,351:3:1 + 35:-1:1,Brown Dye + Other Wool
+C149,shapeless,,,35:11:1,Blue Wool,351:4:1 + 35:-1:1,Blue Dye + Other Wool
+C150,shapeless,,,35:10:1,Purple Wool,351:5:1 + 35:-1:1,Purple Dye + Other Wool
+C151,shapeless,,,35:9:1,Cyan Wool,351:6:1 + 35:-1:1,Cyan Dye + Other Wool
+C152,shapeless,,,35:8:1,Light Gray Wool,351:7:1 + 35:-1:1,Light Gray Dye + Other Wool
+C153,shapeless,,,35:7:1,Gray Wool,351:8:1 + 35:-1:1,Gray Dye + Other Wool
+C154,shapeless,,,35:6:1,Pink Wool,351:9:1 + 35:-1:1,Pink Dye + Other Wool
+C155,shapeless,,,35:5:1,Lime Wool,351:10:1 + 35:-1:1,Lime Dye + Other Wool
+C156,shapeless,,,35:4:1,Yellow Wool,351:11:1 + 35:-1:1,Yellow Dye + Other Wool
+C157,shapeless,,,35:3:1,Light Blue Wool,351:12:1 + 35:-1:1,Light Blue Dye + Other Wool
+C158,shapeless,,,35:2:1,Magenta Wool,351:13:1 + 35:-1:1,Magenta Dye + Other Wool
+C159,shapeless,,,35:1:1,Orange Wool,351:14:1 + 35:-1:1,Orange Dye + Other Wool
+C160,shapeless,,,35:0:1,White Wool,351:15:1 + 35:-1:1,White Dye + Other Wool
+HA01,shaped,3,3,512:0:1,Leather Horse Armor,334:0:1 | - | 334:0:1 / 334:0:1 | 334:0:1 | 334:0:1 / 334:0:1 | - | 334:0:1,Leather | _ | Leather / Leather | Leather | Leather / Leather | _ | Leather
+HA02,shaped,3,2,329:0:1,Saddle,- | 334:0:1 | - / 334:0:1 | 265:0:1 | 334:0:1,_ | Leather | _ / Leather | Iron Ingot | Leather
+HA03,furnace,,,371:0:1,Gold Nugget,418:0:1,Golden Horse Armor
+SC01,shaped,3,2,149:0:1,Stonecutter,- | 265:0:1 | - / 1:0:1 | 1:0:1 | 1:0:1,_ | Iron Ingot | _ / Stone | Stone | Stone
+WL01,shaped,3,2,150:0:6,Brick Wall,45:0:1 | 45:0:1 | 45:0:1 / 45:0:1 | 45:0:1 | 45:0:1,Bricks | Bricks | Bricks / Bricks | Bricks | Bricks
+WL02,shaped,3,2,150:1:6,Cobblestone Wall,4:0:1 | 4:0:1 | 4:0:1 / 4:0:1 | 4:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Cobblestone | Cobblestone | Cobblestone
+WL03,shaped,3,2,150:2:6,End Stone Brick Wall,133:0:1 | 133:0:1 | 133:0:1 / 133:0:1 | 133:0:1 | 133:0:1,End Stone Bricks | End Stone Bricks | End Stone Bricks / End Stone Bricks | End Stone Bricks | End Stone Bricks
+WL04,shaped,3,2,150:3:6,Mossy Cobblestone Wall,48:0:1 | 48:0:1 | 48:0:1 / 48:0:1 | 48:0:1 | 48:0:1,Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone / Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone
+WL05,shaped,3,2,150:4:6,Mossy Stone Brick Wall,98:1:1 | 98:1:1 | 98:1:1 / 98:1:1 | 98:1:1 | 98:1:1,Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks / Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks
+WL06,shaped,3,2,150:5:6,Nether Brick Wall,112:0:1 | 112:0:1 | 112:0:1 / 112:0:1 | 112:0:1 | 112:0:1,Nether Bricks | Nether Bricks | Nether Bricks / Nether Bricks | Nether Bricks | Nether Bricks
+WL07,shaped,3,2,150:6:6,Red Nether Brick Wall,134:0:1 | 134:0:1 | 134:0:1 / 134:0:1 | 134:0:1 | 134:0:1,Red Nether Bricks | Red Nether Bricks | Red Nether Bricks / Red Nether Bricks | Red Nether Bricks | Red Nether Bricks
+WL08,shaped,3,2,150:7:6,Sandstone Wall,24:0:1 | 24:0:1 | 24:0:1 / 24:0:1 | 24:0:1 | 24:0:1,Sandstone | Sandstone | Sandstone / Sandstone | Sandstone | Sandstone
+WL09,shaped,3,2,150:8:6,Stone Brick Wall,98:0:1 | 98:0:1 | 98:0:1 / 98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | Stone Bricks | Stone Bricks / Stone Bricks | Stone Bricks | Stone Bricks
+SH01,furnace,,,517:0:1,Cooked Salmon,516:0:1,Raw Salmon
+LG001,shaped,1,1,5:3:4,Jungle Planks,17:3:1,Jungle Log
+LG002,shaped,1,1,5:4:4,Acacia Planks,17:4:1,Acacia Log
+LG003,shaped,1,1,5:5:4,Dark Oak Planks,17:5:1,Dark Oak Log
+LG004,shaped,1,1,5:6:4,Mangrove Planks,17:6:1,Mangrove Log
+LG005,shaped,1,1,5:7:4,Cherry Planks,17:7:1,Cherry Log
+LG006,shaped,1,1,5:8:4,Pale Oak Planks,17:8:1,Pale Oak Log
+LG007,shaped,1,1,5:9:4,Poplar Planks,17:9:1,Poplar Log
+LG008,shaped,1,1,5:10:4,Crimson Planks,17:10:1,Crimson Stem
+LG009,shaped,1,1,5:11:4,Warped Planks,17:11:1,Warped Stem
+LG010,shaped,1,1,5:0:4,Oak Planks,151:0:1,Stripped Oak Log
+LG011,shaped,1,1,5:1:4,Spruce Planks,151:1:1,Stripped Spruce Log
+LG012,shaped,1,1,5:2:4,Birch Planks,151:2:1,Stripped Birch Log
+LG013,shaped,1,1,5:3:4,Jungle Planks,151:3:1,Stripped Jungle Log
+LG014,shaped,1,1,5:4:4,Acacia Planks,151:4:1,Stripped Acacia Log
+LG015,shaped,1,1,5:5:4,Dark Oak Planks,151:5:1,Stripped Dark Oak Log
+LG016,shaped,1,1,5:6:4,Mangrove Planks,151:6:1,Stripped Mangrove Log
+LG017,shaped,1,1,5:7:4,Cherry Planks,151:7:1,Stripped Cherry Log
+LG018,shaped,1,1,5:8:4,Pale Oak Planks,151:8:1,Stripped Pale Oak Log
+LG019,shaped,1,1,5:9:4,Poplar Planks,151:9:1,Stripped Poplar Log
+LG020,shaped,1,1,5:10:4,Crimson Planks,151:10:1,Stripped Crimson Stem
+LG021,shaped,1,1,5:11:4,Warped Planks,151:11:1,Stripped Warped Stem
+LG022,shaped,1,1,5:0:4,Oak Planks,152:0:1,Oak Wood
+LG023,shaped,1,1,5:1:4,Spruce Planks,152:1:1,Spruce Wood
+LG024,shaped,1,1,5:2:4,Birch Planks,152:2:1,Birch Wood
+LG025,shaped,1,1,5:3:4,Jungle Planks,152:3:1,Jungle Wood
+LG026,shaped,1,1,5:4:4,Acacia Planks,152:4:1,Acacia Wood
+LG027,shaped,1,1,5:5:4,Dark Oak Planks,152:5:1,Dark Oak Wood
+LG028,shaped,1,1,5:6:4,Mangrove Planks,152:6:1,Mangrove Wood
+LG029,shaped,1,1,5:7:4,Cherry Planks,152:7:1,Cherry Wood
+LG030,shaped,1,1,5:8:4,Pale Oak Planks,152:8:1,Pale Oak Wood
+LG031,shaped,1,1,5:9:4,Poplar Planks,152:9:1,Poplar Wood
+LG032,shaped,1,1,5:10:4,Crimson Planks,152:10:1,Crimson Hyphae
+LG033,shaped,1,1,5:11:4,Warped Planks,152:11:1,Warped Hyphae
+LG034,shaped,1,1,5:0:4,Oak Planks,153:0:1,Stripped Oak Wood
+LG035,shaped,1,1,5:1:4,Spruce Planks,153:1:1,Stripped Spruce Wood
+LG036,shaped,1,1,5:2:4,Birch Planks,153:2:1,Stripped Birch Wood
+LG037,shaped,1,1,5:3:4,Jungle Planks,153:3:1,Stripped Jungle Wood
+LG038,shaped,1,1,5:4:4,Acacia Planks,153:4:1,Stripped Acacia Wood
+LG039,shaped,1,1,5:5:4,Dark Oak Planks,153:5:1,Stripped Dark Oak Wood
+LG040,shaped,1,1,5:6:4,Mangrove Planks,153:6:1,Stripped Mangrove Wood
+LG041,shaped,1,1,5:7:4,Cherry Planks,153:7:1,Stripped Cherry Wood
+LG042,shaped,1,1,5:8:4,Pale Oak Planks,153:8:1,Stripped Pale Oak Wood
+LG043,shaped,1,1,5:9:4,Poplar Planks,153:9:1,Stripped Poplar Wood
+LG044,shaped,1,1,5:10:4,Crimson Planks,153:10:1,Stripped Crimson Hyphae
+LG045,shaped,1,1,5:11:4,Warped Planks,153:11:1,Stripped Warped Hyphae
+LG046,shaped,2,2,152:0:3,Oak Wood,17:0:1 | 17:0:1 / 17:0:1 | 17:0:1,Oak Log | Oak Log / Oak Log | Oak Log
+LG047,shaped,2,2,152:1:3,Spruce Wood,17:1:1 | 17:1:1 / 17:1:1 | 17:1:1,Spruce Log | Spruce Log / Spruce Log | Spruce Log
+LG048,shaped,2,2,152:2:3,Birch Wood,17:2:1 | 17:2:1 / 17:2:1 | 17:2:1,Birch Log | Birch Log / Birch Log | Birch Log
+LG049,shaped,2,2,152:3:3,Jungle Wood,17:3:1 | 17:3:1 / 17:3:1 | 17:3:1,Jungle Log | Jungle Log / Jungle Log | Jungle Log
+LG050,shaped,2,2,152:4:3,Acacia Wood,17:4:1 | 17:4:1 / 17:4:1 | 17:4:1,Acacia Log | Acacia Log / Acacia Log | Acacia Log
+LG051,shaped,2,2,152:5:3,Dark Oak Wood,17:5:1 | 17:5:1 / 17:5:1 | 17:5:1,Dark Oak Log | Dark Oak Log / Dark Oak Log | Dark Oak Log
+LG052,shaped,2,2,152:6:3,Mangrove Wood,17:6:1 | 17:6:1 / 17:6:1 | 17:6:1,Mangrove Log | Mangrove Log / Mangrove Log | Mangrove Log
+LG053,shaped,2,2,152:7:3,Cherry Wood,17:7:1 | 17:7:1 / 17:7:1 | 17:7:1,Cherry Log | Cherry Log / Cherry Log | Cherry Log
+LG054,shaped,2,2,152:8:3,Pale Oak Wood,17:8:1 | 17:8:1 / 17:8:1 | 17:8:1,Pale Oak Log | Pale Oak Log / Pale Oak Log | Pale Oak Log
+LG055,shaped,2,2,152:9:3,Poplar Wood,17:9:1 | 17:9:1 / 17:9:1 | 17:9:1,Poplar Log | Poplar Log / Poplar Log | Poplar Log
+LG056,shaped,2,2,152:10:3,Crimson Hyphae,17:10:1 | 17:10:1 / 17:10:1 | 17:10:1,Crimson Stem | Crimson Stem / Crimson Stem | Crimson Stem
+LG057,shaped,2,2,152:11:3,Warped Hyphae,17:11:1 | 17:11:1 / 17:11:1 | 17:11:1,Warped Stem | Warped Stem / Warped Stem | Warped Stem
+LG058,shaped,2,2,153:0:3,Stripped Oak Wood,151:0:1 | 151:0:1 / 151:0:1 | 151:0:1,Stripped Oak Log | Stripped Oak Log / Stripped Oak Log | Stripped Oak Log
+LG059,shaped,2,2,153:1:3,Stripped Spruce Wood,151:1:1 | 151:1:1 / 151:1:1 | 151:1:1,Stripped Spruce Log | Stripped Spruce Log / Stripped Spruce Log | Stripped Spruce Log
+LG060,shaped,2,2,153:2:3,Stripped Birch Wood,151:2:1 | 151:2:1 / 151:2:1 | 151:2:1,Stripped Birch Log | Stripped Birch Log / Stripped Birch Log | Stripped Birch Log
+LG061,shaped,2,2,153:3:3,Stripped Jungle Wood,151:3:1 | 151:3:1 / 151:3:1 | 151:3:1,Stripped Jungle Log | Stripped Jungle Log / Stripped Jungle Log | Stripped Jungle Log
+LG062,shaped,2,2,153:4:3,Stripped Acacia Wood,151:4:1 | 151:4:1 / 151:4:1 | 151:4:1,Stripped Acacia Log | Stripped Acacia Log / Stripped Acacia Log | Stripped Acacia Log
+LG063,shaped,2,2,153:5:3,Stripped Dark Oak Wood,151:5:1 | 151:5:1 / 151:5:1 | 151:5:1,Stripped Dark Oak Log | Stripped Dark Oak Log / Stripped Dark Oak Log | Stripped Dark Oak Log
+LG064,shaped,2,2,153:6:3,Stripped Mangrove Wood,151:6:1 | 151:6:1 / 151:6:1 | 151:6:1,Stripped Mangrove Log | Stripped Mangrove Log / Stripped Mangrove Log | Stripped Mangrove Log
+LG065,shaped,2,2,153:7:3,Stripped Cherry Wood,151:7:1 | 151:7:1 / 151:7:1 | 151:7:1,Stripped Cherry Log | Stripped Cherry Log / Stripped Cherry Log | Stripped Cherry Log
+LG066,shaped,2,2,153:8:3,Stripped Pale Oak Wood,151:8:1 | 151:8:1 / 151:8:1 | 151:8:1,Stripped Pale Oak Log | Stripped Pale Oak Log / Stripped Pale Oak Log | Stripped Pale Oak Log
+LG067,shaped,2,2,153:9:3,Stripped Poplar Wood,151:9:1 | 151:9:1 / 151:9:1 | 151:9:1,Stripped Poplar Log | Stripped Poplar Log / Stripped Poplar Log | Stripped Poplar Log
+LG068,shaped,2,2,153:10:3,Stripped Crimson Hyphae,151:10:1 | 151:10:1 / 151:10:1 | 151:10:1,Stripped Crimson Stem | Stripped Crimson Stem / Stripped Crimson Stem | Stripped Crimson Stem
+LG069,shaped,2,2,153:11:3,Stripped Warped Hyphae,151:11:1 | 151:11:1 / 151:11:1 | 151:11:1,Stripped Warped Stem | Stripped Warped Stem / Stripped Warped Stem | Stripped Warped Stem
+LG070,furnace,,,263:1:1,Charcoal,151:-1:1,Stripped Log
+LG071,furnace,,,263:1:1,Charcoal,152:-1:1,Wood
+LG072,furnace,,,263:1:1,Charcoal,153:-1:1,Stripped Wood
+MG001,shapeless,,,155:0:1,Muddy Mangrove Roots,156:0:1 + 154:0:1,Mud + Mangrove Roots
+NW001,shaped,3,3,157:2:1,Nether Wart Block,372:0:1 | 372:0:1 | 372:0:1 / 372:0:1 | 372:0:1 | 372:0:1 / 372:0:1 | 372:0:1 | 372:0:1,Nether Wart | Nether Wart | Nether Wart / Nether Wart | Nether Wart | Nether Wart / Nether Wart | Nether Wart | Nether Wart
+WTS03,shaped,3,1,138:3:6,Jungle Slab,5:3:1 | 5:3:1 | 5:3:1,Jungle Planks | Jungle Planks | Jungle Planks
+WTT03,shaped,3,3,141:3:4,Jungle Stairs,5:3:1 | - | - / 5:3:1 | 5:3:1 | - / 5:3:1 | 5:3:1 | 5:3:1,Jungle Planks | _ | _ / Jungle Planks | Jungle Planks | _ / Jungle Planks | Jungle Planks | Jungle Planks
+WTS04,shaped,3,1,138:4:6,Acacia Slab,5:4:1 | 5:4:1 | 5:4:1,Acacia Planks | Acacia Planks | Acacia Planks
+WTT04,shaped,3,3,141:4:4,Acacia Stairs,5:4:1 | - | - / 5:4:1 | 5:4:1 | - / 5:4:1 | 5:4:1 | 5:4:1,Acacia Planks | _ | _ / Acacia Planks | Acacia Planks | _ / Acacia Planks | Acacia Planks | Acacia Planks
+WTS05,shaped,3,1,138:5:6,Dark Oak Slab,5:5:1 | 5:5:1 | 5:5:1,Dark Oak Planks | Dark Oak Planks | Dark Oak Planks
+WTT05,shaped,3,3,141:5:4,Dark Oak Stairs,5:5:1 | - | - / 5:5:1 | 5:5:1 | - / 5:5:1 | 5:5:1 | 5:5:1,Dark Oak Planks | _ | _ / Dark Oak Planks | Dark Oak Planks | _ / Dark Oak Planks | Dark Oak Planks | Dark Oak Planks
+WTS06,shaped,3,1,138:6:6,Mangrove Slab,5:6:1 | 5:6:1 | 5:6:1,Mangrove Planks | Mangrove Planks | Mangrove Planks
+WTT06,shaped,3,3,141:6:4,Mangrove Stairs,5:6:1 | - | - / 5:6:1 | 5:6:1 | - / 5:6:1 | 5:6:1 | 5:6:1,Mangrove Planks | _ | _ / Mangrove Planks | Mangrove Planks | _ / Mangrove Planks | Mangrove Planks | Mangrove Planks
+WTS07,shaped,3,1,138:7:6,Cherry Slab,5:7:1 | 5:7:1 | 5:7:1,Cherry Planks | Cherry Planks | Cherry Planks
+WTT07,shaped,3,3,141:7:4,Cherry Stairs,5:7:1 | - | - / 5:7:1 | 5:7:1 | - / 5:7:1 | 5:7:1 | 5:7:1,Cherry Planks | _ | _ / Cherry Planks | Cherry Planks | _ / Cherry Planks | Cherry Planks | Cherry Planks
+WTS08,shaped,3,1,138:8:6,Pale Oak Slab,5:8:1 | 5:8:1 | 5:8:1,Pale Oak Planks | Pale Oak Planks | Pale Oak Planks
+WTT08,shaped,3,3,141:8:4,Pale Oak Stairs,5:8:1 | - | - / 5:8:1 | 5:8:1 | - / 5:8:1 | 5:8:1 | 5:8:1,Pale Oak Planks | _ | _ / Pale Oak Planks | Pale Oak Planks | _ / Pale Oak Planks | Pale Oak Planks | Pale Oak Planks
+WTS09,shaped,3,1,138:9:6,Poplar Slab,5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | Poplar Planks | Poplar Planks
+WTT09,shaped,3,3,141:9:4,Poplar Stairs,5:9:1 | - | - / 5:9:1 | 5:9:1 | - / 5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | _ | _ / Poplar Planks | Poplar Planks | _ / Poplar Planks | Poplar Planks | Poplar Planks
+WTS10,shaped,3,1,138:10:6,Crimson Slab,5:10:1 | 5:10:1 | 5:10:1,Crimson Planks | Crimson Planks | Crimson Planks
+WTT10,shaped,3,3,141:10:4,Crimson Stairs,5:10:1 | - | - / 5:10:1 | 5:10:1 | - / 5:10:1 | 5:10:1 | 5:10:1,Crimson Planks | _ | _ / Crimson Planks | Crimson Planks | _ / Crimson Planks | Crimson Planks | Crimson Planks
+WTS11,shaped,3,1,138:11:6,Warped Slab,5:11:1 | 5:11:1 | 5:11:1,Warped Planks | Warped Planks | Warped Planks
+WTT11,shaped,3,3,141:11:4,Warped Stairs,5:11:1 | - | - / 5:11:1 | 5:11:1 | - / 5:11:1 | 5:11:1 | 5:11:1,Warped Planks | _ | _ / Warped Planks | Warped Planks | _ / Warped Planks | Warped Planks | Warped Planks
+QR001,shapeless,,,161:2:2,Andesite,161:1:1 + 4:0:1,Diorite + Cobblestone
+QR002,shaped,3,1,164:0:6,Andesite Slab,161:2:1 | 161:2:1 | 161:2:1,Andesite | Andesite | Andesite
+QR003,shaped,2,2,161:1:2,Diorite,4:0:1 | 560:0:1 / 560:0:1 | 4:0:1,Cobblestone | Nether Quartz / Nether Quartz | Cobblestone
+QR004,shaped,3,1,164:1:6,Diorite Slab,161:1:1 | 161:1:1 | 161:1:1,Diorite | Diorite | Diorite
+QR005,shapeless,,,161:0:1,Granite,161:1:1 + 560:0:1,Diorite + Nether Quartz
+QR006,shaped,3,1,164:2:6,Granite Slab,161:0:1 | 161:0:1 | 161:0:1,Granite | Granite | Granite
+QR007,shaped,2,2,161:5:4,Polished Andesite,161:2:1 | 161:2:1 / 161:2:1 | 161:2:1,Andesite | Andesite / Andesite | Andesite
+QR008,shaped,3,1,164:3:6,Polished Andesite Slab,161:5:1 | 161:5:1 | 161:5:1,Polished Andesite | Polished Andesite | Polished Andesite
+QR009,shaped,2,2,161:4:4,Polished Diorite,161:1:1 | 161:1:1 / 161:1:1 | 161:1:1,Diorite | Diorite / Diorite | Diorite
+QR010,shaped,3,1,164:4:6,Polished Diorite Slab,161:4:1 | 161:4:1 | 161:4:1,Polished Diorite | Polished Diorite | Polished Diorite
+QR011,shaped,2,2,161:3:4,Polished Granite,161:0:1 | 161:0:1 / 161:0:1 | 161:0:1,Granite | Granite / Granite | Granite
+QR012,shaped,3,1,164:5:6,Polished Granite Slab,161:3:1 | 161:3:1 | 161:3:1,Polished Granite | Polished Granite | Polished Granite
+QR013,shaped,3,3,165:0:4,Andesite Stairs,161:2:1 | - | - / 161:2:1 | 161:2:1 | - / 161:2:1 | 161:2:1 | 161:2:1,Andesite | _ | _ / Andesite | Andesite | _ / Andesite | Andesite | Andesite
+QR014,shaped,3,2,166:0:6,Andesite Wall,161:2:1 | 161:2:1 | 161:2:1 / 161:2:1 | 161:2:1 | 161:2:1,Andesite | Andesite | Andesite / Andesite | Andesite | Andesite
+QR015,shaped,3,3,165:1:4,Diorite Stairs,161:1:1 | - | - / 161:1:1 | 161:1:1 | - / 161:1:1 | 161:1:1 | 161:1:1,Diorite | _ | _ / Diorite | Diorite | _ / Diorite | Diorite | Diorite
+QR016,shaped,3,2,166:1:6,Diorite Wall,161:1:1 | 161:1:1 | 161:1:1 / 161:1:1 | 161:1:1 | 161:1:1,Diorite | Diorite | Diorite / Diorite | Diorite | Diorite
+QR017,shaped,3,3,165:2:4,Granite Stairs,161:0:1 | - | - / 161:0:1 | 161:0:1 | - / 161:0:1 | 161:0:1 | 161:0:1,Granite | _ | _ / Granite | Granite | _ / Granite | Granite | Granite
+QR018,shaped,3,2,166:2:6,Granite Wall,161:0:1 | 161:0:1 | 161:0:1 / 161:0:1 | 161:0:1 | 161:0:1,Granite | Granite | Granite / Granite | Granite | Granite
+QR019,shaped,3,3,165:3:4,Polished Andesite Stairs,161:5:1 | - | - / 161:5:1 | 161:5:1 | - / 161:5:1 | 161:5:1 | 161:5:1,Polished Andesite | _ | _ / Polished Andesite | Polished Andesite | _ / Polished Andesite | Polished Andesite | Polished Andesite
+QR020,shaped,3,3,165:4:4,Polished Diorite Stairs,161:4:1 | - | - / 161:4:1 | 161:4:1 | - / 161:4:1 | 161:4:1 | 161:4:1,Polished Diorite | _ | _ / Polished Diorite | Polished Diorite | _ / Polished Diorite | Polished Diorite | Polished Diorite
+QR021,shaped,3,3,165:5:4,Polished Granite Stairs,161:3:1 | - | - / 161:3:1 | 161:3:1 | - / 161:3:1 | 161:3:1 | 161:3:1,Polished Granite | _ | _ / Polished Granite | Polished Granite | _ / Polished Granite | Polished Granite | Polished Granite
+QR022,shaped,2,2,162:0:1,Block of Quartz,560:0:1 | 560:0:1 / 560:0:1 | 560:0:1,Nether Quartz | Nether Quartz / Nether Quartz | Nether Quartz
+QR023,shaped,1,2,162:1:1,Chiseled Quartz Block,164:6:1 / 164:6:1,Quartz Slab / Quartz Slab
+QR024,furnace,,,560:0:1,Nether Quartz,162:5:1,Nether Quartz Ore
+QR025,shaped,2,2,162:3:4,Quartz Bricks,162:0:1 | 162:0:1 / 162:0:1 | 162:0:1,Block of Quartz | Block of Quartz / Block of Quartz | Block of Quartz
+QR026,shaped,1,2,162:2:2,Quartz Pillar,162:0:1 / 162:0:1,Block of Quartz / Block of Quartz
+QR027,shaped,3,1,164:6:6,Quartz Slab,162:0:1 | 162:0:1 | 162:0:1,Block of Quartz | Block of Quartz | Block of Quartz
+QR028,shaped,3,3,165:6:4,Quartz Stairs,162:0:1 | - | - / 162:0:1 | 162:0:1 | - / 162:0:1 | 162:0:1 | 162:0:1,Block of Quartz | _ | _ / Block of Quartz | Block of Quartz | _ / Block of Quartz | Block of Quartz | Block of Quartz
+QR029,furnace,,,162:4:1,Smooth Quartz Block,162:0:1,Block of Quartz
+QR030,shaped,3,1,164:7:6,Smooth Quartz Slab,162:4:1 | 162:4:1 | 162:4:1,Smooth Quartz | Smooth Quartz | Smooth Quartz
+QR031,shaped,3,3,165:7:4,Smooth Quartz Stairs,162:4:1 | - | - / 162:4:1 | 162:4:1 | - / 162:4:1 | 162:4:1 | 162:4:1,Smooth Quartz | _ | _ / Smooth Quartz | Smooth Quartz | _ / Smooth Quartz | Smooth Quartz | Smooth Quartz
+QR032,shaped,1,2,163:2:1,Chiseled Red Sandstone,164:9:1 / 164:9:1,Red Sandstone Slab / Red Sandstone Slab
+QR033,shaped,2,2,163:3:4,Cut Red Sandstone,163:1:1 | 163:1:1 / 163:1:1 | 163:1:1,Red Sandstone | Red Sandstone / Red Sandstone | Red Sandstone
+QR034,shaped,3,1,164:8:6,Cut Red Sandstone Slab,163:3:1 | 163:3:1 | 163:3:1,Cut Red Sandstone | Cut Red Sandstone | Cut Red Sandstone
+QR035,furnace,,,20:0:1,Glass,163:0:1,Red Sand
+QR036,shaped,2,2,163:1:1,Red Sandstone,163:0:1 | 163:0:1 / 163:0:1 | 163:0:1,Red Sand | Red Sand / Red Sand | Red Sand
+QR037,shaped,3,1,164:9:6,Red Sandstone Slab,163:1:1 | 163:1:1 | 163:1:1,Red Sandstone | Red Sandstone | Red Sandstone
+QR038,shaped,3,3,165:8:4,Red Sandstone Stairs,163:1:1 | - | - / 163:1:1 | 163:1:1 | - / 163:1:1 | 163:1:1 | 163:1:1,Red Sandstone | _ | _ / Red Sandstone | Red Sandstone | _ / Red Sandstone | Red Sandstone | Red Sandstone
+QR039,shaped,3,2,166:3:6,Red Sandstone Wall,163:1:1 | 163:1:1 | 163:1:1 / 163:1:1 | 163:1:1 | 163:1:1,Red Sandstone | Red Sandstone | Red Sandstone / Red Sandstone | Red Sandstone | Red Sandstone
+QR040,furnace,,,163:4:1,Smooth Red Sandstone,163:1:1,Red Sandstone
+QR041,shaped,3,1,164:10:6,Smooth Red Sandstone Slab,163:4:1 | 163:4:1 | 163:4:1,Smooth Red Sandstone | Smooth Red Sandstone | Smooth Red Sandstone
+QR042,shaped,3,3,165:9:4,Smooth Red Sandstone Stairs,163:4:1 | - | - / 163:4:1 | 163:4:1 | - / 163:4:1 | 163:4:1 | 163:4:1,Smooth Red Sandstone | _ | _ / Smooth Red Sandstone | Smooth Red Sandstone | _ / Smooth Red Sandstone | Smooth Red Sandstone | Smooth Red Sandstone
+QR043,shaped,1,2,167:7:1,Chiseled Deepslate,169:0:1 / 169:0:1,Cobbled Deepslate Slab / Cobbled Deepslate Slab
+QR044,shaped,3,1,169:0:6,Cobbled Deepslate Slab,167:1:1 | 167:1:1 | 167:1:1,Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate
+QR045,shaped,3,3,170:0:4,Cobbled Deepslate Stairs,167:1:1 | - | - / 167:1:1 | 167:1:1 | - / 167:1:1 | 167:1:1 | 167:1:1,Cobbled Deepslate | _ | _ / Cobbled Deepslate | Cobbled Deepslate | _ / Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate
+QR046,shaped,3,2,173:0:6,Cobbled Deepslate Wall,167:1:1 | 167:1:1 | 167:1:1 / 167:1:1 | 167:1:1 | 167:1:1,Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate / Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate
+QR047,furnace,,,167:5:1,Cracked Deepslate Bricks,167:3:1,Deepslate Bricks
+QR048,furnace,,,167:6:1,Cracked Deepslate Tiles,167:4:1,Deepslate Tiles
+QR049,furnace,,,167:0:1,Deepslate,167:1:1,Cobbled Deepslate
+QR050,shaped,3,1,169:1:6,Deepslate Brick Slab,167:3:1 | 167:3:1 | 167:3:1,Deepslate Bricks | Deepslate Bricks | Deepslate Bricks
+QR051,shaped,3,3,170:1:4,Deepslate Brick Stairs,167:3:1 | - | - / 167:3:1 | 167:3:1 | - / 167:3:1 | 167:3:1 | 167:3:1,Deepslate Bricks | _ | _ / Deepslate Bricks | Deepslate Bricks | _ / Deepslate Bricks | Deepslate Bricks | Deepslate Bricks
+QR052,shaped,3,2,173:1:6,Deepslate Brick Wall,167:3:1 | 167:3:1 | 167:3:1 / 167:3:1 | 167:3:1 | 167:3:1,Deepslate Bricks | Deepslate Bricks | Deepslate Bricks / Deepslate Bricks | Deepslate Bricks | Deepslate Bricks
+QR053,shaped,2,2,167:3:4,Deepslate Bricks,167:2:1 | 167:2:1 / 167:2:1 | 167:2:1,Polished Deepslate | Polished Deepslate / Polished Deepslate | Polished Deepslate
+QR054,shaped,3,1,169:2:6,Deepslate Tile Slab,167:4:1 | 167:4:1 | 167:4:1,Deepslate Tiles | Deepslate Tiles | Deepslate Tiles
+QR055,shaped,3,3,170:2:4,Deepslate Tile Stairs,167:4:1 | - | - / 167:4:1 | 167:4:1 | - / 167:4:1 | 167:4:1 | 167:4:1,Deepslate Tiles | _ | _ / Deepslate Tiles | Deepslate Tiles | _ / Deepslate Tiles | Deepslate Tiles | Deepslate Tiles
+QR056,shaped,3,2,173:2:6,Deepslate Tile Wall,167:4:1 | 167:4:1 | 167:4:1 / 167:4:1 | 167:4:1 | 167:4:1,Deepslate Tiles | Deepslate Tiles | Deepslate Tiles / Deepslate Tiles | Deepslate Tiles | Deepslate Tiles
+QR057,shaped,2,2,167:4:4,Deepslate Tiles,167:3:1 | 167:3:1 / 167:3:1 | 167:3:1,Deepslate Bricks | Deepslate Bricks / Deepslate Bricks | Deepslate Bricks
+QR058,shaped,2,2,167:2:4,Polished Deepslate,167:1:1 | 167:1:1 / 167:1:1 | 167:1:1,Cobbled Deepslate | Cobbled Deepslate / Cobbled Deepslate | Cobbled Deepslate
+QR059,shaped,3,1,169:3:6,Polished Deepslate Slab,167:2:1 | 167:2:1 | 167:2:1,Polished Deepslate | Polished Deepslate | Polished Deepslate
+QR060,shaped,3,3,170:3:4,Polished Deepslate Stairs,167:2:1 | - | - / 167:2:1 | 167:2:1 | - / 167:2:1 | 167:2:1 | 167:2:1,Polished Deepslate | _ | _ / Polished Deepslate | Polished Deepslate | _ / Polished Deepslate | Polished Deepslate | Polished Deepslate
+QR061,shaped,3,2,173:3:6,Polished Deepslate Wall,167:2:1 | 167:2:1 | 167:2:1 / 167:2:1 | 167:2:1 | 167:2:1,Polished Deepslate | Polished Deepslate | Polished Deepslate / Polished Deepslate | Polished Deepslate | Polished Deepslate
+QR062,shaped,1,2,168:3:1,Chiseled Tuff,169:6:1 / 169:6:1,Tuff Slab / Tuff Slab
+QR063,shaped,1,2,168:4:1,Chiseled Tuff Bricks,169:5:1 / 169:5:1,Tuff Brick Slab / Tuff Brick Slab
+QR064,shaped,2,2,168:1:4,Polished Tuff,168:0:1 | 168:0:1 / 168:0:1 | 168:0:1,Tuff | Tuff / Tuff | Tuff
+QR065,shaped,3,1,169:4:6,Polished Tuff Slab,168:1:1 | 168:1:1 | 168:1:1,Polished Tuff | Polished Tuff | Polished Tuff
+QR066,shaped,3,3,170:4:4,Polished Tuff Stairs,168:1:1 | - | - / 168:1:1 | 168:1:1 | - / 168:1:1 | 168:1:1 | 168:1:1,Polished Tuff | _ | _ / Polished Tuff | Polished Tuff | _ / Polished Tuff | Polished Tuff | Polished Tuff
+QR067,shaped,3,2,173:4:6,Polished Tuff Wall,168:1:1 | 168:1:1 | 168:1:1 / 168:1:1 | 168:1:1 | 168:1:1,Polished Tuff | Polished Tuff | Polished Tuff / Polished Tuff | Polished Tuff | Polished Tuff
+QR068,shaped,3,1,169:5:6,Tuff Brick Slab,168:2:1 | 168:2:1 | 168:2:1,Tuff Bricks | Tuff Bricks | Tuff Bricks
+QR069,shaped,3,3,170:5:4,Tuff Brick Stairs,168:2:1 | - | - / 168:2:1 | 168:2:1 | - / 168:2:1 | 168:2:1 | 168:2:1,Tuff Bricks | _ | _ / Tuff Bricks | Tuff Bricks | _ / Tuff Bricks | Tuff Bricks | Tuff Bricks
+QR070,shaped,3,2,173:5:6,Tuff Brick Wall,168:2:1 | 168:2:1 | 168:2:1 / 168:2:1 | 168:2:1 | 168:2:1,Tuff Bricks | Tuff Bricks | Tuff Bricks / Tuff Bricks | Tuff Bricks | Tuff Bricks
+QR071,shaped,2,2,168:2:4,Tuff Bricks,168:1:1 | 168:1:1 / 168:1:1 | 168:1:1,Polished Tuff | Polished Tuff / Polished Tuff | Polished Tuff
+QR072,shaped,3,1,169:6:6,Tuff Slab,168:0:1 | 168:0:1 | 168:0:1,Tuff | Tuff | Tuff
+QR073,shaped,3,3,170:6:4,Tuff Stairs,168:0:1 | - | - / 168:0:1 | 168:0:1 | - / 168:0:1 | 168:0:1 | 168:0:1,Tuff | _ | _ / Tuff | Tuff | _ / Tuff | Tuff | Tuff
+QR074,shaped,3,2,173:6:6,Tuff Wall,168:0:1 | 168:0:1 | 168:0:1 / 168:0:1 | 168:0:1 | 168:0:1,Tuff | Tuff | Tuff / Tuff | Tuff | Tuff
+QR075,shaped,1,2,168:6:2,Calcite Pillar,168:5:1 / 168:5:1,Calcite / Calcite
+QR076,shaped,3,1,169:7:6,Calcite Slab,168:5:1 | 168:5:1 | 168:5:1,Calcite | Calcite | Calcite
+QR077,shaped,3,3,170:7:4,Calcite Stairs,168:5:1 | - | - / 168:5:1 | 168:5:1 | - / 168:5:1 | 168:5:1 | 168:5:1,Calcite | _ | _ / Calcite | Calcite | _ / Calcite | Calcite | Calcite
+QR078,shaped,3,2,173:7:6,Calcite Wall,168:5:1 | 168:5:1 | 168:5:1 / 168:5:1 | 168:5:1 | 168:5:1,Calcite | Calcite | Calcite / Calcite | Calcite | Calcite
+QR079,shaped,2,2,168:7:4,Polished Calcite,168:5:1 | 168:5:1 / 168:5:1 | 168:5:1,Calcite | Calcite / Calcite | Calcite
+QR080,shaped,3,1,169:8:6,Polished Calcite Brick Slab,168:8:1 | 168:8:1 | 168:8:1,Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks
+QR081,shaped,3,3,170:8:4,Polished Calcite Brick Stairs,168:8:1 | - | - / 168:8:1 | 168:8:1 | - / 168:8:1 | 168:8:1 | 168:8:1,Polished Calcite Bricks | _ | _ / Polished Calcite Bricks | Polished Calcite Bricks | _ / Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks
+QR082,shaped,3,2,173:8:6,Polished Calcite Brick Wall,168:8:1 | 168:8:1 | 168:8:1 / 168:8:1 | 168:8:1 | 168:8:1,Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks / Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks
+QR083,shaped,2,2,168:8:4,Polished Calcite Bricks,168:7:1 | 168:7:1 / 168:7:1 | 168:7:1,Polished Calcite | Polished Calcite / Polished Calcite | Polished Calcite
+QR084,shaped,3,1,169:9:6,Polished Calcite Slab,168:7:1 | 168:7:1 | 168:7:1,Polished Calcite | Polished Calcite | Polished Calcite
+QR085,shaped,3,3,170:9:4,Polished Calcite Stairs,168:7:1 | - | - / 168:7:1 | 168:7:1 | - / 168:7:1 | 168:7:1 | 168:7:1,Polished Calcite | _ | _ / Polished Calcite | Polished Calcite | _ / Polished Calcite | Polished Calcite | Polished Calcite
+QR086,shaped,3,2,173:9:6,Polished Calcite Wall,168:7:1 | 168:7:1 | 168:7:1 / 168:7:1 | 168:7:1 | 168:7:1,Polished Calcite | Polished Calcite | Polished Calcite / Polished Calcite | Polished Calcite | Polished Calcite
+QR087,shaped,3,1,175:0:6,Blackstone Slab,174:3:1 | 174:3:1 | 174:3:1,Blackstone | Blackstone | Blackstone
+QR088,shaped,3,3,176:0:4,Blackstone Stairs,174:3:1 | - | - / 174:3:1 | 174:3:1 | - / 174:3:1 | 174:3:1 | 174:3:1,Blackstone | _ | _ / Blackstone | Blackstone | _ / Blackstone | Blackstone | Blackstone
+QR089,shaped,3,2,177:0:6,Blackstone Wall,174:3:1 | 174:3:1 | 174:3:1 / 174:3:1 | 174:3:1 | 174:3:1,Blackstone | Blackstone | Blackstone / Blackstone | Blackstone | Blackstone
+QR090,shaped,1,2,174:8:1,Chiseled Polished Blackstone,175:2:1 / 175:2:1,Polished Blackstone Slab / Polished Blackstone Slab
+QR091,furnace,,,174:7:1,Cracked Polished Blackstone Bricks,174:6:1,Polished Blackstone Bricks
+QR092,shaped,2,2,174:1:4,Polished Basalt,174:0:1 | 174:0:1 / 174:0:1 | 174:0:1,Basalt | Basalt / Basalt | Basalt
+QR093,shaped,2,2,174:5:4,Polished Blackstone,174:3:1 | 174:3:1 / 174:3:1 | 174:3:1,Blackstone | Blackstone / Blackstone | Blackstone
+QR094,shaped,3,1,175:1:6,Polished Blackstone Brick Slab,174:6:1 | 174:6:1 | 174:6:1,Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks
+QR095,shaped,3,3,176:1:4,Polished Blackstone Brick Stairs,174:6:1 | - | - / 174:6:1 | 174:6:1 | - / 174:6:1 | 174:6:1 | 174:6:1,Polished Blackstone Bricks | _ | _ / Polished Blackstone Bricks | Polished Blackstone Bricks | _ / Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks
+QR096,shaped,3,2,177:1:6,Polished Blackstone Brick Wall,174:6:1 | 174:6:1 | 174:6:1 / 174:6:1 | 174:6:1 | 174:6:1,Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks / Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks
+QR097,shaped,2,2,174:6:4,Polished Blackstone Bricks,174:5:1 | 174:5:1 / 174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone / Polished Blackstone | Polished Blackstone
+QR098,shaped,1,1,178:0:1,Polished Blackstone Button,174:5:1,Polished Blackstone
+QR099,shaped,2,1,179:0:1,Polished Blackstone Pressure Plate,174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone
+QR100,shaped,3,1,175:2:6,Polished Blackstone Slab,174:5:1 | 174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone | Polished Blackstone
+QR101,shaped,3,3,176:2:4,Polished Blackstone Stairs,174:5:1 | - | - / 174:5:1 | 174:5:1 | - / 174:5:1 | 174:5:1 | 174:5:1,Polished Blackstone | _ | _ / Polished Blackstone | Polished Blackstone | _ / Polished Blackstone | Polished Blackstone | Polished Blackstone
+QR102,shaped,3,2,177:2:6,Polished Blackstone Wall,174:5:1 | 174:5:1 | 174:5:1 / 174:5:1 | 174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone | Polished Blackstone / Polished Blackstone | Polished Blackstone | Polished Blackstone
+QR103,furnace,,,174:2:1,Smooth Basalt,174:0:1,Basalt
+EL01,shaped,3,3,584:0:1,Golden Carrot,371:0:1 | 371:0:1 | 371:0:1 / 371:0:1 | 585:0:1 | 371:0:1 / 371:0:1 | 371:0:1 | 371:0:1,Gold Nugget | Gold Nugget | Gold Nugget / Gold Nugget | Carrot | Gold Nugget / Gold Nugget | Gold Nugget | Gold Nugget
+EL02,shaped,3,3,582:0:2,Spectral Arrow,- | 348:0:1 | - / 348:0:1 | 262:0:1 | 348:0:1 / - | 348:0:1 | -,- | Glowstone Dust | - / Glowstone Dust | Arrow | Glowstone Dust / - | Glowstone Dust | -
+EL03,shaped,3,2,588:0:1,Turtle Shell,589:0:1 | 589:0:1 | 589:0:1 / 589:0:1 | - | 589:0:1,Turtle Scute | Turtle Scute | Turtle Scute / Turtle Scute | - | Turtle Scute
+EL04,shaped,3,3,181:0:1,Slime Block,341:0:1 | 341:0:1 | 341:0:1 / 341:0:1 | 341:0:1 | 341:0:1 / 341:0:1 | 341:0:1 | 341:0:1,Slimeball | Slimeball | Slimeball / Slimeball | Slimeball | Slimeball / Slimeball | Slimeball | Slimeball
+EL05,shaped,1,1,341:0:9,Slimeball,181:0:1,Slime Block
+EA00,shaped,3,3,581:0:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:0:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Water | Arrow / Arrow | Arrow | Arrow
+EA01,shaped,3,3,581:1:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:1:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Awkward | Arrow / Arrow | Arrow | Arrow
+EA02,shaped,3,3,581:2:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:2:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Mundane | Arrow / Arrow | Arrow | Arrow
+EA03,shaped,3,3,581:3:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:3:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Thick | Arrow / Arrow | Arrow | Arrow
+EA04,shaped,3,3,581:4:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:4:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Uncraftable | Arrow / Arrow | Arrow | Arrow
+EA05,shaped,3,3,581:5:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:5:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Night Vision | Arrow / Arrow | Arrow | Arrow
+EA06,shaped,3,3,581:6:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:6:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Night Vision (Long) | Arrow / Arrow | Arrow | Arrow
+EA07,shaped,3,3,581:7:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:7:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Invisibility | Arrow / Arrow | Arrow | Arrow
+EA08,shaped,3,3,581:8:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:8:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Invisibility (Long) | Arrow / Arrow | Arrow | Arrow
+EA09,shaped,3,3,581:9:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:9:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Leaping | Arrow / Arrow | Arrow | Arrow
+EA10,shaped,3,3,581:10:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:10:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Leaping (Long) | Arrow / Arrow | Arrow | Arrow
+EA11,shaped,3,3,581:11:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:11:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Leaping (Strong) | Arrow / Arrow | Arrow | Arrow
+EA12,shaped,3,3,581:12:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:12:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Fire Resistance | Arrow / Arrow | Arrow | Arrow
+EA13,shaped,3,3,581:13:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:13:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Fire Resistance (Long) | Arrow / Arrow | Arrow | Arrow
+EA14,shaped,3,3,581:14:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:14:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Swiftness | Arrow / Arrow | Arrow | Arrow
+EA15,shaped,3,3,581:15:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:15:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Swiftness (Long) | Arrow / Arrow | Arrow | Arrow
+EA16,shaped,3,3,581:16:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:16:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Swiftness (Strong) | Arrow / Arrow | Arrow | Arrow
+EA17,shaped,3,3,581:17:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:17:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Slowness | Arrow / Arrow | Arrow | Arrow
+EA18,shaped,3,3,581:18:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:18:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Slowness (Long) | Arrow / Arrow | Arrow | Arrow
+EA19,shaped,3,3,581:19:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:19:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Slowness (Strong) | Arrow / Arrow | Arrow | Arrow
+EA20,shaped,3,3,581:20:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:20:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Water Breathing | Arrow / Arrow | Arrow | Arrow
+EA21,shaped,3,3,581:21:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:21:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Water Breathing (Long) | Arrow / Arrow | Arrow | Arrow
+EA22,shaped,3,3,581:22:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:22:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Healing | Arrow / Arrow | Arrow | Arrow
+EA23,shaped,3,3,581:23:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:23:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Healing (Strong) | Arrow / Arrow | Arrow | Arrow
+EA24,shaped,3,3,581:24:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:24:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Harming | Arrow / Arrow | Arrow | Arrow
+EA25,shaped,3,3,581:25:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:25:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Harming (Strong) | Arrow / Arrow | Arrow | Arrow
+EA26,shaped,3,3,581:26:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:26:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Poison | Arrow / Arrow | Arrow | Arrow
+EA27,shaped,3,3,581:27:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:27:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Poison (Long) | Arrow / Arrow | Arrow | Arrow
+EA28,shaped,3,3,581:28:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:28:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Poison (Strong) | Arrow / Arrow | Arrow | Arrow
+EA29,shaped,3,3,581:29:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:29:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Regeneration | Arrow / Arrow | Arrow | Arrow
+EA30,shaped,3,3,581:30:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:30:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Regeneration (Long) | Arrow / Arrow | Arrow | Arrow
+EA31,shaped,3,3,581:31:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:31:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Regeneration (Strong) | Arrow / Arrow | Arrow | Arrow
+EA32,shaped,3,3,581:32:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:32:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Strength | Arrow / Arrow | Arrow | Arrow
+EA33,shaped,3,3,581:33:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:33:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Strength (Long) | Arrow / Arrow | Arrow | Arrow
+EA34,shaped,3,3,581:34:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:34:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Strength (Strong) | Arrow / Arrow | Arrow | Arrow
+EA35,shaped,3,3,581:35:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:35:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Weakness | Arrow / Arrow | Arrow | Arrow
+EA36,shaped,3,3,581:36:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:36:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Weakness (Long) | Arrow / Arrow | Arrow | Arrow
+EA37,shaped,3,3,581:37:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:37:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Luck | Arrow / Arrow | Arrow | Arrow
+EA38,shaped,3,3,581:38:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:38:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering the Turtle Master | Arrow / Arrow | Arrow | Arrow
+EA39,shaped,3,3,581:39:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:39:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering the Turtle Master (Long) | Arrow / Arrow | Arrow | Arrow
+EA40,shaped,3,3,581:40:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:40:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering the Turtle Master (Strong) | Arrow / Arrow | Arrow | Arrow
+EA41,shaped,3,3,581:41:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:41:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Slow Falling | Arrow / Arrow | Arrow | Arrow
+EA42,shaped,3,3,581:42:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:42:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Slow Falling (Long) | Arrow / Arrow | Arrow | Arrow
+EA43,shaped,3,3,581:43:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:43:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Infestation | Arrow / Arrow | Arrow | Arrow
+EA44,shaped,3,3,581:44:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:44:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Oozing | Arrow / Arrow | Arrow | Arrow
+EA45,shaped,3,3,581:45:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:45:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Weaving | Arrow / Arrow | Arrow | Arrow
+EA46,shaped,3,3,581:46:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:46:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Wind Charging | Arrow / Arrow | Arrow | Arrow
+EA47,shaped,3,3,581:47:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:47:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Freezing | Arrow / Arrow | Arrow | Arrow
+EA48,shaped,3,3,581:48:8,Tipped Arrow,262:0:1 | 262:0:1 | 262:0:1 / 262:0:1 | 580:48:1 | 262:0:1 / 262:0:1 | 262:0:1 | 262:0:1,Arrow | Arrow | Arrow / Arrow | Lingering Freezing (Long) | Arrow / Arrow | Arrow | Arrow
+BA01,shaped,1,2,205:0:1,Bamboo Mosaic,138:12:1 / 138:12:1,Bamboo Slab / Bamboo Slab
+BA02,shaped,3,1,138:13:6,Bamboo Mosaic Slab,205:0:1 | 205:0:1 | 205:0:1,Bamboo Mosaic | Bamboo Mosaic | Bamboo Mosaic
+BA03,shaped,3,3,141:13:4,Bamboo Mosaic Stairs,205:0:1 | - | - / 205:0:1 | 205:0:1 | - / 205:0:1 | 205:0:1 | 205:0:1,Bamboo Mosaic | _ | _ / Bamboo Mosaic | Bamboo Mosaic | _ / Bamboo Mosaic | Bamboo Mosaic | Bamboo Mosaic
+BA04,shaped,1,1,5:12:2,Bamboo Planks,204:0:1,Block of Bamboo
+BA05,shaped,1,1,5:12:2,Bamboo Planks,204:1:1,Block of Stripped Bamboo
+BA06,shaped,3,1,138:12:6,Bamboo Slab,5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | Bamboo Planks | Bamboo Planks
+BA07,shaped,3,3,141:12:4,Bamboo Stairs,5:12:1 | - | - / 5:12:1 | 5:12:1 | - / 5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | _ | _ / Bamboo Planks | Bamboo Planks | _ / Bamboo Planks | Bamboo Planks | Bamboo Planks
+BA08,shaped,3,3,204:0:1,Block of Bamboo,203:0:1 | 203:0:1 | 203:0:1 / 203:0:1 | 203:0:1 | 203:0:1 / 203:0:1 | 203:0:1 | 203:0:1,Bamboo | Bamboo | Bamboo / Bamboo | Bamboo | Bamboo / Bamboo | Bamboo | Bamboo
+BA09,shaped,1,2,280:0:1,Stick,203:0:1 / 203:0:1,Bamboo / Bamboo
+C072,shaped,3,2,85:0:3,Oak Fence,5:0:1 | 280:0:1 | 5:0:1 / 5:0:1 | 280:0:1 | 5:0:1,Oak Planks | Stick | Oak Planks / Oak Planks | Stick | Oak Planks
+JF01,shaped,3,2,85:1:3,Spruce Fence,5:1:1 | 280:0:1 | 5:1:1 / 5:1:1 | 280:0:1 | 5:1:1,Spruce Planks | Stick | Spruce Planks / Spruce Planks | Stick | Spruce Planks
+JF02,shaped,3,2,85:2:3,Birch Fence,5:2:1 | 280:0:1 | 5:2:1 / 5:2:1 | 280:0:1 | 5:2:1,Birch Planks | Stick | Birch Planks / Birch Planks | Stick | Birch Planks
+JF03,shaped,3,2,85:3:3,Jungle Fence,5:3:1 | 280:0:1 | 5:3:1 / 5:3:1 | 280:0:1 | 5:3:1,Jungle Planks | Stick | Jungle Planks / Jungle Planks | Stick | Jungle Planks
+JF04,shaped,3,2,85:4:3,Acacia Fence,5:4:1 | 280:0:1 | 5:4:1 / 5:4:1 | 280:0:1 | 5:4:1,Acacia Planks | Stick | Acacia Planks / Acacia Planks | Stick | Acacia Planks
+JF05,shaped,3,2,85:5:3,Dark Oak Fence,5:5:1 | 280:0:1 | 5:5:1 / 5:5:1 | 280:0:1 | 5:5:1,Dark Oak Planks | Stick | Dark Oak Planks / Dark Oak Planks | Stick | Dark Oak Planks
+JF06,shaped,3,2,85:6:3,Mangrove Fence,5:6:1 | 280:0:1 | 5:6:1 / 5:6:1 | 280:0:1 | 5:6:1,Mangrove Planks | Stick | Mangrove Planks / Mangrove Planks | Stick | Mangrove Planks
+JF07,shaped,3,2,85:7:3,Cherry Fence,5:7:1 | 280:0:1 | 5:7:1 / 5:7:1 | 280:0:1 | 5:7:1,Cherry Planks | Stick | Cherry Planks / Cherry Planks | Stick | Cherry Planks
+JF08,shaped,3,2,85:8:3,Pale Oak Fence,5:8:1 | 280:0:1 | 5:8:1 / 5:8:1 | 280:0:1 | 5:8:1,Pale Oak Planks | Stick | Pale Oak Planks / Pale Oak Planks | Stick | Pale Oak Planks
+JF09,shaped,3,2,85:9:3,Poplar Fence,5:9:1 | 280:0:1 | 5:9:1 / 5:9:1 | 280:0:1 | 5:9:1,Poplar Planks | Stick | Poplar Planks / Poplar Planks | Stick | Poplar Planks
+JF10,shaped,3,2,85:10:3,Crimson Fence,5:10:1 | 280:0:1 | 5:10:1 / 5:10:1 | 280:0:1 | 5:10:1,Crimson Planks | Stick | Crimson Planks / Crimson Planks | Stick | Crimson Planks
+JF11,shaped,3,2,85:11:3,Warped Fence,5:11:1 | 280:0:1 | 5:11:1 / 5:11:1 | 280:0:1 | 5:11:1,Warped Planks | Stick | Warped Planks / Warped Planks | Stick | Warped Planks
+JF12,shaped,3,2,85:12:3,Bamboo Fence,5:12:1 | 280:0:1 | 5:12:1 / 5:12:1 | 280:0:1 | 5:12:1,Bamboo Planks | Stick | Bamboo Planks / Bamboo Planks | Stick | Bamboo Planks
+C074,shaped,3,2,107:0:1,Oak Fence Gate,280:0:1 | 5:0:1 | 280:0:1 / 280:0:1 | 5:0:1 | 280:0:1,Stick | Oak Planks | Stick / Stick | Oak Planks | Stick
+JG01,shaped,3,2,107:1:1,Spruce Fence Gate,280:0:1 | 5:1:1 | 280:0:1 / 280:0:1 | 5:1:1 | 280:0:1,Stick | Spruce Planks | Stick / Stick | Spruce Planks | Stick
+JG02,shaped,3,2,107:2:1,Birch Fence Gate,280:0:1 | 5:2:1 | 280:0:1 / 280:0:1 | 5:2:1 | 280:0:1,Stick | Birch Planks | Stick / Stick | Birch Planks | Stick
+JG03,shaped,3,2,107:3:1,Jungle Fence Gate,280:0:1 | 5:3:1 | 280:0:1 / 280:0:1 | 5:3:1 | 280:0:1,Stick | Jungle Planks | Stick / Stick | Jungle Planks | Stick
+JG04,shaped,3,2,107:4:1,Acacia Fence Gate,280:0:1 | 5:4:1 | 280:0:1 / 280:0:1 | 5:4:1 | 280:0:1,Stick | Acacia Planks | Stick / Stick | Acacia Planks | Stick
+JG05,shaped,3,2,107:5:1,Dark Oak Fence Gate,280:0:1 | 5:5:1 | 280:0:1 / 280:0:1 | 5:5:1 | 280:0:1,Stick | Dark Oak Planks | Stick / Stick | Dark Oak Planks | Stick
+JG06,shaped,3,2,107:6:1,Mangrove Fence Gate,280:0:1 | 5:6:1 | 280:0:1 / 280:0:1 | 5:6:1 | 280:0:1,Stick | Mangrove Planks | Stick / Stick | Mangrove Planks | Stick
+JG07,shaped,3,2,107:7:1,Cherry Fence Gate,280:0:1 | 5:7:1 | 280:0:1 / 280:0:1 | 5:7:1 | 280:0:1,Stick | Cherry Planks | Stick / Stick | Cherry Planks | Stick
+JG08,shaped,3,2,107:8:1,Pale Oak Fence Gate,280:0:1 | 5:8:1 | 280:0:1 / 280:0:1 | 5:8:1 | 280:0:1,Stick | Pale Oak Planks | Stick / Stick | Pale Oak Planks | Stick
+JG09,shaped,3,2,107:9:1,Poplar Fence Gate,280:0:1 | 5:9:1 | 280:0:1 / 280:0:1 | 5:9:1 | 280:0:1,Stick | Poplar Planks | Stick / Stick | Poplar Planks | Stick
+JG10,shaped,3,2,107:10:1,Crimson Fence Gate,280:0:1 | 5:10:1 | 280:0:1 / 280:0:1 | 5:10:1 | 280:0:1,Stick | Crimson Planks | Stick / Stick | Crimson Planks | Stick
+JG11,shaped,3,2,107:11:1,Warped Fence Gate,280:0:1 | 5:11:1 | 280:0:1 / 280:0:1 | 5:11:1 | 280:0:1,Stick | Warped Planks | Stick / Stick | Warped Planks | Stick
+JG12,shaped,3,2,107:12:1,Bamboo Fence Gate,280:0:1 | 5:12:1 | 280:0:1 / 280:0:1 | 5:12:1 | 280:0:1,Stick | Bamboo Planks | Stick / Stick | Bamboo Planks | Stick
+C075,shaped,2,3,324:0:3,Oak Door,5:0:1 | 5:0:1 / 5:0:1 | 5:0:1 / 5:0:1 | 5:0:1,Oak Planks | Oak Planks / Oak Planks | Oak Planks / Oak Planks | Oak Planks
+JD01,shaped,2,3,324:1:3,Spruce Door,5:1:1 | 5:1:1 / 5:1:1 | 5:1:1 / 5:1:1 | 5:1:1,Spruce Planks | Spruce Planks / Spruce Planks | Spruce Planks / Spruce Planks | Spruce Planks
+JD02,shaped,2,3,324:2:3,Birch Door,5:2:1 | 5:2:1 / 5:2:1 | 5:2:1 / 5:2:1 | 5:2:1,Birch Planks | Birch Planks / Birch Planks | Birch Planks / Birch Planks | Birch Planks
+JD03,shaped,2,3,324:3:3,Jungle Door,5:3:1 | 5:3:1 / 5:3:1 | 5:3:1 / 5:3:1 | 5:3:1,Jungle Planks | Jungle Planks / Jungle Planks | Jungle Planks / Jungle Planks | Jungle Planks
+JD04,shaped,2,3,324:4:3,Acacia Door,5:4:1 | 5:4:1 / 5:4:1 | 5:4:1 / 5:4:1 | 5:4:1,Acacia Planks | Acacia Planks / Acacia Planks | Acacia Planks / Acacia Planks | Acacia Planks
+JD05,shaped,2,3,324:5:3,Dark Oak Door,5:5:1 | 5:5:1 / 5:5:1 | 5:5:1 / 5:5:1 | 5:5:1,Dark Oak Planks | Dark Oak Planks / Dark Oak Planks | Dark Oak Planks / Dark Oak Planks | Dark Oak Planks
+JD06,shaped,2,3,324:6:3,Mangrove Door,5:6:1 | 5:6:1 / 5:6:1 | 5:6:1 / 5:6:1 | 5:6:1,Mangrove Planks | Mangrove Planks / Mangrove Planks | Mangrove Planks / Mangrove Planks | Mangrove Planks
+JD07,shaped,2,3,324:7:3,Cherry Door,5:7:1 | 5:7:1 / 5:7:1 | 5:7:1 / 5:7:1 | 5:7:1,Cherry Planks | Cherry Planks / Cherry Planks | Cherry Planks / Cherry Planks | Cherry Planks
+JD08,shaped,2,3,324:8:3,Pale Oak Door,5:8:1 | 5:8:1 / 5:8:1 | 5:8:1 / 5:8:1 | 5:8:1,Pale Oak Planks | Pale Oak Planks / Pale Oak Planks | Pale Oak Planks / Pale Oak Planks | Pale Oak Planks
+JD09,shaped,2,3,324:9:3,Poplar Door,5:9:1 | 5:9:1 / 5:9:1 | 5:9:1 / 5:9:1 | 5:9:1,Poplar Planks | Poplar Planks / Poplar Planks | Poplar Planks / Poplar Planks | Poplar Planks
+JD10,shaped,2,3,324:10:3,Crimson Door,5:10:1 | 5:10:1 / 5:10:1 | 5:10:1 / 5:10:1 | 5:10:1,Crimson Planks | Crimson Planks / Crimson Planks | Crimson Planks / Crimson Planks | Crimson Planks
+JD11,shaped,2,3,324:11:3,Warped Door,5:11:1 | 5:11:1 / 5:11:1 | 5:11:1 / 5:11:1 | 5:11:1,Warped Planks | Warped Planks / Warped Planks | Warped Planks / Warped Planks | Warped Planks
+JD12,shaped,2,3,324:12:3,Bamboo Door,5:12:1 | 5:12:1 / 5:12:1 | 5:12:1 / 5:12:1 | 5:12:1,Bamboo Planks | Bamboo Planks / Bamboo Planks | Bamboo Planks / Bamboo Planks | Bamboo Planks
+C076,shaped,3,2,96:0:2,Oak Trapdoor,5:0:1 | 5:0:1 | 5:0:1 / 5:0:1 | 5:0:1 | 5:0:1,Oak Planks | Oak Planks | Oak Planks / Oak Planks | Oak Planks | Oak Planks
+JT01,shaped,3,2,96:1:2,Spruce Trapdoor,5:1:1 | 5:1:1 | 5:1:1 / 5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | Spruce Planks | Spruce Planks / Spruce Planks | Spruce Planks | Spruce Planks
+JT02,shaped,3,2,96:2:2,Birch Trapdoor,5:2:1 | 5:2:1 | 5:2:1 / 5:2:1 | 5:2:1 | 5:2:1,Birch Planks | Birch Planks | Birch Planks / Birch Planks | Birch Planks | Birch Planks
+JT03,shaped,3,2,96:3:2,Jungle Trapdoor,5:3:1 | 5:3:1 | 5:3:1 / 5:3:1 | 5:3:1 | 5:3:1,Jungle Planks | Jungle Planks | Jungle Planks / Jungle Planks | Jungle Planks | Jungle Planks
+JT04,shaped,3,2,96:4:2,Acacia Trapdoor,5:4:1 | 5:4:1 | 5:4:1 / 5:4:1 | 5:4:1 | 5:4:1,Acacia Planks | Acacia Planks | Acacia Planks / Acacia Planks | Acacia Planks | Acacia Planks
+JT05,shaped,3,2,96:5:2,Dark Oak Trapdoor,5:5:1 | 5:5:1 | 5:5:1 / 5:5:1 | 5:5:1 | 5:5:1,Dark Oak Planks | Dark Oak Planks | Dark Oak Planks / Dark Oak Planks | Dark Oak Planks | Dark Oak Planks
+JT06,shaped,3,2,96:6:2,Mangrove Trapdoor,5:6:1 | 5:6:1 | 5:6:1 / 5:6:1 | 5:6:1 | 5:6:1,Mangrove Planks | Mangrove Planks | Mangrove Planks / Mangrove Planks | Mangrove Planks | Mangrove Planks
+JT07,shaped,3,2,96:7:2,Cherry Trapdoor,5:7:1 | 5:7:1 | 5:7:1 / 5:7:1 | 5:7:1 | 5:7:1,Cherry Planks | Cherry Planks | Cherry Planks / Cherry Planks | Cherry Planks | Cherry Planks
+JT08,shaped,3,2,96:8:2,Pale Oak Trapdoor,5:8:1 | 5:8:1 | 5:8:1 / 5:8:1 | 5:8:1 | 5:8:1,Pale Oak Planks | Pale Oak Planks | Pale Oak Planks / Pale Oak Planks | Pale Oak Planks | Pale Oak Planks
+JT09,shaped,3,2,96:9:2,Poplar Trapdoor,5:9:1 | 5:9:1 | 5:9:1 / 5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | Poplar Planks | Poplar Planks / Poplar Planks | Poplar Planks | Poplar Planks
+JT10,shaped,3,2,96:10:2,Crimson Trapdoor,5:10:1 | 5:10:1 | 5:10:1 / 5:10:1 | 5:10:1 | 5:10:1,Crimson Planks | Crimson Planks | Crimson Planks / Crimson Planks | Crimson Planks | Crimson Planks
+JT11,shaped,3,2,96:11:2,Warped Trapdoor,5:11:1 | 5:11:1 | 5:11:1 / 5:11:1 | 5:11:1 | 5:11:1,Warped Planks | Warped Planks | Warped Planks / Warped Planks | Warped Planks | Warped Planks
+JT12,shaped,3,2,96:12:2,Bamboo Trapdoor,5:12:1 | 5:12:1 | 5:12:1 / 5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | Bamboo Planks | Bamboo Planks / Bamboo Planks | Bamboo Planks | Bamboo Planks
+SB00,shaped,1,1,206:0:1,Oak Button,5:0:1,Oak Planks
+SB01,shaped,1,1,206:1:1,Spruce Button,5:1:1,Spruce Planks
+SB02,shaped,1,1,206:2:1,Birch Button,5:2:1,Birch Planks
+SB03,shaped,1,1,206:3:1,Jungle Button,5:3:1,Jungle Planks
+SB04,shaped,1,1,206:4:1,Acacia Button,5:4:1,Acacia Planks
+SB05,shaped,1,1,206:5:1,Dark Oak Button,5:5:1,Dark Oak Planks
+SB06,shaped,1,1,206:6:1,Mangrove Button,5:6:1,Mangrove Planks
+SB07,shaped,1,1,206:7:1,Cherry Button,5:7:1,Cherry Planks
+SB08,shaped,1,1,206:8:1,Pale Oak Button,5:8:1,Pale Oak Planks
+SB09,shaped,1,1,206:9:1,Poplar Button,5:9:1,Poplar Planks
+SB10,shaped,1,1,206:10:1,Crimson Button,5:10:1,Crimson Planks
+SB11,shaped,1,1,206:11:1,Warped Button,5:11:1,Warped Planks
+SB12,shaped,1,1,206:12:1,Bamboo Button,5:12:1,Bamboo Planks
+C127,shaped,2,1,72:0:1,Oak Pressure Plate,5:0:1 | 5:0:1,Oak Planks | Oak Planks
+SP01,shaped,2,1,72:1:1,Spruce Pressure Plate,5:1:1 | 5:1:1,Spruce Planks | Spruce Planks
+SP02,shaped,2,1,72:2:1,Birch Pressure Plate,5:2:1 | 5:2:1,Birch Planks | Birch Planks
+SP03,shaped,2,1,72:3:1,Jungle Pressure Plate,5:3:1 | 5:3:1,Jungle Planks | Jungle Planks
+SP04,shaped,2,1,72:4:1,Acacia Pressure Plate,5:4:1 | 5:4:1,Acacia Planks | Acacia Planks
+SP05,shaped,2,1,72:5:1,Dark Oak Pressure Plate,5:5:1 | 5:5:1,Dark Oak Planks | Dark Oak Planks
+SP06,shaped,2,1,72:6:1,Mangrove Pressure Plate,5:6:1 | 5:6:1,Mangrove Planks | Mangrove Planks
+SP07,shaped,2,1,72:7:1,Cherry Pressure Plate,5:7:1 | 5:7:1,Cherry Planks | Cherry Planks
+SP08,shaped,2,1,72:8:1,Pale Oak Pressure Plate,5:8:1 | 5:8:1,Pale Oak Planks | Pale Oak Planks
+SP09,shaped,2,1,72:9:1,Poplar Pressure Plate,5:9:1 | 5:9:1,Poplar Planks | Poplar Planks
+SP10,shaped,2,1,72:10:1,Crimson Pressure Plate,5:10:1 | 5:10:1,Crimson Planks | Crimson Planks
+SP11,shaped,2,1,72:11:1,Warped Pressure Plate,5:11:1 | 5:11:1,Warped Planks | Warped Planks
+SP12,shaped,2,1,72:12:1,Bamboo Pressure Plate,5:12:1 | 5:12:1,Bamboo Planks | Bamboo Planks
+SW01,shaped,2,1,207:0:1,Light Weighted Pressure Plate,266:0:1 | 266:0:1,Gold Ingot | Gold Ingot
+SW02,shaped,2,1,208:0:1,Heavy Weighted Pressure Plate,265:0:1 | 265:0:1,Iron Ingot | Iron Ingot
+GC001,shaped,2,2,183:0:4,Coarse Dirt,3:0:1 | 13:0:1 / 13:0:1 | 3:0:1,Dirt | Gravel / Gravel | Dirt
+GC002,shaped,2,1,188:0:3,Moss Carpet,186:0:1 | 186:0:1,Moss Block | Moss Block
+GC003,shaped,2,1,189:0:3,Pale Moss Carpet,187:0:1 | 187:0:1,Pale Moss Block | Pale Moss Block
+GC004,furnace,,,198:0:1,Leaf Litter,18:-1:1,Leaves
+GC005,furnace,,,198:0:1,Leaf Litter,193:0:1,Azalea Leaves
+GC006,furnace,,,198:0:1,Leaf Litter,194:0:1,Flowering Azalea Leaves
+HF01,shaped,3,3,210:0:1,Hopper,265:0:1 | - | 265:0:1 / 265:0:1 | 54:0:1 | 265:0:1 / - | 265:0:1 | -,Iron Ingot | - | Iron Ingot / Iron Ingot | Chest | Iron Ingot / - | Iron Ingot | -
+HF02,shaped,3,3,211:0:6,Activator Rail,265:0:1 | 280:0:1 | 265:0:1 / 265:0:1 | 76:0:1 | 265:0:1 / 265:0:1 | 280:0:1 | 265:0:1,Iron Ingot | Stick | Iron Ingot / Iron Ingot | Redstone Torch | Iron Ingot / Iron Ingot | Stick | Iron Ingot
+C121,shapeless,,,342:0:1,Minecart with Chest,54:-1:1 + 328:0:1,Chest + Minecart
+TC01,shapeless,,,407:0:1,Minecart with TNT,46:-1:1 + 328:0:1,TNT + Minecart
+C122,shapeless,,,343:0:1,Minecart with Furnace,61:-1:1 + 328:0:1,Furnace + Minecart
+HF03,shapeless,,,408:0:1,Minecart with Hopper,210:0:1 + 328:0:1,Hopper + Minecart
+SGI1,shaped,1,1,452:0:9,Iron Nugget,265:0:1,Iron Ingot
+SGI2,shaped,3,3,265:0:1,Iron Ingot,452:0:1 | 452:0:1 | 452:0:1 / 452:0:1 | 452:0:1 | 452:0:1 / 452:0:1 | 452:0:1 | 452:0:1,Iron Nugget | Iron Nugget | Iron Nugget / Iron Nugget | Iron Nugget | Iron Nugget / Iron Nugget | Iron Nugget | Iron Nugget
+SGI3,shaped,1,3,214:0:1,Iron Chain,452:0:1 / 265:0:1 / 452:0:1,Iron Nugget / Iron Ingot / Iron Nugget
+C030,shaped,3,3,323:0:3,Oak Sign,5:0:1 | 5:0:1 | 5:0:1 / 5:0:1 | 5:0:1 | 5:0:1 / - | 280:0:1 | -,Oak Planks | Oak Planks | Oak Planks / Oak Planks | Oak Planks | Oak Planks / - | Stick | -
+SGO01,shaped,3,3,323:1:3,Spruce Sign,5:1:1 | 5:1:1 | 5:1:1 / 5:1:1 | 5:1:1 | 5:1:1 / - | 280:0:1 | -,Spruce Planks | Spruce Planks | Spruce Planks / Spruce Planks | Spruce Planks | Spruce Planks / - | Stick | -
+SGO02,shaped,3,3,323:2:3,Birch Sign,5:2:1 | 5:2:1 | 5:2:1 / 5:2:1 | 5:2:1 | 5:2:1 / - | 280:0:1 | -,Birch Planks | Birch Planks | Birch Planks / Birch Planks | Birch Planks | Birch Planks / - | Stick | -
+SGO03,shaped,3,3,323:3:3,Jungle Sign,5:3:1 | 5:3:1 | 5:3:1 / 5:3:1 | 5:3:1 | 5:3:1 / - | 280:0:1 | -,Jungle Planks | Jungle Planks | Jungle Planks / Jungle Planks | Jungle Planks | Jungle Planks / - | Stick | -
+SGO04,shaped,3,3,323:4:3,Acacia Sign,5:4:1 | 5:4:1 | 5:4:1 / 5:4:1 | 5:4:1 | 5:4:1 / - | 280:0:1 | -,Acacia Planks | Acacia Planks | Acacia Planks / Acacia Planks | Acacia Planks | Acacia Planks / - | Stick | -
+SGO05,shaped,3,3,323:5:3,Dark Oak Sign,5:5:1 | 5:5:1 | 5:5:1 / 5:5:1 | 5:5:1 | 5:5:1 / - | 280:0:1 | -,Dark Oak Planks | Dark Oak Planks | Dark Oak Planks / Dark Oak Planks | Dark Oak Planks | Dark Oak Planks / - | Stick | -
+SGO06,shaped,3,3,323:6:3,Mangrove Sign,5:6:1 | 5:6:1 | 5:6:1 / 5:6:1 | 5:6:1 | 5:6:1 / - | 280:0:1 | -,Mangrove Planks | Mangrove Planks | Mangrove Planks / Mangrove Planks | Mangrove Planks | Mangrove Planks / - | Stick | -
+SGO07,shaped,3,3,323:7:3,Cherry Sign,5:7:1 | 5:7:1 | 5:7:1 / 5:7:1 | 5:7:1 | 5:7:1 / - | 280:0:1 | -,Cherry Planks | Cherry Planks | Cherry Planks / Cherry Planks | Cherry Planks | Cherry Planks / - | Stick | -
+SGO08,shaped,3,3,323:8:3,Pale Oak Sign,5:8:1 | 5:8:1 | 5:8:1 / 5:8:1 | 5:8:1 | 5:8:1 / - | 280:0:1 | -,Pale Oak Planks | Pale Oak Planks | Pale Oak Planks / Pale Oak Planks | Pale Oak Planks | Pale Oak Planks / - | Stick | -
+SGO09,shaped,3,3,323:9:3,Poplar Sign,5:9:1 | 5:9:1 | 5:9:1 / 5:9:1 | 5:9:1 | 5:9:1 / - | 280:0:1 | -,Poplar Planks | Poplar Planks | Poplar Planks / Poplar Planks | Poplar Planks | Poplar Planks / - | Stick | -
+SGO10,shaped,3,3,323:10:3,Crimson Sign,5:10:1 | 5:10:1 | 5:10:1 / 5:10:1 | 5:10:1 | 5:10:1 / - | 280:0:1 | -,Crimson Planks | Crimson Planks | Crimson Planks / Crimson Planks | Crimson Planks | Crimson Planks / - | Stick | -
+SGO11,shaped,3,3,323:11:3,Warped Sign,5:11:1 | 5:11:1 | 5:11:1 / 5:11:1 | 5:11:1 | 5:11:1 / - | 280:0:1 | -,Warped Planks | Warped Planks | Warped Planks / Warped Planks | Warped Planks | Warped Planks / - | Stick | -
+SGO12,shaped,3,3,323:12:3,Bamboo Sign,5:12:1 | 5:12:1 | 5:12:1 / 5:12:1 | 5:12:1 | 5:12:1 / - | 280:0:1 | -,Bamboo Planks | Bamboo Planks | Bamboo Planks / Bamboo Planks | Bamboo Planks | Bamboo Planks / - | Stick | -
+SGH00,shaped,3,3,600:0:6,Oak Hanging Sign,214:0:1 | - | 214:0:1 / 151:0:1 | 151:0:1 | 151:0:1 / 151:0:1 | 151:0:1 | 151:0:1,Iron Chain | - | Iron Chain / Stripped Oak Log | Stripped Oak Log | Stripped Oak Log / Stripped Oak Log | Stripped Oak Log | Stripped Oak Log
+SGH01,shaped,3,3,600:1:6,Spruce Hanging Sign,214:0:1 | - | 214:0:1 / 151:1:1 | 151:1:1 | 151:1:1 / 151:1:1 | 151:1:1 | 151:1:1,Iron Chain | - | Iron Chain / Stripped Spruce Log | Stripped Spruce Log | Stripped Spruce Log / Stripped Spruce Log | Stripped Spruce Log | Stripped Spruce Log
+SGH02,shaped,3,3,600:2:6,Birch Hanging Sign,214:0:1 | - | 214:0:1 / 151:2:1 | 151:2:1 | 151:2:1 / 151:2:1 | 151:2:1 | 151:2:1,Iron Chain | - | Iron Chain / Stripped Birch Log | Stripped Birch Log | Stripped Birch Log / Stripped Birch Log | Stripped Birch Log | Stripped Birch Log
+SGH03,shaped,3,3,600:3:6,Jungle Hanging Sign,214:0:1 | - | 214:0:1 / 151:3:1 | 151:3:1 | 151:3:1 / 151:3:1 | 151:3:1 | 151:3:1,Iron Chain | - | Iron Chain / Stripped Jungle Log | Stripped Jungle Log | Stripped Jungle Log / Stripped Jungle Log | Stripped Jungle Log | Stripped Jungle Log
+SGH04,shaped,3,3,600:4:6,Acacia Hanging Sign,214:0:1 | - | 214:0:1 / 151:4:1 | 151:4:1 | 151:4:1 / 151:4:1 | 151:4:1 | 151:4:1,Iron Chain | - | Iron Chain / Stripped Acacia Log | Stripped Acacia Log | Stripped Acacia Log / Stripped Acacia Log | Stripped Acacia Log | Stripped Acacia Log
+SGH05,shaped,3,3,600:5:6,Dark Oak Hanging Sign,214:0:1 | - | 214:0:1 / 151:5:1 | 151:5:1 | 151:5:1 / 151:5:1 | 151:5:1 | 151:5:1,Iron Chain | - | Iron Chain / Stripped Dark Oak Log | Stripped Dark Oak Log | Stripped Dark Oak Log / Stripped Dark Oak Log | Stripped Dark Oak Log | Stripped Dark Oak Log
+SGH06,shaped,3,3,600:6:6,Mangrove Hanging Sign,214:0:1 | - | 214:0:1 / 151:6:1 | 151:6:1 | 151:6:1 / 151:6:1 | 151:6:1 | 151:6:1,Iron Chain | - | Iron Chain / Stripped Mangrove Log | Stripped Mangrove Log | Stripped Mangrove Log / Stripped Mangrove Log | Stripped Mangrove Log | Stripped Mangrove Log
+SGH07,shaped,3,3,600:7:6,Cherry Hanging Sign,214:0:1 | - | 214:0:1 / 151:7:1 | 151:7:1 | 151:7:1 / 151:7:1 | 151:7:1 | 151:7:1,Iron Chain | - | Iron Chain / Stripped Cherry Log | Stripped Cherry Log | Stripped Cherry Log / Stripped Cherry Log | Stripped Cherry Log | Stripped Cherry Log
+SGH08,shaped,3,3,600:8:6,Pale Oak Hanging Sign,214:0:1 | - | 214:0:1 / 151:8:1 | 151:8:1 | 151:8:1 / 151:8:1 | 151:8:1 | 151:8:1,Iron Chain | - | Iron Chain / Stripped Pale Oak Log | Stripped Pale Oak Log | Stripped Pale Oak Log / Stripped Pale Oak Log | Stripped Pale Oak Log | Stripped Pale Oak Log
+SGH09,shaped,3,3,600:9:6,Poplar Hanging Sign,214:0:1 | - | 214:0:1 / 151:9:1 | 151:9:1 | 151:9:1 / 151:9:1 | 151:9:1 | 151:9:1,Iron Chain | - | Iron Chain / Stripped Poplar Log | Stripped Poplar Log | Stripped Poplar Log / Stripped Poplar Log | Stripped Poplar Log | Stripped Poplar Log
+SGH10,shaped,3,3,600:10:6,Crimson Hanging Sign,214:0:1 | - | 214:0:1 / 151:10:1 | 151:10:1 | 151:10:1 / 151:10:1 | 151:10:1 | 151:10:1,Iron Chain | - | Iron Chain / Stripped Crimson Stem | Stripped Crimson Stem | Stripped Crimson Stem / Stripped Crimson Stem | Stripped Crimson Stem | Stripped Crimson Stem
+SGH11,shaped,3,3,600:11:6,Warped Hanging Sign,214:0:1 | - | 214:0:1 / 151:11:1 | 151:11:1 | 151:11:1 / 151:11:1 | 151:11:1 | 151:11:1,Iron Chain | - | Iron Chain / Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem / Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem
+SGH12,shaped,3,3,600:12:6,Bamboo Hanging Sign,214:0:1 | - | 214:0:1 / 204:1:1 | 204:1:1 | 204:1:1 / 204:1:1 | 204:1:1 | 204:1:1,Iron Chain | - | Iron Chain / Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo / Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo
+SGD1,shapeless,,,351:0:1,Black Dye,601:0:1,Ink Sac
+CU001,furnace,,,606:0:1,Copper Nugget,513:0:1,Copper Horse Armor
+CU002,furnace,,,605:0:1,Copper Ingot,218:0:1,Copper Ore
+CU003,furnace,,,605:0:1,Copper Ingot,218:1:1,Deepslate Copper Ore
+CU004,furnace,,,605:0:1,Copper Ingot,604:0:1,Raw Copper
+CU005,shaped,1,1,605:0:9,Copper Ingot,219:0:1,Block of Copper
+CU006,shaped,1,1,606:0:9,Copper Nugget,605:0:1,Copper Ingot
+CU007,shaped,3,3,219:0:1,Block of Copper,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot
+CU008,shaped,3,3,605:0:1,Copper Ingot,606:0:1 | 606:0:1 | 606:0:1 / 606:0:1 | 606:0:1 | 606:0:1 / 606:0:1 | 606:0:1 | 606:0:1,Copper Nugget | Copper Nugget | Copper Nugget / Copper Nugget | Copper Nugget | Copper Nugget / Copper Nugget | Copper Nugget | Copper Nugget
+CU009,shaped,3,3,218:2:1,Block of Raw Copper,604:0:1 | 604:0:1 | 604:0:1 / 604:0:1 | 604:0:1 | 604:0:1 / 604:0:1 | 604:0:1 | 604:0:1,Raw Copper | Raw Copper | Raw Copper / Raw Copper | Raw Copper | Raw Copper / Raw Copper | Raw Copper | Raw Copper
+CU010,shaped,1,1,604:0:9,Raw Copper,218:2:1,Block of Raw Copper
+CU011,shaped,1,1,605:0:9,Copper Ingot,219:4:1,Waxed Block of Copper
+CU012,shaped,1,3,221:0:1,Lightning Rod,605:0:1 / 605:0:1 / 605:0:1,Copper Ingot / Copper Ingot / Copper Ingot
+CU013,shaped,1,3,223:0:4,Copper Torch,606:0:1 / 263:1:1 / 280:0:1,Copper Nugget / Charcoal / Stick
+CU014,shaped,1,3,223:0:4,Copper Torch,606:0:1 / 263:0:1 / 280:0:1,Copper Nugget / Coal / Stick
+CU015,shaped,2,2,222:0:1,Honeycomb Block,603:0:1 | 603:0:1 / 603:0:1 | 603:0:1,Honeycomb | Honeycomb / Honeycomb | Honeycomb
+CU016,shapeless,,,219:4:1,Waxed Block of Copper,219:0:1 + 603:0:1,Block of Copper + Honeycomb
+CU017,shapeless,,,219:5:1,Waxed Exposed Copper,219:1:1 + 603:0:1,Exposed Copper + Honeycomb
+CU018,shapeless,,,221:5:1,Waxed Exposed Lightning Rod,221:1:1 + 603:0:1,Exposed Lightning Rod + Honeycomb
+CU019,shapeless,,,221:4:1,Waxed Lightning Rod,603:0:1 + 221:0:1,Honeycomb + Lightning Rod
+CU020,shapeless,,,219:7:1,Waxed Oxidized Copper,603:0:1 + 219:3:1,Honeycomb + Oxidized Copper
+CU021,shapeless,,,221:7:1,Waxed Oxidized Lightning Rod,603:0:1 + 221:3:1,Honeycomb + Oxidized Lightning Rod
+CU022,shapeless,,,219:6:1,Waxed Weathered Copper,603:0:1 + 219:2:1,Honeycomb + Weathered Copper
+CU023,shapeless,,,221:6:1,Waxed Weathered Lightning Rod,603:0:1 + 221:2:1,Honeycomb + Weathered Lightning Rod
+CU024,shaped,2,2,220:0:4,Cut Copper,219:0:1 | 219:0:1 / 219:0:1 | 219:0:1,Block of Copper | Block of Copper / Block of Copper | Block of Copper
+CU025,shaped,2,2,220:1:4,Exposed Cut Copper,219:1:1 | 219:1:1 / 219:1:1 | 219:1:1,Exposed Copper | Exposed Copper / Exposed Copper | Exposed Copper
+CU026,shaped,2,2,220:2:4,Weathered Cut Copper,219:2:1 | 219:2:1 / 219:2:1 | 219:2:1,Weathered Copper | Weathered Copper / Weathered Copper | Weathered Copper
+CU027,shaped,2,2,220:3:4,Oxidized Cut Copper,219:3:1 | 219:3:1 / 219:3:1 | 219:3:1,Oxidized Copper | Oxidized Copper / Oxidized Copper | Oxidized Copper
+CU028,shaped,2,2,220:4:4,Waxed Cut Copper,219:4:1 | 219:4:1 / 219:4:1 | 219:4:1,Waxed Block of Copper | Waxed Block of Copper / Waxed Block of Copper | Waxed Block of Copper
+CU029,shaped,2,2,220:5:4,Waxed Exposed Cut Copper,219:5:1 | 219:5:1 / 219:5:1 | 219:5:1,Waxed Exposed Copper | Waxed Exposed Copper / Waxed Exposed Copper | Waxed Exposed Copper
+CU030,shaped,2,2,220:6:4,Waxed Weathered Cut Copper,219:6:1 | 219:6:1 / 219:6:1 | 219:6:1,Waxed Weathered Copper | Waxed Weathered Copper / Waxed Weathered Copper | Waxed Weathered Copper
+CU031,shaped,2,2,220:7:4,Waxed Oxidized Cut Copper,219:7:1 | 219:7:1 / 219:7:1 | 219:7:1,Waxed Oxidized Copper | Waxed Oxidized Copper / Waxed Oxidized Copper | Waxed Oxidized Copper
+CU032,shapeless,,,220:4:1,Waxed Cut Copper,220:0:1 + 603:0:1,Cut Copper + Honeycomb
+CU033,shapeless,,,220:5:1,Waxed Exposed Cut Copper,220:1:1 + 603:0:1,Exposed Cut Copper + Honeycomb
+CU034,shapeless,,,220:6:1,Waxed Weathered Cut Copper,603:0:1 + 220:2:1,Honeycomb + Weathered Cut Copper
+CU035,shapeless,,,220:7:1,Waxed Oxidized Cut Copper,603:0:1 + 220:3:1,Honeycomb + Oxidized Cut Copper
+CU036,shapeless,,,220:12:1,Waxed Chiseled Copper,220:8:1 + 603:0:1,Chiseled Copper + Honeycomb
+CU037,shapeless,,,220:13:1,Waxed Exposed Chiseled Copper,220:9:1 + 603:0:1,Exposed Chiseled Copper + Honeycomb
+CU038,shapeless,,,220:14:1,Waxed Weathered Chiseled Copper,603:0:1 + 220:10:1,Honeycomb + Weathered Chiseled Copper
+CU039,shapeless,,,220:15:1,Waxed Oxidized Chiseled Copper,603:0:1 + 220:11:1,Honeycomb + Oxidized Chiseled Copper
+CU040,shaped,1,2,220:8:1,Chiseled Copper,224:0:1 / 224:0:1,Cut Copper Slab / Cut Copper Slab
+CU041,shaped,1,2,220:9:1,Exposed Chiseled Copper,224:1:1 / 224:1:1,Exposed Cut Copper Slab / Exposed Cut Copper Slab
+CU042,shaped,1,2,220:10:1,Weathered Chiseled Copper,224:2:1 / 224:2:1,Weathered Cut Copper Slab / Weathered Cut Copper Slab
+CU043,shaped,1,2,220:11:1,Oxidized Chiseled Copper,224:3:1 / 224:3:1,Oxidized Cut Copper Slab / Oxidized Cut Copper Slab
+CU044,shaped,1,2,220:12:1,Waxed Chiseled Copper,224:4:1 / 224:4:1,Waxed Cut Copper Slab / Waxed Cut Copper Slab
+CU045,shaped,1,2,220:13:1,Waxed Exposed Chiseled Copper,224:5:1 / 224:5:1,Waxed Exposed Cut Copper Slab / Waxed Exposed Cut Copper Slab
+CU046,shaped,1,2,220:14:1,Waxed Weathered Chiseled Copper,224:6:1 / 224:6:1,Waxed Weathered Cut Copper Slab / Waxed Weathered Cut Copper Slab
+CU047,shaped,1,2,220:15:1,Waxed Oxidized Chiseled Copper,224:7:1 / 224:7:1,Waxed Oxidized Cut Copper Slab / Waxed Oxidized Cut Copper Slab
+CU048,shaped,3,1,224:0:6,Cut Copper Slab,220:0:1 | 220:0:1 | 220:0:1,Cut Copper | Cut Copper | Cut Copper
+CU049,shaped,3,1,224:1:6,Exposed Cut Copper Slab,220:1:1 | 220:1:1 | 220:1:1,Exposed Cut Copper | Exposed Cut Copper | Exposed Cut Copper
+CU050,shaped,3,1,224:2:6,Weathered Cut Copper Slab,220:2:1 | 220:2:1 | 220:2:1,Weathered Cut Copper | Weathered Cut Copper | Weathered Cut Copper
+CU051,shaped,3,1,224:3:6,Oxidized Cut Copper Slab,220:3:1 | 220:3:1 | 220:3:1,Oxidized Cut Copper | Oxidized Cut Copper | Oxidized Cut Copper
+CU052,shaped,3,1,224:4:6,Waxed Cut Copper Slab,220:4:1 | 220:4:1 | 220:4:1,Waxed Cut Copper | Waxed Cut Copper | Waxed Cut Copper
+CU053,shaped,3,1,224:5:6,Waxed Exposed Cut Copper Slab,220:5:1 | 220:5:1 | 220:5:1,Waxed Exposed Cut Copper | Waxed Exposed Cut Copper | Waxed Exposed Cut Copper
+CU054,shaped,3,1,224:6:6,Waxed Weathered Cut Copper Slab,220:6:1 | 220:6:1 | 220:6:1,Waxed Weathered Cut Copper | Waxed Weathered Cut Copper | Waxed Weathered Cut Copper
+CU055,shaped,3,1,224:7:6,Waxed Oxidized Cut Copper Slab,220:7:1 | 220:7:1 | 220:7:1,Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper
+CU056,shaped,3,3,225:0:4,Cut Copper Stairs,220:0:1 | - | - / 220:0:1 | 220:0:1 | - / 220:0:1 | 220:0:1 | 220:0:1,Cut Copper | _ | _ / Cut Copper | Cut Copper | _ / Cut Copper | Cut Copper | Cut Copper
+CU057,shaped,3,3,225:1:4,Exposed Cut Copper Stairs,220:1:1 | - | - / 220:1:1 | 220:1:1 | - / 220:1:1 | 220:1:1 | 220:1:1,Exposed Cut Copper | _ | _ / Exposed Cut Copper | Exposed Cut Copper | _ / Exposed Cut Copper | Exposed Cut Copper | Exposed Cut Copper
+CU058,shaped,3,3,225:2:4,Weathered Cut Copper Stairs,220:2:1 | - | - / 220:2:1 | 220:2:1 | - / 220:2:1 | 220:2:1 | 220:2:1,Weathered Cut Copper | _ | _ / Weathered Cut Copper | Weathered Cut Copper | _ / Weathered Cut Copper | Weathered Cut Copper | Weathered Cut Copper
+CU059,shaped,3,3,225:3:4,Oxidized Cut Copper Stairs,220:3:1 | - | - / 220:3:1 | 220:3:1 | - / 220:3:1 | 220:3:1 | 220:3:1,Oxidized Cut Copper | _ | _ / Oxidized Cut Copper | Oxidized Cut Copper | _ / Oxidized Cut Copper | Oxidized Cut Copper | Oxidized Cut Copper
+CU060,shaped,3,3,225:4:4,Waxed Cut Copper Stairs,220:4:1 | - | - / 220:4:1 | 220:4:1 | - / 220:4:1 | 220:4:1 | 220:4:1,Waxed Cut Copper | _ | _ / Waxed Cut Copper | Waxed Cut Copper | _ / Waxed Cut Copper | Waxed Cut Copper | Waxed Cut Copper
+CU061,shaped,3,3,225:5:4,Waxed Exposed Cut Copper Stairs,220:5:1 | - | - / 220:5:1 | 220:5:1 | - / 220:5:1 | 220:5:1 | 220:5:1,Waxed Exposed Cut Copper | _ | _ / Waxed Exposed Cut Copper | Waxed Exposed Cut Copper | _ / Waxed Exposed Cut Copper | Waxed Exposed Cut Copper | Waxed Exposed Cut Copper
+CU062,shaped,3,3,225:6:4,Waxed Weathered Cut Copper Stairs,220:6:1 | - | - / 220:6:1 | 220:6:1 | - / 220:6:1 | 220:6:1 | 220:6:1,Waxed Weathered Cut Copper | _ | _ / Waxed Weathered Cut Copper | Waxed Weathered Cut Copper | _ / Waxed Weathered Cut Copper | Waxed Weathered Cut Copper | Waxed Weathered Cut Copper
+CU063,shaped,3,3,225:7:4,Waxed Oxidized Cut Copper Stairs,220:7:1 | - | - / 220:7:1 | 220:7:1 | - / 220:7:1 | 220:7:1 | 220:7:1,Waxed Oxidized Cut Copper | _ | _ / Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper | _ / Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper
+CU064,shapeless,,,224:4:1,Waxed Cut Copper Slab,224:0:1 + 603:0:1,Cut Copper Slab + Honeycomb
+CU065,shapeless,,,224:5:1,Waxed Exposed Cut Copper Slab,224:1:1 + 603:0:1,Exposed Cut Copper Slab + Honeycomb
+CU066,shapeless,,,224:6:1,Waxed Weathered Cut Copper Slab,603:0:1 + 224:2:1,Honeycomb + Weathered Cut Copper Slab
+CU067,shapeless,,,224:7:1,Waxed Oxidized Cut Copper Slab,603:0:1 + 224:3:1,Honeycomb + Oxidized Cut Copper Slab
+CU068,shapeless,,,225:4:1,Waxed Cut Copper Stairs,225:0:1 + 603:0:1,Cut Copper Stairs + Honeycomb
+CU069,shapeless,,,225:5:1,Waxed Exposed Cut Copper Stairs,225:1:1 + 603:0:1,Exposed Cut Copper Stairs + Honeycomb
+CU070,shapeless,,,225:6:1,Waxed Weathered Cut Copper Stairs,603:0:1 + 225:2:1,Honeycomb + Weathered Cut Copper Stairs
+CU071,shapeless,,,225:7:1,Waxed Oxidized Cut Copper Stairs,603:0:1 + 225:3:1,Honeycomb + Oxidized Cut Copper Stairs
+CU072,shaped,3,2,226:0:16,Copper Bars,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot
+CU073,shaped,3,3,227:0:4,Copper Grate,- | 219:0:1 | - / 219:0:1 | - | 219:0:1 / - | 219:0:1 | -,_ | Block of Copper | _ / Block of Copper | _ | Block of Copper / _ | Block of Copper | _
+CU074,shaped,3,3,227:1:4,Exposed Copper Grate,- | 219:1:1 | - / 219:1:1 | - | 219:1:1 / - | 219:1:1 | -,_ | Exposed Copper | _ / Exposed Copper | _ | Exposed Copper / _ | Exposed Copper | _
+CU075,shaped,3,3,227:2:4,Weathered Copper Grate,- | 219:2:1 | - / 219:2:1 | - | 219:2:1 / - | 219:2:1 | -,_ | Weathered Copper | _ / Weathered Copper | _ | Weathered Copper / _ | Weathered Copper | _
+CU076,shaped,3,3,227:3:4,Oxidized Copper Grate,- | 219:3:1 | - / 219:3:1 | - | 219:3:1 / - | 219:3:1 | -,_ | Oxidized Copper | _ / Oxidized Copper | _ | Oxidized Copper / _ | Oxidized Copper | _
+CU077,shaped,3,3,227:4:4,Waxed Copper Grate,- | 219:4:1 | - / 219:4:1 | - | 219:4:1 / - | 219:4:1 | -,_ | Waxed Block of Copper | _ / Waxed Block of Copper | _ | Waxed Block of Copper / _ | Waxed Block of Copper | _
+CU078,shaped,3,3,227:5:4,Waxed Exposed Copper Grate,- | 219:5:1 | - / 219:5:1 | - | 219:5:1 / - | 219:5:1 | -,_ | Waxed Exposed Copper | _ / Waxed Exposed Copper | _ | Waxed Exposed Copper / _ | Waxed Exposed Copper | _
+CU079,shaped,3,3,227:6:4,Waxed Weathered Copper Grate,- | 219:6:1 | - / 219:6:1 | - | 219:6:1 / - | 219:6:1 | -,_ | Waxed Weathered Copper | _ / Waxed Weathered Copper | _ | Waxed Weathered Copper / _ | Waxed Weathered Copper | _
+CU080,shaped,3,3,227:7:4,Waxed Oxidized Copper Grate,- | 219:7:1 | - / 219:7:1 | - | 219:7:1 / - | 219:7:1 | -,_ | Waxed Oxidized Copper | _ / Waxed Oxidized Copper | _ | Waxed Oxidized Copper / _ | Waxed Oxidized Copper | _
+CU081,shapeless,,,226:4:1,Waxed Copper Bars,226:0:1 + 603:0:1,Copper Bars + Honeycomb
+CU082,shapeless,,,226:5:1,Waxed Exposed Copper Bars,226:1:1 + 603:0:1,Exposed Copper Bars + Honeycomb
+CU083,shapeless,,,226:6:1,Waxed Weathered Copper Bars,603:0:1 + 226:2:1,Honeycomb + Weathered Copper Bars
+CU084,shapeless,,,226:7:1,Waxed Oxidized Copper Bars,603:0:1 + 226:3:1,Honeycomb + Oxidized Copper Bars
+CU085,shapeless,,,227:4:1,Waxed Copper Grate,227:0:1 + 603:0:1,Copper Grate + Honeycomb
+CU086,shapeless,,,227:5:1,Waxed Exposed Copper Grate,227:1:1 + 603:0:1,Exposed Copper Grate + Honeycomb
+CU087,shapeless,,,227:6:1,Waxed Weathered Copper Grate,603:0:1 + 227:2:1,Honeycomb + Weathered Copper Grate
+CU088,shapeless,,,227:7:1,Waxed Oxidized Copper Grate,603:0:1 + 227:3:1,Honeycomb + Oxidized Copper Grate
+CU089,shaped,2,3,228:0:3,Copper Door,605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot
+CU090,shaped,2,2,229:0:1,Copper Trapdoor,605:0:1 | 605:0:1 / 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot
+CU091,shapeless,,,228:4:1,Waxed Copper Door,228:0:1 + 603:0:1,Copper Door + Honeycomb
+CU092,shapeless,,,228:5:1,Waxed Exposed Copper Door,228:1:1 + 603:0:1,Exposed Copper Door + Honeycomb
+CU093,shapeless,,,228:6:1,Waxed Weathered Copper Door,603:0:1 + 228:2:1,Honeycomb + Weathered Copper Door
+CU094,shapeless,,,228:7:1,Waxed Oxidized Copper Door,603:0:1 + 228:3:1,Honeycomb + Oxidized Copper Door
+CU095,shapeless,,,229:4:1,Waxed Copper Trapdoor,229:0:1 + 603:0:1,Copper Trapdoor + Honeycomb
+CU096,shapeless,,,229:5:1,Waxed Exposed Copper Trapdoor,229:1:1 + 603:0:1,Exposed Copper Trapdoor + Honeycomb
+CU097,shapeless,,,229:6:1,Waxed Weathered Copper Trapdoor,603:0:1 + 229:2:1,Honeycomb + Weathered Copper Trapdoor
+CU098,shapeless,,,229:7:1,Waxed Oxidized Copper Trapdoor,603:0:1 + 229:3:1,Honeycomb + Oxidized Copper Trapdoor
+AP001,shaped,3,3,237:0:1,Beehive,5:-1:1 | 5:-1:1 | 5:-1:1 / 603:0:1 | 603:0:1 | 603:0:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Planks | Planks | Planks / Honeycomb | Honeycomb | Honeycomb / Planks | Planks | Planks
+AP002,shaped,2,2,238:0:1,Honey Block,620:0:1 | 620:0:1 / 620:0:1 | 620:0:1,Honey Bottle | Honey Bottle / Honey Bottle | Honey Bottle
+AP003,shapeless,,,620:0:4,Honey Bottle,374:0:1 + 374:0:1 + 374:0:1 + 374:0:1 + 238:0:1,Glass Bottle + Glass Bottle + Glass Bottle + Glass Bottle + Honey Block
+AP004,shaped,1,1,353:0:3,Sugar,620:0:1,Honey Bottle
+CH004,shapeless,,,241:4:1,Waxed Copper Chest,241:0:1 + 603:0:1,Copper Chest + Honeycomb
+CH005,shapeless,,,241:5:1,Waxed Exposed Copper Chest,241:1:1 + 603:0:1,Copper Chest + Honeycomb
+CH006,shapeless,,,241:6:1,Waxed Weathered Copper Chest,241:2:1 + 603:0:1,Copper Chest + Honeycomb
+CH007,shapeless,,,241:7:1,Waxed Oxidized Copper Chest,241:3:1 + 603:0:1,Copper Chest + Honeycomb
+CH010,shapeless,,,621:0:1,Oak Chest Boat,333:0:1 + 54:0:1,Boat + Chest
+CH011,shapeless,,,622:0:1,Spruce Chest Boat,632:0:1 + 54:0:1,Spruce Boat + Chest
+CH012,shapeless,,,623:0:1,Birch Chest Boat,633:0:1 + 54:0:1,Birch Boat + Chest
+CH013,shapeless,,,624:0:1,Jungle Chest Boat,634:0:1 + 54:0:1,Jungle Boat + Chest
+CH014,shapeless,,,625:0:1,Acacia Chest Boat,635:0:1 + 54:0:1,Acacia Boat + Chest
+CH015,shapeless,,,626:0:1,Dark Oak Chest Boat,636:0:1 + 54:0:1,Dark Oak Boat + Chest
+CH016,shapeless,,,627:0:1,Mangrove Chest Boat,637:0:1 + 54:0:1,Mangrove Boat + Chest
+CH017,shapeless,,,628:0:1,Cherry Chest Boat,638:0:1 + 54:0:1,Cherry Boat + Chest
+CH018,shapeless,,,629:0:1,Pale Oak Chest Boat,639:0:1 + 54:0:1,Pale Oak Boat + Chest
+CH019,shapeless,,,630:0:1,Poplar Chest Boat,640:0:1 + 54:0:1,Poplar Boat + Chest
+CH020,shapeless,,,631:0:1,Bamboo Chest Raft,641:0:1 + 54:0:1,Bamboo Raft + Chest
+CH001,shapeless,,,239:0:1,Trapped Chest,54:0:1 + 642:0:1,Chest + Tripwire Hook
+CH002,shaped,3,3,240:0:1,Ender Chest,49:0:1 | 49:0:1 | 49:0:1 / 49:0:1 | 381:0:1 | 49:0:1 / 49:0:1 | 49:0:1 | 49:0:1,Obsidian | Obsidian | Obsidian / Obsidian | Eye of Ender | Obsidian / Obsidian | Obsidian | Obsidian
+CH003,shaped,3,3,241:0:1,Copper Chest,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 54:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Chest | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot
+C082,shaped,3,2,333:0:1,Oak Boat,5:0:1 | - | 5:0:1 / 5:0:1 | 5:0:1 | 5:0:1,Oak Planks | _ | Oak Planks / Oak Planks | Oak Planks | Oak Planks
+CH021,shaped,3,2,632:0:1,Spruce Boat,5:1:1 | - | 5:1:1 / 5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | _ | Spruce Planks / Spruce Planks | Spruce Planks | Spruce Planks
+CH022,shaped,3,2,633:0:1,Birch Boat,5:2:1 | - | 5:2:1 / 5:2:1 | 5:2:1 | 5:2:1,Birch Planks | _ | Birch Planks / Birch Planks | Birch Planks | Birch Planks
+CH023,shaped,3,2,634:0:1,Jungle Boat,5:3:1 | - | 5:3:1 / 5:3:1 | 5:3:1 | 5:3:1,Jungle Planks | _ | Jungle Planks / Jungle Planks | Jungle Planks | Jungle Planks
+CH024,shaped,3,2,635:0:1,Acacia Boat,5:4:1 | - | 5:4:1 / 5:4:1 | 5:4:1 | 5:4:1,Acacia Planks | _ | Acacia Planks / Acacia Planks | Acacia Planks | Acacia Planks
+CH025,shaped,3,2,636:0:1,Dark Oak Boat,5:5:1 | - | 5:5:1 / 5:5:1 | 5:5:1 | 5:5:1,Dark Oak Planks | _ | Dark Oak Planks / Dark Oak Planks | Dark Oak Planks | Dark Oak Planks
+CH026,shaped,3,2,637:0:1,Mangrove Boat,5:6:1 | - | 5:6:1 / 5:6:1 | 5:6:1 | 5:6:1,Mangrove Planks | _ | Mangrove Planks / Mangrove Planks | Mangrove Planks | Mangrove Planks
+CH027,shaped,3,2,638:0:1,Cherry Boat,5:7:1 | - | 5:7:1 / 5:7:1 | 5:7:1 | 5:7:1,Cherry Planks | _ | Cherry Planks / Cherry Planks | Cherry Planks | Cherry Planks
+CH028,shaped,3,2,639:0:1,Pale Oak Boat,5:8:1 | - | 5:8:1 / 5:8:1 | 5:8:1 | 5:8:1,Pale Oak Planks | _ | Pale Oak Planks / Pale Oak Planks | Pale Oak Planks | Pale Oak Planks
+CH029,shaped,3,2,640:0:1,Poplar Boat,5:9:1 | - | 5:9:1 / 5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | _ | Poplar Planks / Poplar Planks | Poplar Planks | Poplar Planks
+CH030,shaped,3,2,641:0:1,Bamboo Raft,5:12:1 | - | 5:12:1 / 5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | _ | Bamboo Planks / Bamboo Planks | Bamboo Planks | Bamboo Planks
+CH031,shaped,1,3,642:0:2,Tripwire Hook,265:0:1 / 280:0:1 / 5:-1:1,Iron Ingot / Stick / Planks
+MB001,shaped,2,2,643:0:1,Carrot on a Stick,346:0:1 | - / - | 585:0:1,Fishing Rod | _ / _ | Carrot
+MD001,shapeless,,,242:0:1,Packed Mud,156:0:1 + 296:0:1,Mud + Wheat
+MD002,shaped,2,2,243:0:4,Mud Bricks,242:0:1 | 242:0:1 / 242:0:1 | 242:0:1,Packed Mud | Packed Mud / Packed Mud | Packed Mud
+MD003,shaped,3,1,244:0:6,Mud Brick Slab,243:0:1 | 243:0:1 | 243:0:1,Mud Bricks | Mud Bricks | Mud Bricks
+MD004,shaped,3,3,245:0:4,Mud Brick Stairs,243:0:1 | - | - / 243:0:1 | 243:0:1 | - / 243:0:1 | 243:0:1 | 243:0:1,Mud Bricks | _ | _ / Mud Bricks | Mud Bricks | _ / Mud Bricks | Mud Bricks | Mud Bricks
+MD005,shaped,3,2,246:0:6,Mud Brick Wall,243:0:1 | 243:0:1 | 243:0:1 / 243:0:1 | 243:0:1 | 243:0:1,Mud Bricks | Mud Bricks | Mud Bricks / Mud Bricks | Mud Bricks | Mud Bricks
+FP001,shaped,3,2,249:0:1,Flower Pot,336:0:1 | - | 336:0:1 / - | 336:0:1 | -,Brick | _ | Brick / _ | Brick | _
+SF000,shapeless,,,351:13:1,Magenta Dye,250:0:1,Allium
+SF001,shapeless,,,351:7:1,Light Gray Dye,250:1:1,Azure Bluet
+SF002,shapeless,,,351:12:1,Light Blue Dye,250:2:1,Blue Orchid
+SF003,shapeless,,,351:4:1,Blue Dye,250:3:1,Cornflower
+SF004,shapeless,,,351:11:1,Yellow Dye,250:4:1,Golden Dandelion
+SF005,shapeless,,,351:15:1,White Dye,250:5:1,Lily of the Valley
+SF006,shapeless,,,351:14:1,Orange Dye,250:6:1,Orange Tulip
+SF007,shapeless,,,351:7:1,Light Gray Dye,250:7:1,Oxeye Daisy
+SF008,shapeless,,,351:9:1,Pink Dye,250:8:1,Pink Tulip
+SF009,shapeless,,,351:1:1,Red Dye,250:9:1,Poppy
+SF010,shapeless,,,351:1:1,Red Dye,250:10:1,Red Tulip
+SF011,shapeless,,,351:7:1,Light Gray Dye,250:11:1,White Tulip
+SF012,shapeless,,,351:0:1,Black Dye,250:12:1,Wither Rose
+SF013,shaped,3,3,250:4:1,Golden Dandelion,371:0:1 | 371:0:1 | 371:0:1 / 371:0:1 | 37:0:1 | 371:0:1 / 371:0:1 | 371:0:1 | 371:0:1,Gold Nugget | Gold Nugget | Gold Nugget / Gold Nugget | Dandelion | Gold Nugget / Gold Nugget | Gold Nugget | Gold Nugget
+CB001,shaped,3,3,4096:0:1,Block of Coal,263:0:1 | 263:0:1 | 263:0:1 / 263:0:1 | 263:0:1 | 263:0:1 / 263:0:1 | 263:0:1 | 263:0:1,Coal | Coal | Coal / Coal | Coal | Coal / Coal | Coal | Coal
+CB002,shapeless,,,263:0:9,Coal,4096:0:1,Block of Coal
+RS001,shaped,3,3,4097:0:1,Bone Block,351:15:1 | 351:15:1 | 351:15:1 / 351:15:1 | 351:15:1 | 351:15:1 / 351:15:1 | 351:15:1 | 351:15:1,Bone Meal | Bone Meal | Bone Meal / Bone Meal | Bone Meal | Bone Meal / Bone Meal | Bone Meal | Bone Meal
+RS002,shapeless,,,351:15:9,Bone Meal,4097:0:1,Bone Block
+RS003,shaped,3,3,4098:0:1,Dried Kelp Block,656:0:1 | 656:0:1 | 656:0:1 / 656:0:1 | 656:0:1 | 656:0:1 / 656:0:1 | 656:0:1 | 656:0:1,Dried Kelp | Dried Kelp | Dried Kelp / Dried Kelp | Dried Kelp | Dried Kelp / Dried Kelp | Dried Kelp | Dried Kelp
+RS004,shapeless,,,656:0:9,Dried Kelp,4098:0:1,Dried Kelp Block
+RS005,shaped,3,3,4099:0:1,Hay Bale,296:0:1 | 296:0:1 | 296:0:1 / 296:0:1 | 296:0:1 | 296:0:1 / 296:0:1 | 296:0:1 | 296:0:1,Wheat | Wheat | Wheat / Wheat | Wheat | Wheat / Wheat | Wheat | Wheat
+RS006,shapeless,,,296:0:9,Wheat,4099:0:1,Hay Bale
+RS007,shaped,3,3,4100:0:1,Block of Netherite,644:0:1 | 644:0:1 | 644:0:1 / 644:0:1 | 644:0:1 | 644:0:1 / 644:0:1 | 644:0:1 | 644:0:1,Netherite Ingot | Netherite Ingot | Netherite Ingot / Netherite Ingot | Netherite Ingot | Netherite Ingot / Netherite Ingot | Netherite Ingot | Netherite Ingot
+RS008,shapeless,,,644:0:9,Netherite Ingot,4100:0:1,Block of Netherite
+RS009,shaped,3,3,4101:0:1,Block of Raw Gold,645:0:1 | 645:0:1 | 645:0:1 / 645:0:1 | 645:0:1 | 645:0:1 / 645:0:1 | 645:0:1 | 645:0:1,Raw Gold | Raw Gold | Raw Gold / Raw Gold | Raw Gold | Raw Gold / Raw Gold | Raw Gold | Raw Gold
+RS010,shapeless,,,645:0:9,Raw Gold,4101:0:1,Block of Raw Gold
+RS011,shaped,3,3,4102:0:1,Block of Raw Iron,646:0:1 | 646:0:1 | 646:0:1 / 646:0:1 | 646:0:1 | 646:0:1 / 646:0:1 | 646:0:1 | 646:0:1,Raw Iron | Raw Iron | Raw Iron / Raw Iron | Raw Iron | Raw Iron / Raw Iron | Raw Iron | Raw Iron
+RS012,shapeless,,,646:0:9,Raw Iron,4102:0:1,Block of Raw Iron
+RS013,furnace,,,266:0:1,Gold Ingot,645:0:1,Raw Gold
+RS014,furnace,,,265:0:1,Iron Ingot,646:0:1,Raw Iron
+CC001,shaped,1,3,254:0:1,Copper Chain,606:0:1 / 605:0:1 / 606:0:1,Copper Nugget / Copper Ingot / Copper Nugget
+CC002,shapeless,,,254:4:1,Waxed Copper Chain,254:0:1 + 603:0:1,Copper Chain + Honeycomb
+CC003,shapeless,,,254:5:1,Waxed Exposed Copper Chain,254:1:1 + 603:0:1,Exposed Copper Chain + Honeycomb
+CC004,shapeless,,,254:6:1,Waxed Weathered Copper Chain,254:2:1 + 603:0:1,Weathered Copper Chain + Honeycomb
+CC005,shapeless,,,254:7:1,Waxed Oxidized Copper Chain,254:3:1 + 603:0:1,Oxidized Copper Chain + Honeycomb
+OR001,furnace,,,647:0:1,Netherite Scrap,4103:0:1,Ancient Debris
+OR002,furnace,,,263:0:1,Coal,4104:0:1,Deepslate Coal Ore
+OR003,furnace,,,264:0:1,Diamond,4105:0:1,Deepslate Diamond Ore
+OR004,furnace,,,266:0:1,Gold Ingot,4106:0:1,Deepslate Gold Ore
+OR005,furnace,,,265:0:1,Iron Ingot,4107:0:1,Deepslate Iron Ore
+OR006,furnace,,,351:4:1,Lapis Lazuli,4108:0:1,Deepslate Lapis Lazuli Ore
+OR007,furnace,,,331:0:1,Redstone Dust,4109:0:1,Deepslate Redstone Ore
+OR008,furnace,,,266:0:1,Gold Ingot,4110:0:1,Nether Gold Ore
+OR009,shapeless,,,644:0:1,Netherite Ingot,647:0:1 + 647:0:1 + 647:0:1 + 647:0:1 + 266:0:1 + 266:0:1 + 266:0:1 + 266:0:1,Netherite Scrap + Netherite Scrap + Netherite Scrap + Netherite Scrap + Gold Ingot + Gold Ingot + Gold Ingot + Gold Ingot
+PRIS001,shaped,2,2,4111:0:1,Prismarine,648:0:1 | 648:0:1 / 648:0:1 | 648:0:1,Prismarine Shard | Prismarine Shard / Prismarine Shard | Prismarine Shard
+PRIS002,shaped,3,3,4112:0:1,Prismarine Bricks,648:0:1 | 648:0:1 | 648:0:1 / 648:0:1 | 648:0:1 | 648:0:1 / 648:0:1 | 648:0:1 | 648:0:1,Prismarine Shard | Prismarine Shard | Prismarine Shard / Prismarine Shard | Prismarine Shard | Prismarine Shard / Prismarine Shard | Prismarine Shard | Prismarine Shard
+PRIS003,shaped,3,3,4113:0:1,Dark Prismarine,648:0:1 | 648:0:1 | 648:0:1 / 648:0:1 | 351:0:1 | 648:0:1 / 648:0:1 | 648:0:1 | 648:0:1,Prismarine Shard | Prismarine Shard | Prismarine Shard / Prismarine Shard | Black Dye | Prismarine Shard / Prismarine Shard | Prismarine Shard | Prismarine Shard
+PRIS004,shaped,3,3,4114:0:1,Sea Lantern,648:0:1 | 649:0:1 | 648:0:1 / 649:0:1 | 649:0:1 | 649:0:1 / 648:0:1 | 649:0:1 | 648:0:1,Prismarine Shard | Prismarine Crystals | Prismarine Shard / Prismarine Crystals | Prismarine Crystals | Prismarine Crystals / Prismarine Shard | Prismarine Crystals | Prismarine Shard
+PRIS005,shaped,3,1,4115:0:6,Prismarine Slab,4111:0:1 | 4111:0:1 | 4111:0:1,Prismarine | Prismarine | Prismarine
+PRIS006,shaped,3,1,4116:0:6,Prismarine Brick Slab,4112:0:1 | 4112:0:1 | 4112:0:1,Prismarine Bricks | Prismarine Bricks | Prismarine Bricks
+PRIS007,shaped,3,1,4117:0:6,Dark Prismarine Slab,4113:0:1 | 4113:0:1 | 4113:0:1,Dark Prismarine | Dark Prismarine | Dark Prismarine
+PRIS008,shaped,3,3,4118:0:4,Prismarine Stairs,4111:0:1 | - | - / 4111:0:1 | 4111:0:1 | - / 4111:0:1 | 4111:0:1 | 4111:0:1,Prismarine | _ | _ / Prismarine | Prismarine | _ / Prismarine | Prismarine | Prismarine
+PRIS009,shaped,3,3,4119:0:4,Prismarine Brick Stairs,4112:0:1 | - | - / 4112:0:1 | 4112:0:1 | - / 4112:0:1 | 4112:0:1 | 4112:0:1,Prismarine Bricks | _ | _ / Prismarine Bricks | Prismarine Bricks | _ / Prismarine Bricks | Prismarine Bricks | Prismarine Bricks
+PRIS010,shaped,3,3,4120:0:4,Dark Prismarine Stairs,4113:0:1 | - | - / 4113:0:1 | 4113:0:1 | - / 4113:0:1 | 4113:0:1 | 4113:0:1,Dark Prismarine | _ | _ / Dark Prismarine | Dark Prismarine | _ / Dark Prismarine | Dark Prismarine | Dark Prismarine
+PRIS011,shaped,3,2,4121:0:6,Prismarine Wall,4111:0:1 | 4111:0:1 | 4111:0:1 / 4111:0:1 | 4111:0:1 | 4111:0:1,Prismarine | Prismarine | Prismarine / Prismarine | Prismarine | Prismarine
+CIN001,shaped,2,2,4123:0:4,Polished Cinnabar,4122:0:1 | 4122:0:1 / 4122:0:1 | 4122:0:1,Cinnabar | Cinnabar / Cinnabar | Cinnabar
+CIN002,shaped,2,2,4124:0:4,Cinnabar Bricks,4123:0:1 | 4123:0:1 / 4123:0:1 | 4123:0:1,Polished Cinnabar | Polished Cinnabar / Polished Cinnabar | Polished Cinnabar
+CIN003,shaped,1,2,4125:0:1,Chiseled Cinnabar,4126:0:1 / 4126:0:1,Cinnabar Slab / Cinnabar Slab
+CIN004,shaped,3,1,4126:0:6,Cinnabar Slab,4122:0:1 | 4122:0:1 | 4122:0:1,Cinnabar | Cinnabar | Cinnabar
+CIN005,shaped,3,1,4127:0:6,Polished Cinnabar Slab,4123:0:1 | 4123:0:1 | 4123:0:1,Polished Cinnabar | Polished Cinnabar | Polished Cinnabar
+CIN006,shaped,3,1,4128:0:6,Cinnabar Brick Slab,4124:0:1 | 4124:0:1 | 4124:0:1,Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks
+CIN007,shaped,3,3,4129:0:4,Cinnabar Stairs,4122:0:1 | - | - / 4122:0:1 | 4122:0:1 | - / 4122:0:1 | 4122:0:1 | 4122:0:1,Cinnabar | _ | _ / Cinnabar | Cinnabar | _ / Cinnabar | Cinnabar | Cinnabar
+CIN008,shaped,3,3,4130:0:4,Polished Cinnabar Stairs,4123:0:1 | - | - / 4123:0:1 | 4123:0:1 | - / 4123:0:1 | 4123:0:1 | 4123:0:1,Polished Cinnabar | _ | _ / Polished Cinnabar | Polished Cinnabar | _ / Polished Cinnabar | Polished Cinnabar | Polished Cinnabar
+CIN009,shaped,3,3,4131:0:4,Cinnabar Brick Stairs,4124:0:1 | - | - / 4124:0:1 | 4124:0:1 | - / 4124:0:1 | 4124:0:1 | 4124:0:1,Cinnabar Bricks | _ | _ / Cinnabar Bricks | Cinnabar Bricks | _ / Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks
+CIN010,shaped,3,2,4132:0:6,Cinnabar Wall,4122:0:1 | 4122:0:1 | 4122:0:1 / 4122:0:1 | 4122:0:1 | 4122:0:1,Cinnabar | Cinnabar | Cinnabar / Cinnabar | Cinnabar | Cinnabar
+CIN011,shaped,3,2,4133:0:6,Polished Cinnabar Wall,4123:0:1 | 4123:0:1 | 4123:0:1 / 4123:0:1 | 4123:0:1 | 4123:0:1,Polished Cinnabar | Polished Cinnabar | Polished Cinnabar / Polished Cinnabar | Polished Cinnabar | Polished Cinnabar
+CIN012,shaped,3,2,4134:0:6,Cinnabar Brick Wall,4124:0:1 | 4124:0:1 | 4124:0:1 / 4124:0:1 | 4124:0:1 | 4124:0:1,Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks / Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks
+SUL001,shaped,2,2,4136:0:4,Polished Sulfur,4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1,Sulfur | Sulfur / Sulfur | Sulfur
+SUL002,shaped,2,2,4137:0:4,Sulfur Bricks,4136:0:1 | 4136:0:1 / 4136:0:1 | 4136:0:1,Polished Sulfur | Polished Sulfur / Polished Sulfur | Polished Sulfur
+SUL003,shaped,1,2,4138:0:1,Chiseled Sulfur,4139:0:1 / 4139:0:1,Sulfur Slab / Sulfur Slab
+SUL004,shaped,3,1,4139:0:6,Sulfur Slab,4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | Sulfur | Sulfur
+SUL005,shaped,3,1,4140:0:6,Polished Sulfur Slab,4136:0:1 | 4136:0:1 | 4136:0:1,Polished Sulfur | Polished Sulfur | Polished Sulfur
+SUL006,shaped,3,1,4141:0:6,Sulfur Brick Slab,4137:0:1 | 4137:0:1 | 4137:0:1,Sulfur Bricks | Sulfur Bricks | Sulfur Bricks
+SUL007,shaped,3,3,4142:0:4,Sulfur Stairs,4135:0:1 | - | - / 4135:0:1 | 4135:0:1 | - / 4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | _ | _ / Sulfur | Sulfur | _ / Sulfur | Sulfur | Sulfur
+SUL008,shaped,3,3,4143:0:4,Polished Sulfur Stairs,4136:0:1 | - | - / 4136:0:1 | 4136:0:1 | - / 4136:0:1 | 4136:0:1 | 4136:0:1,Polished Sulfur | _ | _ / Polished Sulfur | Polished Sulfur | _ / Polished Sulfur | Polished Sulfur | Polished Sulfur
+SUL009,shaped,3,3,4144:0:4,Sulfur Brick Stairs,4137:0:1 | - | - / 4137:0:1 | 4137:0:1 | - / 4137:0:1 | 4137:0:1 | 4137:0:1,Sulfur Bricks | _ | _ / Sulfur Bricks | Sulfur Bricks | _ / Sulfur Bricks | Sulfur Bricks | Sulfur Bricks
+SUL010,shaped,3,2,4145:0:6,Sulfur Wall,4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur
+SUL011,shaped,3,2,4146:0:6,Polished Sulfur Wall,4136:0:1 | 4136:0:1 | 4136:0:1 / 4136:0:1 | 4136:0:1 | 4136:0:1,Polished Sulfur | Polished Sulfur | Polished Sulfur / Polished Sulfur | Polished Sulfur | Polished Sulfur
+SUL012,shaped,3,2,4147:0:6,Sulfur Brick Wall,4137:0:1 | 4137:0:1 | 4137:0:1 / 4137:0:1 | 4137:0:1 | 4137:0:1,Sulfur Bricks | Sulfur Bricks | Sulfur Bricks / Sulfur Bricks | Sulfur Bricks | Sulfur Bricks
+PRP001,furnace,,,651:0:1,Popped Chorus Fruit,650:0:1,Chorus Fruit
+PRP002,shaped,2,2,4148:0:4,Purpur Block,651:0:1 | 651:0:1 / 651:0:1 | 651:0:1,Popped Chorus Fruit | Popped Chorus Fruit / Popped Chorus Fruit | Popped Chorus Fruit
+PRP003,shaped,1,2,4149:0:1,Purpur Pillar,4150:0:1 / 4150:0:1,Purpur Slab / Purpur Slab
+PRP004,shaped,3,1,4150:0:6,Purpur Slab,4148:0:1 | 4148:0:1 | 4148:0:1,Any Purpur Block | Any Purpur Block | Any Purpur Block
+PRP005,shaped,3,3,4151:0:4,Purpur Stairs,4148:0:1 | - | - / 4148:0:1 | 4148:0:1 | - / 4148:0:1 | 4148:0:1 | 4148:0:1,Any Purpur Block | _ | _ / Any Purpur Block | Any Purpur Block | _ / Any Purpur Block | Any Purpur Block | Any Purpur Block
+FRST001,shaped,3,3,4171:0:1,Packed Ice,79:0:1 | 79:0:1 | 79:0:1 / 79:0:1 | 79:0:1 | 79:0:1 / 79:0:1 | 79:0:1 | 79:0:1,Ice | Ice | Ice / Ice | Ice | Ice / Ice | Ice | Ice
+FRST002,shaped,3,3,4172:0:1,Blue Ice,4171:0:1 | 4171:0:1 | 4171:0:1 / 4171:0:1 | 4171:0:1 | 4171:0:1 / 4171:0:1 | 4171:0:1 | 4171:0:1,Packed Ice | Packed Ice | Packed Ice / Packed Ice | Packed Ice | Packed Ice / Packed Ice | Packed Ice | Packed Ice
+FRST003,shaped,2,2,4155:0:4,Packed Ice Bricks,4171:0:1 | 4171:0:1 / 4171:0:1 | 4171:0:1,Packed Ice | Packed Ice / Packed Ice | Packed Ice
+FRST004,shaped,3,1,4156:0:6,Packed Ice Brick Slab,4155:0:1 | 4155:0:1 | 4155:0:1,Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks
+FRST005,shaped,3,3,4157:0:4,Packed Ice Brick Stairs,4155:0:1 | - | - / 4155:0:1 | 4155:0:1 | - / 4155:0:1 | 4155:0:1 | 4155:0:1,Packed Ice Bricks | _ | _ / Packed Ice Bricks | Packed Ice Bricks | _ / Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks
+FRST006,shaped,3,2,4158:0:6,Packed Ice Brick Wall,4155:0:1 | 4155:0:1 | 4155:0:1 / 4155:0:1 | 4155:0:1 | 4155:0:1,Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks / Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks
+FRST007,shaped,1,2,4154:0:1,Chiseled Packed Ice,4156:0:1 / 4156:0:1,Packed Ice Brick Slab / Packed Ice Brick Slab
+FRST008,shaped,2,2,4159:0:4,Snow Bricks,80:0:1 | 80:0:1 / 80:0:1 | 80:0:1,Snow Block | Snow Block / Snow Block | Snow Block
+FRST009,shaped,3,1,4160:0:6,Snow Brick Slab,4159:0:1 | 4159:0:1 | 4159:0:1,Snow Bricks | Snow Bricks | Snow Bricks
+FRST010,shaped,3,3,4161:0:4,Snow Brick Stairs,4159:0:1 | - | - / 4159:0:1 | 4159:0:1 | - / 4159:0:1 | 4159:0:1 | 4159:0:1,Snow Bricks | _ | _ / Snow Bricks | Snow Bricks | _ / Snow Bricks | Snow Bricks | Snow Bricks
+FRST011,shaped,3,2,4162:0:6,Snow Brick Wall,4159:0:1 | 4159:0:1 | 4159:0:1 / 4159:0:1 | 4159:0:1 | 4159:0:1,Snow Bricks | Snow Bricks | Snow Bricks / Snow Bricks | Snow Bricks | Snow Bricks
+BULB001,shaped,3,3,4163:0:4,Copper Bulb,- | 219:0:1 | - / 219:0:1 | 369:0:1 | 219:0:1 / - | 331:0:1 | -,_ | Block of Copper | _ / Block of Copper | Blaze Rod | Block of Copper / _ | Redstone Dust | _
+BULB002,shaped,3,3,4164:0:4,Exposed Copper Bulb,- | 219:1:1 | - / 219:1:1 | 369:0:1 | 219:1:1 / - | 331:0:1 | -,_ | Exposed Copper | _ / Exposed Copper | Blaze Rod | Exposed Copper / _ | Redstone Dust | _
+BULB003,shaped,3,3,4165:0:4,Weathered Copper Bulb,- | 219:2:1 | - / 219:2:1 | 369:0:1 | 219:2:1 / - | 331:0:1 | -,_ | Weathered Copper | _ / Weathered Copper | Blaze Rod | Weathered Copper / _ | Redstone Dust | _
+BULB004,shaped,3,3,4166:0:4,Oxidized Copper Bulb,- | 219:3:1 | - / 219:3:1 | 369:0:1 | 219:3:1 / - | 331:0:1 | -,_ | Oxidized Copper | _ / Oxidized Copper | Blaze Rod | Oxidized Copper / _ | Redstone Dust | _
+BULB005,shaped,3,3,4167:0:4,Waxed Copper Bulb,- | 219:4:1 | - / 219:4:1 | 369:0:1 | 219:4:1 / - | 331:0:1 | -,_ | Waxed Block of Copper | _ / Waxed Block of Copper | Blaze Rod | Waxed Block of Copper / _ | Redstone Dust | _
+BULB006,shaped,3,3,4168:0:4,Waxed Exposed Copper Bulb,- | 219:5:1 | - / 219:5:1 | 369:0:1 | 219:5:1 / - | 331:0:1 | -,_ | Waxed Exposed Copper | _ / Waxed Exposed Copper | Blaze Rod | Waxed Exposed Copper / _ | Redstone Dust | _
+BULB007,shaped,3,3,4169:0:4,Waxed Weathered Copper Bulb,- | 219:6:1 | - / 219:6:1 | 369:0:1 | 219:6:1 / - | 331:0:1 | -,_ | Waxed Weathered Copper | _ / Waxed Weathered Copper | Blaze Rod | Waxed Weathered Copper / _ | Redstone Dust | _
+BULB008,shaped,3,3,4170:0:4,Waxed Oxidized Copper Bulb,- | 219:7:1 | - / 219:7:1 | 369:0:1 | 219:7:1 / - | 331:0:1 | -,_ | Waxed Oxidized Copper | _ / Waxed Oxidized Copper | Blaze Rod | Waxed Oxidized Copper / _ | Redstone Dust | _
+BULB009,shapeless,,,4167:0:1,Waxed Copper Bulb,4163:0:1 + 603:0:1,Copper Bulb + Honeycomb
+BULB010,shapeless,,,4168:0:1,Waxed Exposed Copper Bulb,4164:0:1 + 603:0:1,Exposed Copper Bulb + Honeycomb
+BULB011,shapeless,,,4169:0:1,Waxed Weathered Copper Bulb,4165:0:1 + 603:0:1,Weathered Copper Bulb + Honeycomb
+BULB012,shapeless,,,4170:0:1,Waxed Oxidized Copper Bulb,4166:0:1 + 603:0:1,Oxidized Copper Bulb + Honeycomb
+STRAW001,shaped,3,1,4173:0:4,Straw Bed,4099:0:1 | 4099:0:1 | 4099:0:1,Hay Bale | Hay Bale | Hay Bale
+LIGHT001,shaped,3,3,4174:0:1,Lantern,452:0:1 | 452:0:1 | 452:0:1 / 452:0:1 | 50:0:1 | 452:0:1 / 452:0:1 | 452:0:1 | 452:0:1,Iron Nugget | Iron Nugget | Iron Nugget / Iron Nugget | Torch | Iron Nugget / Iron Nugget | Iron Nugget | Iron Nugget
+LIGHT002,shaped,3,3,4175:0:1,Soul Lantern,452:0:1 | 452:0:1 | 452:0:1 / 452:0:1 | 4176:0:1 | 452:0:1 / 452:0:1 | 452:0:1 | 452:0:1,Iron Nugget | Iron Nugget | Iron Nugget / Iron Nugget | Soul Torch | Iron Nugget / Iron Nugget | Iron Nugget | Iron Nugget
+LIGHT003,shaped,1,3,4176:0:4,Soul Torch,263:0:1 / 280:0:1 / 88:0:1,Coal / Stick / Soul Sand
+LIGHT004,shaped,1,3,4176:0:4,Soul Torch,263:1:1 / 280:0:1 / 88:0:1,Charcoal / Stick / Soul Sand
+LIGHT005,shaped,1,2,4177:0:4,End Rod,369:0:1 / 651:0:1,Blaze Rod / Popped Chorus Fruit
+CLAMP001,shaped,3,3,4179:0:1,Copper Lantern,606:0:1 | 606:0:1 | 606:0:1 / 606:0:1 | 223:0:1 | 606:0:1 / 606:0:1 | 606:0:1 | 606:0:1,Copper Nugget | Copper Nugget | Copper Nugget / Copper Nugget | Copper Torch | Copper Nugget / Copper Nugget | Copper Nugget | Copper Nugget
+CLAMP002,shapeless,,,4183:0:1,Waxed Copper Lantern,4179:0:1 + 603:0:1,Copper Lantern + Honeycomb
+CLAMP003,shapeless,,,4184:0:1,Waxed Exposed Copper Lantern,4180:0:1 + 603:0:1,Exposed Copper Lantern + Honeycomb
+CLAMP004,shapeless,,,4185:0:1,Waxed Weathered Copper Lantern,4181:0:1 + 603:0:1,Weathered Copper Lantern + Honeycomb
+CLAMP005,shapeless,,,4186:0:1,Waxed Oxidized Copper Lantern,4182:0:1 + 603:0:1,Oxidized Copper Lantern + Honeycomb
+MEADOW000,shapeless,,,351:9:1,Pink Dye,4187:0:1,Cactus Flower
+MEADOW003,shapeless,,,351:13:2,Magenta Dye,4190:0:1,Lilac
+MEADOW004,shapeless,,,351:9:2,Pink Dye,4191:0:1,Peony
+MEADOW005,shapeless,,,351:9:1,Pink Dye,4192:0:1,Pink Petals
+MEADOW007,shapeless,,,351:1:2,Red Dye,4194:0:1,Rose Bush
+MEADOW009,shapeless,,,351:11:2,Yellow Dye,4196:0:1,Sunflower
+MEADOW012,shapeless,,,351:11:1,Yellow Dye,4199:0:1,Wildflowers
+CANDLE001,shaped,1,2,4200:0:1,Candle,287:0:1 / 603:0:1,String / Honeycomb
+CANDLE002,shapeless,,,4201:0:1,White Candle,4200:0:1 + 351:15:1,Candle + White Dye
+CANDLE003,shapeless,,,4202:0:1,Orange Candle,4200:0:1 + 351:14:1,Candle + Orange Dye
+CANDLE004,shapeless,,,4203:0:1,Magenta Candle,4200:0:1 + 351:13:1,Candle + Magenta Dye
+CANDLE005,shapeless,,,4204:0:1,Light Blue Candle,4200:0:1 + 351:12:1,Candle + Light Blue Dye
+CANDLE006,shapeless,,,4205:0:1,Yellow Candle,4200:0:1 + 351:11:1,Candle + Yellow Dye
+CANDLE007,shapeless,,,4206:0:1,Lime Candle,4200:0:1 + 351:10:1,Candle + Lime Dye
+CANDLE008,shapeless,,,4207:0:1,Pink Candle,4200:0:1 + 351:9:1,Candle + Pink Dye
+CANDLE009,shapeless,,,4208:0:1,Gray Candle,4200:0:1 + 351:8:1,Candle + Gray Dye
+CANDLE010,shapeless,,,4209:0:1,Light Gray Candle,4200:0:1 + 351:7:1,Candle + Light Gray Dye
+CANDLE011,shapeless,,,4210:0:1,Cyan Candle,4200:0:1 + 351:6:1,Candle + Cyan Dye
+CANDLE012,shapeless,,,4211:0:1,Purple Candle,4200:0:1 + 351:5:1,Candle + Purple Dye
+CANDLE013,shapeless,,,4212:0:1,Blue Candle,4200:0:1 + 351:4:1,Candle + Blue Dye
+CANDLE014,shapeless,,,4213:0:1,Brown Candle,4200:0:1 + 351:3:1,Candle + Brown Dye
+CANDLE015,shapeless,,,4214:0:1,Green Candle,4200:0:1 + 351:2:1,Candle + Green Dye
+CANDLE016,shapeless,,,4215:0:1,Red Candle,4200:0:1 + 351:1:1,Candle + Red Dye
+CANDLE017,shapeless,,,4216:0:1,Black Candle,4200:0:1 + 351:0:1,Candle + Black Dye
+RSN001,shaped,3,3,4218:0:1,Block of Resin,653:0:1 | 653:0:1 | 653:0:1 / 653:0:1 | 653:0:1 | 653:0:1 / 653:0:1 | 653:0:1 | 653:0:1,Resin Clump | Resin Clump | Resin Clump / Resin Clump | Resin Clump | Resin Clump / Resin Clump | Resin Clump | Resin Clump
+RSN002,shapeless,,,653:0:9,Resin Clump,4218:0:1,Block of Resin
+RSN003,furnace,,,654:0:1,Resin Brick,653:0:1,Resin Clump
+RSN004,shaped,2,2,4222:0:1,Resin Bricks,654:0:1 | 654:0:1 / 654:0:1 | 654:0:1,Resin Brick | Resin Brick / Resin Brick | Resin Brick
+RSN005,shaped,3,1,4219:0:6,Resin Brick Slab,4222:0:1 | 4222:0:1 | 4222:0:1,Resin Bricks | Resin Bricks | Resin Bricks
+RSN006,shaped,3,3,4220:0:4,Resin Brick Stairs,4222:0:1 | - | - / 4222:0:1 | 4222:0:1 | - / 4222:0:1 | 4222:0:1 | 4222:0:1,Resin Bricks | _ | _ / Resin Bricks | Resin Bricks | _ / Resin Bricks | Resin Bricks | Resin Bricks
+RSN007,shaped,3,2,4221:0:6,Resin Brick Wall,4222:0:1 | 4222:0:1 | 4222:0:1 / 4222:0:1 | 4222:0:1 | 4222:0:1,Resin Bricks | Resin Bricks | Resin Bricks / Resin Bricks | Resin Bricks | Resin Bricks
+RSN008,shaped,1,2,4217:0:1,Chiseled Resin Bricks,4219:0:1 / 4219:0:1,Resin Brick Slab / Resin Brick Slab
+TINT001,shaped,3,3,4227:0:2,Tinted Glass,- | 655:0:1 | - / 655:0:1 | 20:0:1 | 655:0:1 / - | 655:0:1 | -,- | Amethyst Shard | - / Amethyst Shard | Glass | Amethyst Shard / - | Amethyst Shard | -
+CURRENT001,shaped,2,2,4230:0:1,Magma Block,378:0:1 | 378:0:1 / 378:0:1 | 378:0:1,Magma Cream | Magma Cream / Magma Cream | Magma Cream
+CURRENT002,shaped,1,3,4176:0:4,Soul Torch,263:0:1 / 280:0:1 / 4231:0:1,Coal / Stick / Soul Soil
+CURRENT003,shaped,1,3,4176:0:4,Soul Torch,263:1:1 / 280:0:1 / 4231:0:1,Charcoal / Stick / Soul Soil
+CURRENT004,furnace,,,19:0:1,Sponge,4232:0:1,Wet Sponge
+AMETH001,shaped,2,2,4234:0:1,Block of Amethyst,655:0:1 | 655:0:1 / 655:0:1 | 655:0:1,Amethyst Shard | Amethyst Shard / Amethyst Shard | Amethyst Shard
+CAMP001,shaped,3,3,4246:0:1,Campfire,- | 280:0:1 | - / 280:0:1 | 263:-1:1 | 280:0:1 / 17:-1:1 | 17:-1:1 | 17:-1:1,- | Stick | - / Stick | Coal or Charcoal | Stick / Log | Log | Log
+CAMP002,shaped,3,3,4247:0:1,Soul Campfire,- | 280:0:1 | - / 280:0:1 | 88:0:1 | 280:0:1 / 17:-1:1 | 17:-1:1 | 17:-1:1,- | Stick | - / Stick | Soul Sand or Soil | Stick / Log | Log | Log
+SUL013,shaped,3,3,4248:0:1,Potent Sulfur,4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur
+SUL014,shaped,2,2,4135:0:1,Sulfur,4249:0:1 | 4249:0:1 / 4249:0:1 | 4249:0:1,Sulfur Spike | Sulfur Spike / Sulfur Spike | Sulfur Spike
+BARREL001,shaped,3,3,4250:0:1,Barrel,5:-1:1 | 138:-1:1 | 5:-1:1 / 5:-1:1 | - | 5:-1:1 / 5:-1:1 | 138:-1:1 | 5:-1:1,Planks | Wooden Slab | Planks / Planks | _ | Planks / Planks | Wooden Slab | Planks
+DRIP001,shaped,2,2,4251:0:1,Dripstone Block,4252:0:1 | 4252:0:1 / 4252:0:1 | 4252:0:1,Pointed Dripstone | Pointed Dripstone / Pointed Dripstone | Pointed Dripstone
+ORCHARD001,shapeless,,,351:3:1,Brown Dye,658:0:1,Cocoa Beans
+ORCHARD002,shaped,3,1,357:0:8,Cookie,296:0:1 | 658:0:1 | 296:0:1,Wheat | Cocoa Beans | Wheat
+ORCHARD003,furnace,,,660:0:1,Baked Potato,659:0:1,Potato
+GOURD001,shaped,1,2,91:0:1,Jack 'o' Lantern,4256:0:1 / 50:0:1,Carved Pumpkin / Torch
+BANNER001,shaped,3,3,4257:0:1,White Banner,35:0:1 | 35:0:1 | 35:0:1 / 35:0:1 | 35:0:1 | 35:0:1 / - | 280:0:1 | -,White Wool | White Wool | White Wool / White Wool | White Wool | White Wool / - | Stick | -
+BANNER002,shaped,3,3,4258:0:1,Orange Banner,35:1:1 | 35:1:1 | 35:1:1 / 35:1:1 | 35:1:1 | 35:1:1 / - | 280:0:1 | -,Orange Wool | Orange Wool | Orange Wool / Orange Wool | Orange Wool | Orange Wool / - | Stick | -
+BANNER003,shaped,3,3,4259:0:1,Magenta Banner,35:2:1 | 35:2:1 | 35:2:1 / 35:2:1 | 35:2:1 | 35:2:1 / - | 280:0:1 | -,Magenta Wool | Magenta Wool | Magenta Wool / Magenta Wool | Magenta Wool | Magenta Wool / - | Stick | -
+BANNER004,shaped,3,3,4260:0:1,Light Blue Banner,35:3:1 | 35:3:1 | 35:3:1 / 35:3:1 | 35:3:1 | 35:3:1 / - | 280:0:1 | -,Light Blue Wool | Light Blue Wool | Light Blue Wool / Light Blue Wool | Light Blue Wool | Light Blue Wool / - | Stick | -
+BANNER005,shaped,3,3,4261:0:1,Yellow Banner,35:4:1 | 35:4:1 | 35:4:1 / 35:4:1 | 35:4:1 | 35:4:1 / - | 280:0:1 | -,Yellow Wool | Yellow Wool | Yellow Wool / Yellow Wool | Yellow Wool | Yellow Wool / - | Stick | -
+BANNER006,shaped,3,3,4262:0:1,Lime Banner,35:5:1 | 35:5:1 | 35:5:1 / 35:5:1 | 35:5:1 | 35:5:1 / - | 280:0:1 | -,Lime Wool | Lime Wool | Lime Wool / Lime Wool | Lime Wool | Lime Wool / - | Stick | -
+BANNER007,shaped,3,3,4263:0:1,Pink Banner,35:6:1 | 35:6:1 | 35:6:1 / 35:6:1 | 35:6:1 | 35:6:1 / - | 280:0:1 | -,Pink Wool | Pink Wool | Pink Wool / Pink Wool | Pink Wool | Pink Wool / - | Stick | -
+BANNER008,shaped,3,3,4264:0:1,Gray Banner,35:7:1 | 35:7:1 | 35:7:1 / 35:7:1 | 35:7:1 | 35:7:1 / - | 280:0:1 | -,Gray Wool | Gray Wool | Gray Wool / Gray Wool | Gray Wool | Gray Wool / - | Stick | -
+BANNER009,shaped,3,3,4265:0:1,Light Gray Banner,35:8:1 | 35:8:1 | 35:8:1 / 35:8:1 | 35:8:1 | 35:8:1 / - | 280:0:1 | -,Light Gray Wool | Light Gray Wool | Light Gray Wool / Light Gray Wool | Light Gray Wool | Light Gray Wool / - | Stick | -
+BANNER010,shaped,3,3,4266:0:1,Cyan Banner,35:9:1 | 35:9:1 | 35:9:1 / 35:9:1 | 35:9:1 | 35:9:1 / - | 280:0:1 | -,Cyan Wool | Cyan Wool | Cyan Wool / Cyan Wool | Cyan Wool | Cyan Wool / - | Stick | -
+BANNER011,shaped,3,3,4267:0:1,Purple Banner,35:10:1 | 35:10:1 | 35:10:1 / 35:10:1 | 35:10:1 | 35:10:1 / - | 280:0:1 | -,Purple Wool | Purple Wool | Purple Wool / Purple Wool | Purple Wool | Purple Wool / - | Stick | -
+BANNER012,shaped,3,3,4268:0:1,Blue Banner,35:11:1 | 35:11:1 | 35:11:1 / 35:11:1 | 35:11:1 | 35:11:1 / - | 280:0:1 | -,Blue Wool | Blue Wool | Blue Wool / Blue Wool | Blue Wool | Blue Wool / - | Stick | -
+BANNER013,shaped,3,3,4269:0:1,Brown Banner,35:12:1 | 35:12:1 | 35:12:1 / 35:12:1 | 35:12:1 | 35:12:1 / - | 280:0:1 | -,Brown Wool | Brown Wool | Brown Wool / Brown Wool | Brown Wool | Brown Wool / - | Stick | -
+BANNER014,shaped,3,3,4270:0:1,Green Banner,35:13:1 | 35:13:1 | 35:13:1 / 35:13:1 | 35:13:1 | 35:13:1 / - | 280:0:1 | -,Green Wool | Green Wool | Green Wool / Green Wool | Green Wool | Green Wool / - | Stick | -
+BANNER015,shaped,3,3,4271:0:1,Red Banner,35:14:1 | 35:14:1 | 35:14:1 / 35:14:1 | 35:14:1 | 35:14:1 / - | 280:0:1 | -,Red Wool | Red Wool | Red Wool / Red Wool | Red Wool | Red Wool / - | Stick | -
+BANNER016,shaped,3,3,4272:0:1,Black Banner,35:15:1 | 35:15:1 | 35:15:1 / 35:15:1 | 35:15:1 | 35:15:1 / - | 280:0:1 | -,Black Wool | Black Wool | Black Wool / Black Wool | Black Wool | Black Wool / - | Stick | -
+POWER001,shaped,2,2,4275:0:1,Iron Trapdoor,265:0:1 | 265:0:1 / 265:0:1 | 265:0:1,Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot
+POWER002,shaped,3,3,4276:0:1,Block of Redstone,331:0:1 | 331:0:1 | 331:0:1 / 331:0:1 | 331:0:1 | 331:0:1 / 331:0:1 | 331:0:1 | 331:0:1,Redstone Dust | Redstone Dust | Redstone Dust / Redstone Dust | Redstone Dust | Redstone Dust / Redstone Dust | Redstone Dust | Redstone Dust
+POWER003,shapeless,,,331:0:9,Redstone Dust,4276:0:1,Block of Redstone
+POWER004,shaped,3,3,4277:0:1,Redstone Lamp,- | 331:0:1 | - / 331:0:1 | 89:0:1 | 331:0:1 / - | 331:0:1 | -,_ | Redstone Dust | _ / Redstone Dust | Glowstone | Redstone Dust / _ | Redstone Dust | _
+SEABED001,furnace,,,656:0:1,Dried Kelp,4279:0:1,Kelp
+SEABED002,furnace,,,351:10:1,Lime Dye,4281:0:1,Sea Pickle
+SENSOR01,shaped,3,3,4284:0:1,Redstone Comparator,- | 76:0:1 | - / 76:0:1 | 560:0:1 | 76:0:1 / 1:0:1 | 1:0:1 | 1:0:1,_ | Redstone Torch | _ / Redstone Torch | Nether Quartz | Redstone Torch / Stone | Stone | Stone
+SENSOR02,shaped,3,3,4285:0:1,Daylight Detector,20:0:1 | 20:0:1 | 20:0:1 / 560:0:1 | 560:0:1 | 560:0:1 / 138:-1:1 | 138:-1:1 | 138:-1:1,Glass | Glass | Glass / Nether Quartz | Nether Quartz | Nether Quartz / Wooden Slab | Wooden Slab | Wooden Slab
+SENSOR03,shaped,3,3,4286:0:1,Observer,4:0:1 | 4:0:1 | 4:0:1 / 331:0:1 | 331:0:1 | 560:0:1 / 4:0:1 | 4:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Redstone Dust | Redstone Dust | Nether Quartz / Cobblestone | Cobblestone | Cobblestone
+SENSOR04,shaped,3,3,4287:0:1,Target,- | 331:0:1 | - / 331:0:1 | 4099:0:1 | 331:0:1 / - | 331:0:1 | -,_ | Redstone Dust | _ / Redstone Dust | Hay Bale | Redstone Dust / _ | Redstone Dust | _
+VILLAGE001,shaped,3,3,4289:0:1,Composter,138:-1:1 | - | 138:-1:1 / 138:-1:1 | - | 138:-1:1 / 138:-1:1 | 138:-1:1 | 138:-1:1,Wooden Slab | - | Wooden Slab / Wooden Slab | - | Wooden Slab / Wooden Slab | Wooden Slab | Wooden Slab
+VILLAGE002,shaped,3,3,4290:0:1,Lectern,138:-1:1 | 138:-1:1 | 138:-1:1 / - | 47:0:1 | - / - | 138:-1:1 | -,Wooden Slab | Wooden Slab | Wooden Slab / - | Bookshelf | - / - | Wooden Slab | -
+VILLAGE003,shapeless,,,386:0:1,Book and Quill,340:0:1 + 601:0:1 + 288:0:1,Book + Ink Sac + Feather
+POST001,shaped,2,3,4291:0:1,Cartography Table,339:0:1 | 339:0:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Paper | Paper / Planks | Planks / Planks | Planks
+POST002,shaped,2,3,4292:0:1,Fletching Table,318:0:1 | 318:0:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Flint | Flint / Planks | Planks / Planks | Planks
+POST003,shaped,2,2,4293:0:1,Loom,287:0:1 | 287:0:1 / 5:-1:1 | 5:-1:1,String | String / Planks | Planks
+KILN001,shaped,3,3,4294:0:1,Blast Furnace,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | 61:0:1 | 265:0:1 / 129:0:1 | 129:0:1 | 129:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Furnace | Iron Ingot / Smooth Stone | Smooth Stone | Smooth Stone
+KILN002,shaped,3,3,4295:0:1,Smoker,- | 17:-1:1 | - / 17:-1:1 | 61:0:1 | 17:-1:1 / - | 17:-1:1 | -,- | Log | - / Log | Furnace | Log / - | Log | -
+FORGE001,shaped,3,3,4296:0:1,Anvil,42:0:1 | 42:0:1 | 42:0:1 / - | 265:0:1 | - / 265:0:1 | 265:0:1 | 265:0:1,Iron Blocks + Iron Ingots
+FORGE002,shaped,3,2,4299:0:1,Grindstone,280:0:1 | 44:0:1 | 280:0:1 / 5:-1:1 | - | 5:-1:1,Sticks + Stone Slab + Planks
+FORGE003,shaped,2,3,4300:0:1,Smithing Table,265:0:1 | 265:0:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Iron Ingots + Planks
+FORGE004,shaped,3,3,662:0:2,Netherite Upgrade Smithing Template,264:0:1 | 662:0:1 | 264:0:1 / 264:0:1 | 87:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Netherite Upgrade Smithing Template + Netherrack
+SHF001,shapeless,,,282:0:1,Mushroom Stew,39:0:1 + 4304:0:1 + 281:0:1,Brown Mushroom + Shelf Mushroom + Bowl
+SHF002,shapeless,,,282:0:1,Mushroom Stew,40:0:1 + 4304:0:1 + 281:0:1,Red Mushroom + Shelf Mushroom + Bowl
+SHF003,shapeless,,,282:0:1,Mushroom Stew,4304:0:1 + 4304:0:1 + 281:0:1,Shelf Mushroom + Shelf Mushroom + Bowl
+PALE001,shapeless,,,351:8:1,Gray Dye,4305:0:1,Closed Eyeblossom
+PALE002,shapeless,,,351:14:1,Orange Dye,4306:0:1,Open Eyeblossom
+PALE003,shaped,1,3,4307:0:1,Creaking Heart,17:8:1 / 4218:0:1 / 17:8:1,Pale Oak Log / Block of Resin / Pale Oak Log
+STATUE00,shapeless,,,4313:0:1,Waxed Copper Golem Statue,4309:0:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE01,shapeless,,,4313:1:1,Waxed Copper Golem Statue,4309:1:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE02,shapeless,,,4313:2:1,Waxed Copper Golem Statue,4309:2:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE03,shapeless,,,4313:3:1,Waxed Copper Golem Statue,4309:3:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE10,shapeless,,,4314:0:1,Waxed Exposed Copper Golem Statue,4310:0:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE11,shapeless,,,4314:1:1,Waxed Exposed Copper Golem Statue,4310:1:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE12,shapeless,,,4314:2:1,Waxed Exposed Copper Golem Statue,4310:2:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE13,shapeless,,,4314:3:1,Waxed Exposed Copper Golem Statue,4310:3:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE20,shapeless,,,4315:0:1,Waxed Weathered Copper Golem Statue,4311:0:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE21,shapeless,,,4315:1:1,Waxed Weathered Copper Golem Statue,4311:1:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE22,shapeless,,,4315:2:1,Waxed Weathered Copper Golem Statue,4311:2:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE23,shapeless,,,4315:3:1,Waxed Weathered Copper Golem Statue,4311:3:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE30,shapeless,,,4316:0:1,Waxed Oxidized Copper Golem Statue,4312:0:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
+STATUE31,shapeless,,,4316:1:1,Waxed Oxidized Copper Golem Statue,4312:1:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
+STATUE32,shapeless,,,4316:2:1,Waxed Oxidized Copper Golem Statue,4312:2:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
+STATUE33,shapeless,,,4316:3:1,Waxed Oxidized Copper Golem Statue,4312:3:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
+RELIC001,shaped,1,2,678:0:1,Mace,4317:0:1 / 591:0:1,Heavy Core / Breeze Rod
+SHELF001,shaped,3,3,4327:0:1,Chiseled Bookshelf,5:-1:1 | 5:-1:1 | 5:-1:1 / 138:-1:1 | 138:-1:1 | 138:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Planks | Planks | Planks / Wooden Slab | Wooden Slab | Wooden Slab / Planks | Planks | Planks
+POT001,shaped,3,3,4328:0:1,Decorated Pot,- | 336:0:1 | - / 336:0:1 | - | 336:0:1 / - | 336:0:1 | -,- | Brick | - / Brick | - | Brick / - | Brick | -
+SCULK001,shaped,3,2,4329:0:1,Calibrated Sculk Sensor,- | 655:0:1 | - / 655:0:1 | 4332:0:1 | 655:0:1,- | Amethyst Shard | - / Amethyst Shard | Sculk Sensor | Amethyst Shard
+ARCH01,shaped,1,3,679:0:1,Brush,288:0:1 / 605:0:1 / 280:0:1,Feather / Copper Ingot / Stick
+SHULKER001,shaped,1,3,4337:0:1,Shulker Box,683:0:1 / 54:0:1 / 683:0:1,Shulker Shell / Chest / Shulker Shell
+DISPLAY000,shaped,3,3,4354:0:6,Oak Shelf,151:0:1 | 151:0:1 | 151:0:1 / - | - | - / 151:0:1 | 151:0:1 | 151:0:1,Stripped Oak Log | Stripped Oak Log | Stripped Oak Log / - | - | - / Stripped Oak Log | Stripped Oak Log | Stripped Oak Log
+DISPLAY001,shaped,3,3,4355:0:6,Spruce Shelf,151:1:1 | 151:1:1 | 151:1:1 / - | - | - / 151:1:1 | 151:1:1 | 151:1:1,Stripped Spruce Log | Stripped Spruce Log | Stripped Spruce Log / - | - | - / Stripped Spruce Log | Stripped Spruce Log | Stripped Spruce Log
+DISPLAY002,shaped,3,3,4356:0:6,Birch Shelf,151:2:1 | 151:2:1 | 151:2:1 / - | - | - / 151:2:1 | 151:2:1 | 151:2:1,Stripped Birch Log | Stripped Birch Log | Stripped Birch Log / - | - | - / Stripped Birch Log | Stripped Birch Log | Stripped Birch Log
+DISPLAY003,shaped,3,3,4357:0:6,Jungle Shelf,151:3:1 | 151:3:1 | 151:3:1 / - | - | - / 151:3:1 | 151:3:1 | 151:3:1,Stripped Jungle Log | Stripped Jungle Log | Stripped Jungle Log / - | - | - / Stripped Jungle Log | Stripped Jungle Log | Stripped Jungle Log
+DISPLAY004,shaped,3,3,4358:0:6,Acacia Shelf,151:4:1 | 151:4:1 | 151:4:1 / - | - | - / 151:4:1 | 151:4:1 | 151:4:1,Stripped Acacia Log | Stripped Acacia Log | Stripped Acacia Log / - | - | - / Stripped Acacia Log | Stripped Acacia Log | Stripped Acacia Log
+DISPLAY005,shaped,3,3,4359:0:6,Dark Oak Shelf,151:5:1 | 151:5:1 | 151:5:1 / - | - | - / 151:5:1 | 151:5:1 | 151:5:1,Stripped Dark Oak Log | Stripped Dark Oak Log | Stripped Dark Oak Log / - | - | - / Stripped Dark Oak Log | Stripped Dark Oak Log | Stripped Dark Oak Log
+DISPLAY006,shaped,3,3,4360:0:6,Mangrove Shelf,151:6:1 | 151:6:1 | 151:6:1 / - | - | - / 151:6:1 | 151:6:1 | 151:6:1,Stripped Mangrove Log | Stripped Mangrove Log | Stripped Mangrove Log / - | - | - / Stripped Mangrove Log | Stripped Mangrove Log | Stripped Mangrove Log
+DISPLAY007,shaped,3,3,4361:0:6,Cherry Shelf,151:7:1 | 151:7:1 | 151:7:1 / - | - | - / 151:7:1 | 151:7:1 | 151:7:1,Stripped Cherry Log | Stripped Cherry Log | Stripped Cherry Log / - | - | - / Stripped Cherry Log | Stripped Cherry Log | Stripped Cherry Log
+DISPLAY008,shaped,3,3,4362:0:6,Pale Oak Shelf,151:8:1 | 151:8:1 | 151:8:1 / - | - | - / 151:8:1 | 151:8:1 | 151:8:1,Stripped Pale Oak Log | Stripped Pale Oak Log | Stripped Pale Oak Log / - | - | - / Stripped Pale Oak Log | Stripped Pale Oak Log | Stripped Pale Oak Log
+DISPLAY009,shaped,3,3,4363:0:6,Poplar Shelf,151:9:1 | 151:9:1 | 151:9:1 / - | - | - / 151:9:1 | 151:9:1 | 151:9:1,Stripped Poplar Log | Stripped Poplar Log | Stripped Poplar Log / - | - | - / Stripped Poplar Log | Stripped Poplar Log | Stripped Poplar Log
+DISPLAY010,shaped,3,3,4364:0:6,Crimson Shelf,151:10:1 | 151:10:1 | 151:10:1 / - | - | - / 151:10:1 | 151:10:1 | 151:10:1,Stripped Crimson Stem | Stripped Crimson Stem | Stripped Crimson Stem / - | - | - / Stripped Crimson Stem | Stripped Crimson Stem | Stripped Crimson Stem
+DISPLAY011,shaped,3,3,4365:0:6,Warped Shelf,151:11:1 | 151:11:1 | 151:11:1 / - | - | - / 151:11:1 | 151:11:1 | 151:11:1,Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem / - | - | - / Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem
+DISPLAY012,shaped,3,3,4366:0:6,Bamboo Shelf,204:1:1 | 204:1:1 | 204:1:1 / - | - | - / 204:1:1 | 204:1:1 | 204:1:1,Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo / - | - | - / Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo
+CROP001,shapeless,,,686:0:1,Beetroot Soup,685:0:1 + 685:0:1 + 685:0:1 + 685:0:1 + 685:0:1 + 685:0:1 + 281:0:1,Six Beetroots + Bowl
+CROP002,shapeless,,,351:1:1,Red Dye,685:0:1,Beetroot
+CROP003,shapeless,,,351:6:2,Cyan Dye,4369:0:1,Pitcher Plant
+CROP004,shapeless,,,351:14:1,Orange Dye,4370:0:1,Torchflower
+CROP005,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 4370:0:1,Brown Mushroom + Brown Mushroom + Bowl + Torchflower
+CROP006,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 4370:0:1,Brown Mushroom + Red Mushroom + Bowl + Torchflower
+CROP007,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Brown Mushroom + Shelf Mushroom + Bowl + Torchflower
+CROP008,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Red Mushroom + Bowl + Torchflower
+CROP009,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Shelf Mushroom + Bowl + Torchflower
+CROP010,shapeless,,,682:5:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Torchflower
+NEST001,shaped,3,3,4373:0:1,Dried Ghast,370:0:1 | 370:0:1 | 370:0:1 / 370:0:1 | 88:0:1 | 370:0:1 / 370:0:1 | 370:0:1 | 370:0:1,Ghast Tear | Ghast Tear | Ghast Tear / Ghast Tear | Soul Sand | Ghast Tear / Ghast Tear | Ghast Tear | Ghast Tear
+AUTO001,shaped,3,3,4377:0:1,Dropper,4:0:1 | 4:0:1 | 4:0:1 / 4:0:1 | - | 4:0:1 / 4:0:1 | 331:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Cobblestone | - | Cobblestone / Cobblestone | Redstone Dust | Cobblestone
+AUTO002,shaped,3,3,4378:0:1,Crafter,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | 58:0:1 | 265:0:1 / 331:0:1 | 4377:0:1 | 331:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Crafting Table | Iron Ingot / Redstone Dust | Dropper | Redstone Dust
+SCAFFOLD001,shaped,3,3,4379:0:6,Scaffolding,203:0:1 | 287:0:1 | 203:0:1 / 203:0:1 | - | 203:0:1 / 203:0:1 | - | 203:0:1,Bamboo | String | Bamboo / Bamboo | - | Bamboo / Bamboo | - | Bamboo
+CHANNEL001,shaped,3,3,4380:0:1,Beacon,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 689:0:1 | 20:0:1 / 49:0:1 | 49:0:1 | 49:0:1,Glass | Glass | Glass / Glass | Nether Star | Glass / Obsidian | Obsidian | Obsidian
+CHANNEL002,shaped,3,3,4381:0:1,Conduit,691:0:1 | 691:0:1 | 691:0:1 / 691:0:1 | 690:0:1 | 691:0:1 / 691:0:1 | 691:0:1 | 691:0:1,Nautilus Shell | Nautilus Shell | Nautilus Shell / Nautilus Shell | Heart of the Sea | Nautilus Shell / Nautilus Shell | Nautilus Shell | Nautilus Shell
+LODESTONE,shaped,3,3,4383:0:1,Lodestone,128:0:1 | 128:0:1 | 128:0:1 / 128:0:1 | 265:0:1 | 128:0:1 / 128:0:1 | 128:0:1 | 128:0:1,Chiseled Stone Bricks | Chiseled Stone Bricks | Chiseled Stone Bricks / Chiseled Stone Bricks | Iron Ingot | Chiseled Stone Bricks / Chiseled Stone Bricks | Chiseled Stone Bricks | Chiseled Stone Bricks
+ANCHOR,shaped,3,3,4384:0:1,Respawn Anchor,4223:0:1 | 4223:0:1 | 4223:0:1 / 89:0:1 | 89:0:1 | 89:0:1 / 4223:0:1 | 4223:0:1 | 4223:0:1,Crying Obsidian | Crying Obsidian | Crying Obsidian / Glowstone | Glowstone | Glowstone / Crying Obsidian | Crying Obsidian | Crying Obsidian
+GUARD,shaped,3,3,700:0:1,Shield,5:-1:1 | 265:0:1 | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1 / - | 5:-1:1 | -,Planks | Iron Ingot | Planks / Planks | Planks | Planks / _ | Planks | _
+HUNT001,furnace,,,412:0:1,Cooked Rabbit,411:0:1,Raw Rabbit
+HUNT002,furnace,,,424:0:1,Cooked Mutton,423:0:1,Raw Mutton
+HUNT003,shaped,2,2,334:0:1,Leather,415:0:1 | 415:0:1 / 415:0:1 | 415:0:1,Rabbit Hide | Rabbit Hide / Rabbit Hide | Rabbit Hide
+HUNT004,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 39:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Brown Mushroom
+HUNT005,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 40:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Red Mushroom
+HUNT006,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 4304:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Shelf Mushroom
+TAG001,shaped,2,2,421:0:1,Name Tag,- | 452:0:1 / 339:0:1 | -,_ | Iron Nugget / Paper | _
+TAG002,shaped,2,2,421:0:1,Name Tag,- | 371:0:1 / 339:0:1 | -,_ | Gold Nugget / Paper | _
+TAG003,shaped,2,2,421:0:1,Name Tag,- | 606:0:1 / 339:0:1 | -,_ | Copper Nugget / Paper | _
+WOLF001,shaped,3,3,703:0:1,Wolf Armor,702:0:1 | - | - / 702:0:1 | 702:0:1 | 702:0:1 / 702:0:1 | - | 702:0:1,Armadillo Scute | _ | _ / Armadillo Scute | Armadillo Scute | Armadillo Scute / Armadillo Scute | _ | Armadillo Scute

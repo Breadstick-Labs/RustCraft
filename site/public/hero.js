@@ -11,7 +11,7 @@ let failed = false
 
 async function selectFilm() {
   const vp9 = 'video/webm; codecs="vp9"'
-  const mp4 = film.canPlayType('video/mp4; codecs="avc1.4D401F"') && '/hero/before-nightfall-720.mp4'
+  const mp4 = film.canPlayType('video/mp4; codecs="avc1.4D401F"') && '/hero/before-nightfall-v3-720.mp4'
   if (!film.canPlayType(vp9)) return mp4
   // Some players report VP9 support but never produce a frame. If both
   // containers are available, confirm file decoding before requesting one.

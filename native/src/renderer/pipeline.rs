@@ -1,16 +1,24 @@
 //! GPU resource creation. Bindings and vertex locations mirror voxel.wgsl.
-use super::{actors::MAX_OFFSETS, camera::CameraUniform, debris::Chip, motion::Instance};
+use super::{
+    actors::{MAX_ACTORS, MAX_OFFSETS},
+    camera,
+    debris::Chip,
+    motion::Instance,
+};
 use crate::{
     contact::Contacts,
-    terrain::{ColumnVertex, Vertex},
+    terrain::{ColumnQuad, Rectangle, Vertex},
 };
 use eframe::egui_wgpu::RenderState;
 use wgpu::util::DeviceExt;
+
+const PIVOTS: usize = MAX_OFFSETS + MAX_ACTORS.div_ceil(2);
 
 pub(super) struct Bindings {
     pub group: wgpu::BindGroup,
     pub uniform: wgpu::Buffer,
     pub offsets: wgpu::Buffer,
+    pub pivots: wgpu::Buffer,
     pub atlas: wgpu::Texture,
     skins: wgpu::Texture,
 }
@@ -23,7 +31,9 @@ fn texture_binding(
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            sample_type: wgpu::TextureSampleType::Float {
+                filterable: binding == 1,
+            },
             view_dimension,
             multisampled: false,
         },
@@ -36,13 +46,26 @@ impl Bindings {
         let device = &state.device;
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera"),
-            size: std::mem::size_of::<CameraUniform>() as u64,
+            size: camera::VIEW_SIZE,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        state.queue.write_buffer(
+            &uniform,
+            camera::MASK_START,
+            bytemuck::cast_slice(&crate::textures::pennants::masks::MASKS),
+        );
         let offsets = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Player, item and block motion"),
             size: std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Two [yaw, pitch delta] pairs share each trailing uniform vec4.
+        const { assert!(PIVOTS * 16 <= 16 * 1024) };
+        let pivots = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Vehicle pivots and turn angles"),
+            size: std::mem::size_of::<[[f32; 4]; PIVOTS]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -62,27 +85,38 @@ impl Bindings {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let items = device.create_texture_with_data(
-            &state.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("Item sprites"),
-                size: wgpu::Extent3d {
-                    width: 256,
-                    height: 256,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            crate::item_art::sprite_sheet().as_raw(),
-        );
-        let items_view = items.create_view(&Default::default());
+        let sheet = |label, pixels: &image::RgbaImage| {
+            device
+                .create_texture_with_data(
+                    &state.queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d {
+                            width: pixels.width(),
+                            height: pixels.height(),
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    pixels.as_raw(),
+                )
+                .create_view(&Default::default())
+        };
+        let items_view = sheet("Item sprites", crate::item_art::sprite_sheet());
+        let coats = sheet("Creature coats", &crate::avatars::paint::sheet());
         let skins_view = skins.create_view(&Default::default());
+        // Keep pixel art sharp within each mip. Only blend adjacent levels.
+        let terrain_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Block face mip blend"),
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let atlas_view = atlas.create_view(&Default::default());
 
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -98,11 +132,28 @@ impl Bindings {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
                 texture_binding(1, wgpu::TextureViewDimension::D2),
                 texture_binding(2, wgpu::TextureViewDimension::D2Array),
                 texture_binding(3, wgpu::TextureViewDimension::D2),
+                texture_binding(5, wgpu::TextureViewDimension::D2),
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
                     visibility: wgpu::ShaderStages::VERTEX,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
@@ -122,6 +173,10 @@ impl Bindings {
                     resource: uniform.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&terrain_sampler),
+                },
+                wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&atlas_view),
                 },
@@ -134,8 +189,16 @@ impl Bindings {
                     resource: wgpu::BindingResource::TextureView(&items_view),
                 },
                 wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&coats),
+                },
+                wgpu::BindGroupEntry {
                     binding: 4,
                     resource: offsets.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: pivots.as_entire_binding(),
                 },
             ],
         });
@@ -145,6 +208,7 @@ impl Bindings {
                 group,
                 uniform,
                 offsets,
+                pivots,
                 atlas,
                 skins,
             },
@@ -185,6 +249,44 @@ fn voxel_shaders_validate_without_a_display() {
         valid::{Capabilities, ValidationFlags, Validator},
     };
     let shader = wgsl::parse_str(include_str!("../voxel.wgsl")).unwrap();
+    // Vertex and fragment entry points share a single bind group layout.
+    // Per-entry validation alone can miss aliases across shader stages.
+    let mut slots = std::collections::HashSet::new();
+    for (_, var) in shader.global_variables.iter() {
+        if let Some(slot) = &var.binding {
+            assert!(
+                slots.insert((slot.group, slot.binding)),
+                "duplicate binding {slot:?}"
+            );
+        }
+    }
+    let view = shader
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("View"))
+        .unwrap()
+        .1;
+    let wgpu::naga::TypeInner::Struct { span, .. } = &view.inner else {
+        panic!()
+    };
+    assert_eq!(u64::from(*span), camera::VIEW_SIZE);
+    assert!(*span <= 16 * 1024);
+    let (_, pivots) = shader
+        .global_variables
+        .iter()
+        .find(|(_, v)| v.name.as_deref() == Some("pivots"))
+        .unwrap();
+    let wgpu::naga::TypeInner::Array {
+        size: wgpu::naga::ArraySize::Constant(n),
+        stride,
+        ..
+    } = &shader.types[pivots.ty].inner
+    else {
+        panic!()
+    };
+    assert_eq!(n.get() as usize, PIVOTS);
+    assert_eq!(*stride, 16);
+    assert!(n.get() * stride <= 16 * 1024);
     Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&shader)
         .unwrap();
@@ -192,13 +294,19 @@ fn voxel_shaders_validate_without_a_display() {
 
 pub(super) struct Pipelines {
     pub terrain: wgpu::RenderPipeline,
+    pub rectangles: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub actors: wgpu::RenderPipeline,
+    pub beam: wgpu::RenderPipeline,
     pub chips: wgpu::RenderPipeline,
     pub hand: wgpu::RenderPipeline,
     pub creatures: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
+    pub clouds: wgpu::RenderPipeline,
+    pub particles: wgpu::RenderPipeline,
     pub outline: wgpu::RenderPipeline,
+    program: Program,
+    glow: std::sync::OnceLock<GlowPipelines>,
 }
 
 impl Pipelines {
@@ -213,23 +321,8 @@ impl Pipelines {
             bind_group_layouts: &[layout],
             push_constant_ranges: &[],
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
-        let vertex_layout = [wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &attrs,
-        }];
-        let instance_attrs = wgpu::vertex_attr_array![
-            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2
-        ];
-        let creature_layout = [
-            vertex_layout[0].clone(),
-            wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Instance>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &instance_attrs,
-            },
-        ];
+        let creature_layout = Program::models();
+        let vertex_layout = &creature_layout[..1];
         let chip_attrs = wgpu::vertex_attr_array![
             0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Uint32, 4 => Float32, 5 => Uint32
         ];
@@ -238,42 +331,144 @@ impl Pipelines {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &chip_attrs,
         }];
-        let column_attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint8x4, 2 => Uint16x2];
+        let particle_layout = [wgpu::VertexBufferLayout {
+            array_stride: 32,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+        }];
+        let cloud_layout = [wgpu::VertexBufferLayout {
+            array_stride: 16,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+        }];
+        let column_attrs = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
+        ];
         let column_layout = [wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<ColumnVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            array_stride: std::mem::size_of::<ColumnQuad>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
             attributes: &column_attrs,
         }];
-        let build = |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| {
-            let sky = entry == "sky_vertex";
-            let outline = entry == "outline_vertex";
-            let water = entry == "water";
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let rectangle_attrs = wgpu::vertex_attr_array![
+            0 => Uint8x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
+        ];
+        let origin_attrs = wgpu::vertex_attr_array![1 => Float32x2];
+        let rectangle_layout = [
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Rectangle>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &rectangle_attrs,
+            },
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &origin_attrs,
+            },
+        ];
+        let program = Program {
+            device: device.clone(),
+            shader,
+            layout: pipeline_layout,
+            format: state.target_format,
+        };
+        let build =
+            |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| program.build(entry, buffers);
+        let contacts = Contacts::new(
+            device,
+            &program.shader,
+            &program.layout,
+            state.target_format,
+        );
+        let pipelines = Self {
+            terrain: build("column", &column_layout),
+            rectangles: build("rectangle", &rectangle_layout),
+            water: build("water", &column_layout),
+            actors: build("actor", vertex_layout),
+            beam: build("beam", vertex_layout),
+            chips: build("chip", &chip_layout),
+            hand: build("hand", vertex_layout),
+            creatures: build("creature", &creature_layout),
+            sky: build("sky_vertex", &[]),
+            clouds: build("cloud_vertex", &cloud_layout),
+            particles: build("particle_vertex", &particle_layout),
+            outline: build("outline_vertex", &[]),
+            program,
+            glow: Default::default(),
+        };
+        (pipelines, contacts)
+    }
+}
+
+struct Program {
+    device: wgpu::Device,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+}
+
+impl Program {
+    fn models() -> [wgpu::VertexBufferLayout<'static>; 2] {
+        const ATTRS: [wgpu::VertexAttribute; 3] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
+        const INSTANCES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2, 8 => Float32x4, 9 => Uint32
+        ];
+        [
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &ATTRS,
+            },
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &INSTANCES,
+            },
+        ]
+    }
+
+    fn build(&self, entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]) -> wgpu::RenderPipeline {
+        let sky = entry == "sky_vertex";
+        let outline = entry == "outline_vertex";
+        let water = entry == "water";
+        let weather = matches!(entry, "cloud_vertex" | "particle_vertex");
+        let transparent = water || weather || entry == "beam";
+        self.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
-                layout: Some(&pipeline_layout),
+                layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(if water { "column" } else { entry }),
+                    module: &self.shader,
+                    entry_point: Some(entry),
                     buffers,
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &shader,
+                    module: &self.shader,
                     entry_point: Some(match entry {
                         "sky_vertex" => "sky",
+                        "cloud_vertex" => "cloud_material",
+                        "particle_vertex" => "particle_material",
                         "outline_vertex" => "outline_fragment",
                         "hand" => "hand_material",
+                        "beam" => "beam_material",
+                        "creature" => "creature_material",
+                        "glow_actor" | "glow_creature" => "glow_material",
                         _ => "material",
                     }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: state.target_format,
-                        blend: (outline || water).then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        format: self.format,
+                        blend: (outline
+                            || transparent
+                            || entry == "hand"
+                            || entry.starts_with("glow_"))
+                        .then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: if sky || outline {
+                    cull_mode: if sky || outline || weather || water {
                         None
                     } else {
                         Some(wgpu::Face::Back)
@@ -282,7 +477,7 @@ impl Pipelines {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth24Plus,
-                    depth_write_enabled: !sky && !outline && !water,
+                    depth_write_enabled: !sky && !outline && !transparent,
                     depth_compare: wgpu::CompareFunction::LessEqual,
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -291,19 +486,44 @@ impl Pipelines {
                 multiview: None,
                 cache: None,
             })
-        };
-
-        let pipelines = Self {
-            terrain: build("column", &column_layout),
-            water: build("water", &column_layout),
-            actors: build("actor", &vertex_layout),
-            chips: build("chip", &chip_layout),
-            hand: build("hand", &vertex_layout),
-            creatures: build("creature", &creature_layout),
-            sky: build("sky_vertex", &[]),
-            outline: build("outline_vertex", &[]),
-        };
-        let contacts = Contacts::new(device, &shader, &pipeline_layout, state.target_format);
-        (pipelines, contacts)
     }
+}
+
+pub(super) struct GlowPipelines {
+    pub actor: wgpu::RenderPipeline,
+    pub creature: wgpu::RenderPipeline,
+}
+
+impl Pipelines {
+    // Most sessions never hit anything with a spectral arrow.
+    pub fn glow(&self) -> &GlowPipelines {
+        self.glow.get_or_init(|| {
+            let layouts = Program::models();
+            GlowPipelines {
+                actor: self.program.build("glow_actor", &layouts[..1]),
+                creature: self.program.build("glow_creature", &layouts),
+            }
+        })
+    }
+}
+
+#[test]
+fn creature_layout_fits_downlevel_vertex_limits_with_interpolated_look() {
+    let layout = Program::models();
+    let limits = wgpu::Limits::downlevel_webgl2_defaults();
+    let inst = &layout[1];
+    assert_eq!(inst.array_stride, 60);
+    assert_eq!(inst.attributes[6].offset, 56);
+    assert_eq!(inst.attributes[6].format, wgpu::VertexFormat::Uint32);
+    assert_eq!(inst.attributes[5].offset, 40);
+    assert_eq!(inst.attributes[5].format, wgpu::VertexFormat::Float32x4);
+    assert!(inst.array_stride <= u64::from(limits.max_vertex_buffer_array_stride));
+    assert!(
+        layout
+            .iter()
+            .flat_map(|l| l.attributes)
+            .enumerate()
+            .all(|(i, a)| i as u32 == a.shader_location
+                && a.shader_location < limits.max_vertex_attributes)
+    );
 }

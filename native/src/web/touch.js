@@ -5,12 +5,33 @@ const stick = document.getElementById('stick')
 const belt = document.getElementById('touch-belt')
 const dismiss = document.getElementById('dismiss-chat')
 const pick = pad.querySelector('[data-action="pick"]')
+const meal = pad.querySelector('[data-action="consume"]')
 const contacts = new Map()
 const held = new Set()
-const continuous = new Set(['sneak', 'jump', 'mine', 'use'])
+const continuous = new Set(['sneak', 'jump', 'mine', 'use', 'consume'])
 let events = []
 let enabled = matchMedia('(pointer: coarse)').matches
+let overlay = 0
+let controller = false
+let manual = false
 let sprint = false
+
+export function manualInput() {
+  const value = manual
+  manual = false
+  return value
+}
+
+export function setController(active, mode) {
+  if (controller === active && overlay === mode) return false
+  controller = active
+  overlay = mode
+  return true
+}
+
+export function mouseMode() { return !enabled && !controller && overlay !== 1 }
+export function mobileLayout() { return enabled || overlay === 1 }
+
 let lastJump, jumpPair
 let cancelledUse = false
 
@@ -20,7 +41,7 @@ export function touch_cancel_use() {
   return cancelled
 }
 
-export function touch_mode() { return enabled }
+export function touch_mode() { return !controller && mobileLayout() }
 export function toolbar_visible() { return !pad.hidden }
 export function touch_event() { return events.shift() }
 export function touch_sneak() { return held.has('sneak') }
@@ -30,6 +51,13 @@ export function touch_jump_pair() {
   const pair = jumpPair
   jumpPair = undefined
   return pair
+}
+
+// The current stack determines which direct action is available. Keep the
+// same button and pointer capture while a serving is in progress.
+export function touch_meal(label) {
+  if (meal.hidden !== !label) meal.hidden = !label
+  if (label && meal.textContent !== label) meal.textContent = label
 }
 
 // Use the dimensions of the actual Rust-drawn hotbar, including GUI zoom.
@@ -45,7 +73,7 @@ function set(action, down) {
   if (held.has(action) === down) return
   if (down) held.add(action)
   else held.delete(action)
-  if (action !== 'sneak') events.push((down ? '+' : '-') + action)
+  events.push((down ? '+' : '-') + action)
 }
 
 function walk(x, y) {
@@ -75,7 +103,7 @@ function release(id, event) {
       const index = events.lastIndexOf('+' + control)
       if (index !== -1 && held.has(control)) events.splice(index, 1)
     }
-    if (action === 'use') cancelledUse = true
+    if (action === 'use' || action === 'consume') cancelledUse = true
   }
   if (action === 'jump' && event?.type !== 'pointerup') {
     lastJump = undefined
@@ -103,8 +131,11 @@ function reset() {
 
 export function showTouch(playing) {
   reset()
-  pad.hidden = !enabled || !playing
-  dismiss.hidden = !enabled || playing
+  pad.hidden = !playing || (overlay !== 1 && (!enabled || controller || overlay === 2))
+}
+
+export function showChat(open) {
+  dismiss.hidden = !open || !touch_mode()
 }
 
 function consume(event) {
@@ -119,15 +150,34 @@ export function installTouch(canvas, delta, onPointer) {
     button.setAttribute('aria-label', 'Hotbar slot ' + i)
     belt.append(button)
   }
+  // Keyboard and assistive activations can arrive as a click with no
+  // pointer sequence. A touch or pen was already handled on its own edges.
+  pad.querySelector('[data-action="use"]').addEventListener('click', event => {
+    if (!enabled || pad.hidden || event.detail || event.pointerType || event.sourceCapabilities?.firesTouchEvents) return
+    consume(event)
+    if (held.has('use') || events.includes('+use')) return
+    canvas.focus({ preventScroll: true })
+    set('use', true)
+    set('use', false)
+  })
   // Every finger retains its initial role until lifted. In particular, moving
   // a camera drag across a button must never start mining or place a block.
   document.addEventListener('pointerdown', event => {
     const target = event.target
     if (target !== canvas && target !== dismiss && !pad.contains(target)) return
     const touch = event.pointerType === 'touch' || event.pointerType === 'pen'
-    const changed = enabled !== touch
-    if (changed) enabled = touch
-    onPointer(event, changed)
+    // Consume the tap that wakes a hidden overlay. It must not reach
+    // either egui or a touch action under the newly visible button.
+    const wake = controller && touch && pad.hidden
+    const changed = enabled !== touch || controller
+    manual = true
+    controller = false
+    enabled = touch
+    const playing = onPointer(event, changed)
+    if (touch && playing && (wake || pad.hidden)) {
+      consume(event)
+      return
+    }
     if (!touch || (pad.hidden && target !== dismiss)) return
     consume(event)
     if (target === dismiss) {
@@ -193,7 +243,7 @@ export function installTouch(canvas, delta, onPointer) {
   let canvasGesture = false
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu']) {
     document.addEventListener(type, event => {
-      if (type === 'touchstart' && event.target === canvas) canvasGesture = !pad.hidden
+      if (type === 'touchstart' && event.target === canvas) canvasGesture = !pad.hidden || (overlay === 2 && ['solo', 'online'].includes(canvas.dataset.screen))
       if (pad.contains(event.target) || event.target === dismiss || (event.target === canvas && canvasGesture)) {
         consume(event)
       }
@@ -206,4 +256,31 @@ export function installTouch(canvas, delta, onPointer) {
   window.addEventListener('blur', interrupt)
   window.addEventListener('resize', interrupt)
   document.addEventListener('visibilitychange', interrupt)
+}
+
+// Match the canvas log's audience, bounded history and session lifetime.
+// Never interpret a player's name or message as markup.
+const log = document.createElement('div')
+log.id = 'chat-log'
+log.setAttribute('role', 'log')
+log.setAttribute('aria-live', 'polite')
+log.setAttribute('aria-label', 'Chat')
+document.body.append(log)
+
+export function chat_line(line) {
+  const row = document.createElement('div')
+  row.textContent = line
+  if (log.childElementCount >= 100) log.firstElementChild.remove()
+  log.append(row)
+}
+
+export function clear_chat() {
+  log.replaceChildren()
+}
+
+// Some mobile keyboards shrink only the visual viewport, leaving the
+// canvas and the layout viewport full height.
+export function keyboard_inset() {
+  const view = window.visualViewport
+  return view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0
 }

@@ -27,6 +27,19 @@ fn click(slot: Slot, right: bool) -> Input {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_restart() -> Result<()>
 {
+    for (meta, log, board) in [
+        (0, Block::Log, Block::Planks),
+        (1, Block::SpruceLog, Block::SprucePlanks),
+        (2, Block::BirchLog, Block::BirchPlanks),
+    ] {
+        workshop(meta, log, board)
+            .await
+            .with_context(|| format!("{log:?}"))?;
+    }
+    Ok(())
+}
+
+async fn workshop(meta: u64, tree: Block, board: Block) -> Result<()> {
     let root = tempfile::tempdir()?;
     let seed = 64;
     let y = rustcraft_voxel::spawn(seed)[1];
@@ -41,9 +54,9 @@ async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_re
     }
     let chest = [-1, y, 0];
     let log = [1, y, 0];
-    map.set(chest[0], y, 0, Block::Chest);
-    map.set(-2, y, 0, Block::Chest);
-    map.set(log[0], y, 0, Block::Log);
+    map.set(chest[0], y, 0, Block::Chest.chest_pose(2, 2));
+    map.set(-2, y, 0, Block::Chest.chest_pose(2, 1));
+    map.set(log[0], y, 0, tree);
     let course = root.path().join("workshop.rcvox");
     map.save(&course)?;
     let cfg = Config {
@@ -70,14 +83,18 @@ async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_re
         frame.explorer.pack.items.belt.iter().all(Option::is_none),
         "Survival starts empty"
     );
+    let timber = Stack {
+        meta,
+        ..Stack::one(17)
+    };
     for _ in 0..120 {
         frame = first.exchange(mine).await?;
-        if frame.explorer.pack.items.belt[0] == Some(Stack::one(17)) {
+        if frame.explorer.pack.items.belt[0] == Some(timber) {
             break;
         }
     }
     ensure!(
-        frame.explorer.pack.items.belt[0] == Some(Stack::one(17)),
+        frame.explorer.pack.items.belt[0] == Some(timber),
         "The harvested log must reach the player"
     );
     for cmd in [
@@ -94,9 +111,13 @@ async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_re
             })
             .await?;
     }
+    let board_item = Stack {
+        meta,
+        ..Stack::one(5)
+    };
     let planks = Stack {
         count: 4,
-        ..Stack::one(5)
+        ..board_item
     };
     ensure!(frame.explorer.pack.items.belt[0] == Some(planks));
     let open = Input {
@@ -117,7 +138,11 @@ async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_re
         &second_id,
     )
     .await?;
+    let watching = second.exchange(Input::default()).await?;
+    let lid = rustcraft_survival::life::OpenChest::Block([-2, y, 0]);
+    ensure!(watching.open_chests == [lid] && watching.chest.is_none());
     let visible = second.exchange(open).await?;
+    ensure!(visible.open_chests == [lid]);
     ensure!(
         visible
             .chest
@@ -152,8 +177,8 @@ async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_re
         swept.explorer.pack.cursor,
         Some(Stack { count: 2, ..planks })
     );
-    assert_eq!(swept.explorer.pack.items.belt[0], Some(Stack::one(5)));
-    assert_eq!(swept.chest.unwrap()[53], Some(Stack::one(5)));
+    assert_eq!(swept.explorer.pack.items.belt[0], Some(board_item));
+    assert_eq!(swept.chest.unwrap()[53], Some(board_item));
     winner.exchange(click(Slot::Belt(0), false)).await?;
     drop((first, second));
     host.shutdown().await?;
@@ -166,11 +191,39 @@ async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_re
         let (mut peer, _) =
             Client::connect(Target::direct(host.address, String::new()), name, identity).await?;
         let after = peer.exchange(open).await?;
-        ensure!(
-            after.chest.context("Missing chest after host restart")?[53] == Some(Stack::one(5))
-        );
+        ensure!(after.chest.context("Missing chest after host restart")?[53] == Some(board_item));
         ensure!(after.explorer.pack.cursor.is_none());
         ensure!(after.explorer.pack.items.belt[0] == won.then_some(Stack { count: 3, ..planks }));
+        if won {
+            peer.exchange(Input {
+                command: Some(Command::Close),
+                ..Default::default()
+            })
+            .await?;
+            let placed = peer
+                .exchange(Input {
+                    edit: Some(Edit::Place(log)),
+                    ..facing(&after.player, [log[0], y - 1, log[2]])
+                })
+                .await?;
+            assert_eq!(
+                placed.placement.map(|(_, state)| state),
+                Some(board.state_id())
+            );
+            assert!(placed.patches.iter().any(|patch| {
+                patch
+                    .cells
+                    .iter()
+                    .any(|&(_, state)| Block::from_state_id(state) == Some(board))
+            }));
+            assert_eq!(
+                placed.explorer.pack.items.belt[0],
+                Some(Stack {
+                    count: 2,
+                    ..board_item
+                })
+            );
+        }
         drop(peer);
     }
     host.shutdown().await

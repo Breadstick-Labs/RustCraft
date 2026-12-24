@@ -1,19 +1,42 @@
-use crate::{Block, ChunkPos, Column, HEIGHT, Snapshot, WIDTH};
+mod batch;
+
+use crate::{Block, ChunkPos, Column, Snapshot, WIDTH};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
     path::Path,
     sync::Arc,
 };
 
-pub(crate) type Edits = BTreeMap<ChunkPos, Arc<BTreeMap<u16, Block>>>;
+pub(crate) type Edits = BTreeMap<ChunkPos, Arc<BTreeMap<u32, Block>>>;
+
+/// Natural designs live on unedited structure cells only. The simulation
+/// converts these into portable layers before a mount leaves the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BannerDesign {
+    Outpost,
+    EndCity,
+}
 
 pub struct World {
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
+    pub(crate) wither_roses: usize,
+    pub(crate) channels: crate::spawners::Channels,
+    pub(crate) spawners: crate::spawners::Index,
+    // Original banner mounts only. Rebuilt on column install, never saved.
+    site_banners: BTreeSet<[i32; 3]>,
+    // One notification per resident column, even on a client without a
+    // simulation. The host consumes these in bounded batches.
+    fresh: BTreeSet<ChunkPos>,
     columns: HashMap<ChunkPos, Column>,
+    prepared: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
+    // Player coordinates belong to the caller. Only keep this step's
+    // displacement until all local players have taken their turn.
+    pub(crate) pushes: Vec<([f32; 3], [f32; 3])>,
+    pub(crate) launches: Vec<([f32; 3], [f32; 3])>,
 }
 
 impl World {
@@ -25,9 +48,32 @@ impl World {
             seed,
             generator,
             edits: Arc::default(),
+            wither_roses: 0,
+            channels: Default::default(),
+            spawners: Default::default(),
+            site_banners: BTreeSet::new(),
+            fresh: BTreeSet::new(),
             columns: HashMap::new(),
+            prepared: HashMap::new(),
             light_cache: Default::default(),
+            pushes: Vec::new(),
+            launches: Vec::new(),
         }
+    }
+
+    pub fn min_y(&self) -> i32 {
+        self.generator.min_y()
+    }
+    pub fn max_y(&self) -> i32 {
+        self.generator.max_y()
+    }
+    pub fn contains_y(&self, y: i32) -> bool {
+        self.generator.contains_y(y)
+    }
+    /// Wither roses only occur in the edit layer. Skip mob contact scans
+    /// entirely until one has been placed in this dimension.
+    pub fn has_wither_roses(&self) -> bool {
+        self.wither_roses != 0
     }
 
     pub fn generator(&self) -> crate::Generator {
@@ -63,22 +109,56 @@ impl World {
         self.columns.len()
     }
 
+    /// Claim nearby installations for fluid simulation. A distant column
+    /// stays dormant until approached, without a timer in the save file.
+    pub fn take_fresh_column(&mut self, center: ChunkPos, radius: u8) -> Option<ChunkPos> {
+        let lo = ChunkPos {
+            x: center.x.saturating_sub(radius.into()),
+            z: i32::MIN,
+        };
+        let hi = ChunkPos {
+            x: center.x.saturating_add(radius.into()),
+            z: i32::MAX,
+        };
+        let pos = self
+            .fresh
+            .range(lo..=hi)
+            .filter(|p| p.z.abs_diff(center.z) <= radius as u32)
+            .min_by_key(|p| p.x.abs_diff(center.x).max(p.z.abs_diff(center.z)))
+            .copied()?;
+        self.fresh.take(&pos)
+    }
+
     /// Install freshly generated terrain, replaying edits made before or during generation.
     pub fn install(&mut self, pos: ChunkPos, column: Column) {
-        self.column_or_insert_with(pos, || column);
+        self.column_or_insert_with(pos, |_| column);
     }
 
     fn column_or_insert_with(
         &mut self,
         pos: ChunkPos,
-        generate: impl FnOnce() -> Column,
+        generate: impl FnOnce(&mut HashMap<ChunkPos, Column>) -> Column,
     ) -> &Column {
         self.columns.entry(pos).or_insert_with(|| {
-            let mut column = generate();
+            let mut column = generate(&mut self.prepared);
+            column.fit(self.generator);
             if let Some(edits) = self.edits.get(&pos) {
                 for (&index, &block) in edits.iter() {
-                    let i = usize::from(index);
-                    column.set(i % WIDTH, i / (WIDTH * WIDTH), i / WIDTH % WIDTH, block);
+                    let i = index as usize;
+                    column.set_signed(
+                        i % WIDTH,
+                        column.min_y() + (i / (WIDTH * WIDTH)) as i32,
+                        i / WIDTH % WIDTH,
+                        block,
+                    );
+                }
+            }
+            self.fresh.insert(pos);
+            self.site_banners.extend(column.site_banners(pos));
+            // Index final cells only, after replaying any broken or retuned cage.
+            for (key, block) in column.cages() {
+                if block.indexed_device() {
+                    self.spawners.set(pos, key, block);
                 }
             }
             column
@@ -88,43 +168,233 @@ impl World {
     pub fn column(&mut self, pos: ChunkPos) -> &Column {
         let generator = self.generator;
         let seed = self.seed;
-        self.column_or_insert_with(pos, || generator.column(seed, pos))
+        self.column_or_insert_with(pos, |ready| {
+            ready
+                .remove(&pos)
+                .unwrap_or_else(|| generator.column(seed, pos))
+        })
     }
 
     pub fn unload(&mut self, pos: ChunkPos) {
-        self.columns.remove(&pos);
+        if let Some(column) = self.columns.remove(&pos) {
+            self.fresh.remove(&pos);
+            for p in column.site_banners(pos) {
+                self.site_banners.remove(&p);
+            }
+            for (key, block) in column.cages() {
+                if block.indexed_device()
+                    && !self
+                        .edits
+                        .get(&pos)
+                        .is_some_and(|edits| edits.contains_key(&key))
+                {
+                    self.spawners.set(pos, key, Block::Air);
+                }
+            }
+        }
         self.light_cache.remove(&pos);
     }
 
+    /// Gameplay reads empty space for every kind of air.
     pub fn get(&mut self, x: i32, y: i32, z: i32) -> Block {
-        if !(0..HEIGHT as i32).contains(&y) {
-            return Block::Air;
+        self.block_state([x, y, z]).effective()
+    }
+
+    /// Exact stored state, loading valid columns on demand. Outside the
+    /// build interval no block can be written and no column should be loaded.
+    pub fn block_state(&mut self, [x, y, z]: [i32; 3]) -> Block {
+        if !self.contains_y(y) {
+            return Block::VoidAir;
         }
         self.column(ChunkPos::at(x, z))
-            .get(local(x), y as usize, local(z))
+            .get_signed(local(x), y, local(z))
+    }
+
+    /// Inspect state without causing generation. Unloaded and out-of-bounds
+    /// cells both read as void air. Use loaded_block to defer simulation.
+    pub fn loaded_state(&self, p: [i32; 3]) -> Block {
+        self.loaded_cell(p).unwrap_or(Block::VoidAir)
+    }
+
+    /// A stored cell, preserving air variants. Palette guards must distinguish
+    /// an explicit void-air edit from a missing or out-of-bounds cell.
+    pub fn loaded_cell(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !self.contains_y(y) {
+            return None;
+        }
+        self.loaded(ChunkPos::at(x, z))
+            .map(|col| col.get_signed(local(x), y, local(z)))
+    }
+
+    /// Read a cell without generating a column for an inactive simulation.
+    /// Outside the vertical bounds the value is known even without a column.
+    pub fn loaded_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !self.contains_y(y) {
+            return Some(Block::Air);
+        }
+        self.loaded(ChunkPos::at(x, z))
+            .map(|column| column.get_signed(local(x), y, local(z)).effective())
+    }
+
+    /// Query before removal, while the source column is still live.
+    pub fn site_banner(&self, p: [i32; 3]) -> Option<BannerDesign> {
+        if !self.site_banners.contains(&p) {
+            return None;
+        }
+        self.original_design(p)
+    }
+
+    fn original_design(&self, p: [i32; 3]) -> Option<BannerDesign> {
+        let pose = self.loaded_block(p)?.banner()?;
+        if !pose.wall || self.edited_block(p).is_some() {
+            return None;
+        }
+        match (self.generator, pose.color) {
+            (
+                crate::Generator::CopperVeins
+                | crate::Generator::Trials
+                | crate::Generator::Watersheds,
+                0,
+            ) => Some(BannerDesign::Outpost),
+            (crate::Generator::FurnishedEnd | crate::Generator::RegionalEnd, 2) => {
+                Some(BannerDesign::EndCity)
+            }
+            _ => None,
+        }
+    }
+
+    /// Visit only resident markers. A player edit can replace even a banner
+    /// with the same pose, so resolve the design against live cells.
+    pub fn site_banners_near(
+        &self,
+        [x, y, z]: [i32; 3],
+        radius: u8,
+    ) -> impl Iterator<Item = ([i32; 3], BannerDesign)> + '_ {
+        let r = i32::from(radius);
+        let lo = [x.saturating_sub(r), i32::MIN, i32::MIN];
+        let hi = [x.saturating_add(r), i32::MAX, i32::MAX];
+        self.site_banners
+            .range(lo..=hi)
+            .filter(move |p| {
+                p[1].abs_diff(y) <= u32::from(radius) && p[2].abs_diff(z) <= u32::from(radius)
+            })
+            .filter_map(|&p| self.original_design(p).map(|design| (p, design)))
+    }
+
+    /// An explicit Chest override is a replacement even if the generated
+    /// cell was also a chest. A write to another cell never changes its source.
+    pub fn chest_source(&mut self, p: [i32; 3]) -> Option<crate::ChestSource> {
+        let [x, y, z] = p;
+        // structures() controls overworld navigation. New destination
+        // generators also own natural chests without enabling stronghold eyes.
+        let loot = self.generator.structures()
+            || matches!(
+                self.generator.landmark_layout(),
+                crate::Generator::NetherLandmarks
+                    | crate::Generator::EndIslands
+                    | crate::Generator::NaturalNether
+                    | crate::Generator::NaturalEnd
+            );
+        if !loot || !self.contains_y(y) || self.edited_block(p).is_some() {
+            return None;
+        }
+        self.column(ChunkPos::at(x, z))
+            .chest_source(local(x), y, local(z))
+    }
+
+    /// Check a persisted override without loading or generating its column.
+    pub fn edited_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !self.contains_y(y) {
+            return None;
+        }
+        let ix = (((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x)) as u32;
+        self.edits.get(&ChunkPos::at(x, z))?.get(&ix).copied()
+    }
+
+    /// A furnace in a generated structure starts without an edit. Once it
+    /// has an inventory, keep its kind available to the simulation even
+    /// when the source column is unloaded. No geometry has changed.
+    pub fn retain_furnace(&mut self, p @ [x, y, z]: [i32; 3]) {
+        if self.edited_block(p).is_none()
+            && let Some(b) = self.loaded_block(p)
+            && b.is_furnace()
+        {
+            let index =
+                (((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x)) as u32;
+            let edits = Arc::make_mut(&mut self.edits)
+                .entry(ChunkPos::at(x, z))
+                .or_default();
+            Arc::make_mut(edits).insert(index, b);
+        }
+    }
+
+    /// A far hook or wire can change pose while its column is streamed out.
+    /// Reuse the sparse replication path instead of generating the terrain.
+    pub(crate) fn set_tripwire_pose(&mut self, [x, y, z]: [i32; 3], block: Block) -> bool {
+        debug_assert!(matches!(block.launch_id(), 247 | 248));
+        let pos = ChunkPos::at(x, z);
+        if self.columns.contains_key(&pos) {
+            return self.set(x, y, z, block);
+        }
+        if !self.contains_y(y) {
+            return false;
+        }
+        let index = (((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x)) as u32;
+        self.apply_edits(pos, &[(index, block)])
     }
 
     pub fn set(&mut self, x: i32, y: i32, z: i32, block: Block) -> bool {
-        if !(0..HEIGHT as i32).contains(&y) {
+        if !self.contains_y(y) {
             return false;
         }
         let pos = ChunkPos::at(x, z);
         self.column(pos);
-        let (x, y, z) = (local(x), y as usize, local(z));
+        let (x, z) = (local(x), local(z));
+        let index = (((y - self.min_y()) as usize * WIDTH + z) * WIDTH + x) as u32;
         let column = self.columns.get_mut(&pos).expect("column loaded");
-        let old = column.get(x, y, z);
-        if !column.set(x, y, z, block) {
+        let old = column.get_signed(x, y, z);
+        if !column.set_signed(x, y, z, block) {
             return false;
         }
-        if !self.light_cache.is_empty()
-            && (old.emission() != block.emission()
-                || crate::lighting::opacity(old) != crate::lighting::opacity(block))
-        {
-            self.invalidate_lighting(pos);
+        if !self.light_cache.is_empty() {
+            if crate::lighting::changes_occlusion(old, block) {
+                self.invalidate_lighting(pos);
+            } else if old.emission() != block.emission() {
+                self.invalidate_emission(pos, x, z, old.emission().max(block.emission()));
+            }
         }
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
-        Arc::make_mut(edits).insert(((y * WIDTH + z) * WIDTH + x) as u16, block);
+        let prior = Arc::make_mut(edits).insert(index, block);
+        if prior == Some(Block::WitherRose) {
+            self.wither_roses -= 1;
+        }
+        if block == Block::WitherRose {
+            self.wither_roses += 1;
+        }
+        if old.indexed_channel() || block.indexed_channel() {
+            self.channels.channel(pos, index, block);
+        }
+        if old.indexed_device() || block.indexed_device() {
+            self.spawners.set(pos, index, block);
+        }
         true
+    }
+
+    // With unchanged occlusion only the emitter can affect the light field.
+    // Each step costs at least one, so skip columns where even the stronger
+    // of the old and new levels would already have fallen to zero.
+    fn invalidate_emission(&mut self, pos: ChunkPos, x: usize, z: usize, level: u8) {
+        let distances = |i: usize| [(-1, i + 1), (0, 0), (1, WIDTH - i)];
+        for (dz, rows) in distances(z) {
+            for (dx, cols) in distances(x) {
+                if rows + cols < usize::from(level) {
+                    self.light_cache.remove(&ChunkPos {
+                        x: pos.x + dx,
+                        z: pos.z + dz,
+                    });
+                }
+            }
+        }
     }
 
     fn invalidate_lighting(&mut self, pos: ChunkPos) {
@@ -139,11 +409,19 @@ impl World {
     }
 
     /// Sky and emitted light at a cell. Cache only the center column of each solve.
-    pub fn light_at(&mut self, [x, y, z]: [i32; 3], sky_strength: u8) -> u8 {
-        if y >= HEIGHT as i32 {
+    pub fn light_at(&mut self, p: [i32; 3], sky_strength: u8) -> u8 {
+        self.sample_light(p, sky_strength, true)
+    }
+    /// The daylight detector excludes block emission, including beneath a roof.
+    pub(crate) fn sky_at(&mut self, p: [i32; 3]) -> u8 {
+        self.sample_light(p, 15, false)
+    }
+
+    fn sample_light(&mut self, [x, y, z]: [i32; 3], sky_strength: u8, emission: bool) -> u8 {
+        if y >= self.max_y() {
             return sky_strength.min(15);
         }
-        if y < 0 {
+        if y < self.min_y() {
             return 0;
         }
         let pos = ChunkPos::at(x, z);
@@ -152,8 +430,8 @@ impl World {
             // a nine-column solve for each field on the same growth tick.
             if sky_strength >= 15 {
                 let column = self.column(pos);
-                if (y as usize..column.occupied_height())
-                    .all(|h| crate::lighting::opacity(column.get(local(x), h, local(z))) == 0)
+                if (y..column.min_y() + column.occupied_height() as i32)
+                    .all(|h| crate::lighting::passes_sky(column.get_signed(local(x), h, local(z))))
                 {
                     return 15;
                 }
@@ -177,10 +455,18 @@ impl World {
                 .clone()
             });
             let field = crate::lighting::ColumnLight::build(&column, ring.each_ref().map(Some));
-            self.light_cache.insert(pos, field.center());
+            self.light_cache.insert(pos, field.center_solved());
         }
-        let packed = self.light_cache[&pos][(y as usize * WIDTH + local(z)) * WIDTH + local(x)];
-        (packed & 15).max((packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength)))
+        let packed = self.light_cache[&pos]
+            .get(((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x))
+            .copied()
+            .unwrap_or(0xf0);
+        let sky = (packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength));
+        if emission {
+            (packed & 15).max(sky)
+        } else {
+            sky
+        }
     }
 
     /// Cheap immutable save input for a serialized background writer.
@@ -204,6 +490,82 @@ mod overlay;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn specialized_generated_furnaces_retain_their_kind_in_saved_columns() {
+        for block in [Block::BlastFurnaceEast, Block::SmokerWest] {
+            let mut w = World::new(291);
+            let pos = ChunkPos::at(-14, 3);
+            let mut column = Column::empty_for(w.generator());
+            column.set_signed(2, -48, 3, block);
+            w.install(pos, column);
+            let p = [-14, -48, 3];
+            assert_eq!(w.edited_block(p), None);
+            w.retain_furnace(p);
+            w.retain_furnace([-13, -48, 3]);
+            assert_eq!(w.edited_block([-13, -48, 3]), None);
+            w.unload(pos);
+            assert_eq!(w.edited_block(p), Some(block));
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut restored = World::from_bytes(&bytes).unwrap();
+            assert_eq!(restored.get(-14, -48, 3), block);
+        }
+    }
+
+    #[test]
+    fn switching_a_torch_preserves_light_fields_outside_its_reach() {
+        let mut w = World::new(9472);
+        w.set(7, 119, 7, Block::UnlitRedstoneTorch);
+        for x in [-16, 0, 16] {
+            for z in [-16, 0, 16] {
+                w.light_at([x, 119, z], 0);
+            }
+        }
+        assert_eq!(w.light_cache.len(), 9);
+        for (torch, light) in [(Block::RedstoneTorch, 7), (Block::UnlitRedstoneTorch, 0)] {
+            w.set(7, 119, 7, torch);
+            assert_eq!(w.light_cache.len(), 8);
+            assert_eq!(w.light_at([7, 119, 7], 0), light);
+        }
+    }
+
+    #[test]
+    fn a_diagonal_torch_reaches_six_steps_across_column_edges() {
+        let mut w = World::new(9472);
+        let p = [0, 119, 0];
+        assert_eq!(w.light_at(p, 0), 0);
+        // The nearest cell of column (0, 0) is seven or six steps away.
+        for (x, light) in [(-6, 0), (-5, 1)] {
+            w.set(x, 119, -1, Block::RedstoneTorch);
+            assert_eq!(w.light_cache.contains_key(&ChunkPos::at(0, 0)), light == 0);
+            assert_eq!(w.light_at(p, 0), light);
+            w.set(x, 119, -1, Block::UnlitRedstoneTorch);
+            assert_eq!(w.light_at(p, 0), 0);
+        }
+    }
+
+    #[test]
+    fn a_pending_snapshot_detaches_the_index_once_and_only_changed_columns() {
+        let mut world = World::new(75);
+        world.set(0, 119, 0, Block::Glass);
+        world.set(-1, 119, 0, Block::Glass);
+        let frozen = world.snapshot();
+        let mut before = Vec::new();
+        frozen.write_to(&mut before).unwrap();
+        let original = Arc::as_ptr(&world.edits);
+        let neighbor = ChunkPos::at(-1, 0);
+        let column = Arc::as_ptr(&world.edits[&neighbor]);
+        world.set(0, 119, 0, Block::Stone);
+        let detached = Arc::as_ptr(&world.edits);
+        assert_ne!(original, detached);
+        world.set(1, 119, 0, Block::Stone);
+        assert_eq!(detached, Arc::as_ptr(&world.edits));
+        assert_eq!(column, Arc::as_ptr(&world.edits[&neighbor]));
+        let mut after = Vec::new();
+        frozen.write_to(&mut after).unwrap();
+        assert_eq!(before, after);
+    }
 
     #[test]
     fn open_sky_can_skip_a_light_solve_but_shade_and_emitters_still_count() {

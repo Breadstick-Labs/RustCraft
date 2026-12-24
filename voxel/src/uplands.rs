@@ -13,8 +13,7 @@ fn blend(a: i32, b: i32, t: i32) -> i32 {
 
 pub(super) fn surface(seed: u64, x: i64, z: i64) -> Surface {
     use Biome::*;
-    // The wharf has its own approach and banks. Keep the original
-    // clearing, then blend out radially, including on wilderness maps.
+    // Keep the original spawn clearing, then blend out radially.
     let radius = x.abs().max(z.abs()) + 3 * x.abs().min(z.abs()) / 8;
     if radius <= 16 {
         return climate::surface(seed, x, z);

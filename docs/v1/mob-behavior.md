@@ -8,12 +8,12 @@ In multiplayer the host decides what each creature can see, who it follows and w
 
 | Creature | Behavior |
 | --- | --- |
-| Sheep | Pause on grass and run from visible wild wolves. |
+| Sheep | Graze on grass and run from visible wild wolves. Shorn sheep regrow their colored fleece after an uninterrupted graze. A lamb inherits the color of one parent. |
 | Cow | Visit the bank beside water and regroup with other cows. |
-| Pig | Root around dirt and farmland. A ridden pig chooses its own route. |
+| Pig | Root around dirt and farmland. A ridden pig chooses its own route. A lost pig leaves its saddle with its other drops. |
 | Chicken | Make short, fast trips to wheat and tall grass, fall slowly and lay eggs as adults. |
 | Mooshroom | Seek mycelium and mushrooms. After shearing, adopt the cow routine. |
-| Wolf | Travel in packs, stalk sheep and approach a player holding a bone. A tame wolf follows its owner, defends them and stays put when told to sit. |
+| Wolf | Travel in packs, stalk sheep and approach a player holding a bone. A tame wolf follows its owner, defends them and stays put when told to sit. Its owner can feed it raw or cooked beef, pork or chicken to heal it, even while it sits. |
 | Squid | Change course and depth within water. A stranded squid loses health. |
 | Villager | Gather by day, seek nearby cover or return home at night, and flee visible threats. |
 | Snow golem | Patrol near the construction site, leave snow and back away while throwing snowballs at visible enemies. |

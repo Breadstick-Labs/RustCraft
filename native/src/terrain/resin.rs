@@ -1,0 +1,71 @@
+//! Each clump is a thin, two-sided deposit. Project the same cutout onto
+//! both sides so its back mirrors the front through a glass support.
+use super::{Block, ColumnVertex, color, face_tile};
+
+pub(super) fn append(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8) {
+    let tile = face_tile(block, 0);
+    for (i, offset) in Block::RESIN_SUPPORTS.into_iter().enumerate() {
+        if block.resin_faces() & (1 << i) == 0 {
+            continue;
+        }
+        let axis = i / 2;
+        let positive = offset[axis] > 0;
+        let tint = color(block, axis, !positive);
+        // Inside the one-texel picking layer, away from the support plane.
+        let plane = if positive { 63. / 64. } else { 1. / 64. };
+        let panel = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        for [u, v] in panel.into_iter().chain(panel.into_iter().rev()) {
+            let mut p = base.map(|c| c as f32);
+            p[axis] += plane;
+            p[(axis + 1) % 3] += u;
+            p[(axis + 2) % 3] += v;
+            mesh.push(ColumnVertex::new(p, tint, tile, light, 0));
+        }
+    }
+}
+
+#[test]
+fn pale_resin_keeps_every_mask_and_water_state_on_the_selected_faces() {
+    use super::{ChunkPos, mesh_column};
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(64, Generator::End);
+    let pos = ChunkPos::at(-517, 516);
+    use crate::textures::pale::RESIN;
+    for wet in [false, true] {
+        for mask in 1..64u8 {
+            let b = Block::resin_clump(mask, wet);
+            world.set(-517, 110, 516, b);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let mut seen = [0; 6];
+            let mut water = 0;
+            for panel in mesh.as_chunks::<4>().0 {
+                if panel.iter().any(|v| v.position()[1] < 110.) {
+                    continue;
+                }
+                if panel[0].translucent() {
+                    water += 1;
+                    continue;
+                }
+                let m = panel[0].material;
+                assert_eq!(u32::from(m & 511 | m >> 3 & 3584), RESIN);
+                let (i, _) = Block::RESIN_SUPPORTS
+                    .into_iter()
+                    .enumerate()
+                    .find(|(i, d)| {
+                        let axis = *i / 2;
+                        let plane = [-517., 110., 516.][axis]
+                            + if d[axis] < 0 { 1. / 64. } else { 63. / 64. };
+                        panel.iter().all(|v| v.position()[axis] == plane)
+                    })
+                    .unwrap();
+                seen[i] += 1;
+            }
+            assert_eq!(
+                seen,
+                std::array::from_fn(|i| 2 * ((mask >> i) & 1)),
+                "{b:?}"
+            );
+            assert_eq!(water, if wet { 6 } else { 0 }, "{b:?}");
+        }
+    }
+}

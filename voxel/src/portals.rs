@@ -1,4 +1,4 @@
-use crate::{Block, HEIGHT, World};
+use crate::{Block, World};
 pub type Cell = [i32; 3];
 
 fn shift([x, y, z]: Cell, along_z: bool, a: i32, b: i32) -> Cell {
@@ -16,7 +16,7 @@ fn set(world: &mut World, [x, y, z]: Cell, b: Block) {
 }
 
 fn frame(world: &mut World, origin: Cell, z_axis: bool) -> bool {
-    if origin[1] < 1 || origin[1] >= HEIGHT as i32 - 3 {
+    if origin[1] <= world.min_y() || origin[1] >= world.max_y() - 3 {
         return false;
     }
     for x in 0..2 {
@@ -37,31 +37,63 @@ fn frame(world: &mut World, origin: Cell, z_axis: bool) -> bool {
         (0..2).all(|x| {
             matches!(
                 at(world, shift(origin, z_axis, x, y)),
-                Block::Air | Block::Fire | Block::NetherPortal
+                Block::Air | Block::Fire | Block::SoulFire | Block::NetherPortal
             )
         })
     })
 }
 
-/// Clear an active portal whose obsidian frame was broken.
+fn field(origin: Cell, axis: bool) -> [Cell; 6] {
+    std::array::from_fn(|i| shift(origin, axis, (i % 2) as i32, (i / 2) as i32))
+}
+
+/// The gate index stores only the lower corner to keep earlier worlds
+/// readable. Check all six cells and their shared frame before using it.
+pub fn active_field(world: &mut World, origin: Cell) -> Option<[Cell; 6]> {
+    [false, true].into_iter().find_map(|axis| {
+        let cells = field(origin, axis);
+        (cells.iter().all(|&p| at(world, p) == Block::NetherPortal) && frame(world, origin, axis))
+            .then_some(cells)
+    })
+}
+
+/// Travel from an old save must reject a detached fragment even before
+/// another player touches the frame.
+pub fn active_at(world: &mut World, cell: Cell) -> bool {
+    active_field_at(world, cell).is_some()
+}
+
+/// Resolve the exact field touched by a traveler, including either orientation
+/// and contacts above or beside its recorded lower corner.
+pub fn active_field_at(world: &mut World, cell: Cell) -> Option<[Cell; 6]> {
+    [false, true].into_iter().find_map(|axis| {
+        (0..2).find_map(|x| {
+            (0..3).find_map(|y| {
+                let origin = shift(cell, axis, -x, -y);
+                let cells = field(origin, axis);
+                (cells.iter().all(|&p| at(world, p) == Block::NetherPortal)
+                    && frame(world, origin, axis))
+                .then_some(cells)
+            })
+        })
+    })
+}
+
+/// Clear a broken field even when its lower corner or direction marker
+/// was the first cell removed. Never break an intact neighboring gate.
 pub fn extinguish(world: &mut World, origin: Cell) -> Vec<Cell> {
-    let orientation = [false, true]
-        .into_iter()
-        .find(|&axis| at(world, shift(origin, axis, 1, 0)) == Block::NetherPortal);
-    let Some(axis) = orientation else {
-        return Vec::new();
-    };
-    if frame(world, origin, axis) {
+    if active_field(world, origin).is_some() {
         return Vec::new();
     }
+    // Both orientations can leave remnants in a malformed older world.
+    let cells = [false, true]
+        .into_iter()
+        .flat_map(|axis| field(origin, axis));
     let mut removed = Vec::new();
-    for y in 0..3 {
-        for x in 0..2 {
-            let p = shift(origin, axis, x, y);
-            if at(world, p) == Block::NetherPortal {
-                set(world, p, Block::Air);
-                removed.push(p);
-            }
+    for p in cells {
+        if at(world, p) == Block::NetherPortal && !active_at(world, p) {
+            set(world, p, Block::Air);
+            removed.push(p);
         }
     }
     removed
@@ -74,10 +106,15 @@ pub fn ignite(world: &mut World, cell: Cell) -> Option<Cell> {
             for y in 0..3 {
                 let start = shift(cell, z_axis, -x, -y);
                 if frame(world, start, z_axis) {
-                    for v in 0..3 {
-                        for u in 0..2 {
-                            set(world, shift(start, z_axis, u, v), Block::NetherPortal)
-                        }
+                    let cells = field(start, z_axis);
+                    if cells
+                        .iter()
+                        .any(|&p| at(world, p) == Block::NetherPortal && active_at(world, p))
+                    {
+                        continue;
+                    }
+                    for p in cells {
+                        set(world, p, Block::NetherPortal);
                     }
                     return Some(start);
                 }
@@ -87,31 +124,37 @@ pub fn ignite(world: &mut World, cell: Cell) -> Option<Cell> {
     None
 }
 
-/// Builds a gate with a solid landing on either side. Used at a newly linked destination.
-pub fn build_gate(world: &mut World, at: Cell) -> Cell {
-    let [x, y, z] = at;
-    let start = [x, y.clamp(2, HEIGHT as i32 - 5), z];
-    for a in -1..=2 {
-        for b in -1..=3 {
-            let boundary = a == -1 || a == 2 || b == -1 || b == 3;
-            let cell = shift(start, false, a, b);
-            set(
-                world,
-                cell,
-                if boundary {
+/// Use the same footprint when checking a new site and writing its sides,
+/// landing strips and cleared walking space.
+pub fn gate_layout(start: Cell) -> impl Iterator<Item = (Cell, Block)> {
+    (-1..=2).flat_map(move |x| {
+        (-1..=3).flat_map(move |y| {
+            let [u, v, z] = shift(start, false, x, y);
+            let frame = x == -1 || x == 2 || y == -1 || y == 3;
+            (-1..=1).map(move |side| {
+                let block = if side == 0 {
+                    if frame {
+                        Block::Obsidian
+                    } else {
+                        Block::NetherPortal
+                    }
+                } else if y == -1 {
                     Block::Obsidian
                 } else {
-                    Block::NetherPortal
-                },
-            );
-            for dz in [-1, 1] {
-                set(
-                    world,
-                    [cell[0], cell[1], cell[2].saturating_add(dz)],
-                    if b == -1 { Block::Obsidian } else { Block::Air },
-                );
-            }
-        }
+                    Block::Air
+                };
+                ([u, v, z.saturating_add(side)], block)
+            })
+        })
+    })
+}
+
+/// Builds a gate with a solid landing on either side in a prepared space.
+pub fn build_gate(world: &mut World, at: Cell) -> Cell {
+    let [x, y, z] = at;
+    let start = [x, y.clamp(world.min_y() + 2, world.max_y() - 5), z];
+    for (p, b) in gate_layout(start) {
+        set(world, p, b);
     }
     start
 }

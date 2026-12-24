@@ -112,6 +112,9 @@ fn physical_arrows_can_be_recovered_and_creative_arrows_cannot_duplicate_stacks(
         let mut life = Life::default();
         let mut world = World::new(77);
         for y in 110..=116 {
+            for x in 0..4 {
+                world.set(x, y, 0, Block::Air);
+            }
             world.set(4, y, 0, Block::Stone);
         }
         let mut archer = Explorer::default();
@@ -132,22 +135,62 @@ fn physical_arrows_can_be_recovered_and_creative_arrows_cannot_duplicate_stacks(
         for _ in 0..14 {
             life.tick(&mut world, &[FEET]);
         }
-        let drops: Vec<_> = life
-            .entities
+        let embedded = life.visible(FEET);
+        let arrows: Vec<_> = embedded
             .iter()
-            .filter(|e| matches!(e.body,Body::Drop(s) if s.id==262))
+            .filter(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
             .collect();
+        assert_eq!(arrows.len(), 1);
+        let pickup = arrows[0].at;
+        assert_eq!(pickup[0], 4.);
+        assert!(
+            !embedded
+                .iter()
+                .any(|e| matches!(e.body,Body::Drop(s) if s.id==262))
+        );
+        life.tick_actor(&mut world, &mut archer, pickup, false);
+        assert!(!life.visible(FEET).iter().any(|e| e.id == arrows[0].id));
         if mode == Mode::Survival {
-            assert_eq!(drops.len(), 1);
-            let pickup = drops[0].at;
-            life.tick_actor(&mut world, &mut archer, pickup, false);
             assert!(archer.pack.items.belt.iter().flatten().any(|s| s.id == 262));
         } else {
-            assert!(drops.is_empty());
             assert_eq!(archer.pack.items.belt[2].unwrap().count, 1);
             assert_eq!(archer.pack.items.belt[0].unwrap().damage(), 0);
         }
     }
+}
+
+#[test]
+fn creative_swords_protect_blocks_but_still_damage_creatures() {
+    let mut actor = Explorer::default();
+    actor.mode = Mode::Creative;
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    let cell = [3, 113, 0];
+    world.set(3, 113, 0, Block::Stone);
+    let target = Aim {
+        hit: Some((cell, [2, 113, 0])),
+        ..aim(0)
+    };
+    for sword in [268, 272, 267, 283, 276] {
+        actor.pack.items.belt[0] = Some(Stack::one(sword));
+        for cmd in [Some(Command::Attack), None] {
+            let out = life.act(&mut world, &mut actor, target, true, cmd);
+            assert_eq!(out.changed, None);
+            assert_eq!(world.get(3, 113, 0), Block::Stone);
+        }
+    }
+    actor.pack.items.belt[0] = None;
+    assert_eq!(
+        life.act(&mut world, &mut actor, target, true, None).changed,
+        Some(cell)
+    );
+
+    actor.pack.items.belt[0] = Some(Stack::one(267));
+    life.act(&mut world, &mut actor, aim(0), false, None);
+    life.time += 12; // Ready the newly equipped sword.
+    life.entity([2.5, 113., 0.5], Body::Creature(Creature::Cow), 20);
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    assert_eq!(life.entities[0].health, 14);
 }
 
 #[test]
@@ -202,4 +245,144 @@ fn returning_a_fireball_kills_its_ghast_and_leaves_a_collectible_reward() {
     life.tick_actor(&mut world, &mut actor, orbs[0], false);
     assert_eq!(actor.gear.progress, 5);
     assert!(life.encounter.view(FEET).rewards.is_empty());
+}
+
+#[test]
+fn a_bow_requires_a_usable_arrow_on_press_and_release() {
+    use rustcraft_survival::alchemy::TIPPED;
+    for unusable in [
+        None,
+        Some(Stack {
+            id: TIPPED,
+            meta: u64::MAX,
+            count: 1,
+        }),
+    ] {
+        let mut life = Life::default();
+        let mut world = World::new(771);
+        let mut archer = Explorer::default();
+        archer.pack.items.belt[0] = Some(Stack::one(261));
+        archer.pack.items.bag[0] = unusable;
+        let speed = archer.movement_speed(false);
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        assert_eq!(archer.movement_speed(false), speed);
+        for _ in 0..20 {
+            life.tick(&mut world, &[FEET]);
+        }
+        // An arrow picked up during an empty hold cannot retroactively charge it.
+        archer.pack.items.bag[26] = Some(Stack::one(262));
+        command(
+            &mut life,
+            &mut world,
+            &mut archer,
+            0,
+            Command::ReleaseWeapon,
+        );
+        assert!(arrows(&life).is_empty());
+        assert_eq!(archer.pack.items.bag[26], Some(Stack::one(262)));
+
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        assert!(archer.movement_speed(false) < speed);
+        archer.pack.items.bag[26] = None;
+        for _ in 0..20 {
+            life.tick(&mut world, &[FEET]);
+        }
+        command(
+            &mut life,
+            &mut world,
+            &mut archer,
+            0,
+            Command::ReleaseWeapon,
+        );
+        assert!(arrows(&life).is_empty());
+        assert_eq!(archer.pack.items.bag[0], unusable);
+        assert_eq!(archer.pack.items.belt[0], Some(Stack::one(261)));
+        assert_eq!(archer.movement_speed(false), speed);
+    }
+}
+
+#[test]
+fn the_last_point_launches_one_arrow_and_creative_needs_no_ammo_or_wear() {
+    let bow = Stack {
+        id: 261,
+        meta: 383,
+        count: 1,
+    };
+    assert_eq!(bow.durability().unwrap().remaining, 1);
+    for mode in [Mode::Survival, Mode::Creative] {
+        let mut life = Life::default();
+        let mut world = World::new(771);
+        let mut archer = Explorer::default();
+        archer.mode = mode;
+        archer.pack.items.belt[0] = Some(bow);
+        archer.pack.items.belt[8] = (mode == Mode::Survival).then_some(Stack::one(262));
+        let speed = archer.movement_speed(false);
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        assert!(archer.movement_speed(false) < speed);
+        for _ in 0..20 {
+            life.tick(&mut world, &[FEET]);
+        }
+        for _ in 0..2 {
+            command(
+                &mut life,
+                &mut world,
+                &mut archer,
+                0,
+                Command::ReleaseWeapon,
+            );
+        }
+        assert_eq!(arrows(&life), vec![3.]);
+        assert_eq!(archer.pack.items.belt[8], None);
+        assert_eq!(
+            archer.pack.items.belt[0],
+            (mode == Mode::Creative).then_some(bow)
+        );
+    }
+}
+
+#[test]
+fn stone_sword_speed_limits_damage_after_swings_and_victim_immunity_end() {
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    actor.pack.items.belt[0] = Some(Stack::one(272));
+    let target = [2.5, 113., 0.5];
+    life.entity(target, Body::Creature(Creature::Cow), 20);
+    for (tick, health) in [(10, 15), (20, 11), (32, 6)] {
+        life.time = tick;
+        life.entities[0].at = target;
+        actor.swing = 0;
+        command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+        assert_eq!(actor.swing, 6);
+        assert_eq!(life.entities[0].health, health);
+    }
+    assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 3);
+}
+
+#[test]
+fn charge_belongs_to_the_attacker_and_resets_on_misses_and_equipment_changes() {
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    let target = [2.5, 113., 0.5];
+    actor.pack.items.belt[0] = Some(Stack::one(272));
+    actor.pack.items.belt[1] = Some(Stack::one(275));
+
+    // No target means no wear, but the attack still spent charge.
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 0);
+    for (tick, slot, damage) in [(6, 0, 2), (18, 0, 5), (24, 0, 2), (80, 1, 2), (105, 1, 9)] {
+        life.time = tick;
+        life.entity(target, Body::Creature(Creature::Cow), 20);
+        command(&mut life, &mut world, &mut actor, slot, Command::Attack);
+        let victim = life.entities.last_mut().unwrap();
+        assert_eq!(victim.health, 20 - damage, "tick {tick}");
+        victim.at[2] += 10.;
+    }
+    // Selecting an item in advance gives the new weapon time to recharge.
+    life.act(&mut world, &mut actor, aim(0), false, None);
+    life.time += 12;
+    life.entity(target, Body::Creature(Creature::Cow), 20);
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    assert_eq!(life.entities.last().unwrap().health, 15);
 }

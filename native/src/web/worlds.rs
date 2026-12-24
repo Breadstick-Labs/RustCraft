@@ -33,10 +33,13 @@ impl Record {
     fn read(path: &Path) -> io::Result<Self> {
         let data = read_world(&path.to_string_lossy())
             .ok_or_else(|| io::Error::other("World no longer exists"))?;
-        Ok(serde_json::from_str(&data)?)
+        let record: Self = serde_json::from_str(&data)?;
+        record.info.check_animals()?;
+        Ok(record)
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
+        self.info.check_custody()?;
         let info = &self.info;
         let details = format!(
             "{:?}  ·  Day {}",
@@ -89,7 +92,9 @@ impl Slot {
         for (dim, data) in others {
             parked.insert(dim, decode(&data)?);
         }
-        Ok((Self { path, info, parked }, decode(&terrain)?))
+        let world = decode(&terrain)?;
+        Self::resume_dimensions(&mut info, &world, &parked)?;
+        Ok((Self { path, info, parked }, world))
     }
 
     pub fn mark_fallen(&self) -> io::Result<()> {
@@ -111,6 +116,7 @@ impl Slot {
 
 impl Save {
     pub fn write(&self) -> io::Result<()> {
+        self.check_dimensions()?;
         let mut others = BTreeMap::new();
         for (dim, snapshot) in &self.others {
             others.insert(*dim, encode(snapshot)?);

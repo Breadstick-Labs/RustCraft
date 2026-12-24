@@ -4,3 +4,538 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 125,Mill Counter,mill_counter,mill_counter,64,0,0
 126,Waylamp,waylamp,waylamp,64,0,0
 127,Dayglass,dayglass,dayglass,64,0,0
+420,Lead,,item.lead,64,0,0
+383,Spawn Egg,,item.monsterPlacer,64,0,0
+251,Concrete,concrete,concrete,64,0,0
+252,Concrete Powder,concrete_powder,concrete_powder,64,0,0
+172,Terracotta,terracotta,terracotta,64,0,0
+159,Terracotta,stained_terracotta,stained_terracotta,64,0,0
+235,Glazed Terracotta,glazed_terracotta,glazed_terracotta,64,0,0
+253,Stained Glass,stained_glass,stained_glass,64,0,0
+160,Stained Glass Pane,stained_glass_pane,stained_glass_pane,64,0,0
+171,Carpet,carpet,carpet,64,0,67
+128,Chiseled Stone Bricks,chiseled_stone_bricks,chiseled_stone_bricks,64,0,0
+129,Smooth Stone,smooth_stone,smooth_stone,64,0,0
+130,Cut Sandstone,cut_sandstone,cut_sandstone,64,0,0
+131,Smooth Sandstone,smooth_sandstone,smooth_sandstone,64,0,0
+132,Chiseled Sandstone,chiseled_sandstone,chiseled_sandstone,64,0,0
+133,End Stone Bricks,end_stone_bricks,end_stone_bricks,64,0,0
+134,Red Nether Bricks,red_nether_bricks,red_nether_bricks,64,0,0
+135,Cracked Nether Bricks,cracked_nether_bricks,cracked_nether_bricks,64,0,0
+405,Nether Brick,,nether_brick,64,0,0
+136,Chiseled Nether Bricks,chiseled_nether_bricks,chiseled_nether_bricks,64,0,0
+137,Masonry Slab,masonry_slab,masonry_slab,64,0,0
+138,Wooden Slab,wooden_slab,wooden_slab,64,0,150
+140,Masonry Stairs,masonry_stairs,masonry_stairs,64,0,0
+141,Plank Stairs,plank_stairs,plank_stairs,64,0,300
+142,Emerald Ore,emerald_ore,emerald_ore,64,0,0
+143,Deepslate Emerald Ore,deepslate_emerald_ore,deepslate_emerald_ore,64,0,0
+144,Block of Emerald,emerald_block,emerald_block,64,0,0
+388,Emerald,,item.emerald,64,0,0
+145,Concrete Slab,concrete_slab,concrete_slab,64,0,0
+146,Concrete Stairs,concrete_stairs,concrete_stairs,64,0,0
+147,Wool Slab,wool_slab,wool_slab,64,0,50
+148,Wool Stairs,wool_stairs,wool_stairs,64,0,100
+512,Leather Horse Armor,,leather_horse_armor,1,0,0
+513,Copper Horse Armor,,copper_horse_armor,1,0,0
+417,Iron Horse Armor,,iron_horse_armor,1,0,0
+418,Golden Horse Armor,,golden_horse_armor,1,0,0
+419,Diamond Horse Armor,,diamond_horse_armor,1,0,0
+514,Netherite Horse Armor,,netherite_horse_armor,1,0,0
+149,Stonecutter,stonecutter,stonecutter,64,0,0
+150,Wall,brick_wall,brick_wall,64,0,0
+515,Tropical Fish,,tropical_fish,64,0,0
+516,Raw Salmon,,salmon,64,0,0
+517,Cooked Salmon,,cooked_salmon,64,0,0
+518,Pufferfish,,pufferfish,64,0,0
+519,Bucket of Tropical Fish,,tropical_fish_bucket,1,0,0
+520,Bucket of Cod,,cod_bucket,1,0,0
+521,Bucket of Salmon,,salmon_bucket,1,0,0
+522,Bucket of Pufferfish,,pufferfish_bucket,1,0,0
+523,Bucket of Sulfur Cube,,sulfur_cube_bucket,1,0,0
+524,Bucket of Axolotl,,axolotl_bucket,1,0,0
+525,Bucket of Tadpole,,tadpole_bucket,1,0,0
+151,Stripped Log,stripped_log,stripped_log,64,0,300
+152,Wood,wood,wood,64,0,300
+153,Stripped Wood,stripped_wood,stripped_wood,64,0,300
+154,Mangrove Roots,mangrove_roots,mangrove_roots,64,0,300
+155,Muddy Mangrove Roots,muddy_mangrove_roots,muddy_mangrove_roots,64,0,0
+156,Mud,mud,mud,64,0,0
+157,Crimson Nylium,crimson_nylium,crimson_nylium,64,0,0
+158,Crimson Fungus,crimson_fungus,crimson_fungus,64,0,0
+161,Granite,granite,granite,64,0,0
+162,Block of Quartz,quartz_block,quartz_block,64,0,0
+163,Red Sand,red_sand,red_sand,64,0,0
+164,Andesite Slab,andesite_slab,andesite_slab,64,0,0
+165,Andesite Stairs,andesite_stairs,andesite_stairs,64,0,0
+166,Andesite Wall,andesite_wall,andesite_wall,64,0,0
+167,Deepslate,deepslate,deepslate,64,0,0
+168,Tuff,tuff,tuff,64,0,0
+169,Cobbled Deepslate Slab,cobbled_deepslate_slab,cobbled_deepslate_slab,64,0,0
+170,Cobbled Deepslate Stairs,cobbled_deepslate_stairs,cobbled_deepslate_stairs,64,0,0
+173,Cobbled Deepslate Wall,cobbled_deepslate_wall,cobbled_deepslate_wall,64,0,0
+174,Basalt,basalt,basalt,64,0,0
+175,Blackstone Slab,blackstone_slab,blackstone_slab,64,0,0
+176,Blackstone Stairs,blackstone_stairs,blackstone_stairs,64,0,0
+177,Blackstone Wall,blackstone_wall,blackstone_wall,64,0,0
+178,Polished Blackstone Button,polished_blackstone_button,polished_blackstone_button,64,0,0
+179,Polished Blackstone Pressure Plate,polished_blackstone_pressure_plate,polished_blackstone_pressure_plate,64,0,0
+560,Nether Quartz,,quartz,64,0,0
+181,Slime Block,slime_block,slime_block,64,0,0
+580,Lingering Potion,,lingering_potion,1,0,0
+581,Tipped Arrow,,tipped_arrow,64,0,0
+582,Spectral Arrow,,spectral_arrow,64,0,0
+583,Dragon's Breath,,dragon_breath,64,0,0
+584,Golden Carrot,,golden_carrot,64,0,0
+585,Carrot,,carrot,64,0,0
+586,Rabbit's Foot,,rabbit_foot,64,0,0
+587,Phantom Membrane,,phantom_membrane,64,0,0
+588,Turtle Shell,,turtle_helmet,1,275,0
+589,Turtle Scute,,turtle_scute,64,0,0
+590,Ice Ball,,ice_ball,16,0,0
+591,Breeze Rod,,breeze_rod,64,0,0
+203,Bamboo,bamboo,bamboo,64,0,50
+204,Block of Bamboo,bamboo_block,bamboo_block,64,0,300
+205,Bamboo Mosaic,bamboo_mosaic,bamboo_mosaic,64,0,300
+206,Wooden Button,wooden_button,wooden_button,64,0,100
+207,Light Weighted Pressure Plate,light_weighted_pressure_plate,light_weighted_pressure_plate,64,0,0
+208,Heavy Weighted Pressure Plate,heavy_weighted_pressure_plate,heavy_weighted_pressure_plate,64,0,0
+182,Rooted Dirt,rooted_dirt,rooted_dirt,64,0,0
+183,Coarse Dirt,coarse_dirt,coarse_dirt,64,0,0
+184,Podzol,podzol,podzol,64,0,0
+185,Dirt Path,dirt_path,dirt_path,64,0,0
+186,Moss Block,moss_block,moss_block,64,0,0
+187,Pale Moss Block,pale_moss_block,pale_moss_block,64,0,0
+188,Moss Carpet,moss_carpet,moss_carpet,64,0,0
+189,Pale Moss Carpet,pale_moss_carpet,pale_moss_carpet,64,0,0
+190,Pale Hanging Moss,pale_hanging_moss,pale_hanging_moss,64,0,0
+191,Azalea,azalea,azalea,64,0,100
+192,Flowering Azalea,flowering_azalea,flowering_azalea,64,0,100
+193,Azalea Leaves,azalea_leaves,azalea_leaves,64,0,0
+194,Flowering Azalea Leaves,flowering_azalea_leaves,flowering_azalea_leaves,64,0,0
+195,Hanging Roots,hanging_roots,hanging_roots,64,0,0
+196,Spore Blossom,spore_blossom,spore_blossom,64,0,0
+197,Bush,bush,bush,64,0,0
+198,Leaf Litter,leaf_litter,leaf_litter,64,0,100
+199,Glow Berries,cave_vines,glow_berries,64,0,0
+200,Small Dripleaf,small_dripleaf,small_dripleaf,64,0,0
+201,Big Dripleaf,big_dripleaf,big_dripleaf,64,0,0
+210,Hopper,hopper,hopper,64,0,0
+211,Activator Rail,activator_rail,activator_rail,64,0,0
+407,Minecart with TNT,,tnt_minecart,1,0,0
+408,Minecart with Hopper,,hopper_minecart,1,0,0
+214,Iron Chain,iron_chain,iron_chain,64,0,0
+452,Iron Nugget,,iron_nugget,64,0,0
+600,Hanging Sign,,hanging_sign,16,0,800
+601,Ink Sac,,ink_sac,64,0,0
+602,Glow Ink Sac,,glow_ink_sac,64,0,0
+215,Tube Coral,tube_coral,tube_coral,64,0,0
+216,Tube Coral Block,tube_coral_block,tube_coral_block,64,0,0
+217,Tube Coral Fan,tube_coral_fan,tube_coral_fan,64,0,0
+218,Copper Ore,copper_ore,copper_ore,64,0,0
+219,Block of Copper,copper_block,copper_block,64,0,0
+604,Raw Copper,,raw_copper,64,0,0
+605,Copper Ingot,,copper_ingot,64,0,0
+606,Copper Nugget,,copper_nugget,64,0,0
+221,Lightning Rod,lightning_rod,lightning_rod,64,0,0
+222,Honeycomb Block,honeycomb_block,honeycomb_block,64,0,0
+223,Copper Torch,copper_torch,copper_torch,64,0,0
+603,Honeycomb,,honeycomb,64,0,0
+220,Cut Copper,cut_copper,cut_copper,64,0,0
+224,Cut Copper Slab,cut_copper_slab,cut_copper_slab,64,0,0
+225,Cut Copper Stairs,cut_copper_stairs,cut_copper_stairs,64,0,0
+226,Copper Bars,copper_bars,copper_bars,64,0,0
+227,Copper Grate,copper_grate,copper_grate,64,0,0
+228,Copper Door,copper_door,copper_door,64,0,0
+229,Copper Trapdoor,copper_trapdoor,copper_trapdoor,64,0,0
+236,Bee Nest,bee_nest,bee_nest,64,0,0
+237,Beehive,beehive,beehive,64,0,0
+238,Honey Block,honey_block,honey_block,64,0,0
+620,Honey Bottle,,honey_bottle,16,0,0
+239,Trapped Chest,trapped_chest,trapped_chest,64,0,300
+240,Ender Chest,ender_chest,ender_chest,64,0,0
+241,Copper Chest,copper_chest,copper_chest,64,0,0
+621,Oak Chest Boat,,oak_chest_boat,1,0,1200
+622,Spruce Chest Boat,,spruce_chest_boat,1,0,1200
+623,Birch Chest Boat,,birch_chest_boat,1,0,1200
+624,Jungle Chest Boat,,jungle_chest_boat,1,0,1200
+625,Acacia Chest Boat,,acacia_chest_boat,1,0,1200
+626,Dark Oak Chest Boat,,dark_oak_chest_boat,1,0,1200
+627,Mangrove Chest Boat,,mangrove_chest_boat,1,0,1200
+628,Cherry Chest Boat,,cherry_chest_boat,1,0,1200
+629,Pale Oak Chest Boat,,pale_oak_chest_boat,1,0,1200
+630,Poplar Chest Boat,,poplar_chest_boat,1,0,1200
+631,Bamboo Chest Raft,,bamboo_chest_raft,1,0,1200
+632,Spruce Boat,,spruce_boat,1,0,1200
+633,Birch Boat,,birch_boat,1,0,1200
+634,Jungle Boat,,jungle_boat,1,0,1200
+635,Acacia Boat,,acacia_boat,1,0,1200
+636,Dark Oak Boat,,dark_oak_boat,1,0,1200
+637,Mangrove Boat,,mangrove_boat,1,0,1200
+638,Cherry Boat,,cherry_boat,1,0,1200
+639,Pale Oak Boat,,pale_oak_boat,1,0,1200
+640,Poplar Boat,,poplar_boat,1,0,1200
+641,Bamboo Raft,,bamboo_raft,1,0,1200
+642,Tripwire Hook,,tripwire_hook,64,0,0
+643,Carrot on a Stick,,carrot_on_a_stick,1,25,0
+242,Packed Mud,packed_mud,packed_mud,64,0,0
+243,Mud Bricks,mud_bricks,mud_bricks,64,0,0
+244,Mud Brick Slab,mud_brick_slab,mud_brick_slab,64,0,0
+245,Mud Brick Stairs,mud_brick_stairs,mud_brick_stairs,64,0,0
+246,Mud Brick Wall,mud_brick_wall,mud_brick_wall,64,0,0
+249,Flower Pot,flower_pot,flower_pot,64,0,0
+250,Allium,allium,allium,64,0,0
+4096,Block of Coal,coal_block,coal_block,64,0,16000
+4097,Bone Block,bone_block,bone_block,64,0,0
+4098,Dried Kelp Block,dried_kelp_block,dried_kelp_block,64,0,4000
+4099,Hay Bale,hay_block,hay_block,64,0,0
+4100,Block of Netherite,netherite_block,netherite_block,64,0,0
+4101,Block of Raw Gold,raw_gold_block,raw_gold_block,64,0,0
+4102,Block of Raw Iron,raw_iron_block,raw_iron_block,64,0,0
+656,Dried Kelp,,dried_kelp,64,0,0
+644,Netherite Ingot,,netherite_ingot,64,0,0
+645,Raw Gold,,raw_gold,64,0,0
+646,Raw Iron,,raw_iron,64,0,0
+254,Copper Chain,copper_chain,copper_chain,64,0,0
+4103,Ancient Debris,ancient_debris,ancient_debris,64,0,0
+4104,Deepslate Coal Ore,deepslate_coal_ore,deepslate_coal_ore,64,0,0
+4105,Deepslate Diamond Ore,deepslate_diamond_ore,deepslate_diamond_ore,64,0,0
+4106,Deepslate Gold Ore,deepslate_gold_ore,deepslate_gold_ore,64,0,0
+4107,Deepslate Iron Ore,deepslate_iron_ore,deepslate_iron_ore,64,0,0
+4108,Deepslate Lapis Lazuli Ore,deepslate_lapis_ore,deepslate_lapis_ore,64,0,0
+4109,Deepslate Redstone Ore,deepslate_redstone_ore,deepslate_redstone_ore,64,0,0
+4110,Nether Gold Ore,nether_gold_ore,nether_gold_ore,64,0,0
+647,Netherite Scrap,,netherite_scrap,64,0,0
+4111,Prismarine,prismarine,prismarine,64,0,0
+4112,Prismarine Bricks,prismarine_bricks,prismarine_bricks,64,0,0
+4113,Dark Prismarine,dark_prismarine,dark_prismarine,64,0,0
+4114,Sea Lantern,sea_lantern,sea_lantern,64,0,0
+4115,Prismarine Slab,prismarine_slab,prismarine_slab,64,0,0
+4116,Prismarine Brick Slab,prismarine_brick_slab,prismarine_brick_slab,64,0,0
+4117,Dark Prismarine Slab,dark_prismarine_slab,dark_prismarine_slab,64,0,0
+4118,Prismarine Stairs,prismarine_stairs,prismarine_stairs,64,0,0
+4119,Prismarine Brick Stairs,prismarine_brick_stairs,prismarine_brick_stairs,64,0,0
+4120,Dark Prismarine Stairs,dark_prismarine_stairs,dark_prismarine_stairs,64,0,0
+4121,Prismarine Wall,prismarine_wall,prismarine_wall,64,0,0
+648,Prismarine Shard,,prismarine_shard,64,0,0
+649,Prismarine Crystals,,prismarine_crystals,64,0,0
+4122,Cinnabar,cinnabar,cinnabar,64,0,0
+4123,Polished Cinnabar,polished_cinnabar,polished_cinnabar,64,0,0
+4124,Cinnabar Bricks,cinnabar_bricks,cinnabar_bricks,64,0,0
+4125,Chiseled Cinnabar,chiseled_cinnabar,chiseled_cinnabar,64,0,0
+4126,Cinnabar Slab,cinnabar_slab,cinnabar_slab,64,0,0
+4127,Polished Cinnabar Slab,polished_cinnabar_slab,polished_cinnabar_slab,64,0,0
+4128,Cinnabar Brick Slab,cinnabar_brick_slab,cinnabar_brick_slab,64,0,0
+4129,Cinnabar Stairs,cinnabar_stairs,cinnabar_stairs,64,0,0
+4130,Polished Cinnabar Stairs,polished_cinnabar_stairs,polished_cinnabar_stairs,64,0,0
+4131,Cinnabar Brick Stairs,cinnabar_brick_stairs,cinnabar_brick_stairs,64,0,0
+4132,Cinnabar Wall,cinnabar_wall,cinnabar_wall,64,0,0
+4133,Polished Cinnabar Wall,polished_cinnabar_wall,polished_cinnabar_wall,64,0,0
+4134,Cinnabar Brick Wall,cinnabar_brick_wall,cinnabar_brick_wall,64,0,0
+4135,Sulfur,sulfur,sulfur,64,0,0
+4136,Polished Sulfur,polished_sulfur,polished_sulfur,64,0,0
+4137,Sulfur Bricks,sulfur_bricks,sulfur_bricks,64,0,0
+4138,Chiseled Sulfur,chiseled_sulfur,chiseled_sulfur,64,0,0
+4139,Sulfur Slab,sulfur_slab,sulfur_slab,64,0,0
+4140,Polished Sulfur Slab,polished_sulfur_slab,polished_sulfur_slab,64,0,0
+4141,Sulfur Brick Slab,sulfur_brick_slab,sulfur_brick_slab,64,0,0
+4142,Sulfur Stairs,sulfur_stairs,sulfur_stairs,64,0,0
+4143,Polished Sulfur Stairs,polished_sulfur_stairs,polished_sulfur_stairs,64,0,0
+4144,Sulfur Brick Stairs,sulfur_brick_stairs,sulfur_brick_stairs,64,0,0
+4145,Sulfur Wall,sulfur_wall,sulfur_wall,64,0,0
+4146,Polished Sulfur Wall,polished_sulfur_wall,polished_sulfur_wall,64,0,0
+4147,Sulfur Brick Wall,sulfur_brick_wall,sulfur_brick_wall,64,0,0
+4148,Purpur Block,purpur_block,purpur_block,64,0,0
+4149,Purpur Pillar,purpur_pillar,purpur_pillar,64,0,0
+4150,Purpur Slab,purpur_slab,purpur_slab,64,0,0
+4151,Purpur Stairs,purpur_stairs,purpur_stairs,64,0,0
+4152,Chiseled Soulshale,chiseled_soulshale,chiseled_soulshale,64,0,0
+4153,Petrified Oak Slab,petrified_oak_slab,petrified_oak_slab,64,0,0
+650,Chorus Fruit,,chorus_fruit,64,0,0
+651,Popped Chorus Fruit,,popped_chorus_fruit,64,0,0
+4154,Chiseled Packed Ice,chiseled_packed_ice,chiseled_packed_ice,64,0,0
+4155,Packed Ice Bricks,packed_ice_bricks,packed_ice_bricks,64,0,0
+4156,Packed Ice Brick Slab,packed_ice_brick_slab,packed_ice_brick_slab,64,0,0
+4157,Packed Ice Brick Stairs,packed_ice_brick_stairs,packed_ice_brick_stairs,64,0,0
+4158,Packed Ice Brick Wall,packed_ice_brick_wall,packed_ice_brick_wall,64,0,0
+4159,Snow Bricks,snow_bricks,snow_bricks,64,0,0
+4160,Snow Brick Slab,snow_brick_slab,snow_brick_slab,64,0,0
+4161,Snow Brick Stairs,snow_brick_stairs,snow_brick_stairs,64,0,0
+4162,Snow Brick Wall,snow_brick_wall,snow_brick_wall,64,0,0
+4171,Packed Ice,packed_ice,packed_ice,64,0,0
+4172,Blue Ice,blue_ice,blue_ice,64,0,0
+4163,Copper Bulb,copper_bulb,copper_bulb,64,0,0
+4164,Exposed Copper Bulb,exposed_copper_bulb,exposed_copper_bulb,64,0,0
+4165,Weathered Copper Bulb,weathered_copper_bulb,weathered_copper_bulb,64,0,0
+4166,Oxidized Copper Bulb,oxidized_copper_bulb,oxidized_copper_bulb,64,0,0
+4167,Waxed Copper Bulb,waxed_copper_bulb,waxed_copper_bulb,64,0,0
+4168,Waxed Exposed Copper Bulb,waxed_exposed_copper_bulb,waxed_exposed_copper_bulb,64,0,0
+4169,Waxed Weathered Copper Bulb,waxed_weathered_copper_bulb,waxed_weathered_copper_bulb,64,0,0
+4170,Waxed Oxidized Copper Bulb,waxed_oxidized_copper_bulb,waxed_oxidized_copper_bulb,64,0,0
+4173,Straw Bed,straw_bed,straw_bed,16,0,0
+4174,Lantern,lantern,lantern,64,0,0
+4175,Soul Lantern,soul_lantern,soul_lantern,64,0,0
+4176,Soul Torch,soul_torch,soul_torch,64,0,0
+4177,End Rod,end_rod,end_rod,64,0,0
+4179,Copper Lantern,copper_lantern,copper_lantern,64,0,0
+4180,Exposed Copper Lantern,exposed_copper_lantern,exposed_copper_lantern,64,0,0
+4181,Weathered Copper Lantern,weathered_copper_lantern,weathered_copper_lantern,64,0,0
+4182,Oxidized Copper Lantern,oxidized_copper_lantern,oxidized_copper_lantern,64,0,0
+4183,Waxed Copper Lantern,waxed_copper_lantern,waxed_copper_lantern,64,0,0
+4184,Waxed Exposed Copper Lantern,waxed_exposed_copper_lantern,waxed_exposed_copper_lantern,64,0,0
+4185,Waxed Weathered Copper Lantern,waxed_weathered_copper_lantern,waxed_weathered_copper_lantern,64,0,0
+4186,Waxed Oxidized Copper Lantern,waxed_oxidized_copper_lantern,waxed_oxidized_copper_lantern,64,0,0
+652,Powder Snow Bucket,,powder_snow_bucket,1,0,0
+4187,Cactus Flower,cactus_flower,cactus_flower,64,0,0
+4188,Firefly Bush,firefly_bush,firefly_bush,64,0,0
+4189,Large Fern,large_fern,large_fern,64,0,0
+4190,Lilac,lilac,lilac,64,0,0
+4191,Peony,peony,peony,64,0,0
+4192,Pink Petals,pink_petals,pink_petals,64,0,0
+4193,Red Shrub,red_shrub,red_shrub,64,0,0
+4194,Rose Bush,rose_bush,rose_bush,64,0,0
+4195,Short Dry Grass,short_dry_grass,short_dry_grass,64,0,100
+4196,Sunflower,sunflower,sunflower,64,0,0
+4197,Tall Dry Grass,tall_dry_grass,tall_dry_grass,64,0,100
+4198,Tall Grass,tall_grass,tall_grass,64,0,0
+4199,Wildflowers,wildflowers,wildflowers,64,0,0
+4200,Candle,candle,candle,64,0,0
+4201,White Candle,white_candle,white_candle,64,0,0
+4202,Orange Candle,orange_candle,orange_candle,64,0,0
+4203,Magenta Candle,magenta_candle,magenta_candle,64,0,0
+4204,Light Blue Candle,light_blue_candle,light_blue_candle,64,0,0
+4205,Yellow Candle,yellow_candle,yellow_candle,64,0,0
+4206,Lime Candle,lime_candle,lime_candle,64,0,0
+4207,Pink Candle,pink_candle,pink_candle,64,0,0
+4208,Gray Candle,gray_candle,gray_candle,64,0,0
+4209,Light Gray Candle,light_gray_candle,light_gray_candle,64,0,0
+4210,Cyan Candle,cyan_candle,cyan_candle,64,0,0
+4211,Purple Candle,purple_candle,purple_candle,64,0,0
+4212,Blue Candle,blue_candle,blue_candle,64,0,0
+4213,Brown Candle,brown_candle,brown_candle,64,0,0
+4214,Green Candle,green_candle,green_candle,64,0,0
+4215,Red Candle,red_candle,red_candle,64,0,0
+4216,Black Candle,black_candle,black_candle,64,0,0
+653,Resin Clump,,resin_clump,64,0,0
+654,Resin Brick,,resin_brick,64,0,0
+4217,Chiseled Resin Bricks,chiseled_resin_bricks,chiseled_resin_bricks,64,0,0
+4218,Block of Resin,resin_block,resin_block,64,0,0
+4219,Resin Brick Slab,resin_brick_slab,resin_brick_slab,64,0,0
+4220,Resin Brick Stairs,resin_brick_stairs,resin_brick_stairs,64,0,0
+4221,Resin Brick Wall,resin_brick_wall,resin_brick_wall,64,0,0
+4222,Resin Bricks,resin_bricks,resin_bricks,64,0,0
+4223,Crying Obsidian,crying_obsidian,crying_obsidian,64,0,0
+4224,Ochre Froglight,ochre_froglight,ochre_froglight,64,0,0
+4225,Pearlescent Froglight,pearlescent_froglight,pearlescent_froglight,64,0,0
+4226,Reinforced Deepslate,reinforced_deepslate,reinforced_deepslate,64,0,0
+4227,Tinted Glass,tinted_glass,tinted_glass,64,0,0
+4228,Verdant Froglight,verdant_froglight,verdant_froglight,64,0,0
+655,Amethyst Shard,,amethyst_shard,64,0,0
+4230,Magma Block,magma_block,magma_block,64,0,0
+4231,Soul Soil,soul_soil,soul_soil,64,0,0
+4232,Wet Sponge,wet_sponge,wet_sponge,64,0,0
+4234,Block of Amethyst,amethyst_block,amethyst_block,64,0,0
+4235,Amethyst Cluster,amethyst_cluster,amethyst_cluster,64,0,0
+4236,Budding Amethyst,budding_amethyst,budding_amethyst,64,0,0
+4237,Large Amethyst Bud,large_amethyst_bud,large_amethyst_bud,64,0,0
+4238,Medium Amethyst Bud,medium_amethyst_bud,medium_amethyst_bud,64,0,0
+4239,Small Amethyst Bud,small_amethyst_bud,small_amethyst_bud,64,0,0
+4240,Infested Chiseled Stone Bricks,infested_chiseled_stone_bricks,infested_chiseled_stone_bricks,64,0,0
+4241,Infested Cobblestone,infested_cobblestone,infested_cobblestone,64,0,0
+4242,Infested Cracked Stone Bricks,infested_cracked_stone_bricks,infested_cracked_stone_bricks,64,0,0
+4243,Infested Deepslate,infested_deepslate,infested_deepslate,64,0,0
+4244,Infested Mossy Stone Bricks,infested_mossy_stone_bricks,infested_mossy_stone_bricks,64,0,0
+4245,Infested Stone Bricks,infested_stone_bricks,infested_stone_bricks,64,0,0
+4246,Campfire,campfire,campfire,64,0,0
+4247,Soul Campfire,soul_campfire,soul_campfire,64,0,0
+4248,Potent Sulfur,potent_sulfur,potent_sulfur,64,0,0
+4249,Sulfur Spike,sulfur_spike,sulfur_spike,64,0,0
+4250,Barrel,barrel,barrel,64,0,300
+4251,Dripstone Block,dripstone_block,dripstone_block,64,0,0
+4252,Pointed Dripstone,pointed_dripstone,pointed_dripstone,64,0,0
+657,Sweet Berries,,sweet_berries,64,0,0
+658,Cocoa Beans,,cocoa_beans,64,0,0
+659,Potato,,potato,64,0,0
+660,Baked Potato,,baked_potato,64,0,0
+661,Poisonous Potato,,poisonous_potato,64,0,0
+4256,Carved Pumpkin,carved_pumpkin,carved_pumpkin,64,0,0
+4257,White Banner,white_banner,white_banner,16,0,300
+4258,Orange Banner,orange_banner,orange_banner,16,0,300
+4259,Magenta Banner,magenta_banner,magenta_banner,16,0,300
+4260,Light Blue Banner,light_blue_banner,light_blue_banner,16,0,300
+4261,Yellow Banner,yellow_banner,yellow_banner,16,0,300
+4262,Lime Banner,lime_banner,lime_banner,16,0,300
+4263,Pink Banner,pink_banner,pink_banner,16,0,300
+4264,Gray Banner,gray_banner,gray_banner,16,0,300
+4265,Light Gray Banner,light_gray_banner,light_gray_banner,16,0,300
+4266,Cyan Banner,cyan_banner,cyan_banner,16,0,300
+4267,Purple Banner,purple_banner,purple_banner,16,0,300
+4268,Blue Banner,blue_banner,blue_banner,16,0,300
+4269,Brown Banner,brown_banner,brown_banner,16,0,300
+4270,Green Banner,green_banner,green_banner,16,0,300
+4271,Red Banner,red_banner,red_banner,16,0,300
+4272,Black Banner,black_banner,black_banner,16,0,300
+4275,Iron Trapdoor,iron_trapdoor,iron_trapdoor,64,0,0
+4276,Block of Redstone,redstone_block,redstone_block,64,0,0
+4277,Redstone Lamp,redstone_lamp,redstone_lamp,64,0,0
+4278,Glow Lichen,glow_lichen,glow_lichen,64,0,0
+4279,Kelp,kelp,kelp,64,0,0
+4281,Sea Pickle,sea_pickle,sea_pickle,64,0,0
+4282,Seagrass,seagrass,seagrass,64,0,0
+4284,Redstone Comparator,comparator,comparator,64,0,0
+4285,Daylight Detector,daylight_detector,daylight_detector,64,0,300
+4286,Observer,observer,observer,64,0,0
+4287,Target,target,target,64,0,0
+4288,Bell,bell,bell,64,0,0
+4289,Composter,composter,composter,64,0,300
+4290,Lectern,lectern,lectern,64,0,300
+386,Book and Quill,,writable_book,1,0,0
+403,Enchanted Book,,enchanted_book,1,0,0
+4291,Cartography Table,cartography_table,cartography_table,64,0,300
+4292,Fletching Table,fletching_table,fletching_table,64,0,300
+4293,Loom,loom,loom,64,0,300
+4294,Blast Furnace,blast_furnace,blast_furnace,64,0,0
+4295,Smoker,smoker,smoker,64,0,0
+4296,Anvil,anvil,anvil,64,0,0
+4297,Chipped Anvil,chipped_anvil,chipped_anvil,64,0,0
+4298,Damaged Anvil,damaged_anvil,damaged_anvil,64,0,0
+4299,Grindstone,grindstone,grindstone,64,0,0
+4300,Smithing Table,smithing_table,smithing_table,64,0,300
+662,Netherite Upgrade Smithing Template,,netherite_upgrade_smithing_template,64,0,0
+663,Netherite Sword,,netherite_sword,1,2031,0
+664,Netherite Pickaxe,,netherite_pickaxe,1,2031,0
+665,Netherite Shovel,,netherite_shovel,1,2031,0
+666,Netherite Axe,,netherite_axe,1,2031,0
+667,Netherite Hoe,,netherite_hoe,1,2031,0
+668,Netherite Helmet,,netherite_helmet,1,407,0
+669,Netherite Chestplate,,netherite_chestplate,1,592,0
+670,Netherite Leggings,,netherite_leggings,1,555,0
+671,Netherite Boots,,netherite_boots,1,481,0
+4301,Chorus Flower,chorus_flower,chorus_flower,64,0,0
+4302,Chorus Plant,chorus_plant,chorus_plant,64,0,0
+4303,Mushroom Stem,mushroom_stem,mushroom_stem,64,0,0
+4304,Shelf Mushroom,shelf_mushroom,shelf_mushroom,64,0,0
+4305,Closed Eyeblossom,closed_eyeblossom,closed_eyeblossom,64,0,0
+4306,Open Eyeblossom,open_eyeblossom,open_eyeblossom,64,0,0
+4307,Creaking Heart,creaking_heart,creaking_heart,64,0,0
+4309,Copper Golem Statue,copper_golem_statue,copper_golem_statue,64,0,0
+4310,Exposed Copper Golem Statue,exposed_copper_golem_statue,exposed_copper_golem_statue,64,0,0
+4311,Weathered Copper Golem Statue,weathered_copper_golem_statue,weathered_copper_golem_statue,64,0,0
+4312,Oxidized Copper Golem Statue,oxidized_copper_golem_statue,oxidized_copper_golem_statue,64,0,0
+4313,Waxed Copper Golem Statue,waxed_copper_golem_statue,waxed_copper_golem_statue,64,0,0
+4314,Waxed Exposed Copper Golem Statue,waxed_exposed_copper_golem_statue,waxed_exposed_copper_golem_statue,64,0,0
+4315,Waxed Weathered Copper Golem Statue,waxed_weathered_copper_golem_statue,waxed_weathered_copper_golem_statue,64,0,0
+4316,Waxed Oxidized Copper Golem Statue,waxed_oxidized_copper_golem_statue,waxed_oxidized_copper_golem_statue,64,0,0
+4317,Heavy Core,heavy_core,heavy_core,64,0,0
+4318,Trial Spawner,trial_spawner,trial_spawner,64,0,0
+4319,Vault,vault,vault,64,0,0
+675,Trial Key,,trial_key,64,0,0
+676,Ominous Trial Key,,ominous_trial_key,64,0,0
+677,Ominous Bottle,,ominous_bottle,64,0,0
+678,Mace,,mace,1,500,0
+4320,Creeper Head,creeper_head,creeper_head,64,0,0
+4321,Dragon Head,dragon_head,dragon_head,64,0,0
+4322,Piglin Head,piglin_head,piglin_head,64,0,0
+4323,Player Head,player_head,player_head,64,0,0
+4324,Skeleton Skull,skeleton_skull,skeleton_skull,64,0,0
+4325,Wither Skeleton Skull,wither_skeleton_skull,wither_skeleton_skull,64,0,0
+4326,Zombie Head,zombie_head,zombie_head,64,0,0
+4327,Chiseled Bookshelf,chiseled_bookshelf,chiseled_bookshelf,64,0,300
+4328,Decorated Pot,decorated_pot,decorated_pot,64,0,0
+4329,Calibrated Sculk Sensor,calibrated_sculk_sensor,calibrated_sculk_sensor,64,0,0
+4330,Sculk,sculk,sculk,64,0,0
+4331,Sculk Catalyst,sculk_catalyst,sculk_catalyst,64,0,0
+4332,Sculk Sensor,sculk_sensor,sculk_sensor,64,0,0
+4333,Sculk Shrieker,sculk_shrieker,sculk_shrieker,64,0,0
+4334,Sculk Vein,sculk_vein,sculk_vein,64,0,0
+4335,Suspicious Sand,suspicious_sand,suspicious_sand,64,0,0
+4336,Suspicious Gravel,suspicious_gravel,suspicious_gravel,64,0,0
+679,Brush,,brush,1,64,0
+680,Arms Up Pottery Sherd,,arms_up_pottery_sherd,64,0,0
+681,Brewer Pottery Sherd,,brewer_pottery_sherd,64,0,0
+682,Suspicious Stew,,suspicious_stew,1,0,0
+4337,Shulker Box,shulker_box,shulker_box,1,0,0
+4338,White Shulker Box,white_shulker_box,white_shulker_box,1,0,0
+4339,Orange Shulker Box,orange_shulker_box,orange_shulker_box,1,0,0
+4340,Magenta Shulker Box,magenta_shulker_box,magenta_shulker_box,1,0,0
+4341,Light Blue Shulker Box,light_blue_shulker_box,light_blue_shulker_box,1,0,0
+4342,Yellow Shulker Box,yellow_shulker_box,yellow_shulker_box,1,0,0
+4343,Lime Shulker Box,lime_shulker_box,lime_shulker_box,1,0,0
+4344,Pink Shulker Box,pink_shulker_box,pink_shulker_box,1,0,0
+4345,Gray Shulker Box,gray_shulker_box,gray_shulker_box,1,0,0
+4346,Light Gray Shulker Box,light_gray_shulker_box,light_gray_shulker_box,1,0,0
+4347,Cyan Shulker Box,cyan_shulker_box,cyan_shulker_box,1,0,0
+4348,Purple Shulker Box,purple_shulker_box,purple_shulker_box,1,0,0
+4349,Blue Shulker Box,blue_shulker_box,blue_shulker_box,1,0,0
+4350,Brown Shulker Box,brown_shulker_box,brown_shulker_box,1,0,0
+4351,Green Shulker Box,green_shulker_box,green_shulker_box,1,0,0
+4352,Red Shulker Box,red_shulker_box,red_shulker_box,1,0,0
+4353,Black Shulker Box,black_shulker_box,black_shulker_box,1,0,0
+683,Shulker Shell,,shulker_shell,64,0,0
+4354,Oak Shelf,oak_shelf,oak_shelf,64,0,300
+4355,Spruce Shelf,spruce_shelf,spruce_shelf,64,0,300
+4356,Birch Shelf,birch_shelf,birch_shelf,64,0,300
+4357,Jungle Shelf,jungle_shelf,jungle_shelf,64,0,300
+4358,Acacia Shelf,acacia_shelf,acacia_shelf,64,0,300
+4359,Dark Oak Shelf,dark_oak_shelf,dark_oak_shelf,64,0,300
+4360,Mangrove Shelf,mangrove_shelf,mangrove_shelf,64,0,300
+4361,Cherry Shelf,cherry_shelf,cherry_shelf,64,0,300
+4362,Pale Oak Shelf,pale_oak_shelf,pale_oak_shelf,64,0,300
+4363,Poplar Shelf,poplar_shelf,poplar_shelf,64,0,300
+4364,Crimson Shelf,crimson_shelf,crimson_shelf,64,0,0
+4365,Warped Shelf,warped_shelf,warped_shelf,64,0,0
+4366,Bamboo Shelf,bamboo_shelf,bamboo_shelf,64,0,300
+684,Beetroot Seeds,,beetroot_seeds,64,0,0
+685,Beetroot,,beetroot,64,0,0
+686,Beetroot Soup,,beetroot_soup,1,0,0
+687,Pitcher Pod,,pitcher_pod,64,0,0
+688,Torchflower Seeds,,torchflower_seeds,64,0,0
+4369,Pitcher Plant,pitcher_plant,pitcher_plant,64,0,0
+4370,Torchflower,torchflower,torchflower,64,0,0
+4373,Dried Ghast,dried_ghast,dried_ghast,64,0,0
+4374,Frogspawn,frogspawn,frogspawn,64,0,0
+4375,Sniffer Egg,sniffer_egg,sniffer_egg,64,0,0
+4376,Turtle Egg,turtle_egg,turtle_egg,64,0,0
+4377,Dropper,dropper,dropper,64,0,0
+4378,Crafter,crafter,crafter,64,0,0
+4379,Scaffolding,scaffolding,scaffolding,64,0,50
+4380,Beacon,beacon,beacon,64,0,0
+4381,Conduit,conduit,conduit,64,0,0
+689,Nether Star,,nether_star,64,0,0
+690,Heart of the Sea,,heart_of_the_sea,64,0,0
+691,Nautilus Shell,,nautilus_shell,64,0,0
+4383,Lodestone,lodestone,lodestone,64,0,0
+4384,Respawn Anchor,respawn_anchor,respawn_anchor,64,0,0
+692,Lodestone Compass,,lodestone_compass,64,0,0
+4385,Brittle Ice,brittle_ice,brittle_ice,64,0,0
+4387,Ice Crystal,ice_crystal,ice_crystal,64,0,0
+4388,Icicle,icicle,icicle,64,0,0
+4389,Barrier,barrier,barrier,64,0,0
+4390,Light,light,light,64,0,0
+4391,Structure Void,structure_void,structure_void,64,0,0
+4394,Command Block,command_block,command_block,64,0,0
+4395,Chain Command Block,chain_command_block,chain_command_block,64,0,0
+4396,Repeating Command Block,repeating_command_block,repeating_command_block,64,0,0
+4397,Jigsaw Block,jigsaw,jigsaw,64,0,0
+4398,Structure Block,structure_block,structure_block,64,0,0
+4399,Test Block,test_block,test_block,64,0,0
+4400,Test Instance Block,test_instance_block,test_instance_block,64,0,0
+693,Angler Pottery Sherd,,angler_pottery_sherd,64,0,0
+694,Shelter Pottery Sherd,,shelter_pottery_sherd,64,0,0
+695,Snort Pottery Sherd,,snort_pottery_sherd,64,0,0
+696,Blade Pottery Sherd,,blade_pottery_sherd,64,0,0
+697,Explorer Pottery Sherd,,explorer_pottery_sherd,64,0,0
+698,Mourner Pottery Sherd,,mourner_pottery_sherd,64,0,0
+699,Plenty Pottery Sherd,,plenty_pottery_sherd,64,0,0
+700,Shield,,shield,1,336,0
+411,Raw Rabbit,,raw_rabbit,64,0,0
+412,Cooked Rabbit,,cooked_rabbit,64,0,0
+413,Rabbit Stew,,rabbit_stew,1,0,0
+415,Rabbit Hide,,rabbit_hide,64,0,0
+423,Raw Mutton,,raw_mutton,64,0,0
+424,Cooked Mutton,,cooked_mutton,64,0,0
+701,Enchanted Golden Apple,,enchanted_golden_apple,64,0,0
+421,Name Tag,,name_tag,64,0,0
+702,Armadillo Scute,,armadillo_scute,64,0,0
+703,Wolf Armor,,wolf_armor,1,64,0
+704,Goat Horn,,goat_horn,1,0,0

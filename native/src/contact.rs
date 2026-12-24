@@ -1,6 +1,6 @@
 //! Short contact shadows. Project onto loaded block tops only, split along
 //! block edges and issue one instanced draw for the whole scene.
-use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, shape};
+use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, shape};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -18,7 +18,7 @@ fn project(
     radius: f32,
     local: bool,
 ) {
-    if !(0.0..HEIGHT as f32 + 2.).contains(&y) {
+    if !(world.min_y() as f32..world.max_y() as f32 + 2.).contains(&y) {
         return;
     }
     let [px, _, pz] = prev;
@@ -41,11 +41,11 @@ fn project(
             let Some(col) = world.loaded(ChunkPos::at(i, k)) else {
                 continue;
             };
-            let ceiling = (y.floor() as i32).min(HEIGHT as i32 - 1);
-            for j in ((ceiling - 2).max(0)..=ceiling).rev() {
-                let b = col.get(
+            let ceiling = (y.floor() as i32).min(col.max_y() - 1);
+            for j in ((ceiling - 2).max(col.min_y())..=ceiling).rev() {
+                let b = col.get_signed(
                     i.rem_euclid(WIDTH as i32) as usize,
-                    j as usize,
+                    j,
                     k.rem_euclid(WIDTH as i32) as usize,
                 );
                 if b == Block::Air {
@@ -54,7 +54,9 @@ fn project(
                 if b.is_fluid() || b == Block::Glass {
                     break;
                 }
-                let bounds = shape::at(b, [Block::Air; 4], true);
+                let bounds = shape::resolve(b, [i, j, k], true, |p| {
+                    world.loaded_block(p).unwrap_or(Block::Air)
+                });
                 if bounds.parts().is_empty() {
                     continue;
                 }
@@ -156,6 +158,14 @@ impl Contacts {
     pub fn add_viewer(&mut self, world: &World, at: [f32; 3]) {
         project(&mut self.patches, world, at, at, 0.44, true);
     }
+    #[cfg(feature = "item-studio")]
+    pub(crate) fn buffer_size(&self) -> u64 {
+        match std::mem::size_of_val(self.patches.as_slice()) as u64 {
+            0 => 0,
+            bytes => bytes.next_power_of_two(),
+        }
+    }
+
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.patches.is_empty() {
             return;
@@ -212,4 +222,34 @@ fn clips_to_slab_and_ground_without_generating_columns() {
     out.clear();
     project(&mut out, &world, [0., 121., 0.], at, 0.4, false);
     assert!(out.is_empty());
+}
+
+#[test]
+fn shadows_reach_the_lowest_and_highest_buildable_cells() {
+    let mut world = World::with_generator(3, rustcraft_voxel::Generator::Tall);
+    for y in [-64, 319] {
+        world.set(-1, y, 0, Block::Stone);
+        if y + 1 < world.max_y() {
+            world.set(-1, y + 1, 0, Block::Air);
+        }
+        let mut patches = Vec::new();
+        let at = [-0.5, y as f32 + 1., 0.5];
+        project(&mut patches, &world, at, at, 0.4, false);
+        assert_eq!(patches.len(), 1);
+        assert_eq!(patches[0].previous_and_top[2], at[1]);
+    }
+}
+
+#[test]
+fn relic_core_casts_contacts_on_the_raised_half_cube_even_when_wet() {
+    let mut world = World::new(3);
+    for wet in [false, true] {
+        world.set(8, 116, 8, Block::HeavyCore.with_waterlogged(wet));
+        let mut out = Vec::new();
+        let at = [8.5, 116.5, 8.5];
+        project(&mut out, &world, at, at, 0.35, false);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].clip, [8.25, 8.25, 8.75, 8.75]);
+        assert_eq!(out[0].previous_and_top[2], 116.5);
+    }
 }

@@ -3,8 +3,11 @@ const reel = document.querySelector('.reel')
 const shots = [...reel.querySelectorAll('a')]
 const viewer = document.querySelector('dialog')
 const picture = viewer.querySelector('img')
-const demo = document.querySelector('#demo')
-const movie = demo.querySelector('video')
+const media = viewer.querySelector('.viewer-media')
+const canPlayClip = document.createElement('video').canPlayType('video/webm; codecs="vp9"')
+if (canPlayClip && viewer.showModal) {
+  for (const badge of reel.querySelectorAll('.clip')) badge.hidden = false
+}
 const motion = matchMedia('(prefers-reduced-motion: reduce)')
 let index = 0
 
@@ -49,6 +52,7 @@ for (const button of document.querySelectorAll('[data-step]')) {
   button.addEventListener('click', () => show(index + Number(button.dataset.step)))
 }
 viewer.addEventListener('keydown', event => {
+  if (event.target.tagName === 'VIDEO') return
   if (event.key === 'ArrowLeft') show(index - 1)
   if (event.key === 'ArrowRight') show(index + 1)
 })
@@ -59,6 +63,30 @@ viewer.addEventListener('close', () => {
   show(index)
   shots[index].focus({ preventScroll: true })
 })
+
+// The thumbnail is also the fallback for missing clips and unsupported codecs.
+// Only the open dialog owns a decoder. Leaving a slide cancels its request.
+function syncMovie() {
+  const previous = media.querySelector('video')
+  if (previous) {
+    previous.remove()
+    previous.removeAttribute('src')
+    previous.load()
+  }
+  const { clip } = shots[index].dataset
+  if (!viewer.open || !clip || !canPlayClip) return
+  const movie = document.createElement('video')
+  movie.setAttribute('aria-label', picture.alt)
+  movie.controls = movie.playsInline = movie.muted = true
+  movie.loop = !motion.matches
+  movie.preload = 'none'
+  movie.poster = picture.src
+  movie.addEventListener('error', () => movie.remove(), { once: true })
+  movie.src = clip
+  media.append(movie)
+  if (!motion.matches && !navigator.connection?.saveData) movie.play().catch(() => {})
+}
+motion.addEventListener('change', syncMovie)
 
 const music = document.querySelector('#music')
 const audio = music.querySelector('audio')
@@ -71,40 +99,6 @@ const status = music.querySelector('[role=status]')
 const record = music.querySelector('.record')
 let selected = sides[0]
 let loading
-const activation = new AbortController()
-// The reel and full-size viewer share one muted recording. Keep the
-// screenshot available when motion is disabled or video playback fails.
-function syncMovie() {
-  const fullscreen = viewer.open && shots[index] === demo
-  const parent = fullscreen ? viewer.querySelector('.viewer-media') : demo
-  if (movie.parentElement !== parent) parent.append(movie)
-  movie.controls = fullscreen
-  if (motion.matches || audio.paused || audio.error || (!fullscreen && (viewer.open || demo.hidden))) {
-    movie.pause()
-    if (motion.matches) movie.hidden = true
-    return
-  }
-  if (!movie.paused) return
-  if (!movie.src) movie.src = movie.dataset.src
-  movie.play().then(() => {
-    if (!motion.matches) movie.hidden = false
-  }).catch(() => { movie.hidden = true })
-}
-motion.addEventListener('change', syncMovie)
-
-// A manual transport action always takes priority over automatic playback.
-function activate(event) {
-  if (!event.isTrusted || event.target.closest?.('#film-toggle, #music button, #music input') || event.repeat ||
-      event.ctrlKey || event.metaKey || event.altKey ||
-      ['Control', 'Shift', 'Alt', 'Meta', 'Escape'].includes(event.key)) return
-  if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return
-  if (event.type === 'pointerup' && event.pointerType === 'mouse') return
-  if (event.type === 'pointerdown' && event.button !== 0) return
-  if (!loading && audio.paused) void start()
-}
-for (const type of ['pointerdown', 'pointerup', 'keydown', 'click']) {
-  document.addEventListener(type, activate, { signal: activation.signal })
-}
 
 function time(seconds) {
   return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
@@ -126,8 +120,6 @@ function updatePlayback() {
   const active = loading || (!audio.paused && !audio.error)
   const playing = !audio.paused && !audio.error && audio.readyState >= audio.HAVE_FUTURE_DATA
   music.classList.toggle('playing', playing)
-  if (playing) activation.abort()
-  syncMovie()
   play.querySelector('span').textContent = loading ? 'Cancel' : active ? 'Pause' : 'Play'
   play.querySelector('use').setAttribute('href', active ? '/icons.svg#pause' : '/icons.svg#play')
 }
@@ -204,7 +196,6 @@ async function start() {
 }
 
 play.addEventListener('click', () => {
-  activation.abort()
   if (loading) resetTrack()
   else if (audio.paused || audio.error) start()
   else audio.pause()
@@ -255,6 +246,14 @@ updateVolume()
 updateTimeline()
 music.hidden = false
 document.querySelector('a[href="#music"]').hidden = false
+
+const tools = document.querySelector('#tools')
+document.querySelector('a[href="#tools"]').addEventListener('click', () => { tools.open = true })
+function revealTools() {
+  if (location.hash === '#tools') tools.open = true
+}
+window.addEventListener('hashchange', revealTools)
+revealTools()
 
 const copyIcon = '<svg aria-hidden="true"><use href="/icons.svg#copy"/></svg>'
 for (const row of document.querySelectorAll('.command')) {

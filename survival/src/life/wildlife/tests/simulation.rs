@@ -3,7 +3,9 @@ use Creature::*;
 
 #[test]
 fn spawned_neighbors_choose_independent_routes_and_replay_exactly_after_reload() {
-    let (mut life, mut w) = arena();
+    // A save stores edits over the generated terrain, so exercise the
+    // same generated ground on both sides of the reload.
+    let (mut life, mut w) = arena_on(World::new(7));
     let a = add(&mut life, Cow, 0, 0);
     let b = add(&mut life, Cow, 3, 2);
     let actor = point(12, 2);
@@ -14,7 +16,14 @@ fn spawned_neighbors_choose_independent_routes_and_replay_exactly_after_reload()
     assert!(dist(second, point(3, 2)) > 1.);
     assert!((first[0] - second[0] + 3.).abs() > 0.1);
     let mut restored: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
-    let (_, mut other_world) = arena();
+    // Nearby plants tick only in loaded columns. Resume the same terrain
+    // and active area so the comparison also checks growth under the arena.
+    let mut snapshot = Vec::new();
+    w.snapshot().write_to(&mut snapshot).unwrap();
+    let mut other_world = World::from_bytes(&snapshot).unwrap();
+    for pos in w.loaded_positions() {
+        other_world.column(pos);
+    }
     ticks(&mut life, &mut w, actor, 300);
     ticks(&mut restored, &mut other_world, actor, 300);
     assert_eq!(
@@ -148,13 +157,30 @@ fn crowd_tick_cost() {
 #[test]
 fn naturally_spawned_creatures_travel_on_generated_terrain_in_all_three_dimensions() {
     use std::collections::{BTreeMap, HashSet};
-    for dimension in [Generator::Launch, Generator::Nether, Generator::End] {
-        let mut w = World::with_generator(64, dimension);
+    for (dimension, seed) in [
+        (Generator::Launch, 64),
+        (Generator::Nether, 23),  // Fortress approach.
+        (Generator::Nether, 136), // Open valley, enough space for a full-sized Ghast.
+        (Generator::End, 64),
+    ] {
+        let mut w = World::with_generator(seed, dimension);
         let mut life = Life::default();
         let mut player = Player::in_world(&w);
         if dimension == Generator::End {
             // Cross the gap from the arrival platform to the main island.
             player.relocate([0.5, 71., 0.5]);
+        }
+        let q = rustcraft_voxel::ChunkPos::at(
+            player.feet[0].floor() as i32,
+            player.feet[2].floor() as i32,
+        );
+        for dx in -4..=4 {
+            for dz in -4..=4 {
+                w.column(rustcraft_voxel::ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
         }
         let actor = Explorer::default();
         let mut first = BTreeMap::new();
@@ -173,16 +199,14 @@ fn naturally_spawned_creatures_travel_on_generated_terrain_in_all_three_dimensio
                 }
             }
         }
-        println!("{dimension:?} moving species {moved:?}");
+        println!("{dimension:?} seed {seed} moving species {moved:?}");
         match dimension {
             Generator::Launch => assert!(
                 moved.iter().any(|kind| !kind.monster()) && moved.iter().any(|kind| kind.monster())
             ),
+            Generator::Nether if seed == 136 => assert!(moved.contains(&Ghast)),
             Generator::Nether => assert!(
-                moved.contains(&Blaze)
-                    && moved.contains(&Pigman)
-                    && moved.contains(&MagmaCube)
-                    && moved.contains(&Ghast)
+                moved.contains(&Blaze) && moved.contains(&Pigman) && moved.contains(&MagmaCube)
             ),
             Generator::End => assert!(moved.contains(&Enderman) && life.encounter.dragon.is_some()),
             _ => unreachable!(),

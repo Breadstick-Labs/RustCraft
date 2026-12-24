@@ -15,6 +15,7 @@ pub(super) struct NewWorld {
     pub seed: String,
     pub mode: Mode,
     pub structures: bool,
+    pub void: bool,
 }
 
 impl Default for NewWorld {
@@ -24,6 +25,7 @@ impl Default for NewWorld {
             seed: String::new(),
             mode: Mode::default(),
             structures: true,
+            void: false,
         }
     }
 }
@@ -31,6 +33,7 @@ impl Default for NewWorld {
 pub(super) struct Saves {
     pub dirty: bool,
     pub leaving: bool,
+    write_error: Option<String>,
     last_start: Instant,
     #[cfg(target_arch = "wasm32")]
     worker: Option<io::Result<()>>,
@@ -43,6 +46,7 @@ impl Default for Saves {
         Self {
             dirty: false,
             leaving: false,
+            write_error: None,
             last_start: Instant::now(),
             worker: None,
         }
@@ -50,8 +54,35 @@ impl Default for Saves {
 }
 
 impl Saves {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn can_retry(&self) -> bool {
+        self.worker.is_none() && self.write_error.is_some()
+    }
     pub fn due(&self) -> bool {
         self.dirty && self.last_start.elapsed() > Duration::from_secs(5)
+    }
+
+    pub(super) fn paused_dirty(&self, menu: Menu, local: bool) -> bool {
+        self.dirty && local && menu == Menu::Paused
+    }
+
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(super) fn protect_tab(&self, menu: Menu, local: bool) -> bool {
+        self.paused_dirty(menu, local) || local && self.write_error.is_some()
+    }
+
+    fn saved(&mut self, notice: &mut String) {
+        // Keep unrelated messages, such as a separate export failure.
+        if self.write_error.take().as_ref() == Some(notice) {
+            notice.clear();
+        }
+    }
+
+    // A pause can arrive while an older snapshot is writing. Retry only on
+    // successful completion, never every paused frame after a write failure.
+    fn needs_snapshot(&self, finished: bool, menu: Menu, local: bool) -> bool {
+        self.worker.is_none()
+            && (self.leaving && self.dirty || finished && self.paused_dirty(menu, local))
     }
 
     fn finish(&mut self) -> io::Result<()> {
@@ -74,16 +105,32 @@ impl Saves {
 
 impl Desktop {
     pub(super) fn enter(&mut self, ctx: &egui::Context, result: io::Result<(Slot, World)>) {
-        let (slot, world) = match result {
+        let (mut slot, mut world) = match result {
             Ok(loaded) => loaded,
             Err(error) => {
                 self.error = error.to_string();
                 return;
             }
         };
+        self.chat.clear();
         self.player = slot.info.player;
         self.life = slot.info.life.clone();
         self.explorer = slot.info.explorer.clone();
+        let recovered = self
+            .life
+            .recover_rider(&mut world, &mut self.player, &mut self.explorer);
+        self.embedded = match slot.attach(
+            &mut world,
+            &mut self.life,
+            &mut self.player,
+            &mut self.explorer,
+        ) {
+            Ok(driver) => Some(driver),
+            Err(error) => {
+                self.error = error.to_string();
+                return;
+            }
+        };
         self.encounter = self.life.encounter.view(self.player.feet);
         self.journal.seen_goals = self.explorer.journal.bits();
         self.confirm_delete = false;
@@ -96,7 +143,8 @@ impl Desktop {
         self.elapsed = 0.;
         self.last = Instant::now();
         self.saves.last_start = Instant::now();
-        self.saves.dirty = false;
+        self.saves.write_error = None;
+        self.saves.dirty = recovered;
         self.error.clear();
         self.capture(ctx, false);
     }
@@ -122,23 +170,48 @@ impl Desktop {
                 return;
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(trace) = &mut self.trace {
+            trace.opening_slot();
+        }
         self.enter(
             ctx,
-            Slot::create_with_rules(
+            Slot::create_with_profile(
                 &folder,
                 name.to_owned(),
                 seed,
                 self.new_world.mode,
-                self.new_world.structures,
+                if self.new_world.void {
+                    rustcraft_voxel::Generator::Void
+                } else if self.new_world.structures {
+                    rustcraft_voxel::Generator::CURRENT
+                } else {
+                    rustcraft_voxel::Generator::WILDERNESS
+                },
             ),
         );
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn update_slot(&mut self) {
         if let Some(slot) = &mut self.slot {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(driver) = &self.embedded
+                && let Some(shared) = &mut slot.info.sharing
+            {
+                driver.checkpoint_guests(&mut shared.guests);
+            }
             slot.info.player = self.player;
             slot.info.life = self.life.clone();
             slot.info.explorer = self.explorer.clone();
+        }
+    }
+
+    // Only a real departure ends a rest. Autosaves can run while lying down.
+    pub(super) fn finish_local_rest(&mut self) {
+        if self.slot.is_some() && self.explorer.interaction.resting() {
+            self.life.leave_bed(&mut self.world, &mut self.explorer);
+            self.saves.dirty = true;
         }
     }
 
@@ -146,9 +219,14 @@ impl Desktop {
         if self.saves.worker.is_some() {
             return;
         }
-        self.update_slot();
         if let Some(slot) = self.slot.as_ref() {
-            let save = slot.snapshot(&self.world);
+            let save = slot.live_snapshot(
+                &self.world,
+                self.player,
+                &self.life,
+                &self.explorer,
+                self.embedded.as_deref(),
+            );
             #[cfg(target_arch = "wasm32")]
             let worker = save.write();
             #[cfg(not(target_arch = "wasm32"))]
@@ -160,10 +238,17 @@ impl Desktop {
     }
 
     pub(super) fn finish_save(&mut self) -> bool {
+        if self.saves.worker.is_none() {
+            return true;
+        }
         match self.saves.finish() {
-            Ok(()) => true,
+            Ok(()) => {
+                self.saves.saved(&mut self.error);
+                true
+            }
             Err(error) => {
                 self.error = format!("Could not save: {error}");
+                self.saves.write_error = Some(self.error.clone());
                 false
             }
         }
@@ -179,6 +264,9 @@ impl Desktop {
             if self.slot.is_some() && self.menu != Menu::Fallen {
                 self.pause(ctx);
             }
+            if self.slot.is_some() {
+                self.saves.write_error = Some(message.clone());
+            }
             self.error = message;
             return;
         }
@@ -191,17 +279,26 @@ impl Desktop {
         #[cfg(not(target_arch = "wasm32"))]
         let ready = self.saves.worker.as_ref().is_some_and(|j| j.is_finished());
         if ready && !self.finish_save() {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.detach_guests();
             self.pause(ctx);
             return;
         }
-        if self.saves.leaving && self.saves.worker.is_none() {
-            if self.saves.dirty {
-                self.save();
-            } else {
-                self.saves.leaving = false;
-                self.slot = None;
-                self.menu = Menu::Title;
-            }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.sharing() {
+            return;
+        }
+        if self
+            .saves
+            .needs_snapshot(ready, self.menu, self.slot.is_some())
+        {
+            self.save();
+        } else if self.saves.leaving && self.saves.worker.is_none() {
+            self.saves.leaving = false;
+            self.chat.clear();
+            self.slot = None;
+            self.embedded = None;
+            self.menu = Menu::Title;
         }
     }
 }
@@ -224,6 +321,64 @@ mod tests {
     }
 
     #[test]
+    fn failed_local_saves_stay_protected_until_retry_and_clear_only_their_own_error() {
+        let mut notice = String::from("No space");
+        let mut saves = Saves {
+            write_error: Some(notice.clone()),
+            ..Default::default()
+        };
+        assert!(saves.protect_tab(Menu::Play, true));
+        assert!(!saves.protect_tab(Menu::Paused, false));
+        saves.saved(&mut notice);
+        assert!(notice.is_empty());
+        assert!(!saves.protect_tab(Menu::Paused, true));
+        saves.write_error = Some("No space".into());
+        notice.push_str("Invalid folder");
+        saves.saved(&mut notice);
+        assert_eq!(notice, "Invalid folder");
+    }
+
+    #[test]
+    fn pause_during_autosave_flushes_only_new_local_changes() -> io::Result<()> {
+        use rustcraft_survival::{Stack, life::Station};
+
+        let dir = tempfile::tempdir()?;
+        let (mut slot, world) = Slot::create(dir.path(), "Pause".into(), 66)?;
+        let path = crate::slots::list(dir.path())?[0].0.clone();
+        slot.info.explorer.pack.items.belt[0] = Some(Stack::one(17));
+        let old = slot.snapshot(&world);
+        let mut saves = Saves {
+            worker: Some(std::thread::spawn(move || old.write())),
+            ..Default::default()
+        };
+        let actor = &mut slot.info.explorer;
+        actor.station = Station::Pack;
+        actor.pack.cursor = actor.pack.items.belt[0].take();
+        for _ in 0..3 {
+            actor.journal.jumps += 1;
+            saves.dirty = true;
+            assert!(saves.paused_dirty(Menu::Paused, true));
+            assert!(!saves.needs_snapshot(false, Menu::Paused, true));
+        }
+        saves.finish()?;
+        assert!(!saves.needs_snapshot(true, Menu::Play, true));
+        assert!(!saves.needs_snapshot(true, Menu::Paused, false));
+        assert!(!saves.paused_dirty(Menu::Paused, false));
+        if saves.needs_snapshot(true, Menu::Paused, true) {
+            slot.save(&world)?;
+            saves.dirty = false;
+        }
+        assert!(!saves.paused_dirty(Menu::Paused, true));
+        assert!(!saves.needs_snapshot(true, Menu::Paused, true));
+        drop(slot);
+        let actor = Slot::open(path)?.0.info.explorer;
+        assert_eq!(actor.journal.jumps, 3);
+        assert_eq!(actor.pack.items.belt[0], None);
+        assert_eq!(actor.pack.cursor, Some(Stack::one(17)));
+        Ok(())
+    }
+
+    #[test]
     fn write_error_keeps_the_world_open_for_a_retry() {
         let mut saves = Saves {
             leaving: true,
@@ -233,5 +388,7 @@ mod tests {
         assert_eq!(saves.finish().unwrap_err().to_string(), "disk full");
         assert!(saves.worker.is_none());
         assert!(saves.dirty && !saves.leaving);
+        assert!(saves.paused_dirty(Menu::Paused, true));
+        assert!(!saves.needs_snapshot(false, Menu::Paused, true));
     }
 }

@@ -21,7 +21,8 @@ fn the_pigman_group_retaliates_against_its_instigator_and_leaves_other_groups_ne
         false,
         Some(Command::Attack),
     );
-    for _ in 0..24 {
+    // Allow the struck pigman to land before closing the gap.
+    for _ in 0..36 {
         life.tick_players(&mut w, [(&passerby, &q), (&attacker, &p)]);
         life.tick_actor(&mut w, &mut passerby, q.feet, false);
         life.tick_actor(&mut w, &mut attacker, p.feet, false);
@@ -56,15 +57,22 @@ fn endermen_need_a_clear_gaze_and_teleport_only_onto_dry_ground() {
     for y in Y..=Y + 3 {
         w.set(6, y, 0, Block::Air);
     }
-    for x in -4..=0 {
-        for z in -4..=4 {
+    for _ in 0..5 {
+        life.tick_players(&mut w, [(&actor, &p)]);
+    }
+    let before = mob(&life, id).at;
+    assert!(dist(before, p.feet) > 100.);
+    // Looking directly at an angry Enderman arrests its approach. Water
+    // can still force an escape, and only dry destinations are suitable.
+    for x in 6..=12 {
+        for z in -6..=6 {
             w.set(x, Y, z, Block::Water);
         }
     }
     life.tick_players(&mut w, [(&actor, &p)]);
     let at = mob(&life, id).at;
-    assert!(dist(at, p.feet) < 16.);
-    assert!(at[0] >= 1.);
+    assert!(dist(at, before) > 16.);
+    assert!(!terrain::water(w.get(cell(at)[0], Y, cell(at)[2])));
     assert_eq!(at[1], Y as f32);
     assert!(matches!(
         life.brains[&id].plan.focus,
@@ -73,7 +81,7 @@ fn endermen_need_a_clear_gaze_and_teleport_only_onto_dry_ground() {
 }
 
 #[test]
-fn daylight_is_safe_around_a_calm_spider_but_a_cave_spider_poisons() {
+fn both_spiders_acquire_in_low_light_and_only_cave_spiders_poison() {
     for kind in [Spider, CaveSpider] {
         let (mut life, mut w) = arena();
         life.set_world_time(1000);
@@ -83,14 +91,14 @@ fn daylight_is_safe_around_a_calm_spider_but_a_cave_spider_poisons() {
             life.tick_players(&mut w, [(&actor, &p)]);
             life.tick_actor(&mut w, &mut actor, p.feet, false);
         }
+        assert!(life.brains[&id].plan.focus.is_none());
+        assert_eq!(actor.vitals.health, 20);
+        life.set_world_time(16_000);
+        for _ in 0..40 {
+            life.tick_players(&mut w, [(&actor, &p)]);
+            life.tick_actor(&mut w, &mut actor, p.feet, false);
+        }
         if kind == Spider {
-            assert!(life.brains[&id].plan.focus.is_none());
-            assert_eq!(actor.vitals.health, 20);
-            life.set_world_time(16_000);
-            for _ in 0..40 {
-                life.tick_players(&mut w, [(&actor, &p)]);
-                life.tick_actor(&mut w, &mut actor, p.feet, false);
-            }
             assert_eq!(actor.poison, 0);
         } else {
             assert!(actor.poison > 0);
@@ -120,11 +128,17 @@ fn dawn_cancels_a_spiders_pending_attack_unless_provoked() {
 }
 
 #[test]
-fn nearby_silverfish_hear_an_attack_and_move_to_investigate_beyond_their_sight_range() {
+fn nearby_silverfish_hear_an_attack_and_move_to_investigate_out_of_sight() {
     let (mut life, mut w) = arena();
     let id = add(&mut life, Silverfish, 2, 0);
     let group = add(&mut life, Silverfish, 12, 0);
     let far = add(&mut life, Silverfish, -14, 0);
+    // The group at x12 is now inside normal sight range. Isolate hearing.
+    for z in -2..=2 {
+        for y in Y..=Y + 2 {
+            w.set(6, y, z, Block::Stone);
+        }
+    }
     life.alarm(id, 0, point(0, 0));
     ticks(&mut life, &mut w, point(0, 0), 15);
     assert_eq!(life.brains[&group].plan.goal, Goal::Investigate);
@@ -134,8 +148,13 @@ fn nearby_silverfish_hear_an_attack_and_move_to_investigate_beyond_their_sight_r
 
 #[test]
 fn cubes_hop_at_different_heights_and_their_small_offspring_keep_moving() {
-    for (kind, minimum, maximum) in [(Slime, 0.65, 1.), (MagmaCube, 1.2, 1.6)] {
+    for kind in [Slime, MagmaCube] {
         for body in [Body::Creature(kind), Body::Young(kind)] {
+            let peak = match body {
+                Body::Young(MagmaCube) => 1.836,
+                Body::Creature(MagmaCube) => 2.517,
+                _ => 1.252,
+            };
             let (mut life, mut w) = arena();
             life.entity(point(0, 0), body, 10);
             let mut highest = 0.;
@@ -148,7 +167,7 @@ fn cubes_hop_at_different_heights_and_their_small_offspring_keep_moving() {
                 landed |= highest > 0. && y == 0.;
             }
             assert!(
-                landed && (minimum..maximum).contains(&highest),
+                landed && (peak - highest).abs() < 0.002,
                 "{body:?} peak {highest}"
             );
             assert!(life.entities[0].at[0] > 1.3);
@@ -167,15 +186,32 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
         let id = add(&mut life, kind, 0, 0);
         let target = point(4, 0);
         let mut shots = Vec::new();
-        for t in 0..65 {
+        let mut drew = false;
+        for t in 0..if kind == Skeleton { 85 } else { 75 } {
             life.tick(&mut w, &[target]);
+            let pose = life
+                .visible(target)
+                .into_iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .mob_signal();
+            drew |= matches!(pose, MobSignal::Draw(_));
             if life.entities.iter().any(|e| {
                 e.age == 0
                     && matches!(
                         e.body,
-                        Body::Missile { arrow: true, .. } | Body::Thrown { item: 51 | 377, .. }
+                        Body::Missile { arrow: true, .. }
+                            | Body::Shot {
+                                kind: ShotKind::SmallFireball | ShotKind::Fireball,
+                                ..
+                            }
                     )
             }) {
+                if kind == Skeleton || shots.is_empty() {
+                    assert!(drew, "missing charge for {kind:?}");
+                    assert_eq!(pose, MobSignal::Strike(0));
+                    drew = false;
+                }
                 shots.push(t);
             }
         }
@@ -186,8 +222,11 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
             assert!(position[1] > Y as f32 + 0.5, "{kind:?} at {position:?}");
         }
         assert_eq!(shots.len(), expected, "{kind:?} shots at {shots:?}");
+        if kind == Skeleton {
+            assert_eq!(shots, [20, 80]);
+        }
         if kind == Blaze {
-            assert_eq!(shots[2] - shots[0], 16);
+            assert_eq!(shots, [60, 66, 72]);
         }
         for y in Y..=Y + 9 {
             for z in -10..=10 {
@@ -197,11 +236,11 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
         for _ in 0..50 {
             life.tick(&mut w, &[target]);
             assert!(
-                !life
-                    .entities
-                    .iter()
-                    .any(|e| e.age == 0
-                        && matches!(e.body, Body::Missile { .. } | Body::Thrown { .. })),
+                !life.entities.iter().any(|e| e.age == 0
+                    && matches!(
+                        e.body,
+                        Body::Missile { .. } | Body::Thrown { .. } | Body::Shot { .. }
+                    )),
                 "{kind:?} fired through cover"
             );
         }
@@ -209,8 +248,8 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
 }
 
 #[test]
-fn zombies_and_skeletons_escape_the_sun_to_a_low_roof() {
-    for kind in [Zombie, Skeleton] {
+fn only_skeletons_detour_to_escape_the_sun() {
+    for kind in [Zombie, Skeleton, Stray, Bogged] {
         let (mut life, mut w) = arena();
         life.set_world_time(1000);
         let id = add(&mut life, kind, 0, 0);
@@ -220,7 +259,11 @@ fn zombies_and_skeletons_escape_the_sun_to_a_low_roof() {
             }
         }
         ticks(&mut life, &mut w, point(-12, 0), 30);
-        assert!(!terrain::exposed(&mut w, mob(&life, id).at), "{kind:?}");
+        assert_eq!(
+            terrain::exposed(&mut w, mob(&life, id).at),
+            kind == Zombie,
+            "{kind:?}"
+        );
     }
 }
 
@@ -229,7 +272,7 @@ fn creative_dead_and_absent_players_are_never_targets() {
     let (mut life, mut w) = arena();
     let (mut creative, creative_p) = player(5, 0);
     let (mut fallen, fallen_p) = player(9, 2);
-    let (survivor, survivor_p) = player(11, 8);
+    let (survivor, survivor_p) = player(11, 11);
     creative.mode = crate::progress::Mode::Creative;
     fallen.vitals.health = 0;
     let id = add(&mut life, Creeper, 1, 0);
@@ -291,4 +334,208 @@ fn player_projectiles_alert_the_nearby_group_as_well_as_the_individual() {
         life.brains[&pack].plan.focus,
         Some(Focus::Player(51))
     ));
+}
+
+#[test]
+fn fuse_views_reverse_on_retreat_for_both_variants_without_changing_age() {
+    for charged in [false, true] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, Creeper, 1, 0);
+        if charged {
+            life.charged_creepers.insert(id);
+        }
+        let signal = |l: &Life| {
+            let view = l
+                .visible(point(0, 0))
+                .into_iter()
+                .find(|e| e.id == id)
+                .unwrap();
+            assert_eq!(matches!(view.body, Body::ChargedCreeper), charged);
+            let peer: Entity = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
+            assert_eq!(mob(l, id).mob_signal(), MobSignal::Rest);
+            peer.mob_signal()
+        };
+        ticks(&mut life, &mut w, point(0, 0), 1);
+        assert_eq!(signal(&life), MobSignal::Fuse(0));
+        ticks(&mut life, &mut w, point(0, 0), 12);
+        assert_eq!(signal(&life), MobSignal::Fuse(12));
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert_eq!(signal(&life), MobSignal::Fuse(12));
+        ticks(&mut life, &mut w, point(10, 0), 5);
+        // One last growth step at the turn, then four steps of deflation.
+        assert_eq!(signal(&life), MobSignal::Fuse(9));
+        ticks(&mut life, &mut w, point(10, 0), 9);
+        assert_eq!(signal(&life), MobSignal::Rest);
+        ticks(&mut life, &mut w, point(0, 0), 1);
+        assert_eq!(signal(&life), MobSignal::Fuse(0));
+        ticks(&mut life, &mut w, point(0, 0), 1);
+        assert_eq!(signal(&life), MobSignal::Fuse(1));
+    }
+}
+
+#[test]
+fn contact_impulse_and_visible_strike_are_not_replayed_during_recovery() {
+    let (mut life, mut w) = arena();
+    let (mut actor, mut p) = player(33, 0);
+    let id = add(&mut life, Zombie, 1, 0);
+    life.tick_players(&mut w, [(&actor, &p)]);
+    life.brains.get_mut(&id).unwrap().next_attack = 0;
+    let start = p.feet;
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert!(p.feet[0] < start[0]);
+    assert!(actor.vitals.hurt_phase() > 0.);
+    assert_eq!(
+        life.visible(start)
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .mob_signal(),
+        MobSignal::Strike(0)
+    );
+    let after = p.feet;
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert_eq!(after, p.feet);
+    actor.vitals = Default::default();
+    actor.vitals.health = 1;
+    life.brains.get_mut(&id).unwrap().next_attack = 0;
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert_eq!(actor.vitals.death_message(), "Slain by a zombie");
+}
+
+#[test]
+fn gourds_carved_head_prevents_new_enderman_gaze_but_does_not_cancel_anger() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Enderman, 12, 0);
+    let (mut actor, mut p) = player(12, 0);
+    p.yaw = std::f32::consts::FRAC_PI_2;
+    p.pitch = (0.88_f32 / 12.).atan();
+    let mask = Some(crate::Stack::one(4256));
+    actor.gear.armor[0] = mask;
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(life.brains[&id].alarm.is_none());
+    actor.gear.armor[0] = None;
+    actor.pack.items.belt[0] = mask;
+    for _ in 0..5 {
+        life.tick_players(&mut w, [(&actor, &p)]);
+    }
+    assert!(life.brains[&id].alarm.is_some());
+    actor.gear.armor[0] = actor.pack.items.belt[0].take();
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(life.brains[&id].alarm.is_some());
+}
+
+#[test]
+fn charged_blast_awards_one_head_only_for_a_newly_killed_eligible_target() {
+    for (victims, expected) in [
+        (vec![Creeper], vec![4320]),
+        (vec![Skeleton], vec![4324]),
+        (vec![Zombie], vec![4326]),
+        (vec![Creeper, Zombie, Skeleton], vec![4320, 4324, 4326]),
+        (vec![Pigman, Husk, Stray, Bogged, Cow], vec![]),
+    ] {
+        for charged in [false, true] {
+            let (mut life, mut w) = arena();
+            let id = add(&mut life, Creeper, 0, 0);
+            if charged {
+                life.charged_creepers.insert(id);
+            }
+            life.entity(point(-1, 0), Body::Creature(Skeleton), 0);
+            let far = add(&mut life, Zombie, 20, 1);
+            for &kind in &victims {
+                life.entity(point(1, 0), Body::Creature(kind), 1);
+            }
+            let power = if charged { 6 } else { 3 };
+            life.resolve_actions(&mut w, vec![Action::Blast(id, [0, Y, 0], power)]);
+            assert_eq!(mob(&life, far).health, 20);
+            assert!(life.entities.iter().all(|e| e.id != id));
+            let heads: Vec<_> = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) if matches!(s.id, 4320..=4326) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                heads.len(),
+                usize::from(charged && !expected.is_empty()),
+                "{victims:?}"
+            );
+            for s in heads {
+                assert!(expected.contains(&s.id));
+                assert_eq!(s, Stack::one(s.id));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_mounted_head_drops_the_portable_item_after_a_blast() {
+    for id in 4320..=4326 {
+        let mut w = World::new(7);
+        let mut life = Life::default();
+        let base = Block::from_item(id, 0).unwrap();
+        for (x, wall) in [(-1, false), (1, true)] {
+            w.set(x, Y, 0, base.head_pose(4, wall, true).unwrap());
+        }
+        let blast = life.machines.detonate(&mut w, [0, Y, 0], 4, life.time);
+        assert_eq!(blast.broken.len(), 2);
+        life.apply_blast(&mut w, blast);
+        assert_eq!(life.entities.len(), 2, "{base:?}");
+        assert!(
+            life.entities
+                .iter()
+                .all(|e| matches!(e.body, Body::Drop(s) if s == Stack::one(id)))
+        );
+    }
+}
+
+#[test]
+fn wearing_the_matching_head_halves_initial_detection_range() {
+    for (kind, head) in [(Creeper, 4320), (Skeleton, 4324), (Zombie, 4326)] {
+        let half = if kind == Zombie { 17 } else { 8 };
+        for (worn, range, detected) in [
+            (head, half, true),
+            (head, half + 1, false),
+            (head, 10, kind == Zombie),
+            (4321, 10, true),
+        ] {
+            let (mut life, mut w) = arena();
+            let (mut actor, p) = player(41, 0);
+            actor.gear.armor[0] = Some(Stack::one(worn));
+            let id = add(&mut life, kind, range, 0);
+            life.tick_players(&mut w, [(&actor, &p)]);
+            assert_eq!(
+                matches!(life.brains[&id].plan.focus, Some(Focus::Player(41))),
+                detected,
+                "{kind:?} {range} {worn}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_lightning_charged_creeper_pays_a_head_after_reloading_mid_fuse() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Creeper, 1, 0);
+    life.strike_creatures(
+        &mut w,
+        crate::environment::Lightning {
+            at: [1, Y, 0],
+            tick: life.time,
+        },
+    );
+    assert!(life.charged_creepers.contains(&id));
+    ticks(&mut life, &mut w, point(0, 0), 12);
+    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    let victim = add(&mut life, Zombie, 2, 0);
+    ticks(&mut life, &mut w, point(0, 0), 20);
+    assert!(!life.entities.iter().any(|e| e.id == id || e.id == victim));
+    assert_eq!(
+        life.entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Drop(s) if s == Stack::one(4326)))
+            .count(),
+        1
+    );
 }

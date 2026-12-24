@@ -1,5 +1,22 @@
 use super::*;
 
+pub const SHIELD: u16 = 700;
+pub const GUARD_DELAY: u8 = 5;
+pub const FIRST_GUARD_POSE: u8 = 22;
+pub const LAST_GUARD_POSE: u8 = FIRST_GUARD_POSE + GUARD_DELAY - 1;
+
+/// A ready guard shares the sword pose. Higher values lift the shield over
+/// five ticks. Bow draws retain their original range of one through 21.
+pub fn guard_lift(pose: Option<u8>) -> f32 {
+    match pose {
+        Some(0) => 1.,
+        Some(n @ FIRST_GUARD_POSE..=LAST_GUARD_POSE) => {
+            f32::from(n - FIRST_GUARD_POSE) / f32::from(GUARD_DELAY)
+        }
+        _ => 0.,
+    }
+}
+
 /// The host records the first pressed tick and owns ammunition, wear and release.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WeaponUse {
@@ -9,13 +26,19 @@ pub(super) struct WeaponUse {
 }
 
 pub fn holdable(item: u16) -> bool {
-    matches!(item, 261 | 267 | 268 | 272 | 276 | 283)
+    matches!(
+        crate::equipment(item).kind,
+        crate::EquipmentKind::Bow | crate::EquipmentKind::Sword | crate::EquipmentKind::Shield
+    )
 }
+
+mod attributes;
+pub use attributes::{Attack, weapon};
 
 impl Explorer {
     pub fn movement_speed(&self, sprint: bool) -> f32 {
         self.gear.speed()
-            * if self.weapon.is_some() {
+            * if self.weapon.is_some() || self.interaction.eating() {
                 0.2
             } else if sprint {
                 1.3
@@ -25,11 +48,91 @@ impl Explorer {
     }
 
     pub fn blocking(&self) -> bool {
-        self.weapon.is_some_and(|held| held.item != 261)
+        self.weapon
+            .is_some_and(|held| crate::equipment(held.item).kind == crate::EquipmentKind::Sword)
+    }
+
+    pub(super) fn weapon_progress(&self, now: u64) -> Option<u8> {
+        let held = self.weapon?;
+        let elapsed = now.saturating_sub(held.since);
+        Some(match crate::equipment(held.item).kind {
+            crate::EquipmentKind::Bow => 1 + elapsed.min(20) as u8,
+            crate::EquipmentKind::Shield if elapsed < u64::from(GUARD_DELAY) => {
+                FIRST_GUARD_POSE + elapsed as u8
+            }
+            _ => 0,
+        })
+    }
+
+    /// Resolve direction per source before selecting the strongest
+    /// unblocked hit. A second burst can arrive from behind the guard.
+    pub(super) fn blast_hit(
+        &mut self,
+        now: u64,
+        world: &mut World,
+        feet: Point,
+        burst: &rustcraft_voxel::machines::Blast,
+        player: Option<&mut Player>,
+    ) -> u8 {
+        let (damage, strength) = burst.impact(world, feet);
+        if damage == 0 {
+            return 0;
+        }
+        let origin = burst.origin();
+        if self.mount.is_none()
+            && let Some(body) = player
+        {
+            body.blast_impulse(origin, strength);
+        }
+        let incoming = std::array::from_fn(|i| feet[i] - origin[i]);
+        if self.guard_hit(now, incoming, damage) {
+            0
+        } else {
+            damage
+        }
+    }
+
+    /// Incoming points from the source toward the defender. Shield coverage
+    /// follows the player's current horizontal view even after a turn. Test
+    /// before hurt recovery, armor, knockback and on-hit effects.
+    pub(super) fn guard_hit(&mut self, now: u64, incoming: Point, damage: u8) -> bool {
+        let Some(held) = self.weapon.filter(|h| h.item == SHIELD) else {
+            return false;
+        };
+        let [dx, _, dz] = incoming;
+        let [x, z] = self.guard_facing;
+        let dot = dx * x + dz * z;
+        if damage == 0
+            || self.vitals.health == 0
+            || now.saturating_sub(held.since) < u64::from(GUARD_DELAY)
+            || !dot.is_finite()
+            || dot > 0.
+            || dx.hypot(dz) < 1e-6
+            || x.hypot(z) < 1e-6
+            || !matches!(self.station, Station::Closed)
+        {
+            return false;
+        }
+        let slot = &mut self.pack.items.belt[held.slot];
+        if slot.is_none_or(|stack| stack.id != SHIELD) {
+            return false;
+        }
+        if damage >= 3 && self.mode != crate::progress::Mode::Creative {
+            crate::equipment::spend_tool_points(slot, damage.saturating_add(1), now);
+        }
+        let sound = if slot.is_none() {
+            self.weapon = None;
+            self.weapon_pose = None;
+            ActionSound::ShieldBreak
+        } else {
+            ActionSound::ShieldBlock
+        };
+        self.interaction.last_sound = Some((now, sound));
+        true
     }
 
     pub fn melee_damage(&self, base: u8) -> u8 {
-        if self.falling && !self.blocking() {
+        if self.falling && !self.blocking() && !self.protected_from_falls() {
             base.saturating_add(base / 2)
         } else {
             base
@@ -42,6 +145,19 @@ impl Life {
         let item = actor.pack.items.belt[aim.slot].map_or(0, |s| s.id);
         match cmd {
             Some(Command::Use) if holdable(item) => {
+                // A later pickup cannot charge a draw that never started.
+                if crate::equipment(item).kind == crate::EquipmentKind::Bow
+                    && actor.mode != crate::progress::Mode::Creative
+                    && actor.arrow_slot().is_none()
+                {
+                    return true;
+                }
+                if item == SHIELD {
+                    if self.afflictions.disabled(actor.owner, self.time) {
+                        return true;
+                    }
+                    actor.guard_facing = [aim.direction[0], aim.direction[2]];
+                }
                 actor.weapon.get_or_insert(WeaponUse {
                     slot: aim.slot,
                     item,
@@ -53,7 +169,10 @@ impl Life {
                 let Some(held) = actor.weapon.take() else {
                     return true;
                 };
-                if held.item != 261 || item != held.item || self.entities.len() >= 256 {
+                if crate::equipment(held.item).kind != crate::EquipmentKind::Bow
+                    || item != held.item
+                    || self.entities.len() >= 256
+                {
                     return true;
                 }
                 let ticks = self.time.saturating_sub(held.since).min(20) as f32 / 20.;
@@ -62,21 +181,17 @@ impl Life {
                     return true;
                 }
                 let creative = actor.mode == crate::progress::Mode::Creative;
+                let Some(ammo) = actor.ammunition() else {
+                    return true;
+                };
                 if !creative {
-                    let Some(ammo) = actor
-                        .pack
-                        .items
-                        .belt
-                        .iter_mut()
-                        .chain(&mut actor.pack.items.bag)
-                        .find(|s| s.is_some_and(|s| s.id == 262))
-                    else {
-                        return true;
-                    };
-                    crate::inventory::take_one(ammo);
-                    crate::wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
+                    crate::use_tool(&mut actor.pack.items.belt[aim.slot], self.time);
                 }
-                let origin = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+                let origin = [
+                    aim.feet[0],
+                    aim.feet[1] + actor.eye_height(false),
+                    aim.feet[2],
+                ];
                 let id = self.launch_projectile(
                     origin,
                     aim.direction.map(|n| n * 3. * power),
@@ -84,6 +199,9 @@ impl Life {
                     Some(actor.owner),
                 );
                 self.drawn_arrows.insert(id, (ticks == 1., !creative));
+                if ammo.id != 262 {
+                    self.alchemy.payloads.insert(id, ammo);
+                }
                 true
             }
             _ => false,
@@ -100,24 +218,36 @@ pub(super) fn arrow_damage(velocity: Point, critical: bool, roll: u64) -> u8 {
     }
 }
 
+pub const HURT_TICKS: u64 = 10;
+
 pub(super) fn creature_hit(
     recovery: &mut std::collections::BTreeMap<u64, (u64, u8)>,
     id: u64,
     tick: u64,
     raw: u8,
 ) -> u8 {
+    creature_impact(recovery, id, tick, raw).0
+}
+
+/// Return damage and whether the hit starts a new knockback interval.
+pub(super) fn creature_impact(
+    recovery: &mut std::collections::BTreeMap<u64, (u64, u8)>,
+    id: u64,
+    tick: u64,
+    raw: u8,
+) -> (u8, bool) {
     if raw == 0 {
-        return 0;
+        return (0, false);
     }
     if let Some((last, previous)) = recovery.get_mut(&id)
-        && tick.saturating_sub(*last) < 10
+        && tick.saturating_sub(*last) < HURT_TICKS
     {
         let extra = raw.saturating_sub(*previous);
         *previous = (*previous).max(raw);
-        return extra;
+        return (extra, false);
     }
     recovery.insert(id, (tick, raw));
-    raw
+    (raw, true)
 }
 
 /// Entry distance along the view ray. The small selection margin keeps
@@ -147,24 +277,65 @@ pub fn contact(eye: Point, dir: Point, feet: Point, radius: f32, height: f32) ->
 
 impl Life {
     pub fn creature_target(&self, eye: Point, dir: Point, limit: f32) -> Option<(usize, f32)> {
+        self.creature_target_except(eye, dir, limit, None)
+    }
+    pub(in crate::life) fn creature_target_except(
+        &self,
+        eye: Point,
+        dir: Point,
+        limit: f32,
+        ignore: Option<u64>,
+    ) -> Option<(usize, f32)> {
         use Creature::*;
         self.entities
             .iter()
             .enumerate()
             .filter_map(|(index, e)| {
+                if Some(e.id) == ignore {
+                    return None;
+                }
                 let (radius, height) = match e.body {
-                    Body::Creature(kind) => match kind {
-                        Chicken | Silverfish => (0.25, 0.7),
-                        Spider => (0.7, 0.9),
-                        CaveSpider | Wolf => (0.4, 0.8),
-                        Pig | Squid => (0.45, 0.95),
-                        Cow | Mooshroom | Sheep => (0.45, 1.4),
-                        Enderman => (0.3, 2.9),
-                        Ghast => (2., 4.),
-                        Slime | MagmaCube => (0.55, 1.1),
-                        _ => (0.3, 1.9),
-                    },
-                    Body::Young(Slime | MagmaCube) => (0.3, 0.55),
+                    Body::ShulkerBullet { .. } => {
+                        let r = wildlife::sentries::BULLET_RADIUS + 0.15;
+                        let mut base = e.at;
+                        base[1] -= r;
+                        return contact(eye, dir, base, r, 2. * r)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
+                    Body::Creature(Shulker) => {
+                        return std::iter::once(e.at)
+                            .chain(e.lid())
+                            .filter_map(|p| contact(eye, dir, p, 0.5, 1.))
+                            .min_by(f32::total_cmp)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
+                    Body::Creature(Bee) | Body::Young(Bee) => {
+                        let scale = if matches!(e.body, Body::Young(_)) {
+                            0.5
+                        } else {
+                            1.
+                        };
+                        return contact(eye, dir, e.at, 0.275 * scale, 0.5 * scale)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
+                    Body::Creature(GlowSquid) | Body::Young(GlowSquid) => {
+                        let size = e.glow_size();
+                        // Tentacles trail below the hittable body.
+                        return contact(eye, dir, e.at, size * 0.5, size)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
+                    Body::Creature(_) | Body::Young(_) => {
+                        let rustcraft_voxel::machines::PressureBody::Creature { radius, height } =
+                            e.pressure_body()
+                        else {
+                            return None;
+                        };
+                        (radius, height)
+                    }
                     _ => return None,
                 };
                 let d = contact(eye, dir, e.at, radius + 0.1, height + 0.1)?;
@@ -173,3 +344,6 @@ impl Life {
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }
+
+#[cfg(test)]
+mod shield;

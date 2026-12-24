@@ -18,6 +18,8 @@
     "@fontsource/silkscreen": "5.3.1",
     "@playwright/test": "1.66.0",
     "@tailwindcss/cli": "4.3.5",
+    "mediabunny": "1.66.8",
+    "sharp": "0.35.5",
     "tailwindcss": "4.3.5",
     "wrangler": "4.173.1"
   }

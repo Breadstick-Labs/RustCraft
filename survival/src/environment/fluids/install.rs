@@ -1,0 +1,191 @@
+//! Installing a column isn't a block edit. Find exposed receivers once,
+//! after replay, without ticking every cell in an ocean or loading a neighbor.
+use super::*;
+use rustcraft_voxel::{ChunkPos, Column, WIDTH};
+use std::sync::LazyLock;
+
+const WATER: u8 = 1;
+const LAVA: u8 = 2;
+const WET: u8 = 4;
+const HOT: u8 = 8;
+const W: i32 = WIDTH as i32;
+
+// Keep expensive attachment and washability checks out of the scan.
+static CELLS: LazyLock<[u8; Block::ALL.len()]> = LazyLock::new(|| {
+    let mut cells = [0; Block::ALL.len()];
+    for &block in Block::ALL {
+        let b = block.effective();
+        cells[block as usize] = if b.is_water() {
+            WET
+        } else if b.is_fluid() {
+            HOT
+        } else {
+            (u8::from(b == Block::Air || washable(b)) * WATER) | (u8::from(admits_lava(b)) * LAVA)
+        };
+    }
+    cells
+});
+
+pub(super) fn accepts(b: Block, water: bool) -> bool {
+    CELLS[b as usize] & (if water { WATER } else { LAVA }) != 0
+}
+
+struct Outlets<'a> {
+    world: &'a World,
+    water: &'a mut Updates,
+    lava: &'a mut Updates,
+    tick: u64,
+}
+
+impl Outlets<'_> {
+    fn connect(&mut self, from: Cell, fluid: u8, to: Cell, target: u8) {
+        let water = fluid == WET;
+        if target & (if water { WATER } else { LAVA }) == 0 {
+            return;
+        }
+        // Preserve saved clocks, including the absence of a pending wave.
+        // Only reconsider an edited flow across a newly available seam.
+        if let Some(b) = self.world.edited_block(from)
+            && (!matches!(b.launch_id(), 8 | 10)
+                || ChunkPos::at(from[0], from[2]) == ChunkPos::at(to[0], to[2]))
+        {
+            return;
+        }
+        if water {
+            self.water.schedule(self.tick + 4, to);
+        } else {
+            let delay = if self.world.generator().is_nether() {
+                10
+            } else {
+                30
+            };
+            self.lava.schedule(self.tick + delay - 1, to);
+        }
+    }
+
+    fn interior(&mut self, c: &Column, x0: i32, z0: i32) {
+        let table = &*CELLS;
+        for section in c.liquid_sections() {
+            for row in section * WIDTH..(section + 1) * WIDTH {
+                let y = c.min_y() + row as i32;
+                // Decode adjacent rows once. A deep pool has many more
+                // wet neighbors than actual outlets.
+                let mut prev = [0; WIDTH];
+                let mut line = c.map_row(row, 0, table);
+                for z in 0..WIDTH {
+                    let next = if z + 1 < WIDTH {
+                        c.map_row(row, z + 1, table)
+                    } else {
+                        [0; WIDTH]
+                    };
+                    if line.iter().any(|&b| b >= WET) {
+                        let below = if y > c.min_y() {
+                            c.map_row(row - 1, z, table)
+                        } else {
+                            [0; WIDTH]
+                        };
+                        for (x, &fluid) in line.iter().enumerate() {
+                            if fluid < WET {
+                                continue;
+                            }
+                            let p = [x0 + x as i32, y, z0 + z as i32];
+                            self.connect(p, fluid, add(p, [0, -1, 0]), below[x]);
+                            if x > 0 {
+                                self.connect(p, fluid, add(p, [-1, 0, 0]), line[x - 1]);
+                            }
+                            if x + 1 < WIDTH {
+                                self.connect(p, fluid, add(p, [1, 0, 0]), line[x + 1]);
+                            }
+                            self.connect(p, fluid, add(p, [0, 0, -1]), prev[x]);
+                            self.connect(p, fluid, add(p, [0, 0, 1]), next[x]);
+                        }
+                    }
+                    prev = line;
+                    line = next;
+                }
+            }
+        }
+    }
+
+    // Check both directions when the second side arrives. In particular a
+    // completely dry newly loaded column can receive a waterfall.
+    fn seam(&mut self, a: &Column, b: &Column, x0: i32, z0: i32, d: Cell) {
+        let table = &*CELLS;
+        for section in a.liquid_sections() {
+            for row in section * WIDTH..(section + 1) * WIDTH {
+                let y = a.min_y() + row as i32;
+                for i in 0..W {
+                    let edge = |v| match v {
+                        -1 => 0,
+                        1 => W - 1,
+                        _ => i,
+                    };
+                    let (x, z) = (edge(d[0]), edge(d[2]));
+                    let source = a.get_signed(x as usize, y, z as usize);
+                    let fluid = table[source as usize];
+                    if fluid < WET {
+                        continue;
+                    }
+                    let target = b.get_signed(edge(-d[0]) as usize, y, edge(-d[2]) as usize);
+                    let p = [x0 + x, y, z0 + z];
+                    let mouth = add(p, d);
+                    self.connect(p, fluid, mouth, table[target as usize]);
+                    // A generated spring can straddle a seam. If its mouth
+                    // arrived first, dry outlets beside it already tried
+                    // (and failed) to find the source. Recheck only those.
+                    if matches!(
+                        (source, target),
+                        (Block::Water, Block::FlowingWater) | (Block::Lava, Block::FlowingLava)
+                    ) && self.world.edited_block(mouth).is_none()
+                    {
+                        for side in SIDES {
+                            let q = add(mouth, side);
+                            if let Some(b) = self.world.loaded_block(q) {
+                                self.connect(mouth, fluid, q, table[b as usize]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Environment {
+    pub(in crate::environment) fn activate_liquids(
+        &mut self,
+        world: &mut World,
+        tick: u64,
+        players: &[Point],
+    ) {
+        // Bound work even when many chunks arrive in one frame. Rotate the
+        // starting player so one explorer can't starve the others.
+        let mut remaining = 4;
+        for i in 0..players.len() {
+            let [x, _, z] = players[(tick as usize).wrapping_add(i) % players.len()];
+            let center = ChunkPos::at(x.floor() as i32, z.floor() as i32);
+            while let Some(pos) = world.take_fresh_column(center, 9) {
+                let (x, z) = (pos.x * W, pos.z * W);
+                let c = world.loaded(pos).expect("claimed resident column");
+                let mut outlets = Outlets {
+                    world,
+                    water: &mut self.water,
+                    lava: &mut self.lava,
+                    tick,
+                };
+                outlets.interior(c, x, z);
+                for d in SIDES {
+                    let (nx, nz) = (x + d[0] * W, z + d[2] * W);
+                    if let Some(side) = world.loaded(ChunkPos::at(nx, nz)) {
+                        outlets.seam(c, side, x, z, d);
+                        outlets.seam(side, c, nx, nz, d.map(|v| -v));
+                    }
+                }
+                remaining -= 1;
+                if remaining == 0 {
+                    return;
+                }
+            }
+        }
+    }
+}

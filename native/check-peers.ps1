@@ -1,12 +1,13 @@
 # Launch two packaged graphical clients against a real headless host.
-param([Parameter(Mandatory)][string]$Directory)
+param([Parameter(Mandatory)][string]$Directory, [string]$ToolsDirectory = $Directory)
 $ErrorActionPreference='Stop'
 $package=(Resolve-Path -LiteralPath $Directory).Path
 $fixture=[IO.Directory]::CreateTempSubdirectory('rustcraft-peer-smoke-').FullName
 $extension=if($IsWindows){'.exe'}else{''}
 function Start-PeerProcess([string]$Exe,[string[]]$Arguments,[string]$ProfileDir) {
     $info=[Diagnostics.ProcessStartInfo]::new()
-    $info.FileName=Join-Path $package ($Exe+$extension)
+    $folder=if($Exe -eq 'rustcraft-server'){$ToolsDirectory}else{$package}
+    $info.FileName=Join-Path $folder ($Exe+$extension)
     $info.UseShellExecute=$false
     $info.CreateNoWindow=$true
     $info.WindowStyle='Hidden'

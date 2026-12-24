@@ -1,4 +1,5 @@
 //! Scripted camera route through the normal terrain, upload and presentation paths.
+use crate::renderer::{Draw, DrawReceipt};
 use crate::streaming::{Metrics, VIEW_DISTANCE};
 use serde::Serialize;
 use std::{
@@ -6,6 +7,103 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub enum Timing {
+    Completed,
+    Gameplay,
+    Vsync,
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub struct Presentation {
+    pub timing: Timing,
+    pub frame_limit: u16,
+    pub queue_depth: Option<u32>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Presentation {
+    // On Metal, an extra queued drawable produces long bursts of short
+    // and missed frames in unsynchronized play. Keep normal buffering
+    // with VSync and on backends where we have no comparable measurements.
+    pub fn gameplay_queue(vsync: bool) -> Option<u32> {
+        (cfg!(target_os = "macos") && !vsync).then_some(1)
+    }
+
+    pub fn from_env() -> anyhow::Result<Self> {
+        let read = |key| match std::env::var(key) {
+            Ok(v) => Ok(Some(v)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(e) => Err(e),
+        };
+        let timing = read("RUSTCRAFT_BENCHMARK_TIMING")?;
+        let fps = read("RUSTCRAFT_BENCHMARK_FPS")?;
+        let queue = read("RUSTCRAFT_BENCHMARK_QUEUE")?;
+        Self::parse(timing.as_deref(), fps.as_deref(), queue.as_deref())
+    }
+
+    fn parse(timing: Option<&str>, fps: Option<&str>, queue: Option<&str>) -> anyhow::Result<Self> {
+        let timing = match timing {
+            None | Some("completed") => Timing::Completed,
+            Some("gameplay") => Timing::Gameplay,
+            Some("vsync") => Timing::Vsync,
+            _ => anyhow::bail!("RUSTCRAFT_BENCHMARK_TIMING must be completed, gameplay or vsync"),
+        };
+        let frame_limit = fps.unwrap_or("0").parse::<u16>()?;
+        anyhow::ensure!(
+            crate::preferences::FRAME_LIMITS.contains(&frame_limit),
+            "Unsupported RUSTCRAFT_BENCHMARK_FPS"
+        );
+        let queue_depth = queue.map(str::parse::<u32>).transpose()?;
+        anyhow::ensure!(
+            matches!(queue_depth, None | Some(1..=3)),
+            "RUSTCRAFT_BENCHMARK_QUEUE must be 1, 2 or 3"
+        );
+        let queue_depth = match timing {
+            Timing::Gameplay => queue_depth.or(Self::gameplay_queue(false)),
+            _ => queue_depth,
+        };
+        Ok(Self {
+            timing,
+            frame_limit,
+            queue_depth,
+        })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn benchmark_defaults_are_comparable_and_bad_overrides_fail() {
+    let legacy = Presentation::parse(None, None, None).unwrap();
+    assert_eq!(legacy.timing, Timing::Completed);
+    assert_eq!(legacy.frame_limit, 0);
+    assert_eq!(legacy.queue_depth, None);
+    let gameplay = Presentation::parse(Some("gameplay"), None, None).unwrap();
+    assert_eq!(gameplay.queue_depth, Presentation::gameplay_queue(false));
+    assert_eq!(Presentation::gameplay_queue(true), None);
+    assert_eq!(
+        Presentation::parse(Some("vsync"), None, None)
+            .unwrap()
+            .queue_depth,
+        None
+    );
+    assert_eq!(
+        Presentation::parse(Some("gameplay"), None, Some("2"))
+            .unwrap()
+            .queue_depth,
+        Some(2)
+    );
+    let live = Presentation::parse(Some("gameplay"), Some("120"), Some("1")).unwrap();
+    assert_eq!(live.timing, Timing::Gameplay);
+    assert_eq!(live.frame_limit, 120);
+    assert_eq!(live.queue_depth, Some(1));
+    assert!(Presentation::parse(Some("vsync"), Some("1"), None).is_err());
+    assert!(Presentation::parse(None, None, Some("0")).is_err());
+    assert!(Presentation::parse(Some("game"), None, None).is_err());
+}
 
 pub const SEED: u64 = 9472;
 // Seed 9472 rises to y=118 along the outbound leg.
@@ -20,10 +118,11 @@ pub fn framebuffer() -> [u32; 2] {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub enum Route {
     Camera,
+    Pan,
     Walk,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Flight,
     Crowd,
 }
@@ -33,11 +132,16 @@ impl Route {
     pub fn parse(flag: &std::ffi::OsStr) -> Option<Self> {
         match flag.to_str()? {
             "--benchmark" => Some(Self::Camera),
+            "--benchmark-pan" => Some(Self::Pan),
             "--benchmark-walk" => Some(Self::Walk),
             "--benchmark-flight" => Some(Self::Flight),
             "--benchmark-crowd" => Some(Self::Crowd),
             _ => None,
         }
+    }
+
+    pub fn camera_only(self) -> bool {
+        matches!(self, Self::Camera | Self::Pan)
     }
 
     pub fn flies(self) -> bool {
@@ -67,6 +171,7 @@ pub enum Phase {
     Outbound,
     Return,
     Edits,
+    Pan,
 }
 impl Phase {
     fn index(self) -> usize {
@@ -80,12 +185,16 @@ impl Phase {
             "fresh_terrain",
             "turn_back",
             "boundary_edits",
+            "camera_pan",
         ][self.index()]
     }
     fn seconds(self) -> f32 {
-        [0., 3., 6., 16., 16., 4.][self.index()]
+        [0., 3., 6., 16., 16., 4., 12.][self.index()]
     }
-    fn next(self) -> Option<Self> {
+    fn next(self, route: Route) -> Option<Self> {
+        if self == Self::Idle && route == Route::Pan {
+            return Some(Self::Pan);
+        }
         [
             Self::Idle,
             Self::Warm,
@@ -100,11 +209,19 @@ impl Phase {
 
 #[derive(Default)]
 struct Samples {
+    first_framebuffer_pixels: Option<[u32; 2]>,
+    frames_outside_target: usize,
     gpu_wait_max_ms: f32,
     gpu_wait_over_5_ms: usize,
     moving_frames: usize,
     previous_eye: Option<glam::Vec3>,
     frames: Vec<f32>,
+    over_8_33_ms: usize,
+    over_16_67_ms: usize,
+    streak_120: usize,
+    longest_streak_120: usize,
+    over_33_3_ms: usize,
+    over_50_ms: usize,
     travel_blocks: f32,
     min_creature_instances: Option<usize>,
     max_creature_instances: usize,
@@ -117,6 +234,8 @@ struct Samples {
 
 #[derive(Serialize)]
 struct StageReport {
+    first_framebuffer_pixels: Option<[u32; 2]>,
+    frames_outside_target: usize,
     gpu_wait_max_ms: f32,
     gpu_wait_over_5_ms: usize,
     simulation_max_ms: f32,
@@ -124,7 +243,12 @@ struct StageReport {
     moving_frames: usize,
     average_fps: f32,
     over_5_ms: usize,
+    over_8_33_ms: usize,
+    longest_streak_over_8_33_ms: usize,
     over_16_67_ms: usize,
+    over_33_3_ms: usize,
+    over_50_ms: usize,
+    simulation_samples: usize,
     frame_max_ms: f32,
     phase: &'static str,
     travel_blocks: f32,
@@ -135,6 +259,8 @@ struct StageReport {
     frame_p50_ms: f32,
     frame_p95_ms: f32,
     frame_p99_ms: f32,
+    frame_p99_9_ms: f32,
+    frame_stddev_ms: f32,
     simulation_p95_ms: f32,
     resident_samples_bytes: Vec<usize>,
     max_columns: usize,
@@ -143,14 +269,47 @@ struct StageReport {
 }
 
 pub fn percentile(samples: &mut [f32], p: usize) -> f32 {
+    samples.sort_unstable_by(f32::total_cmp);
+    quantile(samples, p * 10)
+}
+
+// Nearest rank in thousandths, on an already sorted slice.
+fn quantile(samples: &[f32], p: usize) -> f32 {
     if samples.is_empty() {
         return 0.;
     }
-    samples.sort_unstable_by(f32::total_cmp);
-    samples[(samples.len() * p).div_ceil(100).saturating_sub(1)]
+    samples[(samples.len() * p).div_ceil(1000).saturating_sub(1)]
 }
 
 impl Samples {
+    fn observe_draw(&mut self, draw: Draw, target: [u32; 2]) {
+        self.first_framebuffer_pixels
+            .get_or_insert(draw.framebuffer);
+        self.frames_outside_target += usize::from(draw.framebuffer != target);
+        let instances = draw.instances;
+        self.min_creature_instances = Some(
+            self.min_creature_instances
+                .unwrap_or(instances)
+                .min(instances),
+        );
+        self.max_creature_instances = self.max_creature_instances.max(instances);
+    }
+
+    fn observe_frame(&mut self, frame: Duration) {
+        // Count strict thresholds before rounding the interval for percentiles.
+        if frame.as_nanos() * 120 > 1_000_000_000 {
+            self.over_8_33_ms += 1;
+            self.streak_120 += 1;
+            self.longest_streak_120 = self.longest_streak_120.max(self.streak_120);
+        } else {
+            self.streak_120 = 0;
+        }
+        self.over_16_67_ms += usize::from(frame.as_nanos() * 60 > 1_000_000_000);
+        self.over_33_3_ms += usize::from(frame > Duration::from_micros(33_300));
+        self.over_50_ms += usize::from(frame > Duration::from_millis(50));
+        self.frames.push(frame.as_secs_f32() * 1000.);
+    }
+
     fn observe_camera(&mut self, eye: glam::Vec3) {
         if let Some(last) = self.previous_eye.replace(eye) {
             self.travel_blocks += eye.distance(last);
@@ -160,7 +319,18 @@ impl Samples {
 
     fn finish(mut self, phase: Phase) -> StageReport {
         let elapsed_ms = self.frames.iter().sum::<f32>();
+        let count = self.frames.len().max(1) as f32;
+        let mean = elapsed_ms / count;
+        let variance = self
+            .frames
+            .iter()
+            .map(|ms| (ms - mean).powi(2))
+            .sum::<f32>()
+            / count;
+        self.frames.sort_unstable_by(f32::total_cmp);
         StageReport {
+            first_framebuffer_pixels: self.first_framebuffer_pixels,
+            frames_outside_target: self.frames_outside_target,
             gpu_wait_max_ms: self.gpu_wait_max_ms,
             gpu_wait_over_5_ms: self.gpu_wait_over_5_ms,
             simulation_max_ms: self.simulation.iter().copied().fold(0., f32::max),
@@ -168,7 +338,12 @@ impl Samples {
             moving_frames: self.moving_frames,
             average_fps: self.frames.len() as f32 * 1000. / elapsed_ms.max(f32::EPSILON),
             over_5_ms: self.frames.iter().filter(|&&ms| ms > 5.).count(),
-            over_16_67_ms: self.frames.iter().filter(|&&ms| ms > 1000. / 60.).count(),
+            over_8_33_ms: self.over_8_33_ms,
+            longest_streak_over_8_33_ms: self.longest_streak_120,
+            over_16_67_ms: self.over_16_67_ms,
+            over_33_3_ms: self.over_33_3_ms,
+            over_50_ms: self.over_50_ms,
+            simulation_samples: self.simulation.len(),
             frame_max_ms: self.frames.iter().copied().fold(0., f32::max),
             phase: phase.name(),
             travel_blocks: self.travel_blocks,
@@ -176,9 +351,11 @@ impl Samples {
             max_creature_instances: self.max_creature_instances,
             frames: self.frames.len(),
             elapsed_ms,
-            frame_p50_ms: percentile(&mut self.frames, 50),
-            frame_p95_ms: percentile(&mut self.frames, 95),
-            frame_p99_ms: percentile(&mut self.frames, 99),
+            frame_p50_ms: quantile(&self.frames, 500),
+            frame_p95_ms: quantile(&self.frames, 950),
+            frame_p99_ms: quantile(&self.frames, 990),
+            frame_p99_9_ms: quantile(&self.frames, 999),
+            frame_stddev_ms: variance.sqrt(),
             simulation_p95_ms: percentile(&mut self.simulation, 95),
             resident_samples_bytes: self.rss,
             max_columns: self.max_columns,
@@ -186,6 +363,21 @@ impl Samples {
             max_mesh_bytes: self.max_mesh_bytes,
         }
     }
+}
+
+#[test]
+fn pan_is_a_stationary_camera_route_with_no_traversal() {
+    assert!(Route::Pan.camera_only());
+    assert!(Phase::Loading.next(Route::Pan) == Some(Phase::Idle));
+    assert!(Phase::Idle.next(Route::Pan) == Some(Phase::Pan));
+    assert!(Phase::Pan.next(Route::Pan).is_none());
+    assert!(Phase::Idle.next(Route::Camera) == Some(Phase::Warm));
+}
+
+pub struct Request {
+    pub path: PathBuf,
+    pub route: Route,
+    pub presentation: Presentation,
 }
 
 pub struct RoutePose {
@@ -196,9 +388,9 @@ pub struct RoutePose {
 
 pub struct Benchmark {
     pub framebuffer: [u32; 2],
-    // Zero means no draw. Store count + 1 to measure actual GPU submissions.
-    pub drawn: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    pub drawn: std::sync::Arc<DrawReceipt>,
     pub route: Route,
+    pub presentation: Presentation,
     pub radius: i32,
     pub resolution: u8,
     path: PathBuf,
@@ -211,19 +403,32 @@ pub struct Benchmark {
     samples: Samples,
     finished: Vec<StageReport>,
     last_edit: Option<u32>,
+    nearby_data_ms: Option<f32>,
+    nearby_meshes_ms: Option<f32>,
 }
 impl Benchmark {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn stage(&self) -> &'static str {
+        self.phase.name()
+    }
+
     pub fn flight_input(&self) -> f32 {
         flight_input(self.phase, self.stage_start.elapsed().as_secs_f32())
     }
     pub fn render_stalled(&self) -> bool {
         self.last.elapsed() > Duration::from_secs(30)
     }
-    pub fn new(path: PathBuf, route: Route, adapter: &wgpu::AdapterInfo) -> Self {
+    pub fn new(
+        path: PathBuf,
+        route: Route,
+        presentation: Presentation,
+        adapter: &wgpu::AdapterInfo,
+    ) -> Self {
         let now = Instant::now();
         Self {
             framebuffer: framebuffer(),
             route,
+            presentation,
             resolution: std::env::var("RUSTCRAFT_BENCHMARK_SCALE")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -248,6 +453,8 @@ impl Benchmark {
             samples: Default::default(),
             finished: vec![],
             last_edit: None,
+            nearby_data_ms: None,
+            nearby_meshes_ms: None,
         }
     }
 
@@ -263,19 +470,13 @@ impl Benchmark {
         metrics: Metrics,
         gpu_wait: Duration,
         simulation: Duration,
-        instances: usize,
+        draw: Draw,
     ) -> io::Result<Option<RoutePose>> {
-        self.samples.min_creature_instances = Some(
-            self.samples
-                .min_creature_instances
-                .unwrap_or(instances)
-                .min(instances),
-        );
-        self.samples.max_creature_instances = self.samples.max_creature_instances.max(instances);
+        self.samples.observe_draw(draw, self.framebuffer);
         let now = Instant::now();
         let frame = now.duration_since(self.last);
         self.last = now;
-        self.samples.frames.push(frame.as_secs_f32() * 1000.);
+        self.samples.observe_frame(frame);
         let wait_ms = gpu_wait.as_secs_f32() * 1000.;
         self.samples.gpu_wait_max_ms = self.samples.gpu_wait_max_ms.max(wait_ms);
         self.samples.gpu_wait_over_5_ms += usize::from(wait_ms > 5.);
@@ -302,6 +503,12 @@ impl Benchmark {
             ));
         }
         let ready = if self.phase == Phase::Loading {
+            if metrics.nearby_columns == 25 {
+                self.nearby_data_ms.get_or_insert(elapsed * 1000.);
+            }
+            if metrics.nearby_meshes == 9 {
+                self.nearby_meshes_ms.get_or_insert(elapsed * 1000.);
+            }
             metrics.meshes == (2 * self.radius + 1).pow(2) as usize && metrics.jobs == 0
         } else {
             elapsed >= self.phase.seconds()
@@ -309,15 +516,23 @@ impl Benchmark {
         if ready {
             self.finished
                 .push(std::mem::take(&mut self.samples).finish(self.phase));
-            let Some(next) = self.phase.next() else {
+            let Some(next) = self.phase.next(self.route) else {
                 let report = serde_json::json!({
                     "route": self.route,
                     "moving_creatures": if self.route == Route::Crowd { CROWD } else { 0 },
                     "creative_flight": self.route.flies(),
                     "hardware": self.hardware,
-                    "timing": "interval after GPU-completed scene draw",
+                    "presentation": self.presentation,
+                    "timing": if self.presentation.timing == Timing::Completed {
+                        "interval after GPU-completed scene draw"
+                    } else {
+                        "application frame interval without a GPU completion wait"
+                    },
                     "seed": SEED,
                     "view_chunks": self.radius,
+                    "nearby_data_ms": self.nearby_data_ms,
+                    "nearby_meshes_ms": self.nearby_meshes_ms,
+                    "requested_framebuffer_pixels": self.framebuffer,
                     "framebuffer_pixels": size,
                     "world_pixels": crate::resolution::pixels(size, self.resolution),
                     "world_resolution_percent": self.resolution,
@@ -350,10 +565,10 @@ impl Benchmark {
         };
         Ok(Some(RoutePose {
             x,
-            yaw: if self.phase == Phase::Return {
-                -std::f32::consts::FRAC_PI_2
-            } else {
-                std::f32::consts::FRAC_PI_2
+            yaw: match self.phase {
+                Phase::Return => -std::f32::consts::FRAC_PI_2,
+                Phase::Pan => std::f32::consts::FRAC_PI_2 + t * std::f32::consts::FRAC_PI_3,
+                _ => std::f32::consts::FRAC_PI_2,
             },
             edit,
         }))
@@ -382,12 +597,66 @@ fn warm_flight_is_moving_and_returns_to_the_start() {
 }
 
 #[test]
+fn framebuffer_samples_follow_completed_draws_even_during_a_resize() {
+    let receipt = DrawReceipt::default();
+    assert!(receipt.take().is_none());
+    let target = [1920, 1080];
+    let mut stage = Samples::default();
+    for (size, actors) in [([3456, 2160], 0), ([3456, 1930], 12), (target, 512)] {
+        receipt.record(size, actors);
+        stage.observe_draw(receipt.take().unwrap(), target);
+        stage.observe_frame(Duration::from_millis(10));
+        assert!(receipt.take().is_none());
+    }
+    let cold = stage.finish(Phase::Loading);
+    assert_eq!(cold.frames, 3);
+    assert_eq!(cold.first_framebuffer_pixels, Some([3456, 2160]));
+    assert_eq!(cold.frames_outside_target, 2);
+    assert_eq!(
+        (cold.min_creature_instances, cold.max_creature_instances),
+        (0, 512)
+    );
+
+    let mut next = Samples::default();
+    // As with the draw count, sample the latest callback once.
+    receipt.record([2560, 1440], 7);
+    receipt.record(target, 3);
+    next.observe_draw(receipt.take().unwrap(), target);
+    next.observe_frame(Duration::from_millis(10));
+    let warm = next.finish(Phase::Idle);
+    assert_eq!(warm.first_framebuffer_pixels, Some(target));
+    assert_eq!(warm.frames_outside_target, 0);
+    assert_eq!(
+        (warm.min_creature_instances, warm.max_creature_instances),
+        (3, 3)
+    );
+}
+
+#[test]
+fn long_frame_counts_use_strict_thresholds_and_reset_between_stages() {
+    let mut samples = Samples::default();
+    for ns in [33_299_999, 33_300_000, 33_300_001, 50_000_000, 50_000_001] {
+        samples.observe_frame(Duration::from_nanos(ns));
+    }
+    samples.simulation.extend([0.5, 1.]);
+    let cold = std::mem::take(&mut samples).finish(Phase::Loading);
+    assert_eq!((cold.frames, cold.simulation_samples), (5, 2));
+    assert_eq!((cold.over_33_3_ms, cold.over_50_ms), (3, 1));
+    samples.observe_frame(Duration::from_millis(12));
+    let warm = samples.finish(Phase::Warm);
+    assert_eq!((warm.frames, warm.simulation_samples), (1, 0));
+    assert_eq!((warm.over_33_3_ms, warm.over_50_ms), (0, 0));
+}
+
+#[test]
 fn camera_motion_is_distinct_from_frame_throughput() {
     let mut samples = Samples::default();
     for x in [0., 0., 0.25, 0.5] {
         samples.observe_camera(glam::vec3(x, 80., 0.));
     }
-    samples.frames.extend([1., 5., 6., 20.]);
+    for ms in [1, 5, 6, 20] {
+        samples.observe_frame(Duration::from_millis(ms));
+    }
     let stats = samples.finish(Phase::Warm);
     assert_eq!(stats.frames, 4);
     assert_eq!(stats.average_fps, 125.);
@@ -487,4 +756,23 @@ fn distance_counts_rendered_motion_and_reversals_within_one_stage() {
     let mut next = Samples::default();
     next.observe_camera(origin - glam::Vec3::Y);
     assert_eq!(next.travel_blocks, 0.);
+}
+
+#[test]
+fn report_uses_exact_refresh_thresholds_and_nearest_rank() {
+    let mut samples = Samples::default();
+    for ns in [8_333_333, 8_333_334, 16_666_666, 16_666_667, 1, 20_000_000] {
+        samples.observe_frame(Duration::from_nanos(ns));
+    }
+    let stats = samples.finish(Phase::Warm);
+    assert_eq!((stats.over_8_33_ms, stats.over_16_67_ms), (4, 2));
+    assert_eq!(stats.longest_streak_over_8_33_ms, 3);
+    assert!((stats.frame_stddev_ms - 6.8).abs() < 0.2);
+    let mut samples = Samples::default();
+    for us in (1..=1000).rev() {
+        samples.observe_frame(Duration::from_micros(us));
+    }
+    let report = samples.finish(Phase::Warm);
+    assert!((report.frame_p99_9_ms - 0.999).abs() < 1e-6);
+    assert!((report.frame_p99_ms - 0.99).abs() < 1e-6);
 }

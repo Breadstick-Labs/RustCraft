@@ -1,0 +1,26 @@
+// Pack changes · edit any cue from the Studio playhead.
+film 1
+fps 24
+size 960 540
+shutter 2 0.4
+
+shot Clearing 144
+world 16427 805 69 -660 2
+stage meadow 12 12
+stage tree -4 -4 5
+stage tree 4 -5 6
+stage tree 1 -7 5
+place -2 0 0 Log
+place -2 1 0 Log
+place -1 0 0 Planks
+mob guide Cow
+pose guide 2.2, 0, 0
+at 144 pose guide smooth 1.1, 0, 2
+camera -3,2.4,6 | 0,1,0 | 51
+at 144 camera smooth 3,1.7,6 | 0,1,0 | 51
+
+pack classic
+at 18 pack storybook instant
+at 42 pack classic left 18
+at 74 pack storybook right 18
+at 106 pack current diagonal 24

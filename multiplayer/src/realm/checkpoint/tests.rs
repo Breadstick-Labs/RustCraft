@@ -160,3 +160,167 @@ fn corrupt_or_unrecognized_checkpoints_do_not_open() {
         assert!(Checkpoint::decode(bytes).is_err());
     }
 }
+
+#[test]
+fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<()> {
+    use rustcraft_survival::{Stack, wear_tool};
+    // The original wire format was the item id, metadata and stack count.
+    let spells = 0x3333_u64 << 13;
+    for (damage, expected) in [(0, 0), (249, 249), (250, 249)] {
+        let bytes = postcard::to_allocvec(&(257u16, spells | damage, 1u8))?;
+        let stack: Stack = postcard::from_bytes(&bytes)?;
+        assert_eq!(stack.meta, spells | expected);
+        assert_eq!(
+            postcard::to_allocvec(&stack)?,
+            postcard::to_allocvec(&(257u16, spells | expected, 1u8))?
+        );
+        let mut slot = Some(stack);
+        wear_tool(&mut slot, (250 - expected) as u16);
+        assert!(slot.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn checkpoints_keep_their_dimension_family_and_edits() -> Result<()> {
+    use rustcraft_voxel::{Generator::*, World};
+    for (home, nether, end) in [
+        (Cages, CagesNether, NaturalEnd),
+        (Tall, TallNether, TallEnd),
+        (TallWilderness, TallNether, TallEnd),
+        (CopperVeins, NetherOres, FurnishedEnd),
+        (Trials, NetherOres, FurnishedEnd),
+        (CopperVeinsWilderness, NetherOresWilderness, TallEnd),
+        (Watersheds, RegionalNether, RegionalEnd),
+        (
+            WatershedsWilderness,
+            RegionalNetherWilderness,
+            RegionalEndWilderness,
+        ),
+        (Void, RegionalNetherWilderness, RegionalEndWilderness),
+    ] {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("realm");
+        let map = root.path().join("home.rcworld");
+        World::with_generator(2, home).save(&map)?;
+        let mut realm = Realm::open(&folder, "2", Some(&map))?;
+        let y = home.min_y() + 3;
+        for (dim, g) in [
+            (Dimension::Overworld, home),
+            (Dimension::Nether, nether),
+            (Dimension::End, end),
+        ] {
+            let layer = realm.layers.get_mut(&dim).unwrap();
+            assert_eq!(layer.world.generator(), g);
+            layer
+                .world
+                .set(-17, y.max(g.min_y() + 3), 82, Block::DiamondOre);
+        }
+        realm.checkpoint().write()?;
+        drop(realm);
+        let mut reopened = Realm::open(&folder, "2", None)?;
+        for (dim, g) in [
+            (Dimension::Overworld, home),
+            (Dimension::Nether, nether),
+            (Dimension::End, end),
+        ] {
+            let layer = reopened.layers.get_mut(&dim).unwrap();
+            assert_eq!(layer.world.generator(), g);
+            assert_eq!(
+                layer.world.get(-17, y.max(g.min_y() + 3), 82),
+                Block::DiamondOre
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn checkpoints_reject_mismatched_parked_dimensions() -> Result<()> {
+    use rustcraft_voxel::{Generator::*, World};
+    for (dim, g) in [
+        (Dimension::Nether, NetherOres),
+        (Dimension::Nether, NetherOresWilderness),
+        (Dimension::End, FurnishedEnd),
+        (Dimension::Nether, RegionalNether),
+        (Dimension::Nether, RegionalNetherWilderness),
+        (Dimension::End, RegionalEnd),
+        (Dimension::End, RegionalEndWilderness),
+    ] {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("realm");
+        let map = root.path().join("home.rcworld");
+        World::with_generator(2, Tall).save(&map)?;
+        let mut realm = Realm::open(&folder, "2", Some(&map))?;
+        realm.layers.get_mut(&dim).unwrap().world = World::with_generator(2, g);
+        realm.checkpoint().write()?;
+        drop(realm);
+        let err = Realm::open(&folder, "2", None).err().unwrap();
+        assert!(err.to_string().contains("Mismatched dimension"));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_destination_snapshot_cannot_be_imported_as_the_home_world() -> Result<()> {
+    use rustcraft_voxel::{Generator, World};
+    for g in [
+        Generator::NetherLandmarks,
+        Generator::CagesNether,
+        Generator::TallNether,
+        Generator::NetherOres,
+        Generator::NetherOresWilderness,
+        Generator::EndIslands,
+        Generator::TallEnd,
+        Generator::FurnishedEnd,
+        Generator::RegionalNether,
+        Generator::RegionalNetherWilderness,
+        Generator::RegionalEnd,
+        Generator::RegionalEndWilderness,
+    ] {
+        let root = tempfile::tempdir()?;
+        let map = root.path().join("destination.rcworld");
+        World::with_generator(42, g).save(&map)?;
+        let err = Realm::open(root.path(), "42", Some(&map)).err().unwrap();
+        assert!(err.to_string().contains("overworld generator"));
+    }
+    Ok(())
+}
+
+#[test]
+fn pot_designs_survive_reload_in_bags_and_personal_storage() -> Result<()> {
+    use rustcraft_survival::Stack;
+    use rustcraft_voxel::{Generator, World};
+    let root = tempfile::tempdir()?;
+    let folder = root.path().join("realm");
+    let map = root.path().join("home.rcworld");
+    World::with_generator(2, Generator::Tall).save(&map)?;
+    let mut realm = Realm::open(&folder, "2", Some(&map))?;
+    let warm = Stack {
+        meta: (1 << 12) | 3,
+        ..Stack::one(4328)
+    };
+    let cold = Stack {
+        meta: (1 << 20) | 6,
+        ..Stack::one(4328)
+    };
+    let bag = [42; 32];
+    let personal = [43; 32];
+    realm.join(bag, "Bag".into(), 2)?;
+    realm.join(personal, "Storage".into(), 2)?;
+    realm.explorers.get_mut(&bag).unwrap().pack.items.bag[26] = Some(warm);
+    let mut storage = [None; 27];
+    storage[26] = Some(cold);
+    realm
+        .explorers
+        .get_mut(&personal)
+        .unwrap()
+        .restore_ender_slots(storage);
+    realm.checkpoint().write()?;
+    drop(realm);
+
+    let reopened = Realm::open(&folder, "2", None)?;
+    assert_eq!(reopened.explorers[&bag].pack.items.bag[26], Some(warm));
+    assert_eq!(reopened.explorers[&personal].ender_slots()[26], Some(cold));
+    Ok(())
+}

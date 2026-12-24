@@ -1,4 +1,5 @@
-use crate::{avatars::cuboid, terrain::Vertex};
+mod dragon;
+use crate::{avatars::projectiles, terrain::Vertex};
 use eframe::egui;
 use glam::Vec3;
 use rustcraft_survival::{
@@ -7,192 +8,194 @@ use rustcraft_survival::{
 };
 
 fn triangle(v: &mut Vec<Vertex>, pts: [Vec3; 3], color: [f32; 3]) {
-    for p in pts {
-        v.push(Vertex {
-            tile: u32::MAX,
-            pos: p.to_array(),
-            color,
-        });
+    v.extend(pts.map(|p| Vertex {
+        tile: u32::MAX,
+        pos: p.to_array(),
+        color,
+    }));
+}
+
+// A closed, flat-shaded square section. The alternate reference keeps the
+// cross section open when a beam or a line hangs straight down.
+fn taper(v: &mut Vec<Vertex>, from: Vec3, to: Vec3, start: f32, end: f32, color: [f32; 3]) {
+    let Some(axis) = (to - from).try_normalize() else {
+        return;
+    };
+    let reference = if axis.y.abs() < 0.98 {
+        Vec3::Y
+    } else {
+        Vec3::Z
+    };
+    let right = axis.cross(reference).normalize();
+    let up = axis.cross(right);
+    let corners = [-right - up, right - up, right + up, up - right];
+    let a = corners.map(|d| from + d * start);
+    let b = corners.map(|d| to + d * end);
+    let tone = |normal: Vec3| color.map(|t| t * (0.83 + 0.14 * normal.y + 0.03 * normal.x));
+    for (i, normal) in [-up, right, up, -right].into_iter().enumerate() {
+        let j = (i + 1) % 4;
+        triangle(v, [a[i], a[j], b[j]], tone(normal));
+        triangle(v, [a[i], b[j], b[i]], tone(normal));
+    }
+    for i in 1..3 {
+        triangle(v, [a[0], a[i + 1], a[i]], tone(-axis));
+        triangle(v, [b[0], b[i], b[i + 1]], tone(axis));
     }
 }
 
 pub(crate) fn spar(v: &mut Vec<Vertex>, from: Vec3, to: Vec3, width: f32, color: [f32; 3]) {
-    let axis = (to - from).normalize_or_zero();
-    let right = axis.cross(Vec3::Y).normalize_or_zero() * width;
-    let up = axis.cross(right);
-    for (a, b) in [(right, up), (up, -right), (-right, -up), (-up, right)] {
-        triangle(v, [from + a, to + a, to + b], color);
-        triangle(v, [from + a, to + b, from + b], color);
+    let half = width * std::f32::consts::FRAC_1_SQRT_2;
+    taper(v, from, to, half, half, color);
+}
+
+pub(crate) type GatewayBeams = [Option<([i32; 3], bool, f32)>; 2];
+
+pub(crate) fn gateway_beams(v: &mut Vec<Vertex>, beams: GatewayBeams) {
+    for (cell, creation, intensity) in beams.into_iter().flatten() {
+        if intensity <= 0. {
+            continue;
+        }
+        let center = Vec3::from(cell.map(|n| n as f32 + 0.5));
+        let (low, high, color) = if creation {
+            (0., 256., [1., 0.28, 0.84])
+        } else {
+            (center.y - 50., center.y + 50., [0.56, 0.29, 1.])
+        };
+        let start = v.len();
+        spar(
+            v,
+            center.with_y(low),
+            center.with_y(high),
+            0.22 * intensity,
+            color,
+        );
+        for vertex in &mut v[start..] {
+            vertex.tile = 510 | crate::terrain::BRIGHT;
+            vertex.color = vertex.color.map(|c| c * intensity);
+        }
     }
 }
 
-fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32) {
+#[test]
+fn passage_beams_use_separate_colors_lengths_and_reset() {
+    let mut v = vec![];
+    for (creation, bounds) in [(false, [20.5, 120.5]), (true, [0., 256.])] {
+        v.clear();
+        gateway_beams(&mut v, [Some(([2, 70, 1], creation, 1.)), None]);
+        assert_eq!(v.len(), 36);
+        assert!(v.iter().all(|p| bounds.contains(&p.pos[1])));
+        assert!(v.iter().all(|p| (p.color[0] > p.color[2]) == creation));
+    }
+    v.clear();
+    gateway_beams(&mut v, [None, Some(([2, 70, 1], true, 0.))]);
+    assert!(v.is_empty());
+}
+
+// Faceted healing crystal. Keep the bright girdle and the orbiting chips
+// inside the same target as the original rotating gem.
+fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32, ornate: bool) {
     let p = Vec3::from(at);
-    let equator: [Vec3; 4] = std::array::from_fn(|i| {
-        let a = t + i as f32 * std::f32::consts::FRAC_PI_2;
-        p + Vec3::new(a.sin() * 0.75, 0., a.cos() * 0.75)
+    let ring: [Vec3; 6] = std::array::from_fn(|i| {
+        let (s, c) = (t + i as f32 * std::f32::consts::FRAC_PI_3).sin_cos();
+        Vec3::new(s, 0., c)
     });
-    for i in 0..4 {
-        let a = equator[i];
-        let b = equator[(i + 1) % 4];
-        triangle(
-            v,
-            [a, b, p + Vec3::Y * 0.92],
-            [0.36 + 0.15 * i as f32, 0.77, 0.88],
-        );
-        triangle(
-            v,
-            [b, a, p - Vec3::Y * 0.75],
-            [0.39, 0.19 + 0.1 * i as f32, 0.67],
-        );
+    // The smooth Classic silhouette takes up some of the space reserved
+    // for orbiting chips in Storybook.
+    let radius = if ornate { 0.59 } else { 0.74 };
+    let bright = [0.76, 1., 0.96];
+    for i in 0..6 {
+        let a = ring[i];
+        let b = ring[(i + 1) % 6];
+        let upper = |d: Vec3| p + d * radius + Vec3::Y * 0.09;
+        let lower = |d: Vec3| p + d * radius - Vec3::Y * 0.09;
+        let crown = [[0.27, 0.68, 0.89], [0.52, 0.88, 0.96], [0.55, 0.49, 0.91]][i % 3];
+        let base = [[0.27, 0.17, 0.54], [0.53, 0.32, 0.76]][i % 2];
+        triangle(v, [upper(a), upper(b), p + Vec3::Y * 0.93], crown);
+        triangle(v, [lower(b), lower(a), p - Vec3::Y * 0.85], base);
+        let start = v.len();
+        triangle(v, [lower(a), lower(b), upper(a)], bright);
+        triangle(v, [upper(a), lower(b), upper(b)], [0.29, 0.95, 0.90]);
+        projectiles::luminous(&mut v[start..]);
+        if ornate && i % 2 == 0 {
+            let chip = p + a * 0.84;
+            taper(
+                v,
+                chip - Vec3::Y * 0.22,
+                chip + Vec3::Y * 0.24,
+                0.085,
+                0.03,
+                bright,
+            );
+        }
     }
 }
 
-pub fn mesh(v: &mut Vec<Vertex>, view: &View, seed: u64) {
+fn reward(v: &mut Vec<Vertex>, at: [f32; 3]) {
+    let p = Vec3::from(at);
+    let ring = [Vec3::Z, Vec3::X, -Vec3::Z, -Vec3::X];
+    for i in 0..4 {
+        let a = p + ring[i] * 0.21;
+        let b = p + ring[(i + 1) % 4] * 0.21;
+        let light = if i % 2 == 0 {
+            [0.91, 1., 0.44]
+        } else {
+            [0.67, 0.97, 0.16]
+        };
+        triangle(v, [a, b, p + Vec3::Y * 0.22], light);
+        triangle(v, [b, a, p - Vec3::Y * 0.22], [0.29, 0.78, 0.25]);
+    }
+}
+
+pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool) {
     for &p in &view.eyes {
-        cuboid(v, p, 0.5, [0.; 3], [0.25, 0.13, 0.25], [0.15, 0.92, 0.62]);
+        projectiles::eye(v, p, false, ornate);
     }
     for &[x, y, z] in &view.filled {
-        cuboid(
+        projectiles::eye(
             v,
             [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5],
-            0.,
-            [0.; 3],
-            [0.25, 0.12, 0.25],
-            [0.27, 0.86, 0.59],
+            true,
+            ornate,
         );
     }
     for &p in &view.rewards {
-        cuboid(v, p, 0.6, [0.; 3], [0.19; 3], [0.68, 0.96, 0.14]);
+        reward(v, p);
     }
     let Some(d) = &view.dragon else { return };
     for (i, p) in Dragon::crystal_positions(seed).into_iter().enumerate() {
         if d.crystals & (1 << i) != 0 {
-            crystal(v, p, d.wing_phase() * 0.16);
+            crystal(v, p, d.wing_phase() * 0.16, ornate);
         }
     }
     if d.phase == Phase::Finished {
         return;
     }
-    let p = d.position;
-    let yaw = d.heading();
-    let dark = [0.135, 0.116, 0.20];
-    let plates = [0.26, 0.24, 0.35];
-    let eye = [0.22, 0.95, 0.83];
-    cuboid(v, p, yaw, [0., 0., 0.], [1.25, 0.88, 2.75], dark);
-    cuboid(v, p, yaw, [0., 0.37, 2.8], [0.64, 0.57, 1.4], plates);
-    cuboid(v, p, yaw, [0., 0.45, 4.], [0.82, 0.56, 0.85], dark);
-    cuboid(v, p, yaw, [0., 0.27, 4.94], [0.56, 0.23, 0.42], plates);
-    for sign in [-1., 1.] {
-        cuboid(v, p, yaw, [sign * 0.72, 0.6, 4.6], [0.15, 0.12, 0.23], eye);
-        cuboid(
-            v,
-            p,
-            yaw,
-            [sign * 0.52, 1.1, 3.52],
-            [0.14, 0.3, 0.14],
-            plates,
-        );
-    }
-    for i in 0..5 {
-        let size = 0.52 - i as f32 * 0.075;
-        cuboid(
-            v,
-            p,
-            yaw,
-            [
-                (d.wing_phase() * 0.23 + i as f32 * 0.46).sin() * i as f32 * 0.13,
-                0.1,
-                -2.7 - i as f32 * 0.86,
-            ],
-            [size, size, 0.56],
-            plates,
-        );
-    }
-    let (s, c) = yaw.sin_cos();
-    let point = |x: f32, y: f32, z: f32| Vec3::from(p) + Vec3::new(c * x - s * z, y, s * x + c * z);
-    for sign in [-1., 1.] {
-        let up = d.wing_phase().sin() * 1.8;
-        let shoulder = point(sign * 0.9, 0.7, 1.);
-        let wrist = point(sign * 3.5, 1.2 + up * 0.55, 1.5);
-        let tip = point(sign * 8., up, -1.4);
-        let rear = point(sign * 2.8, 0.15 + up * 0.4, -2.35);
-        let wing = [0.35, 0.22, 0.45];
-        let bone = [0.43, 0.38, 0.52];
-        let outer = point(sign * 6.8, up * 0.84, -2.5);
-        let inner = point(sign * 4.5, up * 0.64, -2.8);
-        triangle(v, [wrist, tip, outer], wing);
-        triangle(v, [wrist, outer, inner], [0.27, 0.19, 0.39]);
-        triangle(v, [wrist, inner, rear], wing);
-        for (from, to, width) in [
-            (shoulder, wrist, 0.19),
-            (wrist, tip, 0.12),
-            (wrist, inner, 0.08),
-            (wrist, outer, 0.085),
-        ] {
-            spar(v, from, to, width, bone);
-        }
-        for z in [-1.7, 1.5] {
-            let hip = point(sign * 0.8, -0.4, z);
-            let knee = point(sign * 1.2, -1.5, z - 0.15);
-            let ankle = point(sign * 1.05, -1.8, z - 0.8);
-            spar(v, hip, knee, 0.24, plates);
-            spar(v, knee, ankle, 0.15, dark);
-            cuboid(
-                v,
-                ankle.to_array(),
-                yaw,
-                [0., 0., 0.12],
-                [0.17, 0.10, 0.32],
-                [0.53, 0.48, 0.53],
-            );
-        }
-        triangle(v, [shoulder, wrist, rear], plates);
-        triangle(v, [wrist, tip, rear], wing);
-        triangle(v, [rear, tip, wrist], wing);
-        triangle(v, [rear, wrist, shoulder], plates);
-    }
+    dragon::append(v, d, ornate);
     if let Some(c) = d.beam(seed) {
-        let from = Vec3::from(c);
-        let to = Vec3::from(p);
-        for side in [Vec3::X * 0.12, Vec3::Z * 0.12] {
-            triangle(v, [from - side, from + side, to + side], [0.46, 0.94, 0.96]);
-            triangle(v, [from - side, to + side, to - side], [0.46, 0.94, 0.96]);
-        }
+        let start = v.len();
+        spar(
+            v,
+            Vec3::from(c),
+            Vec3::from(d.position),
+            0.12,
+            [0.54, 0.98, 1.],
+        );
+        projectiles::luminous(&mut v[start..]);
     }
-}
-
-pub fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
-    let Some(d) = dragon.filter(|d| d.phase != Phase::Finished) else {
-        return;
-    };
-    let top = 18.;
-    #[cfg(target_arch = "wasm32")]
-    let top = crate::web::hud_top(ctx, top, None);
-    egui::Area::new("end-dragon-health".into())
-        .anchor(egui::Align2::CENTER_TOP, [0., top])
-        .show(ctx, |ui| {
-            ui.set_width(280.);
-            ui.add(
-                egui::ProgressBar::new(f32::from(d.health) / 200.)
-                    .fill(egui::Color32::from_rgb(123, 86, 167))
-                    .text("Ender Dragon"),
-            );
-        });
 }
 
 pub fn credits(ctx: &egui::Context) -> bool {
     let mut close =
         ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(egui::Color32::from_rgb(13, 21, 29)))
+        .frame(egui::Frame::new().fill(crate::game_app::theme::NIGHT))
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() * 0.18).max(12.));
                 ui.heading(
                     egui::RichText::new("Homeward")
                         .size(39.)
-                        .color(egui::Color32::from_rgb(151, 224, 201)),
+                        .color(crate::game_app::theme::GOLD),
                 );
                 ui.add_space(28.);
                 for line in [
@@ -212,4 +215,94 @@ pub fn credits(ctx: &egui::Context) -> bool {
             });
         });
     close
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vertical_beams_and_rotating_crystals_have_visible_outward_faces() {
+        let mut beam = Vec::new();
+        spar(&mut beam, -Vec3::Y, Vec3::Y, 0.12, [1.; 3]);
+        assert!(!beam.is_empty());
+        for face in beam.as_chunks::<3>().0 {
+            let [a, b, c] = face.map(|v| Vec3::from(v.pos));
+            assert!((b - a).cross(c - a).dot(a) > 0.);
+        }
+        let mut gems = Vec::new();
+        for step in 0..20 {
+            let start = gems.len();
+            let ornate = step % 2 == 0;
+            crystal(&mut gems, [0.; 3], step as f32 * 0.1, ornate);
+            if !ornate {
+                for face in gems[start..].as_chunks::<3>().0 {
+                    let [a, b, c] = face.map(|v| Vec3::from(v.pos));
+                    assert!((b - a).cross(c - a).dot(a) > 0.);
+                    assert!([a, b, c].iter().any(|p| p.x.hypot(p.z) > 0.7));
+                }
+            }
+        }
+        assert!(!gems.is_empty());
+        assert!(
+            gems.iter()
+                .all(|v| Vec3::from(v.pos).length_squared() < 1.2)
+        );
+    }
+
+    #[cfg(feature = "item-studio")]
+    #[test]
+    fn both_dragon_looks_fit_the_stage_throughout_flight() {
+        let mut mesh = Vec::new();
+        for ornate in [false, true] {
+            let mut peak = f32::NEG_INFINITY;
+            let mut trough = f32::INFINITY;
+            for frame in 0..80 {
+                let d = Dragon::staged(73, [0.; 3], [0., 0., -1.], frame);
+                mesh.clear();
+                dragon::append(&mut mesh, &d, ornate);
+                for face in mesh.as_chunks::<3>().0 {
+                    let [a, b, c] = face.map(|v| Vec3::from(v.pos));
+                    assert!((b - a).cross(c - a).length_squared() > 0.);
+                    for p in [a, b, c] {
+                        assert!(p.y > -3. && p.length() < 8.75);
+                        if p.x > 7. {
+                            peak = peak.max(p.y);
+                            trough = trough.min(p.y);
+                        }
+                    }
+                }
+            }
+            assert!(peak > 2. && trough < -1.);
+        }
+    }
+
+    #[test]
+    fn turning_the_dragon_keeps_the_face_at_the_encounter_head() {
+        let mut d = Dragon::new(19);
+        d.position = [2., 91., -4.];
+        d.crystals = 0;
+        for velocity in [[0., 0., 1.], [1., 0., 0.], [-1., 0., -1.]] {
+            d.velocity = velocity;
+            for ornate in [false, true] {
+                let mut mesh = Vec::new();
+                dragon::append(&mut mesh, &d, ornate);
+                let head = Vec3::from(d.head());
+                let origin = Vec3::from(d.position);
+                assert!(
+                    mesh.iter()
+                        .all(|v| Vec3::from(v.pos).distance(origin) < 8.75)
+                );
+                let mut eyes = mesh
+                    .iter()
+                    .filter(|v| {
+                        v.tile & 511 == 510 && Vec3::from(v.pos).distance_squared(head) < 2.5
+                    })
+                    .map(|v| Vec3::from(v.pos) - head);
+                let side = Vec3::from(velocity).cross(Vec3::Y);
+                assert!(eyes.clone().any(|v| v.dot(side) > 0.45));
+                assert!(eyes.any(|v| v.dot(side) < -0.45));
+            }
+        }
+    }
 }

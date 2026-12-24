@@ -51,8 +51,29 @@ function checkMatch(video, poster) {
   }
 }
 
-function render(folder, { height, rate }) {
-  const name = 'before-nightfall-' + height
+const hasWebp = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).includes(' libwebp ')
+
+async function writePoster(video, poster, height) {
+  const frame = ['-threads', '2', '-i', video, '-frames:v', '1']
+  if (hasWebp) {
+    // VP9 carries a BT.709 matrix. WebP decoders use BT.601 for lossy YUV.
+    ffmpeg(...frame, '-vf', 'scale=in_color_matrix=bt709:out_color_matrix=bt601,format=yuv420p',
+      '-c:v', 'libwebp', '-quality', '90', '-compression_level', '6', poster)
+    return
+  }
+
+  // Some FFmpeg builds only decode WebP. Give Sharp full-range RGB from the same frame.
+  const { default: sharp } = await import('sharp')
+  const width = height * 16 / 9
+  const pixels = execFileSync('ffmpeg', [
+    '-v', 'error', ...frame, '-vf', 'scale=in_color_matrix=bt709,format=rgb24', '-f', 'rawvideo', '-',
+  ], { maxBuffer: width * height * 3 })
+  await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .webp({ quality: 90, effort: 6 }).toFile(poster)
+}
+
+async function render(folder, { height, rate }) {
+  const name = 'before-nightfall-v3-' + height
   const video = join(folder, name + '.webm')
   const poster = join(folder, name + '.webp')
   console.log('Encoding', name)
@@ -65,10 +86,7 @@ function render(folder, { height, rate }) {
       '-f', 'webm', pass === 1 ? (process.platform === 'win32' ? 'NUL' : '/dev/null') : video)
   }
   verify(video, height, 'vp9')
-  // VP9 carries a BT.709 matrix. WebP decoders use BT.601 for lossy YUV.
-  ffmpeg('-threads', '2', '-i', video, '-frames:v', '1', '-vf',
-    'scale=in_color_matrix=bt709:out_color_matrix=bt601,format=yuv420p',
-    '-c:v', 'libwebp', '-quality', '90', '-compression_level', '6', poster)
+  await writePoster(video, poster, height)
   checkMatch(video, poster)
   console.log('WebM', statSync(video).size, 'bytes, WebP', statSync(poster).size, 'bytes')
 }
@@ -76,8 +94,8 @@ function render(folder, { height, rate }) {
 verify(resolve(master), 1080, 'h264')
 const scratch = mkdtempSync(join(tmpdir(), 'rustcraft-hero-'))
 try {
-  for (const variant of variants) render(scratch, variant)
-  const fallback = 'before-nightfall-720.mp4'
+  for (const variant of variants) await render(scratch, variant)
+  const fallback = 'before-nightfall-v3-720.mp4'
   const mp4 = join(scratch, fallback)
   // Explicit full range keeps native H.264 players from washing out the colors.
   const filter = 'scale=1280:720:flags=lanczos:in_range=tv:out_range=full,format=yuvj420p,' +
@@ -88,13 +106,13 @@ try {
     '-g', '120', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
     '-movflags', '+faststart', mp4)
   verify(mp4, 720, 'h264')
-  for (const { height } of variants) checkMatch(mp4, join(scratch, 'before-nightfall-' + height + '.webp'))
+  for (const { height } of variants) checkMatch(mp4, join(scratch, 'before-nightfall-v3-' + height + '.webp'))
   // Keep the current site usable if an encode fails.
   mkdirSync(output, { recursive: true })
   copyFileSync(mp4, join(output, fallback))
   for (const { height } of variants) {
     for (const ext of ['webp', 'webm']) {
-      const file = 'before-nightfall-' + height + '.' + ext
+      const file = 'before-nightfall-v3-' + height + '.' + ext
       copyFileSync(join(scratch, file), join(output, file))
     }
   }

@@ -13,6 +13,7 @@ use rustls::{
 use sha2::{Digest, Sha256};
 use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
 
+#[derive(Clone)]
 pub struct Target {
     pub address: SocketAddr,
     pub fingerprint: Option<[u8; 32]>,
@@ -164,6 +165,7 @@ pub async fn check_local(mut addr: SocketAddr, world: &Path) -> Result<()> {
 }
 
 pub struct Client {
+    compact: bool,
     _endpoint: quinn::Endpoint,
     connection: quinn::Connection,
     send: quinn::SendStream,
@@ -177,6 +179,15 @@ impl Client {
     ) -> Result<(Self, wire::Arrival)> {
         Self::connect_with_skin(target, name, identity_dir, Vec::new()).await
     }
+    #[cfg(test)]
+    pub(crate) async fn connect_version(
+        target: Target,
+        identity_dir: &Path,
+        protocol: u32,
+    ) -> Result<(Self, Welcome)> {
+        Self::open(target, "Legacy", identity_dir, Vec::new(), "", protocol).await
+    }
+
     pub async fn connect_with_skin(
         target: Target,
         name: &str,
@@ -195,12 +206,16 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let (client, welcome) =
-            Self::open(target, name, identity_dir, skin, fingerprint, PROTOCOL).await?;
-        let Welcome::Ready(snapshot) = welcome else {
-            bail!("Expected graphical player session");
-        };
-        Ok((client, snapshot))
+        let (client, welcome) = Self::open(
+            target,
+            name,
+            identity_dir,
+            skin,
+            fingerprint,
+            wire::COMPACT_PROTOCOL,
+        )
+        .await?;
+        Ok((client, welcome.into_arrival()?))
     }
 
     async fn open(
@@ -260,18 +275,16 @@ impl Client {
             wire::receive::<Welcome>(&mut recv, wire::MAX_FRAME),
         )
         .await??;
-        match welcome {
-            Welcome::Ready(_) | Welcome::Agent => Ok((
-                Self {
-                    _endpoint: endpoint,
-                    connection: conn,
-                    send,
-                    recv,
-                },
-                welcome,
-            )),
-            Welcome::Rejected(reason) => bail!("{reason}"),
-        }
+        Ok((
+            Self {
+                compact: protocol == wire::COMPACT_PROTOCOL,
+                _endpoint: endpoint,
+                connection: conn,
+                send,
+                recv,
+            },
+            welcome,
+        ))
     }
     pub async fn exchange(&mut self, input: Input) -> Result<Frame> {
         self.exchange_chat(input, None).await
@@ -285,7 +298,7 @@ impl Client {
     pub fn split(&mut self) -> (Requests<'_>, Frames<'_>) {
         (
             Requests(&mut self.send, &self.connection),
-            Frames(&mut self.recv),
+            Frames(&mut self.recv, self.compact),
         )
     }
 }
@@ -302,15 +315,16 @@ impl Requests<'_> {
     }
 }
 
-pub struct Frames<'a>(&'a mut quinn::RecvStream);
+pub struct Frames<'a>(&'a mut quinn::RecvStream, bool);
 impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
-        tokio::time::timeout(
+        let packet = tokio::time::timeout(
             Duration::from_secs(8),
-            wire::receive(self.0, wire::MAX_FRAME),
+            wire::read_packet(self.0, wire::MAX_FRAME, self.1),
         )
-        .await?
+        .await??;
+        Frame::from_scene(packet).context("Invalid world view")
     }
 }
 /// Text-only session. This handshake never receives an Arrival or a Frame.
@@ -337,6 +351,9 @@ impl AgentClient {
             wire::AGENT_PROTOCOL,
         )
         .await?;
+        if let Welcome::Rejected(reason) = welcome {
+            bail!("{reason}");
+        }
         ensure!(
             matches!(welcome, Welcome::Agent),
             "Expected text player session"

@@ -4,24 +4,99 @@ mod movement;
 use super::{Desktop, Menu, input};
 use crate::connection::Update;
 use eframe::egui;
-use glam::{Vec2, Vec3};
-use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
+use glam::Vec3;
+use rustcraft_net::{Arrival, Edit, Frame, Input, Patch, Peer, SKIN_BYTES};
 use rustcraft_survival::{
     Furnace, Stack,
-    life::{Explorer, Life},
+    life::{Explorer, FieldAction, Life},
 };
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
 use web_time::{Duration, Instant};
+
+// The wire protocol accepts only -1, 0 and 1. Quantize by direction,
+// never truncate fractional stick values to a stationary packet.
+fn network_direction(walk: glam::Vec2) -> [i8; 2] {
+    let threshold = walk.abs().max_element() * (std::f32::consts::SQRT_2 - 1.);
+    walk.to_array().map(|v| {
+        if v.abs() > threshold {
+            v.signum() as i8
+        } else {
+            0
+        }
+    })
+}
+
+#[test]
+fn stick_sectors_preserve_small_motion_and_diagonals() {
+    use glam::vec2;
+    assert_eq!(network_direction(vec2(0., 0.)), [0, 0]);
+    assert_eq!(network_direction(vec2(0.02, -0.1)), [0, -1]);
+    assert_eq!(network_direction(vec2(-0.6, 0.7)), [-1, 1]);
+}
 
 /// Server-owned data and render-only state for a connected session.
 #[derive(Default)]
 pub(super) struct RemoteView {
     motion: movement::Motion,
+    pending_mine: Option<([i32; 3], Instant)>,
+    action_clock: Option<u64>,
+    pub names: Vec<String>,
     pub offset: Vec3,
     pub furnace: Option<Furnace>,
+    pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
+    pub campfires: rustcraft_survival::life::CampfireView,
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
+    pub courting: Vec<u64>,
+    pub leads: Vec<rustcraft_survival::life::LeadView>,
+    pub fish: rustcraft_survival::life::schools::FishView,
+    pub elixirs: rustcraft_survival::life::ElixirView,
+    pub horses: rustcraft_survival::life::horses::HorseView,
+    pub village: rustcraft_survival::life::recovery::VillageView,
     pub light: Option<[i32; 3]>,
+}
+
+impl RemoteView {
+    fn previous_action_tick(&mut self, now: u64) -> u64 {
+        // The first snapshot establishes a baseline. Overlapping or older
+        // replies cannot advance a cue twice. A new scene gets a fresh clock.
+        let previous = self.action_clock.unwrap_or(now);
+        self.action_clock = Some(previous.max(now));
+        previous
+    }
+}
+
+fn confirmed_placement(receipt: Option<(u64, u16)>, previous: u64, now: u64) -> Option<Block> {
+    let (tick, state) = receipt?;
+    if !(previous < tick && tick <= now && now - tick < rustcraft_voxel::SOUND_WINDOW) {
+        return None;
+    }
+    Block::from_state_id(state).filter(|&b| b != Block::Air)
+}
+
+fn confirmed_field_actions(
+    events: &[(u64, FieldAction)],
+    mut previous: u64,
+    now: u64,
+    feet: [f32; 3],
+    height: std::ops::Range<i32>,
+) -> impl Iterator<Item = FieldAction> + '_ {
+    events
+        .iter()
+        .take(rustcraft_voxel::SOUND_WINDOW as usize)
+        .filter_map(move |&(tick, action)| {
+            if tick <= previous || tick > now || now - tick >= rustcraft_voxel::SOUND_WINDOW {
+                return None;
+            }
+            if let FieldAction::BreakIce(cell) = action {
+                let center = Vec3::from(cell.map(|i| i as f32 + 0.5));
+                if !height.contains(&cell[1]) || center.distance_squared(feet.into()) > 16. * 16. {
+                    return None;
+                }
+            }
+            previous = tick;
+            Some(action)
+        })
 }
 
 // A column patch may include old edits, fluid updates or a whole machine.
@@ -31,7 +106,7 @@ fn observed_swings(
     world: &mut World,
     viewer: Player,
     peers: &[Peer],
-    pending: Option<Edit>,
+    pending: Option<[i32; 3]>,
 ) -> Vec<([i32; 3], Block)> {
     let mut hits = Vec::new();
     for peer in peers {
@@ -55,7 +130,7 @@ fn observed_swings(
         }
         if let Some(hit) = actor.target(world) {
             let cell @ [x, y, z] = hit.cell.to_array();
-            if matches!(pending, Some(Edit::Mine(local)) if local == cell) {
+            if pending == Some(cell) {
                 continue;
             }
             let entry = (cell, world.get(x, y, z));
@@ -67,19 +142,6 @@ fn observed_swings(
     hits
 }
 
-fn valid_peer(peer: &Peer) -> bool {
-    !peer.name.is_empty()
-        && peer.swing <= 6
-        && peer.weapon_pose.is_none_or(|pose| pose <= 21)
-        && peer.pitch.is_finite()
-        && peer.yaw.is_finite()
-        && peer.feet.iter().all(|n| n.is_finite())
-        && peer
-            .skin
-            .as_ref()
-            .is_none_or(|data| data.is_empty() || data.len() == SKIN_BYTES)
-}
-
 fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
     // The host sends pixels only when a texture layer changes. A later
     // frame may already reference that layer with an empty payload.
@@ -89,11 +151,31 @@ fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
             .any(|peer| peer.skin.as_ref().is_some_and(|pixels| !pixels.is_empty()))
 }
 
+impl input::FrameInput {
+    // A complete down/up pair in one draw must never become held input
+    // during a stall. Queue the press before the real state. Only the
+    // latter can carry an action, so the tap cannot duplicate a use.
+    pub(super) fn tap(self, held: Input) -> Option<Input> {
+        let jump = self.jump_press == Some(true) && !held.jump;
+        (jump || self.walk_tap != glam::Vec2::ZERO).then(|| Input {
+            movement: network_direction(self.walk_tap + self.walk),
+            jump: jump || held.jump,
+            edit: held.edit.filter(|edit| matches!(edit, Edit::Mine(_))),
+            command: None,
+            ..held
+        })
+    }
+}
+
 impl Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
         if probe {
             self.peer_probe = Some(self.root.clone());
+            #[cfg(debug_assertions)]
+            if address.ip().is_loopback() && std::env::var_os("RUSTCRAFT_DATA_DIR").is_some() {
+                self.walkthrough = super::walkthrough::Walkthrough::peer();
+            }
         }
         self.menu = Menu::Multiplayer;
         self.online.direct(address);
@@ -101,9 +183,27 @@ impl Desktop {
 
     // The outline and the requested block must use the same ray as the
     // displayed view. The host still repeats the raycast to validate edits.
+    pub(super) fn aiming_view(&self) -> Player {
+        self.aiming_view_at(self.viewer_offset())
+    }
+
+    fn aiming_view_at(&self, offset: Vec3) -> Player {
+        let mut player = self.explorer.aiming_player(&self.player);
+        player.feet = (Vec3::from(player.feet) + offset).to_array();
+        player
+    }
+
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        let mut player = self.player;
-        player.feet = (Vec3::from(player.feet) + self.remote.offset).to_array();
+        self.aimed_block_at(self.viewer_offset())
+    }
+
+    // Rendering may prepare chunks between the camera and the outline.
+    // Reuse the camera sample instead of advancing a moving seat twice.
+    pub(super) fn aimed_block_at(
+        &mut self,
+        offset: Vec3,
+    ) -> Option<rustcraft_survival::placement::Target> {
+        let player = self.aiming_view_at(offset);
         rustcraft_survival::placement::target(
             &mut self.world,
             &player,
@@ -111,38 +211,92 @@ impl Desktop {
         )
     }
 
-    pub(super) fn send_network_input(
+    pub(super) fn send_network_input(&mut self, frame: input::FrameInput) {
+        let (input, jump_press) = self.authoritative_input(frame, false);
+        let Input { edit, command, .. } = input;
+        if let Some(Edit::Mine(cell)) = edit {
+            self.remote.pending_mine = Some((cell, Instant::now()));
+        } else if matches!(
+            command,
+            Some(
+                rustcraft_survival::life::Command::Use
+                    | rustcraft_survival::life::Command::RepeatUse
+            )
+        ) {
+            self.remote.pending_mine = None;
+        }
+        // The sender already latches jump presses until the next packet.
+        if frame.walk_tap != glam::Vec2::ZERO {
+            self.online
+                .input(frame.tap(input).unwrap(), jump_press, false);
+        }
+        self.online.input(input, jump_press, self.input.brushing);
+    }
+
+    pub(super) fn authoritative_input(
         &mut self,
-        walk: Vec2,
-        jump: bool,
-        edit: Option<input::EditIntent>,
-    ) {
+        frame: input::FrameInput,
+        defer_brush: bool,
+    ) -> (Input, Option<bool>) {
+        let input::FrameInput {
+            walk,
+            jump,
+            edit,
+            jump_press,
+            ..
+        } = frame;
+        // Between embedded ticks, preserve a fresh brush press for
+        // the actual tick instead of queuing a stroke on every redraw.
+        let command = if defer_brush && self.input.brushing {
+            None
+        } else {
+            self.input.next_command()
+        };
+        // A place packet without a command is itself a fresh Use in the
+        // protocol. Never turn a deferred press or a repeat into two uses.
+        let edit = edit.filter(|intent| {
+            *intent != input::EditIntent::Use
+                || matches!(
+                    command,
+                    Some(
+                        rustcraft_survival::life::Command::Use
+                            | rustcraft_survival::life::Command::RepeatUse
+                    )
+                )
+        });
         let edit = edit.and_then(|intent| {
             self.aimed_block().map(|hit| match intent {
                 input::EditIntent::Mine => Edit::Mine(hit.hit.0),
                 input::EditIntent::Use => Edit::Place(hit.destination),
             })
         });
-        let command = self.input.next_command();
-        if let Some(edit) = edit {
-            self.audio.pending_edit = Some((edit, Instant::now()));
-        }
-        self.online.input(Input {
-            movement: [walk.x as i8, walk.y as i8],
-            jump,
-            descend: self.input.descend,
-            sprint: self.input.sprint,
-            yaw: self.player.yaw,
-            pitch: self.player.pitch,
-            slot: self.player.slot as u8,
-            edit,
-            command,
-        });
+        (
+            Input {
+                movement: network_direction(walk),
+                jump,
+                // Boats, carts and pigs send the queued Dismount once. A held modifier
+                // must not trigger the host's compatibility fallback again.
+                descend: self.input.descend
+                    && !matches!(
+                        self.explorer.mount,
+                        Some(
+                            rustcraft_survival::life::Ride::Craft(_)
+                                | rustcraft_survival::life::Ride::Pig(_)
+                        )
+                    ),
+                sprint: self.input.sprint,
+                yaw: self.player.yaw,
+                pitch: self.player.pitch,
+                slot: self.player.slot as u8,
+                edit,
+                command,
+            },
+            jump_press,
+        )
     }
 
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
-        self.audio.pending_edit = None;
-        self.chat = Default::default();
+        self.chat.clear();
         self.online.leave();
 
         self.reset_scene();
@@ -184,15 +338,6 @@ impl Desktop {
                         self.reset_scene();
                     }
                     self.chat.receive(&frame.chat);
-                    if !frame.player.valid()
-                        || frame.peers.len() > MAX_PEERS
-                        || !frame.peers.iter().all(valid_peer)
-                    {
-                        self.leave_network(ctx);
-                        self.menu = Menu::Title;
-                        self.error = "Invalid player update".into();
-                        return;
-                    }
                     self.apply_frame(ctx, *frame, pending, newest == Some(index));
                 }
             }
@@ -205,12 +350,14 @@ impl Desktop {
     }
 
     fn join_world(&mut self, ctx: &egui::Context, arrival: Arrival) {
+        self.chat.clear();
         self.life = Life::default();
         self.explorer = Explorer::default();
         self.input.reset_commands();
         self.world = World::with_generator(arrival.seed, arrival.generator);
         self.player = arrival.player;
         self.slot = None;
+        self.embedded = None;
 
         self.reset_scene();
         self.menu = Menu::Play;
@@ -252,7 +399,18 @@ impl Desktop {
         }
         self.encounter = frame.encounter;
         self.furnishings = frame.furnishings;
+        if self.gameplay_audio()
+            && self.remote.action_clock.is_some_and(|tick| {
+                frame.simulation_clock > tick
+                    && frame.simulation_clock - tick <= rustcraft_voxel::SOUND_WINDOW
+            })
+            && let Some(order) = crate::audio::stonecutter::Order::active(&self.explorer)
+        {
+            self.audio
+                .cutter_result(order, &frame.explorer, self.prefs.sound);
+        }
         self.explorer = frame.explorer;
+        self.explorer.interaction = frame.interaction;
         let previous = self.life.time;
         self.life.time = frame.simulation_clock;
         self.life.set_world_time(frame.clock);
@@ -260,25 +418,72 @@ impl Desktop {
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
+        if self.remote.action_clock.is_none() {
+            self.chime.begin_scene(self.life.time);
+        }
+        let since = self.remote.previous_action_tick(self.life.time);
+        self.collections(since, &frame.collections);
+        self.action_sounds(since, &frame.peers, newest);
+        if self.gameplay_audio() {
+            self.audio.brewing(
+                &frame.brewing,
+                since,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+            );
+            self.audio.devices(
+                frame.devices.into_iter(),
+                since,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+            );
+        }
+        if self.gameplay_audio()
+            && let Some(block) = confirmed_placement(frame.placement, since, self.life.time)
+        {
+            self.audio.edit(true, block, self.prefs.sound);
+        }
         self.blast_feedback(previous, &frame.blast_effects);
         self.tick = frame.tick as u32;
-        let swings = if frame.patches.is_empty() {
+        let mut swings = if frame.patches.is_empty() {
             Vec::new()
         } else {
-            self.audio.pending_edit = self
-                .audio
-                .pending_edit
+            self.remote.pending_mine = self
+                .remote
+                .pending_mine
                 .filter(|(_, sent)| sent.elapsed() <= Duration::from_secs(2));
             observed_swings(
                 &mut self.world,
                 self.player,
                 &frame.peers,
-                self.audio.pending_edit.map(|(edit, _)| edit),
+                self.remote.pending_mine.map(|(cell, _)| cell),
             )
         };
+        for action in confirmed_field_actions(
+            &frame.field_actions,
+            since,
+            self.life.time,
+            self.player.feet,
+            self.world.min_y()..self.world.max_y(),
+        ) {
+            if let FieldAction::BreakIce(cell) = action {
+                // The same cell may also be under a peer's crosshair or
+                // still awaiting a patch in the local mining tracker.
+                swings.retain(|&(hit, _)| hit != cell);
+                self.remote.pending_mine = self.remote.pending_mine.filter(|&(hit, _)| hit != cell);
+            }
+            if self.gameplay_audio() {
+                self.field_feedback(action);
+            }
+        }
         for patch in frame.patches {
             self.apply_patch(patch);
         }
+        // Sample each confirmed step after its terrain arrives. View prediction
+        // and eased corrections must never count as additional distance.
+        self.footsteps(self.life.time.saturating_sub(since));
         // Predict only the view, against the terrain the server just confirmed.
         // Never overwrite the server position with the rendered position.
         self.remote.motion.receive(
@@ -291,18 +496,51 @@ impl Desktop {
         );
         self.remote.mining_cell = frame.mining_cell;
         self.remote.furnace = frame.furnace;
+        self.remote.open_chests = frame.open_chests;
+        self.remote.campfires = frame.campfires;
         self.remote.chest = frame.chest;
         self.remote.light = frame.light;
         for (cell @ [x, y, z], before) in swings {
-            if self.world.get(x, y, z) == Block::Air {
+            if super::living::mined(before, self.world.get(x, y, z)) {
                 self.break_effect(cell, before);
             }
         }
         self.mining_feedback(self.remote.mining_cell);
+        if newest
+            && !self
+                .remote
+                .names
+                .iter()
+                .eq(frame.peers.iter().map(|p| &p.name))
+        {
+            self.remote.names = frame.peers.iter().map(|p| p.name.clone()).collect();
+        }
         if needs_actor_upload(newest, &frame.peers) {
             let mut peers = frame.peers;
-            peers.extend(self.self_avatar());
-            self.upload_actors(&peers, &frame.entities);
+            self.remote.elixirs = frame.elixirs;
+            if let Some(avatar) = self.self_avatar() {
+                let status = rustcraft_survival::life::Status::read(&self.explorer.gear.effects);
+                if status != Default::default() {
+                    // Older servers omit this stream entirely. Keep the
+                    // third-person viewer behind every remote peer.
+                    self.remote
+                        .elixirs
+                        .peers
+                        .resize(peers.len(), Default::default());
+                    self.remote.elixirs.peers.push(status);
+                }
+                peers.push(avatar);
+            }
+            self.remote.courting = frame.courting;
+            self.remote.leads = frame.leads;
+            self.remote.village = frame.village;
+            self.remote.fish = frame.fish;
+            self.remote.horses = frame.horses;
+            if newest {
+                self.wildlife_sounds(&frame.entities);
+            }
+            self.life.entities = frame.entities;
+            self.upload_actors(&peers, &self.life.entities);
         }
     }
 
@@ -324,28 +562,29 @@ impl Desktop {
             .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
             .collect();
 
-        // Play edit audio only when the server confirms a recent local edit.
-        let sound = self.audio.pending_edit.and_then(|(edit, _)| {
-            let (p, place) = match edit {
-                Edit::Place(p) => (p, true),
-                Edit::Mine(p) => (p, false),
-            };
+        // Only mining still uses the before/after patch. A placement
+        // must carry its own host receipt, independent of chunk delivery.
+        let sound = self.remote.pending_mine.and_then(|(p, _)| {
             if ChunkPos::at(p[0], p[2]) != pos {
                 return None;
             }
-            Some((p, place, self.world.get(p[0], p[1], p[2])))
+            Some((p, self.world.get(p[0], p[1], p[2])))
         });
         if let Some(cells) = cells
             && self.world.apply_edits(pos, &cells)
         {
-            if let Some(([x, y, z], place, before)) = sound {
+            if let Some(([x, y, z], before)) = sound {
                 let after = self.world.get(x, y, z);
-                if before != after && (after != Block::Air) == place {
+                // Ice always uses a receipt, even when it leaves air.
+                // Melting and unrelated removals are never confirmation.
+                if before == Block::Ice && before != after {
+                    self.remote.pending_mine = None;
+                } else if super::living::mined(before, after) {
                     self.edit_feedback([x, y, z], before, after);
-                    self.audio.pending_edit = None;
+                    self.remote.pending_mine = None;
                 }
             }
-            self.scene.invalidate_column(pos);
+            self.scene.invalidate_patch(pos, &cells);
         }
     }
 }
@@ -353,6 +592,7 @@ impl Desktop {
 #[cfg(test)]
 fn guest() -> Peer {
     Peer {
+        gesture: Default::default(),
         name: "Guest".into(),
         armor: [0; 4],
         held: None,
@@ -383,7 +623,7 @@ fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
     world.set(8, 121, 5, Block::Log);
     world.set(8, 121, 4, Block::Stone);
     assert_eq!(trace(&mut world, &peer, None), [(cell, Block::Log)]);
-    assert!(trace(&mut world, &peer, Some(Edit::Mine(cell))).is_empty());
+    assert!(trace(&mut world, &peer, Some(cell)).is_empty());
     peer.swing = 0;
     assert!(trace(&mut world, &peer, None).is_empty());
     assert_eq!(world.loaded_count(), 1);
@@ -404,14 +644,146 @@ fn batched_frames_preserve_one_time_skin_uploads() {
 #[test]
 fn peer_render_data_allows_default_cached_and_full_skins() {
     let mut peer = guest();
-    assert!(valid_peer(&peer));
+    assert!(peer.valid());
     peer.skin = Some(Vec::new());
-    assert!(valid_peer(&peer));
+    assert!(peer.valid());
     peer.skin = Some(vec![0; SKIN_BYTES]);
-    assert!(valid_peer(&peer));
+    assert!(peer.valid());
     peer.skin = Some(vec![0; SKIN_BYTES - 1]);
-    assert!(!valid_peer(&peer));
+    assert!(!peer.valid());
     peer.skin = None;
     peer.feet[2] = f32::NAN;
-    assert!(!valid_peer(&peer));
+    assert!(!peer.valid());
+}
+
+#[test]
+fn resting_pose_points_along_the_bed_without_a_held_item_or_standing_armor() {
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let mut peer = guest();
+        peer.gesture.bed = Some(([0, 110, 0], [dx, 110, dz]));
+        peer.feet = [0.5, 110., 2.];
+        peer.armor = [310, 311, 312, 313];
+        peer.held = Some(Stack::one(5));
+        let mut vertices = Vec::new();
+        crate::avatars::append_peer(&mut vertices, &peer, 0, 0.75);
+        let mut no_item = Vec::new();
+        peer.held = None;
+        crate::avatars::append_peer(&mut no_item, &peer, 0, 0.);
+        assert_eq!(vertices.len(), no_item.len());
+        let mut furthest = 0f32;
+        for vertex in vertices {
+            let [x, y, z] = vertex.pos;
+            assert!((110.54..111.17).contains(&y), "body height {y}");
+            let along = (x - 0.5) * dx as f32 + (z - 0.5) * dz as f32;
+            assert!((-0.41..1.56).contains(&along), "extent {along}");
+            furthest = furthest.max(along);
+        }
+        assert!(furthest > 1.49);
+    }
+}
+
+#[test]
+fn collection_feedback_ignores_history_duplicates_and_invalid_positions() {
+    use rustcraft_survival::life::{Collected, Collection};
+    let event = Collection {
+        tick: 112,
+        at: [0.; 3],
+        feet: [0.; 3],
+        local: true,
+        kind: Collected::Item {
+            entity: 42,
+            stack: Stack::one(45),
+            complete: true,
+        },
+    };
+    let receive = |remote: &mut RemoteView, now| {
+        event.confirmed(remote.previous_action_tick(now), now, [0.; 3])
+    };
+    let mut remote = RemoteView::default();
+    assert!(!receive(&mut remote, 110));
+    assert!(receive(&mut remote, 116));
+    for now in [116, 113, 117, 119] {
+        assert!(!receive(&mut remote, now));
+    }
+    assert!(!receive(&mut RemoteView::default(), 113));
+    assert!(!event.confirmed(110, 120, [0.; 3]));
+    assert!(!event.confirmed(110, 112, [16., 0., 0.]));
+    assert!(
+        !Collection {
+            feet: [f32::NAN; 3],
+            ..event
+        }
+        .confirmed(110, 112, [0.; 3])
+    );
+}
+
+#[test]
+fn placement_receipts_are_recent_valid_and_new_to_this_scene() {
+    let mut remote = RemoteView::default();
+    let mut observe = |now, tick, b: Block| {
+        confirmed_placement(
+            Some((tick, b.state_id())),
+            remote.previous_action_tick(now),
+            now,
+        )
+    };
+    assert_eq!(observe(100, 100, Block::Stone), None);
+    assert_eq!(observe(103, 102, Block::WoodDoor), Some(Block::WoodDoor));
+    for now in [103, 101, 103, 104] {
+        assert_eq!(observe(now, 102, Block::WoodDoor), None);
+    }
+    assert_eq!(observe(110, 105, Block::Stone), Some(Block::Stone));
+    assert_eq!(
+        confirmed_placement(Some((105, Block::Stone.state_id())), 104, 113),
+        None
+    );
+    assert_eq!(observe(111, 112, Block::Stone), None);
+    assert_eq!(observe(112, 112, Block::Air), None);
+    assert_eq!(confirmed_placement(Some((113, u16::MAX)), 112, 113), None);
+}
+
+#[test]
+fn field_feedback_filters_overlapping_baseline_old_and_invalid_receipts() {
+    use FieldAction::*;
+    let ice = BreakIce([0, 116, -2]);
+    let events = [
+        (10, Till),
+        (11, ice),
+        (11, ice),
+        (12, Grow),
+        (13, BreakIce([0, -1, 0])),
+        (14, BreakIce([500, 116, 0])),
+        (15, Till),
+    ];
+    let mut remote = RemoteView::default();
+    let mut receive = |now| {
+        let since = remote.previous_action_tick(now);
+        confirmed_field_actions(&events, since, now, [0.5, 116., 0.5], 0..128).collect::<Vec<_>>()
+    };
+    assert!(receive(10).is_empty());
+    assert_eq!(receive(12), [ice, Grow]);
+    assert!(receive(12).is_empty());
+    assert!(receive(11).is_empty());
+    assert!(receive(14).is_empty());
+    assert_eq!(receive(22), [Till]);
+    assert!(
+        confirmed_field_actions(&events, 0, 23, [0.; 3], 0..128)
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn ice_feedback_tracks_the_active_generator_height() {
+    for y in [-65, -64, -1, 127, 128, 319, 320] {
+        let ice = FieldAction::BreakIce([0, y, 0]);
+        for height in [0..128, -64..320, 0..256] {
+            let expected = height.contains(&y).then_some(ice);
+            let feet = [0., y as f32, 0.];
+            assert_eq!(
+                confirmed_field_actions(&[(1, ice)], 0, 1, feet, height).next(),
+                expected
+            );
+        }
+    }
 }

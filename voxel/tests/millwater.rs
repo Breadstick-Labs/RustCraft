@@ -99,7 +99,7 @@ fn a_highland_start_has_a_walkable_grade_all_the_way_to_the_wharf() {
     let seed = (0..10_000)
         .find(|&seed| Generator::Millwater.spawn(seed)[1] == 119)
         .unwrap();
-    let mut world = World::new(seed);
+    let mut world = World::with_generator(seed, Generator::Landmarks);
     let mut last = 118;
     for x in 0..=32 {
         let h = world.surface(x, 0).height;
@@ -110,4 +110,53 @@ fn a_highland_start_has_a_walkable_grade_all_the_way_to_the_wharf() {
         last = h;
     }
     assert_eq!(last, millwater::deck(seed));
+}
+
+#[test]
+fn legacy_spawn_columns_match_pre_removal_worlds() {
+    use sha2::{Digest, Sha256};
+    // Block states from generator versions 27 and 28 before introducing
+    // Natural. Cover the old route, neighboring columns and signed borders.
+    let mut digest = Sha256::new();
+    for generator in [Generator::ApiariesWilderness, Generator::Landmarks] {
+        for seed in [64, 3905553] {
+            for z in -3..=2 {
+                for x in -1..=6 {
+                    let c = generator.column(seed, ChunkPos { x, z });
+                    for y in 0..HEIGHT {
+                        for lz in 0..WIDTH {
+                            for lx in 0..WIDTH {
+                                digest.update(c.get(lx, y, lz).state_id().to_le_bytes());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        format!("{:x}", digest.finalize()),
+        "13f5b9b93db064a387bf2c98d1c168454d33f92a64b0fdd95c1b9dde5b75d72a"
+    );
+}
+
+#[test]
+fn old_landmark_edits_survive_newly_explored_neighbors_and_resave() {
+    let mut world = World::with_generator(64, Generator::Landmarks);
+    let y = millwater::deck(world.seed()) + 1;
+    assert_eq!(world.get(26, y, -2), Block::MillCounter);
+    assert!(world.set(26, y, -2, Block::Air));
+    assert!(world.set(31, y, -2, Block::Waylamp));
+    assert_eq!(world.loaded_count(), 1);
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    let mut reopened = World::from_bytes(&bytes).unwrap();
+    assert_eq!(reopened.generator(), Generator::Landmarks);
+    assert_eq!(reopened.get(32, y - 1, -2), Block::Planks);
+    assert_eq!(reopened.get(31, y, -2), Block::Waylamp);
+    assert_eq!(reopened.get(26, y, -2), Block::Air);
+    assert_eq!(reopened.get(74, y, 0), Block::HallCoffer);
+    let mut again = Vec::new();
+    reopened.snapshot().write_to(&mut again).unwrap();
+    assert_eq!(bytes, again);
 }

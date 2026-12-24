@@ -1,0 +1,777 @@
+//! Visual subdivisions of the shared collision and picking bounds.
+//! World, inventory and carried meshes use the same model-space grid.
+use rustcraft_voxel::{
+    Block,
+    shape::{Bounds, Shape},
+};
+
+pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
+    match block.launch_id() {
+        // Glass last, so the slot painter sees the lamp behind the highlights.
+        4380 => {
+            const BEACON: [Bounds; 3] = [
+                piece([1, 1, 1], [15, 3, 15]),
+                piece([3; 3], [13; 3]),
+                piece([0; 3], [16; 3]),
+            ];
+            &BEACON
+        }
+        4320..=4326 => super::heads::parts(block),
+        50 | 75 | 76 | 223 | 4176 => match shape.parts()[0].min {
+            [_, 4, 0] => &WALL_TORCHES[0],
+            [_, 4, 12] => &WALL_TORCHES[1],
+            [0, 4, _] => &WALL_TORCHES[2],
+            [12, 4, _] => &WALL_TORCHES[3],
+            _ => &STANDING_TORCH,
+        },
+        92 if block.cake_candle().is_some() => super::candles::parts(block),
+        4200..=4216 => super::candles::parts(block),
+        4284 => {
+            const BOARDS: [[Bounds; 7]; 8] = [
+                comparator(0, false),
+                comparator(1, false),
+                comparator(2, false),
+                comparator(3, false),
+                comparator(0, true),
+                comparator(1, true),
+                comparator(2, true),
+                comparator(3, true),
+            ];
+            let turn = crate::textures::sensors::turn(block.comparator_output_face().unwrap());
+            &BOARDS[turn as usize + 4 * usize::from(block.comparator_subtracts())]
+        }
+        4288 => bell_parts(block, shape),
+        4290 => {
+            const DESK: [Bounds; 4] = [
+                piece([0; 3], [16, 2, 16]),
+                piece([4, 2, 4], [12, 10, 12]),
+                piece([0, 10, 0], [16, 13, 16]),
+                piece([1, 13, 3], [15, 14, 13]),
+            ];
+            const ACROSS: [Bounds; 4] =
+                [DESK[0], DESK[1], DESK[2], piece([3, 13, 1], [13, 14, 15])];
+            let (turn, book, _) = block.lectern_state().unwrap();
+            let desk = if turn % 2 == 0 { &DESK } else { &ACROSS };
+            &desk[..3 + usize::from(book)]
+        }
+        117 => super::brewing::parts(block),
+        4354..=4366 => super::shelves::parts(block),
+        4246 | 4247 => super::hearth::parts(block),
+        4329 => &CALIBRATED,
+        4332 => &SENSOR,
+        4333 => &SHRIEKER,
+        214 | 254 => &CHAINS[block.chain_axis().unwrap()],
+        4174 | 4175 | 4179..=4186 => {
+            if block.lantern_hanging() == Some(true) {
+                &HANGING
+            } else {
+                &LANTERN
+            }
+        }
+        221 | 4177 => match block
+            .rod_facing()
+            .or_else(|| block.end_rod_facing().map(|dir| dir.map(|d| -d)))
+            .unwrap()
+        {
+            [1, 0, 0] => &RODS[0],
+            [-1, 0, 0] => &RODS[1],
+            [0, 1, 0] => &RODS[2],
+            [0, -1, 0] => &RODS[3],
+            [0, 0, 1] => &RODS[4],
+            _ => &RODS[5],
+        },
+        4301 => &COROLLA,
+        4328 => &POT,
+        122 => &EGG,
+        4373 | 4376 => super::incubation::parts(block),
+        149 => super::stonecutter::parts(block),
+        65 => {
+            const LADDERS: [[Bounds; 6]; 5] = [
+                ladder(false, 7),
+                ladder(false, 0),
+                ladder(false, 14),
+                ladder(true, 0),
+                ladder(true, 14),
+            ];
+            let sheet = shape.parts()[0];
+            let index = match sheet.min {
+                [0, _, 7] => 0, // centered portable sheet
+                [14, _, _] => 4,
+                [_, _, 14] => 2,
+                _ if sheet.max[0] == 2 => 3,
+                _ => 1,
+            };
+            &LADDERS[index]
+        }
+        _ => shape.parts(),
+    }
+}
+
+const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
+    Bounds { min, max }
+}
+
+// The lower half is the shared picking surface. Four stepped feelers
+// grow from that drum. Insert the prism before the nearest feeler so the
+// painter's order remains correct in a slot without a depth buffer.
+const SENSOR: [Bounds; 9] = [
+    piece([0, 0, 0], [16, 8, 16]),
+    piece([2, 8, 2], [5, 12, 5]),
+    piece([1, 12, 1], [3, 15, 3]),
+    piece([11, 8, 2], [14, 12, 5]),
+    piece([13, 12, 1], [15, 15, 3]),
+    piece([2, 8, 11], [5, 12, 14]),
+    piece([1, 12, 13], [3, 15, 15]),
+    piece([11, 8, 11], [14, 12, 14]),
+    piece([13, 12, 13], [15, 15, 15]),
+];
+const CALIBRATED: [Bounds; 12] = [
+    SENSOR[0],
+    SENSOR[1],
+    SENSOR[2],
+    SENSOR[3],
+    SENSOR[4],
+    SENSOR[5],
+    SENSOR[6],
+    piece([6, 8, 6], [10, 10, 10]),
+    piece([5, 10, 5], [11, 14, 11]),
+    piece([6, 14, 6], [10, 16, 10]),
+    SENSOR[7],
+    SENSOR[8],
+];
+const SHRIEKER: [Bounds; 9] = [
+    SENSOR[0],
+    piece([1, 8, 1], [5, 10, 5]),
+    piece([2, 10, 2], [5, 16, 5]),
+    piece([11, 8, 1], [15, 10, 5]),
+    piece([11, 10, 2], [14, 16, 5]),
+    piece([1, 8, 11], [5, 10, 15]),
+    piece([2, 10, 11], [5, 16, 14]),
+    piece([11, 8, 11], [15, 10, 15]),
+    piece([11, 10, 11], [14, 16, 14]),
+];
+
+// Only the body fills the collision box. The hollow neck rises three
+// texels above the shoulder, allowing another pot to nest over it.
+// Far strips first for the inventory painter, which has no depth test.
+const POT: [Bounds; 9] = [
+    piece([1, 0, 1], [15, 16, 15]),
+    piece([5, 16, 5], [11, 17, 6]),
+    piece([5, 16, 6], [6, 17, 10]),
+    piece([10, 16, 6], [11, 17, 10]),
+    piece([5, 16, 10], [11, 17, 11]),
+    piece([4, 17, 4], [12, 19, 6]),
+    piece([4, 17, 6], [6, 19, 10]),
+    piece([10, 17, 6], [12, 19, 10]),
+    piece([4, 17, 10], [12, 19, 12]),
+];
+
+// Only the plate is pickable. Keep the adjustable lamp last, so that
+// the two fixed lamps are behind it in the portable isometric view.
+const fn comparator(turn: u32, subtract: bool) -> [Bounds; 7] {
+    let mut parts = [piece([0; 3], [16, 2, 16]); 7];
+    let mut i = 0;
+    while i < 3 {
+        let (mut x, mut z) = [(4, 4), (12, 4), (8, 12)][i];
+        let mut n = 0;
+        while n < turn {
+            (x, z) = (z, 16 - x);
+            n += 1;
+        }
+        let h = if i == 2 && !subtract { 4 } else { 7 };
+        parts[1 + i * 2] = piece([x - 1, 2, z - 1], [x + 1, h, z + 1]);
+        parts[2 + i * 2] = piece([x - 2, h, z - 2], [x + 2, h + 3, z + 2]);
+        i += 1;
+    }
+    parts
+}
+
+// Keep the pickable supports and draw the nearer one last in the slot.
+// The clapper, flared lip and stepped crown rotate together around the yoke.
+fn bell_parts(block: Block, shape: &Shape) -> &'static [Bounds] {
+    use std::sync::OnceLock;
+    static BELLS: [OnceLock<Vec<Bounds>>; 16] = [const { OnceLock::new() }; 16];
+    let (turn, mount, _) = block.bell_state().unwrap();
+    BELLS[turn as usize + 4 * mount as usize].get_or_init(|| {
+        let mut parts = vec![
+            piece([7, 3, 7], [9, 4, 9]),
+            piece([4, 4, 4], [12, 6, 12]),
+            piece([5, 6, 5], [11, 11, 11]),
+            piece([6, 11, 6], [10, 12, 10]),
+            piece([7, 12, 7], [9, 13, 9]),
+        ];
+        for &part in &shape.parts()[2..] {
+            if part.min[1] == 0 && (part.max[0] == 4 || part.max[2] == 4) {
+                parts.insert(0, part);
+            } else {
+                parts.push(part);
+            }
+        }
+        parts
+    })
+}
+
+// Shear the reading desk and the very top of its post together. The
+// low edge faces the reader. The cover stays inside the block above it.
+pub(crate) fn lectern_rise(block: Block, x: f32, y: f32, z: f32) -> f32 {
+    let Some((turn, _, _)) = block.lectern_state() else {
+        return 0.;
+    };
+    if y < 10. {
+        return 0.;
+    }
+    let depth = match turn {
+        0 => z,
+        1 => 16. - x,
+        2 => 16. - z,
+        _ => x,
+    };
+    depth * 2. / 16.
+}
+// A cut branch retains short stubs. Placed plants instead use the
+// actual neighbors and full-length arms from the collision resolver.
+pub(crate) fn portable_parts(block: Block, shape: &Shape) -> &[Bounds] {
+    const CUTTING: [Bounds; 5] = [
+        piece([1, 3, 3], [3, 13, 13]),
+        piece([3, 3, 1], [13, 13, 3]),
+        piece([3, 1, 3], [13, 15, 13]),
+        piece([3, 3, 13], [13, 13, 15]),
+        piece([13, 3, 3], [15, 13, 13]),
+    ];
+    if block == Block::ChorusPlant {
+        &CUTTING
+    } else {
+        visual_parts(block, shape)
+    }
+}
+
+// Each flower has six raised petals. The center reaches both vertical
+// boundaries. Far petals precede the core for the depthless slot painter.
+const COROLLA: [Bounds; 5] = [
+    piece([0, 2, 2], [2, 14, 14]),
+    piece([2, 2, 0], [14, 14, 2]),
+    piece([2, 0, 2], [14, 16, 14]),
+    piece([2, 2, 14], [14, 14, 16]),
+    piece([14, 2, 2], [16, 14, 14]),
+];
+
+// The shoulder and glass follow the picking boxes exactly. A freely
+// standing lamp has a small bail. A suspended one hangs by two linked
+// loops with perpendicular openings up to the underside of its support.
+const LANTERN: [Bounds; 5] = [
+    piece([5, 0, 5], [11, 7, 11]),
+    piece([6, 7, 6], [10, 9, 10]),
+    piece([6, 9, 7], [7, 11, 8]),
+    piece([9, 9, 7], [10, 11, 8]),
+    piece([6, 11, 7], [10, 12, 8]),
+];
+const HANGING: [Bounds; 9] = [
+    piece([5, 1, 5], [11, 8, 11]),
+    piece([6, 8, 6], [10, 10, 10]),
+    piece([6, 10, 7], [7, 13, 8]),
+    piece([9, 10, 7], [10, 13, 8]),
+    piece([6, 13, 7], [10, 14, 8]),
+    piece([7, 12, 6], [8, 13, 10]),
+    piece([7, 13, 6], [8, 16, 7]),
+    piece([7, 13, 9], [8, 16, 10]),
+    piece([7, 15, 7], [8, 16, 9]),
+];
+
+// The square terminal occupies the last four texels along the axis.
+// Signed faces use identical cap geometry in the world and on a pickup.
+const RODS: [[Bounds; 2]; 6] = [
+    rod(0, true),
+    rod(0, false),
+    rod(1, true),
+    rod(1, false),
+    rod(2, true),
+    rod(2, false),
+];
+const fn rod(axis: usize, positive: bool) -> [Bounds; 2] {
+    let (base, end, edge) = if positive { (0, 12, 16) } else { (4, 16, 0) };
+    let mut stem = piece([7; 3], [9; 3]);
+    stem.min[axis] = base;
+    stem.max[axis] = end;
+    let mut cap = piece([6; 3], [10; 3]);
+    cap.min[axis] = if positive { end } else { edge };
+    cap.max[axis] = if positive { edge } else { base };
+    [stem, cap]
+}
+
+// The middle loop passes through both end loops. Each occupies a
+// separate set of texels within the four-pixel collision column.
+const CHAINS: [[Bounds; 12]; 3] = [chain(0), chain(1), chain(2)];
+const fn chain(axis: usize) -> [Bounds; 12] {
+    let mut parts = [
+        piece([6, 0, 7], [10, 1, 8]),
+        piece([6, 1, 7], [7, 5, 8]),
+        piece([9, 1, 7], [10, 5, 8]),
+        piece([6, 5, 7], [10, 6, 8]),
+        piece([7, 4, 6], [8, 5, 10]),
+        piece([7, 5, 6], [8, 11, 7]),
+        piece([7, 5, 9], [8, 11, 10]),
+        piece([7, 11, 6], [8, 12, 10]),
+        piece([6, 10, 7], [10, 11, 8]),
+        piece([6, 11, 7], [7, 15, 8]),
+        piece([9, 11, 7], [10, 15, 8]),
+        piece([6, 15, 7], [10, 16, 8]),
+    ];
+    let mut i = 0;
+    while i < parts.len() {
+        parts[i].min.swap(1, axis);
+        parts[i].max.swap(1, axis);
+        i += 1;
+    }
+    parts
+}
+
+// In perspective the far lattice is visible through the near one. Keep
+// its inward faces one texel clear of the ground and adjoining blocks.
+// The small inventory projection only needs the outer silhouette.
+pub(crate) fn mesh_parts(block: Block, parts: &[Bounds]) -> impl Iterator<Item = (&Bounds, bool)> {
+    const LINING: Bounds = piece([1; 3], [15; 3]);
+    parts
+        .iter()
+        .map(|part| (part, false))
+        .chain(matches!(block.launch_id(), 52 | 227 | 4318 | 4319).then_some((&LINING, true)))
+}
+
+// Rounded stair steps at the shoulders and crown. Draw disjoint strips
+// from back to front so the slot painter can use the same ordering.
+const EGG: [Bounds; 39] = {
+    // Bottom, top, edge inset and corner radius, in sixteenths of a block.
+    let bands = [
+        (0, 1, 4, 2),
+        (1, 3, 2, 3),
+        (3, 8, 1, 3),
+        (8, 11, 2, 3),
+        (11, 13, 3, 2),
+        (13, 15, 4, 2),
+        (15, 16, 6, 1),
+    ];
+    let mut result = [piece([0; 3], [0; 3]); 39];
+    let mut row = 0;
+    let mut i = 0;
+    while i < bands.len() {
+        let (base, top, inset, cut) = bands[i];
+        let rim: u8 = inset + cut;
+        let mut z = inset;
+        while z < 16 - inset {
+            let start = inset + rim.saturating_sub(z) + rim.saturating_sub(15 - z);
+            let next = if z == rim { 16 - rim } else { z + 1 };
+            result[row] = piece([start, base, z], [16 - start, top, next]);
+            row += 1;
+            z = next;
+        }
+        i += 1;
+    }
+    result
+};
+
+// A recessed wooden shaft, brass binding, amber crown and hot center.
+// Wall torches use the same dimensions at each anchor.
+const fn torch(x: u8, y: u8, z: u8) -> [Bounds; 4] {
+    [
+        piece([x - 1, y, z - 1], [x + 1, y + 7, z + 1]),
+        piece([x - 2, y + 7, z - 2], [x + 2, y + 8, z + 2]),
+        piece([x - 2, y + 8, z - 2], [x + 2, y + 10, z + 2]),
+        piece([x - 1, y + 10, z - 1], [x + 1, y + 11, z + 1]),
+    ]
+}
+const STANDING_TORCH: [Bounds; 4] = torch(8, 0, 8);
+
+// Step the foot of the handle back into the mounting face. Otherwise
+// only the flame touches the wall, with daylight behind the entire stem.
+const fn wall_torch(x: u8, z: u8, foot_x: u8, foot_z: u8) -> [Bounds; 5] {
+    let [mut stem, band, crown, tip] = torch(x, 4, z);
+    stem.min[1] = 8;
+    let foot = piece([foot_x - 1, 4, foot_z - 1], [foot_x + 1, 8, foot_z + 1]);
+    [foot, stem, band, crown, tip]
+}
+
+const WALL_TORCHES: [[Bounds; 5]; 4] = [
+    wall_torch(8, 2, 8, 1),
+    wall_torch(8, 14, 8, 15),
+    wall_torch(2, 8, 1, 8),
+    wall_torch(14, 8, 15, 8),
+];
+
+const fn ladder(along_z: bool, offset: u8) -> [Bounds; 6] {
+    let mut result = [Bounds {
+        min: [0; 3],
+        max: [0; 3],
+    }; 6];
+    let mut i = 0;
+    while i < 6 {
+        let (x0, x1, y0, y1) = if i < 2 {
+            let start = 13 * i;
+            (start, start + 3, 0, 16)
+        } else {
+            let y = (i - 2) * 4 + 1;
+            (3, 13, y, y + 2)
+        };
+        result[i as usize] = if along_z {
+            Bounds {
+                min: [offset, y0, x0],
+                max: [offset + 2, y1, x1],
+            }
+        } else {
+            Bounds {
+                min: [x0, y0, offset],
+                max: [x1, y1, offset + 2],
+            }
+        };
+        i += 1;
+    }
+    result
+}
+
+// Thin exposed ends need the edge material, not a narrow slice
+// through the holes of a broad panel. This applies after rotation.
+pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool) -> u32 {
+    let span = if axis == 1 {
+        16
+    } else {
+        part.max[2 - axis] - part.min[2 - axis]
+    };
+    match block.launch_id() {
+        4380 => match part.min[1] {
+            0 => 0,
+            3 => 1,
+            _ => 2,
+        },
+        4254 if part.min[1] >= 12 => 3,
+        4284 => {
+            // The top sheet carries the board traces and all three caps.
+            if axis == 1 {
+                if part.min[1] == 0 && !positive { 3 } else { 1 }
+            } else if part.min[1] == 0
+                || part.min[0] + part.max[0] == 16
+                || part.min[2] + part.max[2] == 16
+            {
+                0
+            } else {
+                2
+            }
+        }
+        4288 => match part.min[1] {
+            0 => 1,
+            13 => 2,
+            _ => 0,
+        },
+        4289 if axis == 1 => {
+            if positive && part.min[1] == 0 {
+                2
+            } else {
+                1
+            }
+        }
+        4289 => 0,
+        4290 if axis == 1 => {
+            if positive && part.min[1] >= 10 {
+                1
+            } else {
+                2
+            }
+        }
+        4290 => 0,
+        4296..=4298 if axis == 1 => {
+            if positive && part.max[1] == 16 {
+                1
+            } else {
+                2
+            }
+        }
+        4299 => {
+            let axle = usize::from(block.workshop_pose().unwrap().1 % 2) * 2;
+            if part.max[axle] - part.min[axle] == 8 {
+                u32::from(axis != axle)
+            } else {
+                2
+            }
+        }
+        // The exposed jaw lining should not repeat the nostrils above it.
+        4321 if part.min == [5, 2, 11] && axis == 1 => 4,
+        // Only the drum bears the input stripe. Animate the feelers on
+        // the input side in sync with the other three sides.
+        4329 if axis != 1 && part.min[1] >= 8 => 2,
+        4329 if axis == 1 && !positive && part.min[1] == 0 => 3,
+        // Copper links have distinct projected planes along all three axes.
+        254 => axis as u32,
+        4354..=4366 => super::shelves::face(block, part, axis, positive),
+        4246 | 4247 => super::hearth::face(part, axis, positive),
+        // The icon samples the collar on face two. Reserve the fourth
+        // selector for the underside in world and carried meshes.
+        4328 if axis != 1 && part.min[1] >= 16 => {
+            // The inside of the mouth samples the dark strip below the
+            // panel so the bright glaze only catches the exposed rim.
+            if (positive && part.max[axis] == 6) || (!positive && part.min[axis] == 10) {
+                0
+            } else {
+                2
+            }
+        }
+        4177 => {
+            // The purple foot is the wide end. The opposite terminal
+            // is white, even when the shaft points sideways or down.
+            let facing = block.end_rod_facing().unwrap();
+            if part.max.iter().zip(part.min).all(|(hi, lo)| *hi - lo <= 4) {
+                2
+            } else {
+                u32::from(facing[axis] == if positive { 1 } else { -1 })
+            }
+        }
+        221 => {
+            let facing = block.rod_facing().unwrap();
+            if part.max.iter().zip(part.min).any(|(hi, lo)| *hi - lo > 4) {
+                0
+            } else if facing[axis] == if positive { 1 } else { -1 } {
+                1
+            } else {
+                2
+            }
+        }
+        50 | 75 | 76 | 223 | 4176 => match part.min[1] {
+            0 | 4 => 0,
+            8 if part.max[1] == 11 => 0,
+            7 | 11 => 2,
+            _ => 1,
+        },
+        // The azalea stem uses the bark tile on all sides. The canopy
+        // has matching upper and lower leaf faces.
+        191 | 192 if part.min[1] == 0 => 2,
+        191 | 192 => u32::from(axis == 1),
+        117 if (axis == 1 && matches!(part.min[1], 0 | 2 | 3 | 6))
+            || matches!(part.min[1], 9 | 10) =>
+        {
+            2
+        }
+        64 | 71 | 228 if span == 3 || axis == 1 => 2,
+        96 | 229 | 4275 if block.is_open_trapdoor() => {
+            if span == 3 || axis == 1 {
+                return 2;
+            }
+            // A lower hatch folds up, placing its top against the mount.
+            // An upper hatch folds down, exposing the opposite face.
+            let toward_mount = (block.hatch_side().unwrap()[axis] > 0) == positive;
+            u32::from(toward_mount == block.is_upper_hatch())
+        }
+        65 | 101 | 102 | 160 | 226 if span == 2 => 2,
+        _ => super::face_index(block, axis, positive),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustcraft_voxel::shape;
+
+    #[test]
+    fn detailed_silhouettes_are_solid_inside_and_stay_within_one_cell() {
+        for block in Block::ALL.iter().copied().filter(|b| {
+            matches!(
+                b.launch_id(),
+                50 | 75 | 76 | 117 | 122 | 221 | 223 | 4176 | 4177
+            )
+        }) {
+            let shape = shape::at(block, [Block::Air; 4], false);
+            let parts = visual_parts(block, &shape);
+            let mut filled = [[[false; 16]; 16]; 16];
+            for p in parts {
+                for i in 0..3 {
+                    assert!(p.min[i] < p.max[i] && p.max[i] <= 16);
+                }
+                for x in p.min[0]..p.max[0] {
+                    for y in p.min[1]..p.max[1] {
+                        for z in p.min[2]..p.max[2] {
+                            let cell = &mut filled[usize::from(y)][usize::from(x)][usize::from(z)];
+                            assert!(!*cell, "{block:?} overlap at {x},{y},{z}");
+                            *cell = true;
+                        }
+                    }
+                }
+            }
+            let area = |y: usize| filled[y].iter().flatten().filter(|&&b| b).count();
+            match block.launch_id() {
+                122 => {
+                    assert!(
+                        area(0) < area(3)
+                            && area(3) > area(9)
+                            && area(9) > area(13)
+                            && area(13) > area(15)
+                    );
+                    assert!(filled.iter().all(|row| row[8][8]));
+                }
+                117 => {
+                    let mask = block.brewing_wells().unwrap();
+                    for (slot, (x, z)) in [(8, 13), (13, 8), (8, 3)].into_iter().enumerate() {
+                        assert!(filled[11][x][z]);
+                        assert_eq!(filled[4][x][z], mask & (1 << slot) != 0);
+                    }
+                }
+                _ => {
+                    let envelope = shape.parts()[0];
+                    for p in parts {
+                        for i in 0..3 {
+                            assert!(p.min[i] >= envelope.min[i] && p.max[i] <= envelope.max[i]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fixtures_keep_their_mounts_and_contact_faces_in_world_and_portable_models() {
+        use crate::terrain::{face_tile, partial_block, tile_index};
+        use crate::textures::fixtures;
+        let mut counts = [0; 3];
+        for &b in Block::ALL {
+            let id = b.launch_id();
+            if !matches!(id, 4174..=4177 | 4179..=4186) {
+                continue;
+            }
+            assert!(partial_block(b), "{b:?}");
+            let shape = shape::at(b, [Block::Air; 4], false);
+            let parts = visual_parts(b, &shape);
+            let hanging = b.lantern_hanging();
+            for face in 0..3 {
+                let expected = if hanging == Some(true) && face == 0 {
+                    fixtures::hanging(id)
+                } else {
+                    fixtures::selector(id, face)
+                };
+                assert_eq!(Some(tile_index(face_tile(b, face))), expected, "{b:?}");
+            }
+            if let Some(hung) = hanging {
+                counts[0] += 1;
+                assert_eq!(&parts[..2], shape.parts());
+                assert_eq!(parts[0].min[1], u8::from(hung));
+                let top = parts.iter().map(|p| p.max[1]).max().unwrap();
+                assert_eq!(top, if hung { 16 } else { 12 }, "{b:?}");
+                for layer in u8::from(hung)..top {
+                    assert!(parts.iter().any(|p| p.min[1] <= layer && layer < p.max[1]));
+                }
+                for (i, p) in parts.iter().enumerate() {
+                    for earlier in &parts[..i] {
+                        assert!(
+                            (0..3)
+                                .any(|k| p.max[k] <= earlier.min[k] || p.min[k] >= earlier.max[k]),
+                            "{b:?} overlap"
+                        );
+                    }
+                }
+            } else if let Some(dir) = b.end_rod_facing() {
+                counts[1] += 1;
+                let axis = dir.iter().position(|&x| x != 0).unwrap();
+                let high = dir[axis] > 0;
+                let [shaft, collar] = parts else {
+                    panic!("missing collar on {b:?}")
+                };
+                assert_eq!(part_face(b, shaft, axis, high), 1);
+                assert_eq!(part_face(b, shaft, (axis + 1) % 3, true), 0);
+                assert_eq!(part_face(b, collar, axis, !high), 2);
+                assert_eq!(collar.min[axis], if high { 0 } else { 12 });
+                assert_eq!(shaft.min[axis], if high { 4 } else { 0 });
+            } else {
+                counts[2] += 1;
+                let torch = Block::Torch.attached(b.support().unwrap()).unwrap();
+                let other = shape::at(torch, [Block::Air; 4], false);
+                assert_eq!(parts, visual_parts(torch, &other));
+                assert_eq!(part_face(b, parts.last().unwrap(), 1, true), 1);
+            }
+        }
+        assert_eq!(counts, [40, 6, 5]);
+    }
+
+    #[test]
+    fn hanging_lanterns_share_a_face_with_the_bottom_link_of_a_vertical_chain() {
+        // A shared edge can look connected head-on but leaves the loop open.
+        assert!(HANGING.iter().any(|bail| {
+            bail.max[1] == 16
+                && CHAINS[1].iter().any(|link| {
+                    link.min[1] == 0
+                        && [0, 2]
+                            .into_iter()
+                            .all(|i| bail.min[i] < link.max[i] && link.min[i] < bail.max[i])
+                })
+        }));
+    }
+
+    #[test]
+    fn torch_feet_touch_their_support_on_every_face() {
+        for support in [[0, -1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]] {
+            let block = Block::Torch.attached(support).unwrap();
+            let shape = shape::at(block, [Block::Air; 4], false);
+            let foot = visual_parts(block, &shape)[0];
+            let axis = support.iter().position(|&d| d != 0).unwrap();
+            if support[axis] < 0 {
+                assert_eq!(foot.min[axis], 0, "{block:?}");
+            } else {
+                assert_eq!(foot.max[axis], 16, "{block:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ladder_rails_and_rungs_stay_in_the_sheet_at_every_attachment() {
+        for &b in Block::ALL.iter().filter(|b| b.launch_id() == 65) {
+            for s in [shape::item(b), shape::at(b, [Block::Air; 4], false)] {
+                let envelope = s.parts()[0];
+                let parts = visual_parts(b, &s);
+                assert_eq!(parts.len(), 6);
+                for p in parts {
+                    for axis in 0..3 {
+                        assert!(p.min[axis] >= envelope.min[axis]);
+                        assert!(p.max[axis] <= envelope.max[axis]);
+                        assert!(p.min[axis] < p.max[axis]);
+                    }
+                }
+                let axis = if envelope.max[0] - envelope.min[0] == 2 {
+                    0
+                } else {
+                    2
+                };
+                assert_eq!(part_face(b, &parts[0], axis, true), 0);
+                assert_eq!(part_face(b, &parts[0], 2 - axis, true), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn earthen_pot_has_an_open_neck_and_a_solid_inset_body_in_every_pose() {
+        use rustcraft_voxel::shape;
+        for &block in Block::ALL.iter().filter(|b| b.launch_id() == 4328) {
+            let shape = shape::at(block, [Block::Air; 4], false);
+            assert_eq!(shape.parts(), &POT[..1]);
+            assert_eq!(visual_parts(block, &shape), POT);
+            for (part, axis, inside) in [(5, 2, true), (6, 0, true), (7, 0, false), (8, 2, false)] {
+                assert_eq!(part_face(block, &POT[part], axis, inside), 0);
+                assert_eq!(part_face(block, &POT[part], axis, !inside), 2);
+            }
+            let mut filled = [[[false; 16]; 16]; 19];
+            for part in POT {
+                for y in part.min[1]..part.max[1] {
+                    for z in part.min[2]..part.max[2] {
+                        for x in part.min[0]..part.max[0] {
+                            let cell = &mut filled[y as usize][z as usize][x as usize];
+                            assert!(!*cell);
+                            *cell = true;
+                        }
+                    }
+                }
+            }
+            for (y, layer) in filled.iter().enumerate() {
+                assert_eq!(
+                    layer.iter().flatten().filter(|&&b| b).count(),
+                    match y {
+                        0..=15 => 14 * 14,
+                        16 => 6 * 6 - 4 * 4,
+                        _ => 8 * 8 - 4 * 4,
+                    }
+                );
+                assert_eq!(layer[8][8], y < 16);
+            }
+        }
+    }
+}

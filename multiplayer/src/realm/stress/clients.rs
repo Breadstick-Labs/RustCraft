@@ -15,12 +15,17 @@ struct Players {
 
 impl Players {
     fn settings() -> Self {
-        let total = setting("RUSTCRAFT_STRESS_CLIENTS", 8, 2..=32);
+        let total = setting(
+            "RUSTCRAFT_STRESS_CLIENTS",
+            8,
+            2..=crate::MAX_PLAYERS as usize,
+        );
         let web = setting("RUSTCRAFT_STRESS_WEB_CLIENTS", 0, 0..=total);
         Self { total, web }
     }
 }
 
+#[derive(Clone, Copy)]
 struct Listeners {
     address: SocketAddr,
     fingerprint: [u8; 32],
@@ -120,6 +125,21 @@ struct Observer {
     recording: Option<Recording>,
 }
 
+fn verify_terrain(actual: &World, expected: &World) {
+    assert_eq!(actual.seed(), expected.seed());
+    assert_eq!(actual.generator(), expected.generator());
+    assert_eq!(
+        actual.edited_positions().count(),
+        expected.edited_positions().count()
+    );
+    for pos in expected.edited_positions() {
+        assert!(
+            actual.column_edits(pos).eq(expected.column_edits(pos)),
+            "diverged at {pos:?}"
+        );
+    }
+}
+
 impl Observer {
     async fn run(
         mut client: Connection,
@@ -151,7 +171,7 @@ impl Observer {
             );
             ensure!(frame.player.yaw == input.yaw, "unacknowledged input");
             ensure!(
-                frame.peers.len() + 1 == count
+                frame.peers.len() == (count - 1).min(crate::MAX_PEERS)
                     && frame
                         .peers
                         .iter()
@@ -202,7 +222,7 @@ impl Observer {
                     let block = *Block::ALL
                         .get(value as usize)
                         .context("invalid block on the wire")?;
-                    heads += usize::from(block == Block::PistonHead);
+                    heads += usize::from(block.is_piston_head());
                     edits.push((index, block));
                 }
                 cells += edits.len();
@@ -215,16 +235,7 @@ impl Observer {
     }
 
     fn verify(&self, expected: &World, scenario: Scenario) {
-        assert_eq!(
-            self.world.edited_positions().count(),
-            expected.edited_positions().count()
-        );
-        for pos in expected.edited_positions() {
-            assert!(
-                self.world.column_edits(pos).eq(expected.column_edits(pos)),
-                "diverged at {pos:?}"
-            );
-        }
+        verify_terrain(&self.world, expected);
         if matches!(scenario, Scenario::Spawners | Scenario::Mixed) {
             assert!(self.moving_mob && self.peak_entities == 512);
         }
@@ -242,34 +253,69 @@ async fn connect(
     players: Players,
     listeners: Listeners,
 ) -> Result<Vec<(Connection, Arrival)>> {
-    let mut clients = Vec::new();
+    // A sequential ramp to 1024 can exceed the first player's normal
+    // idle deadline. Model small waves of joins without relaxing timeouts.
+    let (ready, _) = tokio::sync::watch::channel(());
+    let mut waiting = JoinSet::new();
+    let mut park = |(i, (mut client, arrival)): (usize, (Connection, Arrival))| {
+        let mut signal = ready.subscribe();
+        waiting.spawn(async move {
+            // Established clients keep playing while the last clients
+            // connect. Finish an exchange before installing the fixture.
+            loop {
+                tokio::select! {
+                    _ = signal.changed() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                }
+                client.exchange(Input::default()).await?;
+            }
+            Ok::<_, anyhow::Error>((i, (client, arrival)))
+        });
+    };
+    let mut joins = JoinSet::new();
     for i in 0..players.total {
-        let name = format!("Builder{i}");
         let profile = root.join(i.to_string());
-        let session = if i < players.web {
-            let address = listeners.web.context("missing browser listener")?;
-            let key = crate::identity::player_key(&profile)?;
-            let (socket, welcome) = timeout(
-                Duration::from_secs(8),
-                browser::join(&format!("ws://{address}"), &key, &name, ""),
-            )
-            .await??;
-            let Welcome::Ready(arrival) = welcome else {
-                anyhow::bail!("web client {name} was not admitted")
+        joins.spawn(async move {
+            let name = format!("Builder{i}");
+
+            let session = if i < players.web {
+                let address = listeners.web.context("missing browser listener")?;
+                let key = crate::identity::player_key(&profile)?;
+                let (socket, welcome) = timeout(
+                    Duration::from_secs(8),
+                    browser::join(&format!("ws://{address}"), &key, &name, ""),
+                )
+                .await??;
+                let Welcome::Ready(arrival) = welcome else {
+                    anyhow::bail!("web client {name} was not admitted")
+                };
+                (Connection::Web(Box::new(socket)), arrival)
+            } else {
+                let target = Target {
+                    address: listeners.address,
+                    fingerprint: Some(listeners.fingerprint),
+                    ticket: vec![],
+                    code: String::new(),
+                };
+                let (client, arrival) = Client::connect(target, &name, &profile).await?;
+                (Connection::Native(Box::new(client)), arrival)
             };
-            (Connection::Web(Box::new(socket)), arrival)
-        } else {
-            let target = Target {
-                address: listeners.address,
-                fingerprint: Some(listeners.fingerprint),
-                ticket: vec![],
-                code: String::new(),
-            };
-            let (client, arrival) = Client::connect(target, &name, &profile).await?;
-            (Connection::Native(Box::new(client)), arrival)
-        };
-        clients.push(session);
+            Ok::<_, anyhow::Error>((i, session))
+        });
+        if joins.len() == 16 {
+            park(joins.join_next().await.unwrap()??);
+        }
     }
+    while let Some(join) = joins.join_next().await {
+        park(join??);
+    }
+    ready.send_replace(());
+    let mut clients = Vec::with_capacity(players.total);
+    while let Some(join) = waiting.join_next().await {
+        clients.push(join??);
+    }
+    clients.sort_unstable_by_key(|(i, _)| *i);
+    let clients = clients.into_iter().map(|(_, session)| session).collect();
     Ok(clients)
 }
 
@@ -310,7 +356,7 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         advertised: None,
         directory: None,
         lan: false,
-        import: None,
+        import: Some(initial_terrain(root.path())?),
         name: "Stress".into(),
         seed: SEED.to_string(),
         folder: folder.clone(),
@@ -340,16 +386,20 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         frames: Vec::new(),
     });
     let start = host.with_realm(|realm| realm.install(prepared)).await;
-    let observers = play(clients, start, ticks, recording).await?;
+    let mut observers = play(clients, start, ticks, recording).await?;
+    assert_eq!(host.player_names().await.len(), count);
+    // Prevent another step between taking the last snapshot and saving.
+    host.console("stop").await?;
     let mut trial = host.with_realm(|r| r.trial.take().unwrap()).await;
     assert_eq!(trial.samples.len(), ticks as usize);
-    assert_eq!(host.player_names().await.len(), count);
     host.shutdown().await?;
     let mut reopened = Realm::open(&folder, "ignored", None)?;
     assert_eq!(reopened.offline.len(), count);
     let layer = reopened.layers.get_mut(&Dimension::Overworld).unwrap();
     let tps = (ticks - 1) as f64 / trial.wall.as_secs_f64();
     let server = timing(&mut trial.samples);
+    let wake_delay = timing(&mut trial.wake_delays);
+    let capture = (!trial.captures.is_empty()).then(|| timing(&mut trial.captures));
     let mut responses = Responses::default();
     for observer in &observers {
         responses.collect(observer);
@@ -359,6 +409,7 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     let smooth = server.over_50_ms == 0 && responsive && tps >= 19.5 && drain <= 5;
     let result = serde_json::json!({
         "scenario":scenario,"clients":count,"web_clients":players.web,"scale":trial.build.scale,"seed":SEED,"work":trial.build.work,"tick":server,
+        "wake_delay":wake_delay, "checkpoint_capture":capture,
         "tps":(tps*100.).round()/100., "exchange":latency,"smooth":smooth,
         "max_skipped":observers.iter().map(|o| o.skipped).max(),
         "max_drain_ticks":drain,
@@ -366,8 +417,18 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         "checkpoint_bytes":std::fs::metadata(folder.join("level.rcnet"))?.len(),
     });
     trial.build.verify(&mut layer.world);
+    // Natural changes can continue after the first observer has drained.
+    // Check the final save separately, then every recipient at its exact tick.
+    assert_eq!(trial.drain.last_key_value().unwrap().0, &reopened.tick);
+    verify_terrain(&layer.world, &trial.terrain_at(reopened.tick)?);
+    observers.sort_unstable_by_key(|o| o.drain);
+    for group in observers.chunk_by(|a, b| a.drain == b.drain) {
+        let world = trial.terrain_at(start + ticks + group[0].drain)?;
+        for observer in group {
+            observer.verify(&world, scenario);
+        }
+    }
     for observer in observers {
-        observer.verify(&layer.world, scenario);
         if let (Some(folder), Some(trace)) = (&traces, observer.recording) {
             let path = Path::new(folder).join(format!("{scenario:?}.json"));
             let mut out = std::io::BufWriter::new(std::fs::File::create_new(path)?);

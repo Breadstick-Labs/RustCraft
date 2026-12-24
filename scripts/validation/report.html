@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RustCraft · Behavior report</title>
+<style>
+* {box-sizing:border-box}
+:root {color-scheme:light;--ink:#192f2c;--muted:#566e66;--border:#d9e0d8;--green:#22674d}
+body {margin:0;background:#f5f6ef;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main,header>div {max-width:1232px;margin:auto;padding:0 32px}
+header {background:#143b34;color:#fff}
+header>div,.bar,.row,summary,footer {display:flex;align-items:center;gap:14px}
+header>div {min-height:68px}
+header strong {letter-spacing:1.7px;font-size:15px}
+header code {margin-left:auto;color:#c5ddce}
+svg {flex:none}
+code,pre,.count {font:14px/1.5 ui-monospace,monospace}
+h1 {font-size:clamp(30px,4vw,44px);letter-spacing:-1.7px;margin:28px 0 4px}
+h2 {font-size:19px;margin:0}
+p,footer {color:var(--muted);margin:4px 0}
+#totals {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:24px 0}
+button,input,select {font:inherit;color:inherit;min-width:0;border:1px solid #bacac2;border-radius:7px;padding:10px 14px;background:white}
+button,select,summary {cursor:pointer}
+button:hover,summary:hover {background:#f1f8f4}
+button:disabled {opacity:.5;cursor:default}
+button[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--green);background:#f3fff7}
+#totals button {text-align:left;padding:12px 17px;border-color:var(--border)}
+#totals strong {display:block;font-size:31px;letter-spacing:-.8px}
+.match {color:#146547;background:#e2f2e8}
+.different {color:#9a3e21;background:#ffe6d9}
+.unknown,.unchecked {color:#545f68;background:#eef1f2}
+.stale {color:#784c02;background:#fff0bd}
+button strong {background:none!important}
+.bar {margin:28px 0 14px;flex-wrap:wrap}
+.bar input {flex:1 1 270px}
+.bar select {max-width:min(100%,230px)}
+#selection {font-size:14px;margin-bottom:10px}
+section {border-radius:9px;overflow:hidden;background:#fff;border:1px solid var(--border)}
+.row {background:#e7ede6;color:#3f564f;font-size:13px;font-weight:650}
+.row,summary {padding:12px 20px}
+summary {list-style:none;min-height:54px}
+summary::-webkit-details-marker {display:none}
+summary:after {content:"+";margin-left:auto;font-size:18px;color:var(--green)}
+details[open] summary:after {content:"−"}
+details {border-top:1px solid var(--border)}
+details[open] {box-shadow:inset 4px 0 var(--green)}
+summary b,.row b {flex:0 0 36%;overflow-wrap:anywhere}
+.group {flex:0 0 18%;color:var(--muted);overflow-wrap:anywhere}
+.chips {display:flex;gap:5px;flex-wrap:wrap}
+.chip {padding:3px 8px;border-radius:5px;font-size:12px;font-weight:600}
+.detail {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px;padding:0 24px 20px}
+pre {background:#f4f6f3;border-radius:6px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:350px;overflow:auto}
+a {color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
+.detail p {margin-bottom:10px;overflow-wrap:anywhere}
+.wear {margin:12px 0;padding:14px;border:1px solid var(--border);border-radius:8px}
+.wear h3 {margin:0 0 8px}
+.wear dl {display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:8px 0}
+.wear dd {margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.wear p {font-size:14px}
+.mining {grid-column:1/-1;min-width:0}
+.mining+div {grid-column:1/-1}
+.mining .hint {display:none;font-size:13px}
+@media (max-width:800px) {
+  .mining .hint {display:block}
+}
+.mining .scroll {max-width:100%;overflow:auto}
+.mining p {max-width:82ch}
+.mining button {padding:6px 12px;margin-bottom:6px}
+.mining table {border-spacing:0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+.mining caption {text-align:left;color:var(--muted);padding:5px 0}
+.mining th,.mining td {padding:6px 10px;border-bottom:1px solid var(--border);text-align:right}
+.mining tr:nth-child(even) {background:#f4f6f3}
+.mining tbody tr:hover {background:#e5f4ea}
+.mining th:first-child {text-align:left;position:sticky;left:0;background:#ebf2ee;min-width:112px}
+.yield h3 {margin:15px 0 5px}
+.quantity {display:grid;grid-template-columns:2em 1fr 4em 4.7em;gap:5px;align-items:center;padding:5px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.quantity span {text-align:right}
+.track,.track div {height:9px;background:#e7ede6;border-radius:3px}
+.track div {background:var(--green)}
+.check {padding:9px 0;border-bottom:1px solid var(--border)}
+.check .chip {margin-right:8px}
+.check code {display:block;padding-top:4px;overflow-wrap:anywhere}
+.check a {font-size:13px}
+footer {margin:15px 0 40px}
+#range {margin-right:auto}
+#empty {padding:24px}
+@media(max-width:700px) {
+  main,header>div {padding:0 14px}
+  header>div,footer {gap:8px}
+  header code {font-size:12px}
+  header strong {font-size:12px}
+  .row {display:none}
+  summary {display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:12px}
+  summary b,.chips {grid-column:1/-1}
+  .group {grid-column:1;grid-row:1;font-size:13px}
+  summary:after {grid-column:2;grid-row:1}
+  .detail {display:block;padding:0 14px 16px}
+  .bar {gap:8px}
+  .bar select {width:100%;max-width:100%}
+  footer button {padding:7px}
+  #totals {grid-template-columns:1fr 1fr}
+}
+</style>
+<header><div>
+<svg aria-hidden="true" width="34" height="34" viewBox="0 0 32 32">
+  <path fill="#79b9a0" d="M0 0h32v32H0z"/><path fill="#143b34" d="M3 3h26v26H3z"/>
+  <path fill="#ddf593" d="M6 18h5v8H6zm8-6h5v14h-5zm8-6h4v20h-4z"/>
+</svg>
+<strong>RUSTCRAFT</strong><span id="version"></span><code id="commit"></code>
+</div></header>
+<main>
+<h1>Behavior report</h1>
+<p id="overview"></p>
+<p id="coverage"></p>
+<div id="totals"></div>
+<p id="scope"></p>
+<div class="bar">
+  <input type="search" id="search" aria-label="Search cases" placeholder="Find a block, creature, item ID or circuit">
+  <select id="groups" aria-label="Case group"><option value="">All groups</option></select>
+  <select id="basis" aria-label="Reference source" hidden><option value="">All sources</option></select>
+  <select id="fields" aria-label="Compared field" hidden><option value="">All fields</option></select>
+  <button id="clear">Reset filters</button>
+</div>
+<p id="selection" role="status" hidden></p>
+<section aria-label="Simulation cases">
+  <div class="row"><b>Case</b><span class="group">Group</span><span>Reference checks</span></div>
+  <div id="list"></div>
+</section>
+<footer><span id="range" role="status"></span>
+<button id="prev">Previous</button><button id="next">Next</button></footer>
+</main>
+<script type="application/json" id="data">/*REPORT_DATA*/</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+function node(type, value, cls) {
+  const el = document.createElement(type);
+  if (value !== undefined) el.textContent = value;
+  if (cls) el.className = cls;
+  return el;
+}
+if (data.failure) {
+  const {stage,message,probes}=data.failure;
+  const count=Object.values(data.cases).reduce((n,group)=>n+Object.keys(group).length,0);
+  document.title="RustCraft · Incomplete run";
+  $("commit").textContent=(data.commit||"").slice(0,9)+(data.modified ? " + edits" : "");
+  const main=document.querySelector("main");
+  main.replaceChildren(node("h1","Incomplete run"),node("h2",stage),node("p",message));
+  if (probes.length) main.append(node("pre",probes.join("\n")));
+  main.append(node("p","Saved "+count.toLocaleString()+" observations in report.json for diagnosis. No comparison totals are available."));
+} else {
+const {cases,reference,registry,checks} = data;
+$("version").textContent="v"+registry.version;
+$("commit").textContent=data.commit.slice(0,9)+(data.modified ? " + edits" : "");
+$("overview").textContent=[registry.states+" block states",Object.keys(cases.mob).length+" species and a dragon",
+  registry.items+" items",registry.recipes+registry.smelting+" recipes",Object.keys(cases.circuit).length+" circuit cases"].join("  ·  ");
+$("scope").textContent=reference
+  ? "One case can have several checks, including checks for different editions or dates. Unknown means evidence was missing or ambiguous. Simulation only means no reference check ran."
+  : "All simulation probes passed. No reference graph was supplied.";
+const statuses={different:"Different",stale:"Stale review",unknown:"Unknown",match:"Match",unchecked:"Simulation only"};
+const plurals={match:"Matches",stale:"Stale reviews"};
+const label=(key,n)=>n===1?statuses[key]:plurals[key]||statuses[key];
+const rows=[],byCase=new Map(),totals={},sources=new Map();
+for (const check of checks) {
+  const id=check.group+"/"+check.case;
+  if (!byCase.has(id)) byCase.set(id,[]);
+  byCase.get(id).push(check);
+  sources.set(check.basis,(sources.get(check.basis)||0)+1);
+  totals[check.status]=(totals[check.status]||0)+1;
+}
+const item = id => cases.item[id]?.name || String(id);
+const title = (group,key,row) => {
+  if (group==="elixir") {
+    const duration=d=>d?.ticks===1?"instant":d?d.ticks+" ticks":"none";
+    const history=row.measured?" · measured "+duration(row.measured):"";
+    return row.label+" · "+key+" · live "+duration(row.live[0])+history;
+  }
+  if (group==="timed_drink" && row.measured_ticks!=null)
+    return key+" · live "+row.ticks+" ticks · measured "+row.measured_ticks+" ticks";
+  if (group==="elixir_brew") {
+    const [id,meta,input]=key.split("/");
+    return item(input)+" · "+cases.elixir[id+"/"+meta].label+" → "+cases.elixir[row.result.join("/")].label;
+  }
+  if (group==="brew") return item(row.ingredient)+" · "+row.input+" → "+row.output;
+  if (group==="bottle") return (row.dose?.effect||"Plain bottle")+" · "+key;
+  if (["cart_meal","use_receipt"].includes(group)) return item(key.split("/").at(-1))+" · "+key;
+  if (group==="meal_cue") return item(row.item)+" · release at tick "+key.split("/")[1];
+  if (group==="wharf") return "Mill Counter · "+key.replaceAll("_"," ");
+  if (group==="fishing_wait") return "Fishing · "+key;
+  if (group==="farm_yield") {
+    const [kind,level]=key.split("/");
+    const names=[row,row.extra].filter(Boolean).map(p=>item(p.item));
+    return [kind,"Bonus "+level,...names].join(" · ");
+  }
+  if (group==="poultry_water") {
+    const [bird,site,tick,saved]=key.split("/");
+    return [bird,site.replaceAll("_"," "),"tick "+tick,saved==="true"?"reload":"live"].join(" · ");
+  }
+  if (group==="poultry_age") {
+    const [phase,hp,wet]=key.split("/");
+    return ["Chicken",phase,hp+" HP",wet==="true"?"in water":"dry"].join(" · ");
+  }
+  if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
+  if (group==="pair") {
+    const halves=row.material===26?["foot","head"]:["lower half","upper half"];
+    return item(row.source)+" → "+item(row.material)+" · "+halves[row.half];
+  }
+  if (group==="crossing") return item(row.material)+" blocking "+item(row.receiver);
+  if (group==="serving") return "Cake · serving "+key;
+  if (group==="container") return item(row.item)+" · "+(key.split("/")[1]||key);
+  if (group==="release") return item(row.material)+" · last contact at tick "+row.last_contact;
+  if (group==="contact") return item(row.material)+" · "+key.split("/")[1];
+  if (group==="yield") return item(row.material)+(row.fortune?" · Fortune "+row.fortune:" · ordinary");
+  if (group==="inverter") return item(row.source)+" → "+item(row.receiver);
+  if (group==="craft") return item(row.output.id)+" · recipe "+(+key+1);
+  if (group==="smelt") return item(key)+" → "+item(row.output.id);
+  if (group==="fuel") return item(key)+" · "+key;
+  if (group==="circuit") return item(row.source)+" → "+item(row.receiver)+" · "+row.direction;
+  return key.replaceAll("/"," / ");
+};
+for (const group of Object.keys(cases).sort()) {
+  const entries=Object.entries(cases[group]);
+  $("groups").add(new Option(group+" ("+entries.length+")",group));
+  for (const [key,facts] of entries) {
+    const name=title(group,key,facts);
+    const comparisons=byCase.get(group+"/"+key)||[];
+    const ids=[];
+    if (["fuel","smelt","smelt_xp","item","food","meal_effect","tools","wear"].includes(group)) ids.push("item:"+key);
+    if (group==="enchantment") ids.push("enchantment:"+key);
+    const material=(id,meta)=>{
+      const index=meta?.horse_item??meta?.material??meta?.aquatic_item??meta?.elixir_item??meta;
+      const variant="variant:"+id+":"+index;
+      return reference?.pages[variant]?variant:"item:"+id;
+    };
+    if (["elixir","elixir_shot","elixir_pickup","elixir_use","elixir_creature_shot","elixir_brew"].includes(group)) {
+      const [id,meta,input]=key.split("/");
+      ids.push(material(id,meta));
+      if (group==="elixir_brew") ids.push("item:"+input,material(...facts.result));
+    }
+    if (group==="elixir_arrow") ids.push("item:262",material(580,key),material(581,key));
+    if (group==="elixir_ingredient") ids.push("item:"+key);
+    if (group==="elixir_crop") ids.push("item:585");
+    if (facts.output?.id) ids.push(material(facts.output.id,facts.output.meta));
+    for (const input of facts.ingredients||[]) ids.push("item:"+input);
+    if (group==="craft") for (const [input,meta] of facts.inputs) if (input) ids.push(material(input,meta));
+    for (const k of ["material","source","receiver","item","ingredient"]) {
+      if (Number.isInteger(facts[k]) && facts[k]>0) ids.push("item:"+facts[k]);
+    }
+    // In family trials food is an item ID. A meal or exertion row uses
+    // the same name for hunger points, which must never become a link.
+    if (group==="family") ids.push("item:"+facts.food);
+    if (["cart_meal","use_receipt","plant"].includes(group)) ids.push("item:"+key.split("/").at(-1));
+    if (group==="cart_focus" && facts.receiver?.id) ids.push(material(facts.receiver.id,facts.receiver.meta));
+    if (group==="journal_receipt") {
+      const [id,meta]=key.split("/")[1].split(":");
+      ids.push(material(id,meta));
+    }
+    if (["bottle_use","timed_drink"].includes(group)) ids.push("item:373");
+    if (["dispenser_save","dispenser_upper"].includes(group)) ids.push("item:23");
+    if (group==="wharf") ids.push("item:124","item:125","item:297");
+    if (group==="fishing_wait") ids.push("item:346");
+    if (group==="poultry_water" || group==="poultry_age") {
+      ids.push("entity:93","item:365","item:366");
+      if (group==="poultry_age") ids.push("item:344");
+      else if (facts.level!==null) ids.push("item:380");
+    }
+    if (group==="farm_yield" && facts.extra) ids.push("item:"+facts.extra.item);
+    if (facts.entity) ids.push("entity:"+facts.entity);
+    const direct="state:"+facts.name;
+    if (["state","harvest","piston","transmission","mining_state"].includes(group) && reference?.pages[direct]) {
+      ids.splice(0,ids.length,direct,"item:"+facts.material);
+    }
+    const pages=Array.from(new Map(ids.map(id=>reference?.pages[id]).filter(Boolean).map(p=>[p.url,p])).values());
+    const tools=group==="mining_state" ? Object.keys(facts.tools).map(id=>id==="0"?"Bare hand":item(id)) : [];
+    const words=[name,group,key,...tools,...ids,...pages.map(p=>p.title),JSON.stringify(facts)].join(" ").toLowerCase();
+    rows.push({group,key,name,facts,comparisons,pages,words});
+  }
+}
+if (reference) {
+  const indexed=reference.index_commit;
+  const mismatch=indexed && indexed!==data.commit ? " Graph built from "+indexed.slice(0,9)+"." : "";
+  $("coverage").textContent="Wiki snapshot "+reference.date+" · "+checks.length.toLocaleString()+
+    " checks across "+byCase.size.toLocaleString()+" of "+rows.length.toLocaleString()+" cases."+mismatch;
+  for (const [name,count] of sources) $("basis").add(new Option(name+" ("+count+")",name));
+  $("basis").hidden=!sources.size;
+  $("fields").hidden=!sources.size;
+}
+let status="",start=0;
+const size=30;
+function selectStatus(value,offset=0) {
+  status=value;
+  if (status==="unchecked") {
+    $("basis").value="";
+    $("fields").value="";
+  }
+  for(const button of $("totals").children) button.setAttribute("aria-pressed",button.dataset.status===status);
+  render(offset);
+}
+function metric(label,count,key) {
+  const b=node("button");
+  b.dataset.status=key;
+  b.append(node("strong",count.toLocaleString(),key),label);
+  b.onclick=()=>selectStatus(key);
+  $("totals").append(b);
+}
+metric("All cases",rows.length,"");
+for (const key of ["match","different","unknown","stale"]) {
+  if (reference && (key!=="stale" || totals.stale)) metric(label(key,totals[key]),totals[key]||0,key);
+}
+if(reference) metric(statuses.unchecked,rows.filter(r=>!r.comparisons.length).length,"unchecked");
+function miningValues(sample, seconds) {
+  const timing = field => seconds ? (sample[field]/20).toFixed(2) : String(sample[field]);
+  return [sample.speed+"×",sample.harvestable ? "Yes" : "No",
+    ...["ground","air","swim","both","repeat"].map(timing),String(sample.wear)];
+}
+function miningTable(row) {
+  const panel=node("div",undefined,"mining");
+  const entries=Object.entries(row.facts.tools);
+  entries.sort(([a,x],[b,y])=>(y?.speed||0)-(x?.speed||0)||Number(a)-Number(b));
+  const state=cases.state[row.key];
+  const caseLink=(group,title)=>{
+    const a=node("a",title);
+    a.href="#"+new URLSearchParams({group,case:row.key});
+    return a;
+  };
+  panel.append(caseLink("state","Block properties")," · ",caseLink("harvest","Harvest and drops"));
+  if (entries.every(([,v])=>!v)) {
+    panel.append(node("p","No normal break with any of the "+entries.length+" selections in this state."));
+    return panel;
+  }
+  const info=node("p","Hardness "+state.hardness+". Speed is the tool multiplier. Grade shows whether the tool meets the harvest requirement. Air and water each reduce work per tick to one fifth. Repeat measures a second dry block while holding the button.");
+  const table=node("table"), caption=node("caption"), toggle=node("button");
+  const scroller=node("div",undefined,"scroll");
+  scroller.tabIndex=0;
+  scroller.role="region";
+  scroller.setAttribute("aria-label","Break times by tool");
+  const head=table.createTHead().insertRow();
+  for (const text of ["Tool","Speed","Grade","Dry","Air","Water","Both","Repeat","Wear"]) {
+    const th=node("th",text);
+    th.scope="col";
+    head.append(th);
+  }
+  table.prepend(caption);
+  const body=table.createTBody();
+  let seconds=false;
+  function show() {
+    caption.textContent="Break times in "+(seconds?"seconds":"ticks")+" · 20 ticks per second";
+    toggle.textContent=seconds?"Show ticks":"Show seconds";
+    body.replaceChildren();
+    for (const [id,trial] of entries) {
+      const tr=body.insertRow(), name=node("th",id==="0"?"Bare hand":item(id));
+      name.scope="row";
+      tr.append(name);
+      for (const value of miningValues(trial, seconds)) tr.append(node("td",value));
+    }
+  }
+  toggle.onclick=()=>{seconds=!seconds;show();};
+  show();
+  scroller.append(table);
+  panel.append(info,toggle,node("p","Scroll sideways to compare all conditions.","hint"),scroller);
+  return panel;
+}
+function yieldPanel(row) {
+  const [kind,level,form]=row.key.split("/");
+  const panel=node("div",undefined,"yield");
+  const samples=row.facts.samples;
+  const other=form==="raw"?"cooked":"raw";
+  const flip=node("a","See the "+other+" sample");
+  flip.href="#"+new URLSearchParams({group:row.group,case:[kind,level,other].join("/")});
+  panel.append(node("p",samples.toLocaleString()+" paired trials per form. Each bar shows the share of trials giving that many items."),flip);
+  for (const product of [row.facts,row.facts.extra].filter(Boolean)) {
+    const name=item(product.item);
+    const mean=product.counts.reduce((sum,n,i)=>sum+n*i,0)/samples;
+    panel.append(node("h3",name+" · mean "+mean.toFixed(3)));
+    product.counts.forEach((n,i)=>{
+      if (!n && i) return;
+      const share=(100*n/samples).toFixed(2)+"%";
+      const line=node("div",undefined,"quantity");
+      const track=node("div",undefined,"track"), bar=node("div");
+      track.setAttribute("aria-hidden","true");
+      bar.style.width=share;
+      track.append(bar);
+      line.append(node("b",i+"×"),track,node("span",n.toLocaleString()),node("span",share));
+      panel.append(line);
+    });
+  }
+  return panel;
+}
+function wearRows(item,sample) {
+  const p=item.equipment;
+  const rows=[
+    ["Points when new",item.durability],
+    ["Measured points to break",sample.points_to_break],
+    ["Points after repairing 1 + 2",item.durability-sample.repaired_damage],
+    ["Crafting layouts tested",sample.layouts],
+  ];
+  if (p.armor) rows.push(["Armor points",p.armor]);
+  else {
+    rows.push(["Block break cost",p.block_cost],["Melee hit cost",p.hit_cost],
+      ["Special use cost",p.use_cost]);
+    if (p.tier) rows.push(["Harvest tier",p.tier],["Base tool speed",p.speed+"×"]);
+  }
+  return rows;
+}
+function wearPanel(row) {
+  const item=cases.item[row.key], sample=cases.wear[row.key];
+  const panel=node("div",undefined,"wear");
+  panel.append(node("h3",item.name+" · "+item.equipment.kind));
+  const facts=node("dl");
+  for (const [label,value] of wearRows(item,sample)) {
+    facts.append(node("dt",label),node("dd",value));
+  }
+  panel.append(facts);
+  if (!item.equipment.armor) panel.append(node("p","Base costs apply to successful actions. Instant breaks, enchantments and Creative mode can change the cost."));
+  const other=row.group==="item"?"wear":"item";
+  const jump=node("a",other==="wear"?"Compare the measured break point":"Inspect the compiled item");
+  jump.href="#"+new URLSearchParams({group:other,case:row.key});
+  panel.append(jump);
+  return panel;
+}
+function detail(row) {
+  const box=node("div",undefined,"detail");
+  const left=node("div"), right=node("div");
+  const permalink=node("a","Link to this case");
+  permalink.href="#"+new URLSearchParams({group:row.group,case:row.key});
+  left.append(node("h2","Simulation"),permalink);
+  if (["item","wear"].includes(row.group) && cases.item?.[row.key]?.equipment && cases.wear?.[row.key]) {
+    left.append(wearPanel(row));
+  }
+  if (row.group==="farm_yield") left.append(yieldPanel(row));
+  else if (row.group!=="mining_state") left.append(node("pre",JSON.stringify(row.facts,null,2)));
+  if (["state","harvest"].includes(row.group) && cases.mining_state?.[row.key]) {
+    const times=node("a","Compare break times by tool");
+    times.href="#"+new URLSearchParams({group:"mining_state",case:row.key});
+    left.append(times);
+  }
+  right.append(node("h2","Reference"));
+  for(const page of row.pages) {
+    const p=node("p");
+    p.append(node("span",page.title));
+    right.append(p);
+  }
+  if (!row.comparisons.length) right.append(node("p","No external comparison for this case."));
+  for (const c of row.comparisons) {
+    const field=node("div",undefined,"check");
+    field.append(node("span",statuses[c.status],"chip "+c.status),node("b",c.field)," · "+c.basis);
+    const expected=c.interval ? c.expected.join(" to ")+" inclusive" :
+      c.expected===null ? "unresolved" : JSON.stringify(c.expected);
+    field.append(node("code","Observed "+JSON.stringify(c.observed)+" · Expected "+expected));
+    if (c.reason) field.append(node("p",c.reason));
+    if (c.url) field.append(node("span",c.url));
+    right.append(field);
+  }
+  box.append(left);
+  if (row.group==="mining_state") box.append(miningTable(row));
+  box.append(right);
+  return box;
+}
+function render(offset=0) {
+  const q=$("search").value.trim().toLowerCase().split(/\s+/);
+  const group=$("groups").value;
+  const basis=$("basis").value;
+  const field=$("fields").value;
+  const visible=[],fields=new Map();
+  let count=0;
+  for (const row of rows) {
+    if (group && row.group!==group) continue;
+    // All filters must hold for the same check. A hardness difference and
+    // a light match on one state must never imply a light difference.
+    const extra=q.filter(word=>!row.words.includes(word));
+    if (!row.comparisons.length) {
+      if ((!status||status==="unchecked") && !basis && !field && !extra.length) visible.push(row);
+      continue;
+    }
+    const comparisons=[];
+    for (const c of row.comparisons) {
+      if ((status && c.status!==status) || (basis && c.basis!==basis)) continue;
+      if (extra.length) {
+        const description=[c.field,c.reason,c.basis].join(" ").toLowerCase();
+        if (!extra.every(word=>description.includes(word))) continue;
+      }
+      fields.set(c.field,(fields.get(c.field)||0)+1);
+      if (!field || field===c.field) comparisons.push(c);
+    }
+    if (comparisons.length) {
+      visible.push({...row,comparisons});
+      count+=comparisons.length;
+    }
+  }
+  $("selection").hidden=true;
+  if (reference) {
+    if (field && !fields.has(field)) fields.set(field,0);
+    const options=Array.from(fields).sort(([a],[b])=>a.localeCompare(b));
+    $("fields").replaceChildren(new Option("All fields",""),
+      ...options.map(([key,n])=>new Option(key+" ("+n+")",key)));
+    $("fields").value=field;
+    $("selection").hidden=!(status||basis||field||group||q[0]);
+    $("selection").textContent=visible.length.toLocaleString()+(visible.length===1?" case":" cases")+
+      " · "+count.toLocaleString()+(count===1?" check":" checks")+" in this selection";
+  }
+  start=offset;
+  $("list").replaceChildren();
+  for (const row of visible.slice(start,start+size)) {
+    const entry=node("details"), header=node("summary"), chips=node("span",undefined,"chips");
+    const badges={};
+    for (const c of row.comparisons) badges[c.status]=(badges[c.status]||0)+1;
+    if (!row.comparisons.length) badges.unchecked=1;
+    for (const key of Object.keys(statuses)) {
+      const n=badges[key];
+      if (n) chips.append(node("span",(key==="unchecked"?"":n+" ")+label(key,n),"chip "+key));
+    }
+    header.append(node("b",row.name),node("span",row.group,"group"),chips);
+    entry.append(header);
+    entry.ontoggle=()=>{if(entry.open && entry.children.length===1) entry.append(detail(row));};
+    $("list").append(entry);
+  }
+  if(!visible.length) {
+    const empty=node("p","No cases fit these filters. Try another name or reset the filters.");
+    empty.id="empty";
+    $("list").append(empty);
+  }
+  $("range").textContent=(visible.length?(start+1)+"–"+Math.min(start+size,visible.length):"0")+" of "+visible.length+(visible.length===1?" case":" cases");
+  $("prev").disabled=start===0;
+  $("next").disabled=start+size>=visible.length;
+}
+$("search").oninput=()=>render();
+$("groups").onchange=()=>render();
+$("fields").onchange=$("basis").onchange=()=>selectStatus(status==="unchecked"?"":status);
+$("clear").onclick=()=>{
+  for (const id of ["groups","basis","fields","search"]) $(id).value="";
+  selectStatus("");
+};
+function changePage(offset) {
+  render(offset);
+  $("list").querySelector("summary")?.focus();
+  $("list").scrollIntoView({block:"start"});
+}
+$("prev").onclick=()=>changePage(Math.max(0,start-size));
+$("next").onclick=()=>changePage(start+size);
+// File URLs work offline. Resolve the full case name within its group,
+// including names containing spaces, slashes or bracketed directions.
+function openLink() {
+  const params=new URLSearchParams(location.hash.slice(1));
+  const group=params.get("group")||"", key=params.get("case");
+  for (const id of ["search","fields","basis"]) $(id).value="";
+  const entries=rows.filter(row=>row.group===group);
+  $("groups").value=entries.length?group:"";
+  const index=entries.findIndex(row=>row.key===key);
+  const offset=index<0?0:Math.floor(index/size)*size;
+  selectStatus("",offset);
+  if ((group&&!entries.length) || (key!==null&&index<0)) {
+    $("selection").hidden=false;
+    $("selection").textContent="This report has no such case or group. Check the revision.";
+  } else if (index>=0) {
+    const entry=$("list").children[index-offset];
+    entry.open=true;
+    entry.querySelector("summary").focus({preventScroll:true});
+    entry.scrollIntoView({block:"start"});
+  }
+}
+window.addEventListener("hashchange",openLink);
+openLink();
+}
+</script>
+</html>

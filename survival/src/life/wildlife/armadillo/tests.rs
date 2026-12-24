@@ -1,0 +1,457 @@
+use super::*;
+
+const HOME: Point = [5.5, 111., 5.5];
+fn pen(young: bool) -> (Life, World, u64) {
+    let mut w = World::new(64);
+    for x in 0..16 {
+        for z in 0..16 {
+            w.set(x, 110, z, Block::Grass);
+            for y in 111..116 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    let mut l = Life::default();
+    l.rules.spawn_animals = false;
+    l.rules.spawn_monsters = false;
+    l.entity(
+        HOME,
+        if young {
+            Body::Young(Armadillo)
+        } else {
+            Body::Creature(Armadillo)
+        },
+        12,
+    );
+    let id = l.entities[0].id;
+    (l, w, id)
+}
+fn step(l: &mut Life, w: &mut World, p: &Observer) {
+    l.time += 1;
+    l.wildlife_step(w, &[*p]);
+}
+fn load(l: &Life) -> Life {
+    serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap()
+}
+fn runner(d: f32) -> Observer {
+    let mut p = Observer::at([HOME[0] + d, 111., 5.5]);
+    p.position_only = false;
+    p.startling = true;
+    p.owner = 9;
+    p
+}
+#[test]
+fn the_runner_freezes_both_ages_until_a_complete_opening_after_reload() {
+    for young in [false, true] {
+        let (mut l, mut w, id) = pen(young);
+        l.time = 19 - id % 20;
+        let mut p = runner(5.);
+        for t in 0..=80 {
+            step(&mut l, &mut w, &p);
+            p.startling = false;
+            let expected = match t {
+                0..=10 => ROLLING,
+                11..=49 => CLOSED,
+                50..=79 => OPENING,
+                _ => 0,
+            };
+            assert_eq!(l.entities[0].fleece & 3, expected, "{t}");
+            if expected != 0 {
+                assert_eq!(l.entities[0].at, HOME);
+            }
+            if matches!(t, 3 | 21 | 55) {
+                l = load(&l);
+            }
+        }
+    }
+}
+
+#[test]
+fn reduced_hits_keep_half_points_across_restart() {
+    for young in [true, false] {
+        let (mut l, _, id) = pen(young);
+        for (raw, loss) in [(3, 3), (1, 0), (2, 0), (2, 1), (5, 2)] {
+            let e = &mut l.entities[0];
+            let damage = l.alchemy.damage(e, raw);
+            assert_eq!(damage, loss);
+            e.health -= damage;
+            l.alarm(id, 9, HOME);
+            assert!(l.entities[0].rolled_up());
+            assert_eq!(
+                l.entities[0].fleece & REDUCED != 0,
+                l.entities[0].health < 9 || raw != 3
+            );
+            l = load(&l);
+        }
+    }
+}
+
+#[test]
+fn brushing_an_adult_works_four_times_even_when_closed_and_never_on_a_baby() {
+    for young in [false, true] {
+        let (mut l, _, id) = pen(young);
+        let mut a = Explorer::default();
+        a.pack.items.belt.fill(Some(Stack::one(679)));
+        for n in 1..=4 {
+            if n == 2 {
+                l.alarm(id, 9, HOME);
+            }
+            assert!(l.pet_use(&mut a, 0, 0, 679));
+            let wear = if young { 0 } else { 16 * n };
+            assert_eq!(
+                a.pack.items.belt[0].map(|s| s.damage()),
+                (wear < 64).then_some(wear)
+            );
+            let count = l
+                .entities
+                .iter()
+                .filter_map(|e| {
+                    if let Body::Drop(s) = e.body {
+                        Some(s.count as u16)
+                    } else {
+                        None
+                    }
+                })
+                .sum::<u16>();
+            assert_eq!(count, if young { 0 } else { n });
+            assert_eq!(l.entities[0].fleece & BRUSH != 0, !young);
+            l = load(&l);
+        }
+    }
+}
+
+fn count(l: &Life) -> usize {
+    l.entities
+        .iter()
+        .filter_map(|e| {
+            if let Body::Drop(s) = e.body
+                && s.id == SCUTE
+            {
+                Some(s.count as usize)
+            } else {
+                None
+            }
+        })
+        .sum()
+}
+
+#[test]
+fn powered_brush_spends_only_for_the_first_live_adult_after_restart() {
+    for (young, damage, expected) in [
+        (false, 47, Some((679, 63))),
+        (false, 48, None),
+        (true, 48, Some((679, 48))),
+    ] {
+        let (mut l, mut w, _) = pen(young);
+        l.entity(HOME, l.entities[0].body, 12);
+        let outlet = [5, 111, 6];
+        let switch = [5, 112, 6];
+        for (cell, block) in [(outlet, Block::Dispenser), (switch, Block::Lever)] {
+            w.set(cell[0], cell[1], cell[2], block);
+            l.machines.edit(&mut w, cell, [0., 0., -1.], [0, -1, 0]);
+        }
+        assert!(l.machines.load_dispenser(&mut w, outlet, 679, damage, 1));
+        l.machines.interact(&mut w, switch, 0);
+        for n in 0..8 {
+            l.tick(&mut w, &[[5.5, 111., 11.5]]);
+            if n == 1 {
+                l = load(&l);
+            }
+        }
+        assert_eq!(l.machines.take_dispenser_if(outlet, |_, _| true), expected);
+        assert_eq!(count(&l), usize::from(!young));
+    }
+}
+
+#[test]
+fn shedding_is_an_active_timer_only_paid_for_adults() {
+    for young in [true, false] {
+        let (mut l, mut w, id) = pen(young);
+        let mut p = runner(5.);
+        p.startling = false;
+        step(&mut l, &mut w, &p);
+        assert!((5999..11999).contains(&l.alchemy.shells[&id].shed_in.unwrap()));
+        l.alchemy.shells.get_mut(&id).unwrap().shed_in = Some(1);
+        l = load(&l);
+        l.wildlife_step(&mut w, &[]);
+        assert_eq!(count(&l), 0);
+        step(&mut l, &mut w, &p);
+        assert_eq!(count(&l), usize::from(!young));
+        assert_eq!(l.entities[0].fleece & SHED != 0, !young);
+        if young {
+            l.entities[0].body = Body::Creature(Armadillo);
+            step(&mut l, &mut w, &p);
+        }
+        assert!((6000..12000).contains(&l.alchemy.shells[&id].shed_in.unwrap()));
+        l = load(&l);
+        for t in 1..=9 {
+            step(&mut l, &mut w, &p);
+            assert_eq!(l.entities[0].fleece & SHED != 0, t < 8);
+            assert_eq!(count(&l), 1);
+        }
+    }
+}
+
+#[test]
+fn nearby_running_players_are_heard_through_walls_but_not_inactive_or_too_far_away() {
+    for (young, d, active, scared) in [
+        (false, 7.64, true, true),
+        (false, 7.66, true, false),
+        (true, 7.49, true, true),
+        (true, 7.52, true, false),
+        (false, 3., false, false),
+    ] {
+        let (mut l, mut w, id) = pen(young);
+        let mut p = runner(d);
+        p.active = active;
+        for y in 111..115 {
+            w.set(7, y, 5, Block::Stone);
+        }
+        l.time = 19 - id % 20;
+        step(&mut l, &mut w, &p);
+        assert_eq!(l.entities[0].rolled_up(), scared, "{young} {d}");
+    }
+}
+
+#[test]
+fn threats_cancel_pairing_but_water_and_heat_override_defense() {
+    for cause in [Block::Air, Block::Water, Block::MagmaBlock] {
+        let (mut l, mut w, id) = pen(false);
+        l.environment.love.insert(id, 600);
+        l.entity([8., 111., 5.5], Body::Creature(Creature::Husk), 20);
+        let mut p = runner(6.);
+        p.startling = false;
+        l.time = 19 - id % 20;
+        step(&mut l, &mut w, &p);
+        assert!(l.entities[0].rolled_up());
+        assert!(!l.environment.love.contains_key(&id));
+        w.set(5, 110 + i32::from(cause == Block::Water), 5, cause);
+        w.set(5, 109, 5, Block::Stone);
+        for _ in 0..6 {
+            step(&mut l, &mut w, &p);
+        }
+        assert_eq!(l.entities[0].rolled_up(), cause == Block::Air);
+        if cause == Block::Air {
+            assert!(l.entities[0].at[1] < 111.);
+        }
+        if cause == Block::MagmaBlock {
+            assert_eq!(l.brains[&id].plan.goal, Goal::Flee);
+        }
+    }
+}
+
+#[test]
+fn both_spiders_flee_only_near_a_visible_open_animal() {
+    for kind in [Creature::Spider, Creature::CaveSpider] {
+        for (d, rolled, wall, flee) in [
+            (4., false, false, true),
+            (6.1, false, false, false),
+            (4., true, false, false),
+            (4., false, true, false),
+        ] {
+            let (mut l, mut w, id) = pen(false);
+            let mut p = runner(8.);
+            p.startling = false;
+            if rolled {
+                l.alarm(id, 9, HOME);
+            }
+            if wall {
+                for y in 111..115 {
+                    w.set(7, y, 5, Block::Stone);
+                }
+            }
+            l.entity([5.5 + d, 111., 5.5], Body::Creature(kind), 16);
+            let other = l.entities[1].id;
+            step(&mut l, &mut w, &p);
+            assert_eq!(
+                l.brains[&other].plan.goal == Goal::Flee,
+                flee,
+                "{kind:?} {d} {rolled} {wall}"
+            );
+        }
+    }
+}
+
+#[test]
+fn spider_eye_is_accepted_only_when_open_and_unlocks_the_meal_pulse() {
+    for young in [false, true] {
+        for rolled in [true, false] {
+            let (mut l, mut w, id) = pen(young);
+            if rolled {
+                l.alarm(id, 9, HOME);
+            }
+            let mut a = Explorer::default();
+            a.pack.items.belt[0] = Some(Stack::one(375));
+            assert!(l.pet_use(&mut a, 0, 0, 375));
+            assert_eq!(a.pack.items.belt[0].is_none(), !rolled);
+            assert_eq!(l.entities[0].age, if young && !rolled { 2400 } else { 0 });
+            assert_eq!(l.environment.love.contains_key(&id), !young && !rolled);
+            let mut p = runner(6.);
+            p.startling = false;
+            for t in 1..=9 {
+                step(&mut l, &mut w, &p);
+                assert_eq!(l.entities[0].fleece & 32 != 0, !rolled && t <= 8);
+            }
+        }
+    }
+}
+
+#[test]
+fn item_guards_and_a_real_lead_interrupt_the_guard_pose() {
+    assert!(Stack::one(SCUTE).valid());
+    for bad in [
+        Stack {
+            meta: 1,
+            ..Stack::one(SCUTE)
+        },
+        Stack {
+            count: 65,
+            ..Stack::one(SCUTE)
+        },
+    ] {
+        assert!(!bad.valid());
+        assert!(serde_json::from_slice::<Stack>(&serde_json::to_vec(&bad).unwrap()).is_err());
+    }
+    for young in [false, true] {
+        let (mut l, mut w, id) = pen(young);
+        let mut a = Explorer::default();
+        let aim = Aim {
+            feet: [5.5, 111., 7.5],
+            direction: [0., -0.57346237, -0.8192319],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        l.alarm(id, 9, HOME);
+        a.pack.items.belt[0] = Some(Stack::one(420));
+        assert!(l.handle_lead(&mut w, &mut a, aim, None, false));
+        assert!(a.pack.items.belt[0].is_none());
+        assert!(!l.entities[0].rolled_up());
+        l = load(&l);
+        l.alarm(id, 9, HOME);
+        let runner = Observer {
+            owner: a.owner,
+            ..runner(2.)
+        };
+        for _ in 0..25 {
+            step(&mut l, &mut w, &runner);
+            assert!(!l.entities[0].rolled_up());
+        }
+    }
+}
+
+#[test]
+fn repeated_threats_allow_peeks_then_opening_can_be_cancelled() {
+    let (mut l, mut w, id) = pen(false);
+    let mut p = runner(5.);
+    l.time = 19 - id % 20;
+    let mut first = None;
+    for t in 0..=460 {
+        step(&mut l, &mut w, &p);
+        if l.entities[0].fleece & PEEK != 0 {
+            first.get_or_insert(t);
+            assert_eq!(l.entities[0].fleece & 3, CLOSED);
+            assert_eq!(l.visible(HOME)[0].fleece, l.entities[0].fleece);
+        }
+    }
+    assert!((160..=460).contains(&first.unwrap()));
+    p.startling = false;
+    for _ in 0..59 {
+        step(&mut l, &mut w, &p);
+    }
+    assert_eq!(l.entities[0].fleece & 3, OPENING);
+    p.startling = true;
+    step(&mut l, &mut w, &p);
+    assert_eq!(l.entities[0].fleece & 3, CLOSED);
+}
+
+#[test]
+fn temptation_stops_during_defense_and_uses_a_separate_retry_deadline() {
+    for young in [false, true] {
+        let (mut l, mut w, id) = pen(young);
+        let mut p = runner(6.);
+        p.held = 375;
+        p.startling = false;
+        step(&mut l, &mut w, &p);
+        assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
+        assert_eq!(l.brains[&id].plan.stop, if young { 1. } else { 2. });
+        p.startling = true;
+        for _ in 0..5 {
+            step(&mut l, &mut w, &p);
+        }
+        assert!(l.entities[0].rolled_up());
+        assert_eq!(l.brains[&id].plan.goal, Goal::Rest);
+        p.startling = false;
+        let retry = l.brains[&id].next_growth_bonus;
+        l = load(&l);
+        while l.time + 1 < retry {
+            step(&mut l, &mut w, &p);
+            assert_ne!(l.brains[&id].plan.goal, Goal::Follow);
+        }
+        step(&mut l, &mut w, &p);
+        assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
+    }
+}
+
+#[test]
+fn a_baby_without_an_offer_can_follow_a_visible_adult() {
+    let (mut l, mut w, id) = pen(true);
+    let mut p = runner(3.);
+    p.startling = false;
+    l.entity([14.5, 111., 5.5], Body::Creature(Armadillo), 12);
+    let parent = l.entities[1].id;
+    for _ in 0..40 {
+        step(&mut l, &mut w, &p);
+        if l.brains[&id].plan.focus == Some(Focus::Creature(parent)) {
+            assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
+            return;
+        }
+    }
+    panic!("never selected the parent");
+}
+
+#[test]
+fn ordinary_visitors_can_be_watched_but_never_through_a_wall_or_when_rolled() {
+    let (mut l, mut w, id) = pen(false);
+    let mut p = runner(4.);
+    p.startling = false;
+    step(&mut l, &mut w, &p);
+    let gaze = l.brains[&id].gaze(l.time).unwrap();
+    assert!((gaze.0 - std::f32::consts::FRAC_PI_2).abs() < 0.01 && gaze.1 > 0.);
+    for y in 111..114 {
+        w.set(7, y, 5, Block::Stone);
+    }
+    let mut l = load(&l);
+    step(&mut l, &mut w, &p);
+    assert_ne!(l.brains[&id].gaze(l.time), Some(gaze));
+    l.alarm(id, p.owner, p.feet);
+    step(&mut l, &mut w, &p);
+    assert_eq!(l.brains[&id].gaze(l.time), None);
+}
+
+#[test]
+fn a_pair_can_finish_after_a_checkpoint_and_only_once() {
+    let (mut l, mut w, _) = pen(false);
+    l.entity([6.5, 111., 5.5], Body::Creature(Armadillo), 12);
+    let mut a = Explorer::default();
+    for i in 0..2 {
+        a.pack.items.belt[0] = Some(Stack::one(375));
+        assert!(l.pet_use(&mut a, 0, i, 375));
+    }
+    let mut p = runner(6.);
+    p.startling = false;
+    for t in 0..150 {
+        if t == 10 {
+            l = load(&l);
+        }
+        step(&mut l, &mut w, &p);
+    }
+    assert_eq!(
+        l.entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Young(Armadillo)))
+            .count(),
+        1
+    );
+    assert!(l.environment.love.is_empty());
+}

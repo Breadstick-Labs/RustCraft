@@ -26,7 +26,7 @@ mod tests;
 const VERSION: u8 = 3;
 const INDEX: &str = "level.rcnet";
 
-pub(super) struct Storage {
+pub(crate) struct Storage {
     pub(super) resumed: bool,
     folder: PathBuf,
     generation: bool,
@@ -69,6 +69,14 @@ struct Checkpoint {
 }
 
 impl Checkpoint {
+    fn check_custody(&self) -> std::io::Result<()> {
+        Life::check_custody(
+            std::iter::once((Dimension::Overworld, &self.life))
+                .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
+            self.explorers.values(),
+        )
+    }
+
     fn new(mode: Mode) -> Self {
         Self {
             version: VERSION,
@@ -153,9 +161,16 @@ fn load_or_create(
     let index = folder.join(INDEX);
     if index.try_exists()? {
         let state = Checkpoint::decode(&fs::read(index)?)?;
+        state.check_custody()?;
         ensure!(
             state.version == VERSION && state.players.values().all(Player::valid),
             "Invalid 3D checkpoint"
+        );
+        ensure!(
+            std::iter::once(&state.life)
+                .chain(state.other_life.values())
+                .all(|life| life.valid_horses() && life.valid_fish()),
+            "Invalid saved fish, horse or equipment"
         );
         let path = world_file(folder, state.generation, Dimension::Overworld);
         return Ok((World::load(&path)?, state));
@@ -200,19 +215,21 @@ impl Realm {
         let resumed = folder.join(INDEX).try_exists()?;
         let (world, mut state) = load_or_create(folder, seed, import, mode, structures)?;
         let seed = world.seed();
+        let home = world.generator();
+        ensure!(home.is_overworld(), "Expected an overworld generator");
         let mut layers = BTreeMap::new();
         layers.insert(Dimension::Overworld, Layer::new(world, state.life));
         for dim in [Dimension::Nether, Dimension::End] {
             let (world, life) = if let Some(life) = state.other_life.remove(&dim) {
                 let world = World::load(&world_file(folder, state.generation, dim))?;
                 ensure!(
-                    world.seed() == seed && world.generator() == dim.generator(),
+                    world.seed() == seed && world.generator() == dim.generator_for(home),
                     "Mismatched dimension in checkpoint"
                 );
                 (world, life)
             } else {
                 (
-                    World::with_generator(seed, dim.generator()),
+                    World::with_generator(seed, dim.generator_for(home)),
                     Life::default(),
                 )
             };
@@ -228,10 +245,13 @@ impl Realm {
                 folder: folder.into(),
                 _lock: lock,
             },
+            locations: Default::default(),
             online: BTreeMap::new(),
             offline: state.players,
             #[cfg(test)]
             trial: None,
+            #[cfg(test)]
+            palette_snapshot: false,
             explorers: state.explorers,
         })
     }
@@ -283,6 +303,7 @@ pub(crate) struct Save {
 
 impl Save {
     pub fn write(self) -> Result<()> {
+        self.state.check_custody()?;
         for (dim, snapshot) in self.worlds {
             snapshot.save(&world_file(&self.folder, self.state.generation, dim))?;
         }

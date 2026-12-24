@@ -1,0 +1,196 @@
+use super::*;
+
+#[test]
+fn command_examples_and_aliases_round_trip_through_each_visible_registry() {
+    let mut names = std::collections::BTreeSet::new();
+    for spec in COMMANDS {
+        for name in spec.names() {
+            assert!(names.insert(name));
+        }
+    }
+    for role in [
+        Role::Solo,
+        Role::CreativeOwner,
+        Role::Guest,
+        Role::SharedOwner,
+        Role::Operator,
+        Role::Console,
+        Role::Agent,
+    ] {
+        let choices = suggest("/", 1, role, &[]).choices;
+        for spec in COMMANDS {
+            for name in spec.names() {
+                assert_eq!(choices.iter().any(|n| n == name), spec.available(role));
+                assert_eq!(help(role, name).is_ok(), spec.available(role));
+                let example = spec.syntax(role).1.replacen(spec.name, name, 1);
+                assert_eq!(
+                    parse(&example, role).is_ok(),
+                    spec.available(role),
+                    "{example} {role:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn solo_chat_never_needs_an_authority_edit_or_a_server() {
+    for creative in [true, false] {
+        let send = |s| solo(s, creative, |_| panic!("unexpected world edit"));
+        assert_eq!(send("Found a cave").unwrap(), "<Owner> Found a cave");
+        assert_eq!(send("/me waves").unwrap(), "* Owner waves");
+        assert_eq!(send("  /list ").unwrap(), "Owner · Playing offline");
+        assert_eq!(send("/help").unwrap().contains("/give"), creative);
+        assert!(send("/? me").unwrap().contains("/me waves"));
+        for s in [
+            "/tell Guest private",
+            "/time set day",
+            "/help me extra",
+            "/me",
+            "/list extra",
+            "/stop",
+            "/unknown",
+            "/",
+        ] {
+            assert!(send(s).is_err(), "{s}");
+        }
+        assert_eq!(send("/logic help items").is_ok(), creative);
+    }
+    assert!(solo("/give @s 4390:8", false, |_| unreachable!()).is_err());
+    assert_eq!(
+        solo("/give @s 4390:8", true, |s| Ok(s.into())).unwrap(),
+        "/give @s 4390:8"
+    );
+}
+
+#[test]
+fn completion_replaces_a_whole_word_at_a_unicode_caret_and_filters_duplicates() {
+    let names = ["水辺", "TwIn", "Twin", "Another player"].map(String::from);
+    for (line, caret, choice, completed) in [
+        ("/he", 3, "help", "/help"),
+        ("/heXX list", 3, "help", "/help list"),
+        ("/help m", 7, "me", "/help me"),
+        ("/w 水 hi", 4, "水辺", "/w 水辺 hi"),
+        ("/time set n", 11, "night", "/time set night"),
+    ] {
+        let mut line = line.to_string();
+        let hints = suggest(&line, caret, Role::Operator, &names);
+        assert!(hints.choices.iter().any(|s| s == choice));
+        line.replace_range(hints.replace, choice);
+        assert_eq!(line, completed);
+    }
+    assert_eq!(suggest("/msg ", 5, Role::Guest, &names).choices, ["水辺"]);
+    assert!(suggest("/help ti", 8, Role::Guest, &[]).choices.is_empty());
+    assert!(
+        suggest("/time set x", 11, Role::Operator, &[])
+            .error
+            .is_some()
+    );
+}
+
+#[test]
+fn solo_owner_help_and_edits_respect_the_live_world() -> Result<()> {
+    use rustcraft_survival::{
+        life::{Explorer, Life, Ride, Station},
+        progress::Mode,
+    };
+    use rustcraft_voxel::{World, player::Player};
+    let mut world = World::new(12);
+    let player = Player::new(12);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let mut execute = |actor: &mut Explorer| {
+        solo("/give @s 4390:8", true, |line| {
+            life.owner_logic(&mut world, actor, &player, line)
+                .map_err(anyhow::Error::msg)
+        })
+    };
+    for mode in [Mode::Survival, Mode::Hardcore] {
+        actor.mode = mode;
+        assert!(execute(&mut actor).is_err());
+    }
+    actor.mode = Mode::Creative;
+    actor.station = Station::Pack;
+    assert!(execute(&mut actor).is_err());
+    actor.station = Station::Closed;
+    actor.mount = Some(Ride::Horse(1));
+    assert!(execute(&mut actor).is_err());
+    actor.mount = None;
+    assert!(actor.pack.items.belt.iter().all(Option::is_none));
+    assert!(execute(&mut actor)?.contains("4390:8"));
+    assert!(
+        actor
+            .pack
+            .items
+            .belt
+            .iter()
+            .flatten()
+            .any(|s| s.id == 4390 && s.count == 1 && s.meta == 9)
+    );
+    for (query, needle) in [
+        ("/help test", "/test help"),
+        ("/logic help items", "4390"),
+        ("/help give", "/give @s 4390:8"),
+        ("/test help", "4400"),
+    ] {
+        assert!(solo(query, true, |_| unreachable!())?.contains(needle));
+    }
+    Ok(())
+}
+
+#[test]
+fn validation_identifies_argument_instead_of_the_word_under_the_caret() {
+    for (line, token) in [
+        ("/give Scout junk 2", "junk"),
+        ("/give Scout 264 65", "65"),
+        ("/time set dusk", "dusk"),
+        ("/help list extra", "extra"),
+        ("/whitelist add", "Missing argument"),
+        ("/whitelist invalid Joe", "invalid"),
+    ] {
+        assert!(correction(line, Role::Operator).unwrap().starts_with(token));
+    }
+    assert!(correction("/time set day", Role::Guest).is_none());
+    assert!(correction("/give @s 264", Role::CreativeOwner).is_some());
+    assert!(correction("/give @s 4390:8", Role::CreativeOwner).is_none());
+}
+
+#[test]
+fn trailing_and_incomplete_input_cannot_request_an_action() {
+    for line in [
+        "stop now",
+        "save-all now",
+        "whitelist on Guest",
+        "allowlist list extra",
+        "help list extra",
+        "give Scout 264 1 x",
+        "tp Scout",
+        "time set night x",
+        "tell Miner",
+        "logic inspect extra",
+        "test reset extra",
+        "me",
+        "say",
+    ] {
+        assert!(parse(line, Role::Operator).is_err(), "{line}");
+    }
+    assert_eq!(time("set night").unwrap(), 13000);
+    assert_eq!(time("9999").unwrap(), 9999);
+    assert!(parse("logic inspect", Role::Console).is_err());
+}
+
+#[test]
+fn stale_suggestions_cannot_grant_authority_or_block_new_permissions() {
+    for role in [Role::Guest, Role::Agent, Role::SharedOwner] {
+        for text in ["/give Scout 264", "/time set night", "/help time", "/? op"] {
+            assert!(correction(text, role).is_none());
+            assert!(parse(&text[1..], role).is_err());
+            assert!(parse(&text[1..], Role::Operator).is_ok());
+        }
+        for query in ["help tell", "help msg", "? w"] {
+            assert!(
+                matches!(parse(query, role), Ok(Parsed::Help(s)) if s.contains("Also /msg, /w"))
+            );
+        }
+    }
+}

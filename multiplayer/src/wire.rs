@@ -9,11 +9,17 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 23;
-// A distinct handshake prevents an older host from sending a full world to a text client.
+/// Discovery and the join handshake use the same game revision. Bump it for
+/// incompatible changes, even when the preview's release label stays the same.
+/// The palette size guards state IDs. Bits 7 and 31 select native modes only.
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 27;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
+
 pub const SKIN_BYTES: usize = 64 * 64 * 4;
+/// Per-view budget shared with the client's GPU skin arrays.
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
@@ -35,7 +41,6 @@ pub struct Input {
     pub command: Option<rustcraft_survival::life::Command>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Input {
     /// Release buttons and movement without changing the camera or selected slot.
     pub(crate) fn released(self) -> Self {
@@ -48,11 +53,17 @@ impl Input {
     }
 }
 
-/// Continuous movement is sampled at the host tick. Action edges keep their original aim and slot.
+/// The host samples movement once per tick. A local frame clock can also
+/// supply controls for individual strides. Action edges keep their aim and slot.
 #[derive(Default)]
 pub struct InputBuffer {
     latest: Input,
-    edges: std::collections::VecDeque<Input>,
+    edges: std::collections::VecDeque<(u64, Input, bool)>,
+    sequence: u64,
+    pub(crate) applied: u64,
+    strides: crate::movement::Strides,
+    tap: Option<[i8; 2]>,
+    jump: bool,
 }
 
 impl From<Input> for InputBuffer {
@@ -65,37 +76,155 @@ impl From<Input> for InputBuffer {
 }
 
 impl InputBuffer {
+    const LIMIT: usize = 64;
+
     /// One sample followed by neutral controls, even if the controller stops reading.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pulse(&mut self, sample: Input) {
-        self.edges.push_back(sample);
-        self.latest = sample.released();
+        self.enqueue(sample, true);
     }
 
     pub fn push(&mut self, sample: Input) {
-        if sample.command.is_some()
+        self.enqueue(sample, false);
+    }
+
+    /// Sequence numbers are assigned by the receiving session, never decoded
+    /// from a packet. Held values coalesce. An edge retains its own aim.
+    pub(crate) fn enqueue(&mut self, sample: Input, pulse: bool) -> u64 {
+        self.sequence = self.sequence.wrapping_add(1);
+        let mut held = sample;
+        let press = matches!(sample.edit, Some(Edit::Mine(_)))
+            && !matches!(self.latest.edit, Some(Edit::Mine(_)));
+        if pulse
+            || press
+            || sample.command.is_some()
             || matches!(sample.edit, Some(Edit::Place(_)))
             || self.latest.slot != sample.slot
         {
-            if self.edges.len() == 64 {
+            let edge = if self.edges.len() >= Self::LIMIT {
                 self.edges.clear();
-                self.edges.push_back(Input {
+                self.strides = Default::default();
+                self.tap = None;
+                self.jump = false;
+                held = sample.released();
+                Input {
                     command: Some(rustcraft_survival::life::Command::CancelWeapon),
-                    ..sample
-                });
+                    ..held
+                }
             } else {
-                self.edges.push_back(sample);
-            }
+                sample
+            };
+            self.edges.push_back((self.sequence, edge, pulse));
         }
+        if pulse {
+            self.latest = held.released();
+            return self.sequence;
+        }
+        // Repeated redraws of a held key are not new taps. Otherwise a
+        // release lingers for an extra tick on high refresh rate displays.
+        if held.movement != [0, 0] && held.movement != self.latest.movement {
+            self.tap = Some(held.movement);
+        }
+        self.jump |= held.jump && !self.latest.jump;
         self.latest = Input {
             command: None,
-            edit: sample.edit.filter(|e| matches!(e, Edit::Mine(_))),
-            ..sample
+            edit: held.edit.filter(|e| matches!(e, Edit::Mine(_))),
+            ..held
+        };
+        self.sequence
+    }
+
+    pub(crate) fn suspend(&mut self) -> Input {
+        let neutral = self.latest.released();
+        self.reset(neutral);
+        neutral
+    }
+
+    pub(crate) fn reset(&mut self, latest: Input) {
+        *self = Self {
+            latest,
+            sequence: self.sequence,
+            applied: self.sequence,
+            ..Default::default()
         };
     }
 
+    // Both the camera and simulation look at the same next edge. Only
+    // sample() advances the queue and acknowledges the input.
+    pub(crate) fn preview(&self) -> Input {
+        let (_, mut input, pulse) =
+            self.edges
+                .front()
+                .copied()
+                .unwrap_or((self.sequence, self.latest, false));
+        if !pulse {
+            input.movement = if self.latest.movement == [0, 0] {
+                self.tap.unwrap_or_default()
+            } else {
+                self.latest.movement
+            };
+            input.jump = self.jump || self.latest.jump;
+            input.descend = self.latest.descend;
+            input.sprint = self.latest.sprint;
+        }
+        input
+    }
+
+    // Only the in-process owner knows how much of the tick was drawn.
+    // A press belongs to the first new stride. Holding continues via latest.
+    pub(crate) fn record_strides(&mut self, count: usize) {
+        for i in 0..count {
+            if self.strides[i].is_none() {
+                self.strides[i] = Some(self.local_controls());
+                self.tap = None;
+                self.jump = false;
+            }
+        }
+    }
+
+    // An older queued action still needs its own ray. Walking and looking
+    // around continue in the direction of the live camera.
+    fn local_controls(&self) -> crate::movement::Controls {
+        Input {
+            yaw: self.latest.yaw,
+            ..self.preview()
+        }
+        .into()
+    }
+
+    pub(crate) fn local_strides(&self) -> crate::movement::Strides {
+        let mut strides = self.strides;
+        if !self.edges.is_empty() {
+            let controls = self.local_controls();
+            for stride in &mut strides {
+                stride.get_or_insert(controls);
+            }
+        }
+        strides
+    }
+
+    pub(crate) fn restore_look(&self, player: &mut Player) {
+        player.yaw = self.latest.yaw.rem_euclid(std::f32::consts::TAU);
+        player.pitch = self.latest.pitch.clamp(-1.54, 1.54);
+    }
+
     pub fn sample(&mut self) -> Input {
-        self.edges.pop_front().unwrap_or(self.latest)
+        let input = self.preview();
+        let (sequence, pulse) = self
+            .edges
+            .pop_front()
+            .map_or((self.sequence, false), |(sequence, _, pulse)| {
+                (sequence, pulse)
+            });
+        self.applied = sequence;
+        // If all three strides were already shown, a late tap must
+        // survive into the next tick instead of being silently discarded.
+        if !pulse && self.strides[2].is_none() {
+            self.tap = None;
+            self.jump = false;
+        }
+        self.strides = Default::default();
+        input
     }
 }
 #[derive(Serialize, Deserialize)]
@@ -130,8 +259,23 @@ pub enum Welcome {
     Agent,
 }
 
+impl Welcome {
+    /// Desktop and browser clients check the spawn before entering the world.
+    pub fn into_arrival(self) -> anyhow::Result<Arrival> {
+        match self {
+            Self::Ready(arrival) => {
+                anyhow::ensure!(arrival.player.valid(), "Invalid spawn");
+                Ok(arrival)
+            }
+            Self::Rejected(reason) => anyhow::bail!("{reason}"),
+            Self::Agent => anyhow::bail!("Expected a graphical game session"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
+    pub gesture: rustcraft_survival::life::Gesture,
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
     /// Ticks remaining in the six-tick hand animation.
@@ -145,16 +289,61 @@ pub struct Peer {
     pub feet: [f32; 3],
     pub yaw: f32,
 }
+impl Peer {
+    pub fn valid(&self) -> bool {
+        !self.name.is_empty()
+            && self.swing <= 6
+            && self.gesture.bed.is_none_or(|(head, foot)| {
+                head[1] == foot[1]
+                    && head[0]
+                        .abs_diff(foot[0])
+                        .saturating_add(head[2].abs_diff(foot[2]))
+                        <= 1
+                    && head
+                        .into_iter()
+                        .zip(self.feet)
+                        .all(|(cell, feet)| (cell as f32 - feet).abs() < 9.)
+            })
+            && self
+                .gesture
+                .meal_tick
+                .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
+            && self
+                .weapon_pose
+                .is_none_or(|pose| pose <= rustcraft_survival::life::combat::LAST_GUARD_POSE)
+            && self.pitch.is_finite()
+            && self.yaw.is_finite()
+            && self.feet.iter().all(|n| n.is_finite())
+            && self
+                .skin
+                .as_ref()
+                .is_none_or(|data| data.is_empty() || data.len() == SKIN_BYTES)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Patch {
     pub x: i32,
     pub z: i32,
     /// Merge these cells into the column. First delivery includes all edits.
-    pub cells: Vec<(u16, u16)>,
+    pub cells: Vec<(u32, u16)>,
 }
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
+    pub collections: Vec<rustcraft_survival::life::Collection>,
+    pub leads: Vec<rustcraft_survival::life::LeadView>,
+    pub village: rustcraft_survival::life::recovery::VillageView,
+    pub horses: rustcraft_survival::life::horses::HorseView,
+    pub fish: rustcraft_survival::life::schools::FishView,
+    pub elixirs: rustcraft_survival::life::ElixirView,
+    pub brewing: rustcraft_survival::life::BrewingView,
+    pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
+    /// Most recent accepted placement by this client (simulation tick, block state).
+    pub placement: Option<(u64, u16)>,
+    /// Owner-only, oldest first, at most one per tick during SOUND_WINDOW.
+    pub field_actions: Vec<(u64, rustcraft_survival::life::FieldAction)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
     pub encounter: rustcraft_survival::encounter::View,
     pub generator: rustcraft_voxel::Generator,
@@ -165,34 +354,246 @@ pub struct Frame {
     pub patches: Vec<Patch>,
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
+    /// Sorted entity IDs for the courtship marker. Never includes an owner ID.
+    pub courting: Vec<u64>,
     pub clock: u64,
     pub simulation_clock: u64,
     pub blast_effects: Vec<(u64, [i32; 3])>,
     pub notes: Vec<rustcraft_voxel::machines::Note>,
+    pub devices: Vec<rustcraft_voxel::machines::DeviceEvent>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
+    pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
+    pub campfires: rustcraft_survival::life::CampfireView,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
 }
+
+/// The network view adds fields omitted by the shared checkpoint types.
+/// Keep the field order in sync with `Frame::scene` below.
+#[derive(Deserialize)]
+pub struct Scene {
+    pub(crate) frame: Frame,
+    pub(crate) personal_storage: [Option<rustcraft_survival::Stack>; 27],
+    home_emeralds: bool,
+    pub(crate) inscriptions: rustcraft_survival::furnishings::InscriptionView,
+    pub(crate) glow: Vec<([i32; 3], [bool; 2])>,
+    banners: rustcraft_survival::furnishings::BannerView,
+    books: rustcraft_survival::life::BookView,
+    shelves: rustcraft_survival::furnishings::ShelfView,
+    pots: rustcraft_survival::furnishings::PotView,
+}
+
+impl Frame {
+    /// Borrow the host's view for the duration of the write. The receiver
+    /// checks ordered map entries before converting them to local state.
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    pub(crate) fn scene(&self) -> impl Serialize + '_ {
+        let signs = &self.furnishings.signs;
+        (
+            self,
+            self.explorer.ender_slots(),
+            self.explorer.journey.home_emeralds,
+            signs.inscriptions(&self.explorer),
+            signs.glowing_faces(),
+            &self.furnishings.banners,
+            &self.explorer.books,
+            &self.furnishings.shelves,
+            &self.furnishings.pots,
+        )
+    }
+
+    pub fn from_scene(scene: Scene) -> Option<Self> {
+        use rustcraft_survival::life::{Body, Collection, Creature, Life};
+        let mut frame = scene.frame;
+        frame.collections.truncate(Collection::LIMIT);
+        frame.leads.truncate(Life::VIEW_LIMIT);
+        frame.explorer.journey.home_emeralds = scene.home_emeralds;
+        if !frame.player.valid()
+            || frame.peers.len() > MAX_PEERS
+            || !frame.peers.iter().all(Peer::valid)
+            || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
+            || !frame.village.valid()
+            || !frame.village.names.iter().all(|(id, _)| {
+                frame
+                    .entities
+                    .iter()
+                    .take(Life::VIEW_LIMIT)
+                    .any(|e| e.id == *id && e.can_be_named())
+            })
+            || !frame.village.allay_items.iter().all(|(id, _)| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == *id
+                        && e.health > 0
+                        && e.fleece & 1 != 0
+                        && matches!(e.body, Body::Creature(Creature::Allay))
+                })
+            })
+            || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                matches!(e.body, Body::Creature(Creature::Allay))
+                    && e.health > 0
+                    && (e.fleece & !15 != 0
+                        // Delivery cargo always has a reference item in hand.
+                        || e.fleece & 3 == 2
+                        || (e.fleece & 1 != 0 && frame.village.allay_item(e.id).is_none()))
+            })
+            || !frame.village.traders.iter().all(|stock| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == stock.id
+                        && e.health > 0
+                        && matches!(e.body, Body::Creature(Creature::WanderingTrader))
+                })
+            })
+            || !frame
+                .village
+                .orders
+                .windows(2)
+                .all(|pair| pair[0].id < pair[1].id)
+            || !frame
+                .village
+                .orders
+                .iter()
+                .all(|o| o.valid(&frame.entities))
+            || !frame
+                .horses
+                .valid(&frame.entities, &frame.explorer, frame.peers.len())
+            || !frame.fish.valid(&frame.entities)
+            || !frame
+                .elixirs
+                .valid(&frame.entities, frame.peers.len(), frame.simulation_clock)
+        {
+            return None;
+        }
+        frame.explorer.gear.visible_frost(frame.elixirs.frost);
+        frame.player.reconcile_launch(frame.elixirs.launch);
+        frame.validate_station()?;
+        if !frame
+            .explorer
+            .receive_inscriptions(&mut frame.furnishings.signs, scene.inscriptions)
+            || !frame.furnishings.signs.receive_glow(scene.glow)
+            || frame.open_chests.len() > MAX_PEERS + 1
+            || frame.open_chests.len() > frame.peers.len() + 1
+            || !scene.books.valid()
+            || !Life::valid_campfire_view(&frame.campfires)
+        {
+            return None;
+        }
+        frame.explorer.restore_ender_slots(scene.personal_storage);
+        frame.explorer.books = scene.books;
+        frame.furnishings.receive_banners(scene.banners)?;
+        frame.furnishings.receive_shelves(scene.shelves)?;
+        frame.furnishings.receive_pots(scene.pots)?;
+        Some(frame)
+    }
+
+    fn validate_station(&mut self) -> Option<()> {
+        use rustcraft_survival::life::Station;
+        if !self
+            .brewing
+            .apply(&mut self.explorer, self.player.feet, self.simulation_clock)
+        {
+            return None;
+        }
+        let valid_slots = |n| {
+            self.chest
+                .as_ref()
+                .is_some_and(|slots| slots.len() == n && slots.iter().flatten().all(|s| s.valid()))
+        };
+        if matches!(self.explorer.station, Station::Hopper(_)) && !valid_slots(5) {
+            return None;
+        }
+        if matches!(
+            self.explorer.station,
+            Station::Dropper(_) | Station::Crafter(..)
+        ) && !valid_slots(9)
+        {
+            return None;
+        }
+        if let Station::Crafter(_, mask) = self.explorer.station
+            && (mask > 511
+                || self
+                    .chest
+                    .as_ref()?
+                    .iter()
+                    .enumerate()
+                    .any(|(i, s)| s.is_some() && mask & (1 << i) != 0))
+        {
+            return None;
+        }
+        if let Station::HopperCart(id) | Station::ChestCart(id) = self.explorer.station {
+            use rustcraft_survival::life::Body;
+            // Vehicle ids and creature ids are separate namespaces.
+            let mut carts = self
+                .entities
+                .iter()
+                .filter(|e| e.id == id && matches!(e.body, Body::Vehicle(..)));
+            let vehicle = carts.next()?;
+            if id == 0
+                || carts.next().is_some()
+                || !matches!(vehicle.body, Body::Vehicle(k, yaw) if self.explorer.station.accepts_vehicle(k) && yaw.is_finite() && valid_slots(if k.hopper() { 5 } else { 27 }))
+                || !rustcraft_survival::life::cart_in_reach(self.player.feet, vehicle.at)
+            {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn decode_scene(&self) -> anyhow::Result<Scene> {
+        let bytes = postcard::to_allocvec(&self.scene())?;
+        let (scene, rest) = postcard::take_from_bytes(&bytes)?;
+        anyhow::ensure!(rest.is_empty(), "Trailing scene data");
+        Ok(scene)
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
-    let data = postcard::to_allocvec(v)?;
-    ensure!(data.len() <= MAX_FRAME, "Frame too large");
-    s.write_all(&(data.len() as u32).to_be_bytes()).await?;
-    s.write_all(&data).await?;
+    send_packet(s, v, false).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn send_packet<T: Serialize>(
+    s: &mut SendStream,
+    v: &T,
+    compact: bool,
+) -> Result<()> {
+    let bytes = postcard::to_allocvec(v)?;
+    ensure!(bytes.len() <= MAX_FRAME, "Frame too large");
+    let packed = if compact { compact::pack(&bytes) } else { None };
+    let flag = if packed.is_some() { compact::FLAG } else { 0 };
+    let data = packed.as_deref().unwrap_or(&bytes);
+    s.write_all(&(flag | data.len() as u32).to_be_bytes())
+        .await?;
+    s.write_all(data).await?;
     Ok(())
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn receive<T: DeserializeOwned>(r: &mut RecvStream, limit: usize) -> Result<T> {
-    let len = r.read_u32().await? as usize;
-    ensure!(len <= limit, "Frame too large");
+    read_packet(r, limit, false).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn read_packet<T: DeserializeOwned>(
+    r: &mut RecvStream,
+    limit: usize,
+    compact: bool,
+) -> Result<T> {
+    let (len, packed) = compact::header(r.read_u32().await?, limit, compact)?;
     let mut data = vec![0; len];
     r.read_exact(&mut data).await?;
+    if packed {
+        data = compact::expand(&data, limit)?;
+    }
     let (value, rest) = postcard::take_from_bytes(&data)?;
     ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
     Ok(value)
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod compact;
 
 /// Use a separate signing domain from the QUIC session exporter. Never sign
 /// arbitrary bytes supplied by a server as a native player proof.

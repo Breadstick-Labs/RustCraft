@@ -1,10 +1,12 @@
 # Play RustCraft from an agent
 
+For scripted films, use the [Studio MCP server](studio-agents.md) to edit a shot, check timing and preview frames. This guide covers a player in a live world.
+
 `rustcraft-agent` is one headless player. Your model or script decides what to do. The executable handles login, real-time input and a compact first-person view. It needs no display, GPU, microphone, model API key or desktop client. Use a matching RustCraft host. The published preview predates text sessions.
 
 ## Start in a minute
 
-Use the executable beside the dedicated server in a new package. On Windows it is `rustcraft-agent.exe`. To build only the headless tools from source, run the following in the checkout.
+Download the matching [standalone tools](https://rustcraft.breadsticklabs.com/#tools) and extract them. The agent and dedicated server are in the same folder. On Windows it is `rustcraft-agent.exe`. To build only the headless tools from source, run the following in the checkout.
 
 ```sh
 cargo build --locked --profile desktop -p rustcraft-net
@@ -21,7 +23,7 @@ Paste these lines one at a time. The first looks around, the second turns right 
 {"action":"close"}
 ```
 
-Close stdin or press Ctrl+C to leave. Omit `--temporary` to keep playing the same character and solo world next time. The first valid play request starts the session. The default is a private one-player Survival server on a random loopback port with a random join code and no LAN announcement. Time keeps passing between requests.
+Close stdin or press Ctrl+C to leave. Omit `--temporary` to keep playing the same character and solo world next time. The first valid play request starts the session. Solo play runs a private Survival server in this process. It needs no listener, certificate, join code or LAN announcement. Time keeps passing between requests.
 
 ## Point an MCP agent at the game
 
@@ -74,25 +76,23 @@ For a group, run one server and one process per player. This example reserves ei
 ./rustcraft-agent --name Lin --join 127.0.0.1:45210
 ```
 
-For a private game, start the server with `--private` and set `RUSTCRAFT_JOIN_CODE` in each agent's environment to the invite from the world's `join-code` file. You can also set the same environment variable on the server instead of using `--private`. Stop the server with `stop` in its console. The host supports up to 32 total players.
+For a private game, start the server with `--private` and set `RUSTCRAFT_JOIN_CODE` in each agent's environment to the invite from the world's `join-code` file. You can also set the same environment variable on the server instead of using `--private`. Stop the server with `stop` in its console. The host accepts a configured capacity of up to 1,024 players, including agents. Each client sees up to 32 nearby players. Test the expected workload before choosing a capacity.
 
 To verify a direct connection, get the 64 hex characters after `certificate` in the server startup line through a trusted channel. Add `--fingerprint HEX` alongside `--join` in the command or MCP argument list, replacing `HEX` with that value. The agent checks the certificate before sending the invite. Without this option, make the first connection on a trusted network. A persistent profile remembers the certificate for that address and port. If it changes, confirm the replacement with the host before supplying its new fingerprint. Temporary profiles start with no remembered certificates.
 
-To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or `python agent_party.py . --count 8` inside a package. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
-
-To play a complete expedition, run `python examples/millwater_party.py target/desktop` from the checkout or `python millwater_party.py .` in a package. The first player trades, then a second follows the clue. They swim together, choose different rewards and try collecting twice. The first builds a Waylamp and returns to the wharf. The example checks text observations as it goes. Its route assumes a new seed 64 world with structures, Peaceful difficulty and the starting camera angle.
+To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or substitute the extracted tools folder for `target/desktop`. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
 
 **Identity.** The default profile lives under `agents/<hex-encoded name>` in `RUSTCRAFT_DATA_DIR` or RustCraft's local app data. Use `--profile PATH` for an explicit directory. The profile owns a private signing key, host pins and any solo world. Only one running session can lock it. Reuse it to resume on the same host. An explicit profile keeps the same identity even if you change the name. A temporary player gets a fresh identity on every launch. The multiplayer server still saves that character.
 
 ## Read the screen
 
 - `screen` identifies play, an open menu, death or credits. `chat` contains new messages delivered to this player. Recheck after waiting because the world is live.
-- `millwater` appears near the [Millwater trail](millwater.md) when there is guidance to show. Its `title` and `detail` match the in-game prompt, including the selected reward and any blocked trade or return.
 - `view` is seven rows of eleven perspective samples, top to bottom and left to right. The center is row 4, column 6. `A3` means material A about three blocks away. A dot means no surface within range and `*` marks a figure. Symbols are local to that response.
 - `legend` gives each material's name and a bearing to its nearest sampled surface. `sightings` gives up to twelve visible figures, creatures or drops. `turn` and `tilt` are rounded relative angles. Copy both into the next request to aim, then check `crosshair`. A moving object can leave the aim point. No absolute position or heading is needed.
 - In a [wheat field](farming.md), look for `Ripe wheat` before harvesting. `Growing wheat` covers every green stage. Water depth and plant growth counters stay private.
-- `crosshair` is null without a sampled surface. Otherwise it reports the name, approximate range and whether normal picking reaches that surface. Reach is five blocks. A reachable block can still require a different tool or valid placement support.
-- `belt` lists nine hotbar slots in order. `slot` starts at 1. Survival reports visible health and food out of 20, level, equipped armor count and air bubbles when applicable. A held compass shows the relative turn toward spawn, a clock shows an approximate hour, and a map shows the surveyed north-up color grid with an RGB legend. Blank map cells are dots.
+- `crosshair` is null without a sampled surface. Otherwise it reports the name, approximate range and whether normal picking reaches that surface. Reach is five blocks. A reachable cake includes `slices` from 1 to 7. A reachable block can still require a different tool or valid placement support.
+- A meal or milk needs a held `use` with `ticks` set to 32. A shorter press cancels. Aim away from stations. Use a bed once, then wait with a neutral `play` for 101 ticks. The `activity` field shows ongoing eating, drinking or rest.
+- `belt` lists nine hotbar slots in order. `slot` starts at 1. Survival reports visible health and food out of 20, level, equipped armor count and air bubbles when applicable. `conditions` shows the same Poison, Hunger and Regen countdowns as the belt while they are active. A held compass shows the relative turn toward spawn, a clock shows an approximate hour, and a map shows the surveyed north-up color grid with an RGB legend. Blank map cells are dots.
 
 ## Send controls
 
@@ -101,8 +101,8 @@ Omit `action` for ordinary play. All angles are relative, applied once. Controls
 | Fields or action | Effect |
 | --- | --- |
 | `turn`, `tilt` | Degrees from −180 to 180. Positive turns right or looks up. Look down with a negative tilt. |
-| `forward`, `right` | Each is −1, 0 or 1. Negative moves backward or left. Normal speed is about 4.4 blocks per second. |
-| `jump`, `sneak`, `sprint` | Boolean keys. Jump also swims or ascends in flight. Sneak descends in flight. |
+| `forward`, `right` | Each is −1, 0 or 1. Negative moves backward or left. Normal speed is about 4.32 blocks per second. |
+| `jump`, `sneak`, `sprint` | Boolean keys. Jump also swims or ascends in flight. Sneak descends in flight. Sprint boosts forward flight without changing climb speed. |
 | `slot` | Select 1–9 before acting. Can also select a destination while the Creative palette is open. |
 | `ticks` | 1–200 for play, mine or use. Default 1 except mine. With no movement, play waits, including while a station is open. |
 | `mine`, `attack` | Hold primary while the mining bar is active for up to 200 ticks, or tap primary once. An explicit mine duration keeps holding even after a break. |
@@ -112,7 +112,7 @@ Omit `action` for ordinary play. All angles are relative, applied once. Controls
 | `search`, `choose` | In the Creative palette, search by `text` or numeric ID as text. Choose a returned `index`. |
 | `pick`, `fly` | Creative middle click or flight toggle. |
 | `enchant`, `write` | Select an enchantment offer by `index` 1–3 or write `text` of up to 15 characters on sign line `index` 1–4 in the matching menu. |
-| `chat` | Send `text` of up to 256 UTF-8 bytes. Supports /tell, /me, /help and /list. |
+| `chat` | Send `text` of up to 256 UTF-8 bytes. Supports /tell (also /msg and /w), /me, /help [command] (also /?) and /list. |
 | `journal` | Read achievements and statistics once. The next observation returns to play. |
 | `respawn`, `dismiss` | Use on the death screen or end credits respectively. |
 
@@ -130,7 +130,7 @@ Slots are numbered from 1 in row order. The pack has a 2×2 grid and a crafting 
 
 ## Fairness and limits
 
-The text handshake is distinct from graphical protocol 23. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
+Use the matching agent and server build. Text agents use the same game revision and block palette as graphical clients, with a separate text mode. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
 
 The server casts rays from the player's eyes through the normal block shapes in a 70° vertical, 16:9 perspective. The view stops at the first surface, including glass and liquids. Recognition extends 16 blocks in good light, 10 in dim light and 5 in darkness. Figures must be in front of the camera with an unobstructed ray to their representative point. Their silhouettes are approximate. The low-resolution view can miss small or partly visible objects. It does not reproduce audio, textures or every visual effect. Chat, signs and names come from other players and can contain misleading text.
 

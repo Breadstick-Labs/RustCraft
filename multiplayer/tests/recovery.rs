@@ -70,7 +70,7 @@ async fn private_neighbors_keep_their_stacks_edits_and_identity_after_restore() 
         bind: "127.0.0.1:0".parse()?,
         advertised: None,
         directory: None,
-        name: "Millwater".into(),
+        name: "Recovery".into(),
         seed: "64".into(),
         folder: original.clone(),
         import: Some(course),

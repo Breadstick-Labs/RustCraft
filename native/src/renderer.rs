@@ -4,12 +4,22 @@
 
 mod actors;
 mod camera;
+mod clouds;
 mod columns;
 mod debris;
+pub(crate) mod indicators;
 mod motion;
 mod pipeline;
+#[cfg(feature = "item-studio")]
+pub(crate) mod studio;
+#[cfg(not(target_arch = "wasm32"))]
+mod timing;
+pub(crate) mod weather;
 
+use crate::textures::{Art, Look};
 use actors::Actors;
+/// Each viewer can hold one lid open. Pairs share a single transform.
+pub(crate) type ChestLids = [[[f32; 4]; 2]; 32];
 use camera::CameraUniform;
 use columns::Columns;
 use pipeline::{Bindings, Pipelines};
@@ -23,39 +33,148 @@ use glam::{Mat4, Vec3};
 use rustcraft_net::Peer;
 use rustcraft_survival::{encounter::View, furnishings::Furnishings, life::Entity};
 use rustcraft_voxel::{Block, World};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+
+/// Explicit bindings for offline casts. A shot can place two vehicles at
+/// the same coordinates, or send an unseated actor through a seat anchor.
+#[cfg(feature = "item-studio")]
+#[derive(Default, serde::Serialize)]
+pub struct ShotSeats {
+    pub players: std::collections::BTreeMap<usize, (u64, usize)>,
+    pub mobs: std::collections::BTreeMap<u64, (u64, usize)>,
+}
 
 pub struct ActorFrame<'a> {
+    /// Only attach the local avatar when its own mount confirms the seat.
+    pub local_craft: bool,
+    #[cfg(feature = "item-studio")]
+    pub shot_seats: Option<&'a ShotSeats>,
     pub peers: &'a [Peer],
     pub entities: &'a [Entity],
+    pub campfires: &'a [([i32; 3], [Option<rustcraft_survival::Stack>; 4])],
+    pub courting: &'a [u64],
+    pub leads: &'a [rustcraft_survival::life::LeadView],
+    pub elixirs: Option<&'a rustcraft_survival::life::ElixirView>,
+    pub fish: Option<&'a rustcraft_survival::life::schools::FishView>,
+    pub horses: Option<&'a rustcraft_survival::life::horses::HorseView>,
+    pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
+    pub notes: &'a [rustcraft_voxel::machines::Note],
+    pub listener: [f32; 3],
+    pub view_yaw: f32,
     pub encounter: &'a View,
     pub furnishings: &'a Furnishings,
     pub tick: u64,
+    pub daylight: f32,
     pub world: &'a World,
+}
+
+// Position and signed age. The sign selects the exposed swing axis.
+// The newest strike at each cell wins, independent of speaker volume.
+type BellSwings = [[f32; 4]; 16];
+
+// The simulation intentionally shares the note wire format. A crystal
+// tuned to the same pitch must never acquire a village bell's voice.
+pub(crate) fn bell(
+    world: &rustcraft_voxel::World,
+    note: rustcraft_voxel::machines::Note,
+) -> Option<rustcraft_voxel::Block> {
+    if note.pitch != 12 || note.instrument != rustcraft_voxel::machines::Instrument::Chime {
+        return None;
+    }
+    world
+        .loaded_block(note.at)
+        .filter(|b| b.bell_state().is_some())
+}
+
+fn bell_swings(frame: &ActorFrame<'_>) -> BellSwings {
+    use rustcraft_voxel::{BellMount, machines::Note};
+    let mut swings = BellSwings::default();
+    let mut count = 0;
+    for (note, _) in Note::audible(frame.notes, frame.tick, frame.listener) {
+        let Some(block) = bell(frame.world, note) else {
+            continue;
+        };
+        let [x, y, z] = note.at.map(|v| v as f32);
+        if swings[..count].iter().any(|a| a[..3] == [x, y, z]) {
+            continue;
+        }
+        let (turn, mount, _) = block.bell_state().unwrap();
+        let wall = matches!(mount, BellMount::SingleWall | BellMount::DoubleWall);
+        let along_z = (turn % 2 == 0) != wall;
+        let age = 1. + frame.tick.wrapping_sub(note.tick) as f32;
+        swings[count] = [x, y, z, if along_z { age } else { -age }];
+        count += 1;
+        if count == swings.len() {
+            break;
+        }
+    }
+    swings
 }
 
 pub struct TerrainGpu {
     pub columns: Columns,
+    pub(crate) lids: ChestLids,
+    bells: BellSwings,
     actors: Actors,
+    clouds: clouds::Clouds,
+    weather: weather::WeatherFx,
     hand: Option<(wgpu::Buffer, u32)>,
     hand_vertices: Vec<crate::terrain::Vertex>,
+    indicators: Option<(wgpu::Buffer, u32)>,
+    marks: Vec<crate::terrain::Vertex>,
     world_pass: WorldPass,
     bindings: Bindings,
     pipelines: Pipelines,
 }
 
 impl TerrainGpu {
-    pub fn new(state: &RenderState, pixels: &image::RgbaImage) -> Self {
-        let (bindings, layout) = Bindings::new(state, pixels);
+    pub fn new(state: &RenderState, art: &Art) -> Self {
+        let (bindings, layout) = Bindings::new(state, &art.terrain);
         let (pipelines, contacts) = Pipelines::new(state, &layout);
         Self {
-            columns: Columns::new(&state.device),
+            clouds: Default::default(),
+            weather: Default::default(),
+            columns: Columns::new(state),
             hand: None,
             hand_vertices: Vec::new(),
-            actors: Actors::new(&state.device, contacts),
+            indicators: None,
+            marks: Vec::new(),
+            lids: Default::default(),
+            bells: Default::default(),
+            actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
             world_pass: WorldPass::new(state.target_format),
             bindings,
             pipelines,
         }
+    }
+
+    pub(crate) fn vehicle_lids(&mut self, lids: impl Iterator<Item = (u64, f32)>) {
+        self.actors.vehicle_lids.clear();
+        self.actors.vehicle_lids.extend(lids);
+    }
+
+    pub(crate) fn gateway_beams(&mut self, beams: crate::ending::GatewayBeams) {
+        self.actors.gateway_beams = beams;
+    }
+
+    pub fn viewer_feet(&self) -> [f32; 3] {
+        self.actors.viewer_feet()
+    }
+
+    pub fn craft_sample(
+        &self,
+        feet: [f32; 3],
+        fixed: Option<f32>,
+    ) -> (glam::Vec3, f32, Option<f32>) {
+        self.actors.craft_sample(feet, fixed)
+    }
+
+    pub fn network_motion(&mut self, online: bool) {
+        self.actors.network = online;
+    }
+
+    pub fn horse_sample(&self, id: u64, feet: [f32; 3]) -> (glam::Vec3, f32) {
+        self.actors.horse_sample(id, feet)
     }
 
     pub fn update_actors(
@@ -64,8 +183,13 @@ impl TerrainGpu {
         queue: &wgpu::Queue,
         frame: ActorFrame<'_>,
     ) {
+        self.bells = bell_swings(&frame);
         self.actors
             .update(device, queue, &self.bindings, &self.columns, frame);
+    }
+
+    pub fn collect(&mut self, now: u64, event: rustcraft_survival::life::Collection) {
+        self.actors.collect(now, event);
     }
 
     pub fn block_effect(
@@ -74,16 +198,28 @@ impl TerrainGpu {
         block: Block,
         tick: u64,
         impact: Option<[f32; 3]>,
+        world: &rustcraft_voxel::World,
     ) {
-        self.actors
-            .block_effect(debris::Burst::new(cell, block, tick, impact, &self.columns));
+        if block.is_air() || matches!(block.launch_id(), 4389..=4391) {
+            return;
+        }
+        let effect = if block.stair().is_some() && impact.is_none() {
+            let neighbors = rustcraft_voxel::shape::horizontal(cell, |q| {
+                world.loaded_block(q).unwrap_or(Block::Air)
+            });
+            debris::Burst::with_neighbors(cell, block, tick, impact, &self.columns, neighbors)
+        } else {
+            debris::Burst::new(cell, block, tick, impact, &self.columns)
+        };
+        self.actors.block_effect(effect);
     }
     pub fn blast_effect(&mut self, cell: [i32; 3], tick: u64) {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
     }
 
-    pub fn upload_atlas(&self, queue: &wgpu::Queue, pixels: &image::RgbaImage) {
-        crate::textures::upload(queue, &self.bindings.atlas, pixels);
+    pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) {
+        self.actors.set_look(art.look == Look::Storybook);
+        crate::textures::upload(queue, &self.bindings.atlas, &art.terrain);
     }
 
     pub fn upload_skin(&self, queue: &wgpu::Queue, layer: u32, rgba: &[u8]) {
@@ -91,8 +227,10 @@ impl TerrainGpu {
     }
 
     pub fn clear(&mut self) {
+        self.weather = Default::default();
         self.columns.clear();
         self.actors.clear();
+        self.indicators = None;
     }
 }
 
@@ -124,13 +262,80 @@ fn upload_mesh<T: bytemuck::Pod>(
     *count = vertices.len() as u32;
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Vision {
+    pub night: bool,
+    pub invisible: bool,
+    pub darkness: u16,
+    pub blindness: u16,
+}
+
+pub struct Draw {
+    pub framebuffer: [u32; 2],
+    pub instances: usize,
+}
+
+// The render callback runs between app updates. Publish its dimensions
+// with the draw count before a resize can reach the next update.
+#[derive(Default)]
+pub struct DrawReceipt {
+    width: AtomicU32,
+    height: AtomicU32,
+    count: AtomicUsize,
+    #[cfg(not(target_arch = "wasm32"))]
+    gpu: Option<timing::Timer>,
+    #[cfg(not(target_arch = "wasm32"))]
+    timing: Option<std::sync::Mutex<Option<(std::time::Instant, std::time::Duration)>>>,
+}
+
+impl DrawReceipt {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn timed(gpu: Option<&RenderState>) -> Self {
+        Self {
+            gpu: gpu.and_then(timing::Timer::new),
+            timing: Some(Default::default()),
+            ..Default::default()
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn gpu_nanos(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
+        self.gpu.as_ref()?.read()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_timing(&self) -> Option<(std::time::Instant, std::time::Duration)> {
+        self.timing.as_ref()?.lock().unwrap().take()
+    }
+
+    pub fn record(&self, [width, height]: [u32; 2], instances: usize) {
+        self.width.store(width, Ordering::Relaxed);
+        self.height.store(height, Ordering::Relaxed);
+        // Zero distinguishes a missing draw from a draw without actors.
+        self.count.store(instances + 1, Ordering::Release);
+    }
+
+    pub fn take(&self) -> Option<Draw> {
+        let instances = self.count.swap(0, Ordering::Acquire).checked_sub(1)?;
+        Some(Draw {
+            framebuffer: [
+                self.width.load(Ordering::Relaxed),
+                self.height.load(Ordering::Relaxed),
+            ],
+            instances,
+        })
+    }
+}
+
 pub struct Landscape {
+    pub vision: Vision,
     pub hand: Option<crate::held::Hand>,
-    pub player_offset: Vec3,
+    /// Draw the local standing avatar with this translation when clear of the lens.
+    pub player_offset: Option<Vec3>,
     pub clouds: bool,
     pub medium: Block,
     pub resolution: u8,
-    pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    pub benchmark_drawn: Option<std::sync::Arc<DrawReceipt>>,
     pub dimension: rustcraft_survival::travel::Dimension,
     pub daylight: f32,
     pub radius: i32,
@@ -139,10 +344,111 @@ pub struct Landscape {
     pub view: Mat4,
     pub eye: Vec3,
     pub damage: f32,
-    pub target: Option<([i32; 3], rustcraft_voxel::shape::Bounds)>,
+    pub target: Option<Selection>,
 }
 
-impl CallbackTrait for Landscape {
+#[derive(Clone, Copy)]
+pub struct Selection {
+    cell: [i32; 3],
+    bounds: rustcraft_voxel::shape::Bounds,
+    octants: u8,
+    board: Option<rustcraft_voxel::signs::Board>,
+}
+
+impl Selection {
+    pub fn single(cell: [i32; 3], bounds: rustcraft_voxel::shape::Bounds) -> Self {
+        Self {
+            cell,
+            bounds,
+            octants: 0,
+            board: None,
+        }
+    }
+
+    /// A world-aligned box around a diagonal sign can put its nearest
+    /// edge across the writing. Keep the picking shape in the voxel layer.
+    pub fn for_block(
+        cell: [i32; 3],
+        bounds: rustcraft_voxel::shape::Bounds,
+        board: Option<rustcraft_voxel::signs::Board>,
+    ) -> Self {
+        Self {
+            board,
+            ..Self::single(cell, bounds)
+        }
+    }
+
+    fn edge_count(self) -> u32 {
+        if self.octants != 0 {
+            54
+        } else if self
+            .board
+            .is_some_and(|b| b.mount == rustcraft_voxel::signs::Mount::Bracket)
+        {
+            // The thick wooden beam above the thin board has its own box.
+            24
+        } else {
+            12
+        }
+    }
+
+    pub fn stairs(cell: [i32; 3], octants: u8) -> Self {
+        Self {
+            cell,
+            bounds: rustcraft_voxel::shape::Bounds {
+                min: [0; 3],
+                max: [16; 3],
+            },
+            octants,
+            board: None,
+        }
+    }
+}
+
+struct WorldView {
+    scene: Landscape,
+    paused: bool,
+    // The camera and the mounted avatar have already sampled this gait.
+    // A slow UI frame must not move the horse ahead of the saddle.
+    rider_blend: Option<f32>,
+}
+
+impl Landscape {
+    pub(crate) fn onscreen(self, paused: bool) -> impl CallbackTrait {
+        self.onscreen_at(paused, None)
+    }
+
+    pub(crate) fn onscreen_at(self, paused: bool, rider_blend: Option<f32>) -> impl CallbackTrait {
+        WorldView {
+            scene: self,
+            paused,
+            rider_blend,
+        }
+    }
+}
+
+impl WorldView {
+    fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>, framebuffer: [u32; 2]) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let timer = self
+            .scene
+            .benchmark_drawn
+            .as_ref()
+            .and_then(|drawn| drawn.timing.as_ref())
+            .map(|slot| (slot, std::time::Instant::now()));
+        let instances = self.scene.draw(gpu, pass);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((slot, start)) = timer {
+            let end = std::time::Instant::now();
+            *slot.lock().unwrap() = Some((end, end - start));
+        }
+        if let Some(drawn) = &self.scene.benchmark_drawn {
+            drawn.record(framebuffer, instances);
+        }
+    }
+}
+
+impl CallbackTrait for WorldView {
     fn prepare(
         &self,
         device: &wgpu::Device,
@@ -153,60 +459,159 @@ impl CallbackTrait for Landscape {
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get_mut::<TerrainGpu>().expect("GPU initialized");
 
-        gpu.hand_vertices.clear();
-        if let Some(hand) = self.hand {
-            hand.vertices(&mut gpu.hand_vertices);
-            gpu.columns
-                .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
+        let blend = self
+            .rider_blend
+            .unwrap_or_else(|| gpu.actors.interpolation());
+        let height = gpu.actors.has_contours().then(|| {
+            if self.paused {
+                screen.size_in_pixels[1].div_ceil(3)
+            } else {
+                crate::resolution::pixels(screen.size_in_pixels, self.scene.resolution)[1]
+            }
+        });
+        self.scene
+            .upload_sized_view(gpu, device, queue, blend, height);
+        #[cfg(not(target_arch = "wasm32"))]
+        let timer = self
+            .scene
+            .benchmark_drawn
+            .as_ref()
+            .and_then(|r| r.gpu.as_ref());
+        #[cfg(not(target_arch = "wasm32"))]
+        let timestamps = timer.map(timing::Timer::writes);
+        #[cfg(target_arch = "wasm32")]
+        let timestamps = None;
+        gpu.world_pass.resize(
+            device,
+            screen.size_in_pixels,
+            self.scene.resolution,
+            self.paused,
+            timestamps.is_some(),
+        );
+        if let Some(mut world) = gpu.world_pass.begin(encoder, timestamps) {
+            self.draw(gpu, &mut world, screen.size_in_pixels);
         }
-        upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
-        let camera = CameraUniform::new(self, gpu.actors.interpolation());
-        queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
-        gpu.world_pass
-            .resize(device, screen.size_in_pixels, self.resolution);
-        if let Some(mut world) = gpu.world_pass.begin(encoder) {
-            self.draw(gpu, &mut world);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(timer) = timer {
+            timer.resolve(encoder);
         }
         Vec::new()
     }
 
     fn paint(
         &self,
-        _: egui::PaintCallbackInfo,
+        info: egui::PaintCallbackInfo,
         pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
     ) {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
         if !gpu.world_pass.present(pass) {
-            self.draw(gpu, pass);
+            self.draw(gpu, pass, info.screen_size_px);
         }
     }
 }
 
 impl Landscape {
-    fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
+    #[cfg(feature = "item-studio")]
+    fn upload_view(
+        &self,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        interpolation: f32,
+    ) {
+        self.upload_sized_view(gpu, device, queue, interpolation, None);
+    }
+
+    fn upload_sized_view(
+        &self,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        interpolation: f32,
+        rim_height: Option<u32>,
+    ) {
+        let camera = CameraUniform::new(self, interpolation);
+        self.upload_camera(gpu, device, queue, camera, rim_height);
+    }
+
+    fn upload_camera(
+        &self,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut camera: CameraUniform,
+        rim_height: Option<u32>,
+    ) {
+        gpu.clouds.prepare(self, device, queue);
+        gpu.hand_vertices.clear();
+        if let Some(hand) = self.hand {
+            hand.vertices(&mut gpu.hand_vertices);
+            if self.vision.invisible {
+                gpu.hand_vertices
+                    .retain(|v| crate::terrain::tile_index(v.tile) != 400);
+            }
+            gpu.columns
+                .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
+        }
+        upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
+        if gpu.columns.tall_overworld {
+            camera.tall_overworld();
+        }
+        camera.lids = gpu.lids;
+        camera.bells = gpu.bells;
+        if let Some(height) = rim_height {
+            camera.rim(height);
+        }
+        camera.upload(queue, &gpu.bindings.uniform, &gpu.actors.banners);
+    }
+
+    fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) -> usize {
         pass.set_bind_group(0, &gpu.bindings.group, &[]);
         let instances = gpu.actors.draw(pass, &gpu.pipelines);
-        pass.set_pipeline(&gpu.pipelines.terrain);
-        gpu.columns.draw(pass, self.view, false);
+        if let Some((buffer, count)) = &gpu.indicators {
+            pass.set_pipeline(&gpu.pipelines.actors);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
+        let water = gpu
+            .columns
+            .draw_opaque(pass, self.view, self.eye, &gpu.pipelines);
 
         // Shade sky only where opaque geometry left the far plane untouched.
         pass.set_pipeline(&gpu.pipelines.sky);
         pass.draw(0..3, 0..1);
-        gpu.actors.contacts.draw(pass);
-        pass.set_pipeline(&gpu.pipelines.water);
-        gpu.columns.draw(pass, self.view, true);
-        if self.target.is_some() {
-            pass.set_pipeline(&gpu.pipelines.outline);
-            pass.draw(0..12 * 6, 0..1);
+        if let Some((buffer, count)) = &gpu.clouds.mesh {
+            pass.set_pipeline(&gpu.pipelines.clouds);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..*count);
         }
+        gpu.actors.contacts.draw(pass);
+        gpu.actors.draw_beams(pass, &gpu.pipelines);
+        water.draw(pass, &gpu.pipelines);
+        if !self.medium.is_fluid()
+            && let Some((buffer, count)) = &gpu.weather.mesh
+            && *count > 0
+        {
+            pass.set_pipeline(&gpu.pipelines.particles);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..*count);
+        }
+        gpu.actors.draw_contours(pass, &gpu.pipelines);
+        if let Some(selection) = self.target {
+            pass.set_pipeline(&gpu.pipelines.outline);
+            let edges = selection.edge_count();
+            pass.draw(0..edges * 6, 0..1);
+        }
+        self.draw_hand(gpu, pass);
+        instances
+    }
+
+    fn draw_hand(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
         if let Some((buffer, count)) = &gpu.hand {
             pass.set_pipeline(&gpu.pipelines.hand);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
-        }
-        if let Some(drawn) = &self.benchmark_drawn {
-            drawn.store(instances + 1, std::sync::atomic::Ordering::Relaxed);
         }
     }
 }

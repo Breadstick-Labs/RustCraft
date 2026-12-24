@@ -138,6 +138,12 @@ struct Options {
     spawn_monsters: Option<bool>,
     #[arg(long, env = "RUSTCRAFT_PVP", action=clap::ArgAction::Set)]
     pvp: Option<bool>,
+    /// Let the sun move and allow sleeping to advance the world clock.
+    #[arg(long, env = "RUSTCRAFT_ADVANCE_TIME", action=clap::ArgAction::Set)]
+    advance_time: Option<bool>,
+    /// Percentage of living players in the surface world required to skip the night.
+    #[arg(long, env = "RUSTCRAFT_SLEEP_PERCENTAGE")]
+    sleep_percentage: Option<u8>,
     /// UDP challenge/status endpoint or off.
     #[arg(long, env = "RUSTCRAFT_QUERY", num_args=0..=1, default_value="off", default_missing_value="127.0.0.1:25565")]
     query: Listener,
@@ -272,7 +278,7 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         source("capacity"),
     );
     println!(
-        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({})",
+        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({}) advance_time={} ({}) sleep_percentage={} ({})",
         rules.difficulty,
         rule("difficulty"),
         rules.spawn_animals,
@@ -281,6 +287,10 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         rule("spawn_monsters"),
         rules.pvp,
         rule("pvp"),
+        rules.advance_time,
+        rule("advance_time"),
+        rules.sleep_percentage,
+        rule("sleep_percentage"),
     );
 }
 
@@ -321,6 +331,8 @@ async fn main() -> Result<()> {
         spawn_animals: o.spawn_animals,
         spawn_monsters: o.spawn_monsters,
         pvp: o.pvp,
+        advance_time: o.advance_time,
+        sleep_percentage: o.sleep_percentage,
     };
     let host = RunningHost::start_with_permissions(
         Config {

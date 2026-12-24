@@ -1,241 +1,582 @@
 //! Everything needed to build a shared model is part of its cache key.
-use super::{Vertex, animals, cuboid};
-use rustcraft_survival::life::{Body, Creature, Entity, Point};
+use super::{Vertex, animals, folk, wild};
+use rustcraft_survival::{
+    Stack,
+    fish::{Fish, PRESETS, Pattern},
+    life::{
+        ArmorMaterial, Body, Creature, Entity, Point, Weapon,
+        horses::{Appearance, Armor, Coat, Tack},
+    },
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Harness {
+    Carpet(u8),
+    Saddle {
+        ridden: bool,
+    },
+    Armor {
+        material: Armor,
+        dye: Option<[u8; 3]>,
+    },
+}
 
 /// Creature shape and base colors are shared across positions, light levels,
 /// and damage flashes. Vehicles and projectiles have per-instance orientations.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CreatureModel {
     Adult(Creature, u8),
+    Fish(Fish),
     Young(Creature, u8),
-    SaddledPig,
+    Helmeted {
+        outfit: u8,
+        young: bool,
+    },
+    Equipment {
+        id: u16,
+        young: bool,
+    },
+    Carried {
+        weapon: Weapon,
+        young: bool,
+        tall: bool,
+    },
+    Worn {
+        slot: u8,
+        material: ArmorMaterial,
+        young: bool,
+        archer: bool,
+        tall: bool,
+    },
+    Companion {
+        kind: Creature,
+        coat: u8,
+        young: bool,
+        seated: bool,
+        dye: u8,
+    },
+    WolfArmor {
+        seated: bool,
+        dye: Option<[u8; 3]>,
+        cracks: u8,
+    },
+    Tack(Creature, Harness),
+    SaddledPig(u8),
     ChargedCreeper,
 }
 
 impl CreatureModel {
-    pub fn of(entity: &Entity) -> Option<Self> {
-        let fleece = |kind| {
-            if kind == Creature::Sheep {
-                entity.fleece & 31
-            } else {
-                0
+    pub(crate) fn hinged(kind: Creature) -> bool {
+        // Entries following the original roster use mesh-local hinges.
+        (kind as usize) > (Creature::Shulker as usize) && !Self::soldier(kind)
+    }
+
+    // Share wearable meshes across all origins and professions. Keep the
+    // generic parcel to one model, regardless of its inventory contents.
+    pub fn equipment(id: u16, young: bool) -> Self {
+        let id = match id {
+            256..=258 | 267..=279 | 283..=286 | 298..=317 => id,
+            _ => 0,
+        };
+        Self::Equipment { id, young }
+    }
+
+    pub fn tack(kind: Creature, view: &Appearance) -> impl Iterator<Item = Self> {
+        let gear = view.tack;
+        let armor = gear.material().map(|material| Harness::Armor {
+            material,
+            dye: gear.armor.and_then(Armor::tint),
+        });
+        let saddle = gear.saddle.map(|_| Harness::Saddle {
+            ridden: view.rider.is_some(),
+        });
+        armor
+            .into_iter()
+            .chain(gear.carpet().map(Harness::Carpet))
+            .chain(saddle)
+            .map(move |layer| Self::Tack(kind, layer))
+    }
+
+    pub fn wolf_armor(stack: Stack, seated: bool) -> Self {
+        // Of 64 durability points, fewer than 95%, 69% and 32% remain.
+        Self::WolfArmor {
+            seated,
+            dye: stack.wolf_tint(),
+            cracks: match stack.damage() {
+                0..4 => 0,
+                4..20 => 1,
+                20..44 => 2,
+                _ => 3,
+            },
+        }
+    }
+
+    pub fn tack_layer(self) -> Option<u8> {
+        match self {
+            Self::Tack(_, Harness::Armor { .. } | Harness::Carpet(_)) => Some(0),
+            Self::Tack(_, Harness::Saddle { ridden }) => Some(1 + u8::from(ridden)),
+            _ => None,
+        }
+    }
+
+    // Release these after a frame of disuse. The leather colors are
+    // player-generated, so retaining every historical dye is unbounded.
+    pub fn custom_dye(self) -> bool {
+        matches!(
+            self,
+            Self::Tack(_, Harness::Armor { dye: Some(_), .. })
+                | Self::WolfArmor { dye: Some(_), .. }
+                | Self::Fish(Fish::Tropical(_))
+        )
+    }
+
+    pub fn archer(kind: Creature) -> bool {
+        use Creature::*;
+        matches!(kind, Skeleton | Stray | Bogged | Parched)
+    }
+
+    pub fn soldier(kind: Creature) -> bool {
+        use Creature::*;
+        Self::archer(kind)
+            || matches!(
+                kind,
+                Zombie | Husk | Frostbite | Drowned | Pigman | WitherSkeleton
+            )
+    }
+
+    /// The patient view predates per-entity equipment. It takes priority
+    /// per slot, so no actor ever adds more than five auxiliary meshes.
+    pub fn loadout(entity: &Entity, legacy: [u16; 5]) -> [Option<Self>; 5] {
+        let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
+            return [None; 5];
+        };
+        let piglin = matches!(entity.body, Body::Creature(Creature::Piglin));
+        if !Self::soldier(kind) && !piglin {
+            return [None; 5];
+        }
+        let young = matches!(entity.body, Body::Young(_));
+        let tall = kind == Creature::WitherSkeleton;
+        let weapon = entity.weapon();
+        let archer = Self::archer(kind) && weapon == Weapon::Bow;
+        std::array::from_fn(|index| {
+            if legacy[index] != 0 {
+                return Some(Self::equipment(legacy[index], young));
             }
+            if index == 0 {
+                return (!archer
+                    && !(piglin && weapon == Weapon::Crossbow)
+                    && weapon != Weapon::Bare)
+                    .then_some(Self::Carried {
+                        weapon,
+                        young,
+                        tall,
+                    });
+            }
+            let material = entity.kit.armor(index - 1);
+            (material != ArmorMaterial::None).then_some(Self::Worn {
+                slot: (index - 1) as u8,
+                material,
+                young,
+                archer,
+                tall,
+            })
+        })
+    }
+
+    pub fn of(entity: &Entity) -> Option<Self> {
+        // Voice, owner and transient attention never multiply cached meshes.
+        // Only the angry wolf swaps its eye patch. Keep this bit local
+        // to the mesh, separate from the living animal's voice bits.
+        let snarl = u8::from(entity.wolf_angry()) << 6;
+        // A seated pet keeps its regional coat and the owner's chosen collar.
+        if let Body::Creature(kind) | Body::Young(kind) = entity.body
+            && (entity.collar_dye().is_some() || entity.seated())
+        {
+            let young = matches!(entity.body, Body::Young(_));
+            return Some(Self::Companion {
+                kind,
+                coat: kind.appearance(entity.fleece, young) & 15 | snarl,
+                young,
+                seated: entity.seated(),
+                dye: entity.collar_dye().unwrap_or(1),
+            });
+        }
+        // The physical size wins over a legacy age marker. Use one cache
+        // key per geometry, including the trial-only size-three slime.
+        if let Body::Creature(kind) | Body::Young(kind) = entity.body
+            && let Some(size) = entity.cube_size()
+        {
+            return Some(match size {
+                1 => Self::Young(kind, 0),
+                2 => Self::Adult(kind, 0),
+                n => Self::Adult(kind, n),
+            });
+        }
+        let fleece = |kind| match kind {
+            Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
+            k if k.fish() => entity.fleece,
+            Creature::Sheep => entity.fleece & 31,
+            Creature::Illusioner => u8::from(entity.weapon() != Weapon::Bow),
+            Creature::Shulker => entity.fleece & 15,
+            // Voice and bonding metadata never create extra mesh keys.
+            Creature::Pig => match entity.fleece & 15 {
+                coat @ 0..=2 => coat,
+                _ => 0,
+            },
+            Creature::Goat => entity.fleece & 3,
+            Creature::Bee | Creature::IronGolem => entity.fleece & 7,
+            Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
+                entity.fleece
+            }
+            Creature::Piglin if matches!(entity.body, Body::Creature(_)) => {
+                u8::from(entity.weapon() != Weapon::Crossbow)
+            }
+            k if Self::archer(k) => {
+                // The bow and the Bogged's cap are independent mesh choices.
+                let shorn = k == Creature::Bogged && entity.fleece & 15 == 1;
+                u8::from(entity.weapon() != Weapon::Bow) | (u8::from(shorn) << 1)
+            }
+            Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
+            Creature::Villager => entity.villager().expect("villager body").code(),
+            k if k.bondable() || !k.coats().is_empty() || k == Creature::SulfurCube => {
+                k.appearance(entity.fleece, matches!(entity.body, Body::Young(_))) | snarl
+            }
+            _ => 0,
         };
         Some(match entity.body {
             Body::Creature(kind) => Self::Adult(kind, fleece(kind)),
             Body::Young(kind) => Self::Young(kind, fleece(kind)),
-            Body::SaddledPig => Self::SaddledPig,
+            Body::SaddledPig => Self::SaddledPig(fleece(Creature::Pig)),
             Body::ChargedCreeper => Self::ChargedCreeper,
             _ => return None,
         })
     }
 
+    #[cfg(test)]
     pub fn append(self, vertices: &mut Vec<Vertex>, at: Point) {
-        let (kind, fleece) = match self {
-            Self::Adult(Creature::Ghast, _) => return ghast(vertices, at),
-            Self::Adult(Creature::MagmaCube, _) => return magma_cube(vertices, at),
-            Self::Adult(Creature::Blaze, _) => return blaze(vertices, at),
-            Self::Adult(Creature::Zombie, _) => return zombie(vertices, at, false),
-            Self::Adult(Creature::Pigman, _) => return zombie(vertices, at, true),
-            Self::Adult(kind, fleece) | Self::Young(kind, fleece) => (kind, fleece),
-            Self::ChargedCreeper => (Creature::Creeper, 0),
-            Self::SaddledPig => {
-                cuboid(
+        self.append_with_style(vertices, at, false);
+    }
+
+    pub fn append_with_style(self, vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
+        use Creature::*;
+        let mut collar = crate::item_art::DYES[14];
+        let (kind, fleece, young) = match self {
+            Self::Companion {
+                kind,
+                coat,
+                young,
+                seated,
+                dye,
+            } => {
+                collar = crate::item_art::DYES[usize::from(15 - (dye & 15))];
+                (kind, coat | 16 | (u8::from(seated) << 5), young)
+            }
+            Self::WolfArmor {
+                seated,
+                dye,
+                cracks,
+            } => return animals::wolf_armor(vertices, at, ornate, seated, dye, cracks),
+            Self::Fish(fish) => return super::fish::draw(vertices, at, fish, ornate),
+            Self::Adult(kind, fleece) => (kind, fleece, false),
+            Self::Young(kind, fleece) => (kind, fleece, true),
+            Self::Helmeted { outfit, young } => (Zombie, outfit, young),
+            Self::Carried {
+                weapon,
+                young,
+                tall,
+            } => return folk::grip(vertices, at, weapon, young, tall, ornate),
+            Self::Worn {
+                slot,
+                material,
+                young,
+                archer,
+                tall,
+            } => return folk::guard(vertices, at, (slot, material), young, archer, tall, ornate),
+            Self::Equipment { id, young } => {
+                return folk::equipment(vertices, at, id, young, ornate);
+            }
+            Self::Tack(
+                Horse,
+                Harness::Armor {
+                    material: kind,
+                    dye,
+                },
+            ) => {
+                let plain = Stack::one(kind as u16);
+                let armor = dye
+                    .and_then(|rgb| Armor::dye(plain, &[rgb]))
+                    .unwrap_or(plain);
+                let gear = Tack {
+                    armor: Some(armor),
+                    saddle: None,
+                };
+                return super::horse::equipment(vertices, at, gear, false, ornate);
+            }
+            Self::Tack(Horse, Harness::Saddle { ridden }) => {
+                let gear = Tack {
+                    saddle: Some(Stack::one(329)),
+                    armor: None,
+                };
+                return super::horse::equipment(vertices, at, gear, ridden, ornate);
+            }
+            Self::Tack(kind, layer) => {
+                return super::bestiary::tack(vertices, at, kind, ornate, layer);
+            }
+            Self::ChargedCreeper => (Creeper, 0, false),
+            Self::SaddledPig(coat) => return animals::saddled_pig(vertices, at, ornate, coat),
+        };
+        let start = vertices.len();
+        match kind {
+            Allay | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat | CopperGolem
+            | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker | Fox | Giant
+            | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule | Nautilus
+            | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager | PolarBear
+            | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama | Vex
+            | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin | ZombieHorse
+            | ZombieNautilus => {
+                return super::bestiary::draw(vertices, at, kind, fleece, young, ornate, collar);
+            }
+            HappyGhast | Frog | Turtle | Sniffer => {
+                return wild::hatchlings::draw(vertices, at, kind, young, fleece, ornate);
+            }
+            Shulker => return super::shulker::draw(vertices, at, fleece, ornate),
+            Bee => return wild::bee(vertices, at, young, fleece, ornate),
+            // Squid hatchlings have shorter arms, not a scaled adult pose.
+            GlowSquid => return wild::glow_squid(vertices, at, young, ornate),
+            TropicalFish | Salmon | Cod | Pufferfish => {
+                // Static cage and inspector fallbacks are species-specific.
+                // Runtime tropical markings come from the fish side channel.
+                let fish = if kind == TropicalFish && fleece == 0 {
+                    Fish::Tropical(PRESETS[0].1)
+                } else {
+                    Fish::from_parts(kind, fleece, Pattern::Kob)
+                        .or_else(|| Fish::draw(kind, 1))
+                        .expect("fish species")
+                };
+                return super::fish::draw(vertices, at, fish, ornate);
+            }
+            Horse => {
+                let coat = Coat::from_code(fleece).unwrap_or_else(|| Coat::from_code(0).unwrap());
+                return super::horse::draw(vertices, at, coat, young, ornate);
+            }
+            Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => {
+                animals::draw(vertices, at, kind, fleece, young, ornate, collar);
+            }
+            Drowned | Frostbite | Parched | WitherSkeleton | Bogged | Enderman | Husk | Pigman
+            | Skeleton | Stray | SnowGolem | Villager | Zombie => {
+                folk::draw(
                     vertices,
                     at,
-                    0.,
-                    [0., 1., 0.05],
-                    [0.34, 0.05, 0.23],
-                    [0.38, 0.19, 0.09],
+                    kind,
+                    ornate,
+                    fleece,
+                    young,
+                    matches!(self, Self::Helmeted { .. }),
                 );
-
-                (Creature::Pig, 0)
             }
-        };
-        if !draw_wild(vertices, at, kind, self == Self::ChargedCreeper) {
-            animals::draw(vertices, at, kind, fleece, matches!(self, Self::Young(..)));
+            Blaze | Breeze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime
+            | Spider | Squid => {
+                wild::draw(vertices, at, kind, self == Self::ChargedCreeper, ornate);
+            }
         }
-    }
-}
-
-fn ghast(vertices: &mut Vec<Vertex>, at: Point) {
-    cuboid(
-        vertices,
-        at,
-        0.,
-        [0., 0.9, 0.],
-        [0.95; 3],
-        [0.84, 0.83, 0.8],
-    );
-    for x in [-0.55, 0., 0.55] {
-        for z in [-0.48, 0.48] {
-            cuboid(
-                vertices,
-                at,
-                0.,
-                [x, -0.34, z],
-                [0.12, 0.38, 0.12],
-                [0.7, 0.67, 0.64],
-            );
-        }
-    }
-}
-
-fn magma_cube(vertices: &mut Vec<Vertex>, at: Point) {
-    for i in 0..4 {
-        cuboid(
-            vertices,
-            at,
-            0.,
-            [0., 0.12 + i as f32 * 0.25, 0.],
-            [0.47, 0.11, 0.47],
-            if i % 2 == 0 {
-                [0.3, 0.05, 0.02]
-            } else {
-                [0.89, 0.28, 0.02]
-            },
-        );
-    }
-}
-
-fn blaze(vertices: &mut Vec<Vertex>, at: Point) {
-    cuboid(
-        vertices,
-        at,
-        0.,
-        [0., 1.26, 0.],
-        [0.24; 3],
-        [0.92, 0.68, 0.12],
-    );
-    for i in 0..6 {
-        let angle = i as f32 * 1.047;
-        cuboid(
-            vertices,
-            at,
-            angle,
-            [
-                angle.cos() * 0.4,
-                0.65 + 0.12 * (i % 2) as f32,
-                angle.sin() * 0.4,
-            ],
-            [0.075, 0.38, 0.075],
-            [1., 0.48, 0.04],
-        );
-    }
-}
-
-fn zombie(vertices: &mut Vec<Vertex>, at: Point, pigman: bool) {
-    cuboid(
-        vertices,
-        at,
-        0.,
-        [0., 1.4, 0.],
-        [0.23, 0.23, 0.23],
-        if pigman {
-            [0.78, 0.48, 0.39]
-        } else {
-            [0.31, 0.46, 0.22]
-        },
-    );
-    cuboid(
-        vertices,
-        at,
-        0.,
-        [0., 0.88, 0.],
-        [0.29, 0.32, 0.18],
-        [0.15, 0.42, 0.43],
-    );
-    for x in [-0.14, 0.14] {
-        cuboid(
-            vertices,
-            at,
-            0.,
-            [x, 0.28, 0.],
-            [0.12, 0.28, 0.13],
-            [0.23, 0.23, 0.37],
-        );
-    }
-}
-
-fn draw_wild(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, charged: bool) -> bool {
-    use rustcraft_survival::life::Creature::*;
-    let mut part = |pos, half, colour| cuboid(vertices, at, 0., pos, half, colour);
-    match kind {
-        Enderman | Skeleton | Villager | SnowGolem => {
-            let (height, col) = match kind {
-                Enderman => (2.8, [0.06, 0.05, 0.08]),
-                Skeleton => (1.85, [0.77, 0.76, 0.68]),
-                SnowGolem => (1.8, [0.94, 0.97, 0.98]),
-                _ => (1.9, [0.48, 0.31, 0.21]),
-            };
-            part([0., height * 0.61, 0.], [0.24, height * 0.18, 0.15], col);
-            part(
-                [0., height * 0.87, 0.],
-                [0.21; 3],
-                if kind == SnowGolem {
-                    [0.91, 0.47, 0.10]
-                } else {
-                    col
+        if young || matches!(kind, Slime | MagmaCube) {
+            // Keep the feet at their anchor, including on the smaller
+            // split bodies. Scale after applying the calf/chick markings.
+            let scale = match kind {
+                Slime | MagmaCube if !young => match fleece {
+                    3 => 1.5,
+                    4 => 2.,
+                    _ => 1.,
                 },
-            );
-            for x in [-0.14, 0.14] {
-                part([x, height * 0.22, 0.], [0.07, height * 0.22, 0.08], col);
+                Slime | MagmaCube | Villager | Pig => 0.5,
+                k if Self::soldier(k) => 0.5,
+                _ => 0.58,
+            };
+            for vertex in &mut vertices[start..] {
+                for (value, origin) in vertex.pos.iter_mut().zip(at) {
+                    *value = origin + (*value - origin) * scale;
+                }
             }
-            if kind == Enderman {
-                for x in [-0.10, 0.10] {
-                    part(
-                        [x, height * 0.90, -0.213],
-                        [0.055, 0.018, 0.01],
-                        [0.79, 0.25, 0.87],
+        }
+    }
+}
+
+#[test]
+fn trial_creatures_have_distinct_shapes_and_colors_in_both_styles() {
+    use Creature::*;
+    use rustcraft_survival::life::Life;
+
+    for ornate in [false, true] {
+        let mesh = |body| {
+            let mut life = Life::default();
+            life.entity([0.; 3], body, 20);
+            let mut vertices = vec![];
+            CreatureModel::of(&life.entities[0])
+                .unwrap()
+                .append_with_style(&mut vertices, [0.; 3], ornate);
+            vertices
+        };
+        for (kind, peer) in [
+            (Husk, Zombie),
+            (Bogged, Skeleton),
+            (Stray, Skeleton),
+            (Bogged, Stray),
+            (Breeze, Blaze),
+        ] {
+            let v = mesh(Body::Creature(kind));
+            let other = mesh(Body::Creature(peer));
+            assert!(!v.is_empty());
+            assert!(
+                v.iter().all(
+                    |p| p.pos.into_iter().all(f32::is_finite) && (0. ..=2.).contains(&p.pos[1])
+                )
+            );
+            assert!(v.iter().map(|p| p.pos).ne(other.iter().map(|p| p.pos)));
+            assert!(v.iter().any(|p| !other.iter().any(|q| q.color == p.color)));
+        }
+        let adult = mesh(Body::Creature(Zombie));
+        let baby = mesh(Body::Young(Zombie));
+        assert_eq!(adult.len(), baby.len());
+        for (a, b) in adult.iter().zip(baby) {
+            assert_eq!(a.color, b.color);
+            assert_eq!(a.pos.map(|x| x * 0.5), b.pos);
+        }
+    }
+}
+
+#[test]
+fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
+    use Creature::*;
+    use glam::Vec3;
+    use rustcraft_survival::life::Life;
+
+    for kind in [
+        Zombie,
+        Husk,
+        Drowned,
+        Frostbite,
+        Pigman,
+        Skeleton,
+        Stray,
+        Bogged,
+        Parched,
+        WitherSkeleton,
+    ] {
+        let mut life = Life::default();
+        for young in [false, true] {
+            let body = if young {
+                Body::Young(kind)
+            } else {
+                Body::Creature(kind)
+            };
+            life.entity([0.; 3], body, 20);
+            let mut e = life.entities.pop().unwrap();
+            let unit =
+                if young { 64. } else { 32. } / if kind == WitherSkeleton { 1.25 } else { 1. };
+            for ornate in [false, true] {
+                let mut mesh = Vec::new();
+                e.kit = Default::default();
+                if CreatureModel::archer(kind) {
+                    assert!(CreatureModel::loadout(&e, [0; 5])[0].is_none());
+                    CreatureModel::of(&e)
+                        .unwrap()
+                        .append_with_style(&mut mesh, e.at, ornate);
+                    assert!(mesh.iter().any(|v| v.tile & 255 == 72));
+                    mesh.clear();
+                }
+                e.kit = e.kit.with_weapon(Weapon::IronSword);
+                CreatureModel::of(&e)
+                    .unwrap()
+                    .append_with_style(&mut mesh, e.at, ornate);
+                assert!(
+                    mesh.iter().all(|v| (120..=126).contains(&(v.tile & 255))),
+                    "{kind:?}"
+                );
+                for (tag, x) in [(125, -11.), (126, 11.)] {
+                    let grip = Vec3::new(x, 20., 0.);
+                    let connected = mesh.as_chunks::<36>().0.iter().any(|cube| {
+                        if cube[0].tile & 255 != tag {
+                            return false;
+                        }
+                        let mut lo = Vec3::splat(f32::INFINITY);
+                        let mut hi = -lo;
+                        for v in cube {
+                            let p = Vec3::from(v.pos) * unit;
+                            lo = lo.min(p);
+                            hi = hi.max(p);
+                        }
+                        grip.clamp(lo, hi).distance(grip) < 0.01
+                    });
+                    assert!(
+                        connected,
+                        "{kind:?} hand {tag} ornate {ornate} young {young}"
                     );
                 }
-            }
-            if kind == Villager {
-                part(
-                    [0., height * 0.84, -0.23],
-                    [0.07, 0.10, 0.06],
-                    [0.73, 0.51, 0.39],
-                );
-            }
-        }
-        Slime => {
-            part([0., 0.46, 0.], [0.45; 3], [0.44, 0.70, 0.25]);
-        }
-        Squid => {
-            part([0., 0.55, 0.], [0.27, 0.33, 0.27], [0.17, 0.24, 0.37]);
-            for x in [-0.20, 0.20] {
-                for z in [-0.20, 0.20] {
-                    part([x, 0.12, z], [0.05, 0.20, 0.05], [0.19, 0.29, 0.42]);
+                for (slot, m) in [
+                    ArmorMaterial::Copper,
+                    ArmorMaterial::Leather,
+                    ArmorMaterial::Netherite,
+                    ArmorMaterial::Diamond,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    e.kit = e.kit.with_armor(slot, m);
                 }
-            }
-        }
-        Spider | CaveSpider | Silverfish => {
-            let col = if kind == CaveSpider {
-                [0.12, 0.29, 0.25]
-            } else if kind == Silverfish {
-                [0.48, 0.47, 0.44]
-            } else {
-                [0.20, 0.15, 0.15]
-            };
-            part([0., 0.27, 0.], [0.30, 0.19, 0.42], col);
-            for z in [-0.27, -0.09, 0.09, 0.27] {
-                part([0., 0.13, z], [0.52, 0.045, 0.045], col);
-            }
-        }
-        Creeper => {
-            if charged {
-                for x in [-0.25, 0.25] {
-                    part([x, 0.85, 0.], [0.028, 0.58, 0.2], [0.36, 0.76, 1.]);
+                let keys = CreatureModel::loadout(&e, [0; 5]);
+                e.kit = e.kit.with_left_handed(true);
+                assert!(keys == CreatureModel::loadout(&e, [0; 5]));
+                for (i, key) in keys.into_iter().enumerate() {
+                    mesh.clear();
+                    key.unwrap().append_with_style(&mut mesh, e.at, ornate);
+                    assert!(!mesh.is_empty());
+                    for v in &mesh {
+                        assert!(Vec3::from(v.pos).is_finite());
+                        assert_eq!(i == 0, v.tile & 255 == 127);
+                    }
                 }
-                part([0., 1.58, 0.], [0.27, 0.032, 0.25], [0.68, 0.88, 1.]);
-            }
-            part([0., 0.75, 0.], [0.21, 0.42, 0.15], [0.26, 0.55, 0.18]);
-            part([0., 1.35, 0.], [0.23; 3], [0.36, 0.61, 0.24]);
-            for z in [-0.16, 0.16] {
-                part([0., 0.17, z], [0.24, 0.17, 0.14], [0.19, 0.38, 0.11]);
+                let mut legacy = keys;
+                legacy[0] = Some(CreatureModel::equipment(267, young));
+                legacy[2] = Some(CreatureModel::equipment(307, young));
+                assert!(legacy == CreatureModel::loadout(&e, [267, 0, 307, 0, 0]));
             }
         }
-        _ => return false,
     }
-    true
+}
+
+#[test]
+fn equipment_layers_are_finite_and_material_specific() {
+    use std::collections::HashSet;
+    for ornate in [false, true] {
+        for slot in 0..4 {
+            let mut colors = HashSet::new();
+            for material in ArmorMaterial::ALL.into_iter().skip(1) {
+                let mut mesh = vec![];
+                CreatureModel::Worn {
+                    slot,
+                    material,
+                    young: false,
+                    archer: true,
+                    tall: false,
+                }
+                .append_with_style(&mut mesh, [0.; 3], ornate);
+                assert!(colors.insert(mesh[0].color.map(f32::to_bits)));
+                assert!(mesh.iter().all(|v| (65..=79).contains(&(v.tile & 255))));
+            }
+        }
+        for &weapon in Weapon::ALL {
+            let mut mesh = vec![];
+            CreatureModel::Carried {
+                weapon,
+                young: false,
+                tall: false,
+            }
+            .append_with_style(&mut mesh, [0.; 3], ornate);
+            assert_eq!(mesh.is_empty(), weapon == Weapon::Bare);
+            assert!(
+                mesh.iter()
+                    .all(|v| v.tile & 255 == 127 && v.pos.iter().all(|x| x.is_finite()))
+            );
+        }
+    }
 }

@@ -83,10 +83,10 @@ fn quasi_powered_piston_waits_for_a_neighbour_to_change() {
     assert_eq!(w.get(16, 118, 0), Block::Air);
     place(&mut w, &mut m, [15, 118, 1], Block::Stone, [0, -1, 0]);
     m.tick(&mut w, 2);
-    assert_eq!(w.get(16, 118, 0), Block::PistonHead);
+    assert_eq!(w.get(16, 118, 0), Block::PistonHeadEast);
     m.interact(&mut w, [16, 119, 0], 3);
     m.tick(&mut w, 3);
-    assert_eq!(w.get(16, 118, 0), Block::PistonHead);
+    assert_eq!(w.get(16, 118, 0), Block::PistonHeadEast);
     place(&mut w, &mut m, [15, 118, 1], Block::Air, [0, -1, 0]);
     m.tick(&mut w, 4);
     assert_eq!(w.get(16, 118, 0), Block::Air);
@@ -176,7 +176,8 @@ fn creeper_aborts_without_sight_and_resumes_its_saved_thirty_tick_fuse() {
     for y in 119..=122 {
         world.set(1, y, 0, Block::Air);
     }
-    for _ in 0..15 {
+    // The target is acquired on the first tick. Charging starts on the next.
+    for _ in 0..16 {
         life.tick(&mut world, &[target]);
     }
     let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();

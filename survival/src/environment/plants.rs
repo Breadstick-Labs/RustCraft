@@ -1,40 +1,156 @@
-//! Sample only inhabited sections containing live plants. A random tick is
+//! Sample inhabited sections with randomly ticking blocks. A random tick is
 //! a chance for one voxel, independent of frame rate and player count.
 use super::*;
 use rustcraft_voxel::{ChunkPos, WIDTH};
 use std::collections::VecDeque;
+mod amethyst;
+mod bamboo;
+mod flowers;
+mod fungi;
+mod garden;
+mod meadow;
+mod moss;
+mod wild_growth;
 
 const UP: Cell = [0, 1, 0];
 const DOWN: Cell = [0, -1, 0];
 
+fn full_support(b: Block) -> bool {
+    b.is_solid() && rustcraft_voxel::shape::at(b, [Block::Air; 4], true).full()
+}
+
+fn garden_soil(b: Block) -> bool {
+    matches!(
+        b,
+        Block::Grass
+            | Block::Dirt
+            | Block::Farmland
+            | Block::Mycelium
+            | Block::Podzol
+            | Block::RootedDirt
+            | Block::CoarseDirt
+            | Block::MossBlock
+            | Block::PaleMossBlock
+    )
+}
+
 pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
     let soil = add(p, DOWN);
     match b {
+        b if b.launch_id() == 203 => {
+            let ground = get(w, soil);
+            ground.bamboo_soil() || ground.launch_id() == 203
+        }
+        _ if matches!(b.launch_id(), 4301 | 4302) => wild_growth::supported(w, p, b),
+        _ if b.is_garden() => garden::supported(w, p, b),
+        _ if b.is_meadow()
+            || matches!(b.launch_id(), 4369 | 4370)
+            || b.meadow_half() == Some(true) =>
+        {
+            meadow::supported(w, p, b)
+        }
+        _ if b.sweet_berry_age().is_some() => {
+            let ground = get(w, soil);
+            (garden_soil(ground) && ground != Block::PaleMossBlock)
+                || ground == Block::Mud
+                || ground.root_axis().is_some()
+        }
+        _ if b.cocoa_age().is_some() => {
+            let anchor = get(w, add(p, b.support().unwrap()));
+            matches!(anchor.launch_id(), 17 | 151..=153) && anchor.variant() == 3
+        }
         Block::SugarCane => {
             let ground = get(w, soil);
             ground == b
                 || (matches!(
                     ground,
-                    Block::Dirt | Block::Grass | Block::Sand | Block::Mycelium
-                ) && SIDES.iter().any(|&d| get(w, add(soil, d)).is_water()))
+                    Block::Dirt
+                        | Block::Grass
+                        | Block::Sand
+                        | Block::RedSand
+                        | Block::Mycelium
+                        | Block::Podzol
+                        | Block::RootedDirt
+                        | Block::CoarseDirt
+                ) && SIDES.iter().any(|&d| {
+                    let b = get(w, add(soil, d));
+                    b.water_material().is_water() || b.frosted_age().is_some()
+                }))
         }
         Block::Cactus => {
-            matches!(get(w, soil), Block::Sand | Block::Cactus)
+            matches!(get(w, soil), Block::Sand | Block::RedSand | Block::Cactus)
                 && !get(w, add(p, UP)).is_fluid()
                 && SIDES.iter().all(|&d| {
                     let side = get(w, add(p, d));
                     !side.is_solid() && !matches!(side, Block::Lava | Block::FlowingLava)
                 })
         }
-        Block::Sapling | Block::BirchSapling | Block::SpruceSapling => {
-            matches!(
-                get(w, soil),
-                Block::Grass | Block::Dirt | Block::Farmland | Block::Mycelium
-            )
+        b if b.nether_vine() != 0 => {
+            let anchor = get(w, add(p, [0, -b.nether_vine(), 0]));
+            anchor.nether_vine() == b.nether_vine()
+                || (full_support(anchor) && rustcraft_voxel::lighting::opacity(anchor) == 15)
         }
-        b if matches!(b.launch_id(), 59 | 104 | 105) => get(w, soil) == Block::Farmland,
+        b if b.launch_id() == 158 => {
+            let ground = get(w, soil);
+            ground.nylium()
+                || garden_soil(ground)
+                || ground == Block::Mud
+                || ground.root_axis().is_some()
+        }
+        b if b.hanging_propagule().is_some() => matches!(
+            get(w, add(p, UP)),
+            Block::MangroveLeaves | Block::PlacedMangroveLeaves
+        ),
+        b if b.launch_id() == 6 => {
+            let ground = get(w, soil);
+            garden_soil(ground)
+                || b.propagule()
+                    && (matches!(ground, Block::Clay | Block::Mud) || ground.root_axis().is_some())
+        }
+        b if matches!(b.launch_id(), 250 | 4305 | 4306) => {
+            let ground = get(w, soil);
+            garden_soil(ground)
+                || ground == Block::Mud
+                || ground.root_axis().is_some()
+                || b == Block::WitherRose
+                    && matches!(
+                        ground,
+                        Block::Netherrack | Block::SoulSand | Block::SoulSoil
+                    )
+        }
+        Block::Flower | Block::Rose | Block::TallGrass | Block::GrassTuft | Block::Fern => {
+            garden_soil(get(w, soil))
+        }
+        Block::DeadBush => {
+            matches!(get(w, soil), Block::Sand | Block::RedSand) || garden_soil(get(w, soil))
+        }
+        Block::Frogspawn => get(w, soil).water_material().is_water_source(),
+        Block::LilyPad => get(w, soil).is_water_source() || get(w, soil) == Block::Ice,
+        Block::Vines => {
+            let ceiling = get(w, add(p, UP));
+            ceiling == Block::Vines
+                || full_support(ceiling)
+                || SIDES.iter().any(|&d| full_support(get(w, add(p, d))))
+        }
+        Block::BrownMushroom | Block::RedMushroom => {
+            let floor = get(w, soil);
+            let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
+                15
+            } else {
+                0
+            };
+            floor.nylium()
+                || matches!(floor, Block::Mycelium | Block::Podzol)
+                || full_support(floor) && w.light_at(p, sky) < 13
+        }
+        b if matches!(
+            b.launch_id(),
+            59 | 104 | 105 | 180 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371
+        ) =>
+        {
+            get(w, soil) == Block::Farmland
+        }
         Block::NetherWart => get(w, soil) == Block::SoulSand,
-        Block::Flower | Block::Rose => get(w, soil).is_solid(),
         _ => true,
     }
 }
@@ -47,7 +163,9 @@ fn hydrated(w: &mut World, weather: Weather, [x, y, z]: Cell) -> bool {
     }
     for dz in -4..=4 {
         for dx in -4..=4 {
-            if w.get(x + dx, y, z + dz).is_water() || w.get(x + dx, y + 1, z + dz).is_water() {
+            if w.get(x + dx, y, z + dz).water_material().is_water()
+                || w.get(x + dx, y + 1, z + dz).water_material().is_water()
+            {
                 return true;
             }
         }
@@ -57,7 +175,8 @@ fn hydrated(w: &mut World, weather: Weather, [x, y, z]: Cell) -> bool {
 
 /// Growth points in eighths to preserve quarter contributions even when
 /// same-crop crowding halves the score. The result is a one-in-N chance.
-fn wheat_chance(w: &mut World, weather: Weather, p: Cell) -> u64 {
+fn crop_chance(w: &mut World, env: &Environment, p: Cell) -> u64 {
+    let crop = get(w, p).launch_id();
     let mut score = 8;
     let (mut row, mut column, mut diagonal) = (false, false, false);
     for dz in -1..=1 {
@@ -65,10 +184,11 @@ fn wheat_chance(w: &mut World, weather: Weather, p: Cell) -> u64 {
             let q = add(p, [dx, 0, dz]);
             let soil = add(q, DOWN);
             if get(w, soil) == Block::Farmland {
-                let points = if hydrated(w, weather, soil) { 6 } else { 2 };
+                let wet = env.growth.contains_key(&soil) || hydrated(w, env.weather, soil);
+                let points = if wet { 6 } else { 2 };
                 score += if q == p { 4 * points } else { points };
             }
-            if q != p && get(w, q).launch_id() == 59 {
+            if q != p && get(w, q).launch_id() == crop {
                 if dz == 0 {
                     row = true;
                 } else if dx == 0 {
@@ -85,6 +205,24 @@ fn wheat_chance(w: &mut World, weather: Weather, p: Cell) -> u64 {
     200 / score + 1
 }
 
+/// Count only the same species, including the original plant.
+fn crowded(w: &mut World, p: Cell, b: Block) -> bool {
+    let mut found = 0;
+    for dx in -4..=4 {
+        for dz in -4..=4 {
+            for dy in -1..=1 {
+                if get(w, add(p, [dx, dy, dz])) == b {
+                    found += 1;
+                    if found >= 5 {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Paths use touching faces, even across column borders. A placed leaf can
 /// carry support but never needs support itself. Recheck wood at decay time.
 fn supported_leaf(w: &mut World, start: Cell) -> bool {
@@ -94,8 +232,10 @@ fn supported_leaf(w: &mut World, start: Cell) -> bool {
         for d in ADJ {
             let next = add(p, d);
             match get(w, next).launch_id() {
-                17 => return true,
-                18 if distance < 5 && seen.insert(next) => queue.push_back((next, distance + 1)),
+                17 | 151..=153 => return true,
+                18 | 193 | 194 if distance < 5 && seen.insert(next) => {
+                    queue.push_back((next, distance + 1))
+                }
                 _ => {}
             }
         }
@@ -103,7 +243,7 @@ fn supported_leaf(w: &mut World, start: Cell) -> bool {
     false
 }
 
-fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
+pub(crate) fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
     // Pack the two signed coordinates without sign extension. Otherwise
     // columns mirrored across both axes can receive identical samples.
     let column = (u64::from(x as u32) << 32) | u64::from(z as u32);
@@ -114,18 +254,42 @@ fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
 }
 
 pub(crate) fn leaf_drops(seed: u64, t: u64, p: Cell, leaf: Block) -> impl Iterator<Item = Stack> {
+    harvest_leaves(seed, t, p, leaf, 0)
+}
+
+pub(crate) fn harvest_leaves(
+    seed: u64,
+    t: u64,
+    p: Cell,
+    leaf: Block,
+    fortune: u8,
+) -> impl Iterator<Item = Stack> {
     let bits = roll(seed, t, p);
     let kind = leaf.variant();
+    let azalea = matches!(leaf.launch_id(), 193 | 194);
+    let rank = usize::from(fortune.min(3));
+    let sapling = if kind == 3 {
+        [40, 36, 32, 24]
+    } else {
+        [20, 16, 12, 10]
+    };
     [
-        bits.is_multiple_of(20).then(|| Stack {
-            meta: kind.into(),
-            ..Stack::one(6)
+        // Jungle is rarer, mangroves reproduce via hanging propagules,
+        // and all three autumn shades yield the same poplar sapling.
+        (kind != 6 && bits.is_multiple_of(sapling[rank])).then(|| Stack {
+            meta: kind.min(9).into(),
+            ..Stack::one(if azalea { leaf.launch_id() - 2 } else { 6 })
         }),
-        (bits >> 24).is_multiple_of(50).then(|| Stack {
-            count: 1 + (bits >> 63) as u8,
-            ..Stack::one(280)
-        }),
-        (kind == 0 && (bits >> 40).is_multiple_of(200)).then(|| Stack::one(260)),
+        (bits >> 24)
+            .is_multiple_of([50, 45, 40, 30][rank])
+            .then(|| Stack {
+                count: 1 + (bits >> 63) as u8,
+                ..Stack::one(280)
+            }),
+        (!azalea
+            && matches!(kind, 0 | 5)
+            && (bits >> 40).is_multiple_of([200, 180, 160, 120][rank]))
+        .then(|| Stack::one(260)),
     ]
     .into_iter()
     .flatten()
@@ -148,10 +312,10 @@ impl Environment {
                 if !b.natural_leaves() && !matches!(b, Block::FlowingWater | Block::Wheat) {
                     continue;
                 }
-                let n = usize::from(index);
+                let n = index as usize;
                 let p = [
                     x + (n % WIDTH) as i32,
-                    (n / (WIDTH * WIDTH)) as i32,
+                    w.min_y() + (n / (WIDTH * WIDTH)) as i32,
                     z + (n / WIDTH % WIDTH) as i32,
                 ];
                 let new = if b == Block::FlowingWater {
@@ -176,7 +340,28 @@ impl Environment {
         self.migrate_1_2 = false;
     }
 
+    #[cfg(test)]
     pub(super) fn tick_plants(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
+        self.tick_field(
+            w,
+            t,
+            hour,
+            players,
+            FarmOccupants {
+                players,
+                ..Default::default()
+            },
+        );
+    }
+
+    pub(super) fn tick_field(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        players: &[Point],
+        occupants: FarmOccupants<'_>,
+    ) {
         let nearby = |pos: ChunkPos| {
             let (x, z) = (pos.x as f32 * WIDTH as f32, pos.z as f32 * WIDTH as f32);
             players
@@ -203,40 +388,147 @@ impl Environment {
             }
         }
         let mut chosen = Vec::new();
+        let mut minerals = Vec::new();
+        let mut springs = Vec::new();
+        let mut hearts = Vec::new();
         for (pos, column) in w.loaded_columns() {
             if !nearby(pos) {
                 continue;
             }
             let (x, z) = (pos.x * WIDTH as i32, pos.z * WIDTH as i32);
+            springs.extend(column.potent_sulfur(pos));
+            hearts.extend(column.creaking_hearts(pos));
             for section in column.plant_sections() {
                 // Three independent 12-bit offsets into a 16x16x16 section.
-                let mut r = roll(w.seed(), t, [pos.x, section as i32, pos.z]);
-                for _ in 0..3 {
+                // Seed by the world section, independent of the storage origin.
+                let base = column.min_y() + (section * WIDTH) as i32;
+                let mut r = roll(w.seed(), t, [pos.x, base.div_euclid(WIDTH as i32), pos.z]);
+                for draw in 0..3 {
                     let dx = (r & 15) as usize;
                     let dz = (r >> 4 & 15) as usize;
-                    let y = section * WIDTH + (r >> 8 & 15) as usize;
+                    let y = base + (r >> 8 & 15) as i32;
                     r >>= 12;
-                    let b = column.get(dx, y, dz);
-                    if b.ticks_as_plant() {
-                        chosen.push([x + dx as i32, y as i32, z + dz as i32]);
+                    let b = column.get_signed(dx, y, dz);
+                    if b.ticks_randomly() {
+                        let p = [x + dx as i32, y, z + dz as i32];
+                        if b.can_oxidize() || b == Block::BuddingAmethyst {
+                            minerals.push((p, draw));
+                        } else {
+                            chosen.push(p);
+                        }
                     }
                 }
+            }
+        }
+        hearts.sort_unstable();
+        self.heart_calls.clear();
+        for p in hearts {
+            self.tick_heart(w, t, hour, p);
+        }
+        springs.sort_unstable();
+        for p in springs {
+            self.tick_spring(w, t, p);
+        }
+        minerals.sort_unstable();
+        for (p, draw) in minerals {
+            if w.loaded_block(p) == Some(Block::BuddingAmethyst) {
+                self.grow_amethyst(w, t, p, draw);
+            } else {
+                self.oxidize(w, t, p, draw);
             }
         }
         // Hash table order, worker completion and joining a second player
         // must not change which plant wins a contested space.
         chosen.sort_unstable();
+        // Sampling is with replacement. Keep independent plant chances
+        // but never deposit two levels in one vessel in a single tick.
+        chosen.dedup_by(|a, b| a == b && get(w, *a).launch_id() == 118);
         for p in chosen {
-            self.plant_tick(w, t, hour, p);
+            self.advance_plant(w, t, hour, p, occupants);
         }
     }
 
-    fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
+    #[cfg(test)]
+    pub(crate) fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
+        self.advance_plant(w, t, hour, p, FarmOccupants::default());
+    }
+
+    fn advance_plant(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+    ) {
         let b = get(w, p);
+        if b.is_eyeblossom() {
+            self.tick_blossom(w, t, hour, p, b);
+            return;
+        }
+        if b.icicle().is_some() {
+            self.tick_icicle(w, t, p, b);
+            return;
+        }
+        if b == Block::HangingSulfurSpike {
+            let random = roll(w.seed(), t, p);
+            if random % 5625 < 64 {
+                self.grow_spike(w, t, p, random >> 63 == 1);
+            }
+        }
+        if b.pointed_dripstone().is_some_and(|s| s.0) {
+            self.tick_dripstone(w, t, p, b);
+            return;
+        }
+        if let Some(level) = b.cauldron_level().or(b.powder_level()) {
+            // Three draws per 4096 cells at 20 Hz. Accept one quarter
+            // of sampled wet ticks, about 4.55 minutes of rain per level.
+            if level < 3 && roll(w.seed(), t, p) >> 62 == 0 {
+                self.catch_precipitation(w, t, p, b);
+            }
+            return;
+        }
+        if matches!(b, Block::SnowLayer | Block::Ice) {
+            // Snow needs level 12 here. Ice needs 12 on any neighbor,
+            // equivalent to 11 incoming here after one step.
+            let minimum = if b == Block::Ice { 11 } else { 12 };
+            if rustcraft_voxel::lighting::receives_block_light(w, p, minimum) {
+                let melted = if b == Block::Ice && !w.generator().is_nether() {
+                    Block::Water
+                } else {
+                    Block::Air
+                };
+                self.set(w, t, p, melted);
+            }
+            return;
+        }
+        if b.is_lit_redstone_ore() {
+            self.set(w, t, p, b.mining_state());
+            return;
+        }
         if b.natural_leaves() {
-            if !supported_leaf(w, p) && self.set(w, t, p, Block::Air) {
+            let empty = if b.is_waterlogged() {
+                Block::Water
+            } else {
+                Block::Air
+            };
+            if !supported_leaf(w, p) && self.set(w, t, p, empty) {
                 self.detached
                     .extend(leaf_drops(w.seed(), t, p, b).map(|s| (p, s)));
+            }
+            return;
+        }
+        if b == Block::Farmland {
+            self.tick_soil(w, t, p, occupants);
+            return;
+        }
+        let above = add(p, UP);
+        let bits = roll(w.seed(), t, p);
+        if matches!(b, Block::BrownMushroom | Block::RedMushroom) {
+            // Generated marshes can have sunlit mushrooms. Only a neighbor
+            // update can uproot one. Random ticks just test for spreading.
+            if bits.is_multiple_of(25) && plant_supported(w, p, b) && !crowded(w, p, b) {
+                self.spread_mushroom(w, t, p, b, bits);
             }
             return;
         }
@@ -244,35 +536,90 @@ impl Environment {
             self.uproot(w, t, p, b);
             return;
         }
-        let above = add(p, UP);
-        if matches!(b.launch_id(), 6 | 59) {
-            let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
-                (self.weather.daylight(hour) * 15.).round() as u8
-            } else {
-                0
-            };
-            if let Some(age) = b.wheat_age() {
-                if age < 7
-                    && w.light_at(p, sky) >= 9
-                    && roll(w.seed(), t, p).is_multiple_of(wheat_chance(w, self.weather, p))
-                {
-                    self.ripen(w, p, age + 1);
-                }
-            } else if roll(w.seed(), t, p).is_multiple_of(7)
-                && w.light_at(above, sky) >= 9
-                && self.growth.insert(p, 1).is_some()
+        if let Some(age @ 0..=24) = b.kelp_age() {
+            if bits % 100 < 14 {
+                self.grow_kelp(w, t, p, age);
+            }
+        } else if let Some(age @ 0..=4) = b.chorus_age() {
+            self.grow_chorus(w, t, p, age, occupants);
+        } else if b.launch_id() == 203 {
+            self.tick_bamboo(w, t, hour, p, occupants);
+        } else if b.nylium() {
+            let roof = get(w, above);
+            if roof == Block::SnowLayer
+                || (!roof.is_fluid() && rustcraft_voxel::lighting::opacity(roof) == 15)
             {
-                self.grow_tree(w, t, p, b);
+                self.set(w, t, p, Block::Netherrack);
+            }
+        } else if b.launch_id() == 199 {
+            self.grow_cave_tip(w, t, p, b, bits);
+        } else if b.nether_vine() != 0 {
+            if bits.is_multiple_of(10) && matches!(b.vine_age(), Some(0..=24)) {
+                self.extend_vine(w, t, p, 1);
+            }
+        } else if b == Block::NetherWart {
+            if bits.is_multiple_of(10)
+                && let Some(age) = self.crops.get_mut(&p)
+                && *age < 7
+            {
+                // Four stages on the existing save scale. Old intermediate
+                // values advance to the next stage and 7 still means ripe.
+                *age = match *age {
+                    0..=1 => 2,
+                    2..=3 => 4,
+                    _ => 7,
+                };
+            }
+        } else if let Some(age @ 0..=1) = b.cocoa_age() {
+            if bits.is_multiple_of(5) {
+                let next = Block::cocoa(b.plant_turn().unwrap(), age + 1);
+                if !occupants.blocks(p, next) {
+                    self.set(w, t, p, next);
+                }
+            }
+        } else if matches!(b.launch_id(), 4273 | 4274) {
+            self.repair_stem(w, t, p, b);
+        } else if matches!(
+            b.launch_id(),
+            6 | 59 | 104 | 105 | 180 | 4253 | 4255 | 4367 | 4368 | 4371
+        ) {
+            self.tick_seedling(w, t, hour, p, b, occupants);
+        } else if b == Block::Vines && bits.is_multiple_of(4) {
+            // Vines have one state per cell. Extend down a strand or onto a
+            // neighboring backing, without overwriting another plant.
+            let direction = ADJ[(mix(bits) % 6) as usize];
+            let q = add(p, direction);
+            if w.contains_y(q[1])
+                && get(w, q) == Block::Air
+                && plant_supported(w, q, b)
+                && if direction == DOWN {
+                    bits & 4 == 0
+                } else {
+                    !crowded(w, p, b)
+                }
+            {
+                self.set(w, t, q, b);
             }
         } else if matches!(b, Block::SugarCane | Block::Cactus)
-            && above[1] < HEIGHT as i32
+            && above[1] < w.max_y()
             && get(w, above) == Block::Air
-            && !(get(w, add(p, DOWN)) == b && get(w, add(p, [0, -2, 0])) == b)
         {
+            let capped = get(w, add(p, DOWN)) == b && get(w, add(p, [0, -2, 0])) == b;
+            if capped && b == Block::SugarCane {
+                return;
+            }
             let age = self.growth.entry(p).or_default();
             if *age < 15 {
                 *age += 1;
-            } else {
+            } else if b == Block::Cactus
+                && bits % 100 < if capped { 25 } else { 10 }
+                && SIDES.iter().all(|&d| get(w, add(above, d)) == Block::Air)
+            {
+                self.growth.remove(&p);
+                self.set(w, t, above, Block::CactusFlower);
+            } else if capped {
+                self.growth.remove(&p);
+            } else if b != Block::Cactus || !occupants.blocks(above, b) {
                 self.growth.remove(&p);
                 // A cactus that grows into a side obstruction breaks on its
                 // subsequent support update. This is how a cactus farm harvests.
@@ -281,73 +628,287 @@ impl Environment {
         }
     }
 
+    pub(super) fn compact_plot(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+    ) {
+        // A standing player occupies the top sixteenth of a tilled plot.
+        if !occupants.blocks(p, Block::Dirt) {
+            self.set(w, t, p, Block::Dirt);
+        }
+    }
+
+    fn tick_soil(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
+        // Positive moisture uses the existing per-cell growth journal.
+        // Empty dry ground reverts one check after the last moisture drains.
+        let cover = get(w, add(p, UP));
+        if cover.is_solid() {
+            self.compact_plot(w, t, p, occupants);
+        } else if hydrated(w, self.weather, p) {
+            self.growth.insert(p, 7);
+        } else if let Some(age) = self.growth.get_mut(&p) {
+            *age = age.saturating_sub(1);
+            if *age == 0 {
+                self.growth.remove(&p);
+            }
+        } else if !matches!(
+            cover.launch_id(),
+            59 | 104 | 105 | 180 | 4253 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371
+        ) {
+            self.compact_plot(w, t, p, occupants);
+        }
+    }
+
+    fn tick_seedling(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        p: Cell,
+        b: Block,
+        occupants: FarmOccupants<'_>,
+    ) {
+        let bits = roll(w.seed(), t, p);
+        let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
+            (self.weather.daylight(hour) * 15.).round() as u8
+        } else {
+            0
+        };
+        if let Some(age) = b.sweet_berry_age() {
+            if age < 3 && bits.is_multiple_of(5) && w.light_at(add(p, UP), sky) >= 10 {
+                self.set(w, t, p, Block::sweet_berry_bush(age + 1));
+            }
+        } else if let Some(age) = b.hanging_propagule() {
+            if age < 4 {
+                self.set(w, t, p, Block::sprout(age + 1, b.is_waterlogged()));
+            }
+        } else if b.launch_id() == 6 {
+            if bits.is_multiple_of(7)
+                && w.light_at(add(p, UP), sky) >= 9
+                && self.growth.insert(p, 1).is_some()
+            {
+                self.grow_tree(w, t, p, b, occupants);
+            }
+        } else if bits.is_multiple_of(crop_chance(w, self, p)) && w.light_at(p, sky) >= 9 {
+            if matches!(b.launch_id(), 4367 | 4368 | 4371) {
+                if b.launch_id() == 4368 || !mix(bits).is_multiple_of(3) {
+                    self.advance_short_crop(w, t, p, b);
+                }
+            } else if let Some(age) = b.crop_age() {
+                if age < 7 {
+                    self.ripen(w, p, age + 1);
+                }
+            } else if let Some(stage) = self.crops.get_mut(&p)
+                && *stage < 7
+            {
+                *stage += 1;
+                if *stage == 7 {
+                    self.repair_stem(w, t, p, b);
+                }
+            } else {
+                self.grow_fruit(w, t, p, b, mix(bits), occupants);
+            }
+        }
+    }
+
+    /// These crops advance one stage per success. A pitcher starts occupying
+    /// the cell above at age three. Both halves must match before ripening.
+    pub(super) fn advance_short_crop(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
+        use Block::*;
+        let next = match b {
+            Beetroots | Beetroots1 | Beetroots2 => Block::beetroots(b.beetroot_age().unwrap() + 1),
+            TorchflowerCrop => TorchflowerCrop1,
+            TorchflowerCrop1 => Torchflower,
+            PitcherCrop => PitcherCrop1,
+            PitcherCrop1 => PitcherCrop2,
+            PitcherCrop2 => return self.grow_double(w, t, p, PitcherCrop3),
+            PitcherCrop3 | PitcherCrop3Upper => {
+                let root = if b == PitcherCrop3 { p } else { add(p, DOWN) };
+                let top = add(root, UP);
+                // Replacing the lower half clears the old upper via set().
+                return get(w, root) == PitcherCrop3
+                    && get(w, top) == PitcherCrop3Upper
+                    && get(w, add(root, DOWN)) == Farmland
+                    && self.set(w, t, root, PitcherCrop4)
+                    && self.set(w, t, top, PitcherCrop4Upper);
+            }
+            _ => return false,
+        };
+        self.set(w, t, p, next)
+    }
+
+    /// One successful pollen fleck, independent of bone meal's larger boost.
+    pub(crate) fn pollinate(&mut self, w: &mut World, t: u64, p: Cell) -> bool {
+        let b = get(w, p);
+        if let Some(age @ 0..=2) = b.sweet_berry_age() {
+            return self.set(w, t, p, Block::sweet_berry_bush(age + 1));
+        }
+        if matches!(b.launch_id(), 4367 | 4371) {
+            return self.advance_short_crop(w, t, p, b);
+        }
+        if let Some(age @ 0..=6) = b.crop_age() {
+            return self.ripen(w, p, age + 1);
+        }
+        if matches!(b, Block::PumpkinStem | Block::MelonStem)
+            && let Some(stage) = self.crops.get_mut(&p)
+            && *stage < 7
+        {
+            *stage += 1;
+            if *stage == 7 {
+                self.repair_stem(w, t, p, b);
+            }
+            return true;
+        }
+        b.launch_id() == 199
+            && !b.berries()
+            && self.set(w, t, p, Block::cave_vine(b.cave_age(), true))
+    }
+
+    fn spread_mushroom(&mut self, w: &mut World, t: u64, p: Cell, b: Block, mut bits: u64) {
+        let mut from = p;
+        for step in 0..5 {
+            bits = mix(bits.wrapping_add(1));
+            let offset = [
+                (bits % 3) as i32 - 1,
+                (bits >> 16 & 1) as i32 - (bits >> 17 & 1) as i32,
+                (bits / 3 % 3) as i32 - 1,
+            ];
+            let q = add(from, offset);
+            if (w.min_y() + 1..w.max_y()).contains(&q[1])
+                && get(w, q) == Block::Air
+                && plant_supported(w, q, b)
+            {
+                if step == 4 {
+                    self.set(w, t, q, b);
+                }
+                from = q;
+            }
+        }
+    }
+
+    // An attached stem is always mature. The old save format already
+    // treats a stem without a counter as age seven, including after harvest.
+    pub(super) fn repair_stem(&mut self, w: &mut World, t: u64, p: Cell, current: Block) {
+        let (stem, fruit) = match current.launch_id() {
+            104 | 4274 => (Block::PumpkinStem, Block::Pumpkin),
+            105 | 4273 => (Block::MelonStem, Block::Melon),
+            _ => return,
+        };
+        if self.crop_age(p, current) < 7 {
+            return;
+        }
+        const TURNS: [Cell; 4] = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]];
+        // Resolve competing fruit east, west, north, then south,
+        // independently of placement order and the growth RNG.
+        let next = [1, 3, 0, 2]
+            .into_iter()
+            .find(|&turn| get(w, add(p, TURNS[turn])) == fruit)
+            .map_or(stem, |turn| stem.attached_stem(turn as u8));
+        if next != current {
+            self.set(w, t, p, next);
+        }
+    }
+
+    fn grow_fruit(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        stem: Block,
+        bits: u64,
+        occupants: FarmOccupants<'_>,
+    ) {
+        let fruit = if stem == Block::PumpkinStem {
+            Block::Pumpkin
+        } else {
+            Block::Melon
+        };
+        self.repair_stem(w, t, p, stem);
+        if get(w, p) != stem {
+            return;
+        }
+        let q = add(p, SIDES[(bits % 4) as usize]);
+        if get(w, q) == Block::Air
+            && {
+                let soil = get(w, add(q, DOWN));
+                garden_soil(soil) || soil == Block::Mud || soil.root_axis().is_some()
+            }
+            && !occupants.blocks(q, fruit)
+        {
+            self.set(w, t, q, fruit);
+        }
+    }
+
     // An age change needs a new mesh and a replication patch. Leave the
     // water and gravity queues alone until the crop is actually removed.
     pub(super) fn ripen(&mut self, w: &mut World, p: Cell, age: u8) -> bool {
-        if w.set(p[0], p[1], p[2], Block::wheat(age)) {
+        let stage = match get(w, p).launch_id() {
+            180 => Block::carrots(age),
+            4255 => Block::potatoes(age),
+            59 => Block::wheat(age),
+            _ => return false,
+        };
+        if w.set(p[0], p[1], p[2], stage) {
             self.mark(p);
             return true;
         }
         false
     }
-
-    pub(crate) fn grow_tree(&mut self, w: &mut World, t: u64, p: Cell, sapling: Block) -> bool {
-        if sapling.launch_id() != 6 || !plant_supported(w, p, sapling) {
-            return false;
-        }
-        let kind = u64::from(sapling.variant());
-        let height = 4 + (roll(w.seed(), t, p) % 2) as i32 + if kind == 1 { 2 } else { 0 };
-        if p[1] + height >= HEIGHT as i32 {
-            return false;
-        }
-        let wood = Block::from_item(17, kind).unwrap();
-        let leaves = Block::from_item(18, kind).unwrap();
-        let mut edits = Vec::new();
-        for dy in 0..=height {
-            let radius: i32 = match (kind, height - dy) {
-                (_, 0) => 1,
-                (1, 1 | 3) => 1,
-                (1, 2 | 4) | (_, 1..=3) => 2,
-                _ => 0,
-            };
-            for dx in -radius..=radius {
-                for dz in -radius..=radius {
-                    if radius > 0 && dx.abs() + dz.abs() == radius * 2 {
-                        continue;
-                    }
-                    let q = add(p, [dx, dy, dz]);
-                    let old = get(w, q);
-                    if q != p && old != Block::Air && !old.natural_leaves() {
-                        return false;
-                    }
-                    edits.push((
-                        q,
-                        if dx == 0 && dz == 0 && dy < height {
-                            wood
-                        } else {
-                            leaves
-                        },
-                    ));
-                }
-            }
-        }
-        for (q, block) in edits {
-            self.set(w, t, q, block);
-        }
-        true
-    }
 }
+
+mod trees;
+
+#[cfg(test)]
+mod growth;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const NEAR: Point = [15.5, 112., 0.5];
+    #[test]
+    fn local_rain_and_irrigation_reach_soil_independently() {
+        use rustcraft_voxel::Generator::*;
+        for (generator, x, z, rains) in [
+            (Uplands, 0, 0, true),
+            (Uplands, -62, 0, false),
+            (Uplands, 0, -62, false),
+            (Uplands, -217, 31, false),
+            (Nether, 0, 0, false),
+            (End, 0, 0, false),
+        ] {
+            let mut w = World::with_generator(79, generator);
+            let p = [x, 116, z];
+            for y in 117..128 {
+                w.set(x, y, z, Block::Air);
+            }
+            w.set(x, 116, z, Block::Farmland);
+            for weather in [Weather::Clear, Weather::Rain, Weather::Thunder] {
+                w.set(x, 118, z, Block::Air);
+                assert_eq!(
+                    hydrated(&mut w, weather, p),
+                    rains && weather != Weather::Clear
+                );
+                w.set(x, 118, z, Block::Glass);
+                assert!(!hydrated(&mut w, weather, p));
+                w.set(x + 1, 116, z, Block::Water);
+                assert!(hydrated(&mut w, weather, p));
+                w.set(x + 1, 116, z, Block::Air);
+            }
+        }
+    }
 
     #[test]
     fn irrigation_reaches_four_cells_on_both_axes_at_soil_height_or_one_above() {
-        let mut w = World::new(64);
         let soil = [15, 110, -1];
+        // Keep the seam coordinates and select a climate with liquid rain.
+        let mut w = (0..64)
+            .map(World::new)
+            .find(|w| Weather::Rain.local(w, soil[0], soil[2]) == Some(Precipitation::Rain))
+            .expect("rainy biome");
         w.set(15, 110, -1, Block::Farmland);
         w.set(16, 110, 0, Block::Stone);
         for (x, y, z, wet) in [
@@ -375,7 +936,7 @@ mod tests {
     fn wheat_rewards_irrigation_and_rows_and_penalizes_crowding() {
         let mut w = World::with_generator(64, rustcraft_voxel::Generator::End);
         let p = [15, 110, -1];
-        let chance = |w: &mut World| wheat_chance(w, Weather::Clear, p);
+        let chance = |w: &mut World| crop_chance(w, &Environment::default(), p);
         w.set(15, 109, -1, Block::Farmland);
         w.set(15, 110, -1, Block::Wheat0);
         assert_eq!(chance(&mut w), 13);
@@ -402,10 +963,15 @@ mod tests {
         let p = [15, 110, 0];
         let mut env = Environment::default();
         w.set(15, 109, 0, Block::Farmland);
-        assert!(env.plant(&mut w, 0, p, Block::Wheat));
+        w.set(22, 110, 0, Block::Torch);
+        assert_eq!(w.light_at(p, 0), 7);
+        assert!(!env.plant(&mut w, 0, p, Block::Wheat));
         for (x, expected) in [(21, 8), (20, 9)] {
             w.set(x, 110, 0, Block::Torch);
             assert_eq!(w.light_at(p, 0), expected);
+            if expected == 8 {
+                assert!(env.plant(&mut w, 0, p, Block::Wheat));
+            }
             for t in 1..=500 {
                 env.plant_tick(&mut w, t, 18000, p);
             }
@@ -437,9 +1003,14 @@ mod tests {
             assert!(plant_supported(&mut w, p, crop));
             assert!(!crop.is_solid());
             assert_eq!(crop.ticks_as_plant(), age < 7);
-            env.harvest(0, p, crop, p);
+            env.harvest(w.seed(), 0, p, crop);
             let drops = std::mem::take(&mut env.detached);
-            assert!(drops.contains(&(p, Stack::one(295))));
+            let seeds = drops
+                .iter()
+                .find(|(at, s)| *at == p && s.id == 295)
+                .unwrap()
+                .1;
+            assert!((1..=if age == 7 { 4 } else { 1 }).contains(&seeds.count));
             assert_eq!(drops.contains(&(p, Stack::one(296))), age == 7);
             for t in 1..=200 {
                 env.plant_tick(&mut w, t, 6000, p);
@@ -542,8 +1113,24 @@ mod tests {
                 }
             }
             assert_eq!(w.get(15, 115, 0), Block::Air);
+            if block == Block::Cactus {
+                assert_eq!(env.growth.remove(&[15, 114, 0]), Some(2));
+            }
             assert!(env.growth.is_empty());
         }
+    }
+
+    #[test]
+    fn duplicate_draws_in_one_section_add_only_one_measure() {
+        let mut w = World::new(49);
+        let mut env = Environment {
+            weather: Weather::Rain,
+            ..Default::default()
+        };
+        w.set(0, 116, -2, Block::Cauldron);
+        // Two of the three offsets select (0,116,-2) on this tick.
+        env.tick_plants(&mut w, 41_993_422, 6000, &[NEAR, NEAR]);
+        assert_eq!(w.get(0, 116, -2), Block::CauldronOne);
     }
 
     #[test]

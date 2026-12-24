@@ -209,7 +209,18 @@ async fn two_agents_share_admission_and_chat_with_a_desktop_player() -> Result<(
             .to_string()
             .contains("Welcome")
     );
+    let help = play(&mut one, json!({"action":"chat","text":"/help"})).await?;
+    let commands = help["chat"].to_string();
+    assert!(commands.contains("/tell") && !commands.contains("/give"));
+    let sent = play(&mut one, json!({"action":"chat","text":"/w Two private"})).await?;
+    assert!(sent["chat"].to_string().contains("To Two: private"));
+    assert!(
+        play(&mut two, json!({})).await?["chat"]
+            .to_string()
+            .contains("From One: private")
+    );
     let later = desktop.exchange(Input::default()).await?;
+    assert!(!later.chat.iter().any(|s| s.contains("private")));
     assert_eq!(
         positions,
         later.peers.iter().map(|p| p.feet).collect::<Vec<_>>()
@@ -227,7 +238,14 @@ async fn creative_palette_uses_the_same_choices_as_the_native_client() -> Result
         AgentClient::connect(Target::direct(host.address, cfg.code), "Art", tmp.path()).await?;
     play(&mut agent, json!({"action":"inventory"})).await?;
     let found = play(&mut agent, json!({"action":"search","text":"red wool"})).await?;
-    assert_eq!(found["choices"].as_array().unwrap().len(), 1);
+    let choices = found["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 3);
+    for (choice, name) in choices
+        .iter()
+        .zip(["Red Wool", "Red Wool Slab", "Red Wool Stairs"])
+    {
+        assert_eq!(choice["name"], name);
+    }
     let chosen = play(
         &mut agent,
         json!({"action":"choose","slot":5,"index":found["choices"][0]["index"]}),
@@ -254,6 +272,28 @@ fn cli(args: &[&str], data: &str) -> Result<Vec<Value>> {
         .collect()
 }
 
+#[tokio::test]
+async fn solo_reopens_a_loopback_profile_without_replacing_the_keys() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let cfg = config(tmp.path());
+    let profile = tmp.path().join("network");
+    let host = RunningHost::start(cfg.clone()).await?;
+    let target = Target::direct(host.address, cfg.code);
+    let mut client = AgentClient::connect(target, "Agent", &profile).await?;
+    assert_eq!(play(&mut client, json!({"slot":7})).await?["slot"], 7);
+    drop(client);
+    host.shutdown().await?;
+    let player = std::fs::read(profile.join("player.key"))?;
+    let cert = std::fs::read(cfg.folder.join("host.key"))?;
+    let args = ["--profile", tmp.path().to_str().unwrap()];
+    let out = cli(&args, "{}\n{\"action\":\"chat\",\"text\":\"/stop\"}\n{}\n")?;
+    assert_eq!(out[0]["slot"], 7);
+    assert_eq!(out[2]["screen"], "play");
+    assert_eq!(std::fs::read(profile.join("player.key"))?, player);
+    assert_eq!(std::fs::read(cfg.folder.join("host.key"))?, cert);
+    Ok(())
+}
+
 #[test]
 fn json_lines_recover_and_save_on_eof() -> Result<()> {
     let tmp = tempfile::tempdir()?;
@@ -266,7 +306,12 @@ fn json_lines_recover_and_save_on_eof() -> Result<()> {
     assert_eq!(out.len(), 5);
     assert!(out[..4].iter().all(|v| v["error"].is_string()));
     assert_eq!(out[4]["slot"], 7);
+    let profile = tmp.path().join("network");
+    let original = std::fs::read(profile.join("player.key"))?;
     assert_eq!(cli(&args, "{}\n")?[0]["slot"], 7);
+    assert_eq!(std::fs::read(profile.join("player.key"))?, original);
+    assert!(!tmp.path().join("world/host.key").exists());
+    assert!(!profile.join("trusted-hosts").exists());
     Ok(())
 }
 

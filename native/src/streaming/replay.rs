@@ -19,10 +19,19 @@ struct Recording {
     frames: Vec<(u64, Vec<Patch>)>,
 }
 
-fn fingerprint(vertices: &[ColumnVertex], light: &[u8]) -> u64 {
+fn fingerprint(quads: &ColumnMesh, light: &ColumnLighting) -> u64 {
     let mut hash = DefaultHasher::new();
-    bytemuck::cast_slice::<_, u8>(vertices).hash(&mut hash);
-    light.hash(&mut hash);
+    quads.hash(&mut hash);
+    light.min_y.hash(&mut hash);
+    light.top.hash(&mut hash);
+    // A high edit in a diagonal neighbor can change the solver's row
+    // count without changing a single sample. Omitted cells read as sun.
+    let n = light
+        .cells
+        .iter()
+        .rposition(|&b| b != 0xf0)
+        .map_or(0, |i| i + 1);
+    light.cells[..n].hash(&mut hash);
     hash.finish()
 }
 
@@ -55,13 +64,13 @@ fn replay(trace: Recording) -> Result<()> {
                     .map(|(i, b)| (i, Block::ALL[b as usize]))
                     .collect();
                 ensure!(world.apply_edits(pos, &cells), "bad patch");
-                stream.invalidate_column(pos);
+                stream.invalidate_patch(pos, &cells);
             }
             peak_invalid = peak_invalid.max(stream.invalid.len());
         }
         stream.advance(&mut world, center, |update| {
-            if let MeshUpdate::Upload(pos, vertices, light) = update {
-                meshes.insert(pos, fingerprint(vertices, &light));
+            if let MeshUpdate::Upload(pos, quads, light) = update {
+                meshes.insert(pos, fingerprint(quads, &light));
                 uploads += 1;
             }
         });
@@ -91,11 +100,8 @@ fn replay(trace: Recording) -> Result<()> {
     );
     for (p, digest) in meshes {
         let sides = neighbors(p).map(|q| world.loaded(q));
-        let (vertices, light) = mesh_column(p, world.loaded(p).context("missing column")?, sides);
-        ensure!(
-            digest == fingerprint(&vertices, &light),
-            "stale mesh at {p:?}"
-        );
+        let (quads, light) = column_quads(p, world.loaded(p).context("missing column")?, sides);
+        ensure!(digest == fingerprint(&quads, &light), "stale mesh at {p:?}");
     }
     samples.sort_unstable();
     let p99 = samples[(samples.len() * 99).div_ceil(100) - 1];

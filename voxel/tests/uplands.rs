@@ -57,7 +57,7 @@ fn released_landscapes_keep_their_exact_blocks_in_both_structure_modes() {
 
 #[test]
 fn uplands_has_connected_slopes_and_all_fifteen_biomes() {
-    let w = World::new(64);
+    let w = World::with_generator(64, Generator::Uplands);
     let mut found = HashSet::new();
     let mut range = (128, 0);
     for x in (-1024..=1024i32).step_by(8) {
@@ -88,7 +88,12 @@ fn uplands_has_connected_slopes_and_all_fifteen_biomes() {
 #[test]
 fn seed_64_landmarks_and_farm_starts_survive_reload() {
     use Block::*;
-    for generator in [Generator::Uplands, Generator::UplandsWilderness] {
+    for generator in [
+        Generator::Uplands,
+        Generator::UplandsWilderness,
+        Generator::EmeraldHighlands,
+        Generator::EmeraldHighlandsWilderness,
+    ] {
         let mut first = World::with_generator(64, generator);
         first.set(-3, 112, 7, Tideglass15);
         let mut bytes = Vec::new();

@@ -2,8 +2,44 @@
 use crate::climate::{field, hash};
 use crate::{Block, ChunkPos, Column, HEIGHT, WIDTH};
 
+mod groves;
+pub use groves::{HugeFungus, groves};
+pub(crate) use groves::{groves_for, surface as grove_surface};
 pub const END_ARRIVAL: [i32; 3] = [100, 50, 0];
 pub const EXIT: [i32; 3] = [0, 65, 0];
+
+/// The same footprint is used to check for obstructions and to draw the
+/// reward after the dragon fight. No exit field exists on a fresh island.
+pub fn fountain_disk([x, _, z]: [i32; 3]) -> impl Iterator<Item = (i32, i32, i32)> {
+    (-3..=3).flat_map(move |i| {
+        (-3..=3).filter_map(move |j| {
+            let d = i * i + j * j;
+            (d <= 12).then_some((x + i, z + j, d))
+        })
+    })
+}
+
+pub fn fountain(center: [i32; 3], mut set: impl FnMut(i32, i32, i32, Block)) {
+    let [x, y, z] = center;
+    for (i, j, d) in fountain_disk(center) {
+        set(i, y - 1, j, Block::Bedrock);
+        let field = (1..7).contains(&d);
+        set(
+            i,
+            y,
+            j,
+            if field {
+                Block::EndPortal
+            } else {
+                Block::Bedrock
+            },
+        );
+    }
+    for h in 1..4 {
+        set(x, y + h, z, Block::Bedrock);
+    }
+    set(x, y + 4, z, Block::DragonEgg);
+}
 
 pub fn pillars(seed: u64) -> [[i32; 4]; 10] {
     const CENTERS: [(i32, i32); 10] = [
@@ -76,11 +112,20 @@ pub fn end_column(seed: u64, pos: ChunkPos) -> Column {
     c
 }
 
-fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
+fn fortress_offset(seed: u64, wx: i64, wz: i64) -> (i64, i64) {
     let (gx, gz) = (wx.div_euclid(240), wz.div_euclid(240));
     let h = hash(seed ^ 890, gx, 0, gz);
     let dx = wx.rem_euclid(240) - 80 - (h % 61) as i64;
     let dz = wz.rem_euclid(240) - 80 - ((h >> 8) % 61) as i64;
+    (dx, dz)
+}
+/// Reserve both bridge axes, rooms, cage and the approach to each.
+pub(crate) fn protected(seed: u64, x: i64, z: i64) -> bool {
+    let (dx, dz) = fortress_offset(seed, x, z);
+    (dx.abs() <= 9 && dz.abs() <= 44) || (dz.abs() <= 9 && dx.abs() <= 44)
+}
+pub(crate) fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
+    let (dx, dz) = fortress_offset(seed, wx, wz);
     let bridge = (dx.abs() < 4 && dz.abs() <= 43) || (dz.abs() < 4 && dx.abs() <= 43);
     let room = dx.abs() <= 8 && dz.abs() <= 8;
     let cage = (dx - 39).abs() <= 5 && dz.abs() <= 5;
@@ -115,7 +160,52 @@ fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
     }
 }
 
+pub(crate) fn nether_floor(seed: u64, wx: i64, wz: i64) -> i32 {
+    37 + field(seed ^ 162, wx, wz, 57) / 38 + field(seed ^ 165, wx, wz, 14) / 200
+}
+
+pub(crate) fn nether_ceiling(seed: u64, wx: i64, wz: i64) -> i32 {
+    95 + field(seed ^ 164, wx, wz, 65) / 74
+}
+
+pub(crate) fn soul_sand(seed: u64, x: i64, z: i64) -> bool {
+    field(seed ^ 154, x, z, 23) > 372
+}
+
 pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
+    nether_base(seed, pos, true)
+}
+
+// A direct visit to unstructured terrain has no bridge beneath the old
+// arrival point. Search dry ground with free headroom below the roof.
+pub(crate) fn wilderness_spawn(seed: u64) -> [i32; 3] {
+    use crate::Generator::RegionalNetherWilderness;
+    for i in 0..64 {
+        let h = hash(seed ^ 890, i, 0, 0);
+        let pos = ChunkPos {
+            x: ((h & 31) as i32) - 16,
+            z: (((h >> 8) & 31) as i32) - 16,
+        };
+        let column = RegionalNetherWilderness.column(seed, pos);
+        for z in 1..WIDTH - 1 {
+            for x in 1..WIDTH - 1 {
+                let (wx, wz) = (pos.x * 16 + x as i32, pos.z * 16 + z as i32);
+                let y = nether_floor(seed, wx.into(), wz.into());
+                if y >= 32
+                    && column.get(x, y as usize, z).is_solid()
+                    && column.get(x, y as usize, z) != Block::MagmaBlock
+                    && (1..=3).all(|rise| column.get(x, y as usize + rise, z) == Block::Air)
+                {
+                    return [wx, y + 1, wz];
+                }
+            }
+        }
+    }
+    // Above the roof is always solid underfoot even if all draws fail.
+    [0, 128, 0]
+}
+
+fn nether_base(seed: u64, pos: ChunkPos, fortified: bool) -> Column {
     let mut c = Column::empty();
     let x0 = i64::from(pos.x) * 16;
     let z0 = i64::from(pos.z) * 16;
@@ -123,11 +213,10 @@ pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
         for x in 0..WIDTH {
             let wx = x0 + x as i64;
             let wz = z0 + z as i64;
-            let floor =
-                37 + field(seed ^ 162, wx, wz, 57) / 38 + field(seed ^ 165, wx, wz, 14) / 200;
-            let ceiling = 95 + field(seed ^ 164, wx, wz, 65) / 74;
+            let floor = nether_floor(seed, wx, wz);
+            let ceiling = nether_ceiling(seed, wx, wz);
             let column = field(seed ^ 249, wx, wz, 32) > 712;
-            let mat = if field(seed ^ 154, wx, wz, 23) > 372 {
+            let mat = if soul_sand(seed, wx, wz) {
                 Block::SoulSand
             } else {
                 Block::Netherrack
@@ -144,7 +233,9 @@ pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
                 };
                 c.set(x, y, z, b);
             }
-            fortress(&mut c, x, z, wx, wz, seed);
+            if fortified {
+                fortress(&mut c, x, z, wx, wz, seed);
+            }
         }
     }
     c.compact();
@@ -170,3 +261,6 @@ fn arrival_platform_towers_and_void() {
         assert_eq!(get(x, y, z), Block::Bedrock);
     }
 }
+
+mod wild_growth;
+pub use wild_growth::{chorus_tree, huge_mushroom};

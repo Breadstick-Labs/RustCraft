@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { registerServingTests } from './servings.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { X509Certificate, createHash } from 'node:crypto'
@@ -6,6 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
+// Linux CI renders WebGPU in software. Keep the frame counts, viewport
+// density and gameplay assertions intact when a redraw takes longer.
+const softwareGPU = process.platform === 'linux'
 const live = process.env.RUSTCRAFT_TEST_URL
 const cert = process.env.RUSTCRAFT_TEST_WSS_CERT
 const key = process.env.RUSTCRAFT_TEST_WSS_KEY
@@ -15,14 +19,19 @@ if (!!cert !== !!key) throw new Error('Supply both test WSS certificate and key'
 const pin = cert && process.env.RUSTCRAFT_TEST_WSS_PIN === '1' &&
   createHash('sha256').update(new X509Certificate(readFileSync(cert))
     .publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
-test.skip(!live && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
+const missingGame = !live && !existsSync('dist/play/engine/rustcraft_bg.wasm')
+const servingsReport = process.env.RUSTCRAFT_SERVINGS_REPORT
+if (missingGame && servingsReport) throw new Error('Build the browser engine before replaying a validation report')
+test.skip(missingGame, 'Build the browser engine first')
 test.use({
   viewport: { width: 1280, height: 720 },
   launchOptions: {
+    ...(process.platform === 'darwin' ? { channel: 'chromium' } : {}),
     // On headless Linux, put the WebGPU canvas and the compositor on the
     // same software backend. Otherwise a game can run behind a blank page.
     args: [
-      '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+      '--enable-unsafe-webgpu',
+      ...(process.platform === 'darwin' ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader']),
       ...(pin ? ['--ignore-certificate-errors-spki-list=' + pin] : []),
       ...(process.platform === 'linux' ? [
         '--enable-features=Vulkan,SkiaGraphite', '--enable-skia-graphite',
@@ -32,7 +41,7 @@ test.use({
   },
 })
 test.beforeEach(async ({ page }) => {
-  test.setTimeout(120000)
+  test.setTimeout(softwareGPU ? 300000 : 120000)
   // Surface WebGPU validation and Wasm exceptions alongside screen timeouts.
   page.on('pageerror', error => console.error(error.message))
   page.on('console', message => {
@@ -68,6 +77,20 @@ async function expectRenderedWorld(page, clip = { x: 80, y: 160, width: 1120, he
   expect(colors, 'The browser should display textured terrain').toBeGreaterThan(16)
 }
 
+// Fresh Overworld saves use format 3. The index starts at Y = -64.
+function* terrainEdits(terrain) {
+  const bytes = Buffer.from(terrain, 'base64')
+  expect(bytes.readUInt16LE(8)).toBe(3)
+  const count = Number(bytes.readBigUInt64LE(20))
+  expect(bytes.length).toBe(28 + count * 14 + 32)
+  for (let i = 28; i < bytes.length - 32; i += 14) {
+    yield {
+      chunkX: bytes.readInt32LE(i), chunkZ: bytes.readInt32LE(i + 4),
+      index: bytes.readUInt32LE(i + 8), state: bytes.readUInt16LE(i + 12),
+    }
+  }
+}
+
 async function savedWorld(page) {
   return page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
@@ -97,12 +120,14 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   await expect(page.locator('main')).toBeHidden()
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await expect(page.locator('#touch')).toBeHidden()
   await expectRenderedWorld(page)
   expect((await savedWorld(page)).info.player.slot).toBe(0)
-  await page.keyboard.press('3')
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.press('Digit3')
+  await page.keyboard.up('ShiftLeft')
   await page.keyboard.down('w')
   await frames(page, 8)
   await page.keyboard.up('w')
@@ -122,12 +147,546 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   expect(errors).toEqual([])
 })
 
+test('embedded solo freezes through a hidden tab and resumes from its checkpoint', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await page.keyboard.press('4')
+  await frames(page, 8)
+  // Deliver visibility loss and restoration between draws, as a browser
+  // can do when it suspends a tab before calling requestAnimationFrame.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await screen(page, 'paused')
+  await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(3)
+  const paused = (await savedWorld(page)).info
+  await frames(page, 12)
+  await page.mouse.click(640, 450)
+  await screen(page, 'title')
+  const saved = (await savedWorld(page)).info
+  expect(saved.life.time).toBe(paused.life.time)
+  expect(saved.player).toEqual(paused.player)
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  await expectRenderedWorld(page)
+})
+
+async function insertWorld(page, data, name) {
+  await page.evaluate(async ({ data, name }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('rustcraft')
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    const tx = db.transaction('worlds', 'readwrite')
+    tx.objectStore('worlds').put({
+      key: crypto.randomUUID(), name, details: 'Travel', data,
+      time: Date.now(), revision: crypto.randomUUID(),
+    })
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  }, { data, name })
+}
+
+test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'Portal')
+  for (const key of ['6', '4']) {
+    await page.reload()
+    await screen(page, 'title')
+    await context.setOffline(true)
+    await page.mouse.click(640, 356)
+    await screen(page, 'load')
+    await page.mouse.click(552, 354)
+    await screen(page, 'solo')
+    await frames(page, 16)
+    await page.keyboard.press(key)
+    await frames(page, 6)
+    await page.keyboard.press('Escape')
+    await screen(page, 'paused')
+    await page.mouse.click(640, 450)
+    await screen(page, 'title')
+    const record = await savedWorld(page)
+    expect(record.info.player.slot).toBe(Number(key) - 1)
+    expect(record.info.explorer.journey.dimension).toBe('End')
+    expect(record.info.explorer.owner).toBe(827)
+    expect(record.info.explorer.pack.items.belt[5].id).toBe(264)
+    expect(record.others.Overworld).toBe(JSON.parse(data).terrain)
+    await context.setOffline(false)
+  }
+})
+
+async function cycleViews(page, camera, debug) {
+  const world = page.locator('#world')
+  await expect(world).toHaveAttribute('data-view', 'first')
+  await page.keyboard.down(camera)
+  await expect(world).toHaveAttribute('data-view', 'rear')
+  await page.keyboard.down(camera) // repeated keydown while held
+  await frames(page)
+  await expect(world).toHaveAttribute('data-view', 'rear')
+  await page.keyboard.up(camera)
+  await expectRenderedWorld(page)
+  await page.keyboard.press(camera)
+  await expect(world).toHaveAttribute('data-view', 'front')
+  await expectRenderedWorld(page)
+  await page.keyboard.press(camera)
+  await expect(world).toHaveAttribute('data-view', 'first')
+  await page.keyboard.press(debug)
+  await expect(world).toHaveAttribute('data-debug', '')
+  await page.keyboard.press(debug)
+  await expect(world).not.toHaveAttribute('data-debug', '')
+}
+
+test('camera and statistics use browser defaults and restore changed keys on reload', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await cycleViews(page, 'v', 'g')
+  await saveAndLeave(page)
+  await changeRideKeys(page)
+  await reopenWorld(page)
+  await page.keyboard.press('v')
+  await page.keyboard.press('g')
+  await frames(page)
+  await expect(page.locator('#world')).not.toHaveAttribute('data-debug', '')
+  await cycleViews(page, 'k', 'j')
+})
+
+async function changeRideKeys(page, paused = false) {
+  // Drive the same Controls window in a new profile and from an occupied seat.
+  await page.mouse.click(...(paused ? [640, 409] : [550, 515]))
+  await frames(page, 5)
+  await page.mouse.click(640, 225)
+  await frames(page, 5)
+  for (const [search, key] of [['perspective', 'k'], ['debug', 'j'], ['place', 'u'], ['sneak', 'z']]) {
+    await page.mouse.click(510, 270)
+    await frames(page, 5)
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText(search)
+    await frames(page, 5)
+    await page.mouse.click(681, search === 'perspective' ? 378 : 373)
+    await frames(page)
+    await page.keyboard.press(key)
+    await frames(page)
+  }
+  await page.mouse.click(771, 531)
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings
+  )).toMatchObject({ perspective: 'K', debug: 'J', sneak: 'Z', use: 'U' })
+}
+
+test('saved controls take effect immediately in an occupied boat', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+  const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, 'river.json'), 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'river')
+  await reopenWorld(page)
+  await page.mouse.click(640, 360, { button: 'right' })
+  const game = page.locator('#world')
+  await expect(game).toHaveAttribute('data-mounted', '')
+  await cycleViews(page, 'v', 'g')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await changeRideKeys(page, true)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await expect(game).toHaveAttribute('data-mounted', '')
+  await page.keyboard.press('v')
+  await page.keyboard.press('g')
+  await frames(page)
+  await expect(game).not.toHaveAttribute('data-debug', '')
+  await cycleViews(page, 'k', 'j')
+  await page.keyboard.down('z')
+  await expect(game).not.toHaveAttribute('data-mounted', '')
+  await page.keyboard.up('z')
+  await saveAndLeave(page)
+})
+
+for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'cart_push', 'cart_loop', 'cart_block']) {
+  test('minecart course ' + route, async ({ page }) => {
+    test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+    const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, route + '.json'), 'utf8')
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await insertWorld(page, data, route)
+    await reopenWorld(page)
+    const use = async () => {
+      // A synthetic move to the canvas center turns the locked camera on reload.
+      await page.mouse.down({ button: 'right' })
+      await page.mouse.up({ button: 'right' })
+      await frames(page, 6)
+    }
+    if (route === 'cart_chest') {
+      // Holding another cart must open the window without placing or storing it.
+      await use()
+      await screen(page, 'inventory')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+      await saveAndLeave(page)
+      const before = (await savedWorld(page)).info
+      expect(before.explorer.pack.items.belt[0]?.id).toBe(407)
+      expect(before.life.fleet.crafts).toHaveLength(1)
+      expect(before.life.fleet.crafts[0].cargo).toHaveLength(27)
+      await reopenWorld(page)
+      await use()
+      await screen(page, 'inventory')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(468, 509)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+    } else if (route === 'cart_block') {
+      // Stay on the track under sustained pressure, reload and step aside.
+      await Promise.all([frames(page, 46), page.waitForTimeout(2300)])
+      await saveAndLeave(page)
+      const { life, player } = (await savedWorld(page)).info
+      const [engine, front] = life.fleet.crafts
+      expect(player.feet[0]).toBeCloseTo(6.5)
+      expect(front.view.at[0]).toBeCloseTo(5.72)
+      expect(front.view.at[0] - engine.view.at[0]).toBeCloseTo(0.98)
+      await reopenWorld(page)
+      await page.keyboard.down('a')
+      await Promise.all([frames(page, 10), page.waitForTimeout(500)])
+      await page.keyboard.up('a')
+      await Promise.all([frames(page, 36), page.waitForTimeout(1800)])
+    } else if (route === 'cart_loop') {
+      // Let the furnace take the pig and the chest through the first U-turn.
+      await Promise.all([frames(page, 80), page.waitForTimeout(4000)])
+    } else if (route === 'cart_push' || route === 'cart_drop') {
+      if (route === 'cart_push') {
+        await page.keyboard.down('w')
+        await Promise.all([frames(page, 8), page.waitForTimeout(220)])
+        await page.keyboard.up('w')
+      }
+      await Promise.all([frames(page, 25), page.waitForTimeout(1250)])
+      if (route === 'cart_drop') {
+        // Verify the fall alone seated the cow. After reopening, a walker
+        // behind the occupied cart must be able to start it rolling.
+        await saveAndLeave(page)
+        const { life } = (await savedWorld(page)).info
+        expect(life.fleet.crafts[0].view.at[0]).toBeCloseTo(0.5)
+        expect(life.fleet.crafts[0].rider).toBeTruthy()
+        await reopenWorld(page)
+        await page.keyboard.down('w')
+        await Promise.all([frames(page, 25), page.waitForTimeout(1000)])
+        await page.keyboard.up('w')
+      }
+    } else {
+      await use()
+      // The TNT course targets the lever directly beside the activator.
+      if (route === 'cart_tnt') await Promise.all([frames(page, 90), page.waitForTimeout(4500)])
+    }
+    await expect(page.locator('#world')).not.toHaveAttribute('data-mounted', '')
+    await saveAndLeave(page)
+    const { life, explorer } = (await savedWorld(page)).info
+    // Guarded item identities, including TNT carts in storage, wrap the fleet.
+    const carts = (Array.isArray(life.fleet) ? life.fleet[1] : life.fleet).crafts
+    if (route === 'cart_block') {
+      const [engine, front] = carts
+      expect(carts).toHaveLength(2)
+      expect(engine.view.at[0]).toBeGreaterThan(7)
+      expect(front.view.at[0] - engine.view.at[0]).toBeGreaterThanOrEqual(0.979)
+      return
+    }
+    if (route === 'cart_loop') {
+      expect(carts).toHaveLength(3)
+      const ride = carts.find(c => c.view.kind === 'Cart')
+      const pig = life.entities.find(e => e.body.Creature === 'Pig')
+      expect(ride.rider).toBeTruthy()
+      expect(life.passengers[pig.id]).toBe(ride.rider)
+      expect(pig.at[0]).toBeCloseTo(ride.view.at[0])
+      expect(pig.at[2]).toBeCloseTo(ride.view.at[2])
+      expect(carts.find(c => c.view.kind === 'FurnaceCart').fuel).toBeGreaterThan(0)
+      expect(carts.some(c => c.view.at[2] > -2)).toBe(true)
+      return
+    }
+    expect(carts).toHaveLength(route === 'cart_tnt' ? 0 : 1)
+    if (route === 'cart_chest') {
+      expect(carts[0].cargo.filter(slot => slot[2])).toEqual([[407, 0, 1]])
+      expect(explorer.pack.items.belt[0]).toBeNull()
+      expect(explorer.pack.cursor).toBeNull()
+      await reopenWorld(page)
+      await use()
+      await screen(page, 'inventory')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(468, 233)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+      await saveAndLeave(page)
+      const recovered = (await savedWorld(page)).info
+      expect(recovered.explorer.pack.items.belt[0]).toMatchObject({ id: 407, count: 1 })
+      expect(recovered.explorer.pack.cursor).toBeNull()
+      expect(recovered.life.fleet.crafts[0].cargo.some(slot => slot[2])).toBe(false)
+    } else if (route === 'cart_furnace') {
+      expect(carts[0].fuel).toBeGreaterThan(0)
+      expect(carts[0].view.at[0]).toBeGreaterThan(0.5)
+      expect(explorer.pack.items.belt[0]).toBeNull()
+    } else if (route !== 'cart_tnt') {
+      expect(carts[0].rider).toBeTruthy()
+      const cow = life.entities.find(entity => entity.body.Creature === 'Cow')
+      expect(cow).toBeDefined()
+      expect(life.passengers[cow.id]).toBe(carts[0].rider)
+      if (route === 'cart_drop') expect(carts[0].view.at[0]).toBeGreaterThan(1)
+    }
+  })
+}
+
+for (const route of ['river', 'raft', 'station']) {
+  test(`saved controls board, ride and dismount on the ${route} course`, async ({ page }) => {
+    test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+    const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, route + '.json'), 'utf8')
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await insertWorld(page, data, route)
+    await changeRideKeys(page)
+    await reopenWorld(page)
+    const world = page.locator('#world')
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page)
+    await expect(world).not.toHaveAttribute('data-mounted', '')
+    await page.keyboard.press('u')
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await cycleViews(page, 'k', 'j')
+    await page.keyboard.press('Shift')
+    await page.keyboard.press('u')
+    await frames(page, 6)
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await page.keyboard.down('w')
+    await frames(page, 12)
+    await page.keyboard.up('w')
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await page.keyboard.down('z')
+    await expect(world).not.toHaveAttribute('data-mounted', '')
+    await page.keyboard.up('z')
+    await saveAndLeave(page)
+    const saved = (await savedWorld(page)).info
+    expect(saved.explorer.mount).toBeNull()
+    expect(saved.life.fleet.crafts[0].view.at).not.toEqual(JSON.parse(data).info.life.fleet.crafts[0].view.at)
+  })
+}
+
+test('legacy browser inventory key takes priority and survives reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({ bindings: ['W', 'S', 'A', 'D', 'Space', 'V'] }))
+    }
+  })
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  for (let run = 0; run < 2; run++) {
+    if (run) await reopenWorld(page)
+    const shortcuts = await page.locator('#world').evaluate(canvas =>
+      ['F1', 'F2', 'F3', 'F5', 'F11', 'KeyO', 'KeyP', 'KeyS', 'KeyR', 'ArrowLeft', 'ArrowRight'].filter(code =>
+        !canvas.dispatchEvent(new KeyboardEvent('keydown', {
+          bubbles: true, cancelable: true, code,
+          key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code,
+          ctrlKey: code.startsWith('Key'), metaKey: code.startsWith('Arrow'),
+        }))))
+    expect(shortcuts).toEqual([])
+    await page.keyboard.press('e')
+    await frames(page, 6)
+    await screen(page, 'solo')
+    await page.keyboard.press('v')
+    await screen(page, 'inventory')
+    await page.keyboard.press('v')
+    await screen(page, 'solo')
+    await saveAndLeave(page)
+  }
+})
+
+test('number-row bindings work in menus and release held keys across inventory', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({ bindings: { slot_6: null, debug: 'Semicolon' } }))
+    }
+  })
+  await page.goto('/play/')
+  await screen(page, 'title')
+  const game = page.locator('#world')
+  const send = (type, code, key, shiftKey = false) => game.evaluate((canvas, event) => {
+    canvas.dispatchEvent(new KeyboardEvent(event.type, { bubbles: true, ...event }))
+  }, { type, code, key, shiftKey })
+  // On French AZERTY keyboards the unshifted 6 key produces a minus.
+  const digit = async () => {
+    await send('keydown', 'Digit6', '-')
+    await send('keyup', 'Digit6', '-')
+  }
+  for (const [x, y] of [[550, 515], [640, 225], [510, 270]]) {
+    await page.mouse.click(x, y)
+    await frames(page, 5)
+  }
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.insertText('Open / close inventory')
+  await frames(page, 5)
+  await page.mouse.click(681, 373)
+  await frames(page)
+  await digit()
+  await frames(page)
+  await page.mouse.click(771, 531)
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings
+  )).toMatchObject({ inventory: '6', slot_6: null, debug: 'Semicolon' })
+
+  await survivalFixture(page, () => {})
+  await send('keydown', 'Semicolon', ';')
+  await expect(game).toHaveAttribute('data-debug', '')
+  await digit()
+  await screen(page, 'inventory')
+  await send('keyup', 'Semicolon', ':', true)
+  await digit()
+  await screen(page, 'solo')
+  // An unmatched release would make egui discard this as an OS repeat.
+  await send('keydown', 'Semicolon', ';')
+  await send('keyup', 'Semicolon', ';')
+  await expect(game).not.toHaveAttribute('data-debug', '')
+  await saveAndLeave(page)
+})
+
+test('play keeps a held symbol stable and recognizes a shifted command slash', async ({ page }) => {
+  await survivalFixture(page, () => {})
+  const keys = await page.locator('#world').evaluate(canvas => {
+    const seen = []
+    const record = event => seen.push(event.key)
+    const send = (type, key, code, shiftKey, repeat = false) =>
+      canvas.dispatchEvent(new KeyboardEvent(type, { bubbles: true, key, code, shiftKey, repeat }))
+    canvas.addEventListener('keydown', record, true)
+    canvas.addEventListener('keyup', record, true)
+    send('keydown', ';', 'Semicolon', false)
+    send('keydown', ':', 'Semicolon', true, true)
+    send('keyup', ':', 'Semicolon', true)
+    send('keydown', '!', 'Digit1', true)
+    send('keyup', '!', 'Digit1', true)
+    send('keydown', '/', 'Digit7', true)
+    send('keyup', '/', 'Digit7', true)
+    canvas.removeEventListener('keydown', record, true)
+    canvas.removeEventListener('keyup', record, true)
+    return seen
+  })
+  expect(keys).toEqual([';', ';', ';', '1', '1', '/', '/'])
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('input[type=text]')).not.toBeFocused()
+  await saveAndLeave(page)
+})
+
+test('nine-key chat profiles migrate to named controls and keep custom shortcuts', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({
+        bindings: ['W', 'S', 'A', 'D', 'Space', 'V', 'K', 'U', 'J'],
+      }))
+    }
+  })
+  await survivalFixture(page, () => {})
+  for (let run = 0; run < 2; run++) {
+    if (run) await reopenWorld(page)
+    await page.keyboard.press('j')
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('rustcraft/preferences'))
+    )).toMatchObject({
+      advanced_tooltips: run === 0,
+      bindings: { inventory: 'V', perspective: null, chat: 'K', command: 'U', advanced: 'J' },
+    })
+    await page.keyboard.press('k')
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('input[type=text]')).not.toBeFocused()
+    await saveAndLeave(page)
+  }
+})
+
+test('Shift and movement held across inventory and pause need a fresh press', async ({ page }) => {
+  // Hover in Creative so a leaked Shift press causes a measurable descent,
+  // with no gravity, terrain or walking momentum to mask the result.
+  const start = [0.5, 108, 0.5]
+  await survivalFixture(page, info => {
+    info.explorer.mode = 'Creative'
+    info.explorer.flying = true
+    info.player.feet = start
+    info.player.yaw = 0
+  })
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.keyboard.down('Shift')
+  await page.keyboard.down('w')
+  await page.keyboard.down('ArrowRight')
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await frames(page, 6)
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await frames(page, 6)
+  // Release outside the canvas, where egui cannot see the keyup events.
+  const canvas = page.locator('#world')
+  await canvas.blur()
+  await screen(page, 'paused')
+  await page.keyboard.up('ArrowRight')
+  await page.keyboard.up('w')
+  await page.keyboard.up('Shift')
+  await canvas.focus()
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await frames(page, 6)
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  const { info } = await savedWorld(page)
+  expect(info.player.feet).toEqual(start)
+  expect(info.player.yaw).toBe(0)
+  expect(info.explorer.flying).toBe(true)
+
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await page.keyboard.down('Shift')
+  await page.keyboard.down('w')
+  await frames(page, 6)
+  await page.keyboard.up('w')
+  await page.keyboard.up('Shift')
+  await saveAndLeave(page)
+  const { feet } = (await savedWorld(page)).info.player
+  expect(feet[1]).toBeLessThan(start[1])
+  expect(feet[2]).toBeLessThan(start[2])
+})
+
 test('browser wheel notches step the hotbar once and ignore inventory scrolling', async ({ page }) => {
   await page.goto('/play/')
   await screen(page, 'title')
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   const wheel = (deltaY, deltaMode = 0) => page.locator('#world').evaluate((canvas, init) => {
     canvas.dispatchEvent(new WheelEvent('wheel', { ...init, bubbles: true, cancelable: true }))
@@ -148,48 +707,151 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
   await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(1)
 })
 
-test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
-  await page.goto('/play/')
-  await screen(page, 'title')
-  await page.mouse.click(640, 306)
-  await screen(page, 'new')
-  await page.mouse.click(750, 493)
+test('offline chat recalls a line, completes commands privately and inspects the held sword', async ({ page, context }) => {
+  if (!softwareGPU) test.setTimeout(180000)
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 272, count: 1, meta: 0 }
+  })
+  await context.setOffline(true)
+  const lines = page.locator('#chat-log > div')
+  const open = async key => {
+    await page.keyboard.press(key)
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await frames(page)
+  }
+  const enter = async () => {
+    await page.keyboard.press('Enter')
+    await frames(page)
+  }
+
+  await page.keyboard.down('w')
+  await open('t')
+  await page.keyboard.up('w')
+  await page.keyboard.type('Found a cave')
+  await enter()
+  await expect(lines).toHaveText(['Player · <Owner> Found a cave'])
+  await open('t')
+  await page.keyboard.press('ArrowUp')
+  await frames(page)
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('! <b>茶</b>')
+  await enter()
+  await expect(lines.nth(1)).toHaveText('Player · <Owner> Found a cave! <b>茶</b>')
+  await expect(lines.locator('b')).toHaveCount(0)
+
+  await open('/')
+  await page.keyboard.type('he')
+  await frames(page)
+  await page.keyboard.press('Tab')
+  await frames(page)
+  await expect(lines).toHaveCount(2)
+  await enter()
+  await expect(lines.nth(2)).toHaveText('System · /help  /list  /me · Try /help <command>')
+  await open('/')
+  await page.keyboard.insertText('time set night')
+  await enter()
+  await expect(lines.nth(3)).toHaveText(/Error · Operator permission required.*Try \/help/)
+  await open('t')
+  await page.keyboard.type('e123wi')
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await expect(lines).toHaveCount(4)
+
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.mouse.move(468, 528)
+  const sword = 'Stone Sword\n\nWhen in Main Hand:\n 5 Attack Damage\n 1.6 Attack Speed'
+  await expect(page.locator('#world')).toHaveAttribute('aria-description', sword)
+  await expect(page.locator('#game-activity')).toHaveText(sword)
+  await page.keyboard.press('i')
+  await expect(page.locator('#game-activity')).toContainText('Item ID 272')
+  await page.mouse.move(511, 528)
+  await expect(page.locator('#game-activity')).not.toContainText('Stone Sword')
+  await page.keyboard.press('Escape')
   await screen(page, 'solo')
   await page.keyboard.press('Escape')
   await screen(page, 'paused')
-  await page.mouse.click(640, 450)
-  await screen(page, 'title')
-
-  // Equip a disposable browser save so this test is independent of the
-  // harvesting route. Reload through the normal IndexedDB reader.
-  await page.evaluate(async () => {
-    const db = await new Promise(resolve => {
-      const open = indexedDB.open('rustcraft')
-      open.onsuccess = () => resolve(open.result)
-    })
-    const tx = db.transaction('worlds', 'readwrite')
-    const store = tx.objectStore('worlds')
-    const rows = store.getAll()
-    rows.onsuccess = () => {
-      const row = rows.result[0]
-      const data = JSON.parse(row.data)
-      data.info.explorer.pack.items.belt[0] = { id: 5, count: 16, meta: 0 }
-      data.info.player.pitch = -0.65 // Look at the ground to place the finished table.
-      store.put({ ...row, data: JSON.stringify(data) })
-    }
-    await new Promise((resolve, reject) => {
-      tx.oncomplete = resolve
-      tx.onabort = () => reject(tx.error)
-    })
-    db.close()
-  })
-  await page.reload()
-  await screen(page, 'title')
-  await page.mouse.click(640, 356)
-  await screen(page, 'load')
-  await page.mouse.click(552, 354)
+  // Settings → Controls → Search controls. G belongs to Debug on the web.
+  for (const [x, y] of [[640, 409], [640, 229], [510, 270]]) {
+    await page.mouse.click(x, y)
+    await frames(page, 5)
+  }
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.insertText('Open chat')
+  await frames(page, 5)
+  await page.mouse.click(681, 373) // Current binding in the filtered row.
+  await frames(page)
+  await page.keyboard.press('k')
+  await frames(page)
+  await page.mouse.click(771, 531) // Done
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings?.chat
+  )).toBe('K')
+  await page.keyboard.press('Escape')
   await screen(page, 'solo')
+  await open('k')
+  await page.keyboard.insertText('New binding')
+  await enter()
+  await expect(lines.nth(4)).toHaveText('Player · <Owner> New binding')
+  await saveAndLeave(page)
+  await expect(lines).toHaveCount(0)
+  await context.setOffline(false)
+  await reopenWorld(page)
+  await expect(lines).toHaveCount(0)
+  await open('k')
+  await page.keyboard.press('ArrowUp')
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.mouse.move(468, 528)
+  await expect(page.locator('#game-activity')).toContainText('Item ID 272')
+})
+
+test('inventory tooltips clear on blank slots and grow when a slot changes', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 1, count: 1, meta: 0 }
+    info.explorer.pack.items.belt[2] = { id: 278, count: 1, meta: 0 }
+  })
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  // The opaque help strip immediately below the belt is static. The short
+  // name covers only the start, while the durability line reaches farther.
+  const strip = (x = 448, width = 185) => page.screenshot({ clip: { x, y: 559, width, height: 30 } })
+  await page.mouse.move(1100, 525)
+  await frames(page)
+  const clear = await strip()
+  const far = await strip(555, 50)
+  await page.mouse.move(468, 528)
+  await expect.poll(async () => (await strip()).equals(clear)).toBe(false)
+  expect((await strip(555, 50)).equals(far)).toBe(true)
+  await page.mouse.move(511, 528)
+  await page.waitForTimeout(650) // Dwell past the tooltip delay on an empty slot.
+  await frames(page)
+  expect((await strip()).equals(clear)).toBe(true)
+  await page.mouse.move(468, 528)
+  await frames(page)
+  await page.keyboard.press('3')
+  await expect.poll(async () => (await strip(555, 50)).equals(far)).toBe(false)
+  await page.mouse.down()
+  await page.mouse.move(511, 528)
+  await frames(page)
+  expect((await strip()).equals(clear)).toBe(true)
+  await page.mouse.move(1100, 525)
+  await page.mouse.up()
+  await frames(page)
+  expect((await strip()).equals(clear)).toBe(true)
+})
+
+test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
+  // This covers both crafting grids, two guide visits and an IndexedDB
+  // reload. Software WebGPU on Linux may take more than two minutes.
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 5, count: 16, meta: 0 }
+    info.player.pitch = -0.65
+  })
   await page.keyboard.press('e')
   await screen(page, 'inventory')
   const click = async (x, y) => {
@@ -250,19 +912,20 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
   }
   await screen(page, 'inventory')
   await click(468, 512)
-  await spread([468, 236], [554, 236], [468, 236])
+  // Sweep the centered 3×3 crafting grid and take the output past the arrow.
+  await spread([546, 229], [632, 229], [546, 229])
   await click(718, 185) // Check the guide with a partially filled table.
   await page.keyboard.press('Escape')
   await screen(page, 'inventory')
   await click(468, 512)
-  await click(632, 279)
+  await click(734, 272)
   await click(511, 512)
   await page.keyboard.press('e')
   await screen(page, 'solo')
   await page.keyboard.press('Escape')
   await screen(page, 'paused')
   await expect.poll(async () => (await savedWorld(page)).info.explorer.pack.items.belt[1])
-    .toEqual({ id: 44, meta: 2, count: 3 })
+    .toEqual({ id: 138, meta: 0, count: 6 }) // Three oak planks make six oak slabs.
   const after = (await savedWorld(page)).info.explorer.pack
   expect(after.cursor).toBeNull()
   expect(after.grid.slots.filter(Boolean)).toEqual([])
@@ -281,7 +944,7 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await expect(page.locator('#capture')).toContainText('arrow keys')
   const initial = await savedWorld(page)
@@ -310,6 +973,59 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   expect(saved.terrain.length).toBeGreaterThan(initial.terrain.length)
 })
 
+test('Creative spreads one carried item across the belt and cancels an outside release', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404)
+  await frames(page)
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+
+  const drag = async (button, start, ...slots) => {
+    const move = async index => {
+      await page.mouse.move(416 + 56 * index, 686)
+      await frames(page)
+    }
+    await move(start)
+    await page.mouse.down({ button })
+    await frames(page)
+    for (const index of slots) await move(index)
+    await page.mouse.up({ button })
+    await frames(page)
+  }
+  // Protect a different item while dragging through its slot.
+  await page.mouse.move(433, 209)
+  await frames(page)
+  await page.keyboard.press('5')
+  await frames(page)
+  await page.mouse.click(483, 209) // Pick one Stone.
+  await frames(page)
+  await drag('right', 0, 2, 0)
+  await drag('left', 3, 5, 3)
+  await drag('middle', 6, 8, 6)
+  // Revisit the first cells, crossing incompatible and full stacks.
+  await drag('right', 0, 8, 0)
+  await page.keyboard.down('Shift')
+  await drag('right', 0, 3)
+  await page.keyboard.up('Shift')
+  await drag('left', 0, 3, 10) // Releasing outside cancels the sweep.
+  await page.mouse.click(483, 209, { button: 'right' }) // Return the same Stone.
+  await frames(page)
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const { items, cursor } = (await savedWorld(page)).info.explorer.pack
+  expect(cursor).toBeNull()
+  expect(items.bag.filter(Boolean)).toEqual([])
+  expect(items.belt.map(stack => stack && [stack.id, stack.count])).toEqual([
+    [1, 2], [1, 2], [1, 2], [1, 2], [4, 64], [1, 2], [1, 64], [1, 64], [1, 64],
+  ])
+})
+
 test('Creative drag, number keys and Shift-click assign distinct stacks before closing', async ({ page }) => {
   await page.goto('/play/')
   await screen(page, 'title')
@@ -317,7 +1033,7 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   await screen(page, 'new')
   await page.mouse.click(544, 404)
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -335,9 +1051,17 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   // stone. Immediately close to exercise the inventory command queue.
   await page.mouse.move(533, 209)
   await frames(page)
+  const oreSlot = () => page.screenshot({ clip: { x: 736, y: 670, width: 32, height: 32 } })
+  const empty = await oreSlot()
   await page.keyboard.press('7')
-  await frames(page) // let egui sample the key while the ore is still hovered
+  // Wait for the stack inside the slot, excluding the selection border.
+  // A belt change during the next press cancels that gesture.
+  await expect.poll(async () => (await oreSlot()).equals(empty)).toBe(false)
+  await page.mouse.move(864, 686)
+  await frames(page)
   await page.mouse.click(864, 686)
+  await frames(page)
+  await page.mouse.move(483, 209)
   await frames(page)
   await page.keyboard.down('Shift')
   await page.mouse.click(483, 209)
@@ -356,6 +1080,42 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   ])
 })
 
+test('Creative categories reset an empty search and keep the selected palette IDs after scrolling', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404)
+  await frames(page)
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.mouse.move(433, 219)
+  await page.mouse.wheel(0, 840)
+  await frames(page, 10)
+  await page.mouse.click(565, 175)
+  await page.keyboard.type('nothinghere')
+  await frames(page)
+  // Switch to Food, then back to All. Both must start at their first row.
+  for (const [x, key] of [[743, '5'], [433, '8']]) {
+    await page.mouse.click(x, 135)
+    await frames(page)
+    await page.mouse.move(433, 219)
+    await frames(page)
+    await page.keyboard.press(key)
+    await frames(page)
+  }
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  const { belt } = info.explorer.pack.items
+  expect(belt[4]).toMatchObject({ id: 260, count: 64 })
+  expect(belt[7]).toMatchObject({ id: 4, count: 64 })
+  expect(info.explorer.pack.cursor).toBeNull()
+})
+
 test('Creative can use Flint and Steel on TNT and resume a single countdown', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
   await page.goto('/play/')
@@ -367,7 +1127,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   const initial = await savedWorld(page)
   expect(initial.info.player.pitch).toBe(0)
@@ -383,7 +1143,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
     await page.mouse.click(x, 686)
     await frames(page)
   }
-  await page.mouse.click(640, 535)
+  await page.mouse.click(640, 494)
   await screen(page, 'solo')
   await page.mouse.move(640, 48)
   await page.keyboard.down('Alt')
@@ -424,13 +1184,397 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
   expect(finished.terrain).not.toBe(primed.terrain)
 })
 
+// A sparse browser gamepad list with the standard Xbox button ordering.
+// Wait for engine polls so even a slow software GPU sees each edge.
+async function virtualGamepad(page, overlay = 'Auto') {
+  if (!softwareGPU) test.setTimeout(240000)
+  await page.addInitScript(overlay => {
+    // Keep the full-resolution UI while limiting software WebGPU load.
+    localStorage.setItem('rustcraft/preferences', JSON.stringify({ world_resolution: 50, controller: { overlay } }))
+    window.pad = {
+      connected: true, mapping: 'standard', index: 1, axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+    }
+    Object.defineProperty(navigator, 'getGamepads', { value() {
+      if (window.remaining > 0 && --window.remaining === 0) window.sampled()
+      return [null, window.pad.connected ? window.pad : null]
+    } })
+  }, overlay)
+  async function update(changes, count = 2) {
+    await page.evaluate(({ changes, count }) => {
+      const { buttons = [], ...rest } = changes
+      Object.assign(window.pad, rest)
+      window.pad.buttons.forEach((b, i) => { b.pressed = buttons.includes(i) })
+      window.remaining = count
+      return new Promise(resolve => { window.sampled = resolve })
+    }, { changes, count })
+  }
+  const press = async button => {
+    await update({ buttons: [button] }, 1)
+    await update({}, 2)
+  }
+  return { update, press }
+}
+
+test('gamepad changes and saves look speed using menu focus and tabs', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await press(0)
+  await update({}, 5)
+  for (let i = 0; i < 4; i++) await press(13)
+  await press(14) // Settings is left of Website.
+  await press(0)
+  await update({}, 5)
+  for (let i = 0; i < 3; i++) await press(5) // Display → Audio → Controls → Pad.
+  await press(13)
+  await press(15)
+  await press(1)
+  const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
+  expect(prefs.controller.sensitivity).toBeGreaterThan(1)
+  expect(prefs.bindings).toMatchObject({
+    perspective: 'V', debug: 'G', hud: 'H', screenshot: 'P', fullscreen: 'M',
+    chat: 'T', advanced: 'I',
+    sprint: 'R', sneak: 'Left Shift', quick_move: 'Left Shift', use: 'Right-click',
+  })
+})
+
+test('gamepad opens chat, cancels, completes and sends without pausing', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await survivalFixture(page, () => {})
+  const editor = page.locator('input[type=text]')
+  const log = page.locator('#chat-log > div')
+  await update({}, 5)
+  await press(15) // D-pad right.
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('discard')
+  await frames(page)
+  await press(1) // B.
+  await screen(page, 'solo')
+  await expect(editor).not.toBeFocused()
+  await expect(log).toHaveCount(0)
+  await press(15)
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('/he')
+  await frames(page)
+  await press(2) // X.
+  await expect(log).toHaveCount(0)
+  await press(0) // A.
+  await expect(log).toHaveText(['System · /help  /list  /me · Try /help <command>'])
+  await screen(page, 'solo')
+})
+
+test('gamepad navigates title, creates a world and saves without pointer lock', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await press(0) // Activate controller focus.
+  await update({}, 5)
+  await press(0)
+  await screen(page, 'new')
+  await update({}, 5)
+  await press(0) // Submit the default name.
+  await screen(page, 'solo')
+  await expect(page.locator('#capture')).toBeHidden()
+  const start = (await savedWorld(page)).info.player
+  await press(5) // RB advances one slot.
+  await update({ axes: [0, -0.8, 0.65, 0] }, 6)
+  await update({ axes: [0, 0, 0, 0] })
+  await press(3)
+  await screen(page, 'inventory')
+  await press(1)
+  await screen(page, 'solo')
+  await press(9)
+  await screen(page, 'paused')
+  await update({}, 5)
+  // Copy seed → Resume → Achievements → Settings → Save and return.
+  for (let i = 0; i < 4; i++) await press(13)
+  await press(0)
+  await screen(page, 'title')
+  const saved = (await savedWorld(page)).info.player
+  expect(saved.slot).toBe(1)
+  expect(saved.yaw).not.toBe(start.yaw)
+})
+
+// Reduce only the 3D pass on software renderers. The UI still draws at
+// native density, including the 2× canvas used for touch hit testing.
+async function scaleSoftwareWorld(page) {
+  if (softwareGPU) {
+    await page.addInitScript(() => {
+      const key = 'rustcraft/preferences'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ world_resolution: 50 }))
+    })
+  }
+}
+
 test.describe('touch controls', () => {
+  test.beforeEach(async ({ page }) => scaleSoftwareWorld(page))
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+
+  test('gamepad ignores drift and returns touch on wake or disconnect', async ({ page }) => {
+    const { press, update } = await virtualGamepad(page)
+    await page.setViewportSize({ width: 390, height: 700 })
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await page.touchscreen.tap(194, 277)
+    await screen(page, 'new')
+    await page.touchscreen.tap(275, 503)
+    await screen(page, 'solo')
+    const overlay = page.locator('#touch')
+    const axes = [0, 0, 0, 0]
+    await update({ axes: [0.08, 0.08, 0, -0.05] })
+    await expect(overlay).toBeVisible()
+    const pause = await page.getByRole('button', { name: 'Pause' }).boundingBox()
+    await update({ axes: [0, -0.8, 0, 0] })
+    await expect(overlay).toBeHidden()
+    await expect(page.locator('#capture')).toBeHidden()
+    await page.touchscreen.tap(pause.x + pause.width / 2, pause.y + pause.height / 2)
+    await update({}, 4) // Still holding the stick.
+    await expect(overlay).toBeVisible()
+    await screen(page, 'solo')
+    await update({ axes })
+    await update({ buttons: [6] })
+    await expect(overlay).toBeHidden()
+    await update({ connected: false })
+    await expect(overlay).toBeVisible()
+    await update({ connected: true, buttons: [6] })
+    await expect(overlay).toBeVisible()
+    await update({})
+    await press(2) // Crafting guide inside the pack.
+    await screen(page, 'inventory')
+    await press(1)
+    await screen(page, 'inventory')
+    await press(1)
+    await screen(page, 'solo')
+    await expect(overlay).toBeHidden()
+    await update({ connected: false })
+    await expect(overlay).toBeVisible()
+    await expect(page.locator('#capture')).toBeHidden()
+    await page.getByRole('button', { name: 'Pause' }).tap()
+    await screen(page, 'paused')
+  })
+
+  for (const overlay of ['Always', 'Never']) {
+    test('gamepad touch preference ' + overlay + ' keeps a phone playable', async ({ page }) => {
+      const { update } = await virtualGamepad(page, overlay)
+      await page.setViewportSize({ width: 390, height: 700 })
+      await page.goto('/play/')
+      await screen(page, 'title')
+      await page.touchscreen.tap(194, 277)
+      await screen(page, 'new')
+      await page.touchscreen.tap(275, 503)
+      await screen(page, 'solo')
+      const touch = page.locator('#touch')
+      await update({ buttons: [5] })
+      if (overlay === 'Always') await expect(touch).toBeVisible()
+      else await expect(touch).toBeHidden()
+      // A nonstandard device cannot take over the phone.
+      await update({ mapping: '' })
+      await expect(touch).toBeVisible()
+      await update({ connected: false })
+      await expect(touch).toBeVisible()
+      await page.getByRole('button', { name: 'Pause' }).tap()
+      await screen(page, 'paused')
+    })
+  }
+
+  async function controlPaint(page) {
+    await page.addInitScript(() => {
+      const next = window.requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = fn => next(function paint(t) {
+        if (window.pausePaint) next(paint)
+        else fn(t)
+      })
+    })
+  }
+
+  test('a click-only Use wakes a touch player without repeating a finger tap', async ({ page }) => {
+    await survivalFixture(page, info => {
+      info.life.day_offset = 15500
+      info.life.rules.spawn_monsters = false
+      info.explorer.pack.items.belt[0] = { id: 355, count: 1, meta: 0 }
+      info.player.pitch = -0.78
+    })
+    const canvas = page.locator('#world')
+    const use = page.locator('#touch [data-action=use]')
+    const resting = 'Resting · Tap Use to wake'
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
+    await page.touchscreen.tap(422, 195)
+    await expect(use).toBeVisible()
+    await use.tap()
+    await frames(page, 5)
+    await expect(canvas).not.toHaveAttribute('data-resting', '')
+    await use.tap()
+    await expect(canvas).toHaveAttribute('aria-description', resting)
+    const announcements = page.locator('#game-activity[aria-live=polite][aria-atomic=true]')
+    await expect(announcements).toHaveText(resting)
+    // Some browsers send a compatibility click after a real tap. It must
+    // neither wake the player nor use the bed again after the actual wake.
+    const followup = () => use.evaluate(button => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      button.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: 'touch' }))
+    })
+    await followup()
+    await frames(page, 5)
+    await expect(canvas).toHaveAttribute('aria-description', resting)
+    await use.evaluate(button => button.click())
+    await frames(page, 6)
+    await expect(canvas).not.toHaveAttribute('data-resting', '', { timeout: 1800 })
+    await expect(announcements).not.toHaveText(resting)
+    await followup()
+    await frames(page, 6)
+    await expect(canvas).not.toHaveAttribute('data-resting', '')
+    // A second ordinary touch cycle still responds once in each direction.
+    await use.tap()
+    await expect(announcements).toHaveText(resting)
+    await use.tap()
+    await expect(canvas).not.toHaveAttribute('aria-description', resting, { timeout: 1800 })
+  })
+
+  test('a cancelled touch keeps the meal and a held Use feeds a hungry player', async ({ page, context }) => {
+    await survivalFixture(page, info => {
+      info.explorer.pack.items.belt[0] = { id: 366, count: 1, meta: 0 }
+      info.explorer.vitals.food = 0
+      info.explorer.vitals.saturation = 0
+      info.player.pitch = 0.6
+    })
+    // Switching to a real finger in a running mouse session also exercises
+    // the handoff from the desktop controls to the mobile toolbar.
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
+    await page.touchscreen.tap(422, 195)
+    const canvas = page.locator('#world')
+    const use = page.locator('#touch [data-action=use]')
+    await expect(use).toBeVisible()
+    const box = await use.boundingBox()
+    const session = await context.newCDPSession(page)
+    const touch = type => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchStart' ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : [],
+    })
+    await touch('touchStart')
+    await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+    await touch('touchCancel')
+    // An OS cancellation clears the action. Only a deliberate short tap
+    // asks the player to hold the button longer.
+    await expect(canvas).not.toHaveAttribute('aria-description')
+    await touch('touchStart')
+    await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+    // Solo play advances by at most 100 ms per rendered frame. The full
+    // hold needs at least 16 more paints even on a slow software adapter.
+    await expect(canvas).toHaveAttribute('aria-description', 'Meal finished', { timeout: 45000 })
+    await touch('touchEnd')
+    await page.locator('#touch [data-action=pause]').tap()
+    await screen(page, 'paused')
+    await page.setViewportSize(desktop)
+    await frames(page)
+    await page.touchscreen.tap(640, 450)
+    await screen(page, 'title')
+    const { info } = await savedWorld(page)
+    expect(info.explorer.vitals.food).toBe(6)
+    expect(info.explorer.pack.items.belt[0]).toBeNull()
+    expect(info.explorer.journal.used['366']).toBe(1)
+  })
+
+  test('Eat bypasses a dispenser in reach while Use loads it', async ({ page, context }) => {
+    // A slow display can deliver a cancellation and a second deliberate
+    // press before the game draws another frame.
+    await controlPaint(page)
+    await survivalFixture(page, info => {
+      const belt = info.explorer.pack.items.belt
+      belt[0] = { id: 23, count: 1, meta: 0 }
+      belt[1] = { id: 366, count: 1, meta: 0 }
+      belt[2] = { id: 1, count: 1, meta: 0 }
+      belt[3] = { id: 373, count: 1, meta: 0 }
+      info.explorer.vitals.food = 0
+      info.explorer.vitals.saturation = 0
+      info.player.pitch = -0.78
+    })
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
+    await page.touchscreen.tap(422, 195)
+    const world = page.locator('#world')
+    const use = page.locator('#touch [data-action=use]')
+    const meal = page.locator('#touch [data-action=consume]')
+    const select = async slot => {
+      await page.getByRole('button', { name: 'Hotbar slot ' + slot }).tap()
+      await frames(page)
+    }
+    await expect(use).toBeVisible()
+    await expect(meal).toBeHidden()
+    await use.tap()
+    await frames(page, 5)
+    await select(4)
+    await expect(meal).toBeVisible()
+    await expect(meal).toHaveText('Drink')
+    // An OS resize resets gestures. The action must still be hittable.
+    for (const [width, height] of [[320, 568], [810, 304], [844, 390]]) {
+      await page.setViewportSize({ width, height })
+      await frames(page)
+      const accessible = await meal.evaluate(button => {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        return width >= 44 && height >= 44 &&
+          document.elementFromPoint(x + width / 2, y + height / 2) === button
+      })
+      expect(accessible).toBe(true)
+    }
+    await select(2)
+    await expect(meal).toHaveText('Eat')
+    await meal.tap()
+    await expect(world).toHaveAttribute('aria-description', 'Hold to finish')
+    await select(3)
+    await expect(meal).toBeHidden()
+    await expect(world).not.toHaveAttribute('aria-description')
+    await select(2)
+    const box = await meal.boundingBox()
+    const session = await context.newCDPSession(page)
+    const touch = type => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchStart' ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : [],
+    })
+    await touch('touchStart')
+    await expect(world).toHaveAttribute('aria-description', 'Eating')
+    await touch('touchCancel')
+    await expect(world).not.toHaveAttribute('aria-description')
+    await touch('touchStart')
+    await expect(world).toHaveAttribute('aria-description', 'Eating')
+    await page.evaluate(() => { window.pausePaint = true })
+    try {
+      await touch('touchCancel')
+      await touch('touchStart')
+    } finally {
+      await page.evaluate(() => { window.pausePaint = false })
+    }
+    await frames(page, 6)
+    await expect(world).toHaveAttribute('aria-description', 'Eating')
+    await page.screenshot({ path: test.info().outputPath('touch-eating.png') })
+    await expect(world).toHaveAttribute('aria-description', 'Meal finished', { timeout: 45000 })
+    await touch('touchEnd')
+    await expect(meal).toBeHidden()
+    // Deposit stone from the same position to verify the crosshair.
+    await select(3)
+    await use.tap()
+    await frames(page, 5)
+    await page.locator('#touch [data-action=pause]').tap()
+    await screen(page, 'paused')
+    await page.setViewportSize(desktop)
+    await frames(page)
+    await page.touchscreen.tap(640, 450)
+    await screen(page, 'title')
+    const { info } = await savedWorld(page)
+    expect(info.explorer.vitals.food).toBe(6)
+    expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([null, null, null])
+    expect(info.explorer.journal.used['366']).toBe(1)
+    expect(info.life.machines.nodes.filter(([, n]) => n.id === 23).map(([, n]) => n.magazine))
+      .toEqual([[[1, 0, 1]]])
+  })
 
   test('a phone can build and mine, then move, look and jump together without mouse capture', async ({ page, context }) => {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.setViewportSize({ width: 844, height: 390 })
+    await controlPaint(page)
     await page.addInitScript(() => {
       Element.prototype.requestPointerLock = () => { window.triedToLock = true }
     })
@@ -443,11 +1587,11 @@ test.describe('touch controls', () => {
     await screen(page, 'title')
     await tap(422, 144)
     await screen(page, 'new')
-    await tap(322, 237) // Creative
-    await tap(340, 177)
+    await tap(331, 194) // Creative in compact landscape
+    await tap(505, 172)
     await page.keyboard.insertText('64') // text supplied by the on-screen keyboard
     await frames(page)
-    await tap(530, 335)
+    await tap(530, 286)
     await screen(page, 'solo')
     await expect(page.locator('#capture')).toBeHidden()
     // The center excludes the stick, action buttons and toolbar.
@@ -503,11 +1647,11 @@ test.describe('touch controls', () => {
     expect(placed.info.player.slot).toBe(2)
     expect(placed.info.player.pitch).toBeLessThan(initial.info.player.pitch - 0.5)
     const held = placed.info.explorer.pack.items.belt[2]
+    expect(held, 'Creative placement is free and the toss costs one item').toMatchObject({ count: 63 })
     expect(placed.info.explorer.journal.used[held.id]).toBe(1)
     const drops = placed.info.life.entities.filter(e => e.body.Drop?.id === held.id)
     expect(drops).toHaveLength(1)
     expect(drops[0].body.Drop.count).toBe(1)
-    expect(held.count).toBe(64)
     // A throw saved before its pickup delay expires must stay a throw on reload.
     if (drops[0].age < 40) expect(placed.info.life.pickups[drops[0].id].tossed).toBe(true)
     expect(placed.terrain.length).toBeGreaterThan(initial.terrain.length)
@@ -523,17 +1667,35 @@ test.describe('touch controls', () => {
     const stick = { id: 1, x: 79, y: 213 }
     const look = { id: 2, x: 451, y: 105 }
     const jump = { id: 3, x: 795, y: 292 }
-    await touch('touchStart', stick, look, jump)
-    await touch('touchMove', { ...stick, y: 183 }, { ...look, x: 515 }, jump)
-    await expect(control('walk')).toHaveClass(/sprint/)
-    await expect(control('jump')).toHaveClass(/pressed/)
-    await frames(page, 6)
-    await touch('touchCancel')
+    // Hold Jump through one launch. Six paints plus the browser round trips
+    // can span multiple landings on a software GPU. Each simulation frame
+    // advances at most 100 ms, so bound the press while checking all fingers.
+    await page.evaluate(() => { window.pausePaint = true })
+    try {
+      await touch('touchStart', stick, look, jump)
+      await touch('touchMove', { ...stick, y: 183 }, { ...look, x: 515 }, jump)
+      await expect(control('walk')).toHaveClass(/sprint/)
+      await expect(control('jump')).toHaveClass(/pressed/)
+      await page.evaluate(() => new Promise(resolve => {
+        let remaining = 4
+        window.pausePaint = false
+        requestAnimationFrame(function sample() {
+          if (--remaining) return requestAnimationFrame(sample)
+          window.pausePaint = true
+          resolve()
+        })
+      }))
+      await touch('touchCancel')
+    } finally {
+      await page.evaluate(() => { window.pausePaint = false })
+    }
     await expect(page.locator('#touch .pressed, #touch .sprint')).toHaveCount(0)
+    // Let the player reach the ground again to catch a stuck jump button.
+    await Promise.all([frames(page, 12), page.waitForTimeout(900)])
     const moved = await save()
     expect(moved.info.life.entities.some(e => e.id === drops[0].id)).toBe(false)
-    expect(moved.info.explorer.pack.items.belt[2]).toEqual(held)
-    expect(moved.info.explorer.pack.items.belt[0]).toEqual(drops[0].body.Drop)
+    expect(moved.info.explorer.pack.items.belt[2]).toEqual({ ...held, count: 64 })
+    expect(moved.info.explorer.pack.items.belt[0]).toBeNull()
     expect(moved.terrain).not.toBe(placed.terrain)
     expect(moved.info.player.yaw).toBeGreaterThan(placed.info.player.yaw + 0.1)
     expect(moved.info.explorer.journal.travel_cm).toBeGreaterThan(0)
@@ -546,7 +1708,7 @@ test.describe('touch controls', () => {
     // This full trip through mining, pickup and crafting needs over 150
     // rendered frames at 2× density. Keep the minimum holds and the 30 s
     // screen checks intact on software WebGPU runners.
-    test.slow()
+    test.setTimeout(softwareGPU ? 720000 : 360000)
     await page.setViewportSize({ width: 390, height: 700 })
     await page.goto('/play/')
     const tap = async (x, y) => {
@@ -565,7 +1727,7 @@ test.describe('touch controls', () => {
     await tap(194, 277)
     await screen(page, 'new')
     await tap(114, 325)
-    await page.keyboard.insertText('64')
+    await page.keyboard.insertText('5652')
     await frames(page)
     await tap(275, 503)
     await screen(page, 'solo')
@@ -573,9 +1735,12 @@ test.describe('touch controls', () => {
     await touch('touchMove', { x: 162, y: 267 })
     await touch('touchEnd')
     await frames(page, 4)
+    // The current generator leaves the first eight blocks clear. On seed
+    // 5652 the level path to the oak at (4, 68, -10) needs no jump.
+    await hold(78, 461, 1340, 18)
     // Aim just above the stump. Walk to the trunk without jumping.
     await hold(269, 470, 3650, 46)
-    // At 5.72 blocks/s the original 620 ms stops just outside pickup
+    // At 5.61 blocks/s the original 620 ms stops just outside pickup
     // range at full frame rate. Reach the stump even on a fast renderer.
     await hold(78, 461, 875, 12)
     await frames(page, 16)
@@ -607,7 +1772,7 @@ test.describe('touch controls', () => {
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
-    await tap(195, 442)
+    await tap(195, 464)
     await screen(page, 'title')
     const { info } = await savedWorld(page)
     const { items, cursor, grid } = info.explorer.pack
@@ -638,7 +1803,7 @@ test.describe('touch controls', () => {
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
-    await tap(195, 442)
+    await tap(195, 464)
     await screen(page, 'title')
     const after = (await savedWorld(page)).info.explorer
     expect(after.journal.used[58]).toBe(1)
@@ -647,13 +1812,7 @@ test.describe('touch controls', () => {
 
   test('Creative uses the time between taps even if both arrive before the next frame', async ({ page, context }) => {
     await page.setViewportSize({ width: 390, height: 700 })
-    await page.addInitScript(() => {
-      const request = window.requestAnimationFrame.bind(window)
-      window.requestAnimationFrame = callback => request(function draw(time) {
-        if (window.holdFrame) request(draw)
-        else callback(time)
-      })
-    })
+    await controlPaint(page)
     await page.goto('/play/')
     await screen(page, 'title')
     await page.touchscreen.tap(194, 277)
@@ -669,7 +1828,7 @@ test.describe('touch controls', () => {
     const pair = async gap => {
       // Deliver two complete taps to the overlay during one delayed frame.
       // Set the input timestamps explicitly so the GPU speed cannot affect the gap.
-      await page.evaluate(() => { window.holdFrame = true })
+      await page.evaluate(() => { window.pausePaint = true })
       const start = Date.now() / 1000 - 0.6
       try {
         for (const delay of [0, gap]) {
@@ -678,12 +1837,13 @@ test.describe('touch controls', () => {
           await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: timestamp + 0.05 })
         }
       } finally {
-        await page.evaluate(() => { window.holdFrame = false })
+        await page.evaluate(() => { window.pausePaint = false })
       }
       await frames(page, 6)
       await page.getByRole('button', { name: 'Pause' }).tap()
       await screen(page, 'paused')
-      await page.touchscreen.tap(195, 442)
+      await expect(page.getByRole('button', { name: 'Close chat' })).toBeHidden()
+      await page.touchscreen.tap(195, 464)
       await screen(page, 'title')
       return (await savedWorld(page)).info.explorer.flying
     }
@@ -702,7 +1862,7 @@ test.describe('touch controls', () => {
     await screen(page, 'title')
     await page.touchscreen.tap(405, 107)
     await screen(page, 'new')
-    await page.touchscreen.tap(493, 263)
+    await page.touchscreen.tap(493, 220)
     await screen(page, 'solo')
     await expect(page.getByRole('button', { name: 'Pick block' })).toBeHidden()
     const session = await context.newCDPSession(page)
@@ -763,8 +1923,11 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   // Exercise the server's built-in origins even when the developer trusts extra sites.
   const env = { ...process.env }
   delete env.RUSTCRAFT_WEB_ORIGINS
+  const origin = new URL(baseURL).origin
+  const preview = origin === 'https://rustcraft-preview.breadsticklabs.com'
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
+    ...(preview ? ['--web-origin', origin] : []),
     ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
   ], { env })
   let output = ''
@@ -789,9 +1952,8 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     })
     // A public page needs permission to reach the test server on loopback.
     // Headless Chromium cannot show the prompt a player would accept.
-    const origin = new URL(baseURL).origin
     const permissions = ['clipboard-read', 'clipboard-write']
-    if (origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
+    if (preview || origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
     await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')
@@ -801,20 +1963,40 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
         localStorage.setItem('rustcraft/player/' + endpoint, seed)
       }, { endpoint, seed: Buffer.alloc(32, 42).toString('base64') })
     }
-    await page.mouse.click(640, 411)
-    await screen(page, 'join')
-    await expect(page.locator('#local-server')).toBeVisible()
-    // Paste through real clipboard events, as a player copying an invite does.
-    for (const [y, value] of [[333, endpoint], [454, code]]) {
-      await page.mouse.click(555, y)
+    let local
+    if (!workshop) {
+      await page.mouse.click(640, 306)
+      await screen(page, 'new')
+      await page.mouse.click(750, 512)
+      await screen(page, 'solo')
+      await page.keyboard.press('4')
       await frames(page)
-      await page.keyboard.press('ControlOrMeta+a')
-      await page.evaluate(text => navigator.clipboard.writeText(text), value)
-      await page.keyboard.press('ControlOrMeta+v')
-      await frames(page)
+      await page.keyboard.press('Escape')
+      await screen(page, 'paused')
+      await page.mouse.click(640, 450)
+      await screen(page, 'title')
+      local = await savedWorld(page)
+      expect(local.info.player.slot).toBe(3)
     }
-    await page.mouse.click(745, 504)
-    await screen(page, 'online')
+    const joinServer = async () => {
+      await page.mouse.click(640, 411)
+      await screen(page, 'join')
+      await expect(page.locator('#local-server')).toBeVisible()
+      // Paste through real clipboard events, as a player copying an invite does.
+      for (const [y, value] of [[333, endpoint], [454, code]]) {
+        await page.mouse.click(555, y)
+        await frames(page)
+        await page.keyboard.press('ControlOrMeta+a')
+        await frames(page)
+        await page.evaluate(text => navigator.clipboard.writeText(text), value)
+        await page.keyboard.press('ControlOrMeta+v')
+        // Let the canvas process the paste before the next click transfers focus.
+        await frames(page, 12)
+      }
+      await page.mouse.click(745, 504)
+      await screen(page, 'online')
+    }
+    await joinServer()
     await expect(page.locator('#local-server')).toBeHidden()
     await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(10)
     await expectRenderedWorld(page)
@@ -822,6 +2004,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
       // Let the 20 Hz host advance beyond tick 100 even on a slow renderer.
       await page.waitForTimeout(4100)
       await expectRenderedWorld(page)
+      await page.screenshot({ path: test.info().outputPath('wire-output.png') })
       writeFileSync(join(workshop, 'frames.json'), JSON.stringify(packets), { flag: 'wx' })
     }
     host.stdin.write('list\n')
@@ -854,6 +2037,38 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await frames(page)
     await page.keyboard.press('Enter')
     await expect(chat).toBeVisible()
+    const lines = page.locator('#chat-log > div')
+    const help = lines.filter({ hasText: 'Try /help <command>' })
+    await expect(help).toHaveCount(1)
+    await expect(help).toContainText('/tell')
+    await expect(help).not.toContainText('/op')
+    await chat.tap()
+    await expect(close).toBeVisible()
+    await page.keyboard.insertText('Touch delivery')
+    await frames(page)
+    await page.keyboard.press('Enter')
+    await expect(lines.filter({ hasText: 'Player · <Explorer> Touch delivery' })).toHaveCount(1)
+    host.stdin.write('tell Explorer private reply\n')
+    await expect(lines.filter({ hasText: 'Whisper · From Server: private reply' })).toHaveCount(1)
+    if (!workshop) {
+      await page.keyboard.press('Escape')
+      await screen(page, 'paused')
+      await page.mouse.click(640, 450)
+      await screen(page, 'title')
+      const before = received
+      await joinServer()
+      await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(before + 10)
+      await page.keyboard.press('Escape')
+      await screen(page, 'paused')
+      await page.mouse.click(640, 450)
+      await screen(page, 'title')
+      expect(await savedWorld(page)).toEqual(local)
+      await page.mouse.click(640, 356)
+      await screen(page, 'load')
+      await page.mouse.click(552, 354)
+      await screen(page, 'solo')
+      await expectRenderedWorld(page)
+    }
     expect(errors).toEqual([])
   } finally {
     if (host.exitCode === null) {
@@ -871,3 +2086,1198 @@ test('browsers without WebGPU see the desktop download link', async ({ page }) =
   await expect(page.getByRole('status')).toContainText('Couldn’t start')
   await expect(page.getByRole('link', { name: 'Download the desktop game' })).toHaveAttribute('href', '/#download')
 })
+
+// Prepare a small, private Survival save and reload it through the normal
+// IndexedDB path. All actions after loading use ordinary player controls.
+async function survivalFixture(page, setup, capture = false) {
+  if (!capture) {
+    await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
+  }
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(568, 346)
+  await page.keyboard.type('64')
+  await frames(page)
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const data = await savedWorld(page)
+  setup(data.info)
+  await page.evaluate(async data => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('rustcraft')
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    const tx = db.transaction('worlds', 'readwrite')
+    const store = tx.objectStore('worlds')
+    const rows = store.getAll()
+    rows.onsuccess = () => store.put({ ...rows.result[0], data: JSON.stringify(data) })
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  }, data)
+  await reopenWorld(page)
+}
+
+async function reopenWorld(page) {
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+}
+
+async function saveAndLeave(page) {
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await page.mouse.click(640, 450)
+  await screen(page, 'title')
+}
+
+if (servingsReport) {
+  registerServingTests(servingsReport, {
+    survivalFixture, reopenWorld, saveAndLeave, savedWorld, screen, frames,
+  })
+}
+
+test('a sign keeps its lettering and dye when glow ink is washed off with ordinary ink', async ({ page }) => {
+  const sac = id => ({ id, count: 1, meta: { material: 0 } })
+  await survivalFixture(page, ({ player, explorer, life }) => {
+    Object.assign(player, { pitch: -0.57, yaw: Math.atan(0.5), slot: 0 })
+    Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+    explorer.pack.items.belt.splice(0, 4,
+      { id: 323, count: 1, meta: 0 }, { id: 351, count: 1, meta: 14 }, sac(602), sac(601))
+  })
+  const use = async key => {
+    await page.keyboard.press(key)
+    await frames(page, 3)
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const check = async glowing => {
+    await saveAndLeave(page)
+    const { info: { life, explorer } } = await savedWorld(page)
+    const signs = life.furnishings.signs
+    expect(signs).toHaveLength(1)
+    const [[at, board]] = signs
+    expect(board.front).toEqual(['Harbor', '', '', ''])
+    expect(board.dyes).toEqual([14, 0])
+    expect(board.glow).toEqual(glowing ? [true, false] : undefined)
+    expect(explorer.pack.items.belt.slice(0, 4)).toEqual([null, null, null, glowing ? sac(601) : null])
+    return at
+  }
+  await use('1')
+  await screen(page, 'inventory')
+  await page.mouse.click(640, 332)
+  await page.keyboard.type('Harbor')
+  await frames(page, 4)
+  await page.keyboard.press('Enter')
+  await frames(page, 8)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await use('2')
+  await use('3')
+  const cell = await check(true)
+  await reopenWorld(page)
+  await use('4')
+  expect(await check(false)).toEqual(cell)
+})
+
+test('a five-slot hopper merges glow berries and keeps the remainder across reloads', async ({ page }) => {
+  const stack = (id, count) => ({ id, count, meta: { material: 0 } })
+  const berries = count => stack(199, count)
+  await survivalFixture(page, ({ player, explorer, life }) => {
+    Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+    Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+    explorer.pack.items.belt.splice(0, 3, stack(210, 1), berries(63), berries(4))
+  })
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const transfer = async (x, y) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.keyboard.up('Shift')
+  }
+  const inspect = async (contents, returned) => {
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    await saveAndLeave(page)
+    const { info: { life, explorer } } = await savedWorld(page)
+    expect(life.hoppers.cells).toHaveLength(1)
+    const [[position, hopper]] = life.hoppers.cells
+    expect(position).toEqual([1, expect.any(Number), -2])
+    expect(hopper.slots).toEqual(contents)
+    const { belt, bag } = explorer.pack.items
+    expect([...belt, ...bag].filter(Boolean)).toEqual(returned)
+    expect(explorer.pack.cursor).toBeNull()
+    return position
+  }
+  await use() // Place on solid ground so nothing drains.
+  await use()
+  await screen(page, 'inventory')
+  await transfer(511, 460)
+  await transfer(554, 460)
+  const cell = await inspect([berries(64), berries(3), null, null, null], [])
+  await reopenWorld(page)
+  await use()
+  await screen(page, 'inventory')
+  await transfer(554, 276)
+  expect(await inspect([null, berries(3), null, null, null], [berries(64)])).toEqual(cell)
+})
+
+for (const station of ['furnace', 'stand']) {
+  test('Shift-click starts a batch in the ' + station, async ({ page }) => {
+    const cooking = station === 'furnace'
+    // Two reloads and a 400-tick brew can exceed two minutes on
+    // software WebGPU. Keep the full frame count and real-time wait.
+    test.setTimeout(softwareGPU ? 480000 : cooking ? 180000 : 240000)
+    await scaleSoftwareWorld(page)
+    await survivalFixture(page, info => {
+      info.player.pitch = -0.62
+      info.player.yaw = Math.atan(0.5)
+      Object.assign(info.explorer.vitals, { health: 20, food: 7, saturation: 0, exhaustion: 0 })
+      const ids = cooking ? [61, 365, 263] : [379, 373, 372, 377]
+      info.explorer.pack.items.belt.splice(0, ids.length, ...ids.map(id => ({ id, count: 1, meta: 0 })))
+    })
+    const shot = label => page.screenshot({
+      path: test.info().outputPath(station + '-' + label + '.png'),
+      clip: { x: 420, y: 148, width: 440, height: 424 },
+    })
+    for (let i = 0; i < 2; i++) {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 7)
+    }
+    await screen(page, 'inventory')
+    const move = async (x, y) => {
+      await page.keyboard.down('Shift')
+      await page.mouse.click(x, y)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+    }
+    const belt = cooking ? 481 : 491
+    await move(511, belt)
+    await shot('waiting')
+    await move(554, belt)
+    if (!cooking) {
+      // A valid recipe waits for fuel. Reload that idle stand before paying.
+      await shot('needs-powder')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+      await saveAndLeave(page)
+      const { info } = await savedWorld(page)
+      expect(info.life.brewing[0][1]).toEqual({
+        bottles: [{ id: 373, count: 1, meta: 0 }, null, null],
+        ingredient: { id: 372, count: 1, meta: 0 },
+        active_ingredient: null, remaining: 0,
+      })
+      expect(info.explorer.pack.items.belt[3]).toEqual({ id: 377, count: 1, meta: 0 })
+      await reopenWorld(page)
+      await page.mouse.click(640, 360, { button: 'right' })
+      await screen(page, 'inventory')
+      await move(597, belt)
+      await frames(page, 12)
+    }
+    await shot('active')
+    if (cooking) {
+      // Finish a real 200-tick batch and eat the result while facing the furnace.
+      // Slow renderers limit the amount of simulation time per frame.
+      await Promise.all([frames(page, 128), page.waitForTimeout(11000)])
+      await shot('finished')
+      await move(574, 291)
+    }
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    if (cooking) {
+      await page.keyboard.press('Digit1')
+      await frames(page)
+      await page.keyboard.down('f')
+      await Promise.all([frames(page, 26), page.waitForTimeout(2100)])
+      await page.keyboard.up('f')
+      await frames(page)
+    }
+    await saveAndLeave(page)
+    const { info } = await savedWorld(page)
+    expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([null, null, null])
+    expect(info.explorer.pack.cursor).toBeNull()
+    if (cooking) {
+      const furnace = info.life.furnaces[0][1]
+      expect(furnace).toMatchObject({ input: null, fuel: null, output: null, cook_ticks: 0 })
+      expect(furnace.burn_left).toBeGreaterThan(0)
+      expect(info.explorer.vitals.food).toBe(13)
+      expect(info.explorer.journal.used['366']).toBe(1)
+    } else {
+      const { brewing_stand: stand, fuel } = info.life.brewing[0][1]
+      expect(fuel).toEqual({ powder: null, charges: 19 })
+      expect(info.explorer.pack.items.belt[3]).toBeNull()
+      expect(stand.bottles).toEqual([{ id: 373, count: 1, meta: 0 }, null, null])
+      expect(stand.ingredient).toEqual({ id: 372, count: 1, meta: 0 })
+      expect(stand.active_ingredient).toBe(372)
+      expect(stand.remaining).toBeGreaterThan(0)
+      expect(stand.remaining).toBeLessThan(400)
+
+      // A paid batch finishes after reload with no viewer and no second charge.
+      await reopenWorld(page)
+      await Promise.all([frames(page, 256), page.waitForTimeout(21000)])
+      await saveAndLeave(page)
+      const finished = (await savedWorld(page)).info.life.brewing[0][1]
+      expect(finished.fuel).toEqual(fuel)
+      expect(finished.brewing_stand).toEqual({
+        bottles: [{ id: 373, count: 1, meta: 16 }, null, null],
+        ingredient: null, active_ingredient: null, remaining: 0,
+      })
+    }
+  })
+}
+
+test('pausing again during a save flushes the latest slot and releases the tab warning', async ({ page }) => {
+  await survivalFixture(page, () => {})
+  // Delay delivery of one real transaction completion. The store is still
+  // readable, just as it would be before the browser runs the callback.
+  await page.evaluate(() => {
+    const open = IDBDatabase.prototype.transaction
+    window.worldWrites = 0
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = open.apply(this, args)
+      if (args[1] === 'readwrite' && tx.objectStoreNames.contains('worlds') && ++window.worldWrites === 1) {
+        tx.addEventListener('complete', event => {
+          event.stopImmediatePropagation()
+          window.finishCheckpoint = () => tx.oncomplete.call(tx, event)
+        })
+      }
+      return tx
+    }
+  })
+  const selectAndPause = async key => {
+    await page.keyboard.press(key)
+    await frames(page, 4)
+    await page.keyboard.press('Escape')
+    await screen(page, 'paused')
+  }
+  const resume = async () => {
+    await page.keyboard.press('Escape')
+    await screen(page, 'solo')
+  }
+  const savedSlot = async () => (await savedWorld(page)).info.player.slot
+  await selectAndPause('Digit3')
+  await page.waitForFunction(() => typeof window.finishCheckpoint === 'function')
+  expect(await savedSlot()).toBe(2)
+  await resume()
+  await selectAndPause('Digit4')
+  await resume()
+  await selectAndPause('Digit7')
+  expect(await page.evaluate(() => window.worldWrites)).toBe(1)
+  expect(await savedSlot()).toBe(2)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false)
+  await page.evaluate(() => window.finishCheckpoint())
+  await expect.poll(savedSlot, { timeout: 15000 }).toBe(6)
+  await frames(page, 6)
+  expect(await page.evaluate(() => window.worldWrites)).toBe(2)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
+  await page.reload()
+  await screen(page, 'title')
+  expect(await savedSlot()).toBe(6)
+})
+
+test('the browser prevents leaving a failed local checkpoint and retries on save', async ({ page }) => {
+  await survivalFixture(page, () => {})
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'worlds') {
+        IDBObjectStore.prototype.put = put
+        const req = put.apply(this, args)
+        req.addEventListener('success', () => this.transaction.abort())
+        return req
+      }
+      return put.apply(this, args)
+    }
+  })
+  await page.keyboard.press('Digit8')
+  await frames(page, 4)
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await frames(page, 12)
+  const before = await savedWorld(page)
+  expect(before.info.player.slot).toBe(0)
+  await page.screenshot({ path: test.info().outputPath('failed-save.png') })
+  const opening = page.waitForEvent('dialog', { timeout: 10000 })
+  await page.evaluate(() => { setTimeout(() => location.reload(), 10) })
+  const dialog = await opening
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+  await frames(page, 6)
+  await screen(page, 'paused')
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await frames(page, 3)
+  // Resuming does not rescue the failed checkpoint. Keep protecting
+  // the tab unless an automatic retry already wrote the latest slot.
+  if (await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))) {
+    expect((await savedWorld(page)).info.player.slot).toBe(7)
+  }
+  await saveAndLeave(page)
+  expect((await savedWorld(page)).info.player.slot).toBe(7)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
+  await page.reload()
+  await screen(page, 'title')
+  expect((await savedWorld(page)).info.player.slot).toBe(7)
+})
+
+test('hold to eat cooked chicken while starving, even on the first pointer capture', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Observe the original PCM buffers as they reach Web Audio. Keep playback
+    // intact and distinguish the short bite from the longer finish.
+    const start = AudioBufferSourceNode.prototype.start
+    window.mealCues = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const sample = this.buffer
+      if (sample?.sampleRate === 24000 &&
+          (sample.length === 4080 || sample.length === 9120)) {
+        const pcm = sample.getChannelData(0)
+        window.mealCues.push({
+          kind: sample.length < 5000 ? 'bite' : 'finish',
+          peak: pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
+        })
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 366, count: 1, meta: 0 }
+    info.explorer.vitals.food = 0
+    info.explorer.vitals.saturation = 0
+    info.player.pitch = -0.74
+  }, true)
+  const canvas = page.locator('#world')
+  await page.mouse.move(640, 360)
+  await page.mouse.down({ button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+  await frames(page, 6)
+  await page.screenshot({ path: test.info().outputPath('eating.png') })
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+  await page.mouse.up({ button: 'right' })
+  await frames(page, 4)
+  await page.screenshot({ path: test.info().outputPath('satisfied.png') })
+  const cues = await page.evaluate(() => window.mealCues)
+  expect(cues.map(c => c.kind)).toEqual(['bite', 'bite', 'bite', 'finish'])
+  expect(cues.every(c => c.peak > 0 && c.peak < 1)).toBe(true)
+  expect(new Set(cues.slice(0, 3).map(c => c.peak)).size).toBe(3)
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.vitals.food).toBe(6)
+  expect(info.explorer.pack.items.belt[0]).toBeNull()
+  expect(info.explorer.journal.used['366']).toBe(1)
+})
+
+test('a short tap cancels eating and a held food shortcut finishes one serving', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 366, count: 2, meta: 0 }
+    info.explorer.vitals.food = 15
+    info.explorer.vitals.saturation = 0
+    info.player.pitch = 0.9
+  })
+  const canvas = page.locator('#world')
+  await page.mouse.click(640, 360, { button: 'right' })
+  await frames(page, 6)
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Eating')
+  await page.keyboard.down('f')
+  await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+  await page.keyboard.up('f')
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.vitals.food).toBe(20)
+  expect(info.explorer.pack.items.belt[0]?.count).toBe(1)
+  expect(info.explorer.journal.used['366']).toBe(1)
+})
+
+async function drinkAtFullFood(page, image, id, meta) {
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id, count: 1, meta }
+    info.explorer.vitals.food = 20
+    info.explorer.vitals.health = 20
+    info.player.pitch = 0.9
+  })
+  // Start listening only when the world is ready. The title and load
+  // screens play button clicks of the same length as a sip.
+  await page.evaluate(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.drinkCues = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const sample = this.buffer
+      if (sample?.sampleRate === 24000 &&
+          (sample.length === 5040 || sample.length === 6720)) {
+        const pcm = sample.getChannelData(0)
+        window.drinkCues.push({
+          kind: sample.length < 6000 ? 'sip' : 'gulp',
+          peak: pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
+        })
+      }
+      return start.apply(this, args)
+    }
+  })
+  const canvas = page.locator('#world')
+  await page.mouse.click(640, 360, { button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', 'Hold to finish')
+  expect(await page.evaluate(() => window.drinkCues)).toEqual([])
+  await page.mouse.down({ button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', id === 335 ? 'Drinking milk' : 'Drinking')
+  await frames(page, 6)
+  await page.screenshot({ path: test.info().outputPath(image + '.png') })
+  await expect(canvas).toHaveAttribute('aria-description', id === 335 ? 'Milk · Effects cleared' : 'Drink finished', { timeout: 20000 })
+  await page.mouse.up({ button: 'right' })
+  const cues = await page.evaluate(() => window.drinkCues)
+  expect(cues.map(c => c.kind)).toEqual(['sip', 'sip', 'sip', 'gulp'])
+  expect(cues.every(c => c.peak > 0 && c.peak < 1)).toBe(true)
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt[0]).toEqual({ id: id === 335 ? 325 : 374, count: 1, meta: 0 })
+  expect(info.explorer.vitals.food).toBe(20)
+  expect(info.explorer.journal.used[id]).toBe(1)
+  return info.explorer.gear.effects
+}
+
+test('a short tap keeps a full bottle and holding Use drinks it at full food', async ({ page }) => {
+  const [speed] = await drinkAtFullFood(page, 'drinking', 373, 8194)
+  expect(speed.effect).toBe('Speed')
+  expect(speed.ticks).toBeGreaterThan(0)
+  expect(speed.ticks).toBeLessThanOrEqual(3600)
+})
+
+test('a short tap keeps honey and a full drink returns one glass bottle', async ({ page }) => {
+  expect(await drinkAtFullFood(page, 'honey', 620, { material: 0 })).toEqual([])
+})
+
+for (const [name, id] of [['water', 373], ['milk', 335]]) {
+  test('a full player can finish ' + name + ' and keep the empty container', async ({ page }) => {
+    expect(await drinkAtFullFood(page, name, id, 0)).toEqual([])
+  })
+}
+
+test('till and grow a crop to maturity, then reload with the remaining fertilizer', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.farmSounds = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const buffer = this.buffer
+      if (buffer?.sampleRate === 24000 && [6480, 7056].includes(buffer.length) &&
+          buffer.getChannelData(0).some(sample => Math.abs(sample) > 0.001)) {
+        window.farmSounds.push(buffer.length)
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.player.pitch = -0.74
+    Object.assign(info.explorer.vitals, { health: 20, food: 7, saturation: 0, exhaustion: 3.99 })
+    info.explorer.pack.items.belt.splice(0, 3,
+      { id: 290, meta: 0, count: 1 },
+      { id: 295, meta: 0, count: 1 },
+      { id: 351, meta: 15, count: 5 })
+  })
+  const use = async key => {
+    await page.keyboard.press(key)
+    await frames(page, 3)
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 6)
+  }
+  const heard = () => page.evaluate(() => window.farmSounds)
+  await use('Digit1')
+  await expect.poll(heard).toEqual([6480])
+  await use('Digit1')
+  await use('Digit2')
+  // The terrain records ripe wheat as state 59. Compare its
+  // position across saves independently of the sound and item counters.
+  const ripeWheat = terrain => {
+    const cells = []
+    for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+      if (state === 59) cells.push([chunkX, chunkZ, index])
+    }
+    expect(cells).toHaveLength(1)
+    return cells[0]
+  }
+  // Wheat grows two to five stages at a time. Even the slowest rolls
+  // reach stage seven in four uses. A fifth use must do nothing.
+  await use('Digit3')
+  await expect.poll(heard).toEqual([6480, 7056])
+  for (let i = 1; i < 4; i++) await use('Digit3')
+  const before = await heard()
+  await use('Digit3')
+  await page.screenshot({ path: test.info().outputPath('ripe-wheat.png') })
+  await saveAndLeave(page)
+  const { info, terrain } = await savedWorld(page)
+  const crop = ripeWheat(terrain)
+  const used = info.explorer.journal.used[351]
+  expect(used).toBeGreaterThanOrEqual(2)
+  expect(used).toBeLessThanOrEqual(4)
+  expect(before).toEqual([6480, ...Array(used).fill(7056)])
+  expect(await heard()).toEqual(before)
+  const remaining = { id: 351, meta: 15, count: 5 - used }
+  expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([
+    { id: 290, meta: 1, count: 1 }, null, remaining,
+  ])
+  expect(info.explorer.vitals.food).toBe(7)
+  expect(info.explorer.vitals.exhaustion).toBeCloseTo(3.99)
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  await use('Digit3')
+  expect(await heard()).toEqual([])
+  await saveAndLeave(page)
+  const saved = await savedWorld(page)
+  expect(ripeWheat(saved.terrain)).toEqual(crop)
+  const reloaded = saved.info.explorer
+  expect(reloaded.pack.items.belt[2]).toEqual(remaining)
+  expect(reloaded.journal.used[351]).toBe(used)
+})
+
+test('a door sounds once on opening and closing, and stays silent on reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.hinges = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const buffer = this.buffer
+      if (buffer?.sampleRate === 24000 && [7560, 6048].includes(buffer.length) &&
+          buffer.getChannelData(0).some(v => Math.abs(v) > 0.001)) {
+        window.hinges.push(buffer.length)
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 324, count: 1, meta: 0 }
+    // Aim across the hinge so the ray meets both panel orientations.
+    Object.assign(info.player, { yaw: -0.18, pitch: -0.585 })
+  })
+  const hear = () => page.evaluate(() => window.hinges)
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 5)
+  }
+  await use()
+  expect(await hear()).toEqual([])
+  await use()
+  await page.screenshot({ path: test.info().outputPath('open-door.png') })
+  await expect.poll(hear).toEqual([7560])
+  await saveAndLeave(page)
+  expect(await hear()).toEqual([7560])
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  await frames(page, 6)
+  expect(await hear()).toEqual([])
+  await use()
+  await page.screenshot({ path: test.info().outputPath('closed-door.png') })
+  await expect.poll(hear).toEqual([6048])
+})
+
+test('a tuned note sounds once per press and a tap plays the saved pitch', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.workshopNotes = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      // Single notes have a 300 ms envelope. Keep playback intact and
+      // count positive crossings to measure the string's pitch.
+      const buffer = this.buffer
+      if (buffer?.sampleRate === 24000 && buffer.length === 7200) {
+        const pcm = buffer.getChannelData(0)
+        let cycles = 0
+        for (let i = 1; i < pcm.length; i++) {
+          if (pcm[i - 1] <= 0 && pcm[i] > 0) cycles++
+        }
+        window.workshopNotes.push(cycles)
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 25, count: 1, meta: 0 }
+    info.player.pitch = -0.78
+  })
+  const click = async button => {
+    await page.mouse.click(640, 360, { button })
+    await frames(page, 4)
+  }
+  await click('right')
+  await click('right')
+  await expect.poll(() => page.evaluate(() => window.workshopNotes.length)).toBe(1)
+  await page.screenshot({ path: test.info().outputPath('note.png') })
+  await click('right')
+  await expect.poll(() => page.evaluate(() => window.workshopNotes.length)).toBe(2)
+  await click('left')
+  await expect.poll(() => page.evaluate(() => window.workshopNotes.length)).toBe(3)
+  const [first, second, tap] = await page.evaluate(() => window.workshopNotes)
+  expect(first).toBeGreaterThan(0)
+  expect(second).toBeGreaterThan(first)
+  expect(tap).toBe(second)
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.life.machines.nodes.filter(([, n]) => n.id === 25).map(([, n]) => n.setting)).toEqual([2])
+})
+
+test('horse gear, seat and steering survive an IndexedDB restart', async ({ page }) => {
+  const saddle = { id: 329, count: 1, meta: 0 }
+  const armor = { id: 512, count: 1, meta: { horse_item: 0x246fd7 } }
+  let id
+  await survivalFixture(page, ({ player, life, explorer }) => {
+    const [x, y, z] = player.feet
+    Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+    id = ++life.next_id
+    life.entities.push({
+      id, at: [x, y, z], fleece: 8, body: { Creature: 'Horse' }, age: 0, health: 28,
+    })
+    life.horses ??= {}
+    life.horses[id] = {
+      traits: { health: 28, speed: 0.22, jump: 0.65 },
+      tack: { saddle: null, armor: null }, tamer: explorer.owner, temper: 60,
+      threshold: null, wound: 0, seat: { owner: explorer.owner, last: life.time },
+      motion: { vertical: 0, peak: null },
+    }
+    explorer.mount = { Horse: id }
+    Object.assign(player, { feet: [x, y + 0.95, z], yaw: 0, pitch: -0.28, slot: 2, grounded: false })
+    explorer.pack.items.belt[0] = saddle
+    explorer.pack.items.belt[1] = armor
+  })
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  for (const [belt, slot] of [[467, 467], [510, 555]]) {
+    await page.mouse.click(belt, 465)
+    await frames(page)
+    await page.mouse.click(slot, 276)
+    await frames(page)
+  }
+  await page.screenshot({ path: test.info().outputPath('horse-gear.png') })
+  await page.mouse.click(795, 226)
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const before = (await savedWorld(page)).info
+  expect(before.explorer.mount).toEqual({ Horse: id })
+  expect(before.life.horses[id].tack).toEqual({ saddle, armor })
+  expect(before.explorer.pack.items.belt.slice(0, 2)).toEqual([null, null])
+
+  await reopenWorld(page)
+  await page.keyboard.press('v')
+  await page.keyboard.down('w')
+  await frames(page, 10)
+  await page.keyboard.up('w')
+  await page.screenshot({ path: test.info().outputPath('horse-ride.png') })
+  await page.keyboard.down('Shift')
+  await frames(page, 4)
+  await page.keyboard.up('Shift')
+  await saveAndLeave(page)
+  const after = (await savedWorld(page)).info
+  expect(after.explorer.mount).toBeNull()
+  expect(after.life.horses[id].seat).toBeNull()
+  expect(after.life.horses[id].tack).toEqual({ saddle, armor })
+  const position = info => info.life.entities.find(e => e.id === id).at
+  expect(position(after)[2]).toBeLessThan(position(before)[2] - 0.1)
+})
+
+test('feed both chickens with seeds and save a new chick', async ({ page }) => {
+  await survivalFixture(page, info => {
+    const [x, y, z] = info.player.feet
+    const angle = Math.atan(0.5)
+    Object.assign(info.player, { yaw: -angle, pitch: -0.49, slot: 0 })
+    info.explorer.pack.items.belt[0] = { id: 295, count: 3, meta: 0 }
+    Object.assign(info.life.rules, { spawn_monsters: false, spawn_animals: false })
+    for (const side of [-1, 1]) {
+      info.life.entities.push({
+        at: [x + side, y, z - 2], id: ++info.life.next_id, fleece: 0,
+        body: { Creature: 'Chicken' }, age: 0, health: 4,
+      })
+    }
+  })
+  const canvas = page.locator('#world')
+  await page.mouse.click(340, 360, { button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', 'Fed · Ready to pair')
+  // Turn from the chicken on the left to the one on the right using the
+  // browser's unlocked-look fallback. Keep the same food and position.
+  await page.keyboard.down('Alt')
+  await page.mouse.move(782, 360)
+  await page.keyboard.up('Alt')
+  await frames(page, 4)
+  await page.mouse.click(782, 360, { button: 'right' })
+  await frames(page, 5)
+  await page.screenshot({ path: test.info().outputPath('courtship.png') })
+  await expect(canvas).toHaveAttribute('aria-description', 'New offspring', { timeout: 35000 })
+  await page.screenshot({ path: test.info().outputPath('chick.png') })
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  const adults = info.life.entities.filter(e => e.body.Creature === 'Chicken')
+  const chicks = info.life.entities.filter(e => e.body.Young === 'Chicken')
+  expect(adults).toHaveLength(2)
+  expect(chicks).toHaveLength(1)
+  expect(info.explorer.pack.items.belt[0]).toEqual({ id: 295, count: 1, meta: 0 })
+  expect(info.explorer.journal.used['295']).toBe(2)
+  for (const parent of adults) {
+    expect(info.life.environment.love[parent.id]).toBeUndefined()
+    expect(info.life.environment.cooldown[parent.id]).toBeGreaterThan(info.life.time)
+  }
+})
+
+test('trying to place a bed over a ledge explains the refusal and keeps the item', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.life.day_offset = 15500
+    info.life.rules.spawn_monsters = false
+    info.explorer.pack.items.belt[0] = { id: 355, count: 1, meta: 0 }
+    // The north edge of this grass shelf drops by one under the head.
+    info.player.feet = [-12.5, 81, 10.5]
+    info.player.yaw = 0
+    info.player.pitch = -0.78
+  })
+  const hint = 'Beds need two clear spaces on level ground'
+  await page.mouse.click(640, 360, { button: 'right' })
+  await expect(page.locator('#world')).toHaveAttribute('aria-description', hint)
+  await expect(page.locator('#game-activity')).toHaveText(hint)
+  await page.screenshot({ path: test.info().outputPath('ledge.png') })
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt[0]).toEqual({ id: 355, count: 1, meta: 0 })
+  expect(info.explorer.journal.used['355']).toBeUndefined()
+  expect(info.explorer.bed).toBeFalsy()
+})
+
+test('use a placed bed, wake early, then rest to dawn', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.life.day_offset = 15500
+    info.life.rules.spawn_monsters = false
+    info.explorer.pack.items.belt[0] = { id: 355, count: 1, meta: 0 }
+    info.player.pitch = -0.78
+  })
+  const canvas = page.locator('#world')
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 5)
+  }
+  const captureHint = page.locator('#capture')
+  const resting = 'Resting · Right-click to wake'
+  await use()
+  await expect(captureHint).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('evening.png') })
+  await use()
+  await expect(canvas).toHaveAttribute('aria-description', resting)
+  await expect(page.locator('#game-activity')).toHaveText(resting)
+  await expect(captureHint).toBeHidden()
+  await use()
+  await expect(canvas).not.toHaveAttribute('aria-description', resting)
+  await expect(captureHint).toBeVisible()
+  await use()
+  await expect(canvas).toHaveAttribute('aria-description', resting)
+  await expect(captureHint).toBeHidden()
+  await frames(page, 16)
+  await page.screenshot({ path: test.info().outputPath('resting.png') })
+  await expect(canvas).not.toHaveAttribute('aria-description', resting, { timeout: 40000 })
+  await frames(page, 40)
+  await expect(captureHint).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('daybreak.png') })
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt[0]).toBeNull()
+  expect(info.explorer.bed).toHaveLength(3)
+  expect(info.life.time + info.life.day_offset).toBeGreaterThanOrEqual(24000)
+  expect(info.life.time + info.life.day_offset).toBeLessThan(30000)
+})
+
+test('stonecutter choices, full slab yields and the station survive an IndexedDB restart', async ({ page }) => {
+  const saw = { id: 149, count: 1, meta: { material: 0 } }
+  await survivalFixture(page, ({ player, explorer }) => {
+    Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+    explorer.pack.items.belt.splice(0, 2, { ...saw, count: 2 }, { id: 1, count: 3, meta: 0 })
+  })
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const quick = async (x, y) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.keyboard.up('Shift')
+  }
+  const verify = async () => {
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    await saveAndLeave(page)
+    const { explorer } = (await savedWorld(page)).info
+    const { cursor, grid, items } = explorer.pack
+    expect(cursor).toBeNull()
+    expect(grid.slots.filter(Boolean)).toEqual([])
+    expect(items.belt[0]).toEqual(saw)
+    expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([saw, { id: 44, count: 6, meta: 0 }])
+    expect(explorer.journal.made['44']).toBe(6)
+  }
+  await page.screenshot({ path: test.info().outputPath('stonecutter-held.png') })
+  await use()
+  // The compositor can still show the prior frame after the simulation
+  // accepts placement. Sample fresh frames without repeating the click.
+  await expect.poll(async () => {
+    const world = await page.screenshot({ path: test.info().outputPath('stonecutter-world.png') })
+    // A fallback gray mesh has the right shape but loses the entire atlas row.
+    // Check for the warm wood rails across the front of the placed base.
+    return page.evaluate(async base64 => {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const ctx = new OffscreenCanvas(1280, 720).getContext('2d')
+      ctx.drawImage(image, 0, 0, 1280, 720)
+      image.close()
+      const pixels = ctx.getImageData(598, 342, 150, 57).data
+      let painted = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > pixels[i + 1] + 22 && pixels[i + 1] > pixels[i + 2] + 5) painted++
+      }
+      return painted
+    }, world.toString('base64'))
+  }, { timeout: 30000 }).toBeGreaterThan(100)
+  await use()
+  await screen(page, 'inventory')
+  await page.screenshot({ path: test.info().outputPath('stonecutter-open.png') })
+  await quick(511, 512)
+  await page.screenshot({ path: test.info().outputPath('stonecutter-choices.png') })
+  await page.mouse.click(611, 235)
+  await frames(page, 4)
+  await page.screenshot({ path: test.info().outputPath('stonecutter-slab.png') })
+  await quick(768, 279)
+  await verify()
+  await reopenWorld(page)
+  await use()
+  await screen(page, 'inventory')
+  await verify()
+})
+
+// Seed 64 puts the south-facing stonecutter at (1, 80, -2). Generated
+// liquids elsewhere keep flowing between saves. Check the work area,
+// including the exact material and facing, on both sides of a reload.
+function expectQuarryEdits(terrain, placedState) {
+  const actual = []
+  for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+    const x = chunkX * 16 + index % 16
+    const y = Math.floor(index / 256) - 64
+    const z = chunkZ * 16 + Math.floor(index / 16) % 16
+    if (x >= 0 && x <= 3 && z >= -3 && z <= 1 && Math.abs(y - 80) <= 1) {
+      actual.push({ x, y, z, state })
+    }
+  }
+  const expected = [{ x: 1, y: 80, z: -2, state: 1615 }]
+  if (placedState !== undefined) expected.push({ x: 2, y: 80, z: 0, state: placedState })
+  expect(actual).toEqual(expected)
+}
+
+test('cut, carry and place a cobblestone wall across IndexedDB restarts', async ({ page }) => {
+  await survivalFixture(page, ({ player, explorer }) => {
+    Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+    explorer.pack.items.belt.splice(0, 2,
+      { id: 149, count: 1, meta: { material: 0 } }, { id: 4, count: 2, meta: 0 })
+  })
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const quick = async (x, y) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.keyboard.up('Shift')
+  }
+  await use()
+  await use()
+  await screen(page, 'inventory')
+  await quick(511, 512)
+  await page.mouse.click(654, 235)
+  await frames(page, 4)
+  await page.screenshot({ path: test.info().outputPath('wall-cut.png') })
+  await quick(768, 279)
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const verify = async count => {
+    const { info: { explorer }, terrain } = await savedWorld(page)
+    const { cursor, grid, items } = explorer.pack
+    expect(cursor).toBeNull()
+    expect(grid.slots.filter(Boolean)).toEqual([])
+    expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 150, count, meta: { material: 1 } }])
+    expect(explorer.journal.made['150']).toBe(2)
+    return terrain
+  }
+  expectQuarryEdits(await verify(2))
+  await reopenWorld(page)
+  await page.mouse.move(320, 360)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(820, 360, { steps: 4 })
+  await page.keyboard.up('Alt')
+  await frames(page, 5)
+  await page.screenshot({ path: test.info().outputPath('wall-held.png') })
+  await use()
+  await page.screenshot({ path: test.info().outputPath('wall-placed.png') })
+  await saveAndLeave(page)
+  expectQuarryEdits(await verify(1), 1618)
+  await reopenWorld(page)
+  await frames(page, 7)
+  await page.screenshot({ path: test.info().outputPath('wall-reloaded.png') })
+  await saveAndLeave(page)
+  expectQuarryEdits(await verify(1), 1618)
+})
+
+for (const [finish, source, result, state, x, y, outputX] of [
+  ['polished diorite stairs', [161, 1], [165, 4], 2229, 568, 278, 768],
+  ['polished deepslate wall', [167, 0], [173, 3], 2362, 695, 320, 808],
+  ['polished blackstone brick wall', [174, 3], [177, 1], 2589, 654, 321, 768],
+]) {
+  test('quarry cuts survive placement and reload for ' + finish, async ({ page }) => {
+    const material = ([id, variant], count) => ({ id, count, meta: { material: variant } })
+    await survivalFixture(page, ({ player, explorer }) => {
+      Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+      explorer.pack.items.belt.splice(0, 2, material([149, 0], 1), material(source, 2))
+    })
+    const use = async () => {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 7)
+    }
+    const quick = async (x, y) => {
+      await page.keyboard.down('Shift')
+      await page.mouse.click(x, y)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+    }
+    const verify = async count => {
+      await saveAndLeave(page)
+      const { info: { explorer }, terrain } = await savedWorld(page)
+      const { cursor, grid, items } = explorer.pack
+      expect(cursor).toBeNull()
+      expect(grid.slots.filter(Boolean)).toEqual([])
+      expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([material(result, count)])
+      expect(explorer.journal.made[result[0]]).toBe(2)
+      return terrain
+    }
+    await use()
+    await use()
+    await screen(page, 'inventory')
+    await quick(511, 512)
+    // The deepslate wall is the seventeenth tile, in the last row.
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.screenshot({ path: test.info().outputPath('quarry-offer.png') })
+    await quick(outputX, 279)
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    expectQuarryEdits(await verify(2))
+    await reopenWorld(page)
+    await page.mouse.move(320, 360)
+    await page.keyboard.down('Alt')
+    await page.mouse.move(820, 360, { steps: 4 })
+    await page.keyboard.up('Alt')
+    await frames(page, 5)
+    await page.screenshot({ path: test.info().outputPath('quarry-held.png') })
+    await use()
+    expectQuarryEdits(await verify(1), state)
+    await reopenWorld(page)
+    await frames(page, 7)
+    await page.screenshot({ path: test.info().outputPath('quarry-placed.png') })
+    expectQuarryEdits(await verify(1), state)
+  })
+}
+
+for (const [piece, id, kind, hinge] of [
+  ['spruce fence', 85, 1, false],
+  ['cherry door', 324, 7, true],
+  ['bamboo gate', 107, 12, true],
+  ['warped trapdoor', 96, 11, true],
+  ['bamboo mosaic stairs', 141, 13, false],
+]) {
+  test('wood joinery places and reloads a ' + piece, async ({ page }) => {
+    const stack = count => ({ id, meta: { material: kind }, count })
+    await survivalFixture(page, ({ player, explorer }) => {
+      // Aim through the gate's bottom rail, above the gap between the feet.
+      Object.assign(player, { pitch: id === 107 ? -0.54 : -0.62, yaw: Math.atan(0.5), slot: 0 })
+      explorer.pack.items.belt[0] = stack(2)
+    })
+    const use = async () => {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 7)
+    }
+    const verify = async () => {
+      await saveAndLeave(page)
+      const { info: { explorer }, terrain } = await savedWorld(page)
+      expect(explorer.pack.items.belt[0]).toEqual(stack(1))
+      // Compare the target and eight neighbors in the save. Random ticks can change
+      // distant foliage between the two saves.
+      const cells = []
+      for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+        if (chunkX !== 0 || chunkZ !== -1) continue
+        if (index % 16 <= 2 && index % 256 >= 13 * 16) {
+          expect(index % 256).toBe(14 * 16 + 1)
+          expect(state).toBeGreaterThan(0)
+          cells.push([index, state])
+        }
+      }
+      expect(cells).toHaveLength(id === 324 ? 2 : 1)
+      return cells
+    }
+    await use()
+    await page.screenshot({ path: test.info().outputPath('placed.png') })
+    let state = await verify()
+    await reopenWorld(page)
+    await frames(page, 7)
+    if (hinge) {
+      await use()
+      await page.screenshot({ path: test.info().outputPath('open.png') })
+      const opened = await verify()
+      expect(opened).not.toEqual(state)
+      state = opened
+      await reopenWorld(page)
+      await frames(page, 7)
+    }
+    await page.screenshot({ path: test.info().outputPath('reloaded.png') })
+    expect(await verify()).toEqual(state)
+  })
+}
+
+for (const [food, portions] of [[18, 1], [12, 2]]) {
+  test('lush caves keep each garden stack, litter layers and glow berry meals at hunger ' + food, async ({ page }) => {
+    const stack = (id, count) => ({ id, meta: { material: 0 }, count })
+    const samples = Array.from({ length: 20 }, (_, n) => stack(182 + n, 1))
+    await survivalFixture(page, ({ player, explorer, life }) => {
+      Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+      Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+      Object.assign(explorer.vitals, { food, saturation: 0, exhaustion: 0 })
+      const { belt, bag } = explorer.pack.items
+      belt[0] = stack(198, 5)
+      belt[1] = stack(199, 2)
+      bag.splice(0, samples.length, ...samples)
+    })
+    const addPair = async () => {
+      for (let n = 0; n < 2; n++) {
+        await page.mouse.click(640, 360, { button: 'right' })
+        await frames(page, 7)
+      }
+    }
+    const savePile = async (layers, eaten) => {
+      await saveAndLeave(page)
+      const { info: { explorer }, terrain } = await savedWorld(page)
+      const { belt, bag } = explorer.pack.items
+      expect(bag.slice(0, samples.length)).toEqual(samples)
+      expect(belt[0]).toEqual(stack(198, 5 - layers))
+      const used = eaten ? portions : 0
+      expect(belt[1]).toEqual(used === 2 ? null : stack(199, 2 - used))
+      expect(explorer.journal.used[199] ?? 0).toBe(used)
+      expect(explorer.journal.used[198]).toBe(layers)
+      expect(explorer.vitals.food).toBe(food + used * 2)
+      const cells = []
+      for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+        if (chunkX !== 0 || chunkZ !== -1) continue
+        if (index % 256 === 14 * 16 + 1) cells.push([index, state])
+      }
+      expect(cells).toHaveLength(1)
+      // The four facings for the second and fourth layers start at states 4093 and 4101.
+      const facing = cells[0][1] - (layers === 2 ? 4093 : 4101)
+      expect(facing).toBeGreaterThanOrEqual(0)
+      expect(facing).toBeLessThan(4)
+      return [cells[0][0], facing]
+    }
+    await addPair()
+    const start = await savePile(2, false)
+    await reopenWorld(page)
+    await frames(page, 5)
+    await addPair()
+    await page.keyboard.press('2')
+    await frames(page, 4)
+    const canvas = page.locator('#world')
+    // A held shortcut repeats until the stack is empty or hunger reaches 20.
+    await page.keyboard.down('f')
+    await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: softwareGPU ? 90000 : 20000 })
+    await page.keyboard.up('f')
+    expect(await savePile(4, true)).toEqual(start)
+    await reopenWorld(page)
+    await frames(page, 7)
+    await page.screenshot({ path: test.info().outputPath('garden-reloaded.png') })
+    expect(await savePile(4, true)).toEqual(start)
+  })
+}
+
+for (const [piece, id, meta, bodies, strength] of [
+  ['cherry button', 206, 7, 0, 15],
+  ['bamboo pressure plate', 72, 12, 1, 15],
+  ['heavy weighted pressure plate', 208, 0, 11, 2],
+]) {
+  test('switches retain the placement and timer of a ' + piece, async ({ page }) => {
+    const stack = count => ({ id, meta: { material: meta }, count })
+    await survivalFixture(page, ({ player, explorer, life }) => {
+      Object.assign(player, { pitch: -0.61, yaw: Math.atan(0.5), slot: 0 })
+      explorer.pack.items.belt[0] = stack(2)
+      Object.assign(life.rules, { spawn_monsters: false, spawn_animals: false })
+      // Full stacks cannot merge. Eleven bodies weigh two on iron.
+      const [x, y, z] = player.feet
+      for (let i = 0; i < bodies; i++) {
+        life.entities.push({
+          at: [x + 1, y, z - 2], id: ++life.next_id, fleece: 0, health: 1, age: 0,
+          body: { Drop: { id: 4, meta: 0, count: 64 } },
+        })
+      }
+    })
+    const use = async () => {
+      await page.mouse.click(640, 360, { button: 'right' })
+      // Five draws at 144 Hz can finish before a single 20 Hz tick.
+      // Let the server consume the press before pausing to inspect the save.
+      await Promise.all([frames(page, 5), page.waitForTimeout(100)])
+    }
+    const verify = async power => {
+      await saveAndLeave(page)
+      const { info: { life, explorer }, terrain } = await savedWorld(page)
+      expect(explorer.pack.items.belt[0]).toEqual(stack(1))
+      const entries = life.machines.nodes.filter(([[x, , z]]) => x === 1 && z === -2)
+      expect(entries).toHaveLength(1)
+      const [[[x, y, z], node]] = entries
+      expect(node.id).toBe(id === 206 ? 77 : 72)
+      expect(node.attachment).toEqual([0, -1, 0])
+      expect(node.signal).toBe(power)
+      expect(node.manual).toBe(power > 0)
+      if (power) {
+        expect(node.pending[0]).toBeGreaterThan(life.time)
+        expect(node.pending[0] - life.time).toBeLessThanOrEqual(id === 206 ? 30 : id === 72 ? 20 : 10)
+        expect(node.pending[1]).toBe(id === 208 ? bodies : 0)
+      } else {
+        expect(node.pending).toBeNull()
+      }
+      const cells = []
+      for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+        if (chunkX !== 0 || chunkZ !== -1) continue
+        if (index % 16 <= 2 && index % 256 >= 13 * 16) {
+          expect(index).toBe(((y + 64) * 16 + z + 16) * 16 + x)
+          cells.push(state)
+        }
+      }
+      expect(cells).toHaveLength(1)
+      expect(cells[0]).toBeGreaterThan(0)
+      return cells[0]
+    }
+    await use()
+    await page.screenshot({ path: test.info().outputPath('placed.png') })
+    const original = await verify(bodies ? strength : 0)
+    await reopenWorld(page)
+    if (id === 206) {
+      await use()
+      expect(await verify(strength)).not.toBe(original)
+      await reopenWorld(page)
+    }
+    // Cross the saved deadline so a released button and a plate held by
+    // surviving drops are both observed after the next simulation sample.
+    await Promise.all([frames(page, 40), page.waitForTimeout(1800)])
+    await page.screenshot({ path: test.info().outputPath('resumed.png') })
+    expect(await verify(bodies ? strength : 0)).toBe(original)
+  })
+}

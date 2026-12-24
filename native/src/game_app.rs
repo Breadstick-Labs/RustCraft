@@ -2,28 +2,46 @@
 //! connection both submit their state through the same view and HUD.
 use web_time::{Duration, Instant};
 
+mod activity;
 mod appearance;
 mod benchmark;
+mod books;
 mod chat;
+mod chests;
+mod embedded;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
+pub(crate) mod gamepad;
+mod horses;
 mod hud;
 mod input;
 mod journal;
 mod living;
 mod menus;
 mod network;
+#[cfg(not(target_arch = "wasm32"))]
+mod pacing;
+pub(crate) mod pad_ui;
 mod play;
 mod previews;
 mod session;
+#[cfg(not(target_arch = "wasm32"))]
+mod sharing;
 mod shortcuts;
-mod theme;
+pub(crate) mod theme;
+pub(crate) mod tooltip;
+#[cfg(not(target_arch = "wasm32"))]
+mod trace;
 mod view;
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+mod walkthrough;
 mod weather;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use menus::mode_select;
-pub(crate) use theme::{menu_frame, menu_style, primary};
+pub(crate) use theme::{
+    GOLD, HINT, control_edges, dialog, heading, menu_frame, menu_style, primary, slot_well,
+};
 
 use crate::{
     controller::Player,
@@ -33,10 +51,10 @@ use crate::{
 };
 use eframe::{egui, egui_wgpu::RenderState};
 use rustcraft_survival::life::{Explorer, Life};
-use rustcraft_voxel::{World, seed_from_text};
+use rustcraft_voxel::World;
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Menu {
     Title,
     Multiplayer,
@@ -61,6 +79,10 @@ pub struct Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updates: crate::updates::Updates,
     root: PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
+    pacer: pacing::Pacer,
+    #[cfg(not(target_arch = "wasm32"))]
+    trace: Option<trace::Trace>,
     prefs: crate::preferences::Preferences,
     wardrobe: crate::skin::Wardrobe,
     palette: crate::survival_ui::Palette,
@@ -80,35 +102,46 @@ pub struct Desktop {
 
     world: World,
     slot: Option<Slot>,
+    embedded: Option<Box<rustcraft_net::Embedded>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    invite: Option<sharing::Invite>,
     saves: session::Saves,
     player: Player,
     life: Life,
     explorer: Explorer,
     input: input::PlayInput,
+    controller: gamepad::Controller,
     equip: crate::held::Equip,
     encounter: rustcraft_survival::encounter::View,
     furnishings: rustcraft_survival::furnishings::Furnishings,
+    book: Option<books::Book>,
     inscription: crate::field_art::Inscription,
     tick: u32,
     elapsed: f32,
     last: Instant,
     previous_feet: Option<[f32; 3]>,
+    preview_feet: Option<[f32; 3]>,
     stride: view::Stride,
+    fov: view::FovEffect,
 
     online: crate::online::Online,
     chat: chat::Chat,
     remote: network::RemoteView,
+    lids: chests::Lids,
 
     renderer: RenderState,
     scene: Scene,
-    lake: crate::lake::Lake,
+    lake: Option<crate::lake::Lake>,
     view_mode: view::ViewMode,
+    boat_look: view::BoatLook,
     hide_hud: bool,
     debug_overlay: bool,
     frame_stats: hud::FrameStats,
     audio: crate::audio::Audio,
     chime: crate::chime::Chime,
 
+    #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+    walkthrough: Option<walkthrough::Walkthrough>,
     smoke: Option<WindowSmoke>,
     peer_probe: Option<PathBuf>,
     benchmark: Option<crate::benchmark::Benchmark>,
@@ -121,7 +154,7 @@ impl Desktop {
         root: PathBuf,
         mut prefs: crate::preferences::Preferences,
         smoke: bool,
-        benchmark: Option<(PathBuf, crate::benchmark::Route)>,
+        benchmark: Option<crate::benchmark::Request>,
         benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
     ) -> Self {
         let renderer = cc
@@ -130,28 +163,42 @@ impl Desktop {
             .expect("wgpu renderer")
             .clone();
 
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        let walkthrough = smoke
+            .then(|| walkthrough::Walkthrough::new(&mut prefs))
+            .flatten();
         let (wardrobe, error) =
             appearance::install(&cc.egui_ctx, &root, &mut prefs, &renderer, smoke);
         let mut online = crate::online::Online::new(&root);
         if !prefs.skin.is_empty() {
             online.skin = wardrobe.pixels.as_raw().clone();
         }
-        let benchmark = benchmark.map(|(path, route)| {
-            crate::benchmark::Benchmark::new(path, route, &renderer.adapter.get_info())
+        #[cfg(not(target_arch = "wasm32"))]
+        let trace = trace::Trace::from_env(&renderer);
+        let mut benchmark = benchmark.map(|request| {
+            crate::benchmark::Benchmark::new(
+                request.path,
+                request.route,
+                request.presentation,
+                &renderer.adapter.get_info(),
+            )
         });
-        if let Some(bench) = &benchmark {
+        if let Some(bench) = &mut benchmark {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(trace) = &trace {
+                bench.drawn = trace.receipt.clone();
+            }
             prefs.view_chunks = bench.radius;
             prefs.world_resolution = bench.resolution;
         } else if smoke && let Ok(percent) = std::env::var("RUSTCRAFT_PREVIEW_SCALE") {
             prefs.world_resolution = crate::resolution::valid(percent.parse().unwrap_or(100));
         }
-        let seed = if benchmark.is_some() {
-            crate::benchmark::SEED
+        let mut world = if benchmark.is_some() {
+            World::new(crate::benchmark::SEED)
         } else {
-            seed_from_text("RustCraft Highlands")
+            crate::lake::world()
         };
-        let mut player = Player::new(seed);
-        let mut world = World::new(seed);
+        let mut player = Player::new(world.seed());
         let flight = benchmark.as_ref().is_some_and(|b| b.route.flies());
         if benchmark
             .as_ref()
@@ -200,50 +247,77 @@ impl Desktop {
 
             world,
             slot: None,
+            embedded: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            invite: None,
             saves: Default::default(),
             player,
             life: Default::default(),
             explorer,
             input: Default::default(),
+            controller: Default::default(),
             equip: Default::default(),
             encounter: Default::default(),
             furnishings: Default::default(),
+            book: None,
             inscription: Default::default(),
             tick: 0,
             elapsed: 0.,
             last: Instant::now(),
             previous_feet: None,
+            preview_feet: None,
             stride: Default::default(),
+            fov: Default::default(),
 
             online,
             chat: Default::default(),
             remote: Default::default(),
+            lids: Default::default(),
 
             renderer,
             scene: Scene::default(),
-            lake: Default::default(),
+            lake: benchmark.is_none().then(crate::lake::Lake::default),
             view_mode: Default::default(),
+            boat_look: Default::default(),
             hide_hud: false,
             debug_overlay: false,
             frame_stats: Default::default(),
             audio: Default::default(),
             chime: Default::default(),
 
+            #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+            walkthrough,
             smoke: smoke.then(WindowSmoke::new),
             peer_probe: None,
             benchmark,
             benchmark_done,
+            #[cfg(not(target_arch = "wasm32"))]
+            pacer: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            trace,
+        }
+    }
+
+    fn gameplay_audio(&self) -> bool {
+        matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none()
+    }
+
+    fn footsteps(&mut self, ticks: u64) {
+        if self.gameplay_audio() {
+            self.audio.footsteps(
+                &mut self.world,
+                self.player.feet,
+                &self.explorer,
+                self.prefs.sound,
+                ticks,
+            );
         }
     }
 
     fn update_audio(&mut self, home: bool) {
-        if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
-            self.audio.update(
-                self.player.feet,
-                &self.explorer,
-                self.prefs.sound,
-                self.prefs.music,
-            );
+        if self.gameplay_audio() {
+            self.audio
+                .update(&self.explorer, self.prefs.sound, self.prefs.music);
         } else {
             self.audio.pause();
         }
@@ -260,22 +334,57 @@ impl Desktop {
 }
 
 impl eframe::App for Desktop {
-    #[cfg(target_arch = "wasm32")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        // A touch hold must span a rendered frame past the threshold.
-        // Leave extra margin on phones when drawing the world behind a pack.
-        let inventory = !matches!(
-            self.explorer.station,
-            rustcraft_survival::life::Station::Closed
-        );
-        ctx.options_mut(|o| {
-            o.input_options.max_click_duration = if inventory && crate::web::touch_mode() {
-                0.4
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        if let Some(walk) = &mut self.walkthrough {
+            walk.input(input);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let batch = self.trace.as_ref().map(|_| Instant::now());
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pacer
+            .begin(if self.menu == Menu::Play && self.smoke.is_none() {
+                self.prefs.frame_limit
             } else {
-                0.8 // egui's normal desktop and menu threshold
-            };
-        });
-        crate::web::touch_input(ctx, input, &self.prefs);
+                0
+            });
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(trace), Some(batch)) = (&mut self.trace, batch) {
+            trace.begin(batch, self.menu, input);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.menu == Menu::Play
+            && !self.chat.open
+            && self.book.is_none()
+            && !input::locked(&self.explorer)
+        {
+            self.input.play_keys(&mut input.events);
+        }
+        self.controller_input(ctx, input);
+        #[cfg(target_arch = "wasm32")]
+        {
+            // A touch hold must span a rendered frame past the threshold.
+            // Leave extra margin on phones when drawing the world behind a pack.
+            let inventory = !matches!(
+                self.explorer.station,
+                rustcraft_survival::life::Station::Closed
+            );
+            ctx.options_mut(|o| {
+                o.input_options.max_click_duration = if inventory && crate::web::touch_mode() {
+                    0.4
+                } else {
+                    0.8 // egui's normal desktop and menu threshold
+                };
+            });
+            let mut touch = Vec::new();
+            crate::web::touch_input(input, &mut touch, |pressed| {
+                if self.menu == Menu::Play {
+                    self.input
+                        .touch_meal(&self.explorer, self.player.slot, pressed);
+                }
+            });
+            self.input.touch = touch;
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -284,6 +393,18 @@ impl eframe::App for Desktop {
             self.prefs.apply_scale(ctx, self.settings_open);
         }
 
+        // A release outside the focused window or canvas may never reach
+        // egui. Otherwise the next real press is marked as an auto-repeat.
+        ctx.input_mut(|i| {
+            if input::lost_focus(i) {
+                i.keys_down.clear();
+            }
+        });
+
+        // A resume or an online station close can be applied before play().
+        // The UI still owns every event delivered with that transition.
+        let reading = self.book.is_some();
+        let was_playing = self.menu == Menu::Play && !reading && !input::locked(&self.explorer);
         self.menu_escape(ctx);
         self.special_keys(ctx);
         self.network_updates(ctx);
@@ -291,41 +412,108 @@ impl eframe::App for Desktop {
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
         self.poll_save(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sharing_frame(ctx, dt);
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::take_suspension() && self.menu == Menu::Play && self.embedded.is_some() {
+            self.pause(ctx);
+            self.save();
+        }
 
+        #[cfg(not(target_arch = "wasm32"))]
+        let play_start = self.trace.as_ref().map(|_| Instant::now());
+        self.fov.sprinting = false;
         if self.benchmark.is_some() {
             if !self.benchmark_frame(ctx, dt) {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let (Some(trace), Some(start)) = (&mut self.trace, play_start) {
+                    trace.play(start, "waiting_for_draw");
+                    trace.end_update();
+                }
                 return;
             }
-        } else if self.menu == Menu::Play {
+        } else if self.menu == Menu::Play
+            && (was_playing || self.book.is_some() || input::locked(&self.explorer))
+        {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(trace) = &mut self.trace {
+                trace.control();
+            }
             self.play(ctx, dt);
         }
 
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(trace), Some(start)) = (&mut self.trace, play_start) {
+            trace.play(start, self.benchmark.as_ref().map_or("play", |b| b.stage()));
+        }
+
+        // A dimension transition can clear a book in reset_scene, before
+        // the HUD has a chance to close it and release its queued actions.
+        if reading && self.book.is_none() && self.menu == Menu::Play {
+            self.input.reset_commands();
+            self.capture(ctx, !input::locked(&self.explorer));
+        }
+
+        self.fov.advance(self.explorer.flying, dt);
         let target = self.backdrop(ctx);
         let home = self.menu.is_home();
         self.update_audio(home);
         let screen_before = self.screen();
+        self.brief_messages(ctx);
+        tooltip::set_advanced(ctx, self.prefs.advanced_tooltips);
         self.controls(ctx, target);
+        self.controller_hud(ctx);
+        // A second layout pass must not repeat a slot change or a tap.
+        self.input.pad.pressed = 0;
+        self.input.pad.released = 0;
         if home && self.smoke.is_none() && screen_before != self.screen() {
             self.audio.click(self.prefs.sound);
         }
         self.debug_hud(ctx, dt);
         #[cfg(target_arch = "wasm32")]
-        crate::web::screen(match self.menu {
-            Menu::Title => "title",
-            Menu::New => "new",
-            Menu::Load => "load",
-            Menu::Loading => "loading",
-            Menu::Multiplayer => "join",
-            Menu::Play if input::locked(&self.explorer) => "inventory",
-            Menu::Play if self.online.playing => "online",
-            Menu::Play => "solo",
-            Menu::Paused => "paused",
-            Menu::Fallen => "fallen",
+        crate::web::touch_meal(if self.menu == Menu::Play && crate::web::mobile_layout() {
+            input::PlayInput::touch_meal_label(&self.explorer, self.player.slot)
+        } else {
+            ""
         });
+        #[cfg(target_arch = "wasm32")]
+        crate::web::screen(
+            match self.menu {
+                Menu::Title => "title",
+                Menu::New => "new",
+                Menu::Load => "load",
+                Menu::Loading => "loading",
+                Menu::Multiplayer => "join",
+                Menu::Play if self.book.is_some() || input::locked(&self.explorer) => "inventory",
+                Menu::Play if self.online.playing => "online",
+                Menu::Play => "solo",
+                Menu::Paused => "paused",
+                Menu::Fallen => "fallen",
+            },
+            &self.interaction_label(),
+            self.saves.protect_tab(self.menu, self.slot.is_some()),
+            self.menu == Menu::Play && self.explorer.interaction.resting(),
+            match self.view_mode {
+                view::ViewMode::FirstPerson => "first",
+                view::ViewMode::Behind => "rear",
+                view::ViewMode::Facing => "front",
+            },
+            self.debug_overlay,
+            self.menu == Menu::Play && self.explorer.mount.is_some(),
+            self.menu == Menu::Play && self.chat.open,
+        );
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        if let Some(mut walk) = self.walkthrough.take() {
+            walk.advance(self, ctx);
+            self.walkthrough = Some(walk);
+            ctx.request_repaint();
+            return;
+        }
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(
                 ctx,
                 self.slot.as_ref().map(|_| self.tick),
+                self.lake.as_ref().is_none_or(crate::lake::Lake::ready),
                 self.scene.metrics.meshes >= (2 * self.prefs.view_chunks + 1).pow(2) as usize,
             )
         {
@@ -337,11 +525,21 @@ impl eframe::App for Desktop {
         {
             ctx.request_repaint_after(Duration::from_millis(33));
         } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.pacer.schedule(ctx, self.prefs.frame_limit);
+            #[cfg(target_arch = "wasm32")]
             ctx.request_repaint();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(trace) = &mut self.trace {
+            trace.end_update();
         }
     }
 
     fn on_exit(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.detach_guests();
+        self.finish_local_rest();
         self.finish_save();
         self.save();
         if !self.finish_save() {

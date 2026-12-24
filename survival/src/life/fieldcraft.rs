@@ -1,6 +1,19 @@
 use super::*;
-use crate::furnishings::{Picture, Record, near};
+use crate::furnishings::{Picture, Record, near, within};
 use rustcraft_voxel::machines::{Instrument, Note};
+
+// The cake and candle share a cell, even when both are targeted from above.
+fn targets_candle(
+    w: &mut World,
+    cell: Cell,
+    aim: Aim,
+    player: Option<&rustcraft_voxel::player::Player>,
+) -> bool {
+    let [x, y, z] = aim.feet;
+    let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
+    rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
+        .is_some_and(|t| eye[1] + t * aim.direction[1] > cell[1] as f32 + 0.5)
+}
 
 impl Explorer {
     pub fn running(&self, requested: bool, forward: f32, sneak: bool) -> bool {
@@ -10,6 +23,8 @@ impl Explorer {
             && self.mount.is_none()
             && !self.flying
             && self.weapon.is_none()
+            && !self.interaction.eating()
+            && !self.interaction.resting()
             && self.vitals.sprint_allowed()
             && matches!(self.station, Station::Closed)
     }
@@ -21,6 +36,7 @@ impl Life {
         a: &mut Explorer,
         aim: Aim,
         cmd: Command,
+        player: Option<&rustcraft_voxel::player::Player>,
     ) -> Option<Outcome> {
         let mut out = Outcome::default();
         if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
@@ -28,13 +44,31 @@ impl Life {
         }
         let held = a.pack.items.belt.get(aim.slot).copied()?;
         let id = held.map_or(0, |s| s.id);
-        if let Command::WriteSign(row, text) = cmd {
+        if let Command::WriteSign(row, text) | Command::EditSign { row, text, .. } = cmd {
             if let Station::Sign(p) = a.station
                 && dist(aim.feet, center(p)) <= 36.
                 && aim.hit.is_some_and(|(h, _)| h == p)
+                && at(w, p)
+                    .sign()
+                    .is_some_and(|s| s.back_from(p, aim.feet) == a.editing_back())
             {
+                if let Command::EditSign { expected, .. } = cmd {
+                    let current = self
+                        .furnishings
+                        .signs
+                        .face(&p, a.editing_back())
+                        .and_then(|lines| lines.get(usize::from(row)))
+                        .map_or("", String::as_str);
+                    if !current
+                        .chars()
+                        .eq(expected.into_iter().take_while(|c| *c != '\0'))
+                    {
+                        return Some(out);
+                    }
+                }
                 let line: String = text.into_iter().take_while(|c| *c != '\0').collect();
-                self.furnishings.set_sign(w, p, row, line.as_bytes());
+                self.furnishings
+                    .write_sign(w, p, a.editing_back(), row, line.as_bytes());
             }
             return Some(out);
         }
@@ -44,14 +78,12 @@ impl Life {
         let free = a.mode == crate::progress::Mode::Creative;
         match cmd {
             Command::Toss => {
-                if let Some(mut s) = held {
-                    if !free {
-                        consume(&mut a.pack.items.belt[aim.slot]);
-                    }
+                if let Some(mut s) = held.filter(|&s| self.exact_home(s)) {
+                    consume(&mut a.pack.items.belt[aim.slot]);
                     s.count = 1;
                     let [x, y, z] = aim.feet;
                     self.drop_stack([x, y + 1.25, z], s);
-                    self.pickups.toss(self.next_id, aim.direction);
+                    self.pickups.toss(self.next_id, aim.direction, a.owner);
                 }
             }
             Command::PickBlock if free => {
@@ -59,8 +91,49 @@ impl Life {
                     && dist(center(p), aim.feet) < 36.
                 {
                     let block = at(w, p);
-                    if let Some(stack) = crate::placement::pick(block) {
-                        a.pack.items.belt[aim.slot] = Some(stack);
+                    // Copy a level only onto an already granted light.
+                    let picked = if let Some(stack) = held.filter(|s| s.id == 4390 && s.valid())
+                        && let Some(level) = block.light_level()
+                    {
+                        Some(Stack {
+                            meta: u64::from(level) + 1,
+                            ..stack
+                        })
+                    } else if let Some(pot) = self.pot_item(p, block) {
+                        Some(pot)
+                    } else {
+                        crate::placement::pick(block).map(|s| self.furnishings.mounted(w, p, s))
+                    };
+                    if let Some(stack) = picked
+                        && stack.valid_for_transfer()
+                        && let Some(old) = a.pack.items.belt[aim.slot].replace(stack)
+                    {
+                        self.discard_home(old);
+                    }
+                }
+            }
+            Command::Use if id == 643 => {
+                if let Some(Ride::Pig(pig)) = a.mount
+                    && self
+                        .saddles
+                        .get(&pig)
+                        .is_some_and(|s| s.is_some_and(|(owner, _)| owner == a.owner))
+                    && let Some(brain) = self.brains.get_mut(&pig)
+                    && self.time >= brain.boost_until
+                    && (free
+                        || held
+                            .and_then(|s| s.durability())
+                            .is_some_and(|d| d.remaining >= 7))
+                {
+                    brain.boost_start = Some(self.time);
+                    brain.boost_until =
+                        self.time + 140 + crate::environment::mix(pig ^ self.time) % 841;
+                    if !free {
+                        let slot = &mut a.pack.items.belt[aim.slot];
+                        wear_tool(slot, 7);
+                        if slot.is_none() {
+                            *slot = Some(Stack::one(346));
+                        }
                     }
                 }
             }
@@ -70,21 +143,34 @@ impl Life {
                         && line.in_water(w)
                         && dist(line.float, aim.feet) < 32. * 32.
                     {
-                        self.drop_stack(aim.feet, Stack::one(349));
+                        let roll = crate::environment::mix(
+                            w.seed()
+                                ^ line.cast.rotate_left(19)
+                                ^ line.nibble
+                                ^ a.owner.rotate_left(37),
+                        );
+                        let fish = self.alchemy.retrieve(w, a, line, roll);
+                        self.drop_stack(aim.feet, fish);
                         if !free {
-                            wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                            let xp = 1 + ((roll >> 32) % 6) as u32;
+                            self.encounter.drop_experience(xp, aim.feet, self.time);
+                            crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                         }
                     }
                 } else {
-                    let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
-                    self.furnishings.cast(
+                    let eye = [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]];
+                    if self.furnishings.cast(
                         w,
                         a.owner,
                         eye,
                         aim.direction,
                         self.time,
-                        self.environment.weather != crate::environment::Weather::Clear,
-                    );
+                        self.environment.weather,
+                    ) {
+                        self.alchemy
+                            .observe_line(w, a.owner, self.furnishings.lines[&a.owner]);
+                        a.journal.use_item(id);
+                    }
                 }
             }
             Command::Use | Command::Attack => {
@@ -107,8 +193,111 @@ impl Life {
                     } else {
                         return None;
                     }
-                } else if matches!(at(w, h), Block::StandingSign | Block::WallSign) {
-                    a.station = Station::Sign(h);
+                } else if let Some(s) = at(w, h).sign()
+                    && !matches!(id, 325..=327 | 652)
+                    && !(id == 600
+                        && s.mount.hanging()
+                        && (delta[1] == -1
+                            || delta[1] == 0 && s.mount == rustcraft_voxel::signs::Mount::Bracket))
+                {
+                    if id == 603 {
+                        if self.furnishings.signs.wax(h) {
+                            if !free {
+                                consume(&mut a.pack.items.belt[aim.slot]);
+                            }
+                            a.journal.use_item(id);
+                            out.field_action = Some(FieldAction::Wax);
+                        }
+                        return Some(out);
+                    }
+                    if self.furnishings.signs.waxed(&h) {
+                        return Some(out);
+                    }
+                    let back = s.back_from(h, aim.feet);
+                    if let Some(ink) = held.filter(|s| matches!(s.id, 601 | 602) && s.valid())
+                        && self.furnishings.signs.apply_ink(h, back, ink.id == 602)
+                    {
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
+                        a.journal.use_item(id);
+                        let glow = ink.id == 602;
+                        a.interaction.tell(Feedback::SignGlow(glow), self.time);
+                        out.field_action = Some(FieldAction::Ink { glow });
+                    } else if let Some(dye) = held.filter(|s| s.id == 351 && s.valid())
+                        && self.furnishings.signs.apply_dye(h, back, dye.meta)
+                    {
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
+                        a.journal.use_item(id);
+                        a.interaction.tell(Feedback::Dyed, self.time);
+                    } else {
+                        self.open_sign(a, h, back);
+                    }
+                } else if let Some(remaining) = at(w, h).cake_slices() {
+                    // A sneaking builder uses the face without taking a serving.
+                    if player.is_some_and(|p| p.sneaking)
+                        && held.and_then(crate::placement::block).is_some()
+                    {
+                        return None;
+                    }
+                    let cake = at(w, h);
+                    let candle = cake.cake_candle();
+                    if cake == Block::Cake
+                        && let Some(next) = Block::candle_cake(id, false)
+                    {
+                        let occupants = FarmOccupants {
+                            players: &self.growth_players,
+                            entities: &self.entities,
+                            user: Some(player.map_or(aim.feet, |p| p.feet)),
+                        };
+                        if held.is_some_and(Stack::valid_for_transfer)
+                            && w.get(h[0], h[1] - 1, h[2]).is_solid()
+                            && !self.placement_blocked(
+                                occupants,
+                                h,
+                                &rustcraft_voxel::shape::at(next, [Block::Air; 4], true),
+                            )
+                            && self.change(w, h, next)
+                        {
+                            if !free {
+                                consume(&mut a.pack.items.belt[aim.slot]);
+                            }
+                            a.journal.use_item(id);
+                            out.changed = Some(h);
+                        }
+                    } else if let Some((wax, lit)) = candle
+                        && id == 259
+                    {
+                        if !lit
+                            && held.is_some_and(Stack::valid)
+                            && self.change(w, h, Block::candle_cake(wax, true).unwrap())
+                        {
+                            if !free {
+                                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                            }
+                            a.journal.use_item(id);
+                            out.changed = Some(h);
+                        }
+                    } else if let Some((wax, true)) = candle
+                        && held.is_none()
+                        && targets_candle(w, h, aim, player)
+                    {
+                        if self.change(w, h, Block::candle_cake(wax, false).unwrap()) {
+                            out.changed = Some(h);
+                        }
+                    } else if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                        if let Some((wax, _)) = candle {
+                            self.drop_stack(center(h), Stack::one(wax));
+                        }
+                        let before = a.vitals.food;
+                        a.vitals.eat(2, 0.1);
+                        self.machines.vibrate(w, h, self.time, 11, true);
+                        a.interaction
+                            .tell(Feedback::Ate(354, a.vitals.food - before), self.time);
+                        out.changed = Some(h);
+                    }
                 } else if at(w, h) == Block::Jukebox {
                     if let Some(record) = self.furnishings.records.remove(&h) {
                         self.drop_stack(center(h), Stack::one(record.disc));
@@ -120,6 +309,7 @@ impl Life {
                                 started: self.time,
                             },
                         );
+                        a.journal.use_item(id);
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }
@@ -132,29 +322,11 @@ impl Life {
                     if self
                         .furnishings
                         .picture(p, [delta[0] as i8, delta[2] as i8], w.seed())
-                        && !free
                     {
-                        consume(&mut a.pack.items.belt[aim.slot]);
-                    }
-                } else if id == 323
-                    && delta[1] >= 0
-                    && aim.can_place
-                    && at(w, h).is_solid()
-                    && at(w, p) == Block::Air
-                {
-                    let block = if delta[1] == 1 {
-                        Block::StandingSign
-                    } else {
-                        Block::WallSign
-                    };
-                    if self.change(w, p, block) {
-                        self.furnishings.signs.insert(p, Default::default());
-                        self.furnishings.attachments.insert(p, h);
-                        a.station = Station::Sign(p);
+                        a.journal.use_item(id);
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }
-                        out.changed = Some(p);
                     }
                 } else {
                     return None;
@@ -165,11 +337,8 @@ impl Life {
         Some(out)
     }
     pub(super) fn tick_furnishings(&mut self, w: &mut World, players: &[Point]) {
-        self.furnishings.tick(
-            w,
-            self.time,
-            self.environment.weather != crate::environment::Weather::Clear,
-        );
+        self.furnishings
+            .tick(w, self.time, self.environment.weather);
         let check_supports = self.time.is_multiple_of(20);
         if players.is_empty()
             || (self.furnishings.records.is_empty()
@@ -185,9 +354,7 @@ impl Life {
         for &feet in players {
             if check_supports {
                 for (&p, &support) in near(&self.furnishings.attachments, feet) {
-                    if !matches!(at(w, p), Block::StandingSign | Block::WallSign)
-                        || !at(w, support).is_solid()
-                    {
+                    if !super::inscriptions::supported(w, p, support) {
                         signs.push(p);
                     }
                 }
@@ -207,7 +374,9 @@ impl Life {
                     }
                 }
             }
-            for (&p, rec) in near(&self.furnishings.records, feet) {
+            // Records emit the same notes. Include every audible source
+            // even when no second player is standing closer to it.
+            for (&p, rec) in within(&self.furnishings.records, feet, Note::RADIUS as u32) {
                 if at(w, p) != Block::Jukebox {
                     records.push(p);
                     continue;
@@ -215,7 +384,7 @@ impl Life {
                 let age = self.time.saturating_sub(rec.started);
                 let disc = rec.disc.saturating_sub(2256);
                 let period = 5 + u64::from(disc % 4);
-                if age > 0 && age < 2400 + u64::from(disc) * 140 && age.is_multiple_of(period) {
+                if age > 0 && rec.playing(self.time) && age.is_multiple_of(period) {
                     let notes = [0, 7, 12, 4, 9, 2, 5, 11, 3, 10, 5, 7];
                     let step = (age / period) as usize;
                     let note = Note {
@@ -237,14 +406,11 @@ impl Life {
                 }
             }
         }
-        for p in signs {
-            if self.furnishings.signs.remove(&p).is_some() {
-                self.furnishings.attachments.remove(&p);
-                if matches!(at(w, p), Block::StandingSign | Block::WallSign) {
-                    self.change(w, p, Block::Air);
-                    self.drop_stack(center(p), Stack::one(323));
-                }
+        if !signs.is_empty() {
+            for p in signs {
+                self.detach_sign(w, p);
             }
+            self.release_detached(w);
         }
         for p in pictures {
             if self.furnishings.paintings.remove(&p).is_some() {

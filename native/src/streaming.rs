@@ -1,63 +1,114 @@
-use crate::terrain::{ColumnVertex, mesh_column};
+pub(crate) use crate::terrain::neighbors;
+use crate::terrain::{ColumnLighting, ColumnMesh, column_quads};
 use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Weak};
+use web_time::Instant;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod replay;
+
+mod edits;
+mod recent;
 
 pub const VIEW_DISTANCE: i32 = 8;
 const MAX_UPLOADS: usize = 8;
 const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(750);
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 
-fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
-    [
-        (-1, 0),
-        (1, 0),
-        (0, -1),
-        (0, 1),
-        (-1, -1),
-        (1, -1),
-        (-1, 1),
-        (1, 1),
-    ]
-    .map(|(dx, dz)| ChunkPos {
-        x: p.x.saturating_add(dx),
-        z: p.z.saturating_add(dz),
-    })
-}
-
 fn near(p: ChunkPos, center: ChunkPos, radius: i32) -> bool {
     p.x.abs_diff(center.x) <= radius as u32 && p.z.abs_diff(center.z) <= radius as u32
 }
 
+// Pair adjacent requests in the priority list. This amortizes waiting
+// for another frame to refill the worker queue. A browser executes each
+// job on the frame thread, so keep its generation steps indivisible.
+type Request = smallvec::SmallVec<[ChunkPos; 2]>;
+const BATCH: usize = if cfg!(target_arch = "wasm32") { 1 } else { 2 };
+
 enum Job {
-    Generate(rustcraft_voxel::Generator, u64, ChunkPos),
+    Generate(rustcraft_voxel::Generator, u64, Request),
     Mesh {
         ticket: u64,
         pos: ChunkPos,
-        column: Column,
-        sides: Box<[Column; 8]>,
+        // Keep the center and its light apron in one allocation off the queue.
+        columns: Box<[Column; 9]>,
     },
 }
 enum Finished {
-    Generated(ChunkPos, Column),
-    Meshed(u64, ChunkPos, Vec<ColumnVertex>, Box<[u8]>),
+    Cancelled(Job),
+    Generated(Vec<(ChunkPos, Column, u64)>),
+    Meshed(u64, ChunkPos, ColumnMesh, ColumnLighting),
 }
 fn run(job: Job) -> Finished {
     match job {
-        Job::Generate(generator, seed, p) => Finished::Generated(p, generator.column(seed, p)),
+        Job::Generate(generator, seed, positions) => Finished::Generated(
+            positions
+                .into_iter()
+                .map(|p| {
+                    let start = Instant::now();
+                    let column = generator.column(seed, p);
+                    (p, column, start.elapsed().as_micros() as u64)
+                })
+                .collect(),
+        ),
         Job::Mesh {
             ticket,
             pos,
-            column,
-            sides,
+            columns,
         } => {
+            let [column, sides @ ..] = columns.as_ref();
             let sides = sides.each_ref().map(Some);
-            let (vertices, light) = mesh_column(pos, &column, sides);
-            Finished::Meshed(ticket, pos, vertices, light)
+            let (quads, light) = column_quads(pos, column, sides);
+            Finished::Meshed(ticket, pos, quads, light)
         }
+    }
+}
+
+// Measure queueing separately from work. Parallel worker times overlap
+// and are reported in the frame that consumes the result.
+type Queued = (Instant, Weak<()>, Job);
+
+fn timed((queued, view, job): Queued) -> (Finished, WorkerTime) {
+    let start = Instant::now();
+    let result = if view.strong_count() > 0 {
+        run(job)
+    } else {
+        Finished::Cancelled(job)
+    };
+    (
+        result,
+        WorkerTime {
+            wait_us: (start - queued).as_micros() as u64,
+            work_us: start.elapsed().as_micros() as u64,
+        },
+    )
+}
+
+struct WorkerTime {
+    wait_us: u64,
+    work_us: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct Activity {
+    pub generated: usize,
+    pub restored: usize,
+    pub meshed: usize,
+    pub discarded: usize,
+    pub cancelled: usize,
+    pub queue_us: u64,
+    pub generation_us: u64,
+    pub mesh_light_us: u64,
+    pub discarded_us: u64,
+    pub upload_us: u64,
+}
+
+impl Activity {
+    fn discard(&mut self, work_us: u64) {
+        self.discarded += 1;
+        self.discarded_us += work_us;
     }
 }
 
@@ -67,18 +118,41 @@ pub struct Metrics {
     pub meshes: usize,
     pub jobs: usize,
     pub mesh_bytes: usize,
+    pub uploads: usize,
+    pub upload_bytes: usize,
+    pub nearby_columns: usize,
+    pub nearby_meshes: usize,
+    pub activity: Activity,
 }
 
 pub enum MeshUpdate<'a> {
     Remove(ChunkPos),
-    Upload(ChunkPos, &'a [ColumnVertex], Box<[u8]>),
+    Upload(ChunkPos, &'a ColumnMesh, ColumnLighting),
+}
+
+struct ReadyMesh {
+    pos: ChunkPos,
+    quads: ColumnMesh,
+    light: ColumnLighting,
 }
 
 pub struct TerrainStream {
-    pool: Workers<Job, Finished>,
+    // Drop the view before joining the pool when leaving a world. Queued
+    // work then releases its slots without generating abandoned terrain.
+    view: Arc<()>,
+    pool: Workers<Queued, (Finished, WorkerTime)>,
+    recent: recent::Recent,
     pending_generation: HashSet<ChunkPos>,
+    // Invalidating a ticket revokes permission to publish. Keep its
+    // execution slot until the worker returns, so repeated edits to a
+    // column queue at most one snapshot of it at a time.
+    running: HashSet<ChunkPos>,
     pending_mesh: HashMap<ChunkPos, u64>,
     invalid: HashSet<ChunkPos>,
+    // One local edit can change the geometry of up to four resident columns.
+    // Keep their old meshes visible until all sides of the seam are ready.
+    seam: Vec<ChunkPos>,
+    staged: Vec<ReadyMesh>,
     resident: HashMap<ChunkPos, usize>,
     order: Vec<ChunkPos>,
     radius: i32,
@@ -101,6 +175,7 @@ impl TerrainStream {
     pub fn set_radius(&mut self, radius: i32) {
         let radius = radius.clamp(4, 12);
         if self.radius != radius {
+            self.recent = recent::Recent::default();
             self.radius = radius;
             self.center = None;
         }
@@ -110,20 +185,26 @@ impl TerrainStream {
     }
     /// The nine nearest columns surround the player even at a chunk corner.
     pub(crate) fn spawn_progress(&self) -> f32 {
-        let ready = self
-            .order
+        self.nearby_meshes() as f32 / 9.
+    }
+    fn nearby_meshes(&self) -> usize {
+        self.order
             .iter()
             .take(9)
             .filter(|p| self.resident.contains_key(*p))
-            .count();
-        ready as f32 / 9.
+            .count()
     }
     pub fn new(workers: usize) -> Self {
         Self {
-            pool: Workers::new(workers, run),
+            view: Arc::new(()),
+            pool: Workers::new(workers, timed),
+            recent: Default::default(),
             pending_generation: Default::default(),
+            running: Default::default(),
             pending_mesh: Default::default(),
             invalid: Default::default(),
+            seam: vec![],
+            staged: vec![],
             resident: Default::default(),
             order: vec![],
             radius: VIEW_DISTANCE,
@@ -133,7 +214,8 @@ impl TerrainStream {
             metrics: Metrics::default(),
         }
     }
-    /// Emission and shadows travel up to fifteen blocks from an edit.
+    /// An edit can change up to fourteen subsequent light levels.
+    /// A partial face can sample the outside cell and one lateral neighbor.
     pub fn invalidate(&mut self, x: i32, z: i32) {
         let p = ChunkPos {
             x: x.div_euclid(16),
@@ -141,14 +223,34 @@ impl TerrainStream {
         };
         self.settled = false;
         self.mark(p);
-        for neighbor in neighbors(p) {
+        let distance = |neighbor: ChunkPos| {
             let min_x = neighbor.x.saturating_mul(16);
             let min_z = neighbor.z.saturating_mul(16);
             let dx = x.abs_diff(x.clamp(min_x, min_x.saturating_add(15)));
             let dz = z.abs_diff(z.clamp(min_z, min_z.saturating_add(15)));
-            if dx.saturating_add(dz) <= 15 {
+            (dx, dz)
+        };
+        // A batch of edits can reach an edge before the corner. Replace the
+        // earlier seam only if this edit will re-mark every member of it.
+        let join = self.resident.contains_key(&p)
+            && self.seam.iter().all(|&q| {
+                let (dx, dz) = distance(q);
+                dx <= 1 && dz <= 1
+            });
+        if join {
+            self.seam.clear();
+        }
+        for neighbor in neighbors(p) {
+            let (dx, dz) = distance(neighbor);
+            if dx.saturating_add(dz) <= 16 {
                 self.mark(neighbor);
             }
+            if join && dx <= 1 && dz <= 1 && self.resident.contains_key(&neighbor) {
+                self.seam.push(neighbor);
+            }
+        }
+        if join && !self.seam.is_empty() {
+            self.seam.push(p);
         }
     }
     /// Network edits can touch any corner of the column. Both light and
@@ -162,6 +264,7 @@ impl TerrainStream {
     }
     fn mark(&mut self, p: ChunkPos) {
         self.pending_mesh.remove(&p);
+        self.staged.retain(|mesh| mesh.pos != p);
         if self.resident.contains_key(&p) {
             self.invalid.insert(p);
         }
@@ -173,6 +276,14 @@ impl TerrainStream {
         apply: &mut impl FnMut(MeshUpdate<'_>),
     ) {
         self.settled = false;
+        // Adjacent views overlap heavily. Only cancel a whole queue when
+        // even the two generation aprons are disjoint.
+        if self
+            .center
+            .is_some_and(|p| !near(p, center, 2 * (self.radius + 1)))
+        {
+            self.view = Arc::new(());
+        }
         self.center = Some(center);
         self.order.clear();
         let retain = self.radius + 1;
@@ -201,12 +312,19 @@ impl TerrainStream {
         self.pending_mesh
             .retain(|&p, _| near(p, center, self.radius));
         self.invalid.retain(|&p| near(p, center, self.radius));
+        if self.seam.iter().any(|p| !self.resident.contains_key(p)) {
+            self.seam.clear();
+            for mesh in self.staged.drain(..) {
+                self.pending_mesh.remove(&mesh.pos);
+            }
+        }
+        self.recent.recenter(world, center, retain);
         let evict: Vec<_> = world
             .loaded_positions()
             .filter(|&p| !near(p, center, retain))
             .collect();
         for p in evict {
-            world.unload(p);
+            self.recent.evict(world, p, center, retain);
         }
     }
     pub fn advance(
@@ -218,54 +336,127 @@ impl TerrainStream {
         if self.center != Some(center) {
             self.recenter(world, center, &mut apply);
         }
+        self.metrics.uploads = 0;
+        self.metrics.upload_bytes = 0;
+        self.metrics.activity = Activity::default();
         if self.settled {
             return;
         }
+        let mut activity = Activity::default();
+        let mut completed = 0;
         let mut uploads = 0;
+        let mut polled = false;
+        // A seam may also publish results held from an earlier frame.
+        let allowance = MAX_UPLOADS - self.staged.len();
         let mut bytes = 0;
         let started = web_time::Instant::now();
-        while uploads < MAX_UPLOADS && bytes < MAX_UPLOAD_BYTES {
-            // Drain fast devices' backlogs at low refresh rates, but yield
-            // between meshes on slower drivers. Always make progress.
-            if uploads > 0 && started.elapsed() >= UPLOAD_BUDGET {
+        while completed < allowance && bytes < MAX_UPLOAD_BYTES {
+            // Even generation and canceled jobs cost time. Browser workers
+            // may execute the entire job during poll. Allow at least one
+            // result per frame and never interrupt an atomic seam upload.
+            if polled && started.elapsed() >= UPLOAD_BUDGET {
                 break;
             }
-            match self.pool.poll() {
-                None => break,
-                Some(Finished::Generated(p, c)) => {
-                    self.pending_generation.remove(&p);
-                    if near(p, center, self.radius + 1) {
-                        world.install(p, c);
+            polled = true;
+            let Some((finished, time)) = self.pool.poll() else {
+                break;
+            };
+            activity.queue_us += time.wait_us;
+            match finished {
+                Finished::Cancelled(Job::Generate(_, _, positions)) => {
+                    activity.cancelled += positions.len();
+                    for p in positions {
+                        self.pending_generation.remove(&p);
                     }
                 }
-                Some(Finished::Meshed(ticket, p, v, light)) => {
+                Finished::Cancelled(Job::Mesh { pos, .. }) => {
+                    activity.cancelled += 1;
+                    self.running.remove(&pos);
+                    self.pending_mesh.remove(&pos);
+                }
+                Finished::Generated(columns) => {
+                    activity.generated += columns.len();
+                    activity.generation_us += time.work_us;
+                    for (p, column, us) in columns {
+                        self.pending_generation.remove(&p);
+                        if near(p, center, self.radius + 1) && world.loaded(p).is_none() {
+                            world.install(p, column);
+                        } else {
+                            activity.discard(us);
+                        }
+                    }
+                }
+                Finished::Meshed(ticket, p, v, light) => {
+                    self.running.remove(&p);
+                    activity.meshed += 1;
+                    activity.mesh_light_us += time.work_us;
                     if self.pending_mesh.get(&p) != Some(&ticket) {
+                        activity.discard(time.work_us);
                         continue;
                     }
-                    self.pending_mesh.remove(&p);
-                    self.invalid.remove(&p);
-                    let size = std::mem::size_of_val(v.as_slice());
-                    self.resident.insert(p, size);
-                    apply(MeshUpdate::Upload(p, &v, light));
-                    uploads += 1;
-                    bytes += size;
+                    completed += 1;
+                    let mesh = ReadyMesh {
+                        pos: p,
+                        quads: v,
+                        light,
+                    };
+                    let mut upload = |mesh: ReadyMesh| {
+                        self.pending_mesh.remove(&mesh.pos);
+                        self.invalid.remove(&mesh.pos);
+                        let size = mesh.quads.bytes.len();
+                        self.resident.insert(mesh.pos, size);
+                        let start = Instant::now();
+                        apply(MeshUpdate::Upload(mesh.pos, &mesh.quads, mesh.light));
+                        activity.upload_us += start.elapsed().as_micros() as u64;
+                        bytes += size;
+                        uploads += 1;
+                    };
+                    if self.seam.contains(&p) {
+                        // Keep the ticket so another edit can cancel this snapshot.
+                        self.staged.push(mesh);
+                        if self.staged.len() == self.seam.len() {
+                            self.seam.clear();
+                            self.staged.drain(..).for_each(upload);
+                        }
+                    } else {
+                        upload(mesh);
+                    }
                 }
             }
         }
-        for &p in &self.order {
+        let mut deferred = false;
+        let mut batch = Request::new();
+        let generate = |world: &World, batch: &mut Request| {
+            (
+                Instant::now(),
+                Arc::downgrade(&self.view),
+                Job::Generate(world.generator(), world.seed(), std::mem::take(batch)),
+            )
+        };
+        for &p in self.seam.iter().chain(&self.order) {
             if !self.pool.available() {
                 break;
             }
             let Some(column) = world.loaded(p) else {
-                if self.pending_generation.insert(p) {
-                    self.pool
-                        .submit(Job::Generate(world.generator(), world.seed(), p));
+                if self.recent.contains(p) {
+                    if (polled || activity.restored != 0) && started.elapsed() >= UPLOAD_BUDGET {
+                        deferred = true;
+                        break;
+                    }
+                    self.recent.restore(world, p);
+                    activity.restored += 1;
+                } else if self.pending_generation.insert(p) {
+                    batch.push(p);
+                    if batch.len() == BATCH {
+                        self.pool.submit(generate(world, &mut batch));
+                    }
                 }
                 continue;
             };
             if !near(p, center, self.radius)
                 || self.pending_mesh.contains_key(&p)
                 || (self.resident.contains_key(&p) && !self.invalid.contains(&p))
+                || self.running.contains(&p)
             {
                 continue;
             }
@@ -283,26 +474,42 @@ impl TerrainStream {
             else {
                 continue;
             };
+            // Never displace an earlier dependency with a lower-priority mesh.
+            if !batch.is_empty() {
+                self.pool.submit(generate(world, &mut batch));
+                if !self.pool.available() {
+                    break;
+                }
+            }
             let ticket = self.next_ticket;
             self.next_ticket += 1;
+            self.running.insert(p);
             self.pending_mesh.insert(p, ticket);
-            self.pool.submit(Job::Mesh {
-                ticket,
-                pos: p,
-                column: column.clone(),
-                sides: Box::new([
-                    w.clone(),
-                    e.clone(),
-                    n.clone(),
-                    s.clone(),
-                    nw.clone(),
-                    ne.clone(),
-                    sw.clone(),
-                    se.clone(),
-                ]),
-            });
+            self.pool.submit((
+                Instant::now(),
+                Arc::downgrade(&self.view),
+                Job::Mesh {
+                    ticket,
+                    pos: p,
+                    columns: Box::new([
+                        column.clone(),
+                        w.clone(),
+                        e.clone(),
+                        n.clone(),
+                        s.clone(),
+                        nw.clone(),
+                        ne.clone(),
+                        sw.clone(),
+                        se.clone(),
+                    ]),
+                },
+            ));
         }
-        self.settled = self.pool.outstanding() == 0
+        if !batch.is_empty() {
+            self.pool.submit(generate(world, &mut batch));
+        }
+        self.settled = !deferred
+            && self.pool.outstanding() == 0
             && self.resident.len() == (2 * self.radius + 1).pow(2) as usize
             && self.invalid.is_empty();
         self.metrics = Metrics {
@@ -310,6 +517,16 @@ impl TerrainStream {
             meshes: self.resident.len(),
             jobs: self.pool.outstanding(),
             mesh_bytes: self.resident.values().sum(),
+            uploads,
+            upload_bytes: bytes,
+            nearby_columns: self
+                .order
+                .iter()
+                .take(25)
+                .filter(|p| world.loaded(**p).is_some())
+                .count(),
+            nearby_meshes: self.nearby_meshes(),
+            activity,
         };
     }
 }
@@ -358,6 +575,149 @@ mod tests {
     }
 
     #[test]
+    fn a_corner_edit_replaces_the_visible_seam_in_one_frame() {
+        check_corner_upload(|world, stream| {
+            world.set(0, 66, 0, rustcraft_voxel::Block::GlassPane);
+            stream.invalidate(0, 0);
+        });
+    }
+
+    #[test]
+    fn sorted_wire_edits_publish_both_sides_of_a_corner_in_one_frame() {
+        use rustcraft_voxel::Block;
+        check_corner_upload(|world, stream| {
+            // Life::take_changes sends the first edge before the corner.
+            for x in -2..=2 {
+                let block = if x == 0 {
+                    Block::DownButton
+                } else {
+                    Block::LitWire
+                };
+                world.set(x, 110, 0, block);
+                stream.invalidate(x, 0);
+            }
+        });
+    }
+
+    fn check_corner_upload(edit: impl FnOnce(&mut World, &mut TerrainStream)) {
+        let mut stream = TerrainStream::new(1);
+        let mut world = World::new(64);
+        let center = ChunkPos { x: 0, z: 0 };
+        stream.recenter(&mut world, center, &mut |_| {});
+        let seam = [
+            center,
+            ChunkPos { x: -1, z: 0 },
+            ChunkPos { x: 0, z: -1 },
+            ChunkPos { x: -1, z: -1 },
+        ];
+        for p in seam {
+            stream.resident.insert(p, 64);
+            for q in neighbors(p) {
+                world.column(q);
+            }
+        }
+        edit(&mut world, &mut stream);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let mut updated = HashSet::new();
+            stream.advance(&mut world, center, |change| {
+                if let MeshUpdate::Upload(pos, ..) = change
+                    && seam.contains(&pos)
+                {
+                    updated.insert(pos);
+                    // Simulate a driver that exhausts a frame's upload budget.
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            });
+            if !updated.is_empty() {
+                assert_eq!(updated, HashSet::from(seam));
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn another_edit_or_a_view_change_discards_staged_seam_meshes() {
+        let mut stream = TerrainStream::new(1);
+        let left = ChunkPos { x: -1, z: 0 };
+        let right = ChunkPos { x: 0, z: 0 };
+        stream.resident.extend([(left, 64), (right, 64)]);
+        stream.invalidate(-1, 8);
+        let stage_right = |stream: &mut TerrainStream| {
+            stream.pending_mesh.insert(right, 7);
+            stream.staged.push(ReadyMesh {
+                pos: right,
+                quads: ColumnMesh::default(),
+                light: ColumnLighting::default(),
+            });
+        };
+        stage_right(&mut stream);
+        stream.invalidate(0, 8);
+        assert!(stream.staged.is_empty());
+        assert!(stream.pending_mesh.is_empty());
+        assert_eq!(stream.seam.len(), 2);
+        stage_right(&mut stream);
+        let edge = ChunkPos {
+            x: stream.radius,
+            z: 0,
+        };
+        stream.recenter(&mut World::new(64), edge, &mut |_| {});
+        assert!(stream.seam.is_empty());
+        assert!(stream.staged.is_empty());
+        assert!(stream.pending_mesh.is_empty());
+        assert_eq!(stream.invalid, HashSet::from([right]));
+    }
+
+    #[test]
+    fn edits_wait_for_one_obsolete_snapshot_then_upload_the_latest() {
+        let mut stream = TerrainStream::new(2);
+        let mut world = World::new(36);
+        let p = ChunkPos::at(0, 0);
+        for q in std::iter::once(p).chain(neighbors(p)) {
+            world.column(q);
+        }
+        stream.recenter(&mut world, p, &mut |_| {});
+        stream.order = vec![p];
+        stream.resident.insert(p, 1);
+        stream.running.insert(p);
+        stream.pending_mesh.insert(p, 1);
+        for _ in 0..8 {
+            stream.invalidate(5, 5);
+            stream.advance(&mut world, p, |_| panic!("stale result"));
+            assert!(stream.pending_mesh.is_empty());
+            assert!(stream.running.contains(&p));
+        }
+        stream.running.remove(&p);
+        stream.advance(&mut world, p, |_| panic!("stale result"));
+        assert_eq!(stream.pending_mesh.len(), 1);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !stream.invalid.is_empty() {
+            stream.advance(&mut world, p, |_| {});
+            assert!(Instant::now() < deadline);
+        }
+        assert!(stream.running.is_empty());
+    }
+
+    #[test]
+    fn disjoint_view_skips_queued_work_but_a_border_crossing_keeps_it() {
+        let mut stream = TerrainStream::new(1);
+        let mut world = World::new(777);
+        let p = ChunkPos::at(0, 0);
+        stream.recenter(&mut world, p, &mut |_| {});
+        let view = Arc::downgrade(&stream.view);
+        stream.recenter(&mut world, ChunkPos::at(16, 0), &mut |_| {});
+        assert!(view.upgrade().is_some());
+        stream.recenter(&mut world, ChunkPos::at(2000, 0), &mut |_| {});
+        let job = Job::Generate(world.generator(), world.seed(), smallvec::smallvec![p]);
+        assert!(matches!(
+            timed((Instant::now(), view, job)).0,
+            Finished::Cancelled(_)
+        ));
+    }
+
+    #[test]
     fn replacing_a_network_column_invalidates_all_four_diagonals() {
         let mut stream = TerrainStream::new(1);
         let center = ChunkPos { x: -1, z: 1 };
@@ -382,7 +742,7 @@ mod tests {
             while !missing.is_empty() {
                 stream.advance(w, p, |update| {
                     if let MeshUpdate::Upload(q, v, _) = update {
-                        assert!(!v.is_empty());
+                        assert!(!v.bytes.is_empty());
                         missing.remove(&q);
                     }
                 });
@@ -414,7 +774,15 @@ mod performance_gate {
     #[test]
     #[ignore = "CPU microbenchmark, run alone with --ignored --nocapture"]
     fn lit_mesh_throughput() {
-        let mut world = World::new(9472);
+        use rustcraft_voxel::Generator;
+        for generator in [Generator::Cages, Generator::Tall] {
+            println!("{generator:?}");
+            benchmark_mesh(generator);
+        }
+    }
+
+    fn benchmark_mesh(generator: rustcraft_voxel::Generator) {
+        let mut world = World::with_generator(9472, generator);
         let corpus: Vec<_> = (0..64)
             .map(|x| {
                 let p = ChunkPos { x, z: x % 3 - 1 };
@@ -425,26 +793,33 @@ mod performance_gate {
                 )
             })
             .collect();
-        for _ in 0..5 {
+        let mut samples = [Duration::ZERO; 5];
+        for sample in &mut samples {
             let start = Instant::now();
             let mut elapsed = Duration::ZERO;
             let mut digest = 0_u64;
+            let mut mesh_bytes = 0;
+            let mut light_bytes = 0;
+            let mut quads = 0;
             for (pos, column, sides) in &corpus {
                 let before = Instant::now();
-                let (mesh, light) = mesh_column(*pos, column, sides.each_ref().map(Some));
+                let (mesh, light) = column_quads(*pos, column, sides.each_ref().map(Some));
                 elapsed += before.elapsed();
-                for &b in bytemuck::cast_slice::<_, u8>(&mesh)
-                    .iter()
-                    .chain(light.iter())
-                {
+                mesh_bytes += mesh.bytes.len();
+                light_bytes += light.cells.len();
+                quads += mesh.len();
+                for &b in mesh.bytes.iter().chain(light.cells.iter()) {
                     digest = digest.wrapping_mul(16777619) ^ u64::from(b);
                 }
             }
+            *sample = elapsed;
             println!(
-                "64 columns {elapsed:?}, including checksum {:?}, digest {digest:x}",
+                "64 columns {elapsed:?}, including checksum {:?}, digest {digest:x}, quads {quads}, mesh bytes {mesh_bytes}, light bytes {light_bytes}",
                 start.elapsed()
             );
         }
+        samples.sort_unstable();
+        println!("Median per column {:?}", samples[2] / corpus.len() as u32);
     }
 
     #[test]
@@ -452,13 +827,22 @@ mod performance_gate {
         let mut stream = TerrainStream::new(4);
         let mut world = World::new(9472);
         let mut initial_bytes = None;
+        let mut peak_bytes = 0;
         let deadline = Instant::now() + Duration::from_secs(120);
-        for x in [0, 8, 16, 24, 32, 24, 16, 8, 0] {
+        for (step, x) in [0, -1, 0, 1, 0, 8, 16, 24, 32, 24, 16, 8, 0]
+            .into_iter()
+            .enumerate()
+        {
+            let mut generated = 0;
+            let mut restored = 0;
             let start = Instant::now();
             loop {
                 stream.advance(&mut world, ChunkPos { x, z: 0 }, |_| {});
                 let m = stream.metrics;
                 assert!(m.jobs <= 8 && m.columns <= 361 && m.meshes <= 289);
+                generated += m.activity.generated;
+                restored += m.activity.restored;
+                assert!(stream.recent.len() <= 38);
                 if stream.settled {
                     break;
                 }
@@ -470,10 +854,11 @@ mod performance_gate {
             }
             let m = stream.metrics;
             assert_eq!((m.columns, m.meshes, m.jobs), (361, 289, 0));
-            assert!(
-                m.mesh_bytes > 0 && m.mesh_bytes < 16 * 1024 * 1024,
-                "reference terrain mesh budget exceeded"
-            );
+            if step == 2 || step == 4 {
+                assert_eq!((generated, restored), (0, 19), "return across one border");
+            }
+            assert!(m.mesh_bytes > 0);
+            peak_bytes = peak_bytes.max(m.mesh_bytes);
             let rss = memory_stats::memory_stats().map(|s| s.physical_mem);
             println!(
                 "chunk={x},0 ready_ms={} resident_columns={} meshes={} mesh_bytes={} process_rss={rss:?}",
@@ -486,6 +871,10 @@ mod performance_gate {
                 assert_eq!(*initial_bytes.get_or_insert(m.mesh_bytes), m.mesh_bytes);
             }
         }
+        assert!(
+            peak_bytes < 16 * 1024 * 1024,
+            "reference terrain mesh budget exceeded at {peak_bytes} bytes"
+        );
     }
 }
 

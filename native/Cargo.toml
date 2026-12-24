@@ -3,6 +3,18 @@ name = "rustcraft-native"
 version.workspace = true
 edition = "2024"
 publish = false
+default-run = "rustcraft-native"
+
+# Both entry points share the renderer. Run the common test suite once.
+[[bin]]
+name = "rustcraft-studio"
+path = "src/studio.rs"
+required-features = ["item-studio"]
+test = false
+bench = false
+
+[features]
+item-studio = ["rustcraft-survival/studio", "dep:futures-channel", "dep:pollster", "dep:hex", "dep:sha2"]
 
 [dependencies]
 rustcraft-survival = {path = "../survival"}
@@ -14,15 +26,20 @@ eframe = { version = "0.31.1", default-features = false, features = ["default_fo
 wgpu = "24"
 bytemuck = { version = "1", features = ["derive"] }
 glam = "0.29"
+smallvec = "1"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
 web-time = "1"
+futures-channel = { version = "0.3", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = { version = "0.4", optional = true }
 rodio = { version = "0.21.1", default-features = false, features = ["playback"] }
 memory-stats = "1.2"
+gilrs = "0.11"
 rustcraft-discovery = { path = "../discovery" }
 tokio = {version = "1", features = ["rt-multi-thread","sync","time"]}
 directories = "6"
@@ -42,6 +59,8 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2"]
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+hex = { version = "0.4", optional = true }
+sha2 = { version = "0.10", optional = true }
 uuid = { version = "1", features = ["js"] }
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
@@ -49,10 +68,13 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Window", "Storage", "HtmlCanvasElement", "WebSocket", "BinaryType", "MessageEvent", "Url",
 ] }
-base64 = "0.22"
 ed25519-dalek = "3"
 postcard = {version = "1", default-features = false, features = ["alloc"]}
 getrandom = {version = "0.4", features = ["wasm_js"]}
 
 [build-dependencies]
 winresource = "0.1"
+
+[dev-dependencies]
+# Motion tests replay staged trajectories even in the player-only test binary.
+rustcraft-survival = { path = "../survival", features = ["studio"] }

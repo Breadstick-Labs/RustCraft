@@ -1,11 +1,19 @@
-# Deliver RustCraft from main
+# Deliver RustCraft
 
-The [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub release, a multi-platform server image in GitHub Container Registry (GHCR) and a download site on Cloudflare Workers. Players download archives directly from GitHub. The site never receives a GitHub credential.
+On `main`, the [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub release, a multi-platform server image in GitHub Container Registry (GHCR) and a download site on Cloudflare Workers. Players download archives directly from GitHub. The site never receives a GitHub credential.
+
+## Development preview
+
+Every push to `issue/validation-1.5.0`, including a documentation change, rebuilds the browser game, Studio and website at the pushed commit. The `preview` job uploads `preview-site` for one day. The `deploy-preview` job uses the `rustcraft-preview` environment to replace the [preview site](https://rustcraft-preview.breadsticklabs.com/), [browser game](https://rustcraft-preview.breadsticklabs.com/play/) and [Studio](https://rustcraft-preview.breadsticklabs.com/studio/). This leaves the stable site, GitHub releases and server images unchanged.
+
+Check both jobs on the **push** run for the intended commit. Pull request checks run separately. To verify the deployment, compare `/`, `/play/`, `/play/engine/rustcraft_bg.wasm`, `/studio/` and `/studio/engine/studio_bg.wasm` with the corresponding files in that run’s artifact. Browser saves belong to the site where you played. A world saved on the preview stays in that browser profile on the preview domain.
+
+For a manual preview, choose a non-main branch in **Actions → RustCraft → Run workflow**, or specify the source branch in `preview_branch`. Running on `main` with that field empty selects the production workflow.
 
 ## First deployment
 
 1. Make sure the repository can run GitHub Actions and its policy permits the publishing job to write contents and packages. The workflow requests those permissions only for the publication job. It uses the built-in `GITHUB_TOKEN`. No separate release token is needed.
-2. In Cloudflare, confirm that the `rustcraft` Worker belongs to this project and serves the custom domain `rustcraft.breadsticklabs.com`. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist`, name the Worker `rustcraft` and connect the custom domain. Public preview URLs are disabled in [wrangler.jsonc](../site/wrangler.jsonc).
+2. In Cloudflare, confirm that the `rustcraft` Worker belongs to this project and serves the custom domain `rustcraft.breadsticklabs.com`. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist`, name the Worker `rustcraft` and connect the custom domain. [wrangler.jsonc](../site/wrangler.jsonc) disables public preview URLs for this production Worker. The development preview uses a separate Worker.
 3. In **Settings → Access management → Account API tokens**, create a custom policy. Select **Specified Workers → rustcraft** and grant only **Individual Workers → Editor**. A [per-Worker token](https://developers.cloudflare.com/workers/authorization/workers/) can deploy updates to that existing Worker. No DNS permissions are needed.
 4. In the GitHub repository, create the `rustcraft-site` environment. Under **Deployment branches and tags**, select **Selected branches and tags** and add just the `main` branch. Add the two environment secrets below and set the environment variable `RUSTCRAFT_SITE_URL` to the public Worker origin. The commands prompt for secret values. Never commit them.
 5. Push to `main` or choose **Actions → RustCraft → Run workflow → main**. The site is public. Its download links respect GitHub access controls.
@@ -16,7 +24,7 @@ gh secret set CLOUDFLARE_API_TOKEN --env rustcraft-site
 gh variable set RUSTCRAFT_SITE_URL --env rustcraft-site --body 'https://rustcraft.breadsticklabs.com'
 ```
 
-With both secrets absent, GitHub publication still runs. The site is built and checked, and the job summary records the skipped deployment. With only one secret, the deployment job reports which is missing. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. After publication a new dispatch reuses the release when the game tree is unchanged.
+Production deployment requires both secrets and `RUSTCRAFT_SITE_URL`. Missing configuration fails the deployment job. After deployment, the job checks the live release against the downloaded build. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. After publication a new dispatch reuses the release when the game tree is unchanged.
 
 ## Release version
 
@@ -61,7 +69,9 @@ Review the updated preview after editing. The publishing job regenerates the bod
 
 Keep changes entirely under `site/` to skip native builds, server tests and release publication. The [change detector](../scripts/ci-scope.mjs) compares the whole pull request from its merge base or the entire push to `main`. Moving a file into or out of `site/` counts as a mixed change.
 
-On a pull request, **Gate** requires website checks to pass. Game changes also require Windows packaging and workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Pull requests never publish.
+On a pull request, **Gate** requires website checks to pass. Game changes also require packaged builds of the game and RustCraft Studio on Windows and Linux, Windows workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Two graphical clients join a local host on each desktop platform under test. Windows runs DirectX 12 and Linux runs Vulkan under Xvfb. Pull requests never publish.
+
+Windows packaging, workspace tests and registry checks run independently. The registry job runs the exhaustive mining test once with report collection enabled. The workspace job excludes that duplicate and uses the test profile with optimization level 1. Game builds share the built site and matching server across four browser runners. Each runner executes one test at a time to isolate clipboard and server state. Gate and publication require every applicable job to pass.
 
 If a site edit merges while a game build is running, the tested game commit can still publish when it is an ancestor of `main` and only site or maintenance files changed. The queued site run then deploys the newer website against that release. Newer game changes or divergent history block both older publications. Maintenance edits alone leave both eligible.
 
@@ -71,19 +81,30 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 
 | Stage | Evidence required |
 | --- | --- |
-| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health, private agent connection and server recovery. Verify Mac architectures and ad hoc signatures. On Windows also check format, Clippy, workspace tests and two graphical peers. |
+| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health, private agent connection and server recovery. Verify Mac architectures and ad hoc signatures. Check two graphical peers on Windows and Linux. On Windows also check format, Clippy and workspace tests. |
+| RustCraft Studio | Verify each extracted app, its actor catalog and the bundled guides. Match the built-in and editable scripts by scene digest and check the bundled Workshop script through MCP. Windows and Linux also compare a short recording to a separate seek across a block break. Linux verifies WebM and MP4 exports. |
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. Check both images’ source revisions and platforms before upload. |
 | Browser and site | Lint and build the WebAssembly client, package its JS bindings and engine, build the matching server and run the website checks. Test a saved world, a browser joining a private server, media playback and downloads in Chromium. |
-| GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four native archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
-| Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. With `RUSTCRAFT_SITE_URL` set, compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
+| GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four player archives, four Studio archives, four standalone tools archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
+| Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. Compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
 
-The player archives carry `Version.txt` and `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. The macOS app also has a copy under `Contents/Resources`. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
+The packaging script accepts an absolute `-OutputDirectory` or a path relative to the repository root. The default is `dist`. When checking a custom output folder, pass the same absolute path to `check-package.ps1 -Directory`.
+
+[RustCraft Studio](item-studio.md) ships in `RustCraft-studio-<platform>` archives. The [Studio packager](../scripts/package-studio.ps1) includes the creator guides and example scripts in the same relative paths as this repository. It checks the extracted application from a temporary folder without a game installation before copying the tested archive to the output directory. For a pull request, download the `native-studio-<runner>` artifact to try Studio separately. The game updater only installs player archives.
+
+The [Studio checks](../scripts/check-studio.ps1) run the extracted app with `--mcp` over standard input and output. They initialize the read-only server, list its tools and call `check_script` on `example:workshop`. See [Studio and agents](studio-agents.md) for the client setup.
+
+The Linux runner installs FFmpeg after checking the game package. For the same [video export](studio-video.md) check locally, add `-Video` to the Studio packaging command below. It needs a graphics adapter, FFmpeg with `libvpx-vp9` and `libx264`, and ffprobe. The check saves single movies in a folder with existing files, verifies the codecs, dimensions, frame rates and decoded frame counts, and checks the same loop against the movies and PNGs from the `film` command. The archives include no encoder. The default package checks and PNG export work without FFmpeg.
+
+For a local Intel Studio check on Apple silicon, build with `--target x86_64-apple-darwin` and pass `-Platform macos-x64` to the Studio packager. That combination reads the Intel target directory and requires Rosetta to run the extracted app. Both Mac builds undergo architecture and signature checks.
+
+The player archives keep their original filenames for the in-game updater. The matching `RustCraft-tools-<platform>` archives contain the server, directory and agent. All three sets of desktop archives carry `Version.txt` and, in CI, `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. Each macOS app also has a copy under `Contents/Resources`. The package check compares raw archive entries with the expected file list before extracting them. This catches AppleDouble sidecars that macOS may hide. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
 The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 
 ## Desktop updates
 
-The [native updater](../native/src/updates.rs) reads the [latest public GitHub release](https://api.github.com/repos/Breadstick-Labs/RustCraft/releases/latest) over HTTPS. Every stable release must include all four archives in [the release allowlist](../scripts/release.mjs). The client matches its own OS and CPU architecture, checks for a strictly newer stable version and constructs the same tagged download link as the website. It sends no GitHub credentials, world data or player identifiers. The title screen stays usable if GitHub is offline or rate-limits the request.
+The [native updater](../native/src/updates.rs) reads the [latest public GitHub release](https://api.github.com/repos/Breadstick-Labs/RustCraft/releases/latest) over HTTPS. Every stable release must include all four player archives in [the release allowlist](../scripts/release.mjs). The client matches its own OS and CPU architecture, checks for a strictly newer stable version and constructs the same tagged download link as the website. It sends no GitHub credentials, world data or player identifiers. The title screen stays usable if GitHub is offline or rate-limits the request.
 
 Only a player request downloads the archive. The updater checks its exact size and SHA-256 against GitHub’s asset metadata before reading any entries. The release job compares that digest with the archive used to produce `SHA256SUMS.txt`. This checks integrity and relies on the repository and GitHub for trust. It does not authenticate the publisher independently.
 
@@ -93,22 +114,24 @@ For [publisher signing](https://github.com/Breadstick-Labs/RustCraft/issues/60),
 
 ## Check a release locally
 
-Git, the pinned Rust toolchain, PowerShell 7, Node.js 24 and Docker with Compose are required for the complete set of checks. Use the [development instructions](../README.md#development) to install the platform dependencies. From the repository root, substitute the native platform for `macos-arm64` below. Other values are `macos-x64`, `linux-x64` and `windows-x64`.
+Git, the pinned Rust toolchain, PowerShell 7.3 or later, Node.js 24 and Docker with Compose are required for the complete set of checks. Use the [development instructions](../README.md#development) to install the platform dependencies. From the repository root, substitute the native platform for `macos-arm64` below. Other values are `macos-x64`, `linux-x64` and `windows-x64`.
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
-cargo test --locked --profile desktop --workspace
+cargo clippy --locked --profile desktop --workspace --all-targets --features rustcraft-native/item-studio -- -D warnings
+cargo test --locked --profile desktop --workspace --features rustcraft-native/item-studio
 cargo build --locked --release --workspace
 pwsh -File native/package.ps1 -Profile release -Platform macos-arm64
 pwsh -File native/check-package.ps1 -Platform macos-arm64 -Graphical
+cargo build --locked --release -p rustcraft-native --features item-studio --bin rustcraft-studio
+pwsh -File scripts/package-studio.ps1 -Platform macos-arm64 -Profile release -Graphical
 cargo test --locked --profile desktop -p rustcraft-native updates::install::tests::local_package -- --ignored --exact --nocapture
 ./scripts/check-server-container.sh
 ```
 
 The update test runs a disposable client from a temporary folder, forces a failed restart, verifies rollback and then installs and smoke-tests the package in `dist/`. Windows CI runs it with every native build. To check all four current public downloads without running them, use `cargo test --locked --profile desktop -p rustcraft-native updates::release::tests::published_clients -- --ignored --exact --nocapture`.
 
-Omit `-Graphical` on headless machines. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
+For a headless Linux check, install `mesa-vulkan-drivers`, `xvfb` and `xauth` on Ubuntu. After packaging, run `WGPU_BACKEND=vulkan xvfb-run -a pwsh -NoProfile -File native/check-package.ps1 -Platform linux-x64 -Graphical`. This exercises the compiled terrain shaders during a real session. Omit `-Graphical` and `-Video` when running without a graphics adapter. The player check still exercises offline play and services. The Studio check still runs the example scripts without rendering. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -123,11 +146,11 @@ npm run test:browser
 npm run dev
 ```
 
-Keep the CLI version equal to `wasm-bindgen` in [native/Cargo.toml](../native/Cargo.toml). The site uses the workspace version and includes **Play in browser** when `target/web` exists. A site-only checkout can build the landing page without the engine. CI checks `RUSTCRAFT_TAG` against the workspace version and sets `RUSTCRAFT_PRIVATE` from the repository visibility. See [artwork and audio](../site/ARTWORK.md) for asset sources.
+Keep the CLI version equal to `wasm-bindgen` in [native/Cargo.toml](../native/Cargo.toml). The site uses the workspace version and includes **Play in browser** when `target/web` exists. The separate [Studio workspace](browser-studio.md) is included when the Studio bindings and Wasm are present in `target/web/studio/`. A site-only checkout can build the landing page without either engine. CI checks `RUSTCRAFT_TAG` against the workspace version and sets `RUSTCRAFT_PRIVATE` from the repository visibility. See [artwork and audio](../site/ARTWORK.md) for asset sources.
 
 ## Verify and recover
 
-- Open the release from the job summary and compare all four platform links on the Worker to its tag. Confirm the checksums download and that an extracted player starts. A private release requires a signed-in browser with repo access.
+- Open the release from the job summary and compare the four player, four Studio and four tools links on the Worker to its tag. Confirm the checksums download and launch the extracted game and Studio independently. A private release requires a signed-in browser with repo access.
 - Save `compose.yaml` in an empty folder and follow [Start with Docker](server.md#start-with-docker). Verify two profiles can join and a restart preserves the world. Back up saves before upgrading.
 - To revert the site, use the previous Worker version in Cloudflare’s deployment history. Players can always choose an earlier release manually. Download its matching Compose file, stop the running server and restore a compatible backup if needed. Changing the site never migrates saves.
 - If any build or verification fails, investigate that job before retrying. The main publication step depends on the entire test matrix. A failed registry upload may leave a build-specific image, and a failed GitHub upload may leave a draft. Verify the job ID and release tag before cleaning up.

@@ -127,4 +127,14 @@ pub(super) const EQUIPMENT: &[(u16, u8, u64)] = &[
     (315, 25, ARMOR),
     (316, 25, ARMOR),
     (317, 25, BOOTS),
+    // Smithing upgrades use their modern enchantability with the launch masks.
+    (663, 15, SWORD),
+    (664, 15, TOOL),
+    (665, 15, TOOL),
+    (666, 15, TOOL),
+    (667, 15, TOOL),
+    (668, 15, HELMET),
+    (669, 15, ARMOR),
+    (670, 15, ARMOR),
+    (671, 15, BOOTS),
 ];

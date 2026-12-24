@@ -1,7 +1,16 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use rustcraft_survival::life::Explorer;
 
-fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
+#[derive(Clone, Copy)]
+enum Meter {
+    Health,
+    Absorption,
+    Food,
+}
+
+fn meter(p: &egui::Painter, origin: Pos2, value: u8, kind: Meter, flash: bool, scale: f32) {
+    let heart = !matches!(kind, Meter::Food);
+    let bonus = matches!(kind, Meter::Absorption);
     let shape: &[[f32; 2]] = if heart {
         &[
             [0., 2.],
@@ -32,7 +41,8 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
             [0., 10.],
         ]
     };
-    for i in 0..10u8 {
+    let slots = if bonus { value.div_ceil(2) } else { 10 };
+    for i in 0..slots {
         let at = origin + egui::vec2(f32::from(i) * 14. * scale, 0.);
         let polygon: Vec<_> = shape
             .iter()
@@ -41,11 +51,19 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
         let filled = value.saturating_sub(i * 2).min(2);
         p.add(egui::Shape::convex_polygon(
             polygon.clone(),
-            Color32::from_rgb(56, 43, 42),
+            if flash {
+                Color32::from_rgb(247, 170, 161)
+            } else {
+                Color32::from_rgb(56, 43, 42)
+            },
             Stroke::new(1.3_f32, Color32::from_black_alpha(235)),
         ));
         if filled > 0 {
-            let fill = if heart {
+            let fill = if flash {
+                Color32::WHITE
+            } else if bonus {
+                Color32::from_rgb(255, 202, 69)
+            } else if heart {
                 Color32::from_rgb(220, 76, 67)
             } else {
                 Color32::from_rgb(205, 137, 70)
@@ -76,32 +94,56 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
 pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
     let width = ui.available_width();
     let scale = width / 348.;
+    if let Some(label) = actor.condition_label() {
+        let pen = ui.painter();
+        let color = Color32::from_rgb(246, 237, 207);
+        let text = pen.layout(
+            label,
+            egui::FontId::proportional((11. * scale).clamp(10., 15.)),
+            color,
+            (width - 12.).max(1.),
+        );
+        let (area, _) =
+            ui.allocate_exact_size(egui::vec2(width, text.size().y + 10.), egui::Sense::hover());
+        let frame = Rect::from_center_size(area.center(), text.size() + egui::vec2(12., 5.));
+        ui.painter()
+            .rect_filled(frame, 3., Color32::from_black_alpha(197));
+        ui.painter()
+            .galley(area.center() - text.size() * 0.5, text, color);
+    }
     let armor = actor.gear.armor.iter().flatten().count();
     let extra = actor.vitals.air < 300 || armor > 0;
+    let bonus = actor.gear.absorption();
+    let lift = if bonus > 0 { 13. * scale } else { 0. };
     let (r, response) = ui.allocate_exact_size(
-        egui::vec2(
-            width,
-            if extra {
-                15. + 22. * scale
-            } else {
-                4. + 22. * scale
-            },
-        ),
+        egui::vec2(width, lift + 22. * scale + if extra { 15. } else { 4. }),
         egui::Sense::hover(),
     );
     let p = ui.painter();
-    let y = r.top() + if extra { 12. } else { 2. };
+    let y = r.top() + lift + if extra { 12. } else { 2. };
+    if bonus > 0 {
+        meter(
+            p,
+            egui::pos2(r.left() + 2., y - lift),
+            bonus,
+            Meter::Absorption,
+            false,
+            scale,
+        );
+    }
     meter(
         p,
         egui::pos2(r.left() + 2., y),
         actor.vitals.health,
-        true,
+        Meter::Health,
+        matches!((actor.vitals.hurt_phase() * 10.).round() as u8, 8..=10 | 3..=5),
         scale,
     );
     meter(
         p,
         egui::pos2(r.right() - 140. * scale, y),
         actor.vitals.food,
+        Meter::Food,
         false,
         scale,
     );
@@ -156,8 +198,13 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
             Color32::from_rgb(175, 233, 114),
         );
     }
+    let shield = if bonus > 0 {
+        format!(" + {bonus} absorption")
+    } else {
+        String::new()
+    };
     response.on_hover_text(format!(
-        "Health {}/20 · Food {}/20 · Level {}",
+        "Health {}/20{shield} · Food {}/20 · Level {}",
         actor.vitals.health, actor.vitals.food, actor.gear.levels
     ));
 }

@@ -61,6 +61,16 @@ impl Connection {
         let worker = rt.spawn(async move {
             let mut host = None;
             let operation = async {
+                let welcome = async |snapshot: rustcraft_net::Arrival| {
+                    shared.lock().expect("input mutex").push(Input {
+                        yaw: snapshot.player.yaw,
+                        pitch: snapshot.player.pitch,
+                        slot: snapshot.player.slot as u8,
+                        ..Default::default()
+                    });
+                    events.send(Update::Welcome(snapshot)).await?;
+                    anyhow::Ok(())
+                };
                 let mut manual_pin = String::new();
                 let target = match route {
                     Route::Address(t) => t,
@@ -81,7 +91,6 @@ impl Connection {
                         structures,
                         browser,
                     } => {
-                        let code = config.code.clone();
                         let web = browser.then_some(SocketAddr::from(([127, 0, 0, 1], 45211)));
                         let server = RunningHost::start_with_web(
                             *config,
@@ -91,41 +100,37 @@ impl Connection {
                             web,
                         )
                         .await?;
-                        let id = rustcraft_net::identity::player_key(&identity)?
-                            .verifying_key()
-                            .to_bytes();
+                        let server = host.insert(server);
+                        let profile = rustcraft_net::identity::player_key(&identity)?;
+                        let id = profile.verifying_key().to_bytes();
                         let identity_key: String = id.iter().map(|v| format!("{v:02x}")).collect();
                         server.console(&format!("op {identity_key}")).await?;
-                        let mut address = server.address;
-                        if address.ip().is_unspecified() {
-                            address.set_ip(if address.is_ipv6() {
-                                std::net::Ipv6Addr::LOCALHOST.into()
-                            } else {
-                                std::net::Ipv4Addr::LOCALHOST.into()
-                            });
-                        }
-                        let target = Target {
-                            address,
-                            code,
-                            ticket: vec![],
-                            fingerprint: Some(server.fingerprint),
-                        };
                         events
-                            .send(Update::Info(format!("Hosting on UDP {}", address.port())))
+                            .send(Update::Info(format!(
+                                "Hosting on UDP {}",
+                                server.address.port()
+                            )))
                             .await?;
-                        host = Some(server);
-                        target
+                        let (mut owner, snapshot) =
+                            server.local_owner(&profile, name, skin).await?;
+                        welcome(snapshot).await?;
+                        loop {
+                            let now = Instant::now();
+                            let sample = shared
+                                .lock()
+                                .expect("input mutex")
+                                .sample(now, now)
+                                .expect("current tick");
+                            let input = sample.input;
+                            events.send(Update::Sent(now, sample)).await?;
+                            let frame = owner.exchange(input, outgoing.try_recv().ok()).await?;
+                            events.send(Update::Frame(Box::new(frame), 0)).await?;
+                        }
                     }
                 };
                 let (mut client, snapshot) =
                     Client::connect_checked(target, &name, &identity, skin, &manual_pin).await?;
-                shared.lock().expect("input mutex").push(Input {
-                    yaw: snapshot.player.yaw,
-                    pitch: snapshot.player.pitch,
-                    slot: snapshot.player.slot as u8,
-                    ..Default::default()
-                });
-                events.send(Update::Welcome(snapshot)).await?;
+                welcome(snapshot).await?;
                 let mut pace = Pace::new(Instant::now());
                 let (mut requests, mut frames) = client.split();
                 loop {
@@ -219,6 +224,9 @@ pub struct Online {
     notice: String,
 }
 impl Online {
+    pub(crate) fn runtime(&self) -> &Runtime {
+        &self.rt
+    }
     pub fn new(folder: &Path) -> Self {
         let base = folder;
         Self {
@@ -428,9 +436,12 @@ impl Online {
             .as_ref()
             .is_some_and(|c| c.chat.try_send(text).is_ok())
     }
-    pub fn input(&mut self, input: Input) {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) {
         if let Some(c) = &self.connection
-            && c.input.lock().expect("input mutex").push(input)
+            && c.input
+                .lock()
+                .expect("input mutex")
+                .push_frame(input, jump_press, brushing)
         {
             c.changed.notify_one();
         }
@@ -452,18 +463,12 @@ impl Online {
 
     pub fn panels(&mut self, ctx: &egui::Context) {
         ctx.request_repaint_after(Duration::from_millis(20));
-        egui::Window::new(if self.mode == Mode::Host {
-            "Host Game"
+        let title = if self.mode == Mode::Host {
+            "Host game"
         } else {
-            "Join Game"
-        })
-        .collapsible(false)
-        .resizable(true)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .default_width(410.)
-        .max_height((ctx.screen_rect().height() - 32.).max(120.))
-        .vscroll(true)
-        .show(ctx, |ui| {
+            "Join game"
+        };
+        crate::game_app::dialog(ctx, title, 446., |ui| {
             if self.connection.is_none() {
                 field(ui, "Player name", &mut self.name);
                 if self.mode == Mode::Host {
@@ -471,7 +476,7 @@ impl Online {
                         ui,
                         &mut self.game_mode,
                         &mut self.structures,
-                        false,
+                        None,
                     );
                     field(ui, "World name", &mut self.world_name);
                     field(ui, "World folder", &mut self.folder);
@@ -489,7 +494,7 @@ impl Online {
                             ui.small("Remote browsers need a secure WebSocket proxy. See the server guide.");
                         }
                         field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
-                        ui.add(egui::Slider::new(&mut self.capacity, 1..=32).text("Player limit"));
+                        ui.add(egui::DragValue::new(&mut self.capacity).range(1..=rustcraft_net::MAX_PLAYERS).prefix("Player limit "));
                         ui.checkbox(&mut self.listed, "Register with directory");
                         if self.listed {
                             field(ui, "Directory URL", &mut self.directory);
@@ -499,8 +504,10 @@ impl Online {
                     if crate::game_app::primary(ui, "Start hosting") {
                         match self.host() {
                             Ok(config) => self.start(Route::Host {
-                                config: Box::new(config), mode: self.game_mode,
-                                structures: self.structures, browser: self.browser,
+                                config: Box::new(config),
+                                mode: self.game_mode,
+                                structures: self.structures,
+                                browser: self.browser,
                             }),
                             Err(e) => self.notice = format!("{e:#}"),
                         };
@@ -541,13 +548,11 @@ impl Online {
                     });
                     if crate::game_app::primary(ui, "Direct connect") {
                         match self.addr.parse::<SocketAddr>() {
-                            Ok(a) => {
-                                self.start(Route::Direct {
-                                    address: a,
-                                    code: self.code.clone(),
-                                    fingerprint: self.fingerprint.clone(),
-                                })
-                            }
+                            Ok(a) => self.start(Route::Direct {
+                                address: a,
+                                code: self.code.clone(),
+                                fingerprint: self.fingerprint.clone(),
+                            }),
                             Err(_) => self.notice = "Enter an IP address and port.".into(),
                         }
                     }

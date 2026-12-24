@@ -21,7 +21,8 @@
       <nav aria-label="Main" class="flex items-center gap-8">
         <a href="#game">The game</a>
         <a href="#music" hidden>Music</a>
-        <a href="#screenshots">Screenshots</a>
+        <a href="#screenshots">Gallery</a>
+        <a href="#studio">Studio</a>
         <a href="#server">Multiplayer</a>
       </nav>
       <a href="{{github}}" class="repo inline-flex items-center gap-2">
@@ -34,9 +35,9 @@
     <section id="game" class="hero relative isolate">
       <div class="scenery" aria-hidden="true">
         <picture>
-          <source media="(min-width: 1440px)" srcset="/hero/before-nightfall-1080.webp">
-          <source media="(min-width: 740px)" srcset="/hero/before-nightfall-720.webp">
-          <img width="960" height="540" alt="" fetchpriority="high" src="/hero/before-nightfall-540.webp">
+          <source media="(min-width: 1440px)" srcset="/hero/before-nightfall-v3-1080.webp">
+          <source media="(min-width: 740px)" srcset="/hero/before-nightfall-v3-720.webp">
+          <img width="960" height="540" alt="" fetchpriority="high" src="/hero/before-nightfall-v3-540.webp">
         </picture>
         <video muted playsinline loop preload="none" disablepictureinpicture></video>
       </div>
@@ -113,50 +114,52 @@
           <button class="square" data-step="1" aria-label="Next screenshot"><svg aria-hidden="true"><use href="/icons.svg#right"/></svg></button>
         </div>
       </div>
-      <div class="reel" aria-label="Gameplay screenshots">
-        <a href="/gallery/diamond.webp" id="demo">
-          <img width="1280" height="720" src="/gallery/diamond.webp" loading="lazy" decoding="async" alt="An iron pickaxe chips a blue-flecked diamond ore block in a stone outcrop.">
-          <video hidden muted playsinline loop preload="none" width="1280" height="720" data-src="/overworld.webm" aria-label="Mining for diamond ore"></video>
-          <h3>Mine for diamonds</h3>
-          <p>Look for blue flecks in the stone. Break the ore with an iron pickaxe and pick up your diamond.</p>
+      <div class="reel" aria-label="Gameplay clips and screenshots">
+        <a href="/gallery/chicks-v3.webp" data-clip="/gallery/chicks-v3.webm">
+          <img width="1280" height="720" src="/gallery/chicks-v3.webp" loading="lazy" decoding="async" alt="Two chickens turn toward a scout holding seeds as red hearts float over the pen.">
+          <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:04</span>
+          <h3>Raise a chick</h3>
+          <p>Feed seeds to two adult chickens. When the hearts appear, watch for a chick between them.</p>
         </a>
-        <a href="/gallery/cabin.webp">
-          <img width="1280" height="720" src="/gallery/cabin.webp" loading="lazy" decoding="async" alt="A timber cabin with a steep brick roof, two windows and a fenced front porch.">
-          <h3>Build a timber cabin</h3>
-          <p>Frame the walls with logs, fill the gaps with planks and leave room for a window facing the sunset.</p>
+        <a href="/gallery/homestead-v3.webp" data-clip="/gallery/homestead-v3.webm">
+          <img width="1280" height="720" src="/gallery/homestead-v3.webp" loading="lazy" decoding="async" alt="Two explorers stand outside a timber cabin with a brick roof and a flower garden by the water.">
+          <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:06</span>
+          <h3>Build a lakeside home</h3>
+          <p>Set a stone foundation, frame the corners with logs and fit glass between the posts. Plant flowers along the path.</p>
         </a>
-        <a href="/gallery/fishing.webp">
-          <img width="1280" height="720" src="/gallery/fishing.webp" loading="lazy" decoding="async" alt="A red and white float bobs beside a wooden dock with a fishing sign and a jukebox.">
-          <h3>Cast a line</h3>
-          <p>Drop your line beside the dock and watch the float. Reel it in as soon as it dips below the surface.</p>
+        <a href="/gallery/ore-v3.webp" data-clip="/gallery/ore-v3.webm">
+          <img width="1280" height="720" src="/gallery/ore-v3.webp" loading="lazy" decoding="async" alt="An iron pickaxe cracks diamond ore at the foot of a grassy hill.">
+          <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:05</span>
+          <h3>Find your first diamond</h3>
+          <p>Look for blue flecks in stone. Use an iron pickaxe or better to collect the diamond.</p>
         </a>
-        <a href="/gallery/harvest.webp">
-          <img width="1280" height="720" src="/gallery/harvest.webp" loading="lazy" decoding="async" alt="Water carries wheat and seeds down two rows toward a wooden landing beside tall sugar cane.">
-          <h3>Harvest with water</h3>
-          <p>Fill a dispenser with a water bucket. Press the button to wash ripe wheat down the row, then press again to drain the field.</p>
+        <a href="/gallery/supper-v3.webp" data-clip="/gallery/supper-v3.webm">
+          <img width="1280" height="720" src="/gallery/supper-v3.webp" loading="lazy" decoding="async" alt="The scout raises food and the keeper drinks milk in a timber kitchen.">
+          <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:03</span>
+          <h3>Share a meal</h3>
+          <p>Hold F or the Eat button for 1.6 seconds. You can finish a meal even when you’re facing a furnace or chest.</p>
         </a>
-        <a href="/gallery/craft.webp">
-          <img width="1280" height="720" src="/gallery/craft.webp" loading="lazy" decoding="async" alt="The Survival inventory shows one log in the crafting grid and four planks in the output slot.">
-          <h3>Turn logs into planks</h3>
-          <p>One log gives you four planks. Place one in each square of your crafting grid to make a crafting table.</p>
+        <a href="/gallery/rest.webp">
+          <img width="1280" height="720" src="/gallery/rest.webp" loading="lazy" decoding="async" alt="Two explorers rest in red beds beside a window and a bookcase in their torchlit cabin.">
+          <h3>Settle in for the night</h3>
+          <p>Leave room for both halves of your bed. Use it to set your return point, then settle in after dark.</p>
         </a>
-        <a href="/gallery/trail.webp">
-          <img width="1280" height="720" src="/gallery/trail.webp" loading="lazy" decoding="async" alt="Pairs of marked posts line a gravel path leading through the trees to a covered wharf.">
-          <h3>Follow the mill trail</h3>
-          <p>Start a Survival world on seed 64. Follow the paired posts through the trees to the wooden wharf at Millwater Reach.</p>
+        <a href="/gallery/ravine.webp">
+          <img width="1280" height="720" src="/gallery/ravine.webp" loading="lazy" decoding="async" alt="A torchlit wooden bridge carries two players above a river between steep cliffs.">
+          <h3>Bridge the gorge</h3>
+          <p>Crouch at the edge as you lay the next plank. Mark the crossing with torches so you can find it after sunset.</p>
         </a>
-        <a href="/gallery/trade.webp">
-          <img width="1280" height="720" src="/gallery/trade.webp" loading="lazy" decoding="async" alt="A player holds yellow Sunreed in front of the miller’s counter, marked with a golden sheaf.">
-          <h3>Trade for a clue</h3>
-          <p>Bring two Sunreed to the counter marked with a golden sheaf. Trade them for bread and a clue to the flooded passage.</p>
+        <a href="/gallery/wheat.webp">
+          <img width="1280" height="720" src="/gallery/wheat.webp" loading="lazy" decoding="async" alt="Two farmers inspect rows of green and gold wheat on a bluff above the sea.">
+          <h3>Grow a golden field</h3>
+          <p>Till the soil beside water and plant seeds. Wait until the wheat turns gold or use bone meal to ripen it.</p>
         </a>
-        <a href="/gallery/flight.webp">
-          <img width="1280" height="720" src="/gallery/flight.webp" loading="lazy" decoding="async" alt="Aerial view of the wharf and its fenced field, with the touch joystick, hotbar and flight controls visible.">
-          <h3>Fly above the trees</h3>
-          <p>In Creative, double-tap Jump and hold the second tap to climb. Look down to scout a spot for your next build.</p>
+        <a href="/gallery/portal.webp">
+          <img width="1280" height="720" src="/gallery/portal.webp" loading="lazy" decoding="async" alt="Two explorers approach a violet portal framed in obsidian and flanked by fire.">
+          <h3>Step into the Nether</h3>
+          <p>Frame a doorway with obsidian and spark it with flint and steel. Bring blocks to mark your way back.</p>
         </a>
       </div>
-      <p class="mt-6 flex flex-wrap gap-x-6 gap-y-2"><a class="text-link" href="{{farming}}">Build a flood harvester ↗</a><a class="text-link" href="{{expedition}}">Explore Millwater Reach ↗</a></p>
     </section>
     <dialog aria-labelledby="caption">
       <div class="viewer-media relative"><img alt=""></div>
@@ -172,11 +175,13 @@
         <div>
           <p class="eyebrow">{{version}}</p>
           <h2>Download RustCraft</h2>
-          <p>Extract the archive for your computer. Each one includes the game, a dedicated server and a directory service.</p>
+          <p>Choose your computer and extract the game. You can play solo, join friends or host a world right from the title screen.</p>
           {{access}}
           <div class="flex flex-wrap gap-x-6 gap-y-2">
             <a class="text-link" href="{{release}}">Release notes ↗</a>
             <a class="text-link" href="{{checksums}}">SHA-256 checksums ↓</a>
+            <a class="text-link" href="#studio">RustCraft Studio ↓</a>
+            <a class="text-link" href="#tools">Server and agent tools ↓</a>
           </div>
         </div>
         <div class="downloads">
@@ -188,6 +193,34 @@
             <span>macOS <small>Intel · Open RustCraft.app</small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
           <a id="linux" href="{{linux}}"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>
             <span>Linux <small>x64 · Run ./rustcraft</small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <p class="mt-4 text-sm text-mist">Mac builds use ad hoc signatures. Apple has not notarized them.</p>
+        </div>
+      </div>
+    </section>
+    <section id="studio" aria-labelledby="studio-title" class="band">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Optional download · {{version}}</p>
+          <h2 id="studio-title"><img src="/studio.png" width="48" height="48" alt="" loading="lazy" decoding="async">RustCraft Studio</h2>
+          {{browserStudio}}
+          <p>On desktop, open <strong>Before Nightfall</strong> in <strong>Scripts → Examples</strong> to remake the film above. Inspect the cast in <strong>Actors</strong>, move the camera and try new textures.</p>
+          <p>Studio runs without the game. Export PNG frames directly or use FFmpeg to save a single <a class="text-link" href="{{videoGuide}}">WebM or MP4 ↗</a> video.</p>
+          <p>Edit <code>.shot</code> scripts with an agent through Studio’s <a class="text-link" href="{{agentGuide}}">built-in MCP server ↗</a> (<code>--mcp</code>).</p>
+          {{access}}
+          <div class="flex flex-wrap gap-x-6 gap-y-2">
+            <a class="text-link" href="{{studioGuide}}">Studio guide ↗</a>
+            <a class="text-link" href="{{scriptGuide}}">Write a script ↗</a>
+          </div>
+        </div>
+        <div class="downloads">
+          <a aria-label="Download RustCraft Studio for Windows x64, ZIP" href="{{studioWindows}}"><svg aria-hidden="true"><use href="/icons.svg#windows"/></svg>
+            <span>Windows <small>x64 · Open <code class="font-sans whitespace-nowrap">rustcraft-studio.exe</code></small></span>ZIP<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a aria-label="Download RustCraft Studio for macOS Apple silicon, TAR.GZ" href="{{studioSilicon}}"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>
+            <span>macOS <small>Apple silicon · Open <code class="font-sans whitespace-nowrap">RustCraft Studio.app</code></small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a aria-label="Download RustCraft Studio for macOS Intel, TAR.GZ" href="{{studioIntel}}"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>
+            <span>macOS <small>Intel · Open <code class="font-sans whitespace-nowrap">RustCraft Studio.app</code></small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a aria-label="Download RustCraft Studio for Linux x64, TAR.GZ" href="{{studioLinux}}"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>
+            <span>Linux <small>x64 · Run <code class="font-sans whitespace-nowrap">./rustcraft-studio</code></small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
           <p class="mt-4 text-sm text-mist">Mac builds use ad hoc signatures. Apple has not notarized them.</p>
         </div>
       </div>
@@ -222,6 +255,16 @@
           <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
           <p>Stop with <code>docker compose down</code>. Run the first command again in the same folder to resume or apply settings.</p>
         </details>
+        <details name="server-setup" id="tools">
+          <summary>Download standalone tools</summary>
+          <p>Run a dedicated server, a directory or a headless player without Docker. Choose the tools that match your computer and game version.</p>
+          <div class="flex flex-wrap gap-x-6 gap-y-3">
+            <a href="{{toolsWindows}}">Windows x64 ↓</a>
+            <a href="{{toolsSilicon}}">Mac Apple silicon ↓</a>
+            <a href="{{toolsIntel}}">Mac Intel ↓</a>
+            <a href="{{toolsLinux}}">Linux x64 ↓</a>
+          </div>
+        </details>
       </div>
       <div class="setup join">
         <h3>Join on this computer</h3>
@@ -242,7 +285,7 @@
       <a href="{{github}}/blob/main/CONTRIBUTING.md">Contribute</a>
       <a href="{{github}}">View on GitHub ↗</a>
     </div>
-    <p class="wrap pb-8 text-center">Inspired by Minecraft. RustCraft is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.</p>
+    <p class="wrap pb-8 text-center">RustCraft is an independent project by Breadstick Labs. All third-party trademarks belong to their respective owners.</p>
   </footer>
 </body>
 </html>

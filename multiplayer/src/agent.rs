@@ -94,8 +94,7 @@ impl Action {
             "Supply index only for choose, write or enchant"
         );
         ensure!(
-            self.text.len() <= crate::operators::MAX_CHAT_BYTES
-                && !self.text.chars().any(char::is_control),
+            crate::valid_chat_line(&self.text),
             "Use one line of at most 256 bytes"
         );
         ensure!(
@@ -106,15 +105,7 @@ impl Action {
             let message = self.text.trim();
             ensure!(!message.is_empty(), "Enter a chat message");
             if let Some(command) = message.strip_prefix('/') {
-                let verb = command
-                    .split(' ')
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                ensure!(
-                    matches!(verb.as_str(), "tell" | "me" | "list" | "help"),
-                    "Only /tell, /me, /list and /help are available"
-                );
+                crate::commands::parse(command, crate::commands::Role::Agent)?;
             }
         }
         Ok(())
@@ -139,7 +130,7 @@ pub fn schema() -> Value {
             "slot":{"type":"integer","minimum":1,"maximum":9,"description":"Select a hotbar slot."},
             "target":{"type":"string","description":"Slot to click, e.g. belt1, bag3, grid1, result."},
             "secondary":{"type":"boolean","description":"Right click to split a stack or place one."},
-            "index":{"type":"integer","description":"Creative choice, enchantment offer or sign line (1-based)."},
+            "index":{"type":"integer","description":"Creative or stonecutter choice, enchantment offer or sign line (1-based)."},
             "text":{"type":"string","description":"Chat message, Creative search query or sign line."}
         }
     })

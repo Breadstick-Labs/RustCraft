@@ -72,6 +72,15 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
                 let name = rustcraft_survival::item(s.id).map_or("item", |i| i.name);
                 (format!("Dropped {name}"), 0.22, 0.18)
             }
+            Body::Creature(_) if e.zombie_villager().is_some() => {
+                ("Zombie Villager".into(), 0.98, 0.45)
+            }
+            Body::Young(_) if e.zombie_villager().is_some() => {
+                ("Young Zombie Villager".into(), 0.49, 0.25)
+            }
+            Body::Creature(Creature::Shulker) => ("Shulker".into(), 0.5, 0.5),
+            Body::Creature(Creature::Horse) => ("Horse".into(), 0.8, 0.69825),
+            Body::Young(Creature::Horse) => ("Foal".into(), 0.56, 0.48875),
             Body::Creature(k) => {
                 let height = match k {
                     Creature::Chicken | Creature::Spider | Creature::CaveSpider => 0.36,
@@ -84,9 +93,30 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::SaddledPig => ("Saddled pig".into(), 0.7, 0.45),
             Body::ChargedCreeper => ("Charged creeper".into(), 0.7, 0.45),
             Body::Vehicle(kind, _) => (format!("{kind:?}"), 0.3, 0.5),
-            Body::Missile { arrow, .. } => {
-                (if arrow { "Arrow" } else { "Projectile" }.into(), 0., 0.1)
-            }
+            Body::Missile { arrow: true, .. } => ("Arrow".into(), 0., 0.1),
+            Body::Missile { arrow: false, .. } => ("Snowball".into(), 0., 0.125),
+            Body::Shot { kind, .. } => match kind {
+                rustcraft_survival::life::ShotKind::WindCharge => {
+                    ("Wind charge".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::Potion => ("Splash potion".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::Skull => ("Wither skull".into(), 0., 0.15625),
+                rustcraft_survival::life::ShotKind::BlueSkull => {
+                    ("Blue wither skull".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::DragonFireball => {
+                    ("Dragon fireball".into(), 0., 0.5)
+                }
+                rustcraft_survival::life::ShotKind::Fangs => ("Evoker fangs".into(), 0.4, 0.25),
+                rustcraft_survival::life::ShotKind::SmallFireball => {
+                    ("Small fireball".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::Fireball => ("Fireball".into(), 0., 0.5),
+                rustcraft_survival::life::ShotKind::Spit => ("Llama spit".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::IceBall => ("Ice ball".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::Trident => ("Trident".into(), 0., 0.25),
+            },
+            Body::ShulkerBullet { .. } => ("Shulker bullet".into(), 0., 0.15625),
             Body::Thrown { .. } => ("Thrown item".into(), 0., 0.1),
             Body::FallingBlock { id, .. } => (format!("Falling block {id}"), 0., 0.49),
             Body::PrimedTnt(_) => ("Primed TNT".into(), 0., 0.49),
@@ -145,7 +175,7 @@ pub(super) fn view<'a>(
     // Native terrain retains some ambient light even underground. Reduce
     // recognition distance in dim Overworld scenes without exporting light levels.
     let range = match world.generator() {
-        rustcraft_voxel::Generator::Nether | rustcraft_voxel::Generator::End => RANGE,
+        g if !g.is_overworld() => RANGE,
         _ => match world.light_at(player.eye().floor().as_ivec3().to_array(), sky) {
             0 => 5.,
             1..=7 => 10.,
@@ -204,17 +234,31 @@ pub(super) fn view<'a>(
             let block = world.get(cell.x, cell.y, cell.z);
             let name = material(block);
             if x == 0 && y == 0 {
-                let bucket = matches!(held, Some(325 | 374));
-                let reachable = player
-                    .target_with_bucket(world, bucket)
-                    .is_some_and(|h| h.cell == cell);
+                let reachable = rustcraft_survival::placement::target(
+                    world,
+                    player,
+                    held.map(rustcraft_survival::Stack::one),
+                )
+                .is_some_and(|h| h.hit.0 == cell.to_array());
                 crosshair =
                     json!({"name":name,"range":distance.round() as u8,"reachable":reachable});
-                if reachable
-                    && matches!(block, Block::StandingSign | Block::WallSign)
-                    && let Some(lines) = layer.life.furnishings.signs.get(&cell.to_array())
-                {
-                    crosshair["sign"] = json!(lines);
+                // Expose only readings that also appear on the graphical HUD.
+                if reachable {
+                    if let Some(slices) = block.cake_slices() {
+                        crosshair["slices"] = json!(slices);
+                    } else if let Some(level) = block.cauldron_level() {
+                        crosshair["water"] = json!(level);
+                    } else if block.launch_id() == 123 {
+                        crosshair["signal"] = json!(block.emission());
+                    }
+                }
+                if reachable && let Some(board) = block.sign() {
+                    let p = cell.to_array();
+                    crosshair["sign"] = json!(super::menu::sign_lines(
+                        &layer.life,
+                        p,
+                        board.back_from(p, player.feet)
+                    ));
                 }
             }
             let symbol = (b'A' + nearest.len() as u8) as char;

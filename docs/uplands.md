@@ -1,6 +1,12 @@
 # A walk through the Uplands
 
-Start a **new world with seed 64** in RustCraft 1.4. Press **F3** to see your X, Y and Z coordinates. The trails below work with structures on or off. If you open a world you made in an older version, even its unexplored regions will keep the landscape you started with.
+Start a **new world with seed 64** in RustCraft 1.4. Press **F3** on desktop or **G** in a browser to see your X, Y and Z coordinates. The trails below work with structures on or off. If you open a world you made in an older version, even its unexplored regions will keep the landscape you started with.
+
+## Mining emeralds
+
+New worlds in RustCraft 1.5 have small deposits of **emerald ore** under extreme hills and high peaks. Look for bright green crystals in gray stone. Near bedrock, a rare, darker variety appears between Y 1 and 8. Older worlds keep their original rock and [market currency](villagers.md).
+
+Take an iron or diamond pickaxe. Fortune can yield extra gems. Silk Touch lets you take either ore home intact and smelt it in a furnace. Fill a crafting table with nine gems to store them as a block. Put the block alone in a crafting grid to get all nine gems back. Try placing a note block on top of an emerald block to hear the Bit instrument.
 
 ## From the river to the snow line
 
@@ -25,7 +31,7 @@ For a longer trip, head northwest from spawn through the spruce trees. Keep head
 
 ## Identify a block
 
-Aim at a block within reach. Its name and icon follow the thin outline around the block. Move your aim into the sky to clear the label or press **F1** to hide the HUD.
+Aim at a block within reach. Its name and icon follow the thin outline around the block. Move your aim into the sky to clear the label or press **F1** on desktop or **H** in a browser to hide the HUD.
 
 Try the cactus at **−23, 77, 161**. Cut the upper block and leave the root to grow again. For sugar cane, visit the shore at **53, 63, 39**. See [Fields and flowing water](farming.md) for planting tips and the older 1.3 locations.
 

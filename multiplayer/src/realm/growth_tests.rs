@@ -1,0 +1,220 @@
+//! Growth uses live bodies. An offline visitor can return after the tree grows.
+use super::*;
+use rustcraft_survival::Stack;
+use rustcraft_voxel::Block;
+
+#[test]
+fn fertilizer_respects_the_chunk_seam_and_a_returning_visitor_gets_safe_footing() -> Result<()> {
+    const A: Id = [1; 32];
+    const B: Id = [2; 32];
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "Field", None)?;
+    r.join(A, "Farmer".into(), 2)?;
+    r.join(B, "Visitor".into(), 2)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for x in 12..=19 {
+        for z in -3..=4 {
+            layer.world.set(x, 115, z, Block::Grass);
+            for y in 116..=124 {
+                layer.world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    layer.world.set(15, 116, 0, Block::SpruceSapling);
+    let dose = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    r.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(dose);
+    r.online
+        .get_mut(&A)
+        .unwrap()
+        .player
+        .relocate([15.5, 116., 3.5]);
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([16.15, 116., 0.5]);
+    let use_dose = Input {
+        pitch: -0.4,
+        command: Some(Command::Use),
+        ..Default::default()
+    };
+    r.input(&A, use_dose)?;
+    r.step();
+    assert_eq!(r.explorers[&A].pack.items.belt[0], Some(dose));
+    assert!(
+        r.frame(&A, &mut Baseline::default())?
+            .field_actions
+            .is_empty()
+    );
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(layer.world.get(15, 116, 0), Block::SpruceSapling);
+    assert_eq!(layer.world.get(15, 115, 0), Block::Grass);
+    r.leave(&B);
+    r.input(&A, use_dose)?;
+    r.step();
+    assert!(r.explorers[&A].pack.items.belt[0].is_none());
+    assert_eq!(r.explorers[&A].journal.used[&351], 1);
+    let frame = r.frame(&A, &mut Baseline::default())?;
+    assert_eq!(
+        frame.field_actions,
+        [(frame.simulation_clock, FieldAction::Grow)]
+    );
+    assert_eq!(frame.placement, None);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "Field", None)?;
+    let (back, _) = r.join(B, "Visitor".into(), 2)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(layer.world.get(15, 116, 0), Block::SpruceLog);
+    assert!(!back.player.obstructed_by_edit(&layer.world));
+    assert_ne!(back.player.feet, [16.15, 116., 0.5]);
+    r.input(
+        &B,
+        Input {
+            movement: [1, 0],
+            ..Default::default()
+        },
+    )?;
+    r.step();
+    assert!(r.online[&B].player.feet[0] > back.player.feet[0]);
+    Ok(())
+}
+
+#[test]
+fn field_feedback_tracks_only_the_owner_across_repeated_and_skipped_replies() -> Result<()> {
+    const A: Id = [1; 32];
+    const B: Id = [2; 32];
+    const SITE: [i32; 3] = [0, 116, -2];
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    r.join(A, "Farmer".into(), 2)?;
+    r.join(B, "Visitor".into(), 2)?;
+    let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    l.life.rules.spawn_animals = false;
+    l.life.rules.spawn_monsters = false;
+    for z in -4..=2 {
+        for y in 115..=120 {
+            l.world
+                .set(0, y, z, if y == 115 { Block::Stone } else { Block::Air });
+        }
+    }
+    r.online
+        .get_mut(&A)
+        .unwrap()
+        .player
+        .relocate([0.5, 116., 0.8]);
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([0.5, 116., 2.5]);
+    let belt = &mut r.explorers.get_mut(&A).unwrap().pack.items.belt;
+    belt[0] = Some(Stack::one(278));
+    belt[1] = Some(Stack::one(290));
+    belt[2] = Some(Stack {
+        meta: 15,
+        count: 2,
+        ..Stack::one(351)
+    });
+    let read = |r: &Realm, id| -> Result<Frame> {
+        let frame = r.frame(&id, &mut Baseline::default())?;
+        let f: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+        assert_eq!(f.placement, None);
+        Ok(f)
+    };
+    let mine = Input {
+        pitch: -0.45,
+        edit: Some(Edit::Mine(SITE)),
+        ..Default::default()
+    };
+    l.life.change(&mut l.world, SITE, Block::Ice);
+    r.input(
+        &A,
+        Input {
+            edit: Some(Edit::Mine([1, 116, -2])),
+            ..mine
+        },
+    )?;
+    r.step();
+    assert!(read(&r, A)?.field_actions.is_empty());
+    // The world replaces ice while the player is part way through a stroke.
+    r.input(&A, mine)?;
+    r.step();
+    assert!(r.explorers[&A].progress > 0.);
+    let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    l.life.change(&mut l.world, SITE, Block::Water);
+    r.step();
+    assert!(read(&r, A)?.field_actions.is_empty());
+    let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    l.life.change(&mut l.world, SITE, Block::Ice);
+    for _ in 0..20 {
+        r.input(&A, mine)?;
+        r.step();
+        if !r.online[&A].field_actions.is_empty() {
+            break;
+        }
+    }
+    let f = read(&r, A)?;
+    let tick = f.simulation_clock;
+    let ice = (tick, FieldAction::BreakIce(SITE));
+    assert_eq!(f.field_actions, [ice]);
+    let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(l.world.get(0, 116, -2), Block::Water);
+    l.life.change(&mut l.world, SITE, Block::Dirt);
+    let press = Input {
+        slot: 1,
+        pitch: -0.45,
+        edit: Some(Edit::Place([0, 116, -1])),
+        command: Some(Command::Use),
+        ..Default::default()
+    };
+    r.input(&A, press)?;
+    r.step();
+    let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(l.world.get(0, 116, -2), Block::Farmland);
+    l.world.set(0, 115, -2, Block::Farmland);
+    l.life.change(&mut l.world, SITE, Block::Wheat5);
+    let fertilize = Input {
+        slot: 2,
+        pitch: -0.57,
+        edit: None,
+        ..press
+    };
+    for _ in 0..2 {
+        r.input(&A, fertilize)?;
+        r.step();
+        assert_eq!(r.explorers[&A].pack.items.belt[2].unwrap().count, 1);
+    }
+    let till = (tick + 1, FieldAction::Till);
+    let grow = (tick + 2, FieldAction::Grow);
+    for _ in 0..2 {
+        assert_eq!(read(&r, A)?.field_actions, [ice, till, grow]);
+        assert!(read(&r, B)?.field_actions.is_empty());
+    }
+    for _ in 0..5 {
+        r.step();
+    }
+    assert_eq!(read(&r, A)?.field_actions, [till, grow]);
+    r.leave(&A);
+    r.join(A, "Farmer".into(), 2)?;
+    assert!(read(&r, A)?.field_actions.is_empty());
+    // A stale placement hint must not turn a fresh terrain change into
+    // confirmation. Direct uses without a hint were exercised above.
+    let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    l.life.change(&mut l.world, SITE, Block::Dirt);
+    r.input(
+        &A,
+        Input {
+            edit: Some(Edit::Place([1, 116, -1])),
+            ..press
+        },
+    )?;
+    r.step();
+    assert!(read(&r, A)?.field_actions.is_empty());
+    Ok(())
+}

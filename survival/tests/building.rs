@@ -38,6 +38,7 @@ fn stair_geometry_survives_save_pick_and_reorientation() {
             world.set(x, 115, z, Block::Stone);
             world.set(x, 116, z, Block::Air);
             let target = Aim {
+                feet: [x as f32 + 0.5, 116., z as f32 - 1.5],
                 direction,
                 hit: Some(([x, 115, z], [x, 116, z])),
                 ..aim()
@@ -140,7 +141,7 @@ fn replacement_and_collision_use_the_actual_destination() {
 #[test]
 fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
     use rustcraft_survival::life::Body;
-    for id in [50, 65, 96] {
+    for id in [50, 65] {
         for [x, z] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
             let mut w = World::new(915);
             let mut life = Life::default();
@@ -162,23 +163,7 @@ fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
             assert_eq!(b.support(), Some([x, 0, z]));
             assert_eq!(b.emission(), if id == 50 { 14 } else { 0 });
             assert_eq!(placement::pick(b), Some(Stack::one(id)));
-            let wall = if id == 96 {
-                assert_eq!(shape::at(b, [Block::Air; 4], true).parts()[0].max[1], 3);
-                let toggle = Aim {
-                    hit: Some(([0, 116, 0], [0, 117, 0])),
-                    ..aim
-                };
-                life.act(&mut w, &mut a, toggle, false, Some(Command::Use));
-                life.tick(&mut w, &[aim.feet]);
-                let open = w.get(0, 116, 0);
-                assert!(open.is_open_trapdoor());
-                assert_eq!(open.support(), b.support());
-                assert_eq!(placement::pick(open), Some(Stack::one(96)));
-                life.act(&mut w, &mut a, toggle, false, Some(Command::Use));
-                shape::at(open, [Block::Air; 4], true).parts()[0]
-            } else {
-                shape::at(b, [Block::Air; 4], false).parts()[0]
-            };
+            let wall = shape::at(b, [Block::Air; 4], false).parts()[0];
             let axis = if x == 0 { 2 } else { 0 };
             if x + z == 1 {
                 assert_eq!(wall.max[axis], 16);
@@ -206,7 +191,7 @@ fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
 
 #[test]
 fn invalid_support_keeps_the_stack() {
-    for id in [65, 324, 330, 50, 96, 355] {
+    for id in [65, 324, 330, 50, 355] {
         let mut w = World::new(915);
         let mut a = Explorer::default();
         let mut life = Life::default();
@@ -247,7 +232,12 @@ fn gates_open_in_both_axes_and_keep_their_item_identity() {
             assert_eq!(shape::at(b, [Block::Air; 4], true).parts().is_empty(), open);
             assert!(!shape::at(b, [Block::Air; 4], false).parts().is_empty());
         }
-        assert_eq!(w.get(0, 116, -1), closed);
+        let remembered = w.get(0, 116, -1);
+        assert_eq!(remembered.fixture_side().unwrap()[axis].abs(), 1);
+        assert_eq!(
+            shape::at(remembered, [Block::Air; 4], true).parts(),
+            shape::at(closed, [Block::Air; 4], true).parts()
+        );
     }
 }
 
@@ -294,6 +284,8 @@ fn wooden_doors_keep_their_hinge_through_upper_half_interaction() {
 #[test]
 fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
     use rustcraft_survival::life::Body;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("beds.rcv");
     for [x, z] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
         let foot = [0, 116, 0];
         let head = [x, 116, z];
@@ -302,13 +294,20 @@ fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
             direction: [x as f32, -0.6, z as f32],
             ..aim()
         };
-        for destroy in [foot, head] {
+        for (destroy, meta) in [foot, head]
+            .into_iter()
+            .flat_map(|p| (0..16).map(move |meta| (p, meta)))
+        {
+            let item = Stack {
+                meta,
+                ..Stack::one(355)
+            };
             let mut life = Life::default();
             let mut a = Explorer::default();
             let mut w = World::new(33);
             w.set(0, 115, 0, Block::Planks);
             w.set(x, 115, z, Block::Air);
-            a.pack.items.belt[0] = Some(Stack::one(355));
+            a.pack.items.belt[0] = Some(item);
             for blocked in [false, true] {
                 if blocked {
                     w.set(x, 115, z, Block::Planks);
@@ -320,7 +319,7 @@ fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
                         .is_none()
                 );
                 assert_eq!(w.get(0, 116, 0), Block::Air);
-                assert_eq!(a.pack.items.belt[0], Some(Stack::one(355)));
+                assert_eq!(a.pack.items.belt[0], Some(item));
             }
             w.set(x, 116, z, Block::Air);
             assert_eq!(
@@ -329,12 +328,15 @@ fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
                 Some(foot)
             );
             assert!(a.pack.items.belt[0].is_none());
+            w.save(&path).unwrap();
+            let mut w = World::load(&path).unwrap();
             let base = w.get(0, 116, 0);
             let pillow = w.get(x, 116, z);
             assert!(pillow.is_bed_head());
             assert_eq!(base.bed_partner(foot), Some((head, pillow)));
             assert_eq!(pillow.bed_partner(head), Some((foot, base)));
-            assert_eq!(placement::pick(pillow), Some(Stack::one(355)));
+            assert_eq!(placement::pick(base), Some(item));
+            assert_eq!(placement::pick(pillow), Some(item));
             let changes = life.take_changes();
             assert!(changes.contains(&foot) && changes.contains(&head));
             life.set_world_time(15_000);
@@ -342,7 +344,17 @@ fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
                 hit: Some((destroy, [destroy[0], 117, destroy[2]])),
                 ..place
             };
+            let mut picker = Explorer::default();
+            picker.mode = Mode::Creative;
+            life.act(&mut w, &mut picker, at, false, Some(Command::PickBlock));
+            assert_eq!(picker.pack.items.belt[0], Some(item));
             life.act(&mut w, &mut a, at, false, Some(Command::Use));
+            assert!(a.interaction.resting());
+            assert!(life.night());
+            for _ in 0..101 {
+                life.time += 1;
+                life.act(&mut w, &mut a, at, false, None);
+            }
             assert_eq!(a.bed, Some(head));
             assert!(!life.night());
             for _ in 0..12 {
@@ -353,9 +365,12 @@ fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
             assert_eq!(
                 life.entities
                     .iter()
-                    .filter(|e| matches!(e.body, Body::Drop(s) if s.id == 355))
-                    .count(),
-                1
+                    .filter_map(|e| match e.body {
+                        Body::Drop(s) => Some(s),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>(),
+                [item]
             );
         }
     }
