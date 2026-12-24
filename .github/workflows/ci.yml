@@ -147,7 +147,7 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Lint the workspace
-        run: cargo clippy --locked --profile test --workspace --all-targets --features rustcraft-native/item-studio -- -D warnings
+        run: cargo clippy --locked --profile desktop --workspace --all-targets --features rustcraft-native/item-studio -- -D warnings
       # The registry job runs the exhaustive mining probe with report collection.
       - name: Test the workspace
         run: cargo test --locked --profile test --workspace --features rustcraft-native/item-studio -- --skip validation::blocks::mining::every_tool_finishes_the_advertised_work_and_observes_held_cadence
