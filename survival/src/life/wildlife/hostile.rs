@@ -4,9 +4,11 @@ mod archery;
 mod barrage;
 pub(super) use barrage::Barrage;
 mod chase;
+mod spells;
 pub(super) use archery::Bow;
 use brain::{Alarm, Focus};
 pub(super) use chase::Pursuit;
+pub(super) use spells::Magic;
 use std::collections::BTreeMap;
 use terrain::{exposed, landing, water};
 

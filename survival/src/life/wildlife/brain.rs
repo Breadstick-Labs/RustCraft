@@ -108,6 +108,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) barrage: Option<Box<hostile::Barrage>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) magic: Option<Box<hostile::Magic>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
@@ -173,6 +175,9 @@ impl Brain {
                     .as_ref()
                     .map_or(self.plan.destination, |b| b.aim()),
             ));
+        }
+        if let Some(m) = &self.magic {
+            return m.signal(now);
         }
         if let Some(b) = &self.barrage {
             return b.signal(now);
@@ -257,6 +262,7 @@ impl Brain {
             bow: None,
             pursuit: None,
             barrage: None,
+            magic: None,
             drink: None,
             stare: None,
             attention: None,
@@ -306,6 +312,7 @@ impl Brain {
         if s.me.archer()
             || s.me.hunter()
             || s.me.salvo()
+            || matches!(self.kind, Guardian | ElderGuardian | Warden)
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -370,8 +377,9 @@ impl Brain {
                 CopperGolem | IronGolem | WanderingTrader | SulfurCube => {
                     self.roam(w, s, 0.055, 12.)
                 }
-                Creaking | ElderGuardian | Evoker | Guardian | Hoglin | Illusioner | Phantom
-                | Ravager | Vex | Vindicator | Warden | Wither | Zoglin => self.monster(w, s),
+                Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
+                Creaking | Evoker | Hoglin | Illusioner | Phantom | Ravager | Vex | Vindicator
+                | Wither | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -580,6 +588,7 @@ impl Life {
             Creature::Wolf if struck.owner.is_none() => (12., 400),
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
+            Creature::Warden => (0., 1200),
             Creature::Spider
             | Creature::CaveSpider
             | Creature::Zombie

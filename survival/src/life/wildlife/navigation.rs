@@ -273,7 +273,12 @@ impl Navigation {
             || me.kind == Creature::Turtle && plan.goal == Goal::Swim
             || matches!(
                 me.kind,
-                Creature::Blaze | Creature::Ghast | Creature::Squid | Creature::GlowSquid
+                Creature::Guardian
+                    | Creature::ElderGuardian
+                    | Creature::Blaze
+                    | Creature::Ghast
+                    | Creature::Squid
+                    | Creature::GlowSquid
             )
         {
             e.at = drift(w, me, plan, stride);
@@ -611,8 +616,10 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
 }
 
 fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
-    let swimming = matches!(me.kind, Creature::Squid | Creature::GlowSquid)
-        || me.kind.fish()
+    let swimming = matches!(
+        me.kind,
+        Creature::Guardian | Creature::ElderGuardian | Creature::Squid | Creature::GlowSquid
+    ) || me.kind.fish()
         || me.kind == Creature::Frog && me.young
         || me.kind == Creature::Turtle && plan.goal == Goal::Swim;
     if swimming && !water(at(w, cell(me.at))) {

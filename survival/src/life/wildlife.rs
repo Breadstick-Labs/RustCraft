@@ -67,6 +67,7 @@ pub(super) struct Observer {
     poisoned: bool,
     slow: bool,
     weak: bool,
+    quiet: bool,
 }
 
 impl Observer {
@@ -89,6 +90,7 @@ impl Observer {
             poisoned: false,
             slow: false,
             weak: false,
+            quiet: false,
         }
     }
 
@@ -117,6 +119,7 @@ impl Observer {
             health: actor.vitals.health,
             poisoned: actor.poison > 0 || actor.gear.active(Effect::Poison).is_some(),
             slow: actor.gear.active(Effect::Slowness).is_some(),
+            quiet: player.sneaking,
             weak: actor.gear.active(Effect::Weakness).is_some(),
             target_visibility: actor.gear.visibility(false)
                 * if player.sneaking { 0.8 } else { 1. },
@@ -394,6 +397,7 @@ impl Life {
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
+            self.afflictions.aura(&self.entities[index], now, players);
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
             let work = if matches!(
                 me.kind,

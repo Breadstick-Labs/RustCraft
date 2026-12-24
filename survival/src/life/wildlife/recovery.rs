@@ -139,7 +139,11 @@ impl Life {
     }
 
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
-        let mut base = if source.hunter() {
+        let mut base = if source.hunter()
+            || matches!(
+                source.kind,
+                Creature::Guardian | Creature::ElderGuardian | Creature::Warden
+            ) {
             source.kind.species().hit
         } else {
             2

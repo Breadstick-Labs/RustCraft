@@ -28,9 +28,20 @@ impl ShotKind {
     pub(super) fn step(self, mut v: Point, in_water: bool) -> (Point, Point) {
         match self {
             Self::WindCharge => (v, v),
-            Self::SmallFireball | Self::Fireball => {
+            Self::Fangs => ([0.; 3], [0.; 3]),
+            Self::SmallFireball
+            | Self::Fireball
+            | Self::Skull
+            | Self::BlueSkull
+            | Self::DragonFireball => {
                 let speed = dist(v, [0.; 3]).sqrt();
-                let drag = if in_water { 0.8 } else { 0.95 };
+                let drag = if self == Self::BlueSkull {
+                    0.73
+                } else if in_water {
+                    0.8
+                } else {
+                    0.95
+                };
                 let next = v.map(|component| component * (1.0 + 0.1 / speed.max(0.001)) * drag);
                 (next, next)
             }

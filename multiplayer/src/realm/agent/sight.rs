@@ -101,6 +101,14 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
                     ("Wind charge".into(), 0., 0.15625)
                 }
                 rustcraft_survival::life::ShotKind::Potion => ("Splash potion".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::Skull => ("Wither skull".into(), 0., 0.15625),
+                rustcraft_survival::life::ShotKind::BlueSkull => {
+                    ("Blue wither skull".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::DragonFireball => {
+                    ("Dragon fireball".into(), 0., 0.5)
+                }
+                rustcraft_survival::life::ShotKind::Fangs => ("Evoker fangs".into(), 0.4, 0.25),
                 rustcraft_survival::life::ShotKind::SmallFireball => {
                     ("Small fireball".into(), 0., 0.15625)
                 }

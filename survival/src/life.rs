@@ -40,6 +40,7 @@ pub use signals::{BOW_DRAW_TICKS, DEATH_TICKS, MobSignal};
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
+mod afflictions;
 mod automation;
 mod earthen;
 mod fieldcraft;
@@ -441,6 +442,10 @@ pub enum ShotKind {
     SmallFireball,
     Fireball,
     Potion,
+    Skull,
+    BlueSkull,
+    Fangs,
+    DragonFireball,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -500,6 +505,8 @@ pub struct Life {
     sentries: wildlife::sentries::Sentries,
     #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
     flowers: flowers::Flowers,
+    #[serde(default, skip_serializing_if = "afflictions::Afflictions::empty")]
+    afflictions: afflictions::Afflictions,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
     apiary: apiary::Apiary,
     #[serde(skip)]
@@ -1299,6 +1306,7 @@ impl Life {
         // A hand-operated door may have opened after the last machine step.
         self.release_mounts(w);
         self.time = self.time.wrapping_add(1);
+        self.afflictions.expire(self.time);
         for (at, xp) in std::mem::take(&mut self.environment.player_deaths) {
             self.sculk_death(w, at, None, xp);
         }
@@ -1836,7 +1844,14 @@ impl Life {
                 schools::touch(w, e, a, feet, self.rules.difficulty);
             } else if matches!(e.body, Body::Creature(_) | Body::Young(_))
                 && let Some(brain) = self.brains.get_mut(&e.id)
-                && brain.contact_range(e, feet, self.time)
+                && (brain.magic_impact(
+                    a,
+                    e,
+                    feet,
+                    self.time,
+                    self.rules.difficulty,
+                    &mut self.afflictions,
+                ) || brain.contact_range(e, feet, self.time))
             {
                 brain.contact(
                     w,
@@ -1971,7 +1986,18 @@ impl Life {
             self.alarm(self.entities[i].id, actor.owner, aim.feet);
         }
         let e = &mut self.entities[i];
-        let mut push = 1.;
+        if damage > 0
+            && let Body::Creature(kind @ (Creature::Guardian | Creature::ElderGuardian)) = e.body
+            && self.brains.get(&e.id).is_none_or(wildlife::Brain::spines)
+        {
+            actor.hurt(arrows::flight::scaled(2, self.rules.difficulty), 0, false);
+            actor.vitals.fatal(crate::vitals::FatalHit::Mob(kind));
+        }
+        let mut push = if matches!(e.body, Body::Creature(Creature::Warden)) {
+            0.
+        } else {
+            1.
+        };
         if let Some(h) = self.horses.get_mut(&e.id) {
             damage = h.physical_damage(damage);
             push = h.tack.material().map_or(1., horses::Armor::knockback_scale);

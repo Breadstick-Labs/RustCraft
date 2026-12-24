@@ -347,6 +347,7 @@ impl Life {
     // saves with unclaimed items, without guessing at past journal counts.
     fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
         self.flowers.clear_player(actor.owner);
+        self.afflictions.remove(actor.owner);
         self.relics.clear_omen(actor.owner);
         self.release_leads(actor.owner);
         for s in actor.pack.death_drops() {

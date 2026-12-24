@@ -143,6 +143,9 @@ impl Life {
                     return true;
                 }
                 if item == SHIELD {
+                    if self.afflictions.disabled(actor.owner, self.time) {
+                        return true;
+                    }
                     actor.guard_facing = [aim.direction[0], aim.direction[2]];
                 }
                 actor.weapon.get_or_insert(WeaponUse {

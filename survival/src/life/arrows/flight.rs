@@ -154,7 +154,9 @@ impl ShotKind {
             Self::Fireball => 6,
             Self::SmallFireball => 5,
             Self::WindCharge => 1,
-            Self::Potion => 0,
+            Self::Skull | Self::BlueSkull => 8,
+            Self::Fangs => 6,
+            Self::Potion | Self::DragonFireball => 0,
         }
     }
 }

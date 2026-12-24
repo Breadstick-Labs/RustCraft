@@ -91,6 +91,7 @@ mod feeding;
 mod losses;
 mod monsters;
 mod simulation;
+mod spells;
 mod turtles;
 mod validation;
 
