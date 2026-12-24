@@ -1,5 +1,5 @@
-//! The host transmits ordinary edits. A far-side patch must also change the
-//! lower piece in the observer's adjacent, otherwise unchanged column.
+//! Across a column boundary a wire follows the neighboring wire, while a
+//! rail remembers its slope as long as the solid riser remains.
 use anyhow::Result;
 use rustcraft_net::{
     Edit, Frame, Input,
@@ -31,8 +31,10 @@ fn check(world: &mut World, y: i32, z: i32, connected: bool) {
     let height = player::selection_bounds(world, low).unwrap().max[1];
     if z < 0 {
         let path = RailPath::in_world(world, low).unwrap();
-        assert_eq!(path.rise(), connected.then_some([1, 0]));
-        assert_eq!(height, if connected { 18 } else { 2 });
+        assert_eq!(world.get(0, y + 1, z).launch_id() == 66, connected);
+        assert_eq!(world.get(0, y, z), Block::Stone);
+        assert_eq!(path.rise(), Some([1, 0]));
+        assert_eq!(height, 18);
     } else {
         assert_eq!(height, if connected { 16 } else { 1 });
     }

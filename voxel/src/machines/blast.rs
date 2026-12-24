@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Blast {
     pub at: Cell,
-    pub power: u8,
+    pub power: f32,
     pub broken: BTreeMap<Cell, Block>,
     /// Original structure cells only. Their inventories may still be lazy.
     pub site_chests: BTreeMap<Cell, crate::ChestSource>,
@@ -335,7 +335,7 @@ impl Blast {
     /// cover. A defender can block the damage and still be thrown back.
     pub fn impact(&self, world: &mut World, feet: [f32; 3]) -> (u8, f32) {
         let center = self.origin();
-        let radius = f32::from(self.power) * 2.;
+        let radius = self.power * 2.;
         let distance = (0..3)
             .map(|i| (feet[i] - center[i]).powi(2))
             .sum::<f32>()
@@ -495,6 +495,26 @@ impl Machines {
     /// Sample the surface of the launch simulation's 16³ direction cube.
     /// All rays see the original terrain before any affected block is changed.
     pub fn detonate(&mut self, w: &mut World, p: Cell, power: u8, time: u64) -> Blast {
+        self.burst(w, p, f32::from(power), time, false)
+    }
+
+    pub fn detonate_cart(
+        &mut self,
+        w: &mut World,
+        burst: crate::vehicles::CartBurst,
+        time: u64,
+    ) -> Blast {
+        self.burst(w, burst.at, burst.power, time, burst.primed)
+    }
+
+    fn burst(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        power: f32,
+        time: u64,
+        protect_tracks: bool,
+    ) -> Blast {
         let mut broken = BTreeMap::new();
         let mut rng =
             w.seed() ^ time ^ (p[0] as u64).rotate_left(17) ^ (p[2] as u64).rotate_left(41);
@@ -503,8 +523,8 @@ impl Machines {
         // Fill lazily to avoid generating terrain behind a wall. Stronger
         // bursts and large-coordinate rounding can go beyond the cache.
         let empty = [
-            empty_half(w, p, power, false),
-            empty_half(w, p, power, true),
+            empty_half(w, p, power.ceil() as u8, false),
+            empty_half(w, p, power.ceil() as u8, true),
         ];
         let mut cache = [None; 16 * 16 * 16];
         let mut sample = |cell: Cell| {
@@ -524,11 +544,21 @@ impl Machines {
             if empty[usize::from(step.y > 0.)] {
                 continue;
             }
-            let mut energy = f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
+            let mut energy = power * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
             while energy > 0. {
                 let cell = pos.floor().as_ivec3().to_array();
                 let block = sample(cell);
                 if block != Block::Air {
+                    // Primed TNT carts ignore the resistance of rail and
+                    // its supporting block, and leave both in place.
+                    if protect_tracks
+                        && (crate::vehicles::rail(block)
+                            || crate::vehicles::rail(sample([cell[0], cell[1] + 1, cell[2]])))
+                    {
+                        energy -= 0.315;
+                        pos += step;
+                        continue;
+                    }
                     energy -= (resistance(block) + 0.3) * 0.3;
                     if energy > 0. && !block.is_fluid() {
                         broken.insert(cell, block);

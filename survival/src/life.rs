@@ -130,6 +130,7 @@ pub enum Station {
     /// Live disabled-slot mask, bit zero at the upper left.
     Crafter(Cell, u16),
     Beacon(Cell),
+    ChestCart(u64),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -233,8 +234,6 @@ pub struct Explorer {
     personal: bool,
     #[serde(skip)]
     trap: [Option<Cell>; 2],
-    #[serde(skip)]
-    cart_lid: Option<(u64, u64)>,
     #[serde(skip)]
     pub interaction: Interaction,
     // Capture the specific stack on press. Like the held button, it is
@@ -635,6 +634,8 @@ pub struct Life {
     pub fleet: rustcraft_voxel::vehicles::Fleet,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     passengers: std::collections::BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    cart_ejections: std::collections::BTreeMap<u64, u64>,
     #[serde(default)]
     atlas: rustcraft_voxel::maps::Atlas,
     #[serde(skip)]
@@ -1224,6 +1225,11 @@ impl Life {
                 if matches!(e.body, Body::Creature(Creature::Allay)) && e.health > 0 {
                     e.fleece = self.allay_flags(e.id);
                 }
+                // Live flame duration is private. Only lodged arrows use the
+                // snapshot marker, assigned separately below.
+                if e.arrow_sample().is_some() {
+                    e.fleece = 0;
+                }
                 self.signal_view(&mut e, until);
                 e
             })
@@ -1327,7 +1333,7 @@ impl Life {
         // A selected cart is part of the inventory view. A crowd of other
         // vehicles must not evict it before an inspecting peer can verify it.
         let priority = |e: &Entity| {
-            let selected = matches!(station, Station::HopperCart(id) if *id == e.id)
+            let selected = matches!(station, Station::HopperCart(id) | Station::ChestCart(id) if *id == e.id)
                 && matches!(e.body, Body::Vehicle(k, _) if k.fixed_slots());
             (!selected, self.view_priority(feet, e))
         };
@@ -1431,9 +1437,18 @@ impl Life {
                 {
                     self.environment.step_on_ore(w, self.time, player.feet);
                 }
-                let mut o = wildlife::Observer::new(actor, player);
-                o.rowing = actor.craft_ticket().is_some_and(|t| self.fleet.rowing(t));
-                o
+                let mut observer = wildlife::Observer::new(actor, player);
+                observer.rowing = actor.craft_ticket().is_some_and(|t| self.fleet.rowing(t));
+                if observer.active && actor.mount.is_none() {
+                    self.fleet.cart_obstacle(player.feet);
+                    if player.grounded()
+                        && !actor.flying
+                        && let Some(from) = actor.last_position
+                    {
+                        self.nudge_cart_mobs(w, from, player.feet);
+                    }
+                }
+                observer
             })
             .collect();
         let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
@@ -1638,8 +1653,16 @@ impl Life {
     }
     fn release_mounts(&mut self, w: &mut World) {
         for p in self.machines.take_lost_supports() {
+            let block = at(w, p);
+            // A piston can refill the riser during the same stroke. Only
+            // settle the neighboring grade once its support is gone.
+            if !block.is_solid() {
+                rustcraft_voxel::vehicles::RailPath::settle_ramps(w, p, |q| {
+                    self.environment.mark(q)
+                });
+            }
             self.environment
-                .machine_support_changed(w.generator(), self.time, p, at(w, p));
+                .machine_support_changed(w.generator(), self.time, p, block);
         }
         // A post can itself hold another sign. Process the next row
         // iteratively, so removing a long run never recurses.
@@ -1703,6 +1726,15 @@ impl Life {
         moving: bool,
     ) {
         a.horn_cooldown.tick();
+        if moving
+            && a.mount.is_none()
+            && !a.flying
+            && a.vitals.health > 0
+            && player.grounded()
+            && let Some(from) = a.last_position
+        {
+            self.fleet.limit_cart_step(w, from, &mut player.feet);
+        }
         // A submerged or destroyed hull can leave a standing player
         // intersecting a roof that cleared their seated head.
         if let Some(ticket) = a.craft_ticket()

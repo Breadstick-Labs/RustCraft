@@ -834,7 +834,7 @@ pub fn occupied_cells(feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> {
     (lo.x..=hi.x)
         .flat_map(move |x| (lo.z..=hi.z).flat_map(move |z| (lo.y..=hi.y).map(move |y| [x, y, z])))
 }
-fn blocked(world: &mut World, p: Vec3) -> bool {
+pub(crate) fn blocked(world: &mut World, p: Vec3) -> bool {
     blocked_by(|x, y, z| world.get(x, y, z), p, p, false)
 }
 // A door can swing through a standing player. During a single-axis sweep

@@ -1,0 +1,109 @@
+//! Puffs stay at their emission point when a cart turns, stops or despawns.
+//! Use the simulation tick, so peer refreshes can't emit extra particles.
+use super::{Body, Entity, Vertex};
+use crate::avatars::cuboid;
+use rustcraft_voxel::vehicles::VehicleKind;
+
+#[derive(Default)]
+pub(super) struct Smoke {
+    sources: Vec<(u64, u64)>,
+    puffs: Vec<Puff>,
+}
+
+struct Puff {
+    origin: [f32; 3],
+    born: u64,
+    phase: f32,
+    furnace: bool,
+}
+
+impl Smoke {
+    pub(super) fn emit(&mut self, e: &Entity, tick: u64) {
+        let Body::Vehicle(kind, _) = e.body else {
+            return;
+        };
+        // Staged Studio actors reserve the high bit for explicit seating.
+        if e.fleece & 0x80 != 0
+            || e.fleece == 0
+            || !matches!(kind, VehicleKind::FurnaceCart | VehicleKind::TntCart)
+        {
+            return;
+        }
+        let furnace = kind == VehicleKind::FurnaceCart;
+        let period = if furnace { 4 } else { 2 };
+        if let Some((_, last)) = self.sources.iter_mut().find(|(id, _)| *id == e.id) {
+            if tick >= *last && tick - *last < period {
+                return;
+            }
+            *last = tick;
+        } else {
+            self.sources.push((e.id, tick));
+        }
+        let [x, y, z] = e.at;
+        self.puffs.push(Puff {
+            origin: [x, y + if furnace { 0.68 } else { 0.78 }, z],
+            born: tick,
+            phase: ((e.id ^ tick) % 257) as f32 * 2.4,
+            furnace,
+        });
+    }
+    pub(super) fn append(&mut self, mesh: &mut Vec<Vertex>, tick: u64) {
+        self.sources
+            .retain(|&(_, last)| tick.checked_sub(last).is_some_and(|age| age < 5));
+        self.puffs.retain(|puff| {
+            let Some(age) = tick.checked_sub(puff.born) else {
+                return false;
+            };
+            let life = if puff.furnace { 16 } else { 9 };
+            if age >= life {
+                return false;
+            }
+            let t = age as f32 / life as f32;
+            let phase = puff.phase + 2. * t;
+            let shade = 0.18 + 0.44 * t;
+            let size = if puff.furnace { 0.09 } else { 0.048 };
+            let r = size * (0.6 + 0.6 * (t * std::f32::consts::PI).sin()) * (1. - t * t);
+            let drift = 0.035 + 0.15 * t;
+            cuboid(
+                mesh,
+                puff.origin,
+                phase,
+                [phase.cos() * drift, 0.052 * age as f32, phase.sin() * drift],
+                [r, r * 0.93, r],
+                [shade, shade, shade + 0.012],
+            );
+            true
+        });
+    }
+}
+
+#[test]
+fn cart_smoke_is_tick_based_and_stays_behind_a_moving_engine() {
+    use rustcraft_survival::life::Life;
+    let mut life = Life::default();
+    let mut trail = Smoke::default();
+    let mut mesh = vec![];
+    for kind in [VehicleKind::FurnaceCart, VehicleKind::TntCart] {
+        life.entity([0.; 3], Body::Vehicle(kind, 0.), 1);
+        let e = life.entities.last_mut().unwrap();
+        trail.emit(e, 0);
+        e.fleece = 0xc0;
+        trail.emit(e, 0);
+        assert!(trail.puffs.is_empty());
+        e.fleece = 4;
+        trail.emit(e, 1);
+        trail.emit(e, 1);
+        assert_eq!(trail.puffs.len(), 1);
+        e.at[0] = 3.;
+        trail.emit(e, 5);
+        trail.append(&mut mesh, 5);
+        assert_eq!(mesh.len(), 72);
+        assert!(mesh[..36].iter().all(|v| v.pos[0] < 0.3 && v.pos[1] > 0.72));
+        assert!(mesh[36..].iter().all(|v| v.pos[0] > 2.7));
+        mesh.clear();
+        e.fleece = 0;
+        trail.emit(e, 24);
+        trail.append(&mut mesh, 24);
+        assert!(mesh.is_empty() && trail.sources.is_empty());
+    }
+}

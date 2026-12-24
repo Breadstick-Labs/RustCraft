@@ -167,20 +167,21 @@ fn an_obstructed_cart_or_empty_stack_cannot_spend_coal() {
 }
 
 #[test]
-fn an_idle_or_derailed_cart_retains_fuel_until_it_can_run() {
+fn active_furnace_burns_fuel_off_rail_but_dormant_vehicles_pause() {
     let (mut life, mut w) = setup();
     let mut a = operator(1, Mode::Survival, 1);
     life.act(&mut w, &mut a, aim(-1.), false, Some(Command::Use));
     life.tick(&mut w, &[]);
+    assert_eq!(cart(&life), (3600, -1.));
     w.set(8, 116, 8, Block::Air);
     life.tick(&mut w, &[aim(-1.).feet]);
     life = reload(&life);
-    assert_eq!(cart(&life), (3600, -1.));
+    assert_eq!(cart(&life), (3599, -1.));
     w.set(8, 116, 8, Block::Rail);
     for t in 1..=3601 {
         life.fleet
             .tick(&mut w, &mut life.machines, &[aim(-1.).feet], t);
-        assert_eq!(cart(&life).0, 3600u16.saturating_sub(t as u16));
+        assert_eq!(cart(&life).0, 3599u16.saturating_sub(t as u16));
     }
 }
 
@@ -252,7 +253,7 @@ fn one_charge_has_a_fixed_range_across_grades_tracks_and_reload() {
 
 #[test]
 fn cart_additions_accept_both_orders_in_a_pocket_or_table() {
-    for (part, cart) in [(54, 342), (61, 343), (210, 408)] {
+    for (part, cart) in [(54, 342), (61, 343), (46, 407), (210, 408)] {
         for i in 0..9 {
             for j in 0..9 {
                 if i == j {

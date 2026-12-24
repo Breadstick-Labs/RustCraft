@@ -15,11 +15,11 @@ impl Role {
     pub(in crate::renderer::studio::cinema) fn ride(&self, frame: u32) -> Option<(usize, usize)> {
         self.rides.at(frame)?.1.1
     }
-    fn eligible(&self, frame: u32) -> bool {
+    fn eligible(&self, frame: u32, kind: VehicleKind) -> bool {
         match &self.part {
             Part::Player(_) => true,
             Part::Entity(models) => {
-                matches!(models.at(frame),Some((_,Model::Creature(mob))) if mob.body().can_ride_vehicle())
+                matches!(models.at(frame),Some((_,Model::Creature(mob))) if mob.body().can_ride_in(kind))
             }
         }
     }
@@ -147,7 +147,7 @@ impl Shot {
                     );
                     let source = source_for(role, |c| c.model);
                     ensure!(
-                        role.eligible(at),
+                        role.eligible(at, kind),
                         "line {source} frame {at}: {} cannot ride",
                         role.name
                     );

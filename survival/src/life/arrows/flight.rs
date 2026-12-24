@@ -2,6 +2,7 @@
 //! first contact. Only that defender can consume it on their actor step.
 use super::*;
 use crate::alchemy::{Dose, Effect};
+use rustcraft_voxel::vehicles::{Fleet, VehicleView};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Flight {
@@ -138,6 +139,19 @@ impl Sweep {
             self.end = t;
         }
     }
+    /// Clip the completed sweep against the actual cart hull. On exact
+    /// ties a wall beats a cart and a cart shields its passenger.
+    pub fn cart(&mut self, fleet: &Fleet) -> Option<VehicleView> {
+        let (cart, t) = fleet.cart_intercept(self.start, self.velocity)?;
+        if t > self.end || (t == self.end && self.solid && self.hit.is_none()) {
+            return None;
+        }
+        self.hit = None;
+        self.solid = true;
+        self.end = t;
+        Some(cart)
+    }
+
     pub fn fraction(&self) -> f32 {
         self.end
     }

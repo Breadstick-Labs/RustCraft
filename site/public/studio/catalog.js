@@ -327,7 +327,8 @@ export function catalog(root, request, save, openScript) {
       motion.checked = moving
       motion.onchange = () => { moving = motion.checked }
     }
-    const unavailable = () => riders.some((choice, i) => i >= count && choice)
+    const allowed = (choice, i) => !choice || (i < count && choices[choice][3])
+    const unavailable = () => riders.some((choice, i) => !allowed(choice, i))
     const open = count && link('Open ride in Scripts', () => {
       if (unavailable()) return
       openScript(scripts[Number(moving)] + riders.map((choice, i) => choices[choice][i + 1]).join(''))
@@ -340,15 +341,15 @@ export function catalog(root, request, save, openScript) {
       const invalid = unavailable()
       inputs.forEach((input, i) => {
         input.parentElement.hidden = i >= count && !riders[i]
-        for (const option of input.options) option.disabled = i >= count && option.index !== 0
+        for (const option of input.options) option.disabled = !allowed(option.index, i)
       })
-      warning.textContent = invalid ? 'Seat unavailable. Choose Empty or change vehicle to keep this rider.' : ''
+      warning.textContent = invalid ? 'Seat unavailable for this rider. Choose Empty or change vehicle to keep this rider.' : ''
       if (swap) swap.hidden = !visible
       if (open) {
         open.hidden = !visible
         open.disabled = invalid
       }
-      return visible ? { riders: riders.map((choice, i) => i < count ? choice : 0), rowing: moving } : {}
+      return visible ? { riders: riders.map((choice, i) => allowed(choice, i) ? choice : 0), rowing: moving } : {}
     }
   }
   function itemControls(row, { item, block, tiles, layouts, chest, pot, vehicle }) {

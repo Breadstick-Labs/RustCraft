@@ -96,7 +96,14 @@ pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Flee
         (Fleet::deserialize(de)?, false)
     };
     fleet
-        .try_migrate_item_metadata(restore_cargo(tagged))
+        .try_migrate_item_metadata(|id, meta, count| {
+            // Adding a guarded item to this fleet must not invalidate an
+            // older cart's opaque potion data. Guarded elixirs and all
+            // hopper and chest boat slots still get a full validity check.
+            let stack = Stack { id, meta, count };
+            let opaque = id == 373 && count == 1 && !stack.guarded_item();
+            restore_cargo(tagged && !opaque)(id, meta, count)
+        })
         .map_err(D::Error::custom)?;
     // Legacy carts may contain opaque metadata. The new kind has no
     // historical payloads, so every occupied slot must be fully valid.

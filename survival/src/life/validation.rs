@@ -160,7 +160,7 @@ fn every_fatal_route_settles_once_before_a_checkpoint() {
                         &mut w,
                         Blast {
                             at: cell(AIM.feet),
-                            power: 3,
+                            power: 3.,
                             broken: Default::default(),
                             site_chests: Default::default(),
                             site_pots: Default::default(),
@@ -419,7 +419,7 @@ fn an_uncredited_death_on_the_last_burn_tick_keeps_the_saddle_and_cooked_drop_on
         &mut w,
         Blast {
             at: cell(AIM.feet),
-            power: 3,
+            power: 3.,
             broken: Default::default(),
             site_chests: Default::default(),
             site_pots: Default::default(),

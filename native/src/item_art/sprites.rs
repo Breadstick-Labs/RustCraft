@@ -623,7 +623,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         ),
         330 => fittings::iron_door(c),
         325..=327 | 335 | 523 | 652 => fittings::bucket(c, id),
-        328 | 342 | 343 => fittings::cart(c, id),
+        328 | 342 | 343 | 407 => fittings::cart(c, id),
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
         515..=522 | 524 | 525 => aquatic::draw(c, id),

@@ -4,6 +4,7 @@ mod archaeology;
 mod bees;
 #[cfg(feature = "item-studio")]
 mod capture;
+mod cart_smoke;
 mod channel;
 mod collections;
 mod contours;
@@ -396,6 +397,7 @@ pub(super) struct Actors {
     pub(super) ornate: bool,
     pub(super) gateway_beams: crate::ending::GatewayBeams,
     pub(super) vehicle_lids: Vec<(u64, f32)>,
+    cart_smoke: cart_smoke::Smoke,
     bursts: VecDeque<Burst>,
     pulls: collections::Pulls,
     fireflies: fireflies::Swarm,
@@ -405,6 +407,7 @@ pub(super) struct Actors {
     sampled: Instant,
     horse_blend: f32,
     rides: rides::Rides,
+    nearby_carts: Vec<(rustcraft_voxel::vehicles::VehicleView, glam::Vec3)>,
     pub(super) network: bool,
     // A staged shoot advances exactly once per output frame. Keep model
     // submission in first-appearance order for coincident surfaces.
@@ -430,6 +433,12 @@ pub(super) struct Actors {
 }
 
 impl super::TerrainGpu {
+    pub(crate) fn nearby_carts(
+        &self,
+    ) -> (&[(rustcraft_voxel::vehicles::VehicleView, glam::Vec3)], f32) {
+        (&self.actors.nearby_carts, self.actors.interpolation())
+    }
+
     pub fn face_boards(
         &mut self,
         device: &wgpu::Device,
@@ -491,6 +500,7 @@ impl Actors {
             contacts,
             gateway_beams: [None; 2],
             vehicle_lids: Vec::new(),
+            cart_smoke: Default::default(),
             contours: Default::default(),
             ornate,
             bursts: VecDeque::new(),
@@ -502,6 +512,7 @@ impl Actors {
             sampled: Instant::now(),
             horse_blend: 1.,
             rides: Default::default(),
+            nearby_carts: Vec::new(),
             network: false,
             #[cfg(feature = "item-studio")]
             capture_order: None,
@@ -576,6 +587,7 @@ impl Actors {
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
         self.offsets.clear();
+        self.nearby_carts.clear();
         self.horse_blend = self.interpolation();
         self.rides.sample(
             &frame,
@@ -881,6 +893,7 @@ impl Actors {
                 self.death_clouds.remove(&entity.id);
             }
         }
+        self.cart_smoke.append(vertices, frame.tick);
         self.death_clouds.retain(|&id, cloud| {
             let Some(age) = frame.tick.checked_sub(cloud.start) else {
                 return cloud.start - frame.tick <= u64::from(DEATH_TICKS);
@@ -1022,6 +1035,19 @@ impl Actors {
                     .find(|(id, _)| *id == entity.id)
                     .map_or(0., |pair| pair.1);
                 let ride = self.rides.vehicle(entity.id);
+                // Cache nearby walking obstacles during the existing actor pass.
+                // Four blocks cover a full window of pending sprint steps.
+                if !kind.boat()
+                    && let Some(ride) = ride
+                    && glam::Vec3::from(entity.at).distance_squared(frame.listener.into()) < 16.
+                {
+                    let translation = if blend {
+                        ride.translation
+                    } else {
+                        glam::Vec3::ZERO
+                    };
+                    self.nearby_carts.push((ride.view, translation));
+                }
                 crate::machine_art::moving_vehicle(
                     vertices,
                     entity.at,
@@ -1031,6 +1057,20 @@ impl Actors {
                     self.ornate,
                     ride.filter(|r| r.occupied).map(|r| r.stroke.angles()),
                 );
+                self.cart_smoke.emit(entity, frame.tick);
+                if matches!(kind, rustcraft_voxel::vehicles::VehicleKind::TntCart)
+                    && entity.fleece != 0
+                    && entity.fleece & 4 != 0
+                {
+                    crate::avatars::cuboid(
+                        vertices,
+                        entity.at,
+                        -yaw,
+                        [0., 0.36, 0.],
+                        [0.353; 3],
+                        [1., 0.93, 0.78],
+                    );
+                }
                 if let Some(ride) = ride {
                     ride.rail.place(&mut vertices[start..], entity.at, yaw);
                 }
@@ -1518,6 +1558,7 @@ impl Actors {
         self.contacts.clear();
         self.contours = Default::default();
         self.creature_models.clear();
+        self.cart_smoke = Default::default();
         self.bursts.clear();
         self.pulls = Default::default();
         self.fireflies = Default::default();

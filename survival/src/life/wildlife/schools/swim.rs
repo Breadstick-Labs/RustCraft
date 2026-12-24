@@ -40,6 +40,22 @@ impl Brain {
 }
 
 impl Swimmer {
+    // A seated fish keeps its air supply and damage timer, but cannot flop.
+    pub(in crate::life::wildlife) fn breathe(&mut self, fluid: Block, e: &mut Entity) -> bool {
+        if terrain::breathable_water(fluid) || fluid.is_waterlogged() {
+            self.dry = 0;
+            return false;
+        }
+        self.dry += 1;
+        if self.dry >= 220 {
+            self.dry = 200;
+        }
+        if self.dry == 200 {
+            e.health = e.health.saturating_sub(2);
+        }
+        true
+    }
+
     // Return true if helpless on dry land. A flop can take a fish back
     // into a stream, but never raises it through a solid block.
     pub(in crate::life::wildlife) fn update(
@@ -53,18 +69,7 @@ impl Swimmer {
             self.inflate(w, e, s, actions);
         }
         let fluid = at(w, cell(e.at));
-        if terrain::breathable_water(fluid) || fluid.is_waterlogged() {
-            self.dry = 0;
-            return false;
-        }
-        self.dry += 1;
-        if self.dry >= 220 {
-            self.dry = 200;
-        }
-        if self.dry == 200 {
-            e.health = e.health.saturating_sub(2);
-        }
-        if fluid.is_bubble_column() {
+        if !self.breathe(fluid, e) || fluid.is_bubble_column() {
             return false;
         }
         let floor = terrain::floor_here(w, s.me);

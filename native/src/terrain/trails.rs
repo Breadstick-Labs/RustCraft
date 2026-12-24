@@ -367,3 +367,25 @@ fn waterlogged_activators_retain_geometry_and_visible_power() {
         assert_eq!(powered, sample(on.with_waterlogged(true)), "{on:?}");
     }
 }
+
+#[test]
+fn stored_rail_mesh_needs_no_neighbor_chunk() {
+    for &block in &rustcraft_voxel::Block::ALL
+        [RailNorthSouth as usize..=WetActiveDetectorRailUpNorth as usize]
+    {
+        let mut vertices = Vec::new();
+        crate::machine_art::device(&mut vertices, [0.; 3], block, |p| {
+            panic!("{block:?} queried {p:?}")
+        });
+        assert!(!vertices.is_empty());
+        let path = rustcraft_voxel::vehicles::RailPath::model([0; 3], block, |_| unreachable!());
+        for v in vertices {
+            let [x, y, z] = v.pos;
+            assert!(
+                (0.0..0.13).contains(&(y - path.height(x, z))),
+                "{block:?} at {:?}",
+                v.pos
+            );
+        }
+    }
+}

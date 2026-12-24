@@ -68,7 +68,7 @@ fn tnt_and_both_creepers_leave_collectible_terrain_after_reload() {
             let [blast] = life.blasts.as_slice() else {
                 panic!("missing power {power}");
             };
-            assert_eq!(blast.power, power);
+            assert_eq!(blast.power, power as f32);
             let broken = blast.broken.len();
             assert!(broken > 10);
             let items = drops(&life);

@@ -6,6 +6,9 @@ use rustcraft_voxel::{
     vehicles::VehicleKind,
 };
 
+mod cart_damage;
+mod cart_dispenser;
+pub(super) mod cart_ignition;
 mod debris;
 
 pub(super) enum BlastSource {
@@ -223,7 +226,10 @@ impl Life {
                     target.test(&mut sweep, Some(owner));
                 }
             }
-            if let Some(BodyHit::Player(who)) = sweep.hit {
+            // A cart hit stays live for the ordinary projectile pass.
+            if let Some(BodyHit::Player(who)) = sweep.hit
+                && sweep.cart(&self.fleet).is_none()
+            {
                 e.health = 0;
                 self.throwers.remove(&e.id);
                 self.arrow_starts.remove(&e.id);
@@ -406,6 +412,10 @@ impl Life {
                 .leaf_contact(w, self.time, &self.machines, v.at, body);
         }
         self.fleet.activators(w, players);
+        for burst in self.fleet.tick_explosives(w, players, self.time) {
+            let blast = self.machines.detonate_cart(w, burst, self.time);
+            self.apply_blast(w, blast);
+        }
         self.notes
             .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {
@@ -654,6 +664,9 @@ impl Life {
                         meta,
                         count: 1,
                     };
+                    if self.dispense_cart(w, at, direction, stack) {
+                        continue;
+                    }
                     if direction != [0; 3]
                         && Swallowed::of(stack).is_some()
                         && let Some(i) = self.cube_outlet(at)
@@ -771,6 +784,7 @@ impl Life {
         if let BlastSource::Skull(Some(BodyHit::Player(id))) = source {
             self.direct_skulls.push((self.blasts.len(), id));
         }
+        self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
         for entity in &mut self.entities {
             // A pending shot represents a contact already decided during this
@@ -829,6 +843,7 @@ impl Life {
                 }
             }
         }
+        self.blast_carts(w, &blast);
         if let Some((_, at, head)) = trophy {
             self.drop_stack(at, Stack::one(head));
         }
@@ -920,6 +935,7 @@ impl Life {
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         let mut impacts = Vec::new();
         let mut shattered = Vec::new();
+        let mut cart_hits = Vec::new();
         let bodies = self.projectile_targets();
         let targets = self.arrow_targets();
         for projectile in &mut self.entities {
@@ -982,6 +998,9 @@ impl Life {
                 self.time ^ projectile.id,
             );
             let mut arrow_target = None;
+            let mut cart = None;
+            let mut fire_surface = None;
+            let burning = matches!(item, 51 | 377);
             if item == 262 {
                 let shooter = self.throwers.get(&projectile.id).copied();
                 let flight = self
@@ -1019,11 +1038,13 @@ impl Life {
                     }
                     sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
                 }
-                dest = wall.as_ref().map_or(dest, |h| h.at);
-                if let Some(hit) = sweep.hit {
+                cart = sweep.cart(&self.fleet);
+                if cart.is_some() || sweep.hit.is_some() {
                     dest = sweep.point();
                     wall = None;
-                    arrow_target = Some(hit);
+                    arrow_target = sweep.hit;
+                } else if let Some(hit) = &wall {
+                    dest = hit.at;
                 }
                 // The dragon has a multipart collision model. Clip its
                 // existing samples at the first ordinary intersection.
@@ -1032,7 +1053,9 @@ impl Life {
                     let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
                     for n in 1..=steps {
                         let t = n as f32 / steps as f32;
-                        if t >= sweep.fraction() && (wall.is_some() || arrow_target.is_some()) {
+                        if t >= sweep.fraction()
+                            && (wall.is_some() || arrow_target.is_some() || cart.is_some())
+                        {
                             break;
                         }
                         let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
@@ -1047,6 +1070,7 @@ impl Life {
                         ) {
                             dest = point;
                             boss_hit = true;
+                            cart = None;
                             arrow_target = None;
                             wall = None;
                             break;
@@ -1069,6 +1093,44 @@ impl Life {
                     };
                     arrow_target = None;
                 }
+                cart_ignition::heat_arrow(w, projectile, dest);
+            } else if burning {
+                // Legacy in-flight ghast and blaze shots.
+                fire_surface = arrows::contact(w, start, velocity);
+                let mut sweep = Sweep::new(start, velocity, 0, fire_surface.as_ref());
+                cart = sweep.cart(&self.fleet);
+                if cart.is_some() {
+                    dest = sweep.point();
+                }
+            }
+            if let Some(view) = cart {
+                projectile.health = 0;
+                let id = projectile.id;
+                let owner = self.throwers.remove(&id);
+                self.arrow_starts.remove(&id);
+                self.arrow_flights.remove(&id);
+                self.drawn_arrows.remove(&id);
+                self.alchemy.payloads.remove(&id);
+                if item == 262 {
+                    let hit = cart_ignition::Hit::arrow(
+                        view,
+                        velocity,
+                        projectile.fleece != 0,
+                        arrow_damage,
+                    );
+                    cart_hits.push((start, dest, hit));
+                } else if view.kind == VehicleKind::TntCart {
+                    cart_hits.push((start, dest, cart_ignition::Hit::Ignite(view.id, None)));
+                }
+                self.machines
+                    .vibrate(w, cell(dest), self.time, 2, owner.is_some());
+                self.impacts.push(Impact {
+                    projectile: id,
+                    item,
+                    at: dest,
+                    owner,
+                });
+                continue;
             }
             let ice_hit = if ice {
                 splash::ice::Shot {
@@ -1118,20 +1180,18 @@ impl Life {
                 dest = point;
             }
             // Untyped shots can cross a leaf or a target between endpoints.
-            // Ghast and blaze shots must also strike the candle or campfire hull.
-            let burning = matches!(item, 51 | 377);
+            // Keep the first solid face for fire shots. A fast shot can
+            // otherwise pass a wall one tick before reaching the cart.
             let shatters_pot = matches!(item, 51 | 262 | 332 | 344 | 377)
                 || bottle.is_some_and(|s| s.id == crate::alchemy::BREATH);
-            let surface = if item != 262 && !ice && bottle.is_none() {
+            let surface = if burning {
+                fire_surface
+            } else if item != 262 && !ice && bottle.is_none() {
                 arrows::contact(w, start, velocity).filter(|h| {
                     w.loaded_block(h.support).is_some_and(|b| {
                         b.tilt().is_some()
                             || b.chorus_age().is_some()
                             || matches!(b.launch_id(), 4287 | 4288)
-                            || burning
-                                && (b.candle().is_some()
-                                    || b.cake_candle().is_some()
-                                    || b.is_campfire())
                             || (shatters_pot && b.launch_id() == 4328)
                     })
                 })
@@ -1235,6 +1295,13 @@ impl Life {
                 ice,
                 ice_hit,
             ));
+        }
+        for (start, dest, hit) in cart_hits {
+            if let Some(post) = leads::crossed_knot(&self.leads, w, start, dest) {
+                self.cut_knot(post);
+            } else {
+                hit.apply(self, w);
+            }
         }
         for p in shattered {
             let pot = at(w, p);
@@ -1574,6 +1641,7 @@ impl Life {
             VehicleKind::Cart => {
                 a.mount = self.fleet.board_cart(w, v.id, self.time).map(Ride::Craft);
             }
+            VehicleKind::TntCart => {}
             VehicleKind::FurnaceCart => {
                 if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())
                     && self.fleet.fuel(v.id, aim.direction)
@@ -1589,29 +1657,13 @@ impl Life {
                 a.window = Some([v.id, 0]);
             }
             VehicleKind::ChestCart => {
-                if let Some(s) = *hand {
-                    if let Some(def) = crate::item(s.id)
-                        && s.valid()
-                        && self.exact_home(s)
-                        && self.fleet.store(v.id, s.id, s.meta, def.limit)
-                    {
-                        a.cart_lid = Some((v.id, self.time));
-                        if !free || !s.creative_copyable() {
-                            consume(hand);
-                        }
-                    }
-                } else if let Some((id, meta, count)) =
-                    self.fleet.unload_if(v.id, |(id, meta, count)| {
-                        Stack { id, meta, count }.valid_for_transfer()
-                    })
+                // Opening storage never deposits the hand or withdraws a stack.
+                if self
+                    .freight_view(v.id)
+                    .is_some_and(|slots| slots.iter().flatten().all(|s| s.valid()))
                 {
-                    a.cart_lid = Some((v.id, self.time));
-                    let cargo = Stack { id, meta, count };
-                    let left = a.pack.items.insert(cargo);
-                    a.journal.withdrawn(Some(cargo), left);
-                    if let Some(s) = left {
-                        self.drop_stack(aim.feet, s);
-                    }
+                    a.station = Station::ChestCart(v.id);
+                    a.window = Some([v.id, 0]);
                 }
             }
         }
@@ -1705,7 +1757,7 @@ impl Life {
             let Some(v) = self.fleet.target_except(eye, aim.direction, reach, ticket) else {
                 return false;
             };
-            if v.kind.hopper() {
+            if !v.kind.boat() {
                 let hand = a.pack.items.belt[aim.slot];
                 let damage = a.contact_damage(
                     hand.map_or(0, |s| s.id),
@@ -1714,11 +1766,9 @@ impl Life {
                     false,
                 );
                 a.record_attack(self.time);
-                if a.mode != crate::progress::Mode::Creative
-                    && !self.fleet.strike_hopper(v.id, damage)
-                {
-                    return true;
-                }
+                self.damage_cart(v.id, damage, a.mode == crate::progress::Mode::Creative);
+                self.machines.vibrate(w, cell(v.at), self.time, 15, true);
+                return true;
             }
             self.machines.vibrate(w, cell(v.at), self.time, 15, true);
             for (id, meta, count) in self.fleet.break_vehicle(v.id) {
@@ -1784,17 +1834,18 @@ impl Life {
             return true;
         }
         if let Some(kind) = launch {
-            if self
-                .fleet
-                .launch(w, kind, h, aim.direction)
-                .or_else(|| {
-                    if ticket.is_none() {
-                        self.fleet.launch(w, kind, p, aim.direction)
-                    } else {
-                        None
-                    }
-                })
-                .is_some()
+            if hand.is_some_and(|s| s.meta == 0 && s.valid())
+                && self
+                    .fleet
+                    .launch(w, kind, h, aim.direction)
+                    .or_else(|| {
+                        if ticket.is_none() {
+                            self.fleet.launch(w, kind, p, aim.direction)
+                        } else {
+                            None
+                        }
+                    })
+                    .is_some()
             {
                 self.machines.vibrate(w, h, self.time, 14, true);
                 a.journal.use_item(held);

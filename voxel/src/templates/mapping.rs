@@ -357,7 +357,9 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         "leaf_litter" => Block::litter(dir as u8, number("segment_amount")),
         _ => base,
     };
-    if wet {
+    // A sculk sensor substitutes a legacy detector. Its waterlogged flag
+    // must not assign a rail shape to that substitute in generated cities.
+    if wet && name != "sculk_sensor" {
         block.with_waterlogged(true)
     } else {
         block

@@ -133,13 +133,17 @@ mod tests {
                 l.machines.edit(&mut w, gauge, [0., 0., 1.], [0, -1, 0]);
                 let id = l.fleet.launch(&mut w, kind, rail, [1., 0., 0.]).unwrap();
                 assert!(l.fleet.store(id, 4, 0, 64));
-                // Walk into the cart once. The short track ends with the
-                // center in the next column but the rear over the detector.
+                // A standing player stops the cart just across the column
+                // boundary, with the rear still over the detector.
                 let y = 115. + rise as f32 * 0.5;
                 assert_eq!(l.fleet.views().next().unwrap().at[1], y + 0.14);
-                l.fleet.push_carts([14.7, y, 0.5], [14.9, y, 0.5]);
                 for t in 1..=24 {
+                    if t <= 3 {
+                        let x = 14.7 + 0.2 * (t - 1) as f32;
+                        l.fleet.push_carts([x, y, 0.5], [x + 0.2, y, 0.5]);
+                    }
                     l.time = t;
+                    l.fleet.cart_obstacle([16.95, 115. + rise as f32, 0.5]);
                     l.step_machines(&mut w, &[[15.5, 115., 3.5]]);
                     if t == 6 {
                         l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();

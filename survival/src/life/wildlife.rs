@@ -478,6 +478,9 @@ impl Life {
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
             self.afflictions.aura(&self.entities[index], now, players);
             if self.passengers.contains_key(&me.id) {
+                if let Some(fish) = self.swimmers.get_mut(&me.id) {
+                    fish.breathe(at(w, cell(me.at)), &mut self.entities[index]);
+                }
                 continue;
             }
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
@@ -898,6 +901,8 @@ impl Life {
         if !seats.is_empty() {
             self.sync_jockeys();
         }
+        // A passenger may have died or received knockback this step.
+        self.sync_passengers();
         self.clean_attackers();
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
@@ -1124,7 +1129,7 @@ impl Life {
                         continue;
                     }
                     if let Some(swimmer) = self.glow_squids.get_mut(&e.id) {
-                        swimmer.step(w, e);
+                        swimmer.step(w, e, self.passengers.contains_key(&e.id));
                         mob.at = e.at;
                         if e.health == 0 {
                             continue;

@@ -164,7 +164,8 @@ fn waking_and_steering_are_intents_but_not_steps() -> Result<()> {
     let ticket = fleet.board(id, layer.life.time).unwrap();
     r.explorers.get_mut(&A).unwrap().mount = Some(Ride::Craft(ticket));
     r.online.get_mut(&A).unwrap().player.relocate(START);
-    for _ in 0..12 {
+    // Allow one second to cross the first half-block from a seated start.
+    for _ in 0..20 {
         r.input(
             &A,
             Input {
@@ -174,7 +175,8 @@ fn waking_and_steering_are_intents_but_not_steps() -> Result<()> {
         )?;
         r.step();
     }
-    assert!(r.online[&A].player.feet[2] < 0.);
+    let z = r.online[&A].player.feet[2];
+    assert!((-0.3..0.).contains(&z), "seated start ended at {z}");
     assert!(r.explorers[&A].mount.is_some());
     assert_eq!(r.explorers[&A].journal.jumps, 0);
     assert_eq!(spent(&r.explorers[&A]), 0.);

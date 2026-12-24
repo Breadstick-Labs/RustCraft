@@ -97,6 +97,22 @@ impl Machines {
                 Phase::Invert if id == 76 => self.invert(w, p, block, time),
                 Phase::Notify => self.wake_neighbors(p, true),
                 Phase::Sample if block.is_wood_shelf() => self.sample_shelf(w, p, block),
+                Phase::Sample if id == 66 => {
+                    let powered = self.adjacent(w, p) > 0;
+                    let path = crate::vehicles::RailPath::at(p, block, |q| read(w, q));
+                    if let Some(new) = path.switch(block, powered) {
+                        // An unrelated rail placed against a full curve
+                        // can make a potential switch, but must not throw it.
+                        if n.manual != powered {
+                            self.nodes.get_mut(&p).unwrap().manual = powered;
+                            if new != block {
+                                self.write(w, p, new);
+                            }
+                        }
+                    } else {
+                        self.remove_node(p);
+                    }
+                }
                 Phase::Sample if id == 4276 => (), // Constant weak source.
                 Phase::Sample if matches!(id, 27 | 55 | 211) => {
                     // Only publish a line's final terrain state. In particular,
@@ -259,9 +275,7 @@ impl Machines {
                 .max()
                 .unwrap_or(0)
         };
-        // Activators also publish a changed axis or slope when the power
-        // stayed constant. Ordinary rail and wire transitions remain sparse.
-        if id == 211 || matches!(block, Block::LitWire | Block::ActiveRail) != (next != 0) {
+        if (block == Block::LitWire || block.rail_powered()) != (next != 0) {
             self.receivers.insert(p);
         }
         let node = self.nodes.get_mut(&p).unwrap();

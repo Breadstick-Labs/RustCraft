@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 26;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 27;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -521,7 +521,7 @@ impl Frame {
         {
             return None;
         }
-        if let Station::HopperCart(id) = self.explorer.station {
+        if let Station::HopperCart(id) | Station::ChestCart(id) = self.explorer.station {
             use rustcraft_survival::life::Body;
             // Vehicle ids and creature ids are separate namespaces.
             let mut carts = self
@@ -531,7 +531,7 @@ impl Frame {
             let vehicle = carts.next()?;
             if id == 0
                 || carts.next().is_some()
-                || !matches!(vehicle.body, Body::Vehicle(k, yaw) if k.fixed_slots() && yaw.is_finite() && valid_slots(if k.hopper() { 5 } else { 27 }))
+                || !matches!(vehicle.body, Body::Vehicle(k, yaw) if self.explorer.station.accepts_vehicle(k) && yaw.is_finite() && valid_slots(if k.hopper() { 5 } else { 27 }))
                 || !rustcraft_survival::life::cart_in_reach(self.player.feet, vehicle.at)
             {
                 return None;

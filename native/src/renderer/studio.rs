@@ -357,20 +357,19 @@ impl Neighbors {
         }
     }
 
-    /// A connected preview is a strip of level track with a real step
-    /// under one end. The game's rail resolver supplies the center slope.
-    fn track_pad(self, block: Block) -> Block {
-        if block.launch_id() == 211
-            && let Some([x, _, _]) = self.offsets().first()
-        {
-            Block::activator(
-                *x != 0,
-                None,
-                block.activator_powered(),
-                block.is_waterlogged(),
-            )
-        } else {
-            block
+    /// Match a connected layout to the game's stored rail shapes. The
+    /// isolated view keeps the exact selected state, including its slope.
+    fn place_track(self, world: &mut World, at: [i32; 3], block: Block) {
+        use rustcraft_voxel::vehicles::{RailPath, rail};
+
+        if self == Self::Solo || !rail(block) {
+            return;
+        }
+        let [x, y, z] = at;
+        for [dx, dy, dz] in std::iter::once([0; 3]).chain(self.offsets().iter().copied()) {
+            let cell = [x + dx, y + dy, z + dz];
+            let rail = RailPath::place(world, cell, block, [0., 0., 1.]);
+            world.set(cell[0], cell[1], cell[2], rail);
         }
     }
 
@@ -660,7 +659,6 @@ impl Exhibit {
             return;
         }
         self.placed = Some((block, y, neighbors));
-        let block = neighbors.track_pad(block);
         // Mesh both halves together, then leave the floor clear for pickups.
         let at = [8, y, 8];
         let support = match block.launch_id() {
@@ -797,6 +795,7 @@ impl Exhibit {
         for &[x, dy, z] in neighbors.offsets() {
             world.set(8 + x, y + dy, 8 + z, block);
         }
+        neighbors.place_track(world, at, block);
         let turn = neighbors.companion(block);
         if let Some(([x, _, z], other)) = turn {
             world.set(8 + x, y, 8 + z, other);

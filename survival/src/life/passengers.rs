@@ -1,6 +1,10 @@
 //! Mob riders hold the same unique fleet tickets as players. A tick
 //! renews only live attachments, before any autonomous movement.
 use super::*;
+use rustcraft_voxel::{
+    machines::PressureBody,
+    vehicles::{CART_HALF_WIDTH, VehicleKind, VehicleView},
+};
 
 impl Entity {
     /// A peer has a snapshot rather than a local Fleet. Only the front
@@ -20,6 +24,24 @@ impl Entity {
 }
 
 impl Body {
+    /// All living mob bodies in this simulation can board an ordinary
+    /// cart. Occupancy and riders on the animal are checked at contact.
+    pub fn can_ride_cart(self) -> bool {
+        matches!(
+            self,
+            Self::Creature(_) | Self::Young(_) | Self::SaddledPig | Self::ChargedCreeper
+        )
+    }
+
+    pub fn can_ride_in(self, kind: VehicleKind) -> bool {
+        if kind.boat() {
+            self.can_ride_vehicle()
+        } else {
+            kind == VehicleKind::Cart && self.can_ride_cart()
+        }
+    }
+
+    /// Boat eligibility remains restricted to these smaller passengers.
     pub fn can_ride_vehicle(self) -> bool {
         use Creature::*;
         matches!(
@@ -67,12 +89,11 @@ impl Life {
         }
         let mut previous = std::mem::take(&mut self.passengers);
         for e in &self.entities {
-            if e.health > 0
-                && e.body.can_ride_vehicle()
-                && !self.horses.values().any(|h| h.jockey == Some(e.id))
-                && !self.saddles.get(&e.id).is_some_and(Option::is_some)
-                && let Some(ticket) = previous.remove(&e.id)
+            if let Some(&ticket) = previous.get(&e.id)
+                && let Some(kind) = self.fleet.rider_kind(ticket)
+                && self.can_board(e, kind)
             {
+                previous.remove(&e.id);
                 self.passengers.insert(e.id, ticket);
             }
         }
@@ -90,7 +111,52 @@ impl Life {
         }
     }
 
+    fn can_board(&self, e: &Entity, kind: VehicleKind) -> bool {
+        e.health > 0
+            && e.body.can_ride_in(kind)
+            && !self.passengers.contains_key(&e.id)
+            && !self.horses.values().any(|h| h.jockey == Some(e.id))
+            && !self.saddles.get(&e.id).is_some_and(Option::is_some)
+            && self.horses.get(&e.id).is_none_or(|h| h.can_be_passenger())
+    }
+
+    /// Transfer a walking player's short step to a mob in front of an
+    /// open cart. The same swept body check as knockback rejects walls.
+    pub(super) fn nudge_cart_mobs(&mut self, w: &mut World, from: Point, feet: Point) {
+        let dx = feet[0] - from[0];
+        let dz = feet[2] - from[2];
+        if !(0.001..=0.4).contains(&dx.hypot(dz)) || (feet[1] - from[1]).abs() > 1. {
+            return;
+        }
+        let carts: Vec<_> = self
+            .fleet
+            .pickup_candidates()
+            .filter(|v| v.kind == VehicleKind::Cart && dist(v.at, feet) < 16.)
+            .collect();
+        if carts.is_empty() {
+            return;
+        }
+        for i in 0..self.entities.len() {
+            let e = &self.entities[i];
+            let [x, y, z] = e.at;
+            let to = [x + dx, y, z + dz];
+            if (x - feet[0]) * dx + (z - feet[2]) * dz > 0.
+                && self.can_board(e, VehicleKind::Cart)
+                && PressureBody::Player.overlaps(feet, e.pressure_body(), e.at)
+                && carts
+                    .iter()
+                    .any(|v| (v.at[1] - y).abs() < 1. && dist(v.at, to) < dist(v.at, e.at))
+            {
+                self.entities[i].displace(w, to, false);
+            }
+        }
+    }
+
     pub(super) fn ride_passengers(&mut self, w: &mut World, players: &[Point]) {
+        // Cooldown follows the mob across vehicles. Expire entries even
+        // when the last cart has been removed or the mob has despawned.
+        self.cart_ejections
+            .retain(|_, tick| self.time.wrapping_sub(*tick) < 60);
         if self.passengers.is_empty() && self.fleet.views().next().is_none() {
             return;
         }
@@ -101,30 +167,63 @@ impl Life {
                 {
                     e.at = exit;
                     self.passengers.remove(&e.id);
+                    self.cart_ejections.insert(e.id, self.time);
                 }
             }
             self.sync_passengers();
         }
-        let available: Vec<_> = self
+        let mut available: Vec<_> = self
             .fleet
-            .pickup_candidates()
-            .filter(|v| players.iter().any(|&p| dist(p, v.at) < 128. * 128.))
+            .pickup_contacts()
+            .filter(|(v, _)| players.iter().any(|&p| dist(p, v.at) < 128. * 128.))
             .collect();
-        for v in available {
-            if let Some(e) = self.entities.iter_mut().find(|e| {
-                e.health > 0
-                    && e.body.can_ride_vehicle()
-                    && !self.passengers.contains_key(&e.id)
-                    && !self.saddles.get(&e.id).is_some_and(Option::is_some)
-                    && (e.at[1] - v.at[1]).abs() < 0.75
-                    && (e.at[0] - v.at[0]).hypot(e.at[2] - v.at[2]) < 0.82
-                    && !self.horses.values().any(|h| h.jockey == Some(e.id))
-            }) && let Some((ticket, at)) = self.fleet.board_mob(w, v.id, self.time)
-            {
-                self.passengers.insert(e.id, ticket);
-                e.at = at;
-            }
+        // A mob landing directly on a cart takes precedence over the extra
+        // side reach of a rolling neighbor, regardless of creation order.
+        available.retain(|&(v, reach)| !self.pick_up_mob(w, v, 0.) && reach > 0.);
+        for (v, reach) in available {
+            self.pick_up_mob(w, v, reach);
         }
+    }
+
+    fn pick_up_mob(&mut self, w: &mut World, v: VehicleView, reach: f32) -> bool {
+        let [x, y, z] = v.at;
+        // The anchor is 0.14 above the rail. Include the wheels so even
+        // babies shorter than this offset can board at ground level.
+        let cart = PressureBody::Creature {
+            radius: CART_HALF_WIDTH + reach,
+            height: 0.7 + 0.14,
+        };
+        let Some(i) = self.entities.iter().position(|e| {
+            self.can_board(e, v.kind)
+                && !self.cart_ejections.contains_key(&e.id)
+                && if v.kind.boat() {
+                    (e.at[1] - y).abs() < 0.75 && (e.at[0] - x).hypot(e.at[2] - z) < 0.82
+                } else {
+                    let body = e.pressure_body();
+                    // A wide mob can span parallel tracks. Reserve it for
+                    // the closer hull, even when that seat is already full.
+                    // Direct contacts precede rolling side reach above.
+                    cart.overlaps([x, y - 0.14, z], body, e.at)
+                        && !self.fleet.views().any(|other| {
+                            other.kind == VehicleKind::Cart
+                                && dist(other.at, e.at) < dist(v.at, e.at)
+                                && cart.overlaps(
+                                    [other.at[0], other.at[1] - 0.14, other.at[2]],
+                                    body,
+                                    e.at,
+                                )
+                        })
+                }
+        }) else {
+            return false;
+        };
+        let Some((ticket, at)) = self.fleet.board_mob(w, v.id, self.time) else {
+            return false;
+        };
+        let e = &mut self.entities[i];
+        self.passengers.insert(e.id, ticket);
+        e.at = at;
+        true
     }
 }
 

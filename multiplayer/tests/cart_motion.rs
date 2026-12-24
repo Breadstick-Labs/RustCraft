@@ -149,13 +149,14 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
             .await?;
         let at = cart(&ride, false);
         let distance = z - at[2];
-        assert!(distance > 0. && distance <= (ride.tick - last) as f32 * 0.0501);
+        assert!(distance > 0. && distance <= (ride.tick - last) as f32 * 0.03751);
         assert_eq!(ride.player.feet, [at[0], at[1] + 0.45, at[2]]);
     }
     let mut peer = walker.exchange(Input::default()).await?;
     assert!(cart(&peer, false)[2] <= cart(&ride, false)[2]);
     let before = cart(&peer, true);
-    for _ in 0..14 {
+    // Keep walking into the cart for at least five contacts before release.
+    for _ in 0..16 {
         peer = walker
             .exchange(Input {
                 movement: [0, -1],
@@ -163,6 +164,7 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
             })
             .await?;
         assert!(peer.explorer.mount.is_none());
+        assert!(cart(&peer, true)[2] - peer.player.feet[2] >= 0.7799);
     }
     let coast = walker.exchange(Input::default()).await?;
     let push_speed =
@@ -424,5 +426,185 @@ fn fire_and_eat(
     }
     assert!(slot.explorer.vitals.food > 10);
     assert!(slot.explorer.pack.items.belt[3].is_none());
+    Ok(())
+}
+
+#[test]
+fn an_idle_host_blocks_a_train_until_stepping_off_the_track() -> Result<()> {
+    use rustcraft_net::SlotState;
+    use rustcraft_survival::life::{Explorer, Life};
+    use rustcraft_voxel::player::Player;
+
+    let mut slot = SlotState {
+        player: &mut Player::new(61),
+        explorer: &mut Explorer::default(),
+        world: &mut World::new(61),
+        life: &mut Life::default(),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    slot.life.rules.spawn_animals = false;
+    slot.life.rules.spawn_monsters = false;
+    for x in -4..=12 {
+        for z in -2..=2 {
+            slot.world.set(x, 114, z, Block::Stone);
+            slot.world
+                .set(x, 115, z, if z == 0 { Block::Rail } else { Block::Air });
+            slot.world.set(x, 116, z, Block::Air);
+        }
+    }
+    let east = [1., 0., 0.];
+    let engine = slot
+        .life
+        .fleet
+        .launch(slot.world, VehicleKind::FurnaceCart, [-2, 115, 0], east)
+        .unwrap();
+    assert!(slot.life.fleet.fuel(engine, east));
+    slot.life
+        .fleet
+        .launch(slot.world, VehicleKind::Cart, [0, 115, 0], east)
+        .unwrap();
+    slot.player.relocate([3.5, 115., 0.5]);
+    let mut host = slot.open()?;
+    for _ in 0..42 {
+        slot.advance(&mut host);
+        let mut views = slot.life.fleet.views();
+        let back = views.next().unwrap().at[0];
+        let front = views.next().unwrap().at[0];
+        assert!(front - back >= 0.979);
+        assert!(slot.player.feet[0] - front >= 0.779);
+    }
+    assert!((slot.life.fleet.views().last().unwrap().at[0] - 2.72).abs() < 0.001);
+    drop(host);
+    let mut host = slot.open()?;
+    for t in 0..24 {
+        host.submit(Input {
+            movement: [0, i8::from(t < 6)],
+            ..Default::default()
+        })?;
+        slot.advance(&mut host);
+    }
+    assert!(slot.life.fleet.views().last().unwrap().at[0] > 4.);
+    Ok(())
+}
+
+#[test]
+fn hosted_cart_keeps_a_mob_pushed_in_by_player_input() -> Result<()> {
+    use rustcraft_net::SlotState;
+    use rustcraft_survival::life::{Creature, Explorer, Life};
+    use rustcraft_voxel::player::Player;
+
+    let mut slot = SlotState {
+        player: &mut Player::new(61),
+        explorer: &mut Explorer::default(),
+        world: &mut World::new(61),
+        life: &mut Life::default(),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    slot.life.rules.spawn_animals = false;
+    slot.life.rules.spawn_monsters = false;
+    for x in 3..=7 {
+        for z in -4..=4 {
+            slot.world.set(x, 114, z, Block::Stone);
+            slot.world
+                .set(x, 115, z, if x == 5 { Block::Rail } else { Block::Air });
+            slot.world.set(x, 116, z, Block::Air);
+        }
+    }
+    slot.life
+        .fleet
+        .launch(slot.world, VehicleKind::Cart, [5, 115, 0], [0., 0., 1.])
+        .unwrap();
+    slot.player.relocate([5.5, 115., -1.18]);
+    slot.life
+        .entity([5.5, 115., -0.46], Body::Creature(Creature::Cow), 8);
+    let mut host = slot.open()?;
+    for t in 0..5 {
+        host.submit(Input {
+            yaw: std::f32::consts::PI,
+            movement: [0, i8::from(t > 0)],
+            ..Default::default()
+        })?;
+        slot.advance(&mut host);
+        let (_, count) = slot.life.fleet.occupied_views().next().unwrap();
+        if t == 0 {
+            assert_eq!(count, 0);
+        }
+        if count == 1 {
+            break;
+        }
+    }
+    let (cart, count) = slot.life.fleet.occupied_views().next().unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(cart.at[2], 0.5);
+    assert_eq!(Some(slot.life.entities[0].at), cart.seat(0));
+    drop(host);
+    let mut host = slot.open()?;
+    for _ in 0..16 {
+        slot.advance(&mut host);
+        let (cart, count) = slot.life.fleet.occupied_views().next().unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(Some(slot.life.entities[0].at), cart.seat(0));
+    }
+    Ok(())
+}
+
+#[test]
+fn interrupted_sprint_cannot_replay_a_cart_push_after_reopening() -> Result<()> {
+    use rustcraft_net::SlotState;
+    use rustcraft_survival::life::{Explorer, Life};
+    use rustcraft_voxel::player::Player;
+    let mut slot = SlotState {
+        player: &mut Player::new(61),
+        explorer: &mut Explorer::default(),
+        world: &mut World::new(61),
+        life: &mut Life::default(),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    slot.life.rules.spawn_animals = false;
+    slot.life.rules.spawn_monsters = false;
+    for x in -4..=22 {
+        slot.world.set(x, 114, 0, Block::Stone);
+        slot.world.set(x, 115, 0, Block::Rail);
+        slot.world.set(x, 116, 0, Block::Air);
+    }
+    let id = slot
+        .life
+        .fleet
+        .launch(slot.world, VehicleKind::Cart, [0, 115, 0], [1., 0., 0.])
+        .unwrap();
+    slot.player.relocate([-1.5, 115., 0.5]);
+    let run = Input {
+        movement: [0, 1],
+        yaw: std::f32::consts::FRAC_PI_2,
+        sprint: true,
+        ..Default::default()
+    };
+    let mut host = slot.open()?;
+    for _ in 0..12 {
+        host.submit(run)?;
+        slot.advance(&mut host);
+        assert!(slot.life.fleet.views().next().unwrap().at[0] - slot.player.feet[0] >= 0.7799);
+    }
+    assert!(slot.life.fleet.cart_motion(id).unwrap().0 > 0.25);
+    host.submit(run)?;
+    drop(host);
+    let mut host = slot.open()?;
+    let feet = slot.player.feet;
+    let x = slot.life.fleet.views().next().unwrap().at[0];
+    let speed = slot.life.fleet.cart_motion(id).unwrap().0;
+    assert!(
+        host.submit(Input {
+            movement: [2, 0],
+            ..run
+        })
+        .is_err()
+    );
+    slot.advance(&mut host);
+    assert_eq!(feet, slot.player.feet);
+    assert!((slot.life.fleet.views().next().unwrap().at[0] - x - speed).abs() < 0.0001);
+    assert!((slot.life.fleet.cart_motion(id).unwrap().0 - 0.96 * speed).abs() < 0.0001);
     Ok(())
 }

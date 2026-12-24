@@ -335,11 +335,11 @@ fn cart_never_pushes_into_a_chest_and_brewing_wells_are_extracted_before_returne
 }
 
 #[test]
-fn four_hit_cart_returns_a_single_assembled_carrier_and_exact_contents() {
+fn five_hit_cart_returns_a_single_assembled_carrier_and_exact_contents() {
     let (mut l, mut w, id) = cart(Block::Rail);
     assert!(l.fleet.store(id, 210, 0, 64));
     let mut a = Explorer::default();
-    for _ in 0..3 {
+    for _ in 0..4 {
         gesture(&mut l, &mut w, &mut a, Command::Attack);
         assert_eq!(l.cart_slots(id).unwrap()[0], stack(210, 1));
     }
@@ -381,6 +381,17 @@ fn a_pre_hopper_fleet_keeps_occupied_seats_loose_cargo_and_ids() {
     saved["fleet"] = source.clone();
     let mut restored: Life = from_value(saved.clone()).unwrap();
     assert_eq!(to_value(&restored).unwrap()["fleet"], source);
+    let view = restored.fleet.vehicle_chest_slots(4).unwrap();
+    assert_eq!(view.len(), 27);
+    assert_eq!(view[2], (373, 65535, 1));
+    assert_eq!(view[26], (0, 0, 0));
+    assert_eq!(to_value(&restored).unwrap()["fleet"], source);
+    let mut edited = restored.clone();
+    *edited.fleet.window_slot(4, 26).unwrap() = (407, 0, 1);
+    let edited: Life = from_value(to_value(edited).unwrap()).unwrap();
+    let slots = edited.fleet.vehicle_chest_slots(4).unwrap();
+    assert_eq!(&slots[..26], &view[..26]);
+    assert_eq!(slots[26], (407, 0, 1));
     assert_eq!(restored.fleet.rider_kind(2), Some(VehicleKind::Boat));
     assert_eq!(restored.fleet.rider_kind(6), Some(VehicleKind::Cart));
     assert_eq!(restored.fleet.unload(4), Some((373, 65535, 1)));

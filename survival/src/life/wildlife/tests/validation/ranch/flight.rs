@@ -126,7 +126,7 @@ fn armed_tnt_blocks_all_transfers_then_detonates_once_after_active_ticks() {
     );
     assert!(l.families.carried.is_empty() && l.families.primer.is_empty());
     assert!(drops(&l).iter().all(|s| s.id != 46));
-    assert!(l.blasts.iter().any(|b| b.power == 3));
+    assert!(l.blasts.iter().any(|b| b.power == 3.));
     l.tick(&mut w, &[point(0, 5)]);
     assert!(l.blasts.is_empty());
 }

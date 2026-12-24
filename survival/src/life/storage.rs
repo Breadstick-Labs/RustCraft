@@ -503,12 +503,13 @@ impl Life {
             Station::Horse(id) => self.can_access_tack(w, actor, feet, id),
             // The ticket is local to the current layer. A saved or disconnected
             // actor has no live window, even when a cart reuses the same id.
-            Station::HopperCart(id) => {
+            Station::HopperCart(id) | Station::ChestCart(id) => {
                 actor.window == Some([id, 0])
-                    && self
-                        .fleet
-                        .views()
-                        .any(|v| v.id == id && v.kind.fixed_slots() && cart_in_reach(feet, v.at))
+                    && self.fleet.views().any(|v| {
+                        v.id == id
+                            && actor.station.accepts_vehicle(v.kind)
+                            && cart_in_reach(feet, v.at)
+                    })
             }
             Station::Cartography(p, _) | Station::Loom(p) => {
                 let expected = if matches!(actor.station, Station::Loom(_)) {
@@ -646,7 +647,7 @@ impl Life {
                 self.automation.get(&p).map(|d| d.slots.to_vec())
             }
             Station::Hopper(p) => self.hopper(p).map(|slots| slots.to_vec()),
-            Station::HopperCart(id) => self.freight_view(id),
+            Station::HopperCart(id) | Station::ChestCart(id) => self.freight_view(id),
             _ => None,
         }
     }
@@ -654,13 +655,12 @@ impl Life {
     pub fn open_chest(&self, actor: &Explorer) -> Option<OpenChest> {
         match actor.station {
             Station::Chest(p) => Some(OpenChest::Block(self.halves(p)[0].unwrap_or(p))),
-            Station::HopperCart(id) if self.fleet.chest_boat_slots(id).is_some() => {
+            Station::HopperCart(id) | Station::ChestCart(id)
+                if self.fleet.vehicle_chest_slots(id).is_some() =>
+            {
                 Some(OpenChest::Vehicle(id))
             }
-            // Chest carts transfer immediately without a persistent window.
-            _ => actor.cart_lid.and_then(|(id, tick)| {
-                (self.time.wrapping_sub(tick) < 10).then_some(OpenChest::Vehicle(id))
-            }),
+            _ => None,
         }
     }
 
@@ -814,5 +814,21 @@ fn generated_name_tags_respect_site_weights_history_and_spent_containers() {
             resumed.prepare_chest(seed, Generator::Watersheds, p, Some(site));
             assert_eq!(resumed.chest(p).unwrap(), &[None; 27]);
         }
+    }
+}
+
+impl Station {
+    /// Chest boats historically use the mobile hopper window. Keep their
+    /// station tag stable while checking the selected vehicle on both peers.
+    pub fn accepts_vehicle(&self, kind: rustcraft_voxel::vehicles::VehicleKind) -> bool {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        matches!(
+            (self, kind),
+            (Self::ChestCart(_), VehicleKind::ChestCart)
+                | (
+                    Self::HopperCart(_),
+                    VehicleKind::HopperCart { .. } | VehicleKind::ChestBoat(_)
+                )
+        )
     }
 }

@@ -277,7 +277,7 @@ fn shulker_explosion_dispenser_and_piston_reissue_only_once() {
         &mut w,
         rustcraft_voxel::machines::Blast {
             at: P,
-            power: 4,
+            power: 4.,
             broken: [(P, block)].into(),
             site_chests: Default::default(),
             site_pots: Default::default(),

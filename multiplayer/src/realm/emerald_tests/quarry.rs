@@ -216,9 +216,22 @@ async fn chest_cart_unloads_each_item_once_across_matching_peers() -> Result<()>
     })
     .await;
     let accepted = current.exchange(command(Command::Use)).await?;
+    assert_eq!(accepted.explorer.pack.items.belt[0], None);
+    assert_eq!(accepted.chest.as_ref().unwrap().len(), 27);
+    let accepted = current
+        .exchange(command(Command::MoveStack(Slot::Chest(1), Slot::Belt(0))))
+        .await?;
     assert_eq!(accepted.explorer.pack.items.belt[0], Some(Stack::one(161)));
     let known = reply(&mut web, command(Command::Use)).await?;
+    assert_eq!(known.explorer.pack.items.belt[0], None);
+    assert_eq!(known.chest.as_ref().unwrap()[1], None);
+    let known = reply(
+        &mut web,
+        command(Command::MoveStack(Slot::Chest(0), Slot::Belt(0))),
+    )
+    .await?;
     assert_eq!(known.explorer.pack.items.belt[0], Some(Stack::one(264)));
+    assert!(known.chest.unwrap().iter().all(Option::is_none));
     drop((web, current));
     host.shutdown().await
 }

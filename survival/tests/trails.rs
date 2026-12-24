@@ -319,7 +319,7 @@ fn real_placement_requires_support_and_detaches_only_the_lost_end() {
                 let order = if high_first { [high, low] } else { [low, high] };
                 for p in order {
                     assert_eq!(set(&mut w, &mut life, p, Stone), Some(p));
-                    assert_eq!(w.get(p[0], p[1], p[2]), b);
+                    assert_eq!(w.get(p[0], p[1], p[2]).launch_id(), b.launch_id());
                 }
                 assert!(player::selection_bounds(&mut w, low).unwrap().max[1] >= 16);
                 assert!(life.change(&mut w, [high[0], high[1] - 1, high[2]], Air));
@@ -328,7 +328,14 @@ fn real_placement_requires_support_and_detaches_only_the_lost_end() {
                     life.tick(&mut w, &[[low[0] as f32 + 2.5, 115., low[2] as f32 + 2.5]]);
                 }
                 assert_eq!(w.get(high[0], high[1], high[2]), Air);
-                assert_eq!(w.get(low[0], low[1], low[2]), b);
+                let left = w.get(low[0], low[1], low[2]);
+                assert_eq!(left.launch_id(), b.launch_id());
+                if b != RedstoneWire {
+                    let path = rustcraft_voxel::vehicles::RailPath::in_world(&mut w, low).unwrap();
+                    assert_eq!(path.rise(), None);
+                    assert_eq!(path.along_x(), dir[0] != 0);
+                    assert!(!left.rail_powered() && !left.is_waterlogged());
+                }
                 assert!(player::selection_bounds(&mut w, low).unwrap().max[1] < 16);
                 let drops: Vec<_> = life
                     .entities

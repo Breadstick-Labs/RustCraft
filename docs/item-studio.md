@@ -73,6 +73,8 @@ The inventory area uses the game slot painter at ordinary and enlarged sizes. Th
 
 In **Items**, search for `333:0` (oak boat), `641:0` (raft) or `328:0` (minecart). Choose the placed model and turn off **Inspect grip model**. Set **Seat 0** to a player with a tool. In an ordinary boat or raft, set **Seat 1** to a chicken or piglet. Use **Swap seats** to change the order or choose **Empty** to remove a rider. Chest variants have one seat. A utility cart has none. If you change to a smaller vehicle, clear the unavailable seats or go back to a larger vehicle.
 
+In a rideable minecart, try **Creeper** or **Glow squid** in **Seat 0**. A boat has a narrower passenger list. Switching to an incompatible vehicle keeps the selection and shows a warning until you choose a valid rider or **Empty**. Chest, furnace, TNT and hopper carts have no passenger seats.
+
 Drag to orbit and zoom to inspect the pose. Select **Moving ride** and advance the preview to inspect paddling. **Open ride in Scripts** creates an editable path with the selected vehicle, riders and held items. Save any current script first or cancel the replacement prompt to keep editing it. Try **Passengers** in Scripts for a [seated camera cut and a cart exit](shot-scripting.md#seats-and-passenger-cameras).
 
 ## Inspect structures

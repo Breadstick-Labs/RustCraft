@@ -153,6 +153,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
         )),
         Station::Chest(_)
         | Station::Hopper(_)
+        | Station::ChestCart(_)
         | Station::HopperCart(_)
         | Station::Crafter(..)
         | Station::Dropper(_) => {
@@ -323,6 +324,10 @@ pub(super) fn panel(
                 .and_then(|s| rustcraft_survival::life::crafter_result(&s));
             result["result"] = json!(label(preview));
             "crafter"
+        }
+        Station::ChestCart(id) => {
+            result["vehicle_id"] = json!(id);
+            "chest_minecart"
         }
         Station::HopperCart(id) => {
             result["vehicle_id"] = json!(id);

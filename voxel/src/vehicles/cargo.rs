@@ -14,7 +14,7 @@ impl VehicleKind {
     }
 
     pub fn has_storage(self) -> bool {
-        self == Self::ChestCart || self.fixed_slots()
+        self.fixed_slots()
     }
 }
 
@@ -118,22 +118,29 @@ impl<'de> Deserialize<'de> for Fleet {
             {
                 return Err(D::Error::custom("invalid vehicle or seat identity"));
             }
-            if kind == VehicleKind::ChestCart && v.cargo.len() > CHEST_CART_SLOTS {
-                return Err(D::Error::custom("too many chest cart slots"));
+            if kind == VehicleKind::TntCart && (v.fuel > 80 || !v.cargo.is_empty()) {
+                return Err(D::Error::custom("invalid explosive cart"));
             }
             if matches!(kind,VehicleKind::WoodBoat(i) if !(632..=641).contains(&i))
                 || matches!(kind,VehicleKind::ChestBoat(i) if !(621..=631).contains(&i))
             {
                 return Err(D::Error::custom("invalid boat"));
             }
+            // Old chest carts store only occupied slots. Keep the checkpoint
+            // intact until a writer needs one of the implicit empty slots.
+            let wrong_size = match kind {
+                VehicleKind::ChestCart => v.cargo.len() > CHEST_CART_SLOTS,
+                VehicleKind::ChestBoat(_) => v.cargo.len() != CHEST_CART_SLOTS,
+                _ => v.cargo.len() != 5,
+            };
             if kind.fixed_slots()
-                && (v.cargo.len() != if kind.hopper() { 5 } else { 27 }
+                && (wrong_size
                     || v.fuel != 0
                     || v.cargo
                         .iter()
                         .any(|s| *s != EMPTY && (s.0 == 0 || s.2 == 0)))
             {
-                return Err(D::Error::custom("invalid hopper cart contents"));
+                return Err(D::Error::custom("invalid vehicle storage"));
             }
             if kind.boat() && v.rider.is_some_and(|ticket| pending.remove(&ticket)) {
                 if v.dir == [0.; 2] || v.dir[0].hypot(v.dir[1]) > 1. + 2. * f32::EPSILON {
@@ -204,31 +211,45 @@ impl Fleet {
         v.cargo.as_mut_slice().try_into().ok()
     }
 
-    pub fn chest_boat_slots(&self, id: u64) -> Option<&[Raw]> {
-        Some(
-            &self
-                .crafts
-                .iter()
-                .find(|v| v.view.id == id && matches!(v.view.kind, VehicleKind::ChestBoat(_)))?
-                .cargo,
-        )
+    pub fn vehicle_chest_slots(&self, id: u64) -> Option<std::borrow::Cow<'_, [Raw]>> {
+        let v = self.crafts.iter().find(|v| {
+            v.view.id == id
+                && matches!(
+                    v.view.kind,
+                    VehicleKind::ChestBoat(_) | VehicleKind::ChestCart
+                )
+        })?;
+        let mut slots = std::borrow::Cow::Borrowed(v.cargo.as_slice());
+        if slots.len() < CHEST_CART_SLOTS {
+            slots.to_mut().resize(CHEST_CART_SLOTS, EMPTY);
+        }
+        Some(slots)
     }
     pub fn window_slot(&mut self, id: u64, i: usize) -> Option<&mut Raw> {
         self.crafts
             .iter_mut()
             .find(|v| v.view.id == id && v.view.kind.fixed_slots())?
-            .cargo
+            .storage_mut()
             .get_mut(i)
     }
     pub fn valid_hopper_cargo(&self, mut valid: impl FnMut(u16, u64, u8) -> bool) -> bool {
         self.crafts
             .iter()
-            .filter(|v| v.view.kind.fixed_slots())
+            .filter(|v| v.view.kind.hopper() || matches!(v.view.kind, VehicleKind::ChestBoat(_)))
             .all(|v| {
                 v.cargo
                     .iter()
                     .all(|&(id, meta, n)| (id, meta, n) == EMPTY || valid(id, meta, n))
             })
+    }
+}
+
+impl Vehicle {
+    pub(super) fn storage_mut(&mut self) -> &mut [Raw] {
+        if self.view.kind == VehicleKind::ChestCart {
+            self.cargo.resize(CHEST_CART_SLOTS, EMPTY);
+        }
+        &mut self.cargo
     }
 }
 

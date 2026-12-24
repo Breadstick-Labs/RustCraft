@@ -3254,6 +3254,36 @@ with_boards! {{
         ColdRuinGravel2East, ColdRuinGravel2South, ColdRuinGravel2West,
         ColdRuinGravel3Up, ColdRuinGravel3Down, ColdRuinGravel3North,
         ColdRuinGravel3East, ColdRuinGravel3South, ColdRuinGravel3West
+    ],
+    // Placed track. Keep the original unshaped item and world IDs readable.
+    RailNorthSouth = Rail => [
+        RailEastWest, RailUpEast, RailUpWest,
+        RailUpSouth, RailUpNorth, RailSouthEast,
+        RailSouthWest, RailNorthEast, RailNorthWest,
+        WetRailNorthSouth, WetRailEastWest, WetRailUpEast,
+        WetRailUpWest, WetRailUpSouth, WetRailUpNorth,
+        WetRailSouthEast, WetRailSouthWest, WetRailNorthEast,
+        WetRailNorthWest
+    ],
+    PoweredRailNorthSouth = PoweredRail => [
+        PoweredRailEastWest, PoweredRailUpEast, PoweredRailUpWest,
+        PoweredRailUpSouth, PoweredRailUpNorth, ActivePoweredRailNorthSouth,
+        ActivePoweredRailEastWest, ActivePoweredRailUpEast, ActivePoweredRailUpWest,
+        ActivePoweredRailUpSouth, ActivePoweredRailUpNorth, WetPoweredRailNorthSouth,
+        WetPoweredRailEastWest, WetPoweredRailUpEast, WetPoweredRailUpWest,
+        WetPoweredRailUpSouth, WetPoweredRailUpNorth, WetActivePoweredRailNorthSouth,
+        WetActivePoweredRailEastWest, WetActivePoweredRailUpEast, WetActivePoweredRailUpWest,
+        WetActivePoweredRailUpSouth, WetActivePoweredRailUpNorth
+    ],
+    DetectorRailNorthSouth = DetectorRail => [
+        DetectorRailEastWest, DetectorRailUpEast, DetectorRailUpWest,
+        DetectorRailUpSouth, DetectorRailUpNorth, ActiveDetectorRailNorthSouth,
+        ActiveDetectorRailEastWest, ActiveDetectorRailUpEast, ActiveDetectorRailUpWest,
+        ActiveDetectorRailUpSouth, ActiveDetectorRailUpNorth, WetDetectorRailNorthSouth,
+        WetDetectorRailEastWest, WetDetectorRailUpEast, WetDetectorRailUpWest,
+        WetDetectorRailUpSouth, WetDetectorRailUpNorth, WetActiveDetectorRailNorthSouth,
+        WetActiveDetectorRailEastWest, WetActiveDetectorRailUpEast, WetActiveDetectorRailUpWest,
+        WetActiveDetectorRailUpSouth, WetActiveDetectorRailUpNorth
     ];
 }
 
@@ -3281,6 +3311,8 @@ pub use automation::Automation;
 mod village;
 pub use village::BellMount;
 mod activator;
+mod rail;
+pub(crate) use rail::RailShape;
 mod amethyst;
 mod banner;
 pub use banner::Banner;
@@ -4097,7 +4129,22 @@ impl Block {
             && self.launch_id() != 4334
             && !matches!(
                 self.launch_id(),
-                6 | 50 | 59 | 63 | 65 | 68 | 72 | 75 | 76 | 158 | 178 | 179 | 180 | 206
+                6 | 27
+                    | 28
+                    | 50
+                    | 59
+                    | 63
+                    | 65
+                    | 66
+                    | 68
+                    | 72
+                    | 75
+                    | 76
+                    | 158
+                    | 178
+                    | 179
+                    | 180
+                    | 206
                     ..=208
                         | 211
                         | 212
@@ -4132,9 +4179,6 @@ impl Block {
                     | Self::BrownMushroom
                     | Self::RedMushroom
                     | Self::RedstoneWire
-                    | Self::Rail
-                    | Self::PoweredRail
-                    | Self::DetectorRail
                     | Self::NetherPortal
                     | Self::EndPortal
                     | Self::EndGateway
@@ -4153,8 +4197,6 @@ impl Block {
                     | Self::Repeater
                     | Self::PoweredRepeater
                     | Self::LitWire
-                    | Self::ActiveRail
-                    | Self::ActiveDetectorRail
                     | Self::OnLever
                     | Self::DownButton
                     | Self::DownStonePlate

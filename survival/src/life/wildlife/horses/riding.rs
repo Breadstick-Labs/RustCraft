@@ -43,6 +43,10 @@ pub(in crate::life) enum RideStep {
 }
 
 impl Horse {
+    pub(in crate::life) fn can_be_passenger(&self) -> bool {
+        self.seat.is_none() && self.jockey.is_none() && self.trap_age.is_none()
+    }
+
     pub(in crate::life) fn rider(&self) -> Option<u64> {
         self.seat.map(|seat| seat.owner)
     }
@@ -82,7 +86,7 @@ impl Horse {
         young: bool,
         roll: u64,
     ) -> bool {
-        if young || self.seat.is_some() || self.jockey.is_some() || self.trap_age.is_some() {
+        if young || !self.can_be_passenger() {
             return false;
         }
         if self.tamer.is_none() {

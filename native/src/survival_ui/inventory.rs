@@ -276,6 +276,7 @@ pub(super) fn panel(
         Station::Hopper(_) => "Item Hopper",
         Station::HopperCart(_) if chest.is_some_and(|s| s.len() == 27) => "Chest boat",
         Station::HopperCart(_) => "Minecart with Hopper",
+        Station::ChestCart(_) => "Minecart with Chest",
         Station::Pack => "Inventory",
         Station::Horse(_) => "Mount gear",
         Station::Table(_) => "Crafting table",
@@ -322,8 +323,10 @@ pub(super) fn panel(
                             ui.label(
                                 egui::RichText::new(if pack { "Pack" } else { "Table" }).size(18.),
                             );
-                        } else if matches!(actor.station, Station::HopperCart(_))
-                            && ui.available_width() < 350.
+                        } else if matches!(
+                            actor.station,
+                            Station::HopperCart(_) | Station::ChestCart(_)
+                        ) && ui.available_width() < 350.
                         {
                             // Leave the entire Done target clear, even when the
                             // five-slot cart's name needs two lines.

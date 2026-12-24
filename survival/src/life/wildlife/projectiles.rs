@@ -1,5 +1,6 @@
 //! Resolve creature interactions after every member of the group has decided.
 use super::*;
+use crate::life::mechanisms::cart_ignition;
 use brain::Focus;
 
 pub(super) enum Action {
@@ -221,6 +222,7 @@ impl Life {
             .collect();
         let mut hits = Vec::new();
         let mut knots = Vec::new();
+        let mut cart_hits = Vec::new();
         let mut skulls = Vec::new();
         let mut effects = Vec::new();
         for e in self.entities.iter_mut().filter(|e| selected(e)) {
@@ -339,9 +341,39 @@ impl Life {
                     sweep.test(BodyHit::Creature(m.id), lid, 0.5, 1.);
                 }
             }
-            e.at = sweep.point();
+            let cart =
+                if arrow || matches!(shot, Some(ShotKind::Fireball | ShotKind::SmallFireball)) {
+                    sweep.cart(&self.fleet)
+                } else {
+                    None
+                };
+            let dest = sweep.point();
+            if arrow {
+                cart_ignition::heat_arrow(w, e, dest);
+            }
+            e.at = dest;
             if !spells && let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
                 knots.push(post);
+                e.health = 0;
+                continue;
+            }
+            if let Some(view) = cart {
+                if arrow {
+                    cart_hits.push(cart_ignition::Hit::arrow(
+                        view,
+                        velocity,
+                        e.fleece != 0,
+                        combat::arrow_damage(velocity, false, 0),
+                    ));
+                } else {
+                    if view.kind == rustcraft_voxel::vehicles::VehicleKind::TntCart {
+                        cart_hits.push(cart_ignition::Hit::Ignite(view.id, None));
+                    }
+                    if shot == Some(ShotKind::Fireball) {
+                        effects.push((shot, e.at));
+                    }
+                }
+                self.apiary.shooters.remove(&e.id);
                 e.health = 0;
                 continue;
             }
@@ -461,6 +493,9 @@ impl Life {
                     e.body = Body::Missile { velocity, arrow };
                 }
             }
+        }
+        for hit in cart_hits {
+            hit.apply(self, w);
         }
         for post in knots {
             self.cut_knot(post);

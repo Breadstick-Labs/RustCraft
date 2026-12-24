@@ -247,14 +247,14 @@ class Returns(TestCase):
 class SharedStorage(TestCase):
     def test_a_cart_keeps_priority_and_a_repeat_cannot_deposit_twice(self):
         rows = {}
-        for mode, hand in [("Survival", 1), ("Creative", 2)]:
+        for mode, hand in [("Survival", 2), ("Creative", 2)]:
             for block in [23, 84, 116, 54, 58, 61]:
-                rows[f"{mode}/{block}"] = dict(hand=hand, stored=[264, 0, 1], spills=[],
-                                              receiver=dict(id=264, meta=0, count=1))
+                rows[f"{mode}/{block}"] = dict(hand=hand, stored=[264, 0, 2], spills=[],
+                                              receiver=dict(id=264, meta=0, count=2))
         cases = dict(cart_focus=rows)
         interactions.validate_cart_focus(cases)
         for key, field, bad in [("Creative/23", "hand", 1), ("Survival/61", "spills", [[264, 0, 1]]),
-                                ("Survival/84", "stored", [264, 0, 2]), ("Creative/116", "receiver", None)]:
+                                ("Survival/84", "stored", [264, 0, 1]), ("Creative/116", "receiver", None)]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_cart_focus(cases)
 
@@ -263,8 +263,8 @@ class SharedStorage(TestCase):
         for receiver in ("cart", "device"):
             for item in (366, 335, 373, 295, 361, 362, 296, 124):
                 rows[f"{receiver}/use/{item}"] = dict(
-                    uses=0, food=0, held=None,
-                    cart=[item, 0, 1] if receiver == "cart" else None,
+                    uses=0, food=0, held=dict(id=item, count=1, meta=0) if receiver == "cart" else None,
+                    cart=None,
                     dispenser=[[[8, 116, 10], item, 0, 1]] if receiver == "device" else [])
             for item, food, container in [(366, 6, None), (335, 0, 325), (373, 0, 374)]:
                 rows[f"{receiver}/direct/{item}"] = dict(

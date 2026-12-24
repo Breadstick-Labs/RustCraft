@@ -18,7 +18,7 @@ impl Debris {
         let decay = if matches!(source, BlastSource::Tnt) {
             1
         } else {
-            blast.power.max(1)
+            blast.power.max(1.) as u8
         };
         let [x, y, z] = blast.at;
         let column = (u64::from(x as u32) << 32) | u64::from(z as u32);

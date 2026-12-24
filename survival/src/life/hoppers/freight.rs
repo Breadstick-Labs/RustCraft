@@ -15,7 +15,7 @@ fn decode((id, meta, count): Cargo) -> Option<Stack> {
 
 impl Life {
     pub(in crate::life) fn freight_view(&self, id: u64) -> Option<Vec<Option<Stack>>> {
-        if let Some(slots) = self.fleet.chest_boat_slots(id) {
+        if let Some(slots) = self.fleet.vehicle_chest_slots(id) {
             return Some(slots.iter().copied().map(decode).collect());
         }
         self.cart_slots(id).map(|s| s.to_vec())

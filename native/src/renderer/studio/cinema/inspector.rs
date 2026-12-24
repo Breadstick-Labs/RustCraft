@@ -108,7 +108,14 @@ impl Catalog {
             if let Some(kind) = VehicleKind::from_item(stack.id) {
                 let choices: Vec<_> = seats::choices()
                     .enumerate()
-                    .map(|(n, label)| (label, seats::actor(n, 0), seats::actor(n, 1)))
+                    .map(|(n, label)| {
+                        (
+                            label,
+                            seats::actor(n, 0),
+                            seats::actor(n, 1),
+                            seats::allowed(kind, 0, n),
+                        )
+                    })
                     .collect();
                 result["vehicle"] = json!({"count":kind.seat_count(), "boat":kind.boat(), "choices":choices,
                     "scripts":[seats::base(kind,false),seats::base(kind,true)]});

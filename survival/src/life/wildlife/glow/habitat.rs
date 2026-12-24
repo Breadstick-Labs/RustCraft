@@ -55,7 +55,7 @@ impl Life {
                 return true;
             }
             let since = self.wild_since.entry(e.id).or_insert(self.time);
-            if self.leads.iter().any(|l| l.holds(e.id)) {
+            if self.passengers.contains_key(&e.id) || self.leads.iter().any(|l| l.holds(e.id)) {
                 *since = self.time;
                 return true;
             }

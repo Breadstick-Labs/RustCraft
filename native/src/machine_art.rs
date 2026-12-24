@@ -60,15 +60,8 @@ pub fn device(
     b: Block,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) {
-    let powered = b.activator_powered()
-        || matches!(
-            b,
-            Block::LitWire
-                | Block::ActiveRail
-                | Block::ActiveDetectorRail
-                | Block::OnLever
-                | Block::PoweredRepeater
-        );
+    let powered =
+        b.rail_powered() || matches!(b, Block::LitWire | Block::OnLever | Block::PoweredRepeater);
     let red = if powered {
         [1., 0.23, 0.09]
     } else {
@@ -80,7 +73,7 @@ pub fn device(
         [0.62, 0.14, 0.105]
     };
     let path = rustcraft_voxel::vehicles::rail(b)
-        .then(|| rustcraft_voxel::vehicles::RailPath::at([0; 3], b, &mut read));
+        .then(|| rustcraft_voxel::vehicles::RailPath::model([0; 3], b, &mut read));
     if let Some(bend) = path.and_then(|path| path.bend) {
         use std::f32::consts::FRAC_PI_2;
         let mut beam = |a: [f32; 2], b: [f32; 2], height, half_width, color| {
@@ -124,7 +117,7 @@ pub fn device(
         return;
     }
     let along_x = path.is_some_and(|p| p.along_x());
-    let ramp = path.and_then(|p| p.rise()).or_else(|| b.activator_rise());
+    let ramp = path.and_then(|p| p.rise());
     let first = mesh.len();
     let mut part = |mut offset: [f32; 3], mut half: [f32; 3], col| {
         if along_x {
@@ -336,7 +329,7 @@ impl TrackPose {
                     if let Some((_, path)) = pieces.iter().flatten().find(|(p, _)| *p == cell) {
                         *path
                     } else {
-                        let path = RailPath::at(cell, block, &mut read);
+                        let path = RailPath::model(cell, block, &mut read);
                         if count < pieces.len() {
                             pieces[count] = Some((cell, path));
                             count += 1;
@@ -493,7 +486,7 @@ pub(crate) fn moving_vehicle(
         lid: Option<(usize, glam::Vec3)>,
     }
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Model>; 52] = [const { OnceLock::new() }; 52];
+    static MODELS: [OnceLock<Model>; 54] = [const { OnceLock::new() }; 54];
     let index = match kind {
         Kind::Boat => 0,
         Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
@@ -502,6 +495,7 @@ pub(crate) fn moving_vehicle(
         Kind::ChestCart => 2,
         Kind::FurnaceCart => 3,
         Kind::HopperCart { .. } => 4,
+        Kind::TntCart => 26,
     };
     if kind.boat()
         && let Some(stroke) = stroke
@@ -547,7 +541,7 @@ pub(crate) fn moving_vehicle(
             );
         }
     }
-    let model = MODELS[index + 26 * usize::from(ornate)].get_or_init(|| {
+    let model = MODELS[index + 27 * usize::from(ornate)].get_or_init(|| {
         let mut vertices = Vec::new();
         build_vehicle(&mut vertices, kind, ornate);
         let lid = if matches!(kind, Kind::ChestBoat(_) | Kind::ChestCart) {
@@ -581,6 +575,7 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     match kind {
         Kind::ChestBoat(_) => Some((Block::Chest, [0.52, 0.45, 0.49])),
         Kind::ChestCart => Some((Block::Chest, [0.62, 0.50, 0.66])),
+        Kind::TntCart => Some((Block::Tnt, [0.7, 0.7, 0.7])),
         Kind::FurnaceCart => Some((Block::Furnace, [0.64, 0.52, 0.68])),
         Kind::HopperCart { .. } => Some((Block::Hopper, [0.75, 0.58, 0.75])),
         Kind::Boat | Kind::WoodBoat(_) | Kind::Cart => None,

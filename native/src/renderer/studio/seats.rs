@@ -1,6 +1,6 @@
 //! One set of actor presets feeds both inspectors and their editable shots.
 use super::*;
-use rustcraft_survival::life::Entity;
+use rustcraft_survival::life::{Creature, Entity};
 use rustcraft_voxel::vehicles::VehicleView;
 
 #[derive(Clone, Copy)]
@@ -11,46 +11,74 @@ enum Occupant {
 }
 use Occupant::*;
 
-const OPTIONS: &[(&str, Occupant)] = &[
-    ("Empty", Empty),
-    ("Player", Player(None, false)),
-    ("Player with stick", Player(Some(280), false)),
-    ("Player with iron pickaxe", Player(Some(257), false)),
-    ("Player in iron armor", Player(None, true)),
-    ("Armored player with pickaxe", Player(Some(257), true)),
-    ("Chicken", Mob("Chicken", false)),
-    ("Chick", Mob("Chicken", true)),
-    ("Pig", Mob("Pig", false)),
-    ("Piglet", Mob("Pig", true)),
-    ("Wolf", Mob("Wolf", false)),
-    ("Wolf pup", Mob("Wolf", true)),
-    ("Calf", Mob("Cow", true)),
-    ("Cow", Mob("Cow", false)),
-    ("Sheep", Mob("Sheep", false)),
-    ("Lamb", Mob("Sheep", true)),
-    ("Blue sheep", Mob("Sheep dye 11", false)),
-    ("Shorn sheep", Mob("Sheep shorn", false)),
-    ("Mooshroom calf", Mob("Mooshroom", true)),
-    ("Mooshroom", Mob("Mooshroom", false)),
-    ("Villager", Mob("Villager", false)),
-    (
-        "Librarian",
-        Mob("Villager biome Taiga job Librarian", false),
-    ),
-    ("Village child", Mob("Villager biome Snowy", true)),
-    ("Zombie", Mob("Zombie", false)),
-    ("Skeleton", Mob("Skeleton", false)),
-];
+// Keep the existing variant and equipment presets. Fill in the rest
+// from the same species registry that powers the actor inspector.
+static OPTIONS: std::sync::LazyLock<Vec<(&str, Occupant)>> = std::sync::LazyLock::new(|| {
+    let mut options = vec![
+        ("Empty", Empty),
+        ("Player", Player(None, false)),
+        ("Player with stick", Player(Some(280), false)),
+        ("Player with iron pickaxe", Player(Some(257), false)),
+        ("Player in iron armor", Player(None, true)),
+        ("Armored player with pickaxe", Player(Some(257), true)),
+        ("Chicken", Mob("Chicken", false)),
+        ("Chick", Mob("Chicken", true)),
+        ("Pig", Mob("Pig", false)),
+        ("Piglet", Mob("Pig", true)),
+        ("Wolf", Mob("Wolf", false)),
+        ("Wolf pup", Mob("Wolf", true)),
+        ("Calf", Mob("Cow", true)),
+        ("Cow", Mob("Cow", false)),
+        ("Sheep", Mob("Sheep", false)),
+        ("Lamb", Mob("Sheep", true)),
+        ("Blue sheep", Mob("Sheep dye 11", false)),
+        ("Shorn sheep", Mob("Sheep shorn", false)),
+        ("Mooshroom calf", Mob("Mooshroom", true)),
+        ("Mooshroom", Mob("Mooshroom", false)),
+        ("Villager", Mob("Villager", false)),
+        (
+            "Librarian",
+            Mob("Villager biome Taiga job Librarian", false),
+        ),
+        ("Village child", Mob("Villager biome Snowy", true)),
+        ("Zombie", Mob("Zombie", false)),
+        ("Skeleton", Mob("Skeleton", false)),
+        ("Charged creeper", Mob("ChargedCreeper", false)),
+        ("Saddled pig", Mob("SaddledPig", false)),
+    ];
+    for &kind in Creature::ALL {
+        let name = kind.symbol();
+        if !options
+            .iter()
+            .any(|(_, entry)| matches!(entry, Mob(spec, false) if *spec == name))
+        {
+            options.push((kind.species().name, Mob(name, false)));
+        }
+    }
+    options
+});
 
 pub(super) fn choices() -> impl Iterator<Item = &'static str> {
     OPTIONS.iter().map(|(label, _)| *label)
+}
+
+pub(super) fn allowed(kind: VehicleKind, seat: usize, choice: usize) -> bool {
+    match OPTIONS.get(choice).map(|o| o.1) {
+        Some(Empty) => true,
+        Some(Player(..)) => seat < kind.seat_count(),
+        Some(Mob(spec, young)) => {
+            seat < kind.seat_count()
+                && actors::Mob::parse(spec, young).is_ok_and(|m| m.body().can_ride_in(kind))
+        }
+        None => false,
+    }
 }
 
 pub(super) fn valid(kind: VehicleKind, riders: [usize; 2]) -> bool {
     riders
         .iter()
         .enumerate()
-        .all(|(i, &choice)| choice == 0 || (i < kind.seat_count() && choice < OPTIONS.len()))
+        .all(|(i, &choice)| allowed(kind, i, choice))
 }
 
 pub(super) fn base(kind: VehicleKind, moving: bool) -> String {
@@ -94,6 +122,9 @@ pub(super) fn stage(life: &mut Life, peers: &mut Vec<Peer>, kind: VehicleKind, c
     };
     let mut state = 0x40;
     for (i, &choice) in controls.riders.iter().enumerate() {
+        if !allowed(kind, i, choice) {
+            continue;
+        }
         let Some(feet) = view.seat(i) else { continue };
         let id = i as u64 + 2;
         match OPTIONS[choice].1 {

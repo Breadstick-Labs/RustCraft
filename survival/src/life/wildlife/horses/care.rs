@@ -136,6 +136,7 @@ impl Life {
         } else if !player.is_some_and(|p| p.sneaking)
             && a.mount.is_none()
             && (kind != Creature::SkeletonHorse || horse.tamer.is_some())
+            && !self.passengers.contains_key(&id)
             && room_for_rider(w, e.at)
             && horse.board(
                 kind,

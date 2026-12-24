@@ -24,31 +24,59 @@ fn freight_variants_and_cart_load_are_individually_identifiable() {
                 .collect::<Vec<_>>(),
         );
     }
-    for b in Block::ALL.iter().copied().filter(|b| b.launch_id() == 211) {
-        assert_eq!(Neighbors::Solo.track_pad(b), b);
-        for layout in Neighbors::patterns().filter(|layout| layout.supports(b)) {
-            let pad = layout.track_pad(b);
+    let mut world = World::new(111);
+    let at = [8, 115, 8];
+    for b in Block::ALL
+        .iter()
+        .copied()
+        .filter(|b| rustcraft_voxel::vehicles::rail(*b))
+    {
+        for layout in std::iter::once(Neighbors::Solo)
+            .chain(Neighbors::patterns().filter(|layout| layout.supports(b)))
+        {
+            for x in 7..=9 {
+                for z in 7..=9 {
+                    world.set(x, 114, z, Block::Stone);
+                    world.set(x, 115, z, Block::Air);
+                    world.set(x, 116, z, Block::Air);
+                }
+            }
+            world.set(8, 115, 8, b);
+            for &[x, y, z] in layout.offsets() {
+                if y > 0 {
+                    world.set(8 + x, 115, 8 + z, Block::Stone);
+                }
+                world.set(8 + x, 115 + y, 8 + z, b);
+            }
+            layout.place_track(&mut world, at, b);
+            if layout == Neighbors::Solo {
+                assert_eq!(world.get(8, 115, 8), b);
+                continue;
+            }
+            let path = |world: &mut World, p: [i32; 3]| {
+                let pad = world.get(p[0], p[1], p[2]);
+                assert_eq!(pad.launch_id(), b.launch_id());
+                assert_eq!(pad.is_waterlogged(), b.is_waterlogged());
+                assert_eq!(pad.rail_powered(), b.rail_powered());
+                rustcraft_voxel::vehicles::RailPath::model(p, pad, |_| {
+                    panic!("missing saved shape")
+                })
+            };
+            let center = path(&mut world, at);
             let [_, [x, dy, z]] = layout.offsets() else {
                 panic!("{layout:?}");
             };
-            let read = |p: [i32; 3]| {
-                if p == [0; 3] || layout.offsets().contains(&p) {
-                    pad
-                } else if p[1] < 0 || (*dy == 1 && p == [*x, 0, *z]) {
-                    Block::Stone
-                } else {
-                    Block::Air
-                }
-            };
-            let path = |p| rustcraft_voxel::vehicles::RailPath::at(p, pad, read);
-            assert_eq!(path([0; 3]).rise(), (*dy == 1).then_some([*x, *z]));
-            for &p in layout.offsets() {
-                assert_eq!(path(p).rise(), None);
+            assert_eq!(
+                center.rise(),
+                (*dy == 1).then_some([*x, *z]),
+                "{layout:?} {b:?}"
+            );
+            assert_eq!(center.bend.is_some(), layout == Neighbors::Corner);
+            for &[x, y, z] in layout.offsets() {
+                let end = path(&mut world, [8 + x, 115 + y, 8 + z]);
+                assert_eq!(end.rise(), None);
+                assert_eq!(end.along_x(), x != 0);
             }
-            assert_eq!(pad.activator_rise(), None);
-            assert_eq!(pad.activator_along_x(), *x != 0);
-            assert_eq!(pad.is_waterlogged(), b.is_waterlogged());
-            assert_eq!(pad.activator_powered(), b.activator_powered());
         }
     }
     assert_eq!(labels.len(), 24);

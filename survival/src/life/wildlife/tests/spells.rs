@@ -454,7 +454,7 @@ fn a_crown_stays_invulnerable_until_a_single_seven_power_blast() {
         l.tick_players(&mut w, [(&a, &p)]);
         assert_eq!(mob(&l, id).fleece, 220_u8.saturating_sub(t));
         assert_eq!(
-            l.blasts().iter().filter(|b| b.power == 7).count(),
+            l.blasts().iter().filter(|b| b.power == 7.).count(),
             usize::from(t == 220)
         );
         if t <= 220 {

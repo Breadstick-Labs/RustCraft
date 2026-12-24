@@ -75,27 +75,51 @@ fn chest_cart_receives_the_press_in_front_of_a_device() {
                 press(&mut w, &mut l, &mut a, &p, cmd, Some(BACK));
             }
             assert_eq!(l.open_chest(&a), Some(OpenChest::Vehicle(id)));
-            let mut copy = reload(&l);
-            let cargo = copy.fleet.unload(id);
             let hand = a.pack.items.belt[0].unwrap().count;
-            let background = spills(&l, BACK);
-            assert_eq!(cargo, Some((264, 0, 1)));
-            assert_eq!(copy.fleet.unload(id), None);
-            assert!(background.is_empty());
-            assert!(matches!(a.station, Station::Closed));
-            assert_eq!(hand, if mode == Mode::Creative { 2 } else { 1 });
+            assert_eq!(hand, 2);
+            assert_eq!(l.viewer_storage(&a), Some(vec![None; 27]));
+            press(
+                &mut w,
+                &mut l,
+                &mut a,
+                &p,
+                Command::MoveStack(Slot::Belt(0), Slot::Chest(26)),
+                Some(BACK),
+            );
+            assert_eq!(a.pack.items.belt[0], None);
             let mut b = Explorer {
                 owner: 2,
                 ..Default::default()
             };
             l = reload(&l);
             press(&mut w, &mut l, &mut b, &p, Command::Use, Some(BACK));
-            assert_eq!(b.pack.items.belt[0], Some(Stack::one(264)));
-            assert_eq!(l.open_chest(&b), Some(OpenChest::Vehicle(id)));
+            assert_eq!(b.pack.items.belt[0], None);
             l.time += 10;
+            assert_eq!(l.open_chest(&b), Some(OpenChest::Vehicle(id)));
+            let cargo = l.viewer_storage(&b).unwrap()[26].map(|s| (s.id, s.meta, s.count));
+            assert_eq!(cargo, Some((264, 0, 2)));
+            assert_eq!(l.viewer_storage(&b), l.viewer_storage(&a));
+            press(
+                &mut w,
+                &mut l,
+                &mut b,
+                &p,
+                Command::MoveStack(Slot::Chest(26), Slot::Belt(0)),
+                Some(BACK),
+            );
+            assert_eq!(
+                b.pack.items.belt[0],
+                Some(Stack {
+                    count: 2,
+                    ..Stack::one(264)
+                })
+            );
+            assert_eq!(l.viewer_storage(&a), Some(vec![None; 27]));
+            l.close(&mut b, p.feet);
             assert_eq!(l.open_chest(&b), None);
             assert_eq!(l.fleet.unload(id), None);
-            assert!(matches!(b.station, Station::Closed));
+            let background = spills(&l, BACK);
+            assert!(background.is_empty());
             record(
                 "cart_focus",
                 format!("{mode:?}/{}", device.launch_id()),
@@ -119,11 +143,17 @@ fn check_ink_deposit(mode: Mode) {
         };
         a.pack.items.belt[0] = Some(held);
         press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
-        assert_eq!(a.station, Station::Closed);
-        assert_eq!(
-            a.pack.items.belt[0],
-            (!accepted || mode == Mode::Creative).then_some(held)
+        assert_eq!(a.station, Station::ChestCart(id));
+        assert_eq!(a.pack.items.belt[0], Some(held));
+        press(
+            &mut w,
+            &mut l,
+            &mut a,
+            &p,
+            Command::QuickMove(Slot::Belt(0)),
+            Some(BACK),
         );
+        assert_eq!(a.pack.items.belt[0], (!accepted).then_some(held));
         let mut restored = reload(&l);
         assert_eq!(restored.fleet.unload(id), accepted.then_some((601, 0, 1)));
         assert_eq!(restored.fleet.unload(id), None);
@@ -172,12 +202,12 @@ fn foreground_blocks_and_five_unit_reach_still_limit_the_ray() {
     assert_eq!(spills(&l, [8, 116, 10]), vec![([8, 116, 10], 264, 0, 1)]);
     assert_eq!(l.fleet.unload(id), None);
     w.set(8, 116, 10, Block::Air);
-    for (z, expected) in [(13.51, None), (13.5, Some((264, 0, 1)))] {
+    for (z, expected) in [(14.0, None), (13.99, Some(OpenChest::Vehicle(id)))] {
         p.feet[2] = z;
         press(&mut w, &mut l, &mut a, &p, Command::Use, None);
-        assert_eq!(l.fleet.unload(id), expected);
+        assert_eq!(l.open_chest(&a), expected);
     }
-    assert_eq!(a.pack.items.belt[0], Some(Stack::one(264)));
+    assert_eq!(a.pack.items.belt[0].unwrap().count, 2);
 }
 
 #[test]
@@ -195,9 +225,17 @@ fn a_full_cart_never_redirects_the_second_players_deposit() {
             };
             a.pack.items.belt[0] = Some(Stack::one(item));
             press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+            press(
+                &mut w,
+                &mut l,
+                &mut a,
+                &p,
+                Command::QuickMove(Slot::Belt(0)),
+                Some(BACK),
+            );
             assert_eq!(
                 a.pack.items.belt[0],
-                (owner == 2 || mode == Mode::Creative).then_some(Stack::one(item))
+                (owner == 2).then_some(Stack::one(item))
             );
             l = reload(&l);
         }
@@ -303,7 +341,7 @@ fn a_furnace_cart_rejects_nonfuel_without_loading_the_block_beyond_it() {
 }
 
 #[test]
-fn only_deliberate_use_transfers_a_serving_or_feed_into_a_cart_or_device() {
+fn opening_a_cart_neither_deposits_nor_consumes_food() {
     let front = [8, 116, 10];
     for item in [366, 335, 373, 295, 361, 362, 296, 124] {
         for direct in [false, true] {
@@ -350,13 +388,14 @@ fn only_deliberate_use_transfers_a_serving_or_feed_into_a_cart_or_device() {
                 assert!(saved.fleet.unload(id).is_none());
                 let dispenser = spills(&saved, front);
                 let uses = a.journal.used.get(&item).copied().unwrap_or_default();
-                assert_eq!(cart, (!direct && !foreground).then_some((item, 0, 1)));
+                assert_eq!(cart, None);
                 if !direct && foreground {
                     assert_eq!(dispenser, [(front, item, 0, 1)]);
                 } else {
                     assert!(dispenser.is_empty());
                 }
                 let container = match (direct, item) {
+                    (false, _) if !foreground => Some(Stack::one(item)),
                     (true, 335) => Some(Stack::one(325)),
                     (true, 373) => Some(Stack::one(374)),
                     _ => None,
@@ -535,4 +574,166 @@ fn restored_cart_uses_the_seat_beneath_a_tunnel_until_the_ticket_expires() {
     assert_ne!(player.feet, seat);
     assert!(!life.recover_rider(&mut world, &mut player, &mut actor));
     assert_eq!(world.get(8, 118, 8), Block::Stone);
+}
+
+#[test]
+fn opening_chest_minecart_preserves_the_hand_and_exposes_all_slots() {
+    let (mut w, mut l, id, p) = setup(VehicleKind::ChestCart, Block::Dispenser);
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(264));
+    press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(264)));
+    assert_eq!(l.open_chest(&a), Some(OpenChest::Vehicle(id)));
+    assert_eq!(l.viewer_storage(&a), Some(vec![None; 27]));
+}
+
+#[test]
+fn legacy_chest_cart_stacks_keep_their_order_and_new_empty_slots_on_reload() {
+    let (_, l, id, _) = setup(VehicleKind::ChestCart, Block::Air);
+    let mut fleet = serde_json::to_value(&l.fleet).unwrap();
+    fleet["crafts"][0]["cargo"] = json!([[264, 0, 12], [334, 0, 23]]);
+    let mut restored: rustcraft_voxel::vehicles::Fleet =
+        serde_json::from_value(fleet.clone()).unwrap();
+    assert_eq!(
+        &restored.vehicle_chest_slots(id).unwrap()[..3],
+        &[(264, 0, 12), (334, 0, 23), (0, 0, 0)]
+    );
+    *restored.window_slot(id, 26).unwrap() = (4, 0, 64);
+    *restored.window_slot(id, 0).unwrap() = (0, 0, 0);
+    let mut restored: rustcraft_voxel::vehicles::Fleet =
+        serde_json::from_slice(&serde_json::to_vec(&restored).unwrap()).unwrap();
+    let slots = restored.vehicle_chest_slots(id).unwrap();
+    assert_eq!(slots[0], (0, 0, 0));
+    assert_eq!(slots[1], (334, 0, 23));
+    assert_eq!(slots[26], (4, 0, 64));
+    assert_eq!(
+        restored.break_vehicle(id),
+        vec![(334, 0, 23), (4, 0, 64), (342, 0, 1)]
+    );
+    fleet["crafts"][0]["cargo"] = json!(vec![(4, 0, 1); 28]);
+    assert!(serde_json::from_value::<rustcraft_voxel::vehicles::Fleet>(fleet).is_err());
+}
+
+#[test]
+fn tnt_cart_keeps_the_exact_fuse_without_a_rider_or_a_second_drop() {
+    let (mut w, mut l, id, p) = setup(VehicleKind::TntCart, Block::CraftingTable);
+    let mut a = Explorer::default();
+    press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+    assert_eq!(a.station, Station::Closed);
+    assert!(a.mount.is_none());
+    w.set(8, 116, 8, Block::activator(false, None, true, false));
+    for t in 0..80 {
+        assert!(l.fleet.tick_explosives(&w, &[p.feet], t).is_empty());
+        let visible = l.visible(p.feet);
+        let e = visible
+            .iter()
+            .find(|e| matches!(e.body, Body::Vehicle(VehicleKind::TntCart, _)))
+            .unwrap();
+        assert_ne!(e.fleece, 0);
+        assert_eq!(e.fleece & 3, 0);
+        if t == 37 {
+            l = reload(&l);
+            w.set(8, 116, 8, Block::Rail);
+        }
+    }
+    l.time = 80;
+    l.step_machines(&mut w, &[p.feet]);
+    assert_eq!(l.blasts().len(), 1);
+    assert!(l.fleet.break_vehicle(id).is_empty());
+    assert!(
+        l.entities
+            .iter()
+            .all(|e| !matches!(e.body, Body::Drop(Stack { id: 407, .. })))
+    );
+}
+
+#[test]
+fn cart_attacks_respect_durability_and_release_the_right_drops() {
+    use crate::progress::Mode;
+    for kind in [
+        VehicleKind::Cart,
+        VehicleKind::ChestCart,
+        VehicleKind::HopperCart { enabled: true },
+        VehicleKind::FurnaceCart,
+        VehicleKind::TntCart,
+    ] {
+        for mode in [Mode::Survival, Mode::Creative] {
+            let (mut w, mut life, id, p) = setup(kind, Block::CraftingTable);
+            let mut actor = Explorer {
+                mode,
+                ..Default::default()
+            };
+            let mut wanted = vec![];
+            if kind.has_storage() {
+                assert!(life.fleet.store(id, 263, 0, 64));
+                wanted.push(263);
+            }
+            if mode == Mode::Survival {
+                for _ in 0..4 {
+                    press(
+                        &mut w,
+                        &mut life,
+                        &mut actor,
+                        &p,
+                        Command::Attack,
+                        Some(BACK),
+                    );
+                    assert_eq!(life.fleet.views().count(), 1, "{kind:?}");
+                }
+                wanted.push(kind.item());
+            }
+            press(
+                &mut w,
+                &mut life,
+                &mut actor,
+                &p,
+                Command::Attack,
+                Some(BACK),
+            );
+            assert_eq!(life.fleet.views().count(), 0, "{kind:?} {mode:?}");
+            let mut drops = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) => {
+                        assert_eq!(s.count, 1);
+                        Some(s.id)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            drops.sort_unstable();
+            assert_eq!(drops, wanted, "{kind:?} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn one_cart_blast_breaks_nearby_freight_and_releases_its_contents_once() {
+    let (mut w, mut life, cart, _) = setup(VehicleKind::ChestCart, Block::Air);
+    assert!(life.fleet.store(cart, 263, 0, 64));
+    w.set(9, 115, 8, Block::Stone);
+    w.set(9, 116, 8, Block::Rail);
+    let tnt = life
+        .fleet
+        .launch(&mut w, VehicleKind::TntCart, [9, 116, 8], [1., 0., 0.])
+        .unwrap();
+    let burst = life
+        .fleet
+        .ignite_cart(tnt, &w, life.time, Some(2.))
+        .unwrap();
+    let blast = life.machines.detonate_cart(&mut w, burst, life.time);
+    life.apply_blast(&mut w, blast);
+    assert_eq!(life.fleet.views().count(), 0);
+    for id in [263, 342, 407] {
+        let amount = life
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) if s.id == id => Some(u32::from(s.count)),
+                _ => None,
+            })
+            .sum::<u32>();
+        assert_eq!(amount, u32::from(id != 407), "{id}");
+    }
 }

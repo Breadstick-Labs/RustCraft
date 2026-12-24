@@ -284,6 +284,7 @@ impl Stack {
             || self.is_switch_addition()
             || self.is_garden()
             || self.is_hopper_item()
+            || self.id == 407
             || self.is_inscription_addition()
             || self.glow_squid_item()
             || self.is_coral()
@@ -494,7 +495,7 @@ impl Stack {
             })
             && (!matches!(
                 self.id,
-                63 | 64 | 68 | 210 | 211 | 388 | 408 | 452 | 560 | 601 | 602 | 603..=606 | crate::fish::REEF
+                63 | 64 | 68 | 210 | 211 | 388 | 407 | 408 | 452 | 560 | 601 | 602 | 603..=606 | crate::fish::REEF
                     ..=crate::fish::PUFFER
             ) || self.meta == 0)
             && (!matches!(
