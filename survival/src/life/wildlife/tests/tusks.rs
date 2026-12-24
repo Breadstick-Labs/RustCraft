@@ -238,3 +238,36 @@ fn calves_retreat_alone_and_an_attacked_adult_warns_its_herd() {
         );
     }
 }
+
+#[test]
+fn crimson_fungus_pairs_living_hogs_unless_warded() {
+    for repelled in [true, false] {
+        let (mut l, mut w) = arena();
+        let (mut a, p) = player(5, 10);
+        let id = spawn(&mut l, Hoglin, false);
+        add(&mut l, Hoglin, 3, 0);
+        for i in 0..2 {
+            a.pack.items.belt[0] = Some(Stack::one(158));
+            assert!(l.pet_use(&mut a, 0, i, 158));
+        }
+        if repelled {
+            w.set(2, Y, 1, Block::WarpedFungus);
+        }
+        for tick in 0..50 {
+            if tick == 25 {
+                reload(&mut l);
+            }
+            l.tick_players(&mut w, [(&a, &p)]);
+            if tick == 0 {
+                assert_eq!(
+                    l.brains[&id].plan.goal,
+                    if repelled { Goal::Flee } else { Goal::Court }
+                );
+            }
+        }
+        assert_eq!(
+            l.entities.iter().any(|e| matches!(e.body, Body::Young(Hoglin))),
+            !repelled
+        );
+    }
+}

@@ -161,6 +161,14 @@ impl Brain {
                 return Plan::escape(me, threat.feet, 0.24);
             }
         }
+        if me.kind == Hoglin
+            && enemy.is_none()
+            && self.alarm.is_none()
+            && let Some(mate) = s.mate
+        {
+            self.last_seen = None;
+            return herd::court(me, mate);
+        }
         let prey = enemy.or_else(|| {
             if me.kind == Hoglin
                 && let Some(a) = self.alarm
