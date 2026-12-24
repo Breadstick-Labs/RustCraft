@@ -355,3 +355,45 @@ fn independent_workers_reverse_chunks_at_spawn_structure_and_signed_seams() {
         }
     }
 }
+
+#[test]
+fn the_floor_and_deepslate_grade_through_the_signed_origin() {
+    use Block::{Bedrock, Deepslate, Stone};
+    for g in [Watersheds, WatershedsWilderness] {
+        let mut bed = [0; 6];
+        let mut hosts = [[0; 2]; 9];
+        for seed in [64, 3905553] {
+            for cx in [-1, 0] {
+                for cz in [-1, 0] {
+                    let c = g.column(seed, ChunkPos { x: cx, z: cz });
+                    for x in 0..WIDTH {
+                        for z in 0..WIDTH {
+                            for (row, count) in bed.iter_mut().enumerate() {
+                                *count +=
+                                    usize::from(c.get_signed(x, -64 + row as i32, z) == Bedrock);
+                            }
+                            for (y, pair) in hosts.iter_mut().enumerate() {
+                                match c.get(x, y, z) {
+                                    Stone => pair[0] += 1,
+                                    Deepslate => pair[1] += 1,
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let n = 8 * WIDTH * WIDTH;
+        assert_eq!((bed[0], bed[5]), (n, 0));
+        for (row, count) in bed.iter().enumerate().take(5).skip(1) {
+            assert!(count.abs_diff((5 - row) * n / 5) < n / 20, "{bed:?}");
+        }
+        assert_eq!((hosts[0][0], hosts[8][1]), (0, 0));
+        for (y, [stone, slate]) in hosts.iter().copied().enumerate() {
+            let rock: usize = stone + slate;
+            assert!(rock > n / 3);
+            assert!(slate.abs_diff((8 - y) * rock / 8) < rock / 14, "{hosts:?}");
+        }
+    }
+}

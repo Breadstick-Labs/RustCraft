@@ -359,3 +359,69 @@ fn tidal_deposits_and_river_banks_cross_signed_chunk_boundaries() {
         }
     }
 }
+
+#[test]
+fn submerged_spikes_keep_their_roots_and_profiles_at_chunk_boundaries() {
+    let upright: &[u8] = &[4, 3, 2, 0];
+    let hanging: &[u8] = &[4, 2, 0];
+    for g in PROFILES {
+        for (seed, [x, y, z], step, thickness) in [
+            (64, [1344, -3, -7824], 1, upright),
+            (u64::MAX, [1295, 31, -7875], -1, hanging),
+        ] {
+            let near = ChunkPos::at(x, z);
+            let far = ChunkPos::at(x - step, z);
+            assert_ne!(near, far);
+            for first in [near, far] {
+                let mut w = World::with_generator(seed, g);
+                w.get(first.x * 16, y, first.z * 16);
+                assert_eq!(w.get(x, y - step, z), Sulfur);
+                for (j, &profile) in thickness.iter().enumerate() {
+                    let h = y + step * j as i32;
+                    let spike = w.get(x, h, z);
+                    assert_eq!(spike.sulfur_spike(), Some((step < 0, profile)));
+                    assert!(spike.is_waterlogged());
+                    assert_eq!(w.get(x - step, h, z), Water);
+                    if step == 1 {
+                        // Upright spike at the corner of four columns.
+                        assert_eq!(w.get(x, h, z - 1), Water);
+                    }
+                }
+                assert_eq!(w.get(x, y + step * thickness.len() as i32, z), Water);
+                assert!(w.set(x - step, y, z, Cobblestone));
+                w.unload(near);
+                w.unload(far);
+                assert_eq!(w.get(x - step, y, z), Cobblestone);
+                assert_eq!(w.get(x, y, z).sulfur_spike(), Some((step < 0, 4)));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_supported_vent_keeps_a_solid_rim_next_to_an_unloaded_column() {
+    let p @ [x, y, z] = [-8018, -6, -7829];
+    let near = ChunkPos::at(x, z);
+    let far = ChunkPos::at(x + 2, z);
+    assert_ne!(near, far);
+    for g in PROFILES {
+        for first in [near, far] {
+            let mut w = World::with_generator(3905553, g);
+            w.get(first.x * 16, y, first.z * 16);
+            assert_eq!(w.get(x, y - 1, z), Sulfur);
+            assert_eq!(w.get(x, y, z), WetPotentSulfur);
+            assert_eq!(w.sulfur_spring(p), Some((y + 2, 0)));
+            for h in [y + 1, y + 2] {
+                assert_eq!(w.get(x, h, z), Water);
+                assert_eq!(w.get(x + 1, h, z), Sulfur);
+                assert!(w.get(x + 2, h, z).is_solid());
+            }
+            assert!(w.set(x + 2, y + 2, z, Air));
+            w.unload(far);
+            w.unload(near);
+            assert_eq!(w.get(x + 2, y + 2, z), Air);
+            assert_eq!(w.get(x + 1, y + 2, z), Sulfur);
+            assert_eq!(w.sulfur_spring(p), Some((y + 2, 0)));
+        }
+    }
+}

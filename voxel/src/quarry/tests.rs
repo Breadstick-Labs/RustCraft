@@ -521,11 +521,11 @@ fn watersheds_expose_transition_ore_in_the_actual_neighboring_gallery() {
     let mut old = crate::World::with_generator(2, Generator::Trials);
     // Unchanged placement draws. The newer cavity exposes the buried
     // lapis and coal and both outcomes of the half-discard gold batch.
-    for (ore, [x, y, z], [dx, dz], kept) in [
-        (DeepslateLapisOre, [-206, 3, -17], [0, 1], false),
-        (DeepslateCoalOre, [162, 6, -129], [0, 1], false),
-        (DeepslateGoldOre, [-211, 1, -32], [0, -1], true),
-        (DeepslateGoldOre, [141, 8, -123], [1, 0], false),
+    for (ore, [x, y, z], [dx, dz], expected) in [
+        (DeepslateLapisOre, [-206, 3, -17], [0, 1], Deepslate),
+        (DeepslateCoalOre, [162, 6, -129], [0, 1], Stone),
+        (DeepslateGoldOre, [-211, 1, -32], [0, -1], DeepslateGoldOre),
+        (DeepslateGoldOre, [141, 8, -123], [1, 0], Stone),
     ] {
         assert_eq!(old.get(x, y, z), ore);
         if dz != 0 {
@@ -533,7 +533,7 @@ fn watersheds_expose_transition_ore_in_the_actual_neighboring_gallery() {
         }
         for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
             let mut w = crate::World::with_generator(2, g);
-            assert_eq!(w.get(x, y, z), if kept { ore } else { Deepslate });
+            assert_eq!(w.get(x, y, z), expected);
             assert_eq!(w.get(x + dx, y, z + dz), Air);
         }
     }

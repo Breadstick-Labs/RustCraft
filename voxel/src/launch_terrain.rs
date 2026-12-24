@@ -14,6 +14,7 @@ pub(crate) use garden::lush;
 mod reefs;
 mod regional;
 pub(crate) mod spring;
+mod transition;
 pub(crate) mod woodlands;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
@@ -138,6 +139,7 @@ fn ground(
                 6..=7 => LapisOre,
                 8..=9 => GoldOre,
                 10..=12 => IronOre,
+                _ if region.is_some() && transition::floor(seed, x, row, z) => Bedrock,
                 13..=17 => Tuff,
                 _ => Deepslate,
             }
@@ -618,6 +620,9 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
             &surfaces,
             generator.has_watersheds().then_some(&openings.low),
         );
+    }
+    if generator.has_watersheds() {
+        transition::finish(&mut column, seed, [x0, z0]);
     }
     if generator.has_trials() || generator.has_watersheds() {
         cave_rock::place(
