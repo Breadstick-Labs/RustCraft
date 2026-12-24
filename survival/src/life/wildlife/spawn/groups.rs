@@ -223,7 +223,7 @@ impl Life {
             w.habitat(x, y, z),
             draw,
         );
-        if Category::of(kind).is_some_and(Category::can_despawn) {
+        if matches!(kind, Ocelot | Cat) || Category::of(kind).is_some_and(Category::can_despawn) {
             self.wild_since.insert(self.next_id, self.time);
         }
     }
@@ -432,14 +432,15 @@ impl Pack {
             }
             // Reserve the exact body that admit_natural will materialize.
             // The same draw drives both decisions.
-            // A pod always has an adult leader. Only subsequent arrivals
-            // roll for a calf, before checking the body's clearance.
-            let calf =
-                kind == Dolphin && !seats.is_empty() && mix(draw ^ 0xfee1).is_multiple_of(10);
+            // The first accepted animal leads, even when the first placement
+            // failed. All ocelot followers are kittens. A dolphin pod may
+            // instead include a calf on each subsequent arrival.
+            let young = !seats.is_empty()
+                && (kind == Ocelot || kind == Dolphin && mix(draw ^ 0xfee1).is_multiple_of(10));
             let mut mob = if matches!(kind, Slime | MagmaCube) {
                 life.wild_cube(kind, pos, draw)
             } else {
-                Mob::unowned(kind, pos, calf)
+                Mob::unowned(kind, pos, young)
             };
             let variant = match kind {
                 TropicalFish if self.roll.is_multiple_of(10) => draw - draw % 10,
@@ -475,8 +476,8 @@ impl Pack {
                 life.spawn_hatchling(w, recovery::infected(pos, draw), draw);
             } else {
                 life.admit_natural(w, pos, kind, draw);
-                if calf {
-                    life.entities.last_mut().unwrap().body = Body::Young(Dolphin);
+                if young {
+                    life.entities.last_mut().unwrap().body = Body::Young(kind);
                 }
             }
             seats.push(pos);

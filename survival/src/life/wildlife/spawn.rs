@@ -6,6 +6,7 @@ mod groups;
 mod regional;
 pub(super) use regional::regional_coat;
 mod schedule;
+mod strays;
 use schedule::support;
 mod habitat;
 mod population;

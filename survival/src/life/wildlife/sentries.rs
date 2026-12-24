@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Sentries {
-    occupied: BTreeSet<Cell>,
+    pub(super) occupied: BTreeSet<Cell>,
     /// Bullet entity ID → targeted explorer. Only the host needs this.
     targets: BTreeMap<u64, u64>,
     /// A fallen shot cannot lock on again, even after a checkpoint.

@@ -151,6 +151,7 @@ impl Life {
                     );
                 }
             }
+            Body::Creature(Cat) => give(287, roll(287, 3)),
             Body::Creature(Spider | CaveSpider) => {
                 give(287, roll(287, 3) + bonus(287));
                 give(375, roll(375, 3).saturating_sub(1) + bonus(375));

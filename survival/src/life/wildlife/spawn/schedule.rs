@@ -219,6 +219,12 @@ impl Life {
         if overworld && self.rules.spawn_animals && self.time.is_multiple_of(24_000) {
             self.try_caravan(w, players);
         }
+        if overworld
+            && self.rules.spawn_animals
+            && (self.time == 1 || self.time.is_multiple_of(1200))
+        {
+            self.stray_cat(w, players);
+        }
         let cadence = if overworld { 160 } else { 120 };
         // Separate schedule and proximity rules for activated cages.
         if !w.generator().is_end() && (self.time == 1 || self.time.is_multiple_of(cadence)) {
@@ -245,6 +251,9 @@ impl Life {
                 .seed()
                 .wrapping_add(turn.wrapping_mul(6364136223846793005))
                 ^ index as u64);
+            if overworld {
+                self.hut_residents(w, feet, players);
+            }
             if self.rules.spawn_animals && overworld {
                 self.captive_allays(w, feet, players);
                 self.populate_columns(w, &area, feet);

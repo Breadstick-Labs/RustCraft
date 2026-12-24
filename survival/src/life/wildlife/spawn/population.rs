@@ -160,6 +160,8 @@ impl<'a> Area<'a> {
                 || life.names.contains_key(&e.id)
                 || Category::of(kind) != Some(category)
                 || life.environment.owner.contains_key(&e.id)
+                || kind == Creature::Cat && !life.wild_since.contains_key(&e.id)
+                || kind == Creature::Ocelot && life.families.trust.contains_key(&e.id)
                 || life.flowers.locked(e.id)
                 || attached(e, &life.passengers, &life.horses, &life.leads)
                 || category == Category::Underground
@@ -247,14 +249,20 @@ impl Life {
             if !fish && !self.wild_since.contains_key(&e.id) {
                 return true;
             }
+            let feline = matches!(
+                e.body,
+                Body::Creature(Creature::Cat | Creature::Ocelot)
+                    | Body::Young(Creature::Cat | Creature::Ocelot)
+            );
             let eligible = match e.body {
                 Body::Creature(k) | Body::Young(k) => {
-                    fish || Category::of(k).is_some_and(Category::can_despawn)
+                    fish || feline || Category::of(k).is_some_and(Category::can_despawn)
                 }
                 Body::ChargedCreeper => true,
                 _ => false,
             };
             if !eligible
+                || feline && self.families.trust.contains_key(&e.id)
                 || self.flowers.locked(e.id)
                 || self.environment.owner.contains_key(&e.id)
                 || e.zombie_villager().is_some()
@@ -271,7 +279,7 @@ impl Life {
             }
             let since = self.wild_since.entry(e.id).or_insert(self.time);
             let range = if fish { 64. } else { 128. };
-            if !distant(e, players, self.time, since, range) {
+            if feline && e.age <= 2400 || !distant(e, players, self.time, since, range) {
                 return true;
             }
             self.wild_since.remove(&e.id);
