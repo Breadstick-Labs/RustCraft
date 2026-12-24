@@ -45,6 +45,7 @@ function actorControls(parent, actor) {
     legs: gear('Leggings', actor.materials), boots: gear('Boots', actor.materials),
     variant: choice('Variant', actor.variants), voice: choice('Voice', actor.voices),
     carrying: gear('Carrying', actor.carrying),
+    carpet: gear('Carpet', actor.carpet),
     biome: choice('Region', actor.biomes), job: choice('Job', actor.professions),
     coat: choice('Coat', actor.coats), marking: choice('Marking', actor.markings),
     armor: choice('Armor', actor.armor && { '': 'None', ...Object.fromEntries(actor.armor.map(s => [s, s])) }),
@@ -73,7 +74,8 @@ function actorControls(parent, actor) {
     for (const key of ['shoot', 'volley', 'drink', 'cast']) {
       if (!actor[key]) continue
       const action = motion.querySelector('[value=' + key + ']')
-      action.disabled = !!young?.checked
+      const canSpit = key === 'volley' && ['Llama', 'TraderLlama'].includes(actor.name)
+      action.disabled = !!young?.checked && !canSpit
       if (action.disabled && motion.value === key) motion.value = ''
     }
     // The inspector and the CLI use the same compatibility lists and default
@@ -108,9 +110,11 @@ function actorControls(parent, actor) {
     if (appearance?.value) args.push(...appearance.value.split(' '))
     for (const [key, control] of Object.entries(selects)) {
       if (!control) continue
-      control.disabled = !!young?.checked && (key === 'job' || key === 'armor' || key === 'carrying' ||
+      control.disabled = !!young?.checked && (key === 'job' || key === 'armor' || key === 'carrying' || key === 'carpet' ||
         (key === 'variant' && actor.adult_variants))
-      if (!control.disabled && control.value) args.push(key, control.value)
+      if (!control.disabled && control.value) {
+        args.push(key, key === 'carpet' ? String(control.selectedIndex - 1) : control.value)
+      }
     }
     if (tint) {
       tint.parentElement.hidden = selects.armor.disabled || selects.armor.value !== 'Leather'
