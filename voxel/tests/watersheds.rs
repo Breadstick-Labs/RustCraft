@@ -187,7 +187,8 @@ fn all_overworld_regions_reachable_without_loading_chunks() {
 fn underground_regions_line_real_caves() {
     let mut w = World::with_generator(3905553, Watersheds);
     for (x, y, z, key, floor) in [
-        (-128, 41, 0, Habitat::IceCaves, Block::PackedIce),
+        (-128, 41, 0, Habitat::IceCaves, Block::Calcite),
+        (-129, 40, 0, Habitat::IceCaves, Block::PackedIce),
         (13, 16, -315, Habitat::SulfurCaves, Block::Sulfur),
         (48, -48, -24, Habitat::DeepDark, Block::Sculk),
         (-64, 33, -8, Habitat::DripstoneCaves, Block::DripstoneBlock),

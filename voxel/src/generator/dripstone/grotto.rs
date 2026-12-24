@@ -1,9 +1,11 @@
 //! Decorate exposed cave floors and ceilings after landmark reservations.
-//! Never excavate ore, change the water table or fill an entrance.
+//! Keep ore and existing water intact. Seal new pools under brittle ice.
+mod crevasse;
 use crate::climate::{Habitat, cave_patch, hash, watershed};
 use crate::{Block, Block::*, Column, WIDTH};
 
 pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i64) {
+    let mut sites = Vec::new();
     for z in 0..WIDTH {
         for x in 0..WIDTH {
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
@@ -54,6 +56,12 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                     }
                     continue;
                 }
+                if y > -40
+                    && matches!(below, PackedIce | Calcite)
+                    && key(y - 1) == Habitat::IceCaves
+                {
+                    crevasse::Shelf::sample(&mut sites, seed, [wx, wz], y - 1);
+                }
                 if above == MossBlock
                     && patch > -190
                     && draw.is_multiple_of(4)
@@ -91,25 +99,32 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                         (PointedDripstone, length),
                         &mut key,
                     );
+                } else if below == PackedIce
+                    && patch > 70
+                    && draw.is_multiple_of(3)
+                    && key(y) == Habitat::IceCaves
+                {
+                    let h = Habitat::IceCaves;
+                    mineral(col, [x, z], y, 1, h, mineral_draw(h, 1, draw), &mut key);
                 } else if patch >= 120 && draw.is_multiple_of(3) {
-                    let floor = matches!(below, PackedIce | BlueIce | Sulfur | Cinnabar);
-                    let ceiling = matches!(above, PackedIce | BlueIce | Sulfur | Cinnabar);
-                    if floor || ceiling {
-                        let (step, stone) = if ceiling { (-1, above) } else { (1, below) };
-                        let h = if matches!(stone, PackedIce | BlueIce) {
-                            Habitat::IceCaves
-                        } else {
-                            Habitat::SulfurCaves
-                        };
-                        if key(y) == h {
-                            let growth = mineral_draw(h, step, draw);
-                            mineral(col, [x, z], y, step, h, growth, &mut key);
-                        }
+                    let (h, step) = if above == PackedIce {
+                        (Habitat::IceCaves, -1)
+                    } else if matches!(above, Sulfur | Cinnabar) {
+                        (Habitat::SulfurCaves, -1)
+                    } else if matches!(below, Sulfur | Cinnabar) {
+                        (Habitat::SulfurCaves, 1)
+                    } else {
+                        continue;
+                    };
+                    if key(y) == h {
+                        let growth = mineral_draw(h, step, draw);
+                        mineral(col, [x, z], y, step, h, growth, &mut key);
                     }
                 }
             }
         }
     }
+    crevasse::Shelf::place(&mut sites, col, seed, [x0, z0], reserve);
 }
 
 // The patch follows the rock across chunk boundaries. Leave gaps even
@@ -140,11 +155,20 @@ fn submerged(below: Block, above: Block) -> Option<i32> {
 
 fn mineral_draw(habitat: Habitat, step: i32, bits: u64) -> (Block, usize) {
     let ice = habitat == Habitat::IceCaves;
-    if ice && step > 0 && bits & 2 == 0 {
-        return (if bits & 4 == 0 { IceCrystal } else { SnowLayer }, 1);
+    // Natural icicles only hang. A floor can carry a dry upright
+    // crystal or a thin snow layer, both on intact packed ice.
+    if ice && step > 0 {
+        return (
+            if (bits >> 9).is_multiple_of(7) {
+                IceCrystal
+            } else {
+                SnowLayer
+            },
+            1,
+        );
     }
     let material = if ice { Icicle } else { SulfurSpike };
-    let limit = if ice && step < 0 { 7 } else { 4 };
+    let limit = if ice { 5 } else { 4 };
     (material, 1 + ((bits >> 23) % limit) as usize)
 }
 
@@ -227,7 +251,7 @@ mod tests {
             let growth = if habitat == Habitat::DripstoneCaves {
                 (spike, 4)
             } else {
-                mineral_draw(habitat, 1, (3 << 23) | 2)
+                mineral_draw(habitat, -1, (3 << 23) | 2)
             };
             assert_eq!(growth, (spike, 4));
             mineral(&mut c, [15, 0], -20, 1, habitat, growth, &mut key);

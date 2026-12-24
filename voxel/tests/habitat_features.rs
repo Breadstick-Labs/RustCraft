@@ -140,7 +140,9 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
         let mut w = World::with_generator(3905553, g);
         for (x, y, z, key, plant, support) in [
             (-11837, 79, -2954, DappledForest, PoplarLogZ, Grass),
-            (159, 19, -27, IceCaves, IceCrystal, PackedIce),
+            (159, 19, -27, IceCaves, Air, Calcite),
+            (-228, 36, -142, IceCaves, IceCrystal, PackedIce),
+            (158, 18, -28, IceCaves, SnowLayer, PackedIce),
             (52, -47, -20, DeepDark, SculkSensor, Sculk),
             (-204, -4, 486, SulfurCaves, SulfurSpikeFrustum, Sulfur),
             (-11232, 109, 5014, Grove, PowderSnow, Dirt),
@@ -155,6 +157,8 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
         assert_eq!(shelf, ShelfMushroomSouth);
         let [dx, dy, dz] = shelf.support().unwrap();
         assert_eq!(w.get(-11825 + dx, 82 + dy, -2975 + dz), PoplarLog);
+        assert_eq!(w.get(-205, 38, -161), HangingIcicle);
+        assert_eq!(w.get(-205, 37, -161), Air);
         for (y, expected) in [
             (39, PackedIce),
             (38, HangingIcicleBase),
@@ -163,7 +167,37 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
             (35, Air),
             (34, Air),
         ] {
-            assert_eq!(w.get(-205, y, -161), expected);
+            assert_eq!(w.get(-205, y, -160), expected);
+        }
+    }
+}
+
+#[test]
+fn brittle_shelves_cover_connected_pools_and_remember_the_opening() {
+    for (seed, [x, y, z]) in [(64, [221, -13, -396]), (3905553, [-329, -19, -315])] {
+        for g in PROFILES {
+            let mut w = World::with_generator(seed, g);
+            let pos = ChunkPos::at(x, z);
+            assert_eq!(w.habitat(x, y, z), Habitat::IceCaves);
+            assert_eq!(w.get(x, y, z), BrittleIce);
+            for h in [1, 2, -1, -2, -3] {
+                assert_eq!(w.get(x, y + h, z), Air);
+            }
+            for h in [y - 4, y - 5] {
+                assert_eq!(w.get(x, h, z), Water);
+                for (i, k) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
+                    let wall = w.get(i, h, k);
+                    assert!(wall == Water || wall.is_solid());
+                }
+            }
+            assert!(w.get(x, y - 6, z).is_solid());
+            assert!(w.set(x, y, z, Air));
+            w.unload(pos);
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut restored = World::from_bytes(&bytes).unwrap();
+            assert_eq!(restored.get(x, y, z), Air);
+            assert_eq!(restored.get(x, y - 4, z), Water);
         }
     }
 }

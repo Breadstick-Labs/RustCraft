@@ -2,7 +2,8 @@
 //! Trials retain their original lower sulfur and cinnabar pass.
 use super::{Block, Column, Generator, WIDTH, field, galleries, hash, lower_tunnel, sulfur_cave};
 use crate::climate::{Habitat, Surface, cave_patch, watershed};
-mod limestone;
+mod frozen;
+mod pillars;
 use Block::{Cinnabar, Deepslate, Stone, Sulfur};
 
 // A signed 3-D gradient lattice in world space. Sample block centers so
@@ -171,7 +172,13 @@ pub(super) fn place(
             // the upper mask for the adjacent face test only.
             let low = faces(&openings.low, x, z) & (u128::MAX >> 1);
             let high = faces(&openings.high, x, z) & !1;
-            let region = (g.has_watersheds() && (low | high) != 0).then(|| watershed(seed, wx, wz));
+            let region = g.has_watersheds().then(|| watershed(seed, wx, wz));
+            if let Some(r) = region {
+                let [_, band] = r.cave_layers();
+                if !band.is_empty() && r.at(band.start) == Habitat::IceCaves {
+                    frozen::place(seed, column, [x, z], [wx, wz], band, g.spawn_reserve());
+                }
+            }
             let mut patch = None;
             for (mut faces, base) in [(low, BOTTOM), (high, HIGH)] {
                 while faces != 0 {
@@ -187,14 +194,7 @@ pub(super) fn place(
                                 // Even high cave tips need a patch score >= -35.
                                 // Leave the drier faces as underlying stone.
                                 let p = *patch.get_or_insert_with(|| cave_patch(seed, wx, wz));
-                                (p >= limestone::EDGE).then_some(Block::DripstoneBlock)
-                            }
-                            Some(Habitat::IceCaves) => {
-                                Some(if y < -25 && gradient(seed, wx, y, wz) > 0.25 {
-                                    Block::BlueIce
-                                } else {
-                                    Block::PackedIce
-                                })
+                                (p >= pillars::EDGE).then_some(Block::DripstoneBlock)
                             }
                             Some(Habitat::DeepDark) if gradient(seed, wx, y, wz) > -0.12 => {
                                 Some(Block::Sculk)
@@ -208,12 +208,20 @@ pub(super) fn place(
                 }
             }
             if let Some(p) = patch
-                && p >= limestone::EDGE
+                && p >= pillars::EDGE
                 && let Some(region) = region
                 && wx.abs().max(wz.abs()) > g.spawn_reserve()
             {
                 let [_, band] = region.cave_layers();
-                limestone::place(seed, column, [x, z], [wx, wz], band, p);
+                pillars::place(
+                    seed,
+                    column,
+                    [x, z],
+                    [wx, wz],
+                    band,
+                    p,
+                    Block::DripstoneBlock,
+                );
             }
         }
     }

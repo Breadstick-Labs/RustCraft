@@ -1,6 +1,6 @@
 // Grow from both sides of a sealed air column. Search the whole
 // footprint in world space so either side of a seam can run first.
-use super::{Block::*, Column, hash};
+use super::{Block, Block::*, Column, hash};
 
 pub(super) const EDGE: i32 = -36;
 
@@ -11,10 +11,16 @@ pub(super) fn place(
     origin: [i64; 2],
     band: std::ops::Range<i32>,
     patch: i32,
+    material: Block,
 ) {
+    // An ice pillar can build from the underlying calcite or rock
+    // of an ice cave. A dripstone pair needs a coated surface at both ends.
+    let anchor = |b: Block| {
+        b == material || material == PackedIce && matches!(b, Calcite | Stone | Deepslate)
+    };
     let mut y = band.start.max(-53);
     while y + 9 < band.end {
-        if col.get_signed(x, y, z) != DripstoneBlock || col.get_signed(x, y + 1, z) != Air {
+        if !anchor(col.get_signed(x, y, z)) || col.get_signed(x, y + 1, z) != Air {
             y += 1;
             continue;
         }
@@ -24,15 +30,15 @@ pub(super) fn place(
             y += 1;
         }
         let gap = y - floor - 1;
-        if gap < 9 || y >= band.end || col.get_signed(x, y, z) != DripstoneBlock {
+        if gap < 9 || y >= band.end || !anchor(col.get_signed(x, y, z)) {
             continue;
         }
         let [lower, upper] = paired(seed, origin, gap, patch);
         for h in 1..=lower {
-            col.set_signed(x, floor + h, z, DripstoneBlock);
+            col.set_signed(x, floor + h, z, material);
         }
         for h in 1..=upper {
-            col.set_signed(x, y - h, z, DripstoneBlock);
+            col.set_signed(x, y - h, z, material);
         }
     }
 }
@@ -118,7 +124,7 @@ mod tests {
             c.set_signed(0, 0, 0, DripstoneBlock);
             c.set_signed(0, roof, 0, DripstoneBlock);
             c.set_signed(0, 5, 0, obstacle);
-            place(64, &mut c, [0, 0], origin, 0..cap, 900);
+            place(64, &mut c, [0, 0], origin, 0..cap, 900, DripstoneBlock);
             for y in 1..roof {
                 assert_eq!(c.get_signed(0, y, 0), if y == 5 { obstacle } else { Air });
             }
@@ -126,7 +132,7 @@ mod tests {
         let mut c = Column::empty_for(Generator::Watersheds);
         c.set_signed(0, 0, 0, DripstoneBlock);
         c.set_signed(0, 25, 0, DripstoneBlock);
-        place(64, &mut c, [0, 0], origin, 0..26, 900);
+        place(64, &mut c, [0, 0], origin, 0..26, 900, DripstoneBlock);
         for y in [1, 4, 21, 24] {
             assert_eq!(c.get_signed(0, y, 0), DripstoneBlock);
         }
