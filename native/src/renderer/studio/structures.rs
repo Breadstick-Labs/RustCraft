@@ -410,8 +410,9 @@ impl Model {
                 gpu.actors
                     .draw_structure_cages(&mut pass, state, &self.columns, &self.cages);
             }
-            self.columns.draw(&mut pass, view, &gpu.pipelines, false);
-            self.columns.draw(&mut pass, view, &gpu.pipelines, true);
+            self.columns
+                .draw_opaque(&mut pass, view, eye, &gpu.pipelines)
+                .draw(&mut pass, &gpu.pipelines);
         }
         state.queue.submit([encoder.finish()]);
     }

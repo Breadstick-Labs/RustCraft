@@ -16,6 +16,7 @@ mod materials;
 #[cfg(not(target_arch = "wasm32"))]
 mod output;
 pub(crate) mod stonecutter;
+mod water;
 mod wildlife;
 use materials::Impact;
 use rustcraft_survival::life::{ActionSound, Explorer, FieldAction};
@@ -227,6 +228,7 @@ pub struct Audio {
     #[cfg(not(target_arch = "wasm32"))]
     tx: Option<SyncSender<Tone>>,
     wildlife: wildlife::Nearby,
+    listener: water::Listener,
     masons: stonecutter::Masons,
     previous_feet: Option<[f32; 3]>,
     previous_health: Option<u8>,
@@ -479,6 +481,7 @@ impl Audio {
         }
     }
     pub fn pause(&mut self) {
+        self.listener = Default::default();
         self.reset_wildlife();
         self.reset_masons();
         self.ambient.set(0.);

@@ -62,8 +62,17 @@ impl WorldPass {
             surface: None,
         }
     }
-    pub fn resize(&mut self, device: &wgpu::Device, display: [u32; 2], percent: u8, paused: bool) {
-        let Some(size) = offscreen(display, percent, paused) else {
+    pub fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        display: [u32; 2],
+        percent: u8,
+        paused: bool,
+        timed: bool,
+    ) {
+        let Some(size) =
+            offscreen(display, percent, paused).or_else(|| timed.then(|| pixels(display, percent)))
+        else {
             self.surface = None;
             return;
         };
@@ -140,10 +149,15 @@ impl WorldPass {
         });
     }
 
-    pub fn begin<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> Option<wgpu::RenderPass<'a>> {
+    pub fn begin<'a>(
+        &self,
+        encoder: &'a mut wgpu::CommandEncoder,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) -> Option<wgpu::RenderPass<'a>> {
         let surface = self.surface.as_ref()?;
         Some(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Scaled world"),
+            timestamp_writes,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &surface.color,
                 resolve_target: None,

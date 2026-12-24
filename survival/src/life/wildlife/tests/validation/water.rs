@@ -257,3 +257,101 @@ fn currents_move_swimmers_and_magma_heats_only_vulnerable_feet() {
         }
     }
 }
+
+fn deep_pool(w: &mut World, liquid: Block) {
+    for x in 0..=16 {
+        for z in -5..=5 {
+            w.set(x, Y - 5, z, Block::Stone);
+            for y in Y - 4..Y {
+                w.set(x, y, z, liquid);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pursuing_zombie_steps_off_the_bank_sinks_and_follows_the_bottom() {
+    for fluid in [Block::Water, Block::WaterFlow2] {
+        let (mut life, mut w) = arena();
+        deep_pool(&mut w, fluid);
+        let id = add(&mut life, Zombie, -2, 0);
+        let mut previous = mob(&life, id).at;
+        let mut bottom = None;
+        for _ in 0..140 {
+            ticks(&mut life, &mut w, point(15, 0), 1);
+            let pos = mob(&life, id).at;
+            assert!(
+                pos[1] <= previous[1] + 0.0001,
+                "{fluid:?} {previous:?} -> {pos:?}"
+            );
+            if pos[1] == (Y - 4) as f32 {
+                bottom.get_or_insert(pos[0]);
+            }
+            previous = pos;
+        }
+        assert!(
+            previous[0] > bottom.expect("reached the bed") + 1.0,
+            "{fluid:?} {previous:?}"
+        );
+    }
+}
+
+#[test]
+fn idle_and_moving_mobs_keep_their_own_buoyancy() {
+    for fluid in [Block::Water, Block::WaterFlow2] {
+        let (mut l, mut w) = arena();
+        deep_pool(&mut w, fluid);
+        for (kind, goal) in [
+            (Zombie, Goal::Rest),
+            (Husk, Goal::Pursue),
+            (Skeleton, Goal::Rest),
+            (Cow, Goal::Follow),
+            (Pig, Goal::Rest),
+            (Squid, Goal::Swim),
+        ] {
+            let id = add(&mut l, kind, 4, 0);
+            let e = l.entities.iter_mut().find(|e| e.id == id).unwrap();
+            e.at[1] -= 1.4;
+            let mut nav = navigation::Navigation::default();
+            let plan = Plan::go(
+                goal,
+                [13., e.at[1], 0.5],
+                if goal == Goal::Rest { 0. } else { 0.06 },
+            );
+            let mut y = e.at[1];
+            for now in 1..=80 {
+                let me = Mob::unowned(kind, e.at, false);
+                let s = Senses {
+                    lead: None,
+                    trusted: None,
+                    me,
+                    others: &[],
+                    groups: &[],
+                    moved_pets: &[],
+                    players: &[],
+                    now,
+                    night: true,
+                    sunny: false,
+                    sitting: false,
+                    ridden: false,
+                    work: None,
+                    mate: None,
+                };
+                nav.advance(&mut w, e, &s, plan, 1., &mut 1);
+                if now > 48 {
+                    assert!(
+                        (e.at[1] - y).abs() < 0.001,
+                        "{fluid:?} {kind:?} at {now}: {y} -> {:?}",
+                        e.at
+                    );
+                }
+                y = e.at[1];
+            }
+            match kind {
+                Zombie | Husk | Skeleton => assert_eq!(y, (Y - 4) as f32),
+                Squid => assert!((y - (Y as f32 - 1.4)).abs() < 0.01),
+                _ => assert!(y < Y as f32 && y > Y as f32 - 1.2, "{fluid:?} {kind:?} {y}"),
+            }
+        }
+    }
+}

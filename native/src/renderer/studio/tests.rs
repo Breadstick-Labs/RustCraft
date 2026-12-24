@@ -1190,3 +1190,81 @@ fn indicators_in_world_and_in_hand() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn water_reaches_the_eye_on_both_sides_of_the_near_plane() -> anyhow::Result<()> {
+    use rustcraft_voxel::Column;
+
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let target = export::Readback::new(&state, [128, 128]);
+    let mut gpu = TerrainGpu::new(&state, &Art::default());
+    let mut world = World::new(7);
+    let pos = ChunkPos { x: 0, z: 0 };
+    world.install(pos, Column::empty_for(world.generator()));
+    for x in 0..WIDTH {
+        for z in 0..WIDTH {
+            world.set(x as i32, 110, z as i32, Block::Grass);
+            world.set(x as i32, 111, z as i32, Block::Water);
+        }
+    }
+    gpu.columns.set_order(pos, &[pos]);
+    let top = world.water_surface([8., 111., 8.]);
+    for offset in [-0.005, 0., 0.005, 0.12] {
+        let eye = Vec3::new(8., top + offset, 8.);
+        let medium = world.medium(eye.to_array());
+        assert_eq!(medium.is_water(), offset < 0.);
+        let look = Vec3::new(0., if offset < 0. { 1. } else { -1. }, -1.);
+        let scene = Landscape {
+            view: Mat4::perspective_rh(60f32.to_radians(), 1., 0.05, 260.)
+                * Mat4::look_to_rh(eye, look, Vec3::Y),
+            eye,
+            medium,
+            clock: 6000,
+            daylight: 1.,
+            dimension: Default::default(),
+            clouds: false,
+            vision: Default::default(),
+            radius: 8,
+            damage: 0.,
+            target: None,
+            light: None,
+            resolution: 100,
+            player_offset: None,
+            hand: None,
+            benchmark_drawn: None,
+        };
+        // Keep the identical bed, light field and fog. Only remove the surface.
+        let mut render = |surface: bool| {
+            let (mut mesh, light) =
+                terrain::column_quads(pos, world.loaded(pos).unwrap(), [None; 8]);
+            if !surface {
+                // The compact rectangles read their origin after the water.
+                // Keep that binding aligned in the dry control as well.
+                let water = mesh.draws.water_offset() as usize..mesh.draws.origin_offset() as usize;
+                mesh.bytes.drain(water);
+                mesh.draws.water = 0;
+            }
+            gpu.columns.upload(&state.device, pos, &mesh, light);
+            target.scene(&state, |target| {
+                scene.upload_view(&mut gpu, &state.device, &state.queue, 1.);
+                let mut encoder = state.device.create_command_encoder(&Default::default());
+                scene.draw(&gpu, &mut target.begin(&mut encoder));
+                state.queue.submit([encoder.finish()]);
+            })
+        };
+        let wet = render(true)?;
+        let dry = render(false)?;
+        let covered = wet
+            .pixels()
+            .zip(dry.pixels())
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(
+            covered > 128 * 128 * 99 / 100,
+            "{offset} covered {covered} pixels"
+        );
+    }
+    Ok(())
+}

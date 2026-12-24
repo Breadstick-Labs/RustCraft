@@ -522,12 +522,19 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
 
 /// A walkable landing must have support below its center, foot and head clearance,
 /// and a safe surface. The same checks apply to teleports and detours.
-pub(super) fn landing(
+pub(super) fn landing(w: &mut World, me: Mob, dest: Point, down: f32, up: f32) -> Option<Point> {
+    walking_landing(w, me, dest, down, up, false)
+}
+
+/// Underwater support belongs to navigation only. Spawning and
+/// teleportation still require dry feet.
+pub(super) fn walking_landing(
     w: &mut World,
     me: Mob,
     mut dest: Point,
     down: f32,
     up: f32,
+    submerged: bool,
 ) -> Option<Point> {
     let low = dest[1] - down;
     let high = dest[1] + up;
@@ -545,10 +552,10 @@ pub(super) fn landing(
     };
     dest[1] = y;
     let floor = at(w, cell(above(dest, -0.01)));
+    let feet = at(w, cell(dest));
     if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
-        || me.kind == Creature::Goat
-            && (floor == Block::PowderSnow || at(w, cell(dest)) == Block::PowderSnow)
-        || at(w, cell(dest)).is_fluid()
+        || me.kind == Creature::Goat && (floor == Block::PowderSnow || feet == Block::PowderSnow)
+        || feet.is_fluid() && !(submerged && feet.is_water())
         || !fits(w, me, dest)
     {
         return None;

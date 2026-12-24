@@ -880,14 +880,34 @@ impl Desktop {
         self.update_lids();
         let hand = self.explorer.pack.items.belt[self.player.slot];
         let indicator = crate::renderer::indicators::held(self.explorer.mode, hand);
-        let player_offset = {
+        // Remote clocks are snapshot-based. Keep streak motion smooth
+        // between packets. Local weather pauses with the simulation.
+        let seconds = if self.online.playing {
+            ctx.input(|i| i.time)
+        } else {
+            self.life.time as f64 / 20. + f64::from(self.elapsed)
+        };
+        let (player_offset, surroundings) = {
             let mut renderer = self.renderer.renderer.write();
             let gpu = renderer
                 .callback_resources
                 .get_mut::<TerrainGpu>()
                 .expect("GPU initialized");
+            #[cfg(not(target_arch = "wasm32"))]
+            let stream_start = self.trace.as_ref().map(|_| std::time::Instant::now());
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
+            #[cfg(not(target_arch = "wasm32"))]
+            if let (Some(trace), Some(start)) = (&mut self.trace, stream_start) {
+                trace.scene(start, eye, look, self.scene.metrics);
+            }
+            let surroundings = gpu.precipitation(
+                &self.renderer,
+                &self.world,
+                eye,
+                self.life.environment.weather,
+                seconds,
+            );
             gpu.lids = self.lids.blocks();
             gpu.vehicle_lids(self.lids.vehicles());
             gpu.indicators(&self.renderer, &self.world, eye, indicator);
@@ -903,7 +923,10 @@ impl Desktop {
                     eye,
                     self.explorer.aiming_player(&self.player).eye() + sample,
                 );
-            visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample))
+            (
+                visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample)),
+                surroundings,
+            )
         };
         if self.menu == Menu::Loading {
             if self.scene.spawn_progress() < 1. {
@@ -967,6 +990,11 @@ impl Desktop {
             }
         });
         use rustcraft_survival::alchemy::Effect;
+        let medium = self.world.medium(eye.to_array());
+        if self.gameplay_audio() {
+            self.audio
+                .water(eye, medium, surroundings, self.life.time, self.prefs.sound);
+        }
         let (darkness, blindness, fatigue) = if self.online.playing {
             let v = &self.remote.elixirs;
             (v.darkness, v.blindness, v.mining_fatigue)
@@ -988,9 +1016,14 @@ impl Desktop {
             hand,
             player_offset,
             clouds: self.prefs.clouds,
-            medium: self.world.medium(eye.to_array()),
+            medium,
             resolution: self.prefs.world_resolution,
-            benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
+            benchmark_drawn: {
+                let receipt = self.benchmark.as_ref().map(|b| b.drawn.clone());
+                #[cfg(not(target_arch = "wasm32"))]
+                let receipt = receipt.or_else(|| self.trace.as_ref().map(|t| t.receipt.clone()));
+                receipt
+            },
             eye,
             dimension: rustcraft_survival::travel::Dimension::of(&self.world),
             daylight: self.life.daylight(),

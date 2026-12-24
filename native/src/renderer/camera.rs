@@ -240,7 +240,7 @@ impl CameraUniform {
             range_data: [
                 scene.radius as f32 * WIDTH as f32,
                 interpolation,
-                match scene.medium.launch_id() {
+                match scene.medium.water_material().launch_id() {
                     8 | 9 => 1.,
                     10 | 11 => 2.,
                     _ => 0.,
@@ -467,6 +467,8 @@ mod tests {
         }
         scene.light = None;
         scene.medium = rustcraft_voxel::Block::Water;
+        assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 1.);
+        scene.medium = rustcraft_voxel::Block::BubbleColumnDown;
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 1.);
         scene.medium = rustcraft_voxel::Block::Lava;
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 2.);

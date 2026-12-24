@@ -27,6 +27,9 @@ pub struct World {
     pub(crate) spawners: crate::spawners::Index,
     // Original banner mounts only. Rebuilt on column install, never saved.
     site_banners: BTreeSet<[i32; 3]>,
+    // One notification per resident column, even on a client without a
+    // simulation. The host consumes these in bounded batches.
+    fresh: BTreeSet<ChunkPos>,
     columns: HashMap<ChunkPos, Column>,
     prepared: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
@@ -49,6 +52,7 @@ impl World {
             channels: Default::default(),
             spawners: Default::default(),
             site_banners: BTreeSet::new(),
+            fresh: BTreeSet::new(),
             columns: HashMap::new(),
             prepared: HashMap::new(),
             light_cache: Default::default(),
@@ -105,6 +109,26 @@ impl World {
         self.columns.len()
     }
 
+    /// Claim nearby installations for fluid simulation. A distant column
+    /// stays dormant until approached, without a timer in the save file.
+    pub fn take_fresh_column(&mut self, center: ChunkPos, radius: u8) -> Option<ChunkPos> {
+        let lo = ChunkPos {
+            x: center.x.saturating_sub(radius.into()),
+            z: i32::MIN,
+        };
+        let hi = ChunkPos {
+            x: center.x.saturating_add(radius.into()),
+            z: i32::MAX,
+        };
+        let pos = self
+            .fresh
+            .range(lo..=hi)
+            .filter(|p| p.z.abs_diff(center.z) <= radius as u32)
+            .min_by_key(|p| p.x.abs_diff(center.x).max(p.z.abs_diff(center.z)))
+            .copied()?;
+        self.fresh.take(&pos)
+    }
+
     /// Install freshly generated terrain, replaying edits made before or during generation.
     pub fn install(&mut self, pos: ChunkPos, column: Column) {
         self.column_or_insert_with(pos, |_| column);
@@ -129,6 +153,7 @@ impl World {
                     );
                 }
             }
+            self.fresh.insert(pos);
             self.site_banners.extend(column.site_banners(pos));
             // Index final cells only, after replaying any broken or retuned cage.
             for (key, block) in column.cages() {
@@ -152,6 +177,7 @@ impl World {
 
     pub fn unload(&mut self, pos: ChunkPos) {
         if let Some(column) = self.columns.remove(&pos) {
+            self.fresh.remove(&pos);
             for p in column.site_banners(pos) {
                 self.site_banners.remove(&p);
             }

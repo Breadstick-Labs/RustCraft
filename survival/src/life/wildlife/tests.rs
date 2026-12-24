@@ -127,11 +127,25 @@ fn arena() -> (Life, World) {
 }
 
 fn arena_in(generator: rustcraft_voxel::Generator) -> (Life, World) {
+    let mut w = World::with_generator(7, generator);
+    // Entity-count fixtures need an isolated floor. A generated spring
+    // far below the pen can now wash moss off a bank and spawn drops.
+    for x in -2..=1 {
+        for z in -1..=0 {
+            w.install(
+                rustcraft_voxel::ChunkPos { x, z },
+                rustcraft_voxel::Column::empty_for(w.generator()),
+            );
+        }
+    }
+    arena_on(w)
+}
+
+fn arena_on(mut w: World) -> (Life, World) {
     let mut life = Life::default();
     life.set_world_time(15_000);
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
-    let mut w = World::with_generator(7, generator);
     for x in -24..=24 {
         for z in -10..=10 {
             w.set(x, Y - 1, z, Block::Stone);

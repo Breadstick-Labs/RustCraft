@@ -210,7 +210,17 @@ fn end_rods_point_outward_pair_tip_to_tip_and_survive_without_support() {
 fn flowing_water_salvages_torches_and_rods_but_lava_only_salvages_rods() {
     for b in [SoulTorch, SoulWallTorchEast, EndRodWest] {
         for fluid in [Water, Lava] {
+            // Count only pickups from the mounting site. Natural springs
+            // below this boundary can wash plants off an unrelated bank.
             let mut w = World::new(44);
+            for x in 0..=1 {
+                for z in -1..=0 {
+                    w.install(
+                        rustcraft_voxel::ChunkPos { x, z },
+                        rustcraft_voxel::Column::empty_for(w.generator()),
+                    );
+                }
+            }
             put(&mut w, add(SITE, b.support().unwrap_or(FLOOR)), Stone);
             put(&mut w, SITE, b);
             let mut env = Environment::default();

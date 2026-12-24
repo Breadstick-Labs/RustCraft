@@ -15,6 +15,9 @@ pub struct Tick {
 
 #[derive(Default)]
 pub struct LocalEffects {
+    /// A player arrived in the streamed layer. Their gate or platform
+    /// can change terrain beyond the individual cell effects.
+    pub arrival: bool,
     pub changed_cells: Vec<[i32; 3]>,
     pub shelf_bounce: Option<bool>,
     pub owner_hit: Option<([i32; 3], rustcraft_voxel::Block)>,
@@ -498,6 +501,11 @@ impl<S> Simulation<S> {
                 p.player = Player::in_world(&layer.world);
             }
             p.relocate(layer.life.arrive(&mut layer.world, actor, travel));
+            if let Some((visible, effects)) = &mut local
+                && *visible == travel.dest
+            {
+                effects.arrival = true;
+            }
             if let Some(frogs) = frogs {
                 arrivals.push((travel.dest, frogs, p.player.feet));
             }

@@ -22,7 +22,16 @@ struct Recording {
 fn fingerprint(quads: &ColumnMesh, light: &ColumnLighting) -> u64 {
     let mut hash = DefaultHasher::new();
     quads.hash(&mut hash);
-    light.hash(&mut hash);
+    light.min_y.hash(&mut hash);
+    light.top.hash(&mut hash);
+    // A high edit in a diagonal neighbor can change the solver's row
+    // count without changing a single sample. Omitted cells read as sun.
+    let n = light
+        .cells
+        .iter()
+        .rposition(|&b| b != 0xf0)
+        .map_or(0, |i| i + 1);
+    light.cells[..n].hash(&mut hash);
     hash.finish()
 }
 
@@ -55,7 +64,7 @@ fn replay(trace: Recording) -> Result<()> {
                     .map(|(i, b)| (i, Block::ALL[b as usize]))
                     .collect();
                 ensure!(world.apply_edits(pos, &cells), "bad patch");
-                stream.invalidate_column(pos);
+                stream.invalidate_patch(pos, &cells);
             }
             peak_invalid = peak_invalid.max(stream.invalid.len());
         }

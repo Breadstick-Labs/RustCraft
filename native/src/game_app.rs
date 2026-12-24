@@ -19,6 +19,8 @@ mod journal;
 mod living;
 mod menus;
 mod network;
+#[cfg(not(target_arch = "wasm32"))]
+mod pacing;
 pub(crate) mod pad_ui;
 mod play;
 mod previews;
@@ -28,6 +30,8 @@ mod sharing;
 mod shortcuts;
 pub(crate) mod theme;
 pub(crate) mod tooltip;
+#[cfg(not(target_arch = "wasm32"))]
+mod trace;
 mod view;
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 mod walkthrough;
@@ -75,6 +79,10 @@ pub struct Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updates: crate::updates::Updates,
     root: PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
+    pacer: pacing::Pacer,
+    #[cfg(not(target_arch = "wasm32"))]
+    trace: Option<trace::Trace>,
     prefs: crate::preferences::Preferences,
     wardrobe: crate::skin::Wardrobe,
     palette: crate::survival_ui::Palette,
@@ -146,7 +154,7 @@ impl Desktop {
         root: PathBuf,
         mut prefs: crate::preferences::Preferences,
         smoke: bool,
-        benchmark: Option<(PathBuf, crate::benchmark::Route)>,
+        benchmark: Option<crate::benchmark::Request>,
         benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
     ) -> Self {
         let renderer = cc
@@ -165,10 +173,21 @@ impl Desktop {
         if !prefs.skin.is_empty() {
             online.skin = wardrobe.pixels.as_raw().clone();
         }
-        let benchmark = benchmark.map(|(path, route)| {
-            crate::benchmark::Benchmark::new(path, route, &renderer.adapter.get_info())
+        #[cfg(not(target_arch = "wasm32"))]
+        let trace = trace::Trace::from_env(&renderer);
+        let mut benchmark = benchmark.map(|request| {
+            crate::benchmark::Benchmark::new(
+                request.path,
+                request.route,
+                request.presentation,
+                &renderer.adapter.get_info(),
+            )
         });
-        if let Some(bench) = &benchmark {
+        if let Some(bench) = &mut benchmark {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(trace) = &trace {
+                bench.drawn = trace.receipt.clone();
+            }
             prefs.view_chunks = bench.radius;
             prefs.world_resolution = bench.resolution;
         } else if smoke && let Ok(percent) = std::env::var("RUSTCRAFT_PREVIEW_SCALE") {
@@ -272,6 +291,10 @@ impl Desktop {
             peer_probe: None,
             benchmark,
             benchmark_done,
+            #[cfg(not(target_arch = "wasm32"))]
+            pacer: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            trace,
         }
     }
 
@@ -315,6 +338,19 @@ impl eframe::App for Desktop {
         #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
         if let Some(walk) = &mut self.walkthrough {
             walk.input(input);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let batch = self.trace.as_ref().map(|_| Instant::now());
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pacer
+            .begin(if self.menu == Menu::Play && self.smoke.is_none() {
+                self.prefs.frame_limit
+            } else {
+                0
+            });
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(trace), Some(batch)) = (&mut self.trace, batch) {
+            trace.begin(batch, self.menu, input);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.menu == Menu::Play
@@ -384,15 +420,31 @@ impl eframe::App for Desktop {
             self.save();
         }
 
+        #[cfg(not(target_arch = "wasm32"))]
+        let play_start = self.trace.as_ref().map(|_| Instant::now());
         self.fov.sprinting = false;
         if self.benchmark.is_some() {
             if !self.benchmark_frame(ctx, dt) {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let (Some(trace), Some(start)) = (&mut self.trace, play_start) {
+                    trace.play(start, "waiting_for_draw");
+                    trace.end_update();
+                }
                 return;
             }
         } else if self.menu == Menu::Play
             && (was_playing || self.book.is_some() || input::locked(&self.explorer))
         {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(trace) = &mut self.trace {
+                trace.control();
+            }
             self.play(ctx, dt);
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(trace), Some(start)) = (&mut self.trace, play_start) {
+            trace.play(start, self.benchmark.as_ref().map_or("play", |b| b.stage()));
         }
 
         // A dimension transition can clear a book in reset_scene, before
@@ -473,7 +525,14 @@ impl eframe::App for Desktop {
         {
             ctx.request_repaint_after(Duration::from_millis(33));
         } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.pacer.schedule(ctx, self.prefs.frame_limit);
+            #[cfg(target_arch = "wasm32")]
             ctx.request_repaint();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(trace) = &mut self.trace {
+            trace.end_update();
         }
     }
 

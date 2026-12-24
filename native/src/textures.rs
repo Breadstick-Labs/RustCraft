@@ -69,6 +69,7 @@ pub(crate) mod volcanic;
 pub(crate) mod wild_growth;
 pub use look::{Art, Look};
 pub(crate) mod fixtures;
+mod mips;
 mod panels;
 mod plants;
 pub(crate) mod powder;
@@ -350,7 +351,7 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
         size: atlas_extent(finishes::END),
-        mip_level_count: 1,
+        mip_level_count: mips::LEVELS,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -397,25 +398,25 @@ fn strips(
     })
 }
 
-fn upload_sheet(queue: &wgpu::Queue, texture: &wgpu::Texture, top: u32, sheet: &RgbaImage) {
-    for (origin, size, data) in strips(top, sheet) {
-        let mut destination = texture.as_image_copy();
-        destination.origin = origin;
-        queue.write_texture(
-            destination,
-            data,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(WIDTH * 4),
-                rows_per_image: None,
-            },
-            size,
-        );
-    }
-}
-
-pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) {
-    upload_sheet(queue, texture, 0, pixels);
+// Stitch the virtual rows before reducing. One write per level also avoids
+// submitting a separate padded transfer for each small generated sheet.
+fn atlas(pixels: &RgbaImage) -> RgbaImage {
+    let size = atlas_extent(finishes::END);
+    let mut atlas = RgbaImage::new(size.width, size.height);
+    let mut place = |top, sheet: &RgbaImage| {
+        for (origin, _, data) in strips(top, sheet) {
+            for (j, src) in data
+                .as_chunks::<{ WIDTH as usize * 4 }>()
+                .0
+                .iter()
+                .enumerate()
+            {
+                let start = ((origin.y as usize + j) * size.width as usize + origin.x as usize) * 4;
+                atlas.as_mut()[start..start + src.len()].copy_from_slice(src);
+            }
+        }
+    };
+    place(0, pixels);
     let variants = variants::row(pixels);
     let logs = timber::sheet(pixels, &variants);
     let canopy = canopy::sheet(pixels);
@@ -487,7 +488,34 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
     .into_iter()
     .chain(finishes::sheets(pixels).map(|(top, row)| (top - HEIGHT, row)))
     {
-        upload_sheet(queue, texture, HEIGHT + offset, &row);
+        place(HEIGHT + offset, &row);
+    }
+    atlas
+}
+
+pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) {
+    let base = atlas(pixels);
+    let write = |level: u32, image: &RgbaImage| {
+        let mut destination = texture.as_image_copy();
+        destination.mip_level = level;
+        queue.write_texture(
+            destination,
+            image.as_raw(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(image.width() * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: image.width(),
+                height: image.height(),
+                depth_or_array_layers: 1,
+            },
+        );
+    };
+    write(0, &base);
+    for level in 1..mips::LEVELS {
+        write(level, &mips::reduce(&base, level));
     }
 }
 #[cfg(test)]
