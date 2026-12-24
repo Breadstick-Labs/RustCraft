@@ -443,7 +443,7 @@ def validate_samples(cases):
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",
-        "wake": "use walk damage broken leave unsafe",
+        "wake": "use walk damage broken leave approach",
         "cooked": "Chicken Pig Cow Mooshroom Cod Salmon",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
                       "Torch CopperTorch Ladder Pumpkin JackOLantern Melon Cobweb Cake CandleCake LitPinkCandleCake SnowLayer Fire DragonEgg"),

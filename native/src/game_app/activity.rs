@@ -240,7 +240,7 @@ fn notice_text(note: Feedback) -> &'static str {
         Occupied => "Someone is already sleeping here",
         NoSkip => "Rested · Night skip disabled",
         NightOnly => "Respawn set · Sleep at night or during a storm",
-        Unsafe => "Respawn set · Too dangerous to sleep here",
+        Unsafe => "You may not rest now, there are monsters nearby",
         Interrupted => "Rest interrupted",
         Morning => "Good morning",
         Rested => "Rested · Time is paused",
