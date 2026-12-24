@@ -299,7 +299,9 @@ impl Vehicle {
             self.move_boat(w, boats, [next[0], y as f32 + 1., next[2]], &mut uproot);
             return;
         }
-        let Some(mut level) = (y - 1..=y + 1).rev().find(|&h| w.get(x, h, z).is_water()) else {
+        // A hull can row against a current or drop over a lip. Only a
+        // continuous column under the same hull can lift it to a new layer.
+        let Some(mut level) = (y - 1..=y).rev().find(|&h| w.get(x, h, z).is_water()) else {
             self.speed = 0.;
             return;
         };

@@ -176,3 +176,72 @@ fn either_crossbar_entry_keeps_its_route_when_the_lever_flips() {
         }
     }
 }
+
+#[test]
+fn paddling_beats_a_current_but_cannot_climb_a_waterfall() {
+    let mut w = World::new(61);
+    for x in 0..=12 {
+        for z in -1..=1 {
+            w.set(x, 114, z, Block::Stone);
+            // The upper pool spills over x=7 and flows west on the lower bed.
+            let (lower, upper) = match x {
+                0..=6 => (Block::water((7 - x) as u8), Block::Air),
+                7 => (Block::FallingWater, Block::FlowingWater),
+                _ => (Block::Stone, Block::Water),
+            };
+            w.set(x, 115, z, lower);
+            w.set(x, 116, z, upper);
+        }
+    }
+    for kind in [
+        VehicleKind::Boat,
+        VehicleKind::WoodBoat(641),
+        VehicleKind::ChestBoat(631),
+    ] {
+        for upstream in [true, false] {
+            let (mut fleet, mut m) = (Fleet::default(), Machines::default());
+            let (start, look) = if upstream {
+                ([2, 115, 0], [1., 0., 0.])
+            } else {
+                ([10, 116, 0], [-1., 0., 0.])
+            };
+            let id = fleet.launch(&mut w, kind, start, look).unwrap();
+            let (driver, _) = fleet.board_boat(&mut w, id, 0).unwrap();
+            let rear = fleet.board_boat(&mut w, id, 0).map(|(t, _)| t);
+            assert_eq!(rear.is_some(), kind.seat_count() == 2);
+            let mut at = fleet.rider_view(driver).unwrap().at;
+            if upstream {
+                assert_eq!(w.water_current(at, 0.), Some([-1., 0., 0.]));
+            }
+            for tick in 1..=50 {
+                fleet.control_boat(driver, [0., 1.], tick);
+                if let Some(t) = rear {
+                    fleet.steer(t, look, false, tick).unwrap();
+                }
+                fleet.tick(&mut w, &mut m, &[at], tick);
+                let hull = fleet.rider_view(driver).unwrap();
+                assert_eq!(fleet.rider_position(driver), hull.seat(0));
+                if let Some(t) = rear {
+                    assert_eq!(fleet.rider_position(t), hull.seat(1));
+                }
+                at = hull.at;
+                if upstream {
+                    assert!(
+                        at[0] < 7. && at[1] < 116.,
+                        "{kind:?} climbed at tick {tick} to {at:?}"
+                    );
+                } else if at[0] < 6. {
+                    break;
+                }
+            }
+            if upstream {
+                assert!(at[0] > 6.5, "{kind:?} stalled in the current at {at:?}");
+            } else {
+                assert!(
+                    at[0] < 6. && at[1] < 116.,
+                    "{kind:?} failed to descend at {at:?}"
+                );
+            }
+        }
+    }
+}
