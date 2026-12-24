@@ -138,8 +138,16 @@ impl Explorer {
             };
         }
         use crate::alchemy::Effect;
+        // A sprint stroke normally covers 2.8 * 1.3 m/s. Change only
+        // horizontal travel in the same water volume as the controller.
+        let mut speed = self.movement_speed(sprint);
+        if self.gear.active(Effect::DolphinsGrace).is_some()
+            && rustcraft_voxel::player::contact(w, player.feet).swimming()
+        {
+            speed *= 9.8 / (2.8 * 1.3);
+        }
         let control = rustcraft_voxel::player::Motion {
-            speed: self.movement_speed(sprint),
+            speed,
             sprint,
             jump_speed: (8.3 + 2. * f32::from(self.gear.jump_level()))
                 * (1. - f32::from(self.gear.frost()) / 280.),
@@ -155,6 +163,7 @@ impl Explorer {
 
 impl Effort {
     pub fn apply(self, actor: &mut Explorer) {
+        actor.sprint_swim = self.sprint && self.stride.swim > 0.;
         if self.stride.jumped {
             actor.journal.jumps = actor.journal.jumps.saturating_add(1);
         }

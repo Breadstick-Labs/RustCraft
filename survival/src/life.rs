@@ -251,6 +251,8 @@ pub struct Explorer {
     pub flying: bool,
     #[serde(skip)]
     last_position: Option<Point>,
+    #[serde(skip)]
+    sprint_swim: bool,
     // Joining or landing retriggers the effect, standing through a thaw does not.
     #[serde(skip)]
     frost_step: Option<(Cell, u16, u8)>,
@@ -492,6 +494,9 @@ impl Entity {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    // Produced by active dolphins and consumed by this tick's owner updates.
+    #[serde(skip)]
+    swimmers_in_tow: std::collections::BTreeSet<u64>,
     #[serde(default, skip_serializing_if = "logic::Logic::empty")]
     logic: logic::Logic,
     #[serde(
@@ -1409,7 +1414,9 @@ impl Life {
                 {
                     self.environment.step_on_ore(w, self.time, player.feet);
                 }
-                wildlife::Observer::new(actor, player)
+                let mut o = wildlife::Observer::new(actor, player);
+                o.rowing = actor.craft_ticket().is_some_and(|t| self.fleet.rowing(t));
+                o
             })
             .collect();
         let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
@@ -1779,6 +1786,16 @@ impl Life {
         }
         self.record_progress(a, feet);
         self.channel_effects(w, a, feet);
+        a.sprint_swim = false;
+        if self.swimmers_in_tow.remove(&a.owner) && a.vitals.health > 0 {
+            // Both survival and Creative advance effects below.
+            a.apply(crate::alchemy::Dose {
+                effect: crate::alchemy::Effect::DolphinsGrace,
+                ticks: 101,
+                amplifier: 0,
+                splash: false,
+            });
+        }
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;

@@ -9,33 +9,7 @@ const LIFT_DRAG: f32 = 0.98 * 0.6;
 /// Resolve motion against loaded shapes only. A step is shorter than the
 /// bat's width, so single-axis tests cannot skip even a thin face.
 fn open(w: &World, p: Point, height: f32) -> bool {
-    let r = 0.25;
-    let body = rustcraft_voxel::machines::PressureBody::Creature { radius: r, height };
-    let low = [p[0] - r, p[1], p[2] - r];
-    let high = [p[0] + r, p[1] + height, p[2] + r];
-    if low[1] < w.min_y() as f32 || high[1] > w.max_y() as f32 {
-        return false;
-    }
-    let [x0, y0, z0] = cell(low);
-    let [x1, y1, z1] = cell(high);
-    for x in x0..=x1 {
-        for z in z0..=z1 {
-            for y in (y0 - 1).max(w.min_y())..=y1.min(w.max_y() - 1) {
-                let q = [x, y, z];
-                let Some(b) = w.loaded_block(q) else {
-                    return false;
-                };
-                if b == Block::Air || (y < y0 && !b.tall_barrier()) {
-                    continue;
-                }
-                let s = shape::resolve(b, q, true, |n| w.loaded_block(n).unwrap_or(Block::Stone));
-                if body.intersects_shape(p, q, &s) {
-                    return false;
-                }
-            }
-        }
-    }
-    true
+    terrain::loaded_space(w, p, 0.25, height)
 }
 
 /// The live column may differ from the generated height after building

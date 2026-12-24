@@ -128,6 +128,7 @@ impl Mob {
                 self.kind,
                 Creature::Guardian
                     | Creature::Bat
+                    | Creature::Dolphin
                     | Creature::Allay
                     | Creature::Llama
                     | Creature::TraderLlama
@@ -740,4 +741,37 @@ fn copper_profiles_leave_only_unoccupied_layers_visible() {
             assert_eq!(arrows::contact(&mut w, start, delta).is_none(), open);
         }
     }
+}
+
+/// Check a proposed body against loaded collision shapes only. Treat
+/// an absent column as a boundary for flight and swimming decisions.
+pub(super) fn loaded_space(w: &World, p: Point, r: f32, height: f32) -> bool {
+    let body = rustcraft_voxel::machines::PressureBody::Creature { radius: r, height };
+    let low = [p[0] - r, p[1], p[2] - r];
+    let high = [p[0] + r, p[1] + height, p[2] + r];
+    if low[1] < w.min_y() as f32 || high[1] > w.max_y() as f32 {
+        return false;
+    }
+    let [x0, y0, z0] = cell(low);
+    let [x1, y1, z1] = cell(high);
+    for x in x0..=x1 {
+        for z in z0..=z1 {
+            for y in (y0 - 1).max(w.min_y())..=y1.min(w.max_y() - 1) {
+                let q = [x, y, z];
+                let Some(b) = w.loaded_block(q) else {
+                    return false;
+                };
+                if b == Block::Air || (y < y0 && !b.tall_barrier()) {
+                    continue;
+                }
+                let s = rustcraft_voxel::shape::resolve(b, q, true, |n| {
+                    w.loaded_block(n).unwrap_or(Block::Stone)
+                });
+                if body.intersects_shape(p, q, &s) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }

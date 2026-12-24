@@ -131,6 +131,7 @@ impl Description {
                 Haste => "Haste",
                 ConduitPower => "Conduit Power",
                 Levitation => "Levitation",
+                DolphinsGrace => "Dolphin's Grace",
             };
             let tone = match dose.effect {
                 Slowness | Harming | Weakness | Poison | Hunger | Nausea | Freezing

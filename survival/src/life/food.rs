@@ -148,6 +148,7 @@ impl Explorer {
                 Effect::Haste => "Haste",
                 Effect::ConduitPower => "Conduit Power",
                 Effect::Levitation => "Levitation",
+                Effect::DolphinsGrace => "Dolphin's Grace",
                 _ => continue,
             };
             if !text.is_empty() {

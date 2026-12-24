@@ -102,6 +102,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pond_air: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) dolphin: Option<Box<dolphin::Pod>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) play_dead: Option<u8>,
     pub(super) kind: Creature,
     // A Vindicator keeps this trait after a second tag changes its caption.
@@ -241,11 +243,14 @@ impl Brain {
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
             Goal::Rest | Goal::Investigate
-                if self.kind == Creature::Allay && self.plan.focus.is_some() =>
+                if matches!(self.kind, Creature::Allay | Creature::Dolphin)
+                    && self.plan.focus.is_some() =>
             {
                 MobSignal::Rest
             }
-            Goal::Pursue if self.kind == Creature::Axolotl => MobSignal::Follow,
+            Goal::Pursue if matches!(self.kind, Creature::Axolotl | Creature::Dolphin) => {
+                MobSignal::Follow
+            }
             Goal::Skirmish if self.thrower() && self.last_seen.is_some_and(|(_, t)| t == now) => {
                 if (1..=8).contains(&to_go) {
                     MobSignal::Draw(((8 - to_go) * 19 / 7) as u8)
@@ -269,7 +274,7 @@ impl Brain {
             || self.plan.goal == Goal::Skirmish && self.thrower()
         {
             self.last_seen.filter(|(_, until)| *until >= now)?.0
-        } else if self.kind == Creature::Allay {
+        } else if matches!(self.kind, Creature::Allay | Creature::Dolphin) {
             // The signal's aim adds the standing player's eye offset.
             // This flight path already points to the drop or actual eyes.
             above(self.plan.destination, -1.62)
@@ -358,6 +363,7 @@ impl Brain {
             flight: None,
             cube_contacts: Vec::new(),
             pond_air: None,
+            dolphin: None,
             play_dead: None,
             drink: None,
             stare: None,
@@ -501,8 +507,8 @@ impl Brain {
                 Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Parrot => self.roam(w, s, 0.07, 12.),
-                Allay | Axolotl | Bat => self.plan,
-                Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
+                Allay | Axolotl | Bat | Dolphin => self.plan,
+                Nautilus | ZombieNautilus => self.squid(w, s),
                 Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Mule | Ocelot
                 | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | ZombieHorse => {
                     self.farm_animal(w, s)

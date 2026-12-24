@@ -14,6 +14,7 @@ pub(super) mod bat;
 pub(super) mod bees;
 mod brain;
 mod cubes;
+mod dolphin;
 mod family;
 mod frogs;
 pub(super) mod glow;
@@ -79,6 +80,8 @@ pub(super) struct Observer {
     slow: bool,
     weak: bool,
     quiet: bool,
+    swimming: bool,
+    pub(super) rowing: bool,
 }
 
 impl Observer {
@@ -103,6 +106,8 @@ impl Observer {
             slow: false,
             weak: false,
             quiet: false,
+            swimming: false,
+            rowing: false,
         }
     }
 
@@ -133,6 +138,8 @@ impl Observer {
             poisoned: actor.poison > 0 || actor.gear.active(Effect::Poison).is_some(),
             slow: actor.gear.active(Effect::Slowness).is_some(),
             quiet: player.sneaking,
+            rowing: false,
+            swimming: actor.sprint_swim && actor.mount.is_none() && !actor.flying,
             weak: actor.gear.active(Effect::Weakness).is_some(),
             target_visibility: actor.gear.visibility(false)
                 * if player.sneaking { 0.8 } else { 1. },
@@ -370,6 +377,7 @@ impl Life {
         !std::mem::replace(&mut brain.ignited, true)
     }
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
+        self.swimmers_in_tow.clear();
         self.horse_steps.clear();
         self.retire_visitors(w, players);
         self.retire_wildlife(w, players);
@@ -525,6 +533,19 @@ impl Life {
             }
             let terrain = at(w, cell(e.at));
             let speed = self.alchemy.terrain_speed(terrain, e, me.kind);
+            if me.kind == Creature::Dolphin {
+                let breathing = self
+                    .alchemy
+                    .active(me.id, crate::alchemy::Effect::WaterBreathing)
+                    .is_some();
+                brain.dolphin_turn(w, e, &senses, &self.environment, breathing, speed);
+                if e.health > 0
+                    && let Some(owner) = brain.grace(now)
+                {
+                    self.swimmers_in_tow.insert(owner);
+                }
+                continue;
+            }
             let thorns = |e: &Entity| {
                 !matches!(me.kind, Creature::Fox | Creature::Bee)
                     && matches!(terrain.sweet_berry_age(), Some(1..))
