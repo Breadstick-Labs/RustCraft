@@ -34,6 +34,26 @@ impl Body {
 }
 
 impl Life {
+    // Seat tickets are local to one dimension. Offline travellers can
+    // retain expired claims until reconnect, but two actors must never
+    // be restored on the same active ticket.
+    pub(super) fn distinct_seats<'a>(
+        &self,
+        dimension: crate::travel::Dimension,
+        players: impl Iterator<Item = &'a Explorer>,
+    ) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        self.passengers
+            .values()
+            .copied()
+            .chain(
+                players
+                    .filter(|p| p.journey.dimension == dimension)
+                    .filter_map(Explorer::craft_ticket),
+            )
+            .all(|ticket| seen.insert(ticket) || self.fleet.rider_position(ticket).is_none())
+    }
+
     pub(super) fn vehicle_passenger(&self, id: u64) -> bool {
         self.passengers.contains_key(&id)
     }
@@ -110,6 +130,45 @@ impl Life {
 mod tests {
     use super::*;
     use rustcraft_voxel::vehicles::VehicleKind;
+
+    #[test]
+    fn active_tickets_cannot_be_restored_to_two_different_actors() {
+        use crate::travel::Dimension;
+        let mut life = Life::default();
+        let mut w = World::new(61);
+        w.set(0, 115, 0, Block::Water);
+        let boat = life
+            .fleet
+            .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., 1.])
+            .unwrap();
+        let (ticket, _) = life.fleet.board_boat(&mut w, boat, 1).unwrap();
+        let rider = Explorer {
+            mount: Some(Ride::Craft(ticket)),
+            ..Default::default()
+        };
+        let mut second = rider.clone();
+        let overworld = Dimension::Overworld;
+        let check = |l: &Life, other: &Explorer| {
+            Life::check_custody([(overworld, l)].into_iter(), [&rider, other].into_iter())
+        };
+        assert!(
+            check(&life, &second)
+                .unwrap_err()
+                .to_string()
+                .contains("seat")
+        );
+        second.journey.dimension = Dimension::Nether;
+        check(&life, &second).unwrap();
+        life.passengers.insert(1, ticket);
+        assert!(
+            check(&life, &second)
+                .unwrap_err()
+                .to_string()
+                .contains("seat")
+        );
+        life.fleet.dismount(ticket);
+        check(&life, &second).unwrap();
+    }
 
     #[test]
     fn mob_pickup_checks_both_seats_and_promotes_after_a_late_driver_death() {
