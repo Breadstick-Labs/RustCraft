@@ -23,12 +23,18 @@ impl Life {
                 continue;
             }
             // Admit the whole group or retry after the obstruction clears.
-            // Three 0.6-high bodies fit vertically inside two blocks.
+            // Keep each 0.35 × 0.6 body inside the same cleared column.
+            // Offset the three perches so a rescuer can aim past a sibling.
             let slots = (0..home.count).map(|i| {
-                above(
+                let mut p = above(
                     at,
                     0.05 + (if home.count == 2 { 0.88 } else { 0.64 }) * f32::from(i),
-                )
+                );
+                if home.count > 1 {
+                    p[0] += if i == 1 { 0.23 } else { -0.23 };
+                    p[2] += if i == 0 { 0.23 } else { -0.23 };
+                }
+                p
             });
             if slots.clone().all(|p| {
                 let mob = Mob::unowned(Creature::Allay, p, false);
@@ -143,6 +149,9 @@ mod tests {
             for b in allays(&l) {
                 if a.id != b.id {
                     assert!(!ma.overlaps(b.collision_body().unwrap()));
+                    let [x, _, z] = a.at;
+                    // From above a rescuer can pick out each resident.
+                    assert!((x - b.at[0]).hypot(z - b.at[2]) > 0.4);
                 }
             }
         }
