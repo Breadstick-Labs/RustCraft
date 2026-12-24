@@ -130,6 +130,40 @@ fn recovery_discriminates_age_and_job_for_every_origin_and_body_before_and_after
 }
 
 #[test]
+fn a_tag_cannot_start_or_block_a_weakened_patients_apple_cure() {
+    let (mut l, mut w) = arena();
+    let mut a = Explorer {
+        owner: 42,
+        ..Default::default()
+    };
+    let id = add(&mut l, Creature::Zombie, 0, 0);
+    l.entities[0].fleece = 37;
+    bottle(&mut l, point(0, 0), 16392);
+    let tag = l
+        .library
+        .engrave(&w, Stack::one(421), TagName::new("Ari").unwrap())
+        .unwrap();
+    assert_eq!(press(&mut l, &mut w, &mut a, tag), None);
+    assert_eq!(l.name_for(id), Some("Ari"));
+    assert_eq!(snapshot(&l, id).remaining, 0);
+    assert!(snapshot(&l, id).weak);
+    assert_eq!(press(&mut l, &mut w, &mut a, Stack::one(322)), None);
+    let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    let initial = snapshot(&l, id).remaining;
+    assert!((3600..=6000).contains(&initial));
+    let mut resident = mob(&l, id).collision_body().unwrap();
+    resident.id = id;
+    for _ in 0..initial {
+        l.time += 1;
+        l.tend_patients(&w, &[(0, resident)]);
+    }
+    assert!(mob(&l, id).villager().is_some());
+    let view = l.village_view(point(0, 1), a.owner, &l.entities);
+    assert_eq!(view.name_for(id), Some("Ari"));
+    assert_eq!(view.grateful, [id]);
+}
+
+#[test]
 fn untreated_splash_expiry_occlusion_and_competing_rescues_use_one_plain_apple() {
     let (mut l, mut w) = arena();
     let mut a = Explorer {

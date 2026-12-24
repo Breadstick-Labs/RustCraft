@@ -213,6 +213,37 @@ fn bakery() -> (Life, World, u64) {
 }
 
 #[test]
+fn an_engraved_tag_labels_both_merchants_and_the_next_payment_still_trades() {
+    for visitor in [false, true] {
+        let (mut l, mut w, id) = if visitor {
+            let (mut l, w) = arena();
+            let id = add(&mut l, Creature::WanderingTrader, 0, 0);
+            (l, w, id)
+        } else {
+            bakery()
+        };
+        let mut a = Explorer::default();
+        let tag = l
+            .library
+            .engrave(&w, Stack::one(421), TagName::new("Lee").unwrap())
+            .unwrap();
+        assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, tag), None);
+        let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        let view = l.village_view(point(0, 2), a.owner, &l.entities);
+        assert_eq!(view.name_for(id), Some("Lee"));
+        let (cost, goods) = if visitor {
+            let offer = view.trader_offer(mob(&l, id), 0).unwrap();
+            assert!(!offer.sold_out);
+            (offer.cost, offer.goods)
+        } else {
+            (Stack::one(388), quantity(297, 6))
+        };
+        assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, cost), Some(goods));
+        assert_eq!(l.name_for(id), Some("Lee"));
+    }
+}
+
+#[test]
 fn villager_stock_and_payments_are_shared_exact_and_atomic_across_restores() {
     let (mut l, mut w, id) = bakery();
     let mut a = Explorer::default();
