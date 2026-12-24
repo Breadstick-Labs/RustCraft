@@ -28,7 +28,8 @@ fn press(
     cmd: Command,
     cell: Option<Cell>,
 ) -> Outcome {
-    let hit = p
+    let hit = a
+        .aiming_player(p)
         .target(w)
         .map(|hit| (hit.cell.to_array(), hit.previous.to_array()));
     assert_eq!(hit.map(|h| h.0), cell);
@@ -207,7 +208,7 @@ fn a_full_cart_never_redirects_the_second_players_deposit() {
 }
 
 #[test]
-fn boarding_and_dismount_have_priority_over_the_background() {
+fn board_then_use_a_device_and_dismount_without_losing_the_cargo() {
     let (mut w, mut l, _, p) = setup(VehicleKind::Cart, Block::Dispenser);
     let mut a = Explorer {
         owner: 1,
@@ -217,20 +218,73 @@ fn boarding_and_dismount_have_priority_over_the_background() {
         owner: 2,
         ..Default::default()
     };
-    for player in [&mut a, &mut b] {
-        player.pack.items.belt[0] = Some(Stack::one(264));
-        press(&mut w, &mut l, player, &p, Command::Use, Some(BACK));
-        assert_eq!(player.pack.items.belt[0], Some(Stack::one(264)));
-    }
+    w.set(9, 115, 8, Block::Stone);
+    let mut rider = p;
+    a.pack.items.belt[0] = Some(Stack::one(264));
+    let board = press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+    rider.relocate(board.teleport.unwrap());
+    let at = l.fleet.views().next().unwrap().at;
+    assert_eq!(rider.feet, [at[0], at[1] + 0.45, at[2]]);
+    assert!((a.aiming_player(&rider).eye().y - at[1] - 1.285).abs() < 0.0001);
+    b.pack.items.belt[0] = Some(Stack::one(264));
+    press(&mut w, &mut l, &mut b, &p, Command::Use, Some(BACK));
+    assert_eq!(b.pack.items.belt[0], Some(Stack::one(264)));
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(264)));
     assert!(a.mount.is_some());
     assert!(b.mount.is_none());
-    w.set(8, 116, 7, Block::Jukebox);
-    let out = press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
-    assert_eq!(out.teleport, Some([8.5, 115.7, 11.5]));
+    assert!(spills(&l, BACK).is_empty());
+
+    rider.pitch = -0.8;
+    let ticket = a.craft_ticket().unwrap();
+    for cmd in [
+        Command::Use,
+        Command::RepeatUse,
+        Command::Inventory,
+        Command::Close,
+    ] {
+        let out = press(&mut w, &mut l, &mut a, &rider, cmd, Some(BACK));
+        assert_eq!(out.teleport, Some(rider.feet));
+        assert_eq!(a.craft_ticket(), Some(ticket));
+        assert_eq!(a.pack.items.belt[0], None);
+        assert_eq!(spills(&l, BACK), vec![(BACK, 264, 0, 1)]);
+    }
+    let out = press(
+        &mut w,
+        &mut l,
+        &mut a,
+        &rider,
+        Command::Dismount,
+        Some(BACK),
+    );
+    assert_eq!(out.teleport, Some([9.5, 116., 8.5]));
     assert!(a.mount.is_none());
     press(&mut w, &mut l, &mut b, &p, Command::Use, Some(BACK));
     assert!(b.mount.is_some());
-    assert!(spills(&l, BACK).is_empty());
+    assert_eq!(spills(&l, BACK), vec![(BACK, 264, 0, 1)]);
+}
+
+#[test]
+fn looking_down_cannot_break_the_seat_or_exit_into_a_drop() {
+    let (mut w, mut l, id, mut p) = setup(VehicleKind::Cart, Block::Air);
+    let mut a = Explorer::default();
+    w.set(8, 115, 7, Block::Air);
+    let board = press(&mut w, &mut l, &mut a, &p, Command::Use, None);
+    p.relocate(board.teleport.unwrap());
+    let ticket = a.craft_ticket().unwrap();
+    p.pitch = -1.5;
+    let eye = a.aiming_player(&p).eye().to_array();
+    let direction = p.forward().to_array();
+    assert_eq!(l.fleet.target(eye, direction, 5.).unwrap().id, id);
+    for cmd in [Command::Attack, Command::Use, Command::Dismount] {
+        let out = press(&mut w, &mut l, &mut a, &p, cmd, Some(RAIL));
+        assert_eq!(out.teleport, Some(p.feet));
+        assert_eq!(a.craft_ticket(), Some(ticket));
+        assert_eq!(l.fleet.rider_kind(ticket), Some(VehicleKind::Cart));
+    }
+    w.set(9, 115, 8, Block::Stone);
+    let out = press(&mut w, &mut l, &mut a, &p, Command::Dismount, Some(RAIL));
+    assert_eq!(out.teleport, Some([9.5, 116., 8.5]));
+    assert!(a.mount.is_none());
 }
 
 #[test]
@@ -320,4 +374,107 @@ fn only_deliberate_use_transfers_a_serving_or_feed_into_a_cart_or_device() {
             }
         }
     }
+}
+
+#[test]
+fn rowing_blocks_use_only_for_the_active_driver() {
+    let mut w = World::with_generator(61, Generator::End);
+    for x in -2..=2 {
+        for z in -2..=2 {
+            w.set(x, 115, z, Block::Water);
+        }
+    }
+    let mut l = Life::default();
+    let id = l
+        .fleet
+        .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., -1.])
+        .unwrap();
+    let mut p = Player::new(61);
+    p.yaw = 0.;
+    p.pitch = 0.;
+    let mut board = |owner| {
+        let (ticket, feet) = l.fleet.board_boat(&mut w, id, 0).unwrap();
+        let mut a = Explorer {
+            owner,
+            mount: Some(Ride::Craft(ticket)),
+            ..Default::default()
+        };
+        a.pack.items.belt[0] = Some(Stack::one(332));
+        let mut passenger = p;
+        passenger.relocate(feet);
+        (a, passenger)
+    };
+    let (mut a, front) = board(1);
+    let (mut b, rear) = board(2);
+    l.control_carts(&a, &front, [0., 1.]);
+    l.control_carts(&b, &rear, [0., -1.]);
+    l.time = 1;
+    l.fleet
+        .tick(&mut w, &mut l.machines, &[front.feet, rear.feet], l.time);
+    let z = l.fleet.views().next().unwrap().at[2];
+    assert!(z < 0.5);
+    let hull = l.fleet.views().next().unwrap();
+    let view = l
+        .view_candidates(front.feet)
+        .find(|e| matches!(e.body, Body::Vehicle(..)))
+        .unwrap();
+    assert!(view.rowing_at(hull.seat(0).unwrap()));
+    assert!(!view.rowing_at(hull.seat(1).unwrap()));
+    let seat = press(&mut w, &mut l, &mut a, &front, Command::Use, None)
+        .teleport
+        .unwrap();
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(332)));
+    press(&mut w, &mut l, &mut b, &rear, Command::Use, None);
+    assert_eq!(b.pack.items.belt[0], None);
+    p.relocate(seat);
+    l.control_carts(&a, &p, [0.; 2]);
+    l.time += 1;
+    l.fleet
+        .tick(&mut w, &mut l.machines, &[p.feet, rear.feet], l.time);
+    assert!(l.fleet.views().next().unwrap().at[2] < z);
+    press(&mut w, &mut l, &mut a, &p, Command::Use, None);
+    assert_eq!(a.pack.items.belt[0], None);
+    assert!(a.mount.is_some() && b.mount.is_some());
+}
+
+#[test]
+fn a_second_vehicle_in_hand_does_not_claim_a_mounted_workstation_press() {
+    let (mut w, mut l, _, mut p) = setup(VehicleKind::Cart, Block::CraftingTable);
+    let mut a = Explorer::default();
+    let board = press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+    p.relocate(board.teleport.unwrap());
+    p.pitch = -0.8;
+    for held in [Some(Stack::one(328)), Some(Stack::one(333)), None] {
+        a.pack.items.belt[0] = held;
+        press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+        assert_eq!(a.station, Station::Table(BACK));
+        assert_eq!(a.pack.items.belt[0], held);
+        assert_eq!(l.fleet.views().count(), 1);
+        assert!(a.mount.is_some());
+        press(&mut w, &mut l, &mut a, &p, Command::Close, Some(BACK));
+    }
+}
+
+#[test]
+fn restored_cart_uses_the_seat_beneath_a_tunnel_until_the_ticket_expires() {
+    let (mut world, mut life, id, mut player) = setup(VehicleKind::Cart, Block::Air);
+    let ticket = life.fleet.board(id, life.time).unwrap();
+    let seat = life.fleet.rider_position(ticket).unwrap();
+    let mut actor = Explorer {
+        mount: Some(Ride::Craft(ticket)),
+        ..Default::default()
+    };
+    world.set(8, 118, 8, Block::Stone);
+    world.set(9, 115, 8, Block::Stone);
+    assert!(life.recover_rider(&mut world, &mut player, &mut actor));
+    assert_eq!(player.feet, seat);
+    assert_eq!(actor.craft_ticket(), Some(ticket));
+    assert!(!life.recover_rider(&mut world, &mut player, &mut actor));
+    assert_eq!(player.feet, seat);
+    life.fleet.dismount(ticket);
+    assert!(life.recover_rider(&mut world, &mut player, &mut actor));
+    assert!(actor.mount.is_none());
+    assert_ne!(player.feet, seat);
+    assert!(!life.recover_rider(&mut world, &mut player, &mut actor));
+    assert_eq!(world.get(8, 118, 8), Block::Stone);
 }

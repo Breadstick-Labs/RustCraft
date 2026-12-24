@@ -29,6 +29,12 @@ Switch between **Items**, **Actors**, **Structures** and **Scripts** at the top 
 - **Structures** shows generated samples with their seed, origin and block count. Search by name or filter by realm. Choose **Pieces** to inspect a template or palette by path, such as `end_city/ship`. Choose **All realms** to return to the assembled samples. Use **Global** to compare the full layout and **Outside** to see the facade. Try **Inside** for a room cutaway or **Special** to focus on the named landmark. Set **Layers above** to reveal or hide the roof. See the [desktop guide](item-studio.md#inspect-structures) for batch captures.
 - Drag to orbit and use **Zoom** to change the distance. Choose **Classic** or **Storybook**, toggle **Night**, scrub frames 0–79 and use **Save PNG** to capture the selected view. Controls and the item list are excluded from the image.
 
+## Preview a ride
+
+In **Items**, search for `333:0` (oak boat), `641:0` (raft) or `328:0` (minecart). Choose the placed model and turn off **Grip model**. Set **Seat 0** to a player with a tool. In an ordinary boat or raft, set **Seat 1** to a chicken or piglet. Use **Swap seats** to change the order or choose **Empty** to remove a rider. Chest variants have one seat. A utility cart has none. If you change to a smaller vehicle, clear the unavailable seats or go back to a larger vehicle.
+
+Drag to orbit and zoom to inspect the pose. Select **Moving ride** and advance the preview to inspect paddling. **Open ride in Scripts** creates an editable path with the selected vehicle, riders and held items. Save any current script first or cancel the replacement prompt to keep editing it. Try **Passengers** in Scripts for a [seated camera cut and a cart exit](shot-scripting.md#seats-and-passenger-cameras).
+
 ## Try a camera move
 
 1. Choose **Open Studio in browser** in the website’s Studio section and select **Scripts**. Bench starts with a log in a meadow. Drag the timeline to frame 48.

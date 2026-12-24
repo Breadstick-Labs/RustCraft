@@ -188,7 +188,7 @@ impl Life {
     // full. A refused load must not eat, place or otherwise use the item.
     pub(super) fn load_device(&mut self, w: &mut World, actor: &mut Explorer, aim: Aim) -> bool {
         let Some((p, _)) = aim.hit else { return false };
-        if actor.mount.is_some() || at(w, p).launch_id() != 23 {
+        if !actor.can_interact() || at(w, p).launch_id() != 23 {
             return false;
         }
         if dist(aim.feet, center(p)) <= super::interactions::STATION_REACH_SQUARED

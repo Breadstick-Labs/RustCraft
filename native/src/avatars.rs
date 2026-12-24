@@ -78,7 +78,8 @@ pub(crate) fn append_explorer(
     body_yaw: f32,
     seated: bool,
     walk_tick: Option<u64>,
-) {
+) -> [std::ops::Range<usize>; 2] {
+    let head_start = vertices.len();
     let head = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
@@ -97,6 +98,7 @@ pub(crate) fn append_explorer(
             Vec3::from(p.feet) + head * (neck + nod * (v + Vec3::Y * 4.)) * scale
         });
     }
+    let face = head_start..vertices.len();
     for (center, size, origin, outer, pivot, angle) in [
         ([0., 18., 0.], [8., 12., 4.], [16, 16], [16, 32], 18., 0.),
         ([6., 18., 0.], [4., 12., 4.], [40, 16], [40, 32], 23., hand),
@@ -141,6 +143,7 @@ pub(crate) fn append_explorer(
                 + body * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
         });
     }
+    let hat_start = vertices.len();
     if p.armor[0] == 4256 {
         // Fit the full cube over both skin layers. The carved front looks
         // down local -Z and turns about the same neck joint as the face.
@@ -157,6 +160,7 @@ pub(crate) fn append_explorer(
             v.pos = (Vec3::from(p.feet) + head * (neck + nod * local) * scale).to_array();
         }
     }
+    let mut hat_end = vertices.len();
     use worn::Finish::*;
     let mut plate = |slot: usize,
                      center: [f32; 3],
@@ -171,6 +175,9 @@ pub(crate) fn append_explorer(
         worn::plate(vertices, p.armor[slot], center, half, finish);
         if start == vertices.len() {
             return;
+        }
+        if slot == 0 {
+            hat_end = vertices.len();
         }
         let rotation = if slot == 0 { head } else { body };
         let joint = Vec3::Y * pivot;
@@ -195,13 +202,8 @@ pub(crate) fn append_explorer(
         Solid(0.63),
     );
     plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., p.pitch, Cap);
-    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., Torso);
-    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., Solid(0.53));
-    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., Clasp);
-    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., Solid(0.73));
+    // Keep all headgear contiguous for seated gaze interpolation.
     for side in [-1., 1.] {
-        let arm = if side > 0. { hand } else { left };
-        let leg = -side * stride;
         plate(
             0,
             [4.45 * side, 27.5, 0.],
@@ -210,6 +212,14 @@ pub(crate) fn append_explorer(
             p.pitch,
             Cap,
         );
+    }
+    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., Torso);
+    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., Solid(0.53));
+    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., Clasp);
+    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., Solid(0.73));
+    for side in [-1., 1.] {
+        let arm = if side > 0. { hand } else { left };
+        let leg = -side * stride;
         plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., arm, Sleeve);
         plate(
             1,
@@ -239,6 +249,7 @@ pub(crate) fn append_explorer(
         );
     }
     crate::held::attach(vertices, p, body, hand, crouch);
+    [face, hat_start..hat_end]
 }
 
 pub(crate) fn skin_box(

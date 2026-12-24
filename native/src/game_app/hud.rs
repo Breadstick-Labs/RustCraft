@@ -244,12 +244,14 @@ impl Desktop {
                 target_label(&paint, Some(stack), name, clue, tool.is_some());
             }
             if let Some(held) = tool {
+                let light = format!(
+                    "{} to light TNT",
+                    self.prefs.use_hint(crate::survival_ui::touch())
+                );
                 let hint = if held.id == 318 {
                     "TNT needs Flint and Steel"
-                } else if crate::survival_ui::touch() {
-                    "Tap Use to light TNT"
                 } else {
-                    "Right-click to light TNT"
+                    light.as_str()
                 };
                 let font = egui::FontId::proportional(14.);
                 let label = paint.layout_no_wrap(hint.into(), font, Color32::WHITE);

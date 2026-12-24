@@ -50,9 +50,12 @@ impl Life {
                         }
                     }),
                     23 => fullness(9, self.machines.dispenser_stacks(q).map(cargo)),
-                    28 => self.fleet.cart_contents(q).map_or(0, |(slots, contents)| {
-                        fullness(slots, contents.iter().copied().map(cargo))
-                    }),
+                    28 => self
+                        .fleet
+                        .cart_contents(q, w, &self.machines)
+                        .map_or(0, |(slots, contents)| {
+                            fullness(slots, contents.iter().copied().map(cargo))
+                        }),
                     4290 => self.village_signal(q, b).unwrap_or(0),
                     4327 | 4328 | 4354..=4366 => {
                         if b.launch_id() == 4328 {
@@ -107,6 +110,70 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detector_comparator_reads_the_overhanging_cart_across_a_seam_and_reload() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        for kind in [
+            VehicleKind::ChestCart,
+            VehicleKind::HopperCart { enabled: true },
+        ] {
+            for rise in [0, 1] {
+                let mut w = World::new(77);
+                let mut l = Life::default();
+                let rail = [15, 115, 0];
+                let gauge = [15, 115, 1];
+                for p in [rail, gauge, [16, 115 + rise, 0]] {
+                    w.set(p[0], p[1] - 1, p[2], Block::Stone);
+                }
+                w.set(15, 116, 0, Block::Air);
+                l.change(&mut w, rail, Block::DetectorRail);
+                l.change(&mut w, [16, 115 + rise, 0], Block::Rail);
+                l.change(&mut w, gauge, Block::Comparator);
+                l.machines.edit(&mut w, gauge, [0., 0., 1.], [0, -1, 0]);
+                let id = l.fleet.launch(&mut w, kind, rail, [1., 0., 0.]).unwrap();
+                assert!(l.fleet.store(id, 4, 0, 64));
+                // Walk into the cart once. The short track ends with the
+                // center in the next column but the rear over the detector.
+                let y = 115. + rise as f32 * 0.5;
+                assert_eq!(l.fleet.views().next().unwrap().at[1], y + 0.14);
+                l.fleet.push_carts([14.7, y, 0.5], [14.9, y, 0.5]);
+                for t in 1..=24 {
+                    l.time = t;
+                    l.step_machines(&mut w, &[[15.5, 115., 3.5]]);
+                    if t == 6 {
+                        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+                    }
+                }
+                let at = l.fleet.views().next().unwrap().at;
+                assert!((16.0..16.29).contains(&at[0]), "{kind:?} {rise} {at:?}");
+                assert_eq!(l.machines.signal(rail), 15);
+                assert_eq!(l.machines.signal(gauge), 1, "{kind:?} {at:?}");
+                // Query the saved cells without regenerating either column.
+                let columns = [15, 16].map(|x| rustcraft_voxel::ChunkPos::at(x, 0));
+                for pos in columns {
+                    w.unload(pos);
+                }
+                let (_, cargo) = l.fleet.cart_contents(rail, &w, &l.machines).unwrap();
+                assert_eq!(cargo[0], (4, 0, 1));
+                assert!(columns.iter().all(|&pos| w.loaded(pos).is_none()));
+                if rise == 1 {
+                    // A removed high rail invalidates even a remembered ramp.
+                    w.set(16, 116, 0, Block::Air);
+                    w.unload(columns[1]);
+                    assert!(l.fleet.cart_contents(rail, &w, &l.machines).is_none());
+                }
+                l.fleet.break_vehicle(id);
+                for t in 25..=28 {
+                    l.time = t;
+                    l.step_machines(&mut w, &[]);
+                }
+                // The comparator clears before the next pressure deadline.
+                assert_eq!(l.machines.signal(rail), 15);
+                assert_eq!(l.machines.signal(gauge), 0);
+            }
+        }
+    }
 
     #[test]
     fn comparators_read_each_shulker_even_with_a_blocked_lid() {

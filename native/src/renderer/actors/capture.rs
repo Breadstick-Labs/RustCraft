@@ -109,6 +109,7 @@ impl Actors {
         columns: &Columns,
         frame: ActorFrame<'_>,
     ) {
+        self.rides.sample(&frame, frame.entities.len(), 1.);
         self.capture
             .gait
             .resize_with(frame.peers.len(), Gait::default);
@@ -173,6 +174,7 @@ impl Actors {
         budget: u64,
         frame: ActorFrame<'_>,
     ) -> Result<()> {
+        self.rides.sample(&frame, frame.entities.len(), 1.);
         let limit = device.limits().max_buffer_size;
         let cages = spawners::nearby(&frame);
         let count = frame.entities.len().saturating_add(cages.len());
@@ -205,7 +207,21 @@ impl Actors {
         for (i, (peer, &layer)) in frame.peers.iter().zip(layers).enumerate() {
             let (last, stride) = self.capture.poses[i];
             let start = vertices.len();
-            if peer.gesture.bed.is_none() && last != peer.feet {
+            let seat = frame
+                .shot_seats
+                .and_then(|cast| cast.players.get(&i))
+                .and_then(|binding| self.rides.assigned(binding));
+            if let Some((ride, index)) = seat {
+                avatars::rider::craft(
+                    &mut vertices,
+                    peer,
+                    layer,
+                    ride.view,
+                    index,
+                    ride.stroke.angles(),
+                    ride.rail,
+                );
+            } else if peer.gesture.bed.is_none() && last != peer.feet {
                 avatars::append_explorer(
                     &mut vertices,
                     peer,
@@ -222,7 +238,9 @@ impl Actors {
                 columns.illuminate(&mut vertices[start..], head.map(|v| v as f32 + 0.5));
             } else {
                 columns.illuminate(&mut vertices[start..], peer.feet);
-                self.contacts.add(frame.world, peer.feet, last, 0.44);
+                if seat.is_none() {
+                    self.contacts.add(frame.world, peer.feet, last, 0.44);
+                }
             }
             if vertices.len() >= chunk {
                 self.capture.flush(&mut vertices, device, queue, budget)?;

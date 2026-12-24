@@ -105,6 +105,14 @@ impl Catalog {
                 "meal":consumable_stack(stack).then(|| meal_ticks(stack.id)),
                 "pose": match stack.id { 261 => Some("Draw"), 267|268|272|276|283 => Some("Guard"), _=>None },
             });
+            if let Some(kind) = VehicleKind::from_item(stack.id) {
+                let choices: Vec<_> = seats::choices()
+                    .enumerate()
+                    .map(|(n, label)| (label, seats::actor(n, 0), seats::actor(n, 1)))
+                    .collect();
+                result["vehicle"] = json!({"count":kind.seat_count(), "boat":kind.boat(), "choices":choices,
+                    "scripts":[seats::base(kind,false),seats::base(kind,true)]});
+            }
             if stack.id == 4328 && stack.meta != 0 {
                 let mut faces = String::new();
                 rustcraft_survival::labels::append_pot_materials(&mut faces, stack);
@@ -139,6 +147,8 @@ pub(super) struct Options {
     ratio: usize,
     layout: String,
     pin: Option<String>,
+    riders: [usize; 2],
+    rowing: bool,
     grip: bool,
     underside: bool,
     armor: bool,
@@ -273,7 +283,17 @@ impl Bench {
                     let ticks = meal_ticks(e.stack.id);
                     (tick % ticks) as f32 / ticks as f32
                 });
+            if o.riders != [0; 2] {
+                ensure!(
+                    entry
+                        .and_then(|e| VehicleKind::from_item(e.stack.id))
+                        .is_some_and(|k| seats::valid(k, o.riders)),
+                    "Choose a valid vehicle seat and rider"
+                );
+            }
             let controls = Controls {
+                riders: o.riders,
+                rowing: o.rowing,
                 state,
                 // The browser slider is a quarter turn with cubic easing.
                 // Recover its time fraction for the linear shell stroke.

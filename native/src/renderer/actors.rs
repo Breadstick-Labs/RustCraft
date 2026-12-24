@@ -13,6 +13,7 @@ mod glow;
 mod hearth;
 mod leads;
 mod motes;
+mod rides;
 mod shelves;
 mod signals;
 mod spawners;
@@ -331,6 +332,7 @@ fn heart_faces_the_camera_and_floats_clear_of_the_head() {
 
 #[derive(Default)]
 struct Gait {
+    gaze: rides::Gaze,
     look: avatars::look::Look,
     name: String,
     from: [f32; 3],
@@ -342,6 +344,9 @@ impl Gait {
     fn sample(&mut self, name: &str, feet: [f32; 3], blend: f32) -> ([f32; 3], f32) {
         // Peer slots can change owners when players enter or leave view.
         if self.name != name || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4. {
+            if self.name != name {
+                self.gaze = Default::default();
+            }
             name.clone_into(&mut self.name);
             self.look = Default::default();
             self.from = feet;
@@ -398,6 +403,8 @@ pub(super) struct Actors {
     gait: [Gait; MAX_PEERS + 1],
     sampled: Instant,
     horse_blend: f32,
+    rides: rides::Rides,
+    pub(super) network: bool,
     // A staged shoot advances exactly once per output frame. Keep model
     // submission in first-appearance order for coincident surfaces.
     #[cfg(feature = "item-studio")]
@@ -455,6 +462,19 @@ impl super::TerrainGpu {
 }
 
 impl Actors {
+    pub fn craft_sample(
+        &self,
+        feet: [f32; 3],
+        fixed: Option<f32>,
+    ) -> (glam::Vec3, f32, Option<f32>) {
+        let blend = fixed.unwrap_or_else(|| self.interpolation());
+        (
+            self.rides.viewer_offset(feet, blend),
+            blend,
+            self.rides.boat_heading(feet, blend),
+        )
+    }
+
     pub fn horse_sample(&self, id: u64, feet: [f32; 3]) -> (glam::Vec3, f32) {
         let blend = self.interpolation();
         let offset = self
@@ -480,6 +500,8 @@ impl Actors {
             gait: std::array::from_fn(|_| Gait::default()),
             sampled: Instant::now(),
             horse_blend: 1.,
+            rides: Default::default(),
+            network: false,
             #[cfg(feature = "item-studio")]
             capture_order: None,
             #[cfg(feature = "item-studio")]
@@ -554,6 +576,23 @@ impl Actors {
         vertices.clear();
         self.offsets.clear();
         self.horse_blend = self.interpolation();
+        self.rides.sample(
+            &frame,
+            MAX_ACTORS,
+            if self.network { self.horse_blend } else { 1. },
+        );
+        if !self.rides.pivots.is_empty() {
+            queue.write_buffer(
+                &bindings.pivots,
+                0,
+                bytemuck::cast_slice(&self.rides.pivots),
+            );
+            queue.write_buffer(
+                &bindings.pivots,
+                std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
+                bytemuck::cast_slice(&self.rides.grades),
+            );
+        }
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
@@ -680,7 +719,29 @@ impl Actors {
             let horse = frame
                 .horses
                 .and_then(|h| h.animals.iter().find(|m| m.rider == Some(passenger)));
-            if let Some(view) = horse {
+            let seat = self.rides.seat(peer.feet).filter(|_| {
+                (!local || frame.local_craft) && horse.is_none() && peer.gesture.bed.is_none()
+            });
+            let mut head = None;
+            if seat.is_none() {
+                gait.gaze = Default::default();
+            }
+            if let Some((ride, index)) = seat {
+                gait.look = Default::default();
+                let ranges = avatars::rider::craft(
+                    vertices,
+                    peer,
+                    layer,
+                    ride.view,
+                    index,
+                    ride.stroke.angles(),
+                    ride.rail,
+                );
+                let angle =
+                    gait.gaze
+                        .update(ride, index, peer.yaw, if self.network { blend } else { 1. });
+                head = Some((ranges, angle, ride));
+            } else if let Some(view) = horse {
                 gait.look = Default::default();
                 avatars::rider::append(
                     vertices,
@@ -719,7 +780,9 @@ impl Actors {
                 continue;
             }
             columns.illuminate(&mut vertices[start..], peer.feet);
-            let offset = if local {
+            let offset = if let Some((ride, _)) = seat {
+                ride.offset(local)
+            } else if local {
                 // Use the same per-draw translation as the camera, exactly once.
                 if horse.is_none() && !status.invisible {
                     self.contacts.add_viewer(frame.world, peer.feet);
@@ -741,7 +804,35 @@ impl Actors {
                     .to_array()
             };
             interpolate(&mut vertices[start..], &mut self.offsets, offset);
+            if let Some((ranges, angle, ride)) = head {
+                // Each moving peer owns exactly one offset, allocated
+                // before the entity offsets. The head uses its own pivot.
+                let index = self.offsets.len();
+                debug_assert!(index <= MAX_PEERS + 1);
+                self.rides.heads.resize(index, [0.; 4]);
+                self.rides.heads[index - 1] = glam::Vec3::from(peer.feet).extend(angle).to_array();
+                self.rides.heads[index - 1][1] = ride.rail.pitch;
+                if self.rides.grades[ride.slot][1] != 0. {
+                    for range in ranges.upper {
+                        for v in &mut vertices[range] {
+                            v.set_motion((MAX_OFFSETS + MAX_PEERS + 1 + index) as u32);
+                        }
+                    }
+                }
+                for range in ranges.head {
+                    for v in &mut vertices[range] {
+                        v.set_motion((MAX_OFFSETS + index) as u32);
+                    }
+                }
+            }
             self.contours.player(vertices, start, status);
+        }
+        if !self.rides.heads.is_empty() {
+            queue.write_buffer(
+                &bindings.pivots,
+                std::mem::size_of::<[[f32; 4]; MAX_ACTORS]>() as u64,
+                bytemuck::cast_slice(&self.rides.heads),
+            );
         }
         let remote = frame
             .peers
@@ -752,6 +843,7 @@ impl Actors {
         // First person omits the local mesh. A later F5 starts at current aim.
         if remote == frame.peers.len() {
             self.gait[MAX_PEERS].look = Default::default();
+            self.gait[MAX_PEERS].gaze = Default::default();
         }
         for gait in &mut self.gait[remote..MAX_PEERS] {
             gait.name.clear();
@@ -846,13 +938,15 @@ impl Actors {
             }
             flames(vertices, entity, frame.view_yaw);
             if start != vertices.len() && blend {
-                interpolate(
-                    &mut vertices[start..],
-                    &mut self.offsets,
-                    (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
-                        .extend(0.)
-                        .to_array(),
+                let offset = self.rides.seat(entity.at).map_or_else(
+                    || {
+                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
+                            .extend(0.)
+                            .to_array()
+                    },
+                    |(ride, _)| ride.offset(false),
                 );
+                interpolate(&mut vertices[start..], &mut self.offsets, offset);
             }
             return;
         }
@@ -898,10 +992,34 @@ impl Actors {
                 );
             }
         } else {
-            if let Body::Vehicle(kind, yaw) = entity.body
-                && let Some(&(_, angle)) = self.vehicle_lids.iter().find(|(id, _)| *id == entity.id)
-            {
-                crate::machine_art::open_vehicle(vertices, entity.at, yaw, kind, angle);
+            if let Body::Vehicle(kind, yaw) = entity.body {
+                let angle = self
+                    .vehicle_lids
+                    .iter()
+                    .find(|(id, _)| *id == entity.id)
+                    .map_or(0., |pair| pair.1);
+                let ride = self.rides.vehicle(entity.id);
+                crate::machine_art::moving_vehicle(
+                    vertices,
+                    entity.at,
+                    yaw,
+                    kind,
+                    angle,
+                    self.ornate,
+                    ride.filter(|r| r.occupied).map(|r| r.stroke.angles()),
+                );
+                if let Some(ride) = ride {
+                    ride.rail.place(&mut vertices[start..], entity.at, yaw);
+                }
+                columns.illuminate(&mut vertices[start..], entity.at);
+                if blend && let Some(ride) = ride {
+                    interpolate(
+                        &mut vertices[start..],
+                        &mut self.offsets,
+                        ride.offset(false),
+                    );
+                }
+                return;
             } else if !frame
                 .elixirs
                 .and_then(|view| view.projectile(entity.id))
@@ -1152,7 +1270,24 @@ impl Actors {
             CreatureModel::Adult(Creature::Chicken, _) => 0.31,
             _ => 0.48,
         };
-        if !status.invisible && !matches!(key, CreatureModel::Adult(Creature::Shulker, _)) {
+        let seat = self.rides.seat(entity.at);
+        #[cfg(feature = "item-studio")]
+        let seat = match frame.shot_seats {
+            Some(cast) => cast
+                .mobs
+                .get(&entity.id)
+                .and_then(|binding| self.rides.assigned(binding)),
+            None => seat,
+        };
+        if let Some((ride, index)) = seat {
+            instance.sit(
+                ride.slot,
+                ride.visual_translation(),
+                ride.rail,
+                (ride.view, index),
+                entity,
+            );
+        } else if !status.invisible && !matches!(key, CreatureModel::Adult(Creature::Shulker, _)) {
             self.contacts
                 .add(frame.world, entity.at, instance.previous, radius);
         }
@@ -1358,6 +1493,8 @@ impl Actors {
         self.dynamic_mesh = None;
         self.beam_mesh = None;
         self.motion.clear();
+        self.rides = Default::default();
+        self.network = false;
         self.previous_motion.clear();
         self.death_clouds.clear();
         self.arrows = Arrows::default();

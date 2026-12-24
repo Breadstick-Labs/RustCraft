@@ -419,6 +419,9 @@ impl Life {
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
             self.afflictions.aura(&self.entities[index], now, players);
+            if self.passengers.contains_key(&me.id) {
+                continue;
+            }
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
             let work = if matches!(
                 me.kind,

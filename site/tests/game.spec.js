@@ -23,6 +23,7 @@ test.skip(missingGame, 'Build the browser engine first')
 test.use({
   viewport: { width: 1280, height: 720 },
   launchOptions: {
+    ...(process.platform === 'darwin' ? { channel: 'chromium' } : {}),
     // On headless Linux, put the WebGPU canvas and the compositor on the
     // same software backend. Otherwise a game can run behind a blank page.
     args: [
@@ -121,7 +122,9 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   await expect(page.locator('#touch')).toBeHidden()
   await expectRenderedWorld(page)
   expect((await savedWorld(page)).info.player.slot).toBe(0)
-  await page.keyboard.press('3')
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.press('Digit3')
+  await page.keyboard.up('ShiftLeft')
   await page.keyboard.down('w')
   await frames(page, 8)
   await page.keyboard.up('w')
@@ -176,12 +179,8 @@ test('embedded solo freezes through a hidden tab and resumes from its checkpoint
   await expectRenderedWorld(page)
 })
 
-test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
-  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
-  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
-  await page.goto('/play/')
-  await screen(page, 'title')
-  await page.evaluate(async data => {
+async function insertWorld(page, data, name) {
+  await page.evaluate(async ({ data, name }) => {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('rustcraft')
       open.onsuccess = () => resolve(open.result)
@@ -189,7 +188,7 @@ test('offline browser travels from a native portal checkpoint and restores both 
     })
     const tx = db.transaction('worlds', 'readwrite')
     tx.objectStore('worlds').put({
-      key: crypto.randomUUID(), name: 'Portal', details: 'Travel', data,
+      key: crypto.randomUUID(), name, details: 'Travel', data,
       time: Date.now(), revision: crypto.randomUUID(),
     })
     await new Promise((resolve, reject) => {
@@ -197,7 +196,15 @@ test('offline browser travels from a native portal checkpoint and restores both 
       tx.onabort = () => reject(tx.error)
     })
     db.close()
-  }, data)
+  }, { data, name })
+}
+
+test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'Portal')
   for (const key of ['6', '4']) {
     await page.reload()
     await screen(page, 'title')
@@ -220,6 +227,268 @@ test('offline browser travels from a native portal checkpoint and restores both 
     expect(record.info.explorer.pack.items.belt[5].id).toBe(264)
     expect(record.others.Overworld).toBe(JSON.parse(data).terrain)
     await context.setOffline(false)
+  }
+})
+
+async function cycleViews(page, camera, debug) {
+  const world = page.locator('#world')
+  await expect(world).toHaveAttribute('data-view', 'first')
+  await page.keyboard.down(camera)
+  await expect(world).toHaveAttribute('data-view', 'rear')
+  await page.keyboard.down(camera) // repeated keydown while held
+  await frames(page)
+  await expect(world).toHaveAttribute('data-view', 'rear')
+  await page.keyboard.up(camera)
+  await expectRenderedWorld(page)
+  await page.keyboard.press(camera)
+  await expect(world).toHaveAttribute('data-view', 'front')
+  await expectRenderedWorld(page)
+  await page.keyboard.press(camera)
+  await expect(world).toHaveAttribute('data-view', 'first')
+  await page.keyboard.press(debug)
+  await expect(world).toHaveAttribute('data-debug', '')
+  await page.keyboard.press(debug)
+  await expect(world).not.toHaveAttribute('data-debug', '')
+}
+
+test('camera and statistics use browser defaults and restore changed keys on reload', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await cycleViews(page, 'v', 'g')
+  await saveAndLeave(page)
+  await changeRideKeys(page)
+  await reopenWorld(page)
+  await page.keyboard.press('v')
+  await page.keyboard.press('g')
+  await frames(page)
+  await expect(page.locator('#world')).not.toHaveAttribute('data-debug', '')
+  await cycleViews(page, 'k', 'j')
+})
+
+async function changeRideKeys(page, paused = false) {
+  // Drive the same Controls window in a new profile and from an occupied seat.
+  await page.mouse.click(...(paused ? [640, 409] : [550, 515]))
+  await frames(page, 5)
+  await page.mouse.click(640, 225)
+  await frames(page, 5)
+  for (const [search, key] of [['perspective', 'k'], ['debug', 'j'], ['place', 'u'], ['sneak', 'z']]) {
+    await page.mouse.click(510, 270)
+    await frames(page, 5)
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText(search)
+    await frames(page, 5)
+    await page.mouse.click(681, search === 'perspective' ? 378 : 373)
+    await frames(page)
+    await page.keyboard.press(key)
+    await frames(page)
+  }
+  await page.mouse.click(771, 531)
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings
+  )).toMatchObject({ perspective: 'K', debug: 'J', sneak: 'Z', use: 'U' })
+}
+
+test('saved controls take effect immediately in an occupied boat', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+  const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, 'river.json'), 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'river')
+  await reopenWorld(page)
+  await page.mouse.click(640, 360, { button: 'right' })
+  const game = page.locator('#world')
+  await expect(game).toHaveAttribute('data-mounted', '')
+  await cycleViews(page, 'v', 'g')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await changeRideKeys(page, true)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await expect(game).toHaveAttribute('data-mounted', '')
+  await page.keyboard.press('v')
+  await page.keyboard.press('g')
+  await frames(page)
+  await expect(game).not.toHaveAttribute('data-debug', '')
+  await cycleViews(page, 'k', 'j')
+  await page.keyboard.down('z')
+  await expect(game).not.toHaveAttribute('data-mounted', '')
+  await page.keyboard.up('z')
+  await saveAndLeave(page)
+})
+
+for (const route of ['river', 'raft', 'station']) {
+  test(`saved controls board, ride and dismount on the ${route} course`, async ({ page }) => {
+    test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+    const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, route + '.json'), 'utf8')
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await insertWorld(page, data, route)
+    await changeRideKeys(page)
+    await reopenWorld(page)
+    const world = page.locator('#world')
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page)
+    await expect(world).not.toHaveAttribute('data-mounted', '')
+    await page.keyboard.press('u')
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await cycleViews(page, 'k', 'j')
+    await page.keyboard.press('Shift')
+    await page.keyboard.press('u')
+    await frames(page, 6)
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await page.keyboard.down('w')
+    await frames(page, 12)
+    await page.keyboard.up('w')
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await page.keyboard.down('z')
+    await expect(world).not.toHaveAttribute('data-mounted', '')
+    await page.keyboard.up('z')
+    await saveAndLeave(page)
+    const saved = (await savedWorld(page)).info
+    expect(saved.explorer.mount).toBeNull()
+    expect(saved.life.fleet.crafts[0].view.at).not.toEqual(JSON.parse(data).info.life.fleet.crafts[0].view.at)
+  })
+}
+
+test('legacy browser inventory key takes priority and survives reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({ bindings: ['W', 'S', 'A', 'D', 'Space', 'V'] }))
+    }
+  })
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  for (let run = 0; run < 2; run++) {
+    if (run) await reopenWorld(page)
+    const shortcuts = await page.locator('#world').evaluate(canvas =>
+      ['F1', 'F2', 'F3', 'F5', 'F11', 'KeyO', 'KeyP', 'KeyS', 'KeyR', 'ArrowLeft', 'ArrowRight'].filter(code =>
+        !canvas.dispatchEvent(new KeyboardEvent('keydown', {
+          bubbles: true, cancelable: true, code,
+          key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code,
+          ctrlKey: code.startsWith('Key'), metaKey: code.startsWith('Arrow'),
+        }))))
+    expect(shortcuts).toEqual([])
+    await page.keyboard.press('e')
+    await frames(page, 6)
+    await screen(page, 'solo')
+    await page.keyboard.press('v')
+    await screen(page, 'inventory')
+    await page.keyboard.press('v')
+    await screen(page, 'solo')
+    await saveAndLeave(page)
+  }
+})
+
+test('number-row bindings work in menus and release held keys across inventory', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({ bindings: { slot_6: null, debug: 'Semicolon' } }))
+    }
+  })
+  await page.goto('/play/')
+  await screen(page, 'title')
+  const game = page.locator('#world')
+  const send = (type, code, key, shiftKey = false) => game.evaluate((canvas, event) => {
+    canvas.dispatchEvent(new KeyboardEvent(event.type, { bubbles: true, ...event }))
+  }, { type, code, key, shiftKey })
+  // On French AZERTY keyboards the unshifted 6 key produces a minus.
+  const digit = async () => {
+    await send('keydown', 'Digit6', '-')
+    await send('keyup', 'Digit6', '-')
+  }
+  for (const [x, y] of [[550, 515], [640, 225], [510, 270]]) {
+    await page.mouse.click(x, y)
+    await frames(page, 5)
+  }
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.insertText('Open / close inventory')
+  await frames(page, 5)
+  await page.mouse.click(681, 373)
+  await frames(page)
+  await digit()
+  await frames(page)
+  await page.mouse.click(771, 531)
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings
+  )).toMatchObject({ inventory: '6', slot_6: null, debug: 'Semicolon' })
+
+  await survivalFixture(page, () => {})
+  await send('keydown', 'Semicolon', ';')
+  await expect(game).toHaveAttribute('data-debug', '')
+  await digit()
+  await screen(page, 'inventory')
+  await send('keyup', 'Semicolon', ':', true)
+  await digit()
+  await screen(page, 'solo')
+  // An unmatched release would make egui discard this as an OS repeat.
+  await send('keydown', 'Semicolon', ';')
+  await send('keyup', 'Semicolon', ';')
+  await expect(game).not.toHaveAttribute('data-debug', '')
+  await saveAndLeave(page)
+})
+
+test('play keeps a held symbol stable and recognizes a shifted command slash', async ({ page }) => {
+  await survivalFixture(page, () => {})
+  const keys = await page.locator('#world').evaluate(canvas => {
+    const seen = []
+    const record = event => seen.push(event.key)
+    const send = (type, key, code, shiftKey, repeat = false) =>
+      canvas.dispatchEvent(new KeyboardEvent(type, { bubbles: true, key, code, shiftKey, repeat }))
+    canvas.addEventListener('keydown', record, true)
+    canvas.addEventListener('keyup', record, true)
+    send('keydown', ';', 'Semicolon', false)
+    send('keydown', ':', 'Semicolon', true, true)
+    send('keyup', ':', 'Semicolon', true)
+    send('keydown', '!', 'Digit1', true)
+    send('keyup', '!', 'Digit1', true)
+    send('keydown', '/', 'Digit7', true)
+    send('keyup', '/', 'Digit7', true)
+    canvas.removeEventListener('keydown', record, true)
+    canvas.removeEventListener('keyup', record, true)
+    return seen
+  })
+  expect(keys).toEqual([';', ';', ';', '1', '1', '/', '/'])
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('input[type=text]')).not.toBeFocused()
+  await saveAndLeave(page)
+})
+
+test('nine-key chat profiles migrate to named controls and keep custom shortcuts', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({
+        bindings: ['W', 'S', 'A', 'D', 'Space', 'V', 'K', 'U', 'J'],
+      }))
+    }
+  })
+  await survivalFixture(page, () => {})
+  for (let run = 0; run < 2; run++) {
+    if (run) await reopenWorld(page)
+    await page.keyboard.press('j')
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('rustcraft/preferences'))
+    )).toMatchObject({
+      advanced_tooltips: run === 0,
+      bindings: { inventory: 'V', perspective: null, chat: 'K', command: 'U', advanced: 'J' },
+    })
+    await page.keyboard.press('k')
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('input[type=text]')).not.toBeFocused()
+    await saveAndLeave(page)
   }
 })
 
@@ -368,17 +637,25 @@ test('offline chat recalls a line, completes commands privately and inspects the
   await screen(page, 'solo')
   await page.keyboard.press('Escape')
   await screen(page, 'paused')
-  for (const [x, y] of [[640, 409], [640, 229], [592, 432]]) {
+  // Settings → Controls → Search controls. G belongs to Debug on the web.
+  for (const [x, y] of [[640, 409], [640, 229], [510, 270]]) {
     await page.mouse.click(x, y)
     await frames(page, 5)
   }
-  await page.keyboard.press('g')
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.insertText('Open chat')
+  await frames(page, 5)
+  await page.mouse.click(681, 373) // Current binding in the filtered row.
   await frames(page)
-  await page.mouse.click(771, 531)
+  await page.keyboard.press('k')
   await frames(page)
+  await page.mouse.click(771, 531) // Done
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings?.chat
+  )).toBe('K')
   await page.keyboard.press('Escape')
   await screen(page, 'solo')
-  await open('g')
+  await open('k')
   await page.keyboard.insertText('New binding')
   await enter()
   await expect(lines.nth(4)).toHaveText('Player · <Owner> New binding')
@@ -387,7 +664,7 @@ test('offline chat recalls a line, completes commands privately and inspects the
   await context.setOffline(false)
   await reopenWorld(page)
   await expect(lines).toHaveCount(0)
-  await open('g')
+  await open('k')
   await page.keyboard.press('ArrowUp')
   await frames(page)
   await page.keyboard.press('Escape')
@@ -813,6 +1090,11 @@ test('gamepad changes and saves look speed using menu focus and tabs', async ({ 
   await press(1)
   const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
   expect(prefs.controller.sensitivity).toBeGreaterThan(1)
+  expect(prefs.bindings).toMatchObject({
+    perspective: 'V', debug: 'G', hud: 'H', screenshot: 'P', fullscreen: 'M',
+    chat: 'T', advanced: 'I',
+    sprint: 'R', sneak: 'Left Shift', quick_move: 'Left Shift', use: 'Right-click',
+  })
 })
 
 test('gamepad opens chat, cancels, completes and sends without pausing', async ({ page }) => {
@@ -1548,9 +1830,11 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
         await page.mouse.click(555, y)
         await frames(page)
         await page.keyboard.press('ControlOrMeta+a')
+        await frames(page)
         await page.evaluate(text => navigator.clipboard.writeText(text), value)
         await page.keyboard.press('ControlOrMeta+v')
-        await frames(page)
+        // Let the canvas process the paste before the next click transfers focus.
+        await frames(page, 12)
       }
       await page.mouse.click(745, 504)
       await screen(page, 'online')
@@ -2329,7 +2613,7 @@ test('horse gear, seat and steering survive an IndexedDB restart', async ({ page
   expect(before.explorer.pack.items.belt.slice(0, 2)).toEqual([null, null])
 
   await reopenWorld(page)
-  await page.keyboard.press('F5')
+  await page.keyboard.press('v')
   await page.keyboard.down('w')
   await frames(page, 10)
   await page.keyboard.up('w')

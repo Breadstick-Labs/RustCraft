@@ -779,6 +779,9 @@ impl Life {
         if !matches!(e.body, Body::Creature(Creature::Pig)) {
             return false;
         }
+        if a.mount.is_some() || self.vehicle_passenger(e.id) {
+            return self.saddles.contains_key(&e.id);
+        }
         let Some(seat) = self.saddles.get_mut(&e.id) else {
             return false;
         };

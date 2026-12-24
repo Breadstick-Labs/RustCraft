@@ -14,10 +14,20 @@ fn prompt(
     hp: u16,
     young: bool,
     stack: Option<Stack>,
-    touch: bool,
+    (touch, pad, prefs): (bool, bool, &crate::preferences::Preferences),
 ) -> (String, Option<f32>) {
-    let leave = if touch { "Down" } else { "Shift" };
-    let use_item = if touch { "Tap Use" } else { "Right-click" };
+    let leave = if touch {
+        "Down"
+    } else if pad {
+        prefs.controller.sneak_button()
+    } else {
+        prefs.hint(crate::preferences::Binding::Sneak)
+    };
+    let use_item = if pad && !touch {
+        prefs.controller.use_button()
+    } else {
+        prefs.use_hint(touch)
+    };
     let vitals = format!("{hp}/{} HP", h.max_health);
     if h.rider == Some(0) {
         let task = if !h.tame {
@@ -94,6 +104,7 @@ impl Desktop {
         target: Option<[i32; 3]>,
         hand: Option<Stack>,
         touch: bool,
+        pad: bool,
     ) -> Option<(String, Option<f32>)> {
         let horse = |e: &rustcraft_survival::life::Entity| {
             matches!(
@@ -131,7 +142,7 @@ impl Desktop {
             e.health,
             matches!(e.body, Body::Young(_)),
             hand,
-            touch,
+            (touch, pad, &self.prefs),
         ))
     }
 }
@@ -140,6 +151,10 @@ impl Desktop {
 fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
     use rustcraft_survival::alchemy::{CARROT, GOLDEN_CARROT};
 
+    let prefs = crate::preferences::Preferences::default();
+    let prompt = |kind, h: &Appearance, hp, young, stack, touch| {
+        prompt(kind, h, hp, young, stack, (touch, false, &prefs))
+    };
     let mut h = Appearance {
         id: 3,
         tack: Default::default(),
@@ -187,6 +202,8 @@ fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
     let (label, meter) = prompt(Creature::Horse, &h, 25, false, None, false);
     assert!(label.contains("Shift") && label.contains("25/27 HP"));
     assert_eq!(meter, Some(0.7));
+    let gamepad = self::prompt(Creature::Horse, &h, 25, false, None, (false, true, &prefs));
+    assert!(gamepad.0.contains(prefs.controller.sneak_button()));
     h.charge = 0;
     h.tack.saddle = None;
     let (text, meter) = prompt(Creature::Llama, &h, 23, false, None, true);

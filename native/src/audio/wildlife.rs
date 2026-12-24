@@ -63,7 +63,9 @@ struct Track {
 pub(super) struct Nearby {
     last: Option<(u64, Vec3)>,
     residents: HashMap<u64, Track>,
+    seats: std::collections::HashSet<[u32; 3]>,
     rolling: super::freight::Rolling,
+    riding: super::freight::Riding,
     next_motion: u64,
     yaw: f32,
     pan: f32,
@@ -196,6 +198,40 @@ impl Audio {
         self.wildlife.yaw = yaw;
     }
 
+    /// Call after wildlife so the interior layer shares wheel speeds.
+    pub fn ride_sounds(
+        &mut self,
+        entities: &[Entity],
+        now: u64,
+        feet: [f32; 3],
+        eye: Option<Vec3>,
+        volume: f32,
+        world: &rustcraft_voxel::World,
+    ) {
+        let nearby = &mut self.wildlife;
+        if !volume.is_finite() || volume <= 0. {
+            nearby.riding = Default::default();
+            return;
+        }
+        let water = |point: Vec3| {
+            world
+                .loaded_block(point.floor().as_ivec3().to_array())
+                .is_some_and(|b| b.is_water())
+        };
+        if let Some((at, level)) = nearby.riding.stroke(entities, now, feet.into()) {
+            let wet = water(at - Vec3::Y * 0.05) || water(at);
+            self.play(
+                Cue::Paddle(wet),
+                volume.min(1.) * level * if wet { 0.8 } else { 1. },
+            );
+        }
+        if let Some(eye) = eye
+            && let Some(level) = self.wildlife.rolling.inside(now, feet.into())
+        {
+            self.play(Cue::InsideCart(water(eye)), volume.min(1.) * level);
+        }
+    }
+
     pub fn wildlife(
         &mut self,
         entities: &[Entity],
@@ -250,6 +286,7 @@ impl Nearby {
             {
                 self.residents.clear();
                 self.rolling = Default::default();
+                self.riding = Default::default();
             } else {
                 elapsed = now - tick;
             }
@@ -261,6 +298,22 @@ impl Nearby {
             return None;
         }
 
+        // A passenger can appear before the hull in a snapshot. Only
+        // ground travel should accumulate toward the next footstep.
+        self.seats.clear();
+        for e in entities.iter().take(512) {
+            if let Body::Vehicle(kind, yaw) = e.body {
+                let view = rustcraft_voxel::vehicles::VehicleView {
+                    id: e.id,
+                    kind,
+                    yaw,
+                    at: e.at,
+                };
+                for (_, feet) in crate::machine_art::occupied_seats(view, e.fleece) {
+                    self.seats.insert(feet.map(f32::to_bits));
+                }
+            }
+        }
         let mut chosen: Option<(Voice, f32)> = None;
         // Match the Life::visible limit even for a larger incoming list.
         for e in entities.iter().take(512) {
@@ -279,7 +332,7 @@ impl Nearby {
                 continue;
             }
             let (kind, young) = match e.body {
-                Body::Vehicle(kind, _) if kind.hopper() => {
+                Body::Vehicle(kind, _) if !kind.boat() => {
                     self.rolling.hear(e.id, now, listener, e.at.into());
                     continue;
                 }
@@ -391,6 +444,10 @@ impl Nearby {
             }
             // A sparse frame can cross a due time. Retain the intended
             // inflection and next due time instead of drifting each call.
+            if !self.seats.is_empty() && self.seats.contains(&e.at.map(f32::to_bits)) {
+                track.at = at;
+                track.stride = 0.;
+            }
             let elapsed = now - track.tick;
             let due = track.idle;
             let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
@@ -624,4 +681,39 @@ impl Nearby {
         }
         Some((voice, gain * volume.min(1.)))
     }
+}
+
+#[test]
+fn seated_passengers_keep_their_voices_without_walking() {
+    use rustcraft_survival::life::Life;
+    use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Chicken), 4);
+    life.entity([0.; 3], Body::Vehicle(VehicleKind::Boat, 1.35), 1);
+    let mut scene = Nearby::default();
+    let mut walked = false;
+    for tick in 0..30 {
+        let at = [0.15 * tick as f32, 0., 0.];
+        let view = VehicleView {
+            id: 2,
+            kind: VehicleKind::Boat,
+            yaw: 1.35,
+            at,
+        };
+        life.entities[0].at = view.seat(1).unwrap();
+        life.entities[1].at = at;
+        life.entities[1].fleece = if tick < 18 { 0x72 } else { 0x71 };
+        if tick == 12 {
+            life.entities[0].health -= 1;
+        }
+        let sound = scene
+            .sample(&life.entities, tick, at, 1., &VillageView::default())
+            .map(|v| v.0.sound);
+        if tick < 18 {
+            assert_eq!(sound, (tick == 12).then_some(Sound::Hurt));
+        } else {
+            walked |= sound == Some(Sound::Motion);
+        }
+    }
+    assert!(walked);
 }

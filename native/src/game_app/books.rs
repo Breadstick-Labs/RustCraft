@@ -1,6 +1,7 @@
 //! A book opens a client-side modal. The host still sees
 //! Station::Closed and validates every turn, take and individual page edit.
 use super::{Desktop, gamepad, input, pad_ui};
+use crate::preferences::{Binding, Button};
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::{
     Stack,
@@ -46,16 +47,25 @@ impl Desktop {
         }
     }
 
-    pub(super) fn open_book(&mut self, ctx: &egui::Context) -> bool {
+    pub(super) fn open_book(&mut self, ctx: &egui::Context, used: bool) -> bool {
         if input::locked(&self.explorer)
             || self.explorer.interaction.resting()
             || self.input.opening_inventory()
             || self.input.mine_held
             || self.input.command.is_some()
-            || !ctx.input(|i| {
-                !input::lost_focus(i)
-                    && (i.pointer.secondary_pressed() || self.input.pad.hit(gamepad::LT))
-            })
+            || !ctx.input(|i| !input::lost_focus(i) && (used || self.input.pad.hit(gamepad::LT)))
+        {
+            return false;
+        }
+        if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = self.explorer.mount
+            && if self.online.playing {
+                self.life
+                    .entities
+                    .iter()
+                    .any(|e| e.rowing_at(self.player.feet))
+            } else {
+                self.life.fleet.rowing(ticket)
+            }
         {
             return false;
         }
@@ -76,7 +86,20 @@ impl Desktop {
         true
     }
 
-    pub(super) fn book_frame(&mut self, ctx: &egui::Context, dt: f32) {
+    pub(super) fn book_frame(
+        &mut self,
+        ctx: &egui::Context,
+        dt: f32,
+        actions: Option<&input::Actions>,
+    ) {
+        // The opening gesture belongs to play, even when Use shares a frame
+        // with a page binding. Forward only fresh actions from an open book.
+        let turns = PAGE_ACTIONS.map(|action| {
+            self.prefs
+                .button(action)
+                .filter(|_| actions.is_some_and(|a| a.pressed(action)))
+        });
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("book_turn"), turns));
         ctx.input(|i| self.input.suspend(i));
         if self.online.playing {
             self.send_network_input(input::FrameInput::default());
@@ -354,18 +377,41 @@ struct Page<'a> {
     busy: bool,
 }
 
+const PAGE_ACTIONS: [Binding; 2] = [Binding::BookBack, Binding::BookNext];
+
+fn page_keys(ctx: &egui::Context, editing: bool) -> [bool; 2] {
+    let turns = ctx.data_mut(|d| d.remove_temp::<[Option<Button>; 2]>(egui::Id::new("book_turn")));
+    // A standalone panel outside the play loop uses the registry defaults.
+    let Some(buttons) = turns else {
+        return PAGE_ACTIONS.map(|a| match a.default_button() {
+            Some(Button::Key(key)) => ctx.input(|i| input::just_pressed(i, key)),
+            _ => false,
+        });
+    };
+    // Leave printable keys, editing shortcuts and cursor motion to TextEdit.
+    // Function keys and side buttons remain usable while writing.
+    buttons.map(|button| match button {
+        None => false,
+        Some(_) if !editing => true,
+        Some(Button::Key(key)) => {
+            matches!(key, Key::PageUp | Key::PageDown) || (Key::F1..=Key::F35).contains(&key)
+        }
+        Some(button @ Button::Mouse(_)) => !button.ui_pointer(),
+        _ => false,
+    })
+}
+
 fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
     let nav = pad_ui::navigation(ctx);
     let can_go_back = !page.busy && page.number > 0;
     let can_advance =
         !page.busy && page.number + 1 < if page.editable { MAX_PAGES } else { page.count };
-    let (back, next, escape) = ctx.input(|i| {
-        (
-            input::just_pressed(i, Key::PageUp) || nav.page < 0,
-            input::just_pressed(i, Key::PageDown) || nav.page > 0,
-            input::just_pressed(i, Key::Escape),
-        )
-    });
+    let id = egui::Id::new(("manuscript", page.number));
+    let editing = page.editable && (*page.focus || ctx.memory(|m| m.has_focus(id)));
+    let [back, next] = page_keys(ctx, editing);
+    let back = nav.page < 0 || (!nav.active && back);
+    let next = nav.page > 0 || (!nav.active && next);
+    let escape = ctx.input(|i| input::just_pressed(i, Key::Escape));
     let mut action = Action::None;
     let title = if page.stand {
         "Lectern"
@@ -395,7 +441,6 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
                     Color32::from_rgb(195, 148, 102);
                 ui.separator();
                 if page.editable {
-                    let id = egui::Id::new(("manuscript", page.number));
                     // The first Area pass only measures disabled widgets.
                     // Request focus on the first interactive pass.
                     if ui.is_enabled() && std::mem::take(page.focus) {
@@ -476,6 +521,38 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
     } else {
         action
     }
+}
+
+#[test]
+fn rebound_page_keys_respect_text_entry_and_the_opening_frame() {
+    let ctx = egui::Context::default();
+    let next = |button: Option<Button>, editing| {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("book_turn"), [None, button]));
+        page_keys(&ctx, editing)
+    };
+    for key in [Key::J, Key::ArrowLeft, Key::Delete, Key::Space] {
+        assert_eq!(next(Some(Button::Key(key)), true), [false, false]);
+        assert_eq!(next(Some(Button::Key(key)), false), [false, true]);
+    }
+    for button in [
+        Button::Key(Key::F7),
+        Button::Key(Key::PageUp),
+        Button::Mouse(egui::PointerButton::Extra1),
+    ] {
+        assert_eq!(next(Some(button), true), [false, true]);
+    }
+    ctx.begin_pass(egui::RawInput {
+        events: vec![egui::Event::Key {
+            key: Key::PageDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    });
+    assert_eq!(next(None, true), [false, false]);
+    let _ = ctx.end_pass();
 }
 
 #[cfg(test)]

@@ -785,7 +785,7 @@ impl Life {
             }
         }
         if let Some(bottle) = held.filter(|s| crate::alchemy::throwable(*s)) {
-            let player = player.filter(|p| p.feet == aim.feet);
+            let player = player.filter(|p| p.feet == a.aim_anchor(aim.feet));
             let mut source = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
                 p.eye().to_array()
             });

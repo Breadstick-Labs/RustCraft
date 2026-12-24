@@ -93,14 +93,25 @@ export function gamepad_mode(active, connected, overlay) {
 }
 
 const captureHint = hint.textContent
+let lookHint = 'arrow keys'
+let useButton = 2
+export function control_hints(look, button) {
+  lookHint = look
+  useButton = button
+}
 const delta = [0, 0]
+// KeyboardEvent.key can change when Shift is released before a punctuation
+// key. Match the release to the same control egui saw on keydown.
+const playKeys = new Map()
+let menuKeys = false
+export function menu_keys(on) { menuKeys = on }
 function unavailable() {
   if (!mouseMode() || !requested || document.pointerLockElement === canvas) return
   // Automatic capture can lose its gesture while terrain loads. Allow a real
   // canvas click before falling back on browsers that decline pointer lock.
   if (clicked || !canvas.requestPointerLock) {
     fallback = true
-    hint.textContent = 'Look with arrow keys or Alt + mouse · Esc to pause'
+    hint.textContent = `Look with ${lookHint} or Alt + mouse · Esc to pause`
   }
   hint.hidden = false
 }
@@ -114,6 +125,8 @@ function lock() {
   }
 }
 export function capture(on, automatic = true) {
+  // A key can open a menu and be released there under a different
+  // modifier. Keep its original identity until keyup or window blur.
   requested = on
   clicked = lost = fallback = false
   delta.fill(0)
@@ -123,7 +136,14 @@ export function capture(on, automatic = true) {
   if ((!on || !mouseMode()) && document.pointerLockElement === canvas) document.exitPointerLock()
   if (automatic && on && (navigator.userActivation?.isActive || !canvas.requestPointerLock)) lock()
 }
-export function unlocked_look() { return fallback }
+export function fullscreen() {
+  try {
+    const change = document.fullscreenElement
+      ? document.exitFullscreen?.()
+      : document.documentElement.requestFullscreen?.()
+    change?.catch(() => {})
+  } catch { /* Unsupported or denied by the browser. */ }
+}
 // A background tab can stop drawing before the first focus-loss frame.
 // Latch the transition until the local driver can freeze and checkpoint.
 let suspended = false
@@ -150,7 +170,10 @@ let unsavedCheckpoint = false
 // activity and a stationary pointer only announces real stack changes.
 let inspection = ''
 export function inspect_item(text) { inspection = text }
-export function screen(name, activity, unsaved, resting, chatting) {
+export function screen(name, activity, unsaved, resting, view, debug, mounted, chatting) {
+  if (canvas.dataset.view !== view) canvas.dataset.view = view
+  if (canvas.hasAttribute('data-debug') !== debug) canvas.toggleAttribute('data-debug', debug)
+  if (canvas.hasAttribute('data-mounted') !== mounted) canvas.toggleAttribute('data-mounted', mounted)
   showChat(chatting)
   if (inspection) {
     activity = inspection
@@ -277,15 +300,63 @@ export async function prepare() {
       clicked = true
       // A primary click grabs the mouse without digging. Preserve the first
       // Use press even when capture is delayed or the browser declines it.
-      if (event.button !== 2) event.stopImmediatePropagation()
+      if (event.button !== useButton) event.stopImmediatePropagation()
       lock()
     }
     return requested
   })
+  // Pointer Events use pointermove for every mouse button transition
+  // between the first press and last release. eframe listens only to
+  // pointerdown/up. Forward just these missing edges while playing.
+  canvas.addEventListener('pointermove', event => {
+    if (!requested || event.pointerType !== 'mouse' || event.button < 0 || !mouseMode()) return
+    const mask = [1, 4, 2, 8, 16][event.button]
+    if (mask && (event.buttons & ~mask)) {
+      const type = event.buttons & mask ? 'pointerdown' : 'pointerup'
+      canvas.dispatchEvent(new PointerEvent(type, event))
+    }
+  })
+  window.addEventListener('blur', () => playKeys.clear())
+  window.addEventListener('keyup', event => {
+    const key = playKeys.get(event.code)
+    playKeys.delete(event.code)
+    if (key && key !== event.key) {
+      // A newly focused text field still gets its own unmodified event.
+      if (event.target === canvas) event.stopImmediatePropagation()
+      canvas.dispatchEvent(new KeyboardEvent('keyup', { code: event.code, key, bubbles: true,
+        shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey }))
+    }
+  }, true)
   window.addEventListener('keydown', event => {
     unlock()
-    if (['F1', 'F2', 'F3', 'F5'].includes(event.key)) event.preventDefault()
-  })
+    // Keep browser commands available, including on non-US layouts.
+    // Let egui handle cursor navigation when its text inputs are active.
+    const command = event.ctrlKey || event.metaKey
+    if (!event.repeat) playKeys.delete(event.code)
+    if ((requested || menuKeys) && event.target === canvas && event.code && !command && !event.altKey) {
+      // eframe web receives the logical symbol only. Keep the
+      // hotbar row available while sneaking and across keyboard layouts.
+      // Preserve a logical slash (e.g. German Shift+7). Pin the initial
+      // symbol through OS repeats even when Shift changes mid-press.
+      const key = playKeys.get(event.code) ?? (
+        event.key === '/' ? '/' : /^Digit[0-9]$/.test(event.code) ? event.code.slice(-1)
+          : event.code === 'Slash' && event.key === '?' ? '/' : event.key
+      )
+      if (!event.repeat) playKeys.set(event.code, key)
+      if (event.key !== key) {
+        event.stopImmediatePropagation()
+        canvas.dispatchEvent(new KeyboardEvent('keydown', { code: event.code, key,
+          bubbles: true, repeat: event.repeat, shiftKey: event.shiftKey }))
+        return
+      }
+    }
+    const appMenu = command && ['o', 'p', 's'].includes(event.key.toLowerCase())
+    const navigation = requested && (command || event.altKey) &&
+      ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', 'Backspace'].includes(event.key)
+    if (appMenu || navigation) {
+      event.stopPropagation()
+    }
+  }, true)
   window.addEventListener('beforeunload', event => {
     if (pending || unsavedCheckpoint || error) {
       event.preventDefault()

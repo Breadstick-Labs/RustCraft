@@ -2,7 +2,7 @@
 //! Drive real controls by their rendered labels so
 //! screenshots follow the UI on Retina and standard-density displays.
 use super::{Desktop, Menu};
-use crate::preferences::Binding;
+use crate::preferences::{Binding, Button};
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton};
 use std::{env, path::PathBuf, time::Instant};
 
@@ -169,6 +169,8 @@ impl Walkthrough {
                     "pause",
                     "settings",
                     "controls",
+                    "search",
+                    "filtered",
                     "listening",
                     "remapped",
                     "saved",
@@ -230,7 +232,7 @@ impl Walkthrough {
                     assert!(app.chat.open);
                     self.pending.push(Event::Text("Found a cave".into()));
                 }
-                4 | 9 | 23 => self.key(Key::Enter),
+                4 | 9 | 25 => self.key(Key::Enter),
                 5 => {
                     assert!(
                         !app.chat.open && app.chat.received_once("Player · <Owner> Found a cave")
@@ -238,7 +240,11 @@ impl Walkthrough {
                     self.key(Key::T);
                     self.key(Key::ArrowUp);
                 }
-                6 | 14 | 15 | 21 => self.key(Key::Escape),
+                6 | 15 | 23 => self.key(Key::Escape),
+                14 => {
+                    assert!(app.prefs.advanced_tooltips);
+                    self.key(Key::Escape);
+                }
                 7 | 10 => {
                     self.key(Key::Slash);
                     self.pending.push(Event::Text("/".into()));
@@ -260,20 +266,22 @@ impl Walkthrough {
                 13 => self.key(Key::I),
                 16 => self.click(ctx, "Settings"),
                 17 => self.click(ctx, "Controls"),
-                18 => self.click(ctx, "T"),
-                19 => self.key(Key::G),
-                20 => self.click(ctx, "Done"),
-                22 => {
-                    assert_eq!(app.prefs.key(Binding::Chat), Key::G);
+                18 => self.click(ctx, "Search controls"),
+                19 => self.pending.push(Event::Text("Open chat".into())),
+                20 => self.click(ctx, "T"),
+                21 => self.key(Key::G),
+                22 => self.click(ctx, "Done"),
+                24 => {
+                    assert_eq!(app.prefs.button(Binding::Chat), Some(Button::Key(Key::G)));
                     assert_eq!(
-                        crate::preferences::Preferences::load(&app.root).key(Binding::Chat),
-                        Key::G
+                        crate::preferences::Preferences::load(&app.root).button(Binding::Chat),
+                        Some(Button::Key(Key::G))
                     );
                     self.key(Key::G);
                     self.pending.push(Event::Text("g".into()));
                     self.pending.push(Event::Text("New binding".into()));
                 }
-                24 => {
+                26 => {
                     assert!(!app.chat.open && app.menu == Menu::Play);
                     assert!(app.chat.received_once("Player · <Owner> New binding"));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);

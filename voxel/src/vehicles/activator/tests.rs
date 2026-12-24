@@ -84,6 +84,33 @@ fn minecart_rider_lands_right_then_left_and_ejects_only_once() {
     }
 }
 
+#[test]
+fn cart_seats_fit_a_two_high_tunnel_but_skip_blocked_and_ejecting_pickups() {
+    let mut w = World::new(61);
+    let mut fleet = Fleet::default();
+    w.set(0, 114, 0, Block::Stone);
+    w.set(0, 115, 0, Block::Rail);
+    w.set(0, 117, 0, Block::Stone);
+    let id = fleet
+        .launch(&mut w, VehicleKind::Cart, [0, 115, 0], [1., 0., 0.])
+        .unwrap();
+    let rider = fleet.board_cart(&mut w, id, 0).unwrap();
+    fleet.dismount(rider);
+    fleet.crafts[0].speed = 0.2;
+    w.set(0, 116, 0, Block::Stone);
+    assert!(fleet.board_cart(&mut w, id, 1).is_none());
+    assert!(fleet.board_mob(&mut w, id, 1).is_none());
+    w.set(0, 116, 0, Block::Air);
+    let (mob, seat) = fleet.board_mob(&mut w, id, 1).unwrap();
+    w.set(0, 115, 0, Block::ActiveActivatorRailEastWest);
+    fleet.activators(&w, &[seat]);
+    assert!(fleet.eject_cart(&mut w, mob).is_some());
+    assert!(fleet.rider_position(mob).is_none());
+    assert!(fleet.board_mob(&mut w, id, 2).is_none());
+    w.set(0, 115, 0, Block::Rail);
+    assert!(fleet.board_mob(&mut w, id, 3).is_some());
+}
+
 fn rollout(powered: i32, units: usize) -> i32 {
     let (mut w, mut m, mut fleet) = (World::new(79), Machines::default(), Fleet::default());
     for x in 0..=130 {

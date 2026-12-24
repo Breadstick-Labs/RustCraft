@@ -127,6 +127,20 @@ impl Desktop {
                 }
             }
         }
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            use rustcraft_survival::life::Station;
+            // Match gameplay keys when assigning or using shortcuts. Keep
+            // typed symbols intact in search fields, chat, signs and books.
+            let inventory = self.menu == Menu::Play
+                && !matches!(self.explorer.station, Station::Closed | Station::Sign(_))
+                && !self.palette.typing
+                && !ctx.wants_keyboard_input();
+            crate::web::menu_keys(
+                (self.settings_open && self.prefs.waiting_for_binding()) || inventory,
+            );
+        }
     }
 
     fn dialog(&mut self, ctx: &egui::Context) {

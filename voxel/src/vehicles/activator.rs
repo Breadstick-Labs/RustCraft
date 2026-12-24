@@ -3,7 +3,7 @@
 use super::{CART_HALF_WIDTH, Fleet, Point, Vehicle, VehicleKind, World, cell, d2, occupied_cells};
 use crate::player::standing_on;
 
-fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
+pub(super) fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
     let mut power = None;
     for u in occupied_cells(x, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
         for v in occupied_cells(z, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
@@ -66,6 +66,21 @@ impl Fleet {
             .crafts
             .iter_mut()
             .find(|v| v.rider == Some(ticket) && v.eject)?;
+        cart.eject = false;
+        cart.release_driver();
+        Some(Self::cart_exit(w, cart).unwrap_or(cart.view.at))
+    }
+
+    pub fn rider_exit(&self, w: &mut World, ticket: u64, look: Point) -> Option<Point> {
+        let v = self.crafts.iter().find(|v| v.index(ticket).is_some())?;
+        if v.view.kind.boat() {
+            self.boat_exit(w, ticket, look)
+        } else {
+            Self::cart_exit(w, v)
+        }
+    }
+
+    fn cart_exit(w: &mut World, cart: &Vehicle) -> Option<Point> {
         let [x, y, z] = cell(cart.view.at);
         let [dx, dz] = cart.dir;
         let [dx, dz] = if dx.abs() > dz.abs() {
@@ -84,13 +99,11 @@ impl Fleet {
             [0, -1],
             [0, 1],
         ];
-        cart.eject = false;
-        cart.rider = None;
-        cart.push = [0.; 2];
-        for [right, front] in sides {
-            let u = x + front * dx - right * dz;
-            let v = z + front * dz + right * dx;
-            for floor in [y - 1, y, y - 2] {
+        // Exhaust level exits before stepping up or down.
+        for floor in [y - 1, y, y - 2] {
+            for [right, front] in sides {
+                let u = x + front * dx - right * dz;
+                let v = z + front * dz + right * dx;
                 if let Some(feet) = standing_on(w, [u, floor, v])
                     && (feet[1] - cart.view.at[1]).abs() <= 1.25
                 {
@@ -98,7 +111,7 @@ impl Fleet {
                 }
             }
         }
-        Some(cart.view.at)
+        None
     }
 
     /// The transient damage accumulator recovers between attacks. Older

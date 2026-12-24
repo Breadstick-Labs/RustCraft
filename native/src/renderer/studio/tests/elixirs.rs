@@ -44,6 +44,9 @@ pub(super) fn actors_from(
         &state.device,
         &state.queue,
         ActorFrame {
+            local_craft: false,
+            #[cfg(feature = "item-studio")]
+            shot_seats: None,
             campfires: &life.campfire_view(eye.into()),
             peers: &[],
             entities: &life.entities,

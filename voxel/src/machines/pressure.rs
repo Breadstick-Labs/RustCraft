@@ -120,6 +120,10 @@ impl DetectorRise {
     }
 }
 
+struct Contact {
+    rise: Option<[i32; 2]>,
+}
+
 impl Machines {
     fn detector_path(&self, w: &World, p: Cell, block: Block) -> Option<RailPath> {
         if tag(block) != 28 {
@@ -150,6 +154,48 @@ impl Machines {
         }))
     }
 
+    // The comparator samples live overlap, even between pressure deadlines.
+    // Use the same cart bounds and remembered ramp as the digital contact.
+    pub(crate) fn detects_cart(&self, w: &World, p: Cell, block: Block, feet: [f32; 3]) -> bool {
+        tag(block) == 28
+            && self
+                .sensor_contact(w, p, block, PressureBody::Cart, feet)
+                .is_some()
+    }
+
+    fn sensor_contact(
+        &self,
+        w: &World,
+        p @ [ix, iy, iz]: Cell,
+        block: Block,
+        body: PressureBody,
+        [x, y, z]: [f32; 3],
+    ) -> Option<Contact> {
+        let (inset, top) = body.sensor(block)?;
+        let (r, h) = body.dimensions();
+        let inside = |v: f32, i: i32| v > i as f32 + inset - r && v < i as f32 + (1. - inset) + r;
+        if !inside(x, ix) || !inside(z, iz) {
+            return None;
+        }
+        let base = iy as f32;
+        // The line can be newly connected before its pose is published.
+        if tag(block) == 248
+            && (self.nodes.get(&p).is_some_and(|n| n.setting != 0)
+                && (y >= base + 5. / 32. || y + h <= base + 1. / 16.)
+                || body.clipped_pickup(w, [x, y, z]))
+        {
+            return None;
+        }
+        let path = self.detector_path(w, p, block);
+        let surface = base
+            + path.map_or(0., |track| {
+                track.height((x - ix as f32).clamp(0., 1.), (z - iz as f32).clamp(0., 1.))
+            });
+        (y > surface - h && y < surface + top).then(|| Contact {
+            rise: path.and_then(RailPath::rise),
+        })
+    }
+
     /// Register every intersected sensor before advancing the signal clock.
     pub fn press(&mut self, w: &World, [x, y, z]: [f32; 3], body: PressureBody, time: u64) {
         let (r, h) = body.dimensions();
@@ -175,33 +221,8 @@ impl Machines {
                     let Some(block) = w.loaded_block(p).or_else(|| w.edited_block(p)) else {
                         continue;
                     };
-                    let Some((inset, top)) = body.sensor(block) else {
-                        continue;
-                    };
-                    let inside = |v: f32, i: i32| {
-                        v > i as f32 + inset - r && v < i as f32 + (1. - inset) + r
-                    };
-                    if !inside(x, ix) || !inside(z, iz) {
-                        continue;
-                    }
-                    // The line can be newly connected before its pose is published.
-                    if tag(block) == 248
-                        && (self.nodes.get(&p).is_some_and(|n| n.setting != 0)
-                            && (y >= base + 5. / 32. || y + h <= base + 1. / 16.)
-                            || body.clipped_pickup(w, [x, y, z]))
-                    {
-                        continue;
-                    }
-                    let path = self.detector_path(w, p, block);
-                    let surface = base
-                        + path.map_or(0., |track| {
-                            track.height(
-                                (x - ix as f32).clamp(0., 1.),
-                                (z - iz as f32).clamp(0., 1.),
-                            )
-                        });
-                    if y > surface - h && y < surface + top {
-                        self.hold_sensor(w, p, block, time, path.and_then(RailPath::rise));
+                    if let Some(hit) = self.sensor_contact(w, p, block, body, [x, y, z]) {
+                        self.hold_sensor(w, p, block, time, hit.rise);
                     }
                 }
             }

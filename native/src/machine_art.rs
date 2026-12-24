@@ -289,13 +289,211 @@ pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
 }
 
 pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind, angle: f32) {
+    moving_vehicle(mesh, p, yaw, kind, angle, false, None);
+}
+
+/// Pitch is positive uphill along the cart's +Z. Center lift lets two
+/// rigidly spaced axles straddle the foot or crest of a ramp.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct TrackPose {
+    pub pitch: f32,
+    pub lift: f32,
+}
+
+const AXLE: f32 = 0.288;
+
+impl TrackPose {
+    pub fn sample(
+        view: rustcraft_voxel::vehicles::VehicleView,
+        mut read: impl FnMut([i32; 3]) -> Block,
+    ) -> Self {
+        use rustcraft_voxel::vehicles::{RailPath, rail};
+        if view.kind.boat() || !view.at.into_iter().all(|v| v.abs() < 1.0e9) {
+            return Self::default();
+        }
+        let [x, y, z] = view.at;
+        let (dx, dz) = view.yaw.sin_cos();
+        // Resolve each piece once. A cart straddles at most one edge
+        // on a straight. Use positions relative to the current cell to
+        // retain axle spacing far from the origin.
+        let origin = view.at.map(f32::floor);
+        let base = origin.map(|v| v as i32);
+        let mut pieces = [None; 3];
+        let mut count = 0;
+        let mut height = |distance: f32| {
+            let a = x - origin[0] + distance * dx;
+            let b = z - origin[2] + distance * dz;
+            let i = a.floor() as i32;
+            let j = b.floor() as i32;
+            let [u, v] = [a - i as f32, b - j as f32];
+            for dy in [0, -1, 1] {
+                let cell = [base[0] + i, base[1] + dy, base[2] + j];
+                let block = read(cell);
+                if !rail(block) {
+                    continue;
+                }
+                let path =
+                    if let Some((_, path)) = pieces.iter().flatten().find(|(p, _)| *p == cell) {
+                        *path
+                    } else {
+                        let path = RailPath::at(cell, block, &mut read);
+                        if count < pieces.len() {
+                            pieces[count] = Some((cell, path));
+                            count += 1;
+                        }
+                        path
+                    };
+                let lift = dy as f32 + 0.14 + path.height(u, v) - (y - origin[1]);
+                // Ignore rails below an unrelated Studio prop.
+                if lift.abs() <= distance.abs() + 0.025 {
+                    return Some(lift);
+                }
+            }
+            None
+        };
+        if height(0.).is_none() {
+            return Self::default();
+        }
+        let mut pose = Self::default();
+        // Pitch shortens the horizontal axle span. A straight run or
+        // uniform grade settles in one or two samples.
+        for _ in 0..5 {
+            let previous = pose.pitch;
+            let run = AXLE * previous.cos();
+            let (Some(front), Some(rear)) = (height(run), height(-run)) else {
+                return Self::default();
+            };
+            pose.pitch = (front - rear).atan2(2. * run);
+            pose.lift = (front + rear) * 0.5;
+            if (pose.pitch - previous).abs() < 0.0001 {
+                break;
+            }
+        }
+        if pose.lift.abs() < 0.0001 {
+            pose.lift = 0.;
+        }
+        pose
+    }
+
+    pub fn seat(self, yaw: f32, height: f32) -> glam::Vec3 {
+        let (s, c) = self.pitch.sin_cos();
+        glam::Quat::from_rotation_y(yaw) * glam::Vec3::new(0., self.lift + c * height, -s * height)
+    }
+
+    pub fn place(self, vertices: &mut [Vertex], at: [f32; 3], yaw: f32) {
+        if self.pitch == 0. && self.lift == 0. {
+            return;
+        }
+        use glam::{Quat, Vec3};
+        let center = Vec3::from(at);
+        let turn = Quat::from_rotation_y(yaw);
+        let tilt = turn * Quat::from_rotation_x(-self.pitch) * turn.conjugate();
+        for v in vertices {
+            v.pos = (center + Vec3::Y * self.lift + tilt * (Vec3::from(v.pos) - center)).to_array();
+        }
+    }
+}
+
+/// Resolve only the occupied anchors. Live crews board front first;
+/// Studio can also stage a rear passenger on an empty boat.
+pub(crate) fn occupied_seats(
+    view: rustcraft_voxel::vehicles::VehicleView,
+    flags: u8,
+) -> impl Iterator<Item = (usize, [f32; 3])> {
+    let occupancy = flags & 3;
+    let first = usize::from(occupancy == 3);
+    (first..usize::from(occupancy).min(view.kind.seat_count()))
+        .filter_map(move |index| view.seat(index).map(|feet| (index, feet)))
+}
+
+/// Independent left and right phases, shared by the blades, grips and
+/// audible catches. Holding one oar still must not rewind the other.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Rowing([u8; 2]);
+
+impl Rowing {
+    pub fn advance(&mut self, flags: u8, elapsed: u64) -> bool {
+        let mut catch = false;
+        for (phase, mask) in self.0.iter_mut().zip([0x10, 0x20]) {
+            if flags & mask == 0 {
+                *phase = 0;
+                continue;
+            }
+            let end = *phase + (elapsed % 16) as u8;
+            catch |= (*phase < 2 && end >= 2) || end >= 18;
+            *phase = end % 16;
+        }
+        catch
+    }
+
+    pub fn angles(self) -> [f32; 2] {
+        self.0
+            .map(|tick| f32::from(tick) * std::f32::consts::TAU / 16.)
+    }
+}
+
+/// Palm contact in seated player space, measured from the hip.
+pub(crate) fn oar_grip(stroke: f32) -> glam::Vec3 {
+    glam::Vec3::new(
+        0.337,
+        0.302 + 0.055 * stroke.cos(),
+        -0.205 - 0.118 * stroke.sin(),
+    )
+}
+
+fn paddles(
+    mesh: &mut Vec<Vertex>,
+    view: rustcraft_voxel::vehicles::VehicleView,
+    stroke: [f32; 2],
+    ornate: bool,
+) {
+    use glam::{Quat, Vec3};
+    let mut waist = Vec3::from(view.seat(0).unwrap());
+    waist.y = view.at[1] + view.kind.seat_hip(0);
+    let turn = Quat::from_rotation_y(view.yaw + std::f32::consts::PI);
+    for (side, stroke) in [-1., 1.].into_iter().zip(stroke) {
+        let grip = oar_grip(stroke) * Vec3::new(side, 1., 1.);
+        let shaft = Vec3::new(
+            side * 0.74,
+            -0.62 - 0.17 * stroke.cos(),
+            0.25 + 0.50 * stroke.sin(),
+        )
+        .normalize();
+        let orient = turn * Quat::from_rotation_arc(Vec3::Z, shaft);
+        let first = mesh.len();
+        let mut piece = |along, half, tint| {
+            cuboid(mesh, [0.; 3], 0., [0., 0., along], half, tint);
+        };
+        piece(0.38, [0.024, 0.025, 0.455], [0.78, 0.5, 0.25]);
+        piece(0.96, [0.092, 0.026, 0.19], [0.95, 0.68, 0.35]);
+        if ornate {
+            piece(0.0, [0.038, 0.038, 0.072], [0.42, 0.25, 0.16]);
+            piece(0.78, [0.06, 0.032, 0.035], [0.40, 0.29, 0.22]);
+            piece(1.13, [0.093, 0.028, 0.018], [0.66, 0.42, 0.24]);
+        }
+        let hand = waist + turn * grip;
+        for v in &mut mesh[first..] {
+            v.pos = (hand + orient * Vec3::from(v.pos)).to_array();
+        }
+    }
+}
+
+pub(crate) fn moving_vehicle(
+    mesh: &mut Vec<Vertex>,
+    p: [f32; 3],
+    yaw: f32,
+    kind: Kind,
+    angle: f32,
+    ornate: bool,
+    stroke: Option<[f32; 2]>,
+) {
     use std::sync::OnceLock;
     struct Model {
         vertices: Vec<Vertex>,
         lid: Option<(usize, glam::Vec3)>,
     }
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Model>; 26] = [const { OnceLock::new() }; 26];
+    static MODELS: [OnceLock<Model>; 52] = [const { OnceLock::new() }; 52];
     let index = match kind {
         Kind::Boat => 0,
         Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
@@ -305,9 +503,53 @@ pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: 
         Kind::FurnaceCart => 3,
         Kind::HopperCart { .. } => 4,
     };
-    let model = MODELS[index].get_or_init(|| {
+    if kind.boat()
+        && let Some(stroke) = stroke
+    {
+        paddles(
+            mesh,
+            rustcraft_voxel::vehicles::VehicleView {
+                kind,
+                at: p,
+                yaw,
+                id: 0,
+            },
+            stroke,
+            ornate,
+        );
+    }
+    if kind.boat() && stroke.is_none() {
+        // Empty craft carry their oars along the rails. Keep them within
+        // the item preview bounds; the same pair deploys at the helm.
+        let raft = matches!(kind, Kind::WoodBoat(641) | Kind::ChestBoat(631));
+        let (x, y) = if raft { (0.432, 0.201) } else { (0.481, 0.27) };
+        for side in [-1., 1.] {
+            cuboid(
+                mesh,
+                p,
+                -yaw,
+                [x * side, y, 0.105],
+                [0.018, 0.019, 0.46],
+                [0.83, 0.55, 0.29],
+            );
+            let blade = if raft {
+                [0.064, 0.020, 0.155]
+            } else {
+                [0.018, 0.075, 0.155]
+            };
+            cuboid(
+                mesh,
+                p,
+                -yaw,
+                [x * side, y, -0.393],
+                blade,
+                [0.97, 0.71, 0.37],
+            );
+        }
+    }
+    let model = MODELS[index + 26 * usize::from(ornate)].get_or_init(|| {
         let mut vertices = Vec::new();
-        build_vehicle(&mut vertices, kind);
+        build_vehicle(&mut vertices, kind, ornate);
         let lid = if matches!(kind, Kind::ChestBoat(_) | Kind::ChestCart) {
             Some(chest_cargo(&mut vertices, kind))
         } else {
@@ -345,7 +587,7 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     }
 }
 
-fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
+fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
     let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
     if kind.boat() {
         let hull = if let Kind::WoodBoat(id) = kind {
@@ -368,7 +610,13 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
             for z in [-0.55, 0.55] {
                 part([0., 0.164, z], [0.5, 0.012, 0.035], keel);
             }
-            load_cargo(mesh, kind);
+            if ornate {
+                for x in [-0.42, 0., 0.42] {
+                    for z in [-0.55, 0.55] {
+                        part([x, 0.116, z], [0.026, 0.070, 0.047], [0.88, 0.70, 0.36]);
+                    }
+                }
+            }
             return;
         }
         let rail = [0.83, 0.57, 0.29];
@@ -386,20 +634,26 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
             part([sign * 0.432, 0.277, 0.], [0.05, 0.068, 0.60], hull);
             part([sign * 0.444, 0.372, 0.], [0.056, 0.028, 0.60], rail);
         }
-        part(
-            [0., 0.249, -0.04],
-            [0.393, 0.026, 0.117],
-            [0.69, 0.44, 0.23],
-        );
-        // Stow the paddle diagonally across the bench. Keep its blade
-        // inside the gunwale and below the passenger's feet.
-        let mut paddle = |z, half, color| {
-            cuboid(mesh, [0., 0.307, 0.], 0.53, [0., 0., z], half, color);
+        let view = rustcraft_voxel::vehicles::VehicleView {
+            kind,
+            at: [0.; 3],
+            yaw: 0.,
+            id: 0,
         };
-        paddle(0.066, [0.030, 0.032, 0.395], [0.89, 0.61, 0.29]);
-        paddle(0.467, [0.069, 0.037, 0.038], keel);
-        paddle(-0.302, [0.055, 0.035, 0.036], keel);
-        paddle(-0.417, [0.09, 0.026, 0.121], [0.98, 0.75, 0.43]);
+        for index in 0..kind.seat_count() {
+            let z = view.seat(index).unwrap()[2];
+            part(
+                [0., 0.249, z],
+                [0.393, 0.026, 0.117],
+                hull.map(|c| c * 0.91),
+            );
+            if ornate {
+                for side in [-1., 1.] {
+                    part([side * 0.31, 0.204, z], [0.034, 0.064, 0.090], keel);
+                    part([side * 0.32, 0.276, z], [0.019, 0.003, 0.018], rail);
+                }
+            }
+        }
         return;
     }
 
@@ -417,16 +671,30 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         );
         part([side * 0.44, 0.373, 0.], [0.06, 0.027, 0.49], lip);
         part([0., 0.373, side * 0.44], [0.38, 0.027, 0.05], lip);
+        if ornate {
+            for end in [-1., 1.] {
+                part(
+                    [side * 0.475, 0.285, end * 0.285],
+                    [0.010, 0.024, 0.024],
+                    lip,
+                );
+                part(
+                    [side * 0.465, 0.079, end * AXLE],
+                    [0.008, 0.022, 0.022],
+                    plate,
+                );
+            }
+        }
         for end in [-1., 1.] {
             // The tire spans the runner at ±0.30. Set the hub into its
             // outer face so it remains visible below the chassis.
             part(
-                [side * 0.32, 0.096, end * 0.288],
+                [side * 0.32, 0.096, end * AXLE],
                 [0.073, 0.096, 0.099],
                 tire,
             );
             part(
-                [side * 0.422, 0.079, end * 0.288],
+                [side * 0.422, 0.079, end * AXLE],
                 [0.039, 0.043, 0.044],
                 STEEL,
             );
@@ -509,6 +777,98 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cart_axles_follow_the_ramp_in_both_directions_through_both_seams() {
+        use glam::{Quat, Vec3};
+        use rustcraft_voxel::vehicles::VehicleView;
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+        for along_x in [false, true] {
+            let read = |[x, y, z]: [i32; 3]| {
+                let (lane, i) = if along_x { (z, x) } else { (x, z) };
+                if lane != 0 {
+                    return Block::Air;
+                }
+                let floor = 70 + i32::from(i > 0);
+                if y == floor {
+                    Block::Rail
+                } else if y < floor {
+                    Block::Stone
+                } else {
+                    Block::Air
+                }
+            };
+            let height = |z: f32| 70.14 + z.clamp(0., 1.);
+            for i in -10..=30 {
+                let z = i as f32 / 20.;
+                for sign in [1., -1.] {
+                    let yaw =
+                        if along_x { FRAC_PI_2 } else { 0. } + if sign < 0. { PI } else { 0. };
+                    let at = if along_x {
+                        [z, height(z), 0.5]
+                    } else {
+                        [0.5, height(z), z]
+                    };
+                    let view = VehicleView {
+                        id: 1,
+                        kind: Kind::Cart,
+                        at,
+                        yaw,
+                    };
+                    let pose = TrackPose::sample(view, read);
+                    if (0.3..=0.7).contains(&z) {
+                        assert!(
+                            (pose.pitch - sign * FRAC_PI_4).abs() < 0.001,
+                            "{z} {pose:?}"
+                        );
+                    }
+                    let turn = Quat::from_rotation_y(yaw);
+                    for end in [-AXLE, AXLE] {
+                        let point = Vec3::from(at) + turn * Vec3::Z * end;
+                        let mut wheel = [Vertex {
+                            pos: point.to_array(),
+                            tile: 0,
+                            color: [0.; 3],
+                        }];
+                        pose.place(&mut wheel, at, yaw);
+                        let [x, y, w] = wheel[0].pos;
+                        let contact = height(if along_x { x } else { w });
+                        assert!((y - contact).abs() < 0.005, "{z} {pose:?} {y} {contact}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cargo_and_open_lids_share_the_grade_with_the_axles() {
+        use glam::{Quat, Vec3};
+        let yaw = -std::f32::consts::FRAC_PI_2;
+        let at = [0.5, 70.64, 0.5];
+        let turn = Quat::from_rotation_y(yaw);
+        for kind in [
+            Kind::Cart,
+            Kind::ChestCart,
+            Kind::HopperCart { enabled: true },
+            Kind::FurnaceCart,
+        ] {
+            for ornate in [false, true] {
+                let mut mesh = Vec::new();
+                moving_vehicle(&mut mesh, at, yaw, kind, 1.1, ornate, None);
+                let pose = TrackPose {
+                    pitch: -0.78,
+                    lift: 0.,
+                };
+                let flat = mesh.clone();
+                pose.place(&mut mesh, at, yaw);
+                for (a, b) in mesh.iter().zip(&flat) {
+                    let p = turn.conjugate() * (Vec3::from(a.pos) - Vec3::from(at));
+                    let q = turn.conjugate() * (Vec3::from(b.pos) - Vec3::from(at));
+                    assert!((Quat::from_rotation_x(pose.pitch) * p).abs_diff_eq(q, 1e-5));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn chest_vehicle_hinges_keep_their_bases_fixed_as_the_hull_turns() {
         for kind in (621..=631).map(Kind::ChestBoat).chain([Kind::ChestCart]) {
             for yaw in [0., 0.7, 3.] {
@@ -528,6 +888,95 @@ mod tests {
                     .count();
                 assert!(hinge >= 2, "the lid must stay attached to the base");
                 assert!(open[split..].iter().any(|v| v.pos[1] > 0.9));
+            }
+        }
+    }
+
+    #[test]
+    fn both_styles_keep_cargo_and_paddles_attached_through_a_turn() {
+        use glam::{Quat, Vec3};
+        for kind in (621..=631)
+            .map(Kind::ChestBoat)
+            .chain((632..=641).map(Kind::WoodBoat))
+            .chain([
+                Kind::Boat,
+                Kind::Cart,
+                Kind::ChestCart,
+                Kind::FurnaceCart,
+                Kind::HopperCart { enabled: true },
+            ])
+        {
+            let mesh = |ornate, yaw, phase: Option<f32>| {
+                let mut out = Vec::new();
+                moving_vehicle(
+                    &mut out,
+                    [0.; 3],
+                    yaw,
+                    kind,
+                    1.,
+                    ornate,
+                    phase.map(|angle| [angle; 2]),
+                );
+                out
+            };
+            let mut size = 0;
+            for ornate in [false, true] {
+                let start = mesh(ornate, 0., Some(0.));
+                assert!(start.len() > size);
+                size = start.len();
+                let angle = 1.52;
+                for stroke in [None, Some(0.)] {
+                    let start = mesh(ornate, 0., stroke);
+                    let end = mesh(ornate, angle, stroke);
+                    assert_eq!(start.len(), end.len());
+                    for (a, b) in start.iter().zip(&end) {
+                        let v = Quat::from_rotation_y(angle) * Vec3::from(a.pos);
+                        assert!(v.abs_diff_eq(b.pos.into(), 1e-5));
+                        assert_eq!(a.tile, b.tile);
+                    }
+                }
+                let catch = mesh(ornate, 0., Some(std::f32::consts::FRAC_PI_2));
+                let blades = if !kind.boat() {
+                    0
+                } else if ornate {
+                    360
+                } else {
+                    144
+                };
+                assert_eq!(start.len(), catch.len());
+                for (i, (a, b)) in start.iter().zip(catch).enumerate() {
+                    assert_eq!(a.pos != b.pos, i < blades);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn turning_moves_only_the_active_blade_and_catches_survive_missed_packets() {
+        let mut phases = super::Rowing::default();
+        assert!(!phases.advance(0x10, 1));
+        assert!(phases.advance(0x30, 1));
+        assert!(phases.advance(0x20, 2));
+        assert_eq!(phases.angles(), [0., 3. * std::f32::consts::TAU / 16.]);
+        for ornate in [false, true] {
+            let mesh = |angles| {
+                let mut out = Vec::new();
+                moving_vehicle(
+                    &mut out,
+                    [0.; 3],
+                    1.27,
+                    Kind::Boat,
+                    0.,
+                    ornate,
+                    Some(angles),
+                );
+                out
+            };
+            let idle = mesh([0.; 2]);
+            let turning = mesh(phases.angles());
+            let blade = if ornate { 180 } else { 72 };
+            for (i, (a, b)) in idle.into_iter().zip(turning).enumerate() {
+                assert_eq!(a.pos != b.pos, (blade..2 * blade).contains(&i));
             }
         }
     }

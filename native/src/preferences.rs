@@ -1,4 +1,7 @@
+mod controls;
 use crate::textures::Look;
+use controls::Bindings;
+pub(crate) use controls::{Binding, Button};
 use eframe::egui::{self, Key};
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,86 +49,19 @@ pub struct Preferences {
     #[cfg(not(target_arch = "wasm32"))]
     pack_notice: String,
     pub advanced_tooltips: bool,
-    #[serde(deserialize_with = "read_bindings")]
-    bindings: [String; 9],
+    bindings: Bindings,
+    #[serde(skip)]
+    filter: String,
+    #[serde(skip)]
+    notice: String,
     #[serde(skip)]
     waiting: Option<Binding>,
     #[serde(skip)]
+    held_modifiers: [bool; 3],
+    #[serde(skip)]
+    pending: Option<controls::Proposal>,
+    #[serde(skip)]
     section: Section,
-}
-
-// The positions in preferences.json are part of the on-disk format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Binding {
-    Forward,
-    Back,
-    Left,
-    Right,
-    Jump,
-    Inventory,
-    Chat,
-    Command,
-    Advanced,
-}
-
-impl Binding {
-    const ALL: [Self; 9] = [
-        Self::Forward,
-        Self::Back,
-        Self::Left,
-        Self::Right,
-        Self::Jump,
-        Self::Inventory,
-        Self::Chat,
-        Self::Command,
-        Self::Advanced,
-    ];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Forward => "Forward",
-            Self::Back => "Back",
-            Self::Left => "Left",
-            Self::Right => "Right",
-            Self::Jump => "Jump / swim",
-            Self::Inventory => "Inventory",
-            Self::Chat => "Open Chat",
-            Self::Command => "Run Command",
-            Self::Advanced => "Advanced tooltips",
-        }
-    }
-
-    fn default_key(self) -> Key {
-        match self {
-            Self::Forward => Key::W,
-            Self::Back => Key::S,
-            Self::Left => Key::A,
-            Self::Right => Key::D,
-            Self::Jump => Key::Space,
-            Self::Inventory => Key::E,
-            Self::Chat => Key::T,
-            Self::Command => Key::Slash,
-            Self::Advanced => Key::I,
-        }
-    }
-}
-
-// Preserve the original six positions. If an old binding already uses a
-// new shortcut, give the new action the key displaced by the old one.
-fn read_bindings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[String; 9], D::Error> {
-    let saved = Vec::<String>::deserialize(d)?;
-    let mut keys = Binding::ALL.map(Binding::default_key);
-    for (i, name) in saved.iter().take(keys.len()).enumerate() {
-        let Some(key) = Key::from_name(name) else {
-            continue;
-        };
-        if let Some(other) = keys.iter().position(|k| *k == key) {
-            keys.swap(i, other);
-        } else {
-            keys[i] = key;
-        }
-    }
-    Ok(keys.map(|key| key.name().to_string()))
 }
 
 impl Default for Preferences {
@@ -159,8 +95,12 @@ impl Default for Preferences {
             #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
             advanced_tooltips: false,
-            bindings: Binding::ALL.map(|binding| binding.default_key().name().into()),
+            bindings: Bindings::default(),
+            filter: String::new(),
+            notice: String::new(),
             waiting: None,
+            held_modifiers: [false; 3],
+            pending: None,
             section: Section::Display,
         }
     }
@@ -248,15 +188,6 @@ impl Preferences {
         temp.persist(root.join("preferences.json"))?;
         Ok(())
     }
-    pub fn key(&self, binding: Binding) -> Key {
-        Key::from_name(&self.bindings[binding as usize]).unwrap_or_else(|| binding.default_key())
-    }
-    pub fn eat_shortcut(&self) -> bool {
-        !Binding::ALL
-            .into_iter()
-            .any(|binding| self.key(binding) == Key::F)
-    }
-
     /// A large requested scale should never push the minimum layout off screen.
     /// Keep the original preference so expanding the window restores it.
     pub fn apply_scale(&self, ctx: &egui::Context, editing: bool) {
@@ -290,8 +221,9 @@ impl Preferences {
 
     /// The caller persists settings when the panel closes.
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
-        let mut done = self.waiting.is_none()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        let capturing = self.pending.is_some() || self.capture_binding(ctx);
+        let mut done =
+            !capturing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         if done && self.controller.cancel() {
             done = false;
         }
@@ -303,6 +235,9 @@ impl Preferences {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 crate::game_app::menu_frame().show(ui, |ui| {
+                    if capturing {
+                        ui.disable();
+                    }
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
                     crate::game_app::heading(ui, "Settings");
@@ -317,7 +252,8 @@ impl Preferences {
                         (Section::Folders, "Folders"),
                     ];
                     let step = crate::game_app::pad_ui::navigation(ctx).section;
-                    if step != 0
+                    if !capturing
+                        && step != 0
                         && let Some(i) = sections.iter().position(|s| s.0 == self.section)
                     {
                         self.section =
@@ -366,7 +302,10 @@ impl Preferences {
                                 Section::Pad => self.controller.show(ui),
                                 Section::Display => self.display(ui),
                                 Section::Audio => self.audio(ui),
-                                Section::Controls => self.controls(ctx, ui),
+                                Section::Controls => {
+                                    ui.set_width(width - 18.);
+                                    self.controls(ui);
+                                }
                                 Section::Packs => self.texture_packs(ui, root),
                                 #[cfg(not(target_arch = "wasm32"))]
                                 Section::Folders => {
@@ -416,6 +355,7 @@ impl Preferences {
                     });
                 });
             });
+        self.confirm_binding(ctx);
         done
     }
 
@@ -560,74 +500,13 @@ impl Preferences {
             ui.label(&self.pack_notice);
         }
     }
-
-    fn controls(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let sensitivity = if ui.available_width() < 350. {
-            "Sensitivity"
-        } else {
-            "Mouse sensitivity"
-        };
-        ui.add(egui::Slider::new(&mut self.sensitivity, 0.15..=3.0).text(sensitivity));
-        ui.checkbox(&mut self.invert_y, "Invert mouse Y");
-        ui.separator();
-
-        ui.spacing_mut().button_padding = egui::vec2(4., 2.);
-        let columns = if ui.available_width() < 464. { 1 } else { 2 };
-        for bindings in Binding::ALL.chunks(columns) {
-            ui.columns(columns, |cols| {
-                for (column, &binding) in cols.iter_mut().zip(bindings) {
-                    column.horizontal(|ui| {
-                        ui.label(binding.label());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let key = if self.waiting == Some(binding) {
-                                "Press key"
-                            } else {
-                                &self.bindings[binding as usize]
-                            };
-                            if ui
-                                .add_sized([88., 24.], egui::Button::new(key).truncate())
-                                .on_hover_text(key)
-                                .clicked()
-                            {
-                                self.waiting = Some(binding);
-                            }
-                        });
-                    });
-                }
-            });
-        }
-        ui.checkbox(&mut self.advanced_tooltips, "Show advanced item details");
-        if let Some(binding) = self.waiting
-            && let Some(key) = ctx.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } => Some(*key),
-                    _ => None,
-                })
-            })
-        {
-            if key != Key::Escape && !crate::game_app::pad_ui::navigation(ctx).active {
-                let index = binding as usize;
-                if let Some(other) = self.bindings.iter().position(|v| v == key.name()) {
-                    self.bindings.swap(index, other);
-                } else {
-                    self.bindings[index] = key.name().into();
-                }
-            }
-            self.waiting = None;
-        }
-    }
 }
 
 #[test]
 fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
     let defaults = Preferences::default();
     assert_eq!(
-        Binding::ALL.map(|binding| defaults.key(binding)),
+        Binding::LEGACY.map(|binding| defaults.button(binding).unwrap()),
         [
             Key::W,
             Key::S,
@@ -639,12 +518,13 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
             Key::Slash,
             Key::I
         ]
+        .map(Button::Key)
     );
     let prefs: Preferences =
         serde_json::from_str(r#"{"bindings":["Up","Down","Left","Right","unknown","Tab"]}"#)
             .unwrap();
     assert_eq!(
-        Binding::ALL.map(|binding| prefs.key(binding)),
+        Binding::LEGACY.map(|binding| prefs.button(binding).unwrap()),
         [
             Key::ArrowUp,
             Key::ArrowDown,
@@ -656,6 +536,7 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
             Key::Slash,
             Key::I
         ]
+        .map(Button::Key)
     );
 }
 
@@ -663,16 +544,39 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
 fn chat_and_inspection_bindings_preserve_legacy_profiles() {
     let mut p: Preferences =
         serde_json::from_str(r#"{"bindings":["T","S","A","D","Space","I"],"music":0.19}"#).unwrap();
-    assert_eq!(p.key(Binding::Forward), Key::T);
-    assert_eq!(p.key(Binding::Chat), Key::W);
-    assert_eq!(p.key(Binding::Advanced), Key::E);
-    assert_eq!(p.key(Binding::Inventory), Key::I);
+    // Six original assignments take precedence over new shortcuts.
+    assert_eq!(p.button(Binding::Forward), Some(Button::Key(Key::T)));
+    assert_eq!(p.button(Binding::Chat), None);
+    assert_eq!(p.button(Binding::Advanced), None);
+    assert_eq!(p.button(Binding::Inventory), Some(Button::Key(Key::I)));
     assert!(!p.advanced_tooltips);
     p.advanced_tooltips = true;
     let restored: Preferences = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
-    assert_eq!(restored.bindings, p.bindings);
+    for &action in Binding::ALL {
+        assert_eq!(restored.button(action), p.button(action), "{action:?}");
+    }
     assert_eq!(restored.music, 0.19);
     assert!(restored.advanced_tooltips);
+}
+
+#[test]
+fn nine_key_chat_profiles_migrate_to_named_bindings() {
+    let prefs: Preferences = serde_json::from_str(
+        r#"{"bindings":["T","S","A","D","Space","I","W","K","E"],"advanced_tooltips":true}"#,
+    )
+    .unwrap();
+    let encoded = serde_json::to_value(&prefs).unwrap();
+    let keys = &encoded["bindings"];
+    assert_eq!(keys["forward"], "T");
+    assert_eq!(keys["inventory"], "I");
+    assert_eq!(keys["chat"], "W");
+    assert_eq!(keys["command"], "K");
+    assert_eq!(keys["advanced"], "E");
+    let restored: Preferences = serde_json::from_value(encoded).unwrap();
+    assert!(restored.advanced_tooltips);
+    for &action in Binding::ALL {
+        assert_eq!(restored.button(action), prefs.button(action), "{action:?}");
+    }
 }
 
 #[test]
@@ -765,17 +669,25 @@ fn key_capture_swaps_conflicts_and_escape_only_exits_one_level() {
         closed
     };
     assert!(!draw(&mut prefs, Key::W));
-    assert_eq!(prefs.key(Binding::Inventory), Key::W);
-    assert_eq!(prefs.key(Binding::Forward), Key::E);
+    assert!(prefs.pending.is_some());
+    assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::E)));
+    assert!(!draw(&mut prefs, Key::Escape));
+    assert!(prefs.pending.is_none());
+    assert_eq!(prefs.button(Binding::Forward), Some(Button::Key(Key::W)));
+    prefs.waiting = Some(Binding::Inventory);
+    assert!(!draw(&mut prefs, Key::W));
+    prefs.accept_binding(true);
+    assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::W)));
+    assert_eq!(prefs.button(Binding::Forward), Some(Button::Key(Key::E)));
     prefs.waiting = Some(Binding::Inventory);
     assert!(!draw(&mut prefs, Key::Escape));
     assert!(prefs.waiting.is_none());
-    assert_eq!(prefs.key(Binding::Inventory), Key::W);
+    assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::W)));
     assert!(draw(&mut prefs, Key::Escape));
     prefs.save(root.path()).unwrap();
     let saved = Preferences::load(root.path());
-    assert_eq!(saved.key(Binding::Forward), Key::E);
-    assert_eq!(saved.key(Binding::Inventory), Key::W);
+    assert_eq!(saved.button(Binding::Forward), Some(Button::Key(Key::E)));
+    assert_eq!(saved.button(Binding::Inventory), Some(Button::Key(Key::W)));
 }
 
 #[test]
@@ -879,11 +791,17 @@ fn obsolete_driver_setting_is_ignored_on_load_and_removed_on_save() -> io::Resul
     let dir = tempfile::tempdir()?;
     for old in [true, false] {
         let p: Preferences = serde_json::from_value(serde_json::json!({
-            "integrated_server":old, "sound":0.25
+            "integrated_server":old, "sound":0.25,
+            "bindings":["G","X","A","D","Space","T"]
         }))?;
         p.save(dir.path())?;
         let restored = Preferences::load(dir.path());
         assert_eq!(restored.sound, 0.25);
+        assert_eq!(
+            restored.button(Binding::Inventory),
+            Some(Button::Key(Key::T))
+        );
+        assert_eq!(restored.button(Binding::Chat), None);
         assert!(
             serde_json::to_value(restored)?
                 .get("integrated_server")

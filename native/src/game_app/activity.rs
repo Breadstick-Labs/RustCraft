@@ -155,27 +155,19 @@ fn sleep_caption(note: Option<Feedback>) -> std::borrow::Cow<'static, str> {
     }
 }
 
-fn wake_hint(touch: bool) -> &'static str {
-    if touch {
-        "Tap Use to wake"
-    } else {
-        "Right-click to wake"
-    }
-}
-
 #[cfg(any(target_arch = "wasm32", test))]
-fn rest_description(note: Option<Feedback>, touch: bool) -> String {
-    format!("{} · {}", sleep_caption(note), wake_hint(touch))
+fn rest_description(note: Option<Feedback>, action: &str) -> String {
+    format!("{} · {action} to wake", sleep_caption(note))
 }
 
 #[test]
 fn rest_descriptions_include_the_live_count_and_input_for_the_device() {
     assert_eq!(
-        rest_description(None, false),
+        rest_description(None, "Right-click"),
         "Resting · Right-click to wake"
     );
     assert_eq!(
-        rest_description(Some(Feedback::Waiting(1, 3)), true),
+        rest_description(Some(Feedback::Waiting(1, 3)), "Tap Use"),
         "Waiting for sleepers · 1/3 · Tap Use to wake"
     );
 }
@@ -235,16 +227,21 @@ fn too_full(id: u16, food: u8) -> bool {
     food >= 20 && !matches!(id, 322 | 682 | 701) && !is_drink(id)
 }
 
-fn meal_prompt(id: u16, touch: bool, shortcut: bool) -> String {
+fn meal_prompt(id: u16, touch: bool, shortcut: Option<&str>, use_hint: &str) -> String {
     let drink = is_drink(id);
     if touch {
         return if drink { "Hold Drink" } else { "Hold Eat" }.into();
     }
     // A clear block ray can still hit a vehicle or an animal.
-    let hold = if shortcut {
-        "Hold F"
+    let hold = if let Some(key) = shortcut {
+        format!("Hold {key}")
     } else {
-        "Aim away · Hold right-click"
+        let name = if use_hint == "Right-click" {
+            "right-click"
+        } else {
+            use_hint
+        };
+        format!("Aim away · Hold {name}")
     };
     let verb = if drink { "drink" } else { "eat" };
     format!("{hold} to {verb}")
@@ -350,7 +347,7 @@ impl Desktop {
             Activity::Idle => self.visible_notice().map_or("", notice_text).into(),
             Activity::Resting { .. } => rest_description(
                 interaction.message(self.life.time),
-                crate::survival_ui::touch(),
+                self.prefs.use_hint(crate::survival_ui::touch()),
             )
             .into(),
             other => other.label().into(),
@@ -439,9 +436,13 @@ impl Desktop {
                 Color32::from_rgb(18, 25, 47),
             );
             let caption = sleep_caption(interaction.message(self.life.time));
+            let wake = format!(
+                "{} to wake",
+                self.prefs.use_hint(crate::survival_ui::touch())
+            );
             for (y, label, font, color) in [
                 (1., caption.as_ref(), 21., ink),
-                (30., wake_hint(crate::survival_ui::touch()), 14., hint),
+                (30., wake.as_str(), 14., hint),
             ] {
                 let at = center + egui::vec2(0., y);
                 p.text(
@@ -478,16 +479,23 @@ impl Desktop {
         let held = stack.map(|s| s.id);
         let food = self.explorer.vitals.food;
         let touch = crate::survival_ui::touch();
-        let shortcut = self.prefs.eat_shortcut();
-        let hint = |id| meal_prompt(id, touch, shortcut);
+        let press = self.prefs.use_hint(touch);
+        let shortcut = self
+            .prefs
+            .button(crate::preferences::Binding::Eat)
+            .map(crate::preferences::Button::name);
+        let craft = matches!(
+            self.explorer.mount,
+            Some(rustcraft_survival::life::Ride::Craft(_))
+        );
+        let hint = |id| meal_prompt(id, touch, shortcut, press);
         let alternative = |main: String, id| {
-            if (touch || shortcut) && stack.is_some_and(consumable_stack) {
-                format!("{main} · {}", meal_prompt(id, touch, shortcut))
+            if (touch || shortcut.is_some()) && stack.is_some_and(consumable_stack) {
+                format!("{main} · {}", meal_prompt(id, touch, shortcut, press))
             } else {
                 main
             }
         };
-        let press = if touch { "Tap Use" } else { "Right-click" };
         let mut meter = None;
         let notice = self.visible_notice();
         let label = if let Activity::Eating {
@@ -511,13 +519,17 @@ impl Desktop {
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
-        } else if let Some((text, charge)) = self.horse_hint(target, stack, touch) {
+        } else if let Some((text, charge)) = self.horse_hint(
+            target,
+            stack,
+            touch,
+            super::pad_ui::navigation(paint.ctx()).active,
+        ) {
             meter = charge;
             text
-        } else if self.explorer.mount.is_none()
+        } else if (self.explorer.mount.is_none() || craft)
             && let Some(e) = {
-                let mut p = self.player;
-                p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
+                let p = self.aiming_view();
                 self.life.villager_target(&mut self.world, &p, target)
             }
             && !self
@@ -545,11 +557,10 @@ impl Desktop {
                 view,
                 self.explorer.journey.emerald_market(self.world.generator()),
             )
-        } else if self.explorer.mount.is_none()
+        } else if (self.explorer.mount.is_none() || craft)
             && let Some(food_stack) = stack
             && let Some(kind) = {
-                let mut p = self.player;
-                p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
+                let p = self.aiming_view();
                 self.life
                     .feeding_target_stack(&mut self.world, &p, target, food_stack)
             }
@@ -587,6 +598,15 @@ impl Desktop {
                 rustcraft_survival::life::equipment::cauldron_hint(block, hand, press)
         {
             alternative(hint, hand.id)
+        } else if craft && !stack.is_some_and(consumable_stack) {
+            let leave = if touch {
+                "Down"
+            } else if super::pad_ui::navigation(paint.ctx()).active {
+                self.prefs.controller.sneak_button()
+            } else {
+                self.prefs.hint(crate::preferences::Binding::Sneak)
+            };
+            format!("{leave} to dismount")
         } else if (self.explorer.mode != Mode::Creative || notice == Some(Feedback::Hold))
             && let Some(id) = held
         {
@@ -611,10 +631,11 @@ impl Desktop {
         } else {
             return;
         };
-        let mounted = matches!(
-            self.explorer.mount,
-            Some(rustcraft_survival::life::Ride::Horse(_))
-        );
+        let mounted = craft
+            || matches!(
+                self.explorer.mount,
+                Some(rustcraft_survival::life::Ride::Horse(_))
+            );
         let center = feedback_position(area, mounted);
         let font = FontId::proportional(if area.width() < 420. { 12. } else { 14. });
         let text = paint.layout(
@@ -926,15 +947,21 @@ mod tests {
 
     #[test]
     fn a_target_never_prompts_a_player_to_deposit_their_meal() {
-        assert_eq!(meal_prompt(366, false, true), "Hold F to eat");
         assert_eq!(
-            meal_prompt(335, false, false),
+            meal_prompt(366, false, Some("F"), "Right-click"),
+            "Hold F to eat"
+        );
+        assert_eq!(
+            meal_prompt(335, false, None, "Right-click"),
             "Aim away · Hold right-click to drink"
         );
-        assert_eq!(meal_prompt(366, true, false), "Hold Eat");
-        assert_eq!(meal_prompt(373, true, true), "Hold Drink");
+        assert_eq!(meal_prompt(366, true, None, "Right-click"), "Hold Eat");
         assert_eq!(
-            meal_prompt(366, false, false),
+            meal_prompt(373, true, Some("F"), "Right-click"),
+            "Hold Drink"
+        );
+        assert_eq!(
+            meal_prompt(366, false, None, "Right-click"),
             "Aim away · Hold right-click to eat"
         );
     }
@@ -945,7 +972,7 @@ mod tests {
             let held = Some(Stack::one(id));
             assert!(current_notice(Feedback::Hold, held, 20));
             assert!(!current_notice(Feedback::Full, held, 20));
-            assert_eq!(meal_prompt(id, true, false), prompt);
+            assert_eq!(meal_prompt(id, true, None, "Right-click"), prompt);
         }
     }
 
@@ -954,10 +981,13 @@ mod tests {
         let bottle = Some(Stack::one(620));
         assert!(current_notice(Feedback::Hold, bottle, 20));
         assert!(!current_notice(Feedback::Full, bottle, 20));
-        assert_eq!(meal_prompt(620, true, false), "Hold Drink");
-        assert_eq!(meal_prompt(620, false, true), "Hold F to drink");
+        assert_eq!(meal_prompt(620, true, None, "Right-click"), "Hold Drink");
         assert_eq!(
-            meal_prompt(620, false, false),
+            meal_prompt(620, false, Some("F"), "Right-click"),
+            "Hold F to drink"
+        );
+        assert_eq!(
+            meal_prompt(620, false, None, "Right-click"),
             "Aim away · Hold right-click to drink"
         );
 

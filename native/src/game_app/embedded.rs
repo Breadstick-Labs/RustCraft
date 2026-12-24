@@ -13,8 +13,12 @@ impl Desktop {
         frame: input::FrameInput,
     ) {
         self.saves.dirty |= frame.look != egui::Vec2::ZERO || frame.slot.is_some();
-        let steps = ticks(&mut self.elapsed, dt);
+        // Build the edit hint against the frame the player clicked. A
+        // tick boundary wraps elapsed before the mesh advances.
+        let mut elapsed = self.elapsed;
+        let steps = ticks(&mut elapsed, dt);
         let (controls, _) = self.authoritative_input(frame, steps == 0);
+        self.elapsed = elapsed;
         let driver = self.embedded.as_mut().unwrap();
         let mut samples = frame.tap(controls).into_iter().chain([controls]);
         if let Err(error) = samples.try_for_each(|input| driver.submit(input).map(drop)) {
@@ -53,6 +57,7 @@ impl Desktop {
 
     pub(super) fn embedded_tick(&mut self, ctx: &egui::Context) {
         let start = self.player.feet;
+        let mount = self.explorer.mount;
         if self.gameplay_audio() && self.audio.needs_wildlife_origin() {
             // Sample the saved state before advancing it. A resident that
             // ignites this tick must be distinguishable from a loaded fuse.
@@ -125,7 +130,14 @@ impl Desktop {
                 if !rustcraft_net::Embedded::owner(result.id) {
                     continue;
                 }
-                if result.teleport.is_some() {
+                if result.teleport.is_some()
+                    && !super::living::craft_step(
+                        mount,
+                        self.explorer.mount,
+                        start,
+                        self.player.feet,
+                    )
+                {
                     self.previous_feet = None;
                 }
                 if let Some(action) = result.field_action {

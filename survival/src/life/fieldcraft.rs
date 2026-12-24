@@ -158,7 +158,7 @@ impl Life {
                         }
                     }
                 } else {
-                    let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+                    let eye = [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]];
                     if self.furnishings.cast(
                         w,
                         a.owner,

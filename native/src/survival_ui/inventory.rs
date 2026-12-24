@@ -573,11 +573,11 @@ pub(super) fn panel(
                     } else if pad_ui::navigation(ctx).active {
                         ui.label("LB / RB  Switch section");
                     } else {
-                        let help = if ui.available_width() < 355. {
-                            "Right-drag to spread • Shift-click to move"
-                        } else {
-                            "Right-drag to spread • Shift-click to move • 1–9 to swap"
-                        };
+                        let mut help =
+                            format!("Right-drag to spread • {} to move", quick_hint(ctx));
+                        if ui.available_width() >= 355. {
+                            help.push_str(" • Hotbar keys to swap");
+                        }
                         ui.colored_label(
                             crate::game_app::HINT,
                             egui::RichText::new(help).size(13.),

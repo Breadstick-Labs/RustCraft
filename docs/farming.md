@@ -1,6 +1,6 @@
 # Fields and flowing water
 
-For [coral reefs](#visit-a-coral-reef), start a new RustCraft 1.5 world with **seed 0**. For the farm sites below, use a Survival world created in RustCraft 1.4 with **seed 64**. Press **F3** on a keyboard to read your X, Y and Z coordinates. Open **Pause** to check or copy the seed.
+For [coral reefs](#visit-a-coral-reef), start a new RustCraft 1.5 world with **seed 0**. For the farm sites below, use a Survival world created in RustCraft 1.4 with **seed 64**. Press **F3** on desktop or **G** in a browser to read your X, Y and Z coordinates. Open **Pause** to check or copy the seed.
 
 | Look for | X, Y, Z | What to take |
 | --- | --- | --- |

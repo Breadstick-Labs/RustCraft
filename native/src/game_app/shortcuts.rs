@@ -1,62 +1,58 @@
 //! Window shortcuts and brief messages shown over the current screen.
-use super::{Desktop, Menu, input::just_pressed};
+use super::{Desktop, Menu, gamepad, input::Actions};
 use crate::preferences::Binding;
-use eframe::egui::{self, Color32, Key};
+use eframe::egui::{self, Color32};
 use rustcraft_survival::progress::Mode;
 use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use web_time::SystemTime;
 
 impl Desktop {
-    pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| just_pressed(i, Key::F1)) {
+    pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context, actions: &Actions) {
+        if actions.pressed(Binding::Hud) {
             self.hide_hud = !self.hide_hud;
         }
-        if ctx.input(|i| just_pressed(i, Key::F3)) {
+        if actions.pressed(Binding::Debug) {
             self.debug_overlay = !self.debug_overlay;
         }
-        if ctx.input(|i| just_pressed(i, Key::F5)) {
+        if actions.pressed(Binding::Perspective) || self.input.pad.hit(gamepad::UP) {
             self.view_mode = self.view_mode.next();
         }
+        if actions.pressed(Binding::Fullscreen) {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+            }
+            #[cfg(target_arch = "wasm32")]
+            crate::web::fullscreen();
+        }
+        if actions.pressed(Binding::Screenshot) {
+            #[cfg(target_arch = "wasm32")]
+            crate::web::screenshot();
+            #[cfg(not(target_arch = "wasm32"))]
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
+                "player-screenshot",
+            )));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
+    }
+
+    pub(super) fn toggle_advanced_tooltips(&mut self) {
+        self.prefs.advanced_tooltips = !self.prefs.advanced_tooltips;
+        self.save_preferences();
+        let state = if self.prefs.advanced_tooltips {
+            "on"
+        } else {
+            "off"
+        };
+        self.feedback = Some((Instant::now(), format!("Advanced tooltips {state}")));
     }
 
     pub(super) fn special_keys(&mut self, ctx: &egui::Context) {
-        let typing = self.chat.open
-            || (self.menu == Menu::Play
-                && ctx.input(|i| {
-                    just_pressed(i, self.prefs.key(Binding::Chat))
-                        || just_pressed(i, self.prefs.key(Binding::Command))
-                }));
-        if !typing
-            && !self.settings_open
-            && self.menu == Menu::Play
-            && self.book.is_none()
-            && !self.palette.typing
-            && !ctx.wants_keyboard_input()
-            && ctx.input_mut(|i| {
-                let key = self.prefs.key(Binding::Advanced);
-                just_pressed(i, key) && i.consume_key(egui::Modifiers::NONE, key)
-            })
-        {
-            self.prefs.advanced_tooltips = !self.prefs.advanced_tooltips;
-            self.save_preferences();
-            let state = if self.prefs.advanced_tooltips {
-                "on"
-            } else {
-                "off"
-            };
-            self.feedback = Some((Instant::now(), format!("Advanced tooltips {state}")));
-        }
-        if !typing && self.benchmark.is_none() && ctx.input(|i| i.key_pressed(Key::F11)) {
-            let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
-        }
-        #[cfg(target_arch = "wasm32")]
-        if !typing && ctx.input(|i| i.key_pressed(Key::F2)) {
-            crate::web::screenshot();
-        }
         #[cfg(not(target_arch = "wasm32"))]
-        self.screenshots(ctx, typing);
+        self.screenshots(ctx);
         if self.menu == Menu::Play
             && self.explorer.mode == Mode::Hardcore
             && self.explorer.vitals.health == 0
@@ -97,12 +93,7 @@ impl Desktop {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn screenshots(&mut self, ctx: &egui::Context, typing: bool) {
-        if !typing && ctx.input(|i| i.key_pressed(Key::F2)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
-                "player-screenshot",
-            )));
-        }
+    fn screenshots(&mut self, ctx: &egui::Context) {
         for image in ctx.input(|i| {
             i.events
                 .iter()

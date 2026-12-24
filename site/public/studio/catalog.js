@@ -135,7 +135,7 @@ function actorControls(parent, actor) {
   }
 }
 
-export function catalog(root, request, save) {
+export function catalog(root, request, save, openScript) {
   const isActor = root.id === 'actors'
   const isSite = root.id === 'structures'
   const isItem = root.id === 'items'
@@ -277,12 +277,62 @@ export function catalog(root, request, save) {
       },
     }
   }
-  function itemControls(row, { item, block, tiles, layouts, chest, pot }) {
+  const riders = [0, 0]
+  let moving = false
+  function vehicleControls(vehicle) {
+    const { count, choices, scripts, boat } = vehicle
+    const panel = document.createElement('div')
+    panel.className = 'row'
+    variants.append(panel)
+    if (!count) panel.append('Utility cart · no passenger seats')
+    const labels = Object.fromEntries(choices.map(([name], i) => [i, name]))
+    const inputs = riders.map((choice, i) => {
+      const title = i ? 'Seat 1 · passenger' : boat ? 'Seat 0 · driver' : 'Seat 0 · rider'
+      const input = field(panel, title, labels, choice)
+      input.onchange = () => { riders[i] = Number(input.value) }
+      return input
+    })
+    const swap = count === 2 && link('Swap seats', () => {
+      riders.reverse()
+      inputs.forEach((input, i) => { input.value = riders[i] })
+      draw()
+    })
+    const motion = count && field(panel, 'Moving ride')
+    if (motion) {
+      motion.checked = moving
+      motion.onchange = () => { moving = motion.checked }
+    }
+    const unavailable = () => riders.some((choice, i) => i >= count && choice)
+    const open = count && link('Open ride in Scripts', () => {
+      if (unavailable()) return
+      openScript(scripts[Number(moving)] + riders.map((choice, i) => choices[choice][i + 1]).join(''))
+    })
+    if (open) open.disabled = true
+    const warning = document.createElement('span')
+    panel.append(warning)
+    return visible => {
+      panel.hidden = !visible
+      const invalid = unavailable()
+      inputs.forEach((input, i) => {
+        input.parentElement.hidden = i >= count && !riders[i]
+        for (const option of input.options) option.disabled = i >= count && option.index !== 0
+      })
+      warning.textContent = invalid ? 'Seat unavailable. Choose Empty or change vehicle to keep this rider.' : ''
+      if (swap) swap.hidden = !visible
+      if (open) {
+        open.hidden = !visible
+        open.disabled = invalid
+      }
+      return visible ? { riders: riders.map((choice, i) => i < count ? choice : 0), rowing: moving } : {}
+    }
+  }
+  function itemControls(row, { item, block, tiles, layouts, chest, pot, vehicle }) {
+    const ride = vehicle && vehicleControls(vehicle)
     lid = chest && chestControls(chest)
     const states = filter.value === 'States'
     const layout = layouts.length && field(variants, 'Layout', ['solo', ...layouts])
     const underside = block && field(variants, 'Underside')
-    const grip = block && item && field(variants, 'Grip model')
+    const grip = (block || vehicle) && item && field(variants, 'Grip model')
     const ratio = field(variants, 'Aspect', ['16:9', '4:3', '9:16', '21:9'])
     const armor = item?.armor && field(variants, 'Matching set')
     const pose = item?.pose && field(variants, item.pose)
@@ -328,6 +378,7 @@ export function catalog(root, request, save) {
       if (meal) meal.parentElement.hidden = mode < 2
       if (pose) pose.parentElement.hidden = mode !== 2
       return {
+        ...ride?.(mode === 0 && !grip?.checked),
         ...lid?.params(mode === 0 && !grip?.checked),
         states, index: row.index, view: mode, ratio: ratio.selectedIndex, pin,
         grip: !!grip?.checked, underside: !!underside?.checked, layout: layout?.value || '',

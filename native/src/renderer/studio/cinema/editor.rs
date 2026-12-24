@@ -19,6 +19,7 @@ use worker::{Reply, Request, Worker};
 const GOLD: Color32 = Color32::from_rgb(248, 198, 118);
 
 struct Document {
+    generated: bool,
     title: String,
     text: String,
     path: Option<PathBuf>,
@@ -77,6 +78,7 @@ impl Editor {
             library: Library::default(),
             movie_dir: None,
             doc: Document {
+                generated: false,
                 title: "Workshop".into(),
                 text: WORKSHOP.into(),
                 path: None,
@@ -148,8 +150,18 @@ impl Editor {
         }
     }
 
+    pub fn open_passengers(&mut self, text: String) {
+        self.replace(Document {
+            generated: true,
+            title: "Passengers".into(),
+            text,
+            path: None,
+        });
+    }
+
     pub fn open_example(&mut self, title: &str, text: String) {
         self.replace(Document {
+            generated: false,
             title: title.into(),
             text,
             path: None,
@@ -159,6 +171,7 @@ impl Editor {
     pub fn open(&mut self, path: &Path) {
         match Script::read(path) {
             Ok(text) => self.replace(Document {
+                generated: false,
                 title: path
                     .file_name()
                     .unwrap_or_default()
@@ -199,7 +212,11 @@ impl Editor {
 
     fn load(&mut self, doc: Document) {
         self.number = 0;
-        self.saved = doc.text.clone();
+        self.saved = if doc.generated {
+            String::new()
+        } else {
+            doc.text.clone()
+        };
         self.pages = source::Pages::new(&doc.text);
         self.doc = doc;
         self.reload();

@@ -244,6 +244,7 @@ impl Grid {
             *drag = None;
             return cursor;
         }
+        let quick = quick_click(ctx);
         ctx.input(|input| {
             for event in &input.events {
                 match *event {
@@ -261,10 +262,11 @@ impl Grid {
                         else {
                             continue;
                         };
+                        if quick {
+                            continue;
+                        }
                         let targets = match (creative, button) {
-                            (false, PointerButton::Secondary) if !modifiers.shift => {
-                                Spread::default()
-                            }
+                            (false, PointerButton::Secondary) => Spread::default(),
                             (true, PointerButton::Primary) if modifiers.is_none() => {
                                 Spread::CREATIVE_EVEN
                             }

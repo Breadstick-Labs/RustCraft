@@ -5,6 +5,8 @@ use expr::Expr;
 use std::collections::{BTreeMap, BTreeSet};
 
 use expr::Names;
+use rustcraft_voxel::vehicles::VehicleView;
+mod rides;
 
 pub(super) struct Script {
     pub fps: u32,
@@ -76,6 +78,7 @@ pub(super) enum Part {
 
 #[derive(Clone, Copy)]
 pub(super) enum Model {
+    Vehicle(VehicleKind),
     Creature(Mob),
     Drop(Stack),
     Projectile(Projectile),
@@ -89,13 +92,29 @@ pub(super) enum Prop {
     Meal(Stack),
 }
 
+#[derive(Default)]
+struct CueLines {
+    model: Option<usize>,
+    visible: Option<usize>,
+    crouch: Option<usize>,
+    bed: Option<usize>,
+}
+
 pub(super) struct Role {
     pub name: String,
     pub part: Part,
     pub pose: Track<5>,
+    // A cue is active up to, but excluding, the next attachment change.
+    rides: Steps<(usize, Option<(usize, usize)>)>,
+    pub seats: Steps<u8>,
+    gaze: Track<2>,
+    gaze_keys: Vec<(u32, usize)>,
+    poses: BTreeMap<u32, usize>,
+    lines: BTreeMap<u32, CueLines>,
     pub visible: Steps<bool>,
     pub hearts: Steps<bool>,
     pub prop: Steps<Prop>,
+    pub armor: Steps<[u16; 4]>,
     pub crouch: Steps<bool>,
     pub swing: Steps<Option<Expr>>,
     pub bed: Steps<Option<(IVec3, IVec3)>>,
@@ -240,6 +259,10 @@ fn stack(s: &str) -> Result<Stack> {
 
 fn model(cmd: &str, spec: &str) -> Result<Model> {
     Ok(match cmd {
+        "vehicle" => Model::Vehicle(
+            VehicleKind::from_item(stack(spec)?.id)
+                .context("expected a placed boat, raft or minecart stack")?,
+        ),
         "drop" => Model::Drop(stack(spec)?),
         "mob" if spec == "Dragon" => Model::Dragon,
         "projectile" if spec == "Eye" => Model::Eye,
@@ -362,7 +385,9 @@ impl Script {
         capacity::image(film.size, film.samples)?;
         ensure!(!film.shots.is_empty(), "add at least one shot");
         ensure!(film.start < film.length, "start must be within the film");
-        for s in &film.shots {
+        for s in &mut film.shots {
+            s.check_rides()
+                .with_context(|| format!("shot '{}'", s.name))?;
             ensure!(s.radius > 0, "{} needs a world", s.name);
             ensure!(
                 !s.camera.is_empty() || s.pov.is_some(),
@@ -371,7 +396,7 @@ impl Script {
             );
             for role in &s.cast {
                 ensure!(
-                    !role.pose.is_empty(),
+                    !role.pose.is_empty() || role.ride(0).is_some(),
                     "{}: missing pose for {}",
                     s.name,
                     role.name
@@ -433,7 +458,9 @@ impl Shot {
                 self.remesh = Some(interval);
                 Ok(())
             }
-            "player" | "mob" | "young" | "drop" | "projectile" => self.add_actor(cmd, args),
+            "vehicle" | "player" | "mob" | "young" | "drop" | "projectile" => {
+                self.add_actor(cmd, args)
+            }
             "pov" => self.attach_camera(args),
             _ => self.cue(line, cmd, args, vars),
         }
@@ -572,9 +599,16 @@ impl Shot {
             name: name.into(),
             part,
             pose: Track(vec![]),
+            rides: Steps(BTreeMap::new()),
+            seats: Steps(BTreeMap::new()),
+            gaze: Track(vec![]),
+            gaze_keys: vec![],
+            poses: BTreeMap::new(),
+            lines: BTreeMap::new(),
             visible: Steps(BTreeMap::new()),
             hearts: Steps(BTreeMap::new()),
             prop: Steps(BTreeMap::new()),
+            armor: Steps(BTreeMap::new()),
             crouch: Steps(BTreeMap::new()),
             swing: Steps(BTreeMap::new()),
             bed: Steps(BTreeMap::new()),
@@ -611,7 +645,7 @@ impl Shot {
         ensure!(
             frame < self.length
                 || (frame == self.length
-                    && matches!(cmd, "camera" | "pose" | "clock" | "daylight")),
+                    && matches!(cmd, "camera" | "pose" | "gaze" | "clock" | "daylight")),
             "frame {frame} outside shot '{}'",
             self.name
         );
@@ -630,6 +664,9 @@ impl Shot {
                 ensure!(self.pov.is_none(), "choose either camera or pov");
                 self.camera.add(frame, line, args, vars)?;
             }
+            "board" | "leave" | "gaze" => self
+                .ride_cue(line, frame, cmd, args, vars)
+                .with_context(|| format!("shot '{}' frame {frame}", self.name))?,
             "pack" => self.packs.add(line, frame, self.length, args)?,
             "clock" => self.clock.add(frame, line, args, vars)?,
             "daylight" => self.daylight.add(frame, line, args, vars)?,
@@ -637,13 +674,22 @@ impl Shot {
                 let (name, rest) = word(args);
                 let (kind, spec) = word(rest);
                 let i = self.role(name)?;
+                self.cast[i].lines.entry(frame).or_default().model = Some(line);
                 let Part::Entity(track) = &mut self.cast[i].part else {
                     bail!("recast needs a creature, projectile or drop")
                 };
-                track.add(frame, model(kind, spec)?)?;
+                let new = model(kind, spec)?;
+                ensure!(
+                    matches!(new, Model::Vehicle(_))
+                        == matches!(track.at(0).unwrap().1, Model::Vehicle(_)),
+                    "recast cannot switch between a vehicle and another actor"
+                );
+                track.add(frame, new)?;
             }
-            "pose" | "show" | "hearts" | "hold" | "meal" | "crouch" | "swing" | "sleep"
-            | "wake" => self.actor_cue(line, frame, cmd, args, vars)?,
+            "pose" | "show" | "hearts" | "hold" | "wear" | "meal" | "crouch" | "swing"
+            | "sleep" | "wake" => self
+                .actor_cue(line, frame, cmd, args, vars)
+                .with_context(|| format!("shot '{}' frame {frame}", self.name))?,
             "build" => self.build(line, frame, args)?,
             "place" | "break" | "expect" | "use" | "lid" | "fill" => {
                 self.edit(line, frame, cmd, args)?
@@ -663,6 +709,14 @@ impl Shot {
     ) -> Result<()> {
         let (name, params) = word(args);
         let i = self.role(name)?;
+        if matches!(cmd, "show" | "crouch" | "sleep" | "wake") {
+            let lines = self.cast[i].lines.entry(frame).or_default();
+            match cmd {
+                "show" => lines.visible = Some(line),
+                "crouch" => lines.crouch = Some(line),
+                _ => lines.bed = Some(line),
+            }
+        }
         let player = matches!(self.cast[i].part, Part::Player(_));
         ensure!(
             player || matches!(cmd, "pose" | "show" | "hearts"),
@@ -670,17 +724,41 @@ impl Shot {
         );
         match cmd {
             "pose" => {
-                let params = if player {
+                let params = if player || self.cast[i].vehicle(frame).is_some() {
                     params.into()
                 } else {
                     format!("{params},0,0")
                 };
-                self.cast[i].pose.add(frame, line, &params, vars)?;
+                let role = &mut self.cast[i];
+                if frame > 0 && role.pose.is_empty() && role.ride(0).is_some() {
+                    role.pose.add(0, line, "0,0,0,0,0", vars)?;
+                }
+                role.poses.insert(frame, line);
+                role.pose.add(frame, line, &params, vars)?;
             }
             "show" => self.cast[i].visible.add(frame, switch(params)?)?,
             "hearts" => {
                 ensure!(!player, "hearts need an adult creature");
                 self.cast[i].hearts.add(frame, switch(params)?)?;
+            }
+            "wear" => {
+                let mut armor = [0; 4];
+                ensure!(
+                    !params.is_empty(),
+                    "wear PLAYER ITEM ... or wear PLAYER none"
+                );
+                if params != "none" {
+                    for key in params.split_whitespace() {
+                        let id = stack(key)?.id;
+                        let slot = rustcraft_survival::equipment(id)
+                            .armor_slot()
+                            .with_context(|| format!("{key} is not armor"))?;
+                        let value = &mut armor[usize::from(slot)];
+                        ensure!(*value == 0, "two items occupy the same armor slot");
+                        *value = id;
+                    }
+                }
+                self.cast[i].armor.add(frame, armor)?;
             }
             "hold" => {
                 let held = if params == "none" {

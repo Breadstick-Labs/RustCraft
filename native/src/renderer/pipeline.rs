@@ -1,5 +1,10 @@
 //! GPU resource creation. Bindings and vertex locations mirror voxel.wgsl.
-use super::{actors::MAX_OFFSETS, camera, debris::Chip, motion::Instance};
+use super::{
+    actors::{MAX_ACTORS, MAX_OFFSETS},
+    camera,
+    debris::Chip,
+    motion::Instance,
+};
 use crate::{
     contact::Contacts,
     terrain::{ColumnQuad, Rectangle, Vertex},
@@ -7,10 +12,13 @@ use crate::{
 use eframe::egui_wgpu::RenderState;
 use wgpu::util::DeviceExt;
 
+const PIVOTS: usize = MAX_OFFSETS + MAX_ACTORS.div_ceil(2);
+
 pub(super) struct Bindings {
     pub group: wgpu::BindGroup,
     pub uniform: wgpu::Buffer,
     pub offsets: wgpu::Buffer,
+    pub pivots: wgpu::Buffer,
     pub atlas: wgpu::Texture,
     skins: wgpu::Texture,
 }
@@ -48,6 +56,14 @@ impl Bindings {
         let offsets = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Player, item and block motion"),
             size: std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Two [yaw, pitch delta] pairs share each trailing uniform vec4.
+        const { assert!(PIVOTS * 16 <= 16 * 1024) };
+        let pivots = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Vehicle pivots and turn angles"),
+            size: std::mem::size_of::<[[f32; 4]; PIVOTS]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -122,6 +138,16 @@ impl Bindings {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -152,6 +178,10 @@ impl Bindings {
                     binding: 4,
                     resource: offsets.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: pivots.as_entire_binding(),
+                },
             ],
         });
 
@@ -160,6 +190,7 @@ impl Bindings {
                 group,
                 uniform,
                 offsets,
+                pivots,
                 atlas,
                 skins,
             },
@@ -211,6 +242,22 @@ fn voxel_shaders_validate_without_a_display() {
     };
     assert_eq!(u64::from(*span), camera::VIEW_SIZE);
     assert!(*span <= 16 * 1024);
+    let (_, pivots) = shader
+        .global_variables
+        .iter()
+        .find(|(_, v)| v.name.as_deref() == Some("pivots"))
+        .unwrap();
+    let wgpu::naga::TypeInner::Array {
+        size: wgpu::naga::ArraySize::Constant(n),
+        stride,
+        ..
+    } = &shader.types[pivots.ty].inner
+    else {
+        panic!()
+    };
+    assert_eq!(n.get() as usize, PIVOTS);
+    assert_eq!(*stride, 16);
+    assert!(n.get() * stride <= 16 * 1024);
     Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&shader)
         .unwrap();
@@ -312,8 +359,8 @@ impl Program {
     fn models() -> [wgpu::VertexBufferLayout<'static>; 2] {
         const ATTRS: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
-        const INSTANCES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
-            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2, 8 => Float32x4
+        const INSTANCES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2, 8 => Float32x4, 9 => Uint32
         ];
         [
             wgpu::VertexBufferLayout {
@@ -411,7 +458,9 @@ fn creature_layout_fits_downlevel_vertex_limits_with_interpolated_look() {
     let layout = Program::models();
     let limits = wgpu::Limits::downlevel_webgl2_defaults();
     let inst = &layout[1];
-    assert_eq!(inst.array_stride, 56);
+    assert_eq!(inst.array_stride, 60);
+    assert_eq!(inst.attributes[6].offset, 56);
+    assert_eq!(inst.attributes[6].format, wgpu::VertexFormat::Uint32);
     assert_eq!(inst.attributes[5].offset, 40);
     assert_eq!(inst.attributes[5].format, wgpu::VertexFormat::Float32x4);
     assert!(inst.array_stride <= u64::from(limits.max_vertex_buffer_array_stride));

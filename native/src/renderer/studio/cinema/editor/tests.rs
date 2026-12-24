@@ -319,6 +319,7 @@ fn a_generated_script_can_be_edited_previewed_and_saved_across_pages() -> Result
     let temp = tempfile::tempdir()?;
     let dest = temp.path().join("Large.shot");
     editor.load(Document {
+        generated: false,
         title: "Large.shot".into(),
         path: None,
         text: text.clone(),

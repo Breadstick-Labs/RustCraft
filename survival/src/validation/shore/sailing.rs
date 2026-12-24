@@ -51,12 +51,13 @@ fn step(
     drive: bool,
     c: Option<Command>,
 ) {
+    l.control_carts(a, p, [0., if drive { 1. } else { 0. }]);
     l.tick_players(w, [(&*a, &*p)]);
     l.tick_actor(w, a, p.feet, drive);
     let out = use_item(w, l, a, p, c);
     p.relocate(out.teleport.unwrap());
     let v = l.fleet.views().next().unwrap();
-    assert_eq!(p.feet, [v.at[0], v.at[1] + 0.45, v.at[2]]);
+    assert_eq!(Some(p.feet), v.seat(0));
     assert!(matches!(a.mount, Some(Ride::Craft(_))));
 }
 
@@ -110,7 +111,7 @@ fn moving_hulls_harvest_each_pad_once_and_keep_the_rider_clear() {
                     }
                 }
                 let pass = matches!(kind, "clear" | "pad");
-                let x = p.feet[0];
+                let x = l.fleet.views().next().unwrap().at[0];
                 if pass {
                     assert!(x > 16.);
                 } else {
@@ -176,7 +177,7 @@ fn a_blocked_launch_or_seat_never_spends_the_boat_or_issues_a_ticket() {
 }
 
 #[test]
-fn a_meal_keeps_the_seat_and_a_fresh_use_exits_without_spending_the_hand() {
+fn a_meal_and_fresh_use_keep_the_seat_until_explicit_dismount() {
     for shore in [true, false] {
         let (mut w, mut l, mut a, mut p) = canal(Stone);
         board(&mut w, &mut l, &mut a, &mut p);
@@ -197,10 +198,17 @@ fn a_meal_keeps_the_seat_and_a_fresh_use_exits_without_spending_the_hand() {
         if !shore {
             w.set(-1, 97, 3, Stone);
         }
-        let out = use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
+        let follow = use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
+        assert_eq!(follow.teleport, Some(initial));
+        assert!(matches!(a.mount, Some(Ride::Craft(t)) if t == ticket));
+        let out = use_item(&mut w, &mut l, &mut a, &p, Some(Command::Dismount));
         assert_eq!(
             out.teleport,
-            Some(if shore { [-0.5, 96., 3.5] } else { initial })
+            Some(if shore {
+                [-0.5, 96., 3.5]
+            } else {
+                [0.5, initial[1], 3.5]
+            })
         );
         assert!(a.mount.is_none());
         assert_eq!(l.fleet.rider_kind(ticket), None);
@@ -293,15 +301,35 @@ fn chest_boats_launch_board_and_retain_cargo_through_reload() {
         l.close(&mut a, p.feet);
         assert_eq!(l.open_chest(&a), None);
         p.sneaking = false;
-        assert!(
-            use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use))
-                .teleport
-                .is_some()
+        let seat = use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use))
+            .teleport
+            .unwrap();
+        p.relocate(seat);
+        use_item(&mut w, &mut l, &mut a, &p, Some(Command::Inventory));
+        assert_eq!(
+            l.open_chest(&a),
+            Some(crate::life::OpenChest::Vehicle(v.id))
         );
+        assert_eq!(l.viewer_storage(&a).unwrap()[26], Some(Stack::one(264)));
+        use_item(&mut w, &mut l, &mut a, &p, Some(Command::Close));
+        assert!(a.mount.is_some());
+        assert_eq!(l.open_chest(&a), None);
         let mut restored: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
         assert_eq!(
             restored.fleet.break_vehicle(v.id),
             vec![(264, 0, 1), (id, 0, 1)]
         );
+    }
+}
+
+#[test]
+fn every_packaged_hull_fuels_six_smelts_and_round_trips_as_one_item() {
+    for id in std::iter::once(333).chain(621..=641) {
+        let hull = Stack::one(id);
+        assert!(hull.valid());
+        let saved = serde_json::to_vec(&hull).unwrap();
+        let restored: Stack = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(restored, hull);
+        assert_eq!(restored.fuel_ticks(), 1200, "hull {id}");
     }
 }

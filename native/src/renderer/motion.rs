@@ -136,6 +136,9 @@ pub(super) struct Instance {
     facing: [f32; 2],
     // Previous relative yaw, previous/current pitch and previous pull.
     look: [f32; 4],
+    // One-based hull index. Bit 31 selects the shorter village rig.
+    // Combat and attention already use every high bit of lighting.
+    ride: u32,
 }
 
 impl Instance {
@@ -238,6 +241,72 @@ impl Instance {
             .to_array();
     }
 
+    // The hull supplies motion. The passenger retains its own pose.
+    pub fn sit(
+        &mut self,
+        slot: usize,
+        translation: Vec3,
+        rail: crate::machine_art::TrackPose,
+        (view, index): (rustcraft_voxel::vehicles::VehicleView, usize),
+        entity: &Entity,
+    ) {
+        use rustcraft_survival::life::Creature::*;
+        let kind = match entity.body {
+            Body::Creature(k) | Body::Young(k) => k,
+            Body::SaddledPig => Pig,
+            _ => return,
+        };
+        let hip = view.kind.seat_hip(index);
+        let mut yaw = view.yaw;
+        let y = match kind {
+            Villager | Zombie | Skeleton => {
+                let village = kind == Villager || entity.zombie_villager().is_some();
+                let scale = if !matches!(entity.body, Body::Young(_)) {
+                    1.
+                } else if village {
+                    self.ride |= 1 << 31;
+                    0.5
+                } else {
+                    0.5
+                };
+                let pivot = if village {
+                    0.625
+                } else if kind == Skeleton
+                    && entity.weapon() == rustcraft_survival::life::Weapon::Bow
+                {
+                    0.75
+                } else {
+                    0.74
+                };
+                hip - scale * pivot
+            }
+            Chicken | Pig | Wolf | Cow | Sheep | Mooshroom => {
+                // Face long bodies across the stern so the muzzle clears
+                // the pilot. The legs rest on the bench or exposed deck.
+                if index == 1 {
+                    yaw += if entity.id.is_multiple_of(2) { 1. } else { -1. }
+                        * std::f32::consts::FRAC_PI_2;
+                }
+                match view.kind {
+                    rustcraft_voxel::vehicles::VehicleKind::Cart => 0.20,
+                    rustcraft_voxel::vehicles::VehicleKind::WoodBoat(641)
+                    | rustcraft_voxel::vehicles::VehicleKind::ChestBoat(631) => 0.16,
+                    _ => hip - 0.115,
+                }
+            }
+            _ => return,
+        };
+        self.ride |= slot as u32 + 1;
+        self.stride = 0.;
+        self.look[0] = 0.;
+        self.at[1] = view.at[1];
+        self.at = (Vec3::from(self.at) + rail.seat(view.yaw, y)).to_array();
+        self.previous = (Vec3::from(self.at) + translation).to_array();
+        // On a seated model heading gives yaw and length gives grade.
+        // The positive length keeps treatment and dizzy turns independent.
+        self.facing = [yaw.sin(), -yaw.cos()].map(|v| v * (1. + rail.pitch));
+    }
+
     /// Offset phase by resident to avoid synchronized strokes in a school.
     pub fn swim(&mut self, tick: u64, id: u64) {
         let sequence = (tick % 20 + id.wrapping_mul(7) % 20) % 20;
@@ -265,6 +334,7 @@ impl Instance {
             stride: scale,
             facing: [-s, c],
             look: [0.; 4],
+            ride: 0,
         }
     }
 
@@ -896,6 +966,7 @@ impl Motion {
             },
             facing: heading.to_array(),
             look: [0.; 4],
+            ride: 0,
         };
         (motion, instance)
     }
@@ -1794,6 +1865,60 @@ fn axolotl_roll_reverses_from_the_current_sample_and_rejoins_at_rest() {
             assert!((i.look[3] - start).abs() < 1e-5, "start {tick}");
             assert!((i.stride - end).abs() < 1e-5, "end {tick}");
             prior = Some(m);
+        }
+    }
+}
+
+#[test]
+fn seated_creatures_face_out_at_the_stern_and_leave_the_walk_cycle_on_land() {
+    use rustcraft_survival::life::{Creature::*, Life};
+    use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
+    let mut life = Life::default();
+    let view = VehicleView {
+        kind: VehicleKind::Boat,
+        id: 1,
+        at: [0., 65., 0.],
+        yaw: 0.,
+    };
+    let translation = Vec3::new(-0.3, 0., 0.1);
+    for kind in [
+        Chicken, Pig, Wolf, Cow, Sheep, Mooshroom, Zombie, Skeleton, Villager,
+    ] {
+        for pose in [0, 0xff00_0000] {
+            for body in [Body::Creature(kind), Body::Young(kind)] {
+                let at = view.seat(1).unwrap();
+                life.entity(at, body, 1);
+                let e = life.entities.pop().unwrap();
+                let (motion, mut sample) = Motion::sample(None, at, 1, 0, 77);
+                if matches!(body, Body::Young(_)) {
+                    sample.lighting |= 1 << 10;
+                }
+                // A full draw or a completed attention cycle uses the
+                // high byte even when there is no vehicle in the world.
+                sample.lighting |= pose;
+                let light = sample.lighting;
+                assert_eq!(sample.ride, 0);
+                sample.sit(17, translation, Default::default(), (view, 1), &e);
+                assert_eq!(sample.lighting, light);
+                assert_eq!(sample.ride & 0x7fff_ffff, 18);
+                assert_eq!(sample.stride, 0.);
+                assert_eq!(
+                    Vec3::from(sample.previous),
+                    Vec3::from(sample.at) + translation
+                );
+                if matches!(kind, Zombie | Skeleton | Villager) {
+                    assert_eq!(sample.facing, [0., -1.]);
+                    let half = kind == Villager && matches!(body, Body::Young(_));
+                    assert_eq!(sample.ride & (1 << 31) != 0, half);
+                } else {
+                    assert!((sample.facing[0].abs() - 1.).abs() < 1e-5);
+                    assert!((sample.at[1] - 65.275).abs() < 1e-5);
+                }
+                let (_, on_land) = Motion::sample(Some(motion), at, 1, 1, 77);
+                assert_eq!(on_land.ride, 0);
+                assert_eq!(on_land.lighting, 77);
+                assert_eq!(on_land.stride, 0.);
+            }
         }
     }
 }

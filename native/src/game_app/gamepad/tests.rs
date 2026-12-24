@@ -79,8 +79,9 @@ fn taps_and_toggles_last_for_their_own_lifetimes() {
     );
     assert!(frame.hit(LT) && frame.released & LT != 0 && !frame.held(LT));
     let first = state.play(frame, &settings);
-    assert!(first.sprint && !first.sneak);
-    assert!(state.play(Frame::default(), &settings).sprint);
+    assert!(first.sprint && !first.sneak && first.dismount);
+    let second = state.play(Frame::default(), &settings);
+    assert!(second.sprint && !second.dismount);
     state.interrupt();
     assert!(!state.play(Frame::default(), &settings).sprint);
 }
@@ -134,4 +135,37 @@ fn quick_trigger_edges_survive_until_local_and_network_ticks() {
     sample(&mut controls, 0, 0, RT);
     assert!(!controls.mine_held);
     assert_eq!(sample(&mut controls, LB, 0, LB).slot, Some(8));
+}
+
+#[test]
+fn a_short_stick_click_dismounts_once_even_with_sneak_unbound() {
+    let prefs: Preferences = serde_json::from_str(r#"{"bindings":{"sneak":null}}"#).unwrap();
+    let settings = Settings::default();
+    let mut state = State::default();
+    let mut actor = Explorer::default();
+    let ctx = egui::Context::default();
+    let mut controls = input::PlayInput::default();
+    for mount in [
+        rustcraft_survival::life::Ride::Craft(7),
+        rustcraft_survival::life::Ride::Pig(8),
+    ] {
+        actor.mount = Some(mount);
+        for taps in [RS, 0, 0] {
+            let raw = state.sample(
+                Some(Sample {
+                    taps,
+                    ..Default::default()
+                }),
+                &settings,
+                false,
+                true,
+            );
+            controls.pad = state.play(raw, &settings);
+            ctx.begin_pass(Default::default());
+            ctx.input(|i| controls.sample(i, &prefs, &mut actor, 0));
+            let _ = ctx.end_pass();
+        }
+        assert!(matches!(controls.next_command(), Some(Command::Dismount)));
+        assert!(controls.next_command().is_none());
+    }
 }

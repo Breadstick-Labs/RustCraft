@@ -4,6 +4,7 @@ id,launch_name,name,max_stack,fuel_ticks
 112,Nether Brick,Nether Bricks,64,0
 323,Sign,Sign,16,200
 324,Wooden Door,Wooden Door,64,200
+333,Boat,Boat,1,1200
 346,Fishing Rod,Fishing Rod,1,300
 349,Raw Fish,Raw Cod,64,0
 350,Cooked Fish,Cooked Cod,64,0

@@ -2,10 +2,10 @@
 mod editor;
 
 use super::{
-    Desktop, input,
+    Desktop, gamepad, input,
     theme::{GOLD, HINT},
 };
-use crate::preferences::Binding;
+use crate::preferences::{Binding, Button, Preferences};
 use eframe::egui::{self, Color32, Key};
 use rustcraft_net::commands::{self, Role};
 use rustcraft_survival::progress::Mode;
@@ -188,17 +188,13 @@ impl Desktop {
         }
     }
 
-    pub(super) fn chat_controls(&mut self, ctx: &egui::Context) -> bool {
+    pub(super) fn chat_controls(&mut self, ctx: &egui::Context, actions: &input::Actions) -> bool {
         if input::locked(&self.explorer) || self.input.opening_inventory() {
             return false;
         }
         if !self.chat.open
             && let Some(command) = ctx.input_mut(|i| {
-                editor::opening(
-                    i,
-                    self.prefs.key(Binding::Chat),
-                    self.prefs.key(Binding::Command),
-                )
+                editor::opening(i, &self.prefs, actions, self.input.pad.hit(gamepad::RIGHT))
             })
         {
             self.input.begin_chat(&self.explorer);

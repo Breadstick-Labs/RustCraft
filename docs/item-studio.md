@@ -69,6 +69,12 @@ To compare held items against a particular block, search for a state such as `#3
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
 
+## Preview a ride
+
+In **Items**, search for `333:0` (oak boat), `641:0` (raft) or `328:0` (minecart). Choose the placed model and turn off **Inspect grip model**. Set **Seat 0** to a player with a tool. In an ordinary boat or raft, set **Seat 1** to a chicken or piglet. Use **Swap seats** to change the order or choose **Empty** to remove a rider. Chest variants have one seat. A utility cart has none. If you change to a smaller vehicle, clear the unavailable seats or go back to a larger vehicle.
+
+Drag to orbit and zoom to inspect the pose. Select **Moving ride** and advance the preview to inspect paddling. **Open ride in Scripts** creates an editable path with the selected vehicle, riders and held items. Save any current script first or cancel the replacement prompt to keep editing it. Try **Passengers** in Scripts for a [seated camera cut and a cart exit](shot-scripting.md#seats-and-passenger-cameras).
+
 ## Inspect structures
 
 Use the [structure catalog and sample routes](structures.md) to find each example in a fresh world.
