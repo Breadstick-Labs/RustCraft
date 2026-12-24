@@ -39,7 +39,7 @@ impl Life {
             self.entity(
                 mob.at,
                 Body::Young(mob.kind),
-                if mob.kind == Creature::Zombie {
+                if matches!(mob.kind, Creature::Zombie | Creature::Fox) {
                     mob.kind.max_hp()
                 } else {
                     2
@@ -50,6 +50,14 @@ impl Life {
             if mob.kind == Creature::Villager {
                 villagers::arrival(w, self.entities.last_mut().unwrap(), false);
             }
+        }
+        if mob.kind == Creature::Fox {
+            if mob.young {
+                self.fox_arrival(roll);
+            }
+            let [x, y, z] = cell(mob.at);
+            self.entities.last_mut().unwrap().fleece =
+                spawn::regional_coat(mob.kind, w.habitat(x, y, z), roll);
         }
     }
 

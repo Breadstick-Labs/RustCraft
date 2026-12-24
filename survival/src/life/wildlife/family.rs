@@ -25,6 +25,8 @@ pub(in crate::life) struct Families {
     pub(super) shoulders: Vec<parrots::Perch>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) allays: BTreeMap<u64, allay::Courier>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) mouths: BTreeMap<u64, foxes::Mouth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) caravan_attempts: Option<u8>,
     // Only natural encounters participate. An egg or a historical resident

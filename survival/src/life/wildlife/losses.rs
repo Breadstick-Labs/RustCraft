@@ -214,6 +214,9 @@ impl Life {
         if matches!(e.body, Body::Creature(Allay)) {
             self.spill_allay(&e);
         }
+        if let Some(mouth) = self.families.mouths.remove(&e.id) {
+            self.drop_stack(e.at, mouth.item);
+        }
         if matches!(e.body, Body::Creature(SulfurCube)) {
             for side in [-0.25, 0.25] {
                 let mut at = e.at;
