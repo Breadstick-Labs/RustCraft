@@ -182,8 +182,18 @@ impl Brain {
         } else {
             0.0645
         };
+        // Keep the rising muzzle clear of a stationary player's eye.
+        // At this separation the claw still reaches along either axis.
+        let stop = if matches!(mark.focus, Focus::Player(_))
+            && me.at[1] < mark.feet[1] + mark.height
+            && mark.feet[1] < me.at[1] + me.height()
+        {
+            1.79
+        } else {
+            1.2
+        };
         Plan::go(Goal::Pursue, mark.feet, pace)
-            .within(1.2)
+            .within(stop)
             .target(mark.focus)
             .until(now + 1)
     }

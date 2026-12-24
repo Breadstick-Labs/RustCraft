@@ -498,6 +498,12 @@ impl Navigation {
         let stride = if plan.goal == Goal::Court && e.at[1] == plan.destination[1] {
             let remaining = horizontal(e.at, plan.destination) - plan.stop;
             stride.min((remaining + 0.01) * 0.5)
+        } else if me.kind == Creature::PolarBear
+            && plan.goal == Goal::Pursue
+            && self.route.is_empty()
+        {
+            // Bound the last direct step after all speed multipliers.
+            stride.min(horizontal(e.at, destination) - plan.stop + 0.01)
         } else {
             stride
         };

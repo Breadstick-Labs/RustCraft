@@ -357,3 +357,27 @@ fn an_unchallenged_bear_looks_without_a_swipe_and_runs_to_water_while_burning() 
     assert!(!l.burning.contains_key(&id));
     assert_eq!(l.brains[&id].plan.goal, Goal::Pursue);
 }
+
+#[test]
+fn a_charging_bear_finishes_outside_the_camera_but_inside_swipe_range() {
+    for (x, z) in [(4, 0), (-5, 1), (5, -5), (0, -6)] {
+        let (mut l, mut w) = arena();
+        let id = bear(&mut l, 0, 0, false);
+        let (mut a, mut p) = player(44, x);
+        p.feet = point(x, z);
+        l.alarm(id, a.owner, p.feet);
+        let mut hit = false;
+        for _ in 0..62 {
+            l.tick_players(&mut w, [(&a, &p)]);
+            l.tick_avatar(&mut w, &mut a, &mut p, false);
+            let e = seen(&l, id);
+            let clearance = (p.feet[0] - e.at[0]).hypot(p.feet[2] - e.at[2]);
+            assert!(clearance >= 1.72, "{x} {z} {clearance}");
+            if a.vitals.health < 20 {
+                hit = true;
+                break;
+            }
+        }
+        assert!(hit, "{x} {z}");
+    }
+}
