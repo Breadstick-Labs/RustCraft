@@ -233,6 +233,30 @@ impl Desktop {
         self.open_folder_menu(ui);
         #[cfg(target_arch = "wasm32")]
         crate::game_app::heading(ui, "Saved worlds");
+        let clicked = ui
+            .button("Import world…")
+            .on_hover_text("Add a .rcworld file as a new copy. Existing worlds stay intact.")
+            .clicked();
+        if clicked {
+            self.error.clear();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if clicked {
+            match slots::transfer::pick(&self.root, self.folder.as_deref()) {
+                Ok(true) => self.refresh_worlds(),
+                Ok(false) => (),
+                Err(e) => self.error = format!("Could not import world. {e}"),
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        match slots::transfer::poll(&slots::profile_folder(&self.root), clicked) {
+            Ok(true) => match slots::list(&self.root) {
+                Ok(entries) => self.available = entries,
+                Err(e) => self.error = e.to_string(),
+            },
+            Ok(false) => (),
+            Err(e) => self.error = format!("Could not import world. {e}"),
+        }
         if self.available.is_empty() {
             if self.error.is_empty() {
                 ui.label("Create a world to start exploring.");
@@ -255,10 +279,22 @@ impl Desktop {
                 if world.clicked() {
                     selected = Some(path.clone());
                 }
-                if ui.button("Rename").clicked() {
-                    self.rename = Some((i, summary.name.clone()));
-                    self.error.clear();
-                }
+                ui.vertical(|ui| {
+                    if ui.button("Rename").clicked() {
+                        self.rename = Some((i, summary.name.clone()));
+                        self.error.clear();
+                    }
+                    if ui
+                        .button("Export")
+                        .on_hover_text("Save a .rcworld file for browser or desktop")
+                        .clicked()
+                    {
+                        self.error.clear();
+                        if let Err(e) = slots::transfer::export(path) {
+                            self.error = format!("Could not export world. {e}");
+                        }
+                    }
+                });
             });
         }
         if let Some(path) = selected {

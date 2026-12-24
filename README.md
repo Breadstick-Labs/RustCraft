@@ -122,6 +122,8 @@ On Windows, the game prefers DirectX 12 among graphics adapters of the same clas
 
 Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Open world** on desktop or **Load world** in a browser.
 
+To move a singleplayer world between desktop and browser, save and return to the title screen. Open the world list and choose **Export** beside the world. On the other device, choose **Import world…** and select the `.rcworld` file. Each import creates an independent copy in the current folder or browser. Transfers support files up to 64 MiB. Shared worlds with guest records stay on desktop.
+
 Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)
 
 ### Keyboard and mouse

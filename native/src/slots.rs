@@ -25,6 +25,7 @@ mod browser;
 pub use browser::list;
 #[cfg(not(target_arch = "wasm32"))]
 mod shared;
+pub(crate) mod transfer;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Info {

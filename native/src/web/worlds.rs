@@ -1,7 +1,7 @@
 //! One atomic IndexedDB record contains player, simulation and all dimensions.
 //! Terrain uses the desktop checksum and sparse edit format.
+use super::transfer::Record;
 use super::*;
-use base64::{Engine, engine::general_purpose::STANDARD};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(module = "/src/web/platform.js")]
@@ -10,23 +10,6 @@ extern "C" {
     fn read_world(key: &str) -> Option<String>;
     fn commit_world(key: &str, name: &str, details: &str, data: &str);
     fn delete_world(key: &str);
-}
-
-#[derive(Serialize, Deserialize)]
-struct Record {
-    info: Info,
-    terrain: String,
-    others: BTreeMap<Dimension, String>,
-}
-
-fn encode(snapshot: &rustcraft_voxel::Snapshot) -> io::Result<String> {
-    let mut data = Vec::new();
-    snapshot.write_to(&mut data)?;
-    Ok(STANDARD.encode(data))
-}
-
-fn decode(text: &str) -> io::Result<World> {
-    World::from_bytes(&STANDARD.decode(text).map_err(io::Error::other)?)
 }
 
 impl Record {
@@ -75,25 +58,12 @@ impl Slot {
     }
 
     pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
-        let Record {
-            mut info,
-            terrain,
-            others,
-        } = Record::read(&path)?;
-        if !info.player.valid() {
-            return Err(io::Error::other("Invalid saved player"));
-        }
+        let (mut info, world, parked) = Record::read(&path)?.unpack()?;
         if info.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
             && crate::web::get(&path.to_string_lossy()).is_some()
         {
             info.explorer.vitals.health = 0;
         }
-        let mut parked = BTreeMap::new();
-        for (dim, data) in others {
-            parked.insert(dim, decode(&data)?);
-        }
-        let world = decode(&terrain)?;
-        Self::resume_dimensions(&mut info, &world, &parked)?;
         Ok((Self { path, info, parked }, world))
     }
 
@@ -116,16 +86,6 @@ impl Slot {
 
 impl Save {
     pub fn write(&self) -> io::Result<()> {
-        self.check_dimensions()?;
-        let mut others = BTreeMap::new();
-        for (dim, snapshot) in &self.others {
-            others.insert(*dim, encode(snapshot)?);
-        }
-        Record {
-            info: self.info.clone(),
-            terrain: encode(&self.terrain)?,
-            others,
-        }
-        .write(&self.path)
+        Record::capture(self)?.write(&self.path)
     }
 }

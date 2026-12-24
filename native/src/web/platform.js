@@ -207,6 +207,53 @@ export function screenshot() {
 
 let db, pending = 0, error
 const saves = new Map()
+let selectedWorld, listChanged = false
+
+export function download_world(bytes) {
+  // Blob takes a copy before wasm-bindgen releases the borrowed buffer.
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'World-' + Date.now() + '.rcworld'
+    link.click()
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+}
+
+export function choose_world(limit) {
+  const picker = document.createElement('input')
+  picker.type = 'file'
+  picker.accept = '.rcworld'
+  picker.onchange = async () => {
+    const file = picker.files[0]
+    if (!file) return
+    if (file.size > limit) {
+      error = 'World transfers are limited to 64 MiB.'
+      return
+    }
+    try {
+      selectedWorld = new Uint8Array(await file.arrayBuffer())
+    } catch {
+      error = 'Could not read the world file. Choose a local copy and try again.'
+    }
+  }
+  picker.click()
+}
+
+export function take_world_file() {
+  const file = selectedWorld
+  selectedWorld = undefined
+  return file
+}
+
+export function world_list_changed() {
+  const changed = listChanged
+  listChanged = false
+  return changed
+}
+
 function openDatabase() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('rustcraft', 1)
@@ -256,6 +303,7 @@ function commit(key, next) {
     else store.delete(key)
   }
   transaction.oncomplete = () => {
+    listChanged = true
     if (next) saves.set(key, next)
     else {
       saves.delete(key)
