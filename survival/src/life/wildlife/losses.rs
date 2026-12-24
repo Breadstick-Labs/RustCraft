@@ -174,10 +174,10 @@ impl Life {
         meal: Option<Stack>,
     ) {
         let id = e.id;
-        let xp = match e.body {
+        let xp = e.sized_cube_xp().unwrap_or_else(|| match e.body {
             Body::Creature(k) => crate::encounter::Encounter::creature_xp(k, self.time),
             _ => 0,
-        };
+        });
         self.sculk_death(w, cell(e.at), Some(id), xp);
         let until = self.time + u64::from(DEATH_TICKS);
         self.alchemy.shed(&e);

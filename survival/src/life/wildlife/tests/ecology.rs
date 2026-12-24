@@ -581,11 +581,13 @@ fn below_the_slime_boundary_only_slime_pockets_ignore_light() {
                 },
             );
         }
-        // Leave the full 1.04-block body clear of the cave walls.
+        // Draw 10 now produces a large slime. Leave all 2.08 blocks
+        // of the body clear, including the edges of the top layer.
         for i in x - 1..=x + 1 {
             for k in 2..=4 {
                 w.set(i, y, k, Block::Air);
                 w.set(i, y + 1, k, Block::Air);
+                w.set(i, y + 2, k, Block::Air);
             }
         }
         w.set(x + 1, y, 3, Block::Torch);
@@ -594,6 +596,7 @@ fn below_the_slime_boundary_only_slime_pockets_ignore_light() {
         assert_eq!(life.entities.len(), usize::from(expected));
         if expected {
             assert!(matches!(life.entities[0].body, Body::Creature(Slime)));
+            assert_eq!(life.entities[0].cube_size(), Some(4));
             life.entities.clear();
             life.rules.spawn_monsters = false;
             life.try_member(&mut w, [x, y, 3], Slime, 10);

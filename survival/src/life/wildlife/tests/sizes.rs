@@ -141,6 +141,13 @@ fn two_generations_split_after_reload_and_only_the_smallest_stop() {
             assert!(l.entities[0].set_cube_size(n));
             l.entities[0].health = 0;
             let mut l = reload(&l);
+            let victim = &l.entities[0];
+            l.recovery.reward(&mut l.encounter, victim, l.time);
+            assert_eq!(
+                l.encounter.consume_creature_reward(victim.id),
+                Some(u32::from(n))
+            );
+            assert_eq!(l.encounter.consume_creature_reward(victim.id), None);
             l.tick(&mut w, &[]);
             let children = l
                 .entities

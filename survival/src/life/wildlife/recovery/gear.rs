@@ -217,7 +217,9 @@ impl Recovery {
         time: u64,
     ) {
         if e.zombie_villager().is_none() {
-            if let Body::Creature(kind) = e.body {
+            if let Some(xp) = e.sized_cube_xp() {
+                encounter.creature_reward(e.id, xp, e.at, time);
+            } else if let Body::Creature(kind) = e.body {
                 let xp = crate::encounter::Encounter::creature_xp(kind, time);
                 encounter.creature_reward(e.id, xp, e.at, time);
             }

@@ -336,6 +336,11 @@ fn fireproof_creatures_take_the_direct_hit_without_a_lingering_burn() {
     for kind in [Blaze, Ghast, MagmaCube, Pigman] {
         let (mut life, mut w) = arena();
         life.spawn_creature(point(0, 0), kind);
+        if kind == MagmaCube {
+            // Use the full sixteen-health body so the initial five-point
+            // strike leaves a survivor for the burn-duration check.
+            assert!(life.entities[0].set_cube_size(4));
+        }
         let id = life.next_id;
         strike(&mut life, &mut w);
         assert!(!life.burning.contains_key(&id));

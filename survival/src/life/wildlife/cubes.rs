@@ -31,6 +31,12 @@ fn marker(size: u8) -> Option<u8> {
 }
 
 impl Entity {
+    pub(super) fn sized_cube_xp(&self) -> Option<u32> {
+        self.cube_size()
+            .filter(|_| self.fleece & 3 != 0)
+            .map(u32::from)
+    }
+
     /// Side length in units of the smallest cube (0.52 blocks).
     pub fn cube_size(&self) -> Option<u8> {
         let (kind, young) = match self.body {
