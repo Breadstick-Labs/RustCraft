@@ -177,6 +177,7 @@ impl Navigation {
                     | Creature::Ghast
                     | Creature::Wither
                     | Creature::HappyGhast
+                    | Creature::Phantom
                     | Creature::SnowGolem
             )
             || water(at(w, cell(feet)))

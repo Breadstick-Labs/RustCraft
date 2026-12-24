@@ -124,6 +124,7 @@ impl Mob {
             || matches!(
                 self.kind,
                 Creature::Guardian
+                    | Creature::Phantom
                     | Creature::ElderGuardian
                     | Creature::Warden
                     | Creature::Evoker

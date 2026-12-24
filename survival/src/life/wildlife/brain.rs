@@ -118,6 +118,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) herd: Option<Box<hostile::Herd>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) flight: Option<Box<hostile::Swoop>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
@@ -291,6 +293,7 @@ impl Brain {
             crown: None,
             grove: None,
             herd: None,
+            flight: None,
             drink: None,
             stare: None,
             attention: None,
@@ -347,7 +350,14 @@ impl Brain {
             || s.me.salvo()
             || matches!(
                 self.kind,
-                Guardian | ElderGuardian | Warden | Evoker | Illusioner | Wither | Creaking
+                Guardian
+                    | ElderGuardian
+                    | Warden
+                    | Evoker
+                    | Illusioner
+                    | Wither
+                    | Creaking
+                    | Phantom
             )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
@@ -418,7 +428,7 @@ impl Brain {
                 Wither => self.bombard(w, s, e, difficulty, actions),
                 Creaking => self.stalk(w, s, e),
                 Hoglin | Zoglin => self.herd_plan(w, s),
-                Phantom => self.monster(w, s),
+                Phantom => self.swoop(w, s, e, speed, difficulty),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -427,7 +437,7 @@ impl Brain {
             self.next_thought = s.now + 4 + (s.draw(w) % 4);
         }
 
-        if e.creaking_frozen() {
+        if self.kind == Phantom || e.creaking_frozen() {
             self.navigation.clear_route();
             self.navigation.recoil = None;
             return;
@@ -566,6 +576,7 @@ impl Brain {
                 Creature::Slime if matches!(e.body, Body::Young(_)) => return,
                 Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
                 Creature::Blaze => arrows::flight::scaled(6, combat.2),
+                Creature::Phantom => arrows::flight::scaled(2, combat.2),
                 Creature::Creaking if !e.creaking_frozen() => arrows::flight::scaled(3, combat.2),
                 Creature::Hoglin | Creature::Zoglin => arrows::flight::scaled(
                     Mob::tusk_damage(matches!(e.body, Body::Young(_)), e.id, now),
@@ -590,6 +601,10 @@ impl Brain {
         }
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
+        if self.kind == Creature::Phantom {
+            // Persist the end of a dive even if the world saves on contact.
+            self.release = self.strike;
+        }
         self.record_contact(now);
         if matches!(self.kind, Creature::Hoglin | Creature::Zoglin) {
             self.tusk_hit(now, matches!(e.body, Body::Young(_)), feet);

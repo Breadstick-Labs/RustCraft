@@ -931,6 +931,7 @@ impl Life {
                             | Creature::Bogged
                             | Creature::Zombie
                             | Creature::Drowned
+                            | Creature::Phantom
                             | Creature::Frostbite
                     )
                     && !self.alchemy.fireproof(e.id)

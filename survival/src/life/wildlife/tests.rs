@@ -94,6 +94,7 @@ mod losses;
 mod monsters;
 mod simulation;
 mod spells;
+mod swoop;
 mod turtles;
 mod tusks;
 mod validation;

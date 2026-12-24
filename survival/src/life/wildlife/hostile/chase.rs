@@ -441,6 +441,9 @@ impl Brain {
         plan
     }
     pub(in crate::life) fn contact_range(&self, e: &Entity, feet: Point, now: u64) -> bool {
+        if self.kind == Creature::Phantom {
+            return self.in_sweep(e, feet, now);
+        }
         if matches!(self.kind, Creature::Hoglin | Creature::Zoglin) {
             return e
                 .collision_body()
