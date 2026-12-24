@@ -100,7 +100,7 @@ pub(super) fn stand(
             let other = if generator.has_watersheds() {
                 let region = crate::climate::watershed(seed, x, z);
                 if super::regional::bare(seed, region.habitat, x, z)
-                    || super::carver::reaches(seed, x, z, region.surface.height)
+                    || super::Caverns::breaches(seed, x, z, &region)
                 {
                     return true;
                 }

@@ -356,24 +356,24 @@ mod tests {
         // Sample before pointed growth and landmark placement.
         for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
             for z in [-5424, -5425, -5424] {
-                let col = column(64, ChunkPos::at(1842, z), g);
+                let col = column(64, ChunkPos::at(1841, z), g);
                 let get = |x: i32, y| {
                     col.get_signed(x.rem_euclid(16) as usize, y, z.rem_euclid(16) as usize)
                 };
-                assert_eq!(get(1842, 79), DripstoneBlock);
-                assert_eq!(get(1842, 80), Air);
+                assert_eq!(get(1841, 74), DripstoneBlock);
+                assert_eq!(get(1841, 75), Air);
                 if z == -5424 {
-                    assert_eq!(get(1841, 79), DripstoneBlock);
-                    assert_eq!(get(1841, 80), Air);
+                    assert_eq!(get(1840, 74), DripstoneBlock);
+                    assert_eq!(get(1840, 75), Air);
                 }
             }
-            let col = column(64, ChunkPos::at(-3867, -7673), g);
+            let col = column(64, ChunkPos::at(-3866, -7667), g);
             assert_eq!(
-                [95, 96, 97].map(|y| col.get_signed(5, y, 7)),
+                [95, 96, 97].map(|y| col.get_signed(6, y, 13)),
                 [MossBlock, Air, MossBlock]
             );
             for ([x, y, z], wall) in [
-                ([1754, 74, -5339], DripstoneBlock),
+                ([1822, 75, -5410], DripstoneBlock),
                 ([-3887, 101, -7629], MossBlock),
             ] {
                 let col = column(64, ChunkPos::at(x, z), g);

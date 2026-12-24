@@ -527,12 +527,15 @@ fn tall_shafts_expose_transition_ores_even_below_y_ten() {
 #[test]
 fn old_transition_ores_and_fresh_rock_border_the_neighboring_gallery() {
     let mut old = crate::World::with_generator(2, Generator::Trials);
+    // Keep the previous profile’s gallery samples as well as the new pairs.
+    assert_eq!(old.get(-206, 3, -17), DeepslateLapisOre);
+    assert_eq!(old.get(-211, 1, -32), DeepslateGoldOre);
     // The early profile keeps its veins. The same locations in the fresh
     // region expose both rock types along the new gallery.
     for (ore, [x, y, z], [dx, dz], expected) in [
-        (DeepslateLapisOre, [-206, 3, -17], [0, 1], Deepslate),
+        (DeepslateLapisOre, [21, 4, 304], [0, -1], Deepslate),
         (DeepslateCoalOre, [162, 6, -129], [0, 1], Stone),
-        (DeepslateGoldOre, [-211, 1, -32], [0, -1], Deepslate),
+        (DeepslateGoldOre, [-135, 1, -544], [0, -1], Deepslate),
         (DeepslateGoldOre, [141, 8, -123], [1, 0], Stone),
     ] {
         assert_eq!(old.get(x, y, z), ore);

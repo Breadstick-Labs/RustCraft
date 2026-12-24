@@ -5,6 +5,9 @@
 use crate::Block;
 use crate::climate::{Rays, Watershed, field, hash};
 
+mod rock;
+use rock::Rock;
+
 type Sample = [i32; 3];
 
 /// Horizontal interpolation weights are constant throughout a vertical ray.
@@ -46,25 +49,6 @@ impl Lattice {
             blend(corner(0, 1), corner(1, 1), self.u),
             self.v,
         )
-    }
-}
-
-struct Rock {
-    resistance: i32,
-    column: i32,
-}
-
-impl Rock {
-    fn density(&self, y: i32, room: Sample, seams: Sample) -> i32 {
-        // Regional variation in resistance leaves broad stretches of
-        // uninterrupted bedrock above the bottom of the build range.
-        let load = (-37 - y).max(0) * 11 + (y - 11).clamp(0, 60) * 2 + (y - 48).max(0) * 3;
-        let reinforcement = (-56 - y).max(0) * 180;
-        let pillars = (95 - self.column + room[1] / 12).max(0) * 3;
-        let chamber = (3 * room[0] + seams[0]) / 4 - 400 - self.resistance - load - pillars;
-        let width = 74 + room[2] / 22 - load / 3;
-        let gallery = width - (seams[1] + room[1] / 3).abs() - (seams[2] + room[2] / 4).abs();
-        chamber.max(gallery) - reinforcement
     }
 }
 
@@ -162,6 +146,16 @@ impl Caverns {
         })
     }
 
+    /// Roots require an intact surface, including the outer cells of
+    /// wide trees in neighboring chunks. Keep marginal wet soil bare.
+    pub(super) fn breaches(seed: u64, x: i64, z: i64, r: &Watershed) -> bool {
+        let y = r.surface.height;
+        if y < 63 {
+            return super::carver::reaches(seed, x, z, y);
+        }
+        Self::sample(seed, x, z, r).fill(y).is_some()
+    }
+
     /// Only the inclusive band y-1 through y+4 is valid for a survey.
     /// A cached full ray is interchangeable within that band.
     pub(crate) fn chamber(seed: u64, x: i64, y: i32, z: i64) -> Option<Self> {
@@ -176,10 +170,18 @@ impl Caverns {
     /// Use the same lattice and pressure boundaries for a narrow
     /// foundation survey without evaluating all 256 levels.
     fn sample_range(seed: u64, x: i64, z: i64, r: &Watershed, lo: i32, hi: i32) -> Self {
-        let top = (r.surface.height - 4).min(191);
+        let distance = x.abs().max(z.abs());
+        let covered = (r.surface.height - 4).min(191);
+        let roof = if distance > 16 {
+            r.surface.height.min(191)
+        } else {
+            covered
+        };
+        let top = if roof >= 63 { roof } else { covered };
         let room = Lattice::new(seed ^ 0x91fb, x, z, 54);
         let seams = Lattice::new(seed ^ 0xe482, x, z, 28);
         let strata = Rock {
+            strength: (distance - 16).clamp(0, 32) as i32,
             resistance: r.erosion / 12,
             column: field(seed ^ 0x5ab1, x, z, 13).abs(),
         };
@@ -227,13 +229,9 @@ impl Caverns {
         // Below low tide a fissure can meet the sea only in saturated
         // rock. A dry tunnel keeps its roof. The central landing also
         // keeps its roof even if a course crosses the origin.
-        let roof = if x.abs().max(z.abs()) > 16 {
-            r.surface.height.min(191)
-        } else {
-            top
-        };
-        let cap = interval(-64, top.min(63)) | interval(63, 63) | table.water;
-        bits[0] |= cut[0] & interval(-64, roof.min(63)) & cap;
+        let cap = interval(-64, covered.min(63)) | interval(63, 63);
+        bits[0] &= cap;
+        bits[0] |= cut[0] & interval(-64, roof.min(63)) & (cap | table.water);
         if roof >= 64 {
             bits[1] |= cut[1] & (u128::MAX >> (191 - roof));
         }
@@ -373,6 +371,45 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_fracture_spans_the_signed_seam_and_rejects_roots() {
+        let seed = u64::MAX;
+        for x in [-65, -64] {
+            let r = watershed(seed, x, -137);
+            let y = r.surface.height;
+            assert_eq!(y, 88);
+            assert!(!super::super::carver::reaches(seed, x, -137, y));
+            assert!(Caverns::breaches(seed, x, -137, &r));
+            let c = Caverns::sample(seed, x, -137, &r);
+            assert!((y - 5..=y).all(|h| c.fill(h) == Some(Block::Air)));
+            assert_eq!(c.fill(y - 6), None);
+        }
+    }
+
+    #[test]
+    fn the_landing_keeps_its_roof_and_low_tide_only_admits_water() {
+        let seed = 3905553;
+        let mut joins = 0;
+        for z in -180..=180 {
+            for x in (-180..=180).step_by(3) {
+                let r = watershed(seed, x, z);
+                let y = r.surface.height;
+                let c = Caverns::sample(seed, x, z, &r);
+                if x.abs().max(z.abs()) <= 16 {
+                    assert!((y - 3..=y).all(|h| c.fill(h).is_none()));
+                }
+                if y < 63
+                    && let Some(block) = c.fill(y)
+                {
+                    assert_eq!(block, Block::Water);
+                    assert!(Caverns::breaches(seed, x, z, &r));
+                    joins += 1;
+                }
+            }
+        }
+        assert!(joins > 0);
+    }
+
+    #[test]
     fn signed_openings_track_only_dry_cells_across_both_masks() {
         let mut high = false;
         let mut low = false;
@@ -392,7 +429,13 @@ mod tests {
                 assert_eq!(a.fill(r.surface.height + 1), None);
                 let cut = super::super::carver::reaches(seed, x, z, r.surface.height);
                 if r.surface.height >= 63 {
-                    assert_eq!(cut, a.fill(r.surface.height).is_some());
+                    if cut {
+                        assert_eq!(a.fill(r.surface.height), Some(Block::Air));
+                    }
+                    assert_eq!(
+                        Caverns::breaches(seed, x, z, &r),
+                        a.fill(r.surface.height).is_some()
+                    );
                 } else if let Some(fluid) = a.fill(r.surface.height) {
                     assert!(cut);
                     assert_eq!(fluid, Block::Water);

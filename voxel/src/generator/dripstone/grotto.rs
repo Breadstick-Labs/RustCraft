@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn submerged_tip_at_a_signed_seam_survives_a_neighbor_edit() {
         use crate::{Generator, World};
-        let (x, y, z) = (-7846, -1, -8064);
+        let (x, y, z) = (-7812, 23, -8112);
         let mut w = World::with_generator(64, Generator::WatershedsWilderness);
         for (dy, expected) in [
             (-2, DripstoneBlock),

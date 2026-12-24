@@ -357,7 +357,10 @@ fn forest(
             let s = region
                 .as_ref()
                 .map_or_else(|| generator.base_surface(seed, ax, az), |r| r.surface);
-            if region.is_some() && carver::reaches(seed, ax, az, s.height) {
+            if region
+                .as_ref()
+                .is_some_and(|r| Caverns::breaches(seed, ax, az, r))
+            {
                 continue;
             }
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;

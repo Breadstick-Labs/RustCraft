@@ -184,12 +184,35 @@ fn all_overworld_regions_reachable_without_loading_chunks() {
 }
 
 #[test]
+fn walk_from_daylight_into_a_chamber_across_a_chunk_edge() {
+    for g in [Watersheds, WatershedsWilderness] {
+        let seed = (-666_628_951_i64) as u64;
+        let mut w = World::with_generator(seed, g);
+        let x = 6320;
+        let z = 16_720;
+        assert!((57..320).all(|y| !w.get(x, y, z - 1).is_solid()));
+        assert_eq!(w.get(x, 86, z + 1), Block::Stone);
+        assert_eq!(w.get(x, 91, z + 1), Block::Grass);
+        let mut player = Player::new(seed);
+        player.feet = rustcraft_voxel::player::standing_on(&mut w, [x, 56, z - 1]).unwrap();
+        player.yaw = std::f32::consts::PI;
+        player.step(&mut w, glam::Vec2::ZERO, false, 0.05);
+        for _ in 0..8 {
+            player.step(&mut w, glam::Vec2::Y, false, 0.05);
+            assert!(player.grounded());
+        }
+        assert_eq!(player.feet[2].floor() as i32, z + 1);
+        assert_eq!(player.feet[1], 57.0);
+    }
+}
+
+#[test]
 fn underground_regions_line_real_caves() {
     let mut w = World::with_generator(3905553, Watersheds);
     for (x, y, z, key, floor) in [
         (-128, 41, 0, Habitat::IceCaves, Block::Calcite),
         (-129, 40, 0, Habitat::IceCaves, Block::PackedIce),
-        (13, 16, -315, Habitat::SulfurCaves, Block::Sulfur),
+        (12, 17, -314, Habitat::SulfurCaves, Block::Sulfur),
         (48, -48, -24, Habitat::DeepDark, Block::Sculk),
         (-64, 33, -8, Habitat::DripstoneCaves, Block::DripstoneBlock),
     ] {
@@ -207,7 +230,7 @@ fn rooms_use_versioned_attempts_and_respect_the_structure_switch() {
     let mut bare = World::with_generator(seed, WatershedsWilderness);
     assert_eq!(old.get(0, 10, 95), Block::SpiderSpawner);
     assert_ne!(new.get(0, 10, 95), Block::SpiderSpawner);
-    for (x, y, z) in [(1534, 56, -1358), (54, -42, 48)] {
+    for (x, y, z) in [(-899, 92, 446), (-42, -39, 39)] {
         assert_eq!(new.get(x, y, z), Block::SpiderSpawner);
         assert_ne!(bare.get(x, y, z), Block::SpiderSpawner);
     }
@@ -230,14 +253,14 @@ fn surviving_cages_are_walkable_only_in_their_generation_family() {
             false,
         ),
         (
-            [1534, 56, -1358],
+            [-899, 92, 446],
             Kind::MonsterRoom,
             Block::SpiderSpawner,
             false,
             true,
         ),
         (
-            [54, -42, 48],
+            [-42, -39, 39],
             Kind::MonsterRoom,
             Block::SpiderSpawner,
             false,
@@ -297,9 +320,9 @@ fn independent_workers_reverse_chunks_at_spawn_structure_and_signed_seams() {
         ChunkPos::at(-81, -86),
         ChunkPos::at(152, -1),
         ChunkPos::at(152, 0),
-        ChunkPos::at(1534, -1358),
+        ChunkPos::at(-899, 446),
         ChunkPos::at(1536, -1358),
-        ChunkPos::at(54, 48),
+        ChunkPos::at(-42, 39),
         ChunkPos::at(54, 47),
         ChunkPos::at(-128, -12),
         ChunkPos::at(-129, -12),

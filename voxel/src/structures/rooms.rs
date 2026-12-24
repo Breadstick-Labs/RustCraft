@@ -255,15 +255,15 @@ pub(super) fn visit(
 
 #[test]
 fn clipped_queries_keep_other_draws_and_survive_collision() {
-    let key = (Generator::Watersheds, 3905553, 3, 3);
+    let key = (Generator::Watersheds, 3905553, -3, 2);
     let query = |at, reach| plans(key, at, reach);
-    assert!(query([63, 63], 0).is_empty());
-    let selected = query([54, 48], 0);
+    assert!(query([-33, 47], 0).is_empty());
+    let selected = query([-42, 39], 0);
     assert_eq!(selected.len(), 1);
-    assert_eq!(selected[0].origin, [54, -43, 48]);
-    let full = query([55, 55], 8);
+    assert_eq!(selected[0].origin, [-42, -40, 39]);
+    let full = query([-41, 39], 8);
     assert!(full.contains(&selected[0]));
-    plans((Generator::Watersheds, 64, -5, 11), [-73, 183], 8);
-    assert_eq!(query([55, 55], 8), full);
-    assert_eq!(query([54, 48], 0), selected);
+    plans((Generator::Watersheds, 64, 5, -6), [87, -89], 8);
+    assert_eq!(query([-41, 39], 8), full);
+    assert_eq!(query([-42, 39], 0), selected);
 }

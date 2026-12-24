@@ -140,24 +140,24 @@ mod tests {
 
     #[test]
     fn wide_deep_formation_crosses_a_seam_with_air_above_the_tip() {
-        let (x, z) = (-6672, -7986);
+        let (x, z) = (-6416, -7086);
         for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
             let mut w = World::with_generator(64, g);
             for a in [x, x - 1, x] {
-                for y in -38..=-24 {
+                for y in -25..=-11 {
                     assert_eq!(w.get(a, y, z), DripstoneBlock);
                     assert_eq!(w.habitat(a, y, z), crate::climate::Habitat::DripstoneCaves);
                 }
             }
-            assert_eq!(w.get(x, -21, z), PointedDripstone);
-            assert_eq!(w.get(x, -20, z), Air);
-            assert_eq!(w.get(x, -19, z), Air);
-            assert!(w.set(x, -28, z, Air));
+            assert_eq!(w.get(x, -8, z), PointedDripstone);
+            assert_eq!(w.get(x, -7, z), Air);
+            assert_eq!(w.get(x, -6, z), Air);
+            assert!(w.set(x, -15, z, Air));
             let mut bytes = Vec::new();
             w.snapshot().write_to(&mut bytes).unwrap();
             let mut restored = World::from_bytes(&bytes).unwrap();
-            assert_eq!(restored.get(x - 1, -28, z), DripstoneBlock);
-            assert_eq!(restored.get(x, -28, z), Air);
+            assert_eq!(restored.get(x - 1, -15, z), DripstoneBlock);
+            assert_eq!(restored.get(x, -15, z), Air);
         }
     }
 }

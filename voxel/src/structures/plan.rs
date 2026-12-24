@@ -629,7 +629,7 @@ pub(super) fn example(k: Kind) -> Site {
         AncientCity => [-1752, -552],
         // Chamber 4 shows both kinds of reward pedestal in a single visit.
         TrialChambers => [792, -1368],
-        MonsterRoom => [54, 48],
+        MonsterRoom => [-42, 39],
         Mineshaft => [-182, -24],
         WoodlandMansion => [-8520, 30152],
         Village => [1672, 2808],
