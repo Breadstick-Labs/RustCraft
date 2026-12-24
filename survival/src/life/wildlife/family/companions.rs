@@ -13,6 +13,7 @@ impl Life {
             b.plan = Plan::wait(Goal::Rest, b.plan.destination).until(self.time);
             b.next_thought = self.time;
             b.defend = None;
+            b.protect = None;
             b.alarm = None;
             b.navigation.clear_route();
         } else {
@@ -87,8 +88,7 @@ impl Life {
                     || self
                         .brains
                         .get(&id)
-                        .and_then(|b| b.alarm)
-                        .is_some_and(|alarm| alarm.until > self.time)
+                        .is_some_and(|b| b.wolf_pose(self.time).2)
                 {
                     return true;
                 }
@@ -113,7 +113,9 @@ impl Life {
                     self.entities[index].health = TAMED_WOLF_HEALTH;
                 }
                 self.environment.owner.insert(id, a.owner);
-                if kind != Parrot {
+                if kind != Parrot
+                    && !(kind == Wolf && terrain::water(at(w, cell(self.entities[index].at))))
+                {
                     self.environment.sitting.insert(id);
                 }
             }

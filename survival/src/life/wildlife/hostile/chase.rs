@@ -456,6 +456,12 @@ impl Brain {
         plan
     }
     pub(in crate::life) fn contact_range(&self, e: &Entity, feet: Point, now: u64) -> bool {
+        if self.kind == Creature::Wolf {
+            return self.plan.goal == Goal::Pursue
+                && self.plan.until == now + 1
+                && e.collision_body()
+                    .is_some_and(|m| m.bite_reaches(feet, 1.8, 0.3));
+        }
         if matches!(self.kind, Creature::Slime | Creature::MagmaCube) {
             return e.collision_body().is_some_and(|m| m.touches_player(feet));
         }

@@ -529,7 +529,12 @@ pub(super) fn landing(
     let y = if let Some(y) = powder_floor(w, me.kind, dest, low) {
         y
     } else {
-        let y = surface(w, dest, me.radius(), low, high)?;
+        // Rails can extend above their own cell. Testing just below the
+        // contact plane would mistake the top half of a fence for air.
+        let (y, support) = surface_contact(w, dest, me.radius(), low, high)?;
+        if matches!(support.launch_id(), 81 | 85 | 107 | 113) {
+            return None;
+        }
         surface(w, dest, 0.001, low, high)?;
         y
     };
@@ -563,6 +568,28 @@ pub(super) fn floor_here(w: &mut World, me: Mob) -> Option<f32> {
 
 pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
     surface_contact(w, me.at, me.radius(), me.at[1] - 0.3, me.at[1] + 0.001)
+}
+
+#[test]
+fn a_bobbing_follower_cannot_climb_onto_a_fence_from_the_water() {
+    let mut w = World::new(7);
+    w.set(0, 115, 0, Block::Water);
+    w.set(1, 115, 0, Block::Fence);
+    let dest = [1.5, 116.1, 0.5];
+    for kind in [Creature::Wolf, Creature::Cow] {
+        let me = Mob::unowned(kind, [0.5, 116.1, 0.5], false);
+        assert_eq!(
+            surface_contact(&mut w, dest, me.radius(), 115., 117.),
+            Some((116.5, Block::Fence))
+        );
+        assert_eq!(landing(&mut w, me, dest, 1.25, 1.001), None);
+        w.set(1, 115, 0, Block::Stone);
+        assert_eq!(
+            landing(&mut w, me, dest, 1.25, 1.001),
+            Some([1.5, 116., 0.5])
+        );
+        w.set(1, 115, 0, Block::Fence);
+    }
 }
 
 #[test]

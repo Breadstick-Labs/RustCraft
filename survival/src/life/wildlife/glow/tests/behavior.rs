@@ -80,7 +80,7 @@ fn only_a_player_or_a_tamed_wolf_gets_experience_from_an_adult() {
     let mut w = pool();
     for young in [false, true] {
         for tame in [false, true] {
-            let mut l = swimmer(young, 3);
+            let mut l = swimmer(young, 5);
             let id = l.entities[0].id;
             let mut source = Mob::unowned(Creature::Wolf, aim().feet, false);
             source.id = 50;

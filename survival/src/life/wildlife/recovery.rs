@@ -147,7 +147,11 @@ impl Life {
         } else if source.hunter()
             || matches!(
                 source.kind,
-                Creature::Guardian | Creature::ElderGuardian | Creature::Warden | Creature::Dolphin
+                Creature::Guardian
+                    | Creature::ElderGuardian
+                    | Creature::Warden
+                    | Creature::Dolphin
+                    | Creature::Wolf
             )
         {
             source.kind.species().hit
@@ -194,6 +198,17 @@ impl Life {
             self.alchemy.grant_regeneration(e.id, 200);
         }
         e.health = e.health.saturating_sub(damage);
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::Wolf) | Body::Young(Creature::Wolf)
+            )
+            && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.warn_pack(me, brain::Focus::Creature(source.id), source.at);
+            return;
+        }
         if e.health > 0 && e.armadillo() {
             self.startle_shell(id, brain::Focus::Creature(source.id));
             return;

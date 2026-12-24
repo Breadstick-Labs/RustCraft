@@ -164,6 +164,8 @@ pub(in crate::life) struct Brain {
     pub(super) evade: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) defend: Option<(u64, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) protect: Option<(u64, u64)>,
     pub(super) volley: u8,
     pub(super) next_thought: u64,
     pub(super) navigation: Navigation,
@@ -250,7 +252,12 @@ impl Brain {
             {
                 MobSignal::Rest
             }
-            Goal::Pursue if matches!(self.kind, Creature::Axolotl | Creature::Dolphin) => {
+            Goal::Pursue
+                if matches!(
+                    self.kind,
+                    Creature::Axolotl | Creature::Dolphin | Creature::Wolf
+                ) =>
+            {
                 MobSignal::Follow
             }
             Goal::Skirmish if self.thrower() && self.last_seen.is_some_and(|(_, t)| t == now) => {
@@ -351,6 +358,7 @@ impl Brain {
             wake_at: None,
             evade: false,
             defend: None,
+            protect: None,
             last_seen: None,
             strike: None,
             release: None,
@@ -377,6 +385,7 @@ impl Brain {
                     me.kind,
                     Creature::Creaking
                         | Creature::Dolphin
+                        | Creature::Wolf
                         | Creature::Silverfish
                         | Creature::Slime
                         | Creature::MagmaCube
@@ -462,7 +471,7 @@ impl Brain {
                     | Slime
                     | MagmaCube
             )
-            || self.kind == Armadillo
+            || matches!(self.kind, Armadillo | Wolf)
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -724,7 +733,10 @@ impl Brain {
                     w,
                     above(
                         e.at,
-                        if matches!(self.kind, Creature::Silverfish | Creature::Dolphin) {
+                        if matches!(
+                            self.kind,
+                            Creature::Silverfish | Creature::Dolphin | Creature::Wolf
+                        ) {
                             e.gaze_height()
                         } else {
                             0.65
@@ -747,7 +759,9 @@ impl Brain {
                     Mob::tusk_damage(matches!(e.body, Body::Young(_)), e.id, now),
                     combat.2,
                 ),
-                Creature::Wolf => 3,
+                Creature::Wolf if combat.2 != Difficulty::Peaceful => {
+                    arrows::flight::scaled(4, combat.2)
+                }
                 Creature::Dolphin
                     if self.plan.goal == Goal::Pursue
                         && self.plan.until == now + 1
@@ -776,7 +790,7 @@ impl Brain {
         self.next_attack = now + 20;
         if matches!(
             self.kind,
-            Creature::Phantom | Creature::Silverfish | Creature::Dolphin
+            Creature::Phantom | Creature::Silverfish | Creature::Dolphin | Creature::Wolf
         ) {
             // Persist the follow-through even if the world saves on contact.
             self.release = self.strike;
@@ -802,13 +816,26 @@ impl Brain {
 }
 
 impl Life {
+    pub(in crate::life) fn protect_owner(&mut self, owner: u64, target: u64, at: Point) {
+        self.call_pack(owner, target, at, true);
+    }
+
     pub(in crate::life) fn alert_wolves(&mut self, owner: u64, target: u64, at: Point) {
-        if self.environment.owner.is_empty() {
+        self.call_pack(owner, target, at, false);
+    }
+
+    fn call_pack(&mut self, owner: u64, target: u64, at: Point, defensive: bool) {
+        if self.environment.owner.is_empty()
+            || self.horses.get(&target).is_some_and(|h| h.tamer.is_some())
+        {
             return;
         }
         for e in &self.entities {
             if e.health == 0
-                || !matches!(e.body, Body::Creature(Creature::Wolf))
+                || !matches!(
+                    e.body,
+                    Body::Creature(Creature::Wolf) | Body::Young(Creature::Wolf)
+                )
                 || e.id == target
                 || self.environment.owner.get(&e.id) != Some(&owner)
                 || self.environment.sitting.contains(&e.id)
@@ -821,7 +848,12 @@ impl Life {
                     .brains
                     .entry(e.id)
                     .or_insert_with(|| Brain::new(me, self.time));
-                brain.defend = Some((target, self.time + 200));
+                let memory = if defensive {
+                    &mut brain.protect
+                } else {
+                    &mut brain.defend
+                };
+                *memory = Some((target, self.time + 200));
                 brain.next_thought = self.time;
             }
         }
@@ -840,6 +872,10 @@ impl Life {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if struck.kind == Creature::Wolf {
+            self.warn_pack(struck, Focus::Player(owner), origin);
+            return;
+        }
         if struck.kind == Creature::Armadillo {
             self.startle_shell(id, Focus::Player(owner));
             return;
@@ -871,7 +907,6 @@ impl Life {
             Creature::Pigman => (16., 600),
             Creature::Hoglin if struck.young => (0., 100),
             Creature::Hoglin => (16., 200),
-            Creature::Wolf if struck.owner.is_none() => (12., 400),
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
             Creature::Warden => (0., 1200),
@@ -926,7 +961,7 @@ impl Life {
                 until: now + duration,
             });
             brain.next_thought = now;
-            if me.kind.monster() || me.kind == Creature::Wolf {
+            if me.kind.monster() {
                 self.environment.angry.insert(e.id, now + duration);
             }
         }

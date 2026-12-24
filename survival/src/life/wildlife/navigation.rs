@@ -349,8 +349,10 @@ impl Navigation {
                 ground = Some(ground.unwrap_or(f32::NEG_INFINITY).max(floor.min(e.at[1])));
             }
         }
-        if matches!(me.kind, Creature::Spider | Creature::CaveSpider)
-            && plan.goal == Goal::Pursue
+        if matches!(
+            me.kind,
+            Creature::Spider | Creature::CaveSpider | Creature::Wolf
+        ) && plan.goal == Goal::Pursue
             && ground.is_some()
             && self.vertical <= 0.
             && s.now >= self.jump_at

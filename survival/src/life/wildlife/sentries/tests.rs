@@ -656,7 +656,7 @@ fn wolf_strikes_respect_armor_and_only_tamed_kills_pay_five_xp() {
         assert_eq!(l.entities[0].health, 29);
         l.entities[0].fleece |= OPEN;
         l.creature_strike(&w, id, wolf);
-        assert_eq!(l.entities[0].health, 27);
+        assert_eq!(l.entities[0].health, 25);
         l.entities[0].health = 1;
         l.creature_strike(&w, id, wolf);
         l.creature_strike(&w, id, wolf);

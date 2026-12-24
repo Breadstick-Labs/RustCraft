@@ -193,6 +193,9 @@ impl Brain {
         let me = s.me;
         let (around, radius) = match self.kind {
             k if k.companion() && !s.sitting => {
+                if self.plan.goal == Goal::Pursue {
+                    return None;
+                }
                 let owner = s.player(me.owner?)?;
                 if dist(owner.feet, me.at) < 12. * 12. {
                     return None;

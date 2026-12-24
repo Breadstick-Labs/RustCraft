@@ -99,12 +99,26 @@ impl Brain {
                     }
                     return;
                 }
-                if me.kind == Wolf || self.pursuit.is_some() {
-                    if me.kind != Wolf
-                        && !self
-                            .pursuit
-                            .as_ref()
-                            .is_some_and(|h| h.permits_contact(s.now))
+                if me.kind == Wolf {
+                    if self.plan.goal == Goal::Pursue
+                        && me.bite_reaches(other.at, other.height(), other.radius())
+                        && clear_line(
+                            w,
+                            above(me.at, me.eye_height()),
+                            above(other.at, other.eye_height()),
+                        )
+                    {
+                        actions.push(Action::Strike(id, me));
+                        self.release = Some((s.now, other.at));
+                        self.next_attack = s.now + 20;
+                    }
+                    return;
+                }
+                if self.pursuit.is_some() {
+                    if !self
+                        .pursuit
+                        .as_ref()
+                        .is_some_and(|h| h.permits_contact(s.now))
                     {
                         return;
                     }
@@ -550,7 +564,9 @@ impl Life {
                 self.alchemy.apply_coating(id, me.kind, dose);
             }
             if let Some((source, _)) = flight.source {
-                if me.kind == Creature::Bee {
+                if me.kind == Creature::Wolf {
+                    self.warn_pack(me, brain::Focus::Creature(source), point);
+                } else if me.kind == Creature::Bee {
                     self.alarmed_by_mob(point, source);
                 } else if matches!(
                     me.kind,

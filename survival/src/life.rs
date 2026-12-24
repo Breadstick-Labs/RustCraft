@@ -2155,7 +2155,7 @@ impl Life {
             self.heal_crown(source);
         }
         if let Some(id) = attacker {
-            self.alert_wolves(a.owner, id, feet);
+            self.protect_owner(a.owner, id, feet);
         }
         // Spines sting for the first four ticks only, even though the
         // fallen body remains visible for the rest of the animation.

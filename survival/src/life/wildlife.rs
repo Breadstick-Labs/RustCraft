@@ -43,6 +43,7 @@ mod terrain;
 mod throwing;
 mod trader;
 mod waves;
+mod wolves;
 pub(super) use waves::Waves;
 #[cfg(test)]
 mod tests;

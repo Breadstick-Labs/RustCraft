@@ -239,7 +239,14 @@ fn orders_interrupt_follow_through_reload_and_twelve_blocks_regroup_distinct_pet
         let id = add(&mut life, kind, 0, -2);
         life.environment.owner.insert(id, owner.owner);
         life.tick_players(&mut w, [(&owner, &p)]);
-        assert_eq!(life.brains[&id].plan.goal, Goal::Follow);
+        assert_eq!(
+            life.brains[&id].plan.goal,
+            if kind == Wolf {
+                Goal::Rest
+            } else {
+                Goal::Follow
+            }
+        );
         press(&mut life, &mut w, &mut owner, Command::Use);
         assert!(view(&life, id).seated(), "{kind:?}");
         p.feet = point(18, -2);
@@ -399,6 +406,10 @@ fn losing_the_owner_on_the_bite_tick_cancels_the_attack_even_after_reload() {
         life.environment.owner.insert(id, owner.owner);
         let enemy = add(&mut life, Zombie, 1, -2);
         life.tick_players(&mut w, [(&owner, &p), (&peer, &q)]);
+        assert_ne!(life.brains[&id].plan.goal, Goal::Pursue);
+        assert_eq!(mob(&life, enemy).health, 20);
+        life.protect_owner(owner.owner, enemy, p.feet);
+        life.brains.get_mut(&id).unwrap().next_attack = life.time + 2 + i;
         let due = life.brains[&id].next_attack;
         for _ in 2..due {
             life.tick_players(&mut w, [(&owner, &p), (&peer, &q)]);
@@ -424,7 +435,7 @@ fn losing_the_owner_on_the_bite_tick_cancels_the_attack_even_after_reload() {
 #[test]
 fn pets_stop_following_as_soon_as_the_owner_leaves_and_resume_on_return() {
     let (base, mut w) = arena();
-    let (owner, p) = player(71, 7);
+    let (owner, p) = player(71, 11);
     let (peer, q) = player(72, -5);
     for kind in [Wolf, Cat, Parrot] {
         let mut life = base.clone();

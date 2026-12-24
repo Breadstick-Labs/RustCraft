@@ -289,50 +289,6 @@ impl Brain {
         Plan::go(Goal::Follow, destination, 0.13).within(2.5)
     }
 
-    pub(super) fn wolf(&self, w: &mut World, s: &Senses) -> Plan {
-        let me = s.me;
-        if let Some(id) = me.owner {
-            let Some(owner) = s.player(id).filter(|_| !s.sitting) else {
-                return Plan::wait(Goal::Sit, me.at);
-            };
-            if !me.young
-                && let Some((target, until)) = self.defend
-                && until > s.now
-                && let Some(enemy) = s.visible_mob(w, 16., |m| {
-                    m.id == target
-                        && m.owner != me.owner
-                        && !matches!(m.kind, Creature::Creeper | Creature::Ghast)
-                })
-            {
-                return chase(enemy, 0.15);
-            }
-            if !me.young
-                && dist(me.at, owner.feet) < 12. * 12.
-                && let Some(enemy) = s.visible_mob(w, 9., |m| {
-                    m.threat
-                        && !matches!(m.kind, Creature::Creeper | Creature::Ghast)
-                        && dist(m.at, owner.feet) < 64.
-                })
-            {
-                return chase(enemy, 0.15);
-            }
-            if let Some(mate) = s.mate {
-                return court(me, mate);
-            }
-            return Plan::go(Goal::Follow, owner.feet, 0.13).within(2.5);
-        }
-        if self.alarm.is_some() {
-            return self.retaliate(w, s, 0.145);
-        }
-        if let Some(prey) = s.visible_mob(w, 10., |m| {
-            matches!(m.kind, Creature::Skeleton | Creature::Sheep)
-        }) {
-            return chase(prey, 0.125);
-        }
-        self.group(s, 5.)
-            .unwrap_or_else(|| self.roam(w, s, 0.068, 18.))
-    }
-
     pub(super) fn squid(&self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
         if me.kind == Creature::Squid

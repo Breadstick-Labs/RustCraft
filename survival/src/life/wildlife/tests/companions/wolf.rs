@@ -136,3 +136,314 @@ fn poses_do_not_alias_voice_coat_collar_gear_or_other_pets() {
     assert!(!other.wolf_wet() && !other.wolf_begging() && !other.wolf_angry());
     assert_eq!(other.kit, mob(&life, cat).kit);
 }
+
+#[test]
+fn owner_defense_wins_over_assistance_and_active_targets_block_regroup() {
+    let (base, mut w) = arena();
+    let (owner, mut p) = player(99, -4);
+    let (peer, q) = player(100, -3);
+    for young in [false, true] {
+        let mut l = base.clone();
+        let id = add(&mut l, Wolf, 0, 0);
+        if young {
+            l.entities[0].body = Body::Young(Wolf);
+        }
+        l.environment.owner.insert(id, owner.owner);
+        let enemy = add(&mut l, Zombie, 3, 0);
+        let sheep = add(&mut l, Sheep, 2, 0);
+        p.feet = point(-4, 0);
+        l.tick_players(&mut w, [(&peer, &q), (&owner, &p)]);
+        assert_ne!(l.brains[&id].plan.goal, Goal::Pursue);
+        l.protect_owner(peer.owner, enemy, q.feet);
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_ne!(l.brains[&id].plan.goal, Goal::Pursue);
+        l.protect_owner(owner.owner, enemy, p.feet);
+        l.alert_wolves(owner.owner, sheep, p.feet);
+        p.feet = point(-20, 0);
+        let mut l = reload(&l);
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(
+            l.brains[&id].plan.focus,
+            Some(brain::Focus::Creature(enemy))
+        );
+        assert!(view(&l, id).wolf_angry());
+        assert!(mob(&l, id).at[0] > 0.);
+        l.entities.retain(|e| e.id != enemy);
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(
+            l.brains[&id].plan.focus,
+            Some(brain::Focus::Creature(sheep))
+        );
+        l.entities.retain(|e| e.id != sheep);
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert!(dist(mob(&l, id).at, p.feet) < 9.);
+        assert!(!view(&l, id).wolf_angry());
+    }
+}
+
+#[test]
+fn a_real_hit_to_the_owner_recruits_a_standing_pet_only() {
+    let (mut l, mut w) = arena();
+    let (mut owner, p) = player(98, 0);
+    let id = add(&mut l, Wolf, -3, 0);
+    let seated = add(&mut l, Wolf, -3, 1);
+    for pet in [id, seated] {
+        l.environment.owner.insert(pet, owner.owner);
+    }
+    l.environment.sitting.insert(seated);
+    let attacker = add(&mut l, Zombie, 1, 0);
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert!(!view(&l, id).wolf_angry());
+    l.brains.get_mut(&attacker).unwrap().next_attack = l.time + 1;
+    l.tick_players(&mut w, [(&owner, &p)]);
+    l.tick_actor(&mut w, &mut owner, p.feet, false);
+    assert!(owner.vitals.health < 20);
+    let mut l = reload(&l);
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert!(view(&l, id).wolf_angry());
+    assert_eq!(
+        l.brains[&id].plan.focus,
+        Some(brain::Focus::Creature(attacker))
+    );
+    assert!(!view(&l, seated).wolf_angry());
+    assert!(view(&l, seated).seated());
+}
+
+#[test]
+fn skeleton_family_is_hunted_but_named_exclusions_are_not_help_targets() {
+    let (base, mut w) = arena();
+    let (owner, p) = player(85, -4);
+    for kind in [Skeleton, Stray, WitherSkeleton, Bogged, Parched] {
+        for tamed in [false, true] {
+            let mut l = base.clone();
+            let id = add(&mut l, Wolf, 0, 0);
+            if tamed {
+                l.environment.owner.insert(id, owner.owner);
+            }
+            let enemy = add(&mut l, kind, 16, 0);
+            l.tick_players(&mut w, [(&owner, &p)]);
+            assert_eq!(
+                l.brains[&id].plan.focus,
+                Some(brain::Focus::Creature(enemy)),
+                "{kind:?}"
+            );
+            assert_eq!(view(&l, id).mob_signal(), MobSignal::Follow);
+            l.entities[1].at = point(18, 0);
+            l.tick_players(&mut w, [(&owner, &p)]);
+            assert_ne!(
+                l.brains[&id].plan.focus,
+                Some(brain::Focus::Creature(enemy))
+            );
+        }
+    }
+    for kind in [Creeper, Ghast, Wolf, Cat, Parrot] {
+        let mut l = base.clone();
+        let id = add(&mut l, Wolf, 0, 0);
+        l.environment.owner.insert(id, owner.owner);
+        let enemy = add(&mut l, kind, 5, 0);
+        if kind.companion() {
+            l.environment.owner.insert(enemy, owner.owner);
+        }
+        l.alert_wolves(owner.owner, enemy, p.feet);
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert!(!view(&l, id).wolf_angry(), "{kind:?}");
+    }
+}
+
+#[test]
+fn bite_respects_size_height_cover_and_twenty_tick_recovery() {
+    let (base, mut w) = arena();
+    let (owner, p) = player(85, -4);
+    for (young, gap, hit) in [
+        (false, 1.425, true),
+        (false, 1.45, false),
+        (true, 1.2, true),
+        (true, 1.3, false),
+    ] {
+        let mut l = base.clone();
+        let id = add(&mut l, Wolf, 0, 0);
+        if young {
+            l.entities[0].body = Body::Young(Wolf);
+        }
+        let target = add(&mut l, Skeleton, 1, 0);
+        l.entities[1].at[0] = 0.5 + gap;
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(
+            mob(&l, target).health,
+            if hit { 16 } else { 20 },
+            "{gap:?} young={young}"
+        );
+        if hit {
+            let mut l = reload(&l);
+            assert_eq!(view(&l, id).mob_signal(), MobSignal::Strike(0));
+            for tick in 1..=20 {
+                l.entities[0].at = point(0, 0);
+                l.entities[1].at = point(1, 0);
+                l.tick_players(&mut w, [(&owner, &p)]);
+                if tick < 8 {
+                    assert_eq!(view(&l, id).mob_signal(), MobSignal::Strike(tick));
+                }
+                assert_eq!(mob(&l, target).health, if tick == 20 { 12 } else { 16 });
+            }
+        }
+    }
+    for high in [false, true] {
+        let mut l = base.clone();
+        let id = add(&mut l, Wolf, 0, 0);
+        let target = add(&mut l, Skeleton, if high { 1 } else { 4 }, 0);
+        if high {
+            l.entities[1].at[1] += 1.;
+        } else {
+            w.set(1, Y, 0, Block::Stone);
+            w.set(1, Y + 1, 0, Block::Stone);
+        }
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(mob(&l, target).health, 20);
+        assert_ne!(view(&l, id).mob_signal(), MobSignal::Strike(0));
+        w.set(1, Y, 0, Block::Air);
+        w.set(1, Y + 1, 0, Block::Air);
+    }
+}
+
+#[test]
+fn wild_pack_hunts_on_sight_without_entering_tame_hunting() {
+    let (base, mut w) = arena();
+    let (owner, p) = player(105, 0);
+    for (kind, baby, wet, prey) in [
+        (Rabbit, false, false, true),
+        (Fox, true, false, true),
+        (Sheep, false, false, true),
+        (Turtle, true, false, true),
+        (Turtle, true, true, false),
+        (Turtle, false, false, false),
+        (Bat, false, false, false),
+        (Zombie, false, false, false),
+        (Chicken, false, false, false),
+        (Cow, false, false, false),
+    ] {
+        for tamed in [false, true] {
+            let mut l = base.clone();
+            let id = add(&mut l, Wolf, -2, 0);
+            let other = add(&mut l, kind, 3, 0);
+            if baby {
+                l.entities[1].body = Body::Young(kind);
+            }
+            if tamed {
+                l.environment.owner.insert(id, owner.owner);
+            }
+            w.set(3, Y, 0, if wet { Block::Water } else { Block::Air });
+            let seen = (0..80).any(|_| {
+                l.entities[0].at = point(-2, 0);
+                l.entities[1].at = point(3, 0);
+                l.tick_players(&mut w, [(&owner, &p)]);
+                l.brains[&id].plan.focus == Some(brain::Focus::Creature(other))
+            });
+            assert_eq!(
+                seen,
+                prey && !tamed,
+                "{kind:?}, baby={baby} tamed={tamed} wet={wet}"
+            );
+        }
+    }
+}
+
+#[test]
+fn alarm_recruits_only_its_pack_and_spares_innocent_players() {
+    let (base, mut w) = arena();
+    for (difficulty, hit) in [(Difficulty::Normal, true), (Difficulty::Peaceful, false)] {
+        let mut l = base.clone();
+        l.rules.difficulty = difficulty;
+        let (mut a, p) = player(9, -1);
+        let (mut b, q) = player(10, 1);
+        let struck = add(&mut l, Wolf, 0, 0);
+        let pack = add(&mut l, Wolf, 12, 0);
+        let outsider = add(&mut l, Wolf, -17, 0);
+        let tamed = add(&mut l, Wolf, 3, 0);
+        l.environment.owner.insert(tamed, b.owner);
+        l.alarm(struck, a.owner, p.feet);
+        let mut l = reload(&l);
+        assert!(l.brains[&pack].alarm.is_some());
+        for ignored in [outsider, tamed] {
+            assert!(!view(&l, ignored).wolf_angry());
+        }
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        l.tick_actor(&mut w, &mut b, q.feet, false);
+        assert_eq!(b.vitals.health, 20);
+        l.tick_actor(&mut w, &mut a, p.feet, false);
+        assert_eq!(a.vitals.health, if hit { 16 } else { 20 });
+        let stop = l.brains[&struck].alarm.unwrap().until;
+        assert!((400..=780).contains(&stop));
+        l.time = stop;
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        assert!(!view(&l, struck).wolf_angry());
+        l.alarm(tamed, b.owner, q.feet);
+        assert!(l.brains[&tamed].alarm.is_none());
+    }
+}
+
+#[test]
+fn wild_wolf_flees_llamas_and_tame_wolf_uses_owner_thresholds() {
+    let (base, mut w) = arena();
+    let (owner, mut p) = player(85, -1);
+    for kind in [Llama, TraderLlama] {
+        let mut l = base.clone();
+        let id = add(&mut l, Wolf, 0, 0);
+        add(&mut l, kind, 7, 0);
+        assert!((0..64).any(|_| {
+            l.tick_players(&mut w, [(&owner, &p)]);
+            l.brains[&id].plan.goal == Goal::Flee
+        }));
+        assert!(l.brains[&id].plan.destination[0] < 0.);
+    }
+    for (d, goal, jumps) in [
+        (9.99, Goal::Rest, false),
+        (10., Goal::Follow, false),
+        (11.99, Goal::Follow, false),
+        (12., Goal::Follow, true),
+    ] {
+        let mut l = base.clone();
+        let id = add(&mut l, Wolf, 0, 0);
+        l.environment.owner.insert(id, owner.owner);
+        add(&mut l, TraderLlama, -5, 0);
+        p.feet[0] = 0.5 + d;
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(l.brains[&id].plan.goal, goal);
+        assert_eq!(dist(mob(&l, id).at, p.feet) < 9., jumps);
+    }
+}
+
+#[test]
+fn a_clear_charge_can_leap_but_never_through_a_low_roof() {
+    let (base, mut w) = arena();
+    let (owner, p) = player(75, -3);
+    for roof in [false, true] {
+        if roof {
+            for x in -1..=7 {
+                w.set(x, Y + 1, 0, Block::Stone);
+            }
+        }
+        let mut best = 0_f32;
+        for offset in 0..12 {
+            let mut l = base.clone();
+            l.time = offset;
+            let id = add(&mut l, Wolf, 0, 0);
+            l.environment.owner.insert(id, owner.owner);
+            let prey = add(&mut l, Sheep, 9, 0);
+            l.alert_wolves(owner.owner, prey, p.feet);
+            let first = (1..=70).find(|_| {
+                l.entities[1].at = point(9, 0);
+                l.tick_players(&mut w, [(&owner, &p)]);
+                best = best.max(mob(&l, id).at[1] - Y as f32);
+                mob(&l, prey).health < 20
+            });
+            if !roof {
+                assert!(matches!(first, Some(42..=50)), "{first:?}");
+            }
+        }
+        if roof {
+            assert_eq!(best, 0.)
+        } else {
+            assert!((1.10..1.20).contains(&best), "{best}");
+        }
+    }
+}
