@@ -556,11 +556,16 @@ impl Display {
             young,
             fleece,
         }) = self.actor
-            && (young || kind == Creature::Sheep && fleece & 16 != 0)
+            && (young
+                || kind == Creature::Sheep && fleece & 16 != 0
+                || matches!(kind, Creature::Slime | Creature::MagmaCube))
         {
             let mut adult = life.entities[0].clone();
             adult.body = Body::Creature(kind);
             adult.fleece = u8::from(self.actor.infected());
+            if matches!(kind, Creature::Slime | Creature::MagmaCube) {
+                adult.set_cube_size(4);
+            }
             mesh.clear();
             crate::avatars::append_entity(&mut mesh, &adult, ornate);
             (lo, hi) = bounds(&mesh);

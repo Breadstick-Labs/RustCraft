@@ -311,7 +311,7 @@ impl Workbench {
                 fleece,
             }) => {
                 let forms = if matches!(kind, Creature::Slime | Creature::MagmaCube) {
-                    ["Large", "Small"]
+                    ["Variant", "Small"]
                 } else {
                     ["Adult", young_name]
                 };

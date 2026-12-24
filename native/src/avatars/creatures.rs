@@ -150,6 +150,12 @@ impl CreatureModel {
                 _ => 0,
             },
             Creature::Bee => entity.fleece & 7,
+            // Live size markers differ from the Studio variant order. Preserve the
+            // existing mesh keys for legacy medium bodies and their small splits.
+            Creature::Slime | Creature::MagmaCube => match entity.cube_size() {
+                Some(n @ (3 | 4)) => n,
+                _ => 0,
+            },
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
             }
@@ -279,10 +285,15 @@ impl CreatureModel {
                 wild::draw(vertices, at, kind, self == Self::ChargedCreeper, ornate);
             }
         }
-        if young {
+        if young || matches!(kind, Slime | MagmaCube) {
             // Keep the feet at their anchor, including on the smaller
             // split bodies. Scale after applying the calf/chick markings.
             let scale = match kind {
+                Slime | MagmaCube if !young => match fleece {
+                    3 => 1.5,
+                    4 => 2.,
+                    _ => 1.,
+                },
                 Slime | MagmaCube | Villager | Pig => 0.5,
                 k if Self::soldier(k) => 0.5,
                 _ => 0.58,

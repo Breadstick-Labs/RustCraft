@@ -437,6 +437,20 @@ impl Actor {
                 };
                 life.entity([0.; 3], mob.body(), health);
                 life.entities[0].fleece = mob.fleece();
+                if let Mob::Creature {
+                    kind: kind @ (Creature::Slime | Creature::MagmaCube),
+                    young,
+                    fleece,
+                } = mob
+                {
+                    let units = match (kind, young, fleece) {
+                        (_, true, _) => 1,
+                        (_, _, 0) => 4,
+                        (Creature::Slime, _, 1) => 3,
+                        _ => 2,
+                    };
+                    life.entities[0].set_cube_size(units);
+                }
             }
             Self::Projectile(p) => {
                 life.entity([0.; 3], p.body([0., 0., -1.]), 1);
@@ -518,6 +532,7 @@ impl Actor {
             return None;
         };
         match kind {
+            Creature::Slime | Creature::MagmaCube => Some("Small"),
             Creature::Frog => Some("Tadpole"),
             Creature::HappyGhast => Some("Ghastling"),
             Creature::Sniffer => Some("Snifflet"),
