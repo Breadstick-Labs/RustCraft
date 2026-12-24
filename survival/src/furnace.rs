@@ -55,6 +55,8 @@ impl Furnace {
                     320 | 350
                         | 364
                         | 366
+                        | 412
+                        | 424
                         | crate::fish::COOKED_SALMON
                         | crate::orchard::BAKED_POTATO
                         | 656

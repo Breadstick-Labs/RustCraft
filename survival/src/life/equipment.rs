@@ -105,6 +105,7 @@ pub struct Gear {
     pub armor: [Option<Stack>; 4],
     pub effects: Vec<Dose>,
     pub stand: Option<BrewingStand>,
+    absorption: Option<conditions::Absorption>,
 }
 impl Gear {
     /// Project the current offer without spending levels or advancing the
@@ -244,7 +245,8 @@ impl Gear {
             })
         .min(20);
         let remaining = (u32::from(damage) * u32::from(25 - magic)).div_ceil(25) as u8;
-        self.resistance(remaining)
+        let remaining = self.resistance(remaining);
+        self.spend_absorption(remaining)
     }
     pub(crate) const STRENGTH: u8 = 3;
     pub(crate) const SPEED_PERCENT: u8 = 20;

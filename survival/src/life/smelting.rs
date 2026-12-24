@@ -18,7 +18,15 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
         (351, 4) => 4,             // lapis
         (336, 0) => 6,             // brick
         (
-            172 | 320 | 350 | 364 | 366 | crate::orchard::BAKED_POTATO | crate::fish::COOKED_SALMON,
+            172
+            | 320
+            | 350
+            | 364
+            | 366
+            | 412
+            | 424
+            | crate::orchard::BAKED_POTATO
+            | crate::fish::COOKED_SALMON,
             0,
         ) => 7, // terracotta, food
         (265 | 331 | 605, 0) => 14, // iron, redstone, copper

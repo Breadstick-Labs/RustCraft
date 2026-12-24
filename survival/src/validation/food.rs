@@ -10,7 +10,7 @@ use rustcraft_voxel::World;
 use serde_json::json;
 
 // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-const FOODS: [(u16, u8, u16); 30] = [
+const FOODS: [(u16, u8, u16); 36] = [
     (199, 2, 4),
     (260, 4, 24),
     (282, 6, 72),
@@ -28,6 +28,11 @@ const FOODS: [(u16, u8, u16); 30] = [
     (366, 6, 72),
     (367, 4, 8),
     (375, 2, 32),
+    (411, 3, 18),
+    (412, 5, 60),
+    (413, 10, 120),
+    (423, 2, 12),
+    (424, 6, 96),
     (515, 1, 2),
     (516, 2, 4),
     (517, 6, 96),
@@ -41,6 +46,7 @@ const FOODS: [(u16, u8, u16); 30] = [
     (661, 2, 12),
     (685, 1, 12),
     (686, 6, 72),
+    (701, 4, 96),
 ];
 
 const AIM: Aim = Aim {
@@ -66,7 +72,7 @@ fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) -> u64 {
     let ticks = life.time - start;
     assert_eq!(
         ticks,
-        if before < 20 || matches!(id, 322 | 335) {
+        if before < 20 || matches!(id, 322 | 335 | 701) {
             if id == 656 { 16 } else { 32 }
         } else {
             0
@@ -88,12 +94,12 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
         let food_gain = actor.vitals.food - 10;
         let sat = (actor.vitals.saturation * 10.).round() as u16;
         assert_eq!((food_gain, sat), (points, tenths), "{name}");
-        let empty = matches!(id, 282 | 686).then(|| Stack::one(281));
+        let empty = matches!(id, 282 | 413 | 686).then(|| Stack::one(281));
         assert_eq!(actor.pack.items.belt[0], empty, "{name}");
         let mut full = Explorer::default();
         eat(&mut world, &mut life, &mut full, id);
         let ate_full = full.pack.items.belt[0].is_none();
-        assert_eq!(ate_full, id == 322, "{name}");
+        assert_eq!(ate_full, matches!(id, 322 | 701), "{name}");
         assert_eq!(full.vitals.food, 20);
         assert!(full.vitals.saturation <= 20.);
         if !ate_full {
@@ -218,7 +224,7 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
             (Bite, Finish)
         };
         let container = match id {
-            282 | 686 => Some(281),
+            282 | 413 | 686 => Some(281),
             335 => Some(325),
             620 => Some(374),
             _ => None,

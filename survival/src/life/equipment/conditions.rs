@@ -98,8 +98,63 @@ pub(in crate::life) fn resist(damage: u8, amplifier: u8, credit: &mut u8) -> u8 
     (incoming / 5) as u8
 }
 
+// Track spent health separately from the timer so a reload cannot refill it.
+#[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(try_from = "(u8, u16)", into = "(u8, u16)")]
+pub(super) struct Absorption {
+    points: u8,
+    ticks: u16,
+}
+
+impl TryFrom<(u8, u16)> for Absorption {
+    type Error = &'static str;
+
+    fn try_from((points, ticks): (u8, u16)) -> Result<Self, Self::Error> {
+        if points > 16 || !(1..=2400).contains(&ticks) {
+            return Err("invalid absorption");
+        }
+        Ok(Self { points, ticks })
+    }
+}
+
+impl From<Absorption> for (u8, u16) {
+    fn from(value: Absorption) -> Self {
+        (value.points, value.ticks)
+    }
+}
+
 impl Gear {
+    pub(in crate::life) fn golden_hearts(&mut self) {
+        self.absorption = Some(Absorption {
+            points: 16,
+            ticks: 2400,
+        });
+    }
+
+    pub fn absorption(&self) -> u8 {
+        self.absorption.map_or(0, |a| a.points)
+    }
+
+    pub fn absorption_ticks(&self) -> u16 {
+        self.absorption.map_or(0, |a| a.ticks)
+    }
+
+    pub(super) fn spend_absorption(&mut self, damage: u8) -> u8 {
+        let Some(a) = &mut self.absorption else {
+            return damage;
+        };
+        let paid = damage.min(a.points);
+        a.points -= paid;
+        damage - paid
+    }
+
     pub(super) fn age(&mut self) {
+        if let Some(a) = &mut self.absorption {
+            a.ticks -= 1;
+            if a.ticks == 0 {
+                self.absorption = None;
+            }
+        }
         if self.effects.is_empty() {
             return;
         }
@@ -134,6 +189,7 @@ impl Gear {
 
     pub(in crate::life) fn clear_effects(&mut self) {
         self.effects.clear();
+        self.absorption = None;
         self.remainders = Remainders {
             armor: self.remainders.armor,
             hatchlings: self.remainders.hatchlings,
@@ -213,5 +269,66 @@ impl Gear {
         let pieces = self.armor.iter().flatten().count();
         let range = (pieces as f32 * 0.175).max(0.07);
         if sneaking { range * 0.8 } else { range }
+    }
+}
+
+#[cfg(test)]
+mod absorption_tests {
+    use super::*;
+    use serde_json::{from_value, json, to_value};
+
+    fn fortified() -> Explorer {
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = Some(Stack::one(701));
+        a.consume_meal(0, 701, 64);
+        assert_eq!(a.pack.items.belt[0], None);
+        assert_eq!(a.gear.active(Effect::Regeneration), Some(1));
+        assert_eq!(a.gear.active(Effect::Resistance), Some(0));
+        assert_eq!(a.gear.active(Effect::FireResistance), Some(0));
+        assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (16, 2400));
+        assert!(a.condition_label().unwrap().contains("Absorption IV 120s"));
+        a
+    }
+
+    #[test]
+    fn absorption_is_spent_after_resistance_and_never_refills_on_reload() {
+        let mut a = fortified();
+        a.hurt(5, 0, false);
+        assert_eq!((a.vitals.health, a.gear.absorption()), (20, 12));
+        a.gear = from_value(to_value(&a.gear).unwrap()).unwrap();
+        assert_eq!(a.gear.absorption(), 12);
+        assert_eq!(a.gear.spend_absorption(15), 3);
+        a.gear = from_value(to_value(&a.gear).unwrap()).unwrap();
+        assert_eq!(a.gear.absorption(), 0);
+        assert_eq!(a.gear.spend_absorption(1), 1);
+        a.gear.golden_hearts();
+        assert_eq!(a.gear.absorption(), 16);
+        a.pack.items.belt[0] = Some(Stack::one(335));
+        a.consume_meal(0, 335, 64);
+        assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (0, 0));
+        assert!(a.condition_label().is_none());
+    }
+
+    #[test]
+    fn absorption_expires_even_without_other_doses_and_checks_saved_bounds() {
+        let mut a = fortified();
+        for _ in 0..2399 {
+            a.gear.age();
+        }
+        assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (16, 1));
+        assert!(a.condition_label().unwrap().contains("Absorption IV 1s"));
+        assert_eq!(a.gear.active(Effect::Regeneration), None);
+        a.gear.effects.clear();
+        let mut saved = to_value(&a.gear).unwrap();
+        a.gear.age();
+        assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (0, 0));
+        assert!(a.condition_label().is_none());
+        saved.as_object_mut().unwrap().remove("absorption").unwrap();
+        let old = from_value::<Gear>(saved.clone()).unwrap();
+        assert_eq!((old.absorption(), old.absorption_ticks()), (0, 0));
+        for invalid in [[17, 2400], [1, 2401], [1, 0]] {
+            saved["absorption"] = json!(invalid);
+            assert!(from_value::<Gear>(saved.clone()).is_err());
+        }
     }
 }

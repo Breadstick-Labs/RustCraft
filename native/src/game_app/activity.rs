@@ -232,7 +232,7 @@ pub(super) fn is_drink(id: u16) -> bool {
 }
 
 fn too_full(id: u16, food: u8) -> bool {
-    food >= 20 && !matches!(id, 322 | 682) && !is_drink(id)
+    food >= 20 && !matches!(id, 322 | 682 | 701) && !is_drink(id)
 }
 
 fn meal_prompt(id: u16, touch: bool, shortcut: bool) -> String {
@@ -596,7 +596,9 @@ impl Desktop {
                 } else {
                     hint(id)
                 }
-            } else if self.explorer.mount.is_none() && matches!(id, 296 | 295 | 361 | 362 | 124) {
+            } else if self.explorer.mount.is_none()
+                && matches!(id, 296 | 295 | 361 | 362 | 684 | 687 | 688 | 124)
+            {
                 let animal = match id {
                     296 => "animals",
                     124 => "sheep",

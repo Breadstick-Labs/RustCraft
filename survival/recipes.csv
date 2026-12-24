@@ -1118,3 +1118,9 @@ CHANNEL002,shaped,3,3,4381:0:1,Conduit,691:0:1 | 691:0:1 | 691:0:1 / 691:0:1 | 6
 LODESTONE,shaped,3,3,4383:0:1,Lodestone,128:0:1 | 128:0:1 | 128:0:1 / 128:0:1 | 265:0:1 | 128:0:1 / 128:0:1 | 128:0:1 | 128:0:1,Chiseled Stone Bricks | Chiseled Stone Bricks | Chiseled Stone Bricks / Chiseled Stone Bricks | Iron Ingot | Chiseled Stone Bricks / Chiseled Stone Bricks | Chiseled Stone Bricks | Chiseled Stone Bricks
 ANCHOR,shaped,3,3,4384:0:1,Respawn Anchor,4223:0:1 | 4223:0:1 | 4223:0:1 / 89:0:1 | 89:0:1 | 89:0:1 / 4223:0:1 | 4223:0:1 | 4223:0:1,Crying Obsidian | Crying Obsidian | Crying Obsidian / Glowstone | Glowstone | Glowstone / Crying Obsidian | Crying Obsidian | Crying Obsidian
 GUARD,shaped,3,3,700:0:1,Shield,5:-1:1 | 265:0:1 | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1 / - | 5:-1:1 | -,Planks | Iron Ingot | Planks / Planks | Planks | Planks / _ | Planks | _
+HUNT001,furnace,,,412:0:1,Cooked Rabbit,411:0:1,Raw Rabbit
+HUNT002,furnace,,,424:0:1,Cooked Mutton,423:0:1,Raw Mutton
+HUNT003,shaped,2,2,334:0:1,Leather,415:0:1 | 415:0:1 / 415:0:1 | 415:0:1,Rabbit Hide | Rabbit Hide / Rabbit Hide | Rabbit Hide
+HUNT004,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 39:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Brown Mushroom
+HUNT005,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 40:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Red Mushroom
+HUNT006,shapeless,,,413:0:1,Rabbit Stew,660:0:1 + 412:0:1 + 281:0:1 + 585:0:1 + 4304:0:1,Baked Potato + Cooked Rabbit + Bowl + Carrot + Shelf Mushroom
