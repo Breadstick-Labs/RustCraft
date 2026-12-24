@@ -758,10 +758,9 @@ impl Actors {
             let horse = frame
                 .horses
                 .and_then(|h| h.animals.iter().find(|m| m.rider == Some(passenger)));
-            let seat = self
-                .rides
-                .seat(peer.feet)
-                .filter(|_| horse.is_none() && peer.gesture.bed.is_none());
+            let seat = self.rides.seat(peer.feet).filter(|_| {
+                (!local || frame.local_craft) && horse.is_none() && peer.gesture.bed.is_none()
+            });
             let mut head = None;
             if seat.is_none() {
                 gait.gaze = Default::default();

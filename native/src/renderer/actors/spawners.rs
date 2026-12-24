@@ -226,6 +226,7 @@ fn relic_display_preserves_young_and_retires_at_reward() {
     ] {
         world.set(8, 116, 8, b);
         let frame = ActorFrame {
+            local_craft: false,
             #[cfg(feature = "item-studio")]
             shot_seats: None,
             peers: &[],

@@ -473,6 +473,10 @@ impl Desktop {
             &self.renderer.device,
             &self.renderer.queue,
             ActorFrame {
+                local_craft: matches!(
+                    self.explorer.mount,
+                    Some(rustcraft_survival::life::Ride::Craft(_))
+                ),
                 #[cfg(feature = "item-studio")]
                 shot_seats: None,
                 campfires,

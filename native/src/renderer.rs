@@ -41,6 +41,8 @@ pub struct ShotSeats {
 }
 
 pub struct ActorFrame<'a> {
+    /// Only attach the local avatar when its own mount confirms the seat.
+    pub local_craft: bool,
     #[cfg(feature = "item-studio")]
     pub shot_seats: Option<&'a ShotSeats>,
     pub peers: &'a [Peer],
