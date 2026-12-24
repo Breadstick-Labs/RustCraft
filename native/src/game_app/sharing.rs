@@ -3,6 +3,7 @@
 use super::{Desktop, Menu, primary, theme::action};
 use anyhow::{Context, Result, ensure};
 use eframe::egui;
+use rustcraft_net::host::sharing::{host_check, lan_ipv4};
 use rustcraft_survival::progress::Mode;
 use std::net::{Ipv4Addr, SocketAddr};
 
@@ -10,14 +11,16 @@ pub(super) struct Invite {
     interface: String,
     port: u16,
     capacity: u32,
+    require_code: bool,
 }
 
 impl Default for Invite {
     fn default() -> Self {
         Self {
-            interface: String::new(),
+            interface: lan_ipv4().map(|ip| ip.to_string()).unwrap_or_default(),
             port: 45210,
             capacity: 4,
+            require_code: true,
         }
     }
 }
@@ -45,12 +48,13 @@ impl Desktop {
         );
         let bind = SocketAddr::from((ip, config.port));
         let capacity = config.capacity;
+        let require_code = config.require_code;
         ensure!(
             self.explorer.mode != Mode::Hardcore,
             "Hardcore is singleplayer only"
         );
         if !self.finish_save() {
-            anyhow::bail!("{}", self.error);
+            anyhow::bail!("Save the world successfully before sharing.");
         }
         let slot = self.slot.as_mut().context("Open a local world first")?;
         if slot.info.sharing.is_none() {
@@ -63,16 +67,28 @@ impl Desktop {
         let slot = self.slot.as_mut().unwrap();
         let driver = self.embedded.as_mut().context("No active local session")?;
         if slot.info.sharing.is_none() {
-            slot.upgrade(&self.world, driver.tick())?;
+            slot.upgrade(&self.world, driver.tick())
+                .context("Could not prepare a backup and guest saves. Check available storage.")?;
         } else {
-            slot.save(&self.world)?;
+            slot.save(&self.world)
+                .context("Could not save the world. Check available storage.")?;
         }
         let identity = self
             .root
             .join("world-identities")
             .join(&slot.info.sharing.as_ref().unwrap().host_id);
         let _guard = self.online.runtime().enter();
-        driver.start_sharing(&identity, bind, capacity, self.online.skin.clone())?;
+        driver
+            .start_lan_sharing(
+                &identity,
+                bind,
+                capacity,
+                self.online.skin.clone(),
+                require_code,
+            )
+            .context(
+                "Could not start the LAN listener. Check the network address and try another port.",
+            )?;
         self.chat.clear();
         self.invite = None;
         self.error.clear();
@@ -129,12 +145,25 @@ impl Desktop {
         if self.invite.is_some() {
             super::heading(ui, "Invite to LAN");
             let config = self.invite.as_mut().unwrap();
-            ui.label("Private IPv4 address of this computer");
-            ui.add(egui::TextEdit::singleline(&mut config.interface).hint_text("192.168.1.25"));
-            ui.horizontal(|ui| {
-                ui.label("UDP port");
-                ui.add(egui::DragValue::new(&mut config.port).range(1..=65535));
-            });
+            ui.label("Desktop players only. For browser access, use Host Game.");
+            let missing = config.interface.trim().is_empty();
+            if missing {
+                ui.label("No private address detected. Connect to a LAN or enter this computer’s private IPv4 address.");
+            } else {
+                ui.label(format!("LAN address  {}:{}", config.interface, config.port));
+            }
+            egui::CollapsingHeader::new("Advanced network settings")
+                .default_open(missing)
+                .show(ui, |ui| {
+                    ui.label("Private IPv4 address of this computer");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut config.interface).hint_text("192.168.1.25"),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label("UDP port");
+                        ui.add(egui::DragValue::new(&mut config.port).range(1..=65535));
+                    });
+                });
             ui.horizontal(|ui| {
                 ui.label("Players including you");
                 ui.add(
@@ -150,7 +179,16 @@ impl Desktop {
                 if rules.pvp { "on" } else { "off" },
                 rules.sleep_percentage
             ));
-            ui.label("Guests can build, break blocks and use containers. Only you can manage the invitation. Anyone with the code and address can ask to join.");
+            ui.horizontal_wrapped(|ui| {
+                ui.radio_value(&mut config.require_code, true, "Require join code");
+                ui.radio_value(&mut config.require_code, false, "No code");
+            });
+            if config.require_code {
+                ui.label("Share the address and code only with invited players.");
+            } else {
+                ui.strong("Anyone who can reach this address can join. Use only on a trusted LAN.");
+            }
+            ui.label("Guests can build, break blocks and use containers. Only you can manage the invitation.");
             ui.strong("The world keeps running while menus are open.");
             if self
                 .slot
@@ -162,7 +200,8 @@ impl Desktop {
             if primary(ui, "Start sharing")
                 && let Err(error) = self.start_sharing()
             {
-                self.error = format!("Could not share this world. {error:#}");
+                eprintln!("LAN invitation failed: {error:#}");
+                self.error = format!("Could not share this world. {error}");
             }
             if action(ui, "Cancel") {
                 self.invite = None;
@@ -187,18 +226,31 @@ impl Desktop {
             server.guests().count() + 1,
             invite.capacity
         ));
+        let require_code = !invite.code.is_empty();
+        ui.monospace(format!("Host check  {}", host_check(&invite.fingerprint)));
         ui.horizontal_wrapped(|ui| {
             ui.monospace(invite.address.to_string());
             if ui.button("Copy address").clicked() {
                 ctx.copy_text(invite.address.to_string());
             }
-            if ui.button("Copy code").clicked() {
-                ctx.copy_text(invite.code.clone());
+            if require_code {
+                if ui.button("Copy code").clicked() {
+                    ctx.copy_text(invite.code.clone());
+                }
+            } else {
+                ui.strong("No code required");
             }
         });
         let pin = hex::encode(invite.fingerprint);
-        ui.collapsing("View private code and fingerprint", |ui| {
-            ui.monospace(&invite.code);
+        let details = if require_code {
+            "View private code and fingerprint"
+        } else {
+            "View fingerprint"
+        };
+        ui.collapsing(details, |ui| {
+            if require_code {
+                ui.monospace(&invite.code);
+            }
             ui.label("Certificate SHA-256");
             ui.monospace(&pin);
             if ui.button("Copy fingerprint").clicked() {
@@ -227,7 +279,7 @@ impl Desktop {
         if let Some((key, ban)) = remove {
             driver.remove_guest(key, ban);
         }
-        if action(ui, "Generate new code") {
+        if require_code && action(ui, "Generate new code") {
             driver.rotate_invite();
             self.feedback = Some((
                 web_time::Instant::now(),
@@ -239,4 +291,18 @@ impl Desktop {
             self.save();
         }
     }
+}
+
+#[test]
+fn new_lan_invitations_require_a_code_and_never_suggest_a_public_address() {
+    let invitation = Invite::default();
+    assert!(invitation.require_code);
+    assert!(
+        invitation.interface.is_empty()
+            || invitation
+                .interface
+                .parse::<Ipv4Addr>()
+                .unwrap()
+                .is_private()
+    );
 }

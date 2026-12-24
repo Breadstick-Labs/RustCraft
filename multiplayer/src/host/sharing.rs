@@ -131,8 +131,14 @@ pub struct Sharing {
 }
 
 impl Sharing {
-    pub(crate) fn start(folder: &Path, bind: SocketAddr, capacity: u32, owner: Id) -> Result<Self> {
-        Self::listen(folder, bind, capacity, owner, |ip| {
+    pub(crate) fn start(
+        folder: &Path,
+        bind: SocketAddr,
+        capacity: u32,
+        owner: Id,
+        require_code: bool,
+    ) -> Result<Self> {
+        Self::listen(folder, bind, capacity, owner, require_code, |ip| {
             std::net::UdpSocket::bind((ip, 0)).is_ok()
         })
     }
@@ -142,6 +148,7 @@ impl Sharing {
         bind: SocketAddr,
         capacity: u32,
         owner: Id,
+        require_code: bool,
         available: impl Fn(IpAddr) -> bool + Send + 'static,
     ) -> Result<Self> {
         ensure!(
@@ -158,7 +165,11 @@ impl Sharing {
         let fingerprint = Sha256::digest(&keys.cert).into();
         let endpoint = endpoint(bind, keys.cert, keys.key, capacity)?;
         let address = endpoint.local_addr()?;
-        let code = identity::random_join_code();
+        let code = if require_code {
+            identity::random_join_code()
+        } else {
+            String::new()
+        };
         let admissions = Admissions::private(capacity, code.clone());
         let generation = Arc::new(AtomicU64::new(1));
         let current = generation.clone();
@@ -440,6 +451,7 @@ async fn closing_drops_a_queued_admission_and_lost_endpoint_stops_listener() -> 
         "127.0.0.1:0".parse()?,
         crate::MAX_PLAYERS,
         owner,
+        true,
     )?;
     let target = Target {
         address: server.invite.address,
@@ -461,7 +473,7 @@ async fn closing_drops_a_queued_admission_and_lost_endpoint_stops_listener() -> 
     assert!(timeout(TIMEOUT, pending).await??.is_err());
     assert_eq!(sim.count(), 1);
 
-    let mut next = Sharing::start(root.path(), "127.0.0.1:0".parse()?, 2, owner)?;
+    let mut next = Sharing::start(root.path(), "127.0.0.1:0".parse()?, 2, owner, true)?;
     next.endpoint.close(0u8.into(), b"Lost interface");
     timeout(TIMEOUT, async {
         while !next.stopped() {
@@ -492,9 +504,14 @@ async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<
     sim.join(owner, "Owner".into(), 3)?;
     let up = Arc::new(AtomicBool::new(true));
     let probe = up.clone();
-    let mut server = Sharing::listen(root.path(), "127.0.0.1:0".parse()?, 3, owner, move |ip| {
-        ip.is_loopback() && probe.load(Ordering::Acquire)
-    })?;
+    let mut server = Sharing::listen(
+        root.path(),
+        "127.0.0.1:0".parse()?,
+        3,
+        owner,
+        true,
+        move |ip| ip.is_loopback() && probe.load(Ordering::Acquire),
+    )?;
     let addr = server.invite.address;
     let target = Target::direct(addr, server.invite.code.clone());
     let a = root.path().join("a");
@@ -538,7 +555,7 @@ async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<
     assert!(second.exchange(Input::default()).await.is_err());
     let mut retry = timeout(PHASE_LIMIT, async {
         loop {
-            if let Ok(next) = Sharing::start(root.path(), addr, 3, owner) {
+            if let Ok(next) = Sharing::start(root.path(), addr, 3, owner, true) {
                 break next;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
