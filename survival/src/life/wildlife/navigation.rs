@@ -207,11 +207,20 @@ impl Navigation {
             self.peak = Some(peak);
             return None;
         };
-        if floor.icicle() == Some((false, 0)) {
-            return Some(((peak - feet[1]) * 2. - 2.).ceil().max(0.) as u8);
+        let fall = peak - feet[1];
+        let damage = if floor.icicle() == Some((false, 0)) {
+            (fall * 2. - 2.).ceil()
+        } else if floor == Block::PointedDripstone {
+            (fall * 2. - 1.).floor()
+        } else if me.kind == Creature::Goat {
+            (fall - 3.).ceil()
+        } else {
+            return None;
+        };
+        if me.kind == Creature::Goat {
+            return (damage > 10.).then_some((damage - 10.) as u8);
         }
-        (floor == Block::PointedDripstone)
-            .then(|| ((peak - feet[1]) * 2. - 1.).floor().max(0.) as u8)
+        Some(damage.max(0.) as u8)
     }
 
     pub(super) fn clear_route(&mut self) {

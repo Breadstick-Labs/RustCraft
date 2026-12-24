@@ -3,9 +3,11 @@
 use super::*;
 use attention::Mark;
 use brain::Focus;
+mod leap;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(super) enum Run {
+    Jump(leap::Arc),
     Prepare {
         focus: Focus,
         stage: Point,
@@ -29,6 +31,7 @@ pub(super) enum Run {
 impl Run {
     pub(super) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
         let (tick, aim) = match *self {
+            Self::Jump(arc) => return Some((MobSignal::Rest, above(arc.to, -0.9))),
             Self::Prepare {
                 aim,
                 since: Some(t),
@@ -200,7 +203,13 @@ impl Brain {
         if matches!(self.goat.as_deref(), Some(Run::Impact { .. })) {
             self.goat = None;
         }
+        if matches!(self.goat.as_deref(), Some(Run::Jump(_))) {
+            return self.vault(w, e, s);
+        }
         if self.goat.is_none() && s.now < self.next_attack {
+            if s.now >= self.next_blink {
+                return self.vault(w, e, s);
+            }
             return false;
         }
         if self.alarm.is_some()
@@ -339,7 +348,7 @@ impl Brain {
                     speed,
                 }));
             }
-            Run::Impact { .. } => unreachable!(),
+            Run::Impact { .. } | Run::Jump(_) => unreachable!(),
         }
         true
     }

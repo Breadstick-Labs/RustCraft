@@ -545,6 +545,8 @@ pub(super) fn landing(
     dest[1] = y;
     let floor = at(w, cell(above(dest, -0.01)));
     if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
+        || me.kind == Creature::Goat
+            && (floor == Block::PowderSnow || at(w, cell(dest)) == Block::PowderSnow)
         || at(w, cell(dest)).is_fluid()
         || !fits(w, me, dest)
     {

@@ -437,7 +437,11 @@ impl Brain {
             } else {
                 now + 5 + mix(me.id) % 12
             },
-            next_blink: now,
+            next_blink: if me.kind == Creature::Goat {
+                now + 600 + mix(me.id ^ 0x5217) % 601
+            } else {
+                now
+            },
             volley: 0,
             next_thought: now,
             navigation: Navigation::default(),

@@ -551,3 +551,168 @@ fn guard_direction_on_hard_changes_damage_and_launch_strength() {
         );
     }
 }
+
+fn jumper(l: &mut Life, w: &mut World, young: bool, rise: i32) -> u64 {
+    for x in -6i32..=6 {
+        for z in -6i32..=6 {
+            let radius = x.abs().max(z.abs());
+            for h in -7..=12 {
+                let support = radius == 0 && h == -1 || radius >= 3 && h == rise - 1;
+                w.set(x, Y + h, z, if support { Block::Stone } else { Block::Air });
+            }
+        }
+    }
+    let id = ready(l, young, true);
+    let brain = l.brains.get_mut(&id).unwrap();
+    assert!((600..=1200).contains(&(brain.next_blink - l.time)));
+    brain.next_attack = l.time + 5000;
+    brain.next_blink = 0;
+    if !young {
+        l.entities[0].fleece |= 1;
+    }
+    id
+}
+
+fn jumper_view(l: &Life, id: u64) -> Entity {
+    l.visible(point(0, 0))
+        .into_iter()
+        .find(|e| e.id == id)
+        .unwrap()
+}
+
+#[test]
+fn a_goat_crouches_then_crosses_a_gap_without_replacing_its_coat_or_voice() {
+    for (young, rise) in [
+        (false, 0),
+        (true, 0),
+        (false, 5),
+        (true, -5),
+        (false, 3),
+        (true, -4),
+    ] {
+        let (mut l, mut w) = arena();
+        let id = jumper(&mut l, &mut w, young, rise);
+        let original = mob(&l, id).fleece;
+        let mut peak = 0f32;
+        let mut landed = None;
+        for t in 1..=75 {
+            l.tick(&mut w, &[point(11, 0)]);
+            if matches!(t, 11 | 43) {
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            }
+            let e = jumper_view(&l, id);
+            let altitude = e.at[1] - Y as f32;
+            peak = peak.max(altitude);
+            assert_eq!(e.fleece & !24, original);
+            assert_eq!(mob(&l, id).fleece, original);
+            assert!(!matches!(
+                e.mob_signal(),
+                MobSignal::Draw(_) | MobSignal::Strike(_)
+            ));
+            assert!(terrain::loaded_space(
+                &w,
+                e.at,
+                e.collision_body().unwrap().radius(),
+                e.collision_body().unwrap().height()
+            ));
+            assert_eq!(e.goat_crouching(), t <= 40, "rise {rise} at {t}");
+            if t <= 40 {
+                assert_eq!(e.at, point(0, 0));
+                assert!(!e.goat_airborne());
+            } else if !e.goat_airborne() {
+                assert_eq!(altitude, rise as f32);
+                let d = (e.at[0] - 0.5).abs().max((e.at[2] - 0.5).abs());
+                assert!((3.0..=5.0).contains(&d));
+                landed = Some(t);
+                break;
+            }
+        }
+        assert!(landed.is_some_and(|t| (54..=72).contains(&t)), "{landed:?}");
+        assert!((rise.max(0) as f32..=10.).contains(&peak));
+        assert_eq!(mob(&l, id).health, 20);
+        assert!((600..=1200).contains(&(l.brains[&id].next_blink - l.time)));
+    }
+}
+
+#[test]
+fn a_six_block_drop_roof_missing_landing_and_wheat_each_cancel_a_leap() {
+    for why in ["roof", "too_low", "flat", "wheat", "removed", "hit"] {
+        let (mut l, mut w) = arena();
+        let id = jumper(&mut l, &mut w, false, if why == "too_low" { -6 } else { 0 });
+        let (mut a, p) = player(44, 7);
+        if why == "roof" {
+            w.set(0, Y + 2, 0, Block::Stone);
+        }
+        if why == "flat" {
+            for x in -2..=2 {
+                for z in -2..=2 {
+                    w.set(x, Y - 1, z, Block::Stone);
+                }
+            }
+        }
+        if matches!(why, "wheat" | "removed" | "hit") {
+            l.tick_players(&mut w, [(&a, &p)]);
+            assert!(jumper_view(&l, id).goat_crouching());
+            match why {
+                "wheat" => a.pack.items.belt[0] = Some(Stack::one(296)),
+                "hit" => l.alarm(id, a.owner, p.feet),
+                _ => {
+                    for x in -6i32..=6 {
+                        for z in -6i32..=6 {
+                            if x != 0 || z != 0 {
+                                w.set(x, Y - 1, z, Block::Air);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut airborne = false;
+        for _ in 0..42 {
+            l.tick_players(&mut w, [(&a, &p)]);
+            airborne |= jumper_view(&l, id).goat_airborne();
+        }
+        assert!(!airborne && !jumper_view(&l, id).goat_crouching(), "{why}");
+    }
+}
+
+#[test]
+fn a_goat_rechecks_the_airspace_against_new_edits_while_in_flight() {
+    let (mut l, mut w) = arena();
+    let id = jumper(&mut l, &mut w, false, 0);
+    ticks(&mut l, &mut w, point(11, 0), 42);
+    let before = jumper_view(&l, id);
+    assert!(before.goat_airborne());
+    let [x, y, z] = cell(above(before.at, 1.31));
+    for ix in x - 2..=x + 2 {
+        for iz in z - 2..=z + 2 {
+            w.set(ix, y + 1, iz, Block::Stone);
+        }
+    }
+    ticks(&mut l, &mut w, point(11, 0), 3);
+    let e = jumper_view(&l, id);
+    assert!(!e.goat_airborne());
+    assert!(e.at[1] + 1.3 <= (y + 1) as f32);
+    assert_eq!(w.get(x, y + 1, z), Block::Stone);
+}
+
+#[test]
+fn goat_fall_allowance_applies_to_spikes_and_regular_ground() {
+    let (_, mut w) = arena();
+    let mut goat = Mob::unowned(Creature::Goat, point(0, 0), false);
+    let mut nav = navigation::Navigation::default();
+    for (h, ground, expect) in [
+        (13., Block::Stone, None),
+        (14., Block::Stone, Some(1)),
+        (6., Block::PointedDripstone, Some(1)),
+    ] {
+        w.set(0, Y - 1, 0, ground);
+        let floor =
+            terrain::surface(&mut w, point(0, 0), goat.radius(), Y as f32 - 1., Y as f32).unwrap();
+        goat.at = point(0, 0);
+        goat.at[1] = floor + h;
+        let mut land = point(0, 0);
+        land[1] = floor;
+        assert_eq!(nav.impalement(&mut w, goat, land), expect);
+    }
+}

@@ -719,6 +719,17 @@ impl Life {
         }
         if matches!(
             e.body,
+            Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
+        ) {
+            e.fleece &= !24;
+            if e.health > 0
+                && let Some(brain) = self.brains.get(&e.id)
+            {
+                e.fleece |= brain.goat_pose();
+            }
+        }
+        if matches!(
+            e.body,
             Body::Creature(Creature::PolarBear) | Body::Young(Creature::PolarBear)
         ) {
             e.fleece = self
