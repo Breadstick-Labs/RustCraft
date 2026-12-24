@@ -134,6 +134,10 @@ pub(super) struct Instance {
 }
 
 impl Instance {
+    pub(super) fn position(self) -> [f32; 3] {
+        self.at
+    }
+
     /// Four rendered copies of one caster. Each offset occupies a different
     /// quadrant of the half-block grid. Briefly regroup on damage, then
     /// scatter again. Use the same seed for every client and equipment layer.
@@ -474,9 +478,14 @@ impl Motion {
         });
         // Turn the shoulders under the hands before loading, including
         // when strafing. A projectile must not leave the actor's back.
-        use rustcraft_survival::life::Creature::{Blaze, Breeze, Ghast, Piglin, Pillager, Witch};
+        use rustcraft_survival::life::Creature::{
+            Blaze, Breeze, ElderGuardian, Ghast, Guardian, Piglin, Pillager, Warden, Witch, Wither,
+        };
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
-        let caster = matches!(e.body, Body::Creature(Blaze | Breeze | Ghast));
+        let caster = matches!(
+            e.body,
+            Body::Creature(Blaze | Breeze | Ghast | Wither | Guardian | ElderGuardian | Warden)
+        );
         if armed && e.kit.left_handed() {
             instance.lighting |= 1 << 13;
         }
@@ -566,6 +575,8 @@ impl Motion {
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::hinged(k) => {
                 use rustcraft_survival::life::{Creature, species::Movement};
                 let gait = match k {
+                    Creature::Wither if e.health > 0 && e.fleece != 0 => 8,
+                    Creature::Wither if e.health > 0 && e.health <= 150 => 9,
                     Creature::Dolphin => 2,
                     Creature::Bat | Creature::Allay | Creature::Vex => 4,
                     Creature::Phantom => 5,

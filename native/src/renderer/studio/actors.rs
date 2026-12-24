@@ -431,7 +431,11 @@ impl Actor {
                 life.entities.push(display.staged(fish, 1, [0.; 3]));
             }
             Self::Mob(mob) => {
-                life.entity([0.; 3], mob.body(), 1);
+                let health = match mob.body() {
+                    Body::Creature(kind) | Body::Young(kind) => kind.species().health,
+                    _ => 1,
+                };
+                life.entity([0.; 3], mob.body(), health);
                 life.entities[0].fleece = mob.fleece();
             }
             Self::Projectile(p) => {

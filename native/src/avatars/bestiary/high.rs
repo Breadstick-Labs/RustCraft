@@ -134,7 +134,12 @@ pub(super) fn soar(m: &mut Model) {
 
 pub(super) fn storm(m: &mut Model) {
     m.part(BODY, [0, 15, 0], [8, 20, 8], NAVY);
-    m.part(BODY, [0, 21, 0], [46, 5, 8], 0x383343);
+    // The two side shots start 1.3 blocks away from the centerline at
+    // y + 2.2. Keep the ridge, cranium and yaw pivot on that same span.
+    m.part(BODY, [0, 20, 0], [70, 5, 8], 0x383343);
+    for side in [-1, 1] {
+        m.part(BODY, [side * 19, 20, 0], [5, 6, 10], 0x514d5e);
+    }
     for i in 0..4 {
         m.part(BODY, [0, 18 - i * 4, 0], [28 - i * 4, 2, 11], 0x454051);
         m.pair(BODY, [12 - i * 2, 18 - i * 4, -6], [4, 3, 4], COAL);
@@ -144,12 +149,12 @@ pub(super) fn storm(m: &mut Model) {
         m.part(t, [0, 6 - i * 2, 3 + i * 5], [7 - i, 4, 7], 0x453a4b);
     }
     for s in [-1i16, 0, 1] {
-        let x = s * 23;
-        let y = if s == 0 { 27 } else { 21 };
+        let x = s * 35;
+        let y = if s == 0 { 27 } else { 20 };
         let j = if s == 0 {
             head([0, 23, 0])
         } else {
-            Joint(106, [x, 21, 0])
+            Joint(106, [x, 20, 0])
         };
         m.part(j, [x, y, 0], [20, 11, 17], 0x282531);
         m.part(j, [x, y - 3, -8], [13, 4, 5], 0x483d52);
@@ -160,5 +165,26 @@ pub(super) fn storm(m: &mut Model) {
         if m.ornate {
             m.part(j, [x - 5, y + 4, -9], [7, 1, 1], 0x615376);
         }
+    }
+}
+
+#[test]
+fn side_heads_straddle_their_own_launch_positions() {
+    for ornate in [true, false] {
+        let mut vertices = Vec::new();
+        draw(&mut vertices, [0.; 3], Wither, 0, false, ornate);
+        let mut count = [0; 2];
+        for v in &vertices {
+            if v.tile & 255 != 106 {
+                continue;
+            }
+            let bytes = v.tile.to_le_bytes();
+            let x = f32::from(bytes[1] as i8) / 32.;
+            let y = f32::from(bytes[2]) / 16.;
+            assert!((x.abs() - 1.3).abs() <= 1. / 32. && (y - 2.2).abs() <= 1. / 32.);
+            assert!((v.pos[0] - x).abs() < 0.42);
+            count[usize::from(x > 0.)] += 1;
+        }
+        assert!(count[0] > 0 && count[0] == count[1]);
     }
 }

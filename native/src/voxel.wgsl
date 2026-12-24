@@ -439,7 +439,7 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let wave = sin(step * 6.2831853);
     let swing = cos(step * 6.2831853) * gaze.z;
     let sea = style == 1u || style == 2u;
-    let air = style >= 3u && style <= 5u;
+    let air = (style >= 3u && style <= 5u) || style == 8u || style == 9u;
     var q = p;
     if j == 97u || j == 106u {
         let idle = 0.026 * sin(clock);
@@ -835,6 +835,17 @@ fn creature_surface(
     let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
+    // The charging and armored phases share the ordinary flying rig.
+    // Distinct surface colors keep them readable even at low particle LOD.
+    let phase = (lighting >> 22u) & 31u;
+    if rigid && phase == 8u {
+        let wave = 0.5 - 0.5*cos(0.31415927*f32(lighting >> 27u));
+        out.color = mix(out.color, vec3(0.26, 0.55, 1.), 0.36 + 0.24*wave);
+    } else if rigid && phase == 9u {
+        let phase_y = 6.5*pos.y - 0.31415927*f32(lighting >> 27u);
+        let edge = smoothstep(0.22, 0.96, cos(phase_y));
+        out.color = mix(out.color, vec3(0.53, 0.9, 0.91), 0.14 + 0.41*edge);
+    }
     let flaring = elemental && (pose == 3u || pose == 2u);
     if flaring && (joint == 141u || joint == 145u) {
         out.color = mix(out.color, vec3(1., 0.19, 0.04), 0.56);

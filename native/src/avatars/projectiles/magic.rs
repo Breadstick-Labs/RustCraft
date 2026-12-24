@@ -115,6 +115,12 @@ fn shaft(out: &mut Vec<Vertex>, start: Vec3, end: Vec3, width: f32, tint: Point)
 /// Draw only the current lock or its short, committed impact. The warden's
 /// voice crosses cover but is still depth-tested from the camera.
 pub(crate) fn casting(out: &mut Vec<Vertex>, e: &Entity, tick: u64, ornate: bool) {
+    if matches!(
+        e.body,
+        Body::Creature(Creature::Wither | Creature::Illusioner | Creature::Evoker)
+    ) {
+        return aura(out, e, tick, ornate);
+    }
     let Some((from, to)) = e.beam_line() else {
         return;
     };
@@ -195,9 +201,128 @@ pub(crate) fn casting(out: &mut Vec<Vertex>, e: &Entity, tick: u64, ornate: bool
     luminous(&mut out[first..]);
 }
 
+/// Orbit fragments track the charge countdown or arrow-deflecting
+/// second phase. A ritual instead emits matching wisps at both palms.
+fn aura(out: &mut Vec<Vertex>, e: &Entity, tick: u64, ornate: bool) {
+    use rustcraft_survival::life::Spell;
+    if e.health == 0 {
+        return;
+    }
+    let first = out.len();
+    let origin = Vec3::from(e.at);
+    let clock = (tick % 40) as f32 * TAU / 40.;
+    if matches!(e.body, Body::Creature(Creature::Wither)) {
+        let charging = e.fleece != 0;
+        if !charging && e.health > 150 {
+            return;
+        }
+        let rise = if charging {
+            (tick % 20) as f32 / 20.
+        } else {
+            0.
+        };
+        let span = if charging {
+            f32::from(e.fleece) / 220.
+        } else {
+            0.
+        };
+        let count = if ornate { 20 } else { 14 };
+        for i in 0..count {
+            let p = i as f32 / count as f32;
+            let level = (p + rise).fract();
+            let a = p * TAU * 2. + clock;
+            let wing = 1. - ((level - 0.67) * 5.).abs().min(1.);
+            let r = 0.46 + span * 0.82 + 0.38 * wing;
+            let at = origin
+                + Vec3::new(
+                    a.cos() * (r + wing * 0.98),
+                    0.15 + 3.36 * level,
+                    a.sin() * r,
+                );
+            let color = if charging {
+                [0.32, 0.57, 1.]
+            } else {
+                [0.47, 0.89, 0.96]
+            };
+            block(out, at.to_array(), [0.038, 0.051, 0.038], color);
+        }
+    } else if let (Some(spell), MobSignal::Draw(n)) = (e.spell(), e.mob_signal()) {
+        let color = match spell {
+            Spell::Summon => [0.48, 0.76, 1.],
+            Spell::Fangs => [0.58, 0.47, 0.8],
+            Spell::Dye => [1., 0.37, 0.22],
+            Spell::Mirror => [0.32, 0.62, 0.94],
+            Spell::Blind => [0.28, 0.23, 0.34],
+        };
+        let rotation = Mat3::from_rotation_y(-e.aim_yaw().unwrap_or(0.));
+        let lift = ((f32::from(n) + 1.) / 11.6).min(1.);
+        let lift = lift * lift * (3. - 2. * lift);
+        for side in [-1., 1.] {
+            let hand = Vec3::new(
+                side * (0.31 + 0.48 * lift),
+                0.58 + (1.02 + 0.0055 * f32::from(n)) * lift,
+                -0.18,
+            );
+            for i in 0..if ornate { 5 } else { 3 } {
+                let a = clock * 3. + i as f32 * 2.4;
+                let drift = Vec3::new(0.15 * a.sin(), 0.075 * i as f32, 0.15 * a.cos());
+                let at = origin + rotation * (hand + drift);
+                block(out, at.to_array(), [0.035; 3], color);
+            }
+        }
+    }
+    luminous(&mut out[first..]);
+}
+
 #[cfg(all(test, feature = "item-studio"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_live_charging_or_armored_heads_have_a_corona() {
+        for ornate in [false, true] {
+            for (charge, hp, visible) in [
+                (220, 100, true),
+                (1, 300, true),
+                (0, 300, false),
+                (0, 151, false),
+                (0, 150, true),
+                (0, 1, true),
+                (0, 0, false),
+            ] {
+                let mut e = Entity::staged(4, [0.; 3], Body::Creature(Creature::Wither), charge);
+                e.health = hp;
+                let mut out = Vec::new();
+                casting(&mut out, &e, 69, ornate);
+                assert_eq!(!out.is_empty(), visible);
+                assert!(out.iter().all(|v| v.pos[1] > 0.
+                    && v.pos[1] < 3.6
+                    && v.tile & crate::terrain::BRIGHT != 0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_real_arrow_has_no_spell_particles() {
+        use rustcraft_survival::life::Spell;
+        for (code, visible) in [
+            (0, false),
+            (Spell::Mirror as u8, true),
+            (Spell::Blind as u8, true),
+            (Spell::Dye as u8, false),
+        ] {
+            let mut e = Entity::staged(4, [0.; 3], Body::Creature(Creature::Illusioner), code)
+                .with_mob_pose(MobSignal::Draw(18), 0., 0., false);
+            e.health = 32;
+            let mut out = Vec::new();
+            casting(&mut out, &e, 69, true);
+            assert_eq!(!out.is_empty(), visible);
+            if visible {
+                assert!(out.iter().any(|v| v.pos[0] < -0.5));
+                assert!(out.iter().any(|v| v.pos[0] > 0.5));
+            }
+        }
+    }
 
     #[test]
     fn jaw_opens_above_ground_meets_at_damage_and_retracts() {
