@@ -1363,7 +1363,9 @@ fn check_placed_outlets(blocks: &[Block]) {
             );
             assert_eq!(builder.pack.items.belt[0], None, "{block:?}");
             let placed = w.get(16, 110, 0);
-            if matches!(block, Ladder | WallSign | StandingSign | SmallDripleaf) {
+            if block == Rail {
+                assert_eq!(placed, RailNorthSouth);
+            } else if matches!(block, Ladder | WallSign | StandingSign | SmallDripleaf) {
                 assert_eq!(placed.launch_id(), block.launch_id(), "{block:?}");
                 assert!(!placed.is_waterlogged());
             } else {
