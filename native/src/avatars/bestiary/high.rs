@@ -106,8 +106,29 @@ pub(super) fn soar(m: &mut Model) {
             m.part(w, [10 * s, 14, 3], [7, 12, 11], shade(coat, -19));
             m.part(w, [11 * s, 12, 7], [7, 8, 10], feathers);
             m.part(w, [10 * s, 11, 13], [6, 6, 7], 0x34588b);
+        } else if !night {
+            // Two panels, with the wrist nine units out from the shoulder.
+            // A dark spar, warm membrane and scalloped trailing edge stay
+            // together when the outer panel folds under the ear.
+            let fan = Joint(108 + u8::from(s > 0), w.1);
+            for (part, x, span, depth) in [(w, 10, 10, 15), (fan, 19, 9, 12), (fan, 26, 6, 8)] {
+                m.part(part, [s * x, y - 4, 2], [span, 2, depth], coat);
+                m.part(
+                    part,
+                    [s * x, y - 3, 2 - depth / 2],
+                    [span, 2, 2],
+                    shade(coat, -22),
+                );
+                m.part(part, [s * x, y - 3, 3], [span - 2, 1, depth - 4], feathers);
+                m.part(
+                    part,
+                    [s * (x + span / 2 - 1), y - 4, 2 + depth / 2],
+                    [2, 2, 5],
+                    shade(coat, -18),
+                );
+            }
         } else {
-            let span = if night { 16 } else { 11 };
+            let span = 16;
             for i in 0..3 {
                 let x = s * (6 + span / 2 + i * span);
                 let f = 2 + i * i;

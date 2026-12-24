@@ -478,6 +478,9 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
           gait: u32, pose: u32, strike: f32, age: f32) -> vec3<f32> {
     let j = part & 255u;
     let style = gait & 15u;
+    let courier = gait == 20u;
+    let bat = gait == 21u;
+    let fold = select(0., smoothstep(0., 1., cycle), bat);
     let packed = bitcast<i32>(part);
     let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
                     f32(packed >> 24u)) * 0.03125;
@@ -515,7 +518,10 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         }
         q = root + archer_turn(archer_tilt(v, nod), glance);
     } else if j == 98u || j == 99u {
-        if sea || air {
+        if bat {
+            // On the last frame of the turn, claws touch the ceiling.
+            q = root + archer_tilt(v, (-0.45 - 0.22 * gaze.z) * (1. - fold));
+        } else if sea || air {
             q = root + archer_tilt(v, -0.15 - 0.28 * gaze.z + 0.11 * sin(clock + root.x));
         } else {
             // Match the sole's displacement to travel during stance. Keep
@@ -525,9 +531,26 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
             let influence = clamp(-v.y / max(0.0625, root.y), 0., 1.) * gaze.z;
             q += vec3(0., lift, reach) * influence;
         }
+    } else if courier && (j == 100u || j == 101u) {
+        let grip = smoothstep(0., 1., cycle);
+        let raise = mix(0.12 * sin(clock + sign(root.x)), 0.31, grip);
+        q = root + archer_turn(archer_tilt(v, raise), -sign(root.x) * 0.38 * grip);
     } else if j == 100u || j == 101u {
         let reach = select(0., 1.44 * strike, pose == 2u);
         q = root + archer_tilt(v, reach + 0.48 * swing + select(0.034 * sin(clock), 0., tree));
+    } else if bat && (j == 102u || j == 103u || j == 108u || j == 109u) {
+        // A ten-tick downstroke leads the outer fan. At rest the wrist
+        // folds back along the forearm and both panels wrap the flanks.
+        let side = sign(root.x);
+        let roll = side * mix(0.13 - 0.87 * cos(2. * clock), -1.34, fold);
+        var fan = v;
+        if j >= 108u {
+            let elbow = vec3(side * 0.1875, 0., 0.);
+            let bend = side * mix(-0.34 * sin(2. * clock), 2.75, fold);
+            let tip = v - elbow;
+            fan = elbow + vec3(mat2x2f(cos(bend), sin(bend), -sin(bend), cos(bend)) * tip.xy, tip.z);
+        }
+        q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * fan.xy, fan.z);
     } else if j == 102u || j == 103u {
         // Sweep the whole fan and all of its inlays about the same root.
         let beat = select(select(4., 2., style == 5u), 6., style == 4u);
@@ -539,7 +562,13 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     } else if j == 105u {
         q = root + archer_tilt(v, 0.22 * sin(clock * 2. + root.x * 6.));
     }
-    if air {
+    if bat {
+        let angle = fold * 3.14159265;
+        let pivot = vec2(0., 0.45);
+        let hanging = mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle)) * (q.xy - pivot);
+        q = vec3(hanging + pivot, q.z);
+        q.y += 0.041 * sin(clock * 2.) * (1. - fold);
+    } else if air {
         q.y += 0.041 * sin(clock * 2.);
     } else if sea {
         let lean = 0.09 * sin(clock * 2.) * (0.25 + gaze.z);

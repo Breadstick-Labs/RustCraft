@@ -38,10 +38,13 @@ pub(super) enum Exercise {
     Hop,
     Ignite,
     Feign,
+    Deliver,
+    Dance,
+    Roost,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -51,6 +54,9 @@ impl Exercise {
         Self::Hop,
         Self::Ignite,
         Self::Feign,
+        Self::Deliver,
+        Self::Dance,
+        Self::Roost,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -64,6 +70,9 @@ impl Exercise {
             Self::Hop => "hop",
             Self::Ignite => "ignite",
             Self::Feign => "feign",
+            Self::Deliver => "deliver",
+            Self::Dance => "dance",
+            Self::Roost => "roost",
         }
     }
 
@@ -91,6 +100,10 @@ impl Exercise {
             };
         }
         match mob.body() {
+            Body::Creature(Creature::Allay) => {
+                matches!(self, Self::Watch | Self::Deliver | Self::Dance)
+            }
+            Body::Creature(Creature::Bat) => matches!(self, Self::Watch | Self::Roost),
             Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl) => {
                 matches!(self, Self::Watch | Self::Feign)
             }
@@ -121,6 +134,18 @@ impl Exercise {
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
         let (signal, yaw, pitch) = match self {
+            Self::Deliver => {
+                actor.fleece = u8::from((10..68).contains(&frame));
+                (Follow, 0.32 * phase.sin(), -0.18 * phase.cos())
+            }
+            Self::Dance => {
+                actor.fleece = 1 | (u8::from((10..65).contains(&frame)) << 2);
+                (Rest, 0.25 * phase.sin(), 0.28 * (3. * phase).cos())
+            }
+            Self::Roost => {
+                actor.fleece = u8::from((14..60).contains(&frame));
+                (Rest, 0.42 * phase.sin(), 0.)
+            }
             Self::Feign => {
                 actor.set_playing_dead((10..210).contains(&frame));
                 (Rest, 0., 0.)
@@ -328,7 +353,7 @@ impl Display {
                     display.walk = true
                 }
                 "watch" | "sit" | "tempt" | "flee" | "prime" | "cancel" | "hop" | "ignite"
-                | "feign"
+                | "feign" | "deliver" | "dance" | "roost"
                     if display.exercise.is_none() && !display.walk =>
                 {
                     display.exercise = Exercise::ALL.into_iter().find(|e| e.key() == opt);
@@ -557,7 +582,10 @@ impl Display {
                 | Exercise::Sit
                 | Exercise::Hop
                 | Exercise::Ignite
-                | Exercise::Feign,
+                | Exercise::Feign
+                | Exercise::Dance
+                | Exercise::Deliver
+                | Exercise::Roost,
             ) => 0,
             Some(Exercise::Flee) => 2 * n,
             Some(Exercise::Prime | Exercise::Cancel) => {
@@ -742,6 +770,13 @@ impl Display {
         };
         let focus = FEET + Vec3::Y * lift(lo) + center;
         let mut village = rustcraft_survival::life::recovery::VillageView::default();
+        let carrying = matches!(self.exercise, Some(Exercise::Deliver | Exercise::Dance));
+        if carrying {
+            // Only the visible filter item is shared with observers.
+            village
+                .allay_items
+                .push((life.entities[0].id, rustcraft_survival::Stack::one(264)));
+        }
         if self.curing {
             village
                 .patients
@@ -781,7 +816,7 @@ impl Display {
                         entities: &life.entities[..count],
                         courting: &[],
                         leads: &[],
-                        village: self.curing.then_some(&village),
+                        village: (self.curing || carrying).then_some(&village),
                         horses: Some(&horses),
                         fish: Some(&fish),
                         elixirs: mirrors.as_ref(),
@@ -818,7 +853,7 @@ impl Display {
         let burst = self.blast_age();
         let steps = if burst.is_some() {
             0
-        } else if self.exercise == Some(Exercise::Hop) {
+        } else if matches!(self.exercise, Some(Exercise::Hop | Exercise::Dance)) {
             self.frame % FRAMES
         } else if horse_walk || self.walk && actions::soldier(self.actor).is_some() {
             20 + self.frame % 20

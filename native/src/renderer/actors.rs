@@ -913,10 +913,24 @@ impl Actors {
             let previous =
                 self.instance_creature(Some(vertices), device, columns, frame, entity, key);
             let start = vertices.len();
+            let mut hand = None;
             if !frame
                 .elixirs
                 .is_some_and(|v| v.creature(entity.id).invisible)
             {
+                if matches!(entity.body, Body::Creature(Creature::Allay))
+                    && entity.health > 0
+                    && entity.fleece & 1 != 0
+                    && let Some(stack) = frame.village.and_then(|v| v.allay_item(entity.id))
+                    && let Some(motion) = self.motion.get(&entity.id)
+                {
+                    let last = self
+                        .previous_motion
+                        .get(&entity.id)
+                        .filter(|m| m.at == previous);
+                    let offset = motion.carry(vertices, stack, entity.id, last);
+                    hand = Some((offset, vertices.len()));
+                }
                 reaction_details(vertices, entity);
                 avatars::projectiles::casting(vertices, entity, frame.tick, self.ornate);
                 if vertices.len() > start {
@@ -940,7 +954,12 @@ impl Actors {
             if start != vertices.len() && blend {
                 let offset = self.rides.seat(entity.at).map_or_else(
                     || {
-                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
+                        // Share the entity's offset slot. Flames and other
+                        // effects must never follow a rotating hand.
+                        let shift = hand
+                            .filter(|(_, end)| *end == vertices.len())
+                            .map_or(glam::Vec3::ZERO, |(shift, _)| shift);
+                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at) + shift)
                             .extend(0.)
                             .to_array()
                     },

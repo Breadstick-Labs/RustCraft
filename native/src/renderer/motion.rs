@@ -1,5 +1,6 @@
 //! Interpolate consecutive creature and item snapshots. Creatures share
 //! geometry across instances. Loose items only need the previous position.
+mod flight;
 use glam::{Vec2, Vec3};
 use rustcraft_survival::life::{Body, Entity};
 use std::collections::HashMap;
@@ -348,7 +349,7 @@ impl Instance {
 
 #[derive(Clone, Copy)]
 pub(super) struct Motion {
-    at: [f32; 3],
+    pub(super) at: [f32; 3],
     health: u16,
     flash_until: u64,
     heading: Vec2,
@@ -402,6 +403,7 @@ struct Gaze {
     pitch: f32,
     pace: f32,
     fuse: u8,
+    dance: u8,
     tick: u64,
 }
 
@@ -634,6 +636,7 @@ impl Motion {
             } else {
                 (distance * 18.).min(1.)
             },
+            dance: 0,
             fuse: match e.mob_signal() {
                 MobSignal::Fuse(n) => n,
                 _ => 0,
@@ -749,7 +752,10 @@ impl Motion {
                     Creature::Parrot if e.seated() => 0,
                     Creature::Dolphin => 2,
                     Creature::Llama | Creature::TraderLlama => 7,
-                    Creature::Bat | Creature::Allay | Creature::Vex => 4,
+                    Creature::Vex => 4,
+                    // Neither species has a juvenile form. Use the high
+                    // gait bit to select their own articulated rigs.
+                    Creature::Allay | Creature::Bat => self.flight(instance, e, prior, elapsed, k),
                     Creature::Phantom => 5,
                     Creature::Axolotl => {
                         // Swimming uses a clock, so its stride channel can

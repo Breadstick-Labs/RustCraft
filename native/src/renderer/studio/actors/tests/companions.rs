@@ -72,3 +72,34 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn couriers_and_cave_bats_replay_their_own_exercises_both_ways() -> Result<()> {
+    for (name, key) in [("Allay", "deliver"), ("Allay", "dance"), ("Bat", "roost")] {
+        let d = preview(&format!("mob:{name}"), key)?;
+        let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
+        for f in (0..80).chain((0..80).rev()) {
+            d.exercise.unwrap().pose(f, &mut e);
+            let expected = match key {
+                "deliver" => u8::from((10..68).contains(&f)),
+                "dance" => {
+                    if (10..65).contains(&f) {
+                        5
+                    } else {
+                        1
+                    }
+                }
+                _ => u8::from((14..60).contains(&f)),
+            };
+            assert_eq!(e.fleece, expected);
+            assert_eq!(d.approach(f, false), 0.);
+        }
+        let other = if name == "Allay" {
+            "mob:Bat"
+        } else {
+            "mob:Allay"
+        };
+        assert!(preview(other, key).is_err());
+    }
+    Ok(())
+}
