@@ -2941,6 +2941,24 @@ test('stonecutter choices, full slab yields and the station survive an IndexedDB
   await verify()
 })
 
+// Seed 64 puts the south-facing stonecutter at (1, 80, -2). Generated
+// liquids elsewhere keep flowing between saves. Check the work area,
+// including the exact material and facing, on both sides of a reload.
+function expectQuarryEdits(terrain, placedState) {
+  const actual = []
+  for (const { chunkX, chunkZ, index, state } of terrainEdits(terrain)) {
+    const x = chunkX * 16 + index % 16
+    const y = Math.floor(index / 256) - 64
+    const z = chunkZ * 16 + Math.floor(index / 16) % 16
+    if (x >= 0 && x <= 3 && z >= -3 && z <= 1 && Math.abs(y - 80) <= 1) {
+      actual.push({ x, y, z, state })
+    }
+  }
+  const expected = [{ x: 1, y: 80, z: -2, state: 1615 }]
+  if (placedState !== undefined) expected.push({ x: 2, y: 80, z: 0, state: placedState })
+  expect(actual).toEqual(expected)
+}
+
 test('cut, carry and place a cobblestone wall across IndexedDB restarts', async ({ page }) => {
   await survivalFixture(page, ({ player, explorer }) => {
     Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
@@ -2977,7 +2995,7 @@ test('cut, carry and place a cobblestone wall across IndexedDB restarts', async 
     expect(explorer.journal.made['150']).toBe(2)
     return terrain
   }
-  const before = await verify(2)
+  expectQuarryEdits(await verify(2))
   await reopenWorld(page)
   await page.mouse.move(320, 360)
   await page.keyboard.down('Alt')
@@ -2988,19 +3006,18 @@ test('cut, carry and place a cobblestone wall across IndexedDB restarts', async 
   await use()
   await page.screenshot({ path: test.info().outputPath('wall-placed.png') })
   await saveAndLeave(page)
-  const placed = await verify(1)
-  expect(placed.length).toBeGreaterThan(before.length)
+  expectQuarryEdits(await verify(1), 1618)
   await reopenWorld(page)
   await frames(page, 7)
   await page.screenshot({ path: test.info().outputPath('wall-reloaded.png') })
   await saveAndLeave(page)
-  expect(await verify(1)).toBe(placed)
+  expectQuarryEdits(await verify(1), 1618)
 })
 
-for (const [finish, source, result, x, y, outputX] of [
-  ['polished diorite stairs', [161, 1], [165, 4], 568, 278, 768],
-  ['polished deepslate wall', [167, 0], [173, 3], 695, 320, 808],
-  ['polished blackstone brick wall', [174, 3], [177, 1], 654, 321, 768],
+for (const [finish, source, result, state, x, y, outputX] of [
+  ['polished diorite stairs', [161, 1], [165, 4], 2229, 568, 278, 768],
+  ['polished deepslate wall', [167, 0], [173, 3], 2362, 695, 320, 808],
+  ['polished blackstone brick wall', [174, 3], [177, 1], 2589, 654, 321, 768],
 ]) {
   test('quarry cuts survive placement and reload for ' + finish, async ({ page }) => {
     const material = ([id, variant], count) => ({ id, count, meta: { material: variant } })
@@ -3039,7 +3056,7 @@ for (const [finish, source, result, x, y, outputX] of [
     await quick(outputX, 279)
     await page.keyboard.press('e')
     await screen(page, 'solo')
-    const before = await verify(2)
+    expectQuarryEdits(await verify(2))
     await reopenWorld(page)
     await page.mouse.move(320, 360)
     await page.keyboard.down('Alt')
@@ -3048,12 +3065,11 @@ for (const [finish, source, result, x, y, outputX] of [
     await frames(page, 5)
     await page.screenshot({ path: test.info().outputPath('quarry-held.png') })
     await use()
-    const placed = await verify(1)
-    expect(placed).not.toBe(before)
+    expectQuarryEdits(await verify(1), state)
     await reopenWorld(page)
     await frames(page, 7)
     await page.screenshot({ path: test.info().outputPath('quarry-placed.png') })
-    expect(await verify(1)).toBe(placed)
+    expectQuarryEdits(await verify(1), state)
   })
 }
 
