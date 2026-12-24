@@ -139,20 +139,21 @@ fn care_heals_trains_and_grows_only_when_effective() {
         (4099, 20, 3600, 0),
         (260, 3, 1200, 3),
         (322, 10, 4800, 10),
+        (701, 10, 4800, 10),
     ] {
         let mut horse = wild();
         let mut health = 5;
         let mut age = 30;
-        assert!(food(item));
+        assert!(food(Creature::Horse, item));
         assert_eq!(
-            horse.feed(item, &mut health, &mut age, true, true),
+            horse.feed(Creature::Horse, item, &mut health, &mut age, true, true),
             Feed::Ate
         );
         assert_eq!((health, age, horse.temper), (5 + hp, 30 + ticks, temper));
         assert_eq!(horse.traits, wild().traits);
         age = 23_999;
         assert_eq!(
-            horse.feed(item, &mut health, &mut age, true, true),
+            horse.feed(Creature::Horse, item, &mut health, &mut age, true, true),
             Feed::Ate
         );
         assert_eq!(age, 24_000);
@@ -162,18 +163,18 @@ fn care_heals_trains_and_grows_only_when_effective() {
     let mut age = 30_000;
     for item in [0, 260, 296, 353, 322, 329, 4099] {
         assert_eq!(
-            horse.feed(item, &mut health, &mut age, false, false),
+            horse.feed(Creature::Horse, item, &mut health, &mut age, false, false),
             Feed::Refused
         );
     }
     assert_eq!(
-        horse.feed(322, &mut health, &mut age, false, true),
+        horse.feed(Creature::Horse, 322, &mut health, &mut age, false, true),
         Feed::Court
     );
     assert_eq!(age, 30_000);
     health = 0;
     assert_eq!(
-        horse.feed(322, &mut health, &mut age, false, true),
+        horse.feed(Creature::Horse, 322, &mut health, &mut age, false, true),
         Feed::Refused
     );
     let mut heals = 0;
@@ -192,8 +193,8 @@ fn taming_roll_only_every_other_tick_and_threshold_survives_bucking_and_reload()
     let mut horse = wild();
     let mut world = World::new(1);
     let mut at = [8., 110., 8.];
-    assert!(!horse.board(7, 0, true, 8));
-    assert!(horse.board(7, 0, false, 8));
+    assert!(!horse.board(Creature::Horse, 7, 0, true, 8));
+    assert!(horse.board(Creature::Horse, 7, 0, false, 8));
     let threshold = horse.threshold.unwrap();
     let roll = (0..)
         .find(|x| mix(x ^ 0x4cb2_acd8).is_multiple_of(50))
@@ -203,11 +204,11 @@ fn taming_roll_only_every_other_tick_and_threshold_survives_bucking_and_reload()
         assert_eq!(horse.temper, expected);
         assert_eq!(horse.threshold, Some(threshold));
         assert_eq!(
-            horse.drive(&mut world, &mut at, now + 1, roll, 1.),
+            horse.drive(Creature::Horse, &mut world, &mut at, now + 1, roll, 1.),
             RideStep::Autonomous
         );
         now += 2;
-        let result = horse.drive(&mut world, &mut at, now, roll, 1.);
+        let result = horse.drive(Creature::Horse, &mut world, &mut at, now, roll, 1.);
         if expected > threshold {
             assert_eq!(result, RideStep::Tamed);
             assert_eq!(horse.tamer, Some(7));
@@ -216,11 +217,11 @@ fn taming_roll_only_every_other_tick_and_threshold_survives_bucking_and_reload()
         assert_eq!(result, RideStep::Bucked);
         assert!(horse.rider().is_none());
         horse = save(&horse);
-        assert!(horse.board(7, now, false, now + 1234));
+        assert!(horse.board(Creature::Horse, 7, now, false, now + 1234));
     }
     assert!(horse.tamer.is_some());
     assert_eq!(
-        horse.drive(&mut world, &mut at, now + 1, roll, 1.),
+        horse.drive(Creature::Horse, &mut world, &mut at, now + 1, roll, 1.),
         RideStep::Autonomous
     );
 }
@@ -236,8 +237,8 @@ fn tack_exchange_is_atomic_and_shearing_removes_armor_first() {
     assert!(horse.equip(saddle, false));
     assert!(horse.equip(armor, false));
     assert!(!horse.equip(Stack::one(513), false));
-    assert!(horse.board(2, 0, false, 5));
-    assert!(!horse.board(3, 0, false, 1));
+    assert!(horse.board(Creature::Horse, 2, 0, false, 5));
+    assert!(!horse.board(Creature::Horse, 3, 0, false, 1));
     assert!(!horse.can_equip(false, Some(3)));
     assert!(horse.can_equip(false, Some(2)));
     assert_eq!(horse.shear(), None);

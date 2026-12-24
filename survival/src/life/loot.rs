@@ -87,11 +87,15 @@ impl Life {
             }
         };
         match e.body {
-            Body::Young(Horse) => {
+            Body::Young(k) if k.horse_mount() => {
                 self.horses.remove(&e.id);
             }
-            Body::Creature(Horse) => {
-                give(334, roll(334, 3) + bonus(334));
+            Body::Creature(k) if k.horse_mount() => {
+                match k {
+                    SkeletonHorse => give(352, roll(352, 3) + bonus(352)),
+                    ZombieHorse => give(367, 2 + roll(367, 2) + bonus(367)),
+                    _ => give(334, roll(334, 3) + bonus(334)),
+                }
                 if let Some(horse) = self.horses.remove(&e.id) {
                     for stack in [horse.tack.saddle, horse.tack.armor].into_iter().flatten() {
                         self.drop_stack(e.at, stack);

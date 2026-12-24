@@ -111,7 +111,7 @@ impl Herd {
 
 // Three independent uniforms give a concentration near the middle of
 // the interval. Truncate before converting so native and wasm agree.
-fn average(roll: u64) -> f32 {
+pub(super) fn average(roll: u64) -> f32 {
     let draw = |salt: u64| (mix(roll ^ salt) >> 40) as u32;
     let sum = draw(0xefb5_8259) + draw(0x88a4_6368) + draw(0x88e6_464c);
     sum as f32 / (3. * 16_777_216.)

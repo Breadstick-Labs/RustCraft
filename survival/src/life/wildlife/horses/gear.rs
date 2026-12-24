@@ -100,6 +100,15 @@ pub enum TackSlot {
 }
 
 impl TackSlot {
+    pub fn allowed(self, kind: Creature) -> bool {
+        match self {
+            Self::Saddle => {
+                kind.horse_mount() && !matches!(kind, Creature::Llama | Creature::TraderLlama)
+            }
+            Self::Armor => matches!(kind, Creature::Horse | Creature::ZombieHorse),
+        }
+    }
+
     pub fn accepts(stack: Stack) -> Option<Self> {
         if stack.count != 1 {
             return None;
@@ -120,6 +129,11 @@ pub struct Tack {
 }
 
 impl Tack {
+    pub(super) fn fits(self, kind: Creature) -> bool {
+        (self.armor.is_none() || TackSlot::Armor.allowed(kind))
+            && (self.saddle.is_none() || TackSlot::Saddle.allowed(kind))
+    }
+
     pub fn valid(self) -> bool {
         [TackSlot::Saddle, TackSlot::Armor].into_iter().all(|slot| {
             self.get(slot)

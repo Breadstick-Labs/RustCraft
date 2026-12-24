@@ -35,21 +35,19 @@ impl Life {
         use super::super::{DAY, active};
         use rustcraft_voxel::machines::PressureBody;
         let mut growing = std::collections::BTreeSet::new();
-        if self.horses.is_empty() {
-            return growing;
-        }
         let mut ready = self
             .entities
             .iter()
             .filter(|e| {
                 e.health > 0
-                    && matches!(e.body, Body::Young(Creature::Horse))
+                    && matches!(e.body, Body::Young(k) if k.horse_mount())
                     && e.age >= DAY as u32 - 1
             })
             .collect::<Vec<_>>();
         ready.sort_unstable_by_key(|e| e.id);
         for e in ready {
-            let adult = Mob::unowned(Creature::Horse, e.at, false);
+            let Body::Young(kind) = e.body else { continue };
+            let adult = Mob::unowned(kind, e.at, false);
             let [x, y, z] = cell(e.at);
             if !active(e.at, players)
                 && [-1, 1].into_iter().any(|i| {

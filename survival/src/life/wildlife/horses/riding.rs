@@ -74,13 +74,21 @@ impl Horse {
         self.controls.charge
     }
 
-    pub(in crate::life) fn board(&mut self, owner: u64, now: u64, young: bool, roll: u64) -> bool {
+    pub(in crate::life) fn board(
+        &mut self,
+        kind: crate::life::Creature,
+        owner: u64,
+        now: u64,
+        young: bool,
+        roll: u64,
+    ) -> bool {
         if young || self.seat.is_some() {
             return false;
         }
         if self.tamer.is_none() {
-            self.threshold
-                .get_or_insert_with(|| (mix(roll ^ 0xb09c_0865) % 100) as u8);
+            self.threshold.get_or_insert_with(|| {
+                (mix(roll ^ 0xb09c_0865) % u64::from(super::temper_limit(kind))) as u8
+            });
         }
         self.seat = Some(Seat { owner, last: now });
         self.controls = Controls::default();
@@ -131,6 +139,7 @@ impl Horse {
     /// continues even when its rider leaves before landing.
     pub(in crate::life) fn drive(
         &mut self,
+        kind: crate::life::Creature,
         world: &mut World,
         at: &mut Point,
         now: u64,
@@ -151,6 +160,7 @@ impl Horse {
             self.motion.vertical = self.motion.vertical.max(-0.075);
         }
         if afloat
+            && kind != crate::life::Creature::SkeletonHorse
             && contact(world, 1.35).water
             && let Some(owner) = self.rider()
         {
@@ -172,7 +182,7 @@ impl Horse {
                         self.tamer = Some(seat.owner);
                         return RideStep::Tamed;
                     }
-                    self.temper = (self.temper + 5).min(100);
+                    self.temper = (self.temper + 5).min(super::temper_limit(kind));
                     self.dismount(seat.owner);
                     return RideStep::Bucked;
                 }

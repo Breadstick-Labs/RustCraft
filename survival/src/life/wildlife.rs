@@ -512,16 +512,17 @@ impl Life {
                 // A driven mount can bypass autonomous movement entirely.
                 brain.navigation.recoil = None;
             }
-            if me.kind == Creature::Horse
+            if me.kind.horse_mount()
                 && let Some(h) = self.horses.get_mut(&me.id)
             {
                 let roll = senses.draw(w);
                 h.regenerate(&mut e.health, roll);
                 let rider = h.rider();
                 let wild = h.tamer.is_none();
-                let step = h.drive(w, &mut e.at, now, roll, speed);
+                let step = h.drive(me.kind, w, &mut e.at, now, roll, speed);
                 if wild && h.tamer.is_some() {
                     self.affection.insert(me.id, now + 24);
+                    self.wild_since.remove(&me.id);
                 }
                 if let Some(owner) = rider
                     && !matches!(step, horses::RideStep::Autonomous)
@@ -586,7 +587,7 @@ impl Life {
             );
             if senses.ridden {
                 let clear = match me.kind {
-                    Creature::Horse => horses::room_for_rider(w, e.at),
+                    k if k.horse_mount() => horses::room_for_rider(w, e.at),
                     Creature::Pig => horses::room_for_passenger(w, above(e.at, 1.)),
                     _ => true,
                 };
@@ -1039,7 +1040,7 @@ impl Life {
                         ..mob
                     };
                     if (simulated || w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some())
-                        && (mob.kind != Creature::Horse || growing.contains(&mob.id))
+                        && (!mob.kind.horse_mount() || growing.contains(&mob.id))
                         && terrain::fits(w, adult, adult.at)
                     {
                         if mob.kind == Creature::Turtle {

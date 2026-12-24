@@ -49,13 +49,11 @@ impl HorseView {
         let mut horses = BTreeSet::new();
         let mut aboard = None;
         for e in entities {
-            if !matches!(
-                e.body,
-                Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
-            ) {
-                continue;
-            }
-            if Coat::from_code(e.fleece).is_none() {
+            let kind = match e.body {
+                Body::Creature(k) | Body::Young(k) if k.horse_mount() => k,
+                _ => continue,
+            };
+            if kind == Creature::Horse && Coat::from_code(e.fleece).is_none() {
                 return false;
             }
             if e.health == 0 {
@@ -67,12 +65,15 @@ impl HorseView {
             let young = matches!(e.body, Body::Young(_));
             if !horses.insert(e.id)
                 || !(15..=30).contains(&m.max_health)
+                || (kind != Creature::Horse && m.max_health != kind.max_hp())
+                || !m.tack.fits(kind)
                 || e.health > m.max_health
                 || m.charge > 10
                 || !m.tack.valid()
                 || !m.tame && m.tack != Tack::default()
                 || young && (m.tame || m.rider.is_some())
                 || m.charge > 0 && m.tack.saddle.is_none()
+                || (kind == Creature::SkeletonHorse && !m.tame && m.rider.is_some())
                 || m.rider
                     .is_some_and(|i| usize::from(i) > peers || !riders.insert(i))
             {
@@ -108,7 +109,7 @@ impl Life {
         let e = &self.entities[i];
         matches!(
             e.body,
-            Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+            Body::Creature(k) | Body::Young(k) if k.horse_mount()
         )
         .then_some(e)
     }
@@ -136,9 +137,6 @@ impl Life {
                 .filter(|&p| dist(center(p), feet) < 16. * 16.)
                 .take(Self::VIEW_LIMIT),
         );
-        if self.horses.is_empty() {
-            return view;
-        }
         let riders = std::iter::once(viewer)
             .chain(peers)
             .enumerate()
@@ -151,14 +149,10 @@ impl Life {
             })
             .collect::<Vec<_>>();
         for e in entities.iter().take(Self::VIEW_LIMIT) {
-            if e.health == 0
-                || !matches!(
-                    e.body,
-                    Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
-                )
-            {
-                continue;
-            }
+            let kind = match e.body {
+                Body::Creature(k) | Body::Young(k) if k.horse_mount() && e.health > 0 => k,
+                _ => continue,
+            };
             if let Some(h) = self.horses.get(&e.id) {
                 view.animals.push(Appearance {
                     id: e.id,
@@ -175,6 +169,17 @@ impl Life {
                     rider: riders.iter().find_map(|&(id, owner, n)| {
                         (id == e.id && Some(owner) == h.rider()).then_some(n)
                     }),
+                });
+            } else if kind != Creature::Horse {
+                view.animals.push(Appearance {
+                    id: e.id,
+                    tame: false,
+                    tack: Tack::default(),
+                    max_health: kind.max_hp(),
+                    charge: 0,
+                    grazing: false,
+                    airborne: false,
+                    rider: None,
                 });
             }
         }

@@ -1,6 +1,6 @@
 //! Horse traits and tack belong to the animal. The ordinary creature body
 //! carries age, current health and coat. Only the host handles the rider.
-use crate::{Stack, environment::mix};
+use crate::{Stack, environment::mix, life::Creature};
 use serde::{Deserialize, Serialize};
 
 mod care;
@@ -68,14 +68,72 @@ pub(in crate::life) enum Feed {
     Court,
 }
 
-pub(in crate::life) fn food(item: u16) -> bool {
-    matches!(
-        item,
-        353 | 296 | 260 | 322 | 4099 | crate::alchemy::GOLDEN_CARROT | crate::alchemy::CARROT
-    )
+impl Creature {
+    /// Uses the horse seat and its per-entity rider projection. An unsaddled
+    /// mount may carry a passenger without granting steering.
+    pub fn horse_mount(self) -> bool {
+        use Creature::*;
+        matches!(
+            self,
+            Horse | Donkey | Mule | ZombieHorse | SkeletonHorse | Llama | TraderLlama
+        )
+    }
+}
+
+fn temper_limit(kind: Creature) -> u8 {
+    if matches!(kind, Creature::Llama | Creature::TraderLlama) {
+        30
+    } else {
+        100
+    }
+}
+
+fn meal(kind: Creature, item: u16) -> Option<(u16, u32, u8, bool)> {
+    use Creature::*;
+    // Healing, ticks of growth, temper gain and eligibility for love.
+    Some(match (kind, item) {
+        (Llama | TraderLlama, 296) => (2, 200, 3, false),
+        (Llama | TraderLlama, 4099) => (10, 1800, 6, true),
+        (ZombieHorse, 40) => (3, 0, 3, false),
+        (Horse | Donkey | Mule, id) => match id {
+            353 => (1, 600, 3, false),
+            296 => (2, 400, 3, false),
+            4099 => (20, 3_600, 0, false),
+            260 | crate::alchemy::CARROT => (3, 1_200, 3, false),
+            crate::alchemy::GOLDEN_CARROT => (4, 1_200, 5, true),
+            322 | 701 => (10, 4_800, 10, true),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+pub(in crate::life) fn food(kind: Creature, item: u16) -> bool {
+    meal(kind, item).is_some()
+}
+
+pub(super) fn temptation(kind: Creature, item: u16) -> bool {
+    meal(kind, item).is_some_and(|(_, _, _, court)| court)
 }
 
 impl Horse {
+    // Extra records are materialized on first handling. An untouched animal
+    // in an existing save retains its species, HP and coat without migration.
+    fn stock(kind: Creature, id: u64) -> Self {
+        let (speed, jump) = match kind {
+            Creature::SkeletonHorse => (0.2, Traits::wild(id).jump),
+            Creature::ZombieHorse => (
+                (9. + 3. * genetics::average(id ^ 0x451a_e723)) / 42.16,
+                0.5 + 0.2 * genetics::average(id ^ 0x09f7_d52a),
+            ),
+            _ => (0.175, 0.5),
+        };
+        Self::new(Traits {
+            health: kind.max_hp(),
+            speed,
+            jump,
+        })
+    }
     pub(in crate::life) fn new(traits: Traits) -> Self {
         Self {
             traits,
@@ -104,31 +162,22 @@ impl Horse {
 
     pub(in crate::life) fn feed(
         &mut self,
+        kind: Creature,
         item: u16,
         health: &mut u16,
         age: &mut u32,
         young: bool,
         ready: bool,
     ) -> Feed {
-        let (heal, growth, gain) = match item {
-            353 => (1, 600, 3),
-            296 => (2, 400, 3),
-            4099 => (20, 3_600, 0),
-            260 | crate::alchemy::CARROT => (3, 1_200, 3),
-            crate::alchemy::GOLDEN_CARROT => (4, 1_200, 5),
-            322 => (10, 4_800, 10),
-            _ => return Feed::Refused,
+        let Some((heal, growth, gain, fertile)) = meal(kind, item) else {
+            return Feed::Refused;
         };
         if *health == 0 {
             return Feed::Refused;
         }
-        let court = matches!(item, 322 | crate::alchemy::GOLDEN_CARROT)
-            && !young
-            && self.tamer.is_some()
-            && ready
-            && self.seat.is_none();
-        let grow = young && *age < crate::life::DAY as u32;
-        let train = gain > 0 && self.tamer.is_none() && self.temper < 100;
+        let court = fertile && !young && self.tamer.is_some() && ready && self.seat.is_none();
+        let grow = growth > 0 && young && *age < crate::life::DAY as u32;
+        let train = gain > 0 && self.tamer.is_none() && self.temper < temper_limit(kind);
         if !(court || grow || train || *health < self.traits.health || self.wound > 0.) {
             return Feed::Refused;
         }
@@ -136,9 +185,7 @@ impl Horse {
         if grow {
             *age = (*age + growth).min(crate::life::DAY as u32);
         }
-        if train {
-            self.temper = (self.temper + gain).min(100);
-        }
+        self.temper = (self.temper + gain).min(temper_limit(kind));
         if court { Feed::Court } else { Feed::Ate }
     }
 

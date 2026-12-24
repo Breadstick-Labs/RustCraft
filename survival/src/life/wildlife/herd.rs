@@ -69,7 +69,7 @@ impl Brain {
         if !s.ridden
             && me.kind != Pig
             && let Some(player) = s.visible_player(w, 10., |p| match me.kind {
-                Horse => matches!(p.held, 322 | crate::alchemy::GOLDEN_CARROT),
+                kind if kind.horse_mount() => horses::temptation(kind, p.held),
                 Fox => false,
                 _ => me.kind.accepts_food_stack(Stack {
                     meta: p.held_meta,

@@ -1156,8 +1156,10 @@ impl Life {
         let class = match e.body {
             // A mount and its rider travel in the same snapshot.
             // A busy farm must never evict the seat beneath the viewer.
-            Body::Creature(Creature::Horse)
-                if e.health > 0 && self.horses.get(&e.id).is_some_and(|h| h.rider().is_some()) =>
+            Body::Creature(kind)
+                if kind.horse_mount()
+                    && e.health > 0
+                    && self.horses.get(&e.id).is_some_and(|h| h.rider().is_some()) =>
             {
                 0
             }

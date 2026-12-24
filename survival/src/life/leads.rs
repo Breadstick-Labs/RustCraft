@@ -102,7 +102,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     use Creature::*;
     let (kind, scale) = match e.body {
         Body::Creature(k) => (k, 1.),
-        Body::Young(Horse) => (Horse, 0.7),
+        Body::Young(k) if k.horse_mount() => (k, 1.),
         Body::Young(GlowSquid) => (GlowSquid, 0.625),
         Body::Young(Bee) => (Bee, 0.5),
         Body::Young(k) => (k, 0.58),
@@ -122,7 +122,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Bee => 0.25,
         SulfurCube if e.fleece & 16 != 0 => 0.49,
         Cow | Sheep | Mooshroom => 1.12,
-        Horse => 1.32,
+        k if k.horse_mount() => k.species().dimensions(matches!(e.body, Body::Young(_)))[1] * 0.825,
         SnowGolem => 1.45,
         _ => return None,
     };

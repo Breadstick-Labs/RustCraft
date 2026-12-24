@@ -516,12 +516,13 @@ fn horse_snapshot_cannot_evict_an_occupied_seat_when_the_farm_is_full() {
         horses::Traits::wild(7),
     );
     let id = life.entities[0].id;
-    assert!(
-        life.horses
-            .get_mut(&id)
-            .unwrap()
-            .board(viewer.owner, life.time, false, 0)
-    );
+    assert!(life.horses.get_mut(&id).unwrap().board(
+        crate::life::Creature::Horse,
+        viewer.owner,
+        life.time,
+        false,
+        0
+    ));
     viewer.mount = Some(Ride::Horse(id));
     let feet = [anchor[0], anchor[1] + horses::SEAT, anchor[2]];
     for _ in 0..Life::VIEW_LIMIT {

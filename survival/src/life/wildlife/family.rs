@@ -67,8 +67,19 @@ impl Families {
     }
 }
 
+fn offspring(a: Creature, b: Creature) -> Option<Creature> {
+    use Creature::*;
+    match (a, b) {
+        (Horse, Donkey) | (Donkey, Horse) => Some(Mule),
+        (Llama, TraderLlama) | (TraderLlama, Llama) => Some(a),
+        (Mule | SkeletonHorse | ZombieHorse, _) => None,
+        _ if a == b => Some(a),
+        _ => None,
+    }
+}
+
 fn compatible(w: &mut World, a: Mob, b: Mob) -> bool {
-    a.kind == b.kind
+    offspring(a.kind, b.kind).is_some()
         && a.owner == b.owner
         && dist(a.at, b.at) <= 8. * 8.
         && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
@@ -107,6 +118,7 @@ fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
             }
         }
         Chicken | Cow | Fox | Rabbit => parent & 15,
+        Llama | TraderLlama => parent & 3,
         // A mutation can only reverse a shared mushroom coat.
         Mooshroom if (left ^ right) & 1 == 0 && roll.is_multiple_of(1024) => (parent ^ 1) & 1,
         Mooshroom => parent & 1,
@@ -204,10 +216,13 @@ impl Life {
                             | Sniffer | Armadillo | Camel | Fox | Goat | Hoglin | Ocelot
                             | Rabbit | Strider => true,
                             Panda => near_bamboo(w, m.at),
-                            Horse => self
-                                .horses
-                                .get(&m.id)
-                                .is_some_and(|h| h.tamer.is_some() && h.rider().is_none()),
+                            Horse | Donkey | Llama | TraderLlama => {
+                                self.horses.get(&m.id).is_some_and(|h| {
+                                    h.tamer.is_some()
+                                        && h.rider().is_none()
+                                        && self.entities[index].health == h.traits.health
+                                })
+                            }
                             Villager => self.may_court(m),
                             Wolf => {
                                 m.owner.is_some()
@@ -304,7 +319,7 @@ impl Life {
             .then_some(at)
         };
 
-        if young.kind == Creature::Horse {
+        if young.kind.horse_mount() {
             return horses::FOAL_SITES
                 .into_iter()
                 .find_map(|[dx, dz]| beside(w, dx, dz));
@@ -407,11 +422,19 @@ impl Life {
             let (Some(a), Some(b)) = (parent(other), parent(id)) else {
                 continue;
             };
-            let Body::Creature(kind) = a.body else {
+            let (Body::Creature(left), Body::Creature(right)) = (&a.body, &b.body) else {
+                continue;
+            };
+            let Some(kind) = offspring(*left, *right) else {
                 continue;
             };
             if [a, b].into_iter().any(|e| {
                 e.health == 0
+                    || (kind.horse_mount()
+                        && self
+                            .horses
+                            .get(&e.id)
+                            .is_none_or(|h| h.rider().is_some() || e.health != h.traits.health))
                     || (kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH)
                     || self
                         .brains

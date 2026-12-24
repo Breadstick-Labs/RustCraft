@@ -87,7 +87,7 @@ impl Creature {
             Turtle => id == 4282,
             Sniffer => id == crate::orchard::TORCHFLOWER_SEEDS,
             HappyGhast => id == 332,
-            Horse => horses::food(id),
+            kind if kind.horse_mount() => horses::food(kind, id),
             Bee => wildlife::bees::food(item),
             // Sunreed is also a pasture crop in RustCraft.
             Sheep => matches!(id, 296 | 124),
@@ -789,7 +789,7 @@ impl Life {
             return true;
         }
         // Handled by horse_use, which also needs the rider's head clearance.
-        if kind == Creature::Horse {
+        if kind.horse_mount() {
             return true;
         }
         if kind == Creature::HappyGhast && !young {

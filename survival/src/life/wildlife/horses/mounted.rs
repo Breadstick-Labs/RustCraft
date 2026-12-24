@@ -1,8 +1,7 @@
 //! One owner samples input. Only the world tick may drive a horse.
 use super::{Horse, RideStep, SEAT, exit};
 use crate::life::{
-    Aim, Body, Command, Creature, Explorer, Life, Outcome, Point, Ride, Station,
-    wildlife::terrain::above,
+    Aim, Body, Command, Explorer, Life, Outcome, Point, Ride, Station, wildlife::terrain::above,
 };
 use rustcraft_voxel::{World, player::Player};
 
@@ -48,7 +47,7 @@ impl Life {
         self.entities
             .iter()
             .find(|e| {
-                e.id == id && e.health > 0 && matches!(e.body, Body::Creature(Creature::Horse))
+                e.id == id && e.health > 0 && matches!(e.body, Body::Creature(k) if k.horse_mount())
             })
             .map(|e| e.at)
     }
@@ -112,8 +111,11 @@ impl Life {
         let Some(Ride::Horse(id)) = a.mount else {
             return;
         };
-        if let Some((owner, RideStep::Moving { fall, jumped })) = self.horse_steps.remove(&id)
-            && owner == a.owner
+        if self
+            .horse_steps
+            .get(&id)
+            .is_some_and(|(owner, _)| *owner == a.owner)
+            && let Some((_, RideStep::Moving { fall, jumped })) = self.horse_steps.remove(&id)
         {
             if jumped {
                 a.journal.jumps = a.journal.jumps.saturating_add(1);

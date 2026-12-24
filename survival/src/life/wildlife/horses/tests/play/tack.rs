@@ -179,7 +179,7 @@ fn an_arrow_from_the_saddle_clears_the_mount_but_a_shot_across_the_withers_lands
     a.owner = 42;
     let h = l.horses.get_mut(&id).unwrap();
     *h = tame();
-    assert!(h.board(42, 0, false, 1));
+    assert!(h.board(Creature::Horse, 42, 0, false, 1));
     l.throw_item([0.5, 110.55, -0.5], [0., -1., 0.], 262, Some(42));
     for _ in 0..3 {
         l.time += 1;

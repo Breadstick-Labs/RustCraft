@@ -128,15 +128,17 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         Cat | Dolphin | Fox | Goat | Ocelot => return (None, 10, &[]),
         Armadillo | CopperGolem => return (None, 12, &[]),
         Axolotl | Vex => return (None, 14, &[]),
-        Nautilus | SkeletonHorse | ZombieNautilus => return (None, 15, &[]),
+        Nautilus | ZombieNautilus => return (None, 15, &[]),
+        SkeletonHorse => return (None, 15, &[(352, 0, 2)]),
         Parched | Piglin => return (None, 16, &[]),
         Allay | Drowned | Panda | Phantom | Strider | WanderingTrader | WitherSkeleton => {
             return (None, 20, &[]);
         }
         Evoker | Frostbite | Pillager | Vindicator => return (None, 24, &[]),
-        ZombieHorse => return (None, 25, &[]),
+        ZombieHorse => return (None, 25, &[(367, 2, 3)]),
         Witch => return (None, 26, &[]),
-        Donkey | Guardian | Llama | Mule | PolarBear | TraderLlama => return (None, 30, &[]),
+        Donkey | Llama | Mule | TraderLlama => return (None, 30, &[(334, 0, 2)]),
+        Guardian | PolarBear => return (None, 30, &[]),
         Camel | CamelHusk | Illusioner => return (None, 32, &[]),
         Hoglin | Zoglin => return (None, 40, &[]),
         PiglinBrute => return (None, 50, &[]),

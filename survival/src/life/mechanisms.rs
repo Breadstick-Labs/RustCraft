@@ -43,7 +43,7 @@ pub(super) fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Poin
 struct ProjectileTarget {
     id: u64,
     feet: Point,
-    horse: Option<(bool, Option<u64>)>,
+    horse: Option<([f32; 3], Option<u64>)>,
     glow_size: f32,
     shell: bool,
     breeze: bool,
@@ -53,16 +53,13 @@ struct ProjectileTarget {
 
 impl ProjectileTarget {
     fn new(e: &Entity, horses: &std::collections::BTreeMap<u64, horses::Horse>) -> Self {
-        let horse = matches!(
-            e.body,
-            Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
-        )
-        .then(|| {
-            (
-                matches!(e.body, Body::Young(_)),
+        let horse = match e.body {
+            Body::Creature(kind) | Body::Young(kind) if kind.horse_mount() => Some((
+                kind.species().dimensions(matches!(e.body, Body::Young(_))),
                 horses.get(&e.id).and_then(horses::Horse::rider),
-            )
-        });
+            )),
+            _ => None,
+        };
         Self {
             id: e.id,
             feet: e.at,
@@ -86,9 +83,9 @@ impl ProjectileTarget {
             }
         } else if self.glow_size > 0. {
             sweep.test(who, self.feet, self.glow_size * 0.5, self.glow_size);
-        } else if let Some((young, rider)) = self.horse {
+        } else if let Some(([width, height, _], rider)) = self.horse {
             if rider.is_none() || rider != shooter {
-                sweep.test(who, self.feet, horses::radius(young), horses::height(young));
+                sweep.test(who, self.feet, width * 0.5, height);
             }
         } else {
             // Preserve the spherical interaction volume of the existing bow.
