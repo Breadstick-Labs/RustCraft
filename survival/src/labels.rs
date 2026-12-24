@@ -101,6 +101,15 @@ pub(crate) fn variant_name(s: Stack) -> String {
     if let Some([r, g, b]) = crate::life::horses::Armor::tint(s) {
         return format!("{base} #{r:02X}{g:02X}{b:02X}");
     }
+    if s.id == 524 && s.valid_pond_bucket() {
+        let coat = crate::life::Creature::Axolotl.coats()[(s.meta & 7) as usize];
+        let young = if s.meta >> 7 & 32767 != 0 {
+            "Young "
+        } else {
+            ""
+        };
+        return format!("Bucket of {young}{coat} Axolotl");
+    }
     if let Some(detail) = crate::fish::Fish::bucket_detail(s) {
         return if s.id == crate::fish::SALMON_BUCKET {
             format!("Bucket of {detail} Salmon")
