@@ -549,3 +549,20 @@ fn old_transition_ores_and_fresh_rock_border_the_neighboring_gallery() {
         }
     }
 }
+
+#[test]
+fn fresh_dunes_keep_their_color_and_cement_only_the_overhang() {
+    use crate::climate::Habitat;
+    for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+        let mut w = crate::World::with_generator(64, g);
+        assert_eq!(w.habitat(-4440, 75, 3736), Habitat::Desert);
+        for y in 72..=75 {
+            assert_eq!(w.get(-4440, y, 3736), Sand);
+        }
+        assert_eq!(w.get(-4904, 65, 4488), Sandstone);
+        assert_eq!(w.get(-4904, 64, 4488), Air);
+        assert_eq!(w.habitat(-893, 103, -758), Habitat::Badlands);
+        assert_eq!(w.get(-893, 103, -758), RedSand);
+        assert_eq!(w.get(-893, 102, -758), YellowTerracotta);
+    }
+}

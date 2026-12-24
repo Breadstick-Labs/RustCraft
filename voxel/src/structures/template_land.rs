@@ -34,7 +34,19 @@ pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
         Igloo => igloo(b),
         DesertWell => {
             b.stamp("desert_well/well", [0, -2, 0], 0);
-            b.stamp("desert_well/suspicious_sand", [0, -1, 0], 0);
+            if site.generator.has_watersheds() {
+                // Sample each layer independently from the five cells
+                // under the water. The two deposits can line up.
+                let basin = [(-1, 0), (0, 0), (1, 0), (0, -1), (0, 1)];
+                let mut draw = b.variant();
+                for level in [-1, -2] {
+                    let (dx, dz) = basin[(draw % 5) as usize];
+                    b.set(dx, level, dz, DesertWellSand);
+                    draw /= 5;
+                }
+            } else {
+                b.stamp("desert_well/suspicious_sand", [0, -1, 0], 0);
+            }
             b.interior(0, 1, 0);
             b.focus(0, 0, 0);
         }

@@ -95,7 +95,24 @@ pub(crate) fn overworld(
                 continue;
             }
             let top = surface.height as usize;
-            if matches!(surface.biome, Biome::SandstoneBluffs | Biome::Desert)
+            if generator.has_watersheds() {
+                // Regional palettes already distinguish dune sand from
+                // badlands. Cement just the exposed base of a loose lip.
+                if matches!(surface.biome, Biome::Desert | Biome::SandstoneBluffs)
+                    || surface.height <= SEA_LEVEL + 1
+                {
+                    for y in top.saturating_sub(3).max(1)..=top {
+                        let rock = match c.get(x, y, z) {
+                            Sand => Sandstone,
+                            RedSand => RedSandstone,
+                            _ => continue,
+                        };
+                        if !c.get(x, y - 1, z).is_solid() {
+                            c.set(x, y, z, rock);
+                        }
+                    }
+                }
+            } else if matches!(surface.biome, Biome::SandstoneBluffs | Biome::Desert)
                 && surface.height > SEA_LEVEL
                 && c.get(x, top, z) == Sand
                 && field(seed ^ 0xd035, wx, wz, 79) > -100

@@ -262,6 +262,7 @@ pub fn dolphin_site(g: Generator, seed: u64, center: [i32; 2]) -> Option<Site> {
 // gameplay routes. The other rows express spacing in chunks in the catalog.
 fn grid(g: Generator, k: Kind) -> Option<(i32, i32, u64)> {
     match k {
+        DesertWell if g.has_watersheds() => Some((16, 0, 4103)),
         MonsterRoom => Some((96, 0, 41)),
         Mineshaft => Some((224, 0, 56)),
         NetherFortress => Some((240, 0, 890)),
@@ -282,6 +283,7 @@ fn anchor(g: Generator, seed: u64, k: Kind, i: i32, j: i32) -> (i32, i32, u64) {
     );
     let (dx, dz) = match k {
         NetherFortress => (80 + (h % 61) as i32, 80 + ((h >> 8) % 61) as i32),
+        DesertWell if g.has_watersheds() => (((h >> 32) & 15) as i32, ((h >> 36) & 15) as i32),
         MonsterRoom | Mineshaft => (
             (h as u32 % step as u32) as i32,
             ((h >> 32) % step as u64) as i32,
@@ -330,6 +332,11 @@ pub(super) fn camp_habitat(h: Habitat) -> bool {
 }
 
 fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
+    // Fresh wells roll once per chunk. Wilderness disables landmarks,
+    // so this feature still goes through the structure planner.
+    if k == DesertWell && g.has_watersheds() && !h.is_multiple_of(1000) {
+        return None;
+    }
     let (a, b) = (i64::from(x), i64::from(z));
     let variant = hash(seed ^ 0x4c41_594f_5554, a, 1, b);
     let make = |kind, y| Some(Site::new(g, kind, [x, y, z], variant));
@@ -394,6 +401,7 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
                 h,
                 H::Plains | H::Meadow | H::Savanna | H::Taiga | H::SnowyPlains | H::Desert
             ),
+            DesertWell => h == H::Desert,
             Igloo => matches!(h, H::SnowyTaiga | H::SnowyPlains | H::SnowySlopes),
             TrailRuins => matches!(
                 h,
@@ -617,6 +625,27 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
             }
         }
     }
+    if k == DesertWell && g.has_watersheds() {
+        use crate::launch_terrain::Caverns;
+        // Require two intact courses under the five-by-five basin. The
+        // projecting apron only needs bearing within two blocks. Keep
+        // another solid block beneath each possible lower deposit.
+        let center = Caverns::footing(seed, a, y, b);
+        if y <= SEA_LEVEL || center.contains(&false) {
+            return None;
+        }
+        for dx in -r..=r {
+            for dz in -r..=r {
+                let [_, upper, lower, foot] =
+                    Caverns::footing(seed, a + i64::from(dx), y, b + i64::from(dz));
+                let core = dx.abs().max(dz.abs()) <= 2;
+                let supported = if core { upper && lower } else { upper || lower };
+                if !supported || (dx.abs() + dz.abs() <= 1 && !foot) {
+                    return None;
+                }
+            }
+        }
+    }
     make(k, y)
 }
 
@@ -651,7 +680,7 @@ pub(super) fn example(k: Kind) -> Site {
         WarmOceanRuins => [376, -1208],
         ColdOceanRuins => [184, 184],
         BuriedTreasure => [1289, -1623],
-        DesertWell => [-184, 664],
+        DesertWell => [1208, 1191],
         Fossil => [-232, 536],
         Geode => [-120, 184],
         Iceberg => [520, 360],

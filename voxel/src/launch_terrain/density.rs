@@ -156,6 +156,20 @@ impl Caverns {
         Self::sample(seed, x, z, r).fill(y).is_some()
     }
 
+    /// Bearing capacity of the raw column at the surface of a proposed
+    /// foundation and the next three levels down. Even the nominal top
+    /// may open into a flooded cave or a shaft.
+    pub(crate) fn footing(seed: u64, x: i64, y: i32, z: i64) -> [bool; 4] {
+        let r = crate::climate::watershed(seed, x, z);
+        let caves = CAVES
+            .with_borrow(|c| c.get(seed, x, z))
+            .unwrap_or_else(|| Self::sample_range(seed, x, z, &r, y - 3, y));
+        std::array::from_fn(|i| {
+            let level = y - i as i32;
+            level <= r.surface.height && caves.fill(level).is_none()
+        })
+    }
+
     /// Only the inclusive band y-1 through y+4 is valid for a survey.
     /// A cached full ray is interchangeable within that band.
     pub(crate) fn chamber(seed: u64, x: i64, y: i32, z: i64) -> Option<Self> {
@@ -322,6 +336,13 @@ mod tests {
                     }
                 }
                 assert!(Caverns::chamber(seed, x, r.surface.height - 3, z).is_none());
+                for y in r.surface.height - 5..=r.surface.height + 5 {
+                    let band = Caverns::footing(seed, x, y, z);
+                    for (i, bearing) in band.into_iter().enumerate() {
+                        let h = y - i as i32;
+                        assert_eq!(bearing, h <= r.surface.height && direct.fill(h).is_none());
+                    }
+                }
             }
         }
     }
