@@ -476,3 +476,35 @@ fn only_cats_hiss_during_an_actual_phantom_dive() {
         }
     }
 }
+
+#[test]
+fn an_unlit_creeper_only_avoids_live_visible_felines_through_six_blocks() {
+    let (base, mut w) = arena();
+    let (actor, p) = player(74, 5);
+    for kind in [Cat, Ocelot] {
+        for (d, alive, cover, flee) in [
+            (5.999, true, false, true),
+            (6., true, false, true),
+            (6.001, true, false, false),
+            (5., false, false, false),
+            (5., true, true, false),
+        ] {
+            for y in Y..Y + 3 {
+                w.set(-3, y, 0, if cover { Block::Stone } else { Block::Air });
+            }
+            let mut life = base.clone();
+            let id = add(&mut life, Creeper, 0, 0);
+            add(&mut life, kind, -6, 0);
+            life.entities[1].at[0] = 0.5 - d;
+            if !alive {
+                life.entities[1].health = 0;
+            }
+            life.tick_players(&mut w, [(&actor, &p)]);
+            assert_eq!(
+                life.brains[&id].plan.goal == Goal::Flee,
+                flee,
+                "{kind:?} at {d}, alive={alive}, cover={cover}"
+            );
+        }
+    }
+}

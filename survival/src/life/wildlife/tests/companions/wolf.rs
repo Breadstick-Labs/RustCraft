@@ -515,3 +515,63 @@ fn a_cold_pet_panics_only_on_frost_damage() {
     assert_eq!(mob(&l, id).health, 19);
     assert_eq!(view(&l, id).mob_signal(), MobSignal::Flee);
 }
+
+#[test]
+fn pack_bites_respect_each_recovery_and_the_players_guard_and_hurt_window() {
+    let (base, mut w) = arena();
+    for count in [1, 4] {
+        for (guard, facing) in [(false, true), (true, true), (true, false)] {
+            let mut life = base.clone();
+            life.rules.difficulty = Difficulty::Normal;
+            let (mut a, mut p) = player(45, 0);
+            a.vitals.food = 15; // Keep natural regeneration out of the damage tally.
+            let mut pack = Vec::new();
+            for x in [0, 1, -1, 2].into_iter().take(count) {
+                pack.push(add(&mut life, Wolf, x, -2));
+            }
+            press(&mut life, &mut w, &mut a, Command::Attack);
+            assert!(mob(&life, pack[0]).health < 20);
+            if guard {
+                a.pack.items.belt[0] = Some(Stack::one(combat::SHIELD));
+                press(&mut life, &mut w, &mut a, Command::Use);
+            }
+            p.yaw = if facing { 0. } else { std::f32::consts::PI };
+            let mut hits = vec![Vec::new(); count];
+            // Hold the distance constant. Let the shield come up before contact.
+            for tick in 1..=48 {
+                p.feet = point(0, 0); // Re-enter reach after knockback.
+                for (j, &id) in pack.iter().enumerate() {
+                    let e = life.entities.iter_mut().find(|e| e.id == id).unwrap();
+                    e.at = point(0, if tick < 7 { -5 } else { -1 });
+                    e.at[0] += (j as f32 - 1.5) * 0.36;
+                }
+                life.tick_players(&mut w, [(&a, &p)]);
+                life.tick_avatar(&mut w, &mut a, &mut p, false);
+                if tick == 7 {
+                    assert_eq!(p.feet == point(0, 0), guard && facing);
+                }
+                for (j, &id) in pack.iter().enumerate() {
+                    if view(&life, id).mob_signal() == MobSignal::Strike(0) {
+                        hits[j].push(tick);
+                    }
+                }
+                if tick == 8 {
+                    life = reload(&life);
+                }
+            }
+            for strikes in &hits {
+                assert_eq!(strikes, &[7, 27, 47], "{count} {guard} {facing} {hits:?}");
+            }
+            let blocked = guard && facing;
+            assert_eq!(
+                a.vitals.health,
+                if blocked { 20 } else { 8 },
+                "{count} {guard} {facing}"
+            );
+            if guard {
+                let wear = a.pack.items.belt[0].unwrap().meta;
+                assert_eq!(wear, if blocked { 15 * count as u64 } else { 0 });
+            }
+        }
+    }
+}
