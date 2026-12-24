@@ -17,6 +17,17 @@ pub enum MobSignal {
     Affection,
     Drink(u8),
 }
+
+impl Creature {
+    pub(super) fn strike_ticks(self) -> u8 {
+        if matches!(self, Self::Hoglin | Self::Zoglin) {
+            10
+        } else {
+            8
+        }
+    }
+}
+
 /// What a spectator can identify from the hands and particles of a caster.
 /// Only present during preparation and its short follow-through.
 #[repr(u8)]
@@ -81,7 +92,13 @@ impl Entity {
         let n = self.age as u8 & 31;
         match (self.age >> 8) as u8 & 7 {
             1 if n <= 30 => MobSignal::Fuse(n),
-            2 if n < 8 => MobSignal::Strike(n),
+            2 if n < match self.body {
+                Body::Creature(kind) | Body::Young(kind) => kind.strike_ticks(),
+                _ => 8,
+            } =>
+            {
+                MobSignal::Strike(n)
+            }
             3 if n <= BOW_DRAW_TICKS => MobSignal::Draw(n),
             4 => MobSignal::Follow,
             5 => MobSignal::Flee,
@@ -129,7 +146,7 @@ impl Entity {
             (signal, &self.body),
             (
                 MobSignal::Flee,
-                Body::Creature(Creature::Pig) | Body::Young(Creature::Pig)
+                Body::Creature(Creature::Pig | Creature::Phantom) | Body::Young(Creature::Pig)
             )
         ) || (self.age & 0xff00_071f == TAG | 31
             && matches!(
@@ -409,6 +426,43 @@ mod tests {
         e.age = 0;
         assert_eq!(e.mob_signal(), MobSignal::Rest);
         assert_eq!(e.aim_yaw(), None);
+    }
+
+    #[test]
+    fn tusks_follow_through_for_ten_samples_without_lengthening_other_attacks() {
+        for (kind, ticks) in [
+            (Creature::Hoglin, 10),
+            (Creature::Zoglin, 10),
+            (Creature::Zombie, 8),
+            (Creature::Phantom, 8),
+        ] {
+            for body in [Body::Creature(kind), Body::Young(kind)] {
+                let mut l = Life::default();
+                l.entity([0.; 3], body, 20);
+                let e = l.entities.last_mut().unwrap();
+                e.fleece = 1;
+                let flight = e.clone().with_mob_pose(MobSignal::Flee, 0.4, -0.8, false);
+                assert_eq!(
+                    flight.aim_yaw().is_some(),
+                    matches!(e.body, Body::Creature(Creature::Phantom))
+                );
+                for age in 0..32 {
+                    let view = e
+                        .clone()
+                        .with_mob_pose(MobSignal::Strike(age), 0.4, -0.8, true);
+                    assert!(view.on_fire());
+                    assert_eq!(view.fleece, 1);
+                    assert_eq!(
+                        view.mob_signal(),
+                        if age < ticks {
+                            MobSignal::Strike(age)
+                        } else {
+                            MobSignal::Rest
+                        }
+                    );
+                }
+            }
+        }
     }
 
     #[test]

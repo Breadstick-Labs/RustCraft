@@ -181,7 +181,8 @@ impl Brain {
             .into_iter()
             .chain(self.release)
             .max_by_key(|p| p.0)
-            && let Some(age @ 0..=7) = now.checked_sub(tick)
+            && let Some(age) = now.checked_sub(tick)
+            && age < u64::from(self.kind.strike_ticks())
         {
             return Some((MobSignal::Strike(age as u8), target));
         }
