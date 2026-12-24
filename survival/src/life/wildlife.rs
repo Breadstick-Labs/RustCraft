@@ -1042,3 +1042,11 @@ impl Life {
         env.sitting.retain(|id| living.contains(id));
     }
 }
+
+impl Brain {
+    // Physical blows use strike, even for actors that can also project a
+    // ranged effect. A lingering older release must not label a newer blow.
+    pub(super) fn released_at(&self, tick: u64) -> bool {
+        self.release.is_some_and(|(t, _)| t == tick)
+    }
+}

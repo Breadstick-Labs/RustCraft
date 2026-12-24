@@ -123,6 +123,41 @@ impl Entity {
         })
     }
 
+    /// The visible copy of a guardian or warden uses its otherwise unused
+    /// coat byte for the length of the current cast, in eighths of a block.
+    /// Clients get an endpoint without identifying the defender or testing
+    /// obstruction again. The actual damage path stays on the host.
+    pub fn beam_line(&self) -> Option<(Point, Point)> {
+        if self.fleece == 0
+            || !matches!(
+                self.body,
+                Body::Creature(Creature::Guardian | Creature::ElderGuardian | Creature::Warden)
+            )
+            || !matches!(self.mob_signal(), MobSignal::Draw(_) | MobSignal::Strike(_))
+        {
+            return None;
+        }
+        let yaw = self.aim_yaw()?;
+        let pitch = self.aim_pitch()?;
+        let length = f32::from(self.fleece) / 8.;
+        let flat = length * pitch.cos();
+        let [x, y, z] = self.at;
+        let eye = y + self.gaze_height();
+        let start = if matches!(self.body, Body::Creature(Creature::Warden)) {
+            y + 1.6
+        } else {
+            eye
+        };
+        Some((
+            [x, start, z],
+            [
+                x + flat * yaw.sin(),
+                eye + length * pitch.sin(),
+                z - flat * yaw.cos(),
+            ],
+        ))
+    }
+
     /// Stage the same view data as the host without running a second clock.
     #[must_use]
     pub fn with_mob_pose(mut self, signal: MobSignal, yaw: f32, pitch: f32, burning: bool) -> Self {
@@ -213,14 +248,35 @@ impl Life {
         } else {
             return;
         };
+        let projection = matches!(
+            e.body,
+            Body::Creature(Creature::Guardian | Creature::ElderGuardian | Creature::Warden)
+        );
+        let casting = projection
+            && match signal {
+                MobSignal::Draw(_) => true,
+                MobSignal::Strike(n) => self
+                    .time
+                    .checked_sub(u64::from(n))
+                    .is_some_and(|t| brain.is_some_and(|b| b.released_at(t))),
+                _ => false,
+            };
+        if projection {
+            e.fleece = 0;
+        }
         let aim = (target != e.at).then(|| {
             let dx = target[0] - e.at[0];
             let dz = target[2] - e.at[2];
             let dy = (target[1] - e.at[1]) + 1.62 - e.gaze_height();
+            if casting {
+                e.fleece = (dx.hypot(dz).hypot(dy) * 8.).round().clamp(1., 255.) as u8;
+            }
             (dx.atan2(-dz), dy.atan2(dx.hypot(dz)))
         });
         let aim = if matches!(signal, MobSignal::Defeat(_) | MobSignal::Affection) {
             None
+        } else if casting {
+            aim
         } else {
             gaze.or(aim)
         };

@@ -232,6 +232,8 @@ fn upload_mesh<T: bytemuck::Pod>(
 pub struct Vision {
     pub night: bool,
     pub invisible: bool,
+    pub darkness: u16,
+    pub blindness: u16,
 }
 
 pub struct Draw {

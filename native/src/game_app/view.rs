@@ -733,10 +733,23 @@ impl Desktop {
             }
         });
         use rustcraft_survival::alchemy::Effect;
+        let (darkness, blindness, fatigue) = if self.online.playing {
+            let v = &self.remote.elixirs;
+            (v.darkness, v.blindness, v.mining_fatigue)
+        } else {
+            let id = self.explorer.owner;
+            (
+                self.life.darkness(id),
+                self.life.blindness(id),
+                self.life.mining_fatigue(id),
+            )
+        };
         let cb = Landscape {
             vision: crate::renderer::Vision {
                 night: self.explorer.gear.active(Effect::NightVision).is_some(),
                 invisible: self.explorer.gear.active(Effect::Invisibility).is_some(),
+                darkness,
+                blindness,
             },
             hand,
             player_offset,
@@ -788,6 +801,35 @@ impl Desktop {
                 area,
                 cb.onscreen_at(self.menu == Menu::Paused, rider_blend),
             ));
+        if self.menu == Menu::Play && !self.hide_hud && self.book.is_none() {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            let mut top = area.right_top() + egui::vec2(-12., 36.);
+            for (label, remaining) in [
+                ("Blindness", blindness),
+                ("Darkness", darkness),
+                ("Mining fatigue III", fatigue),
+            ] {
+                if remaining == 0 {
+                    continue;
+                }
+                let secs = remaining.div_ceil(20);
+                let text = format!("{label}  {}:{:02}", secs / 60, secs % 60);
+                let galley = painter.layout_no_wrap(
+                    text,
+                    egui::FontId::proportional(14.),
+                    egui::Color32::from_rgb(230, 234, 239),
+                );
+                let at = top - egui::vec2(galley.size().x, 0.);
+                let rect = egui::Rect::from_min_size(at, galley.size());
+                painter.rect_filled(
+                    rect.expand2(egui::vec2(6., 3.)),
+                    2.,
+                    egui::Color32::from_black_alpha(178),
+                );
+                painter.galley(at, galley, egui::Color32::WHITE);
+                top.y = rect.bottom() + 8.;
+            }
+        }
         if self.view_mode == ViewMode::FirstPerson && !self.hide_hud {
             let frost = if self.online.playing {
                 self.remote.elixirs.frost

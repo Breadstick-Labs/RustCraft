@@ -82,6 +82,7 @@ mod animals;
 mod archery;
 mod attention;
 mod barrage;
+mod beam_view;
 mod body_motion;
 mod chase;
 mod cubes;

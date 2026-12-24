@@ -306,7 +306,7 @@ fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
                         looks.insert(bytemuck::cast_slice::<_, u8>(&vertices).to_vec()),
                         "{kind:?} {code} young={young} ornate={ornate}"
                     );
-                    for voice in 0..kind.voices().len() as u8 {
+                    for voice in 0..kind.voices().len().max(1) as u8 {
                         let mut life = Life::default();
                         life.entity(
                             [0.; 3],

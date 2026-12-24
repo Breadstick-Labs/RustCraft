@@ -10,6 +10,9 @@ use rustcraft_survival::{
 };
 use std::sync::OnceLock;
 
+mod magic;
+pub(crate) use magic::casting;
+
 #[derive(Clone, Copy)]
 enum Model {
     Arrow,
@@ -26,6 +29,10 @@ enum Model {
     ShulkerBullet,
     Trident,
     WindCharge,
+    Skull,
+    BlueSkull,
+    Dragon,
+    Jaw,
 }
 
 pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
@@ -38,6 +45,10 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
                 ShotKind::Potion => Model::Splash,
                 ShotKind::SmallFireball => Model::Blaze,
                 ShotKind::Fireball => Model::Ghast,
+                ShotKind::Skull => Model::Skull,
+                ShotKind::BlueSkull => Model::BlueSkull,
+                ShotKind::DragonFireball => Model::Dragon,
+                ShotKind::Fangs => return magic::bite(vertices, e, ornate),
             },
             velocity,
         ),
@@ -223,11 +234,17 @@ impl Model {
     }
 
     fn mesh(self, ornate: bool) -> &'static [Vertex] {
-        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 14] =
-            [const { [const { OnceLock::new() }; 2] }; 14];
+        const MODELS: usize = Model::Jaw as usize + 1;
+        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; MODELS] =
+            [const { [const { OnceLock::new() }; 2] }; MODELS];
         CACHE[self as usize][usize::from(ornate)].get_or_init(|| {
             let mut mesh = Vec::new();
             match self {
+                Self::Skull | Self::BlueSkull => {
+                    magic::skull(&mut mesh, ornate, matches!(self, Self::BlueSkull))
+                }
+                Self::Dragon => dragon(&mut mesh, ornate),
+                Self::Jaw => magic::jaw(&mut mesh, ornate),
                 Self::WindCharge => wind(&mut mesh, ornate),
                 Self::Trident => trident(&mut mesh, ornate),
                 Self::ShulkerBullet => bullet(&mut mesh, ornate),
@@ -1398,6 +1415,10 @@ fn ranged_charges_rotate_and_potion_payloads_stay_typed() {
         ShotKind::WindCharge,
         ShotKind::SmallFireball,
         ShotKind::Fireball,
+        ShotKind::Skull,
+        ShotKind::BlueSkull,
+        ShotKind::DragonFireball,
+        ShotKind::Fangs,
     ] {
         life.entity(
             [0.; 3],

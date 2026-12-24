@@ -13,6 +13,7 @@ struct View {
     lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
     material_frames: vec4<f32>, // prismarine, sea lantern, number of banner designs, gateway
     bells: array<vec4<f32>, 16>, // cell and signed age
+    obscurity: vec4<f32>, // near, far, strength, spare
     banners: array<vec4<u32>, 256>,
     masks: array<vec4<u32>, 128>, // 32 loom choices, one word per texel
 };
@@ -1790,7 +1791,18 @@ fn fluid_haze() -> vec3<f32> {
     return select(water, vec3(0.86, 0.21, 0.035), camera.range_data.z > 1.5);
 }
 
+fn veil(dist: f32) -> f32 {
+    if camera.obscurity.z <= 0. { return 1.; }
+    let falloff = smoothstep(camera.obscurity.x, camera.obscurity.y, dist);
+    return 1. - camera.obscurity.z * falloff;
+}
+
 fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f32> {
+    let color = world_light(s, base, view, dist);
+    return vec4(color.rgb * veil(dist), color.a);
+}
+
+fn world_light(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f32> {
     if camera.range_data.z > 0.5 {
         let lava = camera.range_data.z > 1.5;
         let tint = select(vec3(0.45, 0.83, 0.98), vec3(1., 0.54, 0.24), lava);
@@ -1989,7 +2001,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     if tile == 3349u || tile == 3354u || tile == 3365u || tile == 3369u
         || tile == 3381u || tile == 3385u || tile == 3390u || (tile >= 3397u && tile < 3401u) {
         let strength = smoothstep(0.16, 0.47, base.g - base.r * 0.5) * (1. - smoothstep(12., 36., dist));
-        return vec4(max(lit.rgb, base * (0.55 * strength)), lit.a * alpha);
+        return vec4(max(lit.rgb, base * (0.55 * strength * veil(dist))), lit.a * alpha);
     }
     if block_id == 8u || block_id == 9u {
         let grazing = 1. - clamp(abs(dot(normal, normalize(view))), 0., 1.);
@@ -2017,7 +2029,11 @@ fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
 
 @fragment
 fn sky(s: Sky) -> @location(0) vec4<f32> {
-    let dir = normalize((camera.sky_rays * vec4(s.coord, 1., 0.)).xyz);
+    return vec4(sky_light(s.coord).rgb * (1. - camera.obscurity.z), 1.);
+}
+
+fn sky_light(coord: vec2<f32>) -> vec4<f32> {
+    let dir = normalize((camera.sky_rays * vec4(coord, 1., 0.)).xyz);
     if camera.range_data.z > 0.5 {
         let surface = smoothstep(0., 0.92, dir.y);
         return vec4(fluid_haze() * (1. + 0.65 * surface), 1.);

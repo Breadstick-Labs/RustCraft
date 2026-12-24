@@ -134,6 +134,47 @@ pub(super) struct Instance {
 }
 
 impl Instance {
+    /// Four rendered copies of one caster. Each offset occupies a different
+    /// quadrant of the half-block grid. Briefly regroup on damage, then
+    /// scatter again. Use the same seed for every client and equipment layer.
+    pub fn mirrors(self, id: u64, tick: u64, motion: &Motion) -> [Self; 4] {
+        let sample = |t: u64, slot: usize| {
+            let mut seed = id.wrapping_mul(0x9e3779b97f4a7c15)
+                ^ (t / 1200).wrapping_mul(0xd1b54a32d192ed03)
+                ^ (u64::from(motion.health) << 32)
+                ^ (slot as u64 + 1).wrapping_mul(0x94d049bb133111eb);
+            seed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            let x = 0.5 * (1 + seed % 6) as f32;
+            let z = 0.5 * (1 + (seed >> 12) % 6) as f32;
+            let y = f32::from((seed >> 24).is_multiple_of(6));
+            Vec3::new(
+                if slot & 1 == 0 { x } else { -x },
+                y,
+                if slot & 2 == 0 { z } else { -z },
+            )
+        };
+        let offset = |t: u64, slot| {
+            let age = t % 1200;
+            let scattered = if t >= 1200 && age < 3 {
+                sample(t - age - 1, slot).lerp(sample(t, slot), (age + 1) as f32 / 3.)
+            } else {
+                sample(t, slot)
+            };
+            let elapsed = t.saturating_add(3).saturating_sub(motion.flash_until);
+            let mix = if motion.flash_until == 0 {
+                1.
+            } else {
+                elapsed.min(3) as f32 / 3.
+            };
+            scattered * mix
+        };
+        std::array::from_fn(|i| Self {
+            at: (Vec3::from(self.at) + offset(tick, i)).into(),
+            previous: (Vec3::from(self.previous) + offset(tick.saturating_sub(1), i)).into(),
+            ..self
+        })
+    }
+
     // Bits 14..=23 are free outside horse motion. Keep bit 13 intact
     // for glow squid. The pose is per instance, never a mesh cache key.
     pub fn react(&mut self, e: &Entity) {
@@ -1318,4 +1359,33 @@ fn loaded_raiders_turn_over_strafing_feet_without_losing_pose_or_lighting() {
             previous = Some(motion);
         }
     }
+}
+
+#[test]
+fn mirrors_move_in_step_and_do_not_leak_a_stationary_weapon() {
+    let (sample, _) = Motion::sample(None, [2., 4., -3.], 32, 4, 255);
+    let (next, instance) = Motion::sample(Some(sample), [2.2, 4., -3.], 32, 5, 255);
+    let copies = instance.mirrors(71, 5, &next);
+    for (i, copy) in copies.iter().enumerate() {
+        assert_eq!(copy.facing, instance.facing);
+        assert_eq!(copy.stride, instance.stride);
+        assert!(copies[..i].iter().all(|c| c.at != copy.at));
+        let shift = Vec3::from(copy.at) - Vec3::from(instance.at);
+        assert!((0.5..=3.0001).contains(&shift.z.abs()));
+        assert!((0.49..=3.0001).contains(&shift.x.abs()));
+        assert!(shift.abs_diff_eq(
+            Vec3::from(copy.previous) - Vec3::from(instance.previous),
+            1e-5
+        ));
+        assert_eq!(copy.at, instance.mirrors(71, 1199, &next)[i].at);
+    }
+    let changed = instance.mirrors(71, 1203, &next);
+    assert!(copies.iter().zip(changed).any(|(a, b)| a.at != b.at));
+    let (hurt, body) = Motion::sample(Some(next), instance.at, 22, 6, 255);
+    assert!(body.mirrors(71, 6, &hurt).iter().all(|v| v.at == body.at));
+    assert!(
+        body.mirrors(71, hurt.flash_until, &hurt)
+            .iter()
+            .all(|v| v.at != body.at)
+    );
 }

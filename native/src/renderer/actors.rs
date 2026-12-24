@@ -825,6 +825,7 @@ impl Actors {
                 .is_some_and(|v| v.creature(entity.id).invisible)
             {
                 reaction_details(vertices, entity);
+                avatars::projectiles::casting(vertices, entity, frame.tick, self.ornate);
                 if vertices.len() > start {
                     columns.illuminate(&mut vertices[start..], entity.at);
                 }
@@ -1140,6 +1141,18 @@ impl Actors {
                 outfit: outfit.code(),
                 young: matches!(entity.body, Body::Young(_)),
             };
+        }
+        if status.invisible && matches!(entity.body, Body::Creature(Creature::Illusioner)) {
+            let copies = instance.mirrors(entity.id, frame.tick, &motion);
+            for layer in gear.into_iter().flatten() {
+                self.herd(device, layer).instances.extend(copies);
+            }
+            self.herd(device, key).instances.extend(copies);
+            if status.glowing {
+                // Glowing reveals the actual caster, not the illusions.
+                self.contours.creature(key, instance);
+            }
+            return instance.previous;
         }
         for layer in gear.into_iter().flatten() {
             self.herd(device, layer).instances.push(instance);
