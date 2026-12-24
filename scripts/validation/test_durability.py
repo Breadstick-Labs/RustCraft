@@ -33,6 +33,18 @@ class Durability(TestCase):
         with self.assertRaisesRegex(ValueError, "wear/588"):
             durability.validate(self.cases)
 
+    def test_shield_and_wolf_armor_use_different_repair_budgets(self):
+        durability.validate(self.cases)
+        for key, points, damage in (("700", 336, 317), ("703", 64, 58)):
+            with self.subTest(item=key):
+                self.assertEqual(durability.budgets()[key], points)
+                row = self.cases["wear"][key]
+                self.assertEqual(row["repaired_damage"], damage)
+                row["repaired_damage"] += 1
+                with self.assertRaisesRegex(ValueError, f"wear/{key}"):
+                    durability.validate(self.cases)
+                row["repaired_damage"] = damage
+
     def test_carrot_on_a_stick_has_its_own_budget_and_repair_bonus(self):
         self.assertEqual(durability.budgets()["643"], 25)
         self.assertEqual(self.cases["wear"]["643"]["repaired_damage"], 21)
