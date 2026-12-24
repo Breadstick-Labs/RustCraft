@@ -256,7 +256,7 @@ mod tests {
             let mut feet = above(base(site), 3.);
             feet[0] += 0.26;
             w.block_state(site);
-            l.captive_allays(&w, feet, &[feet]);
+            l.captive_residents(&w, feet, &[feet]);
             for dy in 2..=5 {
                 w.set(x, y + dy, z, Block::Air);
             }
@@ -278,7 +278,7 @@ mod tests {
         let site = [-16008, 67, -1231];
         let feet = [-16005.5, 67., -1231.5];
         w.block_state(site);
-        l.captive_allays(&w, feet, &[feet]);
+        l.captive_residents(&w, feet, &[feet]);
         let mut seen = 0;
         for e in allays(&l) {
             let [x, _, z] = cell(e.at);
@@ -300,7 +300,7 @@ mod tests {
             let mut feet = above(base(site), 3.);
             l.rules.spawn_monsters = false;
             w.block_state(site);
-            l.captive_allays(&w, feet, &[feet]);
+            l.captive_residents(&w, feet, &[feet]);
             l.entities
                 .retain(|e| cell(e.at)[0] == x && cell(e.at)[2] == z);
             l.rules.spawn_animals = false;
