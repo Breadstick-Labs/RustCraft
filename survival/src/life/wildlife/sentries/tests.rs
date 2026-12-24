@@ -78,6 +78,8 @@ fn edited_and_legacy_sites_never_spawn_in_blocked_cells() {
         Generator::NaturalEnd,
         Generator::TallEnd,
         Generator::FurnishedEnd,
+        Generator::CURRENT.end(),
+        Generator::WILDERNESS.end(),
     ] {
         let mut w = World::with_generator(SEED, g);
         let mut l = Life::default();
@@ -87,7 +89,11 @@ fn edited_and_legacy_sites_never_spawn_in_blocked_cells() {
         assert!(!l.sentries.occupied.contains(&p));
         assert_eq!(
             residents(&l).count(),
-            if g == Generator::FurnishedEnd { 7 } else { 0 }
+            if g == Generator::FurnishedEnd || g == Generator::CURRENT.end() {
+                7
+            } else {
+                0
+            }
         );
     }
 }

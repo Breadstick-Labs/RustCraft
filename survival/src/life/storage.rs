@@ -225,7 +225,7 @@ impl Life {
     ) {
         // Previously opened inventories, including emptied ones, are final.
         self.environment.chests.entry(p).or_insert_with(|| {
-            use rustcraft_voxel::{Generator, structures::Kind};
+            use rustcraft_voxel::structures::Kind;
             let mut slots = source.map_or([None; 27], |kind| initial_contents(seed, p, kind));
             if generator.has_furnished_overworld()
                 && source == Some(ChestSource::Landmark(Kind::BuriedTreasure))
@@ -240,9 +240,8 @@ impl Life {
             }
             // Bastions expose one generic chest source. Roll crying obsidian
             // independently so an anchor is craftable without rerolling loot.
-            if generator == Generator::NetherOres
-                && source == Some(ChestSource::Landmark(Kind::BastionRemnant))
-            {
+            let furnished_nether = generator.is_nether() && generator.has_furnished_landmarks();
+            if furnished_nether && source == Some(ChestSource::Landmark(Kind::BastionRemnant)) {
                 let roll = mix(site_seed(seed, p) ^ 4223);
                 if roll % 100 < 19
                     && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
@@ -254,16 +253,11 @@ impl Life {
                 }
             }
             // An independent roll leaves every existing slot in place.
-            if matches!(
-                (generator, source),
-                (
-                    Generator::CopperVeins | Generator::Trials | Generator::Watersheds,
-                    Some(ChestSource::Landmark(Kind::RuinedPortal))
-                ) | (
-                    Generator::NetherOres,
-                    Some(ChestSource::Landmark(Kind::NetherRuinedPortal))
-                )
-            ) {
+            if (generator.has_furnished_overworld()
+                && source == Some(ChestSource::Landmark(Kind::RuinedPortal)))
+                || (furnished_nether
+                    && source == Some(ChestSource::Landmark(Kind::NetherRuinedPortal)))
+            {
                 let roll = mix(site_seed(seed, p) ^ 4383);
                 if !roll.is_multiple_of(3)
                     && let Some(slot) = slots.iter_mut().find(|s| s.is_none())

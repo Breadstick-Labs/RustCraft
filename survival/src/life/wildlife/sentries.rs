@@ -1,7 +1,7 @@
 //! End City residents. The first visit consumes each marker once, independent
 //! of terrain streaming, each resident's later location, or its death.
 use super::*;
-use rustcraft_voxel::{ChunkPos, Generator, machines::PressureBody, structures};
+use rustcraft_voxel::{ChunkPos, machines::PressureBody, structures};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -162,7 +162,9 @@ impl Entity {
 
 impl Life {
     pub(super) fn city_residents(&mut self, w: &mut World, players: &[Observer]) {
-        if w.generator() != Generator::FurnishedEnd
+        let terrain = w.generator();
+        if !terrain.is_end()
+            || !terrain.has_furnished_landmarks()
             || !(self.time == 1 || self.time.is_multiple_of(20))
         {
             return;
