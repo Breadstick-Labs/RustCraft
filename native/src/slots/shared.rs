@@ -215,6 +215,10 @@ mod tests {
             for (dim, wrong) in [
                 (Dimension::Nether, Generator::NetherOresWilderness),
                 (Dimension::End, Generator::TallEnd),
+                (Dimension::Nether, Generator::NetherOres),
+                (Dimension::Nether, Generator::RegionalNetherWilderness),
+                (Dimension::End, Generator::FurnishedEnd),
+                (Dimension::End, Generator::RegionalEndWilderness),
             ] {
                 let original = slot
                     .parked
@@ -250,6 +254,10 @@ mod tests {
             for (dim, wrong) in [
                 (Dimension::Nether, Generator::NetherOresWilderness),
                 (Dimension::End, Generator::TallEnd),
+                (Dimension::Nether, Generator::NetherOres),
+                (Dimension::Nether, Generator::RegionalNetherWilderness),
+                (Dimension::End, Generator::FurnishedEnd),
+                (Dimension::End, Generator::RegionalEndWilderness),
             ] {
                 let file = path.join(extra_file(checkpoint, dim));
                 let saved = fs::read(&file)?;
