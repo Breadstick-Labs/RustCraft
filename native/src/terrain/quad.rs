@@ -66,7 +66,7 @@ impl ColumnQuad {
     }
 }
 
-// Store opposite corners of the greedy suffix in eighths of a block.
+// Store opposite corners of the greedy faces in eighths of a block.
 // Other models, slopes and water keep their full coordinates and order.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -80,14 +80,19 @@ pub(crate) struct Rectangle {
 
 #[derive(Clone, Copy, Default, Hash)]
 pub(crate) struct Draws {
+    pub leading: u32,
     pub full: u32,
     pub rectangles: u32,
     pub water: u32,
 }
 
 impl Draws {
+    pub fn full_offset(self) -> u64 {
+        u64::from(self.leading) * size_of::<Rectangle>() as u64
+    }
+
     pub fn rectangle_offset(self) -> u64 {
-        u64::from(self.full) * size_of::<ColumnQuad>() as u64
+        self.full_offset() + u64::from(self.full) * size_of::<ColumnQuad>() as u64
     }
 
     pub fn water_offset(self) -> u64 {
@@ -109,30 +114,39 @@ impl ColumnMesh {
     fn pack(pos: ChunkPos, quads: &[ColumnQuad]) -> Self {
         let origin = [pos.x, pos.z].map(|n| n as f32 * WIDTH as f32);
         let opaque = quads.partition_point(|q| !q.translucent());
-        let full = quads[..opaque]
+        let end = quads[..opaque]
             .iter()
             .rposition(|q| q.rectangle(origin).is_none())
             .map_or(0, |i| i + 1);
+        // Models are emitted during the +X pass. Keep their original
+        // order without expanding the entire preceding -X pass to full
+        // precision. An all-grid column still needs just one draw.
+        let start = quads[..end]
+            .iter()
+            .position(|q| q.rectangle(origin).is_none())
+            .unwrap_or(0);
         let draws = Draws {
-            full: full as u32,
-            rectangles: (opaque - full) as u32,
+            leading: start as u32,
+            full: (end - start) as u32,
+            rectangles: (opaque - end) as u32,
             water: (quads.len() - opaque) as u32,
         };
         // The four shared vertex indices all read this column's same XZ.
         // Keep the origin in the one mesh upload, outside the instance data.
         let origins = [origin; 4];
-        let extra = if draws.rectangles > 0 {
-            size_of_val(&origins)
-        } else {
-            0
-        };
+        let compact = draws.leading > 0 || draws.rectangles > 0;
+        let extra = if compact { size_of_val(&origins) } else { 0 };
         let mut bytes = Vec::with_capacity(draws.origin_offset() as usize + extra);
-        bytes.extend_from_slice(bytemuck::cast_slice(&quads[..full]));
-        for q in &quads[full..opaque] {
-            bytes.extend_from_slice(bytemuck::bytes_of(&q.rectangle(origin).unwrap()));
-        }
+        let compact_faces = |out: &mut Vec<u8>, faces: &[ColumnQuad]| {
+            for q in faces {
+                out.extend_from_slice(bytemuck::bytes_of(&q.rectangle(origin).unwrap()));
+            }
+        };
+        compact_faces(&mut bytes, &quads[..start]);
+        bytes.extend_from_slice(bytemuck::cast_slice(&quads[start..end]));
+        compact_faces(&mut bytes, &quads[end..opaque]);
         bytes.extend_from_slice(bytemuck::cast_slice(&quads[opaque..]));
-        if draws.rectangles > 0 {
+        if compact {
             bytes.extend_from_slice(bytemuck::cast_slice(&origins));
         }
         Self { draws, bytes }
@@ -140,7 +154,7 @@ impl ColumnMesh {
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        (self.draws.full + self.draws.rectangles + self.draws.water) as usize
+        (self.draws.leading + self.draws.full + self.draws.rectangles + self.draws.water) as usize
     }
 }
 
@@ -282,24 +296,23 @@ mod tests {
         assert_eq!(mesh.len(), quads.len());
         let (data, tail) = mesh.bytes.split_at(draws.origin_offset() as usize);
         let origin = [pos.x, pos.z].map(|n| n as f32 * WIDTH as f32);
-        if draws.rectangles > 0 {
+        if draws.leading > 0 || draws.rectangles > 0 {
             assert_eq!(tail, bytemuck::cast_slice::<_, u8>(&[origin; 4]));
         } else {
             assert!(tail.is_empty());
         }
-        let (full, rest) = data.split_at(draws.rectangle_offset() as usize);
+        let start = draws.leading as usize;
+        let end = start + draws.full as usize;
+        let (before, rest) = data.split_at(draws.rectangle_offset() as usize);
+        let (leading, full) = before.split_at(draws.full_offset() as usize);
         let (rectangles, water) = rest.split_at(draws.rectangles as usize * 16);
-        assert_eq!(
-            full,
-            bytemuck::cast_slice::<_, u8>(&quads[..draws.full as usize])
-        );
+        assert_eq!(full, bytemuck::cast_slice::<_, u8>(&quads[start..end]));
         let split = quads.partition_point(|q| !q.translucent());
         assert_eq!(water, bytemuck::cast_slice::<_, u8>(&quads[split..]));
-        for (raw, q) in rectangles
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .zip(&quads[draws.full as usize..split])
+        for (raw, q) in leading
+            .chunks_exact(16)
+            .chain(rectangles.chunks_exact(16))
+            .zip(quads[..start].iter().chain(&quads[end..split]))
         {
             let r = bytemuck::pod_read_unaligned::<Rectangle>(raw);
             let recovered = ColumnQuad {
@@ -441,6 +454,16 @@ mod tests {
         let draws = ColumnMesh::pack(pos, &quads).draws;
         assert_eq!((draws.full, draws.rectangles, draws.water), (5, 4, 1));
         check_upload(pos, &quads);
+
+        quads.insert(0, face(2, pack_tile(0), true));
+        let draws = ColumnMesh::pack(pos, &quads).draws;
+        assert_eq!(
+            (draws.leading, draws.full, draws.rectangles, draws.water),
+            (1, 5, 4, 1)
+        );
+        check_upload(pos, &quads);
+        // The origin is needed even when only the leading batch is compact.
+        check_upload(pos, &quads[..2]);
     }
 
     #[test]

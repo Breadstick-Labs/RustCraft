@@ -609,7 +609,8 @@ mod performance_gate {
         let mut initial_bytes = None;
         let mut peak_bytes = 0;
         let deadline = Instant::now() + Duration::from_secs(120);
-        for x in [0, 8, 16, 24, 32, 24, 16, 8, 0] {
+        // Include the adjacent chunks reached during warm traversal.
+        for x in [0, -1, 0, 1, 8, 16, 24, 32, 24, 16, 8, 0] {
             let start = Instant::now();
             loop {
                 stream.advance(&mut world, ChunkPos { x, z: 0 }, |_| {});

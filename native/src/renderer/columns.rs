@@ -149,7 +149,8 @@ impl Columns {
             if water {
                 draw(draws.water_offset(), draws.water, false);
             } else {
-                draw(0, draws.full, false);
+                draw(0, draws.leading, true);
+                draw(draws.full_offset(), draws.full, false);
                 draw(draws.rectangle_offset(), draws.rectangles, true);
             }
         }
