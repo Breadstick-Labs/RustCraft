@@ -1223,6 +1223,14 @@ impl Actors {
                 }
             }
         }
+        if matches!(entity.body, Body::Creature(Creature::Wolf))
+            && entity.health > 0
+            && let Some(piece) = frame.village.and_then(|v| v.wolf_armor(entity.id))
+        {
+            self.herd(device, CreatureModel::wolf_armor(piece, entity.seated()))
+                .instances
+                .push(instance);
+        }
         if let Some(fish) = frame.fish.and_then(|view| view.animal(entity)) {
             key = CreatureModel::Fish(fish);
             instance.swim(frame.tick, entity.id);

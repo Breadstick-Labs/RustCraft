@@ -4,6 +4,8 @@ mod breeds;
 mod classic;
 mod coats;
 mod pig;
+mod scutes;
+pub(super) use scutes::draw as wolf_armor;
 #[cfg(test)]
 mod tests;
 

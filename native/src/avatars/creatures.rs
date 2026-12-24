@@ -55,6 +55,11 @@ pub enum CreatureModel {
         seated: bool,
         dye: u8,
     },
+    WolfArmor {
+        seated: bool,
+        dye: Option<[u8; 3]>,
+        cracks: u8,
+    },
     Tack(Creature, Harness),
     SaddledPig(u8),
     ChargedCreeper,
@@ -92,6 +97,20 @@ impl CreatureModel {
             .map(move |layer| Self::Tack(kind, layer))
     }
 
+    pub fn wolf_armor(stack: Stack, seated: bool) -> Self {
+        // Of 64 durability points, fewer than 95%, 69% and 32% remain.
+        Self::WolfArmor {
+            seated,
+            dye: stack.wolf_tint(),
+            cracks: match stack.damage() {
+                0..4 => 0,
+                4..20 => 1,
+                20..44 => 2,
+                _ => 3,
+            },
+        }
+    }
+
     pub fn tack_layer(self) -> Option<u8> {
         match self {
             Self::Tack(_, Harness::Armor { .. } | Harness::Carpet(_)) => Some(0),
@@ -105,7 +124,9 @@ impl CreatureModel {
     pub fn custom_dye(self) -> bool {
         matches!(
             self,
-            Self::Tack(_, Harness::Armor { dye: Some(_), .. }) | Self::Fish(Fish::Tropical(_))
+            Self::Tack(_, Harness::Armor { dye: Some(_), .. })
+                | Self::WolfArmor { dye: Some(_), .. }
+                | Self::Fish(Fish::Tropical(_))
         )
     }
 
@@ -246,6 +267,11 @@ impl CreatureModel {
                 collar = crate::item_art::DYES[usize::from(15 - (dye & 15))];
                 (kind, coat | 16 | (u8::from(seated) << 5), young)
             }
+            Self::WolfArmor {
+                seated,
+                dye,
+                cracks,
+            } => return animals::wolf_armor(vertices, at, ornate, seated, dye, cracks),
             Self::Fish(fish) => return super::fish::draw(vertices, at, fish, ornate),
             Self::Adult(kind, fleece) => (kind, fleece, false),
             Self::Young(kind, fleece) => (kind, fleece, true),
