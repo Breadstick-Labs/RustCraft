@@ -1539,18 +1539,20 @@ fn column(
 }
 
 // Opposite X and Z coordinates repeat in AACC or ACCA order.
-// Selecting the original values keeps even distant model edges exact.
+// Only faces that round-trip exactly as column offsets use this path.
 @vertex
 fn rectangle(
     @builtin(vertex_index) vertex: u32,
-    @location(0) diagonal: vec4<f32>,
+    @location(0) diagonal: vec4<u32>,
+    @location(1) origin: vec2<f32>,
     @location(2) rgba: vec4<u32>,
     @location(3) packed: vec2<u32>,
     @location(4) corners: u32,
 ) -> Surface {
     let turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
     let use_c = ((vec2(vertex) + turn) & vec2(2u)) != vec2(0u);
-    return terrain_corner(vertex, select(diagonal.xy, diagonal.zw, use_c), rgba, packed, corners);
+    let local = vec2<f32>(select(diagonal.xy, diagonal.zw, use_c));
+    return terrain_corner(vertex, origin + local * 0.125, rgba, packed, corners);
 }
 
 // Shell faces store their two signed cardinal tangents in six corner bits.

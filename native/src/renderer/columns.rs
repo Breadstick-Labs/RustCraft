@@ -141,6 +141,9 @@ impl Columns {
                     compact = Some(rectangles);
                 }
                 pass.set_vertex_buffer(0, column.buffer.slice(offset..));
+                if rectangles {
+                    pass.set_vertex_buffer(1, column.buffer.slice(draws.origin_offset()..));
+                }
                 pass.draw_indexed(0..CORNERS.len() as u32, 0, 0..instances);
             };
             if water {

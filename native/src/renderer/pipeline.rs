@@ -309,13 +309,21 @@ impl Pipelines {
             attributes: &column_attrs,
         }];
         let rectangle_attrs = wgpu::vertex_attr_array![
-            0 => Float32x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
+            0 => Uint8x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
         ];
-        let rectangle_layout = [wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Rectangle>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &rectangle_attrs,
-        }];
+        let origin_attrs = wgpu::vertex_attr_array![1 => Float32x2];
+        let rectangle_layout = [
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Rectangle>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &rectangle_attrs,
+            },
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &origin_attrs,
+            },
+        ];
         let program = Program {
             device: device.clone(),
             shader,

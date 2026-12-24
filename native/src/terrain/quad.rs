@@ -66,12 +66,12 @@ impl ColumnQuad {
     }
 }
 
-// Keep arbitrary models and water in their original format. The greedy
-// opaque suffix needs only opposite corners, without changing face order.
+// Store opposite corners of the greedy suffix in eighths of a block.
+// Other models, slopes and water keep their full coordinates and order.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Rectangle {
-    diagonal: [[f32; 2]; 2],
+    diagonal: [[u8; 2]; 2],
     color_light: [u8; 4],
     material: u16,
     height: u16,
@@ -93,6 +93,10 @@ impl Draws {
     pub fn water_offset(self) -> u64 {
         self.rectangle_offset() + u64::from(self.rectangles) * size_of::<Rectangle>() as u64
     }
+
+    pub fn origin_offset(self) -> u64 {
+        self.water_offset() + u64::from(self.water) * size_of::<ColumnQuad>() as u64
+    }
 }
 
 #[derive(Default, Hash)]
@@ -102,24 +106,35 @@ pub(crate) struct ColumnMesh {
 }
 
 impl ColumnMesh {
-    fn pack(quads: &[ColumnQuad]) -> Self {
+    fn pack(pos: ChunkPos, quads: &[ColumnQuad]) -> Self {
+        let origin = [pos.x, pos.z].map(|n| n as f32 * WIDTH as f32);
         let opaque = quads.partition_point(|q| !q.translucent());
         let full = quads[..opaque]
             .iter()
-            .rposition(|q| q.rectangle().is_none())
+            .rposition(|q| q.rectangle(origin).is_none())
             .map_or(0, |i| i + 1);
         let draws = Draws {
             full: full as u32,
             rectangles: (opaque - full) as u32,
             water: (quads.len() - opaque) as u32,
         };
-        let mut bytes =
-            Vec::with_capacity(draws.water_offset() as usize + size_of_val(&quads[opaque..]));
+        // The four shared vertex indices all read this column's same XZ.
+        // Keep the origin in the one mesh upload, outside the instance data.
+        let origins = [origin; 4];
+        let extra = if draws.rectangles > 0 {
+            size_of_val(&origins)
+        } else {
+            0
+        };
+        let mut bytes = Vec::with_capacity(draws.origin_offset() as usize + extra);
         bytes.extend_from_slice(bytemuck::cast_slice(&quads[..full]));
         for q in &quads[full..opaque] {
-            bytes.extend_from_slice(bytemuck::bytes_of(&q.rectangle().unwrap()));
+            bytes.extend_from_slice(bytemuck::bytes_of(&q.rectangle(origin).unwrap()));
         }
         bytes.extend_from_slice(bytemuck::cast_slice(&quads[opaque..]));
+        if draws.rectangles > 0 {
+            bytes.extend_from_slice(bytemuck::cast_slice(&origins));
+        }
         Self { draws, bytes }
     }
 
@@ -132,7 +147,7 @@ impl ColumnMesh {
 impl ColumnQuad {
     // For each axis independently, the four coordinates are AACC or
     // ACCA. Use exact bits (including signed zero), never interpolation.
-    fn rectangle(&self) -> Option<Rectangle> {
+    fn rectangle(&self, origin: [f32; 2]) -> Option<Rectangle> {
         if self.corners & SLOPE != 0 {
             return None;
         }
@@ -146,8 +161,19 @@ impl ColumnQuad {
                 None
             }
         };
+        let local = |p: [f32; 2]| {
+            let mut result = [0u8; 2];
+            for i in 0..2 {
+                let n = ((p[i] - origin[i]) * 8.) as u8;
+                if (origin[i] + f32::from(n) * 0.125).to_bits() != p[i].to_bits() {
+                    return None;
+                }
+                result[i] = n;
+            }
+            Some(result)
+        };
         Some(Rectangle {
-            diagonal: [self.xz[0], self.xz[2]],
+            diagonal: [local(self.xz[0])?, local(self.xz[2])?],
             color_light: self.color_light,
             material: self.material,
             height: self.height,
@@ -199,7 +225,7 @@ pub(crate) fn column_quads(
     neighbors: [Option<&Column>; 8],
 ) -> (ColumnMesh, ColumnLighting) {
     let (quads, light) = column_faces(pos, column, neighbors);
-    (ColumnMesh::pack(&quads), light)
+    (ColumnMesh::pack(pos, &quads), light)
 }
 
 fn column_faces(
@@ -249,13 +275,20 @@ mod tests {
         }
     }
 
-    fn check_upload(quads: &[ColumnQuad]) {
-        assert_eq!(size_of::<Rectangle>(), 28);
-        let mesh = ColumnMesh::pack(quads);
+    fn check_upload(pos: ChunkPos, quads: &[ColumnQuad]) {
+        assert_eq!(size_of::<Rectangle>(), 16);
+        let mesh = ColumnMesh::pack(pos, quads);
         let draws = mesh.draws;
         assert_eq!(mesh.len(), quads.len());
-        let (full, rest) = mesh.bytes.split_at(draws.rectangle_offset() as usize);
-        let (rectangles, water) = rest.split_at(draws.rectangles as usize * 28);
+        let (data, tail) = mesh.bytes.split_at(draws.origin_offset() as usize);
+        let origin = [pos.x, pos.z].map(|n| n as f32 * WIDTH as f32);
+        if draws.rectangles > 0 {
+            assert_eq!(tail, bytemuck::cast_slice::<_, u8>(&[origin; 4]));
+        } else {
+            assert!(tail.is_empty());
+        }
+        let (full, rest) = data.split_at(draws.rectangle_offset() as usize);
+        let (rectangles, water) = rest.split_at(draws.rectangles as usize * 16);
         assert_eq!(
             full,
             bytemuck::cast_slice::<_, u8>(&quads[..draws.full as usize])
@@ -263,7 +296,7 @@ mod tests {
         let split = quads.partition_point(|q| !q.translucent());
         assert_eq!(water, bytemuck::cast_slice::<_, u8>(&quads[split..]));
         for (raw, q) in rectangles
-            .as_chunks::<28>()
+            .as_chunks::<16>()
             .0
             .iter()
             .zip(&quads[draws.full as usize..split])
@@ -273,7 +306,7 @@ mod tests {
                 xz: std::array::from_fn(|v| {
                     std::array::from_fn(|i| {
                         let turn = (r.corners >> (18 + i)) & 1;
-                        r.diagonal[((v + turn as usize) & 2) / 2][i]
+                        origin[i] + f32::from(r.diagonal[((v + turn as usize) & 2) / 2][i]) * 0.125
                     })
                 }),
                 color_light: r.color_light,
@@ -373,16 +406,21 @@ mod tests {
                     v
                 });
                 check(&face);
-                check_upload(&[ColumnQuad::new(&face)]);
+                check_upload(ChunkPos::at(0, 0), &[ColumnQuad::new(&face)]);
             }
         }
     }
 
     #[test]
     fn compact_upload_preserves_diagonals_hinges_and_water_order() {
-        let face = |turn: usize, tile| {
+        let pos = ChunkPos::at(-25001, 17000);
+        let face = |turn: usize, tile, exact: bool| {
             let [ax, az] = [-25000.25_f32, 17000.75_f32];
-            let [cx, cz] = [ax.next_up(), az.next_down()];
+            let [cx, cz] = if exact {
+                [ax + 0.125, az - 0.125]
+            } else {
+                [ax.next_up(), az.next_down()]
+            };
             ColumnQuad::new(&std::array::from_fn(|i| {
                 let x = if (i + (turn & 1)) & 2 == 0 { ax } else { cx };
                 let z = if (i + (turn >> 1)) & 2 == 0 { az } else { cz };
@@ -392,14 +430,17 @@ mod tests {
                 v
             }))
         };
-        let mut model = face(0, pack_tile(0));
+        let mut model = face(0, pack_tile(0), true);
         model.xz[0][0] = model.xz[0][0].next_down();
         let mut quads = vec![model];
-        quads.extend((0..4).map(|turn| face(turn, pack_tile(4094) | VARIANT_TINT)));
-        quads.push(face(1, pack_tile(24)));
-        let draws = ColumnMesh::pack(&quads).draws;
-        assert_eq!((draws.full, draws.rectangles, draws.water), (1, 4, 1));
-        check_upload(&quads);
+        // One-ULP differences must survive through the full format.
+        for exact in [false, true] {
+            quads.extend((0..4).map(|turn| face(turn, pack_tile(4094) | VARIANT_TINT, exact)));
+        }
+        quads.push(face(1, pack_tile(24), false));
+        let draws = ColumnMesh::pack(pos, &quads).draws;
+        assert_eq!((draws.full, draws.rectangles, draws.water), (5, 4, 1));
+        check_upload(pos, &quads);
     }
 
     #[test]
@@ -436,8 +477,8 @@ mod tests {
         let mut neighbors = [None; 8];
         neighbors[1] = world.loaded(east);
         let (quads, light) = column_faces(pos, world.loaded(pos).unwrap(), neighbors);
-        check_upload(&quads);
-        assert_eq!(ColumnMesh::pack(&quads).draws.rectangles, 10);
+        check_upload(pos, &quads);
+        assert_eq!(ColumnMesh::pack(pos, &quads).draws.rectangles, 10);
         assert_eq!((light.min_y, light.top), (-64, 320));
         assert_eq!(quads.len(), 10);
         let mut levels = std::collections::BTreeSet::new();
@@ -490,7 +531,7 @@ mod tests {
             let column = world.column(pos);
             let (vertices, light) = mesh_column(pos, column, [None; 8]);
             let (quads, packed_light) = column_faces(pos, column, [None; 8]);
-            check_upload(&quads);
+            check_upload(pos, &quads);
             assert_eq!(light, packed_light.cells);
             assert_eq!(vertices.len(), quads.len() * 4);
             let split = quads.partition_point(|q| !q.translucent());
