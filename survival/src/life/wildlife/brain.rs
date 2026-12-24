@@ -175,6 +175,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) rearing: Option<polar::Rearing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) goat: Option<Box<goats::Run>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) protect: Option<(u64, u64)>,
     pub(super) volley: u8,
     pub(super) next_thought: u64,
@@ -202,6 +204,9 @@ impl Brain {
         }
         if let Some(g) = &self.grove {
             return g.signal(now, self.release);
+        }
+        if let Some(action) = self.goat.as_deref().and_then(|g| g.signal(now)) {
+            return Some(action);
         }
         // A new rite can begin only two ticks after a mirror cast. Give
         // the next windup its full duration, including the first nock.
@@ -387,6 +392,7 @@ impl Brain {
             evade: false,
             defend: None,
             rearing: None,
+            goat: None,
             protect: None,
             last_seen: None,
             strike: None,
@@ -408,7 +414,9 @@ impl Brain {
             drink: None,
             stare: None,
             attention: None,
-            next_attack: if me.archer()
+            next_attack: if me.kind == Creature::Goat {
+                now + 600 + mix(me.id) % 5401
+            } else if me.archer()
                 || me.hunter()
                 || me.salvo()
                 || matches!(
@@ -423,7 +431,8 @@ impl Brain {
                         | Creature::Silverfish
                         | Creature::Slime
                         | Creature::MagmaCube
-                ) {
+                )
+            {
                 now
             } else {
                 now + 5 + mix(me.id) % 12
@@ -468,6 +477,9 @@ impl Brain {
         if self.alarm.is_some_and(|a| a.until <= s.now) {
             self.alarm = None;
             self.next_thought = s.now;
+        }
+        if self.kind == Goat && self.goat_step(w, e, s, (speed, difficulty), actions, searches) {
+            return;
         }
         // A change at dawn or the end of a legacy anger timer must take
         // effect before a queued attack, even between normal decision ticks.
@@ -982,6 +994,7 @@ impl Life {
             | Creature::Bogged
             | Creature::Stray => (0., 300),
             Creature::Squid | Creature::GlowSquid => (0., 40),
+            Creature::Goat => (0., 100),
             Creature::Allay | Creature::Parrot => (0., 60),
             Creature::Pig
             | Creature::Sheep

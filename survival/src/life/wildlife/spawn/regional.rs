@@ -93,4 +93,14 @@ pub(super) fn paint(e: &mut Entity, kind: Creature, h: Habitat, draw: u64) {
         _ => 0,
     };
     e.fleece = regional_coat(kind, h, draw) | (voice << 5);
+    if kind == Goat {
+        if mix(draw ^ 0x54f7).is_multiple_of(20) {
+            e.body = Body::Young(Goat);
+        } else {
+            let horns = mix(draw ^ 0xa915);
+            if horns.is_multiple_of(10) {
+                e.fleece |= 1 + ((horns >> 32) & 1) as u8;
+            }
+        }
+    }
 }

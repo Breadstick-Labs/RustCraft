@@ -99,6 +99,7 @@ fn voice_choices_are_independent_of_climate_and_breeding_only_variants_stay_rare
                 Rabbit => assert!(matches!(cold & 15, 1 | 3) && matches!(coat, 0 | 2 | 5)),
                 Axolotl => assert!(coat < 4),
                 Parrot => assert!(coat < 5),
+                Goat => assert!(coat <= 2),
                 _ => assert_eq!(coat, 0),
             }
         }

@@ -104,9 +104,9 @@ pub(super) fn advance_recoil(
     let Some([mut vx, vy, mut vz]) = recoil.take() else {
         return false;
     };
-    // A golem can lift a target by 0.8 on the first tick. Horizontal
-    // launches and the terminal descent retain their previous limits.
-    if ![vx, vz].into_iter().all(|v| v.abs() <= 0.5)
+    // Golems launch vertically, charging goats horizontally. The entire
+    // horizontal segment goes through the swept body check in displace.
+    if ![vx, vz].into_iter().all(|v| v.abs() <= 1.5)
         || !(-0.5..=0.8).contains(&vy)
         || water(at(w, cell(e.at)))
     {

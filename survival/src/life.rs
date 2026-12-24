@@ -2104,6 +2104,18 @@ impl Life {
                     .is_none()
             {
                 a.hurt(1, 1, true);
+            } else if matches!(
+                e.body,
+                Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
+            ) {
+                if let Some(push) = self.brains.get_mut(&e.id).and_then(|brain| {
+                    brain.ram_contact(e, a, feet, self.time, self.rules.difficulty)
+                }) && a.vitals.health > 0
+                    && a.mount.is_none()
+                    && let Some(body) = player.as_deref_mut()
+                {
+                    body.reconcile_launch(Some(push));
+                }
             } else if matches!(e.body, Body::Creature(Creature::Pufferfish)) {
                 schools::touch(w, e, a, feet, self.rules.difficulty);
             } else if matches!(e.body, Body::Creature(_) | Body::Young(_))

@@ -20,6 +20,7 @@ mod family;
 mod felines;
 mod frogs;
 pub(super) mod glow;
+mod goats;
 mod guardian_patrol;
 mod hatch;
 mod herd;

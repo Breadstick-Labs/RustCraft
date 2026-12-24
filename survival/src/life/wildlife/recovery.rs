@@ -142,6 +142,8 @@ impl Life {
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
         let mut base = if source.cube_size().is_some() {
             source.cube_damage()
+        } else if source.kind == Creature::Goat {
+            if source.young { 1 } else { 2 }
         } else if source.kind == Creature::IronGolem {
             Mob::guard_power(source.id, self.time, Difficulty::Normal)
         } else if source.tusked() {
@@ -203,6 +205,26 @@ impl Life {
             self.alchemy.grant_regeneration(e.id, 200);
         }
         e.health = e.health.saturating_sub(damage);
+        if damage > 0 && e.health > 0 && source.kind == Creature::Goat {
+            if let Some(brain) = self.brains.get_mut(&id) {
+                brain.receive_ram(e, source);
+            }
+            // Herd or pack defense is not activated by an incidental ram.
+            if let Body::Creature(kind) | Body::Young(kind) = e.body
+                && !matches!(
+                    kind,
+                    Creature::Hoglin
+                        | Creature::Zoglin
+                        | Creature::Piglin
+                        | Creature::PiglinBrute
+                        | Creature::Warden
+                        | Creature::Wither
+                        | Creature::Vindicator
+                )
+            {
+                return;
+            }
+        }
         if damage > 0
             && e.health > 0
             && matches!(
