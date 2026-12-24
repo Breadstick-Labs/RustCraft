@@ -281,8 +281,21 @@ impl Life {
     }
 }
 
+/// A biome entry gives the number of attempts. A species can stop the
+/// cluster earlier, even when a biome requests a larger pack.
+fn cluster_limit(kind: Creature) -> usize {
+    match kind {
+        Ghast | HappyGhast | Pillager => 1,
+        Salmon => 5,
+        Camel | CamelHusk | Donkey | Horse | Llama | Mule | SkeletonHorse | TraderLlama
+        | ZombieHorse => 6,
+        Cod | Pufferfish | TropicalFish | Wolf => 8,
+        _ => 4,
+    }
+}
+
 impl Pack {
-    pub(super) fn choose(w: &World, site: Cell, category: Category, roll: u64) -> Option<Self> {
+    fn region(w: &World, site: Cell, category: Category) -> Option<Habitat> {
         let [x, y, z] = site;
         let mut region = w.habitat(x, y, z);
         if category == Category::Fish && region == Habitat::Ocean && !w.generator().has_watersheds()
@@ -303,6 +316,11 @@ impl Pack {
         {
             return None;
         }
+        Some(region)
+    }
+
+    pub(super) fn choose(w: &World, site: Cell, category: Category, roll: u64) -> Option<Self> {
+        let region = Self::region(w, site, category)?;
         let group = habitat::select(region, category, fortress(w, site), roll)?;
         Some(Self {
             category,
@@ -327,11 +345,21 @@ impl Pack {
         let [x, y, z] = self.site;
         let mut seats = Vec::with_capacity(count);
         let mut draw = self.roll;
-        // A shoreline can be only one block wide. Explore both directions
-        // along that contour, keeping enough space for the widest adult.
-        let attempts = if kind == Turtle { 25 } else { count * 4 };
+        // A failed first monster does not end a pack. The remaining
+        // members continue the same horizontal walk at the selected Y.
+        let patrol = self.category == Category::Monster;
+        let attempts = if patrol {
+            count
+        } else if kind == Turtle {
+            // Explore both directions along a narrow shoreline.
+            25
+        } else {
+            count * 4
+        };
+        let limit = count.min(cluster_limit(kind));
+        let mut cursor = [x, z];
         for n in 0..attempts {
-            if n == 1 && seats.is_empty() {
+            if !patrol && n == 1 && seats.is_empty() {
                 return false;
             }
             draw = mix(draw.wrapping_add(1));
@@ -342,7 +370,11 @@ impl Pack {
                     ((draw >> i) % 6) as i32 - ((draw >> (i + 8)) % 6) as i32
                 }
             };
-            let (sx, sz) = if kind == Turtle && n != 0 {
+            let (sx, sz) = if patrol {
+                cursor[0] += shift(0);
+                cursor[1] += shift(16);
+                (cursor[0], cursor[1])
+            } else if kind == Turtle && n != 0 {
                 let i = (n - 1) as i32;
                 let along = if i % 6 < 3 { 2 + i / 12 } else { -2 - i / 12 };
                 let across = [-1, 0, 1][n % 3];
@@ -358,6 +390,7 @@ impl Pack {
                 continue;
             }
             let site = if n == 0
+                || patrol
                 || matches!(
                     self.category,
                     Category::Fish | Category::Squid | Category::Axolotl
@@ -372,8 +405,8 @@ impl Pack {
                 p
             };
             if n != 0
-                && Self::choose(w, site, self.category, self.roll).is_none_or(|other| {
-                    other.group.kind != kind || other.group.infected != self.group.infected
+                && Self::region(w, site, self.category).is_none_or(|region| {
+                    !habitat::allows(region, self.category, fortress(w, site), self.group)
                 })
             {
                 continue;
@@ -427,7 +460,7 @@ impl Pack {
                 life.admit_natural(w, pos, kind, draw);
             }
             seats.push(pos);
-            if seats.len() == count {
+            if seats.len() == limit {
                 break;
             }
         }

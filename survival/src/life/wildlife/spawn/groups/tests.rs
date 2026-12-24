@@ -132,3 +132,61 @@ fn natural_loadout_rolls_once_and_survives_a_checkpoint() {
         assert_eq!((a.kit, a.weapon()), (b.kit, b.weapon()));
     }
 }
+
+#[test]
+fn crossing_a_biome_edge_rechecks_membership_without_changing_the_pack() {
+    let category = Category::Monster;
+    let choice = habitat::select(NetherWastes, category, false, 10).unwrap();
+    assert_eq!(choice.kind, Ghast);
+    assert_eq!(
+        habitat::select(SoulSandValley, category, false, 10)
+            .unwrap()
+            .kind,
+        Skeleton
+    );
+    assert!(habitat::allows(SoulSandValley, category, false, choice));
+    assert!(!habitat::allows(WarpedForest, category, false, choice));
+    assert!(!habitat::allows(NetherWastes, category, true, choice));
+    assert!(!habitat::allows(BasaltDeltas, category, false, choice));
+}
+
+#[test]
+fn ghast_tries_the_rest_of_the_pack_but_never_admits_two_in_one_cluster() {
+    let mut w = World::with_generator(136, Generator::Nether);
+    let players = [[80.5, 63., 121.5]];
+    for x in 3..=8 {
+        for z in 5..=10 {
+            w.column(ChunkPos { x, z });
+        }
+    }
+    let area = Area::new(&w, &players);
+    let site = [94, 42, 129];
+    // A failed roll, then two consecutive passing rolls five blocks apart.
+    let pack = Pack::choose(&w, site, Category::Monster, 2479).unwrap();
+    assert_eq!(pack.group.kind, Ghast);
+    let mut life = Life::default();
+    for x in 91..=101 {
+        for z in 118..=132 {
+            w.set(x, 41, z, Block::Netherrack);
+            for y in 42..=46 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    assert!(!life.monster_site(&mut w, Ghast, site, mix(2480)));
+    life.rules.difficulty = crate::Difficulty::Peaceful;
+    assert!(!pack.place(&mut life, &mut w, &area));
+    assert!(life.entities.is_empty());
+    life.rules.difficulty = crate::Difficulty::Normal;
+    assert!(pack.place(&mut life, &mut w, &area));
+    assert_eq!(life.entities.len(), 1);
+    assert_eq!(cell(life.entities[0].at), [96, 42, 126]);
+
+    // Block headroom at that site only. The third roll must actually
+    // be viable for the one-member limit above to have been exercised.
+    w.set(96, 45, 126, Block::Netherrack);
+    let mut alternate = Life::default();
+    assert!(pack.place(&mut alternate, &mut w, &area));
+    assert_eq!(alternate.entities.len(), 1);
+    assert_eq!(cell(alternate.entities[0].at), [97, 42, 121]);
+}

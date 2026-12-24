@@ -155,13 +155,12 @@ fn crowd_tick_cost() {
 #[test]
 fn naturally_spawned_creatures_travel_on_generated_terrain_in_all_three_dimensions() {
     use std::collections::{BTreeMap, HashSet};
-    for dimension in [Generator::Launch, Generator::Nether, Generator::End] {
-        let seed = if dimension == Generator::Nether {
-            // This valley also opens onto a fortress approach.
-            23
-        } else {
-            64
-        };
+    for (dimension, seed) in [
+        (Generator::Launch, 64),
+        (Generator::Nether, 23),  // Fortress approach.
+        (Generator::Nether, 136), // Open valley, enough space for a full-sized Ghast.
+        (Generator::End, 64),
+    ] {
         let mut w = World::with_generator(seed, dimension);
         let mut life = Life::default();
         let mut player = Player::in_world(&w);
@@ -198,16 +197,14 @@ fn naturally_spawned_creatures_travel_on_generated_terrain_in_all_three_dimensio
                 }
             }
         }
-        println!("{dimension:?} moving species {moved:?}");
+        println!("{dimension:?} seed {seed} moving species {moved:?}");
         match dimension {
             Generator::Launch => assert!(
                 moved.iter().any(|kind| !kind.monster()) && moved.iter().any(|kind| kind.monster())
             ),
+            Generator::Nether if seed == 136 => assert!(moved.contains(&Ghast)),
             Generator::Nether => assert!(
-                moved.contains(&Blaze)
-                    && moved.contains(&Pigman)
-                    && moved.contains(&MagmaCube)
-                    && moved.contains(&Ghast)
+                moved.contains(&Blaze) && moved.contains(&Pigman) && moved.contains(&MagmaCube)
             ),
             Generator::End => assert!(moved.contains(&Enderman) && life.encounter.dragon.is_some()),
             _ => unreachable!(),

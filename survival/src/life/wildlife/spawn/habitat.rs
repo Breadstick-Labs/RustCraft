@@ -227,12 +227,12 @@ fn monsters(region: Habitat) -> [Group; 13] {
     ]
 }
 
-pub(super) fn select(
+fn with_groups<T>(
     region: Habitat,
     category: Category,
     fortress: bool,
-    roll: u64,
-) -> Option<Group> {
+    inspect: impl FnOnce(&[Group]) -> T,
+) -> T {
     let list: &[Group] = match category {
         Category::Ambient => match region {
             DeepDark | TheVoid | TheEnd | EndBarrens | EndMidlands | EndHighlands
@@ -335,15 +335,42 @@ pub(super) fn select(
             _ => &[],
         },
     };
-    let total = list.iter().map(|g| u64::from(g.weight)).sum::<u64>();
-    let mut draw = roll.checked_rem(total)?;
-    list.iter().copied().find(|g| {
-        let n = u64::from(g.weight);
-        if draw < n {
-            return true;
-        }
-        draw -= n;
-        false
+    inspect(list)
+}
+
+// The weight chooses a group once. A step across a biome boundary only
+// needs a matching entry (same form and count), regardless of its weight
+// or position in the new table.
+pub(super) fn allows(region: Habitat, category: Category, fortress: bool, group: Group) -> bool {
+    with_groups(region, category, fortress, |list| {
+        list.iter().any(|other| {
+            other.weight > 0
+                && *other
+                    == Group {
+                        weight: other.weight,
+                        ..group
+                    }
+        })
+    })
+}
+
+pub(super) fn select(
+    region: Habitat,
+    category: Category,
+    fortress: bool,
+    roll: u64,
+) -> Option<Group> {
+    with_groups(region, category, fortress, |list| {
+        let total = list.iter().map(|g| u64::from(g.weight)).sum::<u64>();
+        let mut draw = roll.checked_rem(total)?;
+        list.iter().copied().find(|g| {
+            let n = u64::from(g.weight);
+            if draw < n {
+                return true;
+            }
+            draw -= n;
+            false
+        })
     })
 }
 
