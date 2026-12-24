@@ -18,7 +18,7 @@ use rustcraft_voxel::{Block, ChunkPos, World};
 
 // Same naturally accepted site as the Studio plains village.
 const SEED: u64 = 3905553;
-const CENTER: Vec3 = Vec3::new(1224.5, 70., 888.5);
+const CENTER: Vec3 = Vec3::new(1672.5, 66., 2808.5);
 const PERIOD: f64 = 144.;
 const RADIUS: i32 = 4;
 const DISTANCE: f32 = 23.;

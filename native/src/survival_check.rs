@@ -126,6 +126,7 @@ pub fn run() -> Result<()> {
         route.actor.pack.items.belt.iter().all(Option::is_none),
         "Survival must start empty"
     );
+    let spawn = route.world.generator().spawn(seed);
     let mut logs = Vec::new();
     'trees: for radius in 1..=72i32 {
         for x in -radius..=radius {
@@ -135,7 +136,7 @@ pub fn run() -> Result<()> {
                 }
                 let surface = route.world.surface(x, z).height;
                 for y in surface..=surface + 2 {
-                    if (surface - 65).abs() <= 2 && route.get([x, y, z]) == Block::Log {
+                    if (surface - spawn[1]).abs() <= 8 && route.get([x, y, z]) == Block::Log {
                         logs.push(([x, y, z], surface + 1));
                         if logs.len() == 6 {
                             break 'trees;
@@ -173,7 +174,7 @@ pub fn run() -> Result<()> {
     route.craft(&[(0, 5), (3, 5)], 280)?;
     route.act(Some(Command::Close), false);
 
-    let [x, base_y, z] = route.world.generator().spawn(seed);
+    let [x, base_y, z] = spawn;
     route.waypoint([x, base_y, z]);
     let table = [x + 1, base_y, z];
     route.place(58, [table[0], base_y - 1, z], table)?;

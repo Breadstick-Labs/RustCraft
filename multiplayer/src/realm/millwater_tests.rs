@@ -121,7 +121,7 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
         (2, -1),
         (4, 0),
         (8, 5),
-        (77, 54), // Mason house on the Studio seed.
+        (105, 174), // Mason house on the Studio seed.
         (9, 18),
         (41, -3),
     ]
@@ -147,7 +147,7 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
             let hosted = &mut host.layers.get_mut(&Dimension::Overworld).unwrap().world;
             if seed == 3905553 {
                 assert_eq!(
-                    hosted.get(1235, 71, 877).launch_id() == Block::Stonecutter.launch_id(),
+                    hosted.get(1683, 67, 2797).launch_id() == Block::Stonecutter.launch_id(),
                     structures
                 );
             }

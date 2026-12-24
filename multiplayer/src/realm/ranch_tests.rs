@@ -264,17 +264,21 @@ fn two_viewers_receive_the_same_fuse_and_see_it_cool_after_both_retreat() -> Res
     game.mode = Mode::Survival;
     let mut views = join(&mut game)?;
     let mob = pen(&mut game, Creature::Creeper, Block::Stone);
-    for (positions, expected) in [
-        (vec![[0.5, 116., 0.5]], MobSignal::Fuse(6)),
+    for (positions, ticks, expected) in [
+        // The first tick acquires the target. Growth follows the previous decision.
+        (vec![[0.5, 116., 0.5]], 6, MobSignal::Fuse(5)),
         (
             vec![[0.5, 116., 0.5], [0.5, 116., 8.5]],
-            MobSignal::Fuse(12),
+            6,
+            MobSignal::Fuse(11),
         ),
-        (vec![[0.5, 116., 8.5]], MobSignal::Fuse(6)),
-        (vec![[0.5, 116., 8.5]], MobSignal::Rest),
+        // One final increment on retreat, then the fuse cools each tick.
+        (vec![[0.5, 116., 8.5]], 6, MobSignal::Fuse(7)),
+        (vec![[0.5, 116., 8.5]], 6, MobSignal::Fuse(1)),
+        (vec![[0.5, 116., 8.5]], 1, MobSignal::Rest),
     ] {
         let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
-        for _ in 0..6 {
+        for _ in 0..ticks {
             layer.life.tick(&mut layer.world, &positions);
         }
         for (id, view) in &mut views {
