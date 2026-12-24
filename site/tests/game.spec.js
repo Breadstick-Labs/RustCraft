@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
+// Linux CI renders WebGPU in software. Keep the frame counts, viewport
+// density and gameplay assertions intact when a redraw takes longer.
+const softwareGPU = process.platform === 'linux'
 const live = process.env.RUSTCRAFT_TEST_URL
 const cert = process.env.RUSTCRAFT_TEST_WSS_CERT
 const key = process.env.RUSTCRAFT_TEST_WSS_KEY
@@ -38,7 +41,7 @@ test.use({
   },
 })
 test.beforeEach(async ({ page }) => {
-  test.setTimeout(120000)
+  test.setTimeout(softwareGPU ? 300000 : 120000)
   // Surface WebGPU validation and Wasm exceptions alongside screen timeouts.
   page.on('pageerror', error => console.error(error.message))
   page.on('console', message => {
@@ -705,7 +708,7 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
 })
 
 test('offline chat recalls a line, completes commands privately and inspects the held sword', async ({ page, context }) => {
-  test.setTimeout(180000)
+  if (!softwareGPU) test.setTimeout(180000)
   await survivalFixture(page, info => {
     info.explorer.pack.items.belt[0] = { id: 272, count: 1, meta: 0 }
   })
@@ -845,7 +848,6 @@ test('inventory tooltips clear on blank slots and grow when a slot changes', asy
 test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
   // This covers both crafting grids, two guide visits and an IndexedDB
   // reload. Software WebGPU on Linux may take more than two minutes.
-  if (process.platform === 'linux') test.setTimeout(240000)
   await survivalFixture(page, info => {
     info.explorer.pack.items.belt[0] = { id: 5, count: 16, meta: 0 }
     info.player.pitch = -0.65
@@ -1185,7 +1187,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
 // A sparse browser gamepad list with the standard Xbox button ordering.
 // Wait for engine polls so even a slow software GPU sees each edge.
 async function virtualGamepad(page, overlay = 'Auto') {
-  test.setTimeout(240000)
+  if (!softwareGPU) test.setTimeout(240000)
   await page.addInitScript(overlay => {
     // Keep the full-resolution UI while limiting software WebGPU load.
     localStorage.setItem('rustcraft/preferences', JSON.stringify({ world_resolution: 50, controller: { overlay } }))
@@ -1294,7 +1296,19 @@ test('gamepad navigates title, creates a world and saves without pointer lock', 
   expect(saved.yaw).not.toBe(start.yaw)
 })
 
+// Reduce only the 3D pass on software renderers. The UI still draws at
+// native density, including the 2× canvas used for touch hit testing.
+async function scaleSoftwareWorld(page) {
+  if (softwareGPU) {
+    await page.addInitScript(() => {
+      const key = 'rustcraft/preferences'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ world_resolution: 50 }))
+    })
+  }
+}
+
 test.describe('touch controls', () => {
+  test.beforeEach(async ({ page }) => scaleSoftwareWorld(page))
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
 
   test('gamepad ignores drift and returns touch on wake or disconnect', async ({ page }) => {
@@ -1694,7 +1708,7 @@ test.describe('touch controls', () => {
     // This full trip through mining, pickup and crafting needs over 150
     // rendered frames at 2× density. Keep the minimum holds and the 30 s
     // screen checks intact on software WebGPU runners.
-    test.slow()
+    test.setTimeout(softwareGPU ? 720000 : 360000)
     await page.setViewportSize({ width: 390, height: 700 })
     await page.goto('/play/')
     const tap = async (x, y) => {
@@ -2225,7 +2239,8 @@ for (const station of ['furnace', 'stand']) {
     const cooking = station === 'furnace'
     // Two reloads and a 400-tick brew can exceed two minutes on
     // software WebGPU. Keep the full frame count and real-time wait.
-    test.setTimeout(cooking ? 180000 : 240000)
+    test.setTimeout(softwareGPU ? 480000 : cooking ? 180000 : 240000)
+    await scaleSoftwareWorld(page)
     await survivalFixture(page, info => {
       info.player.pitch = -0.62
       info.player.yaw = Math.atan(0.5)
@@ -2908,23 +2923,26 @@ test('stonecutter choices, full slab yields and the station survive an IndexedDB
   }
   await page.screenshot({ path: test.info().outputPath('stonecutter-held.png') })
   await use()
-  const world = await page.screenshot({ path: test.info().outputPath('stonecutter-world.png') })
-  // A fallback gray mesh has the right shape but loses the entire atlas row.
-  // Check for the warm wood rails across the front of the placed base.
-  const rails = await page.evaluate(async base64 => {
-    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
-    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-    const ctx = new OffscreenCanvas(1280, 720).getContext('2d')
-    ctx.drawImage(image, 0, 0, 1280, 720)
-    image.close()
-    const pixels = ctx.getImageData(598, 342, 150, 57).data
-    let painted = 0
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i] > pixels[i + 1] + 22 && pixels[i + 1] > pixels[i + 2] + 5) painted++
-    }
-    return painted
-  }, world.toString('base64'))
-  expect(rails).toBeGreaterThan(100)
+  // The compositor can still show the prior frame after the simulation
+  // accepts placement. Sample fresh frames without repeating the click.
+  await expect.poll(async () => {
+    const world = await page.screenshot({ path: test.info().outputPath('stonecutter-world.png') })
+    // A fallback gray mesh has the right shape but loses the entire atlas row.
+    // Check for the warm wood rails across the front of the placed base.
+    return page.evaluate(async base64 => {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const ctx = new OffscreenCanvas(1280, 720).getContext('2d')
+      ctx.drawImage(image, 0, 0, 1280, 720)
+      image.close()
+      const pixels = ctx.getImageData(598, 342, 150, 57).data
+      let painted = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > pixels[i + 1] + 22 && pixels[i + 1] > pixels[i + 2] + 5) painted++
+      }
+      return painted
+    }, world.toString('base64'))
+  }, { timeout: 30000 }).toBeGreaterThan(100)
   await use()
   await screen(page, 'inventory')
   await page.screenshot({ path: test.info().outputPath('stonecutter-open.png') })
@@ -3181,7 +3199,7 @@ for (const [food, portions] of [[18, 1], [12, 2]]) {
     // A held shortcut repeats until the stack is empty or hunger reaches 20.
     await page.keyboard.down('f')
     await expect(canvas).toHaveAttribute('aria-description', 'Eating')
-    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: softwareGPU ? 90000 : 20000 })
     await page.keyboard.up('f')
     expect(await savePile(4, true)).toEqual(start)
     await reopenWorld(page)

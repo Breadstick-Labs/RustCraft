@@ -74,3 +74,7 @@ getrandom = {version = "0.4", features = ["wasm_js"]}
 
 [build-dependencies]
 winresource = "0.1"
+
+[dev-dependencies]
+# Motion tests replay staged trajectories even in the player-only test binary.
+rustcraft-survival = { path = "../survival", features = ["studio"] }
