@@ -523,7 +523,7 @@ impl Scene {
                         self.motion[i] = Some((local, direction));
                         direction.to_array()
                     };
-                    let (body, fleece) = match *model {
+                    let body = match *model {
                         Model::Creature(actors::Mob::Fish(fish)) => {
                             ensure!(!hearts, "Fish cannot court");
                             self.life
@@ -531,9 +531,9 @@ impl Scene {
                                 .push(self.fish.staged(fish, id, position));
                             continue;
                         }
-                        Model::Creature(mob) => (mob.body(), mob.fleece()),
-                        Model::Drop(stack) => (Body::Drop(stack), 0),
-                        Model::Projectile(projectile) => (projectile.body(facing(Vec3::X)), 0),
+                        Model::Creature(mob) => mob.body(),
+                        Model::Drop(stack) => Body::Drop(stack),
+                        Model::Projectile(projectile) => projectile.body(facing(Vec3::X)),
                         Model::Dragon => {
                             ensure!(!hearts, "hearts need an adult creature");
                             ensure!(
@@ -556,11 +556,12 @@ impl Scene {
                         }
                     };
                     // Hidden actors keep their identity across arrivals and exits.
-                    self.life
-                        .entities
-                        .push(rustcraft_survival::life::Entity::staged(
-                            id, position, body, fleece,
-                        ));
+                    let mut entity =
+                        rustcraft_survival::life::Entity::staged(id, position, body, 0);
+                    if let Model::Creature(mob) = *model {
+                        mob.configure(&mut entity);
+                    }
+                    self.life.entities.push(entity);
                     if hearts {
                         ensure!(
                             matches!(body, Body::Creature(_)),

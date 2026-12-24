@@ -456,6 +456,27 @@ at 9 recast opal young GlowSquid
 }
 
 #[test]
+fn scripted_cubes_keep_their_sizes_through_recasts() -> Result<()> {
+    let film = Script::parse(&format!(
+        "{BASIC}mob drop Slime
+pose drop 0,0,0
+at 1 recast drop mob Slime variant SemiLarge
+at 2 recast drop mob MagmaCube variant Medium
+at 3 recast drop young Slime
+"
+    ))?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    for n in 0..4 {
+        step(&film, shot, &mut scene, n)?;
+        let cube = &scene.life.entities[0];
+        assert_eq!(cube.id, 1);
+        assert_eq!(cube.cube_size(), Some(4 - n as u8));
+    }
+    Ok(())
+}
+
+#[test]
 fn staged_models_change_on_cue_without_renumbering_the_cast() -> Result<()> {
     let film = Script::parse(&format!(
         "{BASIC}

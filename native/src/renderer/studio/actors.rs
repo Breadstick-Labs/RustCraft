@@ -234,6 +234,25 @@ impl Mob {
         }
     }
 
+    // Shot scripts and the model bench use the same variant order.
+    pub(super) fn configure(self, entity: &mut rustcraft_survival::life::Entity) {
+        entity.fleece = self.fleece();
+        if let Mob::Creature {
+            kind: kind @ (Creature::Slime | Creature::MagmaCube),
+            young,
+            fleece,
+        } = self
+        {
+            let units = match (kind, young, fleece) {
+                (_, true, _) => 1,
+                (_, _, 0) => 4,
+                (Creature::Slime, _, 1) => 3,
+                _ => 2,
+            };
+            entity.set_cube_size(units);
+        }
+    }
+
     pub(super) fn fleece(self) -> u8 {
         match self {
             Self::Fish(fish) => fish.appearance(),
@@ -436,21 +455,7 @@ impl Actor {
                     _ => 1,
                 };
                 life.entity([0.; 3], mob.body(), health);
-                life.entities[0].fleece = mob.fleece();
-                if let Mob::Creature {
-                    kind: kind @ (Creature::Slime | Creature::MagmaCube),
-                    young,
-                    fleece,
-                } = mob
-                {
-                    let units = match (kind, young, fleece) {
-                        (_, true, _) => 1,
-                        (_, _, 0) => 4,
-                        (Creature::Slime, _, 1) => 3,
-                        _ => 2,
-                    };
-                    life.entities[0].set_cube_size(units);
-                }
+                mob.configure(&mut life.entities[0]);
             }
             Self::Projectile(p) => {
                 life.entity([0.; 3], p.body([0., 0., -1.]), 1);
