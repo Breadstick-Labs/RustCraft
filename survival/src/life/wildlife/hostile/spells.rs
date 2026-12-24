@@ -75,6 +75,7 @@ impl Magic {
         let prey = s
             .closest(16., |m| {
                 matches!(m.kind, Squid | GlowSquid | Axolotl)
+                    && !m.feigning()
                     && eligible(Mark::creature(*m))
                     && Mark::creature(*m).visible(w, me)
             })

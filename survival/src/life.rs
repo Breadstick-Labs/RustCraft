@@ -2176,6 +2176,9 @@ impl Life {
             }
         }
         let damage = self.alchemy.damage(e, e.physical_damage(damage));
+        if wildlife::Brain::axolotl_impact(&mut self.brains, w, e, self.time, damage) {
+            self.alchemy.grant_regeneration(e.id, 200);
+        }
         if e.glow_squid() && damage > 0 {
             e.squirt();
         }

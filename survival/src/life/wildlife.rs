@@ -621,7 +621,12 @@ impl Life {
                     && me.kind == Creature::Axolotl
                     && self.environment.weather.precipitation(w, e.at)
                         == Some(crate::environment::Precipitation::Rain);
-                brain.pond_turn(w, e, &senses, wet, rain);
+                let resting = self
+                    .families
+                    .hunt_pause
+                    .get(&me.id)
+                    .is_some_and(|&end| end > now);
+                brain.pond_turn(w, e, &senses, wet, rain, resting);
                 if e.health == 0 {
                     continue;
                 }
@@ -1111,6 +1116,11 @@ impl Life {
                     }
                 }
                 if simulated {
+                    if mob.kind == Creature::Axolotl
+                        && self.brains.get(&mob.id).is_some_and(Brain::feigning)
+                    {
+                        mob.appearance |= 16;
+                    }
                     self.environment.step_on_ore(w, now, mob.at);
                     if matches!(mob.kind, Creature::Spider | Creature::CaveSpider) {
                         mob.threat = self

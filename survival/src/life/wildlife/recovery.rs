@@ -189,7 +189,20 @@ impl Life {
         let damage = self
             .alchemy
             .damage(e, e.physical_damage(self.recovery.protect(id, damage)));
+        if Brain::axolotl_impact(&mut self.brains, w, e, self.time, damage) {
+            self.alchemy.grant_regeneration(e.id, 200);
+        }
         e.health = e.health.saturating_sub(damage);
+        if source.kind == Creature::Axolotl
+            && damage > 0
+            && e.health == 0
+            && let Body::Creature(kind) | Body::Young(kind) = e.body
+            && pond::passive_prey(kind, matches!(e.body, Body::Young(_)))
+        {
+            self.families
+                .hunt_pause
+                .insert(source.id, self.time.saturating_add(2400));
+        }
         if damage > 0
             && e.health > 0
             && source.tusked()

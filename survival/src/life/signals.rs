@@ -141,6 +141,16 @@ impl Creature {
 }
 
 impl Entity {
+    /// A projecting host marks only the live view, never the saved coat.
+    pub fn playing_dead(&self) -> bool {
+        self.health > 0
+            && self.fleece & 16 != 0
+            && matches!(
+                self.body,
+                Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl)
+            )
+    }
+
     fn bond_kind(&self) -> Option<Creature> {
         use Creature::*;
         match self.body {
@@ -442,6 +452,12 @@ impl Life {
                 .filter(|age| *age < 3)
                 .map(|age| CubePulse::Land(age as u8));
             e.set_cube_pulse(impact);
+        } else if matches!(
+            e.body,
+            Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl)
+        ) {
+            e.fleece = (e.fleece & !16)
+                | (u8::from(e.health > 0 && brain.is_some_and(wildlife::Brain::feigning)) << 4);
         }
         let gaze = brain.and_then(|b| b.gaze(self.time));
         let seated = if let Some(kind) = e.bond_kind() {
@@ -474,6 +490,8 @@ impl Life {
             // Project the independent 120-tick sulfur charge onto the
             // existing fuse animation. A blast can start partway through.
             (MobSignal::sulfur_fuse(ticks), e.at)
+        } else if e.playing_dead() {
+            (MobSignal::Rest, e.at)
         } else if let Some(&ticks) = self.creeper_fuses.get(&e.id).filter(|&&n| n > 0) {
             (MobSignal::Fuse(ticks), e.at)
         } else if brain.is_some_and(|b| b.priming(self.time)) {

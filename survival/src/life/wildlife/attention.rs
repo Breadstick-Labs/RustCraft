@@ -248,7 +248,10 @@ impl Mark {
     pub(super) fn within(s: &Senses, focus: Focus, range: f32) -> Option<Self> {
         match focus {
             Focus::Player(owner) => s.player(owner).filter(|p| p.vulnerable).map(Self::player),
-            Focus::Creature(id) => s.neighbors().find(|m| m.id == id).map(Self::creature),
+            Focus::Creature(id) => s
+                .neighbors()
+                .find(|m| m.id == id && !m.feigning())
+                .map(Self::creature),
         }
         .filter(|m| dist(s.me.at, m.feet) <= range * range)
     }

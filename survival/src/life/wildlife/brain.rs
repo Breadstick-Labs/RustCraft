@@ -101,6 +101,8 @@ pub(in crate::life) struct Brain {
     // counter is a full supply, including on older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pond_air: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) play_dead: Option<u8>,
     pub(super) kind: Creature,
     pub(super) home: Point,
     pub(super) plan: Plan,
@@ -230,6 +232,7 @@ impl Brain {
         let to_go = self.next_attack.saturating_sub(now);
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
+            Goal::Pursue if self.kind == Creature::Axolotl => MobSignal::Follow,
             Goal::Flee => MobSignal::Flee,
             _ if self.kind == Creature::Shulker
                 && self.last_seen.is_some_and(|(_, t)| t == now) =>
@@ -310,6 +313,7 @@ impl Brain {
             flight: None,
             cube_contacts: Vec::new(),
             pond_air: None,
+            play_dead: None,
             drink: None,
             stare: None,
             attention: None,

@@ -2,8 +2,13 @@
 //! water bucket. A new release receives a new ID, never the prior courtship.
 use super::*;
 use Creature::{Axolotl, Frog};
+use std::collections::BTreeMap;
 
 impl Mob {
+    pub(super) fn feigning(self) -> bool {
+        self.kind == Axolotl && self.appearance & 16 != 0
+    }
+
     pub(super) fn amphibian(self) -> bool {
         self.kind == Axolotl || self.kind == Frog && self.young
     }
@@ -37,6 +42,52 @@ impl Life {
 }
 
 impl Brain {
+    pub(in crate::life) fn feigning(&self) -> bool {
+        self.kind == Axolotl && self.play_dead.is_some_and(|t| t > 0)
+    }
+
+    pub(in crate::life) fn splash_air(&mut self) {
+        if self.kind == Axolotl
+            && let Some(spent) = self.pond_air
+        {
+            self.pond_air = spent.checked_sub(1800).filter(|s| *s != 0);
+        }
+    }
+
+    // Injury by an attacker only. No roll for heat, air loss, a missed
+    // attack, an existing recovery, or a killing blow. A projectile may
+    // arrive before the first turn so the brain is created on demand.
+    pub(in crate::life) fn axolotl_impact(
+        brains: &mut BTreeMap<u64, Self>,
+        w: &World,
+        e: &Entity,
+        now: u64,
+        damage: u16,
+    ) -> bool {
+        if !matches!(e.body, Body::Creature(Axolotl) | Body::Young(Axolotl))
+            || damage == 0
+            || damage >= e.health
+            || !w.loaded_block(cell(e.at)).is_some_and(terrain::water)
+            || brains.get(&e.id).is_some_and(Self::feigning)
+        {
+            return false;
+        }
+        let roll = mix(w.seed() ^ e.id.rotate_left(29) ^ now);
+        if !roll.is_multiple_of(3) || e.health >= 7 && (roll >> 8) % 3 >= u64::from(damage) {
+            return false;
+        }
+        let Some(mut me) = e.collision_body() else {
+            return false;
+        };
+        me.id = e.id;
+        let b = brains.entry(e.id).or_insert_with(|| Self::new(me, now));
+        b.play_dead = Some(200);
+        b.strike = None;
+        b.plan = Plan::wait(Goal::Rest, e.at);
+        b.navigation.clear_route();
+        true
+    }
+
     pub(super) fn pond_turn(
         &mut self,
         w: &mut World,
@@ -44,6 +95,7 @@ impl Brain {
         s: &Senses,
         wet: bool,
         rain: bool,
+        resting: bool,
     ) {
         if wet || rain {
             self.pond_air = None;
@@ -56,10 +108,25 @@ impl Brain {
                 *spent = supply;
             }
         }
-        self.plan = self.pond_plan(w, s, wet);
+        if let Some(t) = self.play_dead.take()
+            && t > 1
+        {
+            self.play_dead = Some(t - 1);
+            self.plan = Plan::wait(Goal::Rest, e.at);
+            let lower = above(e.at, -0.08);
+            if wet
+                && w.loaded_block(cell(lower)).is_some_and(terrain::water)
+                && s.me.loaded_footprint(w, lower)
+                && terrain::fits(w, s.me, lower)
+            {
+                self.plan = Plan::go(Goal::Rest, lower, 0.08).within(0.);
+            }
+            return;
+        }
+        self.plan = self.pond_plan(w, s, wet, resting);
     }
 
-    fn pond_plan(&self, w: &mut World, s: &Senses, wet: bool) -> Plan {
+    fn pond_plan(&self, w: &mut World, s: &Senses, wet: bool, resting: bool) -> Plan {
         if !wet {
             return self.bank(w, s);
         }
@@ -74,6 +141,35 @@ impl Brain {
             s.me.kind.accepts_food_stack(item) && item.valid()
         }) {
             return Plan::go(Goal::Follow, p.feet, 0.10).within(1.35);
+        }
+        if self.kind == Axolotl {
+            let visible = |w: &mut World, m: &Mob| {
+                w.loaded_block(cell(m.at)).is_some_and(terrain::water)
+                    && clear_line(
+                        w,
+                        above(s.me.at, s.me.eye_height()),
+                        above(m.at, m.eye_height() * 0.75),
+                    )
+            };
+            // A passive kill never delays defense against a hostile.
+            let range = 8f32.next_up();
+            let target = s
+                .closest(range, |m| {
+                    matches!(
+                        m.kind,
+                        Creature::Drowned | Creature::Guardian | Creature::ElderGuardian
+                    ) && visible(w, m)
+                })
+                .or_else(|| {
+                    (!resting)
+                        .then(|| {
+                            s.closest(range, |m| passive_prey(m.kind, m.young) && visible(w, m))
+                        })
+                        .flatten()
+                });
+            if let Some(prey) = target {
+                return herd::chase(prey, 0.13);
+            }
         }
         if self.kind == Axolotl
             && s.me.young
@@ -121,6 +217,10 @@ impl Brain {
         }
         Plan::wait(Goal::Rest, s.me.at).until(s.now + 20)
     }
+}
+
+pub(super) fn passive_prey(kind: Creature, young: bool) -> bool {
+    kind.fish() || matches!(kind, Creature::Squid | Creature::GlowSquid) || kind == Frog && young
 }
 
 struct Specimen {

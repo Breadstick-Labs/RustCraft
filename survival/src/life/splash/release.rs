@@ -238,6 +238,9 @@ impl Life {
                         .any(|s| s.formula.kind() == Kind::Water && body.fraction(s.at) > 0.)
                     {
                         self.burning.remove(&e.id);
+                        if let Some(brain) = self.brains.get_mut(&e.id) {
+                            brain.splash_air();
+                        }
                     }
                 }
             }

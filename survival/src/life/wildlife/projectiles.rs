@@ -68,6 +68,21 @@ impl Brain {
                     }
                     return;
                 }
+                if me.kind == Axolotl {
+                    let reach = me.radius() + other.radius() + 0.83;
+                    if dist(me.at, other.at) <= reach * reach
+                        && clear_line(
+                            w,
+                            above(me.at, me.eye_height()),
+                            above(other.at, other.eye_height() * 0.75),
+                        )
+                    {
+                        actions.push(Action::Strike(id, me));
+                        self.strike = Some((s.now, other.at));
+                        self.next_attack = s.now + 21;
+                    }
+                    return;
+                }
                 if me.kind == Frog {
                     if !me.young
                         && frogs::prey(&other)
@@ -475,6 +490,9 @@ impl Life {
                 .get_mut(&id)
                 .map_or(raw, |h| h.physical_damage(raw));
             let damage = self.alchemy.damage(e, e.physical_damage(raw));
+            if hostile && Brain::axolotl_impact(&mut self.brains, w, e, self.time, damage) {
+                self.alchemy.grant_regeneration(e.id, 200);
+            }
             if hostile && fresh && damage > 0 {
                 let [x, _, z] = velocity;
                 let scale = 0.4 / x.hypot(z).max(0.001);

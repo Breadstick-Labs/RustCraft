@@ -1334,6 +1334,17 @@ impl Life {
                             .get_mut(&e.id)
                             .map_or(damage, |h| h.physical_damage(damage));
                         let damage = self.alchemy.damage(e, e.physical_damage(damage));
+                        if self.throwers.contains_key(&id)
+                            && wildlife::Brain::axolotl_impact(
+                                &mut self.brains,
+                                w,
+                                e,
+                                self.time,
+                                damage,
+                            )
+                        {
+                            self.alchemy.grant_regeneration(e.id, 200);
+                        }
                         if damage > 0
                             && let Some(contact) = ice_hit
                         {

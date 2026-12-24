@@ -457,3 +457,5 @@ fn beached_amphibians_reach_a_pool_and_recover_full_air_before_the_damage_bounda
         assert_eq!(mob(&l, id).health, hp - 2);
     }
 }
+
+mod hunting;

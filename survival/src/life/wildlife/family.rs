@@ -225,6 +225,7 @@ impl Life {
                 .filter(|&(index, m)| {
                     use Creature::*;
                     !m.young
+                        && !m.feigning()
                         && env.love.contains_key(&m.id)
                         && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
                         && !self.saddles.get(&m.id).is_some_and(|seat| {
