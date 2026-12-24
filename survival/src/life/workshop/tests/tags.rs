@@ -153,6 +153,7 @@ fn tag_quote_checks_authority_before_spending_or_wearing() {
     a.pack.items.belt[0] = a.pack.grid.slots[0].take();
     a.pack.grid.slots[0] = a.pack.items.bag[26].take();
     a.books = l.book_view(&a, &Player::new(5));
+    assert_eq!(a.books.tags, l.tag_view(&a));
     assert_eq!(a.books.tag_name(named), Some("Otto"));
     assert!(a.tag_offer("Otto").is_none());
     let take = a
@@ -240,6 +241,8 @@ fn use_reaches_only_live_creatures_on_the_near_side_of_a_wall_and_names_survive_
     let mut loaded: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
     let mut view = loaded.village_view(origin, 1, &loaded.visible(origin));
     assert_eq!(view.name_for(id), Some("Aki"));
+    assert!(loaded.has_names());
+    assert_eq!(loaded.name_for(id), view.name_for(id));
     assert!(view.valid());
     assert!(loaded.village_view(origin, 1, &[]).names.is_empty());
     view.names.push((id, "x".to_owned()));

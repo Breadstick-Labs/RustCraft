@@ -103,6 +103,14 @@ impl Explorer {
 }
 
 impl Life {
+    pub fn has_names(&self) -> bool {
+        !self.names.is_empty()
+    }
+
+    pub fn name_for(&self, id: u64) -> Option<&str> {
+        self.names.get(&id).map(String::as_str)
+    }
+
     pub(super) fn use_tag(&mut self, a: &mut Explorer, slot: usize, index: usize) -> bool {
         let Some(s) = a.pack.items.belt[slot] else {
             return false;

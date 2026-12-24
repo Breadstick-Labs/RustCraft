@@ -359,8 +359,9 @@ impl Library {
 }
 
 impl Life {
-    pub fn book_view(&self, a: &Explorer, player: &Player) -> BookView {
-        let mut view = BookView::default();
+    /// Only labels on the owner's carried tags and first workshop input.
+    pub fn tag_view(&self, a: &Explorer) -> Vec<(u64, String)> {
+        let mut tags = Vec::new();
         if !self.library.tags.is_empty() {
             for s in a
                 .pack
@@ -374,11 +375,19 @@ impl Life {
                 .chain(a.pack.grid.slots[0])
             {
                 if let Some(text) = self.library.tag_name(s) {
-                    view.tags.push((s.meta, text.to_owned()));
+                    tags.push((s.meta, text.to_owned()));
                 }
             }
-            view.tags.sort_unstable_by_key(|p| p.0);
+            tags.sort_unstable_by_key(|p| p.0);
         }
+        tags
+    }
+
+    pub fn book_view(&self, a: &Explorer, player: &Player) -> BookView {
+        let mut view = BookView {
+            tags: self.tag_view(a),
+            ..Default::default()
+        };
         if let Some(&Some(s)) = a.pack.items.belt.get(player.slot)
             && s.id == 386
             && s.valid()
