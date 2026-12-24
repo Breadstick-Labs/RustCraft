@@ -266,7 +266,9 @@ fn crimson_fungus_pairs_living_hogs_unless_warded() {
             }
         }
         assert_eq!(
-            l.entities.iter().any(|e| matches!(e.body, Body::Young(Hoglin))),
+            l.entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Young(Hoglin))),
             !repelled
         );
     }
