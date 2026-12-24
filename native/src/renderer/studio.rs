@@ -642,7 +642,7 @@ fn bell_supports(b: Block) -> Vec<[i32; 2]> {
 impl Exhibit {
     fn new(state: &RenderState) -> Self {
         Self {
-            columns: Columns::new(&state.device),
+            columns: Columns::new(state),
             placed: None,
         }
     }

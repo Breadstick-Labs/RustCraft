@@ -350,7 +350,7 @@ impl Model {
                     .then(|| (Vec3::from(cell.map(|n| n as f32 + 0.5)), egg))
             })
             .collect();
-        let mut columns = Columns::new(&state.device);
+        let mut columns = Columns::new(state);
         let positions: Vec<_> = world.loaded_positions().collect();
         for &pos in &positions {
             let sides = terrain::neighbors(pos).map(|p| world.loaded(p));

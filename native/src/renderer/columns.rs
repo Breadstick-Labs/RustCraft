@@ -31,13 +31,16 @@ struct Column {
 
 pub(crate) struct Columns {
     quad_indices: wgpu::Buffer,
+    #[cfg(target_arch = "wasm32")]
+    queue: wgpu::Queue,
     order: Vec<ChunkPos>,
     meshes: HashMap<ChunkPos, Column>,
     pub(super) tall_overworld: bool,
 }
 
 impl Columns {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(state: &super::RenderState) -> Self {
+        let device = &state.device;
         let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Terrain quad indices"),
             contents: bytemuck::cast_slice(&CORNERS),
@@ -45,6 +48,8 @@ impl Columns {
         });
         Self {
             quad_indices,
+            #[cfg(target_arch = "wasm32")]
+            queue: state.queue.clone(),
             order: Vec::new(),
             meshes: HashMap::new(),
             tall_overworld: false,
@@ -71,6 +76,20 @@ impl Columns {
             self.remove(pos);
             return;
         }
+        // Rapid world loads can exhaust Chromium's mapped-at-creation
+        // allocations even for small meshes. Stream whole words via the queue.
+        #[cfg(target_arch = "wasm32")]
+        let buffer = {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Chunk mesh"),
+                size: mesh.bytes.len() as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue.write_buffer(&buffer, 0, &mesh.bytes);
+            buffer
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Chunk mesh"),
             contents: &mesh.bytes,

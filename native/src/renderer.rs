@@ -134,7 +134,7 @@ impl TerrainGpu {
         Self {
             clouds: Default::default(),
             weather: Default::default(),
-            columns: Columns::new(&state.device),
+            columns: Columns::new(state),
             hand: None,
             hand_vertices: Vec::new(),
             indicators: None,
