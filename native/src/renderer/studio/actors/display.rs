@@ -158,9 +158,12 @@ impl Display {
                 "weapon" | "helmet" | "chest" | "legs" | "boots" => {
                     display.equip(opt, opts.next().context("missing equipment choice")?)?
                 }
-                "melee" | "throw" | "thrust" | "volley" | "drink" if display.attack.is_none() => {
+                "melee" | "throw" | "thrust" | "volley" | "drink" | "cast"
+                    if display.attack.is_none() =>
+                {
                     display.attack = Some(match opt {
                         "drink" => actions::Attack::Drink,
+                        "cast" => actions::Attack::Cast,
                         "volley" => actions::Attack::Volley,
                         "melee" => actions::Attack::Melee,
                         "throw" => actions::Attack::Throw,
@@ -353,6 +356,7 @@ impl Display {
             || self.hover
             || self.curing
             || self.actor == Actor::Dragon
+            || self.actor == Actor::Projectile(Projectile::Fangs)
     }
 
     // Preview ticks feed the same instance phase as gameplay. A static
@@ -375,6 +379,8 @@ impl Display {
     pub(super) fn frames(self) -> u32 {
         if let Some(attack) = self.attack {
             attack.period(self.actor)
+        } else if self.actor == Actor::Projectile(Projectile::Fangs) {
+            22
         } else if self.shoot && matches!(self.actor.name(), "Bogged" | "Parched") {
             70
         } else {
@@ -531,6 +537,7 @@ impl Display {
         let (mut lo, mut hi) = bounds(&mesh);
         let size = hi - lo;
         let lift = |lo: Vec3| match self.actor {
+            Actor::Projectile(Projectile::Fangs) => 0.,
             Actor::Projectile(_) | Actor::Eye => 1.35,
             Actor::Dragon => 3.,
             _ if self.actor.hovers() => 0.55,
@@ -572,6 +579,10 @@ impl Display {
             // Hold the camera on the torso. The eight-block wings reach
             // farther as they flap, so reserve space for the whole cycle.
             (Vec3::ZERO, 8.75)
+        } else if self.actor == Actor::Projectile(Projectile::Fangs) {
+            (Vec3::Y * 0.49, 0.84)
+        } else if self.attack == Some(actions::Attack::Cast) {
+            actions::spells::bounds(self.actor)
         } else if matches!(
             self.attack,
             Some(actions::Attack::Volley | actions::Attack::Drink)
@@ -621,6 +632,15 @@ impl Display {
                         .gpu
                         .blast_effect(origin.floor().as_ivec3().to_array(), tick - u64::from(age));
                 }
+                let mirrors = if self.attack == Some(actions::Attack::Cast)
+                    && self.actor.name() == "Illusioner"
+                    && count > 0
+                    && tick.saturating_sub(life.time) >= 19
+                {
+                    Some(actions::spells::mirrors(life))
+                } else {
+                    None
+                };
                 stage.gpu.update_actors(
                     &stage.state.device,
                     &stage.state.queue,
@@ -633,7 +653,7 @@ impl Display {
                         village: self.curing.then_some(&village),
                         horses: Some(&horses),
                         fish: Some(&fish),
-                        elixirs: None,
+                        elixirs: mirrors.as_ref(),
                         notes: &[],
                         listener: if self.actor.glow_squid() {
                             focus.into()

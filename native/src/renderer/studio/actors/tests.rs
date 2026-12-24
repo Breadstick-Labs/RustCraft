@@ -2,6 +2,7 @@ use super::*;
 mod bees;
 mod glow;
 mod hatchlings;
+mod spells;
 use crate::avatars::CreatureModel;
 use std::collections::HashSet;
 
@@ -91,7 +92,7 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
     assert_eq!(list["mobs"].as_array().unwrap().len(), 92);
-    assert_eq!(list["projectiles"].as_array().unwrap().len(), 12);
+    assert_eq!(list["projectiles"].as_array().unwrap().len(), 18);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
         assert!(keys.insert(actor.key()));
@@ -104,8 +105,8 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), 104);
-    assert_eq!(variants().len(), 703);
+    assert_eq!(keys.len(), 110);
+    assert_eq!(variants().len(), 709);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -143,7 +144,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (690, 11));
+    assert_eq!((models.len(), projectiles.len()), (690, 17));
     Ok(())
 }
 

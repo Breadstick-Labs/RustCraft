@@ -51,6 +51,7 @@ impl Mode {
                 Attack::Throw,
                 Attack::Volley,
                 Attack::Drink,
+                Attack::Cast,
             ]
             .map(Self::Attack),
         )
@@ -71,6 +72,7 @@ impl Mode {
             Self::Exercise(Exercise::Cancel) => "Cancel",
             Self::Attack(Attack::Volley) => "Volley",
             Self::Attack(Attack::Drink) => "Drink",
+            Self::Attack(Attack::Cast) => "Cast",
             Self::Attack(Attack::Melee) => "Melee",
             Self::Attack(Attack::Throw) => "Throw",
             Self::Attack(Attack::Thrust) => "Thrust",
@@ -254,6 +256,7 @@ mod tests {
                     Attack::Thrust,
                     Attack::Volley,
                     Attack::Drink,
+                    Attack::Cast,
                 ] {
                     let m = Mode::Attack(a);
                     assert_eq!(

@@ -256,10 +256,16 @@ pub(super) enum Projectile {
     GolemSnowball,
     ShulkerBullet,
     WindCharge,
+    Trident,
+    IceBall,
+    Skull,
+    BlueSkull,
+    DragonFireball,
+    Fangs,
 }
 
 impl Projectile {
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 17] = [
         Self::Arrow,
         Self::Snowball,
         Self::Egg,
@@ -271,6 +277,12 @@ impl Projectile {
         Self::GolemSnowball,
         Self::ShulkerBullet,
         Self::WindCharge,
+        Self::Trident,
+        Self::IceBall,
+        Self::Skull,
+        Self::BlueSkull,
+        Self::DragonFireball,
+        Self::Fangs,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -286,6 +298,12 @@ impl Projectile {
             Self::GolemSnowball => "GolemSnowball",
             Self::ShulkerBullet => "ShulkerBullet",
             Self::WindCharge => "WindCharge",
+            Self::Trident => "Trident",
+            Self::IceBall => "IceBall",
+            Self::Skull => "Skull",
+            Self::BlueSkull => "BlueSkull",
+            Self::DragonFireball => "DragonFireball",
+            Self::Fangs => "Fangs",
         }
     }
 
@@ -295,10 +313,31 @@ impl Projectile {
 
     pub(super) fn body(self, velocity: [f32; 3]) -> Body {
         let item = match self {
-            Self::WindCharge => {
+            Self::WindCharge
+            | Self::Trident
+            | Self::IceBall
+            | Self::Skull
+            | Self::BlueSkull
+            | Self::DragonFireball
+            | Self::Fangs => {
+                use rustcraft_survival::life::ShotKind;
+                let kind = match self {
+                    Self::WindCharge => ShotKind::WindCharge,
+                    Self::Trident => ShotKind::Trident,
+                    Self::IceBall => ShotKind::IceBall,
+                    Self::Skull => ShotKind::Skull,
+                    Self::BlueSkull => ShotKind::BlueSkull,
+                    Self::DragonFireball => ShotKind::DragonFireball,
+                    Self::Fangs => ShotKind::Fangs,
+                    _ => unreachable!(),
+                };
                 return Body::Shot {
-                    kind: rustcraft_survival::life::ShotKind::WindCharge,
-                    velocity,
+                    kind,
+                    velocity: if self == Self::Fangs {
+                        [0.; 3]
+                    } else {
+                        velocity
+                    },
                 };
             }
             Self::ShulkerBullet => return Body::ShulkerBullet { velocity },
@@ -397,8 +436,9 @@ impl Actor {
             }
             Self::Projectile(p) => {
                 life.entity([0.; 3], p.body([0., 0., -1.]), 1);
-                if p == Projectile::WindCharge {
-                    for _ in 0..frame % 20 {
+                if matches!(p, Projectile::WindCharge | Projectile::Fangs) {
+                    let period = if p == Projectile::Fangs { 22 } else { 20 };
+                    for _ in 0..frame % period {
                         life.entities[0].stage_bow_step();
                     }
                     life.entities[0].at = [0.; 3];
@@ -786,6 +826,9 @@ pub(super) fn listing() -> serde_json::Value {
             }
             mobs.push(row);
         } else {
+            if actor == Actor::Projectile(Projectile::Fangs) {
+                row["frames"] = json!(Display::new(actor).frames());
+            }
             projectiles.push(row);
         }
     }

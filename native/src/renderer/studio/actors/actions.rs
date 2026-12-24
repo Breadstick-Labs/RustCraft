@@ -3,6 +3,7 @@
 pub(super) mod barrage;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) mod controls;
+pub(super) mod spells;
 use super::*;
 use crate::avatars::CreatureModel;
 use rustcraft_survival::life::{ArmorMaterial, MobKit, MobSignal, ShotKind, Weapon};
@@ -26,11 +27,13 @@ pub(super) enum Attack {
     Throw,
     Volley,
     Drink,
+    Cast,
 }
 
 impl Attack {
     fn available(self, actor: Actor) -> bool {
         match self {
+            Self::Cast => spells::caster(actor).is_some(),
             Self::Volley => barrage::caster(actor).is_some(),
             Self::Drink => barrage::caster(actor) == Some(Creature::Witch),
             _ => soldier(actor).is_some_and(|k| supported(k, self.default_weapon(k))),
@@ -39,6 +42,7 @@ impl Attack {
     fn default_weapon(self, kind: Creature) -> Weapon {
         let inherited = MobKit::default().weapon(kind);
         match self {
+            Self::Cast => inherited,
             Self::Volley => Weapon::Crossbow,
             Self::Drink => Weapon::Potion,
             Self::Melee if kind == Creature::Piglin => Weapon::GoldenSword,
@@ -53,6 +57,7 @@ impl Attack {
 
     pub(super) fn period(self, actor: Actor) -> u32 {
         match self {
+            Self::Cast => spells::period(actor),
             Self::Volley => barrage::period(actor),
             Self::Drink => 60,
             // Stationary Hard target ten blocks away.
@@ -64,6 +69,7 @@ impl Attack {
 
     fn accepts(self, w: Weapon) -> bool {
         match self {
+            Self::Cast => false,
             Self::Volley => w == Weapon::Crossbow,
             Self::Drink => w == Weapon::Potion,
             Self::Thrust => w.spear(),
@@ -88,6 +94,7 @@ impl Attack {
         use MobSignal::*;
         let f = frame % self.period(actor);
         match self {
+            Self::Cast => spells::pose(actor, frame),
             Self::Volley => barrage::pose(actor, frame),
             Self::Drink if (10..=42).contains(&f) => Drink((f - 10).min(31) as u8),
             Self::Drink => Rest,
@@ -121,6 +128,9 @@ impl Attack {
 
     pub(super) fn enact(self, actor: Actor, frame: u32, life: &mut Life) {
         let signal = self.pose(actor, frame);
+        if self == Self::Cast {
+            return spells::enact(actor, frame, signal, life);
+        }
         if matches!(self, Self::Volley | Self::Drink) {
             return barrage::enact(actor, signal, life);
         }
@@ -190,7 +200,11 @@ pub(super) fn soldier(actor: Actor) -> Option<Creature> {
 }
 
 pub(super) fn describe(actor: Actor, row: &mut serde_json::Value) {
-    for (key, a) in [("volley", Attack::Volley), ("drink", Attack::Drink)] {
+    for (key, a) in [
+        ("volley", Attack::Volley),
+        ("drink", Attack::Drink),
+        ("cast", Attack::Cast),
+    ] {
         if a.available(actor) {
             row[key] = json!(true);
             row[format!("{key}_frames")] = json!(a.period(actor));

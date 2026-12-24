@@ -30,7 +30,7 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'watch', 'tempt', 'flee', 'prime', 'cancel']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   const motion = field(parent, 'Motion', motions)
@@ -67,7 +67,7 @@ function actorControls(parent, actor) {
       gait.value = young.checked ? 'swim' : 'walk'
       gait.text = young.checked ? 'Swim' : 'Walk'
     }
-    for (const key of ['shoot', 'volley', 'drink']) {
+    for (const key of ['shoot', 'volley', 'drink', 'cast']) {
       if (!actor[key]) continue
       const action = motion.querySelector('[value=' + key + ']')
       action.disabled = !!young?.checked
@@ -112,7 +112,7 @@ function actorControls(parent, actor) {
       if (pattern.disabled) args.push('preset', preset.value)
       else args.push('pattern', pattern.value, 'base', String(base.selectedIndex), 'accent', String(accent.selectedIndex))
     }
-    const length = actor[motion.value + '_frames']
+    const length = actor[motion.value + '_frames'] ?? actor.frames
     return { actor: actor.key, args, length }
   }
 }
