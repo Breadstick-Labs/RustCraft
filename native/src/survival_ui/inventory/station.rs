@@ -281,6 +281,7 @@ mod tests {
             Station::Crafter([0; 3], 0x101),
             Station::Hopper([0; 3]),
             Station::HopperCart(1),
+            Station::ChestCart(1),
             Station::Workshop([0; 3], rustcraft_survival::workshop::Kind::Anvil),
             Station::Workshop([0; 3], rustcraft_survival::workshop::Kind::Grindstone),
             Station::Workshop([0; 3], rustcraft_survival::workshop::Kind::Smithing),
@@ -291,6 +292,7 @@ mod tests {
             actor.gear.offers = [1, 3, 6];
             let chest = match actor.station {
                 Station::Chest(_) => Some(chest.as_slice()),
+                Station::ChestCart(_) => Some(&chest[..27]),
                 Station::Dropper(_) | Station::Crafter(..) => Some(&chest[..9]),
                 Station::Hopper(_) | Station::HopperCart(_) => Some(&chest[..5]),
                 _ => None,
@@ -333,6 +335,7 @@ mod tests {
                     let out = frame();
                     if let Some(title) = match actor.station {
                         Station::HopperCart(_) => Some("Minecart with Hopper"),
+                        Station::ChestCart(_) => Some("Minecart with Chest"),
                         Station::Crafter(..) => Some("Crafter"),
                         Station::Dropper(_) => Some("Dropper"),
                         _ => None,
@@ -408,34 +411,45 @@ mod tests {
     }
 
     #[test]
-    fn stand_and_hopper_slots_dispatch_pointer_key_and_touch_commands() {
+    fn stand_and_container_slots_dispatch_pointer_key_and_touch_commands() {
         use egui::{Event, Modifiers, PointerButton, Pos2, Rect};
         for (size, touch) in [
             (egui::vec2(810., 304.), false),
             (egui::vec2(320., 568.), true),
             (egui::vec2(480., 340.), true),
-            (egui::vec2(960., 720.), false),
+            (egui::vec2(1280., 720.), false),
         ] {
             for station in [
                 Station::Hopper([-12, 114, 4]),
                 Station::HopperCart(7),
+                Station::ChestCart(7),
                 Station::Brew([-12, 114, 4]),
             ] {
-                let hopper = matches!(station, Station::Hopper(_) | Station::HopperCart(_));
+                let chest = matches!(station, Station::ChestCart(_));
+                if chest && size.y < 500. {
+                    // Short screens scroll the container rows.
+                    continue;
+                }
+                let storage = !matches!(station, Station::Brew(_));
                 let ctx = egui::Context::default();
                 crate::item_art::install(&ctx, &crate::textures::original());
                 let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
                 let mut actor = Explorer::default();
-                let contents = [4, 210, 264, 265, 263].map(|id| Some(Stack::one(id)));
+                let contents = [4, 210, 264, 265, 263]
+                    .into_iter()
+                    .cycle()
+                    .take(if chest { 27 } else { 5 })
+                    .map(|id| Some(Stack::one(id)))
+                    .collect::<Vec<_>>();
                 let target = |index| {
-                    if hopper {
+                    if storage {
                         Slot::Chest(index)
                     } else {
                         Slot::Brew(index)
                     }
                 };
                 actor.station = station;
-                if !hopper {
+                if !storage {
                     let b = actor.gear.stand.get_or_insert_default();
                     b.bottles = [Some(Stack::one(373)); 3];
                     b.ingredient = Some(Stack::one(372));
@@ -462,7 +476,7 @@ mod tests {
                                 &wardrobe,
                                 0,
                                 None,
-                                hopper.then_some(&contents[..]),
+                                storage.then_some(&contents[..]),
                                 &mut state,
                             );
                         },
@@ -495,11 +509,8 @@ mod tests {
                         _ => {}
                     }
                 }
-                let indices: &[u8] = if hopper {
-                    &[0, 1, 2, 3, 4]
-                } else {
-                    &[4, 3, 0, 1, 2]
-                };
+                let order = (0..contents.len() as u8).collect::<Vec<_>>();
+                let indices: &[u8] = if storage { &order } else { &[4, 3, 0, 1, 2] };
                 assert_eq!(
                     slots.len(),
                     indices.len() + 36,

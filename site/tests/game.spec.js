@@ -348,7 +348,7 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
       await use()
       await screen(page, 'inventory')
       await page.keyboard.down('Shift')
-      await page.mouse.click(468, 503)
+      await page.mouse.click(468, 509)
       await frames(page, 4)
       await page.keyboard.up('Shift')
       await page.keyboard.press('e')
