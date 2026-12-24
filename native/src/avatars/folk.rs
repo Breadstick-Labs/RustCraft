@@ -129,6 +129,28 @@ pub(super) fn draw(
     }
 }
 
+/// Robed casters use the same hand solver as bow-wielding skeletons.
+/// Keep the bow in the off hand during spells, including the mirror images.
+pub(super) fn sleeves(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    kind: Creature,
+    ornate: bool,
+    armed: bool,
+) {
+    let start = vertices.len();
+    let mut model = Model { vertices, seam: 0. };
+    archer::equip(
+        &mut model,
+        kind,
+        ornate,
+        armed && kind == Creature::Illusioner,
+    );
+    for v in &mut vertices[start..] {
+        v.pos = (Vec3::from(at) + Vec3::from(v.pos) / 32.).to_array();
+    }
+}
+
 struct Model<'a> {
     vertices: &'a mut Vec<Vertex>,
     seam: f32,

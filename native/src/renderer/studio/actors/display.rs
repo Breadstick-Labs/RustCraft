@@ -418,8 +418,13 @@ impl Display {
                 * Quat::from_rotation_x(0.23 * phase.sin())
                 * Vec3::NEG_Z
                 * 1.6;
+            let release_y = if self.actor.name() == "Illusioner" {
+                Creature::Illusioner.species().dimensions(false)[2] - 0.1
+            } else {
+                1.64
+            };
             life.entity(
-                (origin + Vec3::Y * 1.64).to_array(),
+                (origin + Vec3::Y * release_y).to_array(),
                 Projectile::SkeletonArrow.body(velocity.to_array()),
                 1,
             );

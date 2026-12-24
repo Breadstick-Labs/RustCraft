@@ -88,3 +88,27 @@ fn fang_view_shows_one_above_ground_bite() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn illusioner_spell_does_not_nock_or_release_an_arrow() -> Result<()> {
+    let key = "mob:Illusioner";
+    for command in ["left shoot", "shoot", "cast", "cast left"] {
+        let mut d = preview(key, command)?;
+        for f in 0..d.frames() {
+            d.frame = f;
+            let (mut life, _) = d.actor.at_origin(73, f);
+            if let Some(a) = d.attack {
+                a.enact(d.actor, f, &mut life);
+                assert_eq!(life.entities.len(), 1);
+                assert_eq!(life.entities[0].spell().is_some(), (1..27).contains(&f));
+            } else {
+                d.archery(&mut life, Vec3::ZERO);
+                assert!(life.entities[0].spell().is_none());
+                if f % 40 == 30 {
+                    assert!((life.entities[1].at[1] - 1.5575).abs() < 1e-5);
+                }
+            }
+        }
+    }
+    Ok(())
+}

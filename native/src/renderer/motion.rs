@@ -287,6 +287,7 @@ struct Aim {
     yaw: f32,
     pitch: f32,
     pull: f32,
+    casting: bool,
     tick: u64,
 }
 
@@ -361,9 +362,14 @@ impl Motion {
             yaw = last.yaw + delta;
             pitch = last.pitch + (pitch - last.pitch).clamp(-cap, cap);
         }
+        let casting = e.spell().is_some()
+            || (!matches!(e.mob_signal(), Draw(_) | Strike(_))
+                && prior.is_some_and(|p| p.casting && p.pull > 0.));
         let pull = match e.mob_signal() {
             // Draw(0) is the first of twenty visible frames.
             Draw(n) => (f32::from(n + 1) / f32::from(BOW_DRAW_TICKS)).min(1.),
+            // A subsequent spell can start after just two recovery ticks.
+            Strike(n) if casting => (0.75 - 0.375 * f32::from(n)).max(0.),
             Strike(n) => 1. - f32::from(n) / 7.,
             _ => prior.map_or(0., |p| (p.pull - 0.20 * (tick - p.tick) as f32).max(0.)),
         };
@@ -371,12 +377,25 @@ impl Motion {
             yaw,
             pitch,
             pull,
+            casting,
             tick,
         };
         let last = prior.unwrap_or(aim);
         let (s, c) = yaw.sin_cos();
         instance.facing = [s, c];
-        instance.look = [-delta, last.pitch, pitch, last.pull];
+        instance.look = [
+            -delta,
+            last.pitch,
+            pitch,
+            if last.casting { -last.pull } else { last.pull },
+        ];
+        instance.lighting |= u32::from(casting) << 23;
+        if matches!(
+            e.body,
+            Body::Creature(rustcraft_survival::life::Creature::Illusioner)
+        ) {
+            instance.lighting |= 1 << 13;
+        }
         instance.lighting |=
             ((pull * 255.).round() as u32) << 24 | u32::from(e.kit.left_handed()) << 22;
         self.aim = Some(aim);

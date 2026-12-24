@@ -140,8 +140,8 @@ fn archer_arm(p: vec3<f32>, joint: u32, turn: f32, height: f32, hand: vec3<f32>)
     return start + x*d.x + bone*(d.y/len) + cross(x, y)*d.z;
 }
 
-fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32) -> vec3<f32> {
-    let drawing = pose == 3u;
+fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32, chant: f32, release_y: f32) -> vec3<f32> {
+    let drawing = pose == 3u && chant == 0.;
     let lift = smoothstep(0., select(1., 0.42, drawing), pull);
     let tension = select(0., smoothstep(0.34, 1., pull), drawing);
     let extension = select(lift, tension, drawing);
@@ -157,7 +157,7 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
         return archer_turn(hip + archer_tilt(p - hip, gait), turn * 0.48);
     }
 
-    let eye = vec3(0., 1.64, 0.);
+    let eye = vec3(0., release_y, 0.);
     let rest = vec3(0.3125, 0.5625, 0.);
     let aim = clamp(pitch, -1.18, 1.18);
     let angle = aim * lift;
@@ -168,12 +168,17 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
     let height = 1.25 + lift * (0.075 + 0.10*high);
     let reach = 0.545 + 0.255*extension - 0.228*high;
     let arc = 4. * lift * (1. - lift);
-    let grip = mix(rest + vec3(0., 0.026, -0.17 + 0.17*stride),
+    let ready = mix(rest + vec3(0., 0.026, -0.17 + 0.17*stride),
                    eye + archer_tilt(vec3(0.10, -0.10, -reach), aim), lift)
                    - vec3(0., 0., 0.15*arc);
+    // Both palms open outward before the spell breaks. Keep a carried bow
+    // attached to its wrist throughout, with neither tension nor a nock.
+    let raise = smoothstep(0., 0.58, chant);
+    let palm = vec3(0.79,1.60+0.11*chant,-0.19);
+    let grip = mix(ready,palm,raise);
     let nock = grip + archer_tilt(vec3(-0.07*tension, 0.10*tension, 0.125 + (0.335 - 0.17*high)*tension), angle);
     let low = vec3(-0.3125, 0.573, -0.08 - 0.16*stride);
-    let fingers = mix(low, nock, smoothstep(0., 0.21, pull));
+    let fingers = mix(mix(low, nock, smoothstep(0., 0.21, pull)),palm*vec3(-1.,1.,1.),raise);
     if joint == 73u {
         if !drawing { return grip; }
         return fingers + archer_tilt(p*32. - vec3(0., 32., 0.), angle);
@@ -182,7 +187,7 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
         var wrist = grip;
         if joint >= 76u {
             let recovery = eye + archer_tilt(vec3(-0.27, -0.05, -0.24), aim);
-            wrist = select(mix(low, recovery, lift), fingers, drawing);
+            wrist = select(mix(low, recovery, lift), fingers, drawing || chant > 0.);
         }
         return archer_arm(p, joint, turn, height, wrist);
     }
@@ -551,9 +556,14 @@ fn creature_surface(
     } else if bow {
         let blend = camera.range_data.y;
         let pitch = mix(look.y, look.z, blend);
-        let pull = mix(look.w, f32(lighting >> 24u) / 255., blend);
+        let casting = (lighting & (1u << 23u)) != 0u;
+        let amount = f32(lighting >> 24u) / 255.;
+        let pull = mix(max(0.,look.w), select(amount,0.,casting), blend);
+        let chant = mix(max(0.,-look.w),select(0.,amount,casting),blend);
         let left = (lighting & (1u << 22u)) != 0u;
-        var posed = archer(bow_input(pos / size, joint, left), joint, pose, stride, pull, pitch);
+        let release_y = select(1.64, 1.5575, (lighting & 8192u) != 0u);
+        var posed = archer(bow_input(pos / size, joint, left), joint,
+                           select(pose, 0u, casting), stride, pull, pitch, chant, release_y);
         posed.x = select(posed.x, -posed.x, left);
         local = size * archer_turn(posed, look.x * (1. - blend));
     } else if elemental {

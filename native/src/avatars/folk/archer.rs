@@ -19,6 +19,8 @@ pub(super) fn head(m: &mut Model<'_>, start: usize) {
 pub(super) fn equip(m: &mut Model<'_>, kind: Creature, ornate: bool, bow: bool) {
     use Creature::*;
     let (bone, joint, wrap) = match kind {
+        Evoker => (0x8c9186, 0x282632, 0xd69e48),
+        Illusioner => (0x778493, 0x334769, 0x80d2df),
         Parched => (0xc7a165, 0xe6cd8c, 0x9b754d),
         WitherSkeleton => (0x393542, 0x776883, 0x24202f),
         Stray => (0xa5c9da, 0x7ca2b7, 0x385574),
@@ -31,6 +33,23 @@ pub(super) fn equip(m: &mut Model<'_>, kind: Creature, ornate: bool, bow: bool) 
     // lengths are eleven units per bone, with the wrist at y=18.
     for (x, upper) in [(10, 74), (-10, 76)] {
         let start = m.mark();
+        if matches!(kind, Evoker | Illusioner) {
+            m.part([x, 35, 0], [7, 12, 7], joint);
+            m.part([x, 30, 0], [7, 4, 7], joint);
+            if ornate {
+                m.part([x, 38, -4], [3, 5, 1], wrap);
+            }
+            m.joint(start, upper);
+            let start = m.mark();
+            m.part([x, 25, 0], [7, 9, 7], joint);
+            m.part([x, 21, 0], [8, 2, 8], wrap);
+            m.part([x, 18, 0], [6, 5, 6], bone);
+            if ornate {
+                m.part([x, 24, -4], [2, 4, 1], wrap);
+            }
+            m.joint(start, upper + 1);
+            continue;
+        }
         m.part([x, 40, 0], [5, 5, 5], joint);
         m.part([x, 35, 0], [3, 11, 4], bone);
         if ornate {

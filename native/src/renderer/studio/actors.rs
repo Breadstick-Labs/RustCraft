@@ -472,7 +472,11 @@ impl Actor {
         matches!(
             self,
             Self::Mob(Mob::Creature {
-                kind: Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched,
+                kind: Creature::Skeleton
+                    | Creature::Stray
+                    | Creature::Bogged
+                    | Creature::Parched
+                    | Creature::Illusioner,
                 young: false,
                 ..
             })

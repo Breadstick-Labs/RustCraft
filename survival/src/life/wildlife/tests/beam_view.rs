@@ -131,3 +131,36 @@ fn a_curse_is_private_to_the_viewer_and_clears_only_on_finished_milk_or_death() 
         assert_eq!(remaining(&l, &b), 0);
     }
 }
+
+#[test]
+fn real_arrow_draw_is_never_shortened_by_a_mirror_or_blind_spell() {
+    for (difficulty, first) in [(Difficulty::Normal, 41), (Difficulty::Hard, 61)] {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = difficulty;
+        let id = add(&mut l, Illusioner, 0, 0);
+        let (a, p) = player(7, 6);
+        for t in 1..=first + 8 {
+            l.tick_players(&mut w, [(&a, &p)]);
+            if matches!(t, 18 | 19 | 20 | 39 | 41) {
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            }
+            let e = l
+                .visible(point(0, 0))
+                .into_iter()
+                .find(|e| e.id == id)
+                .unwrap();
+            let spell = match t {
+                1..=20 => Some(Spell::Mirror),
+                21..=40 if first == 61 => Some(Spell::Blind),
+                _ => None,
+            };
+            assert_eq!(e.spell(), spell, "{difficulty:?} t={t}");
+            assert_eq!(l.entities.iter().find(|v| v.id == id).unwrap().fleece, 0);
+            if (first - 20..first).contains(&t) {
+                assert_eq!(e.mob_signal(), MobSignal::Draw((t + 20 - first) as u8));
+            } else if (first..first + 8).contains(&t) {
+                assert_eq!(e.mob_signal(), MobSignal::Strike((t - first) as u8));
+            }
+        }
+    }
+}

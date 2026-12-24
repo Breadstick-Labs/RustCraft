@@ -984,6 +984,16 @@ impl Actors {
         } else {
             instance.react(entity);
             if matches!(
+                entity.body,
+                Body::Creature(Creature::Evoker | Creature::Illusioner)
+            ) {
+                motion.archer(
+                    &mut instance,
+                    self.previous_motion.get(&entity.id),
+                    entity,
+                    frame.tick,
+                );
+            } else if matches!(
                 key,
                 CreatureModel::Adult(
                     Creature::Pig

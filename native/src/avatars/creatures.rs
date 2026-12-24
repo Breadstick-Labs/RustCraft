@@ -142,6 +142,7 @@ impl CreatureModel {
             Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
             k if k.fish() => entity.fleece,
             Creature::Sheep => entity.fleece & 31,
+            Creature::Illusioner => u8::from(entity.weapon() != Weapon::Bow),
             Creature::Shulker => entity.fleece & 15,
             // Voice and bonding metadata never create extra mesh keys.
             Creature::Pig => match entity.fleece & 15 {

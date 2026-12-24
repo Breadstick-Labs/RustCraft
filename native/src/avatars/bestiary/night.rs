@@ -10,6 +10,16 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
         let f = leg([s * 4, h, 0]);
         m.part(f, [s * 4, h / 2 + 1, 0], [w, h - 1, w + 1], boots);
         m.part(f, [s * 4, 2, -1], [w, 4, w + 3], shade(boots, -21));
+        if !m.small && matches!(m.kind, Evoker | Illusioner) {
+            // Both sleeves are built in the archer's shoulder space below.
+            continue;
+        }
+        if m.kind == WanderingTrader {
+            // A single folded pair, connected to the body at the shoulders.
+            m.part(BODY, [s * 10, 19, -2], [6, 8, 8], coat);
+            m.part(BODY, [s * 9, 16, -6], [6, 5, 7], shade(coat, -22));
+            continue;
+        }
         // Two articulated bones meet at the elbow. Both ends of the
         // bracer stay on the forearm while the hand follows its grip.
         if !m.small && (matches!(m.kind, Pillager | Witch) || m.kind == Piglin && m.skin == 0) {
@@ -94,6 +104,7 @@ fn flask(m: &mut Model) {
 }
 
 pub(super) fn cloak(m: &mut Model) {
+    let start = m.vertices.len();
     let (skin, coat, trim) = match m.kind {
         WanderingTrader => (0xaa7657, 0x225896, HONEY),
         Witch => (0x9b7e65, 0x582d73, REED),
@@ -117,7 +128,7 @@ pub(super) fn cloak(m: &mut Model) {
         m.part(BODY, [0, 10, 0], [17, 11, 11], coat);
         m.part(BODY, [0, 5, 0], [18, 2, 12], trim);
         m.part(BODY, [0, 11, -6], [2, 10, 1], trim);
-        if m.kind != Witch {
+        if m.kind == WanderingTrader {
             m.part(BODY, [0, 16, -7], [15, 4, 6], shade(coat, -22));
             m.part(BODY, [1, 16, -10], [6, 3, 2], skin);
         }
@@ -158,6 +169,19 @@ pub(super) fn cloak(m: &mut Model) {
     if m.ornate {
         m.pair(j, [6, 24, z], [3, 1, 1], shade(skin, -22));
         m.pair(BODY, [5, 18, -5], [2, 2, 1], trim);
+    }
+    if !m.small && matches!(m.kind, Evoker | Illusioner) {
+        // Copy the local face and robe onto the two-handed rig. Never
+        // interpret packed pivot bytes as painted material coordinates.
+        for v in &mut m.vertices[start..] {
+            v.tile = match v.tile & 255 {
+                97 => 65,
+                98 => 78,
+                99 => 79,
+                _ => 67,
+            };
+        }
+        super::super::folk::sleeves(m.vertices, m.at, m.kind, m.ornate, m.skin == 0);
     }
 }
 

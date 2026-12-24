@@ -17,6 +17,7 @@ pub(super) fn caster(actor: Actor) -> Option<Creature> {
 
 pub(in super::super) fn hands(actor: Actor) -> bool {
     matches!(caster(actor), Some(Piglin | Pillager | Witch))
+        || super::spells::caster(actor) == Some(Illusioner)
 }
 
 pub(super) fn period(actor: Actor) -> u32 {

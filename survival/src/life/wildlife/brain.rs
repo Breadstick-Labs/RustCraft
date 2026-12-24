@@ -161,6 +161,12 @@ pub(in crate::life) struct Brain {
 
 impl Brain {
     pub(in crate::life) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
+        // A new rite can begin only two ticks after a mirror cast. Give
+        // the next windup its full duration, including the first nock.
+        let ritual = self.ritual.as_ref().and_then(|r| r.signal(now));
+        if matches!(ritual, Some((MobSignal::Draw(_), _))) {
+            return ritual;
+        }
         if let Some((tick, target)) = self
             .strike
             .into_iter()
@@ -178,8 +184,8 @@ impl Brain {
                     .map_or(self.plan.destination, |b| b.aim()),
             ));
         }
-        if let Some(m) = &self.ritual {
-            return m.signal(now);
+        if self.ritual.is_some() {
+            return ritual;
         }
         if let Some(m) = &self.magic {
             return m.signal(now);

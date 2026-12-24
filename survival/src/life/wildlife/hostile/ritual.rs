@@ -28,6 +28,8 @@ pub(in crate::life::wildlife) struct Ritual {
     focus: Option<Focus>,
     gaze: Point,
     cast: Option<(Rite, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_rite: Option<Rite>,
     ready: u64,
     summon: u64,
     color: u64,
@@ -102,6 +104,25 @@ impl Ritual {
     }
 }
 impl Brain {
+    pub(in crate::life) fn spell(&self, now: u64, signal: MobSignal) -> Option<Spell> {
+        let r = self.ritual.as_ref()?;
+        let rite = match signal {
+            MobSignal::Draw(_) if r.updated == now => r.cast?.0,
+            MobSignal::Strike(n) if now.checked_sub(u64::from(n)) == Some(self.release?.0) => {
+                r.last_rite?
+            }
+            _ => return None,
+        };
+        Some(match rite {
+            Rite::Call => Spell::Summon,
+            Rite::Teeth => Spell::Fangs,
+            Rite::Dye => Spell::Dye,
+            Rite::Mirror => Spell::Mirror,
+            Rite::Blind => Spell::Blind,
+            Rite::Loose => return None,
+        })
+    }
+
     pub(in crate::life::wildlife) fn ritual(
         &mut self,
         w: &mut World,
@@ -201,6 +222,7 @@ impl Brain {
                     actions.push(Action::Missile(start, arrow, true, me.id));
                 }
             }
+            r.last_rite = Some(rite);
             self.release = Some((now, r.gaze));
         } else if r.cast.is_none() || matches!(r.cast, Some((Rite::Loose, _))) {
             if me.kind == Evoker {

@@ -17,6 +17,18 @@ pub enum MobSignal {
     Affection,
     Drink(u8),
 }
+/// What a spectator can identify from the hands and particles of a caster.
+/// Only present during preparation and its short follow-through.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spell {
+    Summon = 1,
+    Fangs,
+    Dye,
+    Mirror,
+    Blind,
+}
+
 pub const DEATH_TICKS: u8 = 20;
 pub const BOW_DRAW_TICKS: u8 = 20;
 const TAG: u32 = 0xc700_0000;
@@ -30,6 +42,23 @@ const ON_FIRE: u32 = 1 << 15;
 const NO_HEADING: u32 = 64;
 
 impl Entity {
+    /// Illusioners use the same pose clock to draw a real bow. An arrow
+    /// must not appear between their fingers during a spell.
+    pub fn spell(&self) -> Option<Spell> {
+        if !matches!(self.mob_signal(), MobSignal::Draw(_) | MobSignal::Strike(_)) {
+            return None;
+        }
+        use Creature::*;
+        match (&self.body, self.fleece) {
+            (Body::Creature(Evoker), 1) => Some(Spell::Summon),
+            (Body::Creature(Evoker), 2) => Some(Spell::Fangs),
+            (Body::Creature(Evoker), 3) => Some(Spell::Dye),
+            (Body::Creature(Illusioner), 4) => Some(Spell::Mirror),
+            (Body::Creature(Illusioner), 5) => Some(Spell::Blind),
+            _ => None,
+        }
+    }
+
     pub fn on_fire(&self) -> bool {
         self.age >> 24 == TAG >> 24
             && self.age & ON_FIRE != 0
@@ -248,6 +277,14 @@ impl Life {
         } else {
             return;
         };
+        if matches!(
+            e.body,
+            Body::Creature(Creature::Evoker | Creature::Illusioner)
+        ) {
+            e.fleece = brain
+                .and_then(|b| b.spell(self.time, signal))
+                .map_or(0, |s| s as u8);
+        }
         let projection = matches!(
             e.body,
             Body::Creature(Creature::Guardian | Creature::ElderGuardian | Creature::Warden)

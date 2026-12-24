@@ -92,7 +92,14 @@ pub(super) fn enact(actor: Actor, frame: u32, signal: MobSignal, life: &mut Life
         _ => 8.,
     };
     let rise = 1.62 - k.species().dimensions(false)[2];
-    if matches!(k, Guardian | ElderGuardian | Warden) {
+    if matches!(k, Evoker | Illusioner) {
+        use rustcraft_survival::life::Spell;
+        e.fleece = (if k == Evoker {
+            Spell::Fangs
+        } else {
+            Spell::Mirror
+        }) as u8;
+    } else if matches!(k, Guardian | ElderGuardian | Warden) {
         e.fleece = if matches!(signal, Draw(_) | Strike(_)) {
             (rise.hypot(distance) * 8.).round() as u8
         } else {
