@@ -1,6 +1,7 @@
 use super::*;
 use rustcraft_voxel::ChunkPos;
 
+mod caravan;
 mod groups;
 mod regional;
 pub(super) use regional::regional_coat;

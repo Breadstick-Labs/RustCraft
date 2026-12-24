@@ -223,6 +223,18 @@ impl Life {
                 self.flowers.struck_mobs.dose(id, self.time);
             }
         }
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::WanderingTrader | Creature::TraderLlama | Creature::Llama)
+                    | Body::Young(Creature::TraderLlama | Creature::Llama)
+            )
+            && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.protect_caravan(struck, brain::Focus::Creature(source.id));
+            return;
+        }
         if damage > 0 && e.health > 0 && e.bee() {
             let point = e.at;
             self.alarmed_by_mob(point, source.id);

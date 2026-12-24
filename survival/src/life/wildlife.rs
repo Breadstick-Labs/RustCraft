@@ -368,6 +368,7 @@ impl Life {
     }
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
         self.horse_steps.clear();
+        self.retire_visitors(w, players);
         self.retire_wildlife(w, players);
         if !self.glow_squids.is_empty() && !players.is_empty() {
             self.retire_glow_squids(players);

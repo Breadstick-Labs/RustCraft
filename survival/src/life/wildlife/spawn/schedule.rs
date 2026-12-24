@@ -216,6 +216,9 @@ impl Life {
             return;
         }
         let overworld = w.generator().is_overworld();
+        if overworld && self.rules.spawn_animals && self.time.is_multiple_of(24_000) {
+            self.try_caravan(w, players);
+        }
         let cadence = if overworld { 160 } else { 120 };
         // Separate schedule and proximity rules for activated cages.
         if !w.generator().is_end() && (self.time == 1 || self.time.is_multiple_of(cadence)) {

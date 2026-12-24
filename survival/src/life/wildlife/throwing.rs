@@ -7,7 +7,26 @@ use brain::{Alarm, Focus};
 
 impl Life {
     pub(super) fn protect_caravan(&mut self, struck: Mob, threat: Focus) {
-        if self.rules.difficulty == Difficulty::Peaceful || struck.kind == WanderingTrader {
+        if self.rules.difficulty == Difficulty::Peaceful {
+            return;
+        }
+        if struck.kind == WanderingTrader {
+            let night = self.night();
+            for e in &self.entities {
+                if e.health == 0
+                    || !matches!(e.body, Body::Creature(TraderLlama))
+                    || threat == Focus::Creature(e.id)
+                    || !self.leads.iter().any(|link| link.held_by(e.id, struck.id))
+                {
+                    continue;
+                }
+                if let Some(me) = Mob::snapshot(e, &self.environment, night, self.time) {
+                    self.brains
+                        .entry(me.id)
+                        .or_insert_with(|| Brain::new(me, self.time))
+                        .provoke_llama(threat, struck, self.time);
+                }
+            }
             return;
         }
         let brain = self
@@ -19,6 +38,15 @@ impl Life {
 }
 
 impl Brain {
+    pub(in crate::life) fn leave_caravan(&mut self) {
+        // Do not carry an escort's grudge across a broken or cut rope.
+        if self.kind == TraderLlama && self.wake_at.is_none() {
+            self.alarm = None;
+            self.defend = None;
+            self.last_seen = None;
+        }
+    }
+
     fn provoke_llama(&mut self, threat: Focus, struck: Mob, now: u64) {
         self.defend = None;
         self.alarm = None;

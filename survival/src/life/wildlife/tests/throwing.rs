@@ -343,3 +343,167 @@ fn trajectories_apply_drag_on_opposite_sides_of_the_first_step() {
         }
     }
 }
+
+fn visit() -> (Life, World, u64, u64, u64) {
+    let (mut l, mut w) = arena();
+    l.time = 11_808_000;
+    let bystander = add(&mut l, TraderLlama, 4, 0);
+    let unrelated = add(&mut l, WanderingTrader, 1, 0);
+    assert!(l.leads.is_empty());
+    assert!(l.families.visitors.is_empty());
+    l.rules.spawn_animals = true;
+    l.spawn_near(&mut w, &[point(0, 0)]);
+    l.rules.spawn_animals = false;
+    let (trader, a, b) = (unrelated + 1, unrelated + 2, unrelated + 3);
+    assert_eq!(mob(&l, trader).at, point(-1, -1));
+    assert_eq!(mob(&l, a).at, point(-4, 2));
+    assert_eq!(mob(&l, b).at, point(-5, -2));
+    assert_eq!(l.leads.len(), 2);
+    assert_eq!(l.families.visitors.len(), 3);
+    assert!(!l.families.visitors.contains_key(&bystander));
+    assert!(!l.families.visitors.contains_key(&unrelated));
+    assert!(l.leads.iter().any(|link| link.held_by(a, trader)));
+    assert!(l.leads.iter().any(|link| link.held_by(b, trader)));
+    reload(&mut l);
+    (l, w, trader, a, b)
+}
+
+#[test]
+fn natural_escorts_link_only_their_trader_and_each_broken_lead_drops_once() {
+    let (mut l, mut w, trader, a, b) = visit();
+    let viewer = Explorer::default();
+    let views = l.lead_views(&l.entities, &viewer, point(0, 0), []);
+    assert_eq!(views.len(), 2);
+    assert!(
+        views
+            .iter()
+            .all(|v| !v.knot && !v.local && v.to == above(mob(&l, trader).at, 1.05))
+    );
+    let without: Vec<_> = l
+        .entities
+        .iter()
+        .filter(|e| e.id != trader)
+        .cloned()
+        .collect();
+    assert!(l.lead_views(&without, &viewer, point(0, 0), []).is_empty());
+    pin(&mut l, a, point(20, 1));
+    l.lead_targets(&mut w, &[]);
+    assert_eq!(l.leads.len(), 1);
+    assert!(l.leads[0].held_by(b, trader));
+    l.entities.retain(|e| e.id != trader);
+    for _ in 0..2 {
+        reload(&mut l);
+        l.lead_targets(&mut w, &[]);
+        assert!(l.leads.is_empty());
+        assert_eq!(
+            l.entities
+                .iter()
+                .filter(|e| matches!(e.body,Body::Drop(s) if s.id==420))
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
+fn a_caravan_leaves_only_after_active_steps_without_dropping_free_leads() {
+    let (mut l, mut w, trader, a, b) = visit();
+    l.entities.reverse();
+    l.families.visitors.insert(trader, 2);
+    l.time += 3_000_000;
+    l.set_world_time(u64::MAX - 1);
+    let mut spectator = Observer::at(point(0, 0));
+    spectator.active = false;
+    l.retire_visitors(&w, &[spectator, Observer::at(point(90, 0))]);
+    assert_eq!(l.families.visitors[&trader], 2);
+    let fresh = World::new(7);
+    l.retire_visitors(&fresh, &[Observer::at(point(0, 0))]);
+    assert_eq!(l.families.visitors[&trader], 2);
+    l.tick(&mut w, &[point(0, 0)]);
+    assert_eq!(l.families.visitors[&trader], 1);
+    assert!(!l.entities.iter().any(|e| e.id == a || e.id == b));
+    reload(&mut l);
+    l.tick(&mut w, &[point(0, 0)]);
+    assert!(l.families.visitors.is_empty());
+    assert!(l.leads.is_empty());
+    assert!(
+        !l.entities
+            .iter()
+            .any(|e| e.id == trader || matches!(e.body,Body::Drop(s) if s.id==420))
+    );
+    assert!(l.entities.iter().any(|e| e.id == 1));
+    assert!(l.entities.iter().any(|e| e.id == 2));
+}
+
+#[test]
+fn an_escort_distinguishes_its_own_holder_from_a_bystander_and_stops_at_five() {
+    for (d, cut, peaceful, expected) in [
+        (4, false, false, vec![41, 81]),
+        (5, false, false, vec![]),
+        (4, true, false, vec![]),
+        (4, false, true, vec![]),
+    ] {
+        let (mut l, mut w, trader, id, other) = visit();
+        if peaceful {
+            l.rules.difficulty = Difficulty::Peaceful;
+        }
+        let (a, p) = player(42, d);
+        let (b, q) = player(43, -2);
+        l.alarm(2, 43, q.feet);
+        l.alarm(trader, 42, p.feet);
+        let mut launches = Vec::new();
+        for t in 1..=82 {
+            pin(&mut l, trader, point(0, 0));
+            pin(&mut l, id, point(1, 0));
+            pin(&mut l, other, point(1, -1));
+            if t == 40 {
+                reload(&mut l);
+                if cut {
+                    l.unclip_resident(trader);
+                }
+            }
+            l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+            if view(&l, id).mob_signal() == MobSignal::Strike(0) {
+                launches.push(t);
+            }
+            assert_ne!(l.brains[&id].plan.focus, Some(Focus::Player(43)));
+            assert_ne!(l.brains[&1].plan.goal, Goal::Skirmish);
+        }
+        assert_eq!(launches, expected, "d={d} cut={cut} peaceful={peaceful}");
+    }
+}
+
+#[test]
+fn living_escorts_respond_to_a_creature_hitting_the_trader() {
+    let (mut l, mut w, trader, id, _) = visit();
+    let attacker = add(&mut l, Fox, 1, 1);
+    let m = Mob::snapshot(mob(&l, attacker), &l.environment, false, l.time).unwrap();
+    let before = mob(&l, trader).health;
+    l.creature_strike(&w, trader, m);
+    assert!(mob(&l, trader).health < before);
+    reload(&mut l);
+    pin(&mut l, id, point(0, 0));
+    l.tick(&mut w, &[point(10, 0)]);
+    assert_eq!(l.brains[&id].plan.focus, Some(Focus::Creature(attacker)));
+    assert_ne!(l.brains[&1].plan.focus, Some(Focus::Creature(attacker)));
+}
+
+#[test]
+fn profile_and_time_gates_do_not_attach_companions_to_egg_spawns() {
+    for (generator, enabled, time) in [
+        (Generator::Watersheds, false, 11_808_000),
+        (Generator::Watersheds, true, 11_807_980),
+        (Generator::Void, true, 11_808_000),
+        (Generator::RegionalNether, true, 11_808_000),
+        (Generator::RegionalEnd, true, 11_808_000),
+    ] {
+        let (mut l, mut w) = arena_in(generator);
+        l.spawn_creature(point(2, 0), WanderingTrader);
+        l.spawn_creature(point(3, 0), TraderLlama);
+        l.rules.spawn_animals = enabled;
+        l.time = time;
+        l.spawn_near(&mut w, &[point(0, 0)]);
+        assert!(l.leads.is_empty());
+        assert!(l.families.visitors.is_empty());
+    }
+}

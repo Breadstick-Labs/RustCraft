@@ -20,6 +20,12 @@ const RECOVERY_TICKS: u64 = 6_000;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life) struct Families {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) caravan_attempts: Option<u8>,
+    // Only natural encounters participate. An egg or a historical resident
+    // has no timer, even if it shares the nearest trader's exact position.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) visitors: BTreeMap<u64, u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) hunt_pause: BTreeMap<u64, u64>,
     // Killer -> (hunting axolotl -> last eligible player tick). Pending

@@ -30,6 +30,33 @@ pub(super) struct Link {
     paid: bool,
 }
 
+impl Link {
+    pub(super) fn escort(llama: u64, trader: u64, at: Point) -> Self {
+        Self {
+            subject: Subject::Mob(llama),
+            holder: Anchor::Other(Subject::Mob(trader)),
+            last: at,
+            paid: true,
+        }
+    }
+
+    pub(super) fn holds(self, id: u64) -> bool {
+        self.subject == Subject::Mob(id)
+    }
+
+    pub(super) fn resident_holder(self) -> Option<u64> {
+        if let Anchor::Other(Subject::Mob(id)) = self.holder {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn held_by(self, id: u64, anchor: u64) -> bool {
+        self.holds(id) && self.holder == Anchor::Other(Subject::Mob(anchor))
+    }
+}
+
 /// Endpoints only. Neither account identifiers nor ownership travel with the rope.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LeadView {
@@ -135,6 +162,15 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     Some((Subject::Mob(e.id), lift(e.at, height * scale)))
 }
 
+// A trader can hold the ropes of its escorts. It cannot be roped.
+fn endpoint(e: &Entity) -> Option<(Subject, Point)> {
+    if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
+        Some((Subject::Mob(e.id), lift(e.at, 1.05)))
+    } else {
+        neck(e)
+    }
+}
+
 impl Life {
     fn on_lead(&self, target: Subject) -> Option<usize> {
         self.leads.iter().position(|l| l.subject == target)
@@ -144,6 +180,12 @@ impl Life {
     // handoffs therefore cannot recover the same coil more than once.
     fn unclip(&mut self, i: usize, recover: bool) {
         let link = self.leads.swap_remove(i);
+        if let Subject::Mob(id) = link.subject
+            && let Anchor::Other(Subject::Mob(_)) = link.holder
+            && let Some(brain) = self.brains.get_mut(&id)
+        {
+            brain.leave_caravan();
+        }
         if recover && link.paid {
             self.drop_stack(link.last, Stack::one(LEAD));
         }
@@ -162,6 +204,14 @@ impl Life {
         self.release_at(Anchor::Other(resident), true);
         if let Some(i) = self.on_lead(resident) {
             self.unclip(i, true);
+        }
+    }
+
+    pub(super) fn retire_escort(&mut self, id: u64, trader: bool) {
+        let resident = Subject::Mob(id);
+        self.release_at(Anchor::Other(resident), !trader);
+        if let Some(i) = self.on_lead(resident) {
+            self.unclip(i, false);
         }
     }
 
@@ -318,7 +368,7 @@ impl Life {
         }
         let mut positions = BTreeMap::new();
         for e in self.entities.iter().filter(|e| e.health > 0) {
-            if let Some((who, _)) = neck(e) {
+            if let Some((who, _)) = endpoint(e) {
                 positions.insert(who, e.at);
             }
         }
@@ -385,7 +435,7 @@ impl Life {
         let ends: BTreeMap<_, _> = entities
             .iter()
             .filter(|e| e.health > 0)
-            .filter_map(neck)
+            .filter_map(endpoint)
             .collect();
         let others: BTreeMap<_, _> = others.into_iter().collect();
         self.leads
