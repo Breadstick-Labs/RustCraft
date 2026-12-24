@@ -97,6 +97,9 @@ impl Life {
             }
             consume(&mut a.pack.items.belt[slot]);
             a.journal.use_item(held);
+            if matches!(kind, Cat | Parrot) {
+                self.pet_meals.insert(id, self.time);
+            }
             if !mix(self.time ^ id).is_multiple_of(if kind == Parrot { 10 } else { 3 }) {
                 a.interaction.tell(Feedback::Taming, self.time);
                 return true;

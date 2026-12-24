@@ -48,6 +48,15 @@ impl Brain {
         }
     }
 
+    pub(in crate::life) fn following_fish(&self) -> bool {
+        self.plan.goal == Goal::Follow
+            && self.plan.speed == STALK
+            && self
+                .attention
+                .as_ref()
+                .is_some_and(|a| a.offering.is_some())
+    }
+
     fn offer(&mut self, w: &mut World, s: &Senses) -> Option<Plan> {
         let me = s.me;
         let a = self.attention.get_or_insert_with(Default::default);

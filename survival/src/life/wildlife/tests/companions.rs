@@ -58,7 +58,12 @@ fn taming_uses_one_valid_offering_and_persists_without_disclosing_player_ids() {
             for success in [false, true] {
                 outcome(&mut life, id, odds, success);
                 press(&mut life, &mut w, &mut a, Command::Use);
+                assert_eq!(
+                    view(&life, id).pet_meal_age(),
+                    matches!(kind, Cat | Parrot).then_some(0)
+                );
                 life = reload(&life);
+                assert_eq!(view(&life, id).pet_meal_age(), None);
                 assert_eq!(
                     life.environment.owner.contains_key(&id),
                     success,
@@ -222,6 +227,9 @@ fn visitors_can_feed_a_cat_but_only_the_owner_can_restore_its_health() {
         press(&mut life, &mut w, &mut guest, Command::Use);
     }
     assert!(life.environment.love.contains_key(&id));
+    assert!(view(&life, id).cat_courting());
+    assert_eq!(view(&life, id).pet_meal_age(), Some(0));
+    assert!(!view(&life, id).cat_begging());
     assert!(view(&life, id).seated());
     assert_eq!(mob(&life, id).health, 1);
     assert_eq!(guest.pack.items.belt[0], Some(Stack::one(349)));

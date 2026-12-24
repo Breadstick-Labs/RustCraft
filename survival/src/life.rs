@@ -643,6 +643,10 @@ pub struct Life {
     pub impacts: Vec<Impact>,
     #[serde(skip)]
     affection: std::collections::BTreeMap<u64, u64>,
+    // A consumed offering can fail to tame. Distinguish that sound
+    // from the hearts without persisting audio across checkpoints.
+    #[serde(skip)]
+    pet_meals: std::collections::BTreeMap<u64, u64>,
     #[serde(skip)]
     blasts: Vec<rustcraft_voxel::machines::Blast>,
     // The direct skull impact is resolved through the normal guard path.
@@ -1454,6 +1458,8 @@ impl Life {
         self.recent_blasts
             .retain(|(tick, _)| self.time.saturating_sub(*tick) < 10);
         self.affection.retain(|_, until| *until > self.time);
+        self.pet_meals
+            .retain(|_, tick| self.time.saturating_sub(*tick) < 7);
         self.advance_defeated(w);
         self.defeated_patterns
             .retain(|_, (until, _)| *until > self.time);

@@ -130,6 +130,10 @@ fn flee_and_temptation_are_bounded_and_trust_does_not_make_a_pet() {
             owner.pack.items.belt[0] = fish.then_some(Stack::one(349));
             life.tick_players(&mut w, [(&owner, &p)]);
             assert_eq!(view(&life, id).feline_pose(), pose, "{kind:?} {d}");
+            assert_eq!(
+                view(&life, id).cat_begging(),
+                kind == Cat && expected == Some(Goal::Follow)
+            );
             if let Some(goal) = expected {
                 assert_eq!(life.brains[&id].plan.goal, goal)
             } else {

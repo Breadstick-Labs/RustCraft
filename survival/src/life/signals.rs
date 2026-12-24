@@ -314,6 +314,38 @@ impl Entity {
         self.fleece & 16 != 0 && self.bond_kind().is_some()
     }
 
+    /// Only the visible copy carries a food request or a recent bite.
+    /// The offer's player and the courtship timer remain host-only.
+    pub fn cat_begging(&self) -> bool {
+        self.health != 0
+            && self.bond_kind() == Some(Creature::Cat)
+            && u32::from(self.kit) & (1 << 9) != 0
+    }
+
+    pub fn cat_courting(&self) -> bool {
+        self.health != 0
+            && self.bond_kind() == Some(Creature::Cat)
+            && u32::from(self.kit) & (1 << 10) != 0
+    }
+
+    pub fn pet_meal_age(&self) -> Option<u8> {
+        if self.health == 0 {
+            return None;
+        }
+        let shift = match self.bond_kind()? {
+            Creature::Cat => 11,
+            Creature::Parrot => 15,
+            _ => return None,
+        };
+        (((u32::from(self.kit) >> shift) & 7) as u8).checked_sub(1)
+    }
+
+    fn project_meal(&mut self, shift: u32, age: Option<u64>) {
+        let bite = age.filter(|&t| t < 7).map_or(0, |t| t as u32 + 1);
+        let bits = (u32::from(self.kit) & !(7 << shift)) | (bite << shift);
+        self.kit = MobKit::try_from(bits).expect("meal fits unused armor bits");
+    }
+
     /// Felines use bits 6..9 of the view's unused armor area.
     pub fn feline_pose(&self) -> FelinePose {
         use FelinePose::*;
@@ -707,6 +739,27 @@ impl Life {
                 e.project_parrot(dancing, left, call);
             } else if matches!(kind, Creature::Cat | Creature::Ocelot) {
                 e.project_feline(brain.map(|b| b.feline_pose(self.time)).unwrap_or_default());
+            }
+            if matches!(kind, Creature::Cat | Creature::Parrot) {
+                let age = self
+                    .pet_meals
+                    .get(&e.id)
+                    .and_then(|t| self.time.checked_sub(*t));
+                if kind == Creature::Cat {
+                    let begging = !bonded && brain.is_some_and(wildlife::Brain::following_fish);
+                    let courting = self
+                        .environment
+                        .love
+                        .get(&e.id)
+                        .is_some_and(|t| *t > self.time);
+                    let bits = (u32::from(e.kit) & !(3 << 9))
+                        | (u32::from(begging) << 9)
+                        | (u32::from(courting) << 10);
+                    e.kit = MobKit::try_from(bits).expect("cat vocal state fits unused armor bits");
+                    e.project_meal(11, age);
+                } else {
+                    e.project_meal(15, age);
+                }
             }
             if bonded && matches!(kind, Creature::Wolf | Creature::Cat) {
                 e.project_collar(self.families.collars.get(&e.id).copied().unwrap_or(1));

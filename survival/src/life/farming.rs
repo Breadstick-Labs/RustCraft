@@ -751,6 +751,9 @@ impl Life {
                 self.wild_since.remove(&id);
             }
             self.affection.insert(id, self.time + 16);
+            if kind == Creature::Cat {
+                self.pet_meals.insert(id, self.time);
+            }
             if held == crate::fish::REEF_BUCKET {
                 // Only the fish is eaten. Keep the filled bucket in Creative
                 // and never displace it while inserting the water sample.
