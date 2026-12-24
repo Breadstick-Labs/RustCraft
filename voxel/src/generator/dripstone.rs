@@ -1,4 +1,4 @@
-//! Small dry clusters in inland galleries, after reservations and lichen.
+//! Pointed formations after reservations and lichen.
 use crate::{
     Block::{self, *},
     ChunkPos, Column, Generator, WIDTH,
@@ -13,6 +13,7 @@ pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let (x0, z0) = (cx * SIDE, cz * SIDE);
     if g.has_watersheds() {
         grotto::place(seed, col, [x0, z0], g.spawn_reserve());
+        return;
     }
     // Replay the same sparse centers on both sides of a seam. Only the
     // recipient's untouched rock and open space decide each vertical pair.
@@ -30,7 +31,7 @@ pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
             // Approximate a dry inland cave region with the existing land
             // and rainfall fields. Probe the gallery level, never carve one.
             let rain = field(seed ^ 535, mx, mz, 181);
-            if !g.has_watersheds() && field(seed ^ 271, mx, mz, 240) < 180 + rain.max(0) / 3 {
+            if field(seed ^ 271, mx, mz, 240) < 180 + rain.max(0) / 3 {
                 continue;
             }
             let y = -28 + field(seed ^ 0xb210, mx, mz, 76) / 39;
@@ -41,26 +42,21 @@ pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
                     if r2 > 9
                         || draw % 12 < r2 as u64
                         || wx.abs().max(wz.abs()) <= g.spawn_reserve()
-                        || !g.has_watersheds() && crate::millwater::reshapes(wx, wz)
-                        || if g.has_watersheds() {
-                            crate::climate::watershed(seed, wx, wz).at(y)
-                                != crate::climate::Habitat::DripstoneCaves
-                        } else {
-                            crate::launch_terrain::sulfur_cave(seed, wx, wz)
-                        }
+                        || crate::millwater::reshapes(wx, wz)
+                        || crate::launch_terrain::sulfur_cave(seed, wx, wz)
                     {
                         continue;
                     }
                     let x = (wx - x0) as usize;
                     let z = (wz - z0) as usize;
-                    pair(col, x, y, z, 4 - r2 as i32 / 3, draw, g.has_watersheds());
+                    pair(col, x, y, z, 4 - r2 as i32 / 3, draw);
                 }
             }
         }
     }
 }
 
-fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64, regional: bool) {
+fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64) {
     if col.get_signed(x, y, z) != Air {
         return;
     }
@@ -71,8 +67,7 @@ fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64, reg
             .map(|i| y + i * step)
             .find(|&i| col.get_signed(x, i, z) != Air)?;
         let base = col.get_signed(x, level, z);
-        (matches!(base, Stone | Deepslate | Tuff) || regional && base == DripstoneBlock)
-            .then_some(level)
+        matches!(base, Stone | Deepslate | Tuff).then_some(level)
     };
     let (Some(floor), Some(ceiling)) = (rock(-1), rock(1)) else {
         return;
@@ -128,7 +123,6 @@ mod tests {
                 0,
                 4,
                 (1 << 32) | (((len - 1) as u64) << 8),
-                false,
             );
             for (root, step) in [(floor, 1), (ceiling, -1)] {
                 assert_eq!(col.get_signed(0, root, 0), DripstoneBlock);
@@ -163,7 +157,7 @@ mod tests {
             let mut col = Column::empty_for(Generator::Trials);
             col.set_signed(0, floor, 0, obstacle);
             col.set_signed(0, floor + 10, 0, Deepslate);
-            pair(&mut col, 0, floor + 5, 0, 4, 0, false);
+            pair(&mut col, 0, floor + 5, 0, 4, 0);
             assert_eq!(col.get_signed(0, floor, 0), obstacle);
             assert_eq!(col.get_signed(0, floor + 10, 0), Deepslate);
             assert!((1..10).all(|i| col.get_signed(0, floor + i, 0) == Air));

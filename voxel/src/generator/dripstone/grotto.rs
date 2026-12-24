@@ -62,6 +62,20 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                     && key(y) == Habitat::DeepDark
                 {
                     col.set_signed(x, y, z, SculkVein);
+                } else if (below == DripstoneBlock || above == DripstoneBlock)
+                    && let Some(length) = limestone(patch, y, draw)
+                    && key(y) == Habitat::DripstoneCaves
+                {
+                    let step = if above == DripstoneBlock { -1 } else { 1 };
+                    mineral(
+                        col,
+                        [x, z],
+                        y,
+                        step,
+                        Habitat::DripstoneCaves,
+                        (PointedDripstone, length),
+                        &mut key,
+                    );
                 } else if patch >= 120 && draw.is_multiple_of(3) {
                     let floor = matches!(below, PackedIce | BlueIce | Sulfur | Cinnabar);
                     let ceiling = matches!(above, PackedIce | BlueIce | Sulfur | Cinnabar);
@@ -73,7 +87,8 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                             Habitat::SulfurCaves
                         };
                         if key(y) == h {
-                            mineral(col, [x, z], y, step, draw, h, &mut key);
+                            let growth = mineral_draw(h, step, draw);
+                            mineral(col, [x, z], y, step, h, growth, &mut key);
                         }
                     }
                 }
@@ -82,13 +97,39 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
     }
 }
 
+// The patch follows the rock across chunk boundaries. Leave gaps even
+// at the core, taper towards the edges, and soften growth in deep caves
+// where several stacked floors otherwise concentrate most of the tips.
+fn limestone(patch: i32, y: i32, draw: u64) -> Option<usize> {
+    let grade = patch + (y * 3).clamp(-120, 180) + (draw >> 55) as i32 - 256;
+    if grade < 400 || draw.is_multiple_of(5) {
+        return None;
+    }
+    let limit = if (draw >> 3).is_multiple_of(3) {
+        1
+    } else {
+        (3 + (grade - 400) / 140).min(6)
+    };
+    Some(1 + ((draw >> 8) % limit as u64) as usize)
+}
+
+fn mineral_draw(habitat: Habitat, step: i32, bits: u64) -> (Block, usize) {
+    let ice = habitat == Habitat::IceCaves;
+    if ice && step > 0 && bits & 2 == 0 {
+        return (if bits & 4 == 0 { IceCrystal } else { SnowLayer }, 1);
+    }
+    let material = if ice { Icicle } else { SulfurSpike };
+    let limit = if ice && step < 0 { 7 } else { 4 };
+    (material, 1 + ((bits >> 23) % limit) as usize)
+}
+
 fn mineral(
     col: &mut Column,
     [x, z]: [usize; 2],
     y: i32,
     step: i32,
-    bits: u64,
     habitat: Habitat,
+    (material, length): (Block, usize),
     key: &mut impl FnMut(i32) -> Habitat,
 ) {
     // An opposing tip sees the first one. Leave room for a player even if
@@ -100,14 +141,11 @@ fn mineral(
     if room == 0 {
         return;
     }
-    let ice = habitat == Habitat::IceCaves;
-    if ice && step > 0 && bits & 2 == 0 {
-        col.set_signed(x, y, z, if bits & 4 == 0 { IceCrystal } else { SnowLayer });
+    if matches!(material, IceCrystal | SnowLayer) {
+        col.set_signed(x, y, z, material);
         return;
     }
-    let material = if ice { Icicle } else { SulfurSpike };
-    let limit = if ice && step < 0 { 7 } else { 4 };
-    let len = (0..room.min(1 + ((bits >> 23) % limit) as usize))
+    let len = (0..room.min(length))
         .take_while(|&i| key(y + step * i as i32) == habitat)
         .count();
     super::spike(col, [x, z], y - step, step, len as i32, material);
@@ -148,6 +186,7 @@ mod tests {
     fn two_opposing_growths_leave_headroom_and_stop_at_the_overlay() {
         for (habitat, base, spike) in [
             (Habitat::IceCaves, PackedIce, Icicle),
+            (Habitat::DripstoneCaves, DripstoneBlock, PointedDripstone),
             (Habitat::SulfurCaves, Cinnabar, SulfurSpike),
         ] {
             let mut c = Column::empty_for(crate::Generator::Watersheds);
@@ -155,9 +194,14 @@ mod tests {
                 c.set_signed(15, y, 0, base);
             }
             let mut key = |y| if y == -18 { Habitat::DeepDark } else { habitat };
-            let draw = (3 << 23) | 2;
-            mineral(&mut c, [15, 0], -20, 1, draw, habitat, &mut key);
-            mineral(&mut c, [15, 0], -14, -1, draw, habitat, &mut key);
+            let growth = if habitat == Habitat::DripstoneCaves {
+                (spike, 4)
+            } else {
+                mineral_draw(habitat, 1, (3 << 23) | 2)
+            };
+            assert_eq!(growth, (spike, 4));
+            mineral(&mut c, [15, 0], -20, 1, habitat, growth, &mut key);
+            mineral(&mut c, [15, 0], -14, -1, habitat, growth, &mut key);
             for (y, shape) in [(-20, 2), (-19, 0), (-16, 0), (-15, 2), (-14, 4)] {
                 assert_eq!(
                     c.get_signed(15, y, 0),
@@ -168,9 +212,31 @@ mod tests {
                 assert_eq!(c.get_signed(15, y, 0), Air);
             }
             c.set_signed(15, -17, 0, Water);
-            mineral(&mut c, [15, 0], -18, 1, draw, habitat, &mut key);
+            mineral(&mut c, [15, 0], -18, 1, habitat, growth, &mut key);
             assert_eq!(c.get_signed(15, -18, 0), Air);
             assert_eq!(c.get_signed(15, -17, 0), Water);
         }
+    }
+
+    #[test]
+    fn hanging_cluster_crosses_a_high_seam_and_survives_an_edit() {
+        use crate::{Generator, World};
+        let (x, y, z) = (-7984, 44, -8219);
+        let mut world = World::with_generator(64, Generator::WatershedsWilderness);
+        for wx in [x, x - 1] {
+            assert_eq!(world.get(wx, y, z), HangingPointedDripstone);
+            for h in [y - 1, y - 2] {
+                assert_eq!(world.get(wx, h, z), Air);
+            }
+            assert_eq!(world.habitat(wx, y, z), Habitat::DripstoneCaves);
+        }
+        assert_eq!(world.get(x - 1, y + 1, z), Block::dripstone(true, 2, false));
+        assert_eq!(world.get(x - 1, y + 2, z), DripstoneBlock);
+        assert!(world.set(x, y, z, Air));
+        let mut bytes = vec![];
+        world.snapshot().write_to(&mut bytes).unwrap();
+        let mut restored = World::from_bytes(&bytes).unwrap();
+        assert_eq!(restored.get(x - 1, y, z), HangingPointedDripstone);
+        assert_eq!(restored.get(x, y, z), Air);
     }
 }
