@@ -900,11 +900,15 @@ impl Life {
                 self.time ^ projectile.id,
             );
             let mut cart = None;
-            if matches!(item, 262 | 51 | 377) {
+            let mut fire_surface = None;
+            let burning = matches!(item, 51 | 377);
+            if item == 262 || burning {
                 let block = arrows::contact(w, start, velocity);
                 cart = cart_ignition::intercept(&self.fleet, start, velocity, block.as_ref());
                 if item == 262 {
                     wall = block;
+                } else {
+                    fire_surface = block;
                 }
             }
             if item == 262 {
@@ -1042,20 +1046,18 @@ impl Life {
                 dest = point;
             }
             // Untyped shots can cross a leaf or a target between endpoints.
-            // Ghast and blaze shots must also strike the candle or campfire hull.
-            let burning = matches!(item, 51 | 377);
+            // Keep the first solid face for fire shots. A fast shot can
+            // otherwise pass a wall one tick before reaching the cart.
             let shatters_pot = matches!(item, 51 | 262 | 332 | 344 | 377)
                 || bottle.is_some_and(|s| s.id == crate::alchemy::BREATH);
-            let surface = if item != 262 && !ice && bottle.is_none() {
+            let surface = if burning {
+                fire_surface
+            } else if item != 262 && !ice && bottle.is_none() {
                 arrows::contact(w, start, velocity).filter(|h| {
                     w.loaded_block(h.support).is_some_and(|b| {
                         b.tilt().is_some()
                             || b.chorus_age().is_some()
                             || matches!(b.launch_id(), 4287 | 4288)
-                            || burning
-                                && (b.candle().is_some()
-                                    || b.cake_candle().is_some()
-                                    || b.is_campfire())
                             || (shatters_pot && b.launch_id() == 4328)
                     })
                 })

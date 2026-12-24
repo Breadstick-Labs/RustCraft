@@ -127,3 +127,30 @@ fn skeleton_arrow_stops_at_a_cart_before_the_wall() {
         assert!(life.lodged_arrows.is_empty());
     }
 }
+
+#[test]
+fn fast_fire_shot_cannot_prime_tnt_a_tick_after_crossing_a_wall_or_cart() {
+    for item in [51, 377] {
+        for wall in [true, false] {
+            let (mut w, mut life) = scene(&[(VehicleKind::TntCart, 12)]);
+            if wall {
+                w.set(9, 116, 8, Block::Stone);
+            } else {
+                life.fleet
+                    .launch(&mut w, VehicleKind::ChestCart, [9, 116, 8], [1., 0., 0.])
+                    .unwrap();
+            }
+            let id = life.launch_projectile(START, [2.2, 0., 0.], item, None);
+            life.tick(&mut w, &WATCH);
+            assert!(!life.entities.iter().any(|e| e.id == id));
+            life.tick(&mut w, &WATCH);
+            assert!(life.blasts.is_empty());
+            let (_, fuse) = life
+                .fleet
+                .occupied_views()
+                .find(|(v, _)| v.kind == VehicleKind::TntCart)
+                .unwrap();
+            assert_eq!(fuse, 0, "item {item}, wall {wall}");
+        }
+    }
+}
