@@ -30,7 +30,7 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'watch', 'tempt', 'flee', 'prime', 'cancel']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'watch', 'tempt', 'flee', 'prime', 'cancel']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   const motion = field(parent, 'Motion', motions)
@@ -67,10 +67,11 @@ function actorControls(parent, actor) {
       gait.value = young.checked ? 'swim' : 'walk'
       gait.text = young.checked ? 'Swim' : 'Walk'
     }
-    if (actor.shoot) {
-      const shot = motion.querySelector('[value=shoot]')
-      shot.disabled = !!young?.checked
-      if (shot.disabled && motion.value === 'shoot') motion.value = ''
+    for (const key of ['shoot', 'volley', 'drink']) {
+      if (!actor[key]) continue
+      const action = motion.querySelector('[value=' + key + ']')
+      action.disabled = !!young?.checked
+      if (action.disabled && motion.value === key) motion.value = ''
     }
     // The inspector and the CLI use the same compatibility lists and default
     // weapons. Never submit the weapon from an incompatible previous pose.

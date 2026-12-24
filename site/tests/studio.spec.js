@@ -554,7 +554,7 @@ at 15 lid 0 0 0 close
     const filter = actors.getByLabel('Catalog filter')
     const preview = () => expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
     const snapshot = () => actors.locator('[data-id=model]').evaluate(c => c.toDataURL())
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 103')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 104')
     await filter.selectOption('mobs')
     await expect(actors.locator('[data-id=count]')).toHaveText('1 of 92')
     for (const [name, actions] of [['Pig', ['watch', 'tempt', 'flee']],
@@ -664,6 +664,38 @@ at 15 lid 0 0 0 close
         await preview()
       }
     }
+    for (const [name, action, end, pose] of [
+      ['Piglin', 'volley', 54, 39], ['Pillager', 'volley', 61, 55],
+      ['Witch', 'drink', 59, 26], ['Witch', 'volley', 59, 59],
+      ['Ghast', 'volley', 59, 19], ['Blaze', 'volley', 171, 71],
+      ['Shulker', 'volley', 79, 24], ['Breeze', 'volley', 35, 30],
+    ]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      const motion = actors.getByLabel('Motion')
+      const frame = actors.getByLabel('Animation frame')
+      await motion.selectOption(action)
+      await expect(frame).toHaveAttribute('max', String(end))
+      if (name === 'Piglin') {
+        await actors.getByLabel('Left-handed').check()
+        await actors.getByLabel('Chestplate').selectOption('Iron')
+        await actors.getByLabel('Weapon').selectOption('Crossbow')
+      }
+      await preview()
+      const initial = await snapshot()
+      await frame.evaluate((el, n) => {
+        el.value = n
+        el.dispatchEvent(new Event('input'))
+      }, pose)
+      await preview()
+      expect(await snapshot() !== initial).toBe(true)
+      if (name === 'Piglin') {
+        await actors.getByLabel('Young').check()
+        await expect(motion).toHaveValue('')
+        await expect(motion.locator('option[value=volley]')).toBeDisabled()
+        await preview()
+      }
+    }
     await search.fill('mob:Sheep')
     await preview()
     const adult = await snapshot()
@@ -699,7 +731,7 @@ at 15 lid 0 0 0 close
     await search.fill('')
     await filter.selectOption('projectiles')
     await preview()
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 11')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 12')
     await expect(actors.locator('[data-id=key]')).toContainText('projectile:')
     await search.fill('projectile:ShulkerBullet')
     await preview()
