@@ -75,30 +75,60 @@ impl Run {
         self.until(start);
         assert_eq!(at(&mut self.world, CAGE), BREEZE.trial_pose(ominous, 2));
         let before = self.actor.journal.kills;
-        // The second Breeze waits until the first has actually died. Leave
-        // eleven ticks between sword hits on the same creature.
-        // A nearby mob comes within sword reach during the rematch.
+        // Stay in sword reach as the Breeze retreats. Allow the second
+        // trial spawn to retry after twenty ticks if its cell is occupied.
         let swings: &[u64] = if ominous {
-            &[20, 31, 42, 53, 64, 75, 86, 97, 108, 119]
+            &[20, 31, 42, 53, 64, 86, 97, 108, 119]
         } else {
             &[20, 31, 42, 53, 54, 65, 76, 87]
         };
-        for &offset in swings {
+        let mut defeated = BTreeSet::new();
+        for offset in 20..=*swings.last().unwrap() {
             self.until(start + offset);
-            let breeze = self
+            let Some(breeze) = self
                 .life
                 .entities
                 .iter()
                 .find(|e| matches!(e.body, Body::Creature(Creature::Breeze)))
-                .unwrap_or_else(|| panic!("no Breeze at {}", self.life.time));
-            let aim = self.aim_at(above(breeze.at, 0.9));
-            self.act(aim, Some(Command::Attack));
+            else {
+                assert!(!swings.contains(&offset), "no Breeze at {}", self.life.time);
+                continue;
+            };
+            let (id, feet) = (breeze.id, breeze.at);
+            let aim = self.aim_at(above(feet, 0.9));
+            if swings.contains(&offset) {
+                self.act(aim, Some(Command::Attack));
+                if !self
+                    .life
+                    .entities
+                    .iter()
+                    .any(|e| e.id == id && e.health > 0)
+                {
+                    defeated.insert(id);
+                }
+            }
+            if dist(self.avatar.feet, feet) > 1.8 * 1.8 {
+                self.avatar
+                    .step(&mut self.world, [0., 1.].into(), false, 0.05);
+            }
         }
+        assert_eq!(defeated.len(), 2);
         assert!(self.actor.journal.kills >= before + 2);
         let end = start + swings.last().unwrap() + 1;
         self.until(end);
         assert_eq!(at(&mut self.world, CAGE), BREEZE.trial_pose(ominous, 3));
 
+        // Walk back to the cage in time to collect the reward.
+        let pickup = standing_on(&mut self.world, [792, -21, -1369]).unwrap();
+        for tick in 1..=24 {
+            if dist(self.avatar.feet, pickup) < 0.09 {
+                break;
+            }
+            self.aim_at(pickup);
+            self.avatar
+                .step(&mut self.world, [0., 1.].into(), false, 0.05);
+            self.until(end + tick);
+        }
         self.until(end + 69);
         let key = Stack::one(if ominous { 676 } else { 675 });
         assert!(!drops(&self.life).contains(&key));
