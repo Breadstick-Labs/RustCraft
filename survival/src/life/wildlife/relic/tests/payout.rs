@@ -163,6 +163,10 @@ impl Run {
         assert!(!drops(&self.life).contains(&key));
         self.select(key.id);
         assert_eq!(self.actor.pack.items.belt[self.avatar.slot], Some(key));
+        // A quit after pickup must preserve the actual key in the pack,
+        // independently of the earlier reload during the pending payout.
+        self.actor = serde_json::from_slice(&serde_json::to_vec(&self.actor).unwrap()).unwrap();
+        assert_eq!(self.actor.pack.items.belt[self.avatar.slot], Some(key));
     }
 
     fn unlock(&mut self, tick: u64, vault: Cell, floor: Cell, ominous: bool) {
