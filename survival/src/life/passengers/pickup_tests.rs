@@ -519,3 +519,32 @@ fn rolling_cart_side_reach_cannot_steal_a_direct_pickup_on_the_next_lane() {
     let ticket = life.passengers[&life.entities[0].id];
     assert_eq!(life.fleet.rider_view(ticket).unwrap().id, second);
 }
+
+#[test]
+fn wide_mob_stays_on_the_track_it_lands_on_in_either_order() {
+    for direction in [-1, 1] {
+        let (mut life, mut w) = stationary_cart();
+        let x = 5 + direction;
+        w.set(x, 115, 0, Block::Rail);
+        let second = life
+            .fleet
+            .launch(&mut w, VehicleKind::Cart, [x, 115, 0], [0., 0., 1.])
+            .unwrap();
+        for target in [5, x] {
+            let mut test = life.clone();
+            let at = [target as f32 + 0.5, 115., 0.5];
+            for _ in 0..2 {
+                test.entity(at, Body::Creature(HappyGhast), 8);
+            }
+            for _ in 0..2 {
+                test.ride_passengers(&mut w, &[at]);
+            }
+            assert_eq!(test.passengers.len(), 1);
+            let ticket = test.passengers[&test.entities[0].id];
+            assert_eq!(
+                test.fleet.rider_view(ticket).unwrap().id == second,
+                target == x
+            );
+        }
+    }
+}

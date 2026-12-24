@@ -192,7 +192,20 @@ impl Life {
                 && if v.kind.boat() {
                     (e.at[1] - y).abs() < 0.75 && (e.at[0] - x).hypot(e.at[2] - z) < 0.82
                 } else {
-                    cart.overlaps([x, y - 0.14, z], e.pressure_body(), e.at)
+                    let body = e.pressure_body();
+                    // A wide mob can span parallel tracks. Reserve it for
+                    // the closer hull, even when that seat is already full.
+                    // Direct contacts precede rolling side reach above.
+                    cart.overlaps([x, y - 0.14, z], body, e.at)
+                        && !self.fleet.views().any(|other| {
+                            other.kind == VehicleKind::Cart
+                                && dist(other.at, e.at) < dist(v.at, e.at)
+                                && cart.overlaps(
+                                    [other.at[0], other.at[1] - 0.14, other.at[2]],
+                                    body,
+                                    e.at,
+                                )
+                        })
                 }
         }) else {
             return false;
