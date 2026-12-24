@@ -14,6 +14,7 @@ pub(super) struct NewWorld {
     pub name: String,
     pub seed: String,
     pub mode: Mode,
+    pub cheats: Option<bool>,
     pub structures: bool,
     pub void: bool,
 }
@@ -24,6 +25,7 @@ impl Default for NewWorld {
             name: "New world".into(),
             seed: String::new(),
             mode: Mode::default(),
+            cheats: None,
             structures: true,
             void: false,
         }
@@ -188,6 +190,9 @@ impl Desktop {
                 } else {
                     rustcraft_voxel::Generator::WILDERNESS
                 },
+                self.new_world
+                    .cheats
+                    .unwrap_or(self.new_world.mode == Mode::Creative),
             ),
         );
     }

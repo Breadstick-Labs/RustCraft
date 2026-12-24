@@ -10,6 +10,8 @@ fn command_examples_and_aliases_round_trip_through_each_visible_registry() {
     }
     for role in [
         Role::Solo,
+        Role::SoloCheats,
+        Role::AdminOnly,
         Role::CreativeOwner,
         Role::Guest,
         Role::SharedOwner,
@@ -36,7 +38,17 @@ fn command_examples_and_aliases_round_trip_through_each_visible_registry() {
 #[test]
 fn solo_chat_never_needs_an_authority_edit_or_a_server() {
     for creative in [true, false] {
-        let send = |s| solo(s, creative, |_| panic!("unexpected world edit"));
+        let send = |s| {
+            solo(
+                s,
+                if creative {
+                    Role::CreativeOwner
+                } else {
+                    Role::Solo
+                },
+                |_| panic!("unexpected world edit"),
+            )
+        };
         assert_eq!(send("Found a cave").unwrap(), "<Owner> Found a cave");
         assert_eq!(send("/me waves").unwrap(), "* Owner waves");
         assert_eq!(send("  /list ").unwrap(), "Owner · Playing offline");
@@ -44,7 +56,6 @@ fn solo_chat_never_needs_an_authority_edit_or_a_server() {
         assert!(send("/? me").unwrap().contains("/me waves"));
         for s in [
             "/tell Guest private",
-            "/time set day",
             "/help me extra",
             "/me",
             "/list extra",
@@ -56,9 +67,15 @@ fn solo_chat_never_needs_an_authority_edit_or_a_server() {
         }
         assert_eq!(send("/logic help items").is_ok(), creative);
     }
-    assert!(solo("/give @s 4390:8", false, |_| unreachable!()).is_err());
+    assert!(solo("/give @s 4390:8", Role::Solo, |_| unreachable!()).is_err());
     assert_eq!(
-        solo("/give @s 4390:8", true, |s| Ok(s.into())).unwrap(),
+        solo("/give @s 4390:8", Role::CreativeOwner, |edit| {
+            let OwnerEdit::Creative(s) = edit else {
+                panic!()
+            };
+            Ok(s.into())
+        })
+        .unwrap(),
         "/give @s 4390:8"
     );
 }
@@ -100,7 +117,10 @@ fn solo_owner_help_and_edits_respect_the_live_world() -> Result<()> {
     let mut life = Life::default();
     let mut actor = Explorer::default();
     let mut execute = |actor: &mut Explorer| {
-        solo("/give @s 4390:8", true, |line| {
+        solo("/give @s 4390:8", Role::CreativeOwner, |edit| {
+            let OwnerEdit::Creative(line) = edit else {
+                panic!()
+            };
             life.owner_logic(&mut world, actor, &player, line)
                 .map_err(anyhow::Error::msg)
         })
@@ -133,7 +153,7 @@ fn solo_owner_help_and_edits_respect_the_live_world() -> Result<()> {
         ("/help give", "/give @s 4390:8"),
         ("/test help", "4400"),
     ] {
-        assert!(solo(query, true, |_| unreachable!())?.contains(needle));
+        assert!(solo(query, Role::CreativeOwner, |_| unreachable!())?.contains(needle));
     }
     Ok(())
 }
@@ -192,5 +212,36 @@ fn stale_suggestions_cannot_grant_authority_or_block_new_permissions() {
                 matches!(parse(query, role), Ok(Parsed::Help(s)) if s.contains("Also /msg, /w"))
             );
         }
+    }
+}
+
+#[test]
+fn offline_cheats_recheck_the_world_switch_before_mutating() {
+    let mut clock = 0;
+    for (role, allowed) in [
+        (Role::Solo, false),
+        (Role::SoloCheats, true),
+        (Role::CreativeOwner, true),
+        (Role::Solo, false),
+    ] {
+        assert_eq!(
+            suggest("/ti", 3, role, &[])
+                .choices
+                .contains(&"time".into()),
+            allowed
+        );
+        assert_eq!(help(role, "time").is_ok(), allowed);
+        let before = clock;
+        let result = solo("/time set night", role, |edit| {
+            let OwnerEdit::Time(time) = edit else {
+                panic!()
+            };
+            clock = time;
+            Ok(String::new())
+        });
+        assert_eq!(result.is_ok(), allowed);
+        assert_eq!(clock, if allowed { 13000 } else { before });
+        assert!(solo("/cheats on", role, |_| unreachable!()).is_err());
+        clock += 1;
     }
 }

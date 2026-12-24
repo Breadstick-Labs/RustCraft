@@ -30,6 +30,7 @@ pub(super) struct Chat {
     selected: usize,
     composing: bool,
     operator: bool,
+    limited: bool,
     pub(super) open: bool,
     queue_full: bool,
     invalid: bool,
@@ -50,7 +51,10 @@ impl Chat {
     pub(super) fn receive(&mut self, messages: &[String]) {
         for message in messages {
             match message.as_str() {
-                commands::GRANTED => self.operator = true,
+                commands::GRANTED | commands::LIMITED => {
+                    self.operator = true;
+                    self.limited = message == commands::LIMITED;
+                }
                 commands::REVOKED => self.operator = false,
                 _ => {}
             }
@@ -171,7 +175,9 @@ impl Chat {
 impl Desktop {
     fn role(&self) -> Role {
         if self.online.playing {
-            return if self.chat.operator {
+            return if self.chat.operator && self.chat.limited {
+                Role::AdminOnly
+            } else if self.chat.operator {
                 Role::Operator
             } else {
                 Role::Guest
@@ -181,10 +187,16 @@ impl Desktop {
         if self.sharing() {
             return Role::SharedOwner;
         }
-        if self.explorer.mode == Mode::Creative {
+        if !self
+            .slot
+            .as_ref()
+            .is_some_and(|slot| slot.info.allow_cheats())
+        {
+            Role::Solo
+        } else if self.explorer.mode == Mode::Creative {
             Role::CreativeOwner
         } else {
-            Role::Solo
+            Role::SoloCheats
         }
     }
 
@@ -243,7 +255,7 @@ impl Desktop {
                     return self.embedded.as_mut().is_some_and(|d| d.chat(&text));
                 }
                 reply = Some(
-                    commands::solo(&text, role == Role::CreativeOwner, |command| {
+                    commands::solo(&text, role, |command| {
                         let result = self
                             .slot
                             .as_mut()

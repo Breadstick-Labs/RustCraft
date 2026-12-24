@@ -571,9 +571,18 @@ impl Desktop {
         };
         let submit = (name_field.lost_focus() || seed_field.lost_focus())
             && ctx.input(|i| i.key_pressed(Key::Enter));
-        if !compact {
-            ui.label("Game mode");
-        }
+        ui.horizontal_wrapped(|ui| {
+            if !compact {
+                ui.label("Game mode");
+            }
+            let mut enabled = self
+                .new_world
+                .cheats
+                .unwrap_or(self.new_world.mode == Mode::Creative);
+            if crate::preferences::cheats_toggle(ui, &mut enabled) {
+                self.new_world.cheats = Some(enabled);
+            }
+        });
         mode_select(
             ui,
             &mut self.new_world.mode,
