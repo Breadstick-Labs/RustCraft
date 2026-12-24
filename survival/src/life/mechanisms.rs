@@ -779,7 +779,7 @@ impl Life {
             if damage > 0
                 && self.families.launch_cube(
                     entity,
-                    std::array::from_fn(|i| entity.at[i] - center(blast.at)[i]),
+                    std::array::from_fn(|i| entity.at[i] - blast.origin()[i]),
                     f32::from(damage),
                     0.5,
                 )

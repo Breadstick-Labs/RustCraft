@@ -139,3 +139,89 @@ fn selection_changes_end_a_ready_guard_before_the_action_phase() {
         assert!(actor.weapon.is_none());
     }
 }
+
+#[test]
+fn blast_guard_preserves_pressure_with_exact_delay_wear_and_facing() {
+    let mut world = World::new(64);
+    for (power, wear, impulse) in [
+        (3, 21, [0.31722, 0.48954]),
+        (4, 34, [0.37387, 0.57696]),
+        (6, 61, [0.43051, 0.66437]),
+    ] {
+        for age in [0, 4, 5, 12] {
+            for sign in [-1., 1.] {
+                let (mut life, mut actor, _) = raise();
+                let mut player = Player::new(64);
+                player.feet = [0.5, 116.5, 0.5 + 2.5 * sign];
+                player.yaw = 0.;
+                life.time += age;
+                let burst = life
+                    .machines
+                    .detonate(&mut world, [0, 116, 0], power, life.time);
+                life.apply_blast(&mut world, burst);
+                life.tick_avatar(&mut world, &mut actor, &mut player, false);
+                let guarded = age >= 5 && sign > 0.;
+                assert_eq!(
+                    actor.vitals.health,
+                    if guarded { 20 } else { 0 },
+                    "age {age} sign {sign} power {power}"
+                );
+                if guarded {
+                    assert_eq!(actor.pack.items.belt[0].unwrap().meta, wear);
+                    let [x, y, z] = player.launch_velocity().unwrap();
+                    assert_eq!(x, 0.);
+                    assert!((y / 20. - impulse[0]).abs() < 0.0001);
+                    assert!((z / 20. - impulse[1]).abs() < 0.0001);
+                    assert!(!player.grounded());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn destroyed_cover_still_shelters_the_defender_and_action_blasts_consume_one_guard() {
+    let (mut life, mut actor, aim) = raise();
+    life.time += 6;
+    let mut world = World::new(64);
+    for y in 115..=118 {
+        world.set(0, y, -1, Block::Dirt);
+    }
+    let mut player = Player::new(64);
+    player.feet = aim.feet;
+    player.yaw = 0.;
+    let burst = life
+        .machines
+        .detonate(&mut world, [0, 116, -2], 4, life.time);
+    assert!(burst.broken.contains_key(&[0, 116, -1]));
+    life.apply_blast(&mut world, burst);
+    life.tick_avatar(&mut world, &mut actor, &mut player, false);
+    assert_eq!(actor.vitals.health, 20);
+    assert_eq!(actor.pack.items.belt[0].unwrap().meta, 0);
+    assert_eq!(player.launch_velocity(), None);
+
+    let start = life.blasts.len();
+    let burst = life
+        .machines
+        .detonate(&mut world, [0, 116, -2], 4, life.time);
+    life.apply_blast_from(&mut world, burst, mechanisms::BlastSource::BlockOrMob);
+    life.action_damage(&mut world, &mut actor, aim.feet, start);
+    assert_eq!(actor.vitals.health, 20);
+    assert!(actor.pack.items.belt[0].unwrap().meta > 0);
+}
+
+#[test]
+fn weaker_unshielded_blast_still_hits_on_the_same_tick() {
+    let (mut life, mut actor, aim) = raise();
+    life.time += 6;
+    let mut world = World::new(64);
+    for (z, power) in [(-2, 6), (5, 3)] {
+        let burst = life
+            .machines
+            .detonate(&mut world, [0, 116, z], power, life.time);
+        life.apply_blast(&mut world, burst);
+    }
+    life.tick_actor(&mut world, &mut actor, aim.feet, false);
+    assert!((1..20).contains(&actor.vitals.health));
+    assert!(actor.pack.items.belt[0].unwrap().meta > 0);
+}

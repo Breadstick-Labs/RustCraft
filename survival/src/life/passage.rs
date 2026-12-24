@@ -237,7 +237,7 @@ impl Life {
                 .blasts
                 .iter()
                 .skip(start)
-                .map(|blast| blast.damage(w, feet))
+                .map(|blast| actor.blast_hit(self.time, w, feet, blast, None))
                 .max()
             && damage > 0
         {

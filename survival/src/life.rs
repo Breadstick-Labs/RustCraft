@@ -1834,13 +1834,14 @@ impl Life {
                 }
             }
         }
+        let owner = a.owner;
         if let Some(damage) = self
             .blasts
             .iter()
             .take(self.blasts.len().saturating_sub(self.action_blasts))
             .enumerate()
-            .filter(|(i, _)| !self.direct_skulls.contains(&(*i, a.owner)))
-            .map(|(_, burst)| burst.damage(w, feet))
+            .filter(|(i, _)| !self.direct_skulls.contains(&(*i, owner)))
+            .map(|(_, burst)| a.blast_hit(self.time, w, feet, burst, player.as_deref_mut()))
             .max()
             && damage > 0
         {

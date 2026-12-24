@@ -323,15 +323,25 @@ fn masonry_resists_blasts_according_to_its_finish() {
 }
 
 impl Blast {
+    pub fn origin(&self) -> [f32; 3] {
+        self.at.map(|c| c as f32 + 0.5)
+    }
+
     pub fn damage(&self, world: &mut World, feet: [f32; 3]) -> u8 {
-        let center = self.at.map(|c| c as f32 + 0.5);
+        self.impact(world, feet).0
+    }
+
+    /// Damage and impulse share one exposure test against the original
+    /// cover. A defender can block the damage and still be thrown back.
+    pub fn impact(&self, world: &mut World, feet: [f32; 3]) -> (u8, f32) {
+        let center = self.origin();
         let radius = f32::from(self.power) * 2.;
         let distance = (0..3)
             .map(|i| (feet[i] - center[i]).powi(2))
             .sum::<f32>()
             .sqrt();
         if distance >= radius {
-            return 0;
+            return (0, 0.);
         }
         let mut exposed = 0;
         for x in [-0.28, 0., 0.28] {
@@ -359,10 +369,13 @@ impl Blast {
             }
         }
         if exposed == 0 {
-            return 0;
+            return (0, 0.);
         }
         let impact = (1. - distance / radius) * f32::from(exposed) / 27.;
-        ((impact * impact + impact) * 0.5 * 8. * radius + 1.) as u8
+        (
+            ((impact * impact + impact) * 0.5 * 7. * radius + 1.) as u8,
+            impact,
+        )
     }
 }
 

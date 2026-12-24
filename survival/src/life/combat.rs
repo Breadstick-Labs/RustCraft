@@ -64,6 +64,34 @@ impl Explorer {
         })
     }
 
+    /// Resolve direction per source before selecting the strongest
+    /// unblocked hit. A second burst can arrive from behind the guard.
+    pub(super) fn blast_hit(
+        &mut self,
+        now: u64,
+        world: &mut World,
+        feet: Point,
+        burst: &rustcraft_voxel::machines::Blast,
+        player: Option<&mut Player>,
+    ) -> u8 {
+        let (damage, strength) = burst.impact(world, feet);
+        if damage == 0 {
+            return 0;
+        }
+        let origin = burst.origin();
+        if self.mount.is_none()
+            && let Some(body) = player
+        {
+            body.blast_impulse(origin, strength);
+        }
+        let incoming = std::array::from_fn(|i| feet[i] - origin[i]);
+        if self.guard_hit(now, incoming, damage) {
+            0
+        } else {
+            damage
+        }
+    }
+
     /// Incoming points from the source toward the defender. Shield coverage
     /// follows the player's current horizontal view even after a turn. Test
     /// before hurt recovery, armor, knockback and on-hit effects.
