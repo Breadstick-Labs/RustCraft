@@ -538,6 +538,20 @@ impl Machines {
                 pos += step;
             }
         }
+        // A ray can graze only one half. Resolve matching pairs against
+        // the same snapshot as the rays so the loot-bearing half is
+        // counted once and both cells still provide cover for this hit.
+        let partners: Vec<_> = broken
+            .iter()
+            .filter_map(|(&cell, &block)| {
+                block
+                    .door_partner(cell)
+                    .or_else(|| block.bed_partner(cell))
+                    .or_else(|| block.meadow_partner(cell))
+            })
+            .filter(|&(other, expected)| !broken.contains_key(&other) && sample(other) == expected)
+            .collect();
+        broken.extend(partners);
         let mut site_banners = BTreeMap::new();
         let mut site_pots = BTreeSet::new();
         let mut site_chests = BTreeMap::new();

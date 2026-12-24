@@ -240,3 +240,47 @@ fn repeated_surface_blasts_distinguish_normal_tnt_and_charged_yields() {
         }
     }
 }
+
+#[test]
+fn grazing_a_two_part_fixture_breaks_exactly_one_matching_pair() {
+    // These edge hits used to leave the supported half behind or remove
+    // the item-bearing half through a later, silent support check.
+    for (base, burst, id, meta) in [
+        (Block::OrangeBedFootNorth, [8, 181, 12], 355, 1),
+        (Block::OrangeBedFootNorth, [8, 181, 3], 355, 1),
+        (Block::SpruceDoorNorth, [8, 181, 3], 324, 1),
+        (Block::WoodDoor, [8, 181, 3], 324, 0),
+        (Block::CopperDoor, [8, 182, 4], 228, 0),
+        (Block::SpruceDoorNorth, [8, 180, 9], 324, 1),
+    ] {
+        let (mut l, mut w) = platform(Block::Bedrock);
+        let (p, partner) = base
+            .door_partner(ORIGIN)
+            .or_else(|| base.bed_partner(ORIGIN))
+            .unwrap();
+        w.set(8, 180, 8, base);
+        w.set(p[0], p[1], p[2], partner);
+        l.time = 80;
+        let blast = l.machines.detonate(&mut w, burst, 4, l.time);
+        assert_eq!(blast.broken.get(&ORIGIN), Some(&base), "{base:?}");
+        assert_eq!(blast.broken.get(&p), Some(&partner), "{base:?}");
+        l.apply_blast(&mut w, blast);
+        for _ in 0..24 {
+            l.tick(&mut w, &[OBSERVER]);
+        }
+        assert_eq!(w.block_state(ORIGIN), Block::Air);
+        assert_eq!(w.block_state(p), Block::Air);
+        let items = drops(&l);
+        assert_eq!(items.len(), 1, "{base:?}");
+        assert_eq!(items[0].1, Stack { id, meta, count: 1 });
+    }
+    // A replacement under an orphaned upper door is not its partner.
+    let (mut l, mut w) = platform(Block::Bedrock);
+    w.set(8, 180, 8, Block::Obsidian);
+    w.set(8, 181, 8, Block::UpperWoodDoor);
+    let blast = l.machines.detonate(&mut w, [8, 181, 9], 4, 80);
+    assert_eq!(blast.broken.len(), 1);
+    l.apply_blast(&mut w, blast);
+    assert_eq!(w.block_state(ORIGIN), Block::Obsidian);
+    assert!(drops(&l).is_empty());
+}
