@@ -149,7 +149,7 @@ impl GameHost {
     fn chat(&mut self, id: Id, message: &str, tick: u64) {
         let response = self
             .command(Some(id), message, tick)
-            .unwrap_or_else(|e| e.to_string());
+            .unwrap_or_else(|e| format!("Error · {e}"));
         if !response.is_empty() {
             self.operators.reply(&id, &response);
         }
@@ -212,6 +212,9 @@ async fn play(
         Ok(()) => {
             let mut state = state.write().await;
             let result = state.admit(addr, &session, h);
+            if text_only && result.is_ok() {
+                state.operators.restrict_agent(&id);
+            }
             occ.store(state.realm.count(), Ordering::Relaxed);
             result
         }

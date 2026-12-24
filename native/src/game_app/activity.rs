@@ -64,7 +64,7 @@ fn village_prompt(
     village: &rustcraft_survival::life::recovery::VillageView,
     emeralds: bool,
 ) -> String {
-    use rustcraft_survival::{labels::name, life::Body};
+    use rustcraft_survival::{labels::tooltip::trade_label as label, life::Body};
     if let Some(look) = e.zombie_villager() {
         let name = if matches!(e.body, Body::Young(_)) {
             "Child"
@@ -110,7 +110,6 @@ fn village_prompt(
     else {
         return format!("{title} · Sold out · Restocks at work");
     };
-    let label = |s| name(Some(s));
     let offer = offer.quote(grateful);
     if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s, emeralds)) {
         return format!(

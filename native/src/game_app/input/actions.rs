@@ -31,6 +31,33 @@ impl Actions {
 }
 
 impl PlayInput {
+    // winit can report a different symbol on repeat or release after Shift
+    // changes. Pin the first logical key before egui computes repeat flags.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::game_app) fn play_keys(&mut self, events: &mut [egui::Event]) {
+        for event in events {
+            match event {
+                egui::Event::WindowFocused(false) => self.physical_keys.clear(),
+                egui::Event::Key {
+                    key,
+                    physical_key: Some(code),
+                    pressed,
+                    ..
+                } => {
+                    if let Some(i) = self.physical_keys.iter().position(|(k, _)| k == code) {
+                        *key = self.physical_keys[i].1;
+                        if !*pressed {
+                            self.physical_keys.swap_remove(i);
+                        }
+                    } else if *pressed {
+                        self.physical_keys.push((*code, *key));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub(in crate::game_app) fn actions(
         &mut self,
         input: &egui::InputState,
@@ -66,8 +93,7 @@ impl PlayInput {
                 delta,
                 modifiers,
             } = event
-                && !modifiers.command
-                && !modifiers.ctrl
+                && Button::allows_input(*modifiers)
             {
                 let motion = match unit {
                     egui::MouseWheelUnit::Point => delta.y / 40.,
@@ -119,6 +145,8 @@ impl PlayInput {
 
     pub(super) fn suspend_actions(&mut self, input: &egui::InputState) {
         self.held = 0;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.physical_keys.clear();
         self.modifiers = Button::MODIFIERS.map(|b| b.down(input));
         #[cfg(target_arch = "wasm32")]
         self.touch.clear();

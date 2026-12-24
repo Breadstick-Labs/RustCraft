@@ -114,18 +114,10 @@ pub(super) fn horse(
             (TackSlot::Armor, "Armor", 417),
         ] {
             let stack = tack.get(slot);
-            let label = if stack.is_some() {
-                name(stack)
-            } else {
-                caption.to_owned()
-            };
             ui.push_id((id, ghost), |ui| {
                 let size = side(ui.ctx());
                 let (rect, response) =
                     ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click());
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label)
-                });
                 let p = ui.painter();
                 crate::game_app::slot_well(
                     p,
@@ -141,8 +133,11 @@ pub(super) fn horse(
                 if stack.is_none() {
                     p.rect_filled(rect.shrink(2.), 0., Color32::from_black_alpha(152));
                 }
-                tooltip::show(&response, || label);
-                if response.clicked() || response.secondary_clicked() {
+                let inspecting = match stack {
+                    Some(item) => tooltip::item(&response, item, "", true),
+                    None => tooltip::hint(&response, caption, true),
+                };
+                if !inspecting && (response.clicked() || response.secondary_clicked()) {
                     *cmd = Some(Command::HorseSlot {
                         id,
                         slot,

@@ -2,6 +2,7 @@
 pub mod agent;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod client;
+pub mod commands;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
 #[cfg(not(target_arch = "wasm32"))]

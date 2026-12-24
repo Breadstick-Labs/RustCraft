@@ -27,8 +27,8 @@ test.use({
     // On headless Linux, put the WebGPU canvas and the compositor on the
     // same software backend. Otherwise a game can run behind a blank page.
     args: [
-      '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
-      process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=swiftshader',
+      '--enable-unsafe-webgpu',
+      ...(process.platform === 'darwin' ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader']),
       ...(pin ? ['--ignore-certificate-errors-spki-list=' + pin] : []),
       ...(process.platform === 'linux' ? [
         '--enable-features=Vulkan,SkiaGraphite', '--enable-skia-graphite',
@@ -117,7 +117,7 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   await expect(page.locator('main')).toBeHidden()
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await expect(page.locator('#touch')).toBeHidden()
   await expectRenderedWorld(page)
@@ -149,7 +149,7 @@ test('embedded solo freezes through a hidden tab and resumes from its checkpoint
   await screen(page, 'title')
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('4')
   await frames(page, 8)
@@ -256,7 +256,7 @@ test('camera and statistics use browser defaults and restore changed keys on rel
   await screen(page, 'title')
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await cycleViews(page, 'v', 'g')
   await saveAndLeave(page)
@@ -366,7 +366,7 @@ test('legacy browser inventory key takes priority and survives reload', async ({
   await screen(page, 'title')
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   for (let run = 0; run < 2; run++) {
     if (run) await reopenWorld(page)
@@ -385,6 +385,59 @@ test('legacy browser inventory key takes priority and survives reload', async ({
     await screen(page, 'inventory')
     await page.keyboard.press('v')
     await screen(page, 'solo')
+    await saveAndLeave(page)
+  }
+})
+
+test('play keeps a held symbol stable and recognizes a shifted command slash', async ({ page }) => {
+  await survivalFixture(page, () => {})
+  const keys = await page.locator('#world').evaluate(canvas => {
+    const seen = []
+    const record = event => seen.push(event.key)
+    const send = (type, key, code, shiftKey, repeat = false) =>
+      canvas.dispatchEvent(new KeyboardEvent(type, { bubbles: true, key, code, shiftKey, repeat }))
+    canvas.addEventListener('keydown', record, true)
+    canvas.addEventListener('keyup', record, true)
+    send('keydown', ';', 'Semicolon', false)
+    send('keydown', ':', 'Semicolon', true, true)
+    send('keyup', ':', 'Semicolon', true)
+    send('keydown', '!', 'Digit1', true)
+    send('keyup', '!', 'Digit1', true)
+    send('keydown', '/', 'Digit7', true)
+    send('keyup', '/', 'Digit7', true)
+    canvas.removeEventListener('keydown', record, true)
+    canvas.removeEventListener('keyup', record, true)
+    return seen
+  })
+  expect(keys).toEqual([';', ';', ';', '1', '1', '/', '/'])
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await saveAndLeave(page)
+})
+
+test('nine-key chat profiles migrate to named controls and keep custom shortcuts', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({
+        bindings: ['W', 'S', 'A', 'D', 'Space', 'V', 'K', 'U', 'J'],
+      }))
+    }
+  })
+  await survivalFixture(page, () => {})
+  for (let run = 0; run < 2; run++) {
+    if (run) await reopenWorld(page)
+    await page.keyboard.press('j')
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('rustcraft/preferences'))
+    )).toMatchObject({
+      advanced_tooltips: run === 0,
+      bindings: { inventory: 'V', perspective: null, chat: 'K', command: 'U', advanced: 'J' },
+    })
+    await page.keyboard.press('k')
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('input[type=text]')).not.toBeFocused()
     await saveAndLeave(page)
   }
 })
@@ -448,7 +501,7 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
   await screen(page, 'title')
   await page.mouse.click(640, 306)
   await screen(page, 'new')
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   const wheel = (deltaY, deltaMode = 0) => page.locator('#world').evaluate((canvas, init) => {
     canvas.dispatchEvent(new WheelEvent('wheel', { ...init, bubbles: true, cancelable: true }))
@@ -467,6 +520,109 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
   await page.keyboard.press('Escape')
   await screen(page, 'paused')
   await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(1)
+})
+
+test('offline chat recalls a line, completes commands privately and inspects the held sword', async ({ page, context }) => {
+  test.setTimeout(180000)
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 272, count: 1, meta: 0 }
+  })
+  await context.setOffline(true)
+  const lines = page.locator('#chat-log > div')
+  const open = async key => {
+    await page.keyboard.press(key)
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await frames(page)
+  }
+  const enter = async () => {
+    await page.keyboard.press('Enter')
+    await frames(page)
+  }
+
+  await page.keyboard.down('w')
+  await open('t')
+  await page.keyboard.up('w')
+  await page.keyboard.type('Found a cave')
+  await enter()
+  await expect(lines).toHaveText(['Player · <Owner> Found a cave'])
+  await open('t')
+  await page.keyboard.press('ArrowUp')
+  await frames(page)
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('! <b>茶</b>')
+  await enter()
+  await expect(lines.nth(1)).toHaveText('Player · <Owner> Found a cave! <b>茶</b>')
+  await expect(lines.locator('b')).toHaveCount(0)
+
+  await open('/')
+  await page.keyboard.type('he')
+  await frames(page)
+  await page.keyboard.press('Tab')
+  await frames(page)
+  await expect(lines).toHaveCount(2)
+  await enter()
+  await expect(lines.nth(2)).toHaveText('System · /help  /list  /me · Try /help <command>')
+  await open('/')
+  await page.keyboard.insertText('time set night')
+  await enter()
+  await expect(lines.nth(3)).toHaveText(/Error · Operator permission required.*Try \/help/)
+  await open('t')
+  await page.keyboard.type('e123wi')
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await expect(lines).toHaveCount(4)
+
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.mouse.move(468, 528)
+  const sword = 'Stone Sword\n\nWhen in Main Hand:\n 5 Attack Damage\n 1.6 Attack Speed'
+  await expect(page.locator('#world')).toHaveAttribute('aria-description', sword)
+  await expect(page.locator('#game-activity')).toHaveText(sword)
+  await page.keyboard.press('i')
+  await expect(page.locator('#game-activity')).toContainText('Item ID 272')
+  await page.mouse.move(511, 528)
+  await expect(page.locator('#game-activity')).not.toContainText('Stone Sword')
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  // Settings → Controls → Search controls. G belongs to Debug on the web.
+  for (const [x, y] of [[640, 409], [640, 229], [510, 270]]) {
+    await page.mouse.click(x, y)
+    await frames(page, 5)
+  }
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await page.keyboard.insertText('Open chat')
+  await frames(page, 5)
+  await page.mouse.click(681, 373) // Current binding in the filtered row.
+  await frames(page)
+  await page.keyboard.press('k')
+  await frames(page)
+  await page.mouse.click(771, 531) // Done
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rustcraft/preferences'))?.bindings?.chat
+  )).toBe('K')
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await open('k')
+  await page.keyboard.insertText('New binding')
+  await enter()
+  await expect(lines.nth(4)).toHaveText('Player · <Owner> New binding')
+  await saveAndLeave(page)
+  await expect(lines).toHaveCount(0)
+  await context.setOffline(false)
+  await reopenWorld(page)
+  await expect(lines).toHaveCount(0)
+  await open('k')
+  await page.keyboard.press('ArrowUp')
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.mouse.move(468, 528)
+  await expect(page.locator('#game-activity')).toContainText('Item ID 272')
 })
 
 test('inventory tooltips clear on blank slots and grow when a slot changes', async ({ page }) => {
@@ -604,7 +760,7 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await expect(page.locator('#capture')).toContainText('arrow keys')
   const initial = await savedWorld(page)
@@ -640,7 +796,7 @@ test('Creative spreads one carried item across the belt and cancels an outside r
   await screen(page, 'new')
   await page.mouse.click(544, 404)
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -693,7 +849,7 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   await screen(page, 'new')
   await page.mouse.click(544, 404)
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -739,7 +895,7 @@ test('Creative categories reset an empty search and keep the selected palette ID
   await screen(page, 'new')
   await page.mouse.click(544, 404)
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -779,7 +935,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 496)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   const initial = await savedWorld(page)
   expect(initial.info.player.pitch).toBe(0)
@@ -886,8 +1042,34 @@ test('gamepad changes and saves look speed using menu focus and tabs', async ({ 
   expect(prefs.controller.sensitivity).toBeGreaterThan(1)
   expect(prefs.bindings).toMatchObject({
     perspective: 'V', debug: 'G', hud: 'H', screenshot: 'P', fullscreen: 'M',
+    chat: 'T', advanced: 'I',
     sprint: 'R', sneak: 'Left Shift', quick_move: 'Left Shift', use: 'Right-click',
   })
+})
+
+test('gamepad opens chat, cancels, completes and sends without pausing', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await survivalFixture(page, () => {})
+  const editor = page.locator('input[type=text]')
+  const log = page.locator('#chat-log > div')
+  await update({}, 5)
+  await press(15) // D-pad right.
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('discard')
+  await frames(page)
+  await press(1) // B.
+  await screen(page, 'solo')
+  await expect(editor).not.toBeFocused()
+  await expect(log).toHaveCount(0)
+  await press(15)
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('/he')
+  await frames(page)
+  await press(2) // X.
+  await expect(log).toHaveCount(0)
+  await press(0) // A.
+  await expect(log).toHaveText(['System · /help  /list  /me · Try /help <command>'])
+  await screen(page, 'solo')
 })
 
 test('gamepad navigates title, creates a world and saves without pointer lock', async ({ page }) => {
@@ -1205,7 +1387,7 @@ test.describe('touch controls', () => {
     await tap(505, 172)
     await page.keyboard.insertText('64') // text supplied by the on-screen keyboard
     await frames(page)
-    await tap(530, 265)
+    await tap(530, 286)
     await screen(page, 'solo')
     await expect(page.locator('#capture')).toBeHidden()
     // The center excludes the stick, action buttons and toolbar.
@@ -1383,7 +1565,7 @@ test.describe('touch controls', () => {
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
-    await tap(195, 442)
+    await tap(195, 464)
     await screen(page, 'title')
     const { info } = await savedWorld(page)
     const { items, cursor, grid } = info.explorer.pack
@@ -1414,7 +1596,7 @@ test.describe('touch controls', () => {
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
-    await tap(195, 442)
+    await tap(195, 464)
     await screen(page, 'title')
     const after = (await savedWorld(page)).info.explorer
     expect(after.journal.used[58]).toBe(1)
@@ -1453,7 +1635,8 @@ test.describe('touch controls', () => {
       await frames(page, 6)
       await page.getByRole('button', { name: 'Pause' }).tap()
       await screen(page, 'paused')
-      await page.touchscreen.tap(195, 442)
+      await expect(page.getByRole('button', { name: 'Close chat' })).toBeHidden()
+      await page.touchscreen.tap(195, 464)
       await screen(page, 'title')
       return (await savedWorld(page)).info.explorer.flying
     }
@@ -1533,8 +1716,11 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   // Exercise the server's built-in origins even when the developer trusts extra sites.
   const env = { ...process.env }
   delete env.RUSTCRAFT_WEB_ORIGINS
+  const origin = new URL(baseURL).origin
+  const preview = origin === 'https://rustcraft-preview.breadsticklabs.com'
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
+    ...(preview ? ['--web-origin', origin] : []),
     ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
   ], { env })
   let output = ''
@@ -1559,9 +1745,8 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     })
     // A public page needs permission to reach the test server on loopback.
     // Headless Chromium cannot show the prompt a player would accept.
-    const origin = new URL(baseURL).origin
     const permissions = ['clipboard-read', 'clipboard-write']
-    if (origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
+    if (preview || origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
     await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')
@@ -1575,7 +1760,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     if (!workshop) {
       await page.mouse.click(640, 306)
       await screen(page, 'new')
-      await page.mouse.click(750, 493)
+      await page.mouse.click(750, 512)
       await screen(page, 'solo')
       await page.keyboard.press('4')
       await frames(page)
@@ -1645,6 +1830,19 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await frames(page)
     await page.keyboard.press('Enter')
     await expect(chat).toBeVisible()
+    const lines = page.locator('#chat-log > div')
+    const help = lines.filter({ hasText: 'Try /help <command>' })
+    await expect(help).toHaveCount(1)
+    await expect(help).toContainText('/tell')
+    await expect(help).not.toContainText('/op')
+    await chat.tap()
+    await expect(close).toBeVisible()
+    await page.keyboard.insertText('Touch delivery')
+    await frames(page)
+    await page.keyboard.press('Enter')
+    await expect(lines.filter({ hasText: 'Player · <Explorer> Touch delivery' })).toHaveCount(1)
+    host.stdin.write('tell Explorer private reply\n')
+    await expect(lines.filter({ hasText: 'Whisper · From Server: private reply' })).toHaveCount(1)
     if (!workshop) {
       await page.keyboard.press('Escape')
       await screen(page, 'paused')
@@ -1695,7 +1893,7 @@ async function survivalFixture(page, setup, capture = false) {
   await page.mouse.click(568, 346)
   await page.keyboard.type('64')
   await frames(page)
-  await page.mouse.click(750, 493)
+  await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await saveAndLeave(page)
   const data = await savedWorld(page)

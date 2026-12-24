@@ -132,7 +132,10 @@ function reset() {
 export function showTouch(playing) {
   reset()
   pad.hidden = !playing || (overlay !== 1 && (!enabled || controller || overlay === 2))
-  dismiss.hidden = !touch_mode() || playing
+}
+
+export function showChat(open) {
+  dismiss.hidden = !open || !touch_mode()
 }
 
 function consume(event) {
@@ -253,4 +256,31 @@ export function installTouch(canvas, delta, onPointer) {
   window.addEventListener('blur', interrupt)
   window.addEventListener('resize', interrupt)
   document.addEventListener('visibilitychange', interrupt)
+}
+
+// Match the canvas log's audience, bounded history and session lifetime.
+// Never interpret a player's name or message as markup.
+const log = document.createElement('div')
+log.id = 'chat-log'
+log.setAttribute('role', 'log')
+log.setAttribute('aria-live', 'polite')
+log.setAttribute('aria-label', 'Chat')
+document.body.append(log)
+
+export function chat_line(line) {
+  const row = document.createElement('div')
+  row.textContent = line
+  if (log.childElementCount >= 100) log.firstElementChild.remove()
+  log.append(row)
+}
+
+export function clear_chat() {
+  log.replaceChildren()
+}
+
+// Some mobile keyboards shrink only the visual viewport, leaving the
+// canvas and the layout viewport full height.
+export function keyboard_inset() {
+  const view = window.visualViewport
+  return view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0
 }

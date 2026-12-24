@@ -273,14 +273,16 @@ impl Desktop {
             let pad = controller.state.play(frame, settings);
             if pad.hit(MENU) {
                 tap(raw, Key::Escape, false);
-            } else if pad.hit(RIGHT) {
-                self.input.pad = pad;
-            } else if pad.hit(X | Y) && !self.input.opening_inventory() {
-                self.input
-                    .inventory_action(rustcraft_survival::life::Command::Inventory);
-                self.palette.crafting_requested = pad.hit(X);
             } else if !self.input.opening_inventory() {
-                self.input.pad = pad;
+                // Chat takes precedence over simultaneous inventory buttons
+                // and works even when its keyboard binding is unbound.
+                if pad.hit(X | Y) && !pad.hit(RIGHT) {
+                    self.input
+                        .inventory_action(rustcraft_survival::life::Command::Inventory);
+                    self.palette.crafting_requested = pad.hit(X);
+                } else {
+                    self.input.pad = pad;
+                }
             }
         } else if self.menu != Menu::Loading {
             controller.nav.route(
@@ -331,7 +333,7 @@ impl Desktop {
         let prompt = if self.menu == Menu::Play && self.book.is_some() {
             "LT / RT  Pages    A  Select    B  Back"
         } else if self.chat.open {
-            "A  Send    B  Cancel"
+            "A  Send    B  Cancel    X  Complete    D-pad  Browse"
         } else if self.palette.guide_depth().is_some() {
             "A  Select    LT / RT  Browse    B  Back"
         } else if self.menu == Menu::Play

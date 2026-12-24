@@ -136,14 +136,15 @@ Use **Settings → Controls** to search by action, group or current key. Select 
 | Sneak, descend or dismount | Left Shift | Left Shift |
 | Sprint or fly faster | Ctrl + forward | R + forward |
 | Attack or hold to mine | Left-click | Left-click |
-| Use, place, mount or hold to draw a bow | Right-click | Right-click |
+| Use, place, mount or hold to draw a bow or guard with a sword | Right-click | Right-click |
 | Pick block in Creative | Middle-click | Middle-click |
 | Hold to eat or drink | F | F |
 | Drop one item | Q | Q |
 | Open or close inventory | E | E |
 | Quick move in inventory | Shift-click | Shift-click |
 | Select a hotbar slot | 1–9 or wheel | 1–9 or wheel |
-| Open chat / start a command | T or / | T or / |
+| Open chat / start a command in any world | T or / | T or / |
+| Toggle advanced item details | I | I |
 | Turn book pages | Page Up / Page Down | Page Up / Page Down |
 | Hide or show the HUD | F1 | H |
 | Take a screenshot | F2 | P |
@@ -154,13 +155,23 @@ Use **Settings → Controls** to search by action, group or current key. Select 
 
 Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to toggle Creative flight. From a minecart or boat, aim at a nearby station and press **Use** to open it. Stop rowing first if you’re steering a boat. Press **Sneak** to get out.
 
-**Quick move** can share a key with an action used outside inventory. Hold it while clicking a stack to transfer it or a crafting result to make as many as fit. Choose a separate key from Inventory and your hotbar slots. Inventory clicks and drags, text editing and menu navigation keep their usual controls. **Esc** always works, even if you assign an extra pause key. Browser shortcuts can take priority over game keys.
+**Quick move** can share a key with an action used outside inventory. Hold it while clicking a stack to transfer it or a crafting result to make as many as fit. Choose a different key from Inventory, Advanced tooltips and your hotbar slots. Inventory clicks and drags, text editing and menu navigation keep their usual controls. **Esc** always works, even if you assign an extra pause key. Browser shortcuts can take priority over game keys.
 
 When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
 
 Open **Achievements and statistics** from the pause menu to see a player’s progress. Choose **Classic** or **Storybook** in **Settings → Packs** on desktop or in the browser. In Studio, use the [Look menu](docs/item-studio.md#choose-a-look). On desktop you can export either atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory and choose **Refresh packs**. A PNG replaces terrain only. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
+
+### Chat and server operators
+
+Press **T** or tap the speech bubble in any world. **Enter** sends once. **Escape** closes the editor. In an empty editor press **Down** to recover a canceled draft. **Up** recalls a sent line and **Down** returns to your draft. Scroll the open log to read older messages. Each session keeps up to 100 messages and 100 sent lines. The limit per message is 256 UTF-8 bytes. Time continues while you type. In a solo world your messages stay on this device and appear under **Owner**.
+
+Press **/**, type `he` and press **Tab** to complete `/help`. Choose suggestions with the arrows or tap one. **Enter** runs a completed command. Try `/help me`, `/me waves` and `/list` in any world. Private Creative owners can also use `/give @s 4390:8`, `/logic` and `/test`. Opening a world to guests changes which commands are available. In multiplayer, whisper with `/tell Scout hello`, `/msg` or `/w`. See the [server guide](docs/server.md#chat-and-commands) for operators, console commands and ambiguous names.
+
+### Inspect an item
+
+Hover over an item, focus its slot or hold a finger still on it. Longer descriptions page automatically. A plain stone sword gives **5 Attack Damage** at full charge and **1.6 Attack Speed** in the main hand. Rapid swings can deal less damage. Use **I** for extra details such as wear, registry keys and numeric IDs. **Settings → Controls** lets you rebind **Open chat**, **Open command** and **Advanced tooltips** or set the detail level directly. Advanced details respect private container contents.
 
 ### Update the desktop game
 
@@ -205,11 +216,7 @@ For optional discovery, run `rustcraft-directory --bind 127.0.0.1:50051` locally
 
 When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, `--spawn-animals true|false`, `--spawn-monsters true|false`, `--pvp true|false`, and `--advance-time true|false` to change its gameplay rules. Omitted values come from the saved world. New worlds default to Normal with spawning and player combat enabled.
 
-### Chat and server operators
-
-Press **T** to chat in multiplayer or **/** to enter a command. Use `/tell <player> <message>` for a private message, `/list` for names and identity keys, and `/help` to see available commands. The player who starts a listen server receives operator privileges on that world.
-
-On the dedicated server, type commands into its terminal. Use `op <player>`, `deop`, `kick`, `ban`, `pardon`, and `whitelist on|off|add|remove|list` to manage access. Commands accept a connected player's name or a full public identity key. Use the key if names overlap or the player is offline. Permissions survive restarts. Operators can use `give <player> <item ID> [count]`, `tp <player> <destination player>`, `time set day|night|<ticks>`, `say`, `save-all` and `stop`. The final checkpoint completes before exit.
+### Server status and remote console
 
 For a status dashboard, add `--query` to serve GameSpy4 status over UDP on `127.0.0.1:25565`. Pass `--query <address:port>` for another interface. The challenge and both status formats report the game name, player count and gameplay address. Full status also lists connected names.
 
@@ -218,6 +225,12 @@ To enable an RCON console, put the password in the server process environment va
 ## Development
 
 The [release catalog and roadmap](docs/roadmap/README.md) connects version-by-version research to [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones). The [v1 launch study](docs/v1/README.md) documents the historical reference and crafting and content tables.
+
+### Keeping game menus in sync with Studio
+
+The native game and browser Play share the [egui theme](native/src/game_app/theme.rs). When changing [Studio controls](site/public/studio/studio.css), update the shared widgets and [touch controls](site/public/play/game.css) together. The `studio_palette_and_type_are_shared_by_play` test compares six colors with the [site theme](site/src/theme.css) and checks glyph fallback. The game embeds licensed fonts from [native/assets/fonts](native/assets/fonts) for offline use. A final fallback covers common Chinese, Japanese and Korean characters. Rare characters and some emoji may still be missing.
+
+Check the Studio search field and selected row alongside **New game → Generate world → Pause → Settings** in both clients. Compare pointer and keyboard focus, pressed buttons, disabled controls and text wrapping at desktop and phone sizes.
 
 ### Install Rust on Windows with WinGet
 

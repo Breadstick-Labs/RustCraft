@@ -285,6 +285,10 @@ pub struct Explorer {
     break_delay: u8,
     #[serde(skip)]
     pub swing: u8,
+    #[serde(skip)]
+    last_attack: Option<u64>,
+    #[serde(skip)]
+    last_hand: Option<u16>,
     #[serde(default)]
     pub journey: crate::travel::Journey,
     #[serde(default)]
@@ -1805,16 +1809,15 @@ impl Life {
             return true;
         }
         let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);
-        let mut damage = combat::base_hit(held, spells, &actor.gear);
-        match self.entities[i].body {
+        let bonus = match self.entities[i].body {
             Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton)
-            | Body::Young(Creature::Zombie) => damage = damage.saturating_add(2 * spells.level(17)),
+            | Body::Young(Creature::Zombie) => 2 * spells.level(17),
             Body::Creature(Creature::Spider | Creature::Bee) | Body::Young(Creature::Bee) => {
-                damage = damage.saturating_add(2 * spells.level(18))
+                2 * spells.level(18)
             }
-            _ => {}
-        }
-        damage = actor.melee_damage(damage);
+            _ => 0,
+        };
+        let damage = actor.strike_damage(held, self.time, bonus + spells.level(16));
         let (mut damage, fresh) = combat::creature_impact(
             &mut self.creature_recovery,
             self.entities[i].id,
@@ -2119,6 +2122,9 @@ impl Life {
         // A placement or brush press can arm repeats. An ignored repeat acts like
         // an idle tick so holding Use cannot interrupt a meal or a rest.
         let original = a.pack.items.belt.get(aim.slot).copied().flatten();
+        if active {
+            a.track_hand(original.map_or(0, |s| s.id), self.time);
+        }
         if !active
             || mining
             || !matches!(cmd, None | Some(Command::RepeatUse))
@@ -2559,6 +2565,9 @@ impl Life {
                     a.vitals.exhaust(0.1);
                 }
                 return out;
+            }
+            if attack && aim.hit.is_none() {
+                a.record_attack(self.time);
             }
             // A fresh press can arrive between mining samples. Holding on
             // the same face advances the break without repeating the note.

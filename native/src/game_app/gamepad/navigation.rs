@@ -114,8 +114,12 @@ impl Focus {
             return;
         }
         if chat {
-            if frame.hit(A) {
+            if frame.hit(X) {
+                tap(raw, Key::Tab, false);
+            } else if frame.hit(A) {
                 tap(raw, Key::Enter, false);
+            } else if let Some(key) = self.repeat(direction(frame), ctx.input(|i| i.time)) {
+                tap(raw, key, false);
             }
             return;
         }
@@ -253,4 +257,32 @@ fn navigate_activate_and_restore_a_dialog_without_a_pointer() {
         render(1, 0);
     }
     assert_eq!(render(1, 0).0, Some("Second"));
+}
+
+#[test]
+fn chat_controller_choices_are_separate_from_send_and_cancel() {
+    let ctx = Context::default();
+    for (pressed, key) in [
+        (A, Key::Enter),
+        (X, Key::Tab),
+        (B, Key::Escape),
+        (UP, Key::ArrowUp),
+        (DOWN, Key::ArrowDown),
+    ] {
+        let mut raw = RawInput::default();
+        Focus::default().route(
+            &ctx,
+            &mut raw,
+            Frame {
+                pressed,
+                ..Default::default()
+            },
+            true,
+            false,
+            false,
+        );
+        assert!(
+            matches!(&raw.events[..],[Event::Key{key:down,pressed:true,..}, Event::Key{key:up,pressed:false,..}] if *down == key && *up == key)
+        );
+    }
 }

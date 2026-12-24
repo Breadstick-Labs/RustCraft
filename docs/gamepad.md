@@ -16,16 +16,16 @@ The desktop game uses GilRs. The browser game uses the first connected controlle
 | LB / RB | Select the previous / next hotbar slot. |
 | LT | Use, board or place. Stop rowing to interact with a station from a boat. Hold to eat, drink, draw a bow or place blocks repeatedly. |
 | RT | Attack or hold to mine. |
-| D-pad up / left / right | Change perspective / pick a block / open multiplayer chat. Down is available for a custom binding. |
+| D-pad up / left / right | Change perspective / pick a block / open chat in any world. Down is available for a custom binding. |
 | Menu / View | Pause / hold to see players. |
 
 The stick selects one of eight movement directions in every world. Adjust the dead zone to control when movement starts.
 
 ## Menus and crafting
 
-Use the right stick to scroll, triggers to page, and bumpers to switch settings tabs. In world creation you can accept the default name with **A**. To enter a custom name, server address, sign or chat message, use the system keyboard. On phones you may need to tap the field to open it. In chat, **A** sends and **B** cancels.
+Use the right stick to scroll, triggers to page, and bumpers to switch settings tabs. In world creation you can accept the default name with **A**. To enter a custom name, server address, sign or chat message, use the system keyboard. On phones you may need to tap the field to open it. In chat, press **D-pad up or down** to browse suggestions or history. **X** completes the selected suggestion, **A** sends and **B** cancels.
 
-In Survival, use **LB** and **RB** to jump between the station or equipment area, bag and hotbar. Use the D-pad to choose a slot. Press **A** to pick up or place a stack, **X** to split or place one, and **Y** to quick-move. Put ingredients into the crafting grid and choose the result with **A**. Press **B** to leave the guide or close the inventory.
+In Survival, use **LB** and **RB** to jump between the station or equipment area, bag and hotbar. Use the D-pad to choose a slot and read its item details. Press **A** to pick up or place a stack, **X** to split or place one, and **Y** to quick-move. Put ingredients into the crafting grid and choose the result with **A**. Press **B** to leave the guide or close the inventory.
 
 In the Creative catalog, **LT** and **RT** switch categories. Select a hotbar slot with the bumpers and press **Y** on an item to assign it. In the recipe guide, triggers browse results or recipe variants, and bumpers switch between recipes and uses when both are available.
 

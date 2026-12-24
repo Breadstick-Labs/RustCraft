@@ -15,26 +15,8 @@ pub fn holdable(item: u16) -> bool {
     )
 }
 
-/// Direct hits against a cart use ordinary weapon damage without a
-/// falling critical or a bonus for a particular class of creature.
-pub(super) fn base_hit(
-    held: u16,
-    spells: crate::enchant::Enchantments,
-    gear: &equipment::Gear,
-) -> u8 {
-    let damage: u8 = match held {
-        268 | 283 => 4,
-        272 => 5,
-        267 | 678 => 6,
-        276 => 7,
-        663 => 8,
-        _ => 1,
-    };
-    damage
-        .saturating_add(spells.level(16))
-        .saturating_add(gear.strength())
-        .saturating_sub(gear.weakness())
-}
+mod attributes;
+pub use attributes::{Attack, weapon};
 
 impl Explorer {
     pub fn movement_speed(&self, sprint: bool) -> f32 {

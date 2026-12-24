@@ -158,8 +158,7 @@ impl Desktop {
                     ui.label(&slot.info.name);
                 }
                 ui.add(
-                    egui::ProgressBar::new(self.scene.spawn_progress())
-                        .fill(Color32::from_rgb(219, 138, 75)),
+                    egui::ProgressBar::new(self.scene.spawn_progress()).fill(super::theme::GOLD),
                 );
             }
             Menu::Fallen => self.fallen_menu(ui),
@@ -171,7 +170,7 @@ impl Desktop {
             Menu::Title | Menu::Play => return,
         }
         if !self.error.is_empty() {
-            ui.colored_label(Color32::LIGHT_RED, &self.error);
+            ui.colored_label(ui.visuals().error_fg_color, &self.error);
         }
     }
 
@@ -427,7 +426,7 @@ impl Desktop {
             let pos = screen.left_bottom() + egui::vec2(18., -12.);
             let align = egui::Align2::LEFT_BOTTOM;
             let text = concat!("RustCraft  ", env!("CARGO_PKG_VERSION"));
-            let font = egui::FontId::monospace(13.);
+            let font = egui::TextStyle::Name("Accent".into()).resolve(&ctx.style());
             painter.text(
                 pos + egui::vec2(1., 1.),
                 align,
@@ -497,7 +496,7 @@ impl Desktop {
             }
         });
         if !self.error.is_empty() {
-            ui.colored_label(Color32::LIGHT_RED, &self.error);
+            ui.colored_label(ui.visuals().error_fg_color, &self.error);
         }
     }
 
@@ -527,10 +526,7 @@ impl Desktop {
                 egui::TextEdit::singleline(&mut self.new_world.seed)
                     .desired_width(f32::INFINITY)
                     .margin(egui::Margin::symmetric(9, 6))
-                    .hint_text(
-                        egui::RichText::new("Random if left blank")
-                            .color(Color32::from_rgb(180, 193, 181)),
-                    ),
+                    .hint_text(egui::RichText::new("Random if left blank").color(super::HINT)),
             )
             .labelled_by(label.id)
         };

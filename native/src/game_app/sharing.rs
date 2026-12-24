@@ -73,6 +73,7 @@ impl Desktop {
             .join(&slot.info.sharing.as_ref().unwrap().host_id);
         let _guard = self.online.runtime().enter();
         driver.start_sharing(&identity, bind, capacity, self.online.skin.clone())?;
+        self.chat.clear();
         self.invite = None;
         self.error.clear();
         self.last = web_time::Instant::now();
@@ -95,7 +96,7 @@ impl Desktop {
                 &mut self.explorer,
             )
             .stop_sharing(driver);
-        self.chat = Default::default();
+        self.chat.clear();
         self.saves.dirty = true;
     }
 

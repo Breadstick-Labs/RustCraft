@@ -62,6 +62,7 @@ actions! {
     }
     "View" {
         Perspective, "perspective", "Cycle perspective (first / third person)", platform(Button::Key(Key::F5), Key::V);
+        Advanced, "advanced", "Advanced tooltips", key(Key::I);
         Debug, "debug", "Debug overlay", platform(Button::Key(Key::F3), Key::G);
         Hud, "hud", "Show / hide HUD", platform(Button::Key(Key::F1), Key::H);
         Screenshot, "screenshot", "Screenshot", platform(Button::Key(Key::F2), Key::P);
@@ -103,13 +104,21 @@ impl Binding {
         }
     }
 
-    pub(super) const LEGACY: [Self; 6] = [
+    fn active_in_inventory(self) -> bool {
+        matches!(self, Self::Inventory | Self::Advanced) || Self::SLOTS.contains(&self)
+    }
+
+    // Original profiles end at Inventory. Chat profiles append three keys.
+    pub(super) const LEGACY: [Self; 9] = [
         Self::Forward,
         Self::Back,
         Self::Left,
         Self::Right,
         Self::Jump,
         Self::Inventory,
+        Self::Chat,
+        Self::Command,
+        Self::Advanced,
     ];
     pub const SLOTS: [Self; 9] = [
         Self::Slot1,
@@ -174,6 +183,9 @@ impl Button {
     pub fn wheel(y: f32) -> Self {
         if y > 0. { WheelUp } else { WheelDown }
     }
+    pub fn allows_input(m: egui::Modifiers) -> bool {
+        !m.mac_cmd && !(cfg!(target_arch = "wasm32") && (m.ctrl || m.alt || m.command))
+    }
     pub fn edge(e: &Event) -> Option<(Self, bool)> {
         match *e {
             Event::Key {
@@ -183,15 +195,13 @@ impl Button {
                 repeat: false,
                 modifiers,
                 ..
-            } if !pressed
-                || (!modifiers.mac_cmd
-                    && !(cfg!(target_arch = "wasm32")
-                        && (modifiers.ctrl || modifiers.alt || modifiers.command))) =>
-            {
+            } if !pressed || Self::allows_input(modifiers) => {
                 // The logical key can change mid-press when Sneak is held.
                 // Keep letter layouts logical, but identify the hotbar row
                 // and shifted command slash by their unshifted key.
                 let key = match physical_key {
+                    // Shift+7 on some keyboards is the command key.
+                    _ if key == Key::Slash => key,
                     Some(k) if k.name().as_bytes().first().is_some_and(u8::is_ascii_digit) => k,
                     Some(Key::Slash) if key == Key::Questionmark => Key::Slash,
                     _ => key,
@@ -232,7 +242,7 @@ impl Default for Bindings {
 }
 impl Bindings {
     // Inventory clicks are handled by the UI. Their modifier can deliberately
-    // reuse a gameplay key, but it mustn't close the bag or swap a belt slot.
+    // reuse a gameplay key if that action is inactive inside the inventory.
     fn gameplay(&self, button: Button) -> Option<Binding> {
         Binding::ALL
             .iter()
@@ -244,7 +254,7 @@ impl Bindings {
             !button.ui_pointer()
                 && !self
                     .gameplay(button)
-                    .is_some_and(|a| a == Binding::Inventory || Binding::SLOTS.contains(&a))
+                    .is_some_and(Binding::active_in_inventory)
         })
     }
 }
@@ -284,7 +294,10 @@ impl<'de> Deserialize<'de> for Bindings {
             }
         }
         for &a in Binding::ALL {
+            // An explicit Quick move on I predates the inspector shortcut.
             if missing[a as usize]
+                && !(a.active_in_inventory()
+                    && a.default_button() == result.0[Binding::QuickMove as usize])
                 && (a == Binding::QuickMove
                     || a.default_button()
                         .and_then(|b| result.gameplay(b))
@@ -370,7 +383,7 @@ impl Preferences {
         };
         if proposal.apply(&self.bindings, false).is_none() {
             self.notice = format!(
-                "{} cannot be shared. Quick move needs a hold key separate from Inventory and slot keys.",
+                "{} cannot be shared. Quick move needs a hold key separate from Inventory, Advanced tooltips and slot keys.",
                 button.name()
             );
             return;
@@ -535,6 +548,9 @@ impl Preferences {
             ui.add(egui::Slider::new(&mut self.sensitivity, 0.15..=3.0).text("Mouse sensitivity"));
             ui.checkbox(&mut self.invert_y, "Invert mouse Y");
         }
+        if "show advanced item details".contains(&query) || "advanced tooltips".contains(&query) {
+            ui.checkbox(&mut self.advanced_tooltips, "Show advanced item details");
+        }
         let mut group = "";
         let width = ui.available_width();
         for &a in Binding::ALL {
@@ -674,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn inventory_modifier_reuses_a_gameplay_key_but_never_a_slot_or_close_key() {
+    fn inventory_modifier_can_share_only_actions_inactive_in_inventory() {
         let mut prefs = Preferences::default();
         prefs.assign(QuickMove, key(Key::W));
         prefs.assign(Sneak, key(Key::X));
@@ -684,6 +700,7 @@ mod tests {
         assert_eq!(restored.action(Button::Key(Key::W)), Some(Forward));
         assert_eq!(restored.button(Sneak), key(Key::X));
         for bad in [
+            Button::Key(Key::I),
             Button::Key(Key::E),
             Button::Key(Key::Num1),
             Mouse(Secondary),
@@ -699,6 +716,21 @@ mod tests {
         restored.assign(Inventory, key(Key::W));
         restored.accept_binding(true);
         assert_eq!(restored.button(Inventory), key(Key::W));
+    }
+
+    #[test]
+    fn an_existing_quick_move_binding_precedes_the_new_inspector_shortcut() {
+        let mut prefs: Preferences =
+            serde_json::from_str(r#"{"bindings":{"quick_move":"I"}}"#).unwrap();
+        assert_eq!(prefs.button(QuickMove), key(Key::I));
+        assert_eq!(prefs.button(Advanced), None);
+        prefs.assign(Advanced, key(Key::I));
+        assert_eq!(prefs.button(Advanced), None);
+        prefs.assign(Advanced, key(Key::K));
+        let saved = serde_json::to_value(&prefs).unwrap();
+        let restored: Preferences = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.button(QuickMove), key(Key::I));
+        assert_eq!(restored.button(Advanced), key(Key::K));
     }
 
     #[test]

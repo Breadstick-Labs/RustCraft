@@ -147,7 +147,7 @@ async fn one_world_shares_invites_chat_permissions_and_players() -> Result<()> {
         seed: "64".into(),
         folder: dir.path().join("save"),
         import: None,
-        capacity: 2,
+        capacity: 3,
         code: "private-demo".into(),
         lan: false,
     };
@@ -207,11 +207,63 @@ async fn one_world_shares_invites_chat_permissions_and_players() -> Result<()> {
     let chat = frame(&mut web, "/stop").await?.chat;
     assert!(chat.iter().any(|line| line.contains("hello from desktop")));
     assert!(chat.iter().any(|line| line.contains("permission required")));
+    let (mut observer, _) = Client::connect(
+        Target::direct(host.address, "private-demo".into()),
+        "Observer",
+        &dir.path().join("observer"),
+    )
+    .await?;
+    let whispered = frame(&mut web, "/msg Desktop secret").await?;
+    assert_eq!(
+        whispered
+            .chat
+            .iter()
+            .filter(|s| *s == "To Desktop: secret")
+            .count(),
+        1
+    );
+    let reply = native
+        .exchange_chat(Input::default(), Some("/w Browser private".into()))
+        .await?;
+    assert_eq!(
+        reply
+            .chat
+            .iter()
+            .filter(|s| *s == "From Browser: secret")
+            .count(),
+        1
+    );
+    assert!(
+        !observer
+            .exchange(Input::default())
+            .await?
+            .chat
+            .iter()
+            .any(|s| s.contains("secret") || s.contains("private"))
+    );
+    let received = frame(&mut web, "/help w").await?;
+    assert_eq!(
+        received
+            .chat
+            .iter()
+            .filter(|s| *s == "From Desktop: private")
+            .count(),
+        1
+    );
+    assert!(received.chat.iter().any(|s| s.contains("/tell <player>")));
+    drop(observer);
     host.console("kick Browser").await?;
     let (mut replacement, welcome) = join(&url, &key, "private-demo").await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     assert!(frame(&mut web, "old session").await.is_err());
-    assert_eq!(frame(&mut replacement, "new session").await?.peers.len(), 1);
+    let fresh = frame(&mut replacement, "new session").await?;
+    assert!(fresh.peers.iter().any(|p| p.name == "Desktop"));
+    assert!(
+        !fresh
+            .chat
+            .iter()
+            .any(|s| s.contains("private") || s.contains("secret") || s.contains("old session"))
+    );
     host.shutdown().await
 }
 

@@ -50,6 +50,8 @@ pub(super) struct PlayInput {
     pub command: Option<Command>,
     held: u64,
     modifiers: [bool; 3],
+    #[cfg(not(target_arch = "wasm32"))]
+    physical_keys: Vec<(Key, Key)>,
     #[cfg(target_arch = "wasm32")]
     pub touch: Vec<(Binding, bool)>,
     weapon_pressed: bool,
@@ -148,6 +150,15 @@ impl PlayInput {
         self.command = None;
         self.inventory.clear();
         self.use_edges.clear();
+    }
+
+    pub fn begin_chat(&mut self, actor: &Explorer) {
+        self.cancel_use();
+        // CancelWeapon is also a wake-up request. Typing in bed must not
+        // interrupt sleep or turn a stale gesture into a new command.
+        if actor.interaction.resting() {
+            self.command = None;
+        }
     }
 
     pub fn cancel_use(&mut self) {

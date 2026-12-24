@@ -1469,18 +1469,20 @@ impl Life {
         }
         let ticket = a.craft_ticket();
         let anchor = a.aim_anchor(aim.feet);
-        let hand = &mut a.pack.items.belt[aim.slot];
         let (eye, reach) = craft_ray(w, aim, player);
         if matches!(cmd, Some(Command::Attack)) {
             let Some(v) = self.fleet.target_except(eye, aim.direction, reach, ticket) else {
                 return false;
             };
             if v.kind.hopper() {
-                let damage = combat::base_hit(
+                let hand = a.pack.items.belt[aim.slot];
+                let damage = a.contact_damage(
                     hand.map_or(0, |s| s.id),
-                    hand.map_or(Default::default(), Stack::spells),
-                    &a.gear,
+                    self.time,
+                    hand.map_or(0, |s| s.spells().level(16)),
+                    false,
                 );
+                a.record_attack(self.time);
                 if a.mode != crate::progress::Mode::Creative
                     && !self.fleet.strike_hopper(v.id, damage)
                 {
@@ -1493,6 +1495,7 @@ impl Life {
             }
             return true;
         }
+        let hand = &mut a.pack.items.belt[aim.slot];
         if let Some(s) = *hand
             && s.id == ICE_BALL
         {

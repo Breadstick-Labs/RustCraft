@@ -107,6 +107,26 @@ pub struct Gear {
     pub stand: Option<BrewingStand>,
 }
 impl Gear {
+    /// Project the current offer without spending levels or advancing the
+    /// nonce. Keep the level check separate to allow unaffordable previews.
+    pub fn enchant_preview(&self, index: u8, target: Option<Stack>) -> Option<Stack> {
+        let mut stack = target?;
+        if !stack.valid()
+            || stack.count != 1
+            || stack.spells().0 != 0
+            || stack.durability().is_none()
+        {
+            return None;
+        }
+        let cost = *self.offers.get(usize::from(index))?;
+        stack.enchant(enchant::roll(
+            stack.id,
+            cost,
+            self.nonce ^ u64::from(index),
+        )?);
+        Some(stack)
+    }
+
     /// Snapshot the entire menu as well as the cursor. The host may have
     /// refreshed this actor or received another inventory command in flight.
     pub fn enchant_command(&self, index: u8, target: Option<Stack>) -> Command {
@@ -173,13 +193,41 @@ impl Gear {
             .sum::<u8>()
             .min(20)
     }
+    pub fn knockback_scale(&self) -> f32 {
+        let resistance: u8 = self
+            .armor
+            .iter()
+            .flatten()
+            .map(|s| s.knockback_resistance())
+            .sum();
+        1. - f32::from(resistance) / 10.
+    }
+
+    fn contact_cost(&self, damage: u8) -> u16 {
+        let toughness: u8 = self
+            .armor
+            .iter()
+            .flatten()
+            .map(|s| s.armor_toughness())
+            .sum();
+        let armor = f32::from(self.armor_points());
+        let hit = f32::from(damage);
+        let protection = (armor - 4. * hit / (8. + f32::from(toughness))).clamp(armor / 5., 20.);
+        // Keep the persisted remainder in twenty-fifths of a health point.
+        (hit * (25. - protection)).round() as u16
+    }
+
     pub(super) fn reduce_damage(&mut self, damage: u8, special: u8, physical: bool) -> u8 {
         if damage == 0 {
             return 0;
         }
         let damage = if physical {
-            let numerator = u16::from(damage) * u16::from(25 - self.armor_points())
-                + u16::from(self.remainders.armor);
+            let cost = if special == 0 {
+                self.contact_cost(damage)
+            } else {
+                u16::from(damage) * u16::from(25 - self.armor_points())
+            };
+            let numerator = cost + u16::from(self.remainders.armor);
             self.remainders.armor = (numerator % 25) as u8;
             for piece in &mut self.armor {
                 wear_tool(piece, u16::from((damage / 4).max(1)));
@@ -198,16 +246,21 @@ impl Gear {
         let remaining = (u32::from(damage) * u32::from(25 - magic)).div_ceil(25) as u8;
         self.resistance(remaining)
     }
+    pub(crate) const STRENGTH: u8 = 3;
+    pub(crate) const SPEED_PERCENT: u8 = 20;
+    pub(crate) const SLOW_PERCENT: u8 = 15;
+
     pub fn strength(&self) -> u8 {
-        self.active(Effect::Strength).map_or(0, |n| 3 * (n + 1))
+        self.active(Effect::Strength)
+            .map_or(0, |n| Self::STRENGTH * (n + 1))
     }
     pub fn speed(&self) -> f32 {
-        let speed = self
-            .active(Effect::Speed)
-            .map_or(0., |n| 0.2 * f32::from(n + 1));
-        let slow = self
-            .active(Effect::Slowness)
-            .map_or(0., |n| 0.15 * f32::from(n + 1));
+        let speed = self.active(Effect::Speed).map_or(0., |n| {
+            f32::from(Self::SPEED_PERCENT) / 100. * f32::from(n + 1)
+        });
+        let slow = self.active(Effect::Slowness).map_or(0., |n| {
+            f32::from(Self::SLOW_PERCENT) / 100. * f32::from(n + 1)
+        });
         (1. + speed - slow).max(0.1) * (1. - f32::from(self.frost()) / 280.)
     }
 }
@@ -511,16 +564,11 @@ impl Life {
                 if nonce == a.gear.nonce
                     && prices == a.gear.offers
                     && target == a.pack.cursor
-                    && let Some(stack) = a.pack.cursor.as_mut()
-                    && stack.valid()
-                    && stack.count == 1
-                    && stack.spells().0 == 0
-                    && stack.durability().is_some()
+                    && let Some(stack) = a.gear.enchant_preview(index, target)
                     && let Some(&cost) = a.gear.offers.get(usize::from(index))
                     && a.gear.levels >= u32::from(cost)
-                    && let Some(ench) = enchant::roll(stack.id, cost, nonce ^ u64::from(index))
                 {
-                    stack.enchant(ench);
+                    a.pack.cursor = Some(stack);
                     a.gear.spend_levels(cost);
                     a.gear.nonce = a.gear.nonce.wrapping_add(1);
                     a.gear.refresh_offers(w, *p);

@@ -5,6 +5,28 @@ use crate::{
     progress::Mode,
 };
 
+impl Stack {
+    pub(crate) fn stew_effect(self) -> Option<Dose> {
+        if self.id != 682 {
+            return None;
+        }
+        let (effect, ticks) = match self.meta {
+            1 => (Effect::JumpBoost, 160),
+            2 => (Effect::NightVision, 160),
+            3 => (Effect::Poison, 300),
+            4 => (Effect::Weakness, 140),
+            5 => (Effect::NightVision, 100),
+            _ => return None,
+        };
+        Some(Dose {
+            effect,
+            ticks,
+            amplifier: 0,
+            splash: false,
+        })
+    }
+}
+
 /// Hunger points and saturation modifier. Wolves share the meat values.
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
     Some(match id {
@@ -172,23 +194,8 @@ impl Explorer {
         {
             return;
         }
-        if id == 682 {
-            let effect = match self.pack.items.belt[slot].map(|s| s.meta) {
-                Some(1) => Some((Effect::JumpBoost, 160)),
-                Some(2) => Some((Effect::NightVision, 160)),
-                Some(3) => Some((Effect::Poison, 300)),
-                Some(4) => Some((Effect::Weakness, 140)),
-                Some(5) => Some((Effect::NightVision, 100)),
-                _ => None,
-            };
-            if let Some((effect, ticks)) = effect {
-                self.apply(Dose {
-                    effect,
-                    ticks,
-                    amplifier: 0,
-                    splash: false,
-                });
-            }
+        if let Some(dose) = self.pack.items.belt[slot].and_then(Stack::stew_effect) {
+            self.apply(dose);
         }
         if matches!(id, 282 | 682 | crate::orchard::BEETROOT_SOUP) {
             self.pack.items.belt[slot] = Some(Stack::one(281));

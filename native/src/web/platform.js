@@ -1,6 +1,6 @@
 // Browser APIs that need a user gesture or asynchronous database transaction.
 // Game state, rendering and the multiplayer protocol live in Rust.
-import { installTouch, showTouch, mouseMode, mobileLayout, manualInput, setController } from './touch.js'
+import { installTouch, showTouch, showChat, mouseMode, mobileLayout, manualInput, setController } from './touch.js'
 
 const canvas = document.getElementById('world')
 const hint = document.getElementById('capture')
@@ -163,10 +163,19 @@ export function movement(axis) {
   return value
 }
 let unsavedCheckpoint = false
-export function screen(name, activity, unsaved, resting, view, debug, mounted) {
+// Consume one frame of item details. Moving to a blank slot restores the
+// activity and a stationary pointer only announces real stack changes.
+let inspection = ''
+export function inspect_item(text) { inspection = text }
+export function screen(name, activity, unsaved, resting, view, debug, mounted, chatting) {
   if (canvas.dataset.view !== view) canvas.dataset.view = view
   if (canvas.hasAttribute('data-debug') !== debug) canvas.toggleAttribute('data-debug', debug)
   if (canvas.hasAttribute('data-mounted') !== mounted) canvas.toggleAttribute('data-mounted', mounted)
+  showChat(chatting)
+  if (inspection) {
+    activity = inspection
+    inspection = ''
+  }
   if (canvas.hasAttribute('data-resting') !== resting) canvas.toggleAttribute('data-resting', resting)
   unsavedCheckpoint = unsaved
   if (canvas.dataset.screen !== name) canvas.dataset.screen = name
@@ -322,8 +331,12 @@ export async function prepare() {
     if (requested && event.target === canvas && event.code && !command && !event.altKey) {
       // eframe web receives the logical symbol only. In play, keep the
       // hotbar row available while sneaking and across keyboard layouts.
-      const key = /^Digit[0-9]$/.test(event.code) ? event.code.slice(-1)
-        : event.code === 'Slash' && event.key === '?' ? '/' : event.key
+      // Preserve a logical slash (e.g. German Shift+7). Pin the initial
+      // symbol through OS repeats even when Shift changes mid-press.
+      const key = playKeys.get(event.code) ?? (
+        event.key === '/' ? '/' : /^Digit[0-9]$/.test(event.code) ? event.code.slice(-1)
+          : event.code === 'Slash' && event.key === '?' ? '/' : event.key
+      )
       if (!event.repeat) playKeys.set(event.code, key)
       if (event.key !== key) {
         event.stopImmediatePropagation()

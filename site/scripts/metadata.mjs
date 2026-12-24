@@ -3,15 +3,15 @@ const home = {
   title: 'RustCraft · Solo and multiplayer voxel survival',
   headline: 'RustCraft · Build together and survive the night',
   description: 'Build a cabin, explore deep mines and survive the night with friends. Play RustCraft in your browser or download it for Windows, macOS and Linux.',
-  image: 'ridge-150-v2',
-  alt: 'Two RustCraft explorers walk through red and yellow wildflowers toward the sunrise.',
+  image: 'ridge-150-v3',
+  alt: 'Two RustCraft explorers in blue and green cross a flowered ridge at sunrise.',
 }
 const play = {
   title: 'Play RustCraft in your browser · WebGPU',
   headline: 'Play RustCraft in your browser',
   description: 'Start a RustCraft world in a WebGPU browser. Build with touch controls or a mouse and keyboard, save locally or join a private server.',
-  image: 'porch-150-v2',
-  alt: 'Two RustCraft players stand between torch posts outside a timber cabin at sunset.',
+  image: 'porch-150-v3',
+  alt: 'Two RustCraft players stand between lit posts on the garden path to a timber cabin.',
 }
 
 function escapeHTML(value) {

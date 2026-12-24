@@ -105,15 +105,7 @@ impl Action {
             let message = self.text.trim();
             ensure!(!message.is_empty(), "Enter a chat message");
             if let Some(command) = message.strip_prefix('/') {
-                let verb = command
-                    .split(' ')
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                ensure!(
-                    matches!(verb.as_str(), "tell" | "me" | "list" | "help"),
-                    "Only /tell, /me, /list and /help are available"
-                );
+                crate::commands::parse(command, crate::commands::Role::Agent)?;
             }
         }
         Ok(())

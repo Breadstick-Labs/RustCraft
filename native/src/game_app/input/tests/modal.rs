@@ -352,3 +352,111 @@ fn wheel_bindings_can_move_or_look_for_one_sample() {
     assert_eq!((next.walk, next.walk_tap), (Vec2::ZERO, Vec2::ZERO));
     assert_eq!(next.look, egui::Vec2::ZERO);
 }
+
+#[test]
+fn chat_releases_held_actions_on_foot_and_riding_without_waking_a_sleeper() {
+    use rustcraft_survival::life::{Activity, Ride};
+    for mount in [
+        None,
+        Some(Ride::Horse(3)),
+        Some(Ride::Pig(7)),
+        Some(Ride::Craft(8)),
+    ] {
+        let ctx = egui::Context::default();
+        let mut input = PlayInput::default();
+        let mut actor = Explorer::default();
+        actor.mount = mount;
+        let active = frame(&ctx, &mut input, &mut actor, held(controls(true)));
+        assert!(active.jump && input.mine_held);
+        assert_eq!(active.walk, Vec2::Y);
+        input.begin_chat(&actor);
+        ctx.input(|i| input.suspend(i));
+        assert!(matches!(input.next_command(), Some(Command::CancelWeapon)));
+        assert_idle(&mut input, FrameInput::default());
+        // Continue holding buttons through typing and dismissal.
+        ctx.begin_pass(held(vec![
+            Event::Text("wasd".into()),
+            Event::MouseMoved(egui::vec2(1., 2.)),
+        ]));
+        ctx.input(|i| input.suspend(i));
+        let _ = ctx.end_pass();
+        for raw in [
+            held(vec![]),
+            RawInput {
+                events: controls(false),
+                ..Default::default()
+            },
+        ] {
+            let resumed = frame(&ctx, &mut input, &mut actor, raw);
+            assert_idle(&mut input, resumed);
+        }
+        assert_eq!(actor.mount.is_some(), mount.is_some());
+        let active = frame(&ctx, &mut input, &mut actor, held(controls(true)));
+        assert_eq!(active.walk, Vec2::Y);
+    }
+    let mut sleeper = Explorer::default();
+    sleeper.interaction.activity = Activity::Resting {
+        head: [0, 1, 2],
+        foot: [0, 1, 3],
+        started: 1,
+        health: 20,
+        day: 0,
+    };
+    let mut input = PlayInput::default();
+    input.begin_chat(&sleeper);
+    assert_idle(&mut input, FrameInput::default());
+}
+
+#[test]
+fn desktop_sprint_allows_hotbar_scrolling_but_command_stays_reserved() {
+    let ctx = egui::Context::default();
+    let prefs = Preferences::default();
+    for modifiers in [
+        Modifiers::NONE,
+        Modifiers::CTRL,
+        Modifiers::CTRL | Modifiers::COMMAND,
+        Modifiers::MAC_CMD | Modifiers::COMMAND,
+    ] {
+        let mut input = PlayInput::default();
+        ctx.begin_pass(RawInput {
+            modifiers,
+            events: vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0., -1.),
+                modifiers,
+            }],
+            ..Default::default()
+        });
+        let frame = ctx.input(|i| input.actions(i, &prefs));
+        let _ = ctx.end_pass();
+        assert_eq!(frame.held(Binding::Sprint), modifiers.ctrl);
+        assert_eq!(frame.pressed(Binding::Next), !modifiers.mac_cmd);
+    }
+}
+
+#[test]
+fn shifting_a_held_symbol_cannot_trigger_another_action_or_lose_its_release() {
+    let mut input = PlayInput::default();
+    let mut events = [
+        (Key::Semicolon, true),
+        (Key::Colon, true),
+        (Key::Colon, false),
+        (Key::Colon, true),
+        (Key::Semicolon, false),
+    ]
+    .map(|(key, pressed)| Event::Key {
+        key,
+        physical_key: Some(Key::Semicolon),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    input.play_keys(&mut events);
+    for (n, event) in events.iter().enumerate() {
+        let Event::Key { key, .. } = event else {
+            unreachable!()
+        };
+        assert_eq!(*key, if n < 3 { Key::Semicolon } else { Key::Colon });
+    }
+    assert!(input.physical_keys.is_empty());
+}

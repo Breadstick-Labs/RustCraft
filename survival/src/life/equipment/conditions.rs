@@ -116,10 +116,11 @@ impl Gear {
         }
     }
 
+    pub(crate) const LIVE_WEAKNESS: u8 = 4;
     pub fn weakness(&self) -> u8 {
         match self.active(Effect::Weakness) {
             None => 0,
-            Some(_) if self.remainders.live_weakness => 4,
+            Some(_) if self.remainders.live_weakness => Self::LIVE_WEAKNESS,
             Some(_) => 2,
         }
     }

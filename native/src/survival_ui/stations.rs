@@ -106,7 +106,7 @@ impl Selection {
                 ui.painter().rect_filled(
                     rect.shrink(2.),
                     0.,
-                    Color32::from_rgba_unmultiplied(43, 44, 61, 157),
+                    crate::game_app::theme::RIDGE.gamma_multiply(0.62),
                 );
             }
         }

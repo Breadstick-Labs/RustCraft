@@ -3,8 +3,9 @@ use super::{Desktop, Menu, gamepad, input::Actions};
 use crate::preferences::Binding;
 use eframe::egui::{self, Color32};
 use rustcraft_survival::progress::Mode;
+use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
-use web_time::{Instant, SystemTime};
+use web_time::SystemTime;
 
 impl Desktop {
     pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context, actions: &Actions) {
@@ -36,6 +37,17 @@ impl Desktop {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
+    }
+
+    pub(super) fn toggle_advanced_tooltips(&mut self) {
+        self.prefs.advanced_tooltips = !self.prefs.advanced_tooltips;
+        self.save_preferences();
+        let state = if self.prefs.advanced_tooltips {
+            "on"
+        } else {
+            "off"
+        };
+        self.feedback = Some((Instant::now(), format!("Advanced tooltips {state}")));
     }
 
     pub(super) fn special_keys(&mut self, ctx: &egui::Context) {

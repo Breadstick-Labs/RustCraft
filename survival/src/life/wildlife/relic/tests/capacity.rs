@@ -25,7 +25,8 @@ fn active_for(l: &mut Life, w: &mut World, ticks: u64) {
 fn defeat(l: &mut Life, w: &mut World, actor: &mut Explorer, id: u64) {
     for hit in 0..4 {
         if hit > 0 {
-            active_for(l, w, 11);
+            // Allow a full sword charge between strikes.
+            active_for(l, w, 12);
         }
         let i = l.entities.iter().position(|e| e.id == id).unwrap();
         assert!(matches!(

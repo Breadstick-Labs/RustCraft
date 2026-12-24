@@ -21,7 +21,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | Backpack | Open inventory. In Creative, choose a slot, tap a stack and tap **Done**. In Survival, select a transfer mode below. |
 | **Pick** | In Creative, put a copy of the targeted block in the selected slot. |
 | **Drop** | Toss one item from the selected stack, even in Creative. Walk over it after two seconds to pick it up. |
-| Speech bubble | In multiplayer, tap to open chat. Use the keyboard’s Return key to send or **Close chat** to cancel. |
+| Speech bubble | Tap to open chat in any world. Use the keyboard’s Return key to send or **Close chat** to cancel. |
 | Pause | View or copy the world seed, resume, change settings, leave a server or **Save and return to title**. |
 
 ### Looking up a recipe
@@ -30,7 +30,7 @@ Open your backpack and tap **Recipes** above the crafting squares. The crafting 
 
 ### Moving items in Survival
 
-The highlighted button shows what a tap does. **Stack** picks up or places the whole stack. **Split** picks up half, then changes to **Place 1** while you carry items. Tap each destination once. **Place 1** leaves both stacks alone if the destination holds a different item. You can also hold a slot for about half a second to split or place one. **Quick** moves a stack between the hotbar and bag or into an open container. Use it on a crafting result to collect as many as your materials and storage allow.
+The highlighted button shows what a tap does. **Stack** picks up or places the whole stack. **Split** picks up half, then changes to **Place 1** while you carry items. Tap each destination once. **Place 1** leaves both stacks alone if the destination holds a different item. Hold an item for half a second to inspect it without moving it. While carrying a stack, hold an empty slot to place one. **Quick** moves a stack between the hotbar and bag or into an open container. Use it on a crafting result to collect as many as your materials and storage allow.
 
 Try making a crafting table. Mine a log and walk up to the stump. Open the backpack, tap the log, then tap an empty crafting square. Tap the four planks on the right. Choose **Place 1**, tap all four squares, select **Quick** and tap the table. Tap **Done** and use the table from your hotbar.
 

@@ -48,6 +48,7 @@ pub struct Preferences {
     #[serde(skip)]
     #[cfg(not(target_arch = "wasm32"))]
     pack_notice: String,
+    pub advanced_tooltips: bool,
     bindings: Bindings,
     #[serde(skip)]
     filter: String,
@@ -93,6 +94,7 @@ impl Default for Preferences {
             packs: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
+            advanced_tooltips: false,
             bindings: Bindings::default(),
             filter: String::new(),
             notice: String::new(),
@@ -227,7 +229,7 @@ impl Preferences {
         }
         let screen = ctx.screen_rect().size();
         let width = (screen.x - 48.).clamp(240., 516.);
-        let height = (screen.y - 193.).clamp(116., 244.);
+
         egui::Area::new("settings-panel".into())
             .movable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -259,35 +261,35 @@ impl Preferences {
                         self.waiting = None;
                         self.controller.cancel();
                     }
-                    ui.columns(sections.len(), |columns| {
-                        for (column, (section, label)) in columns.iter_mut().zip(sections) {
-                            let selected = self.section == section;
-                            let text = egui::RichText::new(label).size(
-                                if column.available_width() < 86. {
+                    // Preserve complete tab labels at phone widths and high UI scale.
+                    let narrow = width < 70. * sections.len() as f32;
+                    let count = if narrow { 3 } else { sections.len() };
+                    let footer = if narrow { 235. } else { 193. };
+                    let height = (screen.y - footer).clamp(68., 244.);
+                    for row in sections.chunks(count) {
+                        ui.columns(count, |columns| {
+                            for (column, &(section, label)) in columns.iter_mut().zip(row) {
+                                let selected = self.section == section;
+                                let size = if column.available_width() < 86. {
                                     14.
                                 } else {
                                     17.
-                                },
-                            );
-                            column.spacing_mut().button_padding.x = 3.;
-                            let button =
-                                egui::Button::new(text)
-                                    .selected(selected)
-                                    .fill(if selected {
-                                        egui::Color32::from_rgb(139, 68, 45)
-                                    } else {
-                                        egui::Color32::from_rgb(48, 49, 69)
-                                    });
-                            let response =
-                                column.add_sized([column.available_width(), 32.], button);
-                            crate::game_app::control_edges(&response, column);
-                            if response.clicked() {
-                                self.controller.cancel();
-                                self.section = section;
-                                self.waiting = None;
+                                };
+                                let text = egui::RichText::new(label).size(size);
+                                column.spacing_mut().button_padding = egui::vec2(3., 4.);
+                                let response = column.add_sized(
+                                    [column.available_width(), 32.],
+                                    egui::Button::new(text).selected(selected),
+                                );
+                                crate::game_app::theme::tab_edges(&response, column, selected);
+                                if response.clicked() {
+                                    self.controller.cancel();
+                                    self.section = section;
+                                    self.waiting = None;
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                     ui.separator();
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     ui.spacing_mut().slider_width = (width - 273.).clamp(85., 232.);
@@ -333,11 +335,14 @@ impl Preferences {
                         });
                     ui.separator();
                     ui.columns(2, |cols| {
+                        let restore = if width < 340. {
+                            "Reset"
+                        } else {
+                            "Restore defaults"
+                        };
                         if cols[0]
-                            .add_sized(
-                                [cols[0].available_width(), 36.],
-                                egui::Button::new("Restore defaults"),
-                            )
+                            .add_sized([cols[0].available_width(), 36.], egui::Button::new(restore))
+                            .on_hover_text("Restore defaults")
                             .clicked()
                         {
                             self.restore();
@@ -355,7 +360,12 @@ impl Preferences {
     }
 
     fn display(&mut self, ui: &mut egui::Ui) {
-        ui.add(egui::Slider::new(&mut self.view_chunks, 4..=12).text("View distance (chunks)"))
+        let view = if ui.available_width() < 350. {
+            "Chunks"
+        } else {
+            "View distance (chunks)"
+        };
+        ui.add(egui::Slider::new(&mut self.view_chunks, 4..=12).text(view))
             .on_hover_text("Multiplayer worlds stream up to eight chunks.");
         ui.horizontal_wrapped(|ui| {
             ui.label("World resolution");
@@ -391,6 +401,15 @@ impl Preferences {
                 );
             ui.checkbox(&mut self.clouds, "Clouds");
         });
+        ui.collapsing("Font licenses", |ui| {
+            for license in [
+                include_str!("../assets/fonts/space-grotesk-license.txt"),
+                include_str!("../assets/fonts/ibm-plex-mono-license.txt"),
+                include_str!("../assets/fonts/silkscreen-license.txt"),
+            ] {
+                ui.add(egui::Label::new(license).wrap());
+            }
+        });
     }
 
     fn audio(&mut self, ui: &mut egui::Ui) {
@@ -425,7 +444,7 @@ impl Preferences {
     fn custom_terrain(&mut self, ui: &mut egui::Ui, root: &Path) {
         ui.separator();
         egui::ComboBox::from_label("Terrain PNG")
-            .width(ui.available_width().min(230.))
+            .width((ui.available_width() - 122.).clamp(104., 230.))
             .truncate()
             .selected_text(if self.texture_pack.is_empty() {
                 "Use built-in terrain"
@@ -488,7 +507,18 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
     let defaults = Preferences::default();
     assert_eq!(
         Binding::LEGACY.map(|binding| defaults.button(binding).unwrap()),
-        [Key::W, Key::S, Key::A, Key::D, Key::Space, Key::E].map(Button::Key)
+        [
+            Key::W,
+            Key::S,
+            Key::A,
+            Key::D,
+            Key::Space,
+            Key::E,
+            Key::T,
+            Key::Slash,
+            Key::I
+        ]
+        .map(Button::Key)
     );
     let prefs: Preferences =
         serde_json::from_str(r#"{"bindings":["Up","Down","Left","Right","unknown","Tab"]}"#)
@@ -501,10 +531,52 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
             Key::ArrowLeft,
             Key::ArrowRight,
             Key::Space,
-            Key::Tab
+            Key::Tab,
+            Key::T,
+            Key::Slash,
+            Key::I
         ]
         .map(Button::Key)
     );
+}
+
+#[test]
+fn chat_and_inspection_bindings_preserve_legacy_profiles() {
+    let mut p: Preferences =
+        serde_json::from_str(r#"{"bindings":["T","S","A","D","Space","I"],"music":0.19}"#).unwrap();
+    // Six original assignments take precedence over new shortcuts.
+    assert_eq!(p.button(Binding::Forward), Some(Button::Key(Key::T)));
+    assert_eq!(p.button(Binding::Chat), None);
+    assert_eq!(p.button(Binding::Advanced), None);
+    assert_eq!(p.button(Binding::Inventory), Some(Button::Key(Key::I)));
+    assert!(!p.advanced_tooltips);
+    p.advanced_tooltips = true;
+    let restored: Preferences = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+    for &action in Binding::ALL {
+        assert_eq!(restored.button(action), p.button(action), "{action:?}");
+    }
+    assert_eq!(restored.music, 0.19);
+    assert!(restored.advanced_tooltips);
+}
+
+#[test]
+fn nine_key_chat_profiles_migrate_to_named_bindings() {
+    let prefs: Preferences = serde_json::from_str(
+        r#"{"bindings":["T","S","A","D","Space","I","W","K","E"],"advanced_tooltips":true}"#,
+    )
+    .unwrap();
+    let encoded = serde_json::to_value(&prefs).unwrap();
+    let keys = &encoded["bindings"];
+    assert_eq!(keys["forward"], "T");
+    assert_eq!(keys["inventory"], "I");
+    assert_eq!(keys["chat"], "W");
+    assert_eq!(keys["command"], "K");
+    assert_eq!(keys["advanced"], "E");
+    let restored: Preferences = serde_json::from_value(encoded).unwrap();
+    assert!(restored.advanced_tooltips);
+    for &action in Binding::ALL {
+        assert_eq!(restored.button(action), prefs.button(action), "{action:?}");
+    }
 }
 
 #[test]
@@ -629,53 +701,66 @@ fn settings_navigation_and_close_are_always_visible() {
         Section::Packs,
         Section::Folders,
     ] {
-        let ctx = egui::Context::default();
-        let mut prefs = Preferences {
-            section: page,
-            ..Default::default()
-        };
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480., 340.));
-        let mut draw = || {
-            ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    ..Default::default()
+        for (width, height) in [
+            (480., 340.),
+            (320., 480.),
+            (390., 700.),
+            (700., 320.),
+            (1280., 720.),
+        ] {
+            let ctx = egui::Context::default();
+            crate::game_app::theme::configure_theme(&ctx);
+            let mut prefs = Preferences {
+                section: page,
+                ..Default::default()
+            };
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            let mut draw = || {
+                ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        assert!(!prefs.panel(ctx, root.path()));
+                    },
+                )
+            };
+            let _ = draw();
+            let output = draw();
+            let mut labels = vec![
+                "Settings",
+                "Display",
+                "Audio",
+                "Controls",
+                "Pad",
+                "Packs",
+                "Folders",
+                if width < 388. {
+                    "Reset"
+                } else {
+                    "Restore defaults"
                 },
-                |ctx| {
-                    assert!(!prefs.panel(ctx, root.path()));
-                },
-            )
-        };
-        let _ = draw();
-        let output = draw();
-        let mut labels = vec![
-            "Settings",
-            "Display",
-            "Audio",
-            "Controls",
-            "Pad",
-            "Packs",
-            "Folders",
-            "Restore defaults",
-            "Done",
-        ];
-        if page == Section::Packs {
-            labels.extend(["Classic", "Storybook"]);
-        }
-        for label in labels {
-            assert!(
-                output.shapes.iter().any(|shape| {
-                    let egui::Shape::Text(text) = &shape.shape else {
-                        return false;
-                    };
-                    text.galley.text() == label
-                        && shape
-                            .clip_rect
-                            .intersect(screen)
-                            .contains_rect(text.visual_bounding_rect())
-                }),
-                "{page:?} clipped {label}"
-            );
+                "Done",
+            ];
+            if page == Section::Packs {
+                labels.extend(["Classic", "Storybook"]);
+            }
+            for label in labels {
+                assert!(
+                    output.shapes.iter().any(|shape| {
+                        let egui::Shape::Text(text) = &shape.shape else {
+                            return false;
+                        };
+                        text.galley.text() == label
+                            && shape
+                                .clip_rect
+                                .intersect(screen)
+                                .contains_rect(text.visual_bounding_rect())
+                    }),
+                    "{page:?} {width}x{height} clipped {label}"
+                );
+            }
         }
     }
 }

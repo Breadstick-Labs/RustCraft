@@ -4,7 +4,7 @@ pub(crate) mod workers;
 use std::{io, path::PathBuf};
 use wasm_bindgen::prelude::*;
 
-mod touch;
+pub(crate) mod touch;
 pub use touch::{
     hud_top, touch_belt, touch_cancel_use, touch_input, touch_jump_pair, touch_meal, touch_mode,
     touch_sneak, touch_sprint,
@@ -22,6 +22,7 @@ extern "C" {
     pub fn mobile_layout() -> bool;
     pub fn escaped() -> bool;
     pub fn take_suspension() -> bool;
+    pub fn inspect_item(text: &str);
     pub fn screen(
         name: &str,
         activity: &str,
@@ -30,6 +31,7 @@ extern "C" {
         view: &str,
         debug: bool,
         mounted: bool,
+        chatting: bool,
     );
     pub fn home();
     pub fn screenshot();
