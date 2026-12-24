@@ -245,3 +245,28 @@ fn paddling_beats_a_current_but_cannot_climb_a_waterfall() {
         }
     }
 }
+
+#[test]
+fn a_furnace_cart_pushes_the_cart_ahead_without_driving_the_next_track() {
+    for sign in [-1, 1] {
+        let (mut w, mut m, mut fleet) = (World::new(77), Machines::default(), Fleet::default());
+        for x in -5..=5 {
+            for z in 0..2 {
+                w.set(x, 114, z, Block::Stone);
+                w.set(x, 115, z, Block::ActivatorRailEastWest);
+            }
+        }
+        let direction = [sign as f32, 0., 0.];
+        let mut launch = |kind, x, z| fleet.launch(&mut w, kind, [x, 115, z], direction).unwrap();
+        let engine = launch(VehicleKind::FurnaceCart, 0, 0);
+        let front = launch(VehicleKind::ChestCart, sign, 0);
+        let other = launch(VehicleKind::Cart, 0, 1);
+        assert!(fleet.fuel(engine, direction));
+        for t in 1..=8 {
+            fleet.tick(&mut w, &mut m, &[[0.5, 115., 0.5]], t);
+        }
+        let x = |id| fleet.views().find(|v| v.id == id).unwrap().at[0];
+        assert!((x(front) - 0.5) * sign as f32 > 2.);
+        assert_eq!(x(other), 0.5);
+    }
+}

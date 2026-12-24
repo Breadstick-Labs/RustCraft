@@ -951,7 +951,16 @@ impl Fleet {
         }
         for (id, p, d) in pushers {
             for v in &mut self.crafts {
-                if v.view.id != id && !v.view.kind.boat() && d2(v.view.at, p) < 2.2 {
+                if v.view.id == id || v.view.kind.boat() || d2(v.view.at, p) >= 2.2 {
+                    continue;
+                }
+                // Test the swept front of the engine. Adjacent tracks are a
+                // block apart and two cart half-widths leave a gap between them.
+                let dx = v.view.at[0] - p[0];
+                let dz = v.view.at[2] - p[2];
+                let ahead = dx * d[0] + dz * d[1];
+                let across = dx * d[1] - dz * d[0];
+                if ahead > 0. && ahead < 0.98 + FURNACE_SPEED && across.abs() < 0.98 {
                     v.speed = v.speed.max(FURNACE_SPEED);
                     v.dir = d;
                 }
