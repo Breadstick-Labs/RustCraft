@@ -9,6 +9,7 @@ mod halls;
 mod high;
 mod night;
 mod plumage;
+mod polar;
 
 use super::{Vertex, cuboid};
 use Creature::*;
@@ -154,7 +155,8 @@ pub(super) fn draw(
     match kind {
         Cat | Ocelot | Fox => burrows::stalk(&mut m),
         Armadillo | Rabbit | Endermite => burrows::dig(&mut m),
-        Panda | PolarBear => burrows::bear(&mut m),
+        Panda => burrows::panda(&mut m),
+        PolarBear => polar::bear(&mut m),
         Llama | TraderLlama | Camel | CamelHusk | Goat => graze::herd(&mut m),
         Donkey | Mule | ZombieHorse | SkeletonHorse => graze::steed(&mut m),
         Hoglin | Zoglin | Ravager => graze::charge(&mut m),

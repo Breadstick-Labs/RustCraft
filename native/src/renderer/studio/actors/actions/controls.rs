@@ -88,6 +88,7 @@ impl Mode {
             Self::Exercise(Exercise::Mimic) => "Mimic",
             Self::Exercise(Exercise::Lift) => "Lift",
             Self::Exercise(Exercise::Offer) => "Offer",
+            Self::Exercise(Exercise::Rear) => "Rear",
             Self::Exercise(Exercise::Shake) => "Shake",
             Self::Exercise(Exercise::Ram) => "Ram",
             Self::Attack(Attack::Volley) => "Volley",

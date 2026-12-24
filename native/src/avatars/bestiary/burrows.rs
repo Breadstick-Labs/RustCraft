@@ -194,46 +194,30 @@ pub(super) fn dig(m: &mut Model) {
     m.eyes(j, [5, 18, -16], if m.skin == 7 { RED } else { SHELL });
 }
 
-pub(super) fn bear(m: &mut Model) {
-    let polar = m.kind == PolarBear;
-    let fur = if polar { 0xe9e9df } else { 0xf3e9d8 };
-    let ink = if polar {
-        0xc0caca
-    } else if m.skin == 4 {
-        EARTH
-    } else {
-        COAL
-    };
+pub(super) fn panda(m: &mut Model) {
+    let fur = 0xf3e9d8;
+    let ink = if m.skin == 4 { EARTH } else { COAL };
     let h = if m.small { 10 } else { 13 };
     let j = head([0, 21, -9]);
-    m.paws([7, h, 10], 8, ink, if polar { IRON } else { ink });
+    m.paws([7, h, 10], 8, ink, ink);
     m.part(BODY, [0, h + 5, 1], [21, 15, 28], fur);
-    if !polar {
-        m.part(BODY, [0, h + 5, -8], [22, 16, 7], ink);
-    }
+    m.part(BODY, [0, h + 5, -8], [22, 16, 7], ink);
     m.part(BODY, [0, h + 5, 16], [5, 5, 5], fur);
-    let width = if m.small || !polar { 22 } else { 17 };
+    let width = 22;
     m.part(j, [0, 22, -15], [width, 15, 13], fur);
     m.pair(j, [8, 30, -14], [6, 5, 5], ink);
     m.pair(j, [6, 23, -22], [7, 7, 2], ink);
-    m.part(
-        j,
-        [0, 19, -23],
-        [10, 6, if polar { 10 } else { 6 }],
-        shade(fur, -18),
-    );
-    m.part(j, [0, 21, if polar { -28 } else { -26 }], [5, 3, 1], COAL);
-    let eye = if !polar && m.skin == 1 { 22 } else { 24 };
+    m.part(j, [0, 19, -23], [10, 6, 6], shade(fur, -18));
+    m.part(j, [0, 21, -26], [5, 3, 1], COAL);
+    let eye = if m.skin == 1 { 22 } else { 24 };
     m.eyes(j, [6, eye, -23], SHELL);
-    if !polar {
-        match m.skin {
-            1 => m.pair(j, [6, 23, -25], [5, 2, 1], ink),
-            2 => m.pair(j, [4, 27, -23], [5, 2, 1], COAL),
-            3 => m.part(j, [1, 17, -26], [4, 3, 1], ROSE),
-            5 => m.part(j, [1, 19, -27], [2, 3, 1], REED),
-            6 => m.pair(j, [4, 25, -25], [5, 2, 1], WINE),
-            _ => {}
-        }
+    match m.skin {
+        1 => m.pair(j, [6, 23, -25], [5, 2, 1], ink),
+        2 => m.pair(j, [4, 27, -23], [5, 2, 1], COAL),
+        3 => m.part(j, [1, 17, -26], [4, 3, 1], ROSE),
+        5 => m.part(j, [1, 19, -27], [2, 3, 1], REED),
+        6 => m.pair(j, [4, 25, -25], [5, 2, 1], WINE),
+        _ => {}
     }
     if m.ornate {
         m.pair(j, [9, 31, -17], [3, 2, 1], shade(ink, 43));

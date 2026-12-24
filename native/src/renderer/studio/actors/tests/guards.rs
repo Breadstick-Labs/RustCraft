@@ -44,3 +44,46 @@ fn watchman_shows_only_the_cracks_and_poppy_and_replays_ten_tick_lifts() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn polar_bears_brace_for_two_swipes_without_changing_their_mesh() -> Result<()> {
+    let d = preview("mob:PolarBear", "rear")?;
+    for frame in (0..80).rev() {
+        let mut e = d.actor.at_origin(13, 0).0.entities.remove(0);
+        d.exercise.unwrap().pose(frame, &mut e);
+        let rise = match frame {
+            18..=23 => frame - 17,
+            38..=43 => frame - 37,
+            24..=27 | 44..=47 => 6,
+            28..=33 => 33 - frame,
+            48..=53 => 53 - frame,
+            _ => 0,
+        };
+        assert_eq!(e.bear_stance(), rise as u8);
+        assert_eq!(e.bear_warning(), (18..=23).contains(&frame));
+        assert_eq!(
+            matches!(e.mob_signal(), MobSignal::Strike(_)),
+            matches!(frame,28..=35 | 48..=55)
+        );
+        assert!(CreatureModel::of(&e) == Some(CreatureModel::Adult(Creature::PolarBear, 0)));
+    }
+    for opt in ["watch", "young watch"] {
+        let d = preview("mob:PolarBear", opt)?;
+        let mut e = d.actor.at_origin(13, 0).0.entities.remove(0);
+        d.exercise.unwrap().pose(22, &mut e);
+        for ornate in [false, true] {
+            let mut mesh = vec![];
+            CreatureModel::of(&e)
+                .unwrap()
+                .append_with_style(&mut mesh, [0.; 3], ornate);
+            let ids: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
+            assert_eq!(ids, (209..=215).collect());
+            let height = mesh.iter().map(|v| v.pos[1]).fold(0., f32::max);
+            assert!((height - if opt.contains("young") { 0.7 } else { 1.4 }).abs() < 0.02);
+            assert!(mesh.iter().any(|v| v.pos[1] == 0.));
+        }
+    }
+    assert!(preview("mob:PolarBear", "young rear").is_err());
+    assert!(preview("mob:Panda", "rear").is_err());
+    Ok(())
+}

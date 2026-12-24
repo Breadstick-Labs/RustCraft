@@ -681,7 +681,12 @@ impl Motion {
         let last = prior.map_or(gaze, |(_, g)| g);
         let phase = prior.map_or(0., |(p, _)| p.phase);
         let scale = match e.body {
-            Body::Young(rustcraft_survival::life::Creature::Pig | Cat | Ocelot) => 0.5,
+            Body::Young(
+                rustcraft_survival::life::Creature::Pig
+                | Cat
+                | Ocelot
+                | rustcraft_survival::life::Creature::PolarBear,
+            ) => 0.5,
             Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 0.5,
             Body::Young(_) => 0.58,
             _ => 1.,
@@ -692,6 +697,8 @@ impl Motion {
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 1.75,
             Body::Creature(Piglin) => 1.75,
             Body::Creature(rustcraft_survival::life::Creature::IronGolem) => 3.25,
+            Body::Creature(rustcraft_survival::life::Creature::PolarBear)
+            | Body::Young(rustcraft_survival::life::Creature::PolarBear) => 2.1,
             _ => 0.64,
         };
         instance.stride = phase + distance / (cycle * scale);
@@ -745,6 +752,17 @@ impl Motion {
             instance.look[3] = old.amount / (1. + side);
             instance.stride = self.spring.amount / (1. + side);
             instance.lighting |= 14 << 22 | u32::from(last.fuse) << 27;
+            return;
+        }
+        if matches!(
+            e.body,
+            Body::Creature(rustcraft_survival::life::Creature::PolarBear)
+                | Body::Young(rustcraft_survival::life::Creature::PolarBear)
+        ) {
+            let end = e.bear_stance() | (u8::from(e.bear_warning()) << 3);
+            let start = prior.map_or(end, |(_, g)| g.beat);
+            self.gaze = Some(Gaze { beat: end, ..gaze });
+            instance.lighting |= u32::from(start) << 22 | u32::from(end) << 27;
             return;
         }
         if matches!(

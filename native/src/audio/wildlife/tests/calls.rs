@@ -4,6 +4,7 @@ use crate::audio::wildlife::calls::Action::*;
 #[test]
 fn repeated_and_discontinuous_frames_never_replay_a_one_shot() {
     for (kind, before, after, action) in [
+        (PolarBear, 0, 11, Warn),
         (Armadillo, 0, 1, Roll),
         (Armadillo, 1, 2, Close),
         (Armadillo, 2, 6, Peek),
@@ -381,5 +382,35 @@ fn a_poppy_does_not_crack_or_repair_iron() {
             assert!(samples[..420].iter().any(|x| x.abs() > 0.02));
         }
         assert!(listen(&mut scene, &e, 2).is_none());
+    }
+}
+
+#[test]
+fn bear_warning_follows_the_first_rise_and_never_a_cub_or_a_swipe() {
+    use rustcraft_survival::life::MobSignal::Strike;
+    for body in [Body::Creature(PolarBear), Body::Young(PolarBear)] {
+        let mut e = resident(body);
+        let mut scene = Nearby::default();
+        for tick in 0..=58 {
+            let n = tick % 20;
+            let stance = if n >= 11 {
+                (n - 10).min(6)
+            } else {
+                6u64.saturating_sub(n)
+            };
+            e.fleece = stance as u8 | (u8::from(matches!(tick, 11..=16 | 51..=56)) << 3);
+            if n == 1 {
+                e = e.with_mob_pose(Strike(0), 0., 0., false);
+            } else {
+                e = e.with_mob_pose(Default::default(), 0., 0., false);
+            }
+            let expected = matches!(body, Body::Creature(PolarBear)) && matches!(tick, 11 | 51);
+            assert_eq!(
+                listen(&mut scene, &e, tick).map(|v| v.sound),
+                expected.then_some(Sound::Action(Warn)),
+                "tick {tick}"
+            );
+            assert!(listen(&mut Nearby::default(), &e, tick).is_none());
+        }
     }
 }

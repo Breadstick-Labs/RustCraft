@@ -211,6 +211,7 @@ impl Track {
             Warden | IronGolem | Ravager | Camel | CamelHusk => 1.64,
             Chicken | Silverfish | CaveSpider => 0.78,
             Horse => 1.81,
+            PolarBear => 1.05,
             Cow | Mooshroom => 1.42,
             _ => 1.16,
         };
@@ -460,7 +461,8 @@ impl Nearby {
                 {
                     Some(Sound::Action(calls::Action::Shake))
                 }
-                _ if matches!(kind, Allay | Armadillo | Bat | Dolphin)
+                _ if matches!(kind, Allay | Armadillo | Bat | Dolphin | PolarBear)
+                    && (kind != PolarBear || !young && e.bear_warning())
                     && track.kind == kind
                     && e.health >= track.health
                     && track.tick != now =>

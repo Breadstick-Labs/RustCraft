@@ -15,6 +15,7 @@ pub(super) enum Action {
     Attack,
     Repair,
     Crack,
+    Warn,
     Roll,
     Close,
     Peek,
@@ -34,6 +35,7 @@ pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
     let rose = after & !before;
     let fell = before & !after;
     Some(Sound::Action(match kind {
+        PolarBear if rose & 8 != 0 => Warn,
         Armadillo if rose & 64 != 0 => Deflect,
         Armadillo if rose & 32 != 0 => Feed,
         Armadillo if rose & 8 != 0 => Brush,
@@ -68,6 +70,18 @@ pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
     // Keep pitch variation independent of the item / submerged flag.
     let alternative = v.seed & (1 << 31) != 0;
     let (clip, rate, level): (&[u8], f32, f32) = match (v.kind, v.sound) {
+        (PolarBear, Idle) if v.young && alternative => {
+            (include_bytes!("frost/call.ulaw"), 0.63, 0.24)
+        }
+        (PolarBear, Idle) if v.young => (include_bytes!("frost/cub.ulaw"), 0.62, 0.24),
+        (PolarBear, Idle) if alternative => (include_bytes!("frost/sniff.ulaw"), 1., 0.40),
+        (PolarBear, Idle) => (include_bytes!("frost/breath.ulaw"), 0.91, 0.40),
+        (PolarBear, Motion) if alternative => (include_bytes!("frost/crunch.ulaw"), 0.94, 0.24),
+        (PolarBear, Motion) => (include_bytes!("frost/plant.ulaw"), 1., 0.23),
+        (PolarBear, Action(Warn)) if alternative => (include_bytes!("frost/warn.ulaw"), 1., 0.66),
+        (PolarBear, Action(Warn)) => (include_bytes!("frost/roar.ulaw"), 0.95, 0.58),
+        (PolarBear, Hurt) => (include_bytes!("frost/hurt.ulaw"), 1., 0.58),
+        (PolarBear, Lost) => (include_bytes!("frost/lost.ulaw"), 1., 0.52),
         (IronGolem, Motion) if alternative => (include_bytes!("forge/tread.ulaw"), 1., 0.24),
         (IronGolem, Motion) => (include_bytes!("forge/plant.ulaw"), 1., 0.24),
         (IronGolem, Action(Attack)) if alternative => {

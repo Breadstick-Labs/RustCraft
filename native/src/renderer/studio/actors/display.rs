@@ -54,10 +54,11 @@ pub(super) enum Exercise {
     Mimic,
     Lift,
     Offer,
+    Rear,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 25] = [
+    pub(super) const ALL: [Self; 26] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -83,6 +84,7 @@ impl Exercise {
         Self::Mimic,
         Self::Lift,
         Self::Offer,
+        Self::Rear,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -112,6 +114,7 @@ impl Exercise {
             Self::Mimic => "mimic",
             Self::Lift => "lift",
             Self::Offer => "offer",
+            Self::Rear => "rear",
         }
     }
 
@@ -139,6 +142,7 @@ impl Exercise {
             };
         }
         match mob.body() {
+            Body::Creature(Creature::PolarBear) => matches!(self, Self::Watch | Self::Rear),
             Body::Creature(Creature::IronGolem) => {
                 matches!(self, Self::Watch | Self::Lift | Self::Offer)
             }
@@ -200,6 +204,27 @@ impl Exercise {
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
         let (signal, yaw, pitch) = match self {
+            Self::Rear => {
+                // Wind up for ten ticks before contact. The second blow
+                // comes before a new call can sound.
+                let n = f.saturating_sub(18);
+                let up = match n {
+                    0..=9 | 20..=29 => (n % 20 + 1).min(6),
+                    10..=15 | 30..=35 => 15 - n % 20,
+                    _ => 0,
+                };
+                actor.fleece = if f >= 18 {
+                    up | (u8::from(n < 6) << 3)
+                } else {
+                    0
+                };
+                let signal = match f {
+                    28..=35 | 48..=55 => Strike((f - 28) % 20),
+                    9..=61 => Follow,
+                    _ => Rest,
+                };
+                (signal, 0.13 * phase.sin(), -0.07)
+            }
             Self::Offer => {
                 actor.fleece = (actor.fleece & 3) | (u8::from((10..65).contains(&f)) << 2);
                 (Rest, -0.27, -0.24)
@@ -797,6 +822,7 @@ impl Display {
                 | Exercise::Flight
                 | Exercise::Mimic
                 | Exercise::Lift
+                | Exercise::Rear
                 | Exercise::Offer
                 | Exercise::Roost,
             ) => 0,
@@ -963,6 +989,8 @@ impl Display {
             )
         } else if self.shoot {
             (Vec3::new(0., 1.08, -0.36), 1.41)
+        } else if self.exercise == Some(Exercise::Rear) {
+            (Vec3::new(0., 1.24, -0.30), 1.96)
         } else if self.exercise == Some(Exercise::Lift) {
             (Vec3::new(0., 1.86, -0.16), 2.23)
         } else if self.exercise == Some(Exercise::Offer) {

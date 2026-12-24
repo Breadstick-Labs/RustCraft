@@ -641,6 +641,48 @@ fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting:
     return q + vec3(0., -low, reach);
 }
 
+// Rear on the hind legs. The public fraction rises in sixths, and the
+// body, head and dangling paws follow their own arcs from the same hip.
+fn ice_bear(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, lighting: u32,
+            blend: f32, pose: u32, age: f32) -> vec3<f32> {
+    let joint = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let early = lighting >> 22u;
+    let late = lighting >> 27u;
+    let fraction = mix(f32(early & 7u), f32(late & 7u), blend) / 6.;
+    let up = fraction * fraction;
+    let calling = mix(f32(early & 8u), f32(late & 8u), blend) / 8.;
+    let hit = select(0., 1. - smoothstep(0., 5., age), pose == 2u);
+    let hip = vec3(0., 0.75, 0.5625);
+    let lifted = hip + vec3(0., -0.07 * up, -0.22 * up - 0.12 * hit);
+    let tilt = 1.0995574 * up;
+    let seat = lifted + archer_tilt(root - hip, tilt);
+    if joint == 209u {
+        return seat + archer_tilt(p - root, tilt);
+    }
+    if joint == 210u || joint == 215u {
+        var v = p - root;
+        if joint == 215u {
+            let hinge = vec3(0., -0.125, -0.5);
+            v = hinge + archer_tilt(v - hinge, -0.43 * max(calling, hit));
+        }
+        let chin = clamp(gaze.y - 0.471239 * up - 0.18 * hit + 0.13 * calling, -0.75, 0.41);
+        return seat + vec3(0., 0.15 * up, 0.) + archer_turn(archer_tilt(v, chin), gaze.x);
+    }
+    let side = select(-1., 1., joint == 212u || joint == 213u);
+    let step = 6.2831853 * cycle;
+    let swing = 0.56 * cos(step) * side * gaze.z * (1. - up);
+    let planted = smoothstep(-0.3, 0.3, side * sin(step));
+    let ground = (root.y * (1. - cos(swing)) - 0.29 * abs(sin(swing))) * planted;
+    if joint >= 213u {
+        let paw = 1.413717 * up + 0.61 * hit;
+        return seat + archer_tilt(p - root, swing + paw) - vec3(0., ground, 0.);
+    }
+    return root + archer_tilt(p - root, swing) - vec3(0., ground, 0.);
+}
+
 // Foot, hand and wrist marks share a pivot even during an upward blow.
 // Time comes from the same ten authoritative samples as the attack sound.
 fn watchman(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32,
@@ -915,6 +957,7 @@ fn creature_surface(
     let feline = joint >= 182u && joint <= 192u;
     let parrot = joint >= 193u && joint <= 201u;
     let iron_guard = joint >= 202u && joint <= 208u;
+    let polar = joint >= 209u && joint <= 215u;
     let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
@@ -1001,6 +1044,11 @@ fn creature_surface(
         }
         let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
                            left, crossbow, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if polar {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let posed = ice_bear(pos, part, gaze, mix(look.w, stride, blend), lighting, blend, pose, progress + blend);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if iron_guard {
         let blend = camera.range_data.y;
@@ -1367,7 +1415,7 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot && !iron_guard;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot && !iron_guard && !polar;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     // The charging and armored phases share the ordinary flying rig.
