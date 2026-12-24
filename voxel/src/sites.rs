@@ -13,6 +13,8 @@ pub enum ChestSource {
     Landmark(crate::structures::Kind),
 }
 
+/// Original three bearings for historical worlds. When the world profile
+/// is known, use [`Generator::strongholds`] for both old and new seeds.
 pub fn strongholds(seed: u64) -> [[i32; 2]; 3] {
     const RING: [(i32, i32); 12] = [
         (1024, 0),

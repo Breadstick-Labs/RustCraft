@@ -104,8 +104,50 @@ fn portal_locator_and_generation_share_all_rings() {
     let seed = 3905553;
     assert_eq!(WatershedsWilderness.strongholds(seed).count(), 0);
     let portals = Watersheds.strongholds(seed).collect::<Vec<_>>();
-    assert_eq!(portals[..3], rustcraft_voxel::strongholds(seed));
+    let legacy = rustcraft_voxel::strongholds(seed);
+    assert_eq!(
+        Generator::Trials.strongholds(seed).collect::<Vec<_>>(),
+        legacy
+    );
+    assert_eq!(portals.len(), 128);
     assert_eq!(portals.iter().collect::<HashSet<_>>().len(), 128);
+    let mut current = World::with_generator(seed, Watersheds);
+    let mut old = World::with_generator(seed, Generator::Trials);
+    for [x, z] in legacy {
+        assert_eq!(old.get(x + 2, 25, z), Block::EndPortalFrame);
+        assert_ne!(current.get(x + 2, 25, z), Block::EndPortalFrame);
+    }
+    let mut start = 0;
+    for (ring, count) in [3, 6, 10, 15, 21, 28, 36, 9].into_iter().enumerate() {
+        let segment = &portals[start..start + count];
+        let radius = 2048.0 + 3072.0 * ring as f64;
+        let mut turns = Vec::new();
+        for &[x, z] in segment {
+            let (a, b) = (f64::from(x), f64::from(z));
+            assert!((a.hypot(b) - radius).abs() < 864.0);
+            turns.push(b.atan2(a).to_degrees());
+            assert_eq!([x.rem_euclid(16), z.rem_euclid(16)], [8, 8]);
+        }
+        turns.sort_by(f64::total_cmp);
+        turns.push(turns[0] + 360.0);
+        let mut gaps: Vec<_> = turns.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        if ring == 7 {
+            gaps.sort_by(f64::total_cmp);
+            assert!((gaps.pop().unwrap() - 72.0).abs() < 2.0);
+        }
+        let gap = if ring == 7 {
+            36.0
+        } else {
+            360.0 / count as f64
+        };
+        assert!(
+            gaps.into_iter()
+                .all(|g| (g - gap).abs() < 24_000.0 / radius)
+        );
+        let [a, b] = segment[0];
+        assert_eq!(current.get(a + 2, 25, b), Block::EndPortalFrame);
+        start += count;
+    }
     for [x, z] in portals {
         let pos = ChunkPos::at(x, z);
         assert!(

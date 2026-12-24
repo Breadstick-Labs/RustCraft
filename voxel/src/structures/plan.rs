@@ -388,7 +388,9 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
             };
         }
         TrialChambers => {
-            return if !deep && y > 45 {
+            // Only the starting room's biome can veto this underground
+            // anchor in a watershed, including under deep ocean shelves.
+            return if !deep && (g.has_watersheds() || y > 45) {
                 make(
                     k,
                     if g.min_y() < 0 {
@@ -561,7 +563,7 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
 /// The gameplay planner still supplies height, orientation and variant.
 pub(super) fn example(k: Kind) -> Site {
     let [x, z] = match k {
-        Stronghold => [0, 877],
+        Stronghold => [-2472, -616],
         AncientCity => [8, -712],
         // Chamber 4 shows both kinds of reward pedestal in a single visit.
         TrialChambers => [792, -1368],
@@ -656,4 +658,27 @@ pub(super) fn legacy_example(k: Kind) -> Site {
         .into_iter()
         .find(|s| s.kind == k && s.origin[0] == x && s.origin[2] == z)
         .expect("Studio fixture must be reachable through the world planner")
+}
+
+#[test]
+fn a_low_ocean_shelf_allows_trials_but_a_deep_dark_start_does_not() {
+    let seed = 3_905_553;
+    let g = Generator::Watersheds;
+    for (i, j, eligible) in [(-4, 4, true), (-6, -5, false)] {
+        let (x, z, h) = anchor(g, seed, TrialChambers, i, j);
+        let y = -40 + (h % 21) as i32;
+        let habitat = g.habitat(seed, x, y, z);
+        if eligible {
+            assert_eq!(habitat, Habitat::DeepOcean);
+            assert!(g.base_surface(seed, x.into(), z.into()).height <= 45);
+        } else {
+            assert_eq!(habitat, Habitat::DeepDark);
+        }
+        let start = viable(g, seed, TrialChambers, x, z, h);
+        assert_eq!(start.map(|s| s.origin), eligible.then_some([x, y, z]));
+        if eligible {
+            let mut world = crate::World::with_generator(seed, g);
+            assert_eq!(world.get(x, y + 2, z), crate::Block::BreezeTrialReady);
+        }
+    }
 }

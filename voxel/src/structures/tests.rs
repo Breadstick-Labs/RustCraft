@@ -305,7 +305,10 @@ fn landmarks_keep_their_own_water_and_supports() {
 #[test]
 fn mansion_preview_includes_a_hidden_spider_room() {
     let mansion = preview(Kind::WoodlandMansion);
-    let mut cages = mansion.blocks.iter().filter(|(_, b)| b.configured_spawner());
+    let mut cages = mansion
+        .blocks
+        .iter()
+        .filter(|(_, b)| b.configured_spawner());
     let &([dx, dy, dz], block) = cages.next().expect("hidden room");
     assert_eq!(block, Block::SpiderSpawner);
     assert!(cages.next().is_none());
