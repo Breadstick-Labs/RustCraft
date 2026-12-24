@@ -540,7 +540,7 @@ async fn allay_reference_item_can_change_hands_across_clients_and_restart() -> R
     assert_eq!(web.explorer.pack.items.belt[0], None);
     assert_eq!(native.village.allay_item(id), Some(one));
     assert_eq!(native.village.allay_items, web.village.allay_items);
-    for defect in 0..8 {
+    for defect in 0..9 {
         let mut scene = web.decode_scene()?;
         let items = &mut scene.frame.village.allay_items;
         let e = scene
@@ -557,7 +557,11 @@ async fn allay_reference_item_can_change_hands_across_clients_and_restart() -> R
             4 => e.body = Body::Drop(one),
             5 => e.fleece &= !1,
             6 => e.fleece |= 128,
-            _ => items.clear(),
+            7 => items.clear(),
+            _ => {
+                items.clear();
+                e.fleece = 2;
+            }
         }
         assert!(Frame::from_scene(scene).is_none(), "{defect}");
     }

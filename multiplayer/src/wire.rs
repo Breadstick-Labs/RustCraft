@@ -390,6 +390,8 @@ impl Frame {
                 matches!(e.body, Body::Creature(Creature::Allay))
                     && e.health > 0
                     && (e.fleece & !15 != 0
+                        // Delivery cargo always has a reference item in hand.
+                        || e.fleece & 3 == 2
                         || (e.fleece & 1 != 0 && frame.village.allay_item(e.id).is_none()))
             })
             || !frame.village.traders.iter().all(|stock| {
