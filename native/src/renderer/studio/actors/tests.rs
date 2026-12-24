@@ -251,6 +251,10 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
         ("mob:Wolf", "iso back"),
         ("mob:Blaze", "dye 1"),
         ("mob:Slime", "walk"),
+        ("mob:MagmaCube", "walk"),
+        ("mob:SulfurCube", "walk"),
+        ("mob:SulfurCube", "young walk"),
+        ("mob:SulfurCube", "carrying Tnt walk"),
         ("mob:SaddledPig", "young"),
         ("mob:ChargedCreeper", "young"),
         ("mob:Dragon", "young"),
@@ -342,6 +346,18 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
                 let mut iso = Display::new(actor);
                 iso.preset(display::angles(actor)[4].1);
                 coverage(&iso.image(&mut stage)?, "iso");
+            }
+            if display::Exercise::Hop.supports(actor) {
+                let mut hop = Display::new(actor);
+                hop.exercise = Some(display::Exercise::Hop);
+                hop.frame = 5;
+                let ascent = hop.image(&mut stage)?;
+                coverage(&ascent, "hop");
+                assert!(canvas != ascent, "no jump {actor:?} in {look:?}");
+                hop.frame = 0;
+                let _ = hop.image(&mut stage)?;
+                hop.frame = 5;
+                assert!(ascent == hop.image(&mut stage)?, "unstable hop {actor:?}");
             }
             if actor.walks() && Actor::all().any(|a| a == actor) {
                 let mut display = Display::new(actor);

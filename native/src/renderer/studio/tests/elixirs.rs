@@ -365,8 +365,16 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
     let feet = FEET.to_array();
     let mut live = Life::default();
     live.entity(feet, Body::Creature(Creature::Creeper), 20);
+    let close = [(FEET + Vec3::Z * 2.).to_array()];
+    // The target acquisition tick arms the fuse at zero, then the
+    // following 26 ticks bring the warning close to detonation.
+    live.tick(&mut world, &close);
+    assert_eq!(
+        live.visible(feet)[0].mob_signal(),
+        rustcraft_survival::life::MobSignal::Fuse(0)
+    );
     for _ in 0..26 {
-        live.tick(&mut world, &[(FEET + Vec3::Z * 2.).to_array()]);
+        live.tick(&mut world, &close);
     }
     let primed = live.visible(feet).remove(0);
     assert_eq!(

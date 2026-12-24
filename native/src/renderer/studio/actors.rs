@@ -588,6 +588,17 @@ impl Actor {
 
     fn walks(self) -> bool {
         use rustcraft_survival::life::species::Movement;
+        // A cube has no stride. Empty cubes expose the vertical Hop
+        // exercise, and a swallowed block prevents even that jump.
+        if matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::Slime | Creature::MagmaCube | Creature::SulfurCube,
+                ..
+            })
+        ) {
+            return false;
+        }
         if actions::soldier(self).is_some() {
             return true;
         }
