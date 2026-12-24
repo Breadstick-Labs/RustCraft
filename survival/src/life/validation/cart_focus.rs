@@ -588,3 +588,92 @@ fn tnt_cart_keeps_the_exact_fuse_without_a_rider_or_a_second_drop() {
             .all(|e| !matches!(e.body, Body::Drop(Stack { id: 407, .. })))
     );
 }
+
+#[test]
+fn cart_attacks_respect_durability_and_release_the_right_drops() {
+    use crate::progress::Mode;
+    for kind in [
+        VehicleKind::Cart,
+        VehicleKind::ChestCart,
+        VehicleKind::HopperCart { enabled: true },
+        VehicleKind::FurnaceCart,
+        VehicleKind::TntCart,
+    ] {
+        for mode in [Mode::Survival, Mode::Creative] {
+            let (mut w, mut life, id, p) = setup(kind, Block::CraftingTable);
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            let mut wanted = vec![];
+            if kind.has_storage() {
+                assert!(life.fleet.store(id, 263, 0, 64));
+                wanted.push(263);
+            }
+            if mode == Mode::Survival {
+                for _ in 0..4 {
+                    press(
+                        &mut w,
+                        &mut life,
+                        &mut actor,
+                        &p,
+                        Command::Attack,
+                        Some(BACK),
+                    );
+                    assert_eq!(life.fleet.views().count(), 1, "{kind:?}");
+                }
+                wanted.push(kind.item());
+            }
+            press(
+                &mut w,
+                &mut life,
+                &mut actor,
+                &p,
+                Command::Attack,
+                Some(BACK),
+            );
+            assert_eq!(life.fleet.views().count(), 0, "{kind:?} {mode:?}");
+            let mut drops = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) => {
+                        assert_eq!(s.count, 1);
+                        Some(s.id)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            drops.sort_unstable();
+            assert_eq!(drops, wanted, "{kind:?} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn one_cart_blast_breaks_nearby_freight_and_releases_its_contents_once() {
+    let (mut w, mut life, cart, _) = setup(VehicleKind::ChestCart, Block::Air);
+    assert!(life.fleet.store(cart, 263, 0, 64));
+    w.set(9, 115, 8, Block::Stone);
+    w.set(9, 116, 8, Block::Rail);
+    let tnt = life
+        .fleet
+        .launch(&mut w, VehicleKind::TntCart, [9, 116, 8], [1., 0., 0.])
+        .unwrap();
+    let burst = life
+        .fleet
+        .ignite_cart(tnt, &w, life.time, Some(2.))
+        .unwrap();
+    let blast = life.machines.detonate_cart(&mut w, burst, life.time);
+    life.apply_blast(&mut w, blast);
+    assert_eq!(life.fleet.views().count(), 0);
+    for id in [263, 342, 407] {
+        let amount = life
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) if s.id == id => Some(u32::from(s.count)),
+                _ => None,
+            })
+            .sum::<u32>();
+        assert_eq!(amount, u32::from(id != 407), "{id}");
+    }
+}
