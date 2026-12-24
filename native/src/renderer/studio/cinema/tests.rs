@@ -1406,11 +1406,7 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
 
 #[test]
 fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
-    for (index, label) in seats::choices().enumerate() {
-        let mut script = seats::base(VehicleKind::Boat, true);
-        script.push_str(&seats::actor(index, 1));
-        Script::parse(&script).with_context(|| label)?;
-    }
+    use rustcraft_voxel::vehicles::VehicleView;
     for id in (621..=641).chain([333, 328, 342, 343, 408]) {
         let kind = VehicleKind::from_item(id).unwrap();
         let mut source = seats::base(kind, false);
@@ -1418,6 +1414,52 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
             source.push_str(&seats::actor(1, i));
         }
         Script::parse(&source)?;
+        for seat in 0..2 {
+            for (choice, label) in seats::choices().enumerate().skip(1) {
+                let mut riders = [0; 2];
+                riders[seat] = choice;
+                let valid = seats::valid(kind, riders);
+                let script = seats::base(kind, true) + &seats::actor(choice, seat);
+                let film = Script::parse(&script);
+                if seat >= kind.seat_count() {
+                    assert!(!valid && film.is_err(), "{label} in {id}, seat {seat}");
+                    continue;
+                }
+                assert!(valid);
+                let film = film.with_context(|| format!("{label} in {id}, seat {seat}"))?;
+                let shot = &film.shots[0];
+                for frame in [0, 99, 36, 0] {
+                    assert_eq!(shot.cast[1].ride(frame), Some((0, seat)));
+                }
+                let mut life = Life::default();
+                let mut peers = Vec::new();
+                seats::stage(
+                    &mut life,
+                    &mut peers,
+                    kind,
+                    super::super::Controls {
+                        riders,
+                        rowing: true,
+                        ..Default::default()
+                    },
+                );
+                let hull = &life.entities[0];
+                let view = VehicleView {
+                    id: hull.id,
+                    at: hull.at,
+                    kind,
+                    yaw: 0.,
+                };
+                assert_eq!(life.entities.len() + peers.len(), 2);
+                let feet = peers
+                    .first()
+                    .map(|p| p.feet)
+                    .unwrap_or_else(|| life.entities[1].at);
+                assert_eq!(Some(feet), view.seat(seat));
+                assert_eq!(hull.fleece & 3, if seat == 0 { 1 } else { 3 });
+                assert_eq!(hull.fleece & 0x30 != 0, kind.boat() && seat == 0);
+            }
+        }
     }
     Ok(())
 }
