@@ -222,6 +222,82 @@ fn defensive_and_breakable_glass_are_not_inventories() {
 }
 
 #[test]
+fn a_dragon_projectile_retains_breath_and_the_speed_of_its_generation() {
+    for legacy in [false, true] {
+        let mut l = Life::default();
+        let mut w = arena();
+        let from = [0.5, 115., 0.5];
+        let viewer = [0.5, 115., -4.5];
+        if legacy {
+            l.entity(
+                from,
+                Body::Thrown {
+                    velocity: [0.9, 0., 0.],
+                    item: 373,
+                },
+                1,
+            );
+            l.alchemy.payloads.insert(l.next_id, Stack::one(BREATH));
+        } else {
+            l.cast_dragon_fireball(from, [10.5, 115., 0.5]);
+        }
+        let id = l.next_id;
+        let a = Explorer::default();
+        for pos in if legacy { [1.4, 2.3] } else { [0.69, 0.9655] } {
+            l = reload(&l);
+            l.tick(&mut w, &[viewer]);
+            let entities = l.visible(viewer);
+            let shot = entities.iter().find(|e| e.id == id).unwrap();
+            assert_eq!(
+                matches!(
+                    shot.body,
+                    Body::Shot {
+                        kind: ShotKind::DragonFireball,
+                        ..
+                    }
+                ),
+                !legacy
+            );
+            assert!((shot.at[0] - pos).abs() < 0.0001);
+            let mut view = l.elixir_view(viewer, &entities, &a, []);
+            assert_eq!(view.projectile(id), Some(Stack::one(BREATH)));
+            assert!(view.valid(&entities, 0, l.time));
+            if !legacy {
+                view.shots.clear();
+                assert!(!view.valid(&entities, 0, l.time));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fixed_breath_cloud_can_be_bottled_but_cannot_outlive_its_perch() {
+    let mut l = Life::default();
+    let mut w = arena();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(374));
+    let p = AIM.feet;
+    l.exhale(Some(p));
+    let viewer = [p[0] + 9., p[1], p[2]];
+    for _ in 0..20 {
+        l.tick(&mut w, &[viewer]);
+    }
+    l = reload(&l);
+    let view = l.elixir_view(viewer, &[], &a, []);
+    assert_eq!(view.clouds.len(), 1);
+    assert_eq!(view.clouds[0].radius, 5.);
+    assert!(view.valid(&[], 0, l.time));
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(BREATH)));
+    for _ in 0..17 {
+        l.tick(&mut w, &[viewer]);
+    }
+    assert_eq!(l.alchemy.clouds[0].radius(), 4.5);
+    l.exhale(None);
+    assert!(l.alchemy.clouds.is_empty());
+}
+
+#[test]
 fn dragon_fireball_creates_collectable_breath_and_preserves_surplus_glass() {
     let mut l = Life::default();
     let mut w = arena();

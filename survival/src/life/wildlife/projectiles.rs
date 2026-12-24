@@ -112,7 +112,7 @@ impl Life {
         use arrows::flight::{BodyHit, Flight, Sweep};
         let selected = |e: &Entity| match e.body {
             Body::Shot {
-                kind: ShotKind::Fangs,
+                kind: ShotKind::Fangs | ShotKind::DragonFireball,
                 ..
             } => false,
             Body::Shot {

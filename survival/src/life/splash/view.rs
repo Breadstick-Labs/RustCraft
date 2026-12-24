@@ -105,6 +105,10 @@ impl ElixirView {
         for e in entities {
             let valid = match e.body {
                 Body::Shot {
+                    kind: ShotKind::DragonFireball,
+                    ..
+                } => self.projectile(e.id) == Some(Stack::one(BREATH)),
+                Body::Shot {
                     kind: ShotKind::Potion,
                     ..
                 } => self.projectile(e.id).is_some_and(|s| {
@@ -154,7 +158,7 @@ impl Life {
                 match e.body {
                     Body::Thrown { .. }
                     | Body::Shot {
-                        kind: ShotKind::Potion,
+                        kind: ShotKind::Potion | ShotKind::DragonFireball,
                         ..
                     } => {
                         if let Some(&s) = state.payloads.get(&e.id) {

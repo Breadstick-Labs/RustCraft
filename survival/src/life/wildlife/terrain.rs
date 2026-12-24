@@ -36,6 +36,12 @@ pub(super) fn sees_device(w: &mut World, start: Point, end: Point) -> bool {
 pub(super) fn archer_sight(w: &mut World, start: Point, end: Point) -> bool {
     trace(w, start, end, false, true)
 }
+
+impl Life {
+    pub(crate) fn dragon_sight(w: &mut World, start: Point, end: Point) -> bool {
+        archer_sight(w, start, end)
+    }
+}
 fn trace(w: &mut World, start: Point, end: Point, device: bool, shaped: bool) -> bool {
     let mut p = cell(start);
     let dest = cell(end);

@@ -1342,7 +1342,16 @@ impl Life {
         } else {
             players
         };
-        self.encounter_tick(w, players, vulnerable);
+        if w.generator().is_end() && observers.iter().any(|o| !o.position_only) {
+            let owners: Vec<_> = observers
+                .iter()
+                .filter(|o| o.vulnerable)
+                .map(|o| o.owner)
+                .collect();
+            self.encounter_players(w, players, vulnerable, &owners);
+        } else {
+            self.encounter_tick(w, players, vulnerable);
+        }
         self.growth_players.clear();
         self.growth_players
             .extend(observers.iter().filter(|o| o.active).map(|o| o.feet));
@@ -1698,6 +1707,21 @@ impl Life {
         }
         self.visit_mill(w, a, feet);
         self.encounter_actor(a, feet);
+        if self.time.is_multiple_of(10)
+            && self.rules.difficulty != Difficulty::Peaceful
+            && a.vitals.health > 0
+            && let Some((damage, push)) =
+                self.encounter.dragon.as_ref().and_then(|d| d.contact(feet))
+        {
+            a.hurt(
+                arrows::flight::scaled(damage, self.rules.difficulty),
+                0,
+                true,
+            );
+            if let Some(body) = player.as_deref_mut() {
+                body.knockback(w, push.into());
+            }
+        }
         if a.vitals.health == 0 {
             return;
         }

@@ -874,8 +874,13 @@ impl Life {
         let bodies = self.projectile_targets();
         let targets = self.arrow_targets();
         for projectile in &mut self.entities {
-            let Body::Thrown { mut velocity, item } = projectile.body else {
-                continue;
+            let (mut velocity, item, dragon) = match projectile.body {
+                Body::Thrown { velocity, item } => (velocity, item, false),
+                Body::Shot {
+                    kind: ShotKind::DragonFireball,
+                    velocity,
+                } => (velocity, 373, true),
+                _ => continue,
             };
             if projectile.health == 0
                 || !players
@@ -900,7 +905,15 @@ impl Life {
             // Typed thrown bottles accelerate, apply drag, then travel.
             // The dragon's fireball and legacy in-flight records use
             // their own trajectories.
-            if ice || bottle.is_some_and(|source| source.id != crate::alchemy::BREATH) {
+            if dragon {
+                if bottle != Some(&Stack::one(crate::alchemy::BREATH)) {
+                    projectile.health = 0;
+                    continue;
+                }
+                velocity = ShotKind::DragonFireball
+                    .step(velocity, at(w, cell(start)).is_water())
+                    .0;
+            } else if ice || bottle.is_some_and(|source| source.id != crate::alchemy::BREATH) {
                 let drag = if at(w, cell(start)).is_water() {
                     0.8
                 } else {
@@ -1029,7 +1042,7 @@ impl Life {
                 // only simulations can only identify the release body.
                 let people = players.iter().copied().enumerate().filter_map(|(i, feet)| {
                     let observer = observers.get(i);
-                    if observer.is_some_and(|o| !o.active) {
+                    if observer.is_some_and(|o| !o.active || dragon && !o.vulnerable) {
                         return None;
                     }
                     if let Some(owner) = shooter
@@ -1151,7 +1164,14 @@ impl Life {
                 } else if !ice && bottle.is_none() && !matches!(item, 51 | 377) {
                     velocity[1] -= 0.025;
                 }
-                projectile.body = Body::Thrown { velocity, item };
+                projectile.body = if dragon {
+                    Body::Shot {
+                        kind: ShotKind::DragonFireball,
+                        velocity,
+                    }
+                } else {
+                    Body::Thrown { velocity, item }
+                };
             }
             impacts.push((
                 projectile.id,

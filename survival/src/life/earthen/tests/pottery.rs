@@ -410,6 +410,17 @@ fn earthen_dragon_fireball_shatters_a_wet_pot_but_a_splash_bottle_does_not() {
         }
         let actor = Explorer::default();
         life.tick(&mut w, &[AIM.feet]);
+        if dragon {
+            // The fireball covers 0.19 blocks on the first tick, then
+            // crosses the face of the pot on the second tick.
+            assert_eq!(at(&mut w, P), pot);
+            assert!(
+                life.elixir_view(AIM.feet, &[], &actor, [])
+                    .splashes
+                    .is_empty()
+            );
+            life.tick(&mut w, &[AIM.feet]);
+        }
         let view = life.elixir_view(AIM.feet, &[], &actor, []);
         assert_eq!(view.splashes.len(), 1);
         assert_eq!(
