@@ -4,45 +4,6 @@
 //! growth, saved ages, coats, or the schema of a scene.
 use super::*;
 
-/// Foxes have no separate voice index. Their upper three bits describe
-/// the immediate action, leaving the winter coat and trust bit intact.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FoxPose {
-    #[default]
-    Ordinary,
-    Sit,
-    Sleep,
-    Stalk,
-    Pounce,
-    Stuck,
-    Chew,
-    Defend,
-}
-
-impl Entity {
-    pub fn fox_pose(&self) -> FoxPose {
-        use FoxPose::*;
-        if !matches!(
-            self.body,
-            Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
-        ) {
-            return Ordinary;
-        }
-        [Ordinary, Sit, Sleep, Stalk, Pounce, Stuck, Chew, Defend][usize::from(self.fleece >> 5)]
-    }
-
-    pub fn with_fox_pose(mut self, pose: FoxPose) -> Self {
-        if matches!(
-            self.body,
-            Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
-        ) {
-            self.fleece = (self.fleece & 31) | (pose as u8) << 5;
-        }
-        self
-    }
-}
-
 /// A parrot can mimic some creatures, the dragon, and an infected villager.
 /// The latter two do not have independent creature IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -830,9 +791,6 @@ impl Life {
                 let (wet, shake, angry, begging) =
                     brain.map(|b| b.wolf_pose(self.time)).unwrap_or_default();
                 e.project_wolf(wet, shake, angry, begging);
-            } else if kind == Creature::Fox {
-                let pose = self.fox_pose(e.id);
-                e.fleece = (e.fleece & 31) | (pose as u8) << 5;
             } else if kind == Creature::Parrot {
                 let (dancing, left, call) =
                     brain.map(|b| b.parrot_pose(self.time)).unwrap_or_default();

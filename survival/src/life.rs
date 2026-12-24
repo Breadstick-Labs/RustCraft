@@ -37,7 +37,7 @@ mod shulkers;
 mod signals;
 pub mod species;
 pub use signals::{
-    BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, FoxPose, MobSignal, ParrotCall, Spell,
+    BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, MobSignal, ParrotCall, Spell,
 };
 pub mod equipment;
 mod farming;

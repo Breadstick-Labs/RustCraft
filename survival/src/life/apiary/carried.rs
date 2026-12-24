@@ -225,7 +225,6 @@ impl Life {
             .chain(stored)
             .chain(raw)
             .chain(self.allay_stacks())
-            .chain(self.mouth_stacks())
     }
 
     /// Check all dimensions together at the save boundary. Looking only
@@ -262,7 +261,6 @@ impl Life {
         for (dimension, life) in layers {
             let apiary = &life.apiary;
             if !life.valid_allays()
-                || !life.valid_mouths()
                 || !life.valid_wolf_armor()
                 || !life.valid_shoulders()
                 || !boxes.layer(dimension, life)

@@ -18,7 +18,6 @@ mod cubes;
 mod dolphin;
 mod family;
 mod felines;
-mod foxes;
 mod frogs;
 pub(super) mod glow;
 mod goats;
@@ -474,7 +473,6 @@ impl Life {
         let mut flown = Vec::new();
         let mut moved_pets = Vec::new();
         let mut collected = BTreeSet::new();
-        let mut loose_food: Option<Vec<usize>> = None;
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
@@ -500,7 +498,7 @@ impl Life {
                     .and_then(|mill| mill.destination(me.id, me.at))
                     .or_else(|| self.workplace(me))
             };
-            let mut senses = Senses {
+            let senses = Senses {
                 trusted: self.families.trust.get(&me.id).copied(),
                 lead: targets.get(&me.id).copied(),
                 me,
@@ -529,23 +527,6 @@ impl Life {
             if me.kind == Creature::Dolphin {
                 self.dolphin_turn(w, index, &senses, &mut actions);
                 continue;
-            }
-            if me.kind == Creature::Fox {
-                // Build once, only in the presence of foragers. Piles
-                // remain indexed until all transfers have been resolved.
-                let piles = loose_food.get_or_insert_with(|| {
-                    self.entities
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, e)| matches!(e.body, Body::Drop(_)).then_some(i))
-                        .collect()
-                });
-                senses.work = self.fox_scavenge(w, index, &senses, piles, &mut collected);
-                if self.entities[index].at != me.at {
-                    // Chorus fruit has moved this fox. Discard its old route
-                    // and defer a fresh surroundings snapshot to the next turn.
-                    continue;
-                }
             }
             let delivery = (me.kind == Creature::Allay && !me.young)
                 .then(|| self.courier_turn(w, index, &senses, &mut collected));
@@ -878,9 +859,6 @@ impl Life {
                 self.glow_squids.remove(&e.id);
                 if let Some(c) = self.families.allays.remove(&e.id) {
                     lost.extend(c.items());
-                }
-                if let Some(mouth) = self.families.mouths.remove(&e.id) {
-                    lost.push(mouth.item);
                 }
             }
             if e.health == 0

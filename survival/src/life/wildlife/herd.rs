@@ -70,13 +70,6 @@ impl Brain {
         {
             return Plan::escape(me, player.feet, 0.14);
         }
-        if me.kind == Fox
-            && let Some(item) = s.work
-        {
-            return Plan::go(Goal::Gather, item, 0.14)
-                .within(0.45)
-                .until(s.now + 2);
-        }
         if me.young
             && let Some(parent) = s.closest(18., |m| !m.young && m.kind == me.kind)
             && dist(me.at, parent.at) > 2.25

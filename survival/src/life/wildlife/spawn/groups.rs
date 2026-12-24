@@ -438,7 +438,6 @@ impl Pack {
             // A dolphin pod may include a calf on each subsequent arrival.
             let young = !seats.is_empty()
                 && (matches!(kind, Ocelot | PolarBear)
-                    || kind == Fox && seats.len() >= 2
                     || kind == Dolphin && mix(draw ^ 0xfee1).is_multiple_of(10));
             let mut mob = if matches!(kind, Slime | MagmaCube) {
                 life.wild_cube(kind, pos, draw)

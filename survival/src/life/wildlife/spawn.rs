@@ -118,9 +118,6 @@ impl Life {
             return;
         }
         self.spawn_creature(pos, kind);
-        if kind == Creature::Fox {
-            self.fox_arrival(h);
-        }
         if kind == Creature::Sheep {
             let draw = mix(h ^ self.next_id.rotate_left(19)) % 1000;
             self.entities.last_mut().unwrap().fleece = match draw {
