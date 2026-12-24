@@ -193,3 +193,48 @@ fn visible_steps_commit_in_order_and_a_late_tap_survives_once() -> anyhow::Resul
     assert_eq!(slot.explorer.journal.jumps, 1);
     Ok(())
 }
+
+#[test]
+fn idle_draws_do_not_feed_old_hotbar_edges_back_into_the_session() -> anyhow::Result<()> {
+    use super::SlotState;
+    use rustcraft_survival::{
+        Stack,
+        life::{Command, Life},
+    };
+    let mut slot = SlotState {
+        player: &mut Player::new(77),
+        explorer: &mut Explorer::default(),
+        life: &mut Life::default(),
+        world: &mut World::new(77),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    let mut driver = slot.open()?;
+    // Several redraws before the first tick, including wraparound and a
+    // final number key. A queued drop still belongs to its original slot.
+    slot.explorer.pack.items.belt[8] = Some(Stack::one(264));
+    slot.explorer.pack.items.belt[2] = Some(Stack::one(12));
+    for selected in [8, 0, 1, 2] {
+        slot.player.slot = selected;
+        driver.submit(Input {
+            slot: selected as u8,
+            command: (selected == 8).then_some(Command::Toss),
+            ..Default::default()
+        })?;
+    }
+    for _ in 0..8 {
+        slot.advance(&mut driver);
+        // The next idle frame submits the displayed selection.
+        driver.submit(Input {
+            slot: slot.player.slot as u8,
+            ..Default::default()
+        })?;
+        assert_eq!(slot.player.slot, 2);
+        assert_eq!(slot.explorer.pack.items.belt[2], Some(Stack::one(12)));
+        assert_eq!(slot.explorer.pack.items.belt[8], None);
+    }
+    driver.suspend();
+    slot.advance(&mut driver);
+    assert_eq!(slot.player.slot, 2);
+    Ok(())
+}

@@ -341,10 +341,13 @@ impl<S> Simulation<S> {
                         .revisions
                         .insert(ChunkPos::at(pos[0], pos[2]), layer.revision);
                 }
-                // Finish the action with its original aim, then return the
-                // camera to the owner's most recent mouse position.
-                if local.is_some() && id == session::OWNER && Input::can_stride(actor) {
-                    inbox.pending.restore_look(&mut p.player);
+                // Actions run with their original aim and item. Idle draws
+                // resubmit the displayed slot, so returning an older queued
+                // selection would feed it back into the next tick as new input.
+                if local.is_some() && id == session::OWNER {
+                    inbox
+                        .pending
+                        .restore_owner_view(&mut p.player, Input::can_stride(actor));
                 }
                 if let Some(feet) = outcome.teleport {
                     if matches!(cmd, Some(Command::Respawn)) {

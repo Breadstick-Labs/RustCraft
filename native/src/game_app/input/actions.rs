@@ -17,7 +17,11 @@ impl Actions {
         self.held & (1 << a as usize) != 0
     }
     pub fn slot(&self) -> Option<usize> {
-        Binding::SLOTS.iter().position(|&a| self.pressed(a))
+        self.edges.iter().rev().find_map(|&(action, pressed)| {
+            Binding::SLOTS
+                .iter()
+                .position(|&slot| pressed && action == slot)
+        })
     }
     fn edge(&mut self, a: Binding, pressed: bool) {
         let bit = 1 << a as usize;
