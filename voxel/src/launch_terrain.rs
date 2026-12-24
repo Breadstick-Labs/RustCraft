@@ -604,7 +604,13 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     }
     // Landmark foundations, vaults and portals are drawn after this pass.
     if generator.has_copper_veins() {
-        copper::place(seed, &mut column, pos, &surfaces);
+        copper::place(
+            seed,
+            &mut column,
+            pos,
+            &surfaces,
+            generator.has_watersheds(),
+        );
         crate::quarry::ores::deep(
             seed,
             pos,
