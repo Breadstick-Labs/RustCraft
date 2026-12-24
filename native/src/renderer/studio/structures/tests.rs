@@ -358,7 +358,7 @@ fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
         ),
         (
             Watersheds,
-            [54, -42, 48],
+            [-42, -39, 39],
             Block::SpiderSpawner,
             "game-deep-room.png",
             "game-deep-room-control.png",
