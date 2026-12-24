@@ -917,9 +917,17 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   // stone. Immediately close to exercise the inventory command queue.
   await page.mouse.move(533, 209)
   await frames(page)
+  const oreSlot = () => page.screenshot({ clip: { x: 736, y: 670, width: 32, height: 32 } })
+  const empty = await oreSlot()
   await page.keyboard.press('7')
-  await frames(page) // let egui sample the key while the ore is still hovered
+  // Wait for the stack inside the slot, excluding the selection border.
+  // A belt change during the next press cancels that gesture.
+  await expect.poll(async () => (await oreSlot()).equals(empty)).toBe(false)
+  await page.mouse.move(864, 686)
+  await frames(page)
   await page.mouse.click(864, 686)
+  await frames(page)
+  await page.mouse.move(483, 209)
   await frames(page)
   await page.keyboard.down('Shift')
   await page.mouse.click(483, 209)

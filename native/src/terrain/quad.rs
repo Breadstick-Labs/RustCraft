@@ -310,8 +310,10 @@ mod tests {
         let split = quads.partition_point(|q| !q.translucent());
         assert_eq!(water, bytemuck::cast_slice::<_, u8>(&quads[split..]));
         for (raw, q) in leading
-            .chunks_exact(16)
-            .chain(rectangles.chunks_exact(16))
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .chain(rectangles.as_chunks::<16>().0)
             .zip(quads[..start].iter().chain(&quads[end..split]))
         {
             let r = bytemuck::pod_read_unaligned::<Rectangle>(raw);
