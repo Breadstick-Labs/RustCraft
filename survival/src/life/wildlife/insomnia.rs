@@ -137,16 +137,23 @@ fn clear_air(b: Block) -> bool {
         )
 }
 
-impl Life {
-    pub(in crate::life) fn local_difficulty(&self, [x, _, z]: Cell) -> f32 {
+impl NightWatch {
+    pub(in crate::life) fn strength_at(
+        &self,
+        [x, _, z]: Cell,
+        difficulty: Difficulty,
+        time: u64,
+    ) -> f32 {
         let q = ChunkPos::at(x, z);
-        let local = self
-            .night_watch
-            .inhabited
-            .get(&[q.x, q.z])
-            .copied()
-            .unwrap_or(0);
-        strength(self.rules.difficulty, self.world_time(), local)
+        let local = self.inhabited.get(&[q.x, q.z]).copied().unwrap_or(0);
+        strength(difficulty, time, local)
+    }
+}
+
+impl Life {
+    pub(in crate::life) fn local_difficulty(&self, p: Cell) -> f32 {
+        self.night_watch
+            .strength_at(p, self.rules.difficulty, self.world_time())
     }
 
     pub(in crate::life) fn sleepless(&mut self, w: &mut World, observers: &[Observer]) {

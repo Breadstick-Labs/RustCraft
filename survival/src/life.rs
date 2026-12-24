@@ -1164,6 +1164,16 @@ impl Life {
                 0
             }
             Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
+            Body::Creature(Creature::SkeletonHorse)
+                if e.health > 0 && self.horses.get(&e.id).is_some_and(|h| h.jockey.is_some()) =>
+            {
+                1
+            }
+            Body::Creature(Creature::Skeleton)
+                if e.health > 0 && self.horses.values().any(|h| h.jockey == Some(e.id)) =>
+            {
+                1
+            }
             Body::Missile { velocity, .. }
             | Body::Thrown { velocity, .. }
             | Body::Shot { velocity, .. }
@@ -1371,7 +1381,10 @@ impl Life {
         self.growth_players
             .extend(observers.iter().filter(|o| o.active).map(|o| o.feet));
         self.prepare_hearts();
-        self.environment.tick_occupied(
+        self.families.flash = None;
+        let mut trap = None;
+        let time = self.world_time();
+        self.environment.tick_weather(
             w,
             self.time,
             self.world_time() % DAY,
@@ -1381,13 +1394,25 @@ impl Life {
                 entities: &self.entities,
                 user: None,
             },
+            |world, at| {
+                let difficulty = self
+                    .night_watch
+                    .strength_at(at, self.rules.difficulty, time);
+                trap = horses::trap_site(world, at, difficulty, self.time);
+                trap.is_some()
+            },
         );
+        if let Some(at) = trap {
+            self.storm_arrival(at);
+        }
         self.awaken_hearts(w, observers);
         self.advance_incubation(w);
         if !self.environment.anvil_impacts.is_empty() {
             self.strike_anvils();
         }
-        if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
+        if self.families.flash != Some(self.time)
+            && let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time)
+        {
             let [x, y, z] = strike.at;
             let rod = [x, y - 1, z];
             if w.loaded_block(rod).and_then(Block::rod_facing).is_some() {
@@ -1749,11 +1774,9 @@ impl Life {
         if a.vitals.health == 0 {
             return;
         }
-        if self
-            .environment
-            .lightning
-            .is_some_and(|s| s.tick == self.time && s.hits(w, feet))
-        {
+        if self.environment.lightning.is_some_and(|s| {
+            s.tick == self.time && self.families.flash != Some(self.time) && s.hits(w, feet)
+        }) {
             a.hurt(5, 0, true);
             a.vitals.fire_ticks = a.vitals.fire_ticks.max(60);
         }

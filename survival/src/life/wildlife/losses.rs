@@ -182,6 +182,9 @@ impl Life {
         meal: Option<Stack>,
     ) {
         let id = e.id;
+        if matches!(e.body, Body::Creature(SkeletonHorse | Skeleton)) {
+            self.release_jockey(id);
+        }
         let xp = e.sized_cube_xp().unwrap_or_else(|| match e.body {
             Body::Creature(k) => crate::encounter::Encounter::creature_xp(k, self.time),
             _ => 0,

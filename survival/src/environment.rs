@@ -835,6 +835,18 @@ impl Environment {
         players: &[Point],
         occupants: FarmOccupants<'_>,
     ) {
+        self.tick_weather(w, t, hour, players, occupants, |_, _| false);
+    }
+
+    pub(crate) fn tick_weather(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        players: &[Point],
+        occupants: FarmOccupants<'_>,
+        try_trap: impl FnOnce(&mut World, Cell) -> bool,
+    ) {
         self.discharge_sculk(w, t);
         if self.migrate_1_2 {
             self.upgrade_states(w);
@@ -896,7 +908,7 @@ impl Environment {
                     w.surface(x, z).biome,
                     Biome::Desert | Biome::SandstoneBluffs | Biome::Savanna
                 ) {
-                    self.strike(w, t, x, z);
+                    self.strike(w, t, x, z, try_trap);
                 }
             }
         }
@@ -999,7 +1011,14 @@ impl Environment {
         }
     }
 
-    fn strike(&mut self, w: &mut World, t: u64, x: i32, z: i32) {
+    fn strike(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        x: i32,
+        z: i32,
+        try_trap: impl FnOnce(&mut World, Cell) -> bool,
+    ) {
         let Some(y) = weather_surface(w, x, z) else {
             return;
         };
@@ -1007,6 +1026,9 @@ impl Environment {
         let at = [x, y + 1, z];
         self.lightning = Some(Lightning { at, tick: t });
         let struck = w.get(x, y, z);
+        if struck.rod_facing().is_none() && try_trap(w, at) {
+            return;
+        }
         self.struck_copper(w, t, [x, y, z], struck);
         if struck.rod_facing().is_none() && get(w, at) == Block::Air && struck.is_solid() {
             self.set(w, t, at, Block::Fire);

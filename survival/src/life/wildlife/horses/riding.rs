@@ -82,7 +82,7 @@ impl Horse {
         young: bool,
         roll: u64,
     ) -> bool {
-        if young || self.seat.is_some() {
+        if young || self.seat.is_some() || self.jockey.is_some() || self.trap_age.is_some() {
             return false;
         }
         if self.tamer.is_none() {

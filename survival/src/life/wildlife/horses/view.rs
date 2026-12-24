@@ -25,6 +25,8 @@ pub struct Appearance {
     pub airborne: bool,
     // Zero denotes the viewer. Peers are numbered from one.
     pub rider: Option<u8>,
+    /// Entity ID of a mounted skeleton, only when both are in this frame.
+    pub jockey: Option<u64>,
 }
 
 impl HorseView {
@@ -46,6 +48,7 @@ impl HorseView {
             return false;
         }
         let mut riders = BTreeSet::new();
+        let mut mounted = BTreeSet::new();
         let mut horses = BTreeSet::new();
         let mut aboard = None;
         for e in entities {
@@ -64,6 +67,14 @@ impl HorseView {
             };
             let young = matches!(e.body, Body::Young(_));
             if !horses.insert(e.id)
+                || m.jockey.is_some_and(|id| {
+                    m.rider.is_some()
+                        || !m.tame
+                        || m.grazing
+                        || m.tack != Tack::default()
+                        || !mounted.insert(id)
+                        || !super::storm::linked(e, id, entities)
+                })
                 || !(15..=30).contains(&m.max_health)
                 || (kind != Creature::Horse && m.max_health != kind.max_hp())
                 || !m.tack.fits(kind)
@@ -161,6 +172,7 @@ impl Life {
                     max_health: h.traits.health,
                     charge: h.charged(),
                     grazing: h.rider().is_none()
+                        && h.jockey.is_none()
                         && self
                             .brains
                             .get(&e.id)
@@ -169,6 +181,7 @@ impl Life {
                     rider: riders.iter().find_map(|&(id, owner, n)| {
                         (id == e.id && Some(owner) == h.rider()).then_some(n)
                     }),
+                    jockey: h.jockey.filter(|&id| super::storm::linked(e, id, entities)),
                 });
             } else if kind != Creature::Horse {
                 view.animals.push(Appearance {
@@ -180,6 +193,7 @@ impl Life {
                     grazing: false,
                     airborne: false,
                     rider: None,
+                    jockey: None,
                 });
             }
         }

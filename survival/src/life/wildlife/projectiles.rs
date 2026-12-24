@@ -246,7 +246,15 @@ impl Life {
                 if hostile {
                     if flight.bounced == Some(m.id)
                         || (flight.bounced.is_none()
-                            && flight.source.is_some_and(|(id, _)| id == m.id)
+                            && flight.source.is_some_and(|(id, kind)| {
+                                id == m.id
+                                    || (kind == Creature::Skeleton
+                                        && m.kind == Creature::SkeletonHorse
+                                        && self
+                                            .horses
+                                            .get(&m.id)
+                                            .is_some_and(|h| h.jockey == Some(id)))
+                            })
                             && !(spells && flight.deflected.is_some()))
                     {
                         continue;

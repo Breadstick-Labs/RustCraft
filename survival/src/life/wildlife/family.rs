@@ -20,6 +20,9 @@ const RECOVERY_TICKS: u64 = 6_000;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life) struct Families {
+    // A harmless lightning visual can precede the player's tick in a save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::life) flash: Option<u64>,
     feeders: BTreeMap<u64, u64>,
     // Lower ID -> (higher ID, uninterrupted ticks spent approaching).
     pairs: BTreeMap<u64, (u64, u8)>,

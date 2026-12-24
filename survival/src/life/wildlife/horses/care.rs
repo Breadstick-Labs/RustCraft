@@ -30,6 +30,7 @@ impl Life {
     /// Check the joined data before opening either a solo or hosted world.
     pub fn valid_horses(&self) -> bool {
         let mut seen = std::collections::BTreeSet::new();
+        let mut mounted = std::collections::BTreeSet::new();
         for e in &self.entities {
             let (kind, young) = match e.body {
                 Body::Young(k) if k.horse_mount() => (k, true),
@@ -51,6 +52,13 @@ impl Life {
                 continue;
             };
             if !h.valid(young)
+                || ((h.trap_age.is_some() || h.jockey.is_some())
+                    && (kind != Creature::SkeletonHorse || e.health == 0))
+                || h.jockey.is_some_and(|id| {
+                    id > self.next_id
+                        || !mounted.insert(id)
+                        || !super::storm::linked(e, id, &self.entities)
+                })
                 || e.health > h.traits.health
                 || !h.tack.fits(kind)
                 || h.temper > super::temper_limit(kind)
@@ -96,6 +104,9 @@ impl Life {
                 .or_insert_with(|| Horse::stock(kind, id));
         }
         let horse = self.horses.get_mut(&id)?;
+        if horse.jockey.is_some() || horse.trap_age.is_some() {
+            return Some(out);
+        }
         if !young
             && TackSlot::Saddle.allowed(kind)
             && horse.can_equip(false, None)

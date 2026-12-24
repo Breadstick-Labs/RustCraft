@@ -373,6 +373,14 @@ impl Life {
         self.city_residents(w, players);
         self.shulker_bullets(w, players);
         self.step_missiles(w, players);
+        self.storm_traps(w, players);
+        let seats = self.sync_jockeys();
+        // Steering uses the rider's last complete plan, independent of
+        // visitation order. The new aim still launches from this tick's seat.
+        let steering: std::collections::BTreeMap<_, _> = seats
+            .iter()
+            .filter_map(|(&rider, &mount)| self.brains.get(&rider).map(|brain| (mount, brain.plan)))
+            .collect();
         let now = self.time;
         let night = self.night();
         let sunny = !night
@@ -460,6 +468,13 @@ impl Life {
                 // A shorn mooshroom or a lightning-struck pig keeps its identity.
                 *brain = Brain::new(me, now);
             }
+            if seats.contains_key(&me.id) {
+                let mut senses = senses;
+                senses.sunny &= e.kit.armor(0) == ArmorMaterial::None;
+                brain.alarm = brain.alarm.filter(|a| a.until > now);
+                brain.plan = brain.archery(w, &senses, self.rules.difficulty, &mut actions);
+                continue;
+            }
             if let Some(plan) = sulfur {
                 brain.plan = plan.until(now + 1);
                 brain.next_thought = now + 1;
@@ -519,6 +534,26 @@ impl Life {
             {
                 let roll = senses.draw(w);
                 h.regenerate(&mut e.health, roll);
+                if h.jockey.is_some() {
+                    let plan = steering
+                        .get(&me.id)
+                        .copied()
+                        .unwrap_or_else(|| Plan::wait(Goal::Rest, me.at));
+                    if brain.plan.goal != plan.goal
+                        || dist(brain.plan.destination, plan.destination) > 9.
+                    {
+                        brain.navigation.clear_route();
+                    }
+                    brain.plan = plan;
+                    brain
+                        .navigation
+                        .advance(w, e, &senses, plan, speed, &mut searches);
+                    if !horses::room_for_rider(w, e.at) {
+                        e.at = me.at;
+                        brain.navigation.clear_route();
+                    }
+                    continue;
+                }
                 let rider = h.rider();
                 let wild = h.tamer.is_none();
                 let step = h.drive(me.kind, w, &mut e.at, now, roll, speed);
@@ -703,6 +738,9 @@ impl Life {
         }
         for e in fallen {
             self.finish_creature(w, e, 0);
+        }
+        if !seats.is_empty() {
+            self.sync_jockeys();
         }
         self.clean_attackers();
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);

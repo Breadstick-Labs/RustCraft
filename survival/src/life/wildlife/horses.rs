@@ -11,6 +11,7 @@ mod gear;
 mod genetics;
 mod herds;
 mod riding;
+mod storm;
 mod view;
 pub use view::{Appearance, HorseView};
 #[cfg(test)]
@@ -23,6 +24,8 @@ pub use genetics::{Coat, Color, Marking};
 pub(in crate::life) use genetics::{Herd, Traits};
 use riding::Controls;
 pub(in crate::life) use riding::RideStep;
+pub use storm::JOCKEY_SEAT;
+pub(in crate::life) use storm::trap_site;
 
 pub const fn radius(young: bool) -> f32 {
     if young { 0.48875 } else { 0.69825 }
@@ -50,6 +53,11 @@ pub(in crate::life) struct Horse {
     pub(in crate::life) traits: Traits,
     pub(in crate::life) tack: Tack,
     pub(in crate::life) tamer: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trap_age: Option<u16>,
+    /// An independent resident, never a player's owner ID or peer index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::life) jockey: Option<u64>,
     temper: u8,
     threshold: Option<u8>,
     // Preserve fractional wounds between physical hits. Entity health is
@@ -138,6 +146,8 @@ impl Horse {
         Self {
             traits,
             tamer: None,
+            trap_age: None,
+            jockey: None,
             temper: 0,
             threshold: None,
             wound: 0.,
@@ -150,6 +160,16 @@ impl Horse {
 
     pub(in crate::life) fn valid(&self, young: bool) -> bool {
         self.traits.valid()
+            && self.trap_age.is_none_or(|n| {
+                n <= storm::EXPIRES && !young && self.tamer.is_none() && self.seat.is_none()
+            })
+            && self.jockey.is_none_or(|id| {
+                id != 0
+                    && !young
+                    && self.tamer.is_some()
+                    && self.seat.is_none()
+                    && self.tack == Tack::default()
+            })
             && self.tack.valid()
             && self.temper <= 100
             && self.threshold.is_none_or(|t| t < 100)
@@ -215,7 +235,10 @@ impl Horse {
     }
 
     pub(in crate::life) fn can_equip(&self, young: bool, actor: Option<u64>) -> bool {
-        !young && self.tamer.is_some() && self.seat.is_none_or(|seat| Some(seat.owner) == actor)
+        !young
+            && self.jockey.is_none()
+            && self.tamer.is_some()
+            && self.seat.is_none_or(|seat| Some(seat.owner) == actor)
     }
 
     /// The same operation serves hand use and dispensers. The caller
