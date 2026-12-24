@@ -6,7 +6,7 @@ mod bamboo;
 mod carver;
 mod cave_rock;
 mod density;
-use density::Caverns;
+pub(crate) use density::Caverns;
 mod copper;
 mod emeralds;
 mod garden;
@@ -42,33 +42,6 @@ pub(crate) fn transition_air(seed: u64, x: i64, y: i32, z: i64) -> bool {
     let cave = field(seed ^ 110, x, z, 39).abs();
     let tunnel_y = 19 + field(seed ^ 113, x, z, 71) / 49;
     y > 4 && lower_tunnel(cave, tunnel_y, y) || galleries(seed, x, z, cave, tunnel_y)(y)
-}
-
-/// Test the planned north entrance and the floor and lintel in the same
-/// rock fields as ground. Do not read any neighboring columns or edits.
-pub(crate) fn chamber_fits(seed: u64, x: i64, y: i32, z: i64) -> bool {
-    if !(-54..=56).contains(&y) {
-        return false;
-    }
-    let entrance = Caverns::sample(seed, x, z - 5, &watershed(seed, x, z - 5));
-    if !(1..=2).all(|dy| entrance.fill(y + dy) == Some(Block::Air)) {
-        return false;
-    }
-    let region = watershed(seed, x, z);
-    let center = Caverns::sample(seed, x, z, &region);
-    if center.fill(y).is_some() || center.fill(y + 5).is_some() {
-        return false;
-    }
-    if region.at(y) == Habitat::DeepDark || region.surface.height < y + 9 {
-        return false;
-    }
-    // A layer of rock above the structure keeps water out of the entrance.
-    [(-4, -5), (4, -5), (-4, 4), (4, 4)]
-        .into_iter()
-        .all(|(dx, dz)| {
-            let s = watershed(seed, x + dx, z + dz);
-            s.surface.height >= y + 9
-        })
 }
 
 fn ground(

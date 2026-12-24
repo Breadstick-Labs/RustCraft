@@ -64,7 +64,7 @@ pub(super) fn place(
                 [middle - 4, middle + 4]
             };
             // Gardens precede the landmark painter. Avoid growing
-            // plants or pooling water on a room's north approach
+            // plants or pooling water on a room's approach
             // before the reservations block the later cave passes.
             if generator == Generator::Watersheds {
                 let sites = nearby.get_or_insert_with(|| {
@@ -77,8 +77,8 @@ pub(super) fn place(
                 if sites.iter().any(|s| {
                     let [a, b, c] = s.origin;
                     s.kind == crate::structures::Kind::MonsterRoom
-                        && i64::from(a) == wx
-                        && i64::from(c - 5) == wz
+                        && i64::from(a).abs_diff(wx) <= 5
+                        && i64::from(c).abs_diff(wz) <= 5
                         && b < roof
                         && b + 2 >= floor
                 }) {

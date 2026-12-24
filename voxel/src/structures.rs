@@ -15,6 +15,7 @@ mod features;
 mod land;
 mod plan;
 mod realms;
+mod rooms;
 mod template_land;
 mod template_realms;
 mod terrain;

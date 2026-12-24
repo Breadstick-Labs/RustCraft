@@ -170,7 +170,7 @@ fn rooms_use_versioned_attempts_and_respect_the_structure_switch() {
     let mut bare = World::with_generator(seed, WatershedsWilderness);
     assert_eq!(old.get(0, 10, 95), Block::SpiderSpawner);
     assert_ne!(new.get(0, 10, 95), Block::SpiderSpawner);
-    for (x, y, z) in [(-128, 12, -12), (105, -49, 127)] {
+    for (x, y, z) in [(1534, 56, -1358), (54, -42, 48)] {
         assert_eq!(new.get(x, y, z), Block::SpiderSpawner);
         assert_ne!(bare.get(x, y, z), Block::SpiderSpawner);
     }
@@ -193,14 +193,14 @@ fn surviving_cages_are_walkable_only_in_their_generation_family() {
             false,
         ),
         (
-            [-128, 12, -12],
+            [1534, 56, -1358],
             Kind::MonsterRoom,
             Block::SpiderSpawner,
             false,
             true,
         ),
         (
-            [105, -49, 127],
+            [54, -42, 48],
             Kind::MonsterRoom,
             Block::SpiderSpawner,
             false,
@@ -260,6 +260,10 @@ fn independent_workers_reverse_chunks_at_spawn_structure_and_signed_seams() {
         ChunkPos::at(-81, -86),
         ChunkPos::at(152, -1),
         ChunkPos::at(152, 0),
+        ChunkPos::at(1534, -1358),
+        ChunkPos::at(1536, -1358),
+        ChunkPos::at(54, 48),
+        ChunkPos::at(54, 47),
         ChunkPos::at(-128, -12),
         ChunkPos::at(-129, -12),
         ChunkPos::at(105, 127),

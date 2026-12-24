@@ -29,10 +29,10 @@ fn marine_plants_share_the_reef_but_stop_at_the_ice() {
 fn deep_galleries_provide_free_water_and_supported_growth() {
     for g in PROFILES {
         let mut cave = World::with_generator(3905553, g);
-        assert_eq!(cave.habitat(-11444, -35, -8644), Habitat::LushCaves);
-        assert_eq!(cave.get(-11444, -36, -8644), Clay);
-        for y in -35..=-33 {
-            assert_eq!(cave.get(-11444, y, -8644), Water);
+        assert_eq!(cave.habitat(-11412, -34, -8647), Habitat::LushCaves);
+        assert_eq!(cave.get(-11412, -35, -8647), Clay);
+        for y in -34..=-32 {
+            assert_eq!(cave.get(-11412, y, -8647), Water);
         }
         for (x, y, z, plant) in [
             (-11072, -3, 1336, FruitCaveVines8),
@@ -169,25 +169,74 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
 }
 
 #[test]
-fn north_step_stays_clear_even_when_the_wall_ends_at_a_seam() {
-    for (seed, x, y, z, cage) in [
-        (3905553, -37, -45, -316, ZombieSpawner),
-        (3905553, -128, 11, -12, SpiderSpawner),
-        (64, 61, -9, 292, ZombieSpawner),
-        (172932, -44, 1, -92, ZombieSpawner),
+fn all_four_cave_approaches_stay_clear_across_seams() {
+    for (seed, [x, y, z], [dx, dz], [sx, sz], cage) in [
+        (64, [1364, 31, -1352], [-4, -3], [-1, 0], ZombieSpawner),
+        (3905553, [1469, -17, -1357], [0, -3], [0, -1], ZombieSpawner),
+        (u64::MAX, [-709, 28, 572], [-1, 3], [0, 1], SpiderSpawner),
+        (8675309, [-804, -21, 381], [3, -2], [1, 0], SkeletonSpawner),
     ] {
-        assert_ne!(ChunkPos::at(x, z - 5), ChunkPos::at(x, z - 4));
-        for first in [0, -5] {
+        let (u, v) = (x + dx, z + dz);
+        assert_ne!(ChunkPos::at(u, v), ChunkPos::at(u + sx, v + sz));
+        for first in [(x, z), (u + sx, v + sz)] {
             let mut w = World::with_generator(seed, Generator::Watersheds);
-            w.get(x, y, z + first);
-            assert_eq!(w.get(x, y + 1, z), cage);
-            for dz in [-5, -4] {
-                for dy in [1, 2] {
-                    assert_eq!(w.get(x, y + dy, z + dz), Air, "{x},{y},{z}");
+            w.get(first.0, y, first.1);
+            assert_eq!(w.get(x, y, z), cage);
+            for step in -1..=1 {
+                for h in y..=y + 1 {
+                    assert_eq!(w.get(u + step * sx, h, v + step * sz), Air, "{x},{y},{z}");
                 }
             }
         }
     }
+}
+
+#[test]
+fn a_chest_cannot_block_the_only_corner_entrance() {
+    for (seed, [x, y, z], side) in [
+        (64, [-729, -6, 380], -4),
+        ((-666628951_i64) as u64, [64, -53, 217], 3),
+    ] {
+        let mut w = World::with_generator(seed, Generator::Watersheds);
+        assert!(w.get(x, y, z).configured_spawner());
+        for offset in -1..=1 {
+            for h in y..=y + 1 {
+                assert_eq!(w.get(x - 3, h, z + side + offset), Air);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_turn_into_a_corner_stays_open_between_two_chests() {
+    let mut w = World::with_generator((-666628951_i64) as u64, Generator::Watersheds);
+    assert_eq!(w.get(151, -49, 64), ZombieSpawner);
+    let clear = |w: &mut World, x, z| (-49..=-48).all(|y| w.get(x, y, z) == Air);
+    for (x, z) in [(146, 60), (147, 60), (148, 60), (148, 61), (149, 62)] {
+        assert!(clear(&mut w, x, z));
+    }
+    assert!(clear(&mut w, 149, 61) || clear(&mut w, 148, 62));
+}
+
+#[test]
+fn an_empty_treasure_roll_still_has_a_supported_room_and_a_cage() {
+    let mut w = World::with_generator(64, Generator::Watersheds);
+    let mut bare = World::with_generator(64, Generator::WatershedsWilderness);
+    let (a, y, b) = (1390, -21, -1356);
+    assert_eq!(w.get(a, y, b), ZombieSpawner);
+    let mut moss = 0;
+    for x in a - 3..=a + 3 {
+        for z in b - 3..=b + 3 {
+            let floor = w.get(x, y - 1, z);
+            assert!(matches!(floor, Cobblestone | MossyCobblestone));
+            moss += usize::from(floor == MossyCobblestone);
+            assert_eq!(w.chest_source([x, y, z]), None);
+            assert!(!w.get(x, y, z).is_chest());
+            assert!(w.get(x, y + 4, z).is_solid());
+            assert_eq!(w.get(x, y + 4, z), bare.get(x, y + 4, z));
+        }
+    }
+    assert!((1..49).contains(&moss));
 }
 
 #[test]

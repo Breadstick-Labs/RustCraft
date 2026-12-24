@@ -143,7 +143,7 @@ impl WaterTable {
 
 /// One ray of openings. The upper half is always dry.
 #[derive(Default)]
-pub(super) struct Caverns {
+pub(crate) struct Caverns {
     lower: u128,
     upper: u128,
     water: u128,
@@ -152,6 +152,17 @@ pub(super) struct Caverns {
 
 impl Caverns {
     pub(super) fn sample(seed: u64, x: i64, z: i64, r: &Watershed) -> Self {
+        Self::sample_range(seed, x, z, r, -64, 191)
+    }
+
+    pub(crate) fn chamber(seed: u64, x: i64, y: i32, z: i64) -> Option<Self> {
+        let r = crate::climate::watershed(seed, x, z);
+        (r.surface.height >= y + 4).then(|| Self::sample_range(seed, x, z, &r, y - 1, y + 4))
+    }
+
+    /// Use the same lattice and pressure boundaries for a narrow
+    /// foundation survey without evaluating all 256 levels.
+    fn sample_range(seed: u64, x: i64, z: i64, r: &Watershed, lo: i32, hi: i32) -> Self {
         let top = (r.surface.height - 4).min(191);
         let room = Lattice::new(seed ^ 0x91fb, x, z, 54);
         let seams = Lattice::new(seed ^ 0xe482, x, z, 28);
@@ -159,11 +170,16 @@ impl Caverns {
             resistance: r.erosion / 12,
             column: field(seed ^ 0x5ab1, x, z, 13).abs(),
         };
-        let mut coarse = room.plane(-2);
-        let mut fine = seams.plane(-4);
-        let mut previous = -1024;
+        let first = (lo.max(-64) + 64) / 32;
+        let mut coarse = room.plane(i64::from(first) - 2);
+        let mut fine = seams.plane(i64::from(first) * 2 - 4);
+        let mut previous = if first == 0 {
+            -1024
+        } else {
+            strata.density(first * 32 - 64, coarse, fine)
+        };
         let mut bits = [0_u128; 2];
-        for i in 0..=(top + 64) / 32 {
+        for i in first..=(top.min(hi) + 64) / 32 {
             let next = room.plane(i64::from(i) - 1);
             for half in 0..2 {
                 let end = seams.plane(i64::from(i * 2 + half) - 3);
@@ -211,7 +227,7 @@ impl Caverns {
         }
     }
 
-    pub(super) fn fill(&self, y: i32) -> Option<Block> {
+    pub(crate) fn fill(&self, y: i32) -> Option<Block> {
         if !(-64..192).contains(&y) {
             return None;
         }
@@ -242,6 +258,26 @@ impl Caverns {
 mod tests {
     use super::*;
     use crate::climate::{Habitat, watershed};
+
+    #[test]
+    fn narrow_room_surveys_match_whole_rays_across_lattice_planes() {
+        let mut openings = 0;
+        for seed in [64, 3905553, u64::MAX] {
+            for i in -15..=15 {
+                let (x, z) = (16 * i, 47 * i - 1);
+                let r = watershed(seed, x, z);
+                let c = Caverns::sample(seed, x, z, &r);
+                for y in -58..=190 {
+                    let part = Caverns::sample_range(seed, x, z, &r, y - 1, y + 4);
+                    for h in y - 1..=y + 4 {
+                        assert_eq!(part.fill(h), c.fill(h), "{seed} {x} {z} at {h}");
+                        openings += usize::from(part.fill(h).is_some());
+                    }
+                }
+            }
+        }
+        assert!(openings > 1000);
+    }
 
     #[test]
     fn hydraulic_heads_are_sealed_across_signed_edges() {

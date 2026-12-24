@@ -211,8 +211,11 @@ impl Brush<'_> {
 
     pub(super) fn chest(&mut self, x: i32, y: i32, z: i32) {
         if let Some((x, y, z)) = self.cell(x, y, z) {
-            self.col
-                .place_chest(x, y, z, ChestSource::Landmark(self.site.kind));
+            let origin = match self.site.kind {
+                Kind::MonsterRoom => ChestSource::Dungeon,
+                kind => ChestSource::Landmark(kind),
+            };
+            self.col.place_chest(x, y, z, origin);
         }
     }
     pub(super) fn set(&mut self, x: i32, y: i32, z: i32, b: Block) {
@@ -281,6 +284,10 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
         return (b.interior, b.focus);
     }
     match site.kind {
+        MonsterRoom if site.generator.has_watersheds() => {
+            super::rooms::paint(&mut b, site.variant);
+            return ([1, 1, 0], [0, 1, 0]);
+        }
         MonsterRoom | Mineshaft | Stronghold => {
             use crate::climate::Habitat::{Badlands, ErodedBadlands, WoodedBadlands};
             let timber = if site.kind == Mineshaft

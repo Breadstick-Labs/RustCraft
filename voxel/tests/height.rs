@@ -176,12 +176,27 @@ fn terrain_uses_the_extra_depth_and_high_country() {
             if !deep_room {
                 for s in sites_in(w.generator(), w.seed(), pos) {
                     let [x, y, z] = s.origin;
+                    let y = y + 1;
                     if s.kind == Kind::MonsterRoom && y < 0 {
                         assert!((-58..0).contains(&y));
-                        let y = y + 1;
                         assert!(w.get(x, y, z).configured_spawner());
-                        assert!(w.chest_source([x + 3, y, z]).is_some());
-                        deep_room = true;
+                        // A placement may end with no chests. Find one
+                        // that did place loot and check every container.
+                        let mut chests = 0;
+                        for u in x - 3..=x + 3 {
+                            for v in z - 3..=z + 3 {
+                                if w.get(u, y, v).is_chest() {
+                                    chests += 1;
+                                    assert_eq!(
+                                        w.chest_source([u, y, v]),
+                                        Some(rustcraft_voxel::ChestSource::Dungeon)
+                                    );
+                                    assert_eq!(w.get(u, y + 1, v), Block::Air);
+                                }
+                            }
+                        }
+                        assert!(chests <= 2);
+                        deep_room |= chests > 0;
                     }
                 }
             }

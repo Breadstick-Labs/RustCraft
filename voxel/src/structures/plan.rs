@@ -22,7 +22,7 @@ impl Site {
             && self.generator.habitat(seed, x, y, z).is_ocean()
     }
 
-    fn new(generator: Generator, kind: Kind, origin: [i32; 3], variant: u64) -> Self {
+    pub(super) fn new(generator: Generator, kind: Kind, origin: [i32; 3], variant: u64) -> Self {
         Self {
             generator,
             kind,
@@ -39,6 +39,11 @@ impl Site {
     // Blend surface foundations into the surrounding slope, staying
     // within the three blocks reserved between adjacent builds.
     pub(super) fn terrain_radius(self) -> i32 {
+        // Keep the step outside any wall in the same reservation as the
+        // room. The cave could be across either signed chunk boundary.
+        if self.kind == MonsterRoom && self.generator.has_watersheds() {
+            return self.radius() + 1;
+        }
         let blend = self.kind.generator().is_overworld()
             && self.origin[1] >= SEA_LEVEL
             && !matches!(self.kind, SwampHut | Iceberg | Shipwreck | BuriedTreasure);
@@ -56,7 +61,8 @@ impl Site {
             p.radius + 3
         };
         let mut ok = true;
-        candidates(g, seed, [x, z], margin, |other| {
+        let rooms = (self.kind >= MonsterRoom).then_some(p.radius + 3);
+        candidates(g, seed, [x, z], margin, rooms, |other| {
             let [ox, oy, oz] = other.origin;
             if (other.kind, other.origin) >= (self.kind, self.origin) {
                 return;
@@ -91,25 +97,26 @@ pub(crate) fn sites_near(g: Generator, seed: u64, pos: ChunkPos, padding: i32) -
         return result;
     }
     let (x, z) = (x as i32, z as i32);
-    candidates(g, seed, [x + 7, z + 7], 11 + padding, |s| {
+    let margin = 11 + padding;
+    candidates(g, seed, [x + 7, z + 7], margin, Some(margin), |s| {
         let [a, _, b] = s.origin;
         let r = s.terrain_radius() + padding;
         let overlaps = a + r >= x && a - r <= x + 15 && b + r >= z && b - r <= z + 15;
-        // The north approach tested by chamber_fits lies one cell beyond
-        // the four-block wall. Keep late decorations off that step even
-        // across a column seam, without increasing the collision radius.
-        let entrance = g.has_watersheds()
-            && s.kind == MonsterRoom
-            && (x - padding..=x + 15 + padding).contains(&a)
-            && (z - padding..=z + 15 + padding).contains(&(b - 5));
-        if (overlaps || entrance) && s.accepted(g, seed) {
+        if overlaps && s.accepted(g, seed) {
             result.push(s);
         }
     });
     result
 }
 
-fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit: impl FnMut(Site)) {
+fn candidates(
+    g: Generator,
+    seed: u64,
+    [x, z]: [i32; 2],
+    margin: i32,
+    room_margin: Option<i32>,
+    mut visit: impl FnMut(Site),
+) {
     let nearby = |kind: Kind, ax: i32, az: i32| {
         x.abs_diff(ax).max(z.abs_diff(az)) <= (margin + kind.profile_for(g).radius) as u32
     };
@@ -157,17 +164,18 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
             continue;
         }
         if k == MonsterRoom && g.has_watersheds() {
-            let reach = margin + k.profile_for(g).radius;
-            for j in (z - reach).div_euclid(16)..=(z + reach).div_euclid(16) {
-                for i in (x - reach).div_euclid(16)..=(x + reach).div_euclid(16) {
-                    for (a, y, b, bits) in chamber_draws(seed, i, j) {
-                        if nearby(k, a, b)
-                            && crate::launch_terrain::chamber_fits(seed, a.into(), y, b.into())
-                        {
-                            visit(Site::new(g, k, [a, y, b], bits));
-                        }
-                    }
-                }
+            // RustCraft's structures switch includes dungeon cages, even
+            // though their candidate stream is a terrain feature. Wilderness
+            // never reaches this pass. A village buffer around an outpost
+            // also needn't scan a 320-block square of underground rooms.
+            if let Some(radius) = room_margin {
+                super::rooms::visit(
+                    g,
+                    seed,
+                    [x, z],
+                    radius + k.profile_for(g).radius,
+                    &mut visit,
+                );
             }
             continue;
         }
@@ -186,23 +194,6 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
             }
         }
     }
-}
-
-// Every originating column has an independent upper and lower stream.
-// A failed draw consumes its slot. Reservation conflicts come afterwards.
-fn chamber_draws(seed: u64, cx: i32, cz: i32) -> impl Iterator<Item = (i32, i32, i32, u64)> {
-    (0..14).map(move |i| {
-        let bits = hash(seed ^ 0x716f_6f6d, cx.into(), i, cz.into());
-        let x = cx * 16 + (bits & 15) as i32;
-        let z = cz * 16 + ((bits >> 4) & 15) as i32;
-        let y = if i < 10 {
-            ((bits >> 8) % 320) as i32
-        } else {
-            -58 + ((bits >> 8) % 58) as i32
-        };
-        let variant = hash(seed ^ 0x4c41_594f_5554, x.into(), y.into(), z.into());
-        (x, y, z, variant)
-    })
 }
 
 // The original underworld and gallery coordinates are part of existing
@@ -574,7 +565,7 @@ pub(super) fn example(k: Kind) -> Site {
         AncientCity => [8, -712],
         // Chamber 4 shows both kinds of reward pedestal in a single visit.
         TrialChambers => [792, -1368],
-        MonsterRoom => [-128, -12],
+        MonsterRoom => [54, 48],
         Mineshaft => [-182, -24],
         WoodlandMansion => [5432, -2360],
         Village => [4696, 2312],
@@ -665,20 +656,4 @@ pub(super) fn legacy_example(k: Kind) -> Site {
         .into_iter()
         .find(|s| s.kind == k && s.origin[0] == x && s.origin[2] == z)
         .expect("Studio fixture must be reachable through the world planner")
-}
-
-#[test]
-fn upper_and_deep_room_attempts_stay_in_their_source_chunk() {
-    for (cx, cz) in [(0, 0), (-17, 16), (i32::MAX / 16, i32::MIN / 16)] {
-        let draws = chamber_draws(64, cx, cz).collect::<Vec<_>>();
-        assert_eq!(draws.len(), 14);
-        for (i, (x, y, z, _)) in draws.into_iter().enumerate() {
-            assert_eq!((x.div_euclid(16), z.div_euclid(16)), (cx, cz));
-            assert!(if i < 10 {
-                (0..320).contains(&y)
-            } else {
-                (-58..0).contains(&y)
-            });
-        }
-    }
 }
