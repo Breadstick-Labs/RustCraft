@@ -2445,7 +2445,10 @@ impl Life {
             && !self.arrivals.contains_key(&a.owner)
             && let Some(index) = self.animal_target(w, aim, player)
         {
-            if self.golden_dandelion(a, aim.slot, index) || self.capture_fish(a, aim.slot, index) {
+            if self.golden_dandelion(a, aim.slot, index)
+                || self.capture_fish(a, aim.slot, index)
+                || self.capture_sulfur_cube(a, aim.slot, index)
+            {
                 return Outcome::default();
             }
             if let Some(out) = self.horse_use(w, a, aim, index, player) {

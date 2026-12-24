@@ -409,6 +409,20 @@ impl Life {
             out.field_action = Some(FieldAction::Grow);
             return true;
         }
+        if id == 523 {
+            if aim.can_place
+                && let Some(held) = a.pack.items.belt[aim.slot]
+                && let Some(result) = self.release_sulfur_cube(w, p, held)
+            {
+                if a.mode != crate::progress::Mode::Creative {
+                    a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                }
+                a.journal.use_item(id);
+                self.machines.vibrate(w, p, self.time, 13, true);
+                out.changed = Some(p);
+            }
+            return true;
+        }
         if (crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET).contains(&id) {
             let destination = if soil == Block::Water { h } else { p };
             if aim.can_place

@@ -4,6 +4,7 @@ use super::*;
 use farming::TAMED_WOLF_HEALTH;
 use std::collections::BTreeMap;
 
+mod bucket;
 mod gifts;
 
 // The regional coat follows one parent. Voice is chosen separately.

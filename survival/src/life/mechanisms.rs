@@ -468,13 +468,15 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
-                    item: id @ (325..=327 | 519..=522 | 652),
+                    item: id @ (325..=327 | 519..=523 | 652),
                     direction,
                     meta,
                 } if direction != [0; 3] => {
                     let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
                     let bucket = Stack { id, meta, count: 1 };
-                    let result = if !bucket.valid() || !bucket.fish_item() && meta != 0 {
+                    let result = if id == 523 {
+                        self.release_sulfur_cube(w, at, bucket)
+                    } else if !bucket.valid() || !bucket.fish_item() && meta != 0 {
                         None
                     } else if bucket.fish_item() {
                         self.release_fish(w, at, bucket)

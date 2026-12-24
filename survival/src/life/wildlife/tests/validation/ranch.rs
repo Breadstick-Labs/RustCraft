@@ -4,6 +4,7 @@ use super::*;
 use Command::{EndMeal, RepeatUse, Use};
 use Mode::{Creative, Survival};
 
+mod bucket;
 mod carry;
 mod harvest;
 

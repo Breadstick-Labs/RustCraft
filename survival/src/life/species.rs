@@ -232,7 +232,7 @@ bestiary! {
     Strider "strider" "Strider" Animal Skim
         [0.9, 1.7, 1.445], Some([0.45, 0.85, 0.4375]), 20 16 0 75 40;
     SulfurCube "sulfur_cube" "Sulfur Cube" Monster Hop
-        [0.98, 0.98, 0.35], Some([0.49, 0.49, 0.175]), 20 16 0 75 0;
+        [0.98, 0.98, 0.35], Some([0.49, 0.49, 0.175]), 8 16 0 75 0;
     TraderLlama "trader_llama" "Trader Llama" Animal Walk
         [0.9, 1.87, 1.7765], Some([0.45, 0.935, 0.88825]), 30 16 0 75 40;
     TropicalFish "tropical_fish" "Tropical Fish" Fish Swim

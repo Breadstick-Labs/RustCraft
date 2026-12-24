@@ -207,7 +207,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 644..=671 | 675..=700 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 523 | 644..=671 | 675..=700 | FIRST_EXTENDED_BLOCK..)
             || self.frost_walker_boots() != 0
     }
 
@@ -315,7 +315,7 @@ impl Stack {
     fn data_item(self) -> bool {
         matches!(
             self.id,
-            373 | 386 | 682 | 692 | 4328 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+            373 | 386 | 523 | 682 | 692 | 4328 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) || self.fish_item()
             || self.is_banner()
             || self.is_shulker_box()
@@ -415,6 +415,7 @@ impl Stack {
                     crate::alchemy::Formula::read(self).is_some()
                 }
                 403 => self.meta ^ self.work_tag() <= 1,
+                523 => self.sulfur_cube().is_some(),
                 692 => self.meta == 0 || self.lodestone_binding().is_some(),
                 386 => self.meta == 0 || (4..(1 << 53)).contains(&self.meta) && self.meta & 3 != 3,
                 181
