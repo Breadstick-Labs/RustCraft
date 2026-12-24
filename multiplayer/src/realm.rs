@@ -467,9 +467,14 @@ impl<S> Simulation<S> {
             let layer = self.layers.get_mut(&dim).unwrap();
             let life = &mut layer.life;
             life.leave_bed(&mut layer.world, actor);
-            if actor.mount.is_some() {
+            if let Some(ride) = actor.mount {
                 life.depart(actor, p.player.feet);
                 actor.reset_fall();
+                // A clean disconnect saves a standing player without the
+                // ticket that would otherwise trigger recovery on rejoin.
+                if matches!(ride, Ride::Craft(_)) {
+                    p.player.recover_ejection(&mut layer.world);
+                }
                 self.sync_promotions(dim);
             } else {
                 life.close(actor, p.player.feet);

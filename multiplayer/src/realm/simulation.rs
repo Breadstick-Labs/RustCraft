@@ -387,7 +387,13 @@ impl<S> Simulation<S> {
                 if let Some(feet) = actor.take_wake_position() {
                     player.relocate(feet);
                 }
+                // A peer may have broken this seat after the rider's own turn.
+                let seated = matches!(actor.mount, Some(Ride::Craft(_)));
                 layer.life.validate_ride(actor);
+                if seated && actor.mount.is_none() {
+                    player.recover_ejection(&mut layer.world);
+                    actor.reset_fall();
+                }
                 // A later driver's departure can promote an earlier
                 // passenger. Publish the final seat for both viewpoints.
                 Self::align_craft_rider(&layer.life, actor, player);

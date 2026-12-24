@@ -270,6 +270,44 @@ fn submersion_releases_both_players_in_the_sixtieth_frame() -> Result<()> {
         let view = frame(&r, id, &mut Baseline::default())?;
         assert!(view.explorer.mount.is_none());
         assert!(view.explorer.vitals.health > 0);
+        assert!(
+            !view
+                .player
+                .obstructed_by_edit(&r.layers[&Dimension::Overworld].world)
+        );
     }
+    assert_ne!(r.online[&A].player.feet, r.online[&B].player.feet);
+    Ok(())
+}
+
+#[test]
+fn a_returning_rider_clears_a_submerged_seat_lost_while_offline() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = dock(dir.path(), Mode::Survival)?;
+    two_riders(&mut r);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 116, -10, Block::Water);
+    layer.world.set(0, 117, -10, Block::Stone);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "61", None)?;
+    r.join(B, "Second".into(), 2)?;
+    for _ in 0..7 {
+        r.step();
+    }
+    let (arrival, _) = r.join(A, "First".into(), 2)?;
+    assert!(r.explorers[&A].mount.is_none());
+    let w = &r.layers[&Dimension::Overworld].world;
+    assert!(!arrival.player.obstructed_by_edit(w));
+    assert!(r.explorers[&B].mount.is_some());
+    // A clean disconnect drops the ticket before saving the pose.
+    r.leave(&B);
+    let (back, _) = r.join(B, "Second".into(), 2)?;
+    assert!(r.explorers[&B].mount.is_none());
+    assert!(
+        !back
+            .player
+            .obstructed_by_edit(&r.layers[&Dimension::Overworld].world)
+    );
     Ok(())
 }

@@ -216,6 +216,10 @@ fn removing_an_occupied_boat_releases_the_other_player_in_the_same_frame() -> Re
         r.step();
     }
     assert!(r.explorers[&A].mount.is_some());
+    // A seated head clears this bridge. A standing player would clip it.
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 118, -2, Block::Stone);
+    assert!(r.online[&A].player.obstructed_by_edit(&layer.world));
     r.explorers.get_mut(&B).unwrap().pack.items.belt[0] = None;
     input(&mut r, B, Some(Command::Attack), 0)?;
     r.step();
@@ -223,6 +227,10 @@ fn removing_an_occupied_boat_releases_the_other_player_in_the_same_frame() -> Re
         let f = frame(&r, id, &mut Baseline::default())?;
         assert!(f.explorer.mount.is_none());
         assert!(boats(&f).is_empty());
+        assert!(
+            !f.player
+                .obstructed_by_edit(&r.layers[&Dimension::Overworld].world)
+        );
         assert_eq!(
             f.entities
                 .iter()
