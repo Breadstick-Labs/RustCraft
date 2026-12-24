@@ -22,7 +22,11 @@ impl Smoke {
         let Body::Vehicle(kind, _) = e.body else {
             return;
         };
-        if e.fleece == 0 || !matches!(kind, VehicleKind::FurnaceCart | VehicleKind::TntCart) {
+        // Staged Studio actors reserve the high bit for explicit seating.
+        if e.fleece & 0x80 != 0
+            || e.fleece == 0
+            || !matches!(kind, VehicleKind::FurnaceCart | VehicleKind::TntCart)
+        {
             return;
         }
         let furnace = kind == VehicleKind::FurnaceCart;
@@ -82,6 +86,8 @@ fn cart_smoke_is_tick_based_and_stays_behind_a_moving_engine() {
     for kind in [VehicleKind::FurnaceCart, VehicleKind::TntCart] {
         life.entity([0.; 3], Body::Vehicle(kind, 0.), 1);
         let e = life.entities.last_mut().unwrap();
+        trail.emit(e, 0);
+        e.fleece = 0xc0;
         trail.emit(e, 0);
         assert!(trail.puffs.is_empty());
         e.fleece = 4;

@@ -40,17 +40,59 @@ const OPTIONS: &[(&str, Occupant)] = &[
     ("Village child", Mob("Villager biome Snowy", true)),
     ("Zombie", Mob("Zombie", false)),
     ("Skeleton", Mob("Skeleton", false)),
+    ("Bee", Mob("Bee", false)),
+    ("Blaze", Mob("Blaze", false)),
+    ("Bogged", Mob("Bogged", false)),
+    ("Breeze", Mob("Breeze", false)),
+    ("Cave spider", Mob("CaveSpider", false)),
+    ("Cod", Mob("Cod", false)),
+    ("Creeper", Mob("Creeper", false)),
+    ("Enderman", Mob("Enderman", false)),
+    ("Frog", Mob("Frog", false)),
+    ("Ghast", Mob("Ghast", false)),
+    ("Glow squid", Mob("GlowSquid", false)),
+    ("Happy ghast", Mob("HappyGhast", false)),
+    ("Horse", Mob("Horse", false)),
+    ("Husk", Mob("Husk", false)),
+    ("Magma cube", Mob("MagmaCube", false)),
+    ("Pigman", Mob("Pigman", false)),
+    ("Pufferfish", Mob("Pufferfish", false)),
+    ("Salmon", Mob("Salmon", false)),
+    ("Shulker", Mob("Shulker", false)),
+    ("Silverfish", Mob("Silverfish", false)),
+    ("Slime", Mob("Slime", false)),
+    ("Sniffer", Mob("Sniffer", false)),
+    ("Snow golem", Mob("SnowGolem", false)),
+    ("Spider", Mob("Spider", false)),
+    ("Squid", Mob("Squid", false)),
+    ("Stray", Mob("Stray", false)),
+    ("Tropical fish", Mob("TropicalFish", false)),
+    ("Turtle", Mob("Turtle", false)),
+    ("Charged creeper", Mob("ChargedCreeper", false)),
+    ("Saddled pig", Mob("SaddledPig", false)),
 ];
 
 pub(super) fn choices() -> impl Iterator<Item = &'static str> {
     OPTIONS.iter().map(|(label, _)| *label)
 }
 
+pub(super) fn allowed(kind: VehicleKind, seat: usize, choice: usize) -> bool {
+    match OPTIONS.get(choice).map(|o| o.1) {
+        Some(Empty) => true,
+        Some(Player(..)) => seat < kind.seat_count(),
+        Some(Mob(spec, young)) => {
+            seat < kind.seat_count()
+                && actors::Mob::parse(spec, young).is_ok_and(|m| m.body().can_ride_in(kind))
+        }
+        None => false,
+    }
+}
+
 pub(super) fn valid(kind: VehicleKind, riders: [usize; 2]) -> bool {
     riders
         .iter()
         .enumerate()
-        .all(|(i, &choice)| choice == 0 || (i < kind.seat_count() && choice < OPTIONS.len()))
+        .all(|(i, &choice)| allowed(kind, i, choice))
 }
 
 pub(super) fn base(kind: VehicleKind, moving: bool) -> String {
@@ -94,6 +136,9 @@ pub(super) fn stage(life: &mut Life, peers: &mut Vec<Peer>, kind: VehicleKind, c
     };
     let mut state = 0x40;
     for (i, &choice) in controls.riders.iter().enumerate() {
+        if !allowed(kind, i, choice) {
+            continue;
+        }
         let Some(feet) = view.seat(i) else { continue };
         let id = i as u64 + 2;
         match OPTIONS[choice].1 {

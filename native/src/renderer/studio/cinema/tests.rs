@@ -1407,7 +1407,7 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
 #[test]
 fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
     use rustcraft_voxel::vehicles::VehicleView;
-    for id in (621..=641).chain([333, 328, 342, 343, 408]) {
+    for id in (621..=641).chain([333, 328, 342, 343, 407, 408]) {
         let kind = VehicleKind::from_item(id).unwrap();
         let mut source = seats::base(kind, false);
         for i in 0..kind.seat_count() {
@@ -1421,7 +1421,7 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
                 let valid = seats::valid(kind, riders);
                 let script = seats::base(kind, true) + &seats::actor(choice, seat);
                 let film = Script::parse(&script);
-                if seat >= kind.seat_count() {
+                if seat >= kind.seat_count() || (kind.boat() && !valid) {
                     assert!(!valid && film.is_err(), "{label} in {id}, seat {seat}");
                     continue;
                 }

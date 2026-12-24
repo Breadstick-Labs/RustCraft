@@ -963,8 +963,8 @@ impl Studio {
                 if i >= kind.seat_count() && *choice == 0 {
                     continue;
                 }
-                ui.label(if i >= kind.seat_count() {
-                    "Unavailable seat · remove or change vehicle"
+                ui.label(if !seats::allowed(kind, i, *choice) {
+                    "Unavailable seat or rider · remove or change vehicle"
                 } else if i == 1 {
                     "Seat 1 · passenger"
                 } else if kind.boat() {
@@ -976,7 +976,7 @@ impl Studio {
                     .selected_text(seats::choices().nth(*choice).unwrap_or("Empty"))
                     .show_ui(ui, |ui| {
                         for (n, name) in seats::choices().enumerate() {
-                            if i < kind.seat_count() || n == 0 {
+                            if seats::allowed(kind, i, n) {
                                 changed |= ui.selectable_value(choice, n, name).changed();
                             }
                         }
