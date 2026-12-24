@@ -303,6 +303,33 @@ fn shoulder_release_preserves_name_status_ownership_and_identity_across_portal_o
 }
 
 #[test]
+fn a_fall_lets_both_shoulders_fly_clear_of_the_face_and_respects_a_wall() {
+    let (mut base, mut w, owner, p, ids) = ready(2);
+    let mut watcher = Observer::new(&owner, &p);
+    watcher.gaze = [0., 0., -1.];
+    watcher.feet[1] += 1.;
+    base.tick_players(&mut w, [(&owner, &p)]);
+    base.shoulder_step(&w, &[watcher]);
+    base.time += 21;
+    watcher.feet[1] -= 0.65;
+    for block in [Block::Air, Block::Stone, Block::Lava] {
+        let mut l = base.clone();
+        w.set(-1, Y + 1, 0, block);
+        l.shoulder_step(&w, &[watcher]);
+        assert_eq!(l.shoulder_ids().count(), 0);
+        let x = watcher.feet[0];
+        let left = mob(&l, ids[0]).at[0];
+        let right = mob(&l, ids[1]).at[0];
+        assert!((0.48..0.55).contains(&(right - x)), "{right} {x}");
+        if block == Block::Air {
+            assert!((0.48..0.55).contains(&(x - left)));
+        } else {
+            assert_eq!(left, x);
+        }
+    }
+}
+
+#[test]
 fn damage_fall_sleep_and_wetness_remove_settled_birds_and_skip_immediate_return() {
     let (mut base, mut w, owner, p, ids) = ready(1);
     base.tick_players(&mut w, [(&owner, &p)]);

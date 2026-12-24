@@ -64,9 +64,28 @@ impl Perch {
         self.health = p.health;
         self.struck = p.struck;
         // Departures, death and mount transitions have no grace period.
-        p.active
-            && !p.ride_or_flight
-            && (now.saturating_sub(self.settled) <= 20 || !(fell || damaged || unsafe_perch(w, p)))
+        if !p.active || p.ride_or_flight {
+            return false;
+        }
+        if now.saturating_sub(self.settled) <= 20 {
+            return true;
+        }
+        if fell {
+            // The owner is descending past the bird. Spread the left and
+            // right birds beside the shoulders instead of pushing both
+            // through the wearer's face. Don't enter a wall or a hazard.
+            let [x, _, z] = perch_offset(self.left, p.gaze[0].atan2(-p.gaze[2]));
+            let mut side = p;
+            side.feet[0] += x * 1.25;
+            side.feet[2] += z * 1.25;
+            let [width, height, _] = Creature::Parrot.species().dimensions(false);
+            let at = above(side.feet, 0.45);
+            if !unsafe_perch(w, side) && terrain::loaded_space(w, at, width * 0.5, height) {
+                self.bird.at = side.feet;
+            }
+            return false;
+        }
+        !(damaged || unsafe_perch(w, p))
     }
 
     fn view(&self, now: u64) -> Entity {
@@ -149,8 +168,8 @@ impl Life {
     fn leave_perch(&mut self, p: Perch) {
         let mut e = p.bird;
         let id = e.id;
-        // The middle of the owner column clears the floor, walls and
-        // ordinary two-block openings, even on a chunk edge.
+        // A fall can leave a bird beside the owner. Transfers use the
+        // owner's column, including in ordinary two-block openings.
         e.at = above(e.at, 0.45);
         self.environment.owner.insert(id, p.owner);
         self.alchemy.resume_creature(id, p.effects);
