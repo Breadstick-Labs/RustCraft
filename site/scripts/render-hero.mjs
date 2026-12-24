@@ -73,7 +73,7 @@ async function writePoster(video, poster, height) {
 }
 
 async function render(folder, { height, rate }) {
-  const name = 'before-nightfall-' + height
+  const name = 'before-nightfall-v2-' + height
   const video = join(folder, name + '.webm')
   const poster = join(folder, name + '.webp')
   console.log('Encoding', name)
@@ -95,7 +95,7 @@ verify(resolve(master), 1080, 'h264')
 const scratch = mkdtempSync(join(tmpdir(), 'rustcraft-hero-'))
 try {
   for (const variant of variants) await render(scratch, variant)
-  const fallback = 'before-nightfall-720.mp4'
+  const fallback = 'before-nightfall-v2-720.mp4'
   const mp4 = join(scratch, fallback)
   // Explicit full range keeps native H.264 players from washing out the colors.
   const filter = 'scale=1280:720:flags=lanczos:in_range=tv:out_range=full,format=yuvj420p,' +
@@ -106,13 +106,13 @@ try {
     '-g', '120', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
     '-movflags', '+faststart', mp4)
   verify(mp4, 720, 'h264')
-  for (const { height } of variants) checkMatch(mp4, join(scratch, 'before-nightfall-' + height + '.webp'))
+  for (const { height } of variants) checkMatch(mp4, join(scratch, 'before-nightfall-v2-' + height + '.webp'))
   // Keep the current site usable if an encode fails.
   mkdirSync(output, { recursive: true })
   copyFileSync(mp4, join(output, fallback))
   for (const { height } of variants) {
     for (const ext of ['webp', 'webm']) {
-      const file = 'before-nightfall-' + height + '.' + ext
+      const file = 'before-nightfall-v2-' + height + '.' + ext
       copyFileSync(join(scratch, file), join(output, file))
     }
   }

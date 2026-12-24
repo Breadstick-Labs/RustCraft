@@ -87,9 +87,9 @@ The [encoder](scripts/render-hero.mjs) produces two-pass VP9 and a fast-start H.
 
 | Initial viewport | WebM | WebM bytes | WebP bytes |
 | --- | --- | ---: | ---: |
-| Below 740 px | 960 × 540 | 2,819,514 | 43,840 |
-| 740–1439 px | 1280 × 720 | 4,894,144 | 67,050 |
-| 1440 px and up | 1920 × 1080 | 8,942,163 | 116,472 |
+| Below 740 px | 960 × 540 | 2,818,331 | 44,034 |
+| 740–1439 px | 1280 × 720 | 4,894,238 | 67,192 |
+| 1440 px and up | 1920 × 1080 | 8,942,394 | 116,188 |
 
 Each WebP comes from **frame zero of its encoded WebM**. The encoder converts the BT.709 video color matrix to BT.601 for lossy WebP. On systems without libwebp in FFmpeg, including the capture Mac, the script decodes BT.709 to RGB and uses Sharp at quality 90 and effort 6. Both paths go through the same poster checks. Always use the site posters with the hero. The full-range 1280 × 720 MP4 fallback uses the same master and start time and is 5,486,883 bytes. The encoder compares each poster with the first decoded frame of both video formats at 320 × 180. A mean absolute RGB difference of four or more on the 0–255 scale stops the export.
 
@@ -106,7 +106,7 @@ The [build](scripts/build.mjs) writes [metadata](scripts/metadata.mjs) into the 
 
 The production origin defaults to `https://rustcraft.breadsticklabs.com`. If the public host changes, set `RUSTCRAFT_SITE_URL` to the HTTPS origin at build time and check that it agrees with the deployment. Keep preview assets on public, directly accessible URLs.
 
-[render-share.mjs](scripts/render-share.mjs) extracts two 1200 × 630 JPEGs from the committed 1080p WebM. The [home card](public/share/rustcraft-ridge-150-v3.jpg) uses frame 43. The [play card](public/share/rustcraft-porch-150-v3.jpg) uses frame 395. Both players fit in the central square for compact thumbnails. Put titles in HTML so they stay readable. When replacing a card, change the filename and update its alt text in the metadata. Social clients can keep their own cached copy.
+[render-share.mjs](scripts/render-share.mjs) extracts two 1200 × 630 JPEGs from the committed 1080p WebM. The [home card](public/share/rustcraft-ridge-150-v4.jpg) uses frame 43. The [play card](public/share/rustcraft-porch-150-v4.jpg) uses frame 395. Both players fit in the central square for compact thumbnails. Put titles in HTML so they stay readable. When replacing a card, change the filename and update its alt text in the metadata. Social clients can keep their own cached copy.
 
 See the [Open Graph image properties](https://ogp.me/#structured), [Apple Messages guidance](https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages), [Teams preview fields](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/share-to-teams-from-web-apps#craft-your-website-preview) and [VideoGame schema](https://schema.org/VideoGame).
 

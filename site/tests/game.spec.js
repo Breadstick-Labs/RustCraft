@@ -412,6 +412,7 @@ test('play keeps a held symbol stable and recognizes a shifted command slash', a
   expect(keys).toEqual([';', ';', ';', '1', '1', '/', '/'])
   await expect(page.locator('input[type=text]')).toBeFocused()
   await page.keyboard.press('Escape')
+  await expect(page.locator('input[type=text]')).not.toBeFocused()
   await saveAndLeave(page)
 })
 
