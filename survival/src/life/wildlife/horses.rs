@@ -247,7 +247,7 @@ impl Horse {
         if !self.can_equip(young, None) {
             return false;
         }
-        let Some(slot) = TackSlot::accepts(stack) else {
+        let Some(slot) = TackSlot::payload(stack) else {
             return false;
         };
         self.tack.exchange(slot, None, &mut Some(stack))

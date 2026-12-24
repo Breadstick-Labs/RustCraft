@@ -107,19 +107,15 @@ impl Life {
         if horse.jockey.is_some() || horse.trap_age.is_some() {
             return Some(out);
         }
-        if !young
-            && TackSlot::Saddle.allowed(kind)
-            && horse.can_equip(false, None)
-            && player.is_some_and(|p| p.sneaking)
-        {
+        if !young && horse.can_equip(false, None) && player.is_some_and(|p| p.sneaking) {
             a.station = Station::Horse(id);
         } else if let Some(s) = hand {
             if super::food(kind, s.id) {
                 self.feed_horse(a, aim.slot, index, young, kind, s.id);
             } else if young {
                 a.interaction.tell(Feedback::NeedsAdult, self.time);
-            } else if TackSlot::accepts(s).is_some_and(|slot| slot.allowed(kind))
-                && horse.equip(s, false)
+            } else if TackSlot::accepts_for(kind, Stack { count: 1, ..s }).is_some()
+                && horse.equip(Stack { count: 1, ..s }, false)
             {
                 if a.mode != Mode::Creative {
                     consume(&mut a.pack.items.belt[aim.slot]);
@@ -215,9 +211,7 @@ impl Life {
             return false;
         };
         let Some(e) = self.entities.iter().find(|e| {
-            e.id == id
-                && e.health > 0
-                && matches!(e.body, Body::Creature(k) if TackSlot::Saddle.allowed(k))
+            e.id == id && e.health > 0 && matches!(e.body, Body::Creature(k) if k.horse_mount())
         }) else {
             return false;
         };
@@ -240,27 +234,41 @@ impl Life {
         expected: Option<Stack>,
     ) {
         if a.station == Station::Horse(id)
-            && self.entities.iter().any(|e| {
-                e.id == id && e.health > 0 && matches!(e.body, Body::Creature(k) if slot.allowed(k))
+            && let Some(kind) = self.entities.iter().find_map(|e| match e.body {
+                Body::Creature(k) if e.id == id && e.health > 0 && k.horse_mount() => Some(k),
+                _ => None,
             })
+            && (slot.allowed(kind) || slot == TackSlot::Armor && TackSlot::can_decorate(kind))
             && let Some(horse) = self.horses.get_mut(&id)
             && horse.can_equip(false, Some(a.owner))
         {
+            if let Some(stack) = a.pack.cursor {
+                let one = Stack { count: 1, ..stack };
+                if !stack.valid() || TackSlot::accepts_for(kind, one) != Some(slot) {
+                    return;
+                }
+                if stack.count > 1 {
+                    if expected.is_none() && horse.tack.exchange(slot, None, &mut Some(one)) {
+                        consume(&mut a.pack.cursor);
+                    }
+                    return;
+                }
+            }
             horse.tack.exchange(slot, expected, &mut a.pack.cursor);
         }
     }
 
     pub(in crate::life) fn dispense_tack(&mut self, at: Cell, stack: Stack) -> bool {
-        let Some(slot) = TackSlot::accepts(stack) else {
+        if TackSlot::payload(stack).is_none() {
             return false;
-        };
+        }
         let center = at.map(|v| v as f32 + 0.5);
         let mut choices = self
             .entities
             .iter()
             .filter(|e| {
                 e.health > 0
-                    && matches!(e.body, Body::Creature(k) if slot.allowed(k))
+                    && matches!(e.body, Body::Creature(k) if TackSlot::accepts_for(k,stack).is_some())
                     && [0, 2]
                         .into_iter()
                         .all(|i| (e.at[i] - center[i]).abs() < 0.5 + super::radius(false))

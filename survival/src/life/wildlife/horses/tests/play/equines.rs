@@ -270,3 +270,171 @@ fn only_the_valid_rider_can_steer_and_receive_the_landing_result() {
         }
     }
 }
+
+fn cloth(color: u64) -> Stack {
+    Stack {
+        meta: color,
+        ..Stack::one(171)
+    }
+}
+
+#[test]
+fn all_carpet_tints_are_decor_only_and_both_carriers_validate_saved_and_live_slots() {
+    for k in [Llama, TraderLlama] {
+        let (mut l, _, mut a) = yard();
+        let id = adult(&mut l, k, PLACE, true);
+        assert!(TackSlot::can_decorate(k));
+        assert!(!TackSlot::Armor.allowed(k));
+        for color in 0..16 {
+            let piece = cloth(color);
+            assert!(piece.valid());
+            assert_eq!(TackSlot::accepts_for(k, piece), Some(TackSlot::Armor));
+            assert!(l.dispense_tack([0, 109, -1], piece));
+            assert!(!l.dispense_tack([0, 109, -1], piece));
+            (l, a) = checkpoint(&l, &a);
+            let visible = l.visible(FEET);
+            let mut view = l.horse_view(FEET, &visible, &a, []);
+            assert!(l.valid_horses());
+            assert!(view.valid(&visible, &a, 0));
+            let tack = view.animals[0].tack;
+            assert_eq!(tack.carpet(), Some(color as u8));
+            assert_eq!(tack.material(), None);
+            assert_eq!(tack.armor, Some(piece));
+            assert_eq!(tack.saddle, None);
+            for invalid in [
+                cloth(16),
+                cloth(u64::MAX),
+                Stack { count: 2, ..piece },
+                Stack::one(419),
+            ] {
+                view.animals[0].tack.armor = Some(invalid);
+                assert!(!view.valid(&visible, &a, 0));
+                l.horses.get_mut(&id).unwrap().tack.armor = Some(invalid);
+                assert!(!l.valid_horses());
+            }
+            l.horses.get_mut(&id).unwrap().tack = Tack::default();
+        }
+    }
+    for kind in [
+        Creature::Horse,
+        SkeletonHorse,
+        ZombieHorse,
+        Mule,
+        Donkey,
+        Creature::Camel,
+    ] {
+        assert!(!TackSlot::can_decorate(kind));
+        assert_eq!(TackSlot::accepts_for(kind, cloth(1)), None);
+    }
+}
+
+#[test]
+fn a_tame_carrier_uses_one_from_the_stack_rejects_stale_swaps_and_drops_once() {
+    for kind in [Llama, TraderLlama] {
+        let (mut l, mut w, mut a) = yard();
+        let id = adult(&mut l, kind, PLACE, true);
+        let mut p = Player::new(25);
+        p.relocate(FEET);
+        p.sneaking = true;
+        l.act_from(
+            &mut w,
+            &mut a,
+            aim(FEET, PLACE),
+            false,
+            Some(Command::Use),
+            Some(&p),
+        );
+        assert_eq!(a.station, Station::Horse(id));
+        assert!(l.can_access_tack(&mut w, &a, FEET, id));
+        assert!(!l.can_access_tack(&mut w, &a, [0.5, 109., 20.5], id));
+        let mut swap = |l: &mut Life, a: &mut Explorer, expected| {
+            l.act(
+                &mut w,
+                a,
+                aim(FEET, PLACE),
+                false,
+                Some(Command::HorseSlot {
+                    id,
+                    slot: TackSlot::Armor,
+                    expected,
+                }),
+            );
+        };
+        a.pack.cursor = Some(Stack {
+            count: 2,
+            ..cloth(7)
+        });
+        swap(&mut l, &mut a, None);
+        assert_eq!(a.pack.cursor, Some(cloth(7)));
+        assert_eq!(l.horse_tack(id).unwrap().carpet(), Some(7));
+        a.pack.cursor = Some(cloth(15));
+        swap(&mut l, &mut a, None);
+        assert_eq!(a.pack.cursor, Some(cloth(15)));
+        swap(&mut l, &mut a, Some(cloth(7)));
+        assert_eq!(a.pack.cursor, Some(cloth(7)));
+        (l, a) = checkpoint(&l, &a);
+        assert_eq!(l.horse_tack(id).unwrap().carpet(), Some(15));
+        l.entities.iter_mut().find(|e| e.id == id).unwrap().health = 0;
+        for _ in 0..2 {
+            l.tick(&mut w, &[FEET]);
+        }
+        assert!(!l.horses.contains_key(&id));
+        assert_eq!(drops(&l, cloth(15)), 1);
+        assert_eq!(a.pack.cursor, Some(cloth(7)));
+    }
+}
+
+#[test]
+fn hand_decor_requires_a_tame_adult_and_does_not_suppress_spit() {
+    for kind in [Llama, TraderLlama] {
+        for (tame, young) in [(false, true), (false, false), (true, false)] {
+            let (mut l, mut w, mut a) = yard();
+            let id = adult(&mut l, kind, PLACE, tame);
+            if young {
+                l.entities[0].body = Body::Young(kind);
+            }
+            let stack = Stack {
+                count: 2,
+                ..cloth(14)
+            };
+            a.pack.items.belt[0] = Some(stack);
+            l.act(&mut w, &mut a, aim(FEET, PLACE), false, Some(Command::Use));
+            assert!(!l.dispense_tack([0, 109, -1], cloth(9)));
+            assert_eq!(
+                a.pack.items.belt[0],
+                Some(if tame { cloth(14) } else { stack })
+            );
+            if !tame {
+                assert_eq!(l.horse_tack(id).unwrap().carpet(), None);
+                continue;
+            }
+            assert_eq!(l.horse_tack(id).unwrap().carpet(), Some(14));
+            let mut p = Player::new(25);
+            p.relocate(FEET);
+            l.alarm(id, a.owner, FEET);
+            let mut launches = Vec::new();
+            for t in 1..=170 {
+                if t == 40 {
+                    (l, a) = checkpoint(&l, &a);
+                }
+                l.entities.iter_mut().find(|e| e.id == id).unwrap().at = PLACE;
+                l.tick_players(&mut w, [(&a, &p)]);
+                if l.visible(FEET)
+                    .iter()
+                    .find(|e| e.id == id)
+                    .unwrap()
+                    .mob_signal()
+                    == crate::life::MobSignal::Strike(0)
+                {
+                    launches.push(t);
+                }
+            }
+            assert_eq!(launches.len(), 1, "{kind:?}");
+            if kind == Llama {
+                assert_eq!(launches, [41]);
+            } else {
+                assert!((143..=154).contains(&launches[0]));
+            }
+        }
+    }
+}

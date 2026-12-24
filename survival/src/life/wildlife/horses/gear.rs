@@ -100,6 +100,24 @@ pub enum TackSlot {
 }
 
 impl TackSlot {
+    /// Decorative cloth occupies the body slot without granting armor.
+    pub fn can_decorate(kind: Creature) -> bool {
+        matches!(kind, Creature::Llama | Creature::TraderLlama)
+    }
+
+    pub fn accepts_for(kind: Creature, stack: Stack) -> Option<Self> {
+        if Self::can_decorate(kind) {
+            return carpet_color(stack).map(|_| Self::Armor);
+        }
+        Self::accepts(stack).filter(|slot| slot.allowed(kind))
+    }
+
+    // The payload alone is sufficient to validate a stored slot. A live
+    // exchange must additionally check the actual kind via accepts_for.
+    pub(super) fn payload(stack: Stack) -> Option<Self> {
+        Self::accepts(stack).or_else(|| carpet_color(stack).map(|_| Self::Armor))
+    }
+
     pub fn allowed(self, kind: Creature) -> bool {
         match self {
             Self::Saddle => {
@@ -122,6 +140,10 @@ impl TackSlot {
     }
 }
 
+fn carpet_color(stack: Stack) -> Option<u8> {
+    (stack.id == 171 && stack.count == 1 && stack.meta < 16).then_some(stack.meta as u8)
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tack {
     pub saddle: Option<Stack>,
@@ -129,15 +151,21 @@ pub struct Tack {
 }
 
 impl Tack {
+    pub fn carpet(self) -> Option<u8> {
+        carpet_color(self.armor?)
+    }
+
     pub(super) fn fits(self, kind: Creature) -> bool {
-        (self.armor.is_none() || TackSlot::Armor.allowed(kind))
-            && (self.saddle.is_none() || TackSlot::Saddle.allowed(kind))
+        [TackSlot::Saddle, TackSlot::Armor].into_iter().all(|slot| {
+            self.get(slot)
+                .is_none_or(|stack| TackSlot::accepts_for(kind, stack) == Some(slot))
+        })
     }
 
     pub fn valid(self) -> bool {
         [TackSlot::Saddle, TackSlot::Armor].into_iter().all(|slot| {
             self.get(slot)
-                .is_none_or(|stack| TackSlot::accepts(stack) == Some(slot))
+                .is_none_or(|stack| TackSlot::payload(stack) == Some(slot))
         })
     }
 
@@ -162,7 +190,7 @@ impl Tack {
     ) -> bool {
         if self.get(slot) != seen
             || *cursor == seen
-            || cursor.is_some_and(|s| TackSlot::accepts(s) != Some(slot))
+            || cursor.is_some_and(|s| TackSlot::payload(s) != Some(slot))
         {
             return false;
         }
