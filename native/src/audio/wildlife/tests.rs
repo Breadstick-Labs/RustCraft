@@ -1,5 +1,6 @@
 use super::*;
 mod archer;
+mod calls;
 mod cast;
 mod cube;
 mod glow;
@@ -9,10 +10,11 @@ use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{Block, World, player::Player};
 use std::sync::mpsc;
 
-const ALL: [Creature; 31] = [
-    Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager, SnowGolem, Zombie, Spider,
-    Creeper, Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
-    Husk, Stray, Bogged, Breeze, HappyGhast, Frog, Sniffer, Turtle, Shulker,
+const ALL: [Creature; 34] = [
+    Allay, Bat, Dolphin, Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager,
+    SnowGolem, Zombie, Spider, Creeper, Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze,
+    Ghast, Pigman, MagmaCube, Husk, Stray, Bogged, Breeze, HappyGhast, Frog, Sniffer, Turtle,
+    Shulker,
 ];
 
 fn resident(body: Body) -> Entity {
@@ -76,6 +78,9 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
     for kind in ALL {
         let mut scene = Nearby::default();
         let mut e = resident(Body::Creature(kind));
+        if kind == Bat {
+            e.fleece = 0; // A hanging bat can skip its ambient call.
+        }
         let calls: Vec<_> = (0..180)
             .filter_map(|tick| listen(&mut scene, &e, tick))
             .collect();
@@ -102,7 +107,7 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         }
         let silent = matches!(
             kind,
-            Enderman | Blaze | Breeze | Ghast | HappyGhast | Shulker
+            Enderman | Blaze | Breeze | Ghast | HappyGhast | Shulker | Allay | Bat
         );
         if matches!(kind, Slime | MagmaCube) {
             assert_eq!(events, [Sound::Contact(super::cube::Contact::Jump)]);
@@ -336,6 +341,8 @@ fn a_full_snapshot_is_quiet_on_arrival_and_bounded_under_load() {
 fn voice_bank_is_bounded_varied_and_linear_through_the_real_mixer_path() {
     for kind in ALL
         .into_iter()
+        // Longer recordings have their own mixing, onset and level checks.
+        .filter(|kind| !matches!(kind, Allay | Bat | Dolphin))
         .chain([Cod, Salmon, TropicalFish, Pufferfish])
     {
         for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {

@@ -1,0 +1,66 @@
+//! One-shot events inferred only from adjacent public snapshots. The
+//! inventory copy used to draw a courier never enters the mixer.
+use super::{Creature, Creature::*, Sound, Voice, sample_clip};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Action {
+    TakeOff,
+    Breach,
+    Splash,
+    Play,
+    Deliver,
+    Receive,
+    Return,
+}
+
+pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
+    use Action::*;
+    let rose = after & !before;
+    let fell = before & !after;
+    Some(Sound::Action(match kind {
+        Allay if rose & 1 != 0 => Receive,
+        Allay if fell & 1 != 0 => Return,
+        Allay if fell & 2 != 0 && after & 1 != 0 => Deliver,
+        Bat if fell & 1 != 0 => TakeOff,
+        Dolphin if rose & 4 != 0 => Play,
+        Dolphin if rose & 2 != 0 => Breach,
+        Dolphin if rose & 1 != 0 && before & 2 != 0 => Splash,
+        _ => return None,
+    }))
+}
+
+pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
+    use self::Action::*;
+    use Sound::*;
+    // Keep pitch variation independent of the item / submerged flag.
+    let alternative = v.seed & (1 << 31) != 0;
+    let (clip, rate, level): (&[u8], f32, f32) = match (v.kind, v.sound) {
+        (Allay, Idle) if alternative => (include_bytes!("calls/purr.pcm"), 0.94, 0.38),
+        (Allay, Idle) => (include_bytes!("calls/wonder.pcm"), 0.86, 0.40),
+        (Allay, Action(Receive)) => (include_bytes!("calls/receive.pcm"), 1., 0.54),
+        (Allay, Action(Return)) => (include_bytes!("calls/return.pcm"), 1., 0.36),
+        (Allay, Action(Deliver)) => (include_bytes!("calls/throw.pcm"), 1., 0.29),
+        (Allay, Hurt) => (include_bytes!("calls/startle.pcm"), 1., 0.55),
+        (Allay, Lost) => (include_bytes!("calls/fade.pcm"), 0.92, 0.48),
+        (Bat, Action(TakeOff)) => (include_bytes!("calls/flurry.pcm"), 1., 0.57),
+        (Bat, Motion) => (include_bytes!("calls/flutter.pcm"), 1., 0.31),
+        (Bat, Idle) if alternative => (include_bytes!("calls/peep.pcm"), 0.95, 0.76),
+        (Bat, Idle) => (include_bytes!("calls/tweet.pcm"), 0.95, 0.76),
+        (Bat, Hurt) => (include_bytes!("calls/tweet.pcm"), 1.17, 0.84),
+        (Bat, Lost) => (include_bytes!("calls/peep.pcm"), 0.53, 0.89),
+        (Dolphin, Idle) if alternative => (include_bytes!("calls/echo.pcm"), 1., 0.19),
+        (Dolphin, Idle) => (include_bytes!("calls/whistle.pcm"), 1.13, 0.34),
+        (Dolphin, Action(Breach)) => (include_bytes!("calls/whistle.pcm"), 0.85, 0.42),
+        (Dolphin, Action(Splash)) => (include_bytes!("calls/plunge.pcm"), 1., 0.50),
+        (Dolphin, Action(Play)) => (include_bytes!("calls/play.pcm"), 1.12, 0.42),
+        (Dolphin, Hurt) => (include_bytes!("calls/rasp.pcm"), 1.22, 0.48),
+        (Dolphin, Lost) => (include_bytes!("calls/rasp.pcm"), 0.78, 0.55),
+        _ => return None,
+    };
+    let pitch = 0.955 + 0.09 * ((v.seed & 255) as f32 / 255.);
+    Some(sample_clip(
+        clip,
+        rate * pitch * if v.young { 1.34 } else { 1. },
+        gain * level,
+    ))
+}

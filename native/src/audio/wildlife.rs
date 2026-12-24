@@ -6,6 +6,7 @@ use rustcraft_survival::life::{Body, Creature, Creature::*, Entity, recovery::Vi
 use std::collections::HashMap;
 
 mod bee;
+mod calls;
 mod cast;
 mod cube;
 mod launch;
@@ -24,6 +25,7 @@ enum Sound {
     Contact(cube::Contact),
     Inflate,
     Deflate,
+    Action(calls::Action),
     Eat,
     Saddle,
     Unsaddle,
@@ -146,10 +148,23 @@ impl Track {
                     | Giant
             )
         {
-            self.idle = self
-                .idle
-                .saturating_add(130 + u64::from(draw(id, self.idle) % 128));
-            return Some(Sound::Idle);
+            let roll = draw(id, self.idle);
+            self.idle = self.idle.saturating_add(130 + u64::from(roll % 128));
+            if self.kind != Bat || self.inflation & 1 == 0 || roll.is_multiple_of(4) {
+                return Some(Sound::Idle);
+            }
+        }
+        if self.kind == Bat {
+            if self.inflation & 1 != 0 || delta.length_squared() < 0.0001 {
+                self.stride = 0.;
+            } else {
+                self.stride += ticks as f32;
+                if self.stride >= 30. {
+                    self.stride %= 30.;
+                    return Some(Sound::Motion);
+                }
+            }
+            return None;
         }
 
         // Count short level strides and swimming strokes. Cubes have
@@ -381,6 +396,13 @@ impl Nearby {
             // first seen during treatment or after a rejoin is silent.
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                _ if matches!(kind, Allay | Bat | Dolphin)
+                    && track.kind == kind
+                    && e.health >= track.health
+                    && track.tick != now =>
+                {
+                    calls::change(kind, track.inflation, e.fleece)
+                }
                 _ if kind == Pig
                     && track.kind == Pig
                     && track.tick != now
@@ -545,6 +567,11 @@ impl Nearby {
             let (range, level) = match sound {
                 Sound::Hiss | Sound::Eat | Sound::Unsaddle => (16., 1.),
                 Sound::Saddle => (16., 0.5),
+                Sound::Action(calls::Action::TakeOff) => (16., 0.45),
+                Sound::Action(_) => (16., 1.),
+                Sound::Motion if kind == Bat && now >= self.next_motion => (10., 0.16),
+                Sound::Idle if kind == Bat && now >= self.next_idle => (16., 0.10),
+                Sound::Hurt | Sound::Lost if kind == Bat && now >= self.next_voice => (16., 0.10),
                 Sound::Motion if kind == Pig && now >= self.next_motion => {
                     (16., if young { 1. } else { 0.15 })
                 }
@@ -612,6 +639,9 @@ impl Nearby {
                 _ => now,
             };
             let mut seed = draw(e.id, event);
+            if matches!(kind, Allay | Dolphin) && sound == Sound::Idle {
+                seed = (seed & 0x7fff_ffff) | (u32::from(e.fleece & 1) << 31);
+            }
             if kind == Pig {
                 // The top two bits select a call bank, independently of
                 // the coat. Steps, tack and piglet calls are shared.
@@ -660,7 +690,7 @@ impl Nearby {
             self.volley.remove(0);
         }
         match voice.sound {
-            Sound::Hiss | Sound::Release | Sound::Cast(_) => {}
+            Sound::Hiss | Sound::Release | Sound::Cast(_) | Sound::Action(_) => {}
             Sound::Contact(_) => self.next_motion = now.saturating_add(3),
             Sound::Motion | Sound::Alarm | Sound::Inflate | Sound::Deflate => {
                 self.next_motion = now.saturating_add(5)
