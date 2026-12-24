@@ -1,7 +1,7 @@
 //! Resolve the whole fleet before sensors or riders observe a step. Carts
 //! propose motion on their own rails, then contacts limit that motion and
 //! transfer an impulse for the next tick. No fixed couplers or saved links.
-use super::{CART_HALF_WIDTH, Cell, Fleet, Point, Vehicle, World, cell};
+use super::{CART_HALF_WIDTH, Cell, Fleet, Point, RailPath, Vehicle, World, cell};
 use crate::player::{HALF, HEIGHT, block_shape};
 use glam::{IVec3, Vec3};
 
@@ -128,6 +128,7 @@ impl Fleet {
                 if dy >= WIDTH + 0.001 {
                     continue;
                 }
+                changed |= wait_for_turn(w, a, b) || wait_for_turn(w, b, a);
                 let at = b.view.at;
                 if limit(a, Some(b), at, WIDTH) {
                     if !*touched {
@@ -145,7 +146,7 @@ impl Fleet {
             if v.motion.clipped && v.motion.start[1] != v.view.at[1] && !v.motion.derailed {
                 let [x, y, z] = cell(v.view.at);
                 for level in [y, y - 1] {
-                    if let Some(path) = super::RailPath::in_world(w, [x, level, z]) {
+                    if let Some(path) = RailPath::in_world(w, [x, level, z]) {
                         path.align(w, [x, level, z], &mut v.view.at);
                         break;
                     }
@@ -168,7 +169,12 @@ impl Vehicle {
         } else {
             [0, dz.signum() as i32]
         };
-        if w.get(x + ahead[0], y, z + ahead[1]).is_solid() {
+        // The block at the high end supports the missing rail. A real
+        // obstruction there starts one level above the foot of the ramp.
+        let rising = RailPath::in_world(w, [x, y, z]).and_then(RailPath::rise) == Some(ahead);
+        if w.get(x + ahead[0], y + i32::from(rising), z + ahead[1])
+            .is_solid()
+        {
             // Entering the final rail still leaves up to half a block
             // before the leading face actually reaches the wall.
             let axis = if ahead[0] != 0 { 0 } else { 2 };
@@ -246,6 +252,69 @@ fn stack(a: &mut Vehicle, b: &mut Vehicle) -> Option<bool> {
         hi.view.at[1] = top;
     }
     Some(lift > 0.)
+}
+
+// On two touching quarter circles the lead cart doubles back before it
+// clears the inbound lane. Leave its exit open instead of wedging its
+// leading corner against the cart following it into the turn.
+fn wait_for_turn(w: &mut World, rear: &mut Vehicle, front: &mut Vehicle) -> bool {
+    let start = rear.motion.start;
+    let end = rear.view.at;
+    let axis = if start[0] == end[0] { 2 } else { 0 };
+    let cross = 2 - axis;
+    let travel = end[axis] - start[axis];
+    let lead = front.view.at;
+    if travel == 0.
+        || start[cross] != end[cross]
+        || start[1] != lead[1]
+        || (lead[cross] - start[cross]).abs() > 1.
+    {
+        return false;
+    }
+    let sign = travel.signum();
+    let mut mouth = start;
+    // The turn starts at the cell boundary the front bumper would
+    // cross if the cart advanced another half width.
+    mouth[axis] = (end[axis] * sign + WIDTH).floor() * sign;
+    let past = (lead[axis] - mouth[axis]) * sign;
+    if !(-WIDTH..=0.5).contains(&past) || (lead[cross] == start[cross] && past < 0.) {
+        return false;
+    }
+    let mut p = cell(mouth);
+    p[axis] -= i32::from(sign < 0.);
+    let mut bend = |[x, y, z]: Cell| {
+        let b = w.get(x, y, z);
+        if b.launch_id() != 66 {
+            return None;
+        }
+        RailPath::model([x, y, z], b, |[i, j, k]| w.get(i, j, k))
+            .bend
+            .map(|turn| [turn.x, 0., turn.z])
+    };
+    let Some(turn) = bend(p) else {
+        return false;
+    };
+    if turn[axis] != -sign || (lead[cross] - start[cross]) * turn[cross] < 0. {
+        return false;
+    }
+    p[cross] += turn[cross] as i32;
+    let mut exit = turn;
+    exit[cross] *= -1.;
+    if bend(p) != Some(exit) {
+        return false;
+    }
+    // Waiting for clearance is not a solid impact. Never roll back a
+    // cart that was already closer to the entrance at the start.
+    let allowed = ((mouth[axis] - start[axis]) * sign - WIDTH).max(0.);
+    if travel.abs() <= allowed + 0.00001 {
+        return false;
+    }
+    rear.view.at[axis] = start[axis] + sign * allowed;
+    rear.motion.clipped = true;
+    if front.speed == 0. && past >= 0. {
+        transfer(rear, front);
+    }
+    true
 }
 
 // Clamp motion along a cart's own path. If both carts approach, they share
