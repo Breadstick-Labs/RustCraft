@@ -117,16 +117,24 @@ impl InputBuffer {
             self.latest = held.released();
             return self.sequence;
         }
-        if held.movement != [0, 0] {
+        // Repeated redraws of a held key are not new taps. Otherwise a
+        // release lingers for an extra tick on high refresh rate displays.
+        if held.movement != [0, 0] && held.movement != self.latest.movement {
             self.tap = Some(held.movement);
         }
-        self.jump |= held.jump;
+        self.jump |= held.jump && !self.latest.jump;
         self.latest = Input {
             command: None,
             edit: held.edit.filter(|e| matches!(e, Edit::Mine(_))),
             ..held
         };
         self.sequence
+    }
+
+    pub(crate) fn suspend(&mut self) -> Input {
+        let neutral = self.latest.released();
+        self.reset(neutral);
+        neutral
     }
 
     pub(crate) fn reset(&mut self, latest: Input) {

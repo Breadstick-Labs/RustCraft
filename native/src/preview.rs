@@ -5,6 +5,7 @@ use std::{env, path::PathBuf};
 pub struct WindowSmoke {
     pub mining: bool,
     pub demo: bool,
+    pub demo_frames: u32,
     pub pickups: bool,
     frame: u32,
     title_start: u32,
@@ -20,6 +21,7 @@ impl WindowSmoke {
     pub fn new() -> Self {
         Self {
             frame: 0,
+            demo_frames: 0,
             demo: matches!(
                 env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
                 Ok("demo" | "pickups")
@@ -71,7 +73,7 @@ impl WindowSmoke {
                 let (prefix, offset, count) = if demo {
                     (
                         "game",
-                        (tick.unwrap() / 2).checked_sub(31),
+                        self.demo_frames.checked_sub(31),
                         if self.pickups { 120 } else { 240 },
                     )
                 } else {

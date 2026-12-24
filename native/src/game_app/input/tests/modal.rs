@@ -34,13 +34,12 @@ fn frame(
     ctx: &egui::Context,
     input: &mut PlayInput,
     explorer: &mut Explorer,
-    online: bool,
     raw: RawInput,
 ) -> FrameInput {
     let shift = raw.modifiers.shift;
     ctx.begin_pass(raw);
     let frame = ctx.input(|i| {
-        let frame = input.sample(i, &Preferences::default(), explorer, 0, online);
+        let frame = input.sample(i, &Preferences::default(), explorer, 0);
         assert_eq!(i.modifiers.shift, shift, "inventory still sees Shift");
         frame
     });
@@ -50,10 +49,7 @@ fn frame(
 
 fn assert_idle(input: &mut PlayInput, frame: FrameInput) {
     assert!(!input.descend && !input.sprint && !input.mine_held);
-    assert_eq!(
-        input.physics_input(frame.walk, frame.jump),
-        (Vec2::ZERO, false)
-    );
+    assert_eq!((frame.walk, frame.jump), (Vec2::ZERO, false));
     assert_ne!(frame.jump_press, Some(true));
     assert_eq!(frame.look, egui::Vec2::ZERO);
     assert!(frame.edit.is_none() && frame.slot.is_none());
@@ -69,66 +65,64 @@ fn held(events: Vec<Event>) -> RawInput {
 }
 
 #[test]
-fn station_or_overlay_owns_actions_until_release_on_both_routes() {
+fn station_or_overlay_owns_actions_until_release() {
     let p = [1, 2, 3];
-    for online in [false, true] {
-        for station in [
-            Station::Pack,
-            Station::Table(p),
-            Station::Chest(p),
-            Station::Dropper(p),
-            Station::Crafter(p, 0x101),
-            Station::Furnace(p),
-            Station::Brew(p),
-            Station::Enchant(p),
-            Station::Beacon(p),
-            Station::Sign(p),
-            Station::Closed,
-        ] {
-            for before in [false, true] {
-                let ctx = egui::Context::default();
-                let mut input = PlayInput::default();
-                let mut actor = Explorer::default();
-                actor.pack.items.belt.fill(Some(Stack::one(261)));
-                if before {
-                    let active = frame(&ctx, &mut input, &mut actor, online, held(controls(true)));
-                    assert!(active.jump && input.descend && input.sprint && input.mine_held);
-                    assert_eq!(active.walk, Vec2::Y);
-                }
-                actor.station = station.clone();
-                if actor.station == Station::Closed {
-                    if before {
-                        actor.journey.ending = Ending::Reading;
-                    } else {
-                        actor.vitals.health = 0;
-                    }
-                }
-                let mut events = if before { vec![] } else { controls(true) };
-                events.push(Event::MouseMoved(egui::vec2(8., -6.)));
-                let blocked = frame(&ctx, &mut input, &mut actor, online, held(events));
-                assert_eq!(blocked.jump_press, None);
-                assert_idle(&mut input, blocked);
-
-                actor = Explorer::default();
-                actor.pack.items.belt.fill(Some(Stack::one(261)));
-                for raw in [
-                    held(vec![]),
-                    held(vec![key(Key::W, true), key(Key::Num5, true)]),
-                    RawInput {
-                        events: controls(false),
-                        ..Default::default()
-                    },
-                ] {
-                    let released = frame(&ctx, &mut input, &mut actor, online, raw);
-                    assert_idle(&mut input, released);
-                }
-                let active = frame(&ctx, &mut input, &mut actor, online, held(controls(true)));
+    for station in [
+        Station::Pack,
+        Station::Table(p),
+        Station::Chest(p),
+        Station::Dropper(p),
+        Station::Crafter(p, 0x101),
+        Station::Furnace(p),
+        Station::Brew(p),
+        Station::Enchant(p),
+        Station::Beacon(p),
+        Station::Sign(p),
+        Station::Closed,
+    ] {
+        for before in [false, true] {
+            let ctx = egui::Context::default();
+            let mut input = PlayInput::default();
+            let mut actor = Explorer::default();
+            actor.pack.items.belt.fill(Some(Stack::one(261)));
+            if before {
+                let active = frame(&ctx, &mut input, &mut actor, held(controls(true)));
                 assert!(active.jump && input.descend && input.sprint && input.mine_held);
-                assert_eq!(active.slot, Some(4));
                 assert_eq!(active.walk, Vec2::Y);
-                assert!(matches!(input.next_command(), Some(Command::Attack)));
-                assert!(matches!(input.next_command(), Some(Command::Use)));
             }
+            actor.station = station.clone();
+            if actor.station == Station::Closed {
+                if before {
+                    actor.journey.ending = Ending::Reading;
+                } else {
+                    actor.vitals.health = 0;
+                }
+            }
+            let mut events = if before { vec![] } else { controls(true) };
+            events.push(Event::MouseMoved(egui::vec2(8., -6.)));
+            let blocked = frame(&ctx, &mut input, &mut actor, held(events));
+            assert_eq!(blocked.jump_press, None);
+            assert_idle(&mut input, blocked);
+
+            actor = Explorer::default();
+            actor.pack.items.belt.fill(Some(Stack::one(261)));
+            for raw in [
+                held(vec![]),
+                held(vec![key(Key::W, true), key(Key::Num5, true)]),
+                RawInput {
+                    events: controls(false),
+                    ..Default::default()
+                },
+            ] {
+                let released = frame(&ctx, &mut input, &mut actor, raw);
+                assert_idle(&mut input, released);
+            }
+            let active = frame(&ctx, &mut input, &mut actor, held(controls(true)));
+            assert!(active.jump && input.descend && input.sprint && input.mine_held);
+            assert_eq!(active.slot, Some(4));
+            assert_eq!(active.walk, Vec2::Y);
+            assert!(matches!(input.next_command(), Some(Command::Attack)));
+            assert!(matches!(input.next_command(), Some(Command::Use)));
         }
     }
 }
@@ -145,7 +139,7 @@ fn open_request_before_a_tick_suppresses_actions_but_keeps_inventory_order() {
         vec![],
     ] {
         input.touch_meal(&actor, 0, true);
-        let blocked = frame(&ctx, &mut input, &mut actor, false, held(events));
+        let blocked = frame(&ctx, &mut input, &mut actor, held(events));
         assert_eq!(blocked.walk, Vec2::ZERO);
         assert!(!input.descend && !input.sprint);
     }
@@ -153,7 +147,7 @@ fn open_request_before_a_tick_suppresses_actions_but_keeps_inventory_order() {
     actor.station = Station::Pack;
     input.inventory_action(Command::QuickMove(rustcraft_survival::Slot::Belt(0)));
     input.inventory_action(Command::Close);
-    frame(&ctx, &mut input, &mut actor, false, held(vec![]));
+    frame(&ctx, &mut input, &mut actor, held(vec![]));
     assert!(matches!(input.next_command(), Some(Command::QuickMove(_))));
     assert!(matches!(input.next_command(), Some(Command::Close)));
     actor.station = Station::Closed;
@@ -161,7 +155,6 @@ fn open_request_before_a_tick_suppresses_actions_but_keeps_inventory_order() {
         &ctx,
         &mut input,
         &mut actor,
-        false,
         RawInput {
             events: vec![key(Key::W, false), secondary(false), f_key(false)],
             ..Default::default()
@@ -175,12 +168,11 @@ fn lost_focus_clears_pending_taps_and_allows_a_fresh_press_in_the_release_frame(
     let ctx = egui::Context::default();
     let mut input = PlayInput::default();
     let mut actor = Explorer::default();
-    frame(&ctx, &mut input, &mut actor, false, held(controls(true)));
+    frame(&ctx, &mut input, &mut actor, held(controls(true)));
     let lost = frame(
         &ctx,
         &mut input,
         &mut actor,
-        false,
         RawInput {
             focused: false,
             ..held(vec![Event::WindowFocused(false)])
@@ -191,7 +183,6 @@ fn lost_focus_clears_pending_taps_and_allows_a_fresh_press_in_the_release_frame(
         &ctx,
         &mut input,
         &mut actor,
-        false,
         held(vec![Event::WindowFocused(true)]),
     );
     assert_idle(&mut input, regained);
@@ -199,7 +190,6 @@ fn lost_focus_clears_pending_taps_and_allows_a_fresh_press_in_the_release_frame(
         &ctx,
         &mut input,
         &mut actor,
-        false,
         held(vec![key(Key::W, false), key(Key::W, true)]),
     );
     assert_eq!(fresh.walk, Vec2::Y);
@@ -212,19 +202,12 @@ fn a_brief_blur_cancels_use_even_when_focus_is_back_before_the_next_draw() {
     let mut input = PlayInput::default();
     let mut actor = Explorer::default();
     actor.pack.items.belt[0] = Some(Stack::one(366));
-    frame(
-        &ctx,
-        &mut input,
-        &mut actor,
-        true,
-        held(vec![secondary(true)]),
-    );
+    frame(&ctx, &mut input, &mut actor, held(vec![secondary(true)]));
     assert!(matches!(input.next_command(), Some(Command::Use)));
     let interrupted = frame(
         &ctx,
         &mut input,
         &mut actor,
-        true,
         held(vec![
             Event::WindowFocused(false),
             Event::WindowFocused(true),
@@ -232,12 +215,6 @@ fn a_brief_blur_cancels_use_even_when_focus_is_back_before_the_next_draw() {
     );
     assert!(matches!(input.next_command(), Some(Command::CancelWeapon)));
     assert_idle(&mut input, interrupted);
-    let released = frame(
-        &ctx,
-        &mut input,
-        &mut actor,
-        true,
-        held(vec![secondary(false)]),
-    );
+    let released = frame(&ctx, &mut input, &mut actor, held(vec![secondary(false)]));
     assert_idle(&mut input, released);
 }

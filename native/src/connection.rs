@@ -29,6 +29,7 @@ pub struct SampledInput {
 pub struct Controls {
     input: InputBuffer,
     brush_slot: Option<u8>,
+    suppressed: bool,
     jump_held: bool,
     jump_pending: bool,
     last_sent: [i8; 2],
@@ -53,6 +54,7 @@ impl Controls {
         {
             input.command = None;
         }
+        self.suppressed = jump_press.is_none();
         self.jump_pending = jump_press.is_some_and(|pressed| pressed || self.jump_pending);
         self.push(input)
     }
@@ -73,16 +75,18 @@ impl Controls {
         if now < deadline && self.last_sent == self.latest {
             return None;
         }
-        self.last_sent = self.latest;
-        // A queued action owns its original aim and slot, but must not
-        // resurrect a direction that the player has already released.
         let mut input = self.input.sample();
+        // A tap from rest can finish before the next send. A stop after
+        // actual travel, or a modal frame, must still be sent immediately.
+        if self.suppressed || self.last_sent != [0, 0] {
+            input.movement = self.latest;
+        }
+        self.last_sent = input.movement;
         if self.brush_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
             input.command = Some(rustcraft_survival::life::Command::RepeatUse);
         }
         Some(SampledInput {
             input: Input {
-                movement: self.latest,
                 // A fresh press survives key-up until the next real sample.
                 // Never replay a queued command's old jump state.
                 jump: std::mem::take(&mut self.jump_pending) || self.jump_held,

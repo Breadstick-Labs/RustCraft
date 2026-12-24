@@ -149,12 +149,17 @@ impl Desktop {
             let mut reply = None;
             self.chat.finish(close, |text| {
                 if private {
-                    let result = self.life.owner_logic(
-                        &mut self.world,
-                        &mut self.explorer,
-                        &self.player,
-                        &text,
-                    );
+                    let result = self
+                        .slot
+                        .as_mut()
+                        .expect("private slot")
+                        .state(
+                            &mut self.world,
+                            &mut self.life,
+                            &mut self.player,
+                            &mut self.explorer,
+                        )
+                        .private_command(self.embedded.as_ref().expect("private owner"), &text);
                     self.saves.dirty |= result.is_ok();
                     reply = Some(result.unwrap_or_else(String::from));
                     return true;

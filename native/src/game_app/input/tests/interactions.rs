@@ -62,7 +62,6 @@ impl Session {
                 &Preferences::default(),
                 &mut self.explorer,
                 self.player.slot,
-                false,
             )
         });
         let _ = self.ctx.end_pass();
@@ -326,10 +325,13 @@ fn a_space_tap_jumps_from_rest_but_cannot_launch_through_a_web() {
             repeat: false,
             modifiers: Default::default(),
         });
-        let (mut input, frame) = sample(events.into(), &mut s.explorer);
+        let (_, frame) = sample(events.into(), &mut s.explorer);
         let mut apex = 0.0_f32;
         for step in 1..=60 {
-            let (walk, jump) = input.physics_input(frame.walk, frame.jump);
+            let (walk, jump) = (
+                frame.walk,
+                step <= 3 && frame.tap(Default::default()).is_some_and(|i| i.jump),
+            );
             s.player.step(&mut s.world, walk, jump, 1. / 60.);
             apex = apex.max(s.player.feet[1] - 116.);
             if step % 3 == 0 {
@@ -597,44 +599,40 @@ fn cancelled_touch_use_with_food_cannot_wake_a_sleeper() {
 
 #[test]
 fn a_move_or_jump_tap_between_samples_wakes_a_sleeper_once() {
-    for online in [false, true] {
-        for key in [Key::W, Key::Space] {
-            let mut s = asleep_with_food();
-            // The harmless release from entering bed with a meal must not eat the tap.
-            if key == Key::Space {
-                s.input.use_edges.push_back(Command::EndMeal);
-            }
-            s.ctx.begin_pass(egui::RawInput {
-                events: [true, false]
-                    .map(|pressed| egui::Event::Key {
-                        key,
-                        physical_key: None,
-                        pressed,
-                        repeat: false,
-                        modifiers: Default::default(),
-                    })
-                    .into(),
-                ..Default::default()
-            });
-            let frame = s.ctx.input(|input| {
-                s.input
-                    .sample(input, &Preferences::default(), &mut s.explorer, 0, online)
-            });
-            let _ = s.ctx.end_pass();
-            for _ in 0..3 {
-                s.input.physics_input(frame.walk, frame.jump);
-            }
-            s.tick();
-            assert!(!s.explorer.interaction.resting());
-            assert_eq!(
-                s.explorer.interaction.message(s.life.time),
-                Some(Feedback::Interrupted)
-            );
-            if key == Key::Space {
-                assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
-            }
-            assert!(s.input.next_command().is_none());
+    for key in [Key::W, Key::Space] {
+        let mut s = asleep_with_food();
+        // The harmless release from entering bed with a meal must not eat the tap.
+        if key == Key::Space {
+            s.input.use_edges.push_back(Command::EndMeal);
         }
+        s.ctx.begin_pass(egui::RawInput {
+            events: [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Default::default(),
+                })
+                .into(),
+            ..Default::default()
+        });
+        let frame = s.ctx.input(|input| {
+            s.input
+                .sample(input, &Preferences::default(), &mut s.explorer, 0)
+        });
+        let _ = s.ctx.end_pass();
+        assert_eq!((frame.walk, frame.jump), (glam::Vec2::ZERO, false));
+        s.tick();
+        assert!(!s.explorer.interaction.resting());
+        assert_eq!(
+            s.explorer.interaction.message(s.life.time),
+            Some(Feedback::Interrupted)
+        );
+        if key == Key::Space {
+            assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
+        }
+        assert!(s.input.next_command().is_none());
     }
 }
 
@@ -670,7 +668,7 @@ fn online_jump_taps_between_packets_leave_exactly_one_launch() {
             });
             let frame = s.ctx.input(|i| {
                 s.input
-                    .sample(i, &Preferences::default(), &mut s.explorer, 0, true)
+                    .sample(i, &Preferences::default(), &mut s.explorer, 0)
             });
             let _ = s.ctx.end_pass();
             controls.push_frame(

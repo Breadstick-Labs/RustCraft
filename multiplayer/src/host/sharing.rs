@@ -77,6 +77,18 @@ pub struct Sharing {
 
 impl Sharing {
     pub(crate) fn start(folder: &Path, bind: SocketAddr, capacity: u32, owner: Id) -> Result<Self> {
+        Self::listen(folder, bind, capacity, owner, |ip| {
+            std::net::UdpSocket::bind((ip, 0)).is_ok()
+        })
+    }
+
+    fn listen(
+        folder: &Path,
+        bind: SocketAddr,
+        capacity: u32,
+        owner: Id,
+        available: impl Fn(IpAddr) -> bool + Send + 'static,
+    ) -> Result<Self> {
         ensure!(
             matches!(bind.ip(), IpAddr::V4(ip) if ip.is_private() || ip.is_loopback()),
             "Select a private IPv4 or loopback address"
@@ -107,7 +119,7 @@ impl Sharing {
                     _ = monitor.tick() => {
                         // Losing a selected interface must never silently move
                         // a world to the wildcard address.
-                        if std::net::UdpSocket::bind((address.ip(), 0)).is_err() {
+                        if !available(address.ip()) {
                             break;
                         }
                     }
@@ -404,5 +416,76 @@ async fn closing_drops_a_queued_admission_and_lost_endpoint_stops_listener() -> 
     .await?;
     next.close(&mut sim);
     assert_eq!(sim.count(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<()> {
+    use crate::Input;
+    use crate::client::{Client, Target};
+    use std::sync::atomic::AtomicBool;
+    let root = tempfile::tempdir()?;
+    let mut sim = Simulation::new(
+        91,
+        rustcraft_voxel::Generator::CURRENT,
+        rustcraft_survival::progress::Mode::Survival,
+    )?;
+    let owner = [0; 32];
+    sim.join(owner, "Owner".into(), 3)?;
+    let up = Arc::new(AtomicBool::new(true));
+    let probe = up.clone();
+    let mut server = Sharing::listen(root.path(), "127.0.0.1:0".parse()?, 3, owner, move |ip| {
+        ip.is_loopback() && probe.load(Ordering::Acquire)
+    })?;
+    let addr = server.invite.address;
+    let target = Target::direct(addr, server.invite.code.clone());
+    let a = root.path().join("a");
+    let b = root.path().join("b");
+    let joins = async {
+        tokio::try_join!(
+            Client::connect(target.clone(), "One", &a),
+            Client::connect(target.clone(), "Two", &b)
+        )
+    };
+    tokio::pin!(joins);
+    let ((mut first, _), (mut second, _)) = timeout(TIMEOUT, async {
+        loop {
+            tokio::select! {
+                result = &mut joins => break result,
+                _ = tokio::time::sleep(Duration::from_millis(10)) => {
+                    server.prepare(&mut sim, &BTreeSet::new());
+                    sim.step();
+                    server.finish(&mut sim, &owner);
+                }
+            }
+        }
+    })
+    .await??;
+    assert_eq!(sim.count(), 3);
+    // Only the address probe is substituted. The accept loop, transport,
+    // admissions, and shutdown all use real sockets and guests.
+    up.store(false, Ordering::Release);
+    timeout(TIMEOUT, async {
+        while !server.stopped() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    server.close(&mut sim);
+    drop(server);
+    assert_eq!(sim.count(), 1);
+    assert!(first.exchange(Input::default()).await.is_err());
+    assert!(second.exchange(Input::default()).await.is_err());
+    let mut retry = timeout(TIMEOUT, async {
+        loop {
+            if let Ok(next) = Sharing::start(root.path(), addr, 3, owner) {
+                break next;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await?;
+    assert_ne!(retry.invite.code, target.code);
+    retry.close(&mut sim);
     Ok(())
 }

@@ -114,8 +114,7 @@ impl Desktop {
                 Menu::Title => self.home(ctx),
                 Menu::Multiplayer => {
                     #[cfg(not(target_arch = "wasm32"))]
-                    self.online
-                        .panels(ctx, super::embedded::enabled(&self.prefs));
+                    self.online.panels(ctx);
                     #[cfg(target_arch = "wasm32")]
                     self.dialog(ctx);
                     if !self.online.open {

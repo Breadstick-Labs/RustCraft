@@ -23,7 +23,7 @@ Paste these lines one at a time. The first looks around, the second turns right 
 {"action":"close"}
 ```
 
-Close stdin or press Ctrl+C to leave. Omit `--temporary` to keep playing the same character and solo world next time. The first valid play request starts the session. The default is a private one-player Survival server on a random loopback port with a random join code and no LAN announcement. Time keeps passing between requests.
+Close stdin or press Ctrl+C to leave. Omit `--temporary` to keep playing the same character and solo world next time. The first valid play request starts the session. Solo play runs a private Survival server in this process. It needs no listener, certificate, join code or LAN announcement. Time keeps passing between requests.
 
 ## Point an MCP agent at the game
 

@@ -1,4 +1,4 @@
-//! Route one frame of play to the server or the fixed-step local simulation.
+//! Sample each frame once and submit it to the active session.
 #[cfg(test)]
 mod effort_tests;
 use super::{
@@ -17,16 +17,6 @@ pub(super) use rustcraft_survival::life::PHYSICS_HZ;
 pub(super) const PHYSICS_STEP: f32 = 1. / PHYSICS_HZ;
 // Survival and world simulation run at 20 Hz.
 pub(super) const STEPS_PER_TICK: u32 = 3;
-
-// Recover the final step when rounding frame deltas (e.g. 144 Hz)
-// leaves less than a tenth of a microsecond to the 60 Hz boundary.
-fn take_step(elapsed: &mut f32) -> bool {
-    if *elapsed < PHYSICS_STEP - 1e-7 {
-        return false;
-    }
-    *elapsed = (*elapsed - PHYSICS_STEP).max(0.);
-    true
-}
 
 impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
@@ -66,6 +56,7 @@ impl Desktop {
             return;
         }
         if self.private_commands() && self.chat_controls(ctx) {
+            self.embedded.as_mut().unwrap().suspend();
             // Private play pauses while the owner types. Shared worlds above
             // continue simulating with neutral input for the owner.
             return;
@@ -91,18 +82,14 @@ impl Desktop {
             self.play_shortcuts(ctx);
         }
         let mut frame = ctx.input(|input| {
-            self.input.sample(
-                input,
-                &self.prefs,
-                &mut self.explorer,
-                self.player.slot,
-                self.online.playing,
-            )
+            self.input
+                .sample(input, &self.prefs, &mut self.explorer, self.player.slot)
         });
         self.player.sneaking =
             self.input.descend && !self.explorer.flying && self.explorer.mount.is_none();
         if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
             self.input.mine_held = true;
+            frame.edit = Some(input::EditIntent::Mine);
         }
         self.fov.sprinting =
             self.explorer
@@ -130,14 +117,6 @@ impl Desktop {
             self.send_network_input(frame);
         } else {
             self.advance_private(ctx, dt, frame);
-        }
-    }
-
-    pub(super) fn advance_private(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
-        if self.embedded.is_some() {
-            self.advance_embedded(ctx, dt, frame);
-        } else {
-            self.advance_local(ctx, dt, frame);
         }
     }
 
@@ -214,70 +193,6 @@ impl Desktop {
     fn turn(&mut self, radians: egui::Vec2) {
         self.player.yaw = (self.player.yaw + radians.x).rem_euclid(std::f32::consts::TAU);
         self.player.pitch = (self.player.pitch - radians.y).clamp(-1.54, 1.54);
-    }
-
-    pub(super) fn advance_local(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
-        let previous = self.player.feet;
-        self.elapsed += dt.min(0.1);
-        while take_step(&mut self.elapsed) {
-            let start = self.player.feet;
-            self.previous_feet = Some(start);
-            let input_locked = input::locked(&self.explorer);
-            let (walk, jump) = if input_locked {
-                (Vec2::ZERO, false)
-            } else {
-                self.input.physics_input(frame.walk, frame.jump)
-            };
-            let grounded = self.player.grounded();
-            let effort = self.explorer.move_player(
-                &mut self.world,
-                &mut self.player,
-                walk.to_array(),
-                jump,
-                self.input.descend && !input_locked,
-                self.input.sprint,
-            );
-            effort.apply(&mut self.explorer);
-            // The landing substep retains the outgoing velocity, including
-            // a suppressed bounce when sneaking.
-            if !grounded
-                && self.player.grounded()
-                && self.gameplay_audio()
-                && rustcraft_voxel::player::support(&mut self.world, self.player.feet)
-                    .is_some_and(|b| b.shelf().is_some())
-            {
-                self.audio
-                    .shelf_landing(self.player.throw_motion()[1] > 0., self.prefs.sound);
-            }
-            self.footsteps(1);
-            self.stride.advance(
-                start,
-                self.player.feet,
-                self.player.grounded() && !self.explorer.flying && self.explorer.mount.is_none(),
-            );
-            // Capture a tap in any physics substep. The fleet consumes
-            // the request once, at the next world tick.
-            self.life
-                .control_carts(&self.explorer, &self.player, walk.to_array());
-            let steering = !(input_locked || self.input.opening_inventory() || self.input.descend);
-            self.life.control_horse(
-                &self.explorer,
-                &self.player,
-                steering.then_some((walk.to_array(), jump)),
-            );
-            self.tick = self.tick.wrapping_add(1);
-            if self.tick.is_multiple_of(STEPS_PER_TICK) {
-                self.advance_survival(
-                    ctx,
-                    walk != Vec2::ZERO || jump && self.explorer.interaction.resting(),
-                );
-            }
-        }
-        self.saves.dirty |=
-            previous != self.player.feet || frame.look != egui::Vec2::ZERO || frame.slot.is_some();
-        if self.saves.due() {
-            self.save();
-        }
     }
 }
 
