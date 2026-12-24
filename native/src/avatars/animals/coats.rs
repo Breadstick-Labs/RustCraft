@@ -409,6 +409,24 @@ coats! {
         ],
         &[0x51525b, 0x6b696a, 0xe6d5b6, 0x241d24, 0xf6a42b, 0xfcecc9, 0x8e8376],
     ),
+    Snarl: Patch::new(
+        &[
+            "..aabbbbbbaa..",
+            ".abbbbaaabbba.",
+            "abbbbbbabbbbba",
+            "aCCabbbbbbaCCa",
+            "D..bbbaabbb..D",
+            "DDDDDabbaDDDDD",
+            "DFEDD....DDEFD",
+            "DEED......DEED",
+            "GC..CCCCCC..CG",
+            "CG..CCCCCC..GC",
+            "CCGCCCCCCCCGCC",
+            "CCCCCCCCCCCCCC",
+            "GCCCCCCCCCCCCG",
+        ],
+        &[0x51525b, 0x6b696a, 0xe6d5b6, 0x201921, 0xc7281c, 0xff9771, 0x8e8376],
+    ),
     WolfJaw: Patch::new(
         &[
             ".CC..CC.",
@@ -583,6 +601,17 @@ coats! {
             "GFGGFG",
         ],
         &[0xb6b4b5, 0xb2afaf, 0xa7a6a6, 0xddd9da, 0x141315, 0x947761, 0x785e45],
+    ),
+    AngryEyes: Patch::new(
+        &[
+            "abbcba",
+            "bEaaEb",
+            "DEFFED",
+            "FFGFFF",
+            "GFFFFG",
+            "GFGGFG",
+        ],
+        &[0xb6b4b5, 0xb2afaf, 0xa7a6a6, 0xf33024, 0x20181a, 0x947761, 0x785e45],
     ),
     Saddleback: Patch::new(
         &[

@@ -30,9 +30,21 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
                             keys.insert(key),
                             "{kind:?} {variant} {pose} {color} {young}"
                         );
+                        let angry =
+                            CreatureModel::of(&e.clone().with_wolf_pose(false, None, true, false))
+                                .unwrap();
+                        assert_eq!(angry != key, kind == Creature::Wolf);
                         for (i, style) in [false, true].into_iter().enumerate() {
                             let mut mesh = vec![];
                             key.append_with_style(&mut mesh, [0.; 3], style);
+                            if kind == Creature::Wolf {
+                                let mut snap = vec![];
+                                angry.append_with_style(&mut snap, [0.; 3], style);
+                                assert_eq!(mesh.len(), snap.len());
+                                assert!(mesh.iter().zip(&snap).any(|(a, b)| a.tile != b.tile));
+                                assert!(mesh.iter().zip(&snap).all(|(a, b)| a.pos == b.pos));
+                                assert_eq!(mesh.iter().any(|v| v.tile & 255 == 181), pose == "sit");
+                            }
                             assert!(mesh.iter().any(|v| v.pos[1] == 0.));
                             assert!(
                                 mesh.iter()
@@ -127,12 +139,24 @@ fn rehearsals_share_armor_and_postures_with_living_animals() -> Result<()> {
             assert_eq!(e.fleece, flags);
             assert_eq!(d.approach(f, false), 0.);
         }
-        for action in ["beg", "shake"] {
+        for action in ["beg", "shake", "bite"] {
             let d = preview("mob:Wolf", &format!("bonded {young} {action}"))?;
             let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
             for f in (0..d.frames()).rev() {
                 d.exercise.unwrap().pose(f, &mut e);
                 assert!(e.bonded());
+                assert_eq!(e.wolf_angry(), action == "bite" && (10..58).contains(&f));
+                if action == "bite" {
+                    use rustcraft_survival::life::MobSignal::*;
+                    assert_eq!(
+                        e.mob_signal(),
+                        match f {
+                            22..=29 | 42..=49 => Strike(((f - 2) % 20) as u8),
+                            10..=57 => Follow,
+                            _ => Rest,
+                        }
+                    );
+                }
                 assert_eq!(e.wolf_begging(), action == "beg" && (8..62).contains(&f));
                 assert_eq!(e.wolf_wet(), action == "shake" && f <= 50);
                 assert_eq!(

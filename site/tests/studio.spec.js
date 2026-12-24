@@ -709,7 +709,7 @@ at 15 lid 0 0 0 close
     await preview()
     await actors.getByLabel('Young').uncheck()
     for (const [kind, motion] of [
-      ['Wolf', 'shake'], ['Wolf', 'beg'], ['Armadillo', 'curl'], ['Allay', 'deliver'], ['Allay', 'dance'],
+      ['Wolf', 'shake'], ['Wolf', 'beg'], ['Wolf', 'bite'], ['Armadillo', 'curl'], ['Allay', 'deliver'], ['Allay', 'dance'],
       ['Bat', 'roost'], ['Dolphin', 'breach'], ['Dolphin', 'ram'],
     ]) {
       await search.fill('mob:' + kind)

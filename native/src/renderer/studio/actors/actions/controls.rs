@@ -80,6 +80,7 @@ impl Mode {
             Self::Exercise(Exercise::Breach) => "Breach",
             Self::Exercise(Exercise::Curl) => "Curl",
             Self::Exercise(Exercise::Beg) => "Beg",
+            Self::Exercise(Exercise::Bite) => "Bite",
             Self::Exercise(Exercise::Shake) => "Shake",
             Self::Exercise(Exercise::Ram) => "Ram",
             Self::Attack(Attack::Volley) => "Volley",

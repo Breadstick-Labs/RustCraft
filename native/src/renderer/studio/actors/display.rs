@@ -46,10 +46,11 @@ pub(super) enum Exercise {
     Curl,
     Shake,
     Beg,
+    Bite,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 17] = [
+    pub(super) const ALL: [Self; 18] = [
         Self::Watch,
         Self::Sit,
         Self::Tempt,
@@ -67,6 +68,7 @@ impl Exercise {
         Self::Curl,
         Self::Shake,
         Self::Beg,
+        Self::Bite,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -88,6 +90,7 @@ impl Exercise {
             Self::Curl => "curl",
             Self::Shake => "shake",
             Self::Beg => "beg",
+            Self::Bite => "bite",
         }
     }
 
@@ -130,7 +133,10 @@ impl Exercise {
                 matches!(self, Self::Watch | Self::Curl)
             }
             Body::Creature(Creature::Wolf) | Body::Young(Creature::Wolf) => {
-                matches!(self, Self::Watch | Self::Sit | Self::Shake | Self::Beg)
+                matches!(
+                    self,
+                    Self::Watch | Self::Sit | Self::Shake | Self::Beg | Self::Bite
+                )
             }
             Body::Creature(Creature::Cat | Creature::Parrot) | Body::Young(Creature::Cat) => {
                 matches!(self, Self::Watch | Self::Sit)
@@ -177,11 +183,23 @@ impl Exercise {
                 };
                 (Rest, 0.26 * phase.sin(), 0.1)
             }
+            Self::Bite => {
+                // Two hits at the ordinary twenty-tick interval.
+                let angry = (10..58).contains(&f);
+                *actor = actor.clone().with_wolf_pose(false, None, angry, false);
+                let signal = match f {
+                    22..=29 => Strike(f - 22),
+                    42..=49 => Strike(f - 42),
+                    _ if angry => Follow,
+                    _ => Rest,
+                };
+                (signal, 0.19 * phase.sin(), 0.11)
+            }
             Self::Beg => {
                 *actor = actor
                     .clone()
                     .with_wolf_pose(false, None, false, (8..62).contains(&f));
-                (Rest, 0.4 * phase.sin(), -0.23)
+                (Rest, 0.4 * phase.sin(), 0.23)
             }
             Self::Shake => {
                 let shake = (10..=50).contains(&f).then(|| f - 10);
@@ -656,6 +674,7 @@ impl Display {
                 | Exercise::Deliver
                 | Exercise::Curl
                 | Exercise::Beg
+                | Exercise::Bite
                 | Exercise::Shake
                 | Exercise::Roost,
             ) => 0,

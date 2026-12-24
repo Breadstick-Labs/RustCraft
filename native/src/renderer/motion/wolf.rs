@@ -6,9 +6,12 @@ impl Gaze {
     fn wolf(self) -> f32 {
         // Four bits each for gait strength and head roll. The other 16
         // bits retain the shared gaze precision, all exact in one f32.
-        (self.pack() as u32 & 65535
+        // A snap takes priority over a tilt. Its sign is independent of
+        // the gaze, so an observer can interpolate across both edges.
+        let bits = (self.pack() as u32 & 65535
             | ((self.pace * 15.).round() as u32) << 16
-            | u32::from(self.beat) << 20) as f32
+            | u32::from(self.beat & 15) << 20) as f32;
+        if self.beat > 15 { -bits } else { bits }
     }
 }
 
@@ -25,8 +28,14 @@ impl Motion {
         let now = self.gaze.as_mut().expect("sampled wolf");
         now.beat = target;
         let mut last = prior.map_or(*now, |(_, g)| g);
-        last.beat = last.beat.min(15);
-        now.beat = target.clamp(last.beat.saturating_sub(dt * 3), last.beat + dt * 3);
+        let tilt = if last.beat > 15 { 0 } else { last.beat };
+        now.beat = match e.mob_signal() {
+            rustcraft_survival::life::MobSignal::Strike(t @ 0..=7) => 16 | (15 - t * 2),
+            _ => target.clamp(tilt.saturating_sub(dt * 3), tilt + dt * 3),
+        };
+        if prior.is_none() {
+            last = *now;
+        }
         instance.look[1] = last.wolf();
         instance.look[2] = now.wolf();
 
@@ -89,6 +98,42 @@ fn wolf_shake_survives_reload_and_head_roll_eases_without_altering_the_gaze() {
             m.watch(&mut i, None, &e, 50);
             assert_eq!((i.lighting >> 22) % 23, mood);
             assert_eq!(i.lighting & (1 << 13), 0);
+        }
+    }
+}
+
+#[test]
+fn the_bite_uses_the_public_strike_age_and_releases_the_muzzle() {
+    use rustcraft_survival::life::{Creature::Wolf, Life, MobSignal::*};
+    for body in [Body::Creature(Wolf), Body::Young(Wolf)] {
+        let mut life = Life::default();
+        life.entity([0.; 3], body, 8);
+        let mut e = life
+            .entities
+            .pop()
+            .unwrap()
+            .with_wolf_pose(false, None, true, false);
+        let mut prior = None;
+        let mut last = None;
+        for tick in [0, 1, 2, 3, 3, 6, 8, 9] {
+            let cue = match tick {
+                1..=8 => Strike(tick as u8 - 1),
+                _ => Rest,
+            };
+            e = e.with_mob_pose(cue, 0., 0., false);
+            let (mut m, mut i) = Motion::sample(prior, e.at, 8, tick, 131);
+            m.watch(&mut i, prior.as_ref(), &e, tick);
+            let active = matches!(cue, Strike(_));
+            let value = i.look[2];
+            assert_eq!(i.look[1], last.unwrap_or(value));
+            assert_eq!(value < 0., active);
+            assert_eq!(value.abs() as u32 & 65535, 0x7f7f);
+            assert_eq!(
+                value.abs() as u32 >> 20,
+                if active { 17 - 2 * tick as u32 } else { 0 }
+            );
+            prior = Some(m);
+            last = Some(value);
         }
     }
 }

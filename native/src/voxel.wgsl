@@ -319,8 +319,10 @@ fn unpack_gaze(bits: u32) -> vec3<f32> {
     return vec3((pair - 127.) / 127., f32(bits >> 16u) / 255.);
 }
 
-fn wolf_gaze(bits: u32) -> vec4<f32> {
-    return vec4(unpack_gaze(bits & 65535u).xy, f32((bits >> 16u) & 15u) / 15., f32(bits >> 20u) / 15.);
+fn wolf_gaze(sample: f32) -> vec4<f32> {
+    let bits = u32(abs(sample));
+    let gesture = sign(sample) * f32(bits >> 20u) / 15.;
+    return vec4(unpack_gaze(bits & 65535u).xy, f32((bits >> 16u) & 15u) / 15., gesture);
 }
 
 fn wolf_roll(q: vec3<f32>, a: f32) -> vec3<f32> {
@@ -851,11 +853,11 @@ fn creature_surface(
             q = root + archer_turn(raised, swing);
         }
         local = archer_turn(q, look.x * (1. - blend));
-    } else if (joint >= 168u && joint <= 174u) || joint == 180u {
+    } else if (joint >= 168u && joint <= 174u) || joint == 180u || joint == 181u {
         // The muzzle, ears and face inlays share one poll. Distinct grids
         // retain the neck and brush pivots for each coat and age.
         let blend = camera.range_data.y;
-        let gaze = mix(wolf_gaze(u32(look.y)), wolf_gaze(u32(look.z)), blend);
+        let gaze = mix(wolf_gaze(look.y), wolf_gaze(look.z), blend);
         let raw = lighting >> 22u;
         let mood = raw % 23u;
         let wet = (lighting & 8192u) != 0u;
@@ -863,17 +865,24 @@ fn creature_surface(
         let clock = select(ticks * 0.31415927, 0., wet);
         let shake = select(-1., ticks - 1., wet);
         let young = (lighting & 1024u) != 0u;
+        let bite = smoothstep(0., 1., -gaze.w);
         var q = pos / size;
         if joint <= 169u {
             let base = select(vec3(0., 10.5, -6.5), vec3(0., 8.5, -4.), young) / 17.5;
             let root = select(base, vec3(0., 24., -12.) / 32., joint == 169u);
             let pitch = clamp(gaze.y + 0.024 * sin(clock), -0.53, 0.47);
-            let tilt = 0.261799 * gaze.w + shake_roll(shake);
-            q = root + archer_turn(archer_tilt(wolf_roll(q - root, tilt), pitch), gaze.x);
+            let tilt = 0.261799 * max(0., gaze.w) + shake_roll(shake);
+            let muzzle = wolf_roll(q - root, tilt) - vec3(0., 0.03, 0.093) * bite;
+            q = root + archer_turn(archer_tilt(muzzle, pitch - 0.15 * bite), gaze.x);
+        } else if joint == 181u {
+            // Seated tails sweep along the ground, with the base pinned.
+            let hip = vec3(0., 0., select(0.36, 0.29, young));
+            q = hip + archer_turn(q - hip, sin(clock * 2.) * 0.17);
         } else if joint == 170u || joint == 180u {
             // Armor follows the ribcage. Pin the seated paws to the floor.
             let spine = vec3(0., 0.605, 0.);
             q = spine + wolf_roll(q - spine, shake_roll(shake - 3.2) * smoothstep(0., 0.4, q.y));
+            q.z -= 0.052 * bite * smoothstep(0.12, 0.52, q.y);
         } else if joint == 171u || joint == 174u {
             let base = select(vec3(0.,12.,6.5), vec3(0.,10.,5.), young) / 17.5;
             let root = select(base, vec3(0.,21.,14.) / 32., joint == 171u);
@@ -1146,10 +1155,6 @@ fn creature_surface(
     }
     var out = surface(vertex, world, color, 0u);
     out.light = lighting & 511u;
-    if joint >= 168u && joint <= 174u && (lighting & 8192u) != 0u {
-        let dry = clamp((f32((lighting >> 22u) / 23u) - 1.) / 40., 0., 1.);
-        out.color *= mix(0.5, 1., dry);
-    }
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
@@ -1181,6 +1186,11 @@ fn creature_surface(
     // sides a cooler shadow and distinguish the underside from the front.
     out.ambient = select(1., 0.76, face < 2u);
     if face == 2u { out.ambient = 0.68; }
+    // Wet fur darkens the painted markings and the undercoat together.
+    if ((joint >= 168u && joint <= 174u) || joint == 181u) && (lighting & 8192u) != 0u {
+        let dry = clamp((f32((lighting >> 22u) / 23u) - 1.) / 40., 0., 1.);
+        out.ambient *= mix(0.5, 1., dry);
+    }
     if shell { out.tile |= 16u; }
     if painted {
         out.face_uv = vec2<f32>(f32((part >> 8u) & 4095u), f32(part >> 20u)) / 16.;

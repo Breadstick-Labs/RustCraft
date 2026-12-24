@@ -185,6 +185,9 @@ impl CreatureModel {
 
     pub fn of(entity: &Entity) -> Option<Self> {
         // Voice, owner and transient attention never multiply cached meshes.
+        // Only the angry wolf swaps its eye patch. Keep this bit local
+        // to the mesh, separate from the living animal's voice bits.
+        let snarl = u8::from(entity.wolf_angry()) << 6;
         // A seated pet keeps its regional coat and the owner's chosen collar.
         if let Body::Creature(kind) | Body::Young(kind) = entity.body
             && (entity.collar_dye().is_some() || entity.seated())
@@ -192,7 +195,7 @@ impl CreatureModel {
             let young = matches!(entity.body, Body::Young(_));
             return Some(Self::Companion {
                 kind,
-                coat: kind.appearance(entity.fleece, young) & 15,
+                coat: kind.appearance(entity.fleece, young) & 15 | snarl,
                 young,
                 seated: entity.seated(),
                 dye: entity.collar_dye().unwrap_or(1),
@@ -235,7 +238,7 @@ impl CreatureModel {
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
             k if k.bondable() || !k.coats().is_empty() || k == Creature::SulfurCube => {
-                k.appearance(entity.fleece, matches!(entity.body, Body::Young(_)))
+                k.appearance(entity.fleece, matches!(entity.body, Body::Young(_))) | snarl
             }
             _ => 0,
         };

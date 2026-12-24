@@ -410,9 +410,11 @@ impl Animal<'_> {
             self.pair([2, 0, -14], [7, 4, -7], cream);
             self.pair([4, 2, -1], [10, 15, 11], ash);
             self.pair([4, 0, -5], [10, 5, 8], cream);
+            self.joint(legs, 170);
+            let tail = self.vertices.len();
             self.part([-3, 3, 10], [3, 10, 18], mantle);
             self.part([-3, 1, 15], [3, 7, 24], cream);
-            self.joint(legs, 170);
+            self.joint(tail, 181);
         } else {
             self.legs(4, 9, ash, cream, [192, 178, 155]);
             for v in &mut self.vertices[legs..] {
@@ -431,7 +433,7 @@ impl Animal<'_> {
         let head = self.vertices.len();
         self.part([-7, 21, -20], [7, 34, -10], ash)
             .paint(Top, Mantle)
-            .eyes(WolfFace, WolfProfile);
+            .eyes(if coat & 64 != 0 { Snarl } else { WolfFace }, WolfProfile);
         self.pair([7, 22, -18], [8, 26, -15], cream);
         self.pair([4, 34, -16], [6, 36, -15], [184, 125, 102]);
         self.part([-4, 21, -23], [4, 26, -20], cream)

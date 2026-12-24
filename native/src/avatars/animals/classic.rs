@@ -263,7 +263,7 @@ impl Animal<'_> {
         self.joint(torso, 170);
         let head = self.vertices.len();
         self.section([-3., chin, front + 3.], [3., brow, front + 7.], coat)
-            .paint(Front, Eyes)
+            .paint(Front, if code & 64 != 0 { AngryEyes } else { Eyes })
             .sides(Cheeks)
             .paint(Top, WolfBrow);
         self.section([-1.5, chin, front], [1.5, chin + 3., front + 3.], muzzle)
@@ -309,7 +309,7 @@ impl Animal<'_> {
             let first = self.vertices.len();
             self.section([-1., 1., back - 0.5], [1., 3., back + tail], coat)
                 .wrap(Brush);
-            self.joint(first, 170);
+            self.joint(first, 181);
             return;
         }
         // A single, low, sloping brush, pivoting under the back.
