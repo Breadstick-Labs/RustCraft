@@ -541,7 +541,16 @@ impl Desktop {
     }
 
     fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        crate::game_app::heading(ui, "Create world");
+        ui.horizontal_wrapped(|ui| {
+            crate::game_app::heading(ui, "Create world");
+            let mut enabled = self
+                .new_world
+                .cheats
+                .unwrap_or(self.new_world.mode == Mode::Creative);
+            if crate::preferences::cheats_toggle(ui, &mut enabled) {
+                self.new_world.cheats = Some(enabled);
+            }
+        });
         ui.add_space(4.);
         let compact = ctx.screen_rect().height() < 460. && ui.available_width() >= 400.;
         let mut name = |ui: &mut egui::Ui| {
@@ -571,18 +580,9 @@ impl Desktop {
         };
         let submit = (name_field.lost_focus() || seed_field.lost_focus())
             && ctx.input(|i| i.key_pressed(Key::Enter));
-        ui.horizontal_wrapped(|ui| {
-            if !compact {
-                ui.label("Game mode");
-            }
-            let mut enabled = self
-                .new_world
-                .cheats
-                .unwrap_or(self.new_world.mode == Mode::Creative);
-            if crate::preferences::cheats_toggle(ui, &mut enabled) {
-                self.new_world.cheats = Some(enabled);
-            }
-        });
+        if !compact {
+            ui.label("Game mode");
+        }
         mode_select(
             ui,
             &mut self.new_world.mode,
