@@ -335,11 +335,11 @@ fn cart_never_pushes_into_a_chest_and_brewing_wells_are_extracted_before_returne
 }
 
 #[test]
-fn four_hit_cart_returns_a_single_assembled_carrier_and_exact_contents() {
+fn five_hit_cart_returns_a_single_assembled_carrier_and_exact_contents() {
     let (mut l, mut w, id) = cart(Block::Rail);
     assert!(l.fleet.store(id, 210, 0, 64));
     let mut a = Explorer::default();
-    for _ in 0..3 {
+    for _ in 0..4 {
         gesture(&mut l, &mut w, &mut a, Command::Attack);
         assert_eq!(l.cart_slots(id).unwrap()[0], stack(210, 1));
     }

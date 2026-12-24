@@ -114,16 +114,18 @@ impl Fleet {
         None
     }
 
-    /// The transient damage accumulator recovers between attacks. Older
-    /// vehicles retain the original single-hit behavior.
+    /// Each damage point adds ten units. Damage decays by one unit per
+    /// tick and the cart breaks when the total exceeds forty.
     pub fn strike_cart(&mut self, id: u64, damage: u8) -> bool {
-        let Some(v) = self.crafts.iter_mut().find(|v| {
-            v.view.id == id && (v.view.kind.hopper() || v.view.kind == VehicleKind::TntCart)
-        }) else {
+        let Some(v) = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && !v.view.kind.boat())
+        else {
             return false;
         };
         v.hurt = v.hurt.saturating_add(damage.saturating_mul(10));
-        v.hurt >= 40
+        v.hurt > 40
     }
 }
 

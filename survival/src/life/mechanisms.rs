@@ -6,6 +6,7 @@ use rustcraft_voxel::{
     vehicles::VehicleKind,
 };
 
+mod cart_damage;
 mod cart_dispenser;
 
 // Dispenser effects name the cell ahead of the nozzle. Start 0.7
@@ -734,6 +735,7 @@ impl Life {
                 }
             }
         }
+        self.blast_carts(w, &blast);
         if let Some((_, at, head)) = trophy {
             self.drop_stack(at, Stack::one(head));
         }
@@ -1489,7 +1491,7 @@ impl Life {
             let Some(v) = self.fleet.target_except(eye, aim.direction, reach, ticket) else {
                 return false;
             };
-            if v.kind.hopper() || v.kind == VehicleKind::TntCart {
+            if !v.kind.boat() {
                 let hand = a.pack.items.belt[aim.slot];
                 let damage = a.contact_damage(
                     hand.map_or(0, |s| s.id),
@@ -1498,12 +1500,9 @@ impl Life {
                     false,
                 );
                 a.record_attack(self.time);
-                if a.mode != crate::progress::Mode::Creative
-                    && (!self.fleet.strike_cart(v.id, damage)
-                        || (v.kind == VehicleKind::TntCart && self.fleet.hit_tnt(v.id, self.time)))
-                {
-                    return true;
-                }
+                self.damage_cart(v.id, damage, a.mode == crate::progress::Mode::Creative);
+                self.machines.vibrate(w, cell(v.at), self.time, 15, true);
+                return true;
             }
             self.machines.vibrate(w, cell(v.at), self.time, 15, true);
             for (id, meta, count) in self.fleet.break_vehicle(v.id) {
