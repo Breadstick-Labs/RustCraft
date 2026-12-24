@@ -62,3 +62,4 @@ id,kind,tier,speed,block_cost,hit_cost,use_cost,armor
 678,Mace,0,1,0,1,0,0
 679,Brush,0,1,0,0,1,0
 700,Shield,0,1,0,0,0,0
+703,WolfArmor,0,1,0,0,0,0

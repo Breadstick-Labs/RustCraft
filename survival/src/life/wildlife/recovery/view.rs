@@ -15,6 +15,8 @@ pub struct VillageView {
     pub names: Vec<(u64, String)>,
     #[serde(default)]
     pub allay_items: Vec<(u64, Stack)>,
+    #[serde(default)]
+    pub wolf_armor: Vec<(u64, Stack)>,
 }
 
 /// One bit per hotbar slot. Offers themselves are reconstructed locally.
@@ -34,6 +36,13 @@ pub struct Patient {
 }
 
 impl VillageView {
+    pub fn wolf_armor(&self, id: u64) -> Option<Stack> {
+        let i = self
+            .wolf_armor
+            .binary_search_by_key(&id, |entry| entry.0)
+            .ok()?;
+        Some(self.wolf_armor[i].1)
+    }
     pub fn allay_item(&self, id: u64) -> Option<Stack> {
         let i = self.allay_items.binary_search_by_key(&id, |s| s.0).ok()?;
         Some(self.allay_items[i].1)
@@ -72,6 +81,7 @@ impl VillageView {
             self.traders.len(),
             self.names.len(),
             self.allay_items.len(),
+            self.wolf_armor.len(),
         ]
         .iter()
         .all(|&len| len <= Life::VIEW_LIMIT)
@@ -84,6 +94,11 @@ impl VillageView {
                 .iter()
                 .all(|(id, s)| *id != 0 && s.count == 1 && s.valid())
             && self.allay_items.windows(2).all(|p| p[0].0 < p[1].0)
+            && self
+                .wolf_armor
+                .iter()
+                .all(|(id, s)| *id != 0 && s.id == 703 && s.valid())
+            && self.wolf_armor.windows(2).all(|p| p[0].0 < p[1].0)
             && self.names.windows(2).all(|p| p[0].0 < p[1].0)
             && self.traders.iter().all(|o| o.id != 0 && o.sold_out < 512)
             && self.traders.windows(2).all(|p| p[0].id < p[1].id)
@@ -123,6 +138,11 @@ impl Life {
                 && let Some(sample) = self.allay_sample(e.id)
             {
                 view.allay_items.push((e.id, sample));
+            } else if e.health > 0
+                && matches!(e.body, Body::Creature(Creature::Wolf))
+                && let Some(&armor) = self.alchemy.wolf_armor.get(&e.id)
+            {
+                view.wolf_armor.push((e.id, armor));
             } else if e.health > 0 && matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
                 view.traders.push(TraderStock {
                     id: e.id,
@@ -161,6 +181,7 @@ impl Life {
         }
         view.names.sort_unstable_by_key(|p| p.0);
         view.allay_items.sort_unstable_by_key(|p| p.0);
+        view.wolf_armor.sort_unstable_by_key(|p| p.0);
         view.orders.sort_unstable_by_key(|o| o.id);
         view.traders.sort_unstable_by_key(|t| t.id);
         view

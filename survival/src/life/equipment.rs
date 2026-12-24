@@ -76,6 +76,10 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
             ("wash horse armor", Some((level - 1, 512)))
         }
         512 if hand.valid() && hand.meta != 0 => ("Cauldron empty", None),
+        703 if hand.wolf_tint().is_some() && level > 0 => {
+            ("wash wolf armor", Some((level - 1, 703)))
+        }
+        703 if hand.wolf_tint().is_some() => ("Cauldron empty", None),
         _ => return None,
     };
     Some(CauldronUse {
@@ -638,6 +642,13 @@ impl Life {
                     }
                     if item == 512 {
                         a.pack.items.belt[slot] = Some(Stack::one(item));
+                        return true;
+                    }
+                    if item == 703 {
+                        a.pack.items.belt[slot] = Some(Stack {
+                            meta: hand.meta ^ hand.wolf_color_bits(),
+                            ..hand
+                        });
                         return true;
                     }
                     if item == 652 {

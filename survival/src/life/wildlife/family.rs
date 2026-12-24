@@ -8,6 +8,7 @@ mod bucket;
 mod companions;
 mod gifts;
 mod sulfur;
+mod wolf_armor;
 
 // The regional coat follows one parent. Voice is chosen separately.
 pub(super) fn piglet(left: u8, right: u8, roll: u64) -> u8 {

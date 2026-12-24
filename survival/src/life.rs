@@ -2758,7 +2758,14 @@ impl Life {
             {
                 self.machines.vibrate(w, cell(e.at), self.time, 6, true);
             }
-            if a.mode == crate::progress::Mode::Creative {
+            // Repairing a seated wolf spends the scute even in Creative.
+            if a.mode == crate::progress::Mode::Creative
+                && !(original.is_some_and(|s| s.id == 702)
+                    && self
+                        .entities
+                        .get(index)
+                        .is_some_and(|e| matches!(e.body, Body::Creature(Creature::Wolf))))
+            {
                 a.pack.items.belt[aim.slot] = original;
             }
             return Outcome::default();

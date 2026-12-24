@@ -783,6 +783,7 @@ impl Life {
             }
             if e.health == 0 && e.at[1] < w.min_y() as f32 - 64. {
                 self.horses.remove(&e.id);
+                self.alchemy.wolf_armor.remove(&e.id);
                 self.swimmers.remove(&e.id);
                 self.glow_squids.remove(&e.id);
                 if let Some(c) = self.families.allays.remove(&e.id) {
@@ -991,7 +992,7 @@ impl Life {
                         self.rules.difficulty != crate::Difficulty::Peaceful
                             && !matches!(mob.kind, Creature::Wither | Creature::WitherSkeleton),
                     ) {
-                        e.health -= self.alchemy.damage(e, 1);
+                        e.health -= self.alchemy.unarmored_damage(e, 1);
                         if e.health == 0 {
                             continue;
                         }
@@ -1241,6 +1242,7 @@ impl Life {
             .collect();
         self.flowers.prune(self.time, &living);
         self.alchemy.shells.retain(|id, _| living.contains(id));
+        self.alchemy.wolf_armor.retain(|id, _| living.contains(id));
         self.families
             .hunt_pause
             .retain(|id, until| living.contains(id) && *until > self.time);

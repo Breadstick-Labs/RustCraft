@@ -208,7 +208,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=702 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=703 | FIRST_EXTENDED_BLOCK..)
             || self.frost_walker_boots() != 0
     }
 
@@ -341,8 +341,27 @@ impl Stack {
         }
     }
 
+    // Wolf armor uses normal wear below bit 13. The next 25 bits hold
+    // zero (undyed) or RGB + 1. Bits 38..44 are the anvil work tag.
+    pub(crate) fn wolf_color_bits(self) -> u64 {
+        if self.id == 703 {
+            self.meta & (0x1ff_ffffu64 << 13)
+        } else {
+            0
+        }
+    }
+
+    pub fn wolf_tint(self) -> Option<[u8; 3]> {
+        if self.id != 703 || !self.valid() {
+            return None;
+        }
+        let rgb = (self.wolf_color_bits() >> 13).checked_sub(1)?;
+        let [_, r, g, b] = (rgb as u32).to_be_bytes();
+        Some([r, g, b])
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
-        if self.id == 358 || self.data_item() {
+        if matches!(self.id, 358 | 703) || self.data_item() {
             return Default::default();
         }
         let mut spells = crate::enchant::Enchantments::default();
@@ -366,7 +385,7 @@ impl Stack {
         (self.meta & mask) as u16
     }
     pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
-        if self.data_item() {
+        if self.id == 703 || self.data_item() {
             return;
         }
         let rank = spells.level(FROST_WALKER);
@@ -418,6 +437,7 @@ impl Stack {
                     crate::alchemy::Formula::read(self).is_some()
                 }
                 329 => self == Self::one(329),
+                703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
                 403 => self.meta ^ self.work_tag() <= 1,
                 523 => self.sulfur_cube().is_some(),
                 524 | 525 => self.valid_pond_bucket(),

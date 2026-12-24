@@ -61,6 +61,8 @@ impl PotionKill {
 pub(super) struct Alchemy {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) shells: BTreeMap<u64, wildlife::armadillo::Shell>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) wolf_armor: BTreeMap<u64, Stack>,
     // Numeric payloads in saves predate the full-strength splash rules.
     pub(super) bottles: BTreeMap<u64, u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -392,7 +394,7 @@ impl Alchemy {
                             if owner.is_some_and(|player| families.liked_by(e.id, player)) {
                                 continue;
                             }
-                            e.health = e.health.saturating_sub(self.damage(e, instant));
+                            e.health = e.health.saturating_sub(self.unarmored_damage(e, instant));
                             if e.health == 0 {
                                 if let Some(owner) = owner {
                                     kills.push(PotionKill::new(owner, kind, e));
@@ -412,7 +414,7 @@ impl Alchemy {
                 .is_some_and(|d| d.pulse(25))
                 && e.health > 1
             {
-                e.health -= self.damage(e, 1);
+                e.health -= self.unarmored_damage(e, 1);
             }
             if kind == Creature::Silverfish && e.health > 0 && e.health < before {
                 self.hurt_silverfish.insert(e.id);

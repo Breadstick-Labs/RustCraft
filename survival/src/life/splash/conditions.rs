@@ -132,6 +132,24 @@ impl Alchemy {
     }
 
     pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u16 {
+        if amount != 0
+            && e.health != 0
+            && matches!(e.body, Body::Creature(Creature::Wolf))
+            && let Some(armor) = self.wolf_armor.get_mut(&e.id)
+        {
+            // Even the blow that breaks the armor is fully intercepted.
+            if u16::from(amount) + armor.damage() >= 64 {
+                self.wolf_armor.remove(&e.id);
+            } else {
+                armor.meta += u64::from(amount);
+            }
+            return 0;
+        }
+        self.unarmored_damage(e, amount)
+    }
+
+    /// Magic and freezing bypass wolf armor but still respect resistance.
+    pub(in crate::life) fn unarmored_damage(&mut self, e: &Entity, amount: u8) -> u16 {
         if e.charging() || e.linked_creaking() {
             return 0;
         }
@@ -175,7 +193,7 @@ impl Alchemy {
         if *counter == 0 {
             self.powder.remove(&e.id);
         }
-        e.health = e.health.saturating_sub(self.damage(e, damage));
+        e.health = e.health.saturating_sub(self.unarmored_damage(e, damage));
     }
 
     pub(in crate::life) fn freeze(
@@ -201,7 +219,7 @@ impl Alchemy {
             counter,
             matches!(kind, Creature::Blaze | Creature::MagmaCube),
         );
-        e.health = e.health.saturating_sub(self.damage(e, amount));
+        e.health = e.health.saturating_sub(self.unarmored_damage(e, amount));
     }
 
     pub(in crate::life) fn terrain_speed(&self, block: Block, e: &Entity, kind: Creature) -> f32 {

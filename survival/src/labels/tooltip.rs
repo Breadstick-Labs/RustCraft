@@ -244,7 +244,7 @@ impl Description {
             };
             self.line(Enchantment, format!("{name}{suffix}"));
         }
-        if let Some([r, g, b]) = Armor::tint(s) {
+        if let Some([r, g, b]) = Armor::tint(s).or_else(|| s.wolf_tint()) {
             if view.advanced {
                 self.line(Muted, format!("Color: #{r:02X}{g:02X}{b:02X}"));
             } else {
@@ -303,6 +303,7 @@ fn title(s: Stack) -> String {
     }
     if s.hive_bees().is_some()
         || Armor::tint(s).is_some()
+        || s.wolf_tint().is_some()
         || crate::fish::Fish::bucket_detail(s).is_some()
     {
         return item(s.id).map_or("?", |def| def.name).to_owned();

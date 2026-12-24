@@ -76,6 +76,7 @@ fn repairs(id: u16, material: Stack) -> bool {
         crate::alchemy::SHELL => material == Stack::one(crate::alchemy::SCUTE),
         663..=671 => material == Stack::one(644),
         678 => material == Stack::one(crate::alchemy::BREEZE_ROD),
+        703 => material == Stack::one(702),
         _ => false,
     }
 }
@@ -85,7 +86,9 @@ fn repairs(id: u16, material: Stack) -> bool {
 // Level 7 is impossible. Keep the original 13 wear bits and save layout.
 impl Stack {
     fn work_shift(self) -> u8 {
-        if matches!(self.id,298..=317 | crate::alchemy::SHELL | 668..=671) {
+        if self.id == 703 {
+            38
+        } else if matches!(self.id,298..=317 | crate::alchemy::SHELL | 668..=671) {
             34
         } else {
             13
@@ -174,7 +177,7 @@ impl Explorer {
                     }
                     result.damage()
                 };
-                result.meta = damage.into();
+                result.meta = u64::from(damage) | result.wolf_color_bits();
             }
             Kind::Anvil => {
                 let a = first?;
@@ -219,7 +222,7 @@ impl Explorer {
                         levels = levels.saturating_add(2)
                     }
                     work = work.max(b.previous_work());
-                    result.meta = u64::from(damage);
+                    result.meta = u64::from(damage) | result.wolf_color_bits();
                     result.enchant(spells);
                 } else {
                     return None;

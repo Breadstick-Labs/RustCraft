@@ -21,6 +21,7 @@ pub enum EquipmentKind {
     Boots,
     Mace,
     Brush,
+    WolfArmor,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -112,7 +112,7 @@ impl Life {
             return false;
         }
         if owner != a.owner {
-            if matches!(held, 0 | 351 | 352) {
+            if matches!(held, 0 | 351 | 352) || (kind == Wolf && matches!(held, 359 | 702 | 703)) {
                 a.interaction.tell(Feedback::NotOwner, self.time);
                 return true;
             }
@@ -138,6 +138,9 @@ impl Life {
             consume(&mut a.pack.items.belt[slot]);
             a.journal.use_item(held);
             a.interaction.tell(Feedback::Dyed, self.time);
+            return true;
+        }
+        if kind == Wolf && self.wolf_gear_use(a, slot, index) {
             return true;
         }
         self.command_pet(id);

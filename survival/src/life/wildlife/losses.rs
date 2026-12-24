@@ -208,6 +208,9 @@ impl Life {
             self.creature_loot(&e, looting);
         }
         self.release_gear(&e, Some(looting));
+        if let Some(piece) = self.alchemy.wolf_armor.remove(&e.id) {
+            self.drop_stack(e.at, piece);
+        }
         if matches!(e.body, Body::Creature(Allay)) {
             self.spill_allay(&e);
         }

@@ -161,7 +161,7 @@ impl Alchemy {
                         {
                             continue;
                         }
-                        e.health = e.health.saturating_sub(self.damage(e, delta));
+                        e.health = e.health.saturating_sub(self.unarmored_damage(e, delta));
                         if e.health == 0 {
                             killed_by = hit.owner;
                         }

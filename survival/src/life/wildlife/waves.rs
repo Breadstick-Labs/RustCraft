@@ -153,11 +153,11 @@ impl Life {
                 }
                 let base = combat::creature_hit(&mut self.creature_recovery, e.id, self.time, 6);
                 let damage = if source == Ravager {
-                    e.physical_damage(base)
+                    self.alchemy.damage(e, e.physical_damage(base))
                 } else {
-                    base
+                    self.alchemy.unarmored_damage(e, base)
                 };
-                e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
+                e.health = e.health.saturating_sub(damage);
             }
         }
     }

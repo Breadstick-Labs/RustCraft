@@ -261,6 +261,7 @@ impl Life {
         for (dimension, life) in layers {
             let apiary = &life.apiary;
             if !life.valid_allays()
+                || !life.valid_wolf_armor()
                 || !boxes.layer(dimension, life)
                 || apiary.issued > MAX_ISSUED
                 || !life

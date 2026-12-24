@@ -1406,7 +1406,7 @@ impl Life {
                                 self.time,
                                 magic,
                             );
-                            let extra = self.alchemy.damage(e, extra);
+                            let extra = self.alchemy.unarmored_damage(e, extra);
                             e.health = e.health.saturating_sub(extra);
                             damage.saturating_add(extra)
                         } else {
