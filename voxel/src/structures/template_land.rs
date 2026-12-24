@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     Block::*,
-    climate::{Biome, SEA_LEVEL},
+    climate::{Biome, Habitat, SEA_LEVEL},
     templates,
 };
 
@@ -22,7 +22,14 @@ pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
     match site.kind {
         k if k.village() => estates::village(b, k, biome()),
         WoodlandMansion => estates::mansion(b),
-        AbandonedCamp => camp(b, biome()),
+        AbandonedCamp => {
+            let habitat = site
+                .generator
+                .has_watersheds()
+                .then(|| site.generator.habitat(seed, x, y, z))
+                .filter(|&h| super::plan::camp_habitat(h));
+            camp(b, biome(), habitat);
+        }
         PillagerOutpost => outpost(b),
         Igloo => igloo(b),
         DesertWell => {
@@ -83,12 +90,12 @@ fn outpost(b: &mut Brush) {
     b.focus(2, 14, 3);
 }
 
-fn camp(b: &mut Brush, biome: Biome) {
+fn camp(b: &mut Brush, biome: Biome, habitat: Option<Habitat>) {
     // Camp east connector and tent west connector share a ground level.
     // Offsets are measured from the unrotated lower NW corners.
     let v = b.variant();
     let i = (v % 4) as usize;
-    let (style, y, z) = match biome {
+    let (legacy, y, z) = match biome {
         Biome::Taiga => ("taiga", 0, [4, 5, 4, 4][i]),
         Biome::BirchGrove => ("birch_forest", 0, [4, 4, 5, 4][i]),
         Biome::Jungle => ("sparse_jungle", 0, [4, 4, 5, 4][i]),
@@ -98,6 +105,7 @@ fn camp(b: &mut Brush, biome: Biome) {
         Biome::Savanna => ("savanna", 0, [4, 4, 6, 4][i]),
         _ => ("forest", [1, 0, 0, 2][i], 4),
     };
+    let style = habitat.map_or(legacy, Habitat::key);
     // Each pool has 45 shared and four biome-specific camps. Shared
     // campsites put the connector three blocks below the top of their box.
     let pick = v % 49;
@@ -110,11 +118,21 @@ fn camp(b: &mut Brush, biome: Biome) {
         let level = templates::get(&name).unwrap().size()[1] - 3;
         (name, level, 4)
     } else {
-        (
-            format!("abandoned_camp/camp/{style}/campsite_{style}_{}", 1 + i),
-            y,
-            z,
-        )
+        let name = format!("abandoned_camp/camp/{style}/campsite_{style}_{}", 1 + i);
+        // New regional camps have different slopes and entrance positions.
+        // Read the east-facing connector before rotating or clipping either
+        // piece. Retain the fixed offsets for pre-regional layouts.
+        let mut joint = [y, z];
+        if habitat.is_some() {
+            templates::get(&name)
+                .unwrap()
+                .source(v, |[_, y, z], state, _| {
+                    if state == "minecraft:jigsaw[orientation=east_up]" {
+                        joint = [y, z];
+                    }
+                });
+        }
+        (name, joint[0], joint[1])
     };
     let tent = format!(
         "abandoned_camp/tent/{style}/tent_{style}_{}",
@@ -156,7 +174,7 @@ pub(super) fn portal(b: &mut Brush) {
     };
     let [w, _, d] = templates::get(&name).unwrap().size();
     b.stamp(&name, [d / 2 - z, -y, x - w / 2], 3);
-    b.fill([0, 1, 0], [1, 3, 0], Air);
+    b.fill([0, 1, 0], [1, 3, 0], if b.submerged { Water } else { Air });
     b.interior(0, 1, 0);
     b.focus(0, 0, 0);
 }

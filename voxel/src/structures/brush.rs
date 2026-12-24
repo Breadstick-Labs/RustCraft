@@ -3,6 +3,7 @@ use super::{Block, ChestSource, ChunkPos, Column, Kind, Site, WIDTH};
 
 pub(super) struct Brush<'a> {
     site: Site,
+    pub(super) submerged: bool,
     col: &'a mut Column,
     offset: [i32; 3],
     turn: u64,
@@ -143,10 +144,12 @@ impl Brush<'_> {
                     let roll = crate::climate::hash(self.variant(), x.into(), y.into(), z.into());
                     block = super::template_land::abandoned(name, state, block, roll);
                 }
-                if matches!(
-                    self.site.kind,
-                    Kind::WarmOceanRuins | Kind::ColdOceanRuins | Kind::EndCity
-                ) && block == Block::Air
+                if (self.submerged
+                    || matches!(
+                        self.site.kind,
+                        Kind::WarmOceanRuins | Kind::ColdOceanRuins | Kind::EndCity
+                    ))
+                    && block == Block::Air
                 {
                     // Keep the seabed flooded and preserve intersecting city walls.
                     return;
@@ -252,6 +255,7 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
     let [x, y, z] = site.origin;
     let mut b = Brush {
         site,
+        submerged: site.submerged_portal(seed),
         col,
         offset: [x - pos.x * 16, y, z - pos.z * 16],
         turn: if matches!(site.kind, EndGateway | Mineshaft) {
@@ -274,8 +278,19 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
     }
     match site.kind {
         MonsterRoom | Mineshaft | Stronghold => {
+            use crate::climate::Habitat::{Badlands, ErodedBadlands, WoodedBadlands};
+            let timber = if site.kind == Mineshaft
+                && site.generator.has_watersheds()
+                && matches!(
+                    site.generator.habitat(seed, x, y, z),
+                    Badlands | ErodedBadlands | WoodedBadlands
+                ) {
+                [Block::DarkOakPlanks, Block::DarkOakFence]
+            } else {
+                [Block::Planks, Block::Fence]
+            };
             if site.kind == Mineshaft {
-                b.fill([-1, -1, -20], [1, -1, 20], Block::Planks);
+                b.fill([-1, -1, -20], [1, -1, 20], timber[0]);
             }
             let cage = if b.configured_cages() {
                 match site.kind {
@@ -286,7 +301,7 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
             } else {
                 Block::Spawner
             };
-            crate::sites::draw_room(pos, b.col, site.origin, site.kind, cage);
+            crate::sites::draw_room(pos, b.col, site.origin, site.kind, cage, timber);
             return match site.kind {
                 MonsterRoom => ([1, 1, 0], [0, 1, 0]),
                 Mineshaft => ([0, 1, 0], [0, 0, 15]),

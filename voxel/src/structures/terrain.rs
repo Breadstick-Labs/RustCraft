@@ -148,6 +148,7 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
     use Block::*;
     let [a, y, c] = s.origin;
     let k = s.kind;
+    let submerged = s.submerged_portal(seed);
     if matches!(
         k,
         MonsterRoom
@@ -160,11 +161,11 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
             | BuriedTreasure
             | Iceberg
             | Shipwreck
-    ) || k == RuinedPortal && y < SEA_LEVEL
+    ) || k == RuinedPortal && y < SEA_LEVEL && !submerged
     {
         return;
     }
-    let ocean = matches!(k, OceanMonument | WarmOceanRuins | ColdOceanRuins);
+    let ocean = submerged || matches!(k, OceanMonument | WarmOceanRuins | ColdOceanRuins);
     let r = s.radius();
     let edge = s.terrain_radius();
     for z in 0..WIDTH {
@@ -201,7 +202,14 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
                         y,
                         if k == WarmOceanRuins { Sand } else { Gravel },
                     );
-                    paint(y + 1, SEA_LEVEL, Water);
+                    // Keep existing ice caps intact where the new frame
+                    // ends well below the surface.
+                    let ceiling = if submerged {
+                        y + s.profile().top
+                    } else {
+                        SEA_LEVEL
+                    };
+                    paint(y + 1, ceiling, Water);
                 } else if k == SwampHut {
                     paint(y + 1, top, Air);
                 } else {

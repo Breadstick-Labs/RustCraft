@@ -14,6 +14,14 @@ pub struct Site {
 }
 
 impl Site {
+    pub(super) fn submerged_portal(self, seed: u64) -> bool {
+        let [x, y, z] = self.origin;
+        self.kind == RuinedPortal
+            && self.generator.has_watersheds()
+            && y < SEA_LEVEL
+            && self.generator.habitat(seed, x, y, z).is_ocean()
+    }
+
     fn new(generator: Generator, kind: Kind, origin: [i32; 3], variant: u64) -> Self {
         Self {
             generator,
@@ -237,6 +245,33 @@ fn anchor(g: Generator, seed: u64, k: Kind, i: i32, j: i32) -> (i32, i32, u64) {
     ((x + i64::from(dx)) as i32, (z + i64::from(dz)) as i32, h)
 }
 
+pub(super) fn camp_habitat(h: Habitat) -> bool {
+    use Habitat as H;
+    // Camps use individual tent pools. A broad woodland or
+    // savanna palette does not imply that a pool exists.
+    matches!(
+        h,
+        H::BambooJungle
+            | H::BirchForest
+            | H::CherryGrove
+            | H::DappledForest
+            | H::FlowerForest
+            | H::Forest
+            | H::Meadow
+            | H::OldGrowthBirchForest
+            | H::OldGrowthPineTaiga
+            | H::OldGrowthSpruceTaiga
+            | H::PaleGarden
+            | H::Savanna
+            | H::SnowyTaiga
+            | H::SparseJungle
+            | H::Swamp
+            | H::Taiga
+            | H::WindsweptForest
+            | H::WoodedBadlands
+    )
+}
+
 fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
     let (a, b) = (i64::from(x), i64::from(z));
     let variant = hash(seed ^ 0x4c41_594f_5554, a, 1, b);
@@ -247,9 +282,18 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
         MonsterRoom if g.min_y() < 0 && (h >> 32) % 14 < 4 => {
             return make(k, -58 + (h % 58) as i32);
         }
-        Mineshaft if g.min_y() < 0 && (h >> 32) & 1 == 1 => return make(k, -48 + (h % 40) as i32),
         MonsterRoom => return make(k, 9 + (h % 32) as i32),
-        Mineshaft => return make(k, 16 + (h % 24) as i32),
+        Mineshaft => {
+            let y = if g.min_y() < 0 && (h >> 32) & 1 == 1 {
+                -48 + (h % 40) as i32
+            } else {
+                16 + (h % 24) as i32
+            };
+            if g.has_watersheds() && g.habitat(seed, x, y, z) == Habitat::DeepDark {
+                return None;
+            }
+            return make(k, y);
+        }
         NetherFortress => return make(k, 62),
         BastionRemnant | NetherFossil | NetherRuinedPortal => {
             let floor = realms::nether_floor(seed, a, b);
@@ -291,6 +335,7 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
                     | H::Jungle
             ),
             JunglePyramid => matches!(h, H::Jungle | H::BambooJungle),
+            AbandonedCamp => camp_habitat(h),
             OceanMonument => matches!(
                 h,
                 H::DeepOcean | H::DeepColdOcean | H::DeepFrozenOcean | H::DeepLukewarmOcean
@@ -381,18 +426,19 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
         WoodlandMansion if matches!(s.biome, DarkForest | PaleGarden) => {}
         TrailRuins if matches!(s.biome, Taiga | BirchGrove | Jungle) => {}
         AbandonedCamp
-            if matches!(
-                s.biome,
-                Taiga
-                    | BirchGrove
-                    | Jungle
-                    | Forest
-                    | DarkForest
-                    | CherryGrove
-                    | PaleGarden
-                    | DappledForest
-                    | Savanna
-            ) => {}
+            if key.is_some()
+                || matches!(
+                    s.biome,
+                    Taiga
+                        | BirchGrove
+                        | Jungle
+                        | Forest
+                        | DarkForest
+                        | CherryGrove
+                        | PaleGarden
+                        | DappledForest
+                        | Savanna
+                ) => {}
         BuriedTreasure
             if (SEA_LEVEL - 1..=SEA_LEVEL + 2).contains(&y)
                 && [(6, 0), (-6, 0), (0, 6), (0, -6)]
@@ -412,6 +458,39 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
             return make(k, SEA_LEVEL);
         }
         Shipwreck if ocean && y <= SEA_LEVEL - 4 => return make(k, SEA_LEVEL),
+        Shipwreck if key.is_some_and(Habitat::is_beach) => {
+            // Embed the keel in a gradual strand facing the water. A
+            // beach inland of the surf or at a cliff cannot carry a hull.
+            let r = k.profile_for(g).radius;
+            let mut coast = false;
+            for dx in [-r, 0, r] {
+                for dz in [-r, 0, r] {
+                    let edge = sample(dx, dz);
+                    if (edge.height - y).abs() > 5 {
+                        return None;
+                    }
+                    coast |= matches!(edge.biome, Ocean | WarmOcean);
+                }
+            }
+            return coast.then_some(Site::new(g, k, [x, y, z], variant));
+        }
+        RuinedPortal if ocean && key.is_some() => {
+            // Use the actual seabed. Keep the whole frame below the
+            // surface, and avoid cutting into a bank for its foundation.
+            let p = k.profile_for(g);
+            if y + p.top >= SEA_LEVEL {
+                return None;
+            }
+            for dx in [-p.radius, 0, p.radius] {
+                for dz in [-p.radius, 0, p.radius] {
+                    let edge = sample(dx, dz);
+                    if !matches!(edge.biome, Ocean | WarmOcean) || (edge.height - y).abs() > 4 {
+                        return None;
+                    }
+                }
+            }
+            return make(k, y);
+        }
         OceanMonument | WarmOceanRuins if ocean => {
             let r = k.profile_for(g).radius;
             if k == WarmOceanRuins
@@ -444,7 +523,11 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
         }
         RuinedPortal if !ocean => {
             if variant & 2 != 0 {
-                return make(k, 18 + (h % 13) as i32);
+                let level = 18 + (h % 13) as i32;
+                if region.is_some_and(|r| r.at(level) == Habitat::DeepDark) {
+                    return None;
+                }
+                return make(k, level);
             }
         }
         _ => return None,
