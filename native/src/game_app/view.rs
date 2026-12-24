@@ -1,6 +1,8 @@
 //! User-facing camera modes and scene submission to the terrain renderer.
 
+mod boat;
 mod standing;
+pub(super) use boat::BoatLook;
 
 use super::{Desktop, Menu, play::PHYSICS_HZ};
 use crate::{
@@ -351,6 +353,7 @@ fn craft_blend(tick: u32, elapsed: f32, embedded: bool) -> f32 {
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.boat_look = Default::default();
         self.lake = None;
         self.book = None;
         self.inscription.reset();
@@ -522,14 +525,14 @@ impl Desktop {
         self.viewer_sample().0
     }
 
-    fn viewer_sample(&self) -> (glam::Vec3, Option<f32>) {
+    fn viewer_sample(&self) -> (glam::Vec3, Option<f32>, Option<f32>) {
         if matches!(
             self.explorer.mount,
             Some(rustcraft_survival::life::Ride::Craft(_))
         ) {
             let fixed = (!self.online.playing)
                 .then(|| craft_blend(self.tick, self.elapsed, self.embedded.is_some()));
-            let (offset, blend) = self
+            let (offset, blend, heading) = self
                 .renderer
                 .renderer
                 .read()
@@ -537,7 +540,7 @@ impl Desktop {
                 .get::<TerrainGpu>()
                 .expect("GPU initialized")
                 .craft_sample(self.player.feet, fixed);
-            return (offset, Some(blend));
+            return (offset, Some(blend), heading);
         }
         if let Some(rustcraft_survival::life::Ride::Horse(id)) = self.explorer.mount {
             let (offset, blend) = self
@@ -548,7 +551,7 @@ impl Desktop {
                 .get::<TerrainGpu>()
                 .expect("GPU initialized")
                 .horse_sample(id, self.player.feet);
-            return (offset, Some(blend));
+            return (offset, Some(blend), None);
         }
         let offset = if self.online.playing {
             self.remote.offset
@@ -567,7 +570,7 @@ impl Desktop {
         } else {
             glam::Vec3::ZERO
         };
-        (offset, None)
+        (offset, None, None)
     }
 
     pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
@@ -692,7 +695,9 @@ impl Desktop {
             self.prefs.view_chunks
         };
         self.scene.set_radius(radius);
-        let (sample, rider_blend) = self.viewer_sample();
+        let (sample, rider_blend, heading) = self.viewer_sample();
+        self.boat_look
+            .sample(self.explorer.mount, heading, &mut self.player.yaw);
         let (eye, look) = self.camera_at(sample);
         if let Some(benchmark) = &mut self.benchmark {
             benchmark.observe_camera(eye);

@@ -246,7 +246,7 @@ impl Desktop {
     }
 
     fn turn(&mut self, radians: egui::Vec2) {
-        self.player.yaw = (self.player.yaw + radians.x).rem_euclid(std::f32::consts::TAU);
+        self.player.yaw = self.boat_look.turn(self.player.yaw, radians.x);
         self.player.pitch = (self.player.pitch - radians.y).clamp(-1.54, 1.54);
     }
 }

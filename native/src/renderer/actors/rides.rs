@@ -142,8 +142,8 @@ impl Ride {
     }
 }
 
-/// World-space gaze follows the short arc between the two aim angles.
-/// Cancel the hull turn for the head and helmet around the neck pivot.
+/// A boat rider can turn through the front arc only. A cart rider can
+/// look in any direction, independently of the track.
 #[derive(Default)]
 pub(super) struct Gaze {
     seat: Option<(u64, usize)>,
@@ -154,6 +154,20 @@ pub(super) struct Gaze {
 impl Gaze {
     pub fn update(&mut self, ride: Ride, seat: usize, aim: f32, blend: f32) -> f32 {
         let prior = self.seat.replace((ride.view.id, seat));
+        if ride.view.kind.boat() {
+            let relative = std::f32::consts::PI - ride.view.yaw - aim;
+            let current = relative.sin().atan2(relative.cos());
+            // Taking the shortest world arc from +105 to -105 would
+            // swing the helmet behind the shoulders. Follow the hull
+            // and interpolate signed angles in the seat's coordinates.
+            self.previous = if ride.continuous && prior == self.seat {
+                self.yaw - current + self.previous * (1. - blend)
+            } else {
+                -ride.turn
+            };
+            self.yaw = current;
+            return self.previous;
+        }
         let delta = self.yaw - (-aim) + self.previous * (1. - blend);
         self.previous = if ride.continuous && prior == self.seat {
             delta.sin().atan2(delta.cos())
@@ -249,6 +263,15 @@ impl Rides {
             .take_while(|(feet, _, _)| feet[0] <= at[0] + 0.001)
             .find(|(feet, _, _)| Vec3::from(*feet).abs_diff_eq(at.into(), 0.001))?;
         Some((self.vehicle(id)?, index))
+    }
+
+    pub fn boat_heading(&self, feet: [f32; 3], blend: f32) -> Option<f32> {
+        let (ride, _) = self.seat(feet)?;
+        // Vehicle yaw starts at +Z, player yaw at -Z.
+        ride.view
+            .kind
+            .boat()
+            .then_some(std::f32::consts::PI - (ride.view.yaw + ride.turn * (1. - blend)))
     }
 
     pub fn viewer_offset(&self, feet: [f32; 3], blend: f32) -> Vec3 {
@@ -359,6 +382,12 @@ mod tests {
                 assert_eq!(rides.seat(feet).unwrap().1, i);
                 for t in 0..=12 {
                     let alpha = t as f32 / 12.;
+                    let heading = rides.boat_heading(feet, alpha);
+                    assert_eq!(heading.is_some(), kind.boat());
+                    if let Some(yaw) = heading {
+                        let difference = yaw - (0.2 - alpha * 0.4);
+                        assert!(difference.sin().abs() < 1e-5 && difference.cos() > 0.);
+                    }
                     let position = Vec3::from(feet) + rides.viewer_offset(feet, alpha);
                     let expected = VehicleView {
                         yaw: PI - 0.2 + alpha * 0.4,
@@ -399,6 +428,23 @@ mod tests {
             assert_eq!(ride.stroke.angles() != [0.; 2], tick == 1);
             assert_eq!(ride.translation.x, -x);
         }
+    }
+
+    #[test]
+    fn a_quick_glance_between_boat_shoulders_goes_through_the_bow() {
+        let mut rides = Rides::default();
+        let mut head = Gaze::default();
+        let limit = 105_f32.to_radians();
+        let start = entity(Kind::Boat, PI, 0., 2);
+        rides.update(std::slice::from_ref(&start), 0, 1.);
+        head.update(rides.vehicle(start.id).unwrap(), 1, limit, 1.);
+        let end = entity(Kind::Boat, PI + 0.2, 0., 2);
+        rides.update(std::slice::from_ref(&end), 1, 1.);
+        let hull = rides.vehicle(end.id).unwrap();
+        let neck = head.update(hull, 1, -limit - 0.2, 1.);
+        assert!((neck + 2. * limit).abs() < 1e-5);
+        let midway = limit + 0.2 + (neck + hull.turn) * 0.5;
+        assert!((midway - 0.1).abs() < 1e-5);
     }
 
     #[test]

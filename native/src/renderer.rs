@@ -151,7 +151,11 @@ impl TerrainGpu {
         self.actors.viewer_feet()
     }
 
-    pub fn craft_sample(&self, feet: [f32; 3], fixed: Option<f32>) -> (glam::Vec3, f32) {
+    pub fn craft_sample(
+        &self,
+        feet: [f32; 3],
+        fixed: Option<f32>,
+    ) -> (glam::Vec3, f32, Option<f32>) {
         self.actors.craft_sample(feet, fixed)
     }
 

@@ -506,9 +506,17 @@ impl super::TerrainGpu {
 }
 
 impl Actors {
-    pub fn craft_sample(&self, feet: [f32; 3], fixed: Option<f32>) -> (glam::Vec3, f32) {
+    pub fn craft_sample(
+        &self,
+        feet: [f32; 3],
+        fixed: Option<f32>,
+    ) -> (glam::Vec3, f32, Option<f32>) {
         let blend = fixed.unwrap_or_else(|| self.interpolation());
-        (self.rides.viewer_offset(feet, blend), blend)
+        (
+            self.rides.viewer_offset(feet, blend),
+            blend,
+            self.rides.boat_heading(feet, blend),
+        )
     }
 
     pub fn horse_sample(&self, id: u64, feet: [f32; 3]) -> (glam::Vec3, f32) {
