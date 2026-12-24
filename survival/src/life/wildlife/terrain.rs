@@ -116,7 +116,11 @@ impl Mob {
             || self.salvo()
             || matches!(
                 self.kind,
-                Creature::Guardian | Creature::ElderGuardian | Creature::Warden
+                Creature::Guardian
+                    | Creature::ElderGuardian
+                    | Creature::Warden
+                    | Creature::Evoker
+                    | Creature::Illusioner
             )
         {
             self.kind.species().dimensions(self.young)[2]

@@ -99,6 +99,9 @@ impl Pursuit {
             Enderman => 0.446,
             Endermite => 0.138,
             Piglin | PiglinBrute => 0.173,
+            Vindicator => 0.26,
+            Ravager => 0.232,
+            Vex => 0.12,
             Pigman if !me.young => 0.173,
             Frostbite => 0.0971,
             _ => 0.11652,
@@ -131,6 +134,9 @@ impl Mob {
                 | Pigman
                 | Piglin
                 | PiglinBrute
+                | Vex
+                | Vindicator
+                | Ravager
                 | WitherSkeleton
                 | Spider
                 | CaveSpider
@@ -234,6 +240,15 @@ impl Brain {
         if me.kind == Endermite {
             return None;
         }
+        if matches!(me.kind, Vex | Vindicator | Ravager)
+            && let Some(target) = s.closest(range, |m| {
+                !m.young
+                    && matches!(m.kind, Villager | WanderingTrader)
+                    && Mark::creature(*m).visible(w, me)
+            })
+        {
+            return Some(Mark::creature(target));
+        }
         s.closest(range, |m| {
             (m.kind == IronGolem && !matches!(me.kind, Piglin | PiglinBrute)
                 || matches!(me.kind, Piglin | PiglinBrute)
@@ -270,6 +285,26 @@ impl Brain {
         self.defend = self.defend.filter(|(_, end)| *end > now);
         self.barrage = None;
         self.bow = None;
+        if me.kind == Vindicator
+            && let Some(m) = s.visible_kind(w, 8., Creaking)
+        {
+            self.pursuit = None;
+            return Plan::escape(me, m.at, 0.22);
+        }
+        if me.kind == Ravager
+            && let Some(end) = self.wake_at
+        {
+            if now < end {
+                self.pursuit = None;
+                return Plan::wait(Goal::Rest, me.at);
+            }
+            self.wake_at = None;
+            if now == end {
+                self.release = Some((now, self.plan.destination));
+                actions.push(Action::Roar(me.at));
+                self.next_attack = now + 20;
+            }
+        }
         let prior = self
             .pursuit
             .take()
@@ -319,7 +354,7 @@ impl Brain {
             .unwrap_or_else(|| Box::new(Pursuit::new(mark, now, weapon)));
         h.age = h.age.saturating_add(1);
         h.updated = now;
-        let visible = mark.visible(w, me);
+        let visible = me.kind == Vex || mark.visible(w, me);
         if visible {
             h.last = mark.feet;
             h.eye = mark.eye;
@@ -349,7 +384,13 @@ impl Brain {
             && visible
             && d <= 16.
             && matches!(h.focus,Focus::Player(id) if s.player(id).is_some_and(|p|staring(me,p)));
-        if h.frozen {
+        if me.kind == Vex {
+            plan.destination = above(h.eye, -0.45);
+            if now < self.next_attack {
+                plan = Plan::escape(me, h.last, pace);
+                plan.destination[1] += 1.5;
+            }
+        } else if h.frozen {
             h.age = 0;
             plan = Plan::wait(Goal::Pursue, h.last);
             if d < 4. {
@@ -408,6 +449,10 @@ impl Brain {
         }
         let reach = if e.weapon().spear() {
             2.65
+        } else if self.kind == Creature::Ravager {
+            1.96
+        } else if self.kind == Creature::Vex {
+            0.52
         } else if self.kind == Creature::Endermite {
             1.2
         } else {
@@ -420,6 +465,9 @@ impl Brain {
     }
 
     pub(in crate::life::wildlife) fn hit_strength(&self, e: &Entity) -> u8 {
+        if self.kind == Creature::Vex && e.weapon() == Weapon::Bare {
+            return 0;
+        }
         let base = self.kind.species().hit;
         if e.zombie_villager().is_some() {
             return base;
@@ -440,6 +488,9 @@ impl Brain {
     }
 
     pub(in crate::life::wildlife) fn record_contact(&mut self, now: u64) {
+        if self.kind == Creature::Ravager {
+            self.next_attack = now + 29;
+        }
         if let Some(h) = &mut self.pursuit {
             self.release = Some((now, above(h.eye, -1.62)));
             if h.style == Style::Charge {

@@ -264,6 +264,11 @@ impl Navigation {
         };
         let stride = (plan.speed * speed).min(cap);
         let current = at(w, cell(e.at));
+        if me.kind == Creature::Vex {
+            let scale = (stride / dist(e.at, plan.destination).sqrt().max(0.001)).min(1.);
+            e.at = std::array::from_fn(|i| e.at[i] + (plan.destination[i] - e.at[i]) * scale);
+            return;
+        }
         if me.kind.fish()
             || me.kind == Creature::Drowned
                 && water(current)

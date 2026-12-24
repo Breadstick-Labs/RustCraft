@@ -110,6 +110,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) magic: Option<Box<hostile::Magic>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) ritual: Option<Box<hostile::Ritual>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
@@ -175,6 +177,9 @@ impl Brain {
                     .as_ref()
                     .map_or(self.plan.destination, |b| b.aim()),
             ));
+        }
+        if let Some(m) = &self.ritual {
+            return m.signal(now);
         }
         if let Some(m) = &self.magic {
             return m.signal(now);
@@ -263,6 +268,7 @@ impl Brain {
             pursuit: None,
             barrage: None,
             magic: None,
+            ritual: None,
             drink: None,
             stare: None,
             attention: None,
@@ -312,7 +318,10 @@ impl Brain {
         if s.me.archer()
             || s.me.hunter()
             || s.me.salvo()
-            || matches!(self.kind, Guardian | ElderGuardian | Warden)
+            || matches!(
+                self.kind,
+                Guardian | ElderGuardian | Warden | Evoker | Illusioner
+            )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -364,9 +373,9 @@ impl Brain {
                 Piglin | Pillager | Witch | Blaze | Ghast | Breeze => {
                     self.barrage(w, s, e.weapon(), difficulty, actions)
                 }
-                PiglinBrute | Skeleton | Stray | Bogged | Parched | Zombie | Husk | Frostbite
-                | Drowned | Pigman | Enderman | Endermite | Spider | CaveSpider
-                | WitherSkeleton => self.hunt(w, s, e.weapon(), difficulty, actions),
+                Ravager | Vex | Vindicator | PiglinBrute | Skeleton | Stray | Bogged | Parched
+                | Zombie | Husk | Frostbite | Drowned | Pigman | Enderman | Endermite | Spider
+                | CaveSpider | WitherSkeleton => self.hunt(w, s, e.weapon(), difficulty, actions),
                 Silverfish | Slime | MagmaCube => self.monster(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
@@ -378,8 +387,8 @@ impl Brain {
                     self.roam(w, s, 0.055, 12.)
                 }
                 Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
-                Creaking | Evoker | Hoglin | Illusioner | Phantom | Ravager | Vex | Vindicator
-                | Wither | Zoglin => self.monster(w, s),
+                Evoker | Illusioner => self.ritual(w, s, e.weapon(), difficulty, actions),
+                Creaking | Hoglin | Phantom | Wither | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -388,6 +397,10 @@ impl Brain {
             self.next_thought = s.now + 4 + (s.draw(w) % 4);
         }
 
+        if self.kind == Vex && self.wake_at.is_some_and(|when| s.now >= when) {
+            e.health = e.health.saturating_sub(1);
+            self.wake_at = Some(s.now + 20);
+        }
         if self.kind == Silverfish {
             if self.wake_at.is_some_and(|t| s.now >= t) {
                 self.wake_at = None;
@@ -498,11 +511,16 @@ impl Brain {
         actor: &mut Explorer,
         feet: Point,
         now: u64,
-        combat: (&splash::Alchemy, &recovery::Recovery, Difficulty),
+        combat: (
+            &splash::Alchemy,
+            &recovery::Recovery,
+            Difficulty,
+            &mut afflictions::Afflictions,
+        ),
     ) {
         if now < self.next_attack
             || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
-            || !clear_line(w, above(e.at, 0.65), above(feet, 0.9))
+            || self.kind != Creature::Vex && !clear_line(w, above(e.at, 0.65), above(feet, 0.9))
         {
             return;
         }
@@ -522,6 +540,13 @@ impl Brain {
         let incoming = std::array::from_fn(|i| feet[i] - e.at[i]);
         if !actor.guard_hit(now, incoming, damage) {
             actor.hurt(damage, 0, true);
+        } else if self.kind == Creature::Vindicator
+            && matches!(e.weapon(), Weapon::IronAxe | Weapon::GoldenAxe)
+        {
+            actor.weapon = None;
+            combat.3.disable(actor.owner, now);
+        } else if self.kind == Creature::Ravager && mix(e.id ^ now) & 1 == 0 {
+            self.wake_at = Some(now + 40);
         }
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
@@ -589,6 +614,9 @@ impl Life {
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
             Creature::Warden => (0., 1200),
+            Creature::Evoker | Creature::Vex | Creature::Ravager | Creature::Vindicator => {
+                (12., 300)
+            }
             Creature::Spider
             | Creature::CaveSpider
             | Creature::Zombie

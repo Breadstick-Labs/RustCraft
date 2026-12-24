@@ -4,6 +4,12 @@ use brain::Focus;
 
 pub(super) enum Action {
     Snow(Cell),
+    Summon(Mob, Focus),
+    Roar(Point),
+    Fangs(Point, Point),
+    Dye(u64),
+    Mirror(u64),
+    Blind(u64),
     Nest(u64),
     Wake(Cell),
     Burrow(u64, Cell),
@@ -103,6 +109,10 @@ impl Life {
     fn flights(&mut self, w: &mut World, players: &[Observer], spells: bool) {
         use arrows::flight::{BodyHit, Flight, Sweep};
         let selected = |e: &Entity| match e.body {
+            Body::Shot {
+                kind: ShotKind::Fangs,
+                ..
+            } => false,
             Body::Shot {
                 kind:
                     ShotKind::WindCharge
@@ -456,6 +466,33 @@ impl Life {
     pub(super) fn resolve_actions(&mut self, w: &mut World, actions: Vec<Action>) {
         for action in actions {
             match action {
+                Action::Roar(at) => self.waves.roar(at),
+                Action::Summon(me, focus) => self.summon(w, me, focus),
+                Action::Fangs(origin, target) => self.waves.fangs(w, self.time, origin, target),
+                Action::Dye(id) => {
+                    if let Some(e) = self.entities.iter_mut().find(|e| {
+                        e.id == id
+                            && e.health > 0
+                            && matches!(
+                                e.body,
+                                Body::Creature(Creature::Sheep) | Body::Young(Creature::Sheep)
+                            )
+                            && e.fleece & 15 == 11
+                    }) {
+                        e.fleece = (e.fleece & !15) | 14;
+                    }
+                }
+                Action::Mirror(id) => self.alchemy.apply_coating(
+                    id,
+                    Creature::Illusioner,
+                    crate::alchemy::Dose {
+                        effect: crate::alchemy::Effect::Invisibility,
+                        ticks: 1200,
+                        amplifier: 0,
+                        splash: false,
+                    },
+                ),
+                Action::Blind(id) => self.afflictions.blind(id, self.time),
                 Action::Nest(id) => self.lay_clutch(w, id),
                 Action::Bullet(origin, target) => self.launch_bullet(origin, target),
                 Action::Eat(frog, prey) => self.eat_cube(w, frog, prey),

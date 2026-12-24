@@ -507,6 +507,8 @@ pub struct Life {
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "afflictions::Afflictions::empty")]
     afflictions: afflictions::Afflictions,
+    #[serde(default, skip_serializing_if = "wildlife::Waves::empty")]
+    waves: wildlife::Waves,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
     apiary: apiary::Apiary,
     #[serde(skip)]
@@ -1715,6 +1717,15 @@ impl Life {
         {
             a.hurt(1, 0, true);
         }
+        if let Some(at) = self.waves.touch(a, self.time, self.rules.difficulty)
+            && let Some(body) = player.as_deref_mut()
+            && a.mount.is_none()
+        {
+            let dx = feet[0] - at[0];
+            let dz = feet[2] - at[2];
+            let scale = 1.2 / dx.hypot(dz).max(0.001);
+            body.knockback(w, [dx * scale, 0.3, dz * scale].into());
+        }
         let mut attacker = None;
         for e in &mut self.entities {
             if a.vitals.health == 0 {
@@ -1859,7 +1870,12 @@ impl Life {
                     a,
                     feet,
                     self.time,
-                    (&self.alchemy, &self.recovery, self.rules.difficulty),
+                    (
+                        &self.alchemy,
+                        &self.recovery,
+                        self.rules.difficulty,
+                        &mut self.afflictions,
+                    ),
                 );
                 if a.vitals.health < before
                     && a.vitals.health > 0

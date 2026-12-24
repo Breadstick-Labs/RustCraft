@@ -32,6 +32,8 @@ mod sniffer;
 mod spawn;
 mod spawners;
 mod terrain;
+mod waves;
+pub(super) use waves::Waves;
 #[cfg(test)]
 mod tests;
 pub mod villagers;
@@ -617,6 +619,7 @@ impl Life {
             self.guard(w, index, players, target, roll, &mut actions);
         }
         self.resolve_actions(w, actions);
+        self.waves(players);
         self.advance_pairs(w, &partners);
         self.admit_bees(w, arrivals);
         self.tend_patients(w, &mobs);

@@ -34,6 +34,9 @@ impl Afflictions {
     pub(super) fn remove(&mut self, id: u64) {
         self.0.remove(&id);
     }
+    pub(super) fn blind(&mut self, owner: u64, now: u64) {
+        self.0.entry(owner).or_default().blind = now + 400;
+    }
     pub(super) fn disable(&mut self, id: u64, now: u64) {
         self.0.entry(id).or_default().shield = now + 100;
     }
