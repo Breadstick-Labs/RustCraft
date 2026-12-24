@@ -599,6 +599,7 @@ impl Display {
                     charge: 0,
                     grazing: false,
                     airborne: false,
+                    jockey: None,
                     rider: None,
                 };
                 for layer in crate::avatars::CreatureModel::tack(kind, &look) {

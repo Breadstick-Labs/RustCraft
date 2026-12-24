@@ -977,6 +977,7 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
                         max_health: kind.species().health,
                         grazing: false,
                         airborne: false,
+                        jockey: None,
                         rider: None,
                         charge: 0,
                     };

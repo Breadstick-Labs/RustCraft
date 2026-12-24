@@ -101,7 +101,12 @@ pub(super) fn steed(m: &mut Model) {
     let h = if m.small { 12 } else { 15 };
     m.paws([5, h, 10], if skeleton { 3 } else { 4 }, coat, mane);
     if skeleton {
-        m.part(BODY, [0, h + 6, 0], [5, 4, 25], coat);
+        // Raise the spinal column to the rider's pelvis. Keep gaps
+        // between the ribs visible under the narrower vertebrae.
+        m.part(BODY, [0, h + 8, 0], [5, 6, 25], coat);
+        for z in [-8, -4, 0, 4, 8] {
+            m.part(BODY, [0, h + 11, z], [7, 2, 3], shade(coat, 15));
+        }
         for z in [-8, -4, 0, 4, 8] {
             m.part(BODY, [0, h + 7, z], [15, 3, 2], coat);
             m.pair(BODY, [6, h + 3, z], [3, 9, 2], coat);

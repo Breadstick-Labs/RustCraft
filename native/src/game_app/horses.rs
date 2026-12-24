@@ -136,6 +136,7 @@ fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
         charge: 0,
         grazing: false,
         airborne: false,
+        jockey: None,
         rider: None,
     };
     assert!(

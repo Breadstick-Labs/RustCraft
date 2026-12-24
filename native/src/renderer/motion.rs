@@ -732,6 +732,28 @@ impl Motion {
         instance.stride = self.phase;
     }
 
+    /// A mounted archer aims with its upper body only. Sample the mount
+    /// from the same tick pair even if the rider arrived first in the view.
+    /// Archer foot swing stays within ±0.45 radians, so an integer at
+    /// least one can carry both leg bearings without growing Instance.
+    pub fn seat_archer(
+        rider: &mut Instance,
+        mount: &Entity,
+        previous: Option<&Self>,
+        tick: u64,
+        blend: f32,
+    ) {
+        let (mut movement, mut horse) =
+            Self::sample(previous.copied(), mount.at, mount.health, tick, 0);
+        movement.watch(&mut horse, previous, mount, tick);
+        movement.mount_anchor(&mut horse, previous, None, blend);
+        rider.previous = horse.previous;
+        rider.previous[1] += rustcraft_survival::life::horses::JOCKEY_SEAT;
+        let yaw = horse.facing[0].atan2(horse.facing[1]);
+        let angle = |a: f32| (a * (2047. / std::f32::consts::PI)).round() as i32 + 2047;
+        rider.stride = (1 + angle(yaw) + (angle(horse.look[0]) << 12)) as f32;
+    }
+
     // The other ridable species have mesh-local leg and head pivots.
     // Share the saddle anchor without overwriting their joint signals.
     pub fn mount_anchor(
@@ -996,6 +1018,7 @@ fn gallop_shares_the_seat_at_late_and_early_replies_without_stealing_light_bits(
         charge: 0,
         grazing: true,
         airborne: false,
+        jockey: None,
         rider: None,
     };
     let mut prior = None;
@@ -1110,6 +1133,60 @@ fn shulker_lid_reverses_in_place_and_snaps_to_a_new_attachment() {
         assert_eq!(instance.previous, moved);
         assert_eq!(instance.facing, [0., 0.]);
         assert_eq!(instance.lighting, 98 | 512);
+    }
+}
+
+#[test]
+fn storm_archer_legs_share_the_saddle_but_not_the_bow_heading() {
+    use rustcraft_survival::life::{Creature::*, Life, MobSignal::Draw, horses::JOCKEY_SEAT};
+    let mut life = Life::default();
+    life.entity([0., 74., 0.], Body::Creature(SkeletonHorse), 15);
+    life.entity([0., 74. + JOCKEY_SEAT, 0.], Body::Creature(Skeleton), 20);
+    let mut rider = life
+        .entities
+        .pop()
+        .unwrap()
+        .with_mob_pose(Draw(14), 1.1, -0.32, false);
+    let mut mount = life.entities.pop().unwrap();
+    let (mut animal, mut bow) = (None, None);
+    for tick in [0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 45, 46, 47, 48] {
+        mount.at = [
+            tick as f32 * 0.13,
+            74. + 0.09 * (tick % 4) as f32,
+            tick as f32 * 0.19,
+        ];
+        if tick == 12 {
+            mount.health -= 3;
+        }
+        rider.at = mount.at;
+        rider.at[1] += JOCKEY_SEAT;
+        let (mut h, mut horse) = Motion::sample(animal, mount.at, mount.health, tick, 80);
+        h.watch(&mut horse, animal.as_ref(), &mount, tick);
+        h.mount_anchor(&mut horse, animal.as_ref(), None, 0.37);
+        let (mut m, mut i) = Motion::sample(bow, rider.at, rider.health, tick, 61);
+        m.archer(&mut i, bow.as_ref(), &rider, tick);
+        assert!(i.stride.abs() <= 0.45);
+        let hands = (i.facing, i.look, i.lighting);
+        Motion::seat_archer(&mut i, &mount, animal.as_ref(), tick, 0.37);
+        assert_eq!(hands, (i.facing, i.look, i.lighting));
+        assert!((1.0..=16_777_216.).contains(&i.stride));
+        let bearings = i.stride as u32 - 1;
+        let decode = |n: u32| (n as f32 - 2047.) * std::f32::consts::PI / 2047.;
+        for blend in [0., 0.17, 0.63, 1.] {
+            let seat =
+                Vec3::from(horse.previous).lerp(horse.at.into(), blend) + Vec3::Y * JOCKEY_SEAT;
+            assert!(
+                Vec3::from(i.previous)
+                    .lerp(i.at.into(), blend)
+                    .distance(seat)
+                    < 0.00002
+            );
+            let legs = decode(bearings & 4095) + decode(bearings >> 12) * (1. - blend);
+            let bearing = horse.facing[0].atan2(horse.facing[1]) + horse.look[0] * (1. - blend);
+            assert!((legs - bearing).abs() < 0.0016);
+        }
+        animal = Some(h);
+        bow = Some(m);
     }
 }
 

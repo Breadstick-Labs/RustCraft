@@ -1032,6 +1032,25 @@ impl Actors {
                     && entity.weapon() == rustcraft_survival::life::Weapon::Bow
                 {
                     motion.archer(&mut instance, prior, entity, frame.tick);
+                    if k == Creature::Skeleton
+                        && entity.health != 0
+                        && let Some(seat) = frame
+                            .horses
+                            .and_then(|h| h.animals.iter().find(|a| a.jockey == Some(entity.id)))
+                        && let Some(mount) = frame.entities.iter().find(|e| {
+                            e.id == seat.id
+                                && matches!(e.body, Body::Creature(Creature::SkeletonHorse))
+                                && e.health > 0
+                        })
+                    {
+                        Motion::seat_archer(
+                            &mut instance,
+                            mount,
+                            self.previous_motion.get(&mount.id),
+                            frame.tick,
+                            self.horse_blend,
+                        );
+                    }
                 } else {
                     motion.soldier(&mut instance, prior, entity, frame.tick);
                 }

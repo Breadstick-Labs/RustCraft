@@ -587,10 +587,23 @@ fn creature_surface(
         let chant = mix(max(0.,-look.w),select(0.,amount,casting),blend);
         let left = (lighting & (1u << 22u)) != 0u;
         let release_y = select(1.64, 1.5575, (lighting & 8192u) != 0u);
-        var posed = archer(bow_input(pos / size, joint, left), joint,
-                           select(pose, 0u, casting), stride, pull, pitch, chant, release_y);
-        posed.x = select(posed.x, -posed.x, left);
-        local = size * archer_turn(posed, look.x * (1. - blend));
+        if joint >= 78u && stride >= 1. {
+            // The horse sets the bearing of both knees even when the
+            // bow turns through north or switches hands. Keep boots
+            // and greaves on their own side of the ribcage.
+            let bearings = u32(stride) - 1u;
+            let angles = (vec2<f32>(f32(bearings & 4095u), f32(bearings >> 12u)) - 2047.) * (3.14159265 / 2047.);
+            let legs = angles.x + angles.y * (1. - blend) - atan2(facing.x, facing.y);
+            let side = select(-1., 1., joint == 79u);
+            let hip = vec3(0.125 * side, 0.75, 0.);
+            let swung = archer_tilt(pos - hip, 1.08);
+            local = archer_turn(hip + archer_turn(swung, side * 0.86), legs);
+        } else {
+            var posed = archer(bow_input(pos / size, joint, left), joint,
+                               select(pose, 0u, casting), stride, pull, pitch, chant, release_y);
+            posed.x = select(posed.x, -posed.x, left);
+            local = size * archer_turn(posed, look.x * (1. - blend));
+        }
     } else if elemental {
         let blend = camera.range_data.y;
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
