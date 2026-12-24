@@ -452,13 +452,13 @@ fn heart_preserves_old_treasure_and_never_refills() {
 }
 
 #[test]
-fn temporary_star_requires_player_blaze_kill_in_nether_ores_worlds() {
+fn the_old_blaze_roll_no_longer_yields_a_star() {
     let seed = (0..1000)
         .find(|&s| crate::environment::mix(s ^ 1u64.rotate_left(21) ^ 689).is_multiple_of(16))
         .unwrap();
     for (g, health, expected) in [
-        (Generator::NetherOres, 1, 1),
-        (Generator::NetherOresWilderness, 1, 1),
+        (Generator::NetherOres, 1, 0),
+        (Generator::NetherOresWilderness, 1, 0),
         (Generator::TallNether, 1, 0),
         (Generator::NetherOres, 20, 0),
         (Generator::CagesNether, 1, 0),
@@ -670,6 +670,34 @@ fn dense_station_pulses_reach_every_active_beacon_across_reload() {
     l.time += 80;
     l.channel_effects(&mut w, &mut a, FEET);
     assert_eq!(a.gear.active(Effect::Haste), Some(0));
+}
+
+#[test]
+fn conduit_skips_only_primed_explosives_even_after_reloading_a_previous_target() {
+    let mut w = World::new(48);
+    let mut l = Life::default();
+    for [x, y, z] in frame(&mut w) {
+        w.set(x, y, z, Prismarine);
+    }
+    for (i, x) in [11, 12].into_iter().enumerate() {
+        w.set(x, 112, 8, Water);
+        l.entity(
+            [x as f32 + 0.5, 112.5, 8.5],
+            Body::Creature(Creature::SulfurCube),
+            8,
+        );
+        assert!(l.give_block(i, Stack::one(46)));
+    }
+    l.time = 40;
+    l.attack_conduits(&mut w, &[FEET]);
+    assert_eq!(l.entities[0].health, 4);
+    assert_eq!(l.entities[1].health, 8);
+    assert!(l.families.prime_cube(l.entities[0].id, 120));
+    reload(&mut w, &mut l);
+    l.time = 80;
+    l.attack_conduits(&mut w, &[FEET]);
+    assert_eq!(l.entities[0].health, 4);
+    assert_eq!(l.entities[1].health, 4);
 }
 
 #[test]

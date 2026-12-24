@@ -125,6 +125,7 @@ impl Life {
                             .and_then(|s| s.durability())
                             .is_some_and(|d| d.remaining >= 7))
                 {
+                    brain.boost_start = Some(self.time);
                     brain.boost_until =
                         self.time + 140 + crate::environment::mix(pig ^ self.time) % 841;
                     if !free {

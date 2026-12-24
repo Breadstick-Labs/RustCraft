@@ -118,7 +118,7 @@ impl<'de> Deserialize<'de> for Stack {
             count,
         };
         if (matches!(meta, Data::Horse(_)) && !stack.horse_item())
-            || (stack.horse_item() && !stack.valid())
+            || ((stack.horse_item() || stack.id == 329) && !stack.valid())
         {
             return Err(D::Error::custom("Invalid horse item"));
         }
@@ -145,7 +145,8 @@ impl Stack {
     /// Check metadata on compound items before moving them between slots.
     /// Basic materials may arrive in bulk and split across several stacks.
     pub fn valid_for_transfer(self) -> bool {
-        !(self.current_material() || self.work_tag() != 0) || self.valid()
+        (self.id != 329 || self.meta == 0)
+            && (!(self.current_material() || self.work_tag() != 0) || self.valid())
     }
 
     // Only the launch tools and armor ever had a usable point at maximum
@@ -207,7 +208,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 644..=671 | 675..=699 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | FIRST_EXTENDED_BLOCK..)
             || self.frost_walker_boots() != 0
     }
 
@@ -225,7 +226,8 @@ impl Stack {
 
     /// A Creative template may never mint a second copy of private contents.
     pub fn has_payload(self) -> bool {
-        self.is_shulker_box() && self.meta != 0 || self.hive_bees().is_some_and(|n| n > 0)
+        (self.is_shulker_box() || self.id == 421) && self.meta != 0
+            || self.hive_bees().is_some_and(|n| n > 0)
     }
 
     pub(crate) fn creative_copyable(self) -> bool {
@@ -315,7 +317,14 @@ impl Stack {
     fn data_item(self) -> bool {
         matches!(
             self.id,
-            373 | 386 | 682 | 692 | 4328 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+            373 | 386 | 421 | 523
+                ..=525
+                    | 682
+                    | 692
+                    | 704
+                    | 4328
+                    | crate::alchemy::LINGERING
+                    | crate::alchemy::TIPPED
         ) || self.fish_item()
             || self.is_banner()
             || self.is_shulker_box()
@@ -338,8 +347,27 @@ impl Stack {
         }
     }
 
+    // Wolf armor uses normal wear below bit 13. The next 25 bits hold
+    // zero (undyed) or RGB + 1. Bits 38..44 are the anvil work tag.
+    pub(crate) fn wolf_color_bits(self) -> u64 {
+        if self.id == 703 {
+            self.meta & (0x1ff_ffffu64 << 13)
+        } else {
+            0
+        }
+    }
+
+    pub fn wolf_tint(self) -> Option<[u8; 3]> {
+        if self.id != 703 || !self.valid() {
+            return None;
+        }
+        let rgb = (self.wolf_color_bits() >> 13).checked_sub(1)?;
+        let [_, r, g, b] = (rgb as u32).to_be_bytes();
+        Some([r, g, b])
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
-        if self.id == 358 || self.data_item() {
+        if matches!(self.id, 358 | 703) || self.data_item() {
             return Default::default();
         }
         let mut spells = crate::enchant::Enchantments::default();
@@ -363,7 +391,7 @@ impl Stack {
         (self.meta & mask) as u16
     }
     pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
-        if self.data_item() {
+        if self.id == 703 || self.data_item() {
             return;
         }
         let rank = spells.level(FROST_WALKER);
@@ -414,9 +442,19 @@ impl Stack {
                 373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED => {
                     crate::alchemy::Formula::read(self).is_some()
                 }
+                329 => self == Self::one(329),
+                704 => self.meta < 8,
+                703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
                 403 => self.meta ^ self.work_tag() <= 1,
+                523 => self.sulfur_cube().is_some(),
+                524 | 525 => self.valid_pond_bucket(),
                 692 => self.meta == 0 || self.lodestone_binding().is_some(),
-                386 => self.meta == 0 || (4..(1 << 53)).contains(&self.meta) && self.meta & 3 != 3,
+                386 | 421 => {
+                    self.meta == 0
+                        || self.count == 1
+                            && (4..(1 << 53)).contains(&self.meta)
+                            && self.meta & 3 != 3
+                }
                 181
                 | 238
                 | 54
@@ -431,6 +469,12 @@ impl Stack {
                 | 680..=681
                 | 683..=691
                 | 693..=699
+                | 411..=413
+                | 415
+                | 423
+                | 424
+                | 701
+                | 702
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,

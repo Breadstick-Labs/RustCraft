@@ -1,4 +1,5 @@
 use super::*;
+mod tags;
 
 const SITE: Cell = [8, 116, 8];
 const AIM: Aim = Aim {

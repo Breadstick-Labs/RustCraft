@@ -351,6 +351,7 @@ fn healing_preserves_tame_wolves_and_the_two_hp_split_forms() {
     for (body, hp) in [
         (Body::Creature(Wolf), 7),
         (Body::Creature(Wolf), 19),
+        (Body::Creature(Wolf), 39),
         (Body::Young(Slime), 1),
         (Body::Young(MagmaCube), 1),
         (Body::Young(Chicken), 1),
@@ -359,6 +360,7 @@ fn healing_preserves_tame_wolves_and_the_two_hp_split_forms() {
         life.entity(AIM.feet, body, hp);
     }
     life.environment.owner.insert(life.entities[1].id, 9);
+    life.environment.owner.insert(life.entities[2].id, 9);
     life = reload(&life);
     splash(&mut life, &[16389, 16385]);
     for _ in 0..50 {
@@ -366,7 +368,7 @@ fn healing_preserves_tame_wolves_and_the_two_hp_split_forms() {
     }
     assert_eq!(
         life.entities.iter().map(|e| e.health).collect::<Vec<_>>(),
-        [8, 20, 2, 2, 4, 40]
+        [8, 26, 40, 2, 2, 4, 40]
     );
 }
 
@@ -484,6 +486,8 @@ fn resistance_covers_the_last_tick_and_clears_existing_burns() {
     life.tick(&mut w, &[AIM.feet]);
     assert_eq!(life.entities[0].health, 20);
     assert!(!life.burning.contains_key(&id));
+    // Isolate the impact from the zombie's own pending melee strike.
+    let mut life = Life::default();
     let mut a = Explorer::default();
     let mut last = dose(8195).unwrap();
     last.ticks = 1;
@@ -514,12 +518,13 @@ fn horse_snapshot_cannot_evict_an_occupied_seat_when_the_farm_is_full() {
         horses::Traits::wild(7),
     );
     let id = life.entities[0].id;
-    assert!(
-        life.horses
-            .get_mut(&id)
-            .unwrap()
-            .board(viewer.owner, life.time, false, 0)
-    );
+    assert!(life.horses.get_mut(&id).unwrap().board(
+        crate::life::Creature::Horse,
+        viewer.owner,
+        life.time,
+        false,
+        0
+    ));
     viewer.mount = Some(Ride::Horse(id));
     let feet = [anchor[0], anchor[1] + horses::SEAT, anchor[2]];
     for _ in 0..Life::VIEW_LIMIT {

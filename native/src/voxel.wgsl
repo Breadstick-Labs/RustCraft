@@ -13,6 +13,7 @@ struct View {
     lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
     material_frames: vec4<f32>, // prismarine, sea lantern, number of banner designs, gateway
     bells: array<vec4<f32>, 16>, // cell and signed age
+    obscurity: vec4<f32>, // near, far, strength, spare
     banners: array<vec4<u32>, 256>,
     masks: array<vec4<u32>, 128>, // 32 loom choices, one word per texel
 };
@@ -156,6 +157,798 @@ fn glow_material(s: Surface) -> @location(0) vec4<f32> {
     return vec4(1., 0.985, 0.91, s.ambient);
 }
 
+// The rig faces -Z. Keep the bow, each half of the string and the
+// corresponding wrist on the same pair of animated contact points.
+fn archer_turn(p: vec3<f32>, a: f32) -> vec3<f32> {
+    return vec3(p.x*cos(a) - p.z*sin(a), p.y, p.x*sin(a) + p.z*cos(a));
+}
+
+fn archer_tilt(p: vec3<f32>, a: f32) -> vec3<f32> {
+    return vec3(p.x, p.y*cos(a) - p.z*sin(a), p.y*sin(a) + p.z*cos(a));
+}
+
+// Bend two equal bones about an elbow on the perpendicular bisector.
+// The outward pole keeps the drawing elbow clear of the ribs.
+fn archer_arm(p: vec3<f32>, joint: u32, turn: f32, height: f32, hand: vec3<f32>) -> vec3<f32> {
+    let side = select(-1., 1., joint < 76u);
+    let shoulder = archer_turn(vec3(side * 0.3125, height, 0.), turn);
+    let span = hand - shoulder;
+    let axis = normalize(span);
+    let pole = vec3(side, -0.42, 0.38);
+    let bend = normalize(pole - axis * dot(pole, axis));
+    let len = 11. / 32.;
+    let elbow = (shoulder + hand) * 0.5 + bend * sqrt(max(0., len*len - dot(span, span)*0.25));
+    let forearm = (joint & 1u) != 0u;
+    let start = select(shoulder, elbow, forearm);
+    let bone = start - select(elbow, hand, forearm);
+    let y = normalize(bone);
+    let x = normalize(cross(y, select(vec3(0., 0., 1.), vec3(0., -1., 0.), abs(y.z) > 0.9)));
+    let d = p - vec3(side * 0.3125, select(1.25, 0.90625, forearm), 0.);
+    return start + x*d.x + bone*(d.y/len) + cross(x, y)*d.z;
+}
+
+fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32, chant: f32, release_y: f32) -> vec3<f32> {
+    let drawing = pose == 3u && chant == 0.;
+    let lift = smoothstep(0., select(1., 0.42, drawing), pull);
+    let tension = select(0., smoothstep(0.34, 1., pull), drawing);
+    let extension = select(lift, tension, drawing);
+    let turn = -(0.08 + 0.59 * extension) * lift;
+    if joint <= 66u {
+        let neck = vec3(0., 1.48, 0.);
+        return neck + archer_tilt(p - neck, clamp(pitch, -0.84, 0.84));
+    }
+    if joint == 67u { return archer_turn(p, turn); }
+    if joint >= 78u {
+        let hip = vec3(0., 0.75, 0.);
+        let gait = select(-stride, stride, (joint & 1u) != 0u);
+        return archer_turn(hip + archer_tilt(p - hip, gait), turn * 0.48);
+    }
+
+    let eye = vec3(0., release_y, 0.);
+    let rest = vec3(0.3125, 0.5625, 0.);
+    let aim = clamp(pitch, -1.18, 1.18);
+    let angle = aim * lift;
+    // Bring the bow close while nocking, then push the grip forward
+    // while the string stays near the cheek. Raise the shoulder to
+    // keep both elbows within reach when firing up a steep hillside.
+    let high = max(0., sin(aim));
+    let height = 1.25 + lift * (0.075 + 0.10*high);
+    let reach = 0.545 + 0.255*extension - 0.228*high;
+    let arc = 4. * lift * (1. - lift);
+    let ready = mix(rest + vec3(0., 0.026, -0.17 + 0.17*stride),
+                   eye + archer_tilt(vec3(0.10, -0.10, -reach), aim), lift)
+                   - vec3(0., 0., 0.15*arc);
+    // Both palms open outward before the spell breaks. Keep a carried bow
+    // attached to its wrist throughout, with neither tension nor a nock.
+    let raise = smoothstep(0., 0.58, chant);
+    let palm = vec3(0.79,1.60+0.11*chant,-0.19);
+    let grip = mix(ready,palm,raise);
+    let nock = grip + archer_tilt(vec3(-0.07*tension, 0.10*tension, 0.125 + (0.335 - 0.17*high)*tension), angle);
+    let low = vec3(-0.3125, 0.573, -0.08 - 0.16*stride);
+    let fingers = mix(mix(low, nock, smoothstep(0., 0.21, pull)),palm*vec3(-1.,1.,1.),raise);
+    if joint == 73u {
+        if !drawing { return grip; }
+        return fingers + archer_tilt(p*32. - vec3(0., 32., 0.), angle);
+    }
+    if joint >= 74u {
+        var wrist = grip;
+        if joint >= 76u {
+            let recovery = eye + archer_tilt(vec3(-0.27, -0.05, -0.24), aim);
+            wrist = select(mix(low, recovery, lift), fingers, drawing || chant > 0.);
+        }
+        return archer_arm(p, joint, turn, height, wrist);
+    }
+    let d = p - rest;
+    let t = abs(d.y) / 0.46875;
+    if joint == 70u || joint == 71u {
+        let tip = grip + archer_tilt(vec3(0., sign(d.y)*0.46875, 0.125 + 0.09*tension), angle);
+        return mix(nock, tip, t) + archer_tilt(vec3(d.x, 0., d.z - 0.125), angle);
+    }
+    return grip + archer_tilt(d + vec3(0., 0., t*t*0.09*tension), angle);
+}
+
+// Packed by Gaze::pack. The head angles are relative to the body.
+// Reflect before and after solving the bow to preserve winding. Arms
+// and the string keep their original hand-space center on the way in.
+fn bow_input(p: vec3<f32>, joint: u32, left: bool) -> vec3<f32> {
+    if !left { return p; }
+    var pivot = 0.;
+    if (joint >= 68u && joint <= 72u) || joint == 74u || joint == 75u { pivot = 0.3125; }
+    if joint == 76u || joint == 77u { pivot = -0.3125; }
+    return vec3(2. * pivot - p.x, p.yz);
+}
+
+// All positions are adult units here. Feet use distance, not combat
+// progress. A strike turns the shoulders and extends the wrist, keeping
+// the toes planted even if contact lands on a stationary target.
+fn soldier(p: vec3<f32>, joint: u32, gaze: vec3<f32>, cycle: f32,
+           lighting: u32, pose: u32, age: f32) -> vec3<f32> {
+    let reach = f32(lighting >> 27u) / 31.;
+    let style = (lighting >> 24u) & 7u;
+    let handed = select(-1., 1., (lighting & (1u << 22u)) != 0u);
+    let raising = pose == 3u;
+    let striking = pose == 2u;
+    let launch = select(0., smoothstep(0., 18., age + 1.), raising);
+    let swing = select(0., 1. - smoothstep(0., 7., age), striking);
+    let follow = select(0., sin(3.14159265 * clamp(age / 7., 0., 1.)), striking);
+    let gait = 0.52 * gaze.z * sin(6.28318531 * cycle);
+    let twist = select(handed * (0.34 * launch - 0.35 * swing + 0.10 * follow) + 0.12 * gaze.x, 0., style == 5u);
+    if joint <= 121u {
+        let neck = vec3(0., 1.34, 0.);
+        return neck + archer_turn(archer_tilt(p - neck, gaze.y - 0.08 * follow), gaze.x);
+    }
+    if joint == 122u { return archer_turn(p, twist); }
+    if joint <= 124u {
+        let hip = vec3(0., 0.74, 0.);
+        return hip + archer_tilt(p - hip, select(-gait, gait, joint == 124u));
+    }
+    let tool = joint == 127u;
+    let side = select(select(-1., 1., joint == 126u), handed, tool);
+    let leading = side == handed;
+    let shoulder = vec3(side * 0.34375, 1.25, 0.);
+    let aim = gaze.y * 0.60;
+    var lift = mix(0.23 - side * gait, 1.36 + aim - 0.11 * side * gait, reach);
+    var angle = 0.;
+    if style == 0u {
+        lift += select(0.19, 0.41, leading) * swing - 0.46 * follow;
+    } else if !leading {
+        lift = mix(-side * gait, 0.84 + aim, reach) - 0.50 * swing;
+    } else if style == 2u {
+        // Brace the shaft, thrust forward at contact and recover.
+        lift = mix(0.27 - 0.42 * side * gait, 0.58, reach) + 0.33 * launch + (1.00 + aim) * swing;
+        angle = mix(0.98, aim, max(launch, swing));
+    } else if style >= 3u {
+        lift = mix(0.34 - 0.38 * side * gait, 0.79, reach) + 2.33 * launch + (0.98 + aim) * swing;
+        angle = mix(0.92, aim, launch);
+    } else {
+        lift = mix(0.27 - 0.41 * side * gait, 0.86, reach) + (0.87 + aim) * swing - 0.42 * follow;
+        angle = mix(0.64, 1.12, reach) - 1.08 * swing - 0.94 * follow + aim;
+    }
+    var limb = archer_tilt(p - shoulder, lift);
+    if tool {
+        let center = vec3(-0.34375, 0.625, 0.);
+        let wrist = archer_tilt(vec3(0., -0.625, 0.), lift);
+        if style == 0u || (style >= 3u && striking) { return archer_turn(shoulder + wrist, twist); }
+        limb = wrist + archer_tilt(p - center, angle);
+    }
+    return archer_turn(shoulder + limb, twist);
+}
+
+fn unpack_gaze(bits: u32) -> vec3<f32> {
+    let pair = vec2(f32(bits & 255u), f32((bits >> 8u) & 255u));
+    return vec3((pair - 127.) / 127., f32(bits >> 16u) / 255.);
+}
+
+fn wolf_gaze(sample: f32) -> vec4<f32> {
+    let bits = u32(abs(sample));
+    let gesture = sign(sample) * f32(bits >> 20u) / 15.;
+    return vec4(unpack_gaze(bits & 65535u).xy, f32((bits >> 16u) & 15u) / 15., gesture);
+}
+
+fn wolf_roll(q: vec3<f32>, a: f32) -> vec3<f32> {
+    return vec3(q.x*cos(a) - q.y*sin(a), q.x*sin(a) + q.y*cos(a), q.z);
+}
+
+// The crest reaches the shoulders after the muzzle, then the brush.
+// The last four ticks let the tip settle before the coat is dry.
+fn shake_roll(t: f32) -> f32 {
+    let u = clamp(t / 36., 0., 1.);
+    return 0.471239 * sin(u * 3.141593) * sin(u * 34.55752);
+}
+
+fn watch(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32) -> vec3<f32> {
+    var q = p;
+    if j == 84u || j == 85u || j == 88u || j == 89u {
+        // On contact the local toe travels exactly as far backwards as
+        // the animal moves forward. Lift only on the return stroke.
+        let phase = fract(cycle + select(0., 0.5, (j & 1u) != 0u));
+        let weight = clamp(1. - p.y / 0.34, 0., 1.) * gaze.z;
+        q.z += (0.16 - abs(phase - 0.5) * 0.64) * weight;
+        q.y += 0.086 * weight * max(0., -sin(phase * 6.2831853));
+    } else if j == 83u {
+        q.x += 0.042 * sin(clock * 3.) * smoothstep(0.4375, 0.56, p.z);
+    } else if j == 91u || j == 92u {
+        // Let the two branches crackle out of phase. Specks orbit
+        // independently of the conducting forks, even while at rest.
+        let side = sign(p.x);
+        if j == 91u {
+            let energy = sin(clock * 11. + side * 1.4);
+            q.x *= 1. + energy * 0.09;
+            q.z += 0.048 * energy;
+        } else {
+            q = archer_turn(q, clock * 2.);
+            q.y += 0.09 * sin(clock * 4. + side);
+        }
+    } else if j != 93u && j != 94u {
+        let pig = j <= 82u || j == 95u;
+        let classic = j == 80u || j == 95u;
+        let neck = select(vec3(0., select(30., 35., j == 86u), 0.),
+                          vec3(0., 24., select(-12., -10., classic)), pig) / 32.;
+        if j == 82u || j == 95u {
+            let flick = max(0., cos(clock * 2. + sign(q.x)));
+            q.y += 0.04 * flick * flick * smoothstep(0.17, 0.32, abs(q.x));
+        }
+        let breath = select(0.023, 0.055, pig) * sin(clock);
+        q = neck + archer_turn(archer_tilt(q - neck, gaze.y + breath), gaze.x);
+    }
+    return q;
+}
+
+// Both hands derive from the same grip and track as the weapon. Solve
+// the elbow after mirroring, preserving triangle winding on lefties.
+fn raider(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
+          left: bool, boar: bool, pose: u32, t: f32) -> vec3<f32> {
+    // Same dominant side as the soldier grip when a raider swaps gear.
+    let hand = select(-1., 1., left);
+    let arm = (j & 3u);
+    let side = select(1., -1., arm >= 2u);
+    let swing = cos(cycle * 6.2831853) * gaze.z;
+    let idle = 0.012 * sin(clock);
+    let draw = pose == 3u;
+    let released = pose == 2u;
+    // A repeating shot rejoins a load in progress on the first
+    // tick after recoil. Keep both hands near the stock until then.
+    let load = select(0., smoothstep(0., 5., t), draw || (released && j < 135u));
+    let pull = select(0., smoothstep(4., 15., t), draw);
+    let aim = select(select(0., smoothstep(15., 20., t), draw),
+                     1. - smoothstep(2., 8., t), released);
+    let kick = select(0., exp(-t * 0.73), released);
+    let unit = vec3(0.025, 1.95 / 32., 0.025);
+    let origin = vec3(11., 10., 0.) * unit;
+    var wrist: vec3<f32>;
+    if j >= 135u {
+        // At rest the alchemist's wrists fold across the chest. The
+        // bottle inverts at the lips, or lifts above the throwing elbow.
+        let sip = select(0., smoothstep(0., 7., t) * (1. - smoothstep(26., 32., t)), pose == 7u);
+        let toss = select(0., 1. - smoothstep(1., 8., t), released);
+        let rear = select(0., smoothstep(4., 17., t), draw);
+        var main = vec3(0.069, 0.992 + idle, -0.236);
+        main = mix(main, vec3(0.043, 1.419 + 0.019 * sin(t * 1.1), -0.684), sip);
+        main = mix(main, vec3(0.39, 1.15, -0.31), load);
+        main = mix(main, vec3(0.421, 1.59, 0.08), rear);
+        main = mix(main, vec3(0.191, 1.38, -0.648), toss);
+        if j == 135u {
+            let tilt = sip * (1.84 + 0.12 * sin(t * 1.1)) - 0.49 * rear;
+            let flask = archer_tilt(p - origin, tilt) * max(load, sip);
+            return main * vec3(hand, 1., 1.) + flask;
+        }
+        let off = mix(vec3(-0.072, 0.985, -0.252), vec3(-0.32, 0.75, -0.153), max(max(load, sip), toss));
+        wrist = select(main, off, arm >= 2u) * vec3(hand, 1., 1.);
+    } else {
+        let rest = vec3(0.247, 0.707 + idle, -0.173 - 0.12 * swing);
+        var grip = mix(rest, vec3(0.139, 1.003, -0.236), load);
+        grip = mix(grip, vec3(0.103, select(1.245, 1.377, boar), -0.243 + 0.057 * kick), aim);
+        let pitch = mix(-0.119 + 0.022 * swing, 0., load) + (gaze.y + kick * 0.186) * aim;
+        let mount = grip * vec3(hand, 1., 1.);
+        if j >= 132u {
+            var stock = p - origin;
+            if j == 133u {
+                stock.z += 0.25 * pull * (1. - abs(stock.x) / 0.30);
+            } else if j == 134u {
+                // Degenerate the bolt into the grip on the release tick.
+                stock *= smoothstep(12., 15., pull * 15.);
+            }
+            return mount + archer_tilt(stock, pitch);
+        }
+        let low = vec3(-0.298, 0.642, 0.118 * swing);
+        let draw_hand = vec3(-0.088, 0.187, -0.274 + 0.25 * pull);
+        let brace = vec3(-0.133, -0.014, -0.206);
+        let offer = mount + archer_tilt(mix(draw_hand, brace, aim) * vec3(hand, 1., 1.), pitch);
+        let off = mix(low * vec3(hand, 1., 1.), offer, max(load, aim));
+        wrist = select(mount, off, arm >= 2u);
+    }
+    // Map the two short grid segments to the same lengths as the
+    // skeletal elbow solver. The bracers overlap the joint at full bend.
+    let fore = (arm & 1u) != 0u;
+    let dy = p.y / unit.y - select(21., 15., fore);
+    let y = select(1.25, 0.90625, fore) + dy * 0.34375 / select(6., 5., fore);
+    let v = vec3(p.x - side * origin.x + side * hand * 0.3125, y, p.z);
+    return archer_arm(v, select(74u, 76u, side * hand < 0.) + (arm & 1u), 0., 1.25, wrist);
+}
+
+// Counter-rotating banks keep turning through each burst. The 20 tick
+// instance clock loops by whole revolutions, even at low frame rates.
+fn tempest(p: vec3<f32>, j: u32, gaze: vec3<f32>, clock: f32, pose: u32, t: f32) -> vec3<f32> {
+    let k = j & 254u;
+    let draw = select(0., smoothstep(0., 20., t), pose == 3u);
+    let flash = select(0., 1. - smoothstep(0., 8., t), pose == 2u);
+    let heat = draw + flash;
+    var q = p;
+    if k < 148u {
+        let scale = select(1., 0.5, k >= 144u);
+        let center = vec3(0., 2.49 * scale, 0.);
+        if k == 142u || k == 146u {
+            let reach = max(0., 1.45 * scale - p.y);
+            let phase = clock + p.x * 1.3 / scale + p.z;
+            q += reach * vec3(0.13 * sin(phase), 0.048 * cos(phase), 0.17 * cos(phase));
+        }
+        if j == 141u {
+            let mouth = vec3(0., 59., -38.) / 32.;
+            q = mouth + (q - mouth) * heat * vec3(1.3, 2.05, 1.7);
+        } else if j == 145u && p.y < 1.103 {
+            let lip = vec3(0., 1., -21. / 32.);
+            q = lip + (q - lip) * vec3(1. + 0.35 * heat, 1. + 0.56 * heat, 1.);
+        }
+        q = center + archer_turn(archer_tilt(q - center, gaze.y * 0.53 + 0.13 * flash), gaze.x);
+        q.y += scale * (0.045 + 0.041 * sin(clock));
+    } else if k == 148u {
+        let neck = vec3(0., 1.045, 0.);
+        q = neck + archer_turn(archer_tilt(q - neck, gaze.y + 0.11 * flash), gaze.x);
+        q.y += 0.025 * sin(clock) + 0.044 * draw;
+    } else if k == 152u {
+        q.x *= 1. + 0.57 * heat;
+        q.z *= 1. + 0.57 * heat;
+        q = archer_turn(q, clock);
+    } else {
+        let wind = k >= 156u;
+        let side = select(-1., 1., k == 150u || k == 156u);
+        let radius = 1. + select(0.033, 0.25, wind) * heat + 0.019 * sin(clock + side);
+        q = archer_turn(p * vec3(radius, 1., radius), side * clock * select(1., 2., wind));
+        q.y += side * (0.035 * sin(clock + side) - 0.086 * heat);
+    }
+    return q;
+}
+
+// One pivot per articulated part, in the same space as the mesh. The
+// unsigned height covers tall creatures, including a giant's shoulders.
+// Neck yaw and pitch, leg strength and pose blend at one simulation sample.
+fn feline_look(bits: u32) -> vec4<f32> {
+    return vec4(unpack_gaze(bits & 65535u).xy, f32((bits >> 16u) & 15u) / 15., f32(bits >> 20u) / 15.);
+}
+
+// Both eyes, the crest and the lower mandible inherit the neck transform.
+// The high byte of each sample holds stride, wing extension and dance.
+fn bird_pose(bits: u32) -> vec3<f32> {
+    return vec3(f32((bits >> 16u) & 7u)/7., f32((bits >> 19u) & 7u)/7., f32(bits >> 22u)/3.);
+}
+
+fn plumage(p: vec3<f32>, part: u32, look: vec4<f32>, stride: f32, lighting: u32, t: f32) -> vec3<f32> {
+    let j = part & 255u;
+    let packed = bitcast<i32>(part);
+    let pivot = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u)*2.,
+                     f32(packed >> 24u)) * 0.03125;
+    let prev = u32(look.y);
+    let now = u32(look.z);
+    let gaze = mix(unpack_gaze(prev & 65535u), unpack_gaze(now & 65535u), t);
+    let pose = mix(bird_pose(prev), bird_pose(now), t);
+    let perch = mix(f32((lighting >> 22u) & 3u), f32((lighting >> 24u) & 3u), t) / 3.;
+    let wing = pose.y;
+    let music = pose.z;
+    // Integer harmonics keep the 64-tick wrap continuous even at low fps.
+    let clock = (f32(lighting >> 26u) + t - 1.) * 0.09817477;
+    let rock = sin(clock * 10.) * music;
+    let pulse = 0.5 + 0.5 * sin(clock * 18.);
+    let walk = sin(6.283185 * mix(look.w, stride, t)) * pose.x * (1. - perch);
+    let step = 0.017 * abs(walk);
+    let voice = select(0., 0.63 + 0.37*sin(clock * 13.), (lighting & 8192u) != 0u);
+    let sink = 0.106 * perch;
+    var q = p;
+    if j == 195u || j == 196u {
+        let side = select(-1., 1., j == 196u);
+        let tread = side * walk;
+        // Keep toe tips out of the floor while the hocks fold behind
+        // the body. The feet stay planted during the lateral sway.
+        let fold = 0.68 * wing + 0.95 * perch;
+        let angle = 0.50*tread - fold;
+        q = pivot + archer_tilt(p - pivot, angle);
+        q.y += 0.044 * abs(sin(angle)) + 0.053 * max(0., tread) - sink * 0.55;
+        q.x += side * 0.027 * music;
+        return q;
+    }
+    if j == 194u || j == 200u || j == 201u {
+        if j == 200u {
+            q = pivot + archer_tilt(p - pivot, -0.58 * voice);
+        } else if j == 201u {
+            q = pivot + archer_tilt(p - pivot, 0.15 + 0.12*sin(3.*clock) - 0.31 * voice + 0.19*wing);
+        }
+        let neck = vec3(0., 0.5, -0.09375);
+        let nod = clamp(gaze.y, -0.55, 0.64)*(1. - music) + 0.09*voice + 0.036*sin(2.*clock);
+        let pan = gaze.x*(1. - music);
+        q = neck + archer_turn(archer_tilt(wolf_roll(q-neck, 0.40*rock), nod), pan);
+    } else if j == 197u || j == 198u {
+        let side = select(-1., 1., j == 198u);
+        let lift = 0.06 + wing * (0.12 + pulse * 1.83) + 0.07 * music;
+        let feather = archer_turn(p - pivot, -side * 0.36 * wing);
+        q = pivot + wolf_roll(feather, side * lift);
+    } else if j == 199u {
+        let sweep = -0.14 * perch - 0.21 * wing + 0.07 * walk;
+        q = pivot + archer_turn(archer_tilt(p - pivot, sweep), 0.10 * rock);
+    }
+    q.x += 0.059 * music * cos(clock * 10.);
+    q.y += step - sink + 0.052*rock + 0.036*wing*pulse + 0.004*sin(2.*clock);
+    return q;
+}
+
+fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting: u32, claw: f32,
+               clock: f32) -> vec3<f32> {
+    let j = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let young = (lighting & 8192u) != 0u;
+    let size = select(1., 0.5, young);
+    let a = (lighting >> 22u) & 7u;
+    let b = (lighting >> 25u) & 7u;
+    // Same order as FelinePose. The smooth transition starts from the
+    // preceding posture, including when the cat wakes partway through a nap.
+    let t = smoothstep(0., 1., sample.w);
+    let stalk = mix(select(0., 1., a == 1u), select(0., 1., b == 1u), t);
+    let run = mix(select(0., 1., a == 2u), select(0., 1., b == 2u), t);
+    let sleep = mix(select(0., 1., a == 3u), select(0., 1., b == 3u), t);
+    let rest = mix(select(0., 1., a == 4u), select(0., 1., b == 4u), t);
+    let hiss = mix(select(0., 1., a == 5u), select(0., 1., b == 5u), t);
+    let quiet = sleep + rest;
+    let stretch = run * sample.z;
+    let step = fract(cycle + select(0., 0.5, j == 185u));
+    let bound = sin(12.5663706 * cycle) * stretch;
+    let low = (stalk * 0.068 + rest * 0.126 + sleep * select(0.191, 0.144, young)
+               - hiss * 0.046 - 0.021 * bound - claw * 0.035) * size;
+    let reach = (-claw * 0.113 + hiss * 0.056) * size;
+    var q = p;
+    if j == 184u || j == 185u {
+        // Short diagonal steps at a walk, forelegs together at full gallop.
+        // Keep the toes planted while folding the knees under the body.
+        let distal = clamp((root.y - p.y) / max(root.y, 0.0625), 0., 1.);
+        let front = root.z < 0.;
+        let lead = front && root.x > 0.;
+        let phase = fract(cycle + select(0., 0.5, front) + sign(root.x) * 0.085);
+        let sweep = mix(0.25 - abs(step - 0.5), 0.25 - abs(phase - 0.5), run);
+        let lift = mix(-sin(step * 6.2831853), -sin(phase * 6.2831853), run);
+        let pace = sample.z * (1. - quiet);
+        let raise = max(0., lift) * (0.091 + 0.053 * run) * pace;
+        q.y += distal * size * raise - (1. - distal) * low;
+        q.z += (1. - distal) * reach + distal * size
+              * (sweep * 0.64 * pace - select(0.09, 0.145, front) * quiet);
+        q.x += sign(root.x) * (0.044 * quiet + 0.034 * hiss) * distal * size;
+        if lead && claw > 0. {
+            // Sweep from the shoulder, preserving the thickness of the paw
+            // and the sole as the cat reaches forward and takes its weight back.
+            let joint = root + vec3(0., -low, reach);
+            let planted = mix(q, joint + (p - root), claw);
+            q = joint + archer_tilt(planted - joint, 1.09 * claw);
+        }
+        return q;
+    }
+    if j == 183u || j == 191u || j == 192u {
+        let nod = clamp(sample.y, -0.56, 0.62) * (1. - quiet)
+                  - 0.19 * rest - 0.09 * sleep + 0.16 * hiss - 0.16 * claw;
+        let yaw = clamp(sample.x, -0.79, 0.79) * (1. - quiet) + 0.18 * sleep;
+        var h = p - root;
+        if j == 191u {
+            // Close the eyelids around the center of the eye, in head space.
+            h.y = mix(h.y, size * 0.0875, 0.88 * sleep + 0.38 * rest);
+        } else if j == 192u {
+            let base = vec3(sign(p.x) * select(0.125, 0.175, young), 0.154, -0.10) * size;
+            h = base + wolf_roll(h - base, -sign(p.x) * (0.82 * hiss + 0.19 * sleep));
+        }
+        q = root + archer_turn(archer_tilt(wolf_roll(h, -0.33 * sleep), nod), yaw);
+        q.y -= (0.038 * quiet + 0.056 * hiss) * size;
+        q.z -= 0.029 * stalk * size;
+    } else if j == 186u || j == 190u {
+        // Straighten only the tip during pursuit. It remains attached to
+        // the base while the tail swings, or wraps beside the haunch.
+        let elbow = vec3(0., 0., 0.225) * size;
+        let extend = 1.35 * stalk + 1.13 * run + 1.47 * quiet;
+        if j == 186u {
+            q = root + elbow + archer_tilt(p - root - elbow, extend);
+        }
+        let lift = 0.35 * run - 0.19 * stalk + 0.66 * hiss - 0.23 * quiet;
+        let wag = 0.18 * sin(clock) * (1. - quiet) + 0.12 * hiss * sin(3. * clock) + 1.14 * sleep;
+        q = root + archer_turn(archer_tilt(q - root, lift), wag);
+    } else {
+        q.y += smoothstep(0., 0.27 * size, p.y) * (0.004 * sin(clock) + hiss * 0.05) * size;
+    }
+    return q + vec3(0., -low, reach);
+}
+
+// The horn state comes from the mesh. Duck toward the selected runway
+// independently of the gaze, tuck the feet in flight and relax on impact.
+fn alpine_pose(word: u32) -> vec3<f32> {
+    let n = word & 31u;
+    return vec3(select(0., f32(n) / 15., n < 16u),
+                select(0., (f32(n) - 16.) / 7., n >= 16u && n <= 23u),
+                select(0., 1., n == 31u));
+}
+
+fn billy(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32,
+         lighting: u32, blend: f32, pose: u32, age: f32) -> vec3<f32> {
+    let joint = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let action = mix(alpine_pose(lighting >> 22u), alpine_pose(lighting >> 27u), blend);
+    let low = smoothstep(0., 1., action.x);
+    let hop = action.z;
+    let hit = select(0., 1. - smoothstep(0., 4., age), pose == 2u);
+    let size = select(1., 0.5, root.y < 0.46);
+    let step = cycle * 6.2831853;
+    let pace = gaze.z * (1. - hop);
+    let drop = (0.172 * action.y + 0.057 * low + 0.03 * hit -
+                0.025 * pace * abs(cos(step))) * size;
+    let lean = (0.11 * hop - 0.114 * low + 0.064 * action.y);
+    let chest = vec3(0., 0.625 * size, 0.);
+    let seat = chest + vec3(0., -drop, 0.071 * hit * size);
+    if joint == 216u {
+        return seat + archer_tilt(p - chest, lean);
+    }
+    if joint == 217u {
+        let neck = seat + archer_tilt(root - chest, lean);
+        let chin = mix(clamp(gaze.y, -0.52, 0.49), -1.18, low) + 0.19 * hit + 0.13 * hop;
+        let look_at = gaze.x * (1. - 0.86 * low);
+        return neck + archer_turn(archer_tilt(p - root, chin), look_at);
+    }
+    let side = select(-1., 1., joint == 219u || joint == 220u);
+    let back = joint >= 220u;
+    let swing = 0.68 * cos(step) * pace * side;
+    let bend = select(0.82, -0.62, back) * hop;
+    let tuck = select(-0.27, 0.31, back) * action.y;
+    let angle = swing + bend + tuck;
+    // Hold the bottom corner of the cloven hoof at ground during support.
+    let heel = max(0.125 * sin(angle), -0.0625 * sin(angle)) * size;
+    let support = smoothstep(-0.15, 0.2, side * sin(step)) * pace;
+    let floor = (root.y * (1. - cos(angle)) - heel) * (1. - hop) *
+                max(1. - pace, support);
+    return root + archer_tilt(p - root, angle) + vec3(0., 0.09 * hop * size - floor, 0.);
+}
+
+// Rear on the hind legs. The public fraction rises in sixths, and the
+// body, head and dangling paws follow their own arcs from the same hip.
+fn ice_bear(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, lighting: u32,
+            blend: f32, pose: u32, age: f32) -> vec3<f32> {
+    let joint = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let early = lighting >> 22u;
+    let late = lighting >> 27u;
+    let fraction = mix(f32(early & 7u), f32(late & 7u), blend) / 6.;
+    let up = fraction * fraction;
+    let calling = mix(f32(early & 8u), f32(late & 8u), blend) / 8.;
+    let hit = select(0., 1. - smoothstep(0., 5., age), pose == 2u);
+    let hip = vec3(0., 0.75, 0.5625);
+    let lifted = hip + vec3(0., -0.07 * up, -0.22 * up - 0.12 * hit);
+    let tilt = 1.0995574 * up;
+    let seat = lifted + archer_tilt(root - hip, tilt);
+    if joint == 209u {
+        return seat + archer_tilt(p - root, tilt);
+    }
+    if joint == 210u || joint == 215u {
+        var v = p - root;
+        if joint == 215u {
+            let hinge = vec3(0., -0.125, -0.5);
+            v = hinge + archer_tilt(v - hinge, -0.43 * max(calling, hit));
+        }
+        let chin = clamp(gaze.y - 0.471239 * up - 0.18 * hit + 0.13 * calling, -0.75, 0.41);
+        return seat + vec3(0., 0.15 * up, 0.) + archer_turn(archer_tilt(v, chin), gaze.x);
+    }
+    let side = select(-1., 1., joint == 212u || joint == 213u);
+    let step = 6.2831853 * cycle;
+    let swing = 0.56 * cos(step) * side * gaze.z * (1. - up);
+    let planted = smoothstep(-0.3, 0.3, side * sin(step));
+    let ground = (root.y * (1. - cos(swing)) - 0.29 * abs(sin(swing))) * planted;
+    if joint >= 213u {
+        let paw = 1.413717 * up + 0.61 * hit;
+        return seat + archer_tilt(p - root, swing + paw) - vec3(0., ground, 0.);
+    }
+    return root + archer_tilt(p - root, swing) - vec3(0., ground, 0.);
+}
+
+// Foot, hand and wrist marks share a pivot even during an upward blow.
+// Time comes from the same ten authoritative samples as the attack sound.
+fn watchman(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32,
+            gift: f32, pose: u32, age: f32) -> vec3<f32> {
+    let joint = part & 255u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let step = (4. * abs(fract(cycle) - 0.5) - 1.) * gaze.z;
+    let side = select(-1., 1., joint == 205u || joint == 207u);
+    var q = p;
+    if joint == 203u {
+        q = root + archer_turn(archer_tilt(p - root, clamp(gaze.y, -0.39, 0.44)), gaze.x);
+    } else if joint == 204u || joint == 205u {
+        let swing = 0.56 * side * step;
+        q = root + archer_tilt(p - root, swing);
+        // Lower the planted sole during the back half of each step.
+        let planted = smoothstep(-0.25, 0.25, side * sin(cycle * 6.2831853));
+        q.y -= (root.y * (1. - cos(swing)) - 0.21 * abs(sin(swing))) * planted;
+    } else if joint >= 206u {
+        let wrist = joint == 208u;
+        var lift = (0.08 * gaze.z - 0.56 * side * step);
+        lift = mix(lift, select(0., 0.825 * gift / 31., side < 0.), min(1., gift / 7.));
+        if pose == 2u {
+            let raised = 1. - abs(1. - 0.2 * age);
+            lift = mix(lift, 0.5 + 3. * raised, smoothstep(0., 1., min(age, 10. - age)));
+        }
+        if wrist {
+            let shoulder = vec3(-0.6875, 1.9375, 0.);
+            q = shoulder + archer_tilt(root - shoulder, lift) + (p - root);
+        } else {
+            q = root + archer_tilt(p - root, lift);
+        }
+    }
+    let sway = 0.064 * sin(cycle * 6.2831853) * gaze.z;
+    return vec3(q.x * cos(sway) - q.y * sin(sway),
+                q.x * sin(sway) + q.y * cos(sway) + 0.28 * abs(sin(sway)), q.z);
+}
+
+fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
+          gait: u32, pose: u32, strike: f32, age: f32) -> vec3<f32> {
+    let label = part & 255u;
+    let carapace = label >= 111u;
+    let j = select(label, label - 15u, carapace);
+    let style = gait & 15u;
+    let courier = gait == 20u;
+    let bat = gait == 21u;
+    let fold = select(0., smoothstep(0., 1., cycle), bat);
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let v = p - root;
+    if carapace && style == 1u {
+        // The leg hinges retract inside the lip before the dome settles.
+        // The second half of this channel extends just the nose and eyes.
+        let size = select(1., 0.60, (gait & 16u) != 0u);
+        let tuck = smoothstep(0., 0.83, cycle);
+        let settle = smoothstep(0.12, 1., cycle);
+        let peek = smoothstep(1., 2., cycle);
+        var q = p;
+        if j == 97u {
+            let free = 1. - tuck + 0.27 * peek;
+            let nod = clamp(gaze.y, -0.44, 0.393) + 0.026 * sin(clock);
+            let yaw = clamp(gaze.x, -0.567, 0.567);
+            q = root + archer_turn(archer_tilt(v, nod * free), yaw * free);
+            q.z += (0.50 * tuck - 0.34 * peek) * size;
+            q.y += 0.048 * peek * size;
+        } else if j == 98u || j == 99u {
+            q += vec3(0., 0.16, -sign(root.z) * 0.08) * tuck * size;
+        } else if j == 104u {
+            q = root + archer_tilt(v, tuck * -0.21);
+            q.z -= 0.373 * tuck * size;
+        }
+        q.y -= 0.1015625 * settle * size;
+        return q;
+    }
+    let step = fract(cycle + select(0., 0.5, (j & 1u) != 0u));
+    let wave = sin(step * 6.2831853);
+    let swing = cos(step * 6.2831853) * gaze.z;
+    let pond = style == 15u;
+    let sea = style == 1u || style == 2u || pond;
+    let air = (style >= 3u && style <= 5u) || style == 8u || style == 9u;
+    var q = p;
+    let tree = style >= 10u && style <= 12u;
+    if style == 11u && j >= 98u && j <= 101u {
+        return p;
+    }
+    if j == 97u || j == 106u || j == 107u {
+        let idle = select(0.026 * sin(clock), 0., tree);
+        let glance = select(gaze.x, gaze.x * 0.55 + 0.28 * sin(clock + sign(root.x)), j == 106u);
+        var nod = gaze.y + idle;
+        if style == 2u {
+            // A short neck keeps the brow joined to the shoulders even
+            // when tracking something immediately above the animal.
+            nod = clamp(nod - cycle, -0.12, 0.12);
+            if pose == 2u {
+                nod -= 0.18 * strike;
+            }
+        } else if pond && pose == 2u {
+            nod -= 0.28 * strike;
+        }
+        if style == 7u {
+            // Lift the chin during the inhale, then push the muzzle down
+            // and forward at release. The ears and markings ride with it.
+            let rear = select(0., smoothstep(0., 19., age), pose == 3u);
+            let spit = select(0., 1. - smoothstep(0., 7., age), pose == 2u);
+            nod = clamp(nod, -0.39, 0.41) + 0.265 * rear - 0.21 * spit;
+        }
+        if style == 13u {
+            // The snout hangs low at rest. Drive the entire head, including
+            // tusks, up to its crest after five ticks and back by ten.
+            let lift = select(0., max(0., 1. - abs(1. - 0.2 * age)), pose == 2u);
+            nod = clamp(gaze.y, -0.23, 0.21) - 0.47 + 1.22173 * lift;
+        }
+        var yaw = select(glance, clamp(glance, -0.21, 0.21), style == 2u);
+        if carapace {
+            yaw = clamp(yaw, -0.567, 0.567);
+            nod = clamp(nod, -0.44, 0.393);
+        }
+        q = root + archer_turn(archer_tilt(v, nod), yaw);
+    } else if j == 98u || j == 99u {
+        if bat {
+            // On the last frame of the turn, claws touch the ceiling.
+            q = root + archer_tilt(v, (-0.45 - 0.22 * gaze.z) * (1. - fold));
+        } else if sea || air {
+            q = root + archer_tilt(v, -0.15 - 0.28 * gaze.z + 0.11 * sin(clock + root.x));
+        } else {
+            // Match the sole's displacement to travel during stance. Keep
+            // the foot level under load and lift it on the recovery stroke.
+            let lift = max(0., -wave) * min(0.11, root.y * 0.42);
+            let reach = (0.25 - abs(step - 0.5)) * select(0.64, 0.3712, (gait & 16u) != 0u);
+            let influence = clamp(-v.y / max(0.0625, root.y), 0., 1.) * gaze.z;
+            q += vec3(0., lift, reach) * influence;
+        }
+    } else if courier && (j == 100u || j == 101u) {
+        let grip = smoothstep(0., 1., cycle);
+        let raise = mix(0.12 * sin(clock + sign(root.x)), 0.31, grip);
+        q = root + archer_turn(archer_tilt(v, raise), -sign(root.x) * 0.38 * grip);
+    } else if j == 100u || j == 101u {
+        let reach = select(0., 1.44 * strike, pose == 2u);
+        q = root + archer_tilt(v, reach + 0.48 * swing + select(0.034 * sin(clock), 0., tree));
+    } else if bat && (j == 102u || j == 103u || j == 108u || j == 109u) {
+        // A ten-tick downstroke leads the outer fan. At rest the wrist
+        // folds back along the forearm and both panels wrap the flanks.
+        let side = sign(root.x);
+        let roll = side * mix(0.13 - 0.87 * cos(2. * clock), -1.34, fold);
+        var fan = v;
+        if j >= 108u {
+            let elbow = vec3(side * 0.1875, 0., 0.);
+            let bend = side * mix(-0.34 * sin(2. * clock), 2.75, fold);
+            let tip = v - elbow;
+            fan = elbow + vec3(mat2x2f(cos(bend), sin(bend), -sin(bend), cos(bend)) * tip.xy, tip.z);
+        }
+        q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * fan.xy, fan.z);
+    } else if style == 2u && (j == 102u || j == 103u) {
+        // Pectoral fins trail below the body, banking into a turn.
+        let roll = -sign(root.x) * (0.54 + 0.12 * gaze.z + 0.055 * sin(clock)) + 0.15 * gaze.x;
+        q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
+    } else if j == 102u || j == 103u {
+        // Sweep the whole fan and all of its inlays about the same root.
+        let beat = select(select(4., 2., style == 5u), 6., style == 4u);
+        let roll = sign(root.x) * (0.18 - 0.68 * cos(beat * clock));
+        q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
+    } else if style == 2u && (j == 104u || j == 110u) {
+        // A fluke hinges independently at the end of the tailstock.
+        let beat = gaze.z * cos(clock);
+        var tail = v;
+        if j == 110u {
+            let tip = vec3(0., 0., select(0.525, 0.34125, (gait & 16u) != 0u));
+            tail = tip + archer_tilt(v - tip, 0.20 * beat);
+        }
+        q = root + archer_tilt(tail, 0.10 * beat);
+    } else if j == 104u {
+        let arc = (0.19 + 0.39 * gaze.z) * sin(clock * 2. - 0.75);
+        q = root + archer_turn(v, arc);
+    } else if j == 105u {
+        q = root + archer_tilt(v, 0.22 * sin(clock * 2. + root.x * 6.));
+    }
+    if bat {
+        let angle = fold * 3.14159265;
+        let pivot = vec2(0., 0.45);
+        let hanging = mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle)) * (q.xy - pivot);
+        q = vec3(hanging + pivot, q.z);
+        q.y += 0.041 * sin(clock * 2.) * (1. - fold);
+    } else if air {
+        q.y += 0.041 * sin(clock * 2.);
+    } else if style == 2u {
+        let center = vec3(0., select(0.30, 0.195, (gait & 16u) != 0u), 0.);
+        let thrust = select(0., strike, pose == 2u);
+        let lean = cycle + (0.05 + 0.05 * cos(clock)) * gaze.z;
+        q = center + archer_tilt(q - center - vec3(0., 0., 0.11 * thrust), lean);
+    } else if sea {
+        let lean = 0.09 * sin(clock * 2.) * (0.25 + gaze.z);
+        q = archer_turn(q, lean);
+        q.y += 0.017 * sin(clock);
+        if pond && cycle > 0. {
+            // Fold the feet, still the tail and float on one side.
+            // Blend out the whole swimming transform, including its bob.
+            let t = 0.5 - 0.5 * cos(3.14159265 * cycle);
+            let size = select(1., 0.58, (gait & 16u) != 0u);
+            var resting = p;
+            if j == 98u || j == 99u {
+                let sweep = select(1.03, 0.68, root.z > 0.);
+                resting = root + archer_turn(archer_tilt(v, -0.63), sign(root.x) * sweep);
+            }
+            let center = vec3(0., 0.1875 * size, 0.);
+            let u = archer_tilt(resting - center, 0.15);
+            let rolled = vec3(mat2x2f(cos(0.35), sin(0.35), -sin(0.35), cos(0.35)) * u.xy, u.z);
+            q = mix(q, center + rolled + vec3(0., 0.065 * size, 0.), t);
+        }
+    } else if (gait & 15u) == 6u {
+        q.y += max(0., 0.15 * sin(6.2831853 * cycle)) * gaze.z;
+    }
+    return q;
+}
+
 @vertex
 fn creature(
     @builtin(vertex_index) vertex: u32,
@@ -167,8 +960,10 @@ fn creature(
     @location(5) previous: vec3<f32>,
     @location(6) stride: f32,
     @location(7) facing: vec2<f32>,
+    @location(8) look: vec4<f32>,
+    @location(9) ride: u32,
 ) -> Surface {
-    return creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing);
+    return creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing, look, ride);
 }
 
 @vertex
@@ -183,8 +978,10 @@ fn glow_creature(
     @location(5) previous: vec3<f32>,
     @location(6) stride: f32,
     @location(7) facing: vec2<f32>,
+    @location(8) look: vec4<f32>,
+    @location(9) ride: u32,
 ) -> Surface {
-    return projected_rim(creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing), copy);
+    return projected_rim(creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing, look, ride), copy);
 }
 
 fn creature_surface(
@@ -197,15 +994,32 @@ fn creature_surface(
     previous: vec3<f32>,
     stride: f32,
     facing: vec2<f32>,
+    look: vec4<f32>,
+    ride: u32,
 ) -> Surface {
     let joint = part & 255u;
+    let elemental = joint >= 140u && joint <= 159u;
+    let raiding = joint >= 128u && joint <= 139u;
+    let crossbow = ((lighting >> 24u) & 7u) == 5u;
+    let repeater = raiding && crossbow;
+    let shoulder = crossbow && (joint == 125u || joint == 126u);
+    let rigid = joint >= 96u && joint <= 119u;
+    let feline = joint >= 182u && joint <= 192u;
+    let parrot = joint >= 193u && joint <= 201u;
+    let iron_guard = joint >= 202u && joint <= 208u;
+    let caprine = joint >= 216u && joint <= 221u;
+    let polar = joint >= 209u && joint <= 215u;
+    let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = joint >= 44u && joint <= 47u;
     let tentacle = joint == 45u || joint == 47u;
-    let seated = (lighting & 0x80000000u) != 0u;
-    let half_size = seated && (lighting & 0x40000000u) != 0u;
-    let size = select(1., select(0.58, 0.5, half_size), (lighting & 1024u) != 0u);
+    let seated = ride != 0u;
+    let half_size = (ride & 0x80000000u) != 0u;
+    let pig = (joint >= 80u && joint <= 85u) || joint == 93u || joint == 95u;
+    let combat = joint >= 120u && joint <= 127u;
+    let bow = joint >= 65u && joint <= 79u;
+    let size = select(1., select(0.58, 0.5, pig || combat || bow || half_size), (lighting & 1024u) != 0u);
     let pose = select((lighting >> 14u) & 7u, 0u, (lighting & 4096u) != 0u);
     let progress = f32((lighting >> 17u) & 31u);
     let strike = sin((progress + 1.) * 0.392699);
@@ -216,6 +1030,194 @@ fn creature_surface(
         // previous and stride for pivot and scale, retaining the coat UVs.
         center = at;
         local = (pos - previous) * stride;
+        if joint == 73u || (joint >= 134u && joint <= 135u) { local = vec3(0.); }
+    } else if cube {
+        // The host moves the feet. Deform around their plane, opening
+        // the hot seam under the cap of an airborne magma cube.
+        let blend = camera.range_data.y;
+        let amount = mix(look.w, stride, blend);
+        let h = 1. + amount;
+        let gap = 0.44 * max(amount, 0.) * look.y;
+        if joint == 164u || joint == 165u {
+            local.y += gap * smoothstep(0.22 * look.y, 0.34 * look.y, pos.y);
+        } else if joint == 166u || joint == 167u {
+            local.y += gap;
+        }
+        local = archer_turn(local * vec3(1. / h, h, 1. / h), look.x * (1. - blend));
+    } else if bow {
+        let blend = camera.range_data.y;
+        let pitch = mix(look.y, look.z, blend);
+        let casting = (lighting & (1u << 23u)) != 0u;
+        let amount = f32(lighting >> 24u) / 255.;
+        let pull = mix(max(0.,look.w), select(amount,0.,casting), blend);
+        let chant = mix(max(0.,-look.w),select(0.,amount,casting),blend);
+        let left = (lighting & (1u << 22u)) != 0u;
+        let release_y = select(1.64, 1.5575, (lighting & 8192u) != 0u);
+        if seated && joint >= 78u {
+            let hip = vec3(0., 0.75 * size, 0.);
+            local = hip + archer_tilt(pos - hip, 1.35);
+        } else if joint >= 78u && stride >= 1. {
+            // The horse sets the bearing of both knees even when the
+            // bow turns through north or switches hands. Keep boots
+            // and greaves on their own side of the ribcage.
+            let bearings = u32(stride) - 1u;
+            let angles = (vec2<f32>(f32(bearings & 4095u), f32(bearings >> 12u)) - 2047.) * (3.14159265 / 2047.);
+            let legs = angles.x + angles.y * (1. - blend) - atan2(facing.x, facing.y);
+            let side = select(-1., 1., joint == 79u);
+            let hip = vec3(0.125 * side, 0.75, 0.);
+            let swung = archer_tilt(pos - hip, 1.08);
+            local = archer_turn(hip + archer_turn(swung, side * 0.86), legs);
+        } else {
+            var posed = archer(bow_input(pos / size, joint, left), joint,
+                               select(pose, 0u, casting), stride, pull, pitch, chant, release_y);
+            posed.x = select(posed.x, -posed.x, left);
+            local = size * archer_turn(posed, look.x * (1. - blend));
+        }
+    } else if elemental {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let posed = tempest(pos, joint, gaze, clock, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if raiding || shoulder {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let left = (lighting & 8192u) != 0u;
+        // An armored boar reuses the melee chest plates. Attach each
+        // shoulder cap to its corresponding upper arm through the draw.
+        var input = pos;
+        var limb = joint;
+        if shoulder {
+            let side = select(-1., 1., joint == 126u);
+            input += vec3(side * (select(-0.275, 0.275, left) - 0.34375), 21. * 1.95 / 32. - 1.25, 0.);
+            limb = select(128u, 130u, (joint == 126u) != left);
+        }
+        let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
+                           left, crossbow, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if caprine {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let posed = billy(pos, part, gaze, mix(look.w, stride, blend), lighting, blend, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if polar {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let posed = ice_bear(pos, part, gaze, mix(look.w, stride, blend), lighting, blend, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if iron_guard {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let gift = mix(f32((lighting >> 22u) & 31u), f32(lighting >> 27u), blend);
+        let posed = watchman(pos, part, gaze, mix(look.w, stride, blend), gift, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if parrot {
+        let blend = camera.range_data.y;
+        let posed = plumage(pos, part, look, stride, lighting, blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if feline {
+        let blend = camera.range_data.y;
+        let sample = mix(feline_look(u32(look.y)), feline_look(u32(look.z)), blend);
+        let clock = (f32(lighting >> 28u) - (1. - blend)) * 0.39269908;
+        let claw = select(0., 1. - smoothstep(0., 7., max(0., progress + blend - 1.)), pose == 2u);
+        let posed = feline_part(pos, part, sample, mix(look.w, stride, blend), lighting, claw, clock);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if rigid {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let posed = hinged(pos, part, gaze, mix(look.w, stride, blend), clock,
+                           (lighting >> 22u) & 31u, pose, strike, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if combat {
+        let blend = camera.range_data.y;
+        let scale = size * select(1., 1.25, (lighting & (1u << 23u)) != 0u);
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let posed = soldier(pos / scale, joint, gaze, mix(look.w, stride, blend), lighting, pose, progress);
+        local = scale * archer_turn(posed, look.x * (1. - blend));
+        if seated && (joint == 123u || joint == 124u) {
+            let hip = vec3(0., 0.74 * scale, 0.);
+            local = hip + archer_tilt(pos - hip, 1.35);
+        }
+    } else if joint >= 175u && joint <= 179u {
+        // Both snow rigs throw from the right with a counterbalancing
+        // left branch. The carved head and glowing eyes turn together.
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let t = progress + blend;
+        let pull = select(0., smoothstep(0., 19., t), pose == 3u);
+        let toss = select(0., 1. - smoothstep(0., 7., t), pose == 2u);
+        let bob = 0.036 * sin((f32(lighting >> 27u) + blend) * 0.31415927);
+        var q = pos;
+        if joint == 176u || joint == 177u {
+            let base = vec3(0., 1.2075, 0.);
+            let lift = clamp(gaze.y, -0.48, 0.48) + bob + 0.12 * pull - 0.13 * toss;
+            q = base + archer_turn(archer_tilt(pos - base, lift), gaze.x);
+        } else if joint >= 178u {
+            let side = sign(pos.x);
+            let twig = joint == 178u;
+            let root = select(vec3(side * 7., 30., 0.), vec3(side * 4., 18., 0.) * 1.8, twig) / 32.;
+            let swing = select(0.33 * pull - 0.21 * toss, 0.86 * pull - 1.10 * toss, side > 0.);
+            let raise = select(0.21 * toss, 0.86 * pull + 0.33 * toss, side > 0.);
+            let roll = side * (bob + raise + select(0., 0.65 * max(pull, toss), twig));
+            let arm = pos - root;
+            let raised = vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * arm.xy, arm.z);
+            q = root + archer_turn(raised, swing);
+        }
+        local = archer_turn(q, look.x * (1. - blend));
+    } else if (joint >= 168u && joint <= 174u) || joint == 180u || joint == 181u {
+        // The muzzle, ears and face inlays share one poll. Distinct grids
+        // retain the neck and brush pivots for each coat and age.
+        let blend = camera.range_data.y;
+        let gaze = mix(wolf_gaze(look.y), wolf_gaze(look.z), blend);
+        let raw = lighting >> 22u;
+        let mood = raw % 23u;
+        let wet = (lighting & 8192u) != 0u;
+        let ticks = f32(raw / 23u) - (1. - blend);
+        let clock = select(ticks * 0.31415927, 0., wet);
+        let shake = select(-1., ticks - 1., wet);
+        let young = (lighting & 1024u) != 0u;
+        let bite = smoothstep(0., 1., -gaze.w);
+        var q = pos / size;
+        if joint <= 169u {
+            let base = select(vec3(0., 10.5, -6.5), vec3(0., 8.5, -4.), young) / 17.5;
+            let root = select(base, vec3(0., 24., -12.) / 32., joint == 169u);
+            let pitch = clamp(gaze.y + 0.024 * sin(clock), -0.53, 0.47);
+            let tilt = 0.261799 * max(0., gaze.w) + shake_roll(shake);
+            let muzzle = wolf_roll(q - root, tilt) - vec3(0., 0.03, 0.093) * bite;
+            q = root + archer_turn(archer_tilt(muzzle, pitch - 0.15 * bite), gaze.x);
+        } else if joint == 181u {
+            // Seated tails sweep along the ground, with the base pinned.
+            let hip = vec3(0., 0., select(0.36, 0.29, young));
+            q = hip + archer_turn(q - hip, sin(clock * 2.) * 0.17);
+        } else if joint == 170u || joint == 180u {
+            // Armor follows the ribcage. Pin the seated paws to the floor.
+            let spine = vec3(0., 0.605, 0.);
+            q = spine + wolf_roll(q - spine, shake_roll(shake - 3.2) * smoothstep(0., 0.4, q.y));
+            q.z -= 0.052 * bite * smoothstep(0.12, 0.52, q.y);
+        } else if joint == 171u || joint == 174u {
+            let base = select(vec3(0.,12.,6.5), vec3(0.,10.,5.), young) / 17.5;
+            let root = select(base, vec3(0.,21.,14.) / 32., joint == 171u);
+            let wag = select(0.09 + 0.24 * gaze.z, 0., mood == 1u) * sin(clock * 3.);
+            let lift = select(0., select(0.94, 0.03 + 0.05*(f32(mood) - 2.), mood >= 2u), mood != 0u);
+            let angle = -min(lift, select(1.03, 0.18, young && joint == 171u));
+            let brush = archer_turn(archer_tilt(q - root, angle), wag);
+            q = root + wolf_roll(brush, shake_roll(shake - 4.));
+        } else if joint >= 172u {
+            let t = fract(mix(look.w, stride, blend) + select(0., 0.5, joint == 173u));
+            let amount = clamp(1. - q.y / 0.4, 0., 1.) * gaze.z;
+            q.y += 0.08 * max(0., -sin(t * 6.2831853)) * amount;
+            q.z += 0.64 * (0.25 - abs(t - 0.5)) * amount;
+        }
+        local = size * archer_turn(q, look.x * (1. - blend));
+    } else if joint >= 80u && joint <= 95u {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let pace = select(gaze.z, 0., seated);
+        let posed = watch(pos / size, joint, vec3(gaze.xy, pace), mix(look.w, stride, blend), clock);
+        local = size * archer_turn(posed, look.x * (1. - blend));
     } else if (lighting & 4096u) != 0u {
         // Horse armor and tack use the same pivots as the body mesh.
         let foal = (lighting & 1024u) != 0u;
@@ -381,10 +1383,6 @@ fn creature_surface(
             let wolf = vec2(select(7., 5., young),
                 select(select(-5.5, 5.5, back), select(-3., 4., back), young));
             pivot = select(sheep, wolf, joint >= 24u) / 17.5;
-        } else if joint >= 20u {
-            // Short pig legs are offset from the centre of the model.
-            let rear = select(19., 9., size < 1.);
-            pivot = vec2(12., select(-5., rear, pos.z > 0.)) / 32.;
         } else if joint >= 2u {
             // Each successive pair has the same pivot. The player-grid
             // characters use 1.8 times the pixel spacing of the others.
@@ -410,9 +1408,6 @@ fn creature_surface(
         let arms = (joint >= 6u && joint <= 11u) || (joint >= 16u && joint <= 19u);
         if arms && pose == 2u {
             swing += 0.75 * strike;
-        } else if arms && (pose == 3u || pose == 5u) {
-            let classic = joint >= 16u;
-            swing = select(select(1.30, 0.96, classic), 1.07, (joint & 1u) != 0u);
         }
         pivot *= size;
         let limb = pos.yz - pivot;
@@ -422,22 +1417,28 @@ fn creature_surface(
             // Place biped boots forward in the footwell, clear of the bow.
             local = vec3(pos.x, pivot.x - pos.z, limb.x * 0.52);
         }
-        if arms && (joint & 1u) == 0u && (pose == 3u || pose == 5u) {
-            // Bring the string hand across the chest, then let it recoil.
-            let shoulder = select(10., 9., joint >= 16u) / 32.;
-            let angle = select(0.82 + progress * 0.032, 1.33 - progress * 0.17, pose == 5u);
-            let x = local.x - shoulder;
-            local.x = shoulder + x * cos(angle) + local.z * sin(angle);
-            local.z = local.z * cos(angle) - x * sin(angle);
-        }
     }
     var warning = false;
-    if pose == 1u {
-        let t = progress / 30.;
-        let swell = t * t * (0.25 + 0.04 * sin(progress * 1.6));
-        local *= vec3(1. + swell, 1. + 0.55 * swell, 1. + swell);
-        warning = cos(progress * (0.54 + 0.006 * progress)) > 0.;
-    } else if pose == 2u {
+    if cube && pose == 1u {
+        // The swallowed charge uses a six-second fuse. Squish is off
+        // while full. Only the last half second expands the casing.
+        let count = mix(f32(lighting >> 27u), progress, camera.range_data.y);
+        let remaining = (30. - count) * (120. / 29.) - 1.5;
+        let t = clamp(1. - remaining / 10., 0., 1.);
+        local *= 1. + 0.3 * t * t * t * t;
+        warning = (u32(remaining / 5.) & 1u) == 0u;
+    } else if pose == 1u || (pose == 0u && joint >= 86u && joint <= 94u && ((lighting >> 22u) & 31u) != 0u) {
+        // Interpolate both rising and falling counts. A defused pod
+        // returns smoothly to rest without fabricating an explosion.
+        let before = f32((lighting >> 22u) & 31u);
+        let ticks = mix(before, select(0., progress, pose == 1u), camera.range_data.y);
+        let t = clamp(ticks / 30., 0., 1.);
+        let pulse = 0.035 * sin(ticks * 1.47) * t;
+        let pressure = t * t * t * t;
+        let width = 1. + 0.40 * pressure + pulse;
+        local *= vec3(width, 1. + 0.10 * pressure - pulse, width);
+        warning = ticks >= 29. || (u32(ticks / 3.) & 1u) != 0u;
+    } else if pose == 2u && !combat && !repeater && !cube {
         local.z -= 0.16 * size * strike;
     } else if pose == 4u || pose == 6u {
         // Ease onto one side over half a second. Low crawlers roll
@@ -462,7 +1463,7 @@ fn creature_surface(
     );
     var world = select(rotated, local, attached) + center;
     if seated && camera.range_data.y < 1. {
-        let cart = u32(stride);
+        let cart = (ride & 0x7fffffffu) - 1u;
         world = ride_turn(grade(rotated + at, cart, 0u, 0u), cart) + (center - at);
     }
     var out = surface(vertex, world, color, 0u);
@@ -470,15 +1471,39 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot && !iron_guard && !polar && !caprine;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
-    let self_lit = joint == 254u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    // The charging and armored phases share the ordinary flying rig.
+    // Distinct surface colors keep them readable even at low particle LOD.
+    let phase = (lighting >> 22u) & 31u;
+    if rigid && phase == 8u {
+        let wave = 0.5 - 0.5*cos(0.31415927*f32(lighting >> 27u));
+        out.color = mix(out.color, vec3(0.26, 0.55, 1.), 0.36 + 0.24*wave);
+    } else if rigid && phase == 9u {
+        let phase_y = 6.5*pos.y - 0.31415927*f32(lighting >> 27u);
+        let edge = smoothstep(0.22, 0.96, cos(phase_y));
+        out.color = mix(out.color, vec3(0.53, 0.9, 0.91), 0.14 + 0.41*edge);
+    }
+    let flaring = elemental && (pose == 3u || pose == 2u);
+    if flaring && (joint == 141u || joint == 145u) {
+        out.color = mix(out.color, vec3(1., 0.19, 0.04), 0.56);
+    }
+    let ember = joint == 107u && (phase == 11u || phase == 12u);
+    if joint == 107u && !ember {
+        out.color *= vec3(0.17, 0.22, 0.24);
+    }
+    let self_lit = ember || joint == 177u || (joint >= 160u && joint <= 167u && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.
     out.ambient = select(1., 0.76, face < 2u);
     if face == 2u { out.ambient = 0.68; }
+    // Wet fur darkens the painted markings and the undercoat together.
+    if ((joint >= 168u && joint <= 174u) || joint == 181u) && (lighting & 8192u) != 0u {
+        let dry = clamp((f32((lighting >> 22u) / 23u) - 1.) / 40., 0., 1.);
+        out.ambient *= mix(0.5, 1., dry);
+    }
     if shell { out.tile |= 16u; }
     if painted {
         out.face_uv = vec2<f32>(f32((part >> 8u) & 4095u), f32(part >> 20u)) / 16.;
@@ -514,18 +1539,20 @@ fn column(
 }
 
 // Opposite X and Z coordinates repeat in AACC or ACCA order.
-// Selecting the original values keeps even distant model edges exact.
+// Only faces that round-trip exactly as column offsets use this path.
 @vertex
 fn rectangle(
     @builtin(vertex_index) vertex: u32,
-    @location(0) diagonal: vec4<f32>,
+    @location(0) diagonal: vec4<u32>,
+    @location(1) origin: vec2<f32>,
     @location(2) rgba: vec4<u32>,
     @location(3) packed: vec2<u32>,
     @location(4) corners: u32,
 ) -> Surface {
     let turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
     let use_c = ((vec2(vertex) + turn) & vec2(2u)) != vec2(0u);
-    return terrain_corner(vertex, select(diagonal.xy, diagonal.zw, use_c), rgba, packed, corners);
+    let local = vec2<f32>(select(diagonal.xy, diagonal.zw, use_c));
+    return terrain_corner(vertex, origin + local * 0.125, rgba, packed, corners);
 }
 
 // Shell faces store their two signed cardinal tangents in six corner bits.
@@ -1450,7 +2477,18 @@ fn fluid_haze() -> vec3<f32> {
     return select(water, vec3(0.86, 0.21, 0.035), camera.range_data.z > 1.5);
 }
 
+fn veil(dist: f32) -> f32 {
+    if camera.obscurity.z <= 0. { return 1.; }
+    let falloff = smoothstep(camera.obscurity.x, camera.obscurity.y, dist);
+    return 1. - camera.obscurity.z * falloff;
+}
+
 fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f32> {
+    let color = world_light(s, base, view, dist);
+    return vec4(color.rgb * veil(dist), color.a);
+}
+
+fn world_light(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f32> {
     if camera.range_data.z > 0.5 {
         let lava = camera.range_data.z > 1.5;
         let tint = select(vec3(0.45, 0.83, 0.98), vec3(1., 0.54, 0.24), lava);
@@ -1649,7 +2687,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     if tile == 3349u || tile == 3354u || tile == 3365u || tile == 3369u
         || tile == 3381u || tile == 3385u || tile == 3390u || (tile >= 3397u && tile < 3401u) {
         let strength = smoothstep(0.16, 0.47, base.g - base.r * 0.5) * (1. - smoothstep(12., 36., dist));
-        return vec4(max(lit.rgb, base * (0.55 * strength)), lit.a * alpha);
+        return vec4(max(lit.rgb, base * (0.55 * strength * veil(dist))), lit.a * alpha);
     }
     if block_id == 8u || block_id == 9u {
         let grazing = 1. - clamp(abs(dot(normal, normalize(view))), 0., 1.);
@@ -1677,7 +2715,11 @@ fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
 
 @fragment
 fn sky(s: Sky) -> @location(0) vec4<f32> {
-    let dir = normalize((camera.sky_rays * vec4(s.coord, 1., 0.)).xyz);
+    return vec4(sky_light(s.coord).rgb * (1. - camera.obscurity.z), 1.);
+}
+
+fn sky_light(coord: vec2<f32>) -> vec4<f32> {
+    let dir = normalize((camera.sky_rays * vec4(coord, 1., 0.)).xyz);
     if camera.range_data.z > 0.5 {
         let surface = smoothstep(0., 0.92, dir.y);
         return vec4(fluid_haze() * (1. + 0.65 * surface), 1.);

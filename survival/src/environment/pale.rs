@@ -11,6 +11,8 @@ impl Environment {
     pub(crate) fn remove_pale_state(&mut self, p: Cell, b: Block) {
         if b.heart().is_some() {
             self.resin_until.remove(&p);
+            self.heart_due.remove(&p);
+            self.heart_links.remove(&p);
         } else if b.is_eyeblossom() {
             self.blossoms.cancel(p);
         }
@@ -69,7 +71,8 @@ impl Environment {
             let timber = get(w, q);
             timber.is_pale_timber() && timber.timber_axis() == Some(axis)
         });
-        let next = if !aligned {
+        let linked = self.heart_links.contains(&p);
+        let next = if !aligned && !linked {
             0
         } else if w.generator().is_overworld() && night(hour) {
             2
@@ -78,6 +81,16 @@ impl Environment {
         };
         if phase != next {
             self.set(w, t, p, Block::creaking_heart(axis, next, natural));
+        }
+        if next == 2 && !linked {
+            // A second aligned check is required before a resident appears.
+            let due = self.heart_due.entry(p).or_insert(t + 23);
+            if t >= *due {
+                self.heart_calls.push(p);
+                *due = t + 2;
+            }
+        } else {
+            self.heart_due.remove(&p);
         }
     }
 

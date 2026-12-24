@@ -40,12 +40,16 @@ impl Bed<'_> {
         }
         // Keep anchors off openings in the seafloor. Even the neighboring
         // column can check this without constructing terrain recursively.
-        let tunnel = field(self.seed ^ 110, x, z, 39).abs();
-        if (tunnel < 145 && (at.height - (19 + field(self.seed ^ 113, x, z, 71) / 49)).abs() < 4)
-            || (tunnel > 665
-                && (at.height - (43 + field(self.seed ^ 114, x, z, 52) / 73)).abs() < 4)
-        {
-            return;
+        // Watersheds already keep a continuous cap under the seabed.
+        if !self.generator.has_watersheds() {
+            let tunnel = field(self.seed ^ 110, x, z, 39).abs();
+            if (tunnel < 145
+                && (at.height - (19 + field(self.seed ^ 113, x, z, 71) / 49)).abs() < 4)
+                || (tunnel > 665
+                    && (at.height - (43 + field(self.seed ^ 114, x, z, 52) / 73)).abs() < 4)
+            {
+                return;
+            }
         }
         let height = at.height + 1;
         // Largest shape is a mushroom with three central and twenty rim cells.

@@ -1,4 +1,5 @@
 //! Server-owned flight, healing crystals and the one-time End exit.
+pub(crate) mod attacks;
 mod exit;
 use rustcraft_voxel::{Block, World, realms::pillars};
 use serde::{Deserialize, Serialize};
@@ -75,13 +76,20 @@ impl Dragon {
 
     /// Reuse the saved flight clock and target. A dragon still approaching
     /// the fountain remains vulnerable to arrows until it actually lands.
+    fn landing(&self) -> bool {
+        self.target[1] == Self::PERCH[1] && dist(self.target, Self::PERCH) < 0.0625
+    }
+
     pub(crate) fn perched(&self) -> bool {
-        self.phase == Phase::Flying
-            && self.target == Self::PERCH
-            && dist(self.position, Self::PERCH) < 1.
+        self.phase == Phase::Flying && self.landing() && dist(self.position, Self::PERCH) < 1.
     }
 
     pub fn heading(&self) -> f32 {
+        if self.perched() && self.target != Self::PERCH {
+            // The last eighth-block of the landing waypoint records which
+            // way the stationary head is facing, without moving the body.
+            return (Self::PERCH[0] - self.target[0]).atan2(self.target[2] - Self::PERCH[2]);
+        }
         (-self.velocity[0]).atan2(self.velocity[2])
     }
     pub fn head(&self) -> [f32; 3] {
@@ -235,7 +243,11 @@ impl Dragon {
         }
         if self.age == 1 || self.age.is_multiple_of(80) {
             self.target = if matches!((self.age / 80) % 10, 7 | 8) && !players.is_empty() {
-                Self::PERCH
+                if self.perched() {
+                    self.target
+                } else {
+                    Self::PERCH
+                }
             } else {
                 self.flight_target(world, players)
             };
@@ -275,7 +287,7 @@ impl Dragon {
                 }
             }
             for (i, p) in players.iter().enumerate() {
-                if dist(self.position, *p) < 4.5 * 4.5 {
+                if self.contact(*p).is_some() {
                     out.struck.push(i);
                 }
             }

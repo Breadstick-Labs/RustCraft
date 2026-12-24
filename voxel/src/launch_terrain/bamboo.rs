@@ -17,7 +17,16 @@ pub(super) fn place(
             }
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
             let h = hash(seed ^ 0x94b2, wx, 0, wz);
-            if !h.is_multiple_of(31)
+            let spacing = if generator.has_watersheds() {
+                match crate::climate::watershed(seed, wx, wz).habitat {
+                    crate::climate::Habitat::BambooJungle => 5,
+                    crate::climate::Habitat::SparseJungle => continue,
+                    _ => 67,
+                }
+            } else {
+                31
+            };
+            if !h.is_multiple_of(spacing)
                 || wx.abs().max(wz.abs()) < generator.spawn_reserve()
                 || (generator.has_millwater() && crate::millwater::reshapes(wx, wz))
             {

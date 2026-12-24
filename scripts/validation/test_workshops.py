@@ -42,6 +42,7 @@ class Workshops(unittest.TestCase):
         xp["418:0"] = xp["4"] | {"output": "371:0"}
         xp["513:0"] = xp["4"] | {"output": "606:0"}
         for source, product, rate in [
+                (411, "412:0", "319"), (423, "424:0", "319"),
                 (645, "266:0", "14"), (646, "265:0", "15"), (650, "651:0", "4"),
                 (653, "654:0", "4"), (4232, "19:0", "17"),
                 (659, "660:0", "319"), (4279, "656:0", "4"), (4281, "351:10", "4"),
@@ -71,8 +72,8 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=15129, prior_ticks=199, rejected=0 if free else 15008,
-                             kept=615 if free else 121, reset=14514 if free else 0)
+            swaps[op] = dict(pairs=15625, prior_ticks=199, rejected=0 if free else 15502,
+                             kept=617 if free else 123, reset=15008 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
@@ -80,6 +81,7 @@ class Workshops(unittest.TestCase):
                            (xp["159:12"], "total_xp"), (xp["162:5"], "first_xp"), (grabs["quick/0"], "taken_xp"),
                            (grabs["drag/1"], "break_xp"), (swaps["key"], "reset"),
                            (swaps["right"], "rejected"), (xp["418:0"], "second_xp"),
+                           (xp["411:0"], "total_xp"), (xp["423:0"], "second_xp"),
                            (xp["516:0"], "total_xp"), (xp["513:0"], "second_xp"),
                            (xp["218:1"], "total_xp"), (xp["604:0"], "first_xp"),
                            (xp["4103:0"], "second_xp"), (xp["4109:0"], "total_xp"),
@@ -140,14 +142,14 @@ class Workshops(unittest.TestCase):
 
     def test_first_open_and_removal_keep_the_original_loot_once(self):
         cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
-        for source, count in [("Dungeon", 4), ("Mine", 5), ("Stronghold", 4)]:
+        for source, count, crater in [("Dungeon", 4, 3), ("Mine", 5, 7), ("Stronghold", 4, 8)]:
             for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands", "MasonVillages",
                         "Woodlands", "Quarry", "Bamboo"]:
                 cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=4)
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
                 for half in ["site", "placed"]:
                     cases["site_pair"][f"{source}/{side}/{half}"] = dict(slots=54, remaining=27, offset=start)
-            for reason, block in [("mine", 1), ("world", 0)]:
+            for reason, block in [("mine", 1), ("world", crater)]:
                 for kind, n in [("sealed", count), ("partial", count - 1), ("empty", 0), ("replacement", 0)]:
                     cases["site_removal"][f"{source}/{reason}/{kind}"] = dict(
                         spilled=n, drops=n + block, replacement=0)
@@ -163,6 +165,9 @@ class Workshops(unittest.TestCase):
             ("site_source", "Bamboo/Mine", "stacks", 5),
             ("site_pair", "Mine/south/site", "offset", 27),
             ("site_removal", "Dungeon/world/sealed", "spilled", 0),
+            ("site_removal", "Dungeon/world/sealed", "drops", 4),
+            ("site_removal", "Mine/world/empty", "drops", 0),
+            ("site_removal", "Stronghold/world/replacement", "drops", 9),
             ("site_source", "Launch/Mine", "stacks", 5),
             ("site_removal", "Mine/world/sealed", "spilled", 4),
             ("site_removal", "Mine/mine/partial", "drops", 4),

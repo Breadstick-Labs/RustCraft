@@ -95,7 +95,7 @@ pub(super) fn load_records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>
 
 impl Life {
     pub(in crate::life) fn fish_arrival(&mut self, at: Point, fish: Fish, hp: u8, released: bool) {
-        self.append_entity(at, Body::Creature(fish.kind()), hp);
+        self.append_entity(at, Body::Creature(fish.kind()), hp.into());
         let e = self.entities.last_mut().unwrap();
         e.fleece = fish.appearance();
         self.swimmers.insert(
@@ -185,7 +185,10 @@ impl Life {
             return false;
         }
         let e = &self.entities[index];
-        let Some(bucket) = self.fish_at(e).and_then(|fish| fish.bucket(e.health)) else {
+        let Some(bucket) = self
+            .fish_at(e)
+            .and_then(|fish| fish.bucket(u8::try_from(e.health).ok()?))
+        else {
             return false;
         };
         self.swimmers.remove(&e.id);

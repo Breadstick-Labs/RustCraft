@@ -224,6 +224,17 @@ mod tests {
                 G::TallEnd,
             ),
             (G::Trials, G::NetherOres, G::FurnishedEnd),
+            (G::Watersheds, G::RegionalNether, G::RegionalEnd),
+            (
+                G::WatershedsWilderness,
+                G::RegionalNetherWilderness,
+                G::RegionalEndWilderness,
+            ),
+            (
+                G::Void,
+                G::RegionalNetherWilderness,
+                G::RegionalEndWilderness,
+            ),
         ] {
             for active in [Overworld, Nether, End] {
                 let mut layers = BTreeMap::from([

@@ -369,10 +369,8 @@ fn ruined_portals_preserve_existing_slots_on_open_hopper_blast_and_replacement()
         structures::{Kind, preview},
     };
     let mut awarded = 0;
-    for (kind, g) in [
-        (Kind::RuinedPortal, Generator::CopperVeins),
-        (Kind::NetherRuinedPortal, Generator::NetherOres),
-    ] {
+    for kind in [Kind::RuinedPortal, Kind::NetherRuinedPortal] {
+        let g = kind.generator();
         let view = preview(kind);
         let [x, _, z] = view
             .blocks
@@ -471,9 +469,17 @@ fn portal_rolls_never_apply_to_unrelated_sources_or_existing_saves() {
         let portal = Some(ChestSource::Landmark(Kind::RuinedPortal));
         let mut life = Life::default();
         life.prepare_chest(seed, Generator::CopperVeins, SITE, portal);
-        let mut trials = Life::default();
-        trials.prepare_chest(seed, Generator::Trials, SITE, portal);
-        assert_eq!(trials.chest(SITE), life.chest(SITE));
+        for g in [Generator::Trials, Generator::CURRENT] {
+            let mut other = Life::default();
+            other.prepare_chest(seed, g, SITE, portal);
+            assert_eq!(other.chest(SITE), life.chest(SITE));
+        }
+        let below = Some(ChestSource::Landmark(Kind::NetherRuinedPortal));
+        let mut old = Life::default();
+        old.prepare_chest(seed, Generator::NetherOres, SITE, below);
+        let mut current = Life::default();
+        current.prepare_chest(seed, Generator::CURRENT.nether(), SITE, below);
+        assert_eq!(current.chest(SITE), old.chest(SITE));
         let count = life
             .chest(SITE)
             .unwrap()
@@ -490,6 +496,10 @@ fn portal_rolls_never_apply_to_unrelated_sources_or_existing_saves() {
                 Some(ChestSource::Landmark(Kind::NetherRuinedPortal)),
             ),
             (Generator::CopperVeinsWilderness, portal),
+            (Generator::WILDERNESS, portal),
+            (Generator::WILDERNESS.nether(), below),
+            (Generator::CURRENT.nether(), portal),
+            (Generator::CURRENT, below),
             (
                 Generator::NetherOresWilderness,
                 Some(ChestSource::Landmark(Kind::NetherRuinedPortal)),
@@ -557,6 +567,15 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
             expected
         );
         let old = slots.map(|s| s.filter(|s| s.id != 4223));
+        for (generator, contents) in [
+            (Generator::CURRENT.nether(), slots),
+            (Generator::WILDERNESS.nether(), old),
+            (Generator::CURRENT.end(), old),
+        ] {
+            let mut other = Life::default();
+            other.prepare_chest(1, generator, p, Some(source));
+            assert_eq!(*other.chest(p).unwrap(), contents, "{generator:?}");
+        }
         for version in 1..=46 {
             let g = Generator::from_version(version).unwrap();
             if g != Generator::NetherOres {

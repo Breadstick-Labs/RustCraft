@@ -1,0 +1,246 @@
+//! Biped bases, cloth layers and weapons. Weapon grips share the same
+//! shoulder as the respective hand even while the body faces across a path.
+use super::*;
+
+fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
+    let h = if m.small { 9 } else { 12 };
+    let w = 7;
+    let reach = h;
+    for s in [-1, 1] {
+        let f = leg([s * 4, h, 0]);
+        m.part(f, [s * 4, h / 2 + 1, 0], [w, h - 1, w + 1], boots);
+        m.part(f, [s * 4, 2, -1], [w, 4, w + 3], shade(boots, -21));
+        if !m.small && matches!(m.kind, Evoker | Illusioner) {
+            // Both sleeves are built in the archer's shoulder space below.
+            continue;
+        }
+        if m.kind == WanderingTrader {
+            // A single folded pair, connected to the body at the shoulders.
+            m.part(BODY, [s * 10, 19, -2], [6, 8, 8], coat);
+            m.part(BODY, [s * 9, 16, -6], [6, 5, 7], shade(coat, -22));
+            continue;
+        }
+        // Two articulated bones meet at the elbow. Both ends of the
+        // bracer stay on the forearm while the hand follows its grip.
+        if !m.small && (matches!(m.kind, Pillager | Witch) || m.kind == Piglin && m.skin == 0) {
+            let upper = if m.kind == Witch { 136 } else { 128 } + u8::from(s < 0) * 2;
+            let (u, f) = (Joint(upper, [0; 3]), Joint(upper + 1, [0; 3]));
+            let x = s * 11;
+            m.part(u, [x, 18, 0], [8, 7, 7], coat);
+            let sleeve = if m.kind == Witch {
+                shade(coat, -22)
+            } else {
+                skin
+            };
+            m.part(f, [x, 13, 0], [7, 6, 6], sleeve);
+            m.part(f, [x, 10, 0], [7, 4, 7], skin);
+            m.part(f, [x, 12, 0], [8, 2, 7], shade(coat, -35));
+            if m.ornate {
+                m.part(f, [x + s * 4, 12, 0], [1, 2, 3], HONEY);
+            }
+            continue;
+        }
+        let a = arm([s * 11, 21, 0]);
+        m.part(a, [s * 11, 21 - reach / 2, 0], [w, reach, 6], skin);
+        m.part(a, [s * 11, 20, 0], [w + 1, 6, 7], coat);
+        m.part(a, [s * 11, 22 - reach, -1], [7, 5, 7], skin);
+        if m.ornate {
+            m.part(a, [s * 11, 25 - reach, 0], [w + 1, 2, 7], shade(coat, -40));
+        }
+    }
+    m.part(BODY, [0, (h + 23) / 2, 0], [15, 23 - h, 8], coat);
+    m.part(BODY, [0, h + 1, 0], [16, 2, 9], shade(boots, -34));
+    m.part(BODY, [0, h + 1, -5], [4, 2, 2], HONEY);
+    let j = head([0, 23, 0]);
+    let width = if m.small { 20 } else { 16 };
+    m.part(j, [0, 27, 0], [width, 10, width - 1], skin);
+    j
+}
+
+fn hatchet(m: &mut Model, gold: bool) {
+    let a = arm([11, 21, 0]);
+    let c = if gold { HONEY } else { IRON };
+    m.part(a, [11, 12, -4], [3, 13, 3], EARTH);
+    m.part(a, [11, 17, -7], [4, 5, 9], shade(c, -23));
+    m.part(a, [11, 16, -12], [3, 7, 4], c);
+    m.part(a, [11, 16, -14], [2, 6, 1], shade(c, 32));
+}
+
+// Grip (11,10,0). Two bent prods share rigid tips with the ends
+// of the string. The middle of the string follows the loading hand.
+fn stock(m: &mut Model) {
+    let a = Joint(132, [0; 3]);
+    m.part(a, [11, 10, 0], [4, 6, 4], shade(EARTH, -30));
+    m.part(a, [11, 12, -4], [5, 3, 24], EARTH);
+    m.part(a, [11, 12, 7], [6, 5, 4], shade(EARTH, -15));
+    m.part(a, [11, 12, -14], [6, 4, 5], IRON);
+    m.part(a, [11, 10, -4], [4, 4, 5], shade(EARTH, 16));
+    for side in [-1, 1] {
+        m.part(a, [11 + side * 6, 12, -15], [9, 2, 3], 0xaf8057);
+        m.part(a, [11 + side * 11, 12, -14], [4, 2, 3], EARTH);
+        m.part(a, [11 + side * 13, 13, -12], [2, 3, 4], IRON);
+        m.part(a, [11 + side * 2, 14, -6], [1, 1, 13], HONEY);
+        if m.ornate {
+            m.part(a, [11 + side * 3, 12, 6], [1, 3, 2], HONEY);
+        }
+    }
+    for x in [5, 17] {
+        m.part(Joint(133, [0; 3]), [x, 14, -11], [12, 1, 1], SHELL);
+    }
+    let bolt = Joint(134, [0; 3]);
+    m.part(bolt, [11, 15, -10], [1, 1, 18], 0xb99776);
+    m.part(bolt, [11, 15, -19], [3, 2, 3], IRON);
+    m.part(bolt, [11, 15, -3], [3, 1, 4], SHELL);
+}
+
+fn flask(m: &mut Model) {
+    let j = Joint(135, [0; 3]);
+    m.part(j, [11, 11, -3], [6, 3, 6], 0x9626a7);
+    m.part(j, [11, 13, -3], [5, 1, 5], 0xbd60ce);
+    m.part(j, [11, 14, -3], [2, 2, 2], 0xadd9ee);
+    m.part(j, [11, 15, -3], [4, 1, 4], 0xf2d6ff);
+    m.part(j, [11, 16, -3], [2, 1, 2], EARTH);
+    m.part(j, [12, 12, -6], [1, 2, 1], SHELL);
+}
+
+pub(super) fn cloak(m: &mut Model) {
+    let start = m.vertices.len();
+    let (skin, coat, trim) = match m.kind {
+        WanderingTrader => (0xaa7657, 0x225896, HONEY),
+        Witch => (0x9b7e65, 0x582d73, REED),
+        Evoker => (0x8c9186, 0x282632, HONEY),
+        Pillager => (0x77817b, 0x8a3c43, 0x6b9994),
+        Illusioner => (0x778493, 0x334769, CYAN),
+        _ => (0x878b87, 0x515a62, 0xaf9169),
+    };
+    let j = limbs(m, skin, coat, EARTH);
+    let z = if m.small { -10 } else { -8 };
+    m.part(j, [0, 27, z], [14, 2, 1], shade(skin, -63));
+    m.eyes(
+        j,
+        [4, 26, z],
+        if m.kind == Witch { 0xb576da } else { 0x6acc8c },
+    );
+    m.part(j, [0, 24, z - 2], [4, 6, 5], shade(skin, -22));
+    m.part(BODY, [0, 19, -5], [4, 8, 2], trim);
+    m.pair(BODY, [6, 22, -4], [4, 3, 3], shade(coat, 30));
+    if !matches!(m.kind, Pillager | Vindicator) {
+        m.part(BODY, [0, 10, 0], [17, 11, 11], coat);
+        m.part(BODY, [0, 5, 0], [18, 2, 12], trim);
+        m.part(BODY, [0, 11, -6], [2, 10, 1], trim);
+        if m.kind == WanderingTrader {
+            m.part(BODY, [0, 16, -7], [15, 4, 6], shade(coat, -22));
+            m.part(BODY, [1, 16, -10], [6, 3, 2], skin);
+        }
+    }
+    match m.kind {
+        WanderingTrader | Illusioner => {
+            let w = if m.small { 23 } else { 19 };
+            m.part(j, [0, 31, 0], [w, 4, w], coat);
+            m.pair(j, [w / 2 - 1, 26, 1], [3, 10, w - 2], coat);
+            m.part(j, [0, 27, w / 2 - 1], [w - 1, 9, 3], coat);
+            m.part(j, [0, 30, -w / 2], [w, 2, 2], trim);
+            if m.kind == Illusioner {
+                m.pair(j, [5, 28, z - 1], [5, 2, 1], NAVY);
+                m.part(j, [0, 31, z - 2], [4, 3, 2], SHELL);
+            } else {
+                m.part(BODY, [0, 13, 7], [18, 17, 8], EARTH);
+                m.part(BODY, [0, 20, 7], [20, 5, 9], RED);
+                m.pair(BODY, [6, 13, 11], [2, 16, 2], HONEY);
+            }
+        }
+        Witch => {
+            flask(m);
+            m.part(j, [0, 31, 0], [24, 2, 21], COAL);
+            m.part(j, [0, 33, 0], [15, 4, 14], trim);
+            m.part(j, [1, 36, 1], [11, 4, 11], COAL);
+            m.part(j, [4, 39, 2], [7, 3, 7], COAL);
+            m.part(j, [8, 40, 2], [5, 2, 5], COAL);
+            m.part(j, [2, 24, z - 5], [2, 1, 1], REED);
+        }
+        Evoker => {
+            m.pair(BODY, [4, 21, -6], [3, 5, 2], trim);
+            m.part(BODY, [0, 19, -7], [4, 3, 1], REED);
+        }
+        Pillager => stock(m),
+        Vindicator => hatchet(m, false),
+        _ => unreachable!(),
+    }
+    if m.ornate {
+        m.pair(j, [6, 24, z], [3, 1, 1], shade(skin, -22));
+        m.pair(BODY, [5, 18, -5], [2, 2, 1], trim);
+    }
+    if !m.small && matches!(m.kind, Evoker | Illusioner) {
+        // Copy the local face and robe onto the two-handed rig. Never
+        // interpret packed pivot bytes as painted material coordinates.
+        for v in &mut m.vertices[start..] {
+            v.tile = match v.tile & 255 {
+                97 => 65,
+                98 => 78,
+                99 => 79,
+                _ => 67,
+            };
+        }
+        super::super::folk::sleeves(m.vertices, m.at, m.kind, m.ornate, m.skin == 0);
+    }
+}
+
+pub(super) fn wander(m: &mut Model) {
+    let start = m.vertices.len();
+    let boar = matches!(m.kind, Piglin | PiglinBrute);
+    let (skin, coat, legs) = match m.kind {
+        Giant => (0x6b9447, 0x369795, 0x483e7d),
+        Piglin => (0xd68869, 0x6c4133, 0x4d3532),
+        PiglinBrute => (0xca8766, 0x403736, 0x30282b),
+        _ => unreachable!("unexpected wanderer"),
+    };
+    let j = limbs(m, skin, coat, legs);
+    let z = if m.small { -10 } else { -8 };
+    m.eyes(
+        j,
+        [5, 27, z],
+        match m.kind {
+            PiglinBrute => HONEY,
+            _ => SHELL,
+        },
+    );
+    m.part(j, [0, 24, z], [7, 2, 1], shade(skin, -63));
+    if boar {
+        m.part(j, [0, 25, z - 2], [9, 4, 5], ROSE);
+        m.pair(j, [2, 25, z - 5], [2, 1, 1], WINE);
+        m.pair(j, [10, 27, 0], [6, 5, 5], skin);
+        m.pair(j, [11, 26, -2], [3, 4, 2], shade(skin, -39));
+        if !m.small {
+            m.pair(j, [5, 24, z - 3], [2, 4, 2], SHELL);
+            if m.kind == PiglinBrute {
+                m.part(j, [-5, 28, z - 2], [2, 6, 1], WINE);
+                m.part(arm([-11, 21, 0]), [-11, 14, 0], [8, 6, 8], HONEY);
+                hatchet(m, true);
+            } else if m.skin == 0 {
+                stock(m);
+            }
+        }
+    }
+    if m.ornate {
+        m.pair(BODY, [5, 21, -5], [3, 2, 2], shade(coat, 43));
+    }
+
+    // Adult raiders share the soldier's armor and melee grip. Strip
+    // generic pivots when putting their garments on the same joints.
+    if m.kind == Piglin && !m.small {
+        for v in &mut m.vertices[start..] {
+            v.tile = match v.tile & 255 {
+                96 => 122,
+                97 => 120,
+                98 => 123,
+                99 => 124,
+                100 | 101 => {
+                    let side = (v.pos[0] - m.at[0]).signum();
+                    v.pos[0] += side * (0.34375 - 11. * m.unit[0]);
+                    if side < 0. { 125 } else { 126 }
+                }
+                other => other,
+            };
+        }
+    }
+}

@@ -675,3 +675,54 @@ fn cart_exit_uses_the_platform_immediately_even_one_cell_away() {
         assert_eq!(motion.position(when), Some(Vec3::from(player.feet)));
     }
 }
+
+#[test]
+fn pending_strokes_lose_grace_independently_of_slowness_and_replay_the_same_path() {
+    use rustcraft_survival::alchemy::Dose;
+    for (grace, slow) in [(2, 4), (4, 1), (3, 3)] {
+        let (mut world, mut host, mut input) = runway();
+        for z in 0..16 {
+            for y in 121..=125 {
+                world.set(8, y, z, Block::Water);
+            }
+        }
+        host.relocate([8.5, 122., 12.5]);
+        input.sprint = true;
+        let mut actor = Explorer::default();
+        for (effect, ticks) in [(Effect::DolphinsGrace, grace), (Effect::Slowness, slow)] {
+            actor.gear.effects.push(Dose {
+                effect,
+                ticks,
+                amplifier: 0,
+                splash: false,
+            });
+        }
+        let mut motion = Motion::default();
+        let now = Instant::now();
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        let mut actual = actor.clone();
+        let mut acknowledged = None;
+        for t in 0..5 {
+            motion.sent(now + TICK_DURATION * t, input, None, &actor, &mut world);
+            input.step_player(&mut world, &mut host, &actual).unwrap();
+            assert_eq!(
+                motion.path.as_ref().unwrap().to.feet,
+                host.feet,
+                "stroke {t}, grace {grace}, slow {slow}"
+            );
+            actual.gear.effects.retain_mut(|d| {
+                d.ticks -= 1;
+                d.ticks > 0
+            });
+            if t == 0 {
+                acknowledged = Some((host, actual.clone()));
+            }
+        }
+        assert_eq!(actor.gear.effects[0].ticks, grace);
+        assert_eq!(actor.gear.effects[1].ticks, slow);
+        let (first, remaining) = acknowledged.unwrap();
+        motion.receive(now + TICK_DURATION * 5, 1, first, 4, &remaining, &mut world);
+        assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
+        assert_eq!(remaining.gear.effects[0].ticks, grace - 1);
+    }
+}

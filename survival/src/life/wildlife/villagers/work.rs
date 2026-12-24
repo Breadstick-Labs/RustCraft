@@ -381,11 +381,13 @@ impl Life {
         p: &Player,
         target: Option<Cell>,
     ) -> Option<&Entity> {
-        if !self
-            .entities
-            .iter()
-            .any(|e| e.villager().is_some() || e.zombie_villager().is_some())
-        {
+        let offers = |e: &Entity| {
+            e.health > 0
+                && (e.villager().is_some()
+                    || e.zombie_villager().is_some()
+                    || matches!(e.body, Body::Creature(Creature::WanderingTrader)))
+        };
+        if !self.entities.iter().any(offers) {
             return None;
         }
         let index = self.nearest_animal(
@@ -396,7 +398,9 @@ impl Life {
             target,
         )?;
         let e = &self.entities[index];
-        e.villager().or_else(|| e.zombie_villager())?;
+        if !offers(e) {
+            return None;
+        }
         clear_line(
             w,
             p.eye().to_array(),
@@ -646,74 +650,79 @@ mod tests {
 
     #[test]
     fn the_village_saw_is_an_exclusive_mason_post_that_restocks_after_reload() {
-        let mut w = World::new(3905553);
-        let site = [1235, 71, 877];
-        let visitor = [1234.5, 71., 878.5];
-        assert_eq!(
-            w.get(1235, 71, 877).launch_id(),
-            Block::Stonecutter.launch_id()
-        );
-        let mut l = Life::default();
-        l.rules.spawn_animals = false;
-        l.rules.spawn_monsters = false;
-        l.set_world_time(2500);
-        for feet in [[1234.5, 71., 877.5], [1235.5, 71., 878.5]] {
-            l.entity(feet, Body::Creature(Creature::Villager), 20);
-        }
-        l.tick(&mut w, &[visitor]);
-        let id = l.entities[0].id;
-        assert_eq!(l.careers.len(), 1);
-        assert_eq!(l.careers[&id].site, Some(site));
-        assert_eq!(
-            l.entities[0].villager().unwrap().profession,
-            Profession::Mason
-        );
-        assert_eq!(
-            l.entities[1].villager().unwrap().profession,
-            Profession::Unemployed
-        );
-        let mut customer = Explorer::default();
-        let aim = Aim {
-            feet: visitor,
-            direction: [0., 0., 1.],
-            hit: None,
-            slot: 0,
-            can_place: false,
-        };
-        for _ in 0..STOCK {
-            customer.pack.items.belt[0] = Some(stack(337, 10));
-            assert!(l.villager_use(&mut w, &mut customer, aim, 0, None));
-            assert_eq!(customer.pack.items.belt[0], Some(Stack::one(EMERALD)));
-        }
-        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
-        assert!(l.entities[0].sold_out());
-        w.set(1235, 71, 877, Block::Air);
-        l.set_world_time(5600);
-        for _ in 0..21 {
+        use rustcraft_voxel::Generator;
+        for (generator, site, side) in [
+            (Generator::Trials, [1235, 71, 877], 1.),
+            (Generator::Watersheds, [1683, 67, 2797], 1.),
+        ] {
+            let mut w = World::with_generator(3905553, generator);
+            let [x, y, z] = site;
+            let mason = [x as f32 - 0.5, y as f32, z as f32 + 0.5];
+            let visitor = [mason[0], mason[1], mason[2] + side];
+            let neighbor = [x as f32 + 0.5, visitor[1], visitor[2]];
+            assert_eq!(w.get(x, y, z).launch_id(), Block::Stonecutter.launch_id());
+            let mut l = Life::default();
+            l.rules.spawn_animals = false;
+            l.rules.spawn_monsters = false;
+            l.set_world_time(2500);
+            for feet in [mason, neighbor] {
+                l.entity(feet, Body::Creature(Creature::Villager), 20);
+            }
             l.tick(&mut w, &[visitor]);
+            let id = l.entities[0].id;
+            assert_eq!(l.careers.len(), 1);
+            assert_eq!(l.careers[&id].site, Some(site));
+            assert_eq!(
+                l.entities[0].villager().unwrap().profession,
+                Profession::Mason
+            );
+            assert_eq!(
+                l.entities[1].villager().unwrap().profession,
+                Profession::Unemployed
+            );
+            let mut customer = Explorer::default();
+            let aim = Aim {
+                feet: visitor,
+                direction: [0., 0., 1.],
+                hit: None,
+                slot: 0,
+                can_place: false,
+            };
+            for _ in 0..STOCK {
+                customer.pack.items.belt[0] = Some(stack(337, 10));
+                assert!(l.villager_use(&mut w, &mut customer, aim, 0, None));
+                assert_eq!(customer.pack.items.belt[0], Some(Stack::one(EMERALD)));
+            }
+            l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            assert!(l.entities[0].sold_out());
+            w.set(x, y, z, Block::Air);
+            l.set_world_time(5600);
+            for _ in 0..21 {
+                l.tick(&mut w, &[visitor]);
+            }
+            assert_eq!(l.careers[&id].site, None);
+            assert!(l.entities[0].sold_out());
+            assert_eq!(
+                l.entities[0].villager().unwrap().profession,
+                Profession::Mason
+            );
+            // A customer has locked the career, but only an available post
+            // permits a second shift. No duplicate claim during the test.
+            // Return the mason to the shop at the next work check. While
+            // unemployed residents roam, they can climb the neighboring table
+            // and lose the clear approach to this post.
+            while (l.time + 1) % 20 != id % 20 {
+                l.tick(&mut w, &[visitor]);
+            }
+            l.entities[0].at = mason;
+            l.entities[1].at = [mason[0] - 9., mason[1], mason[2]];
+            w.set(x, y, z, Block::StonecutterWest);
+            for _ in 0..21 {
+                l.tick(&mut w, &[visitor]);
+            }
+            assert_eq!(l.careers[&id].site, Some(site));
+            assert!(!l.entities[0].sold_out());
         }
-        assert_eq!(l.careers[&id].site, None);
-        assert!(l.entities[0].sold_out());
-        assert_eq!(
-            l.entities[0].villager().unwrap().profession,
-            Profession::Mason
-        );
-        // A customer has locked the career, but only an available post
-        // permits a second shift. No duplicate claim during the test.
-        // Return the mason to the shop at the next work check. While
-        // unemployed residents roam, they can climb the neighboring table
-        // and lose the clear approach to this post.
-        while (l.time + 1) % 20 != id % 20 {
-            l.tick(&mut w, &[visitor]);
-        }
-        l.entities[0].at = [1234.5, 71., 877.5];
-        l.entities[1].at = [1225.5, 71., 877.5];
-        w.set(1235, 71, 877, Block::StonecutterWest);
-        for _ in 0..21 {
-            l.tick(&mut w, &[visitor]);
-        }
-        assert_eq!(l.careers[&id].site, Some(site));
-        assert!(!l.entities[0].sold_out());
     }
 
     #[test]

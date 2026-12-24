@@ -76,6 +76,10 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
             ("wash horse armor", Some((level - 1, 512)))
         }
         512 if hand.valid() && hand.meta != 0 => ("Cauldron empty", None),
+        703 if hand.wolf_tint().is_some() && level > 0 => {
+            ("wash wolf armor", Some((level - 1, 703)))
+        }
+        703 if hand.wolf_tint().is_some() => ("Cauldron empty", None),
         _ => return None,
     };
     Some(CauldronUse {
@@ -105,6 +109,7 @@ pub struct Gear {
     pub armor: [Option<Stack>; 4],
     pub effects: Vec<Dose>,
     pub stand: Option<BrewingStand>,
+    absorption: Option<conditions::Absorption>,
 }
 impl Gear {
     /// Project the current offer without spending levels or advancing the
@@ -244,7 +249,8 @@ impl Gear {
             })
         .min(20);
         let remaining = (u32::from(damage) * u32::from(25 - magic)).div_ceil(25) as u8;
-        self.resistance(remaining)
+        let remaining = self.resistance(remaining);
+        self.spend_absorption(remaining)
     }
     pub(crate) const STRENGTH: u8 = 3;
     pub(crate) const SPEED_PERCENT: u8 = 20;
@@ -370,54 +376,6 @@ impl Life {
             });
         &mut self.brewing[index].1
     }
-    pub(super) fn nether_spawn(&mut self, w: &mut World, players: &[Point]) {
-        if !w.generator().is_nether()
-            || players.is_empty()
-            || !(self.time == 1 || self.time.is_multiple_of(120))
-        {
-            return;
-        }
-        let turn = self.time / 120;
-        let player = players[turn as usize % players.len()];
-        let p = cell(player);
-        let i = turn / players.len() as u64;
-        let (x, z) = (
-            p[0] + if i & 1 == 0 { 6 } else { -6 },
-            p[2] + if i & 2 == 0 { 5 } else { -5 },
-        );
-        if self.entities.len() >= 240 || !self.rules.allows_monsters() {
-            return;
-        }
-        if i.is_multiple_of(3) {
-            self.spawn_from_cage(w, player, i);
-        }
-        let Some(y) = ((p[1] - 12).max(w.min_y() + 4)..=(p[1] + 12).min(w.max_y() - 5))
-            .filter(|&y| at(w, [x, y - 1, z]) != Block::Air && at(w, [x, y, z]) == Block::Air)
-            .min_by_key(|y| y.abs_diff(p[1]))
-        else {
-            return;
-        };
-        let fortress = at(w, [x, y - 1, z]) == Block::NetherBricks
-            && (-2..=2)
-                .flat_map(|dx| (-2..=2).map(move |dz| [dx, dz]))
-                .filter(|[dx, dz]| w.get(x + dx, y - 1, z + dz) == Block::NetherBricks)
-                .take(5)
-                .count()
-                == 5;
-        let k = if fortress && i.is_multiple_of(2) {
-            Creature::Blaze
-        } else {
-            [Creature::Ghast, Creature::Pigman, Creature::MagmaCube][i as usize % 3]
-        };
-        if self.entities.len() < 240
-            && !self.entities.iter().any(|e| {
-                matches!(e.body,Body::Creature(c) if c==k) && dist(e.at, center([x, y, z])) < 36.
-            })
-            && let Some(feet) = self.spawn_position(w, [x, y, z], k)
-        {
-            self.spawn_creature(feet, k);
-        }
-    }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
         self.tick_body_effects(a, feet, false, false);
     }
@@ -428,6 +386,24 @@ impl Life {
         hot: bool,
         powder: bool,
     ) {
+        let assists = self.pond_support(a.owner, feet);
+        if assists > 0 && a.vitals.health > 0 {
+            self.afflictions.lift_fatigue(a.owner);
+            for _ in 0..assists {
+                let previous = active_effects(&a.gear.effects)
+                    .find(|d| d.effect == Effect::Regeneration)
+                    .map_or(0, |d| d.ticks);
+                if previous >= 2400 {
+                    break;
+                }
+                a.apply(Dose {
+                    effect: Effect::Regeneration,
+                    ticks: (previous + 100).min(2400),
+                    amplifier: 0,
+                    splash: false,
+                });
+            }
+        }
         let creative = a.mode == crate::progress::Mode::Creative;
         let damage = a.gear.chill(hot || a.vitals.fire_ticks > 0, powder);
         if !creative {
@@ -666,6 +642,13 @@ impl Life {
                     }
                     if item == 512 {
                         a.pack.items.belt[slot] = Some(Stack::one(item));
+                        return true;
+                    }
+                    if item == 703 {
+                        a.pack.items.belt[slot] = Some(Stack {
+                            meta: hand.meta ^ hand.wolf_color_bits(),
+                            ..hand
+                        });
                         return true;
                     }
                     if item == 652 {

@@ -55,23 +55,23 @@ impl Patch {
     }
 }
 
-// The 12-bit coordinates address 256 × 256 pixels. Reserve six rows
-// for livestock and five each for wildlife and villagers.
-const WILD: usize = 96;
-const FOLK: usize = WILD + 80;
+// The 12-bit coordinates address 256 × 256 pixels. Mesh and sheet
+// share these offsets so unused tiles are available to any collection.
+const WILD: usize = animals::COATS.len();
+const FOLK: usize = WILD + wild::HIDES.len();
 const CAPACITY: usize = 256;
+const _: () = assert!(FOLK + folk::CLOTH.len() <= CAPACITY);
 const fn origin(id: usize) -> [u32; 2] {
     [id as u32 % 16 * 16, id as u32 / 16 * 16]
 }
 
 pub(crate) fn sheet() -> RgbaImage {
     let mut sheet = RgbaImage::new(256, 256);
-    for (start, end, patches) in [
-        (0, WILD, animals::COATS),
-        (WILD, FOLK, wild::HIDES),
-        (FOLK, CAPACITY, folk::CLOTH),
+    for (start, patches) in [
+        (0, animals::COATS),
+        (WILD, wild::HIDES),
+        (FOLK, folk::CLOTH),
     ] {
-        assert!(start + patches.len() <= end);
         for (i, patch) in patches.iter().enumerate() {
             patch.write(&mut sheet, start + i);
         }

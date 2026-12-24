@@ -15,7 +15,7 @@ class AnimalCare(TestCase):
                     item=351, dye=dye, wool=wool, fleece=color+16, damage=236+cost,
                     tool=359, wear=cost, dye_uses=1, shear_uses=1)
             for animal, item, count, output in [
-                ("Cow", 325, 1, 335), ("Mooshroom", 325, 1, 335),
+                ("Cow", 325, 1, 335), ("Goat", 325, 1, 335), ("Mooshroom", 325, 1, 335),
                 ("Mooshroom", 281, 1, 282), ("Mooshroom", 281, 2, 282),
             ]:
                 for space, slot in [("belt", 0), ("bag", 9), ("full", None)]:
@@ -26,13 +26,14 @@ class AnimalCare(TestCase):
                     cases["ranch_container"][f"{animal}/{item}/{count}/{mode}/{space}"] = dict(
                         item=item, product=output, hand=hand, slot=slot, uses=1,
                         sound="FillBowl" if output == 282 else "FillMilk",
-                        drops=[] if slot is not None else [product])
+                        drops=[product] if cost and slot is None else [])
         interactions.validate_ranch(cases)
         for group, key, field, bad in [
             ("ranch_dye", "Creative/15", "wear", 1),
             ("ranch_dye", "Survival/1", "dye_uses", 0),
             ("ranch_dye", "Survival/0", "wool", dict(id=35, count=2, meta=0)),
             ("ranch_container", "Cow/325/1/Survival/bag", "slot", 9),
+            ("ranch_container", "Goat/325/1/Creative/full", "drops", [dict(id=335, count=1, meta=0)]),
             ("ranch_container", "Mooshroom/281/2/Survival/full", "drops", []),
             ("ranch_container", "Mooshroom/281/1/Creative/belt", "sound", "FillMilk"),
         ]:
@@ -47,15 +48,15 @@ class FarmPairs(TestCase):
     def test_all_feeds_produce_one_birth_with_the_right_cost_in_both_pens(self):
         rows = {}
         for animal, feeds in (("Cow", [296]), ("Sheep", [296, 124]), ("Mooshroom", [296]),
-                              ("Chicken", [296, 295, 361, 362]), ("Pig", [296, 585])):
+                              ("Chicken", [295, 361, 362, 684, 687, 688]), ("Pig", [659, 685, 585])):
             for feed, mode, pen in product(feeds, ["Creative", "Survival", "Hardcore"], ["lane", "gate"]):
                 hand = dict(id=feed, count=3 if mode == "Creative" else 1,
-                            meta={"elixir_item": 0} if feed == 585 else 0)
+                            meta={"elixir_item": 0} if feed == 585 else ({"material": 0} if feed >= 659 else 0))
                 rows[f"{animal}/{feed}/{mode}/{pen}"] = dict(separated=True, hand=hand, young=1, parents=2)
         cases = dict(farm_pair=rows)
         interactions.validate_farm_pairs(cases)
         for key, field, bad in [
-            ("Pig/296/Survival/lane", "separated", False),
+            ("Pig/659/Survival/lane", "separated", False),
             ("Sheep/124/Hardcore/gate", "parents", 1),
             ("Chicken/361/Creative/lane", "hand", dict(id=361, count=1, meta=0)),
             ("Mooshroom/296/Survival/gate", "young", 2),
@@ -98,20 +99,22 @@ class Displacement(TestCase):
             rows[key] = dict(open=[True]*2, water=[True]*2, wall=[False]*2,
                              fence=[False]*2, one_high=[key.endswith("/young")]*2,
                              two_high=[key != "Enderman/adult"]*2, side=[key != "Ghast/adult"]*2)
+        broad = rows["Ghast/adult"].copy()
+        rows["Ghast/adult"]["two_high"] = [False]*2
         cases["health"]["Bee"] = {}
         for age in ("young", "adult"):
             rows[f"Bee/{age}"] = dict(rows["Pig/young"])
         cases["health"]["GlowSquid"] = {}
-        rows["GlowSquid/adult"] = dict(rows["Ghast/adult"], one_high=[True]*2)
+        rows["GlowSquid/adult"] = dict(broad, one_high=[True]*2)
         rows["GlowSquid/young"] = dict(rows["Pig/young"])
         cases["health"]["Horse"] = {}
         for age in ("young", "adult"):
-            rows[f"Horse/{age}"] = dict(rows["Ghast/adult"])
+            rows[f"Horse/{age}"] = dict(broad)
         for kind in ("HappyGhast", "Sniffer", "Turtle", "Frog", "Shulker"):
             cases["health"][kind] = {}
-        rows["HappyGhast/adult"] = dict(rows["Ghast/adult"], two_high=[False]*2)
-        rows["Sniffer/adult"] = dict(rows["Ghast/adult"])
-        rows["Shulker/adult"] = dict(rows["Ghast/adult"], one_high=[True]*2)
+        rows["HappyGhast/adult"] = dict(broad, two_high=[False]*2)
+        rows["Sniffer/adult"] = dict(broad)
+        rows["Shulker/adult"] = dict(broad, one_high=[True]*2)
         rows["Turtle/adult"] = dict(rows["GlowSquid/adult"])
         rows["Frog/adult"] = dict(rows["Pig/young"])
         for kind in ("HappyGhast", "Sniffer"):
@@ -348,11 +351,11 @@ class JournalUse(TestCase):
 class YoungAnimals(TestCase):
     def test_body_parts_and_wall_occlusion(self):
         faces = {kind: dict(item=item, hint=kind, age=2400, used=1, hand=1, spills=[])
-                 for kind, item in [("Pig", 296), ("Cow", 296), ("Sheep", 124), ("Chicken", 295),
+                 for kind, item in [("Pig", 585), ("Cow", 296), ("Sheep", 124), ("Chicken", 295),
                                     ("Wolf", 366), ("Mooshroom", 296)]}
         rows = {}
         for mode, seed, sight in product(("Hardcore", "Creative", "Survival"),
-                                         [295, 296, 361, 362], ("wall", "clear")):
+                                         [295, 361, 362, 684, 687, 688], ("wall", "clear")):
             for pose, y, h in product(["standing", "crouched"], range(-1, 2), [12, 22, 30, 40, 48]):
                 hand = 2 if mode == "Creative" or sight == "wall" else 1
                 rows[f"{mode}/{seed}/{sight}/{pose}/{y}/{h}"] = dict(
@@ -361,7 +364,7 @@ class YoungAnimals(TestCase):
         cases = dict(young_feed=faces, chick_feed=rows)
         interactions.validate_young_aim(cases)
         for target, field, bad in [(faces["Wolf"], "hint", None), (faces["Sheep"], "age", 0),
-                                   (rows["Hardcore/296/wall/crouched/1/40"], "used", 1),
+                                   (rows["Hardcore/688/wall/crouched/1/40"], "used", 1),
                                    (rows["Survival/295/clear/standing/0/12"], "ready", True),
                                    (rows["Creative/362/clear/crouched/-1/48"], "hand", 1)]:
             with patch.dict(target, {field: bad}), self.assertRaisesRegex(ValueError, field):

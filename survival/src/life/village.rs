@@ -121,6 +121,8 @@ fn chance(s: Stack) -> Option<u64> {
 pub struct BookView {
     pub held: Option<Manuscript>,
     pub visible: Vec<Reading>,
+    #[serde(default)]
+    pub tags: Vec<(u64, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,8 +155,21 @@ fn book(ticket: u64) -> Stack {
 }
 
 impl BookView {
+    pub fn tag_name(&self, stack: Stack) -> Option<&str> {
+        if stack.id != 421 || !stack.valid() {
+            return None;
+        }
+        let index = self.tags.binary_search_by_key(&stack.meta, |p| p.0).ok()?;
+        Some(&self.tags[index].1)
+    }
     pub fn valid(&self) -> bool {
-        self.visible.len() <= MAX_READINGS
+        self.tags.len() <= 38
+            && self.tags.windows(2).all(|p| p[0].0 < p[1].0)
+            && self
+                .tags
+                .iter()
+                .all(|(ticket, text)| valid_tag(*ticket, text))
+            && self.visible.len() <= MAX_READINGS
             && self.visible.iter().enumerate().all(|(i, r)| {
                 apiary::in_bounds(r.at)
                     && r.ticket != 0
@@ -195,13 +210,73 @@ struct Stand {
 pub(super) struct Library {
     issued: u64,
     books: BTreeMap<u64, Volume>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    tags: BTreeMap<u64, String>,
     #[serde(with = "crate::environment::entries")]
     stands: BTreeMap<Cell, Stand>,
 }
 
+fn valid_tag(meta: u64, text: &str) -> bool {
+    meta != 0
+        && Stack {
+            id: 421,
+            count: 1,
+            meta,
+        }
+        .valid()
+        && TagName::new(text).is_some()
+}
+
 impl Library {
+    pub(super) fn tag_name(&self, s: Stack) -> Option<&str> {
+        if s.id != 421 || !s.valid() {
+            return None;
+        }
+        self.tags.get(&s.meta).map(String::as_str)
+    }
+
+    pub(super) fn engrave(&mut self, w: &World, s: Stack, text: TagName) -> Option<Stack> {
+        let label = text.to_string();
+        if s.id != 421
+            || !s.valid()
+            || if s.meta == 0 {
+                label == "Name Tag"
+            } else {
+                self.tag_name(s).is_none_or(|old| old == label)
+            }
+        {
+            return None;
+        }
+        // Never reuse the old ticket. A repeated request with stale input
+        // must fail even if the original label is restored later.
+        let meta = self.issue(w)?;
+        self.tags.remove(&s.meta);
+        self.tags.insert(meta, label);
+        Some(Stack {
+            id: 421,
+            meta,
+            count: 1,
+        })
+    }
+
+    pub(super) fn take_tags(&mut self, items: impl Iterator<Item = Stack>) -> Vec<(u64, String)> {
+        if self.tags.is_empty() {
+            return Vec::new();
+        }
+        items
+            .filter(|s| s.id == 421)
+            .filter_map(|s| self.tags.remove(&s.meta).map(|v| (s.meta, v)))
+            .collect()
+    }
+
+    pub(super) fn bring_tags(&mut self, tags: Vec<(u64, String)>) {
+        for (id, text) in tags {
+            self.tags.entry(id).or_insert(text);
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
-        self.issued == 0 && self.books.is_empty() && self.stands.is_empty()
+        self.issued == 0 && self.tags.is_empty() && self.books.is_empty() && self.stands.is_empty()
     }
     fn issue(&mut self, w: &World) -> Option<u64> {
         if self.issued >= (1 << 51) - 1 {
@@ -227,6 +302,8 @@ impl Library {
     pub(super) fn discard(&mut self, s: Stack) {
         if s.id == 386 {
             self.books.remove(&s.meta);
+        } else if s.id == 421 {
+            self.tags.remove(&s.meta);
         }
     }
     pub(super) fn take(&mut self, items: impl Iterator<Item = Stack>) -> Vec<(u64, Volume)> {
@@ -248,6 +325,7 @@ impl Library {
     }
     pub(super) fn valid(&self, dim: crate::travel::Dimension) -> bool {
         self.issued < 1 << 51
+            && self.tags.iter().all(|(&meta, text)| valid_tag(meta, text))
             && self.books.iter().all(|(&id, v)| {
                 id != 0
                     && book(id).valid()
@@ -269,8 +347,11 @@ impl Library {
     pub(super) fn issued(&self) -> u64 {
         self.issued
     }
-    pub(super) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
-        self.books.keys().copied()
+    fn ids(&self) -> impl Iterator<Item = (u64, u16)> + '_ {
+        self.books
+            .keys()
+            .map(|&id| (id, 386))
+            .chain(self.tags.keys().map(|&id| (id, 421)))
     }
     pub(super) fn stored(&self) -> impl Iterator<Item = Stack> + '_ {
         self.stands.values().map(|s| book(s.book))
@@ -278,8 +359,35 @@ impl Library {
 }
 
 impl Life {
+    /// Only labels on the owner's carried tags and first workshop input.
+    pub fn tag_view(&self, a: &Explorer) -> Vec<(u64, String)> {
+        let mut tags = Vec::new();
+        if !self.library.tags.is_empty() {
+            for s in a
+                .pack
+                .items
+                .belt
+                .iter()
+                .chain(&a.pack.items.bag)
+                .flatten()
+                .copied()
+                .chain(a.pack.cursor)
+                .chain(a.pack.grid.slots[0])
+            {
+                if let Some(text) = self.library.tag_name(s) {
+                    tags.push((s.meta, text.to_owned()));
+                }
+            }
+            tags.sort_unstable_by_key(|p| p.0);
+        }
+        tags
+    }
+
     pub fn book_view(&self, a: &Explorer, player: &Player) -> BookView {
-        let mut view = BookView::default();
+        let mut view = BookView {
+            tags: self.tag_view(a),
+            ..Default::default()
+        };
         if let Some(&Some(s)) = a.pack.items.belt.get(player.slot)
             && s.id == 386
             && s.valid()
@@ -540,7 +648,7 @@ impl Life {
 }
 
 impl Life {
-    /// A nonzero manuscript ID must occur once, in the same dimension
+    /// A nonzero manuscript or engraved tag ID must occur once, in the same dimension
     /// as its pages. Include loose items and offline travelers at load.
     pub(crate) fn valid_books<'a>(
         layers: impl IntoIterator<Item = (crate::travel::Dimension, &'a Self)>,
@@ -552,15 +660,22 @@ impl Life {
         let mut placements = std::collections::BTreeSet::new();
         for (dim, life) in layers {
             let l = &life.library;
-            if !l.valid(dim)
+            if !life
+                .names
+                .iter()
+                .all(|(&id, name)| id > 0 && id <= life.next_id && TagName::new(name).is_some())
+                || !l.valid(dim)
                 || issued.insert(dim, l.issued()).is_some()
                 || !l.stands.values().all(|s| placements.insert(s.ticket))
-                || !l.ids().all(|id| expected.insert(id, dim).is_none())
+                || !l
+                    .ids()
+                    .all(|(id, item)| expected.insert(id, (dim, item)).is_none())
                 || !life.physical_stacks().chain(l.stored()).all(|s| {
-                    s.id != 386
+                    !matches!(s.id, 386 | 421)
                         || s.valid()
                             && (s.meta == 0
-                                || expected.get(&s.meta) == Some(&dim) && held.insert(s.meta))
+                                || expected.get(&s.meta) == Some(&(dim, s.id))
+                                    && held.insert(s.meta))
                 })
             {
                 return false;
@@ -568,10 +683,10 @@ impl Life {
         }
         for a in players {
             if !apiary::possessions(a).all(|s| {
-                s.id != 386
+                !matches!(s.id, 386 | 421)
                     || s.valid()
                         && (s.meta == 0
-                            || expected.get(&s.meta) == Some(&a.journey.dimension)
+                            || expected.get(&s.meta) == Some(&(a.journey.dimension, s.id))
                                 && held.insert(s.meta))
             }) {
                 return false;

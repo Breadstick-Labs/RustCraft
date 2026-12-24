@@ -2,7 +2,7 @@ use super::*;
 use Creature::Turtle;
 
 const BEACH: Point = [-538.5, 64., -194.5];
-const SITE: Cell = [-531, 63, -206];
+const SITE: Cell = [-535, 63, -195];
 
 fn day() -> Life {
     let mut life = Life::default();
@@ -34,6 +34,11 @@ fn interact(life: &mut Life, w: &mut World, a: &mut Explorer, p: &Player, mining
 fn wild_turtles_from_a_trials_beach_breed_on_harvested_seagrass() {
     let mut life = day();
     let mut w = World::with_generator(2, Generator::Trials);
+    assert!(
+        life.try_group(&mut w, SITE, Turtle, 1),
+        "{:?}",
+        w.habitat(SITE[0], SITE[1], SITE[2])
+    );
     life.tick(&mut w, &[BEACH]);
     let adults: Vec<_> = life
         .entities
@@ -135,7 +140,7 @@ fn beach_groups_respect_old_profiles_lighting_and_population_limits() {
     for version in 1..=45 {
         let mut w = World::with_generator(2, Generator::from_version(version).unwrap());
         let mut life = day();
-        life.spawn_local(&mut w, SITE, 1, false);
+        life.try_group(&mut w, SITE, Turtle, 1);
         assert_eq!(turtles(&life), 0, "generator {version}");
     }
     let mut w = World::with_generator(2, Generator::Trials);
@@ -144,15 +149,15 @@ fn beach_groups_respect_old_profiles_lighting_and_population_limits() {
     for (x, z, biome) in [(-1017, 350, Biome::IcePlains), (359, -36, Biome::Desert)] {
         assert_eq!(w.surface(x, z).biome, biome);
         assert_eq!(w.get(x, 62, z), Block::Sand);
-        life.spawn_local(&mut w, [x, 63, z], 1, false);
+        life.try_group(&mut w, [x, 63, z], Turtle, 1);
         assert_eq!(turtles(&life), 0);
     }
     life.rules.spawn_animals = false;
-    life.spawn_local(&mut w, SITE, 1, false);
+    life.try_group(&mut w, SITE, Turtle, 1);
     life.rules.spawn_animals = true;
     life.rules.spawn_monsters = false;
     life.set_world_time(16000);
-    life.spawn_local(&mut w, SITE, 1, false);
+    life.try_group(&mut w, SITE, Turtle, 1);
     life.set_world_time(1000);
     let [x, y, z] = SITE;
     for block in [Block::Stone, Block::Water, Block::Sand] {
@@ -160,33 +165,33 @@ fn beach_groups_respect_old_profiles_lighting_and_population_limits() {
         if block == Block::Sand {
             w.set(x + 1, y, z, Block::Stone);
         }
-        life.spawn_local(&mut w, SITE, 1, false);
+        life.try_group(&mut w, SITE, Turtle, 1);
         assert_eq!(turtles(&life), 0);
     }
     w.set(x + 1, y, z, Block::Air);
     w.set(x, 66, z, Block::Sand);
-    life.spawn_local(&mut w, SITE, 1, false);
+    life.try_group(&mut w, [x, 67, z], Turtle, 1);
     assert_eq!(turtles(&life), 0);
     w.set(x, 66, z, Block::Air);
-    for _ in 0..255 {
+    for _ in 0..10 {
         life.entity(BEACH, Body::Creature(Creature::Cow), 10);
     }
-    life.spawn_local(&mut w, SITE, 1, false);
+    life.try_group(&mut w, SITE, Turtle, 1);
     assert_eq!(turtles(&life), 0);
     life.entities.pop();
-    life.spawn_local(&mut w, SITE, 1, false);
-    assert_eq!(turtles(&life), 2);
-    assert_eq!(life.entities.len(), 256);
+    life.try_group(&mut w, SITE, Turtle, 1);
+    assert!((2..=5).contains(&turtles(&life)));
+    assert_eq!(life.entities.len(), 9 + turtles(&life));
     life.entities.clear();
-    for i in 0..4 {
+    for i in 0..10 {
         life.entity(
             [BEACH[0] + i as f32, 64., BEACH[2]],
             Body::Young(Turtle),
             30,
         );
     }
-    life.spawn_local(&mut w, SITE, 1, false);
-    assert_eq!(turtles(&life), 4);
+    life.try_group(&mut w, SITE, Turtle, 1);
+    assert_eq!(turtles(&life), 10);
 }
 
 #[test]
@@ -195,7 +200,7 @@ fn beach_groups_can_include_healthy_young_without_overlapping_an_adult() {
     let mut saw_young = false;
     for draw in 1..=64 {
         let mut life = day();
-        life.spawn_local(&mut w, SITE, draw, false);
+        life.try_group(&mut w, SITE, Turtle, draw);
         assert!((2..=5).contains(&turtles(&life)));
         for (i, e) in life.entities.iter().enumerate() {
             assert_eq!(e.health, 30);

@@ -15,7 +15,7 @@ fn yard() -> World {
 fn mounted() -> Horse {
     let mut h = tame();
     assert!(h.equip(Stack::one(329), false));
-    assert!(h.board(2, 0, false, 9));
+    assert!(h.board(Creature::Horse, 2, 0, false, 9));
     h
 }
 
@@ -32,7 +32,7 @@ fn full_charge_jump_heights_and_replay_match_at_all_seven_strengths() {
         let mut peak = 0f32;
         for t in 0..50 {
             h.control(2, t, 0., Some(([0.; 2], t < 10)));
-            let step = h.drive(&mut w, &mut at, t, t, 1.);
+            let step = h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.);
             assert_eq!(
                 step,
                 RideStep::Moving {
@@ -72,7 +72,7 @@ fn physical_steps_match_for_host_and_solo_at_all_paces() {
                     for _ in 0..samples {
                         h.control(2, t, 0., Some((direction, false)));
                     }
-                    h.drive(&mut w, &mut at, t, t, 1.);
+                    h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.);
                 }
                 let distance = (at[0] - START[0]).hypot(at[2] - START[2]);
                 assert!((distance - travel * scale).abs() < 0.0001, "{at:?}");
@@ -91,23 +91,23 @@ fn stale_input_does_not_trigger_release_or_steal_a_seat() {
     let mut h = mounted();
     let mut at = START;
     h.control(2, 0, 0., Some(([0.; 2], true)));
-    h.drive(&mut w, &mut at, 0, 0, 1.);
+    h.drive(Creature::Horse, &mut w, &mut at, 0, 0, 1.);
     assert_eq!(h.charged(), 1);
     assert_eq!(save(&h).charged(), 0);
     h.control(2, 1, 0., None);
     h.control(2, 0, 0., Some(([1.; 2], true)));
     for t in 1..9 {
         h.control(3, t, 0., Some(([1.; 2], true)));
-        h.drive(&mut w, &mut at, t, t, 1.);
+        h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.);
         assert_eq!(at, START);
         assert_eq!(h.charged(), 0);
     }
     assert!(h.rider().is_none());
-    assert!(h.board(3, 10, false, 4));
+    assert!(h.board(Creature::Horse, 3, 10, false, 4));
     h.control(3, 10, 0., Some(([0.; 2], true)));
     h.control(3, 10, 0., Some(([0.; 2], false)));
     assert_eq!(
-        h.drive(&mut w, &mut at, 10, 10, 1.),
+        h.drive(Creature::Horse, &mut w, &mut at, 10, 10, 1.),
         RideStep::Moving {
             jumped: true,
             fall: 0
@@ -115,7 +115,7 @@ fn stale_input_does_not_trigger_release_or_steal_a_seat() {
     );
     assert!(h.dismount(3));
     for t in 11..50 {
-        h.drive(&mut w, &mut at, t, t, 1.);
+        h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.);
     }
     assert_eq!(at, START);
 }
@@ -129,7 +129,7 @@ fn steps_partial_blocks_but_never_fences_walls_or_an_occupied_headspace() {
         let mut h = mounted();
         for t in 0..4 {
             h.control(2, t, 0., Some(([0., 1.], false)));
-            h.drive(&mut w, &mut at, t, t, 1.);
+            h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.);
         }
         assert_eq!(at[1], START[1] + top, "{b:?} {at:?}");
         if b == Block::Fence {
@@ -146,7 +146,7 @@ fn steps_partial_blocks_but_never_fences_walls_or_an_occupied_headspace() {
     let mut h = mounted();
     for t in 0..10 {
         h.control(2, t, 0., Some(([0., 1.], false)));
-        h.drive(&mut w, &mut at, t, t, 1.);
+        h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.);
     }
     assert!((at[2] - 7. - radius(false)).abs() < 0.0001);
     assert!(room_for_rider(&mut w, START));
@@ -180,7 +180,8 @@ fn dry_fall_consumes_a_single_landing_and_deep_water_releases_the_rider() {
         let mut recorded = 0;
         for t in 0..45 {
             h.control(2, t, 0., Some(([0.; 2], false)));
-            let RideStep::Moving { fall, .. } = h.drive(&mut w, &mut at, t, t, 1.) else {
+            let RideStep::Moving { fall, .. } = h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.)
+            else {
                 panic!()
             };
             recorded += fall;
@@ -191,10 +192,13 @@ fn dry_fall_consumes_a_single_landing_and_deep_water_releases_the_rider() {
     let mut at = START;
     let mut h = mounted();
     w.set(8, 110, 8, Block::Water);
-    h.drive(&mut w, &mut at, 0, 0, 1.);
+    h.drive(Creature::Horse, &mut w, &mut at, 0, 0, 1.);
     assert!(at[1] > 110.);
     w.set(8, 111, 8, Block::Water);
-    assert_eq!(h.drive(&mut w, &mut at, 1, 0, 1.), RideStep::Submerged);
+    assert_eq!(
+        h.drive(Creature::Horse, &mut w, &mut at, 1, 0, 1.),
+        RideStep::Submerged
+    );
     assert!(h.rider().is_none());
 }
 
@@ -207,7 +211,7 @@ fn diagonal_input_cannot_climb_two_blocks_in_a_single_tick() {
         w.set(x, y, z, Block::Stone);
     }
     h.control(2, 0, std::f32::consts::FRAC_PI_4, Some(([0., 1.], false)));
-    h.drive(&mut w, &mut at, 0, 0, 1.);
+    h.drive(Creature::Horse, &mut w, &mut at, 0, 0, 1.);
     assert_eq!(at[1], 111.);
     assert!(at[2] >= 8. + radius(false));
 }
@@ -217,10 +221,13 @@ fn deep_water_also_ejects_an_unsaddled_rider() {
     let mut w = yard();
     let mut at = START;
     let mut h = tame();
-    assert!(h.board(2, 0, false, 7));
+    assert!(h.board(Creature::Horse, 2, 0, false, 7));
     w.set(8, 110, 8, Block::Water);
     w.set(8, 111, 8, Block::Water);
-    assert_eq!(h.drive(&mut w, &mut at, 1, 1, 1.), RideStep::Submerged);
+    assert_eq!(
+        h.drive(Creature::Horse, &mut w, &mut at, 1, 1, 1.),
+        RideStep::Submerged
+    );
     assert_eq!(h.rider(), None);
 }
 
@@ -239,7 +246,8 @@ fn honey_cushions_a_mount_and_slows_its_next_stride() {
     let mut damage = 0;
     for t in 0..50 {
         h.control(2, t, 0., Some(([0.; 2], false)));
-        let RideStep::Moving { fall, .. } = h.drive(&mut w, &mut at, t, t, 1.) else {
+        let RideStep::Moving { fall, .. } = h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.)
+        else {
             panic!("unexpected dismount")
         };
         damage += fall;
@@ -247,7 +255,7 @@ fn honey_cushions_a_mount_and_slows_its_next_stride() {
     assert_eq!(at[1], 109.9375);
     assert_eq!(damage, 1);
     h.control(2, 50, 0., Some(([0., 1.], false)));
-    h.drive(&mut w, &mut at, 50, 50, 1.);
+    h.drive(Creature::Horse, &mut w, &mut at, 50, 50, 1.);
     assert!(((at[2] - START[2]).abs() - 9.71325 * 0.4 / 20.).abs() < 0.0001);
 }
 
@@ -261,7 +269,8 @@ fn hay_bale_cushions_a_mount_without_slowing_its_next_stride() {
     let mut damage = 0;
     for t in 0..50 {
         h.control(2, t, 0., Some(([0.; 2], false)));
-        let RideStep::Moving { fall, .. } = h.drive(&mut w, &mut at, t, t, 1.) else {
+        let RideStep::Moving { fall, .. } = h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.)
+        else {
             panic!("unexpected dismount")
         };
         damage += fall;
@@ -269,7 +278,7 @@ fn hay_bale_cushions_a_mount_without_slowing_its_next_stride() {
     assert_eq!(at, START);
     assert_eq!(damage, 1);
     h.control(2, 50, 0., Some(([0., 1.], false)));
-    h.drive(&mut w, &mut at, 50, 50, 1.);
+    h.drive(Creature::Horse, &mut w, &mut at, 50, 50, 1.);
     assert!(((at[2] - START[2]).abs() - 9.71325 / 20.).abs() < 0.0001);
 }
 
@@ -291,7 +300,8 @@ fn hay_bale_supports_the_whole_mount_at_a_ledge() {
         let mut damage = 0;
         for t in 0..50 {
             h.control(2, t, 0., Some(([0.; 2], false)));
-            let RideStep::Moving { fall, .. } = h.drive(&mut w, &mut at, t, t, 1.) else {
+            let RideStep::Moving { fall, .. } = h.drive(Creature::Horse, &mut w, &mut at, t, t, 1.)
+            else {
                 panic!("unexpected dismount")
             };
             damage += fall;

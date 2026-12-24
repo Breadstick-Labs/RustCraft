@@ -42,6 +42,7 @@ pub enum Effect {
     Haste,
     ConduitPower,
     Levitation,
+    DolphinsGrace,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dose {

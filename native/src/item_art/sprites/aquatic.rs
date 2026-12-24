@@ -148,6 +148,56 @@ pub(super) fn draw(c: &mut Sprite, id: u16) {
             ],
             &SUN,
         ),
+        524 | 525 => {
+            fittings::bucket(c, 326);
+            if id == 524 {
+                // External gills sit above the waterline. Leave both
+                // corners of the rim exposed on the belt.
+                c.stamp(
+                    [2, 0],
+                    &[
+                        b".2........2.",
+                        b"3.25444452.3",
+                        b".2355555532.",
+                        b"214044440412",
+                        b".3304324033.",
+                        b"2.23333332.2",
+                        b"....1111....",
+                    ],
+                    &[
+                        INK,
+                        [108, 39, 66],
+                        [194, 55, 96],
+                        [244, 118, 145],
+                        [254, 172, 191],
+                        [255, 224, 207],
+                    ],
+                );
+            } else {
+                // A single translucent fin curls up the far side.
+                c.stamp(
+                    [3, 0],
+                    &[
+                        b"........22",
+                        b"..2332.343",
+                        b".255443.32",
+                        b"260433322.",
+                        b"100322111.",
+                        b".2111.....",
+                        b"...22.....",
+                    ],
+                    &[
+                        INK,
+                        [55, 36, 31],
+                        [93, 58, 39],
+                        [138, 91, 50],
+                        [177, 124, 67],
+                        [210, 169, 100],
+                        WHITE,
+                    ],
+                );
+            }
+        }
         _ => {
             fittings::bucket(c, 326);
             let badge = match id {
@@ -214,6 +264,28 @@ fn fish_tiles_stay_distinct_in_all_four_bucket_families() {
     for (name, kind) in PRESETS {
         let stack = Fish::Tropical(kind).bucket(1).unwrap();
         assert_eq!(origin(stack), origin(Stack::one(REEF_BUCKET)), "{name}");
+    }
+}
+
+#[test]
+fn amphibian_buckets_keep_their_badges_across_age_and_cooldowns() {
+    let mut images = std::collections::BTreeSet::new();
+    for id in [326, 519, 520, 521, 522, 523, 524, 525] {
+        let [x, y] = origin(Stack::one(id));
+        let image = image::imageops::crop_imm(sheet(), x, y, 16, 16).to_image();
+        assert!(image.pixels().filter(|p| p[3] > 0).count() >= 70);
+        assert!(images.insert(image.into_raw()));
+    }
+    for (id, meta) in [
+        (524, 4 | 13 << 3 | 6000 << 23 | 2400 << 36),
+        (525, 3 << 3 | 1700 << 7),
+    ] {
+        let stack = Stack {
+            meta,
+            ..Stack::one(id)
+        };
+        assert!(stack.valid());
+        assert_eq!(origin(stack), origin(Stack::one(id)));
     }
 }
 

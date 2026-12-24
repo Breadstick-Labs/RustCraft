@@ -176,7 +176,8 @@ fn creeper_aborts_without_sight_and_resumes_its_saved_thirty_tick_fuse() {
     for y in 119..=122 {
         world.set(1, y, 0, Block::Air);
     }
-    for _ in 0..15 {
+    // The target is acquired on the first tick. Charging starts on the next.
+    for _ in 0..16 {
         life.tick(&mut world, &[target]);
     }
     let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();

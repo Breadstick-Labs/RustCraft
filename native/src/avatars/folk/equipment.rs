@@ -46,6 +46,18 @@ pub(in crate::avatars) fn equipment(
                 }
             }
         }
+        for v in &mut m.vertices[start..] {
+            let joint = match (id - 298) % 4 {
+                0 => 120,
+                3 => 123 + (v.tile & 1),
+                _ => 122,
+            };
+            v.tile = if v.tile == u32::MAX {
+                joint
+            } else {
+                (v.tile & !255) | joint
+            };
+        }
     } else {
         let color = match id {
             268..=271 => 0xbc844a,
@@ -77,8 +89,13 @@ pub(in crate::avatars) fn equipment(
                 }
             }
         }
-        m.pose(start, [x, 32, -19], [-18, 0, -7]);
-        m.joint(start, REACH);
+        // Map the former static raised-hand pose back into the
+        // combat grip. The wrist and tool now share every attack.
+        m.pose(start, [x, 32, -19], [-90, 0, 0]);
+        m.joint(start, combat::GRIP);
+        for v in &mut m.vertices[start..] {
+            v.pos = (Vec3::from(v.pos) + Vec3::new(-22., -12., 19.)).into();
+        }
     }
     let scale = if young { 1. / 64. } else { 1. / 32. };
     for v in &mut vertices[start..] {

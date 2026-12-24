@@ -1,4 +1,9 @@
 //! Seeded, integer-only climate and terrain sampling for the launch generator.
+mod habitat;
+mod watershed;
+pub use habitat::Habitat;
+pub(crate) use watershed::{Rays, Watershed, watershed};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Biome {
     Ocean,
@@ -69,6 +74,11 @@ pub(crate) fn field(seed: u64, x: i64, z: i64, scale: i64) -> i32 {
         lerp(n(0, 1), n(1, 1), fade(x)),
         fade(z),
     ) as i32
+}
+
+/// Same seepage field for the wall substrate and the later growth pass.
+pub(crate) fn cave_patch(seed: u64, x: i64, z: i64) -> i32 {
+    field(seed ^ 0xe4cf, x, z, 9)
 }
 
 pub fn surface(seed: u64, x: i64, z: i64) -> Surface {

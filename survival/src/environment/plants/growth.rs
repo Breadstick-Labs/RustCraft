@@ -332,7 +332,8 @@ fn the_top_sixteenth_of_a_dry_plot_waits_for_the_player_to_step_off() {
 #[test]
 fn swamp_oaks_hang_from_leaves_without_replacing_ground_cover() {
     let site = [0, 65, -5];
-    for generator in [Generator::CURRENT, Generator::WILDERNESS] {
+    // The known swamp edge and canopy rolls belong to these two maps.
+    for generator in [Generator::Trials, Generator::CopperVeinsWilderness] {
         for kind in 0..3 {
             let mut w = World::with_generator(433, generator);
             let mut env = Environment::default();

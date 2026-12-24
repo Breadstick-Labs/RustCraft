@@ -323,8 +323,8 @@ fn earthen_pot_placement_checks_the_inset_shape_across_a_column_edge() {
         hit: Some(([15, 114, 0], P)),
         ..AIM
     };
-    // A pig's radius is 0.29. Only the first overlaps the pot's east edge at 15 + 15/16.
-    for (x, blocked) in [(16.20, true), (16.25, false)] {
+    // A pig's radius is 0.45. Only the first overlaps the pot's east edge at 15 + 15/16.
+    for (x, blocked) in [(16.38, true), (16.40, false)] {
         let (mut life, mut w, mut a) = (Life::default(), World::new(77), Explorer::default());
         w.set(15, 114, 0, Block::Stone);
         w.set(15, 115, 0, Block::Water);
@@ -410,6 +410,17 @@ fn earthen_dragon_fireball_shatters_a_wet_pot_but_a_splash_bottle_does_not() {
         }
         let actor = Explorer::default();
         life.tick(&mut w, &[AIM.feet]);
+        if dragon {
+            // The fireball covers 0.19 blocks on the first tick, then
+            // crosses the face of the pot on the second tick.
+            assert_eq!(at(&mut w, P), pot);
+            assert!(
+                life.elixir_view(AIM.feet, &[], &actor, [])
+                    .splashes
+                    .is_empty()
+            );
+            life.tick(&mut w, &[AIM.feet]);
+        }
         let view = life.elixir_view(AIM.feet, &[], &actor, []);
         assert_eq!(view.splashes.len(), 1);
         assert_eq!(

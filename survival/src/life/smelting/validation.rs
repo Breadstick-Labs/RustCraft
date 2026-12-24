@@ -87,7 +87,8 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([40, 2, 20, 20, 14, 4, 14, 20]) // debris, deepslate ores and Nether gold
         .chain([2, 2, 3]) // popped chorus fruit, resin brick, dry sponge
         .chain([7]) // baked potato
-        .chain([2, 2]); // dried kelp and lime dye
+        .chain([2, 2]) // dried kelp and lime dye
+        .chain([7, 7]); // cooked rabbit and mutton
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
@@ -339,7 +340,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 123);
+    assert_eq!(inputs.len(), 125);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -588,7 +589,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     _,
                 )
                 | (162, 5) => 0,
-                (319 | 349 | 363 | 365 | 516 | crate::orchard::POTATO | 4279, 0) => 1,
+                (319 | 349 | 363 | 365 | 411 | 423 | 516 | crate::orchard::POTATO | 4279, 0) => 1,
                 _ => 2,
             };
             totals[expected] += 1;
@@ -623,7 +624,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
             }
         }
     }
-    assert_eq!(totals, [24, 7, 92]);
+    assert_eq!(totals, [24, 9, 92]);
 }
 
 #[test]
@@ -675,6 +676,8 @@ fn specialized_pause_reload_credit_and_replacement() {
     for (block, input, output, count, points) in [
         (Block::BlastFurnaceWest, 4103, 647, 1, 2),
         (Block::SmokerEast, 365, 366, 3, 1),
+        (Block::SmokerEast, 411, 412, 3, 1),
+        (Block::SmokerEast, 423, 424, 3, 1),
     ] {
         let (mut l, mut w, mut a, mut b) = start_at(block, stack(input, count), Stack::one(263));
         advance(&mut l, &mut w, 99);

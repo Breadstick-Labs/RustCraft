@@ -378,6 +378,12 @@ pub struct Environment {
     brittle_pressure: BTreeMap<Cell, u64>,
     #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
     resin_until: BTreeMap<Cell, u64>,
+    #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) heart_due: BTreeMap<Cell, u64>,
+    #[serde(skip)]
+    pub(crate) heart_links: BTreeSet<Cell>,
+    #[serde(skip)]
+    pub(crate) heart_calls: Vec<Cell>,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
     water_drips: Updates,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
@@ -829,6 +835,18 @@ impl Environment {
         players: &[Point],
         occupants: FarmOccupants<'_>,
     ) {
+        self.tick_weather(w, t, hour, players, occupants, |_, _| false);
+    }
+
+    pub(crate) fn tick_weather(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        players: &[Point],
+        occupants: FarmOccupants<'_>,
+        try_trap: impl FnOnce(&mut World, Cell) -> bool,
+    ) {
         self.discharge_sculk(w, t);
         if self.migrate_1_2 {
             self.upgrade_states(w);
@@ -890,7 +908,7 @@ impl Environment {
                     w.surface(x, z).biome,
                     Biome::Desert | Biome::SandstoneBluffs | Biome::Savanna
                 ) {
-                    self.strike(w, t, x, z);
+                    self.strike(w, t, x, z, try_trap);
                 }
             }
         }
@@ -993,7 +1011,14 @@ impl Environment {
         }
     }
 
-    fn strike(&mut self, w: &mut World, t: u64, x: i32, z: i32) {
+    fn strike(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        x: i32,
+        z: i32,
+        try_trap: impl FnOnce(&mut World, Cell) -> bool,
+    ) {
         let Some(y) = weather_surface(w, x, z) else {
             return;
         };
@@ -1001,6 +1026,9 @@ impl Environment {
         let at = [x, y + 1, z];
         self.lightning = Some(Lightning { at, tick: t });
         let struck = w.get(x, y, z);
+        if struck.rod_facing().is_none() && try_trap(w, at) {
+            return;
+        }
         self.struck_copper(w, t, [x, y, z], struck);
         if struck.rod_facing().is_none() && get(w, at) == Block::Air && struck.is_solid() {
             self.set(w, t, at, Block::Fire);
@@ -1336,7 +1364,7 @@ mod tests {
     fn apiary_fire_before_activation_and_save_before_drain_release_exactly_one_colony() {
         let p = [-1730, 78, 704];
         let source = [-1730, 78, 705];
-        let mut w = World::new(3905553);
+        let mut w = World::with_generator(3905553, rustcraft_voxel::Generator::Trials);
         let mut l = crate::life::Life::default();
         assert_eq!(get(&mut w, p), Block::BeeNestSouth);
         assert!(w.edited_block(p).is_none());

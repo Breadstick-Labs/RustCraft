@@ -142,7 +142,7 @@ pub(super) fn silverfish(m: &mut Model) {
     m.taper([0, 4, 11], [-1, 7, 21], [2.8, 0.8], steel);
 }
 
-// A three-rooted powder pod. The charged form splits its husk, exposing
+// A four-rooted powder pod. The charged form splits its husk, exposing
 // a bright seam under the moss, and carries forked arcs between the leaves.
 pub(super) fn seedpod(m: &mut Model, charged: bool) {
     let (bark, leaf, moss, bud, spark) = if charged {
@@ -164,22 +164,42 @@ pub(super) fn seedpod(m: &mut Model, charged: bool) {
     };
     let hollow = [25, 40, 44];
 
-    m.taper([0, 11, 2], [0, 3, 7], [5., 6.], bark);
-    m.block([0, 2, 7], [8, 4, 7], leaf);
-    m.wrap(Coat::Root);
+    for s in [-1, 1] {
+        for z in [-1, 1] {
+            let start = m.vertices.len();
+            m.taper([3 * s, 11, 2 * z], [6 * s, 3, 5 * z], [4.5, 5.], bark);
+            m.wrap(Coat::Reed);
+            m.block([6 * s, 2, 6 * z], [6, 4, 7], leaf);
+            m.wrap(Coat::Root);
+            m.block([5 * s, 1, 10 * z], [3, 2, 3], bark);
+            m.block([8 * s, 1, 9 * z], [2, 2, 3], moss);
+            m.joint(start, 88 + u32::from(s * z > 0));
+        }
+        let start = m.vertices.len();
+        m.taper([5 * s, 16, 1], [9 * s, 27, 5], [3.8, 5.], moss);
+        m.wrap(Coat::Leaf);
+        m.joint(start, 93);
+    }
+    let trunk = m.vertices.len();
     m.block([0, 11, 0], [10, 9, 9], bark);
     m.wrap(Coat::Reed);
     m.block([0, 17, 0], [14, 8, 13], leaf);
     m.wrap(Coat::Husk);
+    m.joint(trunk, 93);
+    let seam = m.vertices.len();
     m.glow([0, 21, 0], [12, 4, 10], spark);
     m.glow([0, 19, -7], [4, 5, 2], spark);
     m.paint(Face::Front, Coat::Seed);
+    m.joint(seam, 94);
+    let trunk = m.vertices.len();
     m.block([0, 24, 0], [15, 4, 14], moss);
     m.wrap(Coat::Husk);
     m.block([0, 27, 0], [10, 4, 9], bark);
     m.wrap(Coat::Reed);
 
+    m.joint(trunk, 93);
     // Inlaid amber eyes under a hood of overlapping leaves.
+    let start = m.vertices.len();
     m.block([0, 33, 0], [16, 11, 16], leaf);
     m.sides(Coat::Moss);
     m.paint(Face::Back, Coat::Moss);
@@ -195,30 +215,29 @@ pub(super) fn seedpod(m: &mut Model, charged: bool) {
     m.taper([1, 44, 1], [8, 48, 4], [5., 2.], bud);
     m.wrap(Coat::Leaf);
     for s in [-1, 1] {
-        m.taper([3 * s, 10, -2], [7 * s, 3, -5], [4.5, 5.], bark);
-        m.wrap(Coat::Reed);
-        m.block([7 * s, 2, -6], [5, 3, 7], leaf);
-        m.wrap(Coat::Root);
-        m.taper([6 * s, 3, -7], [5 * s, 0, -11], [2.6, 1.4], bark);
-        m.taper([8 * s, 3, -7], [10 * s, 0, -10], [2.6, 1.2], moss);
-        m.taper([5 * s, 16, 1], [9 * s, 27, 5], [3.8, 5.], moss);
-        m.wrap(Coat::Leaf);
         m.block([3 * s, 34, -10], [4, 4, 2], hollow);
-        m.glow([3 * s, 34, -11], [2, 3, 1], spark);
-        m.paint(Face::Front, Coat::Seed);
+
         m.taper([7 * s, 37, -7], [6 * s, 28, -10], [4., 1.7], moss);
         m.wrap(Coat::Leaf);
     }
+    m.joint(start, 87);
+    let start = m.vertices.len();
+    for s in [-1, 1] {
+        m.glow([3 * s, 34, -11], [2, 3, 1], spark);
+        m.paint(Face::Front, Coat::Seed);
+    }
+    m.joint(start, 90);
     if charged {
         discharge(m);
     }
 }
 
-fn discharge(m: &mut Model) {
+pub(super) fn discharge(m: &mut Model) {
     let spark = [155, 235, 255];
     let blue = [65, 165, 255];
     let violet = [102, 102, 255];
     for s in [-1, 1] {
+        let start = m.vertices.len();
         let a = [13 * s, 27 + 2 * s, 5 * s];
         let b = [10 * s, 30 + 2 * s, s];
         let c = [14 * s, 39 + 2 * s, -5 * s];
@@ -234,7 +253,10 @@ fn discharge(m: &mut Model) {
             m.taper(from, to, widths, color);
             m.ignite();
         }
+        m.joint(start, 91);
+        let start = m.vertices.len();
         m.glow([14 * s, 33 + 2 * s, 6], [1, 2, 1], spark);
         m.glow([10 * s, 23 + s, -8], [1, 1, 1], blue);
+        m.joint(start, 92);
     }
 }

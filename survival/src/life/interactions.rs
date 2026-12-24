@@ -733,8 +733,10 @@ impl Life {
                 );
                 self.change(world, top, upper);
             }
-            if matches!(block.launch_id(), 86 | 4256) {
-                self.construct_golem(world, position);
+            if matches!(block.launch_id(), 91 | 4256) {
+                self.construct_golem(world, position, false);
+            } else if block.launch_id() == 4325 {
+                self.construct_wither(world, position, false);
             }
             self.machines.edit(world, position, direction, support);
             if matches!(block.launch_id(), 4329 | 4332) {

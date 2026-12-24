@@ -105,3 +105,64 @@ async fn dedicated_server_owns_draw_time_and_keeps_arrow_cost_after_restart() ->
     drop(client);
     server.shutdown().await
 }
+
+mod range;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_client_cannot_inherit_a_departed_players_draw() -> Result<()> {
+    use rustcraft_survival::life::{BOW_DRAW_TICKS, MobSignal};
+    let folder = tempfile::tempdir()?;
+    let config = range::skeleton(folder.path()).await?;
+    let host = RunningHost::start(config.clone()).await?;
+    let (mut first, _) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "First",
+        &folder.path().join("a"),
+    )
+    .await?;
+    let mut partial = false;
+    for _ in 0..17 {
+        let f = first.exchange(Input::default()).await?;
+        assert!(range::shot(&f).is_none());
+        if matches!(range::archer(&f).mob_signal(), MobSignal::Draw(9..=17)) {
+            partial = true;
+            break;
+        }
+    }
+    assert!(partial);
+    drop(first);
+    host.shutdown().await?;
+
+    let host = RunningHost::start(config).await?;
+    let (mut next, entered) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Next",
+        &folder.path().join("b"),
+    )
+    .await?;
+    let mut draw = None;
+    let mut shot = None;
+    for _ in 0..37 {
+        let f = next.exchange(Input::default()).await?;
+        let signal = range::archer(&f).mob_signal();
+        if let MobSignal::Draw(n) = signal {
+            let start = f.tick - u64::from(n);
+            assert!(start >= entered.tick);
+            assert_eq!(start, *draw.get_or_insert(start));
+        }
+        if let Some(e) = range::shot(&f) {
+            let (_, age) = e.arrow_sample().unwrap();
+            assert_eq!(
+                f.tick - u64::from(age),
+                draw.unwrap() + u64::from(BOW_DRAW_TICKS)
+            );
+            assert_eq!(*shot.get_or_insert(e.id), e.id);
+        }
+        if shot.is_none() {
+            assert_eq!(f.explorer.vitals.health, 20);
+        }
+    }
+    assert!(shot.is_some());
+    drop(next);
+    host.shutdown().await
+}

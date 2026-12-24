@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn earlier_monuments_keep_the_exposed_gold_and_original_materials() {
-        let site = plan::example(OceanMonument);
+        let site = plan::legacy_example(OceanMonument);
         for generator in [Landmarks, Natural, Cages, Tall, CopperVeins] {
             let p = view::isolated(Site { generator, ..site });
             let mut world = World::with_generator(p.seed, generator);

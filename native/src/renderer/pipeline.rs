@@ -309,13 +309,21 @@ impl Pipelines {
             attributes: &column_attrs,
         }];
         let rectangle_attrs = wgpu::vertex_attr_array![
-            0 => Float32x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
+            0 => Uint8x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
         ];
-        let rectangle_layout = [wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Rectangle>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &rectangle_attrs,
-        }];
+        let origin_attrs = wgpu::vertex_attr_array![1 => Float32x2];
+        let rectangle_layout = [
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Rectangle>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &rectangle_attrs,
+            },
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &origin_attrs,
+            },
+        ];
         let program = Program {
             device: device.clone(),
             shader,
@@ -359,8 +367,8 @@ impl Program {
     fn models() -> [wgpu::VertexBufferLayout<'static>; 2] {
         const ATTRS: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
-        const INSTANCES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
-            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2
+        const INSTANCES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2, 8 => Float32x4, 9 => Uint32
         ];
         [
             wgpu::VertexBufferLayout {
@@ -451,4 +459,25 @@ impl Pipelines {
             }
         })
     }
+}
+
+#[test]
+fn creature_layout_fits_downlevel_vertex_limits_with_interpolated_look() {
+    let layout = Program::models();
+    let limits = wgpu::Limits::downlevel_webgl2_defaults();
+    let inst = &layout[1];
+    assert_eq!(inst.array_stride, 60);
+    assert_eq!(inst.attributes[6].offset, 56);
+    assert_eq!(inst.attributes[6].format, wgpu::VertexFormat::Uint32);
+    assert_eq!(inst.attributes[5].offset, 40);
+    assert_eq!(inst.attributes[5].format, wgpu::VertexFormat::Float32x4);
+    assert!(inst.array_stride <= u64::from(limits.max_vertex_buffer_array_stride));
+    assert!(
+        layout
+            .iter()
+            .flat_map(|l| l.attributes)
+            .enumerate()
+            .all(|(i, a)| i as u32 == a.shader_location
+                && a.shader_location < limits.max_vertex_attributes)
+    );
 }

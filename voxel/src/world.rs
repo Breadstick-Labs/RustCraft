@@ -224,10 +224,15 @@ impl World {
             return None;
         }
         match (self.generator, pose.color) {
-            (crate::Generator::CopperVeins | crate::Generator::Trials, 0) => {
-                Some(BannerDesign::Outpost)
+            (
+                crate::Generator::CopperVeins
+                | crate::Generator::Trials
+                | crate::Generator::Watersheds,
+                0,
+            ) => Some(BannerDesign::Outpost),
+            (crate::Generator::FurnishedEnd | crate::Generator::RegionalEnd, 2) => {
+                Some(BannerDesign::EndCity)
             }
-            (crate::Generator::FurnishedEnd, 2) => Some(BannerDesign::EndCity),
             _ => None,
         }
     }

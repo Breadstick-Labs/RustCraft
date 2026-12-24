@@ -466,8 +466,8 @@ async fn masonry_picks_across_a_seam_and_loose_bricks_survive_restart() -> Resul
 async fn swamp_oak_supplies_vines_to_an_observer_and_a_restarting_host() -> Result<()> {
     let folder = tempfile::tempdir()?;
     let (mut config, _) = room(folder.path(), false)?;
-    // The unedited current generator has swamp grass five cells from spawn.
-    config.seed = "433".into();
+    // The unedited current generator has swamp grass eight cells from spawn.
+    config.seed = "344".into();
     config.import = None;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());
@@ -476,22 +476,23 @@ async fn swamp_oak_supplies_vines_to_an_observer_and_a_restarting_host() -> Resu
         Client::connect(target(), "Gardener", &folder.path().join("gardener")).await?;
     let (mut peer, _) = Client::connect(target(), "Observer", &observer).await?;
     let mut local = World::with_generator(arrival.seed, arrival.generator);
-    let root = [0, 65, -5];
+    let root = [0, 77, -8];
     apply(&mut local, peer.exchange(Input::default()).await?);
     assert_eq!(
-        local.surface(0, -5).biome,
+        local.surface(0, -8).biome,
         rustcraft_voxel::climate::Biome::Swamp
     );
-    assert_eq!(local.get(0, 64, -5), Block::Grass);
+    assert_eq!(local.get(0, 76, -8), Block::Grass);
     select(&mut gardener, 6, 0).await?;
-    for _ in 0..20 {
+    for _ in 0..42 {
         let view = gardener
             .exchange(Input {
                 movement: [0, 1],
                 ..Default::default()
             })
             .await?;
-        if view.player.feet[2] < -1.0 {
+        // Leave the near curtain of vines unoccupied.
+        if view.player.feet[2] < -4.0 {
             break;
         }
     }
@@ -509,7 +510,7 @@ async fn swamp_oak_supplies_vines_to_an_observer_and_a_restarting_host() -> Resu
         plant.player.feet
     );
     apply(&mut local, peer.exchange(Input::default()).await?);
-    assert_eq!(local.get(0, 65, -5), Block::Sapling);
+    assert_eq!(local.get(0, 77, -8), Block::Sapling);
     select(&mut gardener, 351, 15).await?;
     gardener
         .exchange(Input {
@@ -519,13 +520,13 @@ async fn swamp_oak_supplies_vines_to_an_observer_and_a_restarting_host() -> Resu
         .await?;
     apply(&mut local, peer.exchange(Input::default()).await?);
     let check = |w: &mut World| {
-        assert_eq!(w.get(0, 65, -5), Block::Log);
-        for (x, z) in [(0, -7), (0, -3), (-2, -5), (2, -5)] {
-            assert_eq!(w.get(x, 65, z), Block::Vines);
-            let y = if w.get(x, 66, z) == Block::Vines {
-                67
+        assert_eq!(w.get(0, 77, -8), Block::Log);
+        for (x, z) in [(0, -10), (0, -6), (-2, -8), (2, -8)] {
+            assert_eq!(w.get(x, 77, z), Block::Vines);
+            let y = if w.get(x, 78, z) == Block::Vines {
+                79
             } else {
-                66
+                78
             };
             assert_eq!(w.get(x, y, z), Block::Leaves);
         }

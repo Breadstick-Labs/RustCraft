@@ -15,6 +15,7 @@ mod channel;
 mod chorus;
 mod fittings;
 mod food;
+mod game_meals;
 mod gear;
 mod harvest;
 mod hopper;
@@ -28,6 +29,7 @@ mod prism;
 mod relic;
 mod resources;
 mod scrap;
+mod scutes;
 
 const NETHERITE: Rgb = [88, 78, 94];
 
@@ -73,6 +75,17 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         679..=682 => 990 + u32::from(s.id - 679),
         683 => 994,
         692 => 1008,
+        700 => 1017,
+        523 => 1018,
+        411..=413 => 1000 + u32::from(s.id - 411),
+        423..=424 => 1003 + u32::from(s.id - 423),
+        415 => 1019,
+        701 => 1020,
+        702 => 959,
+        703 => 960,
+        704 => 961,
+        524 => 1021,
+        525 => 1022,
         693..=699 => 1010 + u32::from(s.id - 693),
         644..=646 => 942 + u32::from(s.id - 644),
         647 => 949,
@@ -94,6 +107,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         214 => 730,
         601 => 731,
         420 => 155, // First tile after the five armor swatches.
+        421 => 1023,
         256..=382 => u32::from(s.id - 256),
         _ => 255,
     };
@@ -148,9 +162,13 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
 }
 
 pub(crate) fn dyed_tack(stack: Stack) -> Option<image::RgbaImage> {
-    rustcraft_survival::life::horses::Armor::tint(stack)?;
+    rustcraft_survival::life::horses::Armor::tint(stack).or_else(|| stack.wolf_tint())?;
     let mut sprite = Sprite::default();
-    barding::draw(&mut sprite, stack);
+    if stack.id == 703 {
+        scutes::armor(&mut sprite, stack);
+    } else {
+        barding::draw(&mut sprite, stack);
+    }
     let mut image = image::RgbaImage::new(16, 16);
     paint(&mut image, [0, 0], &sprite, false);
     Some(image)
@@ -465,7 +483,72 @@ fn draw(c: &mut Sprite, s: Stack) {
         190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),
+        411..=413 | 415 | 423 | 424 | 701 => game_meals::draw(c, id),
         261 => gear::bow(c),
+        702 => scutes::draw(c),
+        703 => scutes::armor(c, s),
+        // A carved mouthpiece at the tip of a curved, ridged horn.
+        704 => c.stamp(
+            [1, 1],
+            &[
+                b"........44532.",
+                b".......4611132",
+                b".......4610012",
+                b".......3510022",
+                b".......2452331",
+                b"......2424431.",
+                b".....2453231..",
+                b"....2542431...",
+                b"...2543431....",
+                b".4253231......",
+                b"4631231.......",
+                b"13111.........",
+                b"..............",
+            ],
+            &[
+                [29, 24, 32],
+                [55, 41, 45],
+                [87, 65, 58],
+                [122, 91, 69],
+                [167, 132, 95],
+                [211, 180, 132],
+                [247, 224, 177],
+            ],
+        ),
+        // Banded oak, a split chevron and a raised brass boss.
+        700 => c.stamp(
+            [2, 1],
+            &[
+                b"..23333332..",
+                b"233445544332",
+                b"346768768643",
+                b"257668668752",
+                b"258675576852",
+                b"248752257842",
+                b"24752ba25742",
+                b"14752a925741",
+                b"146752257641",
+                b"147675576741",
+                b".1467867641.",
+                b"..14687641..",
+                b"...146641...",
+                b"....1111....",
+            ],
+            &[
+                [27, 29, 38],
+                [51, 57, 66],
+                [89, 102, 112],
+                [201, 221, 221],
+                [145, 170, 174],
+                [53, 111, 118],
+                [115, 66, 43],
+                [160, 97, 53],
+                [199, 137, 75],
+                [145, 78, 35],
+                [225, 157, 62],
+                [255, 231, 148],
+            ],
+        ),
         262 => c.stamp(
             [1, 1],
             &[
@@ -539,11 +622,11 @@ fn draw(c: &mut Sprite, s: Stack) {
             rustcraft_voxel::wood::get(s.meta).map_or(0, |k| u32::from(k.meta)),
         ),
         330 => fittings::iron_door(c),
-        325..=327 | 335 | 652 => fittings::bucket(c, id),
+        325..=327 | 335 | 523 | 652 => fittings::bucket(c, id),
         328 | 342 | 343 => fittings::cart(c, id),
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
-        515..=522 => aquatic::draw(c, id),
+        515..=522 | 524 | 525 => aquatic::draw(c, id),
         331 => powders::redstone(c),
         332 | 337 | 341 => materials::ball(c, id),
         333 => fittings::boat(c),
@@ -716,6 +799,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         381 => materials::eye(c),
         383 => eggs::draw(c, s.meta),
         420 => materials::lead(c),
+        421 => keepsakes::name_tag(c),
         602 => aquatic::glow_ink(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}
@@ -851,11 +935,11 @@ fn unrelated_items_do_not_share_a_cutout() {
         &[259, 359],
         &[280, 352, 369, 679],
         &[336, 337, 680, 681, 693, 694, 695, 696, 697, 698, 699],
-        &[281, 282, 682],
+        &[281, 282, 413, 682],
         &[296, 338, 372],
-        &[329, 334],
+        &[329, 334, 415],
         &[345, 347, 2256],
-        &[319, 363, 365, 367],
+        &[319, 363, 365, 367, 411, 423],
     ] {
         let mut seen = std::collections::HashSet::new();
         for &id in group {

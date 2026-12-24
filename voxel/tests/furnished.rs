@@ -97,8 +97,13 @@ fn chorus_stems_cross_the_seam_and_leave_the_far_gate_clear() {
 
 #[test]
 fn submerged_monument_gardens_agree_with_the_preview_without_changing_tall_saves() {
-    let site =
-        rustcraft_voxel::structures::preview(rustcraft_voxel::structures::Kind::OceanMonument);
+    use rustcraft_voxel::structures::{Kind, preview_at, sites_in};
+    let seed = 3_905_553;
+    let historical = sites_in(Trials, seed, ChunkPos::at(712, -2360))
+        .into_iter()
+        .find(|s| s.kind == Kind::OceanMonument)
+        .expect("existing monument");
+    let site = preview_at(seed, historical);
     let mut old = World::with_generator(site.seed, Tall);
     let mut new = World::with_generator(site.seed, CopperVeins);
     let [a, b, c] = site.origin;

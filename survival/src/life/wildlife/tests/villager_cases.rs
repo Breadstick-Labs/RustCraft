@@ -96,7 +96,7 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
         while !mix(w.seed() ^ (wild.next_id + 1).rotate_left(17)).is_multiple_of(10) {
             wild.next_id += 1;
         }
-        wild.spawn_local(&mut w, [x, floor, z], 1, false);
+        assert!(wild.village_resident(&mut w, [x, floor + 1, z]));
         let resident = &wild.entities[0];
         let green = Outfit {
             origin,
@@ -213,6 +213,37 @@ fn bakery() -> (Life, World, u64) {
 }
 
 #[test]
+fn an_engraved_tag_labels_both_merchants_and_the_next_payment_still_trades() {
+    for visitor in [false, true] {
+        let (mut l, mut w, id) = if visitor {
+            let (mut l, w) = arena();
+            let id = add(&mut l, Creature::WanderingTrader, 0, 0);
+            (l, w, id)
+        } else {
+            bakery()
+        };
+        let mut a = Explorer::default();
+        let tag = l
+            .library
+            .engrave(&w, Stack::one(421), TagName::new("Lee").unwrap())
+            .unwrap();
+        assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, tag), None);
+        let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        let view = l.village_view(point(0, 2), a.owner, &l.entities);
+        assert_eq!(view.name_for(id), Some("Lee"));
+        let (cost, goods) = if visitor {
+            let offer = view.trader_offer(mob(&l, id), 0).unwrap();
+            assert!(!offer.sold_out);
+            (offer.cost, offer.goods)
+        } else {
+            (Stack::one(388), quantity(297, 6))
+        };
+        assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, cost), Some(goods));
+        assert_eq!(l.name_for(id), Some("Lee"));
+    }
+}
+
+#[test]
 fn villager_stock_and_payments_are_shared_exact_and_atomic_across_restores() {
     let (mut l, mut w, id) = bakery();
     let mut a = Explorer::default();
@@ -291,6 +322,29 @@ fn villager_work_claims_are_exclusive_and_an_untraded_post_can_change() {
         mob(&l, id).villager().unwrap().profession,
         Profession::Unemployed
     );
+}
+
+#[test]
+fn wandering_merchant_is_only_offered_when_the_visible_body_can_take_payment() {
+    let (mut l, mut w, id) = bakery();
+    let (.., mut p) = player(12, 0);
+    p.feet = point(0, 2);
+    p.yaw = 0.;
+    p.pitch = 0.;
+    l.entities[0].body = Body::Creature(Creature::WanderingTrader);
+    assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
+    w.set(0, Y + 1, 1, Block::Stone);
+    assert!(l.villager_target(&mut w, &p, None).is_none());
+    w.set(0, Y + 1, 1, Block::Air);
+    // A level ray clears the cow's back. A lower aim hits it first.
+    add(&mut l, Creature::Cow, 0, 1);
+    assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
+    p.pitch = -0.38;
+    assert!(l.villager_target(&mut w, &p, None).is_none());
+    l.entities.pop();
+    assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
+    l.entities[0].health = 0;
+    assert!(l.villager_target(&mut w, &p, None).is_none());
 }
 
 #[test]

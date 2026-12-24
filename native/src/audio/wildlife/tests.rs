@@ -1,14 +1,21 @@
 use super::*;
+mod archer;
+mod calls;
+mod cast;
+mod cube;
 mod glow;
+mod pasture;
+mod perch;
 use crate::audio::Tone;
 use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{Block, World, player::Player};
 use std::sync::mpsc;
 
-const ALL: [Creature; 31] = [
-    Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager, SnowGolem, Zombie, Spider,
-    Creeper, Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
-    Husk, Stray, Bogged, Breeze, HappyGhast, Frog, Sniffer, Turtle, Shulker,
+const ALL: [Creature; 35] = [
+    Armadillo, Allay, Bat, Dolphin, Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid,
+    Villager, SnowGolem, Zombie, Spider, Creeper, Skeleton, CaveSpider, Silverfish, Slime,
+    Enderman, Blaze, Ghast, Pigman, MagmaCube, Husk, Stray, Bogged, Breeze, HappyGhast, Frog,
+    Sniffer, Turtle, Shulker,
 ];
 
 fn resident(body: Body) -> Entity {
@@ -72,6 +79,11 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
     for kind in ALL {
         let mut scene = Nearby::default();
         let mut e = resident(Body::Creature(kind));
+        if kind == Bat {
+            e.fleece = 0; // A hanging bat can skip its ambient call.
+        } else if kind == Dolphin {
+            e.fleece = 1; // Strokes are only audible underwater.
+        }
         let calls: Vec<_> = (0..180)
             .filter_map(|tick| listen(&mut scene, &e, tick))
             .collect();
@@ -83,8 +95,11 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         let mut events = Vec::new();
         for tick in 181..201 {
             match kind {
-                Slime | MagmaCube if tick == 181 => {
-                    e.at[1] += if kind == Slime { 0.24 } else { 0.32 }
+                Slime | MagmaCube => {
+                    e.fleece = 0;
+                    if tick == 181 {
+                        e = e.with_cube_pulse(rustcraft_survival::life::CubePulse::Jump(0));
+                    }
                 }
                 Squid => e.at[1] += 0.1,
                 _ => e.at[0] += 0.1,
@@ -95,9 +110,13 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         }
         let silent = matches!(
             kind,
-            Enderman | Blaze | Breeze | Ghast | HappyGhast | Shulker
+            Enderman | Blaze | Breeze | Ghast | HappyGhast | Shulker | Allay | Bat
         );
-        assert_eq!(events.contains(&Sound::Motion), !silent, "{kind:?}");
+        if matches!(kind, Slime | MagmaCube) {
+            assert_eq!(events, [Sound::Contact(super::cube::Contact::Jump)]);
+        } else {
+            assert_eq!(events.contains(&Sound::Motion), !silent, "{kind:?}");
+        }
     }
 }
 
@@ -325,6 +344,8 @@ fn a_full_snapshot_is_quiet_on_arrival_and_bounded_under_load() {
 fn voice_bank_is_bounded_varied_and_linear_through_the_real_mixer_path() {
     for kind in ALL
         .into_iter()
+        // Longer recordings have their own mixing, onset and level checks.
+        .filter(|kind| !matches!(kind, Allay | Armadillo | Bat | Dolphin | Wolf))
         .chain([Cod, Salmon, TropicalFish, Pufferfish])
     {
         for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {
@@ -580,21 +601,67 @@ fn apiary_six_short_voices_are_deterministic_bounded_and_distinct() {
 }
 
 #[test]
+fn before_the_first_step_new_and_restored_ignitions_are_distinct() {
+    use rustcraft_survival::life::MobSignal::{Fuse, Rest};
+    let (tx, rx) = mpsc::sync_channel(16);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let view = VillageView::default();
+    for body in [Body::Creature(Creeper), Body::ChargedCreeper] {
+        let pod = resident(body);
+        for saved in [Rest, Fuse(0), Fuse(1), Fuse(17)] {
+            audio.reset_wildlife();
+            assert!(audio.needs_wildlife_origin());
+            for (t, pose) in [(60, saved), (61, Fuse(1)), (62, Fuse(2))] {
+                let e = pod.clone().with_mob_pose(pose, 0., 0., false);
+                audio.wildlife(&[e], t, [0.; 3], 1., &view);
+                assert!(!audio.needs_wildlife_origin());
+            }
+            if saved == Rest {
+                assert!(matches!(
+                    rx.try_recv().unwrap().cue,
+                    Cue::Wildlife(Voice {
+                        sound: Sound::Hiss,
+                        ..
+                    })
+                ));
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
 fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
     for charged in [false, true] {
         let mut l = Life::default();
         let mut world = World::new(7);
-        world.set(1, 118, 0, Block::Stone);
+        l.rules.spawn_animals = false;
+        l.rules.spawn_monsters = false;
+        for x in 0..=12 {
+            world.set(x, 118, 0, Block::Stone);
+            for y in 119..=122 {
+                world.set(x, y, 0, Block::Air);
+            }
+        }
         let feet = [0.5, 119., 0.5];
         l.entity([1.5, 119., 0.5], Body::Creature(Creeper), 20);
         let mut scene = Nearby::default();
-        for tick in 1..=9 {
+        // Establish contact before the advance that ignites the fuse.
+        assert!(
+            scene
+                .sample(&l.entities, 0, feet, 1., &VillageView::default())
+                .is_none()
+        );
+        for tick in 1..=10 {
             if tick == 5 {
                 scene.yaw = std::f32::consts::PI;
             }
             l.tick(
                 &mut world,
-                &[if (5..9).contains(&tick) {
+                &[if (5..10).contains(&tick) {
                     [11.5, 119., 0.5]
                 } else {
                     feet
@@ -604,8 +671,17 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
             if charged {
                 e.body = Body::ChargedCreeper;
             }
+            // Natural priming begins at zero. One pending growth sample
+            // precedes the retreat. Wait for full deflation before return.
+            use rustcraft_survival::life::MobSignal::Fuse;
+            match tick {
+                1..=5 => assert_eq!(e.mob_signal(), Fuse(tick as u8 - 1)),
+                6..=8 => assert_eq!(e.mob_signal(), Fuse(9 - tick as u8)),
+                9 => assert!(!matches!(e.mob_signal(), Fuse(_))),
+                _ => assert_eq!(e.mob_signal(), Fuse(0)),
+            }
             let cue = scene.sample(&[e], tick, feet, 1., &VillageView::default());
-            if tick == 1 || tick == 9 {
+            if tick == 1 || tick == 10 {
                 let (v, gain) = cue.unwrap();
                 assert_eq!(v.sound, Sound::Hiss);
                 assert_eq!(scene.pan > 0., tick == 1);
@@ -616,5 +692,24 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
                 assert!(cue.is_none());
             }
         }
+    }
+}
+
+#[test]
+fn axolotl_plays_dead_quietly_without_losing_the_hurt_or_defeat_event() {
+    for body in [Body::Creature(Axolotl), Body::Young(Axolotl)] {
+        let mut scene = Nearby::default();
+        let mut e = resident(body);
+        assert!(listen(&mut scene, &e, 0).is_none());
+        e.health -= 1;
+        e.set_playing_dead(true);
+        assert_eq!(listen(&mut scene, &e, 1).unwrap().sound, Sound::Hurt);
+        for tick in 2..201 {
+            e.at[0] = (tick % 2) as f32;
+            assert!(listen(&mut scene, &e, tick).is_none());
+        }
+        e.health = 0;
+        assert_eq!(listen(&mut scene, &e, 201).unwrap().sound, Sound::Lost);
+        assert!(listen(&mut scene, &e, 202).is_none());
     }
 }

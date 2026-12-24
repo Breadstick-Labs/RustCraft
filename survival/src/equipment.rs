@@ -10,6 +10,7 @@ pub enum EquipmentKind {
     Shovel,
     Hoe,
     Sword,
+    Shield,
     Shears,
     Bow,
     Rod,
@@ -20,6 +21,7 @@ pub enum EquipmentKind {
     Boots,
     Mace,
     Brush,
+    WolfArmor,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

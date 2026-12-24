@@ -2,7 +2,7 @@ use super::*;
 
 const RADIUS: i32 = 8;
 
-fn bed(w: &World, head: Cell) -> bool {
+pub(super) fn bed(w: &World, head: Cell) -> bool {
     let Some(block) = w.loaded_block(head) else {
         return false;
     };
@@ -202,4 +202,56 @@ fn village_bell_sends_nearby_residents_to_the_closest_complete_bed() {
     assert_eq!(l.brains[&ids[0]].bell_refuge.unwrap().0, [8, 116, 0]);
     assert_eq!(l.brains[&ids[0]].plan.goal, Goal::Shelter);
     assert!(l.brains[&ids[1]].bell_refuge.is_none());
+}
+
+// The settlement model has a census rather than permanent bed claims.
+// Match each living resident to one distinct home as for a birth. This runs
+// only at a custom cat attempt, and never pulls distant columns into memory.
+impl Life {
+    pub(in crate::life::wildlife) fn five_homes(&self, w: &World, site: Cell) -> bool {
+        let mut claimed = Vec::with_capacity(5);
+        let mut close = false;
+        for resident in self
+            .entities
+            .iter()
+            .filter(|e| {
+                e.health > 0 && e.villager().is_some() && dist(e.at, center(site)) <= 57. * 57.
+            })
+            .take(64)
+        {
+            let [x, y, z] = cell(resident.at);
+            let mut nearest = None;
+            let mut best = i32::MAX;
+            for dx in -RADIUS..=RADIUS {
+                for dz in -RADIUS..=RADIUS {
+                    let d = dx * dx + dz * dz;
+                    if d > RADIUS * RADIUS || d >= best {
+                        continue;
+                    }
+                    for dy in [0, -1, 1] {
+                        let p = [x + dx, y + dy, z + dz];
+                        if dist(center(site), center(p)) <= 48. * 48.
+                            && !claimed.contains(&p)
+                            && bed(w, p)
+                        {
+                            nearest = Some(p);
+                            best = d;
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some(p) = nearest {
+                close |= site
+                    .into_iter()
+                    .zip(p)
+                    .all(|(a, b)| a.div_euclid(16).abs_diff(b.div_euclid(16)) <= 2);
+                claimed.push(p);
+                if close && claimed.len() >= 5 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
 }

@@ -427,8 +427,11 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(item.locator('[data-id=count]')).toHaveText(/1 of \d{4,}/)
     await filter.selectOption('Meals')
     await preview()
-    await expect(item.locator('[data-id=count]')).toHaveText('1 of 90')
-    for (const [id, count] of [['682', 2], ['685', 1], ['686', 1]]) {
+    await expect(item.locator('[data-id=count]')).toHaveText('1 of 96')
+    for (const [id, count] of [
+      ['682', 2], ['685', 1], ['686', 1],
+      ['411', 1], ['412', 1], ['413', 1], ['423', 1], ['424', 1], ['701', 1],
+    ]) {
       await search.fill(id)
       await expect(item.locator('[data-id=count]')).toHaveText(`1 of ${count}`)
       await expect(item.locator('[data-id=key]')).toHaveText(new RegExp(`^${id}:`))
@@ -620,9 +623,141 @@ at 15 lid 0 0 0 close
     const filter = actors.getByLabel('Catalog filter')
     const preview = () => expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
     const snapshot = () => actors.locator('[data-id=model]').evaluate(c => c.toDataURL())
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 52')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 111')
     await filter.selectOption('mobs')
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 41')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 92')
+    for (const [name, frames] of [['Guardian', 100], ['ElderGuardian', 80], ['Warden', 102],
+      ['Evoker', 100], ['Illusioner', 80], ['Wither', 40]]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      await actors.getByLabel('Motion').selectOption('cast')
+      await preview()
+      const scrub = actors.locator('[data-id=frame]')
+      await expect(scrub).toHaveAttribute('max', String(frames - 1))
+      await scrub.press('End')
+      await expect(scrub).toHaveValue(String(frames - 1))
+      await preview()
+      await scrub.press('Home')
+      await preview()
+    }
+    for (const [name, actions] of [['Pig', ['watch', 'tempt', 'flee']],
+      ['ChargedCreeper', ['watch', 'prime', 'cancel']], ['Creeper', ['prime', 'cancel']],
+      ['Slime', ['hop']], ['MagmaCube', ['hop']]]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      for (const action of actions) {
+        await actors.getByLabel('Motion').selectOption(action)
+        await preview()
+      }
+    }
+    await search.fill('mob:SaddledPig')
+    await actors.getByLabel('Variant').selectOption('Cold')
+    await actors.getByLabel('Voice').selectOption('Mini')
+    await preview()
+    const coldPig = await snapshot()
+    await actors.getByLabel('Variant').selectOption('Warm')
+    await preview()
+    expect(await snapshot() !== coldPig).toBe(true)
+    for (const [name, variant, item] of [['CopperGolem', 'Weathered', 'Poppy'], ['SulfurCube', null, 'Tnt']]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      if (variant) await actors.getByLabel('Variant').selectOption(variant)
+      await preview()
+      const empty = await snapshot()
+      await actors.getByLabel('Carrying').selectOption(item)
+      await preview()
+      expect(await snapshot() !== empty).toBe(true)
+      if (variant) await expect(actors.getByLabel('Variant')).toHaveValue(variant)
+      else {
+        const motion = actors.getByLabel('Motion')
+        await expect(motion.locator('[value=hop]')).toBeDisabled()
+        await motion.selectOption('ignite')
+        const frame = actors.locator('[data-id=frame]')
+        await expect(frame).toHaveAttribute('max', '139')
+        await frame.press('End')
+        await preview()
+        await actors.getByLabel('Young').check()
+        await expect(actors.getByLabel('Carrying')).toBeDisabled()
+        await expect(motion.locator('[value=ignite]')).toBeDisabled()
+        await expect(motion).toHaveValue('')
+        await motion.selectOption('hop')
+        await preview()
+        await actors.getByLabel('Young').uncheck()
+        await expect(motion).toHaveValue('')
+        await preview()
+      }
+    }
+    await search.fill('mob:Cat')
+    await actors.getByLabel('Variant').selectOption('Jellie')
+    await actors.getByLabel('Bonded').check()
+    await actors.getByLabel('Young').check()
+    await preview()
+    // Kittens can inherit a bond. The selector must preserve it across age changes.
+    await expect(actors.getByLabel('Bonded')).toBeEnabled()
+    await expect(actors.getByLabel('Bonded')).toBeChecked()
+    await search.fill('mob:Wolf')
+    const scutes = actors.getByLabel('Wolf armor')
+    await expect(scutes).toBeDisabled()
+    await actors.getByLabel('Bonded').check()
+    await scutes.selectOption('New')
+    await preview()
+    const freshArmor = await snapshot()
+    await scutes.selectOption('Heavy')
+    await preview()
+    const wornArmor = await snapshot()
+    expect(wornArmor !== freshArmor).toBe(true)
+    await actors.getByLabel('Dyed scutes').check()
+    await preview()
+    expect(await snapshot() !== wornArmor).toBe(true)
+    await actors.getByLabel('Young').check()
+    await expect(scutes).toBeDisabled()
+    await preview()
+    await actors.getByLabel('Young').uncheck()
+    for (const [kind, motion] of [
+      ['Cat', 'pounce'], ['Cat', 'nap'], ['Cat', 'hiss'], ['Ocelot', 'pounce'],
+      ['Wolf', 'shake'], ['Wolf', 'beg'], ['Wolf', 'bite'], ['Armadillo', 'curl'], ['Allay', 'deliver'], ['Allay', 'dance'],
+      ['Parrot', 'flight'], ['Parrot', 'dance'], ['Parrot', 'mimic'],
+      ['IronGolem', 'lift'], ['IronGolem', 'offer'], ['PolarBear', 'rear'],
+      ['Goat', 'ram'], ['Goat', 'leap'],
+      ['Bat', 'roost'], ['Dolphin', 'breach'], ['Dolphin', 'ram'],
+    ]) {
+      await search.fill('mob:' + kind)
+      await actors.getByLabel('Motion').selectOption(motion)
+      const frame = actors.locator('[data-id=frame]')
+      await frame.press('Home')
+      await preview()
+      const start = await snapshot()
+      await frame.press('PageUp')
+      await frame.press('PageUp')
+      await preview()
+      expect(await snapshot() !== start).toBe(true)
+      await frame.press('Home')
+      await preview()
+      expect(await snapshot()).toBe(start)
+      if (kind === 'Goat') {
+        await actors.getByLabel('Young').check()
+        await expect(actors.getByLabel('Motion')).toHaveValue(motion)
+        await preview()
+        expect(await snapshot() !== start).toBe(true)
+        await actors.getByLabel('Young').uncheck()
+      }
+    }
+    await search.fill('mob:Axolotl')
+    await actors.getByLabel('Motion').selectOption('feign')
+    await actors.getByLabel('View', { exact: true }).selectOption('side')
+    const roll = actors.locator('[data-id=frame]')
+    await expect(roll).toHaveAttribute('max', '219')
+    for (const young of [false, true]) {
+      await actors.getByLabel('Young').setChecked(young)
+      await roll.press('Home')
+      await preview()
+      const active = await snapshot()
+      await roll.press('PageUp')
+      await preview()
+      expect(await snapshot() !== active).toBe(true)
+      await roll.press('End')
+      await preview()
+    }
     await search.fill('Tadpole')
     await preview()
     await expect(actors.locator('[data-id=key]')).toHaveText('mob:Frog')
@@ -630,6 +765,7 @@ at 15 lid 0 0 0 close
     await actors.getByLabel('Tadpole').check()
     await preview()
     await expect(actors.getByLabel('Motion')).toHaveValue('swim')
+    await expect(actors.getByLabel('Variant')).toBeDisabled()
     await search.fill('Ender Dragon')
     await preview()
     await expect(actors.locator('[data-id=key]')).toHaveText('mob:Dragon')
@@ -645,6 +781,141 @@ at 15 lid 0 0 0 close
     await attachment.selectOption('east open')
     await preview()
     expect(await snapshot() !== closedShell).toBe(true)
+    for (const [archer, end] of [['Skeleton', '79'], ['Stray', '79'], ['Bogged', '69'], ['Parched', '69']]) {
+      await search.fill('mob:' + archer)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + archer)
+      const motion = actors.getByLabel('Motion')
+      const frame = actors.getByLabel('Animation frame')
+      await motion.selectOption('shoot')
+      await actors.getByLabel('View', { exact: true }).selectOption('side')
+      await expect(frame).toHaveAttribute('max', end)
+      const seek = async value => {
+        await frame.evaluate((el, n) => {
+          el.value = n
+          el.dispatchEvent(new Event('input'))
+        }, value)
+        await preview()
+        return snapshot()
+      }
+      const drawn = await seek(29)
+      expect(await seek(30) !== drawn).toBe(true)
+      expect(await seek(29) === drawn).toBe(true)
+      if (archer === 'Parched') {
+        await expect(actors.getByLabel('Young')).toHaveCount(0)
+        continue
+      }
+      await actors.getByLabel('Young').check()
+      await expect(motion).toHaveValue('')
+      await expect(frame).toHaveAttribute('max', '79')
+      await preview()
+    }
+    for (const [name, action, weapon, end, release] of [
+      ['Drowned', 'throw', 'Trident', 39, 16], ['Frostbite', 'throw', 'IceBall', 23, 16],
+      ['Husk', 'thrust', 'IronSpear', 79, 36], ['WitherSkeleton', 'melee', 'IronSword', 79, 28],
+    ]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      const motion = actors.getByLabel('Motion')
+      const frame = actors.getByLabel('Animation frame')
+      const hand = actors.getByLabel('Weapon')
+      await motion.selectOption(action)
+      await hand.selectOption(weapon)
+      await actors.getByLabel('Helmet').selectOption('Copper')
+      await actors.getByLabel('Chestplate').selectOption('Diamond')
+      await expect(frame).toHaveAttribute('max', String(end))
+      const seek = async value => {
+        await frame.evaluate((el, n) => {
+          el.value = n
+          el.dispatchEvent(new Event('input'))
+        }, value)
+        await preview()
+        return snapshot()
+      }
+      const right = await seek(release - 1)
+      await actors.getByLabel('Left-handed').check()
+      await preview()
+      const left = await snapshot()
+      expect(left !== right).toBe(true)
+      expect(await seek(release) !== left).toBe(true)
+      expect(await seek(release - 1) === left).toBe(true)
+      if (action !== 'melee') {
+        await motion.selectOption('melee')
+        await expect(hand).toHaveValue('')
+        await expect(hand.locator('option[value=' + weapon + ']')).toBeDisabled()
+        await expect(frame).toHaveAttribute('max', '79')
+        await preview()
+      }
+    }
+    for (const [name, action, end, pose] of [
+      ['Piglin', 'volley', 54, 39], ['Pillager', 'volley', 61, 55],
+      ['Witch', 'drink', 59, 26], ['Witch', 'volley', 59, 59],
+      ['Ghast', 'volley', 59, 19], ['Blaze', 'volley', 171, 71],
+      ['SnowGolem', 'volley', 47, 20], ['Llama', 'volley', 87, 40],
+      ['TraderLlama', 'volley', 87, 81],
+      ['Shulker', 'volley', 79, 24], ['Breeze', 'volley', 35, 30],
+    ]) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      const motion = actors.getByLabel('Motion')
+      const frame = actors.getByLabel('Animation frame')
+      await motion.selectOption(action)
+      await expect(frame).toHaveAttribute('max', String(end))
+      if (name === 'Piglin') {
+        await actors.getByLabel('Left-handed').check()
+        await actors.getByLabel('Chestplate').selectOption('Iron')
+        await actors.getByLabel('Weapon').selectOption('Crossbow')
+      }
+      // The inspector preserves the playhead when switching actors.
+      await frame.press('Home')
+      await expect(frame).toHaveValue('0')
+      await preview()
+      const initial = await snapshot()
+      await frame.evaluate((el, n) => {
+        el.value = n
+        el.dispatchEvent(new Event('input'))
+      }, pose)
+      await preview()
+      expect(await snapshot() !== initial).toBe(true)
+      if (name === 'Piglin') {
+        await actors.getByLabel('Young').check()
+        await expect(motion).toHaveValue('')
+        for (const key of ['volley', 'melee', 'thrust']) {
+          await expect(motion.locator('[value=' + key + ']')).toBeDisabled()
+        }
+        for (const label of ['Left-handed', 'Weapon', 'Helmet', 'Chestplate', 'Leggings', 'Boots']) {
+          await expect(actors.getByLabel(label)).toBeDisabled()
+        }
+        await preview()
+        await actors.getByLabel('Young').uncheck()
+        await expect(actors.getByLabel('Weapon')).toHaveValue('Crossbow')
+        await expect(actors.getByLabel('Chestplate')).toHaveValue('Iron')
+        await expect(actors.getByLabel('Left-handed')).toBeChecked()
+        await preview()
+      }
+      if (name === 'Llama' || name === 'TraderLlama') {
+        const carpet = actors.getByLabel('Carpet')
+        const young = actors.getByLabel('Young')
+        await expect(carpet.locator('option')).toHaveCount(17)
+        await expect(carpet).toHaveValue('')
+        await carpet.selectOption({ label: 'Light Blue' })
+        await expect(carpet).toHaveValue('Light Blue')
+        await preview()
+        const decorated = await snapshot()
+        await young.check()
+        await expect(carpet).toBeDisabled()
+        await expect(motion).toHaveValue('volley')
+        await preview()
+        expect(await snapshot()).not.toBe(decorated)
+        await young.uncheck()
+        await expect(carpet).toBeEnabled()
+        await expect(carpet).toHaveValue('Light Blue')
+        await preview()
+        expect(await snapshot()).toBe(decorated)
+        await carpet.selectOption('')
+        await preview()
+        expect(await snapshot()).not.toBe(decorated)
+      }
+    }
     await search.fill('mob:Sheep')
     await preview()
     const adult = await snapshot()
@@ -680,8 +951,14 @@ at 15 lid 0 0 0 close
     await search.fill('')
     await filter.selectOption('projectiles')
     await preview()
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 11')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 19')
     await expect(actors.locator('[data-id=key]')).toContainText('projectile:')
+    for (const key of ['Trident', 'IceBall', 'DragonFireball', 'Skull', 'BlueSkull', 'Spit', 'Fangs']) {
+      await search.fill('projectile:' + key)
+      await preview()
+      await expect(actors.locator('[data-id=key]')).toHaveText('projectile:' + key)
+    }
+    await expect(actors.locator('[data-id=frame]')).toHaveAttribute('max', '21')
     await search.fill('projectile:ShulkerBullet')
     await preview()
     await expect(actors.locator('[data-id=key]')).toHaveText('projectile:ShulkerBullet')

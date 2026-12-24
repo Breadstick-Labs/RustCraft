@@ -39,6 +39,10 @@ pub struct Mist {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ElixirView {
     pub frost: u8,
+    /// Countdown ticks for this viewer only. No source or target identifiers.
+    pub darkness: u16,
+    pub blindness: u16,
+    pub mining_fatigue: u16,
     pub launch: Option<[f32; 3]>,
     pub shots: Vec<(u64, Stack)>,
     pub clouds: Vec<Mist>,
@@ -64,6 +68,9 @@ impl ElixirView {
 
     pub fn valid(&self, entities: &[Entity], peer_count: usize, tick: u64) -> bool {
         if self.frost > 140
+            || self.darkness > 260
+            || self.blindness > 400
+            || self.mining_fatigue > 6000
             || self
                 .launch
                 .is_some_and(|[x, y, z]| !(x.abs() <= 20. && y.abs() <= 35. && z.abs() <= 20.))
@@ -97,6 +104,19 @@ impl ElixirView {
         let mut found = BTreeSet::new();
         for e in entities {
             let valid = match e.body {
+                Body::Shot {
+                    kind: ShotKind::DragonFireball,
+                    ..
+                } => self.projectile(e.id) == Some(Stack::one(BREATH)),
+                Body::Shot {
+                    kind: ShotKind::Potion,
+                    ..
+                } => self.projectile(e.id).is_some_and(|s| {
+                    matches!(
+                        crate::alchemy::Formula::read(s),
+                        Some((_, crate::alchemy::Delivery::Splash))
+                    )
+                }),
                 Body::Thrown { item, .. } if let Some(source) = self.projectile(e.id) => {
                     crate::alchemy::projectile_body(source) == Some(item)
                 }
@@ -125,6 +145,9 @@ impl Life {
     ) -> ElixirView {
         let mut view = ElixirView {
             frost: viewer.gear.frost(),
+            darkness: self.darkness(viewer.owner),
+            blindness: self.blindness(viewer.owner),
+            mining_fatigue: self.mining_fatigue(viewer.owner),
             ..Default::default()
         };
         view.peers
@@ -133,7 +156,11 @@ impl Life {
         if !state.payloads.is_empty() || !state.affected.is_empty() {
             for e in entities.iter().take(Self::VIEW_LIMIT) {
                 match e.body {
-                    Body::Thrown { .. } => {
+                    Body::Thrown { .. }
+                    | Body::Shot {
+                        kind: ShotKind::Potion | ShotKind::DragonFireball,
+                        ..
+                    } => {
                         if let Some(&s) = state.payloads.get(&e.id) {
                             view.shots.push((e.id, s));
                         }

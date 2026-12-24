@@ -98,8 +98,17 @@ pub(crate) fn variant_name(s: Stack) -> String {
     if let Some(count) = s.hive_bees().filter(|_| s.meta != 0) {
         return format!("{base} · Honey {}/5 · Bees {count}/3", s.meta & 7);
     }
-    if let Some([r, g, b]) = crate::life::horses::Armor::tint(s) {
+    if let Some([r, g, b]) = crate::life::horses::Armor::tint(s).or_else(|| s.wolf_tint()) {
         return format!("{base} #{r:02X}{g:02X}{b:02X}");
+    }
+    if s.id == 524 && s.valid_pond_bucket() {
+        let coat = crate::life::Creature::Axolotl.coats()[(s.meta & 7) as usize];
+        let young = if s.meta >> 7 & 32767 != 0 {
+            "Young "
+        } else {
+            ""
+        };
+        return format!("Bucket of {young}{coat} Axolotl");
     }
     if let Some(detail) = crate::fish::Fish::bucket_detail(s) {
         return if s.id == crate::fish::SALMON_BUCKET {

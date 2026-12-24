@@ -2,6 +2,7 @@
 //! Leave the older canopy draws and all deposits untouched. Defer committing
 //! the nest until sites and vegetation have finished occupying the column.
 use super::{Biome, Block, Column, Generator, WIDTH, hash};
+use crate::climate::Habitat;
 
 pub(super) struct Colonies {
     origin: [i64; 2],
@@ -38,12 +39,25 @@ impl Colonies {
         }
     }
 
-    pub(super) fn offer(&mut self, [ax, az]: [i64; 2], biome: Biome, stem: i32, top: i32) {
+    pub(super) fn offer(
+        &mut self,
+        [ax, az]: [i64; 2],
+        biome: Biome,
+        habitat: Option<Habitat>,
+        stem: i32,
+        top: i32,
+    ) {
         if !self.enabled {
             return;
         }
-        let Some(denominator) = rate(biome) else {
-            return;
+        let denominator = match habitat {
+            Some(Habitat::Meadow) => 1,
+            Some(Habitat::FlowerForest) => 50,
+            Some(Habitat::WindsweptForest) => return,
+            _ => match rate(biome) {
+                Some(n) => n,
+                None => return,
+            },
         };
         // Only one column can own this tree's nest. A trunk on the very
         // last row contributes its south crown to the next column. Both
@@ -168,7 +182,7 @@ mod tests {
                     }
                     let mut plan =
                         Colonies::new(g, seed, [i64::from(pos.x) * 16, i64::from(pos.z) * 16]);
-                    plan.offer([ax, az], Biome::Plains, 80, 83);
+                    plan.offer([ax, az], Biome::Plains, None, 80, 83);
                     plan.place(&mut c);
                     let homes: Vec<_> = c.bee_nests(pos).collect();
                     assert_eq!(homes.len(), usize::from(!blocked && g.has_apiaries()));

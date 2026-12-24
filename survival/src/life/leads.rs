@@ -30,6 +30,33 @@ pub(super) struct Link {
     paid: bool,
 }
 
+impl Link {
+    pub(super) fn escort(llama: u64, trader: u64, at: Point) -> Self {
+        Self {
+            subject: Subject::Mob(llama),
+            holder: Anchor::Other(Subject::Mob(trader)),
+            last: at,
+            paid: true,
+        }
+    }
+
+    pub(super) fn holds(self, id: u64) -> bool {
+        self.subject == Subject::Mob(id)
+    }
+
+    pub(super) fn resident_holder(self) -> Option<u64> {
+        if let Anchor::Other(Subject::Mob(id)) = self.holder {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn held_by(self, id: u64, anchor: u64) -> bool {
+        self.holds(id) && self.holder == Anchor::Other(Subject::Mob(anchor))
+    }
+}
+
 /// Endpoints only. Neither account identifiers nor ownership travel with the rope.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LeadView {
@@ -102,7 +129,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     use Creature::*;
     let (kind, scale) = match e.body {
         Body::Creature(k) => (k, 1.),
-        Body::Young(Horse) => (Horse, 0.7),
+        Body::Young(k) if k.horse_mount() => (k, 1.),
         Body::Young(GlowSquid) => (GlowSquid, 0.625),
         Body::Young(Bee) => (Bee, 0.5),
         Body::Young(k) => (k, 0.58),
@@ -118,14 +145,30 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     let height = match kind {
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
+        Frog if matches!(e.body, Body::Young(_)) => return None,
+        Cat | Ocelot | Fox | Parrot | Allay | Axolotl | Frog | Sniffer | Dolphin | Nautilus
+        | ZombieNautilus | Armadillo | Goat => {
+            let height = kind.species().dimensions(matches!(e.body, Body::Young(_)))[1];
+            return Some((Subject::Mob(e.id), lift(e.at, height * 0.825)));
+        }
         GlowSquid => 0.55,
         Bee => 0.25,
+        SulfurCube if e.fleece & 16 != 0 => 0.49,
         Cow | Sheep | Mooshroom => 1.12,
-        Horse => 1.32,
+        k if k.horse_mount() => k.species().dimensions(matches!(e.body, Body::Young(_)))[1] * 0.825,
         SnowGolem => 1.45,
         _ => return None,
     };
     Some((Subject::Mob(e.id), lift(e.at, height * scale)))
+}
+
+// A trader can hold the ropes of its escorts. It cannot be roped.
+fn endpoint(e: &Entity) -> Option<(Subject, Point)> {
+    if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
+        Some((Subject::Mob(e.id), lift(e.at, 1.05)))
+    } else {
+        neck(e)
+    }
 }
 
 impl Life {
@@ -137,6 +180,12 @@ impl Life {
     // handoffs therefore cannot recover the same coil more than once.
     fn unclip(&mut self, i: usize, recover: bool) {
         let link = self.leads.swap_remove(i);
+        if let Subject::Mob(id) = link.subject
+            && let Anchor::Other(Subject::Mob(_)) = link.holder
+            && let Some(brain) = self.brains.get_mut(&id)
+        {
+            brain.leave_caravan();
+        }
         if recover && link.paid {
             self.drop_stack(link.last, Stack::one(LEAD));
         }
@@ -150,11 +199,19 @@ impl Life {
         }
     }
 
-    pub(super) fn unclip_bee(&mut self, id: u64) {
-        let bee = Subject::Mob(id);
-        self.release_at(Anchor::Other(bee), true);
-        if let Some(i) = self.on_lead(bee) {
+    pub(super) fn unclip_resident(&mut self, id: u64) {
+        let resident = Subject::Mob(id);
+        self.release_at(Anchor::Other(resident), true);
+        if let Some(i) = self.on_lead(resident) {
             self.unclip(i, true);
+        }
+    }
+
+    pub(super) fn retire_escort(&mut self, id: u64, trader: bool) {
+        let resident = Subject::Mob(id);
+        self.release_at(Anchor::Other(resident), !trader);
+        if let Some(i) = self.on_lead(resident) {
+            self.unclip(i, false);
         }
     }
 
@@ -217,7 +274,8 @@ impl Life {
             };
             let angry = matches!(
                 e.body,
-                Body::Creature(Creature::Wolf) | Body::Young(Creature::Wolf)
+                Body::Creature(Creature::Wolf | Creature::Nautilus | Creature::ZombieNautilus)
+                    | Body::Young(Creature::Wolf)
             ) && self
                 .environment
                 .angry
@@ -269,6 +327,9 @@ impl Life {
                 last: position,
                 paid: !creative,
             });
+            if let Some(index) = animal {
+                self.open_shell(index);
+            }
             if !creative {
                 consume(hand);
             }
@@ -313,7 +374,7 @@ impl Life {
         }
         let mut positions = BTreeMap::new();
         for e in self.entities.iter().filter(|e| e.health > 0) {
-            if let Some((who, _)) = neck(e) {
+            if let Some((who, _)) = endpoint(e) {
                 positions.insert(who, e.at);
             }
         }
@@ -380,7 +441,7 @@ impl Life {
         let ends: BTreeMap<_, _> = entities
             .iter()
             .filter(|e| e.health > 0)
-            .filter_map(neck)
+            .filter_map(endpoint)
             .collect();
         let others: BTreeMap<_, _> = others.into_iter().collect();
         self.leads

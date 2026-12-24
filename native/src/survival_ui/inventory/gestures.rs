@@ -19,6 +19,7 @@ struct Screen {
     wardrobe: crate::skin::Wardrobe,
     state: Panel,
     centers: Vec<Pos2>,
+    name_field: Option<Pos2>,
     storage: Option<[Option<Stack>; 9]>,
 }
 
@@ -36,6 +37,7 @@ impl Screen {
             wardrobe,
             state: Panel::default(),
             centers: vec![],
+            name_field: None,
             storage: None,
         };
         for _ in 0..3 {
@@ -68,6 +70,14 @@ impl Screen {
                 );
             },
         );
+        self.name_field = out.shapes.iter().find_map(|shape| {
+            if let egui::Shape::Text(t) = &shape.shape
+                && t.galley.text() == "Name your mob"
+            {
+                return Some(t.pos + egui::vec2(2., 4.));
+            }
+            None
+        });
         self.centers = out
             .shapes
             .into_iter()
@@ -335,6 +345,46 @@ fn key(key: Key, pressed: bool) -> Event {
         pressed,
         repeat: false,
         modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn anvil_typing_and_taking_submit_only_the_current_tag() {
+    use rustcraft_survival::{stonecutting::Target, workshop::Kind};
+    for touch in [false, true] {
+        let mut s = Screen::table();
+        s.actor.station = Station::Workshop([0, 110, 0], Kind::Anvil);
+        s.actor.pack.grid.slots[0] = Some(Stack::one(421));
+        s.state.touch = touch;
+        s.state.tap = if touch { Tap::Quick } else { Tap::Stack };
+        for _ in 0..3 {
+            s.frame(vec![]);
+        }
+        let field = s.name_field.expect("visible anvil text input");
+        s.press(field, Primary);
+        s.frame(vec![button(field, Primary, false)]);
+        assert!(s.ctx.wants_keyboard_input());
+        assert!(s.frame(vec![Event::Text("Mist 7 海".into())]).is_none());
+        let result = s.centers[2];
+        s.press(result, Primary);
+        assert!(s.frame(vec![button(result, Primary, false)]).is_none());
+        s.actor.gear.levels = 3;
+        s.frame(vec![]);
+        let expected = s.actor.tag_offer("Mist 7 海").unwrap();
+        let target = if touch {
+            Target::Inventory
+        } else {
+            Target::Cursor
+        };
+        s.press(result, Primary);
+        assert!(matches!(s.frame(vec![button(result, Primary, false)]),
+            Some(Command::NameTag(q, dest)) if q == expected && dest == target));
+        // A press started before a station refresh must not buy the new result.
+        s.press(result, Primary);
+        s.actor.gear.nonce += 1;
+        assert!(s.frame(vec![button(result, Primary, false)]).is_none());
+        s.frame(vec![]);
+        assert!(s.name_field.is_some());
     }
 }
 

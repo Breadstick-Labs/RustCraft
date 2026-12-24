@@ -10,7 +10,7 @@ fn aim() -> Aim {
     }
 }
 
-fn swimmer(young: bool, health: u8) -> Life {
+fn swimmer(young: bool, health: u16) -> Life {
     let mut l = Life::default();
     l.glow_arrival(
         HERE,
@@ -80,7 +80,7 @@ fn only_a_player_or_a_tamed_wolf_gets_experience_from_an_adult() {
     let mut w = pool();
     for young in [false, true] {
         for tame in [false, true] {
-            let mut l = swimmer(young, 3);
+            let mut l = swimmer(young, 5);
             let id = l.entities[0].id;
             let mut source = Mob::unowned(Creature::Wolf, aim().feet, false);
             source.id = 50;
@@ -151,6 +151,7 @@ fn only_adults_drop_ink_with_the_full_looting_distribution() {
 
 fn sense<'a>(me: Mob, others: &'a [(usize, Mob)], now: u64) -> Senses<'a> {
     Senses {
+        trusted: None,
         lead: None,
         me,
         others,

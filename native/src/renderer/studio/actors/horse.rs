@@ -64,6 +64,14 @@ pub(super) fn plate(name: &str) -> Result<Stack> {
     Ok(Stack::one(parse(Some(name), &PLATES, &Armor::ALL)? as u16))
 }
 
+pub(super) fn carpet(color: u8) -> Stack {
+    Stack {
+        id: 171,
+        meta: u64::from(color),
+        count: 1,
+    }
+}
+
 fn select<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     key: &str,
@@ -80,18 +88,47 @@ fn select<T: Copy + PartialEq>(
             }
         });
 }
-pub(super) fn controls(ui: &mut egui::Ui, code: &mut u8, young: bool, gear: &mut Tack) {
-    let mut coat = Coat::from_code(*code).unwrap();
-    select(ui, "Coat", &mut coat.color, &COATS, &Color::ALL);
-    select(ui, "Marks", &mut coat.marking, &MARKINGS, &Marking::ALL);
-    *code = coat.code();
-    if young {
+pub(super) fn controls(
+    ui: &mut egui::Ui,
+    kind: Creature,
+    code: &mut u8,
+    young: bool,
+    gear: &mut Tack,
+) {
+    if kind == Creature::Horse {
+        let mut coat = Coat::from_code(*code).unwrap();
+        select(ui, "Coat", &mut coat.color, &COATS, &Color::ALL);
+        select(ui, "Marks", &mut coat.marking, &MARKINGS, &Marking::ALL);
+        *code = coat.code();
+    }
+    if !young && TackSlot::can_decorate(kind) {
+        let colors = rustcraft_survival::fish::COLORS;
+        let mut dye = gear.carpet();
+        egui::ComboBox::from_label("Carpet")
+            .selected_text(dye.map_or("None", |i| colors[usize::from(i)]))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut dye, None, "None");
+                for (i, name) in colors.iter().enumerate() {
+                    ui.selectable_value(&mut dye, Some(i as u8), *name);
+                }
+            });
+        *gear = Tack {
+            saddle: None,
+            armor: dye.map(carpet),
+        };
+        return;
+    }
+    if young || !TackSlot::Saddle.allowed(kind) {
         *gear = Tack::default();
         return;
     }
     let mut saddle = gear.saddle.is_some();
     if ui.checkbox(&mut saddle, "Saddle").changed() {
         gear.saddle = saddle.then(|| Stack::one(329));
+    }
+    if !TackSlot::Armor.allowed(kind) {
+        gear.armor = None;
+        return;
     }
     let mut armor = gear.material();
     let prev = armor;

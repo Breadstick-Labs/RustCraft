@@ -70,18 +70,7 @@ impl Horse<'_> {
     }
 
     fn barding(&mut self, material: Armor, tint: Option<[u8; 3]>) {
-        let (plate, cloth, edge) = match material {
-            Armor::Leather => (
-                tint.map_or(0x9f5734, |[r, g, b]| Rgb::from_be_bytes([0, r, g, b])),
-                0x822e36,
-                0xe5a360,
-            ),
-            Armor::Copper => (0xcf7453, 0x24796e, 0xf2a376),
-            Armor::Iron => (0xc0c6ca, 0x313240, 0xf1f5fa),
-            Armor::Golden => (0xffc333, 0x972e30, 0xffec85),
-            Armor::Diamond => (0x3eddd8, 0x246e69, 0xffd75e),
-            Armor::Netherite => (0x4a434d, 0xd87927, 0x9a8891),
-        };
+        let (plate, cloth, edge) = colors(material, tint);
         let laced = matches!(material, Armor::Leather | Armor::Copper);
         self.part([0., 37.8, 0.], [21., 1.2, 34.], cloth);
         self.pair([10.6, 31., 0.], [1., 13., 20.], cloth);
@@ -139,5 +128,20 @@ impl Horse<'_> {
                 self.pair([11.3, 24., -13.], [0.7, 1.2, 9.5], edge);
             }
         }
+    }
+}
+
+pub(in crate::avatars) fn colors(material: Armor, tint: Option<[u8; 3]>) -> (Rgb, Rgb, Rgb) {
+    match material {
+        Armor::Leather => (
+            tint.map_or(0x9f5734, |[r, g, b]| Rgb::from_be_bytes([0, r, g, b])),
+            0x822e36,
+            0xe5a360,
+        ),
+        Armor::Copper => (0xcf7453, 0x24796e, 0xf2a376),
+        Armor::Iron => (0xc0c6ca, 0x313240, 0xf1f5fa),
+        Armor::Golden => (0xffc333, 0x972e30, 0xffec85),
+        Armor::Diamond => (0x3eddd8, 0x246e69, 0xffd75e),
+        Armor::Netherite => (0x4a434d, 0xd87927, 0x9a8891),
     }
 }

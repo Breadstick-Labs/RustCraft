@@ -15,6 +15,7 @@ pub(super) struct NewWorld {
     pub seed: String,
     pub mode: Mode,
     pub structures: bool,
+    pub void: bool,
 }
 
 impl Default for NewWorld {
@@ -24,6 +25,7 @@ impl Default for NewWorld {
             seed: String::new(),
             mode: Mode::default(),
             structures: true,
+            void: false,
         }
     }
 }
@@ -170,12 +172,18 @@ impl Desktop {
         };
         self.enter(
             ctx,
-            Slot::create_with_rules(
+            Slot::create_with_profile(
                 &folder,
                 name.to_owned(),
                 seed,
                 self.new_world.mode,
-                self.new_world.structures,
+                if self.new_world.void {
+                    rustcraft_voxel::Generator::Void
+                } else if self.new_world.structures {
+                    rustcraft_voxel::Generator::CURRENT
+                } else {
+                    rustcraft_voxel::Generator::WILDERNESS
+                },
             ),
         );
     }

@@ -95,7 +95,27 @@ pub(crate) fn digging_with(
     underwater: bool,
     grounded: bool,
 ) -> Option<Digging> {
+    break_profile(material, Some(profile), efficiency, underwater, grounded)
+}
+
+/// Explosions use the ordinary, unenchanted loot table, without a mining
+/// tool check. Snow layers require a harvesting entity even in a blast.
+pub(crate) fn blast_drop(material: rustcraft_voxel::Block) -> Option<Stack> {
+    if material.launch_id() == 78 {
+        return None;
+    }
+    break_profile(material, None, 0, false, true)?.drop
+}
+
+fn break_profile(
+    material: rustcraft_voxel::Block,
+    tool: Option<crate::Equipment>,
+    efficiency: u8,
+    underwater: bool,
+    grounded: bool,
+) -> Option<Digging> {
     use rustcraft_voxel::Block;
+    let profile = tool.unwrap_or_else(|| equipment(0));
     let shears = profile.kind == Tool::Shears;
     let block = material.launch_id();
     // Hardness in hundredths, preferred tool, required material tier and ordinary drop.
@@ -443,7 +463,10 @@ pub(crate) fn digging_with(
     };
     let (class, level, speed) = (profile.kind, profile.tier, profile.speed);
     let blade = class == Tool::Sword;
-    let can_collect = tier == 0 || (class == preferred && level >= tier) || (blade && block == 30);
+    let can_collect = tool.is_none()
+        || tier == 0
+        || (class == preferred && level >= tier)
+        || (blade && block == 30);
     // Use half-speed units to keep the 1.5x foliage bonus exact. A fast
     // tool may still be too low a grade to collect the material.
     let mut speed = match (class, block) {

@@ -114,3 +114,95 @@ fn levitation_predicts_from_the_wire_across_a_midair_rejoin() -> Result<()> {
     assert!(predicted.launch_velocity().is_none());
     Ok(())
 }
+
+#[test]
+fn only_the_followed_swimmer_keeps_grace_across_a_checkpoint() -> Result<()> {
+    use rustcraft_survival::{
+        alchemy::Effect,
+        life::{Body, Creature},
+    };
+    const B: Id = [43; 32];
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "77", None)?;
+    for (id, name, x) in [(A, "Swimmer", 8.5), (B, "Observer", 11.5)] {
+        realm.join(id, name.into(), 2)?;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([x, 111., 12.5]);
+    }
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for x in 0..16 {
+        for z in 0..16 {
+            layer.world.set(x, 109, z, Block::Stone);
+            for y in 110..119 {
+                layer
+                    .world
+                    .set(x, y, z, if y < 114 { Block::Water } else { Block::Air });
+            }
+        }
+    }
+    layer
+        .life
+        .entity([7.5, 111., 11.5], Body::Creature(Creature::Dolphin), 10);
+    let remaining = |realm: &Realm, id: Id| -> Result<u16> {
+        let host = realm.frame(&id, &mut Baseline::default())?;
+        // The actual network packet includes the scene's side tables.
+        let view = Frame::from_scene(host.decode_scene()?).unwrap();
+        Ok(view
+            .explorer
+            .gear
+            .effects
+            .iter()
+            .find(|d| d.effect == Effect::DolphinsGrace)
+            .map_or(0, |d| d.ticks))
+    };
+    let mut seen = 0;
+    for t in 0..8 {
+        let mut expected = realm.online[&A].player;
+        let controls = Input {
+            movement: [0, 1],
+            sprint: true,
+            ..Input::default()
+        };
+        controls
+            .step_player(
+                &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world,
+                &mut expected,
+                &realm.explorers[&A],
+            )
+            .unwrap();
+        realm.input(&A, controls)?;
+        realm.input(&B, Input::default())?;
+        realm.step();
+        assert_eq!(realm.online[&A].player.feet, expected.feet, "tick {t}");
+        let left = remaining(&realm, A)?;
+        assert_eq!(remaining(&realm, B)?, 0);
+        if t == 0 {
+            assert_eq!(left, 100);
+        }
+        seen = left;
+    }
+    assert!(seen >= 93);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "ignored", None)?;
+    realm.join(B, "Observer".into(), 2)?;
+    realm.join(A, "Swimmer".into(), 2)?;
+    assert_eq!(remaining(&realm, A)?, seen);
+    assert_eq!(remaining(&realm, B)?, 0);
+    for t in 1..=seen + 1 {
+        realm.input(&A, Input::default())?;
+        realm.input(&B, Input::default())?;
+        realm.step();
+        if t == 1 || t >= seen - 1 {
+            assert_eq!(remaining(&realm, A)?, seen.saturating_sub(t));
+            assert_eq!(remaining(&realm, B)?, 0);
+        }
+    }
+    Ok(())
+}

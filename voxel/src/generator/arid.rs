@@ -5,19 +5,28 @@ use crate::{
     ChunkPos, Column, Generator, WIDTH,
     climate::{Biome, field, hash},
 };
+mod thickets;
 
-fn candidate(seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
+fn candidate(g: Generator, seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
     // Thin the patch before resampling terrain. Even a dense stand leaves
     // room for other plants, including copies grown with bone meal.
     let draw = hash(seed ^ 0xa41d, x, 0, z);
     if !draw.is_multiple_of(5)
-        || x.abs().max(z.abs()) <= Generator::Trials.spawn_reserve()
-        || crate::millwater::reshapes(x, z)
+        || x.abs().max(z.abs()) <= g.spawn_reserve()
+        || !g.has_watersheds() && crate::millwater::reshapes(x, z)
         || field(seed ^ 0xa41e, x, z, 7) < 450
     {
         return None;
     }
-    let surface = Generator::Trials.base_surface(seed, x, z);
+    let surface = g.base_surface(seed, x, z);
+    let sunflower = || {
+        if g.has_watersheds() {
+            crate::climate::watershed(seed, x, z).habitat
+                == crate::climate::Habitat::SunflowerPlains
+        } else {
+            field(seed ^ 0x53f1, x, z, 48) > 380
+        }
+    };
     let plant = match surface.biome {
         Biome::DappledForest => RedShrub,
         // The dry, sandy bluffs stand in for badlands. Tall dry grass,
@@ -30,18 +39,25 @@ fn candidate(seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
             }
         }
         // Keep sunflower meadows local to a subset of the open plains.
-        Biome::Plains if field(seed ^ 0x53f1, x, z, 48) > 380 => Sunflower,
+        Biome::Plains if sunflower() => Sunflower,
         _ => return None,
     };
     Some((surface.height + 1, plant))
 }
 
-pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
+pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let x0 = i64::from(pos.x) * WIDTH as i64;
     let z0 = i64::from(pos.z) * WIDTH as i64;
     for z in 0..WIDTH {
         for x in 0..WIDTH {
-            let Some((y, plant)) = candidate(seed, x0 + x as i64, z0 + z as i64) else {
+            if g.has_watersheds() {
+                let wx = x0 + x as i64;
+                let wz = z0 + z as i64;
+                if wx.abs().max(wz.abs()) > g.spawn_reserve() {
+                    thickets::plant(seed, [wx, wz], col, [x, z], g.spawn_reserve());
+                }
+            }
+            let Some((y, plant)) = candidate(g, seed, x0 + x as i64, z0 + z as i64) else {
                 continue;
             };
             // Check the actual ground after ravines, trees and springs.
@@ -86,7 +102,7 @@ mod tests {
         ] {
             let (seed, z, y) = samples()
                 .find_map(|(seed, z)| {
-                    let (y, b) = candidate(seed, -64, z.into())?;
+                    let (y, b) = candidate(Generator::Trials, seed, -64, z.into())?;
                     if b != plant
                         || Generator::Trials.base_surface(seed, -64, z.into()).biome != biome
                     {
@@ -113,20 +129,20 @@ mod tests {
                 assert!(col.flowers(pos).any(|p| p == [-64, y, z]));
                 col.set_signed(0, y, local, Air);
                 col.set_signed(0, y + 1, local, Leaves);
-                place(seed, pos, &mut col);
+                place(Generator::Trials, seed, pos, &mut col);
                 assert_eq!(col.get_signed(0, y, local), Air);
                 assert_eq!(col.get_signed(0, y + 1, local), Leaves);
                 col.set_signed(0, y + 1, local, Air);
             }
             col.set_signed(0, y, local, TallGrass);
-            place(seed, pos, &mut col);
+            place(Generator::Trials, seed, pos, &mut col);
             assert_eq!(col.get_signed(0, y, local), TallGrass);
             if plant == Sunflower {
                 assert_eq!(col.get_signed(0, y + 1, local), Air);
             }
             col.set_signed(0, y, local, Air);
             col.set_signed(0, y - 1, local, Tuff);
-            place(seed, pos, &mut col);
+            place(Generator::Trials, seed, pos, &mut col);
             assert_eq!(col.get_signed(0, y, local), Air);
         }
     }
@@ -135,10 +151,10 @@ mod tests {
     fn dry_grass_crosses_a_negative_seam_in_either_order_and_respects_edits() {
         let (seed, z, y) = samples()
             .find_map(|(seed, z)| {
-                let (y, ShortDryGrass) = candidate(seed, -65, z.into())? else {
+                let (y, ShortDryGrass) = candidate(Generator::Trials, seed, -65, z.into())? else {
                     return None;
                 };
-                if candidate(seed, -64, z.into()) != Some((y, TallDryGrass)) {
+                if candidate(Generator::Trials, seed, -64, z.into()) != Some((y, TallDryGrass)) {
                     return None;
                 }
                 let mut w = World::with_generator(seed, Generator::Trials);
@@ -169,14 +185,14 @@ mod tests {
             assert_eq!(Generator::Trials.base_surface(seed, x, 0).biome, biome);
             assert!(hash(seed ^ 0xa41d, x, 0, 0).is_multiple_of(5));
             assert!(field(seed ^ 0xa41e, x, 0, 7) >= 450);
-            assert_eq!(candidate(seed, x, 0), None);
+            assert_eq!(candidate(Generator::Trials, seed, x, 0), None);
         }
     }
 
     #[test]
     fn reservations_win_even_when_soil_and_clearance_match() {
         for (seed, z) in samples() {
-            let Some((y, plant)) = candidate(seed, -64, z.into()) else {
+            let Some((y, plant)) = candidate(Generator::Trials, seed, -64, z.into()) else {
                 continue;
             };
             let pos = ChunkPos::at(-64, z);
@@ -186,7 +202,7 @@ mod tests {
             let mut col = Generator::Trials.column(seed, pos);
             let local = z.rem_euclid(WIDTH as i32) as usize;
             let before = col.get_signed(0, y, local);
-            place(seed, pos, &mut col);
+            place(Generator::Trials, seed, pos, &mut col);
             if col.get_signed(0, y, local) == plant {
                 assert_eq!(before, Air);
                 return;

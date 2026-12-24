@@ -98,13 +98,13 @@ fn woodland(seed: u64, x: i64, z: i64) -> Option<Block> {
         _ => None,
     }
 }
-fn surface(seed: u64, x: i64, z: i64) -> Option<(i32, Block)> {
+pub(crate) fn surface(seed: u64, x: i64, z: i64, fortified: bool) -> Option<(i32, Block)> {
     let soil = woodland(seed, x, z)?;
     let y = nether_floor(seed, x, z);
     if y < 31
         || field(seed ^ 249, x, z, 32) > 712
-        || field(seed ^ 154, x, z, 23) > 372
-        || protected(seed, x, z)
+        || soul_sand(seed, x, z)
+        || fortified && protected(seed, x, z)
     {
         return None;
     }
@@ -124,7 +124,7 @@ fn vines(c: &mut Column, x: usize, y: i32, z: usize, dy: i32, n: i32) {
     }
 }
 
-fn crowns(c: &mut Column, seed: u64, x0: i64, z0: i64) {
+fn crowns(g: crate::Generator, c: &mut Column, seed: u64, x0: i64, z0: i64) {
     // Six-block lattice with independent jitter. Include every anchor
     // whose three-cell crown might touch this column.
     for gx in (x0 - 6).div_euclid(6)..=(x0 + 18).div_euclid(6) {
@@ -132,7 +132,7 @@ fn crowns(c: &mut Column, seed: u64, x0: i64, z0: i64) {
             let roll = hash(seed ^ 764, gx, 0, gz);
             let wx = gx * 6 + (roll % 4) as i64;
             let wz = gz * 6 + ((roll >> 8) % 4) as i64;
-            let Some((y, soil)) = surface(seed, wx, wz) else {
+            let Some((y, soil)) = surface(seed, wx, wz, g.has_fortresses()) else {
                 continue;
             };
             let fungus = if soil == CrimsonNylium {
@@ -150,7 +150,7 @@ fn crowns(c: &mut Column, seed: u64, x0: i64, z0: i64) {
                 let z = wz + dz as i64;
                 if !(x0..x0 + 16).contains(&x)
                     || !(z0..z0 + 16).contains(&z)
-                    || protected(seed, x, z)
+                    || g.has_fortresses() && protected(seed, x, z)
                 {
                     return;
                 }
@@ -170,13 +170,17 @@ fn crowns(c: &mut Column, seed: u64, x0: i64, z0: i64) {
 }
 
 pub fn groves(seed: u64, pos: ChunkPos) -> Column {
-    let mut c = nether_column(seed, pos);
+    groves_for(crate::Generator::NetherGroves, seed, pos)
+}
+
+pub(crate) fn groves_for(g: crate::Generator, seed: u64, pos: ChunkPos) -> Column {
+    let mut c = nether_base(seed, pos, g.has_fortresses());
     let (x0, z0) = (i64::from(pos.x) * 16, i64::from(pos.z) * 16);
-    crowns(&mut c, seed, x0, z0);
+    crowns(g, &mut c, seed, x0, z0);
     for x in 0..WIDTH {
         for z in 0..WIDTH {
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
-            let Some((floor, soil)) = surface(seed, wx, wz) else {
+            let Some((floor, soil)) = surface(seed, wx, wz, g.has_fortresses()) else {
                 continue;
             };
             let y = floor as usize;

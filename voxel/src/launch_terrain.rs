@@ -1,14 +1,23 @@
-use crate::climate::{Biome, SEA_LEVEL, field, hash};
+use crate::climate::{Biome, Habitat, SEA_LEVEL, field, hash, watershed};
 use crate::sites;
 
 mod apiary;
 mod bamboo;
+mod carver;
 mod cave_rock;
+mod density;
+pub(crate) use density::Caverns;
 mod copper;
 mod emeralds;
 mod garden;
+mod lodes;
+pub(crate) use garden::lush;
+mod basin;
 mod reefs;
+mod regional;
+mod seep;
 pub(crate) mod spring;
+mod transition;
 pub(crate) mod woodlands;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
@@ -45,38 +54,77 @@ fn ground(
     column: &mut Column,
     x: i64,
     z: i64,
-    lx: usize,
-    lz: usize,
+    [lx, lz]: [usize; 2],
+    openings: &mut cave_rock::Openings,
 ) -> crate::climate::Surface {
     use Block::*;
-    let s = generator.base_surface(seed, x, z);
+    let region = generator.has_watersheds().then(|| watershed(seed, x, z));
+    let habitat = region.as_ref().map(|r| r.habitat);
+    let s = region
+        .as_ref()
+        .map_or_else(|| generator.base_surface(seed, x, z), |r| r.surface);
+    let caverns = region.as_ref().map(|r| Caverns::sample(seed, x, z, r));
+    if let Some(caverns) = &caverns {
+        openings.record(lx + 1, lz + 1, caverns);
+    }
     let modern = generator.uplands() && x.abs().max(z.abs()) > 16;
     let bluffs = s.biome == Biome::SandstoneBluffs;
     let dry = matches!(s.biome, Biome::Desert | Biome::MushroomShore) || bluffs;
     let mushroom = matches!(s.biome, Biome::MushroomIsland);
-    let cold = matches!(
-        s.biome,
-        Biome::IcePlains | Biome::FrozenRiver | Biome::HighPeaks
-    ) || modern && s.biome == Biome::Taiga;
+    let cold = habitat.map_or_else(
+        || {
+            matches!(
+                s.biome,
+                Biome::IcePlains | Biome::FrozenRiver | Biome::HighPeaks
+            ) || modern && s.biome == Biome::Taiga
+        },
+        regional::cold,
+    );
     let roof = s.height;
-    let cave = field(seed ^ 110, x, z, 39).abs();
-    let tunnel_y = 19 + field(seed ^ 113, x, z, 71) / 49;
-    let cave_y = 43 + field(seed ^ 114, x, z, 52) / 73;
-    let ravine = field(seed ^ 160, x, z, 94).abs();
-    let ravine_region = field(seed ^ 171, x, z, 180) > 428;
+    let legacy = |salt, period| {
+        if region.is_none() {
+            field(seed ^ salt, x, z, period)
+        } else {
+            0
+        }
+    };
+    let cave = legacy(110, 39).abs();
+    let tunnel_y = 19 + legacy(113, 71) / 49;
+    let cave_y = 43 + legacy(114, 52) / 73;
+    let ravine = legacy(160, 94).abs();
+    let ravine_region = legacy(171, 180) > 428;
     let shore = roof < SEA_LEVEL + 1 && !mushroom;
-    let protected = x.abs().max(z.abs()) <= 3;
+    let protected = x.abs().max(z.abs()) <= if region.is_some() { 6 } else { 3 };
+
     let patch = hash(seed ^ 69, x, 0, z);
+    let noise = if region.is_some() {
+        field(seed ^ 0xdf68, x, z, 11)
+    } else {
+        0
+    };
+    let crust = habitat.and_then(|h| regional::crust(h, noise, patch, roof < SEA_LEVEL));
+    let bend = if region.is_some() && bluffs {
+        field(seed ^ 0xde2a, x, z, 67)
+    } else {
+        0
+    };
     let scree = modern
         && matches!(s.biome, Biome::ExtremeHills | Biome::HighPeaks)
         && field(seed ^ 0x6a31, x, z, 12) > 790 - (roof - 80) * 40;
     let marsh = modern && matches!(s.biome, Biome::Swamp | Biome::MangroveSwamp);
     let floor = generator.min_y();
-    let deep = (floor < 0).then(|| galleries(seed, x, z, cave, tunnel_y));
+    let deep = (floor < 0 && region.is_none()).then(|| galleries(seed, x, z, cave, tunnel_y));
     column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
         let row = y - floor;
-        if row == 0 || (row < 4 && (patch >> (row * 2)) & 3 == 0) {
+        let floor_cell = if region.is_some() {
+            transition::floor(seed, x, row, z)
+        } else {
+            row == 0 || (row < 4 && (patch >> (row * 2)) & 3 == 0)
+        };
+        if floor_cell {
             Bedrock
+        } else if let Some(fluid) = caverns.as_ref().and_then(|b| b.fill(y)) {
+            fluid
         } else if deep.as_ref().is_some_and(|opens| opens(y)) {
             if y <= -54 { Lava } else { Air }
         } else if y < 0 {
@@ -89,6 +137,7 @@ fn ground(
             // Preserve Tall's signed density and cave openings. Only the
             // host material changes below zero in the new generations.
             match vein % 220 {
+                0..=12 if region.is_some() => Deepslate,
                 0..=1 if generator.has_copper_veins() => DeepslateDiamondOre,
                 2..=5 if generator.has_copper_veins() => DeepslateRedstoneOre,
                 6..=7 if generator.has_copper_veins() => DeepslateLapisOre,
@@ -104,13 +153,24 @@ fn ground(
             }
         } else if y > roof {
             if cold && y == SEA_LEVEL { Ice } else { Water }
-        } else if ((!protected || y < roof - 4)
-            && (lower_tunnel(cave, tunnel_y, y)
-                || (cave > 665 && (y - cave_y).abs() < 4)
-                || (ravine_region && ravine < 65 && y > 24 + ravine / 4 && !shore)))
+        } else if region.is_none()
+            && ((!protected || y < roof - 4)
+                && (lower_tunnel(cave, tunnel_y, y)
+                    || (cave > 665 && (y - cave_y).abs() < 4)
+                    || (ravine_region && ravine < 65 && y > 24 + ravine / 4 && !shore)))
             && y > 4
         {
             if y < 10 && floor == 0 { Lava } else { Air }
+        } else if y == roof
+            && let Some(material) = crust
+        {
+            material
+        } else if bluffs && region.is_some() && (roof - 26..roof).contains(&y) {
+            regional::strata(y, bend)
+        } else if y >= roof - 3
+            && let Some(grain @ (Sand | Stone | Gravel | Snow | PackedIce)) = crust
+        {
+            grain
         } else if bluffs && (roof - 14..roof).contains(&y) {
             if (y + 2).rem_euclid(7) == 0 {
                 Clay
@@ -147,18 +207,32 @@ fn ground(
                 z.div_euclid(3),
             );
             match vein % 220 {
+                26..=29 => Gravel,
+                30..=34 => Dirt,
+                _ if region.is_some() => {
+                    transition::grade(Stone, transition::host(seed, x, y as usize, z))
+                }
                 0..=1 if y < 16 => DiamondOre,
                 2..=5 if y < 17 => RedstoneOre,
                 6..=7 if y < 32 => LapisOre,
                 8..=9 if y < 32 => GoldOre,
                 10..=15 if y < 64 => IronOre,
                 16..=25 => CoalOre,
-                26..=29 => Gravel,
-                30..=34 => Dirt,
                 _ => Stone,
             }
         }
     });
+    if let Some(h @ (Habitat::FrozenOcean | Habitat::DeepFrozenOcean)) = habitat {
+        regional::floe(
+            column,
+            [lx, lz],
+            roof,
+            seed,
+            [x, z],
+            h == Habitat::DeepFrozenOcean,
+        );
+        return s;
+    }
     if marsh && roof < SEA_LEVEL && patch.is_multiple_of(13) {
         column.set(lx, (SEA_LEVEL + 1) as usize, lz, LilyPad);
     }
@@ -166,8 +240,25 @@ fn ground(
     if top + 1 >= column.max_y() as usize || column.get(lx, top + 1, lz) != Air {
         return s;
     }
-    let vegetation = match column.get(lx, top, lz) {
+    let floor_block = column.get(lx, top, lz);
+    if habitat.is_some() && floor_block == MossyCobblestone {
+        for dy in 1..=1 + (noise - 738) / 165 {
+            column.set_signed(lx, roof + dy, lz, MossyCobblestone);
+        }
+        return s;
+    }
+    if habitat == Some(Habitat::IceSpikes) && floor_block == Snow {
+        regional::ice_spire(column, [lx, lz], roof, regional::spire(seed, x, z));
+        return s;
+    }
+    let vegetation = match floor_block {
         Grass if cold => SnowLayer,
+        Sand if habitat == Some(Habitat::SnowyBeach) => SnowLayer,
+        Grass if let Some(bloom) = habitat.and_then(|h| regional::flowers(h, patch, noise)) => {
+            bloom
+        }
+        RedSand if region.is_some() && patch.is_multiple_of(203) => Cactus,
+        RedSand if patch.is_multiple_of(27) => DeadBush,
         Grass if modern && s.biome == Biome::BirchGrove && patch.is_multiple_of(23) => Flower,
         Grass
             if modern
@@ -178,6 +269,7 @@ fn ground(
             TallGrass
         }
         Grass if marsh && patch.is_multiple_of(9) => BrownMushroom,
+        Grass if habitat == Some(Habitat::PaleGarden) => return s,
         Grass if patch.is_multiple_of(121) => Rose,
         Grass if patch.is_multiple_of(97) => Flower,
         Grass if patch.is_multiple_of(13) => TallGrass,
@@ -203,9 +295,13 @@ fn ground(
             // cactus. Sample across borders without loading the next column.
             for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
                 let other = hash(seed ^ 69, nx, 0, nz);
-                if generator.base_surface(seed, nx, nz).height > roof
-                    || (other.is_multiple_of(101) && other < patch)
-                {
+                let conflict = if region.is_some() {
+                    (other.is_multiple_of(101) || other.is_multiple_of(203))
+                        && (other, nx, nz) < (patch, x, z)
+                } else {
+                    other.is_multiple_of(101) && other < patch
+                };
+                if generator.base_surface(seed, nx, nz).height > roof || conflict {
                     return s;
                 }
             }
@@ -215,6 +311,9 @@ fn ground(
         };
         for dy in 1..=count {
             column.set(lx, top + dy, lz, vegetation);
+        }
+        if region.is_some() && vegetation == Cactus && (patch >> 23).is_multiple_of(7) {
+            column.set(lx, top + count + 1, lz, CactusFlower);
         }
     }
     s
@@ -243,15 +342,41 @@ fn forest(
             {
                 continue;
             }
-            let s = generator.base_surface(seed, ax, az);
+            let region = generator.has_watersheds().then(|| watershed(seed, ax, az));
+            let habitat = region.as_ref().map(|r| r.habitat);
+            if let Some(key) = habitat
+                && (ax.abs().max(az.abs()) <= 8
+                    || key.is_beach()
+                    || matches!(
+                        key,
+                        Habitat::StonyShore | Habitat::IceSpikes | Habitat::SnowySlopes
+                    )
+                    || regional::bare(seed, key, ax, az)
+                    || key == Habitat::SparseJungle && !(h >> 20).is_multiple_of(5))
+            {
+                continue;
+            }
+            let s = region
+                .as_ref()
+                .map_or_else(|| generator.base_surface(seed, ax, az), |r| r.surface);
+            if region
+                .as_ref()
+                .is_some_and(|r| Caverns::breaches(seed, ax, az, r))
+            {
+                continue;
+            }
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
-            if generator.has_woodlands()
+            // The closed canopy also has occasional gaps containing an
+            // oak, birch, or a broad mushroom. Plan from the same anchor.
+            let clearing = habitat == Some(Habitat::DarkForest) && (h >> 42).is_multiple_of(3);
+            if !clearing
+                && generator.has_woodlands()
                 && woodlands::stand(
                     generator,
                     column,
                     seed,
                     [[x0, z0], [ax, az]],
-                    s,
+                    (s, habitat),
                     h,
                     colonies,
                 )
@@ -259,7 +384,10 @@ fn forest(
                 continue;
             }
             let chance = match s.biome {
+                Biome::DarkForest if clearing => 2,
+                Biome::Plains if habitat == Some(Habitat::Meadow) => 78,
                 Biome::BirchGrove => 1,
+                Biome::SandstoneBluffs if habitat == Some(Habitat::WoodedBadlands) => 4,
                 // Cluster trees into stands and leave walkable clearings.
                 // Keep the full cutout canopy of each tree, including on mobile.
                 Biome::Forest | Biome::Taiga if modern => match field(seed ^ 0x6d19, ax, az, 26) {
@@ -282,10 +410,14 @@ fn forest(
                 continue;
             }
             // Ravines are open at the surface; skip anchors over their entrances.
-            if field(seed ^ 171, ax, az, 180) > 428 && field(seed ^ 160, ax, az, 94).abs() < 65 {
+            if region.is_none()
+                && field(seed ^ 171, ax, az, 180) > 428
+                && field(seed ^ 160, ax, az, 94).abs() < 65
+            {
                 continue;
             }
-            let mushroom = s.biome == Biome::MushroomIsland;
+            let mushroom =
+                s.biome == Biome::MushroomIsland || clearing && (h >> 48).is_multiple_of(5);
             if mushroom && generator.has_copper_veins() {
                 // Plan the whole cap from the shared anchor before clipping it
                 // to this column. Include the tall variant and exposed pores.
@@ -299,15 +431,35 @@ fn forest(
                     let x = (ax - x0 + i64::from(dx)) as usize;
                     let z = (az - z0 + i64::from(dz)) as usize;
                     let y = (s.height + 1 + dy) as usize;
-                    if x < WIDTH && z < WIDTH && column.get(x, y, z) == Air {
+                    if x < WIDTH
+                        && z < WIDTH
+                        && (column.get(x, y, z) == Air
+                            || habitat.is_some()
+                                && dx == 0
+                                && dz == 0
+                                && !column.get(x, y, z).is_solid())
+                    {
                         column.set(x, y, z, block);
                     }
                 }
                 continue;
             }
-            let spruce = s.biome == Biome::Taiga;
+            let spruce = s.biome == Biome::Taiga
+                || habitat == Some(Habitat::SnowyPlains)
+                || matches!(
+                    habitat,
+                    Some(
+                        Habitat::WindsweptHills
+                            | Habitat::WindsweptForest
+                            | Habitat::WindsweptGravellyHills
+                    )
+                ) && !(h >> 37).is_multiple_of(3);
             let birch = s.biome == Biome::BirchGrove
-                || modern && s.biome == Biome::Forest && (h >> 32).is_multiple_of(5);
+                || habitat == Some(Habitat::Meadow) && h & 1 == 1
+                || modern
+                    && (clearing
+                        || s.biome == Biome::Forest && habitat != Some(Habitat::WindsweptForest))
+                    && (h >> 32).is_multiple_of(5);
             let trunk = if mushroom {
                 BrownMushroomBlock
             } else if birch {
@@ -330,7 +482,16 @@ fn forest(
             } else {
                 Leaves
             };
+            let age = match habitat {
+                Some(Habitat::OldGrowthBirchForest) if h & 1 == 0 => 4 + ((h >> 16) % 4) as i32,
+                Some(Habitat::OldGrowthSpruceTaiga | Habitat::OldGrowthPineTaiga) => {
+                    ((h >> 53) % 5) as i32
+                }
+                Some(Habitat::Meadow) => 3,
+                _ => 0,
+            };
             let top = s.height
+                + age
                 + 4
                 + ((h >> 41) % 3) as i32
                 + if spruce {
@@ -392,11 +553,51 @@ fn forest(
                         };
                         column.set(lx, y as usize, lz, b);
                     }
+                    if habitat == Some(Habitat::Swamp) && dx + dz == 2 {
+                        let strands = hash(h, wx, 0, wz);
+                        let low = top - 2;
+                        if column.get_signed(lx, low, lz) == Leaves {
+                            for i in 1..=1 + (strands % 4) as i32 {
+                                if column.get_signed(lx, low - i, lz) != Air {
+                                    break;
+                                }
+                                column.set_signed(lx, low - i, lz, Vines);
+                            }
+                        }
+                    }
                 }
             }
-            colonies.offer([ax, az], s.biome, s.height + 1, top);
+            colonies.offer([ax, az], s.biome, habitat, s.height + 1, top);
         }
     }
+}
+
+// Reserve both the footprint and the foundations of nearby buildings.
+// Decide in world space before clipping a spring or basin to either edge.
+fn built(
+    g: Generator,
+    seed: u64,
+    [x, z]: [i64; 2],
+    reach: i32,
+    span: std::ops::RangeInclusive<i32>,
+) -> bool {
+    if !g.structures() {
+        return false;
+    }
+    let pos = ChunkPos {
+        x: x.div_euclid(16) as i32,
+        z: z.div_euclid(16) as i32,
+    };
+    crate::structures::sites_near(g, seed, pos, reach)
+        .into_iter()
+        .any(|s| {
+            let [a, y, b] = s.origin;
+            let radius = s.radius() + 3;
+            let height = radius.max(24);
+            (i64::from(a) - x).abs().max((i64::from(b) - z).abs()) <= i64::from(radius + reach)
+                && y + height >= *span.start()
+                && y - height <= *span.end()
+        })
 }
 
 pub fn launch_column(seed: u64, pos: ChunkPos) -> Column {
@@ -407,6 +608,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     let mut column = Column::empty_for(generator);
     // Retain the exact ground samples through ore placement so the
     // quarry pass need not resample woodland climate for each cell.
+    let mut openings = cave_rock::Openings::default();
     let surfaces = std::array::from_fn(|lz| {
         std::array::from_fn(|lx| {
             ground(
@@ -415,12 +617,17 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
                 &mut column,
                 x0 + lx as i64,
                 z0 + lz as i64,
-                lx,
-                lz,
+                [lx, lz],
+                &mut openings,
             )
         })
     });
-    if generator.has_emeralds() {
+    if generator.has_watersheds() {
+        openings.border(seed, [x0, z0]);
+        seep::place(generator, seed, [x0, z0], &mut column, &openings);
+        basin::place(generator, seed, [x0, z0], &mut column);
+    }
+    if generator.has_emeralds() && !generator.has_watersheds() {
         emeralds::place(generator, seed, &mut column, pos);
     }
     if generator.has_quarry() {
@@ -435,7 +642,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
         bamboo::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
     if generator.has_gardens() {
-        garden::place(generator, seed, &mut column, [x0, z0], &surfaces);
+        garden::place(generator, seed, &mut column, [x0, z0], &surfaces, &openings);
     }
     if generator.has_reefs() {
         reefs::place(generator, seed, &mut column, [x0, z0], &surfaces);
@@ -443,11 +650,30 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     colonies.place(&mut column);
     // Landmark foundations, vaults and portals are drawn after this pass.
     if generator.has_copper_veins() {
-        copper::place(seed, &mut column, pos, &surfaces);
-        crate::quarry::ores::deep(seed, pos, &mut column, &surfaces);
+        copper::place(
+            seed,
+            &mut column,
+            pos,
+            &surfaces,
+            generator.has_watersheds(),
+        );
+        if !generator.has_watersheds() {
+            crate::quarry::ores::deep(seed, pos, &mut column, &surfaces);
+        }
     }
-    if generator == Generator::Trials {
-        cave_rock::place(seed, [x0, z0], &mut column, &surfaces);
+    if generator.has_watersheds() {
+        cave_rock::strata(generator, seed, [x0, z0], &mut column);
+        lodes::place(seed, pos, &mut column, &surfaces, &openings);
+    }
+    if generator.has_trials() || generator.has_watersheds() {
+        cave_rock::place(
+            generator,
+            seed,
+            [x0, z0],
+            &mut column,
+            &surfaces,
+            &mut openings,
+        );
     }
     column.compact();
     column

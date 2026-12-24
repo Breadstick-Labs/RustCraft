@@ -92,6 +92,7 @@ fn bounds_preserve_sight_order_range_and_ties() {
         mobs[i].1.at = [x, 0., 0.];
     }
     let mut senses = Senses {
+        trusted: None,
         me,
         others: &mobs,
         groups: &[],

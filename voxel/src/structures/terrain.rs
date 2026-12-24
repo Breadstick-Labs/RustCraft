@@ -9,7 +9,7 @@ pub(super) const GATES: [[i32; 3]; 2] = [[60, 67, 0], [1152, 64, 0]];
 /// Only the new End converts the two existing landing pads after the
 /// dragon fight. Historical worlds retain their glowstone-only trigger.
 pub fn uses_gateway_blocks(generator: Generator) -> bool {
-    generator == Generator::FurnishedEnd
+    generator.has_furnished_end()
 }
 
 /// Trigger cells directly above the two generated pads.
@@ -68,7 +68,7 @@ pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]
         .then_some([a as f32 + 1.5, b as f32 + 1., c as f32 + 0.5])
 }
 
-fn island(seed: u64, wx: i64, wz: i64) -> Option<(i32, i32)> {
+pub(crate) fn island(seed: u64, wx: i64, wz: i64) -> Option<(i32, i32)> {
     let d = wx.abs().max(wz.abs());
     if d < 1008 {
         return None;
@@ -103,7 +103,7 @@ pub(super) fn islands(seed: u64, pos: ChunkPos, col: &mut Column) {
 
 /// Use the same anchor and structure exclusion for every column touched
 /// by a fork. Branches extend by at most one cell at each of four levels.
-pub(super) fn chorus(seed: u64, pos: ChunkPos, col: &mut Column) {
+pub(super) fn chorus(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     const R: i64 = 4;
     const STEP: i64 = 14;
     let x0 = i64::from(pos.x) * WIDTH as i64;
@@ -111,7 +111,7 @@ pub(super) fn chorus(seed: u64, pos: ChunkPos, col: &mut Column) {
     if x0.abs().max(z0.abs()) + WIDTH as i64 + R < 1008 {
         return;
     }
-    let sites = super::sites_near(Generator::FurnishedEnd, seed, pos, 2 * R as i32);
+    let sites = super::sites_near(g, seed, pos, 2 * R as i32);
     for gz in (z0 - R).div_euclid(STEP)..=(z0 + WIDTH as i64 - 1 + R).div_euclid(STEP) {
         for gx in (x0 - R).div_euclid(STEP)..=(x0 + WIDTH as i64 - 1 + R).div_euclid(STEP) {
             let bits = crate::climate::hash(seed ^ 0xc406, gx, 0, gz);
@@ -148,6 +148,7 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
     use Block::*;
     let [a, y, c] = s.origin;
     let k = s.kind;
+    let submerged = s.submerged_portal(seed);
     if matches!(
         k,
         MonsterRoom
@@ -160,11 +161,11 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
             | BuriedTreasure
             | Iceberg
             | Shipwreck
-    ) || k == RuinedPortal && y < SEA_LEVEL
+    ) || k == RuinedPortal && y < SEA_LEVEL && !submerged
     {
         return;
     }
-    let ocean = matches!(k, OceanMonument | WarmOceanRuins | ColdOceanRuins);
+    let ocean = submerged || matches!(k, OceanMonument | WarmOceanRuins | ColdOceanRuins);
     let r = s.radius();
     let edge = s.terrain_radius();
     for z in 0..WIDTH {
@@ -201,7 +202,14 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
                         y,
                         if k == WarmOceanRuins { Sand } else { Gravel },
                     );
-                    paint(y + 1, SEA_LEVEL, Water);
+                    // Keep existing ice caps intact where the new frame
+                    // ends well below the surface.
+                    let ceiling = if submerged {
+                        y + s.profile().top
+                    } else {
+                        SEA_LEVEL
+                    };
+                    paint(y + 1, ceiling, Water);
                 } else if k == SwampHut {
                     paint(y + 1, top, Air);
                 } else {

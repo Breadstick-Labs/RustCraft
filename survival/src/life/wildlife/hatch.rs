@@ -4,15 +4,20 @@ use super::*;
 use crate::eggs::{EGGS, Egg, from_meta};
 use rustcraft_voxel::machines::PressureBody;
 
-// Slimes and magma cubes already have two simulated sizes. Reuse their
-// split form, including its hit box, health, loot and inability to split.
-pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
+pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
     if egg.infected() {
         return recovery::infected(feet, roll);
     }
     let kind = egg.kind;
-    let small = egg.spawner == Block::TrialBabyZombieSpawner
-        || matches!(kind, Creature::Slime | Creature::MagmaCube) && mix(roll) & 1 == 1;
+    if egg.spawner == Block::TrialSlimeSpawner {
+        // Both trial modes favor medium slimes 3:1 over size three.
+        let units = if mix(roll).is_multiple_of(4) { 3 } else { 2 };
+        return Mob::sized_cube(kind, feet, units);
+    }
+    if matches!(kind, Creature::Slime | Creature::MagmaCube) {
+        return life.wild_cube(kind, feet, roll);
+    }
+    let small = egg.spawner == Block::TrialBabyZombieSpawner;
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
         mob.appearance = fish.appearance();
@@ -22,7 +27,9 @@ pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
 
 impl Life {
     pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) {
-        if let Some(fish) = crate::fish::Fish::draw(mob.kind, mix(roll)) {
+        if mob.cube_size().is_some() {
+            self.cube_arrival(mob);
+        } else if let Some(fish) = crate::fish::Fish::draw(mob.kind, mix(roll)) {
             self.fish_arrival(mob.at, fish, 3, false);
         } else if mob.kind == Creature::Horse {
             self.wild_horse(mob.at, mob.young, roll);
@@ -124,6 +131,9 @@ impl Life {
         {
             let fleece = if kind == Villager || infected {
                 villagers::Outfit::from_code(parent.fleece, true).code()
+            } else if kind == Pig {
+                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
+                family::piglet(parent.fleece, parent.fleece, roll)
             } else {
                 parent.fleece & 15
             };
@@ -133,7 +143,7 @@ impl Life {
             } else {
                 self.entity(feet, Body::Young(kind), kind.max_hp());
             }
-            if infected || matches!(kind, Sheep | Villager) {
+            if infected || matches!(kind, Sheep | Pig | Villager) {
                 self.entities.last_mut().unwrap().fleece = fleece;
             }
             if infected {
@@ -196,9 +206,14 @@ impl Life {
             {
                 return;
             }
-            if matches!(block, Block::Water | Block::Lava) {
+            // A fluid source is itself the destination. It has no solid
+            // face for a wider mob to clear, even on a horizontal ray.
+            let face = if matches!(block, Block::Water | Block::Lava) {
                 p = hit;
-            }
+                [0; 3]
+            } else {
+                face
+            };
             if !self.hatch_at(w, egg, p, face) {
                 return;
             }
@@ -222,7 +237,7 @@ impl Life {
             return false;
         }
         let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
-        let mut mob = hatchling(egg, [x as f32 + 0.5, y as f32, z as f32 + 0.5], roll);
+        let mut mob = hatchling(self, egg, [x as f32 + 0.5, y as f32, z as f32 + 0.5], roll);
         if face[1] > 0 {
             // Let partial supports (slabs, snow and fences) set the actual height.
             if let Some(top) =

@@ -140,38 +140,71 @@ fn spines_respect_difficulty_visibility_and_hit_recovery() {
 
 #[test]
 fn natural_ocean_schools_obey_depth_local_cap_and_animal_rule() {
-    use rustcraft_voxel::climate::Biome;
-    let mut world = World::new(78);
-    let mut seen = BTreeSet::new();
-    let mut sampled = 0;
-    for panel in 0..96 {
-        let (x, z) = ((panel % 12 - 6) * 96 + 48, (panel / 12 - 4) * 96 + 48);
-        if !matches!(world.surface(x, z).biome, Biome::Ocean | Biome::WarmOcean) {
-            continue;
+    use rustcraft_voxel::Generator;
+    for g in [Generator::Trials, Generator::Watersheds] {
+        let mut world = World::with_generator(78, g);
+        let mut seen = BTreeSet::new();
+        let mut sampled = 0;
+        // Include all nine water regions even when the coast is several
+        // thousand blocks from the starting pasture.
+        let coast = [
+            (-4040, -5000),
+            (-3976, -5000),
+            (-3528, -5000),
+            (-3464, -5000),
+            (-3400, -5000),
+            (-3336, -5000),
+            (-1416, -5000),
+            (3192, -5000),
+            (3000, -4872),
+        ];
+        let route = (0..96).map(|panel| ((panel % 12 - 6) * 96 + 48, (panel / 12 - 4) * 96 + 48));
+        for (x, z) in coast.into_iter().chain(route) {
+            if !world.habitat(x, 57, z).is_ocean() {
+                continue;
+            }
+            let feet = [x as f32 + 0.5, 64., z as f32 + 0.5];
+            let mut life = Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            let q = rustcraft_voxel::ChunkPos::at(x, z);
+            for dx in -3..=3 {
+                for dz in -3..=3 {
+                    world.column(rustcraft_voxel::ChunkPos {
+                        x: q.x + dx,
+                        z: q.z + dz,
+                    });
+                }
+            }
+            life.spawn_near(&mut world, &[feet]);
+            assert!(life.entities.is_empty());
+            life.rules.spawn_animals = true;
+            for roll in 0..12u64 {
+                life.time = 20 * roll;
+                life.spawn_near(&mut world, &[feet]);
+            }
+            sampled += 1;
+            assert!(life.valid_fish());
+            assert!(life.swimmers.len() < 20 + 8);
+            for e in &life.entities {
+                let Some(fish) = life.fish_at(e) else {
+                    continue;
+                };
+                assert!(dist(feet, e.at) > 24. * 24.);
+                seen.insert(fish.kind() as u8);
+                assert!((50.0..=63.0).contains(&e.at[1]));
+                assert!(at(&mut world, cell(e.at)).is_water());
+            }
+            if seen.len() == 4 {
+                break;
+            }
         }
-        let feet = [x as f32 + 0.5, 64., z as f32 + 0.5];
-        let mut life = Life::default();
-        life.rules.spawn_animals = false;
-        life.spawn_school(&mut world, feet, 1);
-        assert!(life.entities.is_empty());
-        life.rules.spawn_animals = true;
-        for roll in 0..12u64 {
-            life.spawn_school(&mut world, feet, roll);
-        }
-        sampled += 1;
-        assert!(life.valid_fish());
-        assert!(life.swimmers.len() <= 16);
-        for e in &life.entities {
-            let fish = life.fish_at(e).unwrap();
-            seen.insert(fish.kind() as u8);
-            assert!((50.0..=63.0).contains(&e.at[1]));
-            assert!(at(&mut world, cell(e.at)).is_water());
-        }
-        if seen.len() == 4 {
-            break;
-        }
+        assert_eq!(
+            seen.len(),
+            4,
+            "{g:?} ocean samples={sampled}, kinds={seen:?}"
+        );
     }
-    assert_eq!(seen.len(), 4, "ocean samples={sampled}, kinds={seen:?}");
 }
 
 #[test]

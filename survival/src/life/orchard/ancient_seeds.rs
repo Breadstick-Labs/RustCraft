@@ -335,7 +335,7 @@ fn village_beetroot_grows_from_the_first_harvest_into_soup() {
         .unwrap();
     let p @ [x, y, z] = [a + dx, b + dy, c + dz];
     let soil = [x, y - 1, z];
-    let mut w = World::with_generator(farm.seed, Generator::Trials);
+    let mut w = World::with_generator(farm.seed, Kind::DesertVillage.generator());
     assert_eq!(at(&mut w, p), Beetroots);
     assert_eq!(at(&mut w, soil), Farmland);
     let mut l = Life::default();

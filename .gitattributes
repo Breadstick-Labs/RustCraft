@@ -6,4 +6,5 @@
 *.icns binary
 *.webp binary
 *.mp3 binary
+*.ulaw binary
 *.rcnet binary

@@ -27,7 +27,13 @@ fn displayed_seed_recreates_the_world() {
     }
 }
 
-pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut bool, single: bool) {
+pub(crate) fn mode_select(
+    ui: &mut egui::Ui,
+    mode: &mut Mode,
+    structures: &mut bool,
+    void: Option<&mut bool>,
+) {
+    let single = void.is_some();
     ui.horizontal_wrapped(|ui| {
         ui.radio_value(mode, Mode::Survival, "Survival");
         ui.radio_value(mode, Mode::Creative, "Creative");
@@ -42,7 +48,16 @@ pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut b
             Mode::Hardcore => "Hard difficulty. Death ends this world.",
         });
     }
-    ui.checkbox(structures, "Generate structures");
+    ui.horizontal_wrapped(|ui| {
+        let enabled = !void.as_deref().copied().unwrap_or(false);
+        ui.add_enabled_ui(enabled, |ui| {
+            ui.checkbox(structures, "Generate structures");
+        });
+        if let Some(void) = void {
+            ui.checkbox(void, "The Void")
+                .on_hover_text("Start on a single stone platform in an empty world.");
+        }
+    });
 }
 
 impl Desktop {
@@ -559,7 +574,7 @@ impl Desktop {
             ui,
             &mut self.new_world.mode,
             &mut self.new_world.structures,
-            true,
+            Some(&mut self.new_world.void),
         );
         #[cfg(not(target_arch = "wasm32"))]
         {

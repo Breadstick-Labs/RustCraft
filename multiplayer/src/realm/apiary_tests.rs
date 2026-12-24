@@ -119,7 +119,7 @@ fn apiary_cross_layer_teleport_and_offline_owner_survive_an_aborted_duplicate_sa
     let (welcome, _) = r.join(id, "Keeper".into(), 2)?;
     assert_eq!(welcome.seed, 3905553);
     r.join(buddy, "Smith".into(), 2)?;
-    let p @ [x, y, z] = [-1730, 78, 704];
+    let p @ [x, y, z] = [-118, 102, 162];
     let aim = Aim {
         feet: [x as f32 + 0.5, y as f32 - 1., z as f32 + 3.],
         slot: 0,

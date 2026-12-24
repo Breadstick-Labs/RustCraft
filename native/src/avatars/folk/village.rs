@@ -72,7 +72,6 @@ pub(super) fn resident(
             m.part([x, 19, 0], [6, 11, 7], skin).art(Bottom, Knuckle);
             m.part([x - side * 3, 17, -2], [2, 4, 3], 0x4f6539);
             m.part([x + side * 2, 22, 3], [3, 5, 2], coat);
-            m.pose(start, [x, 36, 0], [if side > 0 { 78 } else { 84 }, 0, 0]);
             m.joint(start, REACH + 1 - arm);
         } else if ornate {
             m.art(Front, Crease).art(Back, Crease);

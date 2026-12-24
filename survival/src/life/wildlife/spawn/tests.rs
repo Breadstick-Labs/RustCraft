@@ -1,0 +1,439 @@
+use super::*;
+use Creature::*;
+use rustcraft_voxel::climate::Habitat;
+
+impl Life {
+    pub(in crate::life::wildlife) fn try_patient(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        roll: u64,
+    ) -> bool {
+        let Some(pack) =
+            Pack::choose(w, p, Category::Monster, roll).filter(|pack| pack.group.infected)
+        else {
+            return false;
+        };
+        let q = ChunkPos::at(p[0], p[2]);
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                w.column(ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
+        }
+        let mut observer = center(p);
+        observer[0] += 32.;
+        pack.place(self, w, &Area::new(w, &[observer]))
+    }
+    pub(in crate::life::wildlife) fn patient_draw(roll: u64) -> Option<bool> {
+        let group = habitat::select(Habitat::Forest, Category::Monster, false, roll)?;
+        (group.kind == Zombie).then_some(group.infected)
+    }
+
+    // Fixtures choose a specific represented species. Use the production
+    // membership, light, placement, occupancy and quota checks for the pack.
+    pub(in crate::life::wildlife) fn try_group(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        kind: Creature,
+        roll: u64,
+    ) -> bool {
+        let category = Category::of(kind).unwrap();
+        let [x, _, z] = p;
+        let q = ChunkPos::at(x, z);
+        let Some(pack) = (roll..roll + 600)
+            .find_map(|r| Pack::choose(w, p, category, r).filter(|pack| pack.group.kind == kind))
+        else {
+            return false;
+        };
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                w.column(ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
+        }
+        let mut observer = center(p);
+        observer[0] += 32.;
+        pack.place(self, w, &Area::new(w, &[observer]))
+    }
+
+    pub(in crate::life::wildlife) fn try_member(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        kind: Creature,
+        draw: u64,
+    ) {
+        if let Some(pos) = self.natural_position(kind, w, p, draw)
+            && self.spawn_room(w, Mob::unowned(kind, pos, false))
+        {
+            self.admit_natural(w, pos, kind, draw);
+        }
+    }
+}
+
+#[test]
+fn distances_use_nearest_feet_in_all_axes_and_world_spawn_center() {
+    let w = World::new(64);
+    let players = [[512., 40., 128.], [600., 40., 128.]];
+    let area = Area::new(&w, &players);
+    for (n, valid) in [
+        (23.99, false),
+        (24., false),
+        (24.01, true),
+        (64., true),
+        (64.01, false),
+    ] {
+        assert_eq!(area.allows([512., 40. + n, 128.]), valid);
+        assert_eq!(area.allows([512. - n, 40., 128.]), valid);
+    }
+    assert!(!area.allows([576., 40., 128.]));
+    let [x, y, z] = w.generator().spawn(w.seed()).map(|v| v as f32 + 0.5);
+    let players = [[x + 60., y, z]];
+    let area = Area::new(&w, &players);
+    assert!(!area.allows([x + 23.99, y, z]));
+    assert!(area.allows([x + 24., y, z]));
+    assert!(area.allows([x + 24.01, y, z]));
+    for dim in [Generator::Nether, Generator::End] {
+        let w = World::with_generator(64, dim);
+        assert!(Area::new(&w, &players).allows([x, y, z]));
+    }
+}
+
+#[test]
+fn habitat_weights_are_grouped_and_empty_tables_stay_empty() {
+    use Habitat::*;
+    assert_eq!(Habitat::ALL.len(), 68);
+    for &region in Habitat::ALL {
+        for category in [
+            Category::Animal,
+            Category::Fish,
+            Category::Squid,
+            Category::Monster,
+            Category::Underground,
+            Category::Axolotl,
+            Category::Ambient,
+        ] {
+            for roll in 0..600 {
+                if let Some(group) = habitat::select(region, category, false, roll) {
+                    if group.kind == Ocelot {
+                        assert_eq!(category, Category::Monster);
+                        assert_eq!(Category::of(Ocelot), Some(Category::Animal));
+                    } else {
+                        assert_eq!(Category::of(group.kind), Some(category));
+                    }
+                    assert!(group.min >= 1 && group.max >= group.min && group.max <= 8);
+                    assert!(!matches!(region, TheVoid | DeepDark));
+                    if matches!(
+                        region,
+                        TheEnd | EndHighlands | SmallEndIslands | EndBarrens | EndMidlands
+                    ) {
+                        assert_eq!(group.kind, Enderman);
+                    }
+                }
+            }
+        }
+    }
+    for (kind, n) in [
+        (Sheep, 12),
+        (Pig, 10),
+        (Chicken, 10),
+        (Cow, 8),
+        (Horse, 5),
+        (Donkey, 1),
+    ] {
+        assert_eq!(
+            (0..46)
+                .filter(|&r| habitat::select(Plains, Category::Animal, false, r)
+                    .unwrap()
+                    .kind
+                    == kind)
+                .count(),
+            n
+        );
+    }
+    assert!(habitat::select(MushroomFields, Category::Monster, false, 0).is_none());
+    assert_eq!(
+        habitat::select(Beach, Category::Animal, false, 0)
+            .unwrap()
+            .kind,
+        Turtle
+    );
+    assert!(habitat::select(SnowyBeach, Category::Animal, false, 0).is_none());
+}
+
+#[test]
+fn loaded_budget_is_shared_by_nearby_players_and_excludes_remote_and_other_populations() {
+    let mut w = World::new(64);
+    let mut l = Life::default();
+    let home = [0.5, 66., 0.5];
+    let away = [512.5, 66., 0.5];
+    let site = [32, 66, 0];
+    let remote = [544, 66, 0];
+    let q = ChunkPos::at(32, 0);
+    w.column(q);
+    w.column(ChunkPos::at(544, 0));
+    for _ in 0..9 {
+        l.spawn_creature(center(site), Pig);
+    }
+    for _ in 0..300 {
+        l.spawn_creature(center(remote), Cow);
+    }
+    let nearby = [home, home];
+    let area = Area::new(&w, &nearby);
+    assert!(area.room(&l, &w, site, Category::Animal));
+    l.spawn_creature(center(site), Cow);
+    assert!(!area.room(&l, &w, site, Category::Animal));
+    assert!(area.room(&l, &w, site, Category::Monster));
+    assert!(area.room(&l, &w, site, Category::Squid));
+    l.entities.retain(|e| e.at[0] < 500.);
+    let observers = [home, away];
+    let area = Area::new(&w, &observers);
+    assert!(!area.room(&l, &w, site, Category::Animal));
+    assert!(area.room(&l, &w, remote, Category::Animal));
+    w.unload(q);
+    assert!(area.room(&l, &w, site, Category::Animal));
+    assert_eq!(w.loaded_count(), 1);
+}
+
+#[test]
+fn natural_clocks_reset_near_players_and_persist_through_a_checkpoint() {
+    let mut w = World::new(64);
+    w.column(ChunkPos::at(0, 0));
+    let mut l = Life {
+        time: 10,
+        ..Default::default()
+    };
+    let p = [0.5, 65., 0.5];
+    l.spawn_creature(p, Spider);
+    let manual = l.next_id;
+    l.admit_natural(&w, p, Spider, 1);
+    let natural = l.next_id;
+    l.admit_natural(&w, p, Cow, 1);
+    assert_eq!(l.wild_since.len(), 1);
+    let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    let observer = |distance| Observer::at([p[0] + distance, p[1], p[2]]);
+    for (tick, d, since) in [
+        (11, 31.99, 11),
+        (12, 32., 11),
+        (13, 32.01, 11),
+        (14, 127.99, 11),
+        (15, 128., 11),
+    ] {
+        l.time = tick;
+        l.retire_wildlife(&w, &[observer(d)]);
+        assert_eq!(l.wild_since[&natural], since);
+    }
+    l.retire_wildlife(&w, &[observer(128.01), observer(31.)]);
+    assert_eq!(l.wild_since[&natural], 15);
+    l.retire_wildlife(&w, &[observer(128.01)]);
+    assert!(l.wild_since.is_empty());
+    assert_eq!(l.entities.len(), 2);
+    assert_eq!(l.entities[0].id, manual);
+    assert!(matches!(l.entities[1].body, Body::Creature(Cow)));
+}
+
+#[test]
+fn initial_population_is_saved_once_and_does_not_force_neighbor_loads() {
+    for g in [
+        Generator::Trials,
+        Generator::Watersheds,
+        Generator::WatershedsWilderness,
+    ] {
+        let mut w = World::with_generator(64, g);
+        let p = Player::in_world(&w).feet;
+        let q = ChunkPos::at(p[0].floor() as i32, p[2].floor() as i32);
+        let mut l = Life {
+            time: 1,
+            ..Default::default()
+        };
+        l.rules.spawn_monsters = false;
+        w.column(q);
+        l.spawn_near(&mut w, &[p]);
+        assert!(l.entities.is_empty() && l.populated.is_empty());
+        assert_eq!(w.loaded_count(), 1);
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                w.column(ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
+        }
+        let loaded = w.loaded_count();
+        l.rules.spawn_animals = false;
+        l.spawn_near(&mut w, &[p]);
+        assert!(l.populated.is_empty());
+        l.rules.spawn_animals = true;
+        l.spawn_near(&mut w, &[p]);
+        assert!(!l.populated.is_empty());
+        let observers = [p];
+        let area = Area::new(&w, &observers);
+        assert!(l.entities.iter().all(|e| area.allows(e.at)));
+        assert_eq!(w.loaded_count(), loaded);
+        let mut copy: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert_eq!(copy.populated, l.populated);
+        let animals = |l: &Life| {
+            l.entities
+                .iter()
+                .filter(|e| match e.body {
+                    Body::Creature(k) | Body::Young(k) => Category::of(k) == Some(Category::Animal),
+                    _ => false,
+                })
+                .count()
+        };
+        copy.time = 20;
+        copy.spawn_near(&mut w, &[p]);
+        assert_eq!(copy.populated, l.populated);
+        assert_eq!(animals(&copy), animals(&l));
+    }
+}
+
+#[test]
+fn occupied_boats_and_leads_suspend_the_cap_and_distance_clock_until_released() {
+    use crate::life::leads::Link;
+    use rustcraft_voxel::vehicles::VehicleKind;
+    let site = [0, 174, 0];
+    let at = center(site);
+    let near = [at];
+    let far = [Observer::at([160.5, 174., 0.5])];
+    for kind in [Skeleton, Zombie] {
+        let mut w = World::new(26);
+        w.set(0, 174, 0, Block::Water);
+        let mut l = Life::default();
+        let boat = l
+            .fleet
+            .launch(&mut w, VehicleKind::Boat, site, [0., 0., 1.])
+            .unwrap();
+        l.spawn_creature(at, kind);
+        let id = l.next_id;
+        l.wild_since.insert(id, 1);
+        l.time = 2500;
+        l.ride_passengers(&mut w, &near);
+        assert!(l.vehicle_passenger(id));
+        l.retire_wildlife(&w, &far);
+        assert_eq!(l.wild_since[&id], 2500);
+        let area = Area::new(&w, &near);
+        for _ in 1..Category::Monster.cap() {
+            l.spawn_creature(at, kind);
+        }
+        assert!(area.room(&l, &w, site, Category::Monster));
+        let ticket = l.passengers[&id];
+        l.fleet.dismount(ticket);
+        l.sync_passengers();
+        assert!(l.fleet.views().any(|v| v.id == boat));
+        assert!(!area.room(&l, &w, site, Category::Monster));
+        l.retire_wildlife(&w, &far);
+        assert!(!l.entities.iter().any(|e| e.id == id));
+    }
+    for kind in [Squid, GlowSquid] {
+        let mut l = Life::default();
+        let mut w = World::new(26);
+        w.set(0, 174, 0, Block::Water);
+        if kind == GlowSquid {
+            l.glow_arrival(at, Body::Creature(kind), 10, true);
+        } else {
+            l.spawn_creature(at, kind);
+        }
+        let id = l.next_id;
+        l.wild_since.insert(id, 1);
+        l.leads.push(Link::escort(id, 81, at));
+        l.time = 2500;
+        l.retire_wildlife(&w, &far);
+        l.retire_glow_squids(&far);
+        assert_eq!(l.wild_since[&id], 2500);
+        l.leads.clear();
+        l.retire_wildlife(&w, &far);
+        l.retire_glow_squids(&far);
+        assert!(l.entities.is_empty());
+    }
+}
+
+#[test]
+fn water_and_ordinary_ranges_have_distinct_edges_and_share_the_idle_grace_period() {
+    let mut l = Life::default();
+    l.spawn_creature([0., 64., 0.], Squid);
+    let e = &l.entities[0];
+    let mut since = 0;
+    let observer = |d| [Observer::at([d, 64., 0.])];
+    for radius in [64., 128.] {
+        assert!(!distant(e, &observer(radius - 0.01), 1, &mut since, radius));
+        assert!(!distant(e, &observer(radius), 1, &mut since, radius));
+        assert!(distant(e, &observer(radius + 0.01), 1, &mut since, radius));
+    }
+    let tick = (601..100_000)
+        .find(|&t: &u64| mix(e.id ^ t.rotate_left(23)).is_multiple_of(800))
+        .unwrap();
+    for age in [599, 600, 601] {
+        since = tick - age;
+        assert_eq!(
+            distant(e, &observer(32.01), tick, &mut since, 64.),
+            age > 600
+        );
+        assert!(!distant(e, &observer(32.), tick, &mut since, 64.));
+    }
+}
+
+#[test]
+fn each_new_member_respects_every_observer_before_the_first_movement_step() {
+    for seed in [64, 3_905_553] {
+        let mut w = World::with_generator(seed, Generator::Trials);
+        let p = Player::at_spawn(&mut w).feet;
+        let q = ChunkPos::at(p[0].floor() as i32, p[2].floor() as i32);
+        for dx in -4..=4 {
+            for dz in -4..=4 {
+                w.column(ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
+        }
+        let loaded = w.loaded_count();
+        let players = [p, [p[0] + 12., p[1], p[2] + 10.]];
+        let area = Area::new(&w, &players);
+        let mut l = Life::default();
+        for tick in [1, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200] {
+            l.time = tick;
+            if tick == 20 {
+                l.set_world_time(15000);
+            }
+            let before = l.entities.len();
+            l.spawn_near(&mut w, &players);
+            for e in &l.entities[before..] {
+                let nearest = players
+                    .iter()
+                    .map(|&p| dist(p, e.at).sqrt())
+                    .fold(f32::INFINITY, f32::min);
+                println!(
+                    "seed={seed} tick={tick} id={} body={:?} feet={:?} nearest={nearest} loaded={loaded}",
+                    e.id, e.body, e.at
+                );
+                assert!(area.allows(e.at));
+            }
+            assert_eq!(w.loaded_count(), loaded);
+        }
+        assert!(
+            l.entities
+                .iter()
+                .any(|e| matches!(e.body,Body::Creature(k) if !k.monster()))
+        );
+        assert!(
+            l.entities
+                .iter()
+                .any(|e| matches!(e.body,Body::Creature(k) if k.monster()))
+        );
+    }
+}
+
+#[test]
+fn persistent_structure_residents_never_occupy_wild_slots() {
+    for kind in [Shulker, Allay] {
+        assert_eq!(Category::of(kind), None);
+    }
+    assert_eq!(Category::of(Cow), Some(Category::Animal));
+}

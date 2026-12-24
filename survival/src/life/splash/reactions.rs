@@ -212,7 +212,12 @@ impl Life {
         }
     }
 
-    fn burst(&mut self, w: &mut World, from: Point, observers: &[wildlife::Observer]) {
+    pub(in crate::life) fn burst(
+        &mut self,
+        w: &mut World,
+        from: Point,
+        observers: &[wildlife::Observer],
+    ) {
         let mut moved = Vec::new();
         for actor in observers.iter().filter(|o| o.active) {
             if moved.contains(&actor.feet) {
@@ -231,6 +236,7 @@ impl Life {
                 shove(e, w, [dx, dz]);
             }
         }
+        self.sync_jockeys();
         let [x, y, z] = cell(from);
         for i in x - 2..=x + 2 {
             for j in y - 2..=y + 2 {

@@ -287,7 +287,10 @@ impl Life {
     }
 
     fn storable(&self, s: Stack) -> bool {
-        s.valid() && self.exact_home(s) && (s.id != 386 || self.library.available(s))
+        s.valid()
+            && self.exact_home(s)
+            && (s.id != 386 || self.library.available(s))
+            && (s.id != 421 || s.meta == 0 || self.library.tag_name(s).is_some())
     }
 
     pub(super) fn fill_earthen(

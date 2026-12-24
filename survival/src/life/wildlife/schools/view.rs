@@ -21,6 +21,7 @@ impl FishView {
             body: Body::Creature(fish.kind()),
             health: 3,
             age: 0,
+            kit: Default::default(),
             fleece: fish.appearance(),
         }
     }

@@ -57,7 +57,7 @@ class Probes(unittest.TestCase):
         cases["health"]["Wolf"]["form"] = "wild"
         for name, hp in [("HappyGhast", 20), ("Frog", 10), ("Sniffer", 14), ("Turtle", 30), ("Shulker", 30)]:
             cases["health"][name] = dict(entity=None, form="adult", health=hp)
-        cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
+        cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/585": dict(entity=90)},
                      cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
         run.validate_species(cases, world)
         with patch.dict(cases["health"]["Shulker"], health=29), self.assertRaisesRegex(ValueError, "health"):
@@ -196,8 +196,8 @@ class Probes(unittest.TestCase):
             run.validate_piston_heads(heads)
 
     def test_birth_checks_both_parents_growth_and_shared_experience(self):
-        animals = {"Sheep": (296, 124), "Cow": (296,), "Chicken": (295, 296, 361, 362),
-                   "Mooshroom": (296,), "Pig": (296, 585)}
+        animals = {"Sheep": (296, 124), "Cow": (296,), "Chicken": (295, 361, 362, 684, 687, 688),
+                   "Mooshroom": (296,), "Pig": (659, 685, 585)}
         rows = {f"{kind}/{food}": dict(food=food, servings=2, birth_ticks=50, love_ticks=600,
                                        cooldown_ticks=6000, adult_at=24000, xp_min=1, xp_max=7)
                 for kind, foods in animals.items() for food in foods}

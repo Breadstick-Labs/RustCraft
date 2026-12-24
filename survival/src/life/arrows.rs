@@ -3,6 +3,8 @@
 use super::*;
 use rustcraft_voxel::{player::can_collect, shape};
 
+pub(super) mod flight;
+
 const LIFETIME: u32 = 60 * 20;
 const SETTLE: u32 = 10;
 
@@ -14,13 +16,109 @@ pub(super) struct Lodged {
     settled: u32,
 }
 
+impl Lodged {
+    pub(super) fn view(&self) -> Entity {
+        let mut e = self.arrow.clone();
+        // Only the snapshot uses this byte. Zero means airborne, and
+        // 255 keeps an old contact silent without wrapping the clock.
+        e.fleece = self.settled.min(254) as u8 + 1;
+        e
+    }
+}
+
 pub(super) struct Contact {
     pub(super) fraction: f32,
     pub(super) at: Point,
     pub(super) support: Cell,
 }
 
+impl ShotKind {
+    /// Thrown ice accelerates before moving. A trident uses the shaft order
+    /// but loses much less momentum than a wooden shaft underwater.
+    pub(super) fn step(self, mut v: Point, in_water: bool) -> (Point, Point) {
+        match self {
+            Self::WindCharge => (v, v),
+            Self::Fangs => ([0.; 3], [0.; 3]),
+            Self::SmallFireball
+            | Self::Fireball
+            | Self::Skull
+            | Self::BlueSkull
+            | Self::DragonFireball => {
+                let speed = dist(v, [0.; 3]).sqrt();
+                let drag = if self == Self::BlueSkull {
+                    0.73
+                } else if in_water {
+                    0.8
+                } else {
+                    0.95
+                };
+                let next = v.map(|component| component * (1.0 + 0.1 / speed.max(0.001)) * drag);
+                (next, next)
+            }
+            Self::IceBall | Self::Potion => {
+                v[1] -= if self == Self::IceBall { 0.03 } else { 0.05 };
+                let next = v.map(|x| x * if in_water { 0.8 } else { 0.99 });
+                (next, next)
+            }
+            Self::Trident | Self::Spit => {
+                let mut next = v.map(|x| x * 0.99);
+                next[1] -= if self == Self::Spit { 0.06 } else { 0.05 };
+                (v, next)
+            }
+        }
+    }
+}
+
 impl Entity {
+    /// Studio's empty turntable has no blocks or actors in the flight path.
+    /// Advance one unobstructed tick with the live integration order.
+    #[cfg(feature = "studio")]
+    pub fn stage_bow_step(&mut self) {
+        if let Body::Missile { arrow, velocity } = &mut self.body {
+            let (delta, next) = if *arrow {
+                (*velocity, flight::velocity_after_step(*velocity, false))
+            } else {
+                ShotKind::IceBall.step(*velocity, false)
+            };
+            self.at = std::array::from_fn(|axis| self.at[axis] + delta[axis]);
+            *velocity = next;
+            self.age = self.age.saturating_add(1);
+        }
+        if let Body::Shot { kind, velocity } = &mut self.body {
+            let (delta, next) = kind.step(*velocity, false);
+            self.at = std::array::from_fn(|axis| self.at[axis] + delta[axis]);
+            *velocity = next;
+            self.age = self.age.saturating_add(1);
+        }
+    }
+
+    pub fn projectile_sample(&self) -> Option<(Point, u32)> {
+        match self.body {
+            Body::Shot { velocity, .. } | Body::Missile { velocity, .. } => {
+                Some((velocity, self.age))
+            }
+            _ => self.arrow_sample(),
+        }
+    }
+
+    /// Ticks since a block stopped this shaft, saturated at 254. The
+    /// flight age is independent and still describes the final step.
+    pub fn arrow_impact_age(&self) -> Option<u8> {
+        if self.arrow_sample().is_some()
+            || matches!(
+                self.body,
+                Body::Shot {
+                    kind: ShotKind::Trident,
+                    ..
+                }
+            )
+        {
+            self.fleece.checked_sub(1)
+        } else {
+            None
+        }
+    }
+
     /// Velocity and flight age stay fixed at the last sample after a hit.
     /// Clients can interpolate a shot without changing the entity format.
     pub fn arrow_sample(&self) -> Option<(Point, u32)> {
@@ -85,6 +183,16 @@ fn collision(p: Cell, mut get: impl FnMut(Cell) -> Option<Block>) -> Option<shap
 /// Sweep the exact segment through the nearby collision boxes. The extra
 /// row accounts for fences extending above the cell that supports them.
 pub(super) fn contact(w: &mut World, start: Point, velocity: Point) -> Option<Contact> {
+    sweep_blocks(w, start, velocity, false)
+}
+
+// Spit dissipates on contact with liquid or vegetation as well as solid
+// faces. Sweep the whole segment so a fast drop cannot skip a narrow stream.
+pub(super) fn spit_contact(w: &mut World, start: Point, velocity: Point) -> Option<Contact> {
+    sweep_blocks(w, start, velocity, true)
+}
+
+fn sweep_blocks(w: &mut World, start: Point, velocity: Point, spit: bool) -> Option<Contact> {
     // Air drag bounds terminal fall at 5 blocks/tick. Avoid unbounded
     // cell searches on invalid vectors from older or edited saves.
     if velocity.iter().any(|v| !v.is_finite() || v.abs() > 8.)
@@ -104,6 +212,24 @@ pub(super) fn contact(w: &mut World, start: Point, velocity: Point) -> Option<Co
             for z in zs.clone() {
                 let p = [x, y, z];
                 let origin: Point = std::array::from_fn(|i| start[i] - p[i] as f32);
+                if spit && y >= *ys.start() && at(w, p) != Block::Air {
+                    let face = shape::Bounds {
+                        min: [0; 3],
+                        max: [16; 3],
+                    };
+                    if let Some(t) = face.ray(origin.into(), velocity.into(), 1.)
+                        && nearest
+                            .as_ref()
+                            .is_none_or(|hit: &Contact| t < hit.fraction)
+                    {
+                        nearest = Some(Contact {
+                            fraction: t,
+                            at: std::array::from_fn(|i| start[i] + velocity[i] * t),
+                            support: p,
+                        });
+                    }
+                    continue;
+                }
                 let Some(shape) = collision(p, |p| Some(at(w, p))) else {
                     continue;
                 };
@@ -136,6 +262,34 @@ pub(super) fn contact(w: &mut World, start: Point, velocity: Point) -> Option<Co
 
 impl Life {
     pub(super) fn tick_lodged(&mut self, w: &World) {
+        // A player contact belongs to exactly one live world step. If the
+        // defender left before its turn, retire that shaft and its payload.
+        if !self.arrow_flights.is_empty() {
+            let mut live = std::collections::BTreeSet::new();
+            for e in &mut self.entities {
+                if (e.projectile_sample().is_none()
+                    && !matches!(e.body, Body::ShulkerBullet { .. }))
+                    || e.health == 0
+                {
+                    continue;
+                }
+                if self
+                    .arrow_flights
+                    .get(&e.id)
+                    .is_some_and(|f| f.pending.is_some())
+                {
+                    e.health = 0;
+                    self.throwers.remove(&e.id);
+                    self.drawn_arrows.remove(&e.id);
+                    self.arrow_starts.remove(&e.id);
+                    self.alchemy.payloads.remove(&e.id);
+                    self.apiary.shooters.remove(&e.id);
+                } else {
+                    live.insert(e.id);
+                }
+            }
+            self.arrow_flights.retain(|id, _| live.contains(id));
+        }
         let mut released = Vec::new();
         self.lodged_arrows.retain_mut(|shot| {
             let e = &shot.arrow;

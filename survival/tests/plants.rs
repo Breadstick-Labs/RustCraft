@@ -260,8 +260,8 @@ fn sheared_leaves_retain_their_type_and_placed_foliage_survives_a_reload() {
 fn chopping_a_generated_tree_sheds_its_canopy_over_time_without_losing_the_next_tree() {
     // Seed 64 has different trees on the old first trail and in fresh terrain.
     check_canopy(Generator::Landmarks, [11, -9], [12, 10]);
-    check_canopy(Generator::CURRENT, [-7, 12], [2, -5]);
-    check_canopy(Generator::CURRENT, [8, 9], [4, -11]);
+    check_canopy(Generator::CURRENT, [-24, -15], [23, 32]);
+    check_canopy(Generator::CURRENT, [-12, 54], [57, 27]);
 }
 
 fn check_canopy(generator: Generator, cut: [i32; 2], keep: [i32; 2]) {

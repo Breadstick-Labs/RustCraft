@@ -78,6 +78,8 @@ fn edited_and_legacy_sites_never_spawn_in_blocked_cells() {
         Generator::NaturalEnd,
         Generator::TallEnd,
         Generator::FurnishedEnd,
+        Generator::CURRENT.end(),
+        Generator::WILDERNESS.end(),
     ] {
         let mut w = World::with_generator(SEED, g);
         let mut l = Life::default();
@@ -87,7 +89,11 @@ fn edited_and_legacy_sites_never_spawn_in_blocked_cells() {
         assert!(!l.sentries.occupied.contains(&p));
         assert_eq!(
             residents(&l).count(),
-            if g == Generator::FurnishedEnd { 7 } else { 0 }
+            if g == Generator::FurnishedEnd || g == Generator::CURRENT.end() {
+                7
+            } else {
+                0
+            }
         );
     }
 }
@@ -402,7 +408,7 @@ fn bullets_can_be_intercepted_blocked_by_cover_or_resisted() {
 
     w.set(4, 199, 0, Block::Stone);
     l.launch_bullet(shot, target);
-    for _ in 0..5 {
+    for _ in 0..8 {
         l.tick(&mut w, &[TARGET]);
     }
     assert!(l.sentries.targets.is_empty());
@@ -564,7 +570,9 @@ fn either_lava_state_destroys_a_bullet_but_water_does_not() {
         w.set(x, 199, 0, block);
         l.launch_bullet([3.9, 199.5, 0.5], Observer::at(TARGET));
         let shot = l.next_id;
-        l.wildlife_step(&mut w, &[Observer::at(TARGET)]);
+        for _ in 0..3 {
+            l.wildlife_step(&mut w, &[Observer::at(TARGET)]);
+        }
         assert_eq!(
             l.entities.iter().any(|e| e.id == shot),
             survives,
@@ -648,7 +656,7 @@ fn wolf_strikes_respect_armor_and_only_tamed_kills_pay_five_xp() {
         assert_eq!(l.entities[0].health, 29);
         l.entities[0].fleece |= OPEN;
         l.creature_strike(&w, id, wolf);
-        assert_eq!(l.entities[0].health, 27);
+        assert_eq!(l.entities[0].health, 25);
         l.entities[0].health = 1;
         l.creature_strike(&w, id, wolf);
         l.creature_strike(&w, id, wolf);

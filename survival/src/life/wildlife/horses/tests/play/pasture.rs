@@ -18,8 +18,18 @@ fn an_ordinary_sunlit_plain_gets_one_complete_matching_herd() {
                 continue;
             }
             let feet = [x as f32 + 0.5, s.height as f32 + 1., z as f32 + 0.5];
-            for t in 1..=54 {
-                state.time = t * 160;
+            let q = rustcraft_voxel::ChunkPos::at(x, z);
+            for dx in -3..=3 {
+                for dz in -3..=3 {
+                    world.column(rustcraft_voxel::ChunkPos {
+                        x: q.x + dx,
+                        z: q.z + dz,
+                    });
+                }
+            }
+            state.rules.spawn_monsters = false;
+            for t in 1..=5 {
+                state.time = t * 400;
                 state.set_world_time(6000);
                 state.spawn_near(&mut world, &[feet]);
                 if !state.horses.is_empty() {
@@ -54,14 +64,19 @@ fn an_ordinary_sunlit_plain_gets_one_complete_matching_herd() {
         assert!(herd.iter().all(|m|m.id==e.id || !body.overlaps(Mob::unowned(Creature::Horse,m.at,false))));
     }
     let count = herd.len();
-    for roll in 0..30 {
-        state.horse_herd(&mut world, feet, roll);
+    // Revisiting the same loaded columns does not regenerate herds.
+    for roll in 1..=19 {
+        state.time = roll * 20;
+        state.spawn_near(&mut world, &[feet]);
     }
     assert_eq!(state.horses.len(), count);
     let mut fresh = Life::default();
     fresh.set_world_time(14_000);
     for roll in 0..30 {
-        fresh.horse_herd(&mut world, feet, roll);
+        fresh.time = roll * 400;
+        fresh.set_world_time(14_000);
+        fresh.rules.spawn_monsters = false;
+        fresh.spawn_near(&mut world, &[feet]);
     }
     assert!(fresh.horses.is_empty());
 }

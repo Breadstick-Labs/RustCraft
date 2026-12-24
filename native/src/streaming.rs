@@ -607,8 +607,10 @@ mod performance_gate {
         let mut stream = TerrainStream::new(4);
         let mut world = World::new(9472);
         let mut initial_bytes = None;
+        let mut peak_bytes = 0;
         let deadline = Instant::now() + Duration::from_secs(120);
-        for x in [0, 8, 16, 24, 32, 24, 16, 8, 0] {
+        // Include the adjacent chunks reached during warm traversal.
+        for x in [0, -1, 0, 1, 8, 16, 24, 32, 24, 16, 8, 0] {
             let start = Instant::now();
             loop {
                 stream.advance(&mut world, ChunkPos { x, z: 0 }, |_| {});
@@ -625,10 +627,8 @@ mod performance_gate {
             }
             let m = stream.metrics;
             assert_eq!((m.columns, m.meshes, m.jobs), (361, 289, 0));
-            assert!(
-                m.mesh_bytes > 0 && m.mesh_bytes < 16 * 1024 * 1024,
-                "reference terrain mesh budget exceeded"
-            );
+            assert!(m.mesh_bytes > 0);
+            peak_bytes = peak_bytes.max(m.mesh_bytes);
             let rss = memory_stats::memory_stats().map(|s| s.physical_mem);
             println!(
                 "chunk={x},0 ready_ms={} resident_columns={} meshes={} mesh_bytes={} process_rss={rss:?}",
@@ -641,6 +641,10 @@ mod performance_gate {
                 assert_eq!(*initial_bytes.get_or_insert(m.mesh_bytes), m.mesh_bytes);
             }
         }
+        assert!(
+            peak_bytes < 16 * 1024 * 1024,
+            "reference terrain mesh budget exceeded at {peak_bytes} bytes"
+        );
     }
 }
 

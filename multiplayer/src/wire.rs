@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 25;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 26;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -264,7 +264,9 @@ impl Peer {
                 .gesture
                 .meal_tick
                 .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
-            && self.weapon_pose.is_none_or(|pose| pose <= 21)
+            && self
+                .weapon_pose
+                .is_none_or(|pose| pose <= rustcraft_survival::life::combat::LAST_GUARD_POSE)
             && self.pitch.is_finite()
             && self.yaw.is_finite()
             && self.feet.iter().all(|n| n.is_finite())
@@ -359,7 +361,7 @@ impl Frame {
     }
 
     pub fn from_scene(scene: Scene) -> Option<Self> {
-        use rustcraft_survival::life::{Collection, Life};
+        use rustcraft_survival::life::{Body, Collection, Creature, Life};
         let mut frame = scene.frame;
         frame.collections.truncate(Collection::LIMIT);
         frame.leads.truncate(Life::VIEW_LIMIT);
@@ -369,6 +371,36 @@ impl Frame {
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !frame.village.valid()
+            || !frame.village.names.iter().all(|(id, _)| {
+                frame
+                    .entities
+                    .iter()
+                    .take(Life::VIEW_LIMIT)
+                    .any(|e| e.id == *id && e.can_be_named())
+            })
+            || !frame.village.allay_items.iter().all(|(id, _)| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == *id
+                        && e.health > 0
+                        && e.fleece & 1 != 0
+                        && matches!(e.body, Body::Creature(Creature::Allay))
+                })
+            })
+            || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                matches!(e.body, Body::Creature(Creature::Allay))
+                    && e.health > 0
+                    && (e.fleece & !15 != 0
+                        // Delivery cargo always has a reference item in hand.
+                        || e.fleece & 3 == 2
+                        || (e.fleece & 1 != 0 && frame.village.allay_item(e.id).is_none()))
+            })
+            || !frame.village.traders.iter().all(|stock| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == stock.id
+                        && e.health > 0
+                        && matches!(e.body, Body::Creature(Creature::WanderingTrader))
+                })
+            })
             || !frame
                 .village
                 .orders

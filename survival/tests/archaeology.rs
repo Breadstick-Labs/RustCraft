@@ -438,27 +438,35 @@ fn ocean_ruin_brushing_reveals_the_saved_item_only_once() {
     };
     let seed = 3905553;
     // Reachable top faces in both temperatures, including a second warm site.
-    for (cell @ [x, y, z], reward, source) in [
-        ([997, 54, 1629], 693, WarmRuinSand),
-        ([1000, 55, 1617], 695, WarmRuinSand),
-        ([-1134, 55, -3494], 4375, WarmRuinSand),
-        ([-901, 52, 1374], 696, ColdRuinGravel),
-        ([-905, 52, 1362], 263, ColdRuinGravel),
+    for (generator, cell @ [x, y, z], reward, source) in [
+        (Generator::Trials, [997, 54, 1629], 693, WarmRuinSand),
+        (Generator::Trials, [1000, 55, 1617], 695, WarmRuinSand),
+        (Generator::Trials, [-1134, 55, -3494], 4375, WarmRuinSand),
+        (Generator::Trials, [-901, 52, 1374], 696, ColdRuinGravel),
+        (Generator::Trials, [-905, 52, 1362], 263, ColdRuinGravel),
+        (Generator::Watersheds, [372, 34, -1214], 693, WarmRuinSand),
+        (Generator::Watersheds, [-824, 55, 1765], 4375, WarmRuinSand),
+        (Generator::Watersheds, [185, 48, 191], 698, ColdRuinGravel),
     ] {
         let (kind, host, blank) = if source == ColdRuinGravel {
             (Kind::ColdOceanRuins, Gravel, SuspiciousGravel)
         } else {
             (Kind::WarmOceanRuins, Sand, SuspiciousSand)
         };
-        let mut w = World::with_generator(seed, Generator::Trials);
-        let mut legacy = World::with_generator(seed, Generator::CopperVeins);
+        let mut w = World::with_generator(seed, generator);
         assert!(
             sites_in(w.generator(), seed, ChunkPos::at(x, z))
                 .iter()
                 .any(|s| s.kind == kind)
         );
         assert_eq!(w.block_state(cell), source);
-        assert_eq!(legacy.block_state(cell), host);
+        if generator == Generator::Trials {
+            let mut legacy = World::with_generator(seed, Generator::CopperVeins);
+            assert_eq!(legacy.block_state(cell), host);
+        } else {
+            let mut empty = World::with_generator(seed, Generator::WatershedsWilderness);
+            assert_ne!(empty.block_state(cell), source);
+        }
         assert!(w.get(x, y + 1, z).is_water() && w.get(x, y + 2, z).is_water());
         let mut life = Life::default();
         life.rules.spawn_animals = false;
@@ -518,54 +526,66 @@ fn ocean_ruin_brushing_reveals_the_saved_item_only_once() {
 #[test]
 fn brush_generated_well_through_water_with_a_mid_dig_reload() {
     use rustcraft_voxel::{
-        Generator,
+        ChunkPos, Generator,
         player::Player,
-        structures::{Kind, preview},
+        structures::{Kind, preview, preview_at, sites_in},
     };
-    let view = preview(Kind::DesertWell);
-    let [x, y, z] = view.origin;
-    assert!(view.blocks.contains(&([0, -1, 0], DesertWellSand)));
-    let mut w = World::with_generator(view.seed, Kind::DesertWell.generator());
-    assert_eq!(w.get(x, y - 1, z), DesertWellSand);
-    assert!(w.get(x, y, z).is_water());
-    let mut legacy = World::with_generator(view.seed, Generator::Tall);
-    assert_eq!(legacy.get(x, y - 1, z), Sand);
-    let mut player = Player::new(view.seed);
-    player.feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
-    player.pitch = -1.55;
-    let mut life = Life::default();
-    life.rules.spawn_animals = false;
-    life.rules.spawn_monsters = false;
-    let mut actor = Explorer::default();
-    actor.pack.items.belt[0] = Some(Stack::one(679));
-    let cell = [x, y - 1, z];
-    let prize = brush_loot(view.seed, cell, DesertWellSand).unwrap();
-    for i in 0..96 {
-        life.tick(&mut w, &[player.feet]);
-        let target = placement::target(&mut w, &player, actor.pack.items.belt[0]).unwrap();
-        assert_eq!(target.hit, (cell, [x, y, z]));
-        let aim = Aim {
-            feet: player.feet,
-            direction: player.forward().into(),
-            hit: Some(target.hit),
-            ..AIM
-        };
-        let command = if i == 0 || i == 48 {
-            Command::Use
+    let current = preview(Kind::DesertWell);
+    let site = sites_in(Generator::Trials, current.seed, ChunkPos::at(808, -696))
+        .into_iter()
+        .find(|s| s.kind == Kind::DesertWell)
+        .unwrap();
+    let old = preview_at(current.seed, site);
+    for (generator, view) in [(Generator::Trials, old), (Generator::Watersheds, current)] {
+        let [x, y, z] = view.origin;
+        assert!(view.blocks.contains(&([0, -1, 0], DesertWellSand)));
+        let mut w = World::with_generator(view.seed, generator);
+        assert_eq!(w.get(x, y - 1, z), DesertWellSand);
+        assert!(w.get(x, y, z).is_water());
+        if generator == Generator::Trials {
+            let mut legacy = World::with_generator(view.seed, Generator::Tall);
+            assert_eq!(legacy.get(x, y - 1, z), Sand);
         } else {
-            Command::RepeatUse
-        };
-        life.act(&mut w, &mut actor, aim, false, Some(command));
-        if i == 47 {
-            reload(&mut w, &mut life);
+            let mut empty = World::with_generator(view.seed, Generator::WatershedsWilderness);
+            assert_ne!(empty.get(x, y - 1, z), DesertWellSand);
         }
+        let mut player = Player::new(view.seed);
+        player.feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+        player.pitch = -1.55;
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(Stack::one(679));
+        let cell = [x, y - 1, z];
+        let prize = brush_loot(view.seed, cell, DesertWellSand).unwrap();
+        for i in 0..96 {
+            life.tick(&mut w, &[player.feet]);
+            let target = placement::target(&mut w, &player, actor.pack.items.belt[0]).unwrap();
+            assert_eq!(target.hit, (cell, [x, y, z]));
+            let aim = Aim {
+                feet: player.feet,
+                direction: player.forward().into(),
+                hit: Some(target.hit),
+                ..AIM
+            };
+            let command = if i == 0 || i == 48 {
+                Command::Use
+            } else {
+                Command::RepeatUse
+            };
+            life.act(&mut w, &mut actor, aim, false, Some(command));
+            if i == 47 {
+                reload(&mut w, &mut life);
+            }
+        }
+        assert_eq!(w.get(x, y - 1, z), Sand);
+        assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
+        assert_eq!(
+            drops(&life),
+            vec![([player.feet[0], y as f32 + 0.3, player.feet[2]], prize)]
+        );
     }
-    assert_eq!(w.get(x, y - 1, z), Sand);
-    assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
-    assert_eq!(
-        drops(&life),
-        vec![([player.feet[0], y as f32 + 0.3, player.feet[2]], prize)]
-    );
 }
 
 #[path = "archaeology/egg_to_seed.rs"]

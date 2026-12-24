@@ -2,25 +2,19 @@
 //! and never generate neighboring chunks to answer a lighting question.
 use super::*;
 use rustcraft_voxel::ChunkPos;
+use spawn::{Area, Category};
 
 #[cfg(test)]
 mod tests;
 
 const RADIUS: f32 = 128.;
-const CAP: usize = 5;
 
 fn in_radius(at: Point, p: Point, radius: f32) -> bool {
     dist(at, p) <= radius * radius
 }
 
-fn nearby(pos: ChunkPos, feet: Point) -> bool {
-    let dx = pos.x as f32 * 16. + 8. - feet[0];
-    let dz = pos.z as f32 * 16. + 8. - feet[2];
-    dx * dx + dz * dz <= RADIUS * RADIUS
-}
-
 fn habitat(w: &mut World, p: Cell) -> bool {
-    w.generator().is_overworld() && dark_water(w, p)
+    spawn::underground_count(w, p, 0).is_some() && dark_water(w, p)
 }
 
 /// The local water, depth and light checks also apply inside an active
@@ -47,69 +41,32 @@ pub(in crate::life::wildlife) fn dark_water(w: &mut World, p: Cell) -> bool {
     }) && w.light_at(p, 15) == 0
 }
 
-fn cap(players: &[Point]) -> usize {
-    if players.len() <= 1 {
-        return players.len() * CAP;
-    }
-    let mut area = BTreeSet::new();
-    for &p in players {
-        let [x, _, z] = cell(p);
-        let q = ChunkPos::at(x, z);
-        for dx in -8..=8 {
-            for dz in -8..=8 {
-                area.insert((q.x + dx, q.z + dz));
-            }
-        }
-    }
-    CAP * area.len() / 289
-}
-
 impl Life {
     pub(in crate::life::wildlife) fn retire_glow_squids(&mut self, players: &[Observer]) {
-        // One check per wild individual per second, sharing the existing
-        // simulation clocks. No world reads and no loot on distance removal.
         self.entities.retain(|e| {
-            if !e.glow_squid()
+            if !e.glow_squid() {
+                return true;
+            }
+            if self.names.contains_key(&e.id)
                 || self.flowers.locked(e.id)
                 || !self.glow_squids.get(&e.id).is_some_and(|v| v.wild)
             {
+                self.wild_since.remove(&e.id);
                 return true;
             }
-            let near = |distance| players.iter().any(|p| in_radius(e.at, p.feet, distance));
-            if near(RADIUS)
-                && (e.age <= 600
-                    || near(32.)
-                    || !mix(e.id ^ self.time.rotate_left(31)).is_multiple_of(40))
-            {
+            let since = self.wild_since.entry(e.id).or_insert(self.time);
+            if self.leads.iter().any(|l| l.holds(e.id)) {
+                *since = self.time;
                 return true;
             }
+            if !spawn::distant(e, players, self.time, since, RADIUS) {
+                return true;
+            }
+            self.wild_since.remove(&e.id);
             self.glow_squids.remove(&e.id);
             self.brains.remove(&e.id);
             false
         });
-    }
-
-    fn can_start(&self, w: &World, players: &[Point], pos: ChunkPos) -> bool {
-        if self.glow_squids.len() < CAP {
-            return true;
-        }
-        let wild = self
-            .entities
-            .iter()
-            .filter_map(|e| {
-                if !e.glow_squid() || e.health == 0 || !self.glow_squids.get(&e.id)?.wild {
-                    return None;
-                }
-                let [x, _, z] = cell(e.at);
-                let chunk = ChunkPos::at(x, z);
-                w.loaded(chunk).map(|_| chunk)
-            })
-            .collect::<Vec<_>>();
-        wild.len() < CAP
-            || (wild.len() < cap(players)
-                && players.iter().any(|&p| {
-                    nearby(pos, p) && wild.iter().filter(|&&q| nearby(q, p)).take(CAP).count() < CAP
-                }))
     }
 
     fn gather_school(
@@ -119,17 +76,21 @@ impl Life {
         site: Cell,
         mut draw: u64,
     ) -> bool {
-        let [x, y, z] = site;
-        if !self.can_start(w, players, ChunkPos::at(x, z)) || !habitat(w, site) {
+        let [_, y, _] = site;
+        if !habitat(w, site) || !Area::new(w, players).room(self, w, site, Category::Underground) {
             return false;
         }
-        let size = 4 + mix(draw ^ 0x554e_4445_5257_4154) % 3;
+        let home = w.generator().spawn(w.seed()).map(|v| v as f32 + 0.5);
+        let Some(size) = spawn::underground_count(w, site, mix(draw ^ 0x554e_4445_5257_4154))
+        else {
+            return false;
+        };
         let mut made = 0;
         let mut q = site;
         // Each individual has the normal collision checks. A failed
         // position does not permit a member to spawn in a solid wall.
         for n in 0..size {
-            if !self.may_spawn(GlowSquid) {
+            if !self.rules.spawn_animals {
                 break;
             }
             draw = mix(draw.wrapping_add(1));
@@ -139,7 +100,8 @@ impl Life {
                 q[2] += shift(16);
             }
             let at = [q[0] as f32 + 0.5, y as f32, q[2] as f32 + 0.5];
-            if players.iter().any(|&p| in_radius(at, p, 24.))
+            if dist(at, home) < 24. * 24.
+                || players.iter().any(|&p| in_radius(at, p, 24.))
                 || !players.iter().any(|&p| in_radius(at, p, ACTIVE_RADIUS))
                 || n != 0 && !habitat(w, q)
             {
@@ -166,7 +128,7 @@ impl Life {
         feet: Point,
         roll: u64,
     ) {
-        if !self.may_spawn(GlowSquid)
+        if !self.rules.spawn_animals
             || !w.generator().is_overworld()
             || feet[1] > 30. + ACTIVE_RADIUS
             || players.is_empty()

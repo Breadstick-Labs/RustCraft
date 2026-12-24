@@ -1,6 +1,6 @@
 //! A fixed-frame turntable for the same entities drawn by the game.
 use super::*;
-use display::{FRAMES, SIZE, angles};
+use display::{SIZE, angles};
 use egui::{
     Align2, Color32, FontId, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
@@ -139,10 +139,12 @@ impl Workbench {
             [self.display.yaw, self.display.pitch] = angles(actor)[0].1;
         }
         self.display.actor = actor;
+        self.display.kit = Default::default();
+        self.display.attack = None;
         self.display.gear = Default::default();
-        self.display.walk &= actor.walks();
-        self.display.swim &= actor.swims();
-        self.display.hover &= actor.hovers();
+        self.display.collar = None;
+        self.display.scutes = None;
+        actions::controls::refresh(&mut self.display);
         self.display.curing &= actor.infected();
         self.notice = None;
     }
@@ -269,7 +271,7 @@ impl Workbench {
         }
         if self.playing {
             self.elapsed += ctx.input(|i| i.stable_dt.min(0.1)) * 20.;
-            self.display.frame = (self.display.frame + self.elapsed as u32) % FRAMES;
+            self.display.frame = (self.display.frame + self.elapsed as u32) % self.display.frames();
             self.elapsed = self.elapsed.fract();
             ctx.request_repaint();
         }
@@ -288,6 +290,7 @@ impl Workbench {
         let young_name = self.display.actor.young_name().unwrap_or("Young");
         match &mut self.display.actor {
             Actor::Mob(Mob::Fish(style)) => fish::controls(ui, style),
+            Actor::Mob(Mob::SaddledPig(coat)) => forms::controls(ui, Creature::Pig, false, coat),
             Actor::Mob(Mob::Creature {
                 kind: Creature::Shulker,
                 fleece,
@@ -310,16 +313,44 @@ impl Workbench {
                 fleece,
             }) => {
                 let forms = if matches!(kind, Creature::Slime | Creature::MagmaCube) {
-                    ["Large", "Small"]
+                    ["Variant", "Small"]
                 } else {
                     ["Adult", young_name]
                 };
-                ui.horizontal(|ui| {
-                    ui.selectable_value(young, false, forms[0]);
-                    ui.selectable_value(young, true, forms[1]);
-                });
-                if *kind == Creature::Horse {
-                    horse::controls(ui, fleece, *young, &mut self.display.gear);
+                if young_form(*kind) {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(young, false, forms[0]);
+                        ui.selectable_value(young, true, forms[1]);
+                    });
+                }
+                if forms::applies(*kind) {
+                    forms::controls(ui, *kind, *young, fleece);
+                    if matches!(kind, Creature::Cat | Creature::Wolf)
+                        && (*fleece & 16 != 0
+                            || self.display.exercise == Some(super::display::Exercise::Sit))
+                    {
+                        let colors = rustcraft_survival::fish::COLORS;
+                        let mut dye = self.display.collar.unwrap_or(1);
+                        egui::ComboBox::from_label("Collar")
+                            .selected_text(colors[usize::from(15 - dye)])
+                            .show_ui(ui, |ui| {
+                                for (i, name) in colors.iter().enumerate() {
+                                    ui.selectable_value(&mut dye, 15 - i as u8, *name);
+                                }
+                            });
+                        self.display.collar = (dye != 1).then_some(dye);
+                        if *kind == Creature::Wolf && !*young {
+                            scutes::controls(ui, &mut self.display.scutes);
+                        } else {
+                            self.display.scutes = None;
+                        }
+                    } else {
+                        self.display.scutes = None;
+                        self.display.collar = None;
+                    }
+                }
+                if kind.horse_mount() {
+                    horse::controls(ui, *kind, fleece, *young, &mut self.display.gear);
                 } else if *kind == Creature::Bee {
                     let mut marked = *fleece & 1 != 0;
                     ui.checkbox(&mut marked, "Nectar");
@@ -393,27 +424,12 @@ impl Workbench {
             ui.selectable_value(&mut self.display.night, false, "Day");
             ui.selectable_value(&mut self.display.night, true, "Night");
         });
-        // A frog changes from a swimmer to a walker on maturity.
-        self.display.swim &= self.display.actor.swims();
-        self.display.walk &= self.display.actor.walks();
-        if self.display.actor.hovers() {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.display.hover, false, "Turntable");
-                ui.selectable_value(&mut self.display.hover, true, "Hover");
-            });
-        } else if self.display.actor.swims() {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.display.swim, false, "Turntable");
-                ui.selectable_value(&mut self.display.swim, true, "Swim");
-            });
-        } else if self.display.actor.walks() {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.display.walk, false, "Turntable");
-                ui.selectable_value(&mut self.display.walk, true, "Walk");
-            });
-        }
+        actions::controls::show(ui, &mut self.display);
         ui::heading(ui, "OUTPUT");
         let actor = self.display.actor;
+        if self.display.attack.is_some() || self.display.kit != Default::default() {
+            ui.small("Scripts use the base actor. Save PNG keeps this gear and pose.");
+        }
         let open = ui
             .add_sized(
                 [ui.available_width(), 28.],
@@ -483,10 +499,16 @@ impl Workbench {
                 || d.night != self.display.night
                 || d.field != self.display.field
                 || d.walk != self.display.walk
+                || d.shoot != self.display.shoot
+                || d.kit != self.display.kit
+                || d.attack != self.display.attack
+                || d.exercise != self.display.exercise
                 || d.swim != self.display.swim
                 || d.hover != self.display.hover
                 || d.curing != self.display.curing
                 || d.gear != self.display.gear
+                || d.collar != self.display.collar
+                || d.scutes != self.display.scutes
                 || (d.fixed_angle() && d.frame != self.display.frame)
         }) {
             for ((target, _), (_, angle)) in self.angles.iter().zip(angles(self.display.actor)) {
@@ -560,17 +582,19 @@ impl Workbench {
                     {
                         self.playing = !self.playing;
                     }
+                    let frames = self.display.frames();
+                    self.display.frame %= frames;
                     ui.spacing_mut().slider_width = (ui.available_width() - 102.).max(64.);
                     if ui
                         .add(
-                            egui::Slider::new(&mut self.display.frame, 0..=FRAMES - 1)
+                            egui::Slider::new(&mut self.display.frame, 0..=frames - 1)
                                 .show_value(false),
                         )
                         .changed()
                     {
                         self.pause();
                     }
-                    ui.monospace(format!("{:02} / {}", self.display.frame, FRAMES - 1));
+                    ui.monospace(format!("{:02} / {}", self.display.frame, frames - 1));
                 });
                 self.render(stage);
                 let paint = |rect: Rect, id| {

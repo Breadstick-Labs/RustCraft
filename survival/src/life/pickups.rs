@@ -19,6 +19,9 @@ struct Motion {
     tossed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thrower: Option<u64>,
+    // Dolphin play delays retrieval without extending the drop's lifetime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    play_until: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -185,14 +188,41 @@ impl Motions {
                 velocity,
                 tossed: true,
                 thrower: Some(owner),
+                play_until: None,
             },
         );
     }
 
     pub(super) fn can_collect(&self, item: &Entity, feet: Point) -> bool {
+        self.available(item) && player::can_collect(feet, item.at)
+    }
+
+    pub(super) fn deliver(&mut self, id: u64, velocity: Point) {
+        self.0.insert(
+            id,
+            Motion {
+                velocity,
+                ..Motion::default()
+            },
+        );
+    }
+
+    pub(super) fn available(&self, item: &Entity) -> bool {
         item.age >= DROP_DELAY
-            && player::can_collect(feet, item.at)
-            && (item.age >= TOSS_DELAY || !self.0.get(&item.id).is_some_and(|m| m.tossed))
+            && self.0.get(&item.id).is_none_or(|m| {
+                (!m.tossed || item.age >= TOSS_DELAY)
+                    && m.play_until.is_none_or(|end| item.age >= end)
+            })
+    }
+
+    pub(super) fn play(&mut self, item: &Entity, velocity: Point) -> bool {
+        if !matches!(item.body, Body::Drop(_)) || !self.available(item) {
+            return false;
+        }
+        let m = self.0.entry(item.id).or_default();
+        m.velocity = velocity;
+        m.play_until = Some(item.age.saturating_add(TOSS_DELAY));
+        true
     }
 
     // A toss can land beside an older pile without crossing a cell boundary.
@@ -323,7 +353,8 @@ impl Motions {
             motion.tossed = false;
             motion.thrower = None;
         }
-        if *v == [0.; 3] && !motion.tossed {
+        motion.play_until = motion.play_until.filter(|&until| item.age < until);
+        if *v == [0.; 3] && !motion.tossed && motion.play_until.is_none() {
             self.remove(item.id);
         } else {
             self.0.insert(item.id, motion);
@@ -352,6 +383,7 @@ impl Motions {
             // A toss is private to its delay group until it becomes public.
             // Old saves lack the thrower ID, so leave these tosses alone.
             let owner = match self.0.get(&entities[i].id) {
+                Some(m) if m.play_until.is_some_and(|end| entities[i].age < end) => continue,
                 Some(m) if m.tossed && m.thrower.is_none() => continue,
                 Some(m) => m.thrower,
                 None => None,

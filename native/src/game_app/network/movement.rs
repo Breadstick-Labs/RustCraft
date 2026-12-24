@@ -280,21 +280,27 @@ fn preview(
     {
         return None;
     }
-    // Several unacknowledged inputs can straddle the last tick of lift.
-    // Drop the expired dose only on the prediction copy, never the server frame.
-    let mut falling;
-    let actor = if actor
-        .gear
-        .effects
-        .iter()
-        .any(|dose| dose.effect == Effect::Levitation && usize::from(dose.ticks) <= elapsed)
-    {
-        falling = actor.clone();
-        falling
-            .gear
-            .effects
-            .retain(|d| d.effect != Effect::Levitation);
-        &falling
+    // A pending stroke can straddle the end of Grace or a simultaneous
+    // movement penalty. Expire each dose independently on the prediction
+    // copy, including during replay. Never age the acknowledged frame.
+    let expired = |d: &rustcraft_survival::alchemy::Dose| {
+        usize::from(d.ticks) <= elapsed
+            && matches!(
+                d.effect,
+                Effect::DolphinsGrace
+                    | Effect::Levitation
+                    | Effect::SlowFalling
+                    | Effect::Speed
+                    | Effect::Slowness
+                    | Effect::JumpBoost
+                    | Effect::Weaving
+            )
+    };
+    let mut predicted;
+    let actor = if actor.gear.effects.iter().any(expired) {
+        predicted = actor.clone();
+        predicted.gear.effects.retain(|d| !expired(d));
+        &predicted
     } else {
         actor
     };

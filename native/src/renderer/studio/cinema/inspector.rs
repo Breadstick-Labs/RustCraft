@@ -227,7 +227,11 @@ impl Bench {
     }
 
     pub async fn render(&mut self, catalog: &Catalog, o: Options) -> Result<Vec<u8>> {
-        ensure!(o.frame < 80, "Choose a frame from 0 to 79");
+        // Actor previews validate their own period in Display::parse.
+        // A guardian lock or sonic attack lasts longer than an orbit.
+        if o.structure.is_some() || o.actor.is_none() {
+            ensure!(o.frame < 80, "Choose a frame from 0 to 79");
+        }
         let view = *VIEWS.get(o.view).context("Unknown view")?;
         let size = if o.actor.is_none() && o.structure.is_none() && view == View::Hand {
             HAND_FRAMES.get(o.ratio).context("Unknown aspect ratio")?.1

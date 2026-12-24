@@ -1,9 +1,12 @@
 //! Shared End progression. Each dimension owns one encounter, including its in-flight projectiles.
 use crate::{
     Stack,
-    dragon::{Dragon, Phase},
+    dragon::{
+        Dragon, Phase,
+        attacks::{Attack, Battle},
+    },
     eyes::{FlyingEye, InsertResult, PortalEyes},
-    life::{Aim, Body, Cell, Collected, Command, Creature, Explorer, Life, Point},
+    life::{Aim, Cell, Collected, Command, Creature, Explorer, Life, Point},
 };
 use rustcraft_voxel::{Block, World};
 use serde::{Deserialize, Serialize};
@@ -33,6 +36,8 @@ pub struct Encounter {
     eyes: Vec<FlyingEye>,
     rewards: Vec<Reward>,
     sequence: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    battle: Option<Battle>,
     #[serde(skip)]
     blasts: Vec<Point>,
 }
@@ -56,8 +61,16 @@ impl Encounter {
 
     pub(crate) fn creature_xp(kind: Creature, time: u64) -> u32 {
         match kind {
-            Creature::Villager | Creature::SnowGolem => 0,
+            Creature::Villager
+            | Creature::SnowGolem
+            | Creature::IronGolem
+            | Creature::CopperGolem
+            | Creature::Creaking
+            | Creature::Allay
+            | Creature::Bat => 0,
+            Creature::SulfurCube => 1 + (crate::environment::mix(time) & 1) as u32,
             Creature::Blaze => 10,
+            Creature::Wither => 50,
             k if k.monster() => 5,
             _ => 1 + (crate::environment::mix(time) % 3) as u32,
         }
@@ -122,7 +135,19 @@ impl Life {
     }
 
     pub(crate) fn encounter_tick(&mut self, w: &mut World, players: &[Point], targets: &[Point]) {
+        self.encounter_players(w, players, targets, &[]);
+    }
+
+    pub(crate) fn encounter_players(
+        &mut self,
+        w: &mut World,
+        players: &[Point],
+        targets: &[Point],
+        owners: &[u64],
+    ) {
         if players.is_empty() {
+            self.encounter.battle = None;
+            self.exhale(None);
             return;
         }
         if let Some(portal) = &mut self.encounter.portal {
@@ -131,33 +156,6 @@ impl Life {
             self.encounter.portal = Some(PortalEyes::for_world(w));
         }
         if w.generator().is_end() {
-            if self.rules.allows_monsters()
-                && self.time.is_multiple_of(100)
-                && self.entities.len() < 128
-            {
-                let n = self.time / 100;
-                let p = players[n as usize % players.len()];
-                let angle = ((w.seed().wrapping_add(n * 29) % 360) as f32).to_radians();
-                let x = (p[0] + angle.sin() * 28.).floor() as i32;
-                let z = (p[2] + angle.cos() * 28.).floor() as i32;
-                if let Some(pos) = (32..105).rev().find_map(|y| {
-                    if w.get(x, y, z) != Block::EndStone || w.get(x, y + 1, z) != Block::Air {
-                        return None;
-                    }
-                    self.spawn_position(w, [x, y + 1, z], Creature::Enderman)
-                }) && self
-                    .entities
-                    .iter()
-                    .filter(|e| {
-                        matches!(e.body, Body::Creature(Creature::Enderman))
-                            && distance(e.at, p) < 64. * 64.
-                    })
-                    .count()
-                    < 12
-                {
-                    self.spawn_creature(pos, Creature::Enderman);
-                }
-            }
             let dragon = self
                 .encounter
                 .dragon
@@ -174,19 +172,29 @@ impl Life {
                 targets
             };
             let outcome = dragon.tick(w, observers);
-            // Crystal destruction provokes a return shot. Fireballs leave
-            // harvestable breath only on impact, never at the player's feet
-            // through an intervening wall.
-            if dragon.phase == crate::dragon::Phase::Flying
-                && self.rules.difficulty != crate::Difficulty::Peaceful
-                && (shattered != 0 || self.time.is_multiple_of(160))
-                && let Some(&target) = targets.iter().min_by(|a, b| {
-                    distance(**a, dragon.position).total_cmp(&distance(**b, dragon.position))
-                })
+            if dragon.phase != Phase::Flying
+                || self.rules.difficulty == crate::Difficulty::Peaceful
+                || targets.is_empty()
             {
-                let head = dragon.head();
-                for _ in 0..shattered.count_ones().max(1) {
-                    self.cast_dragon_fireball(head, target);
+                self.encounter.battle = None;
+                self.exhale(None);
+            } else {
+                let attack = self
+                    .encounter
+                    .battle
+                    .get_or_insert_with(Battle::default)
+                    .step(
+                        dragon,
+                        w,
+                        self.time,
+                        targets,
+                        owners,
+                        shattered.count_ones() as u8,
+                    );
+                match attack {
+                    Attack::Wait => (),
+                    Attack::Fire(from, to) => self.cast_dragon_fireball(from, to),
+                    Attack::Breath(p) => self.exhale(p),
                 }
             }
             for cell in outcome.changes {
@@ -248,13 +256,6 @@ impl Life {
             if d < 6. {
                 actor.hurt(((6. - d) * 4.) as u8, 3, true);
             }
-        }
-        if let Some(dragon) = &self.encounter.dragon
-            && dragon.phase == Phase::Flying
-            && self.time.is_multiple_of(10)
-            && distance(feet, dragon.position) < 4.5 * 4.5
-        {
-            actor.hurt(10, 0, true);
         }
         if actor.vitals.health == 0 {
             return;
@@ -333,7 +334,8 @@ impl Life {
                     }
                 } else if w.generator().structures() && self.encounter.eyes.len() < 64 {
                     self.encounter.sequence = self.encounter.sequence.wrapping_add(1);
-                    self.encounter.eyes.push(FlyingEye::throw(
+                    self.encounter.eyes.push(FlyingEye::toward(
+                        w.generator(),
                         w.seed(),
                         origin,
                         self.encounter.sequence,
@@ -379,8 +381,7 @@ impl Life {
 mod tests {
     use super::*;
     use crate::{CraftGrid, Inventory, progress::Mode, travel::Dimension};
-    use rustcraft_voxel::Generator;
-    use rustcraft_voxel::{portals, strongholds};
+    use rustcraft_voxel::{Generator, portals};
 
     #[test]
     fn only_an_orb_transfer_emits_a_collection_even_across_a_level_boundary() {
@@ -405,6 +406,72 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 2, 7].map(Collected::Experience)
         );
+    }
+
+    #[test]
+    fn a_broken_crystal_starts_one_interruptible_strafe_across_a_save() {
+        use crate::life::{Body, ShotKind};
+        for scenario in ["open", "owner", "creative", "peaceful", "wall", "dying"] {
+            let mut life = Life::default();
+            life.rules.difficulty = crate::Difficulty::Normal;
+            let mut world = World::with_generator(64, rustcraft_voxel::Generator::End);
+            let mut d = Dragon::new(64);
+            assert!(d.shatter(0));
+            life.encounter.dragon = Some(d);
+            let p = [0.5, 105., 14.5];
+            for t in 1..=9 {
+                if t == 5 {
+                    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+                    match scenario {
+                        "wall" => {
+                            for y in 105..=108 {
+                                world.set(0, y, 8, Block::Obsidian);
+                            }
+                        }
+                        "peaceful" => life.rules.difficulty = crate::Difficulty::Peaceful,
+                        "dying" => life.encounter.dragon.as_mut().unwrap().phase = Phase::Dying(0),
+                        _ => (),
+                    }
+                }
+                let d = life.encounter.dragon.as_mut().unwrap();
+                d.position = [0.5, 105., 0.5];
+                d.velocity = [0., 0., 0.82];
+                life.time = t;
+                if scenario == "creative" && t == 5 {
+                    life.encounter_players(&mut world, &[p], &[], &[]);
+                } else {
+                    let id = if scenario == "owner" && t >= 5 {
+                        36
+                    } else {
+                        35
+                    };
+                    life.encounter_players(&mut world, &[p], &[p], &[id]);
+                }
+                let shots: Vec<_> = life
+                    .entities
+                    .iter()
+                    .filter(|e| {
+                        matches!(
+                            e.body,
+                            Body::Shot {
+                                kind: ShotKind::DragonFireball,
+                                ..
+                            }
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    shots.len(),
+                    usize::from(scenario == "open" && t >= 5),
+                    "{scenario} {t}"
+                );
+                if t == 5 && scenario == "open" {
+                    let mut origin = life.encounter.dragon.as_ref().unwrap().head();
+                    origin[1] += 1.;
+                    assert_eq!(shots[0].at, origin);
+                }
+            }
+        }
     }
 
     #[test]
@@ -653,7 +720,7 @@ mod tests {
             Some(Command::Use),
         );
         assert_eq!(life.encounter.view(home).eyes.len(), 1);
-        let [x, z] = strongholds(world.seed())[0];
+        let [x, z] = world.generator().strongholds(world.seed()).next().unwrap();
         let (_, frames) = portals::end_frame(&mut world, [x + 2, 25, z]).unwrap();
         let feet = [x as f32 + 0.5, 26., z as f32 + 0.5];
         let count = actor.pack.items.belt[0].unwrap().count;
@@ -696,7 +763,7 @@ mod tests {
         assert_eq!(
             life.entities
                 .iter()
-                .filter(|e| matches!(e.body,Body::Drop(s) if s.id==122))
+                .filter(|e| matches!(e.body,crate::life::Body::Drop(s) if s.id==122))
                 .count(),
             1
         );

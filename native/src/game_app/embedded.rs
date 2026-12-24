@@ -58,6 +58,12 @@ impl Desktop {
     pub(super) fn embedded_tick(&mut self, ctx: &egui::Context) {
         let start = self.player.feet;
         let mount = self.explorer.mount;
+        if self.gameplay_audio() && self.audio.needs_wildlife_origin() {
+            // Sample the saved state before advancing it. A resident that
+            // ignites this tick must be distinguishable from a loaded fuse.
+            let residents = self.life.visible(start);
+            self.wildlife_sounds(&residents);
+        }
         let dim = self.explorer.journey.dimension;
         let before = input::locked(&self.explorer);
         let alive = self.explorer.vitals.health > 0;

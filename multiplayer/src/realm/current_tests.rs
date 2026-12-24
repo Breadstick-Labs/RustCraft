@@ -118,6 +118,7 @@ fn sentries_hatchlings_and_falling_blocks_keep_their_identity_in_frames() -> Res
     let feet = realm.online[&id].player.feet;
     let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
     let kinds = [
+        Creature::Dolphin,
         Creature::HappyGhast,
         Creature::Frog,
         Creature::Turtle,
@@ -140,6 +141,7 @@ fn sentries_hatchlings_and_falling_blocks_keep_their_identity_in_frames() -> Res
     }
     let effects = [
         Effect::Levitation,
+        Effect::DolphinsGrace,
         Effect::SlowFalling,
         Effect::Haste,
         Effect::ConduitPower,

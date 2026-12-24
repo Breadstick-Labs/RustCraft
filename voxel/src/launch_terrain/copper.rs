@@ -1,8 +1,9 @@
-//! Copper forms in small clusters and occasionally in larger granite veins.
+//! Copper forms in small clusters and in larger granite veins. The same
+//! three intersecting fields draw iron through tuff in deeper layers.
 //! All draws are addressed by world coordinates. A column can be generated
 //! on its own, in any order, on either side of a network connection.
 use super::{Block, ChunkPos, Column, HEIGHT, WIDTH, hash};
-use crate::climate::Surface;
+use crate::climate::{Habitat, Surface, watershed};
 
 const SIDE: i64 = WIDTH as i64;
 const VEIN_TOP: usize = 50;
@@ -13,6 +14,7 @@ struct Rock<'a> {
     x0: i64,
     z0: i64,
     surfaces: &'a [[Surface; WIDTH]; WIDTH],
+    layered: bool,
 }
 
 impl Rock<'_> {
@@ -28,14 +30,21 @@ impl Rock<'_> {
         let draw = |lane: u64| hash(self.seed ^ 0x4355_3130_305f_0000 ^ lane, sx, attempt, sz);
         let x = sx * SIDE + (draw(0) % 16) as i64 - self.x0;
         let z = sz * SIDE + (draw(3) % 16) as i64 - self.z0;
-        // No lobe can reach farther than two cells. Skip non-intersecting
-        // centers before making the shape, especially in diagonal neighbors.
-        if !(-2..SIDE + 2).contains(&x) || !(-2..SIDE + 2).contains(&z) {
+        // Reject neighbors outside the longest possible radius before
+        // looking up the host climate. Draw in source space on both sides.
+        let reach = if self.layered { 3 } else { 2 };
+        if !(-reach..SIDE + reach).contains(&x) || !(-reach..SIDE + reach).contains(&z) {
             return;
         }
         // A triangular height distribution peaking at 48. Clip the finished
         // shape, never clamp its center or retry a miss at the floor.
         let y = (draw(1) % 65 + draw(2) % 65) as i64 - 16;
+        if self.layered {
+            let at = watershed(self.seed, self.x0 + x, self.z0 + z).at(y as i32);
+            let large = at == Habitat::DripstoneCaves;
+            nodule([x, y, z], large, draw, |p| self.deposit(column, vein, p));
+            return;
+        }
         let size = 4 + (draw(4) % 13) as usize;
         let axis = (draw(5) % 3) as usize;
         let sign = if draw(6) & 1 == 0 { 1 } else { -1 };
@@ -52,28 +61,79 @@ impl Rock<'_> {
                 p[axis] += sign * ((side / 4) as i64 - 1);
                 p[(axis + 1 + side % 2) % 3] += if side % 4 < 2 { 1 } else { -1 };
             }
-            let [x, y, z] = p;
-            if !(0..SIDE).contains(&x)
-                || !(0..SIDE).contains(&z)
-                || !((i64::from(column.min_y()) + 1).max(-16)..HEIGHT as i64).contains(&y)
-            {
+            self.deposit(column, vein, p);
+        }
+    }
+
+    fn deposit(&self, column: &mut Column, vein: Option<&Vein>, [x, y, z]: [i64; 3]) {
+        if !(0..SIDE).contains(&x)
+            || !(0..SIDE).contains(&z)
+            || !((i64::from(column.min_y()) + 1).max(-16)..HEIGHT as i64).contains(&y)
+        {
+            return;
+        }
+        let (x, y, z) = (x as usize, y as i32, z as usize);
+        if self.protected(x, y, z) || y >= 0 && vein.is_some_and(|v| v.contains(x, y as usize, z)) {
+            return;
+        }
+        // The tuff band changes copper variant at Y4 in layered caves.
+        // Older saves retain their original break at Y0.
+        let tuff_boundary = if self.layered { 4 } else { 0 };
+        let ore = match column.get_signed(x, y, z) {
+            Block::Tuff if y < tuff_boundary => Block::DeepslateCopperOre,
+            Block::Stone | Block::Andesite | Block::Diorite | Block::Granite | Block::Tuff => {
+                Block::CopperOre
+            }
+            Block::Deepslate => Block::DeepslateCopperOre,
+            _ => return,
+        };
+        column.set_signed(x, y, z, ore);
+    }
+}
+
+// The horizontal spine can extend three blocks on either side of its
+// origin. Each tapering disk has a vertical reach of two. Quarter-cell
+// offsets change the rim without shifting the entire deposit.
+fn nodule(
+    center: [i64; 3],
+    large: bool,
+    draw: impl Fn(u64) -> u64,
+    mut place: impl FnMut([i64; 3]),
+) {
+    let axis = if draw(5) & 1 == 0 { 0 } else { 2 };
+    let length = if large {
+        5 + (draw(4) % 3) as i64
+    } else {
+        3 + (draw(4) % 2) as i64
+    };
+    let radius2 = if large {
+        34 + (draw(6) % 13) as i64
+    } else {
+        16 + (draw(6) % 9) as i64
+    };
+    let base_y = (draw(7) % 5) as i64 - 2;
+    let base_side = (draw(8) % 5) as i64 - 2;
+    for i in 0..length {
+        let end = length - 1 - 2 * i;
+        let r2 = radius2 - end * end * if large { 1 } else { 2 };
+        let wobble = draw(9 + i as u64);
+        let cy = base_y + (wobble % 3) as i64 - 1;
+        let side = base_side + ((wobble >> 16) % 3) as i64 - 1;
+        let mut p = center;
+        p[axis] += i - length / 2;
+        for h in -2..=2 {
+            let dy = 4 * h - cy;
+            if dy * dy > r2 {
                 continue;
             }
-            let (x, y, z) = (x as usize, y as i32, z as usize);
-            if self.protected(x, y, z)
-                || y >= 0 && vein.is_some_and(|v| v.contains(x, y as usize, z))
-            {
-                continue;
-            }
-            let ore = match column.get_signed(x, y, z) {
-                Block::Tuff if y < 0 => Block::DeepslateCopperOre,
-                Block::Stone | Block::Andesite | Block::Diorite | Block::Granite | Block::Tuff => {
-                    Block::CopperOre
+            p[1] = center[1] + h;
+            for k in -2..=2 {
+                let d = 4 * k - side;
+                if d * d + dy * dy <= r2 {
+                    p[2 - axis] = center[2 - axis] + k;
+                    place(p);
                 }
-                Block::Deepslate => Block::DeepslateCopperOre,
-                _ => continue,
-            };
-            column.set_signed(x, y, z, ore);
+            }
         }
     }
 }
@@ -117,38 +177,71 @@ impl Grid {
 // granite in a vein. A bit per candidate cell avoids a second noise pass.
 struct Vein([u64; (VEIN_TOP + 1) * WIDTH * WIDTH / 64]);
 
+#[derive(Clone, Copy)]
+enum Metal {
+    Copper,
+    Iron,
+}
+
 impl Vein {
     fn contains(&self, x: usize, y: usize, z: usize) -> bool {
         let i = (y * WIDTH + z) * WIDTH + x;
         y <= VEIN_TOP && self.0[i / 64] & (1_u64 << (i % 64)) != 0
     }
 
-    fn form(rock: &Rock<'_>, column: &mut Column, cx: i64, cz: i64) -> Option<Self> {
-        let seed = rock.seed;
-        // Only one 64 by 64 region in sixteen is selected. The region
-        // edges align with columns, so the common case costs one hash.
+    fn form(rock: &Rock<'_>, column: &mut Column, cx: i64, cz: i64, metal: Metal) -> Option<Self> {
+        // Compute both veins on a positive depth axis. Their grids and
+        // selection are independent, including near the signed origin.
+        let (seed, limit, center, width, host, raw, ore) = match metal {
+            Metal::Copper => (
+                rock.seed,
+                VEIN_TOP,
+                25,
+                5,
+                Block::Granite,
+                Block::RawCopperBlock,
+                Block::CopperOre,
+            ),
+            Metal::Iron => (
+                rock.seed ^ 0x6972_6f6e,
+                53,
+                27,
+                6,
+                Block::Tuff,
+                Block::RawIronBlock,
+                Block::DeepslateIronOre,
+            ),
+        };
+        let rarity = if rock.layered { 8 } else { 16 };
         let region = |v: i64| (v + 32).div_euclid(64);
-        if !sample(seed, 0, region(rock.x0), 0, region(rock.z0)).is_multiple_of(16) {
+        if !sample(seed, 0, region(rock.x0), 0, region(rock.z0)).is_multiple_of(rarity) {
             return None;
         }
         let mut vein = Self([0; (VEIN_TOP + 1) * WIDTH * WIDTH / 64]);
         let [a, b, c] = [1, 2, 3].map(|lane| Grid::new(seed, lane, cx, cz));
-        for y in 1..=VEIN_TOP {
-            // Two branches share one plane and taper away from Y 20..30.
-            let radius = (36 - ((y as i32 - 25).abs() - 5).max(0)) * 4096;
+        for y in 1..=limit {
+            let altitude = match metal {
+                Metal::Copper => y as i32,
+                Metal::Iron => -7 - y as i32,
+            };
+            let radius = (36 - ((y as i32 - center).abs() - width).max(0)) * 4096;
             for z in 0..WIDTH {
                 for x in 0..WIDTH {
                     if a.distance(x, y, z) > radius
                         || b.distance(x, y, z) > radius && c.distance(x, y, z) > radius
-                        || rock.protected(x, y as i32, z)
+                        || rock.protected(x, altitude, z)
                     {
                         continue;
                     }
-                    let old = column.get(x, y, z);
-                    if !matches!(
-                        old,
-                        Block::Stone | Block::Granite | Block::Andesite | Block::Diorite
-                    ) {
+                    let old = column.get_signed(x, altitude, z);
+                    let eligible = match metal {
+                        Metal::Copper => matches!(
+                            old,
+                            Block::Stone | Block::Granite | Block::Andesite | Block::Diorite
+                        ),
+                        Metal::Iron => matches!(old, Block::Deepslate | Block::Tuff),
+                    };
+                    if !eligible {
                         continue;
                     }
                     let draw = |lane, scale| {
@@ -163,20 +256,22 @@ impl Vein {
                     if draw(4, 4).is_multiple_of(8) {
                         continue;
                     }
-                    let i = (y * WIDTH + z) * WIDTH + x;
-                    vein.0[i / 64] |= 1_u64 << (i % 64);
+                    if let Metal::Copper = metal {
+                        let i = (y * WIDTH + z) * WIDTH + x;
+                        vein.0[i / 64] |= 1_u64 << (i % 64);
+                    }
                     if draw(5, 1) % 10 < 7 {
                         continue;
                     }
                     let new = if draw(7, 1) % 100 >= 10 + draw(6, 8) % 21 {
-                        Block::Granite
+                        host
                     } else if draw(8, 1).is_multiple_of(50) {
-                        Block::RawCopperBlock
+                        raw
                     } else {
-                        Block::CopperOre
+                        ore
                     };
                     if old != new {
-                        column.set(x, y, z, new);
+                        column.set_signed(x, altitude, z, new);
                     }
                 }
             }
@@ -190,6 +285,7 @@ pub(super) fn place(
     column: &mut Column,
     pos: ChunkPos,
     surfaces: &[[Surface; WIDTH]; WIDTH],
+    layered: bool,
 ) {
     // Widen before multiplying and before stepping one source past i32.
     let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
@@ -198,8 +294,12 @@ pub(super) fn place(
         x0: cx * SIDE,
         z0: cz * SIDE,
         surfaces,
+        layered,
     };
-    let vein = Vein::form(&rock, column, cx, cz);
+    if layered {
+        Vein::form(&rock, column, cx, cz, Metal::Iron);
+    }
+    let vein = Vein::form(&rock, column, cx, cz, Metal::Copper);
     for sz in cz - 1..=cz + 1 {
         for sx in cx - 1..=cx + 1 {
             for attempt in 0..ATTEMPTS {

@@ -200,7 +200,7 @@ impl Life {
             let start = self.blasts.len();
             let blast = self.machines.detonate(w, p, 5, self.time);
             let debris = blast.broken.keys().copied().collect::<Vec<_>>();
-            self.apply_blast(w, blast);
+            self.apply_blast_from(w, blast, super::mechanisms::BlastSource::BlockOrMob);
             self.action_blasts += 1;
             self.action_damage(w, actor, aim.feet, start);
             for q @ [x, y, z] in std::iter::once(p).chain(debris) {
@@ -237,7 +237,7 @@ impl Life {
                 .blasts
                 .iter()
                 .skip(start)
-                .map(|blast| blast.damage(w, feet))
+                .map(|blast| actor.blast_hit(self.time, w, feet, blast, None))
                 .max()
             && damage > 0
         {

@@ -2,7 +2,10 @@
 //! facing -Z, then anchor the feet. Storybook uses 32 units per block
 //! and Classic uses the same pixel grid as the player, except the watcher
 //! and trial variants.
+mod archer;
 mod classic;
+mod combat;
+pub(super) use combat::{grip, guard};
 mod equipment;
 pub(super) use equipment::equipment;
 mod foundry;
@@ -30,6 +33,11 @@ const HIGH_HIP: u32 = 4;
 const SHOULDER: u32 = 6;
 const HIGH_SHOULDER: u32 = 8;
 const REACH: u32 = 10;
+const SNOW_BODY: u32 = 175;
+const SNOW_HEAD: u32 = 176;
+const SNOW_EYES: u32 = 177;
+const SNOW_BRANCH: u32 = 178;
+const SNOW_MITTEN: u32 = 179;
 
 pub(super) fn draw(
     vertices: &mut Vec<Vertex>,
@@ -43,34 +51,108 @@ pub(super) fn draw(
     let start = vertices.len();
     let mut model = Model { vertices, seam: 0. };
     let infected = kind == Creature::Zombie && appearance != 0;
-    let trial = matches!(kind, Creature::Husk | Creature::Stray | Creature::Bogged);
-    let scale =
-        if trial || infected || ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
-            1. / 32.
-        } else {
-            1.8 / 32.
-        };
+    let trial = matches!(
+        kind,
+        Creature::Husk
+            | Creature::Stray
+            | Creature::Bogged
+            | Creature::Frostbite
+            | Creature::Drowned
+            | Creature::WitherSkeleton
+            | Creature::Parched
+    );
+    let scale = if trial
+        || infected
+        || ornate
+        || matches!(
+            kind,
+            Creature::Enderman | Creature::Villager | Creature::Skeleton
+        ) {
+        1. / 32.
+    } else {
+        1.8 / 32.
+    };
     if trial {
-        trials::draw(&mut model, kind, ornate);
+        trials::draw(&mut model, kind, ornate, appearance & 2 != 0);
     } else if kind == Creature::Villager || infected {
         village::resident(&mut model, appearance, young, ornate, infected, helmeted);
     } else if !ornate {
-        classic::draw(&mut model, kind);
+        classic::draw(&mut model, kind, appearance);
     } else {
         match kind {
             Creature::Zombie => foundry::miner(&mut model),
             Creature::Pigman => foundry::boar(&mut model),
             Creature::Skeleton => foundry::scout(&mut model),
             Creature::Enderman => lantern::watcher(&mut model),
-            Creature::SnowGolem => lantern::porter(&mut model),
+            Creature::SnowGolem => lantern::porter(&mut model, appearance == 1),
             _ => unreachable!("unexpected biped {kind:?}"),
         }
+    }
+    if matches!(
+        kind,
+        Creature::Skeleton
+            | Creature::Stray
+            | Creature::Bogged
+            | Creature::Parched
+            | Creature::WitherSkeleton
+    ) {
+        // Lengthen the shins to put the eye sockets near the gaze
+        // origin. The soles stay planted and the hips meet the pelvis.
+        for v in &mut model.vertices[start..] {
+            if matches!(v.tile & 255, HIP | 3) {
+                v.tile = (v.tile & !255) | (78 + (v.tile & 1));
+                v.pos[1] *= 1.2;
+            } else {
+                v.pos[1] += 4.;
+            }
+        }
+        let bow = kind != Creature::WitherSkeleton && appearance & 1 == 0;
+        archer::equip(&mut model, kind, ornate, bow);
+        if !bow {
+            combat::swordsman(&mut model, start, kind == Creature::WitherSkeleton);
+        }
+    } else if matches!(
+        kind,
+        Creature::Zombie
+            | Creature::Husk
+            | Creature::Frostbite
+            | Creature::Drowned
+            | Creature::Pigman
+    ) {
+        combat::reaching(
+            &mut model.vertices[start..],
+            scale,
+            infected,
+            kind == Creature::Pigman,
+        );
     }
     for v in &mut vertices[start..] {
         v.pos = (Vec3::from(at) + Vec3::from(v.pos) * scale).to_array();
         if infected {
             v.pos[1] = v.pos[1].max(at[1]);
         }
+    }
+}
+
+/// Robed casters use the same hand solver as bow-wielding skeletons.
+/// Keep the bow in the off hand during spells, including the mirror images.
+pub(super) fn sleeves(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    kind: Creature,
+    ornate: bool,
+    armed: bool,
+) {
+    let start = vertices.len();
+    let mut model = Model { vertices, seam: 0. };
+    archer::equip(
+        &mut model,
+        kind,
+        ornate,
+        armed && kind == Creature::Illusioner,
+    );
+    for v in &mut vertices[start..] {
+        v.pos = (Vec3::from(at) + Vec3::from(v.pos) / 32.).to_array();
     }
 }
 

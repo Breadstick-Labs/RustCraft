@@ -17,6 +17,7 @@ enum Grip {
     Arm,
     Tool,
     Bow,
+    Shield,
     Block,
     Torch,
     Panel,
@@ -41,6 +42,7 @@ fn grip(stack: Option<Stack>) -> Grip {
     match stack {
         None => Grip::Arm,
         Some(s) if s.id == 261 => Grip::Bow,
+        Some(s) if s.id == rustcraft_survival::life::combat::SHIELD => Grip::Shield,
         Some(s) if crate::item_art::sprite_block(s.id) => Grip::Item,
         Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 678 | 352 | 369 | 581 | 582 | 679) => {
             Grip::Tool
@@ -184,6 +186,15 @@ impl Pose {
             (Grip::Torch, _) => Self::new([21., -13.5, -24.], [0.37, -0.38, 0.04], 1.07),
             (Grip::Panel, _) => Self::new([21.8, -14.6, -24.], [0.31, 0.02, -0.11], 1.32),
             (Grip::Item, _) => Self::new([21.9, -11.4, -24.], [0.24, 0.18, -0.06], 1.22),
+            (Grip::Shield, pose) => {
+                let lift = rustcraft_survival::life::combat::guard_lift(pose);
+                Self::new(
+                    // Leave the center lane clear while tracking a strafing archer.
+                    [17. - 5.8 * lift, -13. + 4.25 * lift, -25.],
+                    [-0.18 + 0.21 * lift, -0.83 + 0.54 * lift, -0.06],
+                    1.16 - 0.08 * lift,
+                )
+            }
             (Grip::Bow, None) => Self::new([17., -13., -24.], [0.22, -0.38, 0.], 1.18),
             (Grip::Bow, Some(ticks)) => {
                 let draw = f32::from(ticks.saturating_sub(1).min(20)) / 20.;
@@ -239,7 +250,7 @@ impl Pose {
             Grip::Arm => ([4.7, -3.1, -32.], [1.48, -0.95, -1.14], 3.4),
             Grip::Tool => ([7., -12.6, -36.], [0.58, 1.40, 0.08], 4.25),
             Grip::Block => ([7.2, -13.2, -37.], [0.22, 0.18, -0.66], 4.2),
-            Grip::Item | Grip::Panel | Grip::Torch => {
+            Grip::Item | Grip::Panel | Grip::Torch | Grip::Shield => {
                 ([7.6, -10.1, -38.], [0.78, 1.16, -0.91], 4.1)
             }
             Grip::Bow => ([7., -9.4, -34.], [0.74, -0.16, -0.7], 3.5),
@@ -506,7 +517,13 @@ pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
     }
     let right = resting + arc(swing) * (1.6 + p.pitch * 0.7) - 0.36 * (swing * PI).sin();
     match p.weapon_pose {
-        Some(0) => (1.2 + p.pitch * 0.45, -stride * 0.4),
+        Some(0 | 22..) => {
+            let lift = rustcraft_survival::life::combat::guard_lift(p.weapon_pose);
+            (
+                right + (1.2 + p.pitch * 0.45 - right) * lift,
+                -stride * (1. - 0.6 * lift),
+            )
+        }
         Some(_) => (FRAC_PI_2 + p.pitch, 1.34 + p.pitch),
         None => (right, -stride),
     }
@@ -522,6 +539,13 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
     let (offset, lift, tilt, yaw, size) = match grip(Some(stack)) {
         Grip::Tool => (0.85, 0., -1.39, 1.42, 0.84),
         Grip::Bow => (1.7, 0., -1.44, -1.30, 0.86),
+        Grip::Shield => (
+            2.7,
+            0.,
+            -arm,
+            -1.19 + rustcraft_survival::life::combat::guard_lift(p.weapon_pose),
+            0.96,
+        ),
         Grip::Block if matches!(stack.id, 4257..=4272) => (2.0, 4.1, -0.18, -0.42, 0.47),
         // The small shelf projects out of the wrist. Its flat rear face
         // meets the front of the four-texel arm throughout the swing.
@@ -538,7 +562,13 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         Grip::Arm => return,
     };
     let mut wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.3, -offset);
-    let guard = if p.weapon_pose == Some(0) { 0.89 } else { 0.06 };
+    let guard = if grip(Some(stack)) == Grip::Shield {
+        0.05
+    } else if p.weapon_pose == Some(0) {
+        0.89
+    } else {
+        0.06
+    };
     let mut orientation = bend
         * Quat::from_rotation_z(guard)
         * Quat::from_rotation_x(tilt)
@@ -1028,6 +1058,26 @@ mod tests {
             high = high.max(screen);
         }
         (low, high)
+    }
+
+    #[test]
+    fn raising_a_shield_leaves_the_approaching_attacker_in_view() {
+        let stack = Stack::one(rustcraft_survival::life::combat::SHIELD);
+        for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+            let mut top = 1.;
+            for pose in [22, 23, 24, 25, 26, 0] {
+                let mut mesh = Vec::new();
+                Equip::default()
+                    .view(Some(stack), Some(pose), 0., Vec2::ZERO, aspect, None)
+                    .vertices(&mut mesh);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.x < 0.92 && lo.y <= top && hi.y > 0.9,
+                    "{pose} at {aspect}: {lo:?}..{hi:?}, previous top {top}"
+                );
+                top = lo.y;
+            }
+        }
     }
 
     #[test]

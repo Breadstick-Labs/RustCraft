@@ -1,7 +1,11 @@
 use super::*;
 mod bees;
+mod companions;
+mod cubes;
 mod glow;
+mod guards;
 mod hatchlings;
+mod spells;
 use crate::avatars::CreatureModel;
 use std::collections::HashSet;
 
@@ -23,6 +27,30 @@ fn variants() -> Vec<Actor> {
                 continue;
             }
             for young in [false, true] {
+                if young && !young_form(kind) {
+                    continue;
+                }
+                if forms::applies(kind) {
+                    for c in 0..kind.coats_at(young).len().max(1) as u8 {
+                        if !young {
+                            for i in 0..forms::carrying(kind).len() {
+                                actors.push(Actor::Mob(Mob::Creature {
+                                    kind,
+                                    young,
+                                    fleece: c | 16 | i as u8,
+                                }));
+                            }
+                        }
+                        for bond in 0..=u8::from(kind.bondable() && !young) {
+                            actors.push(Actor::Mob(Mob::Creature {
+                                kind,
+                                young,
+                                fleece: c | bond << 4,
+                            }));
+                        }
+                    }
+                    continue;
+                }
                 let colors = match kind {
                     Creature::Bee => 6,
                     Creature::Sheep => 32,
@@ -51,6 +79,10 @@ fn variants() -> Vec<Actor> {
                     }));
                 }
             }
+        } else if let Actor::Mob(Mob::SaddledPig(_)) = actor {
+            for coat in 0..Creature::Pig.coats().len() as u8 {
+                actors.push(Actor::Mob(Mob::SaddledPig(coat)));
+            }
         } else {
             actors.push(actor);
         }
@@ -71,8 +103,8 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    assert_eq!(list["mobs"].as_array().unwrap().len(), 41);
-    assert_eq!(list["projectiles"].as_array().unwrap().len(), 11);
+    assert_eq!(list["mobs"].as_array().unwrap().len(), 92);
+    assert_eq!(list["projectiles"].as_array().unwrap().len(), 19);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
         assert!(keys.insert(actor.key()));
@@ -85,8 +117,8 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), 52);
-    assert_eq!(variants().len(), 456);
+    assert_eq!(keys.len(), 111);
+    assert_eq!(variants().len(), 727);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -95,7 +127,10 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
         match actor {
             Actor::Mob(_) => {
                 let entity = &life.entities[0];
-                assert!(models.insert(CreatureModel::of(entity).unwrap()));
+                assert!(
+                    models.insert(CreatureModel::of(entity).unwrap()),
+                    "{actor:?}"
+                );
                 crate::avatars::append_entity(&mut mesh, entity, false);
             }
             Actor::Projectile(p) => {
@@ -121,7 +156,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (444, 10));
+    assert_eq!((models.len(), projectiles.len()), (707, 18));
     Ok(())
 }
 
@@ -217,6 +252,10 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
         ("mob:Wolf", "iso back"),
         ("mob:Blaze", "dye 1"),
         ("mob:Slime", "walk"),
+        ("mob:MagmaCube", "walk"),
+        ("mob:SulfurCube", "walk"),
+        ("mob:SulfurCube", "young walk"),
+        ("mob:SulfurCube", "carrying Tnt walk"),
         ("mob:SaddledPig", "young"),
         ("mob:ChargedCreeper", "young"),
         ("mob:Dragon", "young"),
@@ -309,20 +348,35 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
                 iso.preset(display::angles(actor)[4].1);
                 coverage(&iso.image(&mut stage)?, "iso");
             }
+            if display::Exercise::Hop.supports(actor) {
+                let mut hop = Display::new(actor);
+                hop.exercise = Some(display::Exercise::Hop);
+                hop.frame = 5;
+                let ascent = hop.image(&mut stage)?;
+                coverage(&ascent, "hop");
+                assert!(canvas != ascent, "no jump {actor:?} in {look:?}");
+                hop.frame = 0;
+                let _ = hop.image(&mut stage)?;
+                hop.frame = 5;
+                assert!(ascent == hop.image(&mut stage)?, "unstable hop {actor:?}");
+            }
             if actor.walks() && Actor::all().any(|a| a == actor) {
                 let mut display = Display::new(actor);
                 display.walk = true;
                 display.frame = 5;
-                assert!(
-                    canvas != display.image(&mut stage)?,
-                    "no stride {actor:?} in {look:?}"
-                );
+                let stride = display.image(&mut stage)?;
+                assert!(canvas != stride, "no stride {actor:?} in {look:?}");
                 display.frame += 20;
-                let repeat = display.image(&mut stage)?;
+                let next = display.image(&mut stage)?;
+                // Rehearsed walks also sample the live gaze and tail. Those
+                // tracks can continue across a full 20-frame stride.
+                if !display::Exercise::Watch.supports(actor) {
+                    assert!(stride == next, "unstable stride {actor:?}");
+                }
                 display.frame -= 20;
                 assert!(
-                    repeat == display.image(&mut stage)?,
-                    "unstable stride {actor:?}"
+                    stride == display.image(&mut stage)?,
+                    "unstable seek {actor:?}"
                 );
             }
             if let Actor::Mob(Mob::Creature {
@@ -729,3 +783,284 @@ fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
 
 mod aquatic;
 mod equestrian;
+
+#[test]
+fn shooting_turntable_scrubs_complete_hard_cycles_for_every_archer() {
+    use rustcraft_survival::life::MobSignal::*;
+    for key in ["mob:Skeleton", "mob:Bogged", "mob:Stray"] {
+        for conflict in ["shoot", "walk", "swim", "young"] {
+            assert!(Display::parse(key, &["shoot".into(), conflict.into()]).is_err());
+            assert!(Display::parse(key, &[conflict.into(), "shoot".into()]).is_err());
+        }
+        let mut d = Display::parse(key, &["side".into(), "shoot".into()]).unwrap();
+        assert!(d.fixed_angle());
+        assert!(d.actor.walks());
+        for frame in (0..80).rev() {
+            d.frame = frame;
+            assert_eq!(d.pose_tick(123), 123 + u64::from(frame));
+            let (mut life, _) = d.actor.at_origin(64, frame);
+            d.archery(&mut life, Vec3::ZERO);
+            let e = &life.entities[0];
+            let period = if key == "mob:Bogged" { 70 } else { 40 };
+            assert_eq!(d.frames(), if period == 70 { 70 } else { 80 });
+            // Looping must produce identical poses and releases after
+            // the seam, even when a frame is requested out of order.
+            let mut next = d;
+            next.frame += d.frames();
+            let (mut replay, _) = d.actor.at_origin(64, next.frame);
+            next.archery(&mut replay, Vec3::ZERO);
+            let copy = &replay.entities[0];
+            assert_eq!(
+                (copy.mob_signal(), copy.aim_yaw(), copy.aim_pitch()),
+                (e.mob_signal(), e.aim_yaw(), e.aim_pitch())
+            );
+            assert_eq!(
+                life.entities.get(1).and_then(|e| e.arrow_sample()),
+                replay.entities.get(1).and_then(|e| e.arrow_sample())
+            );
+            let expected = match (frame % period) as u8 {
+                n @ 10..=29 => Draw(n - 10),
+                n @ 30..=37 => Strike(n - 30),
+                _ => Rest,
+            };
+            assert_eq!(e.mob_signal(), expected);
+            assert!(e.aim_yaw().is_some() && e.aim_pitch().is_some());
+            assert_eq!(
+                life.entities.len(),
+                if matches!(expected, Strike(0..=1)) {
+                    2
+                } else {
+                    1
+                }
+            );
+            if expected == Strike(0) {
+                let shot = &life.entities[1];
+                assert_eq!(shot.at, [0., 1.64, 0.]);
+                let (velocity, age) = shot.arrow_sample().unwrap();
+                assert_eq!(age, 0);
+                assert!((Vec3::from(velocity).length() - 1.6).abs() < 0.001);
+                assert_eq!(velocity[1] > 0., frame == 30);
+                assert!(velocity[2] < -1.4);
+            } else if expected == Strike(1) {
+                let mut release = d;
+                release.frame -= 1;
+                let (mut fired, _) = d.actor.at_origin(64, release.frame);
+                release.archery(&mut fired, Vec3::ZERO);
+                let (v, _) = fired.entities[1].arrow_sample().unwrap();
+                let shot = &life.entities[1];
+                let (next, age) = shot.arrow_sample().unwrap();
+                assert_eq!(age, 1);
+                assert_eq!(shot.at, [v[0], 1.64 + v[1], v[2]]);
+                assert_eq!(next, [v[0] * 0.99, v[1] * 0.99 - 0.05, v[2] * 0.99]);
+            }
+            for ornate in [false, true] {
+                let mut mesh = vec![];
+                crate::avatars::append_entity(&mut mesh, e, ornate);
+                assert!(mesh.iter().any(|v| v.tile & 255 == 73));
+                assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
+            }
+        }
+    }
+    assert!(Display::parse("mob:Pig", &["shoot".into()]).is_err());
+}
+
+#[test]
+fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
+    use rustcraft_survival::life::MobSignal::*;
+    for (key, pig) in [
+        ("mob:Pig", true),
+        ("mob:SaddledPig", true),
+        ("mob:Creeper", false),
+        ("mob:ChargedCreeper", false),
+    ] {
+        for exercise in display::Exercise::ALL {
+            let name = exercise.key();
+            let valid = match name {
+                "watch" => true,
+                "tempt" | "flee" => pig,
+                "prime" | "cancel" => !pig,
+                _ => false,
+            };
+            assert_eq!(preview(key, name).is_ok(), valid);
+            if !valid {
+                continue;
+            }
+            for conflict in ["walk", "shoot", "swim", name] {
+                assert!(preview(key, &format!("{conflict} {name}")).is_err());
+                assert!(preview(key, &format!("{name} {conflict}")).is_err());
+            }
+            let mut d = preview(key, name)?;
+            assert!(d.fixed_angle() && d.actor.walks());
+            assert_eq!(d.frames(), 80);
+            for frame in (0..80).rev() {
+                d.frame = frame;
+                let (life, _) = d.actor.at_origin(64, frame);
+                let mut e = life.entities[0].clone();
+                let mut other = e.clone();
+                exercise.pose(frame, &mut e);
+                exercise.pose(frame + 80, &mut other);
+                assert_eq!(d.approach(0, false), 0.);
+                let speed = match name {
+                    "watch" => 0.,
+                    "flee" => 0.128,
+                    "prime" | "cancel" if !(1..=10).contains(&frame) => 0.,
+                    _ => 0.064,
+                };
+                assert_eq!(d.approach(1, false), speed);
+                if key == "mob:Pig" || key == "mob:Creeper" {
+                    assert_eq!(d.approach(1, true), speed * if pig { 0.5 } else { 0.58 });
+                }
+                let pose = e.mob_signal();
+                assert_eq!(
+                    (pose, e.aim_yaw(), e.aim_pitch()),
+                    (other.mob_signal(), other.aim_yaw(), other.aim_pitch())
+                );
+                assert_eq!(
+                    d.blast_age().is_some(),
+                    name == "prime" && (40..49).contains(&frame)
+                );
+                match name {
+                    "watch" => assert_eq!(e.aim_pitch().is_some(), (8..=64).contains(&frame)),
+                    "tempt" => assert_eq!(pose, Follow),
+                    "flee" => assert_eq!(pose, Flee),
+                    "prime" if (10..=39).contains(&frame) => {
+                        assert_eq!(pose, Fuse((frame - 10) as u8))
+                    }
+                    "cancel" if (10..40).contains(&frame) => {
+                        assert_eq!(pose, Fuse((15 - frame.abs_diff(25)) as u8))
+                    }
+                    _ => assert!(!matches!(pose, Fuse(_))),
+                }
+                for ornate in [false, true] {
+                    let mut mesh = vec![];
+                    crate::avatars::append_entity(&mut mesh, &e, ornate);
+                    assert!(mesh.iter().any(|v| (80..=95).contains(&(v.tile & 255))));
+                }
+            }
+        }
+    }
+    for action in ["watch", "prime", "cancel", "walk"] {
+        let d = preview("mob:Creeper", &format!("young {action}"))?;
+        let (life, _) = d.actor.at_origin(64, 20);
+        let mut e = life.entities[0].clone();
+        assert!(matches!(e.body, Body::Young(Creature::Creeper)));
+        if let Some(exercise) = d.exercise {
+            exercise.pose(20, &mut e);
+            assert_eq!(
+                e.mob_signal(),
+                if action == "watch" { Rest } else { Fuse(10) }
+            );
+        }
+        for ornate in [false, true] {
+            let mut mesh = vec![];
+            crate::avatars::append_entity(&mut mesh, &e, ornate);
+            assert!(mesh.iter().any(|v| v.tile & 255 == 88));
+            assert!(mesh.iter().all(|v| v.pos[1] <= 1.6 * 0.58));
+        }
+    }
+    assert!(preview("mob:ChargedCreeper", "young prime").is_err());
+    assert!(preview("mob:ChargedCreeper", "walk").is_ok());
+    assert!(preview("mob:Pig", "watch young").is_ok());
+    assert!(preview("mob:Cow", "watch").is_err());
+    Ok(())
+}
+
+mod barrage;
+
+#[test]
+fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
+    use rustcraft_survival::life::horses::Appearance;
+    for kind in [Creature::Llama, Creature::TraderLlama] {
+        let key = format!("mob:{}", kind.symbol());
+        for options in [
+            "carpet 16",
+            "carpet 3 carpet 4",
+            "young carpet 2",
+            "carpet 6 young",
+            "carpet 1 tint ffffff",
+            "carpet 5 saddle",
+        ] {
+            assert!(preview(&key, options).is_err(), "{options}");
+        }
+        for ornate in [false, true] {
+            let mut colors = std::collections::HashSet::new();
+            for i in 0..16 {
+                let d = preview(&key, &format!("carpet {i}"))?;
+                assert_eq!(d.gear.carpet(), Some(i));
+                assert_eq!(d.gear.material(), None);
+                let h = Appearance {
+                    id: 1,
+                    tame: true,
+                    tack: d.gear,
+                    max_health: kind.species().health,
+                    grazing: false,
+                    airborne: false,
+                    jockey: None,
+                    rider: None,
+                    charge: 0,
+                };
+                let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
+                assert_eq!(layers.len(), 1);
+                assert_eq!(layers[0].tack_layer(), Some(0));
+                assert!(colors.insert(layers[0]));
+                let mut v = Vec::new();
+                layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                assert!(!v.is_empty() && v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.));
+            }
+        }
+    }
+    for key in ["mob:Horse", "mob:Mule", "mob:Sheep"] {
+        assert!(preview(key, "carpet 4").is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
+    use rustcraft_survival::life::horses::Appearance;
+    for kind in [
+        Creature::Horse,
+        Creature::Mule,
+        Creature::Donkey,
+        Creature::SkeletonHorse,
+        Creature::ZombieHorse,
+        Creature::Llama,
+        Creature::TraderLlama,
+    ] {
+        let key = format!("mob:{}", kind.symbol());
+        for (option, slot) in [
+            ("saddle", TackSlot::Saddle),
+            ("armor Leather tint 81306d", TackSlot::Armor),
+        ] {
+            assert!(preview(&key, &format!("{option} young")).is_err());
+            let result = preview(&key, option);
+            assert_eq!(result.is_ok(), slot.allowed(kind), "{key} {option}");
+            if let Ok(d) = result {
+                for ornate in [false, true] {
+                    let mut v = Vec::new();
+                    let h = Appearance {
+                        id: 1,
+                        tame: true,
+                        tack: d.gear,
+                        max_health: kind.species().health,
+                        grazing: false,
+                        airborne: false,
+                        jockey: None,
+                        rider: None,
+                        charge: 0,
+                    };
+                    let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
+                    assert_eq!(layers.len(), 1);
+                    assert_eq!(layers[0].custom_dye(), slot == TackSlot::Armor);
+                    layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                    assert!(!v.is_empty());
+                    assert!(
+                        v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.0),
+                        "{key} {option}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}

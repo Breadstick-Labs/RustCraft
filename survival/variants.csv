@@ -1696,3 +1696,25 @@ slot,id,meta,key,variant_name
 1644,697,0,explorer_pottery_sherd,
 1645,698,0,mourner_pottery_sherd,
 1646,699,0,plenty_pottery_sherd,
+1647,700,0,shield,
+1648,523,0,sulfur_cube_bucket,
+1649,411,0,raw_rabbit,
+1650,412,0,cooked_rabbit,
+1651,413,0,rabbit_stew,
+1652,415,0,rabbit_hide,
+1653,423,0,raw_mutton,
+1654,424,0,cooked_mutton,
+1655,701,0,enchanted_golden_apple,
+1656,524,0,axolotl_bucket,
+1657,525,0,tadpole_bucket,
+1658,421,0,name_tag,
+1659,702,0,armadillo_scute,
+1660,703,0,wolf_armor,
+1661,704,0,ponder_goat_horn,Goat Horn (Ponder)
+1662,704,1,sing_goat_horn,Goat Horn (Sing)
+1663,704,2,seek_goat_horn,Goat Horn (Seek)
+1664,704,3,feel_goat_horn,Goat Horn (Feel)
+1665,704,4,admire_goat_horn,Goat Horn (Admire)
+1666,704,5,call_goat_horn,Goat Horn (Call)
+1667,704,6,yearn_goat_horn,Goat Horn (Yearn)
+1668,704,7,dream_goat_horn,Goat Horn (Dream)

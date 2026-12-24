@@ -17,7 +17,7 @@ def validate_ranch(cases):
                tool=359, wear=wear, damage=236+wear, dye_uses=1, shear_uses=1)
 
     containers = cases.get("ranch_container", {})
-    sources = ("Cow/325/1", "Mooshroom/325/1", "Mooshroom/281/1", "Mooshroom/281/2")
+    sources = ("Cow/325/1", "Goat/325/1", "Mooshroom/325/1", "Mooshroom/281/1", "Mooshroom/281/2")
     location = {"belt": 0, "bag": 9, "full": None}
     require("ranch_container", containers.keys(),
             ("/".join(parts) for parts in product(sources, modes, location)))
@@ -29,13 +29,13 @@ def validate_ranch(cases):
         hand = dict(id=item, count=remaining, meta=0) if remaining else filled
         slot = location[space] if remaining else 5
         expect(row, f"ranch_container/{key}", item=item, uses=1, product=filled["id"],
-               slot=slot, hand=hand, drops=[filled] if slot is None else [],
+               slot=slot, hand=hand, drops=[filled] if slot is None and mode == "Survival" else [],
                sound="FillMilk" if item == 325 else "FillBowl")
 
 
 def validate_farm_pairs(cases):
-    feeds = ("Cow/296", "Mooshroom/296", "Pig/296", "Pig/585", "Sheep/124", "Sheep/296",
-             "Chicken/295", "Chicken/296", "Chicken/361", "Chicken/362")
+    feeds = ("Cow/296", "Mooshroom/296", "Pig/659", "Pig/685", "Pig/585", "Sheep/124", "Sheep/296",
+             "Chicken/295", "Chicken/361", "Chicken/362", "Chicken/684", "Chicken/687", "Chicken/688")
     modes = ("Survival", "Creative", "Hardcore")
     rows = cases.get("farm_pair", {})
     require("farm_pair", rows.keys(),
@@ -43,7 +43,8 @@ def validate_farm_pairs(cases):
     for key, row in rows.items():
         _, item, mode, _ = key.split("/")
         hand = dict(id=int(item), count=3 if mode == "Creative" else 1,
-                    meta={"elixir_item": 0} if item == "585" else 0)
+                    meta={"elixir_item": 0} if item == "585" else (
+                        {"material": 0} if int(item) in (659, 684, 685, 687, 688) else 0))
         expect(row, f"farm_pair/{key}", separated=True, hand=hand, parents=2, young=1)
 
 
@@ -70,12 +71,12 @@ def validate_body_paths(cases):
     adults = set(cases["health"])
     require("body_path", rows.keys(),
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
-    short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
+    short = {"Chicken", "Pig", "Wolf", "Squid", "Spider", "CaveSpider", "Silverfish"}
     short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid", "Bee", "Frog", "Turtle"))
     # A closed shulker fills its block. It fits under a one-block ceiling,
     # but the offset side passage catches the edge of its full-width shell.
     short.add("Shulker")
-    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid", "Turtle", "HappyGhast", "Sniffer", "Shulker"}
+    wide = {"Cow", "Mooshroom", "Pig", "Sheep", "SnowGolem", "Squid", "Ghast", "Spider", "CaveSpider", "Slime", "MagmaCube", "Horse", "GlowSquid", "Turtle", "HappyGhast", "Sniffer", "Shulker"}
     for key, row in rows.items():
         kind, form = key.split("/")
         # A foal still needs more than one full block of headroom and shoulder clearance.
@@ -83,7 +84,7 @@ def validate_body_paths(cases):
         broad = kind in ({"Horse", "Sniffer", "HappyGhast"} if form == "young" else wide)
         expect(row, f"body_path/{key}", open=[True, True], water=[True, True],
                wall=[False, False], fence=[False, False], one_high=[small or kind in short]*2,
-               two_high=[key not in {"Enderman/adult", "HappyGhast/adult"}]*2, side=[not broad]*2)
+               two_high=[key not in {"Enderman/adult", "Ghast/adult", "HappyGhast/adult"}]*2, side=[not broad]*2)
 
 
 def validate_tree_space(cases):
@@ -114,7 +115,7 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if item in (199, 620, 656, 657, 659, 660, 661, 677, 682, 685, 686):
+            if item in (199, 411, 412, 413, 423, 424, 620, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701):
                 meta = dict(material=meta)
             elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)
@@ -302,7 +303,7 @@ def validate_uses(cases):
 
 
 def validate_young_aim(cases):
-    focus = {"Chicken": 295, "Cow": 296, "Pig": 296, "Sheep": 124, "Mooshroom": 296, "Wolf": 366}
+    focus = {"Chicken": 295, "Cow": 296, "Pig": 585, "Sheep": 124, "Mooshroom": 296, "Wolf": 366}
     faces = cases.get("young_feed", {})
     require("young_feed", faces.keys(), focus.keys())
     for kind, row in faces.items():
@@ -310,7 +311,7 @@ def validate_young_aim(cases):
 
     modes = ("Survival", "Hardcore", "Creative")
     chicks = cases.get("chick_feed", {})
-    dimensions = (modes, (295, 296, 361, 362), ("wall", "clear"), ("standing", "crouched"),
+    dimensions = (modes, (295, 361, 362, 684, 687, 688), ("wall", "clear"), ("standing", "crouched"),
                   (-1, 0, 1), (12, 22, 30, 40, 48))
     require("chick_feed", chicks.keys(), ("/".join(map(str, parts)) for parts in product(*dimensions)))
     for key, row in chicks.items():

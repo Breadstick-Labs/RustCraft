@@ -122,6 +122,39 @@ impl Worn {
 }
 
 impl Recovery {
+    pub(in crate::life) fn patient_kit(&self, id: u64, mut kit: MobKit) -> MobKit {
+        let Some(patient) = self.patients.get(&id) else {
+            return kit;
+        };
+        let ids = patient.gear.ids();
+        kit = kit.with_weapon(match ids[0] {
+            267 => Weapon::IronSword,
+            256 => Weapon::IronShovel,
+            283 => Weapon::GoldenSword,
+            276 => Weapon::DiamondSword,
+            272 => Weapon::StoneSword,
+            268 => Weapon::WoodenSword,
+            258 => Weapon::IronAxe,
+            286 => Weapon::GoldenAxe,
+            _ => Weapon::Bare,
+        });
+        for (i, id) in ids[1..].iter().enumerate() {
+            kit = kit.with_armor(
+                i,
+                match id {
+                    298..=301 => ArmorMaterial::Leather,
+                    302..=305 => ArmorMaterial::Chain,
+                    306..=309 => ArmorMaterial::Iron,
+                    310..=313 => ArmorMaterial::Diamond,
+                    314..=317 => ArmorMaterial::Gold,
+                    668..=671 => ArmorMaterial::Netherite,
+                    _ => ArmorMaterial::None,
+                },
+            );
+        }
+        kit
+    }
+
     pub(in crate::life) fn protect(&mut self, id: u64, damage: u8) -> u8 {
         let Some(patient) = self.patients.get_mut(&id) else {
             return damage;
@@ -184,7 +217,9 @@ impl Recovery {
         time: u64,
     ) {
         if e.zombie_villager().is_none() {
-            if let Body::Creature(kind) = e.body {
+            if let Some(xp) = e.sized_cube_xp() {
+                encounter.creature_reward(e.id, xp, e.at, time);
+            } else if let Body::Creature(kind) = e.body {
                 let xp = crate::encounter::Encounter::creature_xp(kind, time);
                 encounter.creature_reward(e.id, xp, e.at, time);
             }

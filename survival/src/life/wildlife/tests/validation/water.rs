@@ -25,7 +25,7 @@ fn burning_birds_cross_the_surface_before_the_pulse_and_keep_their_drops_after_r
             ("stream", FlowingWater, 0.5, 0., true),
             ("trickle", WaterFlow7, 0.5, 0., true),
             ("above_trickle", WaterFlow7, 0.5, 0.125, false),
-            ("edge", Water, -0.17, 0., true),
+            ("edge", Water, -0.14, 0., true),
             ("wing", Water, -0.19, 0., !young),
             ("clear", Water, -0.2, 0., false),
             ("empty", Cauldron, 0.5, 0.3125, false),
@@ -144,7 +144,7 @@ fn a_pulse_at_maturity_never_turns_a_lost_chick_into_an_adult_drop() {
                 let eggs = count(&life, 344);
                 let cooked = count(&life, 366);
                 let hp = live.map_or(0, |e| e.health);
-                assert_eq!(hp, health - u8::from(!wet));
+                assert_eq!(hp, health - u16::from(!wet));
                 assert_eq!(adult, survived && age + 1 >= DAY);
                 assert_eq!(eggs, usize::from(survived && age == DAY));
                 assert_eq!(cooked, usize::from(!survived && age == DAY));
@@ -188,7 +188,7 @@ fn a_loaded_pen_at_a_water_seam_does_not_generate_the_next_column() {
         life.burning.insert(id, 79);
         life.wildlife_step(&mut w, &[]);
         assert_eq!(w.loaded_count(), 1);
-        assert_eq!(mob(&life, id).health, Cow.max_hp() - u8::from(!water));
+        assert_eq!(mob(&life, id).health, Cow.max_hp() - u16::from(!water));
         assert_eq!(life.burning.contains_key(&id), !water);
     }
 }

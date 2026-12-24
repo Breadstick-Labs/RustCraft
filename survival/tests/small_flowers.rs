@@ -229,19 +229,19 @@ fn grass_bone_meal_reaches_each_ordinary_flower_in_a_matching_biome() {
     let mut w = World::new(43);
     let mut life = Life::default();
     let mut actor = Explorer::default();
-    // Fixed soil sites one block below the target, in the launch climate at tick zero.
+    // Fixed soil sites one block below the target, in the current climate at tick zero.
     for (x, z, b, biome) in [
-        (-3000, -2335, Poppy, Ocean),
-        (-1642, 1291, WhiteTulip, Plains),
-        (524, 2229, RedTulip, Plains),
-        (738, -398, OxeyeDaisy, Plains),
-        (-1186, -908, PinkTulip, Plains),
-        (-2805, 2494, AzureBluet, Plains),
-        (2997, 586, Cornflower, Plains),
-        (664, 998, BlueOrchid, Swamp),
-        (-2713, -710, OrangeTulip, DappledForest),
-        (1474, -99, Allium, DappledForest),
-        (1046, -2555, LilyOfTheValley, DappledForest),
+        (-674, -1596, Poppy, Ocean),
+        (-1632, -255, WhiteTulip, Plains),
+        (-752, 2953, RedTulip, Plains),
+        (1597, -2803, OxeyeDaisy, Plains),
+        (-399, -1949, PinkTulip, Plains),
+        (184, 730, AzureBluet, Plains),
+        (-1973, 1580, Cornflower, Plains),
+        (-1406, -110, BlueOrchid, Swamp),
+        (-2856, 352, OrangeTulip, DappledForest),
+        (1078, -130, Allium, DappledForest),
+        (-2056, -514, LilyOfTheValley, DappledForest),
     ] {
         assert_eq!(w.surface(x, z).biome, biome);
         let ground = [x, 115, z];

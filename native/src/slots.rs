@@ -244,6 +244,7 @@ impl Slot {
             true,
         )
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn create_with_rules(
         folder: &Path,
         name: String,
@@ -251,19 +252,27 @@ impl Slot {
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
     ) -> io::Result<(Self, World)> {
+        let generator = if structures {
+            rustcraft_voxel::Generator::CURRENT
+        } else {
+            rustcraft_voxel::Generator::WILDERNESS
+        };
+        Self::create_with_profile(folder, name, seed, mode, generator)
+    }
+
+    pub(crate) fn create_with_profile(
+        folder: &Path,
+        name: String,
+        seed: u64,
+        mode: rustcraft_survival::progress::Mode,
+        generator: rustcraft_voxel::Generator,
+    ) -> io::Result<(Self, World)> {
         let path = folder.join(uuid::Uuid::new_v4().to_string());
         #[cfg(not(target_arch = "wasm32"))]
         fs::create_dir(&path)?;
         #[cfg(not(target_arch = "wasm32"))]
         let _lock = Self::lock(&path)?;
-        let mut world = World::with_generator(
-            seed,
-            if structures {
-                rustcraft_voxel::Generator::CURRENT
-            } else {
-                rustcraft_voxel::Generator::WILDERNESS
-            },
-        );
+        let mut world = World::with_generator(seed, generator);
         let mut explorer = rustcraft_survival::life::Explorer::default();
         explorer.mode = mode;
         let slot = Self {

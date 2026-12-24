@@ -13,6 +13,8 @@ pub enum ChestSource {
     Landmark(crate::structures::Kind),
 }
 
+/// Original three bearings for historical worlds. When the world profile
+/// is known, use [`Generator::strongholds`] for both old and new seeds.
 pub fn strongholds(seed: u64) -> [[i32; 2]; 3] {
     const RING: [(i32, i32); 12] = [
         (1024, 0),
@@ -138,18 +140,18 @@ impl Brush<'_> {
         self.chest(x + 3, y + 1, z, ChestSource::Dungeon);
         self.box_fill([x - 1, y + 1, z - 4], [x + 1, y + 2, z - 4], Block::Air);
     }
-    fn mine(&mut self, x: i64, y: i64, z: i64) {
+    fn mine(&mut self, x: i64, y: i64, z: i64, [boards, post]: [Block; 2]) {
         use Block::*;
         self.box_fill([x - 32, y, z - 1], [x + 32, y + 3, z + 1], Air);
         self.box_fill([x - 1, y, z - 20], [x + 1, y + 3, z + 20], Air);
-        self.box_fill([x - 32, y - 1, z - 1], [x + 32, y - 1, z + 1], Planks);
+        self.box_fill([x - 32, y - 1, z - 1], [x + 32, y - 1, z + 1], boards);
         for dx in -32..=32 {
             self.at(x + dx, y as i32, z, Rail);
             if dx % 5 == 0 {
                 for dz in [-1, 1] {
-                    self.box_fill([x + dx, y, z + dz], [x + dx, y + 2, z + dz], Fence);
+                    self.box_fill([x + dx, y, z + dz], [x + dx, y + 2, z + dz], post);
                 }
-                self.box_fill([x + dx, y + 3, z - 1], [x + dx, y + 3, z + 1], Planks);
+                self.box_fill([x + dx, y + 3, z - 1], [x + dx, y + 3, z + 1], boards);
             }
         }
         self.chest(x + 17, y, z + 1, ChestSource::Mine);
@@ -212,7 +214,7 @@ pub(crate) fn place(seed: u64, pos: ChunkPos, column: &mut Column, generator: Ge
                         w.village(ax, az, seed)
                     }
                     41 => w.dungeon(ax, 9 + (h % 32) as i64, az),
-                    56 => w.mine(ax, 16 + (h % 24) as i64, az),
+                    56 => w.mine(ax, 16 + (h % 24) as i64, az, [Block::Planks, Block::Fence]),
                     _ => {}
                 }
             }
@@ -234,6 +236,7 @@ pub(crate) fn draw_room(
     [x, y, z]: [i32; 3],
     kind: crate::structures::Kind,
     cage: Block,
+    timber: [Block; 2],
 ) {
     use crate::structures::Kind;
     let mut w = Brush {
@@ -246,7 +249,7 @@ pub(crate) fn draw_room(
     let (x, y, z) = (i64::from(x), i64::from(y), i64::from(z));
     match kind {
         Kind::MonsterRoom => w.dungeon(x, y, z),
-        Kind::Mineshaft => w.mine(x, y, z),
+        Kind::Mineshaft => w.mine(x, y, z, timber),
         Kind::Stronghold => w.stronghold(x, z),
         _ => unreachable!(),
     }

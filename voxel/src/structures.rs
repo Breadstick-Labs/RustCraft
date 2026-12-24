@@ -15,18 +15,21 @@ mod features;
 mod land;
 mod plan;
 mod realms;
+mod rooms;
 mod template_land;
 mod template_realms;
 mod terrain;
+pub(crate) use terrain::island;
 mod view;
 
 use brush::Brush;
 pub(crate) use plan::sites_near;
-pub use plan::{Site, sites_in};
+pub use plan::{Site, allay_homes, captive_groups, dolphin_site, sites_in};
+pub use template_land::AllayHome;
 pub use terrain::{
     gateway_cells, gateway_destination, gateway_index, gateway_sites, uses_gateway_blocks,
 };
-pub use view::{Preview, preview};
+pub use view::{Preview, preview, preview_at};
 
 #[derive(Clone, Copy)]
 struct Profile {
@@ -159,17 +162,17 @@ impl Kind {
     }
 }
 
-/// Return whether a landmark reserves any part of this column.
-pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) -> bool {
+/// Return the highest landmark reservation in this column, if any.
+pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) -> Option<i32> {
     let sites = sites_in(g, seed, pos);
-    let reserved = !sites.is_empty();
-    if !reserved && !g.is_end() {
-        return false;
+    let roof = sites.iter().map(|s| s.origin[1] + s.profile().top).max();
+    if roof.is_none() && !g.is_end() {
+        return None;
     }
     if g.is_end() {
         terrain::islands(seed, pos, col);
-        if g == Generator::FurnishedEnd {
-            terrain::chorus(seed, pos, col);
+        if g.has_furnished_end() {
+            terrain::chorus(g, seed, pos, col);
         }
     }
     for site in sites {
@@ -183,7 +186,7 @@ pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) ->
     }
     col.prune_generated_nests();
     col.compact();
-    reserved
+    roof
 }
 
 #[cfg(test)]
