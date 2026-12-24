@@ -29,6 +29,7 @@ mod prism;
 mod relic;
 mod resources;
 mod scrap;
+mod scutes;
 
 const NETHERITE: Rgb = [88, 78, 94];
 
@@ -80,6 +81,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         423..=424 => 1003 + u32::from(s.id - 423),
         415 => 1019,
         701 => 1020,
+        702 => 959,
         524 => 1021,
         525 => 1022,
         693..=699 => 1010 + u32::from(s.id - 693),
@@ -477,6 +479,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         260 | 322 => food::apple(c, id == 322),
         411..=413 | 415 | 423 | 424 | 701 => game_meals::draw(c, id),
         261 => gear::bow(c),
+        702 => scutes::draw(c),
         // Banded oak, a split chevron and a raised brass boss.
         700 => c.stamp(
             [2, 1],
