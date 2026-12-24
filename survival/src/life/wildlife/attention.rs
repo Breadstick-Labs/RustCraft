@@ -186,7 +186,7 @@ impl Attention {
 }
 
 impl Brain {
-    pub(super) fn feline_gaze(&mut self, w: &mut World, s: &Senses, plan: Plan) {
+    pub(super) fn companion_gaze(&mut self, w: &mut World, s: &Senses, plan: Plan) {
         let a = self.attention.get_or_insert_with(Default::default);
         let eye = match plan.focus {
             Some(Focus::Creature(id)) => s
@@ -195,7 +195,16 @@ impl Brain {
                 .map(|m| above(m.at, m.eye_height())),
             Some(Focus::Player(id)) => s.player(id).map(|p| p.eye),
             None if plan.goal == Goal::Flee => Some(above(plan.destination, s.me.eye_height())),
-            None => a.watch(w, s, 10., plan.reached(s.me.at)),
+            None => a.watch(
+                w,
+                s,
+                if s.me.kind == Creature::Parrot {
+                    8.
+                } else {
+                    10.
+                },
+                plan.reached(s.me.at),
+            ),
         };
         a.face(s, eye, plan.focus.is_some());
     }

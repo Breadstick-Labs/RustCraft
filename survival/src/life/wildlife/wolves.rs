@@ -79,7 +79,8 @@ impl Life {
 
 impl Brain {
     pub(in crate::life) fn fleeing_danger(&self) -> bool {
-        matches!(self.kind, Creature::Wolf | Creature::Cat) && self.plan.goal == Goal::Flee
+        matches!(self.kind, Creature::Wolf | Creature::Cat | Creature::Parrot)
+            && self.plan.goal == Goal::Flee
     }
 
     pub(super) fn panic_run(me: Mob, now: u64, draw: u64) -> Plan {

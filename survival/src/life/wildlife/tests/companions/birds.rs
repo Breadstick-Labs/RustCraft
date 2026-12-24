@@ -396,3 +396,173 @@ fn brushing_the_water_edge_dismounts_and_perched_calls_use_the_moving_owners_loc
     assert_eq!(l.shoulder_ids().count(), 0);
     assert!(dist(mob(&l, id).at, p.feet) < 1.);
 }
+
+#[test]
+fn a_full_field_can_take_both_birds_back_without_retiring_or_cloning_them() {
+    let (mut l, mut w, mut owner, p, ids) = ready(2);
+    l.tick_players(&mut w, [(&owner, &p)]);
+    for _ in 0..Life::VIEW_LIMIT + 40 {
+        add(&mut l, Cow, 2, 0);
+    }
+    let count = l.entities.len();
+    for transfer in [true, false] {
+        let mut world = reload(&l);
+        assert_eq!(world.shoulder_ids().count(), 2);
+        if transfer {
+            world.depart_world(&mut w, &mut owner, p.feet);
+            world.depart(&mut owner, p.feet);
+        } else {
+            world.tick_players(&mut w, []);
+        }
+        assert_eq!(world.shoulder_ids().count(), 0);
+        assert_eq!(world.entities.len(), count + 2);
+        let mut world = reload(&world);
+        for &id in &ids {
+            world.wild_since.insert(id, 0);
+        }
+        world.time += 50_000;
+        world.retire_wildlife(&w, &[Observer::at(point(300, 0))]);
+        world.tick_players(&mut w, [(&owner, &p)]);
+        for (i, &id) in ids.iter().enumerate() {
+            assert_eq!(world.entities.iter().filter(|e| e.id == id).count(), 1);
+            assert_eq!(mob(&world, id).fleece, i as u8);
+            assert_eq!(world.environment.owner[&id], owner.owner);
+            assert!(!world.wild_since.contains_key(&id));
+        }
+    }
+}
+
+#[test]
+fn the_five_block_launch_can_end_in_a_landing_on_a_moving_shoulder() {
+    let (base, mut w, owner, mut p, ids) = ready(1);
+    let id = ids[0];
+    let mut l = base;
+    l.entities[0].at[0] = p.feet[0] - 4.99;
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert_eq!(l.brains[&id].plan.goal, Goal::Rest);
+    l.entities[0].at[0] = p.feet[0] - 5.;
+    let origin = l.entities[0].at;
+    let mut first = None;
+    let mut boarded = None;
+    for t in 1..=90 {
+        if t == 28 {
+            p.feet[0] += 0.3;
+            l = reload(&l);
+        }
+        l.tick_players(&mut w, [(&owner, &p)]);
+        if l.shoulder_ids().next() == Some(id) {
+            boarded = Some(t);
+            break;
+        }
+        assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
+        if t == 1 {
+            assert!(view(&l, id).aim_yaw().is_some());
+        }
+        if dist(origin, mob(&l, id).at) >= 1. {
+            first.get_or_insert(t);
+        }
+    }
+    assert!(matches!(first, Some(16..=21)), "{first:?}");
+    assert!(matches!(boarded, Some(51..=70)), "{boarded:?}");
+    let mounted = l.visible(p.feet).into_iter().find(|e| e.id == id).unwrap();
+    assert_eq!(mounted.parrot_shoulder(), Some(true));
+}
+
+#[test]
+fn trail_another_species_with_box_clearance_but_never_bite_or_follow_another_parrot() {
+    let (base, mut w) = arena();
+    for (kind, distance, follows) in [
+        (Cow, 3., false),
+        (Cow, 3.01, true),
+        (Cow, 7.68, true),
+        (Cow, 7.71, false),
+        (Parrot, 5., false),
+    ] {
+        let mut l = base.clone();
+        let id = add(&mut l, Parrot, 0, 0);
+        let other = add(&mut l, kind, 0, 0);
+        l.entities[1].at[0] += distance;
+        listen(&mut l, &mut w);
+        assert_eq!(
+            l.brains[&id].plan.goal == Goal::Follow,
+            follows,
+            "{kind:?} {distance}"
+        );
+        if follows {
+            assert_eq!(
+                l.brains[&id].plan.focus,
+                Some(brain::Focus::Creature(other))
+            );
+            for _ in 0..24 {
+                l.entities[1].at = mob(&l, id).at;
+                listen(&mut l, &mut w);
+                assert_eq!(mob(&l, other).health, 20);
+            }
+        }
+    }
+}
+
+#[test]
+fn parrot_feathers_have_a_guaranteed_minimum_and_bounded_looting() {
+    let mut l = Life::default();
+    add(&mut l, Parrot, 0, 0);
+    let bird = l.entities.pop().unwrap();
+    for level in [0, 1, 2, 3, u8::MAX] {
+        let mut counts = std::collections::BTreeSet::new();
+        for t in 0..256 {
+            l.time = t;
+            l.creature_loot(&bird, level);
+            assert_eq!(l.entities.len(), 1);
+            let Body::Drop(stack) = l.entities.pop().unwrap().body else {
+                panic!()
+            };
+            assert_eq!(stack.id, 288);
+            counts.insert(stack.count);
+        }
+        assert_eq!(counts, (1..=2 + level.min(3)).collect());
+    }
+}
+
+#[test]
+fn a_startled_bird_cannot_retreat_onto_the_owner_and_an_order_waits_for_safety() {
+    let (mut l, mut w, owner, p, ids) = ready(1);
+    let id = ids[0];
+    l.alarm(id, 9, point(-2, 0));
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert_eq!(l.shoulder_ids().count(), 0);
+    assert_eq!(l.brains[&id].plan.goal, Goal::Flee);
+    assert!(mob(&l, id).at[0] > p.feet[0]);
+    l.environment.sitting.insert(id);
+    let mut l = reload(&l);
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert!(!view(&l, id).seated());
+    l.time = l.brains[&id].alarm.unwrap().until;
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert!(view(&l, id).seated());
+    l.burning.insert(id, l.time + 50);
+    l.tick_players(&mut w, [(&owner, &p)]);
+    assert_eq!(l.brains[&id].plan.goal, Goal::Flee);
+    assert!(!view(&l, id).seated());
+}
+
+#[test]
+fn buoyancy_and_long_descent_allow_recovery_above_a_pool_and_a_low_floor() {
+    let (mut l, mut w) = arena();
+    let (owner, p) = player(55, 4);
+    let id = add(&mut l, Parrot, 0, 0);
+    l.environment.owner.insert(id, owner.owner);
+    l.environment.sitting.insert(id);
+    w.set(0, Y, 0, Block::Water);
+    for _ in 0..20 {
+        l.tick_players(&mut w, [(&owner, &p)]);
+    }
+    assert!((1.0..1.13).contains(&(mob(&l, id).at[1] - Y as f32)));
+    w.set(0, Y, 0, Block::Air);
+    l.entities[0].at = above(point(0, 0), 15.);
+    for _ in 0..160 {
+        let before = l.entities[0].at[1];
+        l.tick_players(&mut w, [(&owner, &p)]);
+        assert!((0.0..=0.101).contains(&(before - l.entities[0].at[1])));
+    }
+    assert_eq!(mob(&l, id).at, point(0, 0));
+}

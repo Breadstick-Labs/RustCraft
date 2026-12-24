@@ -480,7 +480,7 @@ impl Brain {
                     | Slime
                     | MagmaCube
             )
-            || matches!(self.kind, Armadillo | Wolf | Cat | Ocelot)
+            || matches!(self.kind, Armadillo | Wolf | Cat | Ocelot | Parrot)
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -495,7 +495,7 @@ impl Brain {
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s, burning),
                 Cat | Ocelot => self.feline(w, s, burning),
-                Parrot if s.me.owner.is_some() => self.follow_companion(s),
+                Parrot => self.parrot(w, s, burning),
                 Frog if s.me.young => self.plan,
                 Turtle if self.nest_wait.is_some() => {
                     Plan::go(Goal::Follow, self.home, 0.07).within(0.5)
@@ -540,7 +540,6 @@ impl Brain {
                 Silverfish => self.skitter(w, s),
                 Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
-                Parrot => self.roam(w, s, 0.07, 12.),
                 Allay | Axolotl | Bat | Dolphin => self.plan,
                 Nautilus | ZombieNautilus => self.squid(w, s),
                 Armadillo => self.armadillo_plan(w, s),
@@ -567,8 +566,8 @@ impl Brain {
             self.armadillo_gaze(w, s);
         } else if self.kind == Wolf {
             self.wolf_gaze(w, s);
-        } else if matches!(self.kind, Cat | Ocelot) {
-            self.feline_gaze(w, s, self.plan);
+        } else if matches!(self.kind, Cat | Ocelot | Parrot) {
+            self.companion_gaze(w, s, self.plan);
         }
         if self.kind == Phantom || e.creaking_frozen() {
             self.navigation.clear_route();
@@ -660,7 +659,7 @@ impl Brain {
         }
         if self.thrower() {
             self.throw(w, s, actions);
-        } else {
+        } else if self.kind != Parrot {
             self.attack(w, s, actions);
         }
         self.navigation.advance(w, e, s, self.plan, speed, searches);
@@ -935,7 +934,7 @@ impl Life {
             | Creature::Bogged
             | Creature::Stray => (0., 300),
             Creature::Squid | Creature::GlowSquid => (0., 40),
-            Creature::Allay => (0., 60),
+            Creature::Allay | Creature::Parrot => (0., 60),
             Creature::Pig
             | Creature::Sheep
             | Creature::Cow
@@ -952,7 +951,7 @@ impl Life {
             let Some(me) = Mob::snapshot(e, &self.environment, night, now) else {
                 continue;
             };
-            if me.kind != struck.kind || me.owner.is_some() {
+            if me.kind != struck.kind || me.owner.is_some() && me.kind != Creature::Parrot {
                 continue;
             }
             if me.kind == Creature::Hoglin && me.young && me.id != id {

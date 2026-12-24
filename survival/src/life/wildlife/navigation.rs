@@ -687,12 +687,20 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
 /// Cross low obstacles in flight, then settle without snapping through
 /// a landing surface. No speculative movement into an unloaded column.
 fn fly_parrot(w: &mut World, me: Mob, mut plan: Plan, stride: f32) -> Point {
-    let settling = plan.reached(me.at) || matches!(plan.goal, Goal::Rest | Goal::Sit);
+    let descending = me.at[1] > plan.destination[1] + 0.5;
+    let ascending = me.at[1] < plan.destination[1] - 0.5;
+    let vertical =
+        plan.goal == Goal::Swim || plan.goal == Goal::Follow && (descending || ascending);
+    let settling = plan.reached(me.at) && !vertical || matches!(plan.goal, Goal::Rest | Goal::Sit);
     let speed = if settling {
-        let Some(place) = landing(w, me, me.at, 12., 0.001) else {
+        if !me.loaded_footprint(w, me.at) {
             return me.at;
-        };
-        plan.destination = place;
+        }
+        // A high flight above a ravine still descends a stride at a time.
+        plan.destination = landing(w, me, me.at, 0.1, 0.001).unwrap_or_else(|| above(me.at, -0.10));
+        if w.loaded_block(cell(plan.destination)).is_some_and(water) {
+            return me.at;
+        }
         0.10
     } else {
         if plan.goal == Goal::Roam {
@@ -710,7 +718,12 @@ fn fly_parrot(w: &mut World, me: Mob, mut plan: Plan, stride: f32) -> Point {
         }
     }
     let next = drift(w, me, plan, speed);
-    if next[0] == x && next[2] == z && !settling && plan.destination[1] >= y - 0.1 {
+    if next[0] == x
+        && next[2] == z
+        && !settling
+        && plan.destination[1] >= y - 0.1
+        && !plan.reached(me.at)
+    {
         let up = above(me.at, speed);
         if fits(w, me, up) {
             return up;

@@ -704,7 +704,7 @@ impl Life {
             } else {
                 brain.pond_air = None;
             }
-            let too_hot = me.kind == Creature::Wolf
+            let too_hot = matches!(me.kind, Creature::Wolf | Creature::Parrot)
                 && !self.alchemy.fireproof(me.id)
                 && (self.burning.contains_key(&me.id) || me.touches_heat(w));
             brain.step(

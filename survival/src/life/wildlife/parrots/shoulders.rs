@@ -238,7 +238,9 @@ impl Life {
                 || self.passengers.contains_key(&e.id)
                 || self.burning.contains_key(&e.id)
                 || self.brains.get(&e.id).is_none_or(|b| {
-                    b.bird.as_ref().is_none_or(|p| p.ready < 100) || b.fleeing_danger()
+                    b.bird.as_ref().is_none_or(|p| p.ready < 100)
+                        || b.fleeing_danger()
+                        || b.alarm.is_some_and(|a| a.until > self.time)
                 })
                 || self
                     .leads

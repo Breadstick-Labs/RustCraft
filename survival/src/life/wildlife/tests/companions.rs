@@ -241,14 +241,7 @@ fn orders_interrupt_follow_through_reload_and_twelve_blocks_regroup_distinct_pet
         let id = add(&mut life, kind, 0, -2);
         life.environment.owner.insert(id, owner.owner);
         life.tick_players(&mut w, [(&owner, &p)]);
-        assert_eq!(
-            life.brains[&id].plan.goal,
-            if matches!(kind, Wolf | Cat) {
-                Goal::Rest
-            } else {
-                Goal::Follow
-            }
-        );
+        assert_eq!(life.brains[&id].plan.goal, Goal::Rest);
         press(&mut life, &mut w, &mut owner, Command::Use);
         assert!(view(&life, id).seated(), "{kind:?}");
         p.feet = point(18, -2);
@@ -293,7 +286,9 @@ fn orders_interrupt_follow_through_reload_and_twelve_blocks_regroup_distinct_pet
 #[test]
 fn parrot_flies_over_a_step_and_returns_to_ground_but_cannot_pass_a_ceiling() {
     let (base, mut w) = arena();
-    let (owner, p) = player(3, 7);
+    // Keep the landing site visible after the bird is old enough to board.
+    let (mut owner, p) = player(3, 7);
+    owner.flying = true;
     w.set(0, Y, 0, Block::Stone);
     for blocked in [false, true] {
         if blocked {

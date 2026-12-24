@@ -1,5 +1,6 @@
 //! Parrot hearing does not depend on pathfinding or line of sight.
 use super::*;
+use brain::Focus;
 mod shoulders;
 pub(super) use shoulders::Perch;
 
@@ -12,6 +13,77 @@ pub(super) struct Bird {
 }
 
 impl Brain {
+    pub(super) fn parrot(&self, w: &mut World, s: &Senses, burning: bool) -> Plan {
+        let me = s.me;
+        let water = w.loaded_block(cell(me.at)).is_some_and(terrain::water);
+        if water {
+            // Float above the fluid before responding to a sit order.
+            return Plan::go(Goal::Swim, above(me.at, 1.), 0.12);
+        }
+        if burning {
+            if self.fleeing_danger() && self.plan.until > s.now && !self.plan.reached(me.at) {
+                return self.plan;
+            }
+            if let Some(water) = Self::cooler(w, me) {
+                return Plan::go(Goal::Flee, water, 0.14).until(s.now + 30);
+            }
+            let mut escape = Self::panic_run(me, s.now, s.draw(w));
+            escape.speed = 0.14;
+            escape.destination[1] += 2.;
+            return escape;
+        }
+        if let Some(alarm) = self.alarm {
+            let mut plan = Plan::escape(me, alarm.origin, 0.13);
+            plan.destination[1] += 3.;
+            return plan.until(alarm.until);
+        }
+        if let Some(id) = me.owner {
+            let Some(owner) = s.player(id).filter(|_| !s.sitting) else {
+                return Plan::wait(Goal::Sit, me.at);
+            };
+            let following =
+                self.plan.goal == Goal::Follow && self.plan.focus == Some(Focus::Player(id));
+            let distance = dist(owner.feet, me.at);
+            if following
+                && self.plan.reached(me.at)
+                && (owner.feet[1] - me.at[1]).abs() <= 1.8
+                && distance <= 4.
+            {
+                return Plan::wait(Goal::Rest, me.at);
+            }
+            if distance >= 25. || following && distance > 1. {
+                // Ramp up from the perch and approach at shoulder height.
+                let speed = if following {
+                    (self.plan.speed + 0.006).min(0.095)
+                } else {
+                    0.006
+                };
+                let ready = self.bird.as_ref().is_some_and(|b| b.ready >= 100);
+                return Plan::go(Goal::Follow, above(owner.feet, 1.25), speed)
+                    .target(Focus::Player(id))
+                    .within(if ready { 0.32 } else { 0.8 });
+            }
+            return Plan::wait(Goal::Rest, me.at);
+        }
+
+        // Trail a different species without making it a combat target.
+        // The search intersects bounding boxes, the stop distance uses centers.
+        let [x, y, z] = me.at;
+        if let Some(other) = s.closest(20., |m| {
+            m.kind != Creature::Parrot
+                && (m.at[0] - x).abs() < 7.25 + m.radius()
+                && (m.at[2] - z).abs() < 7.25 + m.radius()
+                && y - 7. < m.at[1] + m.height()
+                && y + 7.9 > m.at[1]
+                && dist(m.at, me.at) > 9.
+        }) {
+            return Plan::go(Goal::Follow, above(other.at, 0.75), 0.065)
+                .within(3.)
+                .target(Focus::Creature(other.id));
+        }
+        self.roam(w, s, 0.07, 12.)
+    }
+
     pub(in crate::life) fn parrot_pose(
         &self,
         now: u64,

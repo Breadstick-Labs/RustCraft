@@ -112,6 +112,7 @@ impl Life {
                     give(id, roll(id.into(), 3) + bonus(id));
                 }
             }
+            Body::Creature(Parrot) => give(288, 1 + roll(288, 2) + bonus(288)),
             Body::Creature(Chicken) => {
                 give(288, roll(288, 3) + bonus(288));
                 give(if burning { 366 } else { 365 }, 1 + bonus(365));

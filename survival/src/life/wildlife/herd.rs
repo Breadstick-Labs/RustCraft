@@ -264,22 +264,6 @@ impl Brain {
         nearest.map(|p| Plan::go(Goal::Shelter, p, 0.09).until(s.now + 60))
     }
 
-    pub(super) fn follow_companion(&self, s: &Senses) -> Plan {
-        let me = s.me;
-        let Some(owner) = me.owner.and_then(|id| s.player(id)).filter(|_| !s.sitting) else {
-            return Plan::wait(Goal::Sit, me.at);
-        };
-        if let Some(mate) = s.mate {
-            return court(me, mate);
-        }
-        let destination = if me.kind == Creature::Parrot {
-            above(owner.feet, 1.1)
-        } else {
-            owner.feet
-        };
-        Plan::go(Goal::Follow, destination, 0.13).within(2.5)
-    }
-
     pub(super) fn squid(&self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
         if me.kind == Creature::Squid
