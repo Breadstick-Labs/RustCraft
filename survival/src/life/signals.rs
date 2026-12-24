@@ -711,6 +711,9 @@ impl Life {
                 25.. => 2,
                 _ => 3,
             };
+            if e.health > 0 && self.offering_flower(e.id) {
+                e.fleece |= 4;
+            }
         }
         if matches!(
             e.body,

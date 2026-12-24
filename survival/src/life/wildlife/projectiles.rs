@@ -40,6 +40,22 @@ impl Brain {
                 let Some(other) = s.neighbors().find(|m| m.id == id) else {
                     return;
                 };
+                if me.kind == IronGolem {
+                    if self.plan.goal == Goal::Pursue
+                        && self.plan.until == s.now + 1
+                        && me.reaches(other.at, other.height(), other.radius() * 2.)
+                        && terrain::archer_sight(
+                            w,
+                            above(me.at, me.eye_height()),
+                            above(other.at, other.eye_height()),
+                        )
+                    {
+                        actions.push(Action::Strike(id, me));
+                        self.release = Some((s.now, above(other.at, other.eye_height() - 1.62)));
+                        self.next_attack = s.now + 20;
+                    }
+                    return;
+                }
                 if me.cube_size().is_some() {
                     if me.cube_damage() > 0
                         && other.kind == IronGolem
@@ -591,6 +607,8 @@ impl Life {
                     self.protect_caravan(me, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Dolphin {
                     self.warn_pod(me, brain::Focus::Creature(source));
+                } else if me.kind == Creature::IronGolem {
+                    self.provoke_guardian(me, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Armadillo {
                     self.startle_shell(me.id, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Hoglin {

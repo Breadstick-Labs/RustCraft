@@ -185,7 +185,13 @@ fn only_an_uninterrupted_daytime_offer_equips_a_poppy() {
             assert_eq!(mob(&l, copper).fleece, 18);
             let mut second = l.clone();
             second.creature_loot(mob(&l, copper), 2);
-            assert_eq!(drops(&second), [expected]);
+            let loot = drops(&second);
+            assert_eq!(loot.len(), 2);
+            assert!(loot.contains(&expected));
+            assert!(
+                loot.iter()
+                    .any(|s| s.id == 605 && (1..=5).contains(&s.count) && s.valid())
+            );
             let (mut a, mut p) = farmer(Survival);
             p.pitch = -0.53;
             a.pack.items.belt[0] = Some(Stack::one(359));

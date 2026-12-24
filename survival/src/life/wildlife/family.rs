@@ -70,7 +70,7 @@ pub(in crate::life) struct Families {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::life) primer: BTreeMap<u64, u8>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    offers: BTreeMap<u64, (u64, u16)>,
+    pub(super) offers: BTreeMap<u64, (u64, u16)>,
     #[serde(skip)]
     births: BTreeSet<u64>,
 }

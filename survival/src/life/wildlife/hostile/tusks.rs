@@ -222,6 +222,12 @@ impl Brain {
     }
 
     pub(in crate::life) fn toss(&self, entity: &Entity, feet: Point, now: u64) -> Option<Point> {
+        if matches!(entity.body, Body::Creature(Creature::IronGolem)) {
+            return self
+                .release
+                .is_some_and(|(tick, _)| tick == now)
+                .then_some([0., 16., 0.]);
+        }
         (matches!(entity.body, Body::Creature(Hoglin | Zoglin))
             && self.release.is_some_and(|(tick, _)| tick == now))
         .then(|| launch(entity.id, now, entity.at, feet).map(|v| v * 20.))
@@ -233,7 +239,10 @@ impl Brain {
         source: Mob,
         now: u64,
     ) {
-        if !source.young && !target.creaking_frozen() && self.kind != Creature::Shulker {
+        if !source.young
+            && !target.creaking_frozen()
+            && !matches!(self.kind, Creature::Shulker | Creature::IronGolem)
+        {
             self.navigation.recoil = Some(launch(source.id, now, source.at, target.at));
         }
         if matches!(self.kind, Hoglin | Piglin | PiglinBrute) {

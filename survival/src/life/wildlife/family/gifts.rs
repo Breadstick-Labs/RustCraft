@@ -126,10 +126,14 @@ impl Life {
 
     fn offer_flower(&mut self, w: &mut World, iron: Mob, mobs: &[(usize, Mob)]) {
         if self
-            .environment
-            .angry
+            .brains
             .get(&iron.id)
-            .is_some_and(|&until| until > self.time)
+            .is_some_and(|b| b.plan.goal == Goal::Pursue)
+            || self
+                .environment
+                .angry
+                .get(&iron.id)
+                .is_some_and(|&until| until > self.time)
         {
             self.families.offers.remove(&iron.id);
             return;
@@ -146,6 +150,11 @@ impl Life {
                 && !other.young
                 && near(iron, other)
                 && w.loaded_block(cell(other.at)).is_some()
+                && visible(
+                    w,
+                    above(iron.at, iron.eye_height()),
+                    above(other.at, other.eye_height()),
+                )
                 && !self.families.carried.contains_key(&id)
             {
                 self.families.carried.insert(id, farming::POPPY);

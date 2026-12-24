@@ -20,6 +20,7 @@ mod family;
 mod felines;
 mod frogs;
 pub(super) mod glow;
+mod guardian_patrol;
 mod hatch;
 mod herd;
 pub mod horses;
@@ -471,7 +472,13 @@ impl Life {
                 continue;
             }
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
-            let work = if matches!(
+            let work = if me.kind == Creature::IronGolem {
+                self.families.offers.get(&me.id).and_then(|&(id, _)| {
+                    mobs.iter()
+                        .find(|(_, m)| m.id == id)
+                        .map(|(_, m)| above(m.at, m.eye_height() - 1.62))
+                })
+            } else if matches!(
                 me.kind,
                 Creature::Zombie | Creature::Husk | Creature::Pigman
             ) {
@@ -739,6 +746,9 @@ impl Life {
                     e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
                 }
                 continue;
+            }
+            if me.kind == Creature::IronGolem && brain.plan.goal != Goal::Investigate {
+                self.families.offers.remove(&me.id);
             }
             if senses.ridden {
                 let clear = match me.kind {

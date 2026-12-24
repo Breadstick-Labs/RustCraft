@@ -183,6 +183,11 @@ fn golems_are_secondary_targets_and_contact_is_harmless_for_tiny_slimes() {
         let (mut l, mut w) = arena();
         let id = cube(&mut l, kind, n);
         let iron = add(&mut l, IronGolem, 0, 0);
+        // Keep the guard on cooldown during both target-selection ticks.
+        let me = Mob::snapshot(mob(&l, iron), &l.environment, true, l.time).unwrap();
+        let mut guard = Brain::new(me, l.time);
+        guard.next_attack = l.time + 20;
+        l.brains.insert(iron, guard);
         let (mut creative, mut p) = player(9, 1);
         creative.mode = crate::progress::Mode::Creative;
         l.tick_players(&mut w, [(&creative, &p)]);

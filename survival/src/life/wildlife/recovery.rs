@@ -142,6 +142,8 @@ impl Life {
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
         let mut base = if source.cube_size().is_some() {
             source.cube_damage()
+        } else if source.kind == Creature::IronGolem {
+            Mob::guard_power(source.id, self.time, Difficulty::Normal)
         } else if source.tusked() {
             Mob::tusk_damage(source.young, source.id, self.time)
         } else if source.hunter()
@@ -200,6 +202,21 @@ impl Life {
             self.alchemy.grant_regeneration(e.id, 200);
         }
         e.health = e.health.saturating_sub(damage);
+        if damage > 0
+            && e.health > 0
+            && source.kind == Creature::IronGolem
+            && let Some(brain) = self.brains.get_mut(&id)
+        {
+            brain.receive_swing(e);
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(e.body, Body::Creature(Creature::IronGolem))
+            && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.provoke_guardian(me, brain::Focus::Creature(source.id));
+            return;
+        }
         if damage > 0
             && e.health > 0
             && matches!(

@@ -2137,9 +2137,12 @@ impl Life {
                 if !tossed
                     && a.vitals.health > 0
                     && a.mount.is_none()
-                    && let Some(push) = brain.toss(e, feet, self.time)
+                    && let Some(mut push) = brain.toss(e, feet, self.time)
                     && let Some(body) = player.as_deref_mut()
                 {
+                    if matches!(e.body, Body::Creature(Creature::IronGolem)) {
+                        push[1] *= a.gear.knockback_scale();
+                    }
                     body.reconcile_launch(Some(push));
                 } else if a.vitals.health < before
                     && a.vitals.health > 0
@@ -2293,7 +2296,10 @@ impl Life {
             actor.hurt(arrows::flight::scaled(2, self.rules.difficulty), 0, false);
             actor.vitals.fatal(crate::vitals::FatalHit::Mob(kind));
         }
-        let mut push = if matches!(e.body, Body::Creature(Creature::Warden | Creature::Wither)) {
+        let mut push = if matches!(
+            e.body,
+            Body::Creature(Creature::Warden | Creature::Wither | Creature::IronGolem)
+        ) {
             0.
         } else {
             1.

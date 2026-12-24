@@ -244,6 +244,17 @@ impl Brain {
             return bow.signal(now);
         }
         let to_go = self.next_attack.saturating_sub(now);
+        if self.kind == Creature::IronGolem {
+            if self.plan.goal == Goal::Investigate {
+                return Some((MobSignal::Rest, self.plan.destination));
+            }
+            if self.plan.goal == Goal::Pursue {
+                return self
+                    .last_seen
+                    .filter(|&(_, tick)| tick == now)
+                    .map(|(aim, _)| (MobSignal::Follow, aim));
+            }
+        }
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
             Goal::Gather | Goal::Forage if self.kind == Creature::Dolphin => MobSignal::Follow,
@@ -391,6 +402,7 @@ impl Brain {
                 || matches!(
                     me.kind,
                     Creature::Creaking
+                        | Creature::IronGolem
                         | Creature::Dolphin
                         | Creature::Wolf
                         | Creature::Cat
@@ -480,7 +492,10 @@ impl Brain {
                     | Slime
                     | MagmaCube
             )
-            || matches!(self.kind, Armadillo | Wolf | Cat | Ocelot | Parrot)
+            || matches!(
+                self.kind,
+                Armadillo | Wolf | Cat | Ocelot | Parrot | IronGolem
+            )
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -545,9 +560,8 @@ impl Brain {
                 Armadillo => self.armadillo_plan(w, s),
                 Camel | CamelHusk | Donkey | Fox | Goat | Mule | Panda | PolarBear | Rabbit
                 | SkeletonHorse | Strider | ZombieHorse => self.farm_animal(w, s),
-                CopperGolem | IronGolem | WanderingTrader | SulfurCube => {
-                    self.roam(w, s, 0.055, 12.)
-                }
+                IronGolem => self.patrol(w, s, difficulty),
+                CopperGolem | WanderingTrader | SulfurCube => self.roam(w, s, 0.055, 12.),
                 Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
                 Evoker | Illusioner => self.ritual(w, s, e.weapon(), difficulty, actions),
                 Wither => self.bombard(w, s, e, difficulty, actions),
@@ -744,7 +758,10 @@ impl Brain {
                         e.at,
                         if matches!(
                             self.kind,
-                            Creature::Silverfish | Creature::Dolphin | Creature::Wolf
+                            Creature::Silverfish
+                                | Creature::Dolphin
+                                | Creature::Wolf
+                                | Creature::IronGolem
                         ) {
                             e.gaze_height()
                         } else {
@@ -760,6 +777,9 @@ impl Brain {
             arrows::flight::scaled(self.hit_strength(e), combat.2)
         } else {
             match self.kind {
+                Creature::IronGolem if combat.2 != Difficulty::Peaceful && e.fleece & 16 == 0 => {
+                    Mob::guard_power(e.id, now, combat.2)
+                }
                 Creature::Blaze => arrows::flight::scaled(6, combat.2),
                 Creature::Phantom => arrows::flight::scaled(2, combat.2),
                 Creature::Silverfish => arrows::flight::scaled(1, combat.2),
@@ -799,7 +819,11 @@ impl Brain {
         self.next_attack = now + 20;
         if matches!(
             self.kind,
-            Creature::Phantom | Creature::Silverfish | Creature::Dolphin | Creature::Wolf
+            Creature::Phantom
+                | Creature::Silverfish
+                | Creature::Dolphin
+                | Creature::Wolf
+                | Creature::IronGolem
         ) {
             // Persist the follow-through even if the world saves on contact.
             self.release = self.strike;
@@ -881,6 +905,10 @@ impl Life {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if struck.kind == Creature::IronGolem {
+            self.provoke_guardian(struck, Focus::Player(owner));
+            return;
+        }
         if struck.kind == Creature::Wolf {
             self.warn_pack(struck, Focus::Player(owner), origin);
             return;

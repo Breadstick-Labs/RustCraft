@@ -329,3 +329,210 @@ fn an_unavailable_corner_above_the_ceiling_cannot_count_as_air() {
     assert!(!l.construct_golem(&mut w, offset(invalid, 1, 1), true));
     assert_eq!(l.entities.len(), 1);
 }
+
+fn guard_pair(k: Creature, x: i32) -> (Life, World, u64, u64) {
+    let (mut l, w) = arena();
+    l.spawn_creature(point(0, 0), IronGolem);
+    l.spawn_creature(point(x, 0), k);
+    let ids = (l.entities[0].id, l.entities[1].id);
+    (l, w, ids.0, ids.1)
+}
+
+fn pose(l: &Life, id: u64) -> MobSignal {
+    l.visible(point(0, 0))
+        .into_iter()
+        .find(|m| m.id == id)
+        .unwrap()
+        .mob_signal()
+}
+
+#[test]
+fn iron_patrol_acquires_only_monsters_at_visible_range_and_rechecks_obstacles() {
+    use Creature::*;
+    for (kind, range, should) in [
+        (Zombie, 16, true),
+        (Zombie, 17, false),
+        (Pigman, 6, true),
+        (Slime, 6, true),
+        (Enderman, 6, true),
+        (Spider, 6, true),
+        (Pillager, 6, true),
+        (Ghast, 6, false),
+        (CamelHusk, 6, false),
+        (ZombieHorse, 6, false),
+        (ZombieNautilus, 6, false),
+        (SkeletonHorse, 6, false),
+        (Creeper, 6, false),
+        (SulfurCube, 6, false),
+        (Wolf, 6, false),
+        (IronGolem, 6, false),
+        (Villager, 6, false),
+        (CopperGolem, 6, false),
+        (SnowGolem, 6, false),
+    ] {
+        let (mut l, mut w, id, other) = guard_pair(kind, range);
+        ticks(&mut l, &mut w, point(-14, 0), 1);
+        let focus = l.brains[&id].plan.focus;
+        assert_eq!(
+            focus == Some(brain::Focus::Creature(other)),
+            should,
+            "{kind:?} d{range}"
+        );
+        if should {
+            assert_eq!(pose(&l, id), MobSignal::Follow);
+        }
+    }
+    let (mut l, mut w, id, other) = guard_pair(Zombie, 6);
+    ticks(&mut l, &mut w, point(-14, 0), 1);
+    assert_eq!(
+        l.brains[&id].plan.focus,
+        Some(brain::Focus::Creature(other))
+    );
+    for y in Y..Y + 4 {
+        w.set(3, y, 0, Block::Stone);
+    }
+    ticks(&mut l, &mut w, point(-14, 0), 1);
+    assert_eq!(l.brains[&id].plan.focus, None);
+}
+
+#[test]
+fn pursuit_releases_on_real_contact_and_resumes_after_saving_mid_launch() {
+    let (mut l, mut w, id, other) = guard_pair(Creature::Husk, 6);
+    for t in 1..=50 {
+        let m = l.entities.iter_mut().find(|e| e.id == other).unwrap();
+        m.at = point(6, 0);
+        m.health = 80;
+        ticks(&mut l, &mut w, point(-14, 0), 1);
+        if pose(&l, id) == MobSignal::Strike(0) {
+            assert!((29..=38).contains(&t), "first strike t={t}");
+            assert!((58..=73).contains(&mob(&l, other).health));
+            assert_eq!(l.brains[&id].next_attack, l.time + 20);
+            l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            ticks(&mut l, &mut w, point(-14, 0), 1);
+            assert!(mob(&l, other).at[1] > Y as f32 + 0.7);
+            assert_eq!(pose(&l, id), MobSignal::Strike(1));
+            return;
+        }
+    }
+    panic!("no contact");
+}
+
+#[test]
+fn guarded_attack_cannot_reach_above_its_head_or_through_a_wall() {
+    for height in [0, 3] {
+        let (mut l, mut w, id, other) = guard_pair(Creature::Husk, 1);
+        if height == 0 {
+            l.entities[1].at[0] = 2.31;
+            for y in Y..Y + 3 {
+                w.set(1, y, 0, Block::Stone);
+            }
+        } else {
+            for y in Y..Y + 3 {
+                w.set(1, y, 0, Block::Stone);
+            }
+            l.entities[1].at[1] += 3.;
+        }
+        let hp = l.entities[1].health;
+        ticks(&mut l, &mut w, point(-14, 0), 1);
+        assert_ne!(pose(&l, id), MobSignal::Strike(0));
+        assert_eq!(mob(&l, other).health, hp);
+    }
+}
+
+#[test]
+fn only_the_instigator_is_at_risk_across_save_and_a_player_built_guardian_never_retaliates() {
+    for (built, creative, peaceful) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = if peaceful {
+            Difficulty::Peaceful
+        } else {
+            Difficulty::Easy
+        };
+        l.spawn_creature(point(0, 0), IronGolem);
+        let id = l.entities[0].id;
+        if built {
+            l.entities[0].fleece = 16;
+        }
+        let (mut a, mut p) = player(44, -1);
+        let (mut b, mut q) = player(22, 1);
+        let gaze = Aim {
+            feet: p.feet,
+            direction: [1., 0., 0.],
+            ..aim(0.)
+        };
+        l.act(&mut w, &mut a, gaze, false, Some(Command::Attack));
+        assert!(l.entities[0].health < 100);
+        assert_eq!(l.entities[0].at, point(0, 0));
+        p.feet = point(-1, 0);
+        if creative {
+            a.mode = crate::progress::Mode::Creative;
+        }
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+        l.tick_avatar(&mut w, &mut b, &mut q, false);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(b.vitals.health, 20);
+        assert_eq!(q.launch_velocity(), None);
+        if built || creative || peaceful {
+            assert_eq!(a.vitals.health, 20);
+            assert_eq!(p.launch_velocity(), None);
+            assert_ne!(pose(&l, id), MobSignal::Strike(0));
+        } else {
+            assert!(
+                (8..=15).contains(&a.vitals.health),
+                "hp {}",
+                a.vitals.health
+            );
+            assert_eq!(p.launch_velocity(), Some([0., 16., 0.]));
+            assert_eq!(pose(&l, id), MobSignal::Strike(0));
+            let hp = a.vitals.health;
+            l.tick_avatar(&mut w, &mut a, &mut p, false);
+            assert_eq!(hp, a.vitals.health);
+        }
+    }
+}
+
+#[test]
+fn flower_pose_survives_restart_but_combat_interrupts_the_transfer() {
+    let (mut l, mut w, id, other) = guard_pair(CopperGolem, 2);
+    l.set_world_time(1500);
+    let flower = |l: &Life| {
+        l.visible(point(0, 0))
+            .into_iter()
+            .find(|m| m.id == id)
+            .unwrap()
+            .fleece
+            & 4
+    };
+    l.families.offers.insert(id, (other, 10));
+    ticks(&mut l, &mut w, point(-14, 0), 1);
+    l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    assert_eq!(flower(&l), 4);
+    assert_eq!(mob(&l, id).fleece & 4, 0);
+    l.spawn_creature(point(-4, 0), Creature::Husk);
+    ticks(&mut l, &mut w, point(-14, 0), 1);
+    assert_eq!(flower(&l), 0);
+    ticks(&mut l, &mut w, point(-14, 0), 10);
+    assert!(!l.families.carried.contains_key(&other));
+}
+
+#[test]
+fn tiny_slimes_fall_on_contact_and_a_second_target_waits_for_a_fresh_swing() {
+    let (mut l, mut w, id, first) = guard_pair(Creature::Slime, 1);
+    assert!(l.entities[1].set_cube_size(1));
+    ticks(&mut l, &mut w, point(-14, 0), 1);
+    assert_eq!(pose(&l, id), MobSignal::Strike(0));
+    assert!(!l.entities.iter().any(|m| m.id == first && m.health > 0));
+    let other = add(&mut l, Creature::Husk, 1, 0);
+    for t in 1..=20 {
+        let m = l.entities.iter_mut().find(|m| m.id == other).unwrap();
+        m.at = point(1, 0);
+        ticks(&mut l, &mut w, point(-14, 0), 1);
+        assert_eq!(pose(&l, id) == MobSignal::Strike(0), t == 20, "t {t}");
+    }
+}

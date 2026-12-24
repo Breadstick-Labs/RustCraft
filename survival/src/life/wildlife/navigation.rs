@@ -59,7 +59,7 @@ impl Brain {
         let Some(mut me) = entity.collision_body() else {
             return;
         };
-        if me.kind == Creature::Shulker || entity.creaking_frozen() {
+        if matches!(me.kind, Creature::Shulker | Creature::IronGolem) || entity.creaking_frozen() {
             return;
         }
         me.id = entity.id;
@@ -104,7 +104,12 @@ pub(super) fn advance_recoil(
     let Some([mut vx, vy, mut vz]) = recoil.take() else {
         return false;
     };
-    if ![vx, vy, vz].into_iter().all(|v| v.abs() <= 0.5) || water(at(w, cell(e.at))) {
+    // A golem can lift a target by 0.8 on the first tick. Horizontal
+    // launches and the terminal descent retain their previous limits.
+    if ![vx, vz].into_iter().all(|v| v.abs() <= 0.5)
+        || !(-0.5..=0.8).contains(&vy)
+        || water(at(w, cell(e.at)))
+    {
         return false;
     }
     let next = above(e.at, vy);
