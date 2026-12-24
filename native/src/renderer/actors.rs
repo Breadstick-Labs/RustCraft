@@ -450,6 +450,7 @@ pub(super) struct Actors {
     sampled: Instant,
     horse_blend: f32,
     rides: rides::Rides,
+    nearby_carts: Vec<(rustcraft_voxel::vehicles::VehicleView, glam::Vec3)>,
     pub(super) network: bool,
     // A staged shoot advances exactly once per output frame. Keep model
     // submission in first-appearance order for coincident surfaces.
@@ -475,6 +476,12 @@ pub(super) struct Actors {
 }
 
 impl super::TerrainGpu {
+    pub(crate) fn nearby_carts(
+        &self,
+    ) -> (&[(rustcraft_voxel::vehicles::VehicleView, glam::Vec3)], f32) {
+        (&self.actors.nearby_carts, self.actors.interpolation())
+    }
+
     pub fn face_boards(
         &mut self,
         device: &wgpu::Device,
@@ -548,6 +555,7 @@ impl Actors {
             sampled: Instant::now(),
             horse_blend: 1.,
             rides: Default::default(),
+            nearby_carts: Vec::new(),
             network: false,
             #[cfg(feature = "item-studio")]
             capture_order: None,
@@ -617,6 +625,7 @@ impl Actors {
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
         self.offsets.clear();
+        self.nearby_carts.clear();
         self.horse_blend = self.interpolation();
         self.rides.sample(
             &frame,
@@ -1040,6 +1049,19 @@ impl Actors {
                     .find(|(id, _)| *id == entity.id)
                     .map_or(0., |pair| pair.1);
                 let ride = self.rides.vehicle(entity.id);
+                // Cache nearby walking obstacles during the existing actor pass.
+                // Four blocks cover a full window of pending sprint steps.
+                if !kind.boat()
+                    && let Some(ride) = ride
+                    && glam::Vec3::from(entity.at).distance_squared(frame.listener.into()) < 16.
+                {
+                    let translation = if blend {
+                        ride.translation
+                    } else {
+                        glam::Vec3::ZERO
+                    };
+                    self.nearby_carts.push((ride.view, translation));
+                }
                 crate::machine_art::moving_vehicle(
                     vertices,
                     entity.at,

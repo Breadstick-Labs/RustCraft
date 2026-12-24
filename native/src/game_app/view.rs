@@ -176,6 +176,151 @@ fn preview_offset(current: [f32; 3], next: [f32; 3], elapsed: f32) -> glam::Vec3
     step * (elapsed / rustcraft_net::TICK_DURATION.as_secs_f32()).clamp(0., 1.)
 }
 
+// Use the distance from confirmed feet, even when several unacknowledged
+// inputs would carry the preview all the way through a cart. While pushing,
+// match the cart's single display sample instead of stepping at 20 Hz.
+fn walking_offset(
+    feet: [f32; 3],
+    mut offset: glam::Vec3,
+    carts: &[(rustcraft_voxel::vehicles::VehicleView, glam::Vec3)],
+    blend: f32,
+) -> glam::Vec3 {
+    if offset.y != 0. {
+        return offset;
+    }
+    for &(cart, translation) in carts {
+        let next = glam::Vec3::from(feet) + offset;
+        let Some((axis, space)) = cart.walking_clearance(feet, next.into()) else {
+            continue;
+        };
+        let toward = (cart.at[axis] - feet[axis]).signum();
+        let step = offset[axis] * toward;
+        if step < 0. || (step == 0. && offset != glam::Vec3::ZERO) {
+            continue;
+        }
+        // Do not let a lagging pose open a hole through the confirmed cart.
+        let limit = space + (translation[axis] * toward).min(0.) * (1. - blend);
+        if step > limit {
+            offset[axis] = toward * limit;
+        }
+    }
+    offset
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn blocked_cart_stops_both_the_first_preview_and_pending_sprints() -> anyhow::Result<()> {
+    use glam::Vec3;
+    use rustcraft_net::{Input, SlotState};
+    use rustcraft_survival::life::{Explorer, Life};
+    use rustcraft_voxel::{Block, World, player::Player, vehicles::VehicleKind};
+
+    let mut slot = SlotState {
+        player: &mut Player::new(77),
+        explorer: &mut Explorer::default(),
+        world: &mut World::new(77),
+        life: &mut Life::default(),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    slot.life.rules.spawn_animals = false;
+    slot.life.rules.spawn_monsters = false;
+    for x in -4..=0 {
+        slot.world.set(x, 114, 0, Block::Stone);
+        slot.world.set(x, 115, 0, Block::Rail);
+        slot.world.set(x, 116, 0, Block::Air);
+    }
+    slot.world.set(1, 115, 0, Block::Stone);
+    slot.world.set(1, 116, 0, Block::Stone);
+    slot.life
+        .fleet
+        .launch(slot.world, VehicleKind::Cart, [0, 115, 0], [1., 0., 0.])
+        .unwrap();
+    slot.player.relocate([-1.5, 115., 0.5]);
+    let mut host = slot.open()?;
+    let run = Input {
+        movement: [0, 1],
+        yaw: std::f32::consts::FRAC_PI_2,
+        sprint: true,
+        ..Default::default()
+    };
+    for _ in 0..10 {
+        host.submit(run)?;
+        slot.advance(&mut host);
+    }
+    let feet = slot.player.feet;
+    let cart = slot.life.fleet.views().next().unwrap();
+    let at = cart.at;
+    assert!((at[0] - feet[0] - 0.78).abs() < 1e-5);
+    host.submit(run)?;
+    let next = host
+        .preview_feet(slot.world, *slot.player, slot.explorer)
+        .unwrap();
+    let sample = preview_offset(feet, next, 0.025);
+    assert!(sample.x > 0.13);
+    let carts = [(cart, Vec3::ZERO)];
+    let clipped = walking_offset(feet, sample, &carts, 0.5);
+    assert!(clipped.x.abs() < 1e-5, "half-tick preview {clipped:?}");
+    // Remote motion can have several terrain-only predictions in flight.
+    let mut predicted = *slot.player;
+    for _ in 0..crate::connection::MAX_PENDING {
+        run.step_player(slot.world, &mut predicted, slot.explorer)
+            .unwrap();
+    }
+    let offset = Vec3::from(predicted.feet) - Vec3::from(feet);
+    assert!(offset.x > 0.8);
+    assert_eq!(walking_offset(feet, offset, &[], 1.), offset);
+    assert!(walking_offset(feet, offset, &carts, 1.).x.abs() < 1e-5);
+    slot.advance(&mut host);
+    assert_eq!(slot.player.feet, feet);
+    Ok(())
+}
+
+#[test]
+fn cart_contact_tracks_one_render_sample_and_allows_escape() {
+    use glam::Vec3;
+    use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
+    let feet = [0., 115., 0.5];
+    let view = VehicleView {
+        id: 1,
+        kind: VehicleKind::FurnaceCart,
+        at: [0.78, 115.14, 0.5],
+        yaw: 0.,
+    };
+    let cart = [(view, Vec3::new(-0.2, 0., 0.))];
+    for blend in [0., 0.25, 0.5, 0.75, 1.] {
+        let step = Vec3::new(0.28 * blend, 0., 0.04 * blend);
+        let clipped = walking_offset(feet, step, &cart, blend);
+        let drawn = view.at[0] + cart[0].1.x * (1. - blend);
+        assert!(
+            (drawn - clipped.x - 0.78).abs() < 1e-5,
+            "blend {blend}, gap {}",
+            drawn - clipped.x
+        );
+        assert_eq!(clipped.z, step.z);
+    }
+    for step in [Vec3::NEG_X, Vec3::Z, Vec3::new(0.2, 0.1, 0.)] {
+        assert_eq!(walking_offset(feet, step, &cart, 0.5), step);
+    }
+    // A pending stride beyond the opposite face must still stop on
+    // this side. Do not copy the clipping rule to a boat on the same line.
+    for direction in [-1., 1.] {
+        let mut across = view;
+        across.at = [0., 115.14, feet[2] + direction];
+        let step = Vec3::Z * (2. * direction);
+        let sample = walking_offset(feet, step, &[(across, Vec3::ZERO)], 1.);
+        assert!((sample.z - 0.22 * direction).abs() < 1e-5);
+        across.kind = VehicleKind::Boat;
+        assert_eq!(
+            walking_offset(feet, step, &[(across, Vec3::ZERO)], 1.),
+            step
+        );
+    }
+    for from in [[0., 115., 1.5], [0., 116., 0.5]] {
+        assert_eq!(walking_offset(from, Vec3::X, &cart, 0.5), Vec3::X);
+    }
+}
+
 // The actor mesh is uploaded on a world tick. The solo player can take
 // several physics steps between uploads. Apply only the displacement since
 // that mesh, plus the render adjustment shared with the eye.
@@ -574,6 +719,29 @@ impl Desktop {
         } else {
             glam::Vec3::ZERO
         };
+        if self.explorer.mount.is_none()
+            && !self.explorer.flying
+            && self.explorer.vitals.health > 0
+            && (self.online.playing || self.menu == Menu::Play && self.embedded.is_some())
+        {
+            let renderer = self.renderer.renderer.read();
+            let (carts, blend) = renderer
+                .callback_resources
+                .get::<TerrainGpu>()
+                .expect("GPU initialized")
+                .nearby_carts();
+            let clipped = walking_offset(self.player.feet, offset, carts, blend);
+            if clipped != offset {
+                // An edit can close the gap behind a moving cart after
+                // the previous sample. Fall back to the confirmed stance.
+                let mut shown = self.player;
+                shown.feet = (glam::Vec3::from(shown.feet) + clipped).to_array();
+                if shown.obstructed_by_edit(&self.world) {
+                    return (glam::Vec3::ZERO, None, None);
+                }
+                return (clipped, Some(blend), None);
+            }
+        }
         (offset, None, None)
     }
 

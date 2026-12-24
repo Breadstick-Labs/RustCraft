@@ -1,7 +1,7 @@
 //! Resolve the whole fleet before sensors or riders observe a step. Carts
 //! propose motion on their own rails, then contacts limit that motion and
 //! transfer an impulse for the next tick. No fixed couplers or saved links.
-use super::{CART_HALF_WIDTH, Cell, Fleet, Point, RailPath, Vehicle, World, cell};
+use super::{CART_HALF_WIDTH, Cell, Fleet, Point, RailPath, Vehicle, VehicleView, World, cell};
 use crate::player::{HALF, HEIGHT, block_shape};
 use glam::{IVec3, Vec3};
 
@@ -46,6 +46,27 @@ impl Motion {
     }
 }
 
+impl VehicleView {
+    /// Horizontal axis facing this cart and the remaining room for the
+    /// player's center on that axis, after accounting for sideways motion.
+    /// A long preview can cross both faces, so test only its lateral extent.
+    pub fn walking_clearance(self, from: Point, next: Point) -> Option<(usize, f32)> {
+        let at = self.at;
+        if self.kind.boat() || next[1] >= at[1] + CART_HEIGHT || next[1] + HEIGHT <= at[1] {
+            return None;
+        }
+        let axis = if (from[0] - at[0]).abs() > (from[2] - at[2]).abs() {
+            0
+        } else {
+            2
+        };
+        let side = 2 - axis;
+        let clearance = HALF + CART_HALF_WIDTH;
+        (at[axis] != from[axis] && (at[side] - next[side]).abs() < clearance)
+            .then(|| (axis, ((at[axis] - from[axis]).abs() - clearance).max(0.)))
+    }
+}
+
 impl Fleet {
     /// Horizontal speed, incoming speed at a solid wall, off-rail state,
     /// and distance fallen on landing. Impact and landing last one tick.
@@ -82,25 +103,12 @@ impl Fleet {
             return;
         }
         let mut next = *feet;
-        for cart in self.views().filter(|v| !v.kind.boat()) {
-            let at = cart.at;
-            let clearance = HALF + CART_HALF_WIDTH;
-            if next[1] >= at[1] + CART_HEIGHT
-                || next[1] + HEIGHT <= at[1]
-                || [0, 2]
-                    .into_iter()
-                    .any(|k| (at[k] - next[k]).abs() >= clearance)
-            {
-                continue;
-            }
-            let axis = if (from[0] - at[0]).abs() > (from[2] - at[2]).abs() {
-                0
-            } else {
-                2
-            };
-            let gap = at[axis] - from[axis];
-            if (next[axis] - from[axis]) * gap > 0. {
-                next[axis] = from[axis] + gap.signum() * (gap.abs() - clearance).max(0.);
+        for cart in self.views() {
+            if let Some((axis, space)) = cart.walking_clearance(from, next) {
+                let toward = (cart.at[axis] - from[axis]).signum();
+                if (next[axis] - from[axis]) * toward > space {
+                    next[axis] = from[axis] + toward * space;
+                }
             }
         }
         if next != *feet
