@@ -43,6 +43,7 @@ impl Life {
             }
             Station::Chest(_)
             | Station::Hopper(_)
+            | Station::ChestCart(_)
             | Station::HopperCart(_)
             | Station::Crafter(..)
             | Station::Dropper(_) => {

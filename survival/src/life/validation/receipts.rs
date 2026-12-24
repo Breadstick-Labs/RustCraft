@@ -325,7 +325,7 @@ fn catalog_creation_is_not_a_receipt() {
 }
 
 #[test]
-fn cart_unloads_into_the_empty_hand_slot() {
+fn moving_a_stack_from_a_cart_earns_the_receipt() {
     let mut w = World::with_generator(11, Generator::End);
     w.set(8, 115, 8, Block::Stone);
     w.set(8, 116, 8, Block::Rail);
@@ -345,6 +345,14 @@ fn cart_unloads_into_the_empty_hand_slot() {
         assert!(l.fleet.store(cart, 334, 0, 64));
     }
     l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+    assert!(a.pack.items.belt[0].is_none());
+    l.act(
+        &mut w,
+        &mut a,
+        aim,
+        false,
+        Some(Command::MoveStack(Slot::Chest(0), Slot::Belt(0))),
+    );
     assert_eq!(
         a.pack.items.belt[0],
         Some(Stack {

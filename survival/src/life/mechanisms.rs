@@ -1372,29 +1372,13 @@ impl Life {
                 a.window = Some([v.id, 0]);
             }
             VehicleKind::ChestCart => {
-                if let Some(s) = *hand {
-                    if let Some(def) = crate::item(s.id)
-                        && s.valid()
-                        && self.exact_home(s)
-                        && self.fleet.store(v.id, s.id, s.meta, def.limit)
-                    {
-                        a.cart_lid = Some((v.id, self.time));
-                        if !free || !s.creative_copyable() {
-                            consume(hand);
-                        }
-                    }
-                } else if let Some((id, meta, count)) =
-                    self.fleet.unload_if(v.id, |(id, meta, count)| {
-                        Stack { id, meta, count }.valid_for_transfer()
-                    })
+                // Opening storage never deposits the hand or withdraws a stack.
+                if self
+                    .freight_view(v.id)
+                    .is_some_and(|slots| slots.iter().flatten().all(|s| s.valid_for_transfer()))
                 {
-                    a.cart_lid = Some((v.id, self.time));
-                    let cargo = Stack { id, meta, count };
-                    let left = a.pack.items.insert(cargo);
-                    a.journal.withdrawn(Some(cargo), left);
-                    if let Some(s) = left {
-                        self.drop_stack(aim.feet, s);
-                    }
+                    a.station = Station::ChestCart(v.id);
+                    a.window = Some([v.id, 0]);
                 }
             }
         }

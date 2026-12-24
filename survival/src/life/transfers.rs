@@ -309,7 +309,7 @@ impl Life {
             Station::Crafter(p, _) | Station::Dropper(p) => {
                 self.automation.get_mut(&p)?.slot(i).map(edit)
             }
-            Station::HopperCart(id) => self.edit_cart_slot(id, i, edit),
+            Station::HopperCart(id) | Station::ChestCart(id) => self.edit_cart_slot(id, i, edit),
             _ => None,
         }
     }
@@ -505,6 +505,9 @@ impl Life {
         let Some(Some(stack)) = self.slot_value(actor, from) else {
             return;
         };
+        if !stack.valid_for_transfer() {
+            return;
+        }
         let mut carried = Some(stack);
         if !matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
             carried = actor.pack.items.insert(stack);
@@ -532,10 +535,12 @@ impl Life {
                     targets.extend((0..9).map(Slot::Chest))
                 }
                 Station::Chest(_) => targets.extend((0..54).map(Slot::Chest)),
-                Station::HopperCart(id) if self.fleet.chest_boat_slots(id).is_some() => {
+                Station::HopperCart(id) | Station::ChestCart(id)
+                    if self.fleet.vehicle_chest_slots(id).is_some() =>
+                {
                     targets.extend((0..27).map(Slot::Chest))
                 }
-                Station::Hopper(_) | Station::HopperCart(_) => {
+                Station::Hopper(_) | Station::HopperCart(_) | Station::ChestCart(_) => {
                     targets.extend((0..5).map(Slot::Chest))
                 }
                 Station::Pack if armor_slot.is_some() => {

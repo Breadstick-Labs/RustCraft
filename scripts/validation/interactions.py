@@ -155,8 +155,8 @@ def validate_cart_focus(cases):
     require("cart_focus", rows.keys(), (f"{mode}/{block}" for mode, block in product(
         ("Survival", "Creative"), (23, 54, 58, 61, 84, 116))))
     for key, facts in rows.items():
-        expect(facts, f"cart_focus/{key}", hand=2 if key.startswith("Creative/") else 1,
-               stored=[264, 0, 1], spills=[], receiver=dict(id=264, meta=0, count=1))
+        expect(facts, f"cart_focus/{key}", hand=2,
+               stored=[264, 0, 2], spills=[], receiver=dict(id=264, meta=0, count=2))
 
 
 def validate_cart_meals(cases):
@@ -171,10 +171,10 @@ def validate_cart_meals(cases):
         target, action, item = key.split("/")
         item = int(item)
         direct = action == "direct"
-        held = {335: 325, 373: 374}.get(item) if direct else None
+        held = {335: 325, 373: 374}.get(item) if direct else (item if target == "cart" else None)
         expect(facts, f"cart_meal/{key}", uses=int(direct),
                food=6 if direct and item == 366 else 0,
-               cart=[item, 0, 1] if not direct and target == "cart" else None,
+               cart=None,
                dispenser=[[[8, 116, 10], item, 0, 1]] if not direct and target == "device" else [],
                held=dict(id=held, count=1, meta=0) if held else None)
 

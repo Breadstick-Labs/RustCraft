@@ -120,6 +120,7 @@ pub enum Station {
     /// Live disabled-slot mask, bit zero at the upper left.
     Crafter(Cell, u16),
     Beacon(Cell),
+    ChestCart(u64),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -222,8 +223,6 @@ pub struct Explorer {
     personal: bool,
     #[serde(skip)]
     trap: [Option<Cell>; 2],
-    #[serde(skip)]
-    cart_lid: Option<(u64, u64)>,
     #[serde(skip)]
     pub interaction: Interaction,
     // Capture the specific stack on press. Like the held button, it is
@@ -1136,7 +1135,7 @@ impl Life {
         // A selected cart is part of the inventory view. A crowd of other
         // vehicles must not evict it before an inspecting peer can verify it.
         let priority = |e: &Entity| {
-            let selected = matches!(station, Station::HopperCart(id) if *id == e.id)
+            let selected = matches!(station, Station::HopperCart(id) | Station::ChestCart(id) if *id == e.id)
                 && matches!(e.body, Body::Vehicle(k, _) if k.fixed_slots());
             (!selected, self.view_priority(feet, e))
         };

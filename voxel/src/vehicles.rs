@@ -192,7 +192,7 @@ impl VehicleKind {
         matches!(self, Self::Boat | Self::WoodBoat(_) | Self::ChestBoat(_))
     }
     pub fn fixed_slots(self) -> bool {
-        matches!(self, Self::ChestBoat(_)) || self.hopper()
+        matches!(self, Self::ChestBoat(_) | Self::ChestCart) || self.hopper()
     }
     pub fn from_item(id: u16) -> Option<Self> {
         match id {
@@ -426,7 +426,7 @@ impl Fleet {
             eject: false,
             hurt: 0,
             fuel: 0,
-            cargo: if matches!(kind, VehicleKind::ChestBoat(_)) {
+            cargo: if matches!(kind, VehicleKind::ChestBoat(_) | VehicleKind::ChestCart) {
                 vec![cargo::EMPTY; 27]
             } else if kind.hopper() {
                 vec![cargo::EMPTY; 5]
@@ -668,36 +668,20 @@ impl Fleet {
         if item == 0 || limit == 0 {
             return false;
         }
-        if v.view.kind.fixed_slots() {
-            // Automation scans physical slots from left to right, including gaps.
-            for slot in &mut v.cargo {
-                if *slot == cargo::EMPTY {
-                    *slot = (item, meta, 1);
-                    return true;
-                }
-                if slot.0 == item && slot.1 == meta && slot.2 < limit {
-                    slot.2 += 1;
-                    return true;
-                }
+        // Automation scans physical slots from left to right, including gaps.
+        for slot in &mut v.cargo {
+            if *slot == cargo::EMPTY {
+                *slot = (item, meta, 1);
+                return true;
             }
-            return false;
+            if slot.0 == item && slot.1 == meta && slot.2 < limit {
+                slot.2 += 1;
+                return true;
+            }
         }
-        if let Some(slot) = v
-            .cargo
-            .iter_mut()
-            .find(|s| s.0 == item && s.1 == meta && s.2 < limit)
-        {
-            slot.2 += 1;
-            return true;
-        }
-        if v.cargo.len() >= cargo::CHEST_CART_SLOTS {
-            return false;
-        }
-        v.cargo.push((item, meta, 1));
-        true
+        false
     }
-    /// Horizontal loading and unloading by a block hopper uses physical
-    /// stack order. Manual riders keep the original whole-stack gesture.
+    /// Block hoppers scan physical slots, preserving all empty positions.
     pub fn take_cargo_if(
         &mut self,
         id: u64,
@@ -707,10 +691,7 @@ impl Fleet {
             .crafts
             .iter_mut()
             .find(|v| v.view.id == id && v.view.kind.has_storage())?;
-        if cart.view.kind.fixed_slots() {
-            return cargo::take(&mut cart.cargo, accept);
-        }
-        crate::machines::take_cargo(&mut cart.cargo, accept)
+        cargo::take(&mut cart.cargo, accept)
     }
 
     /// Read-only access for the save layer's item identity checks.
@@ -760,10 +741,11 @@ impl Fleet {
             .iter_mut()
             .find(|v| v.view.id == id && v.view.kind == VehicleKind::ChestCart)?
             .cargo;
-        if !accept(*cargo.last()?) {
+        let slot = cargo.iter_mut().rev().find(|slot| **slot != cargo::EMPTY)?;
+        if !accept(*slot) {
             return None;
         }
-        cargo.pop()
+        Some(std::mem::replace(slot, cargo::EMPTY))
     }
     pub fn break_vehicle(&mut self, id: u64) -> Vec<(u16, u64, u8)> {
         let Some(i) = self.crafts.iter().position(|v| v.view.id == id) else {

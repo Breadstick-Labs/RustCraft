@@ -541,3 +541,66 @@ fn check_cart(stack: Stack) -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn chest_cart_has_a_private_window_and_one_shared_inventory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    let a = [44; 32];
+    let b = [45; 32];
+    realm.join(a, "Keeper".into(), 2)?;
+    realm.join(b, "Guest".into(), 2)?;
+    let cart = cart_with(&mut realm, 342);
+    let stack = Some(Stack {
+        count: 5,
+        ..Stack::one(265)
+    });
+    for command in [
+        Command::Use,
+        Command::MoveStack(Slot::Belt(1), Slot::Chest(26)),
+    ] {
+        realm.input(&a, input(command))?;
+        realm.step();
+    }
+    let mut f = realm.frame(&a, &mut Baseline::default())?;
+    assert_eq!(f.explorer.station, Station::ChestCart(cart));
+    assert_eq!(f.chest.as_ref().unwrap()[26], stack);
+    assert!(decode(&f)?.is_some());
+    f.explorer.station = Station::HopperCart(cart);
+    assert!(decode(&f)?.is_none());
+    f.explorer.station = Station::ChestCart(cart);
+    f.chest.as_mut().unwrap().pop();
+    assert!(decode(&f)?.is_none());
+    let guest = realm.frame(&b, &mut Baseline::default())?;
+    assert!(guest.chest.is_none());
+    assert_eq!(cart_visible(&guest, cart), Some(342));
+    realm.input(&b, input(Command::Use))?;
+    realm.step();
+    for id in [a, b] {
+        realm.input(&id, input(Command::Click(Slot::Chest(26), false)))?;
+    }
+    realm.step();
+    let mut received = 0;
+    for id in [a, b] {
+        let frame = realm.frame(&id, &mut Baseline::default())?;
+        assert_eq!(frame.chest.as_ref().unwrap()[26], None);
+        received += usize::from(frame.explorer.pack.cursor == stack);
+    }
+    assert_eq!(received, 1);
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(layer.life.fleet.break_vehicle(cart), vec![(342, 0, 1)]);
+    realm.step();
+    for id in [a, b] {
+        assert_eq!(realm.explorers[&id].station, Station::Closed);
+        assert!(realm.explorers[&id].pack.cursor.is_none());
+    }
+    assert_eq!(
+        [a, b]
+            .iter()
+            .flat_map(|id| realm.explorers[id].pack.items.belt)
+            .filter(|s| *s == stack)
+            .count(),
+        1
+    );
+    Ok(())
+}

@@ -14,7 +14,7 @@ impl VehicleKind {
     }
 
     pub fn has_storage(self) -> bool {
-        self == Self::ChestCart || self.fixed_slots()
+        self.fixed_slots()
     }
 }
 
@@ -118,8 +118,9 @@ impl<'de> Deserialize<'de> for Fleet {
             {
                 return Err(D::Error::custom("invalid vehicle or seat identity"));
             }
-            if kind == VehicleKind::ChestCart && v.cargo.len() > CHEST_CART_SLOTS {
-                return Err(D::Error::custom("too many chest cart slots"));
+            // Legacy carts serialized only occupied slots, in insertion order.
+            if kind == VehicleKind::ChestCart && v.cargo.len() < CHEST_CART_SLOTS {
+                v.cargo.resize(CHEST_CART_SLOTS, EMPTY);
             }
             if matches!(kind,VehicleKind::WoodBoat(i) if !(632..=641).contains(&i))
                 || matches!(kind,VehicleKind::ChestBoat(i) if !(621..=631).contains(&i))
@@ -133,7 +134,7 @@ impl<'de> Deserialize<'de> for Fleet {
                         .iter()
                         .any(|s| *s != EMPTY && (s.0 == 0 || s.2 == 0)))
             {
-                return Err(D::Error::custom("invalid hopper cart contents"));
+                return Err(D::Error::custom("invalid vehicle storage"));
             }
             if kind.boat() && v.rider.is_some_and(|ticket| pending.remove(&ticket)) {
                 if v.dir == [0.; 2] || v.dir[0].hypot(v.dir[1]) > 1. + 2. * f32::EPSILON {
@@ -204,12 +205,18 @@ impl Fleet {
         v.cargo.as_mut_slice().try_into().ok()
     }
 
-    pub fn chest_boat_slots(&self, id: u64) -> Option<&[Raw]> {
+    pub fn vehicle_chest_slots(&self, id: u64) -> Option<&[Raw]> {
         Some(
             &self
                 .crafts
                 .iter()
-                .find(|v| v.view.id == id && matches!(v.view.kind, VehicleKind::ChestBoat(_)))?
+                .find(|v| {
+                    v.view.id == id
+                        && matches!(
+                            v.view.kind,
+                            VehicleKind::ChestBoat(_) | VehicleKind::ChestCart
+                        )
+                })?
                 .cargo,
         )
     }
