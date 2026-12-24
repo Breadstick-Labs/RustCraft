@@ -11,6 +11,7 @@ mod cast;
 mod companions;
 mod cube;
 mod launch;
+mod perch;
 mod voice;
 pub(super) use cast::sample_clip;
 pub(super) use voice::render;
@@ -61,6 +62,7 @@ struct Track {
     inflation: u8,
     saddled: bool,
     shake: Option<u8>,
+    presence: perch::Presence,
 }
 
 #[derive(Default)]
@@ -108,7 +110,7 @@ impl Track {
             return (before > 0).then_some(Sound::Lost);
         }
         if health < before {
-            self.idle = now.saturating_add(130 + u64::from(draw(id, now) % 128));
+            self.idle = now.saturating_add(perch::pause(self.kind, id, now));
             return Some(Sound::Hurt);
         }
         if self.kind == Bee {
@@ -151,10 +153,17 @@ impl Track {
             )
         {
             let roll = draw(id, self.idle);
-            self.idle = self.idle.saturating_add(130 + u64::from(roll % 128));
+            self.idle = self
+                .idle
+                .saturating_add(perch::pause(self.kind, id, self.idle));
             if self.kind != Bat || self.inflation & 1 == 0 || roll.is_multiple_of(4) {
                 return Some(Sound::Idle);
             }
+        }
+        if self.kind == Parrot {
+            return self
+                .presence
+                .movement(&mut self.stride, delta.length(), ticks as f32);
         }
         if self.kind == Bat {
             if self.inflation & 1 != 0 || delta.length_squared() < 0.0001 {
@@ -397,6 +406,7 @@ impl Nearby {
             let first = || Track {
                 saddled,
                 shake: e.wolf_shake(),
+                presence: perch::Presence::new(kind, e, now),
                 treating,
                 signal: Default::default(),
                 inflation: e.fleece,
@@ -412,8 +422,19 @@ impl Nearby {
             let track = self.residents.entry(e.id).or_insert_with(first);
             // Observe only transitions for the same live resident. A patient
             // first seen during treatment or after a rejoin is silent.
+            let phrase = if track.kind == kind
+                && now > track.tick
+                && matches!(kind, Cat | Ocelot | Parrot)
+            {
+                track
+                    .presence
+                    .hear(kind, e, now, now - track.tick, &mut track.stride)
+            } else {
+                None
+            };
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                _ if phrase.is_some() && e.health >= track.health => phrase,
                 _ if kind == Wolf
                     && track.kind == kind
                     && e.health >= track.health
@@ -503,6 +524,9 @@ impl Nearby {
             let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
                 // A feigning animal keeps its live track and hurt cues,
                 // but is as quiet as a tadpole between injuries.
+                if track.presence.busy() && *sound == Sound::Idle {
+                    return false;
+                }
                 !((young && kind == Frog
                     || e.playing_dead()
                     || kind == Armadillo && e.fleece & 3 != 0)
@@ -680,7 +704,7 @@ impl Nearby {
                 ) => now.saturating_sub(u64::from(age)),
                 _ => now,
             };
-            let mut seed = draw(e.id, event);
+            let mut seed = perch::inflection(kind, e, young, draw(e.id, event));
             if kind == Wolf {
                 seed = companions::wolf_voice(e, young, seed);
             }

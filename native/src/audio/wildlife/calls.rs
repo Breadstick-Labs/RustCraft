@@ -21,6 +21,10 @@ pub(super) enum Action {
     Shed,
     Deflect,
     Shake,
+    Spit,
+    Purr,
+    Beg,
+    Imitate(u8),
 }
 
 pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
@@ -53,6 +57,9 @@ pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
 pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
     use self::Action::*;
     use Sound::*;
+    if matches!(v.kind, Cat | Ocelot | Parrot) {
+        return super::perch::samples(v, gain);
+    }
     if matches!(v.kind, Wolf | Armadillo) {
         return super::companions::samples(v, gain);
     }

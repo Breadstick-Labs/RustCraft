@@ -5,6 +5,7 @@ mod cast;
 mod cube;
 mod glow;
 mod pasture;
+mod perch;
 use crate::audio::Tone;
 use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{Block, World, player::Player};
