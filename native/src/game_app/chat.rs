@@ -202,7 +202,6 @@ impl Desktop {
             })
         {
             self.input.begin_chat(&self.explorer);
-            self.life.control_horse(&self.explorer, &self.player, None);
             if let Some(driver) = &mut self.embedded {
                 driver.suspend();
             }
@@ -249,12 +248,17 @@ impl Desktop {
                 }
                 reply = Some(
                     commands::solo(&text, role == Role::CreativeOwner, |command| {
-                        let result = self.life.owner_logic(
-                            &mut self.world,
-                            &mut self.explorer,
-                            &self.player,
-                            command,
-                        );
+                        let result = self
+                            .slot
+                            .as_mut()
+                            .expect("private slot")
+                            .state(
+                                &mut self.world,
+                                &mut self.life,
+                                &mut self.player,
+                                &mut self.explorer,
+                            )
+                            .private_command(self.embedded.as_ref().expect("private owner"), command);
                         self.saves.dirty |= result.is_ok();
                         result.map_err(anyhow::Error::msg)
                     })

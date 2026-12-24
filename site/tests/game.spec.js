@@ -142,7 +142,6 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
 })
 
 test('embedded solo freezes through a hidden tab and resumes from its checkpoint', async ({ page }) => {
-  test.skip(process.env.RUSTCRAFT_INTEGRATED_SERVER !== '1', 'Opt-in embedded player build')
   await page.goto('/play/')
   await screen(page, 'title')
   await page.mouse.click(640, 306)
@@ -1526,7 +1525,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
       }, { endpoint, seed: Buffer.alloc(32, 42).toString('base64') })
     }
     let local
-    if (!workshop && process.env.RUSTCRAFT_INTEGRATED_SERVER === '1') {
+    if (!workshop) {
       await page.mouse.click(640, 306)
       await screen(page, 'new')
       await page.mouse.click(750, 512)
@@ -1610,7 +1609,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await expect(lines.filter({ hasText: 'Player · <Explorer> Touch delivery' })).toHaveCount(1)
     host.stdin.write('tell Explorer private reply\n')
     await expect(lines.filter({ hasText: 'Whisper · From Server: private reply' })).toHaveCount(1)
-    if (!workshop && process.env.RUSTCRAFT_INTEGRATED_SERVER === '1') {
+    if (!workshop) {
       await page.keyboard.press('Escape')
       await screen(page, 'paused')
       await page.mouse.click(640, 450)
@@ -2769,7 +2768,9 @@ for (const [piece, id, meta, bodies, strength] of [
     })
     const use = async () => {
       await page.mouse.click(640, 360, { button: 'right' })
-      await frames(page, 5)
+      // Five draws at 144 Hz can finish before a single 20 Hz tick.
+      // Let the server consume the press before pausing to inspect the save.
+      await Promise.all([frames(page, 5), page.waitForTimeout(100)])
     }
     const verify = async power => {
       await saveAndLeave(page)

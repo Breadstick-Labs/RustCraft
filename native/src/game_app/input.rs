@@ -29,11 +29,12 @@ pub(super) enum EditIntent {
     Use,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct FrameInput {
     pub walk: Vec2,
+    pub walk_tap: Vec2,
     pub jump: bool,
-    // Online draws may come and go between sends. A suppressed frame
+    // Draws may come and go between ticks. A suppressed frame
     // (menu, chat, pause or sleep) clears any unsent tap.
     pub jump_press: Option<bool>,
     pub look: egui::Vec2,
@@ -68,8 +69,6 @@ pub(super) struct PlayInput {
     forward_tap: Option<Instant>,
     double_running: bool,
     last_jump: Option<Instant>,
-    jump_pending: bool,
-    walk_pending: Vec2,
 }
 
 pub(super) fn lost_focus(input: &egui::InputState) -> bool {
@@ -84,13 +83,6 @@ pub(super) fn just_pressed(input: &egui::InputState, key: Key) -> bool {
 }
 
 impl PlayInput {
-    // A press and release can both arrive between two 60 Hz simulation steps.
-    pub fn physics_input(&mut self, walk: Vec2, jump: bool) -> (Vec2, bool) {
-        let tap = std::mem::take(&mut self.walk_pending);
-        let pressed = std::mem::take(&mut self.jump_pending);
-        (if walk == Vec2::ZERO { tap } else { walk }, jump || pressed)
-    }
-
     /// Changing owners ends all gameplay gestures. Remember what the UI
     /// held until release, including controls pressed while the UI was open.
     pub fn suspend(&mut self, input: &egui::InputState) {
@@ -120,8 +112,6 @@ impl PlayInput {
 
     fn reset_pointer(&mut self) {
         self.weapon_pressed = false;
-        self.jump_pending = false;
-        self.walk_pending = Vec2::ZERO;
         self.forward_tap = None;
         self.last_jump = None;
         self.double_running = false;
@@ -228,7 +218,6 @@ impl PlayInput {
         prefs: &Preferences,
         explorer: &mut Explorer,
         slot: usize,
-        online: bool,
     ) -> FrameInput {
         // An inventory request may wait several draws for a survival tick.
         let interrupted = lost_focus(input);
@@ -293,17 +282,25 @@ impl PlayInput {
         }
 
         let jump_key = prefs.key(Binding::Jump);
-        if !online {
-            let tap = |binding| i32::from(just_pressed(input, prefs.key(binding)));
-            let direction = Vec2::new(
+        // The down and up events can both arrive within one draw. The
+        // session buffer retains this tap until one authoritative tick.
+        let walk_tap = if walk == Vec2::ZERO {
+            let tap = |binding| {
+                i32::from(
+                    just_pressed(input, prefs.key(binding))
+                        && !self.modal_keys.contains(&prefs.key(binding)),
+                )
+            };
+            Vec2::new(
                 (tap(Binding::Right) - tap(Binding::Left)) as f32,
                 (tap(Binding::Forward) - tap(Binding::Back)) as f32,
-            );
-            if direction != Vec2::ZERO {
-                self.walk_pending = direction;
-            }
-        }
-        self.action_keys(input, jump_key, explorer, online);
+            )
+        } else {
+            Vec2::ZERO
+        };
+        let jump_press = self.pad.hit(gamepad::A)
+            || (just_pressed(input, jump_key) && !self.modal_keys.contains(&jump_key));
+        self.action_keys(input, jump_press, explorer);
         let selection = self.hotbar(input, slot);
         let selected = selection.unwrap_or(slot);
         if selected != slot {
@@ -328,8 +325,9 @@ impl PlayInput {
         let edit = self.pointer_edit(input, explorer, selected, prefs, cancelled);
         FrameInput {
             walk,
+            walk_tap,
             jump: self.pad.held(gamepad::A) || self.key_down(input, jump_key),
-            jump_press: Some(self.pad.hit(gamepad::A) || just_pressed(input, jump_key)),
+            jump_press: Some(jump_press),
             look,
             slot: selection,
             edit,
@@ -350,17 +348,8 @@ impl PlayInput {
         pair
     }
 
-    fn action_keys(
-        &mut self,
-        input: &egui::InputState,
-        jump: Key,
-        explorer: &mut Explorer,
-        online: bool,
-    ) {
-        if self.pad.hit(gamepad::A) || just_pressed(input, jump) {
-            if !online {
-                self.jump_pending = true;
-            }
+    fn action_keys(&mut self, input: &egui::InputState, jump_press: bool, explorer: &mut Explorer) {
+        if jump_press {
             if matches!(
                 explorer.mount,
                 Some(rustcraft_survival::life::Ride::Horse(_))
@@ -646,7 +635,7 @@ mod tests {
             events,
             ..Default::default()
         });
-        let frame = ctx.input(|i| input.sample(i, &Preferences::default(), explorer, 0, false));
+        let frame = ctx.input(|i| input.sample(i, &Preferences::default(), explorer, 0));
         let _ = ctx.end_pass();
         (input, frame)
     }
@@ -778,16 +767,24 @@ mod tests {
                 events,
                 ..Default::default()
             });
-            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0, false));
+            let frame = ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0));
             let _ = ctx.end_pass();
-            assert!(input.physics_input(Vec2::ZERO, false).1);
+            let mut controls = rustcraft_net::InputBuffer::default();
+            let held = rustcraft_net::Input {
+                jump: frame.jump,
+                ..Default::default()
+            };
+            controls.push(frame.tap(held).expect("mounted jump press"));
+            controls.push(held);
+            assert!(controls.sample().jump);
+            assert!(!controls.sample().jump);
             assert!(input.next_command().is_none());
             assert!(input.last_jump.is_none());
         }
     }
 
     #[test]
-    fn quick_taps_survive_until_one_physics_step() {
+    fn quick_taps_survive_until_one_authoritative_tick() {
         let events = [Key::W, Key::Space]
             .into_iter()
             .flat_map(|key| {
@@ -800,10 +797,23 @@ mod tests {
                 })
             })
             .collect();
-        let (mut input, frame) = sample(events, &mut Explorer::default());
-        assert_eq!(input.physics_input(frame.walk, frame.jump), (Vec2::Y, true));
-        assert_eq!(input.physics_input(Vec2::ZERO, false), (Vec2::ZERO, false));
-        assert_eq!(input.physics_input(Vec2::X, true), (Vec2::X, true));
+        let (_, frame) = sample(events, &mut Explorer::default());
+        assert_eq!((frame.walk, frame.jump), (Vec2::ZERO, false));
+        let mut inputs = rustcraft_net::InputBuffer::default();
+        let held = rustcraft_net::Input::default();
+        inputs.push(frame.tap(held).unwrap());
+        inputs.push(held);
+        let first = inputs.sample();
+        assert_eq!((first.movement, first.jump), ([0, 1], true));
+        let idle = inputs.sample();
+        assert_eq!((idle.movement, idle.jump), ([0, 0], false));
+        inputs.push(rustcraft_net::Input {
+            movement: [1, 0],
+            jump: true,
+            ..Default::default()
+        });
+        let next = inputs.sample();
+        assert_eq!((next.movement, next.jump), ([1, 0], true));
     }
 
     #[test]
@@ -892,8 +902,7 @@ mod tests {
             }],
             ..Default::default()
         });
-        let frame =
-            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0, false));
+        let frame = ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0));
         let _ = ctx.end_pass();
         assert_eq!(frame.slot, Some(1));
         assert!(input.next_command().is_none());
@@ -917,7 +926,6 @@ mod tests {
             &Preferences::default(),
             &mut explorer,
             0,
-            false,
         );
         assert_eq!(frame.walk, Vec2::ZERO);
         assert!(!frame.jump && frame.edit.is_none());

@@ -33,8 +33,9 @@ fn ten_seconds_match_the_predicted_route_through_the_last_sprint_step() {
         let mut predicted = p;
         let mut slowed = None;
         for _ in 0..10 * fps {
-            elapsed += 1. / fps as f32;
-            while take_step(&mut elapsed) {
+            for _ in
+                0..super::super::embedded::ticks(&mut elapsed, 1. / fps as f32) * STEPS_PER_TICK
+            {
                 if steps.is_multiple_of(STEPS_PER_TICK) {
                     let input = rustcraft_net::Input {
                         movement: [0, 1],

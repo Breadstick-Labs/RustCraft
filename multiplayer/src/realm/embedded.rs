@@ -107,6 +107,21 @@ impl SlotState<'_> {
         }
     }
 
+    /// Offline owner console. Once connected, commands go through the host's
+    /// permission and chat queues, even when entered at the owner's keyboard.
+    pub fn private_command(
+        &mut self,
+        _driver: &Embedded,
+        text: &str,
+    ) -> Result<String, &'static str> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if _driver.sharing.is_some() {
+            return Err("Use the host console while sharing");
+        }
+        self.life
+            .owner_logic(self.world, self.explorer, self.player, text)
+    }
+
     pub fn advance(&mut self, driver: &mut Embedded) -> Tick {
         let active = self.explorer.journey.dimension;
         let sim = &mut driver.local.simulation;

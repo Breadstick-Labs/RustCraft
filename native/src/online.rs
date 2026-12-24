@@ -39,7 +39,6 @@ enum Route {
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
         browser: bool,
-        integrated: bool,
     },
 }
 struct Connection {
@@ -91,9 +90,7 @@ impl Connection {
                         mode,
                         structures,
                         browser,
-                        integrated,
                     } => {
-                        let code = config.code.clone();
                         let web = browser.then_some(SocketAddr::from(([127, 0, 0, 1], 45211)));
                         let server = RunningHost::start_with_web(
                             *config,
@@ -103,49 +100,32 @@ impl Connection {
                             web,
                         )
                         .await?;
+                        let server = host.insert(server);
                         let profile = rustcraft_net::identity::player_key(&identity)?;
                         let id = profile.verifying_key().to_bytes();
                         let identity_key: String = id.iter().map(|v| format!("{v:02x}")).collect();
                         server.console(&format!("op {identity_key}")).await?;
-                        let mut address = server.address;
-                        if address.ip().is_unspecified() {
-                            address.set_ip(if address.is_ipv6() {
-                                std::net::Ipv6Addr::LOCALHOST.into()
-                            } else {
-                                std::net::Ipv4Addr::LOCALHOST.into()
-                            });
-                        }
-                        let target = Target {
-                            address,
-                            code,
-                            ticket: vec![],
-                            fingerprint: Some(server.fingerprint),
-                        };
                         events
-                            .send(Update::Info(format!("Hosting on UDP {}", address.port())))
+                            .send(Update::Info(format!(
+                                "Hosting on UDP {}",
+                                server.address.port()
+                            )))
                             .await?;
-                        host = Some(server);
-                        if integrated {
-                            let (mut owner, snapshot) = host
-                                .as_ref()
-                                .unwrap()
-                                .local_owner(&profile, name, skin)
-                                .await?;
-                            welcome(snapshot).await?;
-                            loop {
-                                let now = Instant::now();
-                                let sample = shared
-                                    .lock()
-                                    .expect("input mutex")
-                                    .sample(now, now)
-                                    .expect("current tick");
-                                let input = sample.input;
-                                events.send(Update::Sent(now, sample)).await?;
-                                let frame = owner.exchange(input, outgoing.try_recv().ok()).await?;
-                                events.send(Update::Frame(Box::new(frame), 0)).await?;
-                            }
+                        let (mut owner, snapshot) =
+                            server.local_owner(&profile, name, skin).await?;
+                        welcome(snapshot).await?;
+                        loop {
+                            let now = Instant::now();
+                            let sample = shared
+                                .lock()
+                                .expect("input mutex")
+                                .sample(now, now)
+                                .expect("current tick");
+                            let input = sample.input;
+                            events.send(Update::Sent(now, sample)).await?;
+                            let frame = owner.exchange(input, outgoing.try_recv().ok()).await?;
+                            events.send(Update::Frame(Box::new(frame), 0)).await?;
                         }
-                        target
                     }
                 };
                 let (mut client, snapshot) =
@@ -481,7 +461,7 @@ impl Online {
         );
     }
 
-    pub fn panels(&mut self, ctx: &egui::Context, integrated: bool) {
+    pub fn panels(&mut self, ctx: &egui::Context) {
         ctx.request_repaint_after(Duration::from_millis(20));
         let title = if self.mode == Mode::Host {
             "Host game"
@@ -528,7 +508,6 @@ impl Online {
                                 mode: self.game_mode,
                                 structures: self.structures,
                                 browser: self.browser,
-                                integrated,
                             }),
                             Err(e) => self.notice = format!("{e:#}"),
                         };

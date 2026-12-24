@@ -1,7 +1,9 @@
 use crate::controller::Player;
 #[cfg(not(target_arch = "wasm32"))]
 use directories::ProjectDirs;
-use rustcraft_survival::travel::{Dimension, Travel};
+use rustcraft_survival::travel::Dimension;
+#[cfg(test)]
+use rustcraft_survival::travel::Travel;
 use rustcraft_voxel::World;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -368,7 +370,9 @@ impl Slot {
             world,
         ))
     }
-    pub fn travel(
+    // Construct cross-dimension save fixtures without advancing their clocks.
+    #[cfg(test)]
+    fn travel(
         &mut self,
         world: &mut World,
         life: &mut rustcraft_survival::life::Life,

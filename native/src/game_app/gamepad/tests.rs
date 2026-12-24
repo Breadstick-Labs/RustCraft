@@ -89,50 +89,49 @@ fn taps_and_toggles_last_for_their_own_lifetimes() {
 fn quick_trigger_edges_survive_until_local_and_network_ticks() {
     let ctx = egui::Context::default();
     let prefs = Preferences::default();
-    for online in [false, true] {
-        let mut actor = Explorer::default();
-        actor.mode = Mode::Creative;
-        actor.pack.items.belt[0] = Some(Stack::one(261));
-        let mut controls = input::PlayInput::default();
-        let mut sample = |input: &mut input::PlayInput, pressed, down, released| {
-            input.pad = Frame {
-                pressed,
-                down,
-                released,
-                ..Default::default()
-            };
-            ctx.begin_pass(Default::default());
-            let result = ctx.input(|i| input.sample(i, &prefs, &mut actor, 0, online));
-            let _ = ctx.end_pass();
-            result
+    let mut actor = Explorer::default();
+    actor.mode = Mode::Creative;
+    actor.pack.items.belt[0] = Some(Stack::one(261));
+    let mut controls = input::PlayInput::default();
+    let mut sample = |input: &mut input::PlayInput, pressed, down, released| {
+        input.pad = Frame {
+            pressed,
+            down,
+            released,
+            ..Default::default()
         };
-        let frame = sample(&mut controls, LT | A, 0, LT | A);
-        assert_eq!(frame.jump_press, Some(true));
-        assert_eq!(controls.physics_input(frame.walk, frame.jump).1, !online);
-        assert!(matches!(controls.next_command(), Some(Command::Use)));
-        assert!(matches!(
-            controls.next_command(),
-            Some(Command::ReleaseWeapon)
-        ));
-        sample(&mut controls, A, A, 0);
-        assert!(matches!(
-            controls.next_command(),
-            Some(Command::ToggleFlight)
-        ));
-        sample(&mut controls, LT, LT, 0);
-        assert!(matches!(controls.next_command(), Some(Command::Use)));
-        ctx.input(|i| controls.handoff(i));
-        assert!(matches!(
-            controls.next_command(),
-            Some(Command::CancelWeapon)
-        ));
-        assert!(controls.next_command().is_none());
-        sample(&mut controls, RT, RT, 0);
-        assert!(controls.mine_held && matches!(controls.next_command(), Some(Command::Attack)));
-        sample(&mut controls, 0, RT, 0);
-        assert!(controls.mine_held && controls.next_command().is_none());
-        sample(&mut controls, 0, 0, RT);
-        assert!(!controls.mine_held);
-        assert_eq!(sample(&mut controls, LB, 0, LB).slot, Some(8));
-    }
+        ctx.begin_pass(Default::default());
+        let result = ctx.input(|i| input.sample(i, &prefs, &mut actor, 0));
+        let _ = ctx.end_pass();
+        result
+    };
+    let frame = sample(&mut controls, LT | A, 0, LT | A);
+    assert_eq!(frame.jump_press, Some(true));
+    assert!(!frame.jump);
+    assert!(frame.tap(Default::default()).unwrap().jump);
+    assert!(matches!(controls.next_command(), Some(Command::Use)));
+    assert!(matches!(
+        controls.next_command(),
+        Some(Command::ReleaseWeapon)
+    ));
+    sample(&mut controls, A, A, 0);
+    assert!(matches!(
+        controls.next_command(),
+        Some(Command::ToggleFlight)
+    ));
+    sample(&mut controls, LT, LT, 0);
+    assert!(matches!(controls.next_command(), Some(Command::Use)));
+    ctx.input(|i| controls.handoff(i));
+    assert!(matches!(
+        controls.next_command(),
+        Some(Command::CancelWeapon)
+    ));
+    assert!(controls.next_command().is_none());
+    sample(&mut controls, RT, RT, 0);
+    assert!(controls.mine_held && matches!(controls.next_command(), Some(Command::Attack)));
+    sample(&mut controls, 0, RT, 0);
+    assert!(controls.mine_held && controls.next_command().is_none());
+    sample(&mut controls, 0, 0, RT);
+    assert!(!controls.mine_held);
+    assert_eq!(sample(&mut controls, LB, 0, LB).slot, Some(8));
 }

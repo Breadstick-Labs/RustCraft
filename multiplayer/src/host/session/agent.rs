@@ -37,7 +37,7 @@ pub(super) async fn serve(
     }
 }
 
-async fn play(
+pub(super) async fn play(
     session: &watch::Sender<()>,
     state: &HostState,
     id: Id,
