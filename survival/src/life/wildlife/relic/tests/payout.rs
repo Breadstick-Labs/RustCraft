@@ -73,14 +73,19 @@ impl Run {
         self.avatar.feet = standing_on(&mut self.world, [792, -21, -1369]).unwrap();
         self.select(663);
         self.until(start);
+        // Deliver the new hand before combat. The preceding bottle use
+        // leaves the rematch sword uncharged until the switch is observed.
+        let ready = self.aim_at(middle(CAGE));
+        self.act(ready, None);
         assert_eq!(at(&mut self.world, CAGE), BREEZE.trial_pose(ominous, 2));
         let before = self.actor.journal.kills;
-        // Stay in sword reach as the Breeze retreats. Allow the second
-        // trial spawn to retry after twenty ticks if its cell is occupied.
+        // Three fully charged Sharpness II hits defeat a Breeze. Keep
+        // at least twelve ticks between swings even when changing targets.
+        // The last blow sets the seeded key draw in each wave.
         let swings: &[u64] = if ominous {
-            &[20, 31, 42, 53, 64, 86, 97, 108, 119]
+            &[20, 32, 44, 92, 104, 119]
         } else {
-            &[20, 31, 42, 53, 54, 65, 76, 87]
+            &[20, 32, 53, 65, 77, 89]
         };
         let mut defeated = BTreeSet::new();
         for offset in 20..=*swings.last().unwrap() {
@@ -94,20 +99,33 @@ impl Run {
                 assert!(!swings.contains(&offset), "no Breeze at {}", self.life.time);
                 continue;
             };
-            let (id, feet) = (breeze.id, breeze.at);
+            let (id, feet, health) = (breeze.id, breeze.at, breeze.health);
             let aim = self.aim_at(above(feet, 0.9));
             if swings.contains(&offset) {
                 self.act(aim, Some(Command::Attack));
-                if !self
+                let remaining = self
                     .life
                     .entities
                     .iter()
-                    .any(|e| e.id == id && e.health > 0)
-                {
+                    .find(|e| e.id == id)
+                    .map_or(0, |e| e.health);
+                assert_eq!(
+                    remaining,
+                    health - 10,
+                    "at {offset} from {:?} to {feet:?}, ominous {ominous}",
+                    self.avatar.feet
+                );
+                if remaining == 0 {
                     defeated.insert(id);
                 }
             }
-            if dist(self.avatar.feet, feet) > 1.8 * 1.8 {
+            // Circle the edge of the stairs to keep the retreating
+            // Breeze in reach without placing the player through a wall.
+            if ominous && (33..44).contains(&offset) {
+                self.avatar.yaw = std::f32::consts::FRAC_PI_2;
+                self.avatar
+                    .step(&mut self.world, [0., 1.].into(), false, 0.05);
+            } else if dist(self.avatar.feet, feet) > 1.8 * 1.8 {
                 self.avatar
                     .step(&mut self.world, [0., 1.].into(), false, 0.05);
             }
@@ -120,7 +138,7 @@ impl Run {
 
         // Walk back to the cage in time to collect the reward.
         let pickup = standing_on(&mut self.world, [792, -21, -1369]).unwrap();
-        for tick in 1..=24 {
+        for tick in 1..=60 {
             if dist(self.avatar.feet, pickup) < 0.09 {
                 break;
             }
@@ -178,7 +196,11 @@ fn generated_trials_earn_both_keys_and_turn_the_first_vault_bottle_into_a_core()
         avatar: Player::new(3905553),
     };
     run.life.rules.difficulty = Difficulty::Easy;
-    run.actor.pack.items.belt[0] = Some(Stack::one(663));
+    let mut sword = Stack::one(663);
+    let mut spells = crate::enchant::Enchantments::default();
+    spells.add(16, 2);
+    sword.enchant(spells);
+    run.actor.pack.items.belt[0] = Some(sword);
     run.actor.gear.armor = [668, 669, 670, 671].map(|id| Some(Stack::one(id)));
     assert_eq!(at(&mut run.world, CAGE), BREEZE.trial_pose(false, 1));
     run.win_key(123_078, false);
