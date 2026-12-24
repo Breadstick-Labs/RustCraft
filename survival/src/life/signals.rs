@@ -34,6 +34,12 @@ impl CubePulse {
     }
 }
 
+impl MobSignal {
+    pub fn sulfur_fuse(ticks: u8) -> Self {
+        Self::Fuse(1 + (u16::from(120u8.saturating_sub(ticks)) * 29 / 120) as u8)
+    }
+}
+
 impl Entity {
     fn hopping_cube(&self) -> bool {
         use Creature::*;
@@ -369,10 +375,7 @@ impl Life {
         {
             // Project the independent 120-tick sulfur charge onto the
             // existing fuse animation. A blast can start partway through.
-            (
-                MobSignal::Fuse(1 + (u16::from(120u8.saturating_sub(ticks)) * 29 / 120) as u8),
-                e.at,
-            )
+            (MobSignal::sulfur_fuse(ticks), e.at)
         } else if let Some(&ticks) = self.creeper_fuses.get(&e.id).filter(|&&n| n > 0) {
             (MobSignal::Fuse(ticks), e.at)
         } else if brain.is_some_and(|b| b.priming(self.time)) {

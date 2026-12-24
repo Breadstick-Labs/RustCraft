@@ -857,7 +857,8 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
             let valid = match name {
                 "watch" => true,
                 "tempt" | "flee" => pig,
-                _ => !pig,
+                "prime" | "cancel" => !pig,
+                _ => false,
             };
             assert_eq!(preview(key, name).is_ok(), valid);
             if !valid {

@@ -572,7 +572,8 @@ at 15 lid 0 0 0 close
       await preview()
     }
     for (const [name, actions] of [['Pig', ['watch', 'tempt', 'flee']],
-      ['ChargedCreeper', ['watch', 'prime', 'cancel']], ['Creeper', ['prime', 'cancel']]]) {
+      ['ChargedCreeper', ['watch', 'prime', 'cancel']], ['Creeper', ['prime', 'cancel']],
+      ['Slime', ['hop']], ['MagmaCube', ['hop']]]) {
       await search.fill('mob:' + name)
       await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
       for (const action of actions) {
@@ -599,8 +600,21 @@ at 15 lid 0 0 0 close
       expect(await snapshot() !== empty).toBe(true)
       if (variant) await expect(actors.getByLabel('Variant')).toHaveValue(variant)
       else {
+        const motion = actors.getByLabel('Motion')
+        await expect(motion.locator('[value=hop]')).toBeDisabled()
+        await motion.selectOption('ignite')
+        const frame = actors.locator('[data-id=frame]')
+        await expect(frame).toHaveAttribute('max', '139')
+        await frame.press('End')
+        await preview()
         await actors.getByLabel('Young').check()
         await expect(actors.getByLabel('Carrying')).toBeDisabled()
+        await expect(motion.locator('[value=ignite]')).toBeDisabled()
+        await expect(motion).toHaveValue('')
+        await motion.selectOption('hop')
+        await preview()
+        await actors.getByLabel('Young').uncheck()
+        await expect(motion).toHaveValue('')
         await preview()
       }
     }

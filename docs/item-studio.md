@@ -108,12 +108,22 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 | Arrow keys, **Prev**, **Next** | Browse the filtered list outside text fields |
 | 1–5 or the thumbnails | Select **Angle**, **Front**, **Side**, **Back** or **Iso** |
 | Drag, scroll | Orbit the model, zoom in or out |
-| Space, frame slider | Toggle playback, scrub frames 0–79 at 20 fps |
+| Space, frame slider | Play or pause at 20 frames per second. Scrub the full length of the selected motion. |
 | R, double-click, **Reset** | Reset the view and animation while keeping the chosen actor and appearance |
 
 **Iso** uses parallel projection. The far side stays at the same scale as the near side, making it easier to compare the proportions of the head, shoulders and legs. The readout below the preview gives width, height and depth in blocks. Studio fits each species to its own frame. To compare sizes across species, place them together in a script.
 
-**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, horses, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, zombie villagers, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
+**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. The motion list changes with the model, age and equipment.
+
+### Replay an encounter
+
+- Choose **Skeleton** and **Shoot**. Use the side view to compare frame 9 at rest, 10 at the start of the draw, 29 at full draw and 30 at release. Check the arrow against the grip on frame 31. Switch hands and compare the front view. **Bogged** and **Parched** take longer between shots.
+- Choose **Pig** and **Watch**. Follow the eyes from the front and the head tilt from the side. Try **Tempt** and **Flee**, then switch to **Saddled Pig**.
+- Choose **Creeper** or **Charged Creeper**. In **Prime** the approach ends at frame 10 and the blast begins at frame 40. **Cancel** lets the fuse wind down after frame 25.
+- Use **Cast** on a guardian, evoker or warden. The slider includes the last frames of the longer attacks. Use **Volley** on a blaze to see each fireball leave.
+- For a slime, magma cube or empty sulfur cube, try **Hop**. The camera holds still so you can compare launch and landing across sizes. An adult sulfur cube carrying **Tnt** can **Ignite**. Its fuse runs from frame 10 through 129 and the blast starts at 130.
+
+These are repeatable pose previews on a fixed stage. Play Survival to test detection, cover, collision and damage.
 
 For fish, switch from **Turntable** to **Swim** and press Space to repeat a 20-frame stroke from your chosen angle. Compare three salmon sizes or watch how the pufferfish silhouette changes with **Inflation**. Choose a tropical preset and change **Pattern**, **Base** or **Accent** to mix your own colors. In scripts, the color numbers run from 0 (white) through 15 (black) in menu order.
 
@@ -123,7 +133,7 @@ For a bee, switch between **Adult** and **Young**, then turn on **Hover**. Scrub
 
 Search for a hive or nest in the item viewer. The placed state shows the entrance direction and honey level. Search for **ready** to find the level 5 fronts. The first five levels share a dry entrance.
 
-The 42 rows cover **427 starting previews** when you count every age, region, job, coat and bee marking. The fish controls open up thousands of further combinations.
+The catalog contains **92 mob entries** and **18 projectile entries**. Some entries share a species. Select a row to see its supported combinations.
 
 | Actors | Previews |
 | --- | --- |
@@ -131,12 +141,12 @@ The 42 rows cover **427 starting previews** when you count every age, region, jo
 | Horses | 70 across two ages, seven coats and five markings. Adult equipment is optional. |
 | Glow squid | Two ages. The three lighting and ink choices share those models. |
 | Bee | 12 across two ages, calm, angry and spent appearances with and without nectar. |
-| 19 other species | 38 across two sizes. Slime and magma cube use **Large** and **Small**. |
+| Slimes and magma cubes | Use **Small** for the smallest body and **Variant** for the larger sizes. |
 | Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
 | Fish | Four species. Tropical fish have 22 named presets within 3,072 pattern and color combinations. |
 | **Saddled Pig** and **Charged Creeper** | Two special adult forms |
 | **Ender Dragon** | One flying model. Scrub the wings independently of the game’s encounter. |
-| **Projectiles** | Ten models including the flying Eye and the egg from [First Flight](../examples/shots/flight.shot) |
+| **Projectiles** | Includes the flying Eye and the egg from [First Flight](../examples/shots/flight.shot) |
 
 **Open in Scripts** starts a two-second example with your chosen actor. **Copy shot** puts the complete example on the clipboard. Both use a preset camera. Studio asks before replacing an unsaved script. To add the actor to a film you’re already writing, choose **Copy actor**, switch to **Scripts** and paste the declaration and pose into your shot. If the name is taken, rename it on both lines. See [Cast and actions](shot-scripting.md#cast-and-actions) to move the actor or change its appearance mid-shot.
 
@@ -156,7 +166,12 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:SaddledPig saddle.png walk field front frame 10
 ./rustcraft-studio preview mob:Horse foal.png young coat Creamy marking Dots side
 ./rustcraft-studio preview mob:Horse riderless.png coat Brown marking Stockings saddle armor Leather tint 2A65BD walk frame 7
-./rustcraft-studio preview mob:ChargedCreeper charged.png night field
+./rustcraft-studio preview mob:ChargedCreeper charged.png night field prime frame 39
+./rustcraft-studio preview mob:Pig watch.png watch front frame 20
+./rustcraft-studio preview mob:Skeleton bow.png shoot side frame 29
+./rustcraft-studio preview mob:Warden spell.png cast iso frame 90
+./rustcraft-studio preview mob:MagmaCube hop.png variant Big hop side frame 17
+./rustcraft-studio preview mob:SulfurCube fuse.png carrying Tnt ignite frame 129
 ./rustcraft-studio preview mob:Salmon salmon.png size Small side swim frame 8
 ./rustcraft-studio preview mob:GlowSquid squid.png young ink night swim frame 18
 ./rustcraft-studio preview mob:Pufferfish puffer.png puff Full front

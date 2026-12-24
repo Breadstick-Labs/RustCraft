@@ -2,6 +2,47 @@
 //! Cubes advance in the air only. Never step over a wall or path around it.
 use super::*;
 
+fn impulse(magma: bool, size: f32) -> f32 {
+    0.42 + if magma { size * 0.1 } else { 0. }
+}
+
+fn gravity(velocity: f32) -> f32 {
+    (velocity - 0.08) * 0.98
+}
+
+#[cfg(feature = "studio")]
+impl Entity {
+    /// Replay a standing jump on a flat, dry studio floor from a fresh pose.
+    /// The same three snapshots carry each edge as in a live encounter.
+    pub fn stage_hop(&mut self, step: u32) -> f32 {
+        use crate::life::CubePulse;
+        let magma = matches!(
+            self.body,
+            Body::Creature(Creature::MagmaCube) | Body::Young(Creature::MagmaCube)
+        );
+        let mut dy = impulse(magma, f32::from(self.cube_size().unwrap_or(1)));
+        let mut height = 0.;
+        for n in 1..=step {
+            height += dy;
+            dy = gravity(dy);
+            if height <= 0. {
+                if step - n < 3 {
+                    *self = self
+                        .clone()
+                        .with_cube_pulse(CubePulse::Land((step - n) as u8));
+                }
+                return 0.;
+            }
+        }
+        if (1..=3).contains(&step) {
+            *self = self
+                .clone()
+                .with_cube_pulse(CubePulse::Jump((step - 1) as u8));
+        }
+        height
+    }
+}
+
 impl Navigation {
     pub(super) fn hop(
         &mut self,
@@ -28,7 +69,7 @@ impl Navigation {
                 return;
             }
             launching = true;
-            self.vertical = traction * (0.42 + if magma { size * 0.1 } else { 0. });
+            self.vertical = traction * impulse(magma, size);
         }
 
         let mut landed = false;
@@ -80,7 +121,7 @@ impl Navigation {
                 s.now + 2 * if attacking { delay / 3 } else { delay }
             };
         } else {
-            self.vertical = (self.vertical - 0.08) * 0.98;
+            self.vertical = gravity(self.vertical);
         }
         if stride > 0. && !plan.reached(e.at) && (!floor || !landed) {
             me.at = e.at;

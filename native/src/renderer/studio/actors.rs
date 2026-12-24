@@ -794,6 +794,11 @@ pub(super) fn listing() -> serde_json::Value {
                     row[exercise.key()] = json!(true);
                 }
             }
+            if actor.name() == "SulfurCube" {
+                // The selector enables ignition only for an adult carrying TNT.
+                row["ignite"] = json!(true);
+                row["ignite_frames"] = json!(140);
+            }
             #[cfg(target_arch = "wasm32")]
             if row["fleece"] == true {
                 row["colors"] = json!(rustcraft_survival::fish::COLORS);

@@ -34,15 +34,19 @@ pub(super) enum Exercise {
     Flee,
     Prime,
     Cancel,
+    Hop,
+    Ignite,
 }
 
 impl Exercise {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Watch,
         Self::Tempt,
         Self::Flee,
         Self::Prime,
         Self::Cancel,
+        Self::Hop,
+        Self::Ignite,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -52,6 +56,8 @@ impl Exercise {
             Self::Flee => "flee",
             Self::Prime => "prime",
             Self::Cancel => "cancel",
+            Self::Hop => "hop",
+            Self::Ignite => "ignite",
         }
     }
 
@@ -59,6 +65,25 @@ impl Exercise {
         let Actor::Mob(mob) = actor else {
             return false;
         };
+        if matches!(self, Self::Hop | Self::Ignite) {
+            let Mob::Creature {
+                kind,
+                young,
+                fleece,
+            } = mob
+            else {
+                return false;
+            };
+            let material = kind.swallowed(fleece);
+            return if self == Self::Hop {
+                matches!(
+                    kind,
+                    Creature::Slime | Creature::MagmaCube | Creature::SulfurCube
+                ) && material.is_none()
+            } else {
+                !young && material == Some(rustcraft_survival::life::Swallowed::Tnt)
+            };
+        }
         match mob.body() {
             Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
                 matches!(self, Self::Watch | Self::Tempt | Self::Flee)
@@ -83,6 +108,11 @@ impl Exercise {
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
         let (signal, yaw, pitch) = match self {
+            Self::Ignite if (10..130).contains(&frame) => (
+                rustcraft_survival::life::MobSignal::sulfur_fuse((130 - frame) as u8),
+                0.,
+                0.,
+            ),
             Self::Watch if (8..=64).contains(&f) => {
                 (Rest, 0.56 * phase.sin(), -0.37 * (2. * phase).cos())
             }
@@ -256,7 +286,7 @@ impl Display {
                 "walk" if !display.walk && !display.shoot && display.exercise.is_none() => {
                     display.walk = true
                 }
-                "watch" | "tempt" | "flee" | "prime" | "cancel"
+                "watch" | "tempt" | "flee" | "prime" | "cancel" | "hop" | "ignite"
                     if display.exercise.is_none() && !display.walk =>
                 {
                     display.exercise = Exercise::ALL.into_iter().find(|e| e.key() == opt);
@@ -379,6 +409,8 @@ impl Display {
     pub(super) fn frames(self) -> u32 {
         if let Some(attack) = self.attack {
             attack.period(self.actor)
+        } else if self.exercise == Some(Exercise::Ignite) {
+            140
         } else if self.actor == Actor::Projectile(Projectile::Fangs) {
             22
         } else if self.shoot && matches!(self.actor.name(), "Bogged" | "Parched") {
@@ -435,8 +467,14 @@ impl Display {
     }
 
     pub(super) fn blast_age(self) -> Option<u32> {
-        let f = self.frame % FRAMES;
-        (self.exercise == Some(Exercise::Prime) && (40..=48).contains(&f)).then(|| f - 40)
+        let at = match self.exercise? {
+            Exercise::Prime => 40,
+            Exercise::Ignite => 130,
+            _ => return None,
+        };
+        (self.frame % self.frames())
+            .checked_sub(at)
+            .filter(|age| *age <= 8)
     }
 
     // Distance remaining to the preview center at each replay sample.
@@ -464,7 +502,7 @@ impl Display {
         }
         let step = 0.064 * scale;
         let steps = match self.exercise {
-            Some(Exercise::Watch) => 0,
+            Some(Exercise::Watch | Exercise::Hop | Exercise::Ignite) => 0,
             Some(Exercise::Flee) => 2 * n,
             Some(Exercise::Prime | Exercise::Cancel) => {
                 let f = self.frame % FRAMES;
@@ -611,7 +649,18 @@ impl Display {
             )
         } else if self.shoot {
             (Vec3::new(0., 1.08, -0.36), 1.41)
-        } else if matches!(self.exercise, Some(Exercise::Prime | Exercise::Cancel)) {
+        } else if self.exercise == Some(Exercise::Hop) {
+            // Hold a fixed view across the largest hop in each size family.
+            let height = match self.actor.name() {
+                "MagmaCube" => 6.25,
+                "Slime" => 3.34,
+                _ => 2.36,
+            };
+            (Vec3::Y * height * 0.5, height * 0.55 + 0.18)
+        } else if matches!(
+            self.exercise,
+            Some(Exercise::Prime | Exercise::Cancel | Exercise::Ignite)
+        ) {
             (Vec3::new(0., 0.83, 0.), 1.32)
         } else {
             let center = (lo + hi) * 0.5;
@@ -697,6 +746,8 @@ impl Display {
         let burst = self.blast_age();
         let steps = if burst.is_some() {
             0
+        } else if self.exercise == Some(Exercise::Hop) {
+            self.frame % FRAMES
         } else if horse_walk || self.walk && actions::soldier(self.actor).is_some() {
             20 + self.frame % 20
         } else if rehearsal {
@@ -715,7 +766,7 @@ impl Display {
                     // Replay one cycle of motion so jumps and reverse scrubs
                     // include speed, gaze, and the previous fuse sample.
                     entity.clone_from(initial.as_ref().unwrap());
-                    let frame = (FRAMES + self.frame % FRAMES - n) % FRAMES;
+                    let frame = (self.frames() + self.frame % self.frames() - n) % self.frames();
                     if let Some(exercise) = self.exercise {
                         exercise.pose(frame, entity);
                     }
@@ -730,6 +781,10 @@ impl Display {
                     n as f32 * TAU / 120.
                 };
                 entity.at = (origin + Vec3::Z * distance).to_array();
+                if self.exercise == Some(Exercise::Hop) {
+                    let height = entity.stage_hop((self.frame % FRAMES - n).saturating_sub(7));
+                    entity.at[1] += height;
+                }
             }
             if let Some(attack) = self.attack {
                 let f = (self.frames() + self.frame % self.frames() - n) % self.frames();
