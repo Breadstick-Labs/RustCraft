@@ -200,8 +200,10 @@ impl Life {
             }
             for &(m, lid) in &bodies {
                 if hostile {
-                    if flight.source.is_some_and(|(id, _)| id == m.id)
-                        && !(spells && flight.deflected.is_some())
+                    if flight.bounced == Some(m.id)
+                        || (flight.bounced.is_none()
+                            && flight.source.is_some_and(|(id, _)| id == m.id)
+                            && !(spells && flight.deflected.is_some()))
                     {
                         continue;
                     }
@@ -224,6 +226,29 @@ impl Life {
             if !spells && let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
                 knots.push(post);
                 e.health = 0;
+                continue;
+            }
+            // Return the whole shot before exploding, igniting, shattering
+            // or applying the payload. Wind charges are not reflected.
+            if hostile
+                && shot != Some(ShotKind::WindCharge)
+                && let Some(BodyHit::Creature(id)) = sweep.hit
+                && bodies
+                    .iter()
+                    .any(|(m, _)| m.id == id && m.kind == Creature::Breeze)
+            {
+                flight.bounced = Some(id);
+                e.body = match shot {
+                    Some(kind) => Body::Shot {
+                        kind,
+                        velocity: velocity.map(|v| -v),
+                    },
+                    None => Body::Missile {
+                        velocity: velocity.map(|v| -v),
+                        arrow,
+                    },
+                };
+                self.arrow_flights.insert(e.id, flight);
                 continue;
             }
             if spells && (wall.is_some() || sweep.hit.is_some()) {
@@ -258,9 +283,7 @@ impl Life {
                 Some(BodyHit::Creature(id))
                     if (arrow || shot == Some(ShotKind::Trident))
                         && bodies.iter().any(|(m, lid)| {
-                            m.id == id
-                                && (m.kind == Creature::Breeze
-                                    || m.kind == Creature::Shulker && lid.is_none())
+                            m.id == id && m.kind == Creature::Shulker && lid.is_none()
                         }) =>
                 {
                     // Leave room for the next tick's widening contact margin.

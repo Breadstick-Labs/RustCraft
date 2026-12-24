@@ -14,6 +14,32 @@ pub(super) struct Navigation {
     impulse: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) recoil: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leap: Option<Leap>,
+}
+
+// A Breeze commits to a landing before takeoff. Recheck each half-step
+// against world edits, including a newly placed ceiling or fence.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Leap {
+    start: Point,
+    end: Point,
+    step: u8,
+}
+
+impl Leap {
+    const STEPS: u8 = 34;
+
+    fn point(self, step: u8) -> Point {
+        let t = f32::from(step) / f32::from(Self::STEPS);
+        let position = std::array::from_fn(|i| self.start[i] + (self.end[i] - self.start[i]) * t);
+        above(position, 10.4 * t * (1. - t))
+    }
+
+    fn clear(self, w: &mut World, me: Mob, step: u8) -> bool {
+        let next = self.point(step);
+        !water(at(w, cell(next))) && fits(w, me, next)
+    }
 }
 
 impl Brain {
@@ -52,6 +78,7 @@ impl Brain {
         let nav = &mut brain.navigation;
         nav.clear_route();
         nav.impulse = None;
+        nav.leap = None;
         nav.vertical = 0.;
         let dx = entity.at[0] - x;
         let dz = entity.at[2] - z;
@@ -101,6 +128,40 @@ pub(super) fn advance_recoil(
 }
 
 impl Navigation {
+    pub(super) fn leap_toward(&mut self, w: &mut World, me: Mob, target: Point, sign: f32) {
+        if self.recoil.is_some() || self.leap.is_some() || floor_here(w, me) != Some(me.at[1]) {
+            return;
+        }
+        let dx = target[0] - me.at[0];
+        let dz = target[2] - me.at[2];
+        let distance = dx.hypot(dz);
+        if !(3.0..=15.).contains(&distance) {
+            return;
+        }
+        for side in [sign, -sign] {
+            // Curve the approach around the player, crossing the line of
+            // engagement rather than landing on the player's feet.
+            let length = (distance + 5.).min(12.);
+            let end = [
+                me.at[0] + (dx * length + dz * 4. * side) / distance,
+                me.at[1],
+                me.at[2] + (dz * length - dx * 4. * side) / distance,
+            ];
+            let leap = Leap {
+                start: me.at,
+                end,
+                step: 0,
+            };
+            if terrain::surface(w, end, me.radius(), end[1] - 0.001, end[1] + 0.001) == Some(end[1])
+                && (1..=Leap::STEPS).all(|i| leap.clear(w, me, i))
+            {
+                self.clear_route();
+                self.leap = Some(leap);
+                return;
+            }
+        }
+    }
+
     /// Follow continuous descents, resetting the peak on a jump, swim or
     /// ordinary landing. Walking onto the edge of a spike is harmless.
     pub(super) fn impalement(&mut self, w: &mut World, me: Mob, feet: Point) -> Option<u8> {
@@ -112,6 +173,7 @@ impl Navigation {
                     | Creature::Slime
                     | Creature::MagmaCube
                     | Creature::Blaze
+                    | Creature::Breeze
                     | Creature::Ghast
                     | Creature::HappyGhast
                     | Creature::SnowGolem
@@ -165,6 +227,18 @@ impl Navigation {
             return;
         }
         if advance_recoil(&mut self.recoil, w, e, me) {
+            return;
+        }
+        if let Some(mut leap) = self.leap.take()
+            && me.kind == Creature::Breeze
+            && leap.step <= Leap::STEPS - 2
+            && dist(e.at, leap.point(leap.step)) < 0.001
+            && leap.clear(w, me, leap.step + 1)
+            && leap.clear(w, me, leap.step + 2)
+        {
+            leap.step += 2;
+            e.at = leap.point(leap.step);
+            self.leap = (leap.step < Leap::STEPS).then_some(leap);
             return;
         }
         if let Some([x, z]) = self.impulse.take()

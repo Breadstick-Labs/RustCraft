@@ -16,6 +16,10 @@ pub(in crate::life) struct Flight {
     pub anonymous: Option<(u64, Point)>,
     pub pending: Option<(u64, u64)>,
     pub deflected: Option<u64>,
+    // Preserve the shooter (and any coating) through a Breeze reversal.
+    // The return path ignores the reflector instead of the shooter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounced: Option<u64>,
 }
 
 impl Flight {

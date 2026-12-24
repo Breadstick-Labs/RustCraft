@@ -286,3 +286,147 @@ fn a_saved_witch_bottle_splashes_neighbors_once_and_preserves_pvp_rules() {
     l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
     assert!(!l.impacts.iter().any(|hit| hit.item == 373));
 }
+
+#[test]
+fn a_breeze_returns_arrows_to_the_archer_but_does_not_enable_pvp() {
+    for pvp in [false, true] {
+        let (mut l, mut w) = arena();
+        l.rules.pvp = pvp;
+        let id = add(&mut l, Breeze, 4, 0);
+        let (mut a, mut p) = player(17, 0);
+        let (mut b, mut q) = player(21, 2);
+        let arrow = l.launch_projectile(above(point(0, 0), 1.5), [5., 0., 0.], 262, Some(a.owner));
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(mob(&l, id).health, 20);
+        assert_eq!(l.arrow_flights[&arrow].bounced, Some(id));
+        assert!(mob(&l, arrow).projectile_sample().unwrap().0[0] < -4.8);
+        reload(&mut l);
+        l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        l.tick_avatar(&mut w, &mut b, &mut q, false);
+        assert_eq!(a.vitals.health < 20, !pvp);
+        assert_eq!(b.vitals.health < 20, pvp);
+    }
+}
+
+#[test]
+fn reflected_bolts_retain_their_payload_and_can_hit_the_original_creature() {
+    for potion in [false, true] {
+        let (mut l, mut w) = arena();
+        let source = caster(&mut l, if potion { Witch } else { Bogged });
+        let breeze = add(&mut l, Breeze, 4, 0);
+        let at = above(point(0, 0), 1.2);
+        let v = [5., 0., 0.];
+        let action = if potion {
+            let s = Formula::find(Kind::Slowness, Grade::Base)
+                .unwrap()
+                .stack(Delivery::Splash);
+            Action::Potion(at, v, s, source)
+        } else {
+            Action::Missile(at, v, true, source)
+        };
+        l.resolve_actions(&mut w, vec![action]);
+        let id = l.next_id;
+        ticks(&mut l, &mut w, point(-6, 0), 1);
+        assert_eq!(l.arrow_flights[&id].bounced, Some(breeze));
+        assert_eq!(l.alchemy.payloads.contains_key(&id), potion);
+        assert!(l.impacts.is_empty());
+        assert!(mob(&l, id).projectile_sample().unwrap().0[0] < -4.8);
+        reload(&mut l);
+        ticks(&mut l, &mut w, point(-6, 0), 1);
+        assert_eq!(mob(&l, breeze).health, 20);
+        assert!(!l.arrow_flights.contains_key(&id));
+        assert!(!l.alchemy.payloads.contains_key(&id));
+        if potion {
+            assert_eq!(l.impacts.iter().filter(|i| i.item == 373).count(), 1);
+        } else {
+            assert!(mob(&l, source).health < Bogged.max_hp());
+        }
+    }
+}
+
+#[test]
+fn cover_reverses_ghast_charging_but_keeps_blaze_heat_without_firing_blind() {
+    for (kind, until, expected) in [(Ghast, 49, 69), (Blaze, 49, 61), (Blaze, 65, 66)] {
+        let (mut l, mut w) = arena();
+        let id = caster(&mut l, kind);
+        let (a, p) = player(10, 6);
+        for t in 1..=expected {
+            if t == 17 || t == until + 1 {
+                for y in Y..Y + 6 {
+                    w.set(3, y, 0, if t == 17 { Block::Stone } else { Block::Air });
+                }
+            }
+            l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(0, 0);
+            l.tick_players(&mut w, [(&a, &p)]);
+            if t == 45 {
+                reload(&mut l);
+            }
+            assert_eq!(
+                pose(&l, id) == MobSignal::Strike(0),
+                t == expected,
+                "{kind:?} at {t}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_breeze_needs_a_safe_landing_and_counts_grounded_ticks_before_casting() {
+    for blocked in [false, true] {
+        let (mut l, mut w) = arena();
+        let id = caster(&mut l, Breeze);
+        let (a, p) = player(17, 6);
+        if blocked {
+            for x in -3..=16 {
+                for z in -10..=10 {
+                    w.set(x, Y + 2, z, Block::Stone);
+                }
+            }
+        }
+        let mut peak = 0.0_f32;
+        let mut release = None;
+        for t in 1..=52 {
+            l.tick_players(&mut w, [(&a, &p)]);
+            peak = peak.max(mob(&l, id).at[1] - Y as f32);
+            if t == 19 {
+                reload(&mut l);
+            }
+            if pose(&l, id) == MobSignal::Strike(0) {
+                release = Some(t);
+                break;
+            }
+        }
+        if blocked {
+            assert_eq!(peak, 0.);
+        } else {
+            assert!((2.5..2.7).contains(&peak));
+        }
+        assert_eq!(release, Some(if blocked { 31 } else { 47 }));
+    }
+}
+
+#[test]
+fn a_guided_hit_belongs_to_the_first_body_for_one_live_defender_turn_only() {
+    for stale in [false, true] {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = Difficulty::Normal;
+        let (mut a, mut p) = player(11, 3);
+        let (mut b, mut q) = player(21, 6);
+        l.launch_bullet(above(point(3, 0), 0.9), Observer::new(&b, &q));
+        let id = l.next_id;
+        l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+        assert_eq!(l.arrow_flights[&id].pending, Some((l.time, a.owner)));
+        if stale {
+            reload(&mut l);
+        }
+        l.tick_avatar(&mut w, &mut b, &mut q, false);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(b.vitals.health, 20);
+        assert_eq!(a.vitals.health, if stale { 20 } else { 16 });
+        assert_eq!(a.gear.active(Effect::Levitation).is_some(), !stale);
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        assert!(!l.arrow_flights.contains_key(&id));
+        assert!(!l.entities.iter().any(|e| e.id == id));
+    }
+}

@@ -40,6 +40,7 @@ struct ProjectileTarget {
     horse: Option<(bool, Option<u64>)>,
     glow_size: f32,
     shell: bool,
+    breeze: bool,
     lid: Option<Point>,
     bullet: bool,
 }
@@ -61,6 +62,7 @@ impl ProjectileTarget {
             feet: e.at,
             horse,
             shell: matches!(e.body, Body::Creature(Creature::Shulker)),
+            breeze: matches!(e.body, Body::Creature(Creature::Breeze)),
             lid: e.lid(),
             bullet: matches!(e.body, Body::ShulkerBullet { .. }),
             glow_size: if e.glow_squid() { e.glow_size() } else { 0. },
@@ -70,6 +72,8 @@ impl ProjectileTarget {
         let who = BodyHit::Creature(self.id);
         if self.bullet {
             sweep.sphere(who, self.feet, wildlife::sentries::BULLET_RADIUS);
+        } else if self.breeze {
+            sweep.test(who, self.feet, 0.3, 1.77);
         } else if self.shell {
             for p in std::iter::once(self.feet).chain(self.lid) {
                 sweep.test(who, p, 0.5, 1.);
@@ -197,17 +201,21 @@ impl Life {
             let wall = arrows::contact(world, e.at, velocity);
             let mut sweep = Sweep::new(e.at, velocity, 0, wall.as_ref());
             for &(who, feet) in people {
-                if who != owner
-                    && !self
-                        .arrow_flights
-                        .get(&e.id)
-                        .is_some_and(|f| f.deflected == Some(who))
+                let flight = self.arrow_flights.get(&e.id);
+                if (who != owner || flight.is_some_and(|f| f.bounced.is_some()))
+                    && !flight.is_some_and(|f| f.deflected == Some(who))
                 {
                     sweep.test(BodyHit::Player(who), feet, 0.3, 1.8);
                 }
             }
             for target in &targets {
-                target.test(&mut sweep, Some(owner));
+                if !self
+                    .arrow_flights
+                    .get(&e.id)
+                    .is_some_and(|f| f.bounced == Some(target.id))
+                {
+                    target.test(&mut sweep, Some(owner));
+                }
             }
             if let Some(BodyHit::Player(who)) = sweep.hit {
                 e.health = 0;
@@ -904,7 +912,9 @@ impl Life {
                 wall = arrows::contact(w, start, velocity);
                 let mut sweep = Sweep::new(start, velocity, 0, wall.as_ref());
                 for target in &targets {
-                    target.test(&mut sweep, shooter);
+                    if flight.bounced != Some(target.id) {
+                        target.test(&mut sweep, shooter);
+                    }
                 }
                 for p in observers {
                     // Position-only simulations have no stable PvP owner.
@@ -914,7 +924,12 @@ impl Life {
                             && combat::contact(start, [0.; 3], p.feet, 0.3, 1.8).is_some())
                         || flight.deflected == Some(p.owner)
                         || shooter.is_some_and(|owner| {
-                            !self.rules.pvp || p.position_only || p.owner == owner
+                            p.position_only
+                                || if p.owner == owner {
+                                    flight.bounced.is_none()
+                                } else {
+                                    !self.rules.pvp
+                                }
                         })
                     {
                         continue;
@@ -956,14 +971,19 @@ impl Life {
                     }
                 }
                 if let Some(BodyHit::Creature(id)) = arrow_target
-                    && targets
+                    && let Some(target) = targets
                         .iter()
-                        .any(|t| t.id == id && t.shell && t.lid.is_none())
+                        .find(|t| t.id == id && (t.breeze || t.shell && t.lid.is_none()))
                 {
-                    // Restart just outside the shell on the return path.
+                    // Restart just outside the reflector on the return path.
                     let t = (sweep.fraction() - 0.001).max(0.);
                     dest = std::array::from_fn(|i| start[i] + velocity[i] * t);
-                    velocity = velocity.map(|d| -0.1 * d);
+                    velocity = if target.breeze {
+                        self.arrow_flights.entry(projectile.id).or_default().bounced = Some(id);
+                        velocity.map(|d| -d)
+                    } else {
+                        velocity.map(|d| -0.1 * d)
+                    };
                     arrow_target = None;
                 }
             }
@@ -1554,6 +1574,7 @@ impl Life {
                     {
                         if let Some(flight) = self.arrow_flights.get_mut(&e.id) {
                             flight.deflected = Some(a.owner);
+                            flight.bounced = None;
                         }
                         *velocity = aim.direction.map(|d| d * 1.1);
                         e.at = std::array::from_fn(|i| e.at[i] + aim.direction[i] * 0.6);

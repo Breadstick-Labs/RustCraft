@@ -103,7 +103,10 @@ impl Barrage {
                     Heat(next)
                 }
             }
-            Ignite(_) | Burst(_) if !clear || d < 2. => Ignite(60),
+            Ignite(_) | Burst(_) if d < 2. => Ignite(60),
+            // Heat keeps accumulating in cover. Wait for line of sight
+            // before committing any shot, including the rest of a salvo.
+            Ignite(0) | Burst(1 | 7) if !clear => self.phase,
             Ignite(0) => {
                 fire = true;
                 Burst(12)
@@ -204,7 +207,9 @@ impl Brain {
         let eligible = |p: Observer| {
             p.vulnerable
                 && (me.kind != Piglin || !p.gold || self.alarm.is_some_and(|a| a.owner == p.owner))
-                && (me.kind != Ghast || (p.feet[1] - me.at[1]).abs() <= 4.)
+                && (me.kind != Ghast
+                    || prior.is_some_and(|b| b.focus == Focus::Player(p.owner))
+                    || (p.feet[1] - me.at[1]).abs() <= 4.)
         };
         let find = |focus| {
             Mark::within(s, focus, range).filter(
@@ -291,7 +296,12 @@ impl Brain {
         }
         let d = dist(me.at, b.feet).sqrt();
         let roll = s.draw(w);
-        if b.tick(self.kind, d, self.drink.is_some(), roll) {
+        let airborne = me.kind == Breeze && terrain::floor_here(w, me) != Some(me.at[1]);
+        if me.kind == Breeze && b.visible > 0 && matches!(b.phase, Phase::Cast(19)) {
+            self.navigation
+                .leap_toward(w, me, b.feet, if roll & 1 == 0 { 1. } else { -1. });
+        }
+        if !airborne && b.tick(self.kind, d, self.drink.is_some(), roll) {
             let action = aimed(s, mark, difficulty, mix(roll));
             // A large muzzle offset must not jump through a wall at close range.
             if let Action::Shot(origin, _, ShotKind::Fireball, _) = action
