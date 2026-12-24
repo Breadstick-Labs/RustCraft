@@ -222,7 +222,7 @@ impl Walkthrough {
                     self.click(ctx, "Generate world");
                 }
                 2 => {
-                    assert!(app.menu == Menu::Play && app.embedded.is_none());
+                    assert!(app.menu == Menu::Play && app.embedded.is_some() && !app.sharing());
                     app.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(272));
                     self.key(Key::T);
                 }
