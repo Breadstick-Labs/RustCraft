@@ -262,10 +262,8 @@ fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> an
         }
     }
     let mill = realm.layers[&OVER].life.mill.clone().unwrap();
-    assert!(
-        mill.carrying && mill.status == Status::Returning,
-        "{mill:?}"
-    );
+    assert!(mill.carrying);
+    assert_eq!(mill.status, Status::Returning);
     assert!(mill.appointment.is_some() && mill.herd.iter().all(Option::is_some));
     let subjects = mill
         .herd
@@ -282,10 +280,6 @@ fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> an
             (id, e.at, e.fleece, e.health)
         })
         .collect::<Vec<_>>();
-    println!(
-        "Loaded basket on tick {}, appointment {:?}",
-        realm.tick, mill.appointment
-    );
     let elsewhere = [960.5, 119., -512.5];
     realm
         .online
