@@ -24,7 +24,7 @@ gh secret set CLOUDFLARE_API_TOKEN --env rustcraft-site
 gh variable set RUSTCRAFT_SITE_URL --env rustcraft-site --body 'https://rustcraft.breadsticklabs.com'
 ```
 
-With both secrets absent, GitHub publication still runs. The site is built and checked, and the job summary records the skipped deployment. With only one secret, the deployment job reports which is missing. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. After publication a new dispatch reuses the release when the game tree is unchanged.
+Production deployment requires both secrets and `RUSTCRAFT_SITE_URL`. Missing configuration fails the deployment job. After deployment, the job checks the live release against the downloaded build. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. After publication a new dispatch reuses the release when the game tree is unchanged.
 
 ## Release version
 
@@ -71,6 +71,8 @@ Keep changes entirely under `site/` to skip native builds, server tests and rele
 
 On a pull request, **Gate** requires website checks to pass. Game changes also require packaged builds of the game and RustCraft Studio on Windows and Linux, Windows workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Two graphical clients join a local host on each desktop platform under test. Windows runs DirectX 12 and Linux runs Vulkan under Xvfb. Pull requests never publish.
 
+Windows packaging, workspace tests and registry checks run independently. The registry job runs the exhaustive mining test once with report collection enabled. The workspace job excludes that duplicate and uses the test profile with optimization level 1. Game builds share the built site and matching server across four browser runners. Each runner executes one test at a time to isolate clipboard and server state. Gate and publication require every applicable job to pass.
+
 If a site edit merges while a game build is running, the tested game commit can still publish when it is an ancestor of `main` and only site or maintenance files changed. The queued site run then deploys the newer website against that release. Newer game changes or divergent history block both older publications. Maintenance edits alone leave both eligible.
 
 On `main`, site changes, retries and manual runs can reuse GitHub’s latest stable release. The detector checks the release tag, commit, tree outside `site/` and the complete set of uploaded assets with digests. If it cannot establish a match, it runs full CI with the version check. This recovers a canceled or failed game build on the next site push. The deployment job downloads and verifies the browser archive from the chosen release, builds the site and checks it in Chromium before a website-only deployment.
@@ -84,7 +86,7 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. Check both images’ source revisions and platforms before upload. |
 | Browser and site | Lint and build the WebAssembly client, package its JS bindings and engine, build the matching server and run the website checks. Test a saved world, a browser joining a private server, media playback and downloads in Chromium. |
 | GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four player archives, four Studio archives, four standalone tools archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
-| Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. With `RUSTCRAFT_SITE_URL` set, compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
+| Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. Compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
 
 The packaging script accepts an absolute `-OutputDirectory` or a path relative to the repository root. The default is `dist`. When checking a custom output folder, pass the same absolute path to `check-package.ps1 -Directory`.
 
