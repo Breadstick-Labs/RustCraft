@@ -19,7 +19,7 @@ impl Desktop {
             && self
                 .benchmark
                 .as_ref()
-                .is_some_and(|b| b.route != Route::Camera)
+                .is_some_and(|b| !b.route.camera_only())
             && let Err(error) = self.prepare_simulation()
         {
             self.finish_benchmark(ctx, Err(io::Error::other(error)));
@@ -47,10 +47,15 @@ impl Desktop {
             return false;
         };
 
-        // Include GPU submission completion in each measured frame interval.
-        let wait_start = Instant::now();
-        self.renderer.device.poll(wgpu::Maintain::Wait);
-        let gpu_wait = wait_start.elapsed();
+        // Historical runs include completion. Live modes retain the normal
+        // frame queue and let the surface apply backpressure.
+        let gpu_wait = if benchmark.presentation.timing == crate::benchmark::Timing::Completed {
+            let wait_start = Instant::now();
+            self.renderer.device.poll(wgpu::Maintain::Wait);
+            wait_start.elapsed()
+        } else {
+            Duration::ZERO
+        };
         let route = benchmark.route;
         let target = benchmark.framebuffer;
         let movement = benchmark.flight_input();
@@ -105,7 +110,7 @@ impl Desktop {
         movement: f32,
     ) -> Duration {
         let start = Instant::now();
-        if route != Route::Camera {
+        if !route.camera_only() {
             let before = self.tick;
             self.advance_private(
                 ctx,
@@ -133,7 +138,7 @@ impl Desktop {
     }
 
     fn apply_pose(&mut self, pose: RoutePose, route: Route) {
-        if route == Route::Camera {
+        if route.camera_only() {
             self.player.feet = FLIGHT_ORIGIN;
             self.player.feet[0] = pose.x;
         }

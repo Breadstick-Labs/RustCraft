@@ -584,7 +584,7 @@ impl Desktop {
                     self.remote.pending_mine = None;
                 }
             }
-            self.scene.invalidate_column(pos);
+            self.scene.invalidate_patch(pos, &cells);
         }
     }
 }

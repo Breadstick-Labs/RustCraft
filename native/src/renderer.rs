@@ -4,6 +4,7 @@
 
 mod actors;
 mod camera;
+mod clouds;
 mod columns;
 mod debris;
 pub(crate) mod indicators;
@@ -11,6 +12,9 @@ mod motion;
 mod pipeline;
 #[cfg(feature = "item-studio")]
 pub(crate) mod studio;
+#[cfg(not(target_arch = "wasm32"))]
+mod timing;
+pub(crate) mod weather;
 
 use crate::textures::{Art, Look};
 use actors::Actors;
@@ -112,6 +116,8 @@ pub struct TerrainGpu {
     pub(crate) lids: ChestLids,
     bells: BellSwings,
     actors: Actors,
+    clouds: clouds::Clouds,
+    weather: weather::WeatherFx,
     hand: Option<(wgpu::Buffer, u32)>,
     hand_vertices: Vec<crate::terrain::Vertex>,
     indicators: Option<(wgpu::Buffer, u32)>,
@@ -126,7 +132,9 @@ impl TerrainGpu {
         let (bindings, layout) = Bindings::new(state, &art.terrain);
         let (pipelines, contacts) = Pipelines::new(state, &layout);
         Self {
-            columns: Columns::new(&state.device),
+            clouds: Default::default(),
+            weather: Default::default(),
+            columns: Columns::new(state),
             hand: None,
             hand_vertices: Vec::new(),
             indicators: None,
@@ -219,6 +227,7 @@ impl TerrainGpu {
     }
 
     pub fn clear(&mut self) {
+        self.weather = Default::default();
         self.columns.clear();
         self.actors.clear();
         self.indicators = None;
@@ -273,9 +282,32 @@ pub struct DrawReceipt {
     width: AtomicU32,
     height: AtomicU32,
     count: AtomicUsize,
+    #[cfg(not(target_arch = "wasm32"))]
+    gpu: Option<timing::Timer>,
+    #[cfg(not(target_arch = "wasm32"))]
+    timing: Option<std::sync::Mutex<Option<(std::time::Instant, std::time::Duration)>>>,
 }
 
 impl DrawReceipt {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn timed(gpu: Option<&RenderState>) -> Self {
+        Self {
+            gpu: gpu.and_then(timing::Timer::new),
+            timing: Some(Default::default()),
+            ..Default::default()
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn gpu_nanos(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
+        self.gpu.as_ref()?.read()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_timing(&self) -> Option<(std::time::Instant, std::time::Duration)> {
+        self.timing.as_ref()?.lock().unwrap().take()
+    }
+
     pub fn record(&self, [width, height]: [u32; 2], instances: usize) {
         self.width.store(width, Ordering::Relaxed);
         self.height.store(height, Ordering::Relaxed);
@@ -397,7 +429,19 @@ impl Landscape {
 
 impl WorldView {
     fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>, framebuffer: [u32; 2]) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let timer = self
+            .scene
+            .benchmark_drawn
+            .as_ref()
+            .and_then(|drawn| drawn.timing.as_ref())
+            .map(|slot| (slot, std::time::Instant::now()));
         let instances = self.scene.draw(gpu, pass);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((slot, start)) = timer {
+            let end = std::time::Instant::now();
+            *slot.lock().unwrap() = Some((end, end - start));
+        }
         if let Some(drawn) = &self.scene.benchmark_drawn {
             drawn.record(framebuffer, instances);
         }
@@ -427,14 +471,29 @@ impl CallbackTrait for WorldView {
         });
         self.scene
             .upload_sized_view(gpu, device, queue, blend, height);
+        #[cfg(not(target_arch = "wasm32"))]
+        let timer = self
+            .scene
+            .benchmark_drawn
+            .as_ref()
+            .and_then(|r| r.gpu.as_ref());
+        #[cfg(not(target_arch = "wasm32"))]
+        let timestamps = timer.map(timing::Timer::writes);
+        #[cfg(target_arch = "wasm32")]
+        let timestamps = None;
         gpu.world_pass.resize(
             device,
             screen.size_in_pixels,
             self.scene.resolution,
             self.paused,
+            timestamps.is_some(),
         );
-        if let Some(mut world) = gpu.world_pass.begin(encoder) {
+        if let Some(mut world) = gpu.world_pass.begin(encoder, timestamps) {
             self.draw(gpu, &mut world, screen.size_in_pixels);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(timer) = timer {
+            timer.resolve(encoder);
         }
         Vec::new()
     }
@@ -484,6 +543,7 @@ impl Landscape {
         mut camera: CameraUniform,
         rim_height: Option<u32>,
     ) {
+        gpu.clouds.prepare(self, device, queue);
         gpu.hand_vertices.clear();
         if let Some(hand) = self.hand {
             hand.vertices(&mut gpu.hand_vertices);
@@ -514,14 +574,29 @@ impl Landscape {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
         }
-        gpu.columns.draw(pass, self.view, &gpu.pipelines, false);
+        let water = gpu
+            .columns
+            .draw_opaque(pass, self.view, self.eye, &gpu.pipelines);
 
         // Shade sky only where opaque geometry left the far plane untouched.
         pass.set_pipeline(&gpu.pipelines.sky);
         pass.draw(0..3, 0..1);
+        if let Some((buffer, count)) = &gpu.clouds.mesh {
+            pass.set_pipeline(&gpu.pipelines.clouds);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..*count);
+        }
         gpu.actors.contacts.draw(pass);
         gpu.actors.draw_beams(pass, &gpu.pipelines);
-        gpu.columns.draw(pass, self.view, &gpu.pipelines, true);
+        water.draw(pass, &gpu.pipelines);
+        if !self.medium.is_fluid()
+            && let Some((buffer, count)) = &gpu.weather.mesh
+            && *count > 0
+        {
+            pass.set_pipeline(&gpu.pipelines.particles);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..*count);
+        }
         gpu.actors.draw_contours(pass, &gpu.pipelines);
         if let Some(selection) = self.target {
             pass.set_pipeline(&gpu.pipelines.outline);

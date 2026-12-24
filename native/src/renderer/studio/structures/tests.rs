@@ -395,7 +395,7 @@ fn check_game_cage(
         world.column(p);
     }
     let gpu = &mut stage.gpu;
-    gpu.columns = Columns::new(&state.device);
+    gpu.columns = Columns::new(state);
     for &p in &positions {
         let sides = terrain::neighbors(p).map(|s| world.loaded(s));
         let (vertices, light) = terrain::column_quads(p, world.loaded(p).unwrap(), sides);

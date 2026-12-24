@@ -170,6 +170,10 @@ impl Desktop {
                 return;
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(trace) = &mut self.trace {
+            trace.opening_slot();
+        }
         self.enter(
             ctx,
             Slot::create_with_profile(

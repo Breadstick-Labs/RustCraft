@@ -12,6 +12,16 @@ fn yard() -> (Life, World, Explorer) {
     let mut life = Life::default();
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
+    // Entity-count fixtures need an isolated floor. A generated spring
+    // far below the pen can now wash moss off a bank and spawn drops.
+    for x in -1..=0 {
+        for z in -2..=1 {
+            w.install(
+                rustcraft_voxel::ChunkPos { x, z },
+                rustcraft_voxel::Column::empty_for(w.generator()),
+            );
+        }
+    }
     for x in -7..8 {
         for z in -21..19 {
             w.set(x, 108, z, Block::Stone);

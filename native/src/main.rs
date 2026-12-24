@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "--window-smoke" => true,
         _ => {
             return Err(
-                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-walk FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
+                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-pan FILE, --benchmark-walk FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
                     .into(),
             );
         }
@@ -135,19 +135,47 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => slots::root()?,
     };
     let bench = benchmark_path.is_some();
-    let prefs = preferences::Preferences::load(&root);
-    let vsync = !bench && (window || prefs.vsync);
+    let mut prefs = preferences::Preferences::load(&root);
+    let presentation = bench.then(benchmark::Presentation::from_env).transpose()?;
+    if let Some(options) = presentation {
+        prefs.vsync = options.timing == benchmark::Timing::Vsync;
+        prefs.frame_limit = options.frame_limit;
+    }
+    let vsync = window || prefs.vsync;
+    let queue_depth = match presentation {
+        Some(options) => options.queue_depth,
+        None => benchmark::Presentation::gameplay_queue(vsync),
+    };
     let size = if bench {
         benchmark::framebuffer().map(|n| n as f32)
     } else {
         [1280., 720.]
     };
+    #[cfg(target_os = "windows")]
+    let mut setup = windows_gpu::setup();
+    #[cfg(not(target_os = "windows"))]
+    let mut setup = eframe::egui_wgpu::WgpuSetup::default();
+    if std::env::var_os("RUSTCRAFT_FRAME_TRACE").is_some()
+        && std::env::var("RUSTCRAFT_TRACE_GPU").as_deref() == Ok("1")
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(options) = &mut setup
+    {
+        let original = options.device_descriptor.clone();
+        options.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut desc = original(adapter);
+            let timer = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+            if timer.is_empty() {
+                eprintln!("World timestamps unavailable on this adapter");
+            }
+            desc.required_features |= timer;
+            desc
+        });
+    }
     let options = eframe::NativeOptions {
         persist_window: !bench,
         vsync,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
-            #[cfg(target_os = "windows")]
-            wgpu_setup: windows_gpu::setup(),
+            wgpu_setup: setup,
+            desired_maximum_frame_latency: queue_depth,
             present_mode: if vsync {
                 wgpu::PresentMode::AutoVsync
             } else {
@@ -170,7 +198,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 root,
                 prefs,
                 window,
-                benchmark_path,
+                benchmark_path
+                    .zip(presentation)
+                    .map(|((path, route), presentation)| benchmark::Request {
+                        path,
+                        route,
+                        presentation,
+                    }),
                 bench.then_some(done_tx),
             );
             if !window && !bench && !connect.is_some_and(|(_, probe)| probe) {

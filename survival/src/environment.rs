@@ -177,7 +177,8 @@ impl Weather {
             .then_some(kind)
     }
 
-    fn local(self, world: &World, x: i32, z: i32) -> Option<Precipitation> {
+    /// Precipitation in this biome before taking shelter into account.
+    pub fn local(self, world: &World, x: i32, z: i32) -> Option<Precipitation> {
         if self == Weather::Clear
             || crate::travel::Dimension::of(world) != crate::travel::Dimension::Overworld
         {
@@ -465,9 +466,18 @@ impl Environment {
         self.wake_in(Generator::Tall, time, p);
     }
     pub(crate) fn wake_in(&mut self, generator: Generator, time: u64, p: Cell) {
+        self.wake_neighbors(generator, time, p, |_| true);
+    }
+    fn wake_neighbors(
+        &mut self,
+        generator: Generator,
+        time: u64,
+        p: Cell,
+        active: impl Fn(Cell) -> bool,
+    ) {
         for offset in ADJ.into_iter().chain([[0, 0, 0]]) {
             let cell = add(p, offset);
-            if generator.contains_y(cell[1]) {
+            if generator.contains_y(cell[1]) && active(cell) {
                 self.pending.schedule(time + 1, cell);
             }
         }
@@ -596,7 +606,22 @@ impl Environment {
                 self.tilts.remove(&p);
             }
             self.changed.insert(p);
-            self.wake_in(w.generator(), t, p);
+            // A passive flow can reach the boundary of an isolated column.
+            // Recheck the seam when it loads instead of generating a new
+            // ring of terrain for every wave. Keep normal edit wakes for
+            // structural blocks and player source placement.
+            if matches!(b.launch_id(), 8 | 10) && (old == Block::Air || old.is_fluid())
+                || b == Block::Air && matches!(old.launch_id(), 8 | 10)
+            {
+                use rustcraft_voxel::ChunkPos;
+                let here = ChunkPos::at(p[0], p[2]);
+                self.wake_neighbors(w.generator(), t, p, |q| {
+                    let next = ChunkPos::at(q[0], q[2]);
+                    here == next || w.loaded(next).is_some()
+                });
+            } else {
+                self.wake_in(w.generator(), t, p);
+            }
             if matches!(old, Block::Pumpkin | Block::Melon)
                 || matches!(b, Block::Pumpkin | Block::Melon)
             {
@@ -899,6 +924,7 @@ impl Environment {
         self.tick_drips(w, t, players);
         self.tick_gravity(w, t, players);
         self.tick_currents(w, t, players);
+        self.activate_liquids(w, t, players);
         self.tick_fluids(w, t, players);
         self.tick_corals(w, t, players);
         for _ in 0..96 {
@@ -1138,6 +1164,13 @@ impl Environment {
         }
         let down = add(p, [0, -1, 0]);
         self.schedule_current(w, t, p, block);
+        // Empty receivers and free liquids have no attachments, crops
+        // or structural supports to inspect. Keep current, frost and
+        // vacated-cell bookkeeping above this shortcut.
+        if block == Block::Air || block.is_fluid() {
+            self.schedule_fluid(w, t, p, block);
+            return;
+        }
         if block == Block::Sponge {
             self.absorb(w, t, p);
         }

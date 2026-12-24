@@ -345,7 +345,9 @@ fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
 #[test]
 fn attention_changes_with_the_player_and_survives_a_checkpoint() {
     for &kind in SPECIES {
-        let (mut life, mut w) = arena();
+        // Restore identical generated terrain and active columns so
+        // nearby springs have the same deadlines on both timelines.
+        let (mut life, mut w) = arena_on(World::new(7));
         let (mut actor, player) = player(70, 6);
         actor.mode = Mode::Creative;
         life.spawn_creature(point(0, 0), kind);
@@ -360,6 +362,9 @@ fn attention_changes_with_the_player_and_survives_a_checkpoint() {
         let mut snapshot = Vec::new();
         w.snapshot().write_to(&mut snapshot).unwrap();
         let mut other = World::from_bytes(&snapshot).unwrap();
+        for pos in w.loaded_positions() {
+            other.column(pos);
+        }
         for _ in 0..9 {
             life.tick_players(&mut w, [(&actor, &player)]);
             replay.tick_players(&mut other, [(&actor, &player)]);

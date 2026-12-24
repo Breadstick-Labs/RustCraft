@@ -31,7 +31,9 @@ fn texture_binding(
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            sample_type: wgpu::TextureSampleType::Float {
+                filterable: binding == 1,
+            },
             view_dimension,
             multisampled: false,
         },
@@ -109,6 +111,12 @@ impl Bindings {
         let items_view = sheet("Item sprites", crate::item_art::sprite_sheet());
         let coats = sheet("Creature coats", &crate::avatars::paint::sheet());
         let skins_view = skins.create_view(&Default::default());
+        // Keep pixel art sharp within each mip. Only blend adjacent levels.
+        let terrain_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Block face mip blend"),
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let atlas_view = atlas.create_view(&Default::default());
 
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -122,6 +130,12 @@ impl Bindings {
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
                 texture_binding(1, wgpu::TextureViewDimension::D2),
@@ -157,6 +171,10 @@ impl Bindings {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&terrain_sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -231,6 +249,17 @@ fn voxel_shaders_validate_without_a_display() {
         valid::{Capabilities, ValidationFlags, Validator},
     };
     let shader = wgsl::parse_str(include_str!("../voxel.wgsl")).unwrap();
+    // Vertex and fragment entry points share a single bind group layout.
+    // Per-entry validation alone can miss aliases across shader stages.
+    let mut slots = std::collections::HashSet::new();
+    for (_, var) in shader.global_variables.iter() {
+        if let Some(slot) = &var.binding {
+            assert!(
+                slots.insert((slot.group, slot.binding)),
+                "duplicate binding {slot:?}"
+            );
+        }
+    }
     let view = shader
         .types
         .iter()
@@ -273,6 +302,8 @@ pub(super) struct Pipelines {
     pub hand: wgpu::RenderPipeline,
     pub creatures: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
+    pub clouds: wgpu::RenderPipeline,
+    pub particles: wgpu::RenderPipeline,
     pub outline: wgpu::RenderPipeline,
     program: Program,
     glow: std::sync::OnceLock<GlowPipelines>,
@@ -299,6 +330,16 @@ impl Pipelines {
             array_stride: std::mem::size_of::<Chip>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &chip_attrs,
+        }];
+        let particle_layout = [wgpu::VertexBufferLayout {
+            array_stride: 32,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+        }];
+        let cloud_layout = [wgpu::VertexBufferLayout {
+            array_stride: 16,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4],
         }];
         let column_attrs = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
@@ -348,6 +389,8 @@ impl Pipelines {
             hand: build("hand", vertex_layout),
             creatures: build("creature", &creature_layout),
             sky: build("sky_vertex", &[]),
+            clouds: build("cloud_vertex", &cloud_layout),
+            particles: build("particle_vertex", &particle_layout),
             outline: build("outline_vertex", &[]),
             program,
             glow: Default::default(),
@@ -388,14 +431,15 @@ impl Program {
         let sky = entry == "sky_vertex";
         let outline = entry == "outline_vertex";
         let water = entry == "water";
-        let transparent = water || entry == "beam";
+        let weather = matches!(entry, "cloud_vertex" | "particle_vertex");
+        let transparent = water || weather || entry == "beam";
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some(if water { "column" } else { entry }),
+                    entry_point: Some(entry),
                     buffers,
                     compilation_options: Default::default(),
                 },
@@ -403,6 +447,8 @@ impl Program {
                     module: &self.shader,
                     entry_point: Some(match entry {
                         "sky_vertex" => "sky",
+                        "cloud_vertex" => "cloud_material",
+                        "particle_vertex" => "particle_material",
                         "outline_vertex" => "outline_fragment",
                         "hand" => "hand_material",
                         "beam" => "beam_material",
@@ -422,7 +468,7 @@ impl Program {
                     })],
                 }),
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: if sky || outline {
+                    cull_mode: if sky || outline || weather || water {
                         None
                     } else {
                         Some(wgpu::Face::Back)

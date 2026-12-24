@@ -1519,12 +1519,22 @@ fn water_face(
     }
 }
 
-/// Emit four perimeter vertices per face in outward-facing winding order.
-/// Light rows start at min_y and omit the implicit sky above the solved area.
+#[cfg(test)]
 pub fn mesh_column(
     pos: ChunkPos,
     column: &Column,
     neighbors: [Option<&Column>; 8],
+) -> (Vec<ColumnVertex>, Box<[u8]>) {
+    mesh_groups(pos, column, neighbors, &mut [0; 6])
+}
+
+/// Emit four perimeter vertices per face in outward-facing winding order.
+/// Light rows start at min_y and omit the implicit sky above the solved area.
+fn mesh_groups(
+    pos: ChunkPos,
+    column: &Column,
+    neighbors: [Option<&Column>; 8],
+    ends: &mut [u32; 6],
 ) -> (Vec<ColumnVertex>, Box<[u8]>) {
     let size = [WIDTH, column.occupied_height(), WIDTH];
     let read = |p: [i32; 3]| {
@@ -1825,6 +1835,9 @@ pub fn mesh_column(
                     }
                 }
             }
+            // Opaque faces are already grouped by axis and winding. All
+            // arbitrary models are in +X. Never cull that group by direction.
+            ends[axis * 2 + usize::from(positive)] = (mesh.len() / 4) as u32;
         }
     }
     // Keep one GPU buffer per column. Water is a contiguous suffix drawn

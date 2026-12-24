@@ -320,7 +320,7 @@ impl ColumnLight {
             let top = column.map_or(0, Column::occupied_height);
             debug_assert!(column.is_none_or(|c| c.min_y() == min_y && c.max_y() == max_y));
             for z in zs {
-                let mut sky = [15u8; WIDTH];
+                let mut sky = [0xf0u8; WIDTH];
                 let row_start = (z0 + z) * SIDE + x0;
                 for y in top..solved {
                     let start = (y + 1) * PLANE + row_start;
@@ -331,17 +331,37 @@ impl ColumnLight {
                 let Some(column) = column else { continue };
                 for y in (0..top).rev() {
                     let start = (y + 1) * PLANE + row_start;
-                    let optics = column.map_row(y, z, table);
-                    for x in xs.clone() {
-                        let i = start + x;
-                        let properties = optics[x];
-                        let absorb = properties >> 4;
-                        let emission = properties & 15;
-                        attenuation[i] = absorb.max(1);
+                    // Keep the sky in its high nibble. A fixed width, branch-free
+                    // row lets the compiler process all sixteen lanes together.
+                    let mut optics = column.map_row(y, z, table);
+                    if optics == [0xf0; WIDTH] {
+                        // Both output buffers already describe an opaque wall.
+                        sky.fill(0);
+                        continue;
+                    }
+                    if x0 == 0 {
+                        optics[0] = 0xf0;
+                    } else if x0 + WIDTH == SIDE {
+                        optics[WIDTH - 1] = 0xf0;
+                    }
+                    let mut cells = [0; WIDTH];
+                    let mut costs = [0; WIDTH];
+                    let mut sources = 0;
+                    for x in 0..WIDTH {
+                        let absorb = optics[x] & 0xf0;
+                        let emission = optics[x] & 15;
                         sky[x] = sky[x].saturating_sub(absorb);
-                        levels[i] = (sky[x] << 4) | emission;
-                        if emission > 1 {
-                            light_sources.push_back(i);
+                        cells[x] = sky[x] | emission;
+                        costs[x] = (absorb >> 4).max(1);
+                        sources |= emission;
+                    }
+                    levels[start..start + WIDTH].copy_from_slice(&cells);
+                    attenuation[start..start + WIDTH].copy_from_slice(&costs);
+                    if sources > 1 {
+                        for (x, cell) in cells.into_iter().enumerate() {
+                            if cell & 15 > 1 {
+                                light_sources.push_back(start + x);
+                            }
                         }
                     }
                 }
@@ -373,31 +393,40 @@ impl ColumnLight {
         let mut edges = VecDeque::new();
         // Direct sunlight already accounts for vertical attenuation. Only a
         // horizontal neighbor can start a brighter path into a shaded cell.
-        for i in PLANE..(highest + 1) * PLANE {
-            let sky = levels[i] >> 4;
-            if sky == 15 || attenuation[i] == 15 {
+        for start in (PLANE..(highest + 1) * PLANE).step_by(WIDTH) {
+            // Skip solid rock and full sun a row at a time. Sentinels stay
+            // opaque even when the adjacent column is absent.
+            let row = start..start + WIDTH;
+            if attenuation[row.clone()] == [15; WIDTH] || levels[row.clone()] == [0xf0; WIDTH] {
                 continue;
             }
-            let neighbor = levels[i - 1]
-                .max(levels[i + 1])
-                .max(levels[i - SIDE])
-                .max(levels[i + SIDE])
-                >> 4;
-            let mut incoming = neighbor.saturating_sub(attenuation[i]);
-            if incoming > sky && SHAPED {
-                // A blocked brightest side can hide a dimmer open path.
-                incoming = 0;
-                for (dir, off) in STEPS[..4].iter().enumerate() {
-                    let next = i.wrapping_add_signed(*off);
-                    if profiles::open(masks[i], masks[next], dir) {
-                        incoming = incoming.max((levels[next] >> 4).saturating_sub(attenuation[i]));
+            for i in row {
+                let sky = levels[i] >> 4;
+                if sky == 15 || attenuation[i] == 15 {
+                    continue;
+                }
+                let neighbor = levels[i - 1]
+                    .max(levels[i + 1])
+                    .max(levels[i - SIDE])
+                    .max(levels[i + SIDE])
+                    >> 4;
+                let mut incoming = neighbor.saturating_sub(attenuation[i]);
+                if incoming > sky && SHAPED {
+                    // A blocked brightest side can hide a dimmer open path.
+                    incoming = 0;
+                    for (dir, off) in STEPS[..4].iter().enumerate() {
+                        let next = i.wrapping_add_signed(*off);
+                        if profiles::open(masks[i], masks[next], dir) {
+                            incoming =
+                                incoming.max((levels[next] >> 4).saturating_sub(attenuation[i]));
+                        }
                     }
                 }
-            }
-            if incoming > sky {
-                levels[i] = (levels[i] & 15) | (incoming << 4);
-                if incoming > 1 {
-                    edges.push_back(i);
+                if incoming > sky {
+                    levels[i] = (levels[i] & 15) | (incoming << 4);
+                    if incoming > 1 {
+                        edges.push_back(i);
+                    }
                 }
             }
         }
@@ -511,6 +540,35 @@ mod tests {
                 expected,
                 "{roof:?} {source:?}"
             );
+        }
+    }
+
+    #[test]
+    fn solid_rows_reset_sky_and_halo_emitters_stop_at_the_outer_wall() {
+        let mut column = Column::empty();
+        for z in 0..WIDTH {
+            for x in 0..WIDTH {
+                column.set(x, 32, z, Block::Stone);
+            }
+        }
+        let mut west = column.clone();
+        let mut east = column.clone();
+        west.set(0, 31, 7, Block::Glowstone);
+        east.set(WIDTH - 1, 31, 7, Block::Glowstone);
+        west.set(1, 31, 9, Block::Torch);
+        east.set(WIDTH - 2, 31, 9, Block::Torch);
+        let mut ring = [Some(&column); 8];
+        ring[0] = Some(&west);
+        ring[1] = Some(&east);
+        let field = ColumnLight::build(&column, ring);
+        for x in -15..=30 {
+            let level = Block::Torch
+                .emission()
+                .saturating_sub((x + 15_i32).min(30 - x) as u8);
+            assert_eq!(field.sample([x, 33, 9]), 0xf0);
+            assert_eq!(field.sample([x, 32, 9]), 0);
+            assert_eq!(field.sample([x, 31, 9]), level);
+            assert_eq!(field.sample([x, 31, 7]), level.saturating_sub(2));
         }
     }
 

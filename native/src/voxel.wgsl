@@ -19,6 +19,7 @@ struct View {
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
+@group(0) @binding(7) var terrain_sampler: sampler;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var skins: texture_2d_array<f32>;
 @group(0) @binding(3) var items: texture_2d<f32>;
@@ -1528,6 +1529,41 @@ fn column(
     @location(3) packed: vec2<u32>,
     @location(4) corners: u32,
 ) -> Surface {
+    return column_surface(vertex, first, last, rgba, packed, corners);
+}
+
+@vertex
+fn water(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) first: vec4<f32>,
+    @location(1) last: vec4<f32>,
+    @location(2) rgba: vec4<u32>,
+    @location(3) packed: vec2<u32>,
+    @location(4) corners: u32,
+) -> Surface {
+    var s = column_surface(vertex % 4u, first, last, rgba, packed, corners);
+    let block = (s.tile & TILE_MASK) / 3u;
+    if block == 8u || block == 9u {
+        // A camera exactly on the water plane would see neither face.
+        // Keep the surface a fraction of one height step off the lens.
+        if abs(s.pos.y - camera.eye.y) < 1. {
+            s.clip += camera.view_proj[1] * select(-0.00025, 0.00025, camera.range_data.z == 1.);
+        }
+        if vertex >= 4u {
+            // Clip the second copy to the opposite side of z=0, leaving
+            // x, y, w and the normal depth of all distant faces intact.
+            // This slice belongs in front of the opaque depth buffer.
+            s.clip.z *= -0.0001;
+        }
+    } else if vertex >= 4u {
+        // No second copy for glass and other translucent models.
+        s.clip = vec4(0., 0., -1., 1.);
+    }
+    return s;
+}
+
+fn column_surface(vertex: u32, first: vec4<f32>, last: vec4<f32>, rgba: vec4<u32>,
+                  packed: vec2<u32>, corners: u32) -> Surface {
     var xz: vec2<f32>;
     switch vertex {
         case 0u: { xz = first.xy; }
@@ -1873,13 +1909,13 @@ fn banner_cloth(tile: u32) -> bool {
     return tile >= 2537u && tile < 2569u;
 }
 
+fn planar(p: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
+    if abs(normal.y) > 0.5 { return p.xz; }
+    return vec2(select(p.x, p.z, abs(normal.x) > 0.5), -p.y);
+}
+
 fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
-    var uv = vec2(s.pos.x, -s.pos.y);
-    if abs(normal.y) > 0.5 {
-        uv = s.pos.xz;
-    } else if abs(normal.x) > 0.5 {
-        uv = vec2(s.pos.z, -s.pos.y);
-    }
+    var uv = planar(s.pos, normal);
     if (s.tile & MINIATURE) != 0u || shell_tile(s.tile & TILE_MASK) || banner_cloth(s.tile & TILE_MASK) {
         uv = clamp(vec2(s.face_uv.x, 1. - s.face_uv.y), vec2(0.001), vec2(0.999));
     }
@@ -1888,13 +1924,15 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     if id >= 8u && id <= 11u {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
-        if abs(normal.y) > 0.5 {
-            if id == 8u && dot(normal.xz, normal.xz) > 0.0001 {
-                // Move the texels downhill on a stream, including bends.
-                uv -= round(normalize(normal.xz * sign(normal.y))) * shift;
-            } else {
-                uv.x += shift;
-            }
+        if id <= 9u && (s.tile & TILE_MASK) % 3u == 1u {
+            // Both triangles of a bend share the same height field. A
+            // crest of constant phase travels downhill as time increases.
+            // Do not scroll the whole pool or choose a UV axis per triangle.
+            uv = s.pos.xz;
+            let phase = fract(shift + 2. * s.pos.y) * 6.2831853;
+            uv.y += round(1.25 * sin(floor(uv.x * 4.) + phase)) / 16.;
+        } else if id >= 10u && abs(normal.y) > 0.5 {
+            uv.x += shift;
             uv.y += floor(1.4 * sin(floor(uv.x * 4.) + shift * 2.)) / 16.;
         } else if id % 2u == 0u {
             uv.y -= shift;
@@ -1995,6 +2033,55 @@ fn finish_origin(slot: u32) -> vec2<i32> {
     return vec2<i32>(i32(x), i32(y % 2048u));
 }
 
+// Stone, grass, soil, cobble, boards, sand, gravel, ore and logs.
+// No cutouts, animation, alternate UVs or material effects on these faces.
+fn plain_face(tile: u32) -> bool {
+    let id = (tile & TILE_MASK) / 3u;
+    return (tile & (MINIATURE | VARIANT_TINT)) == 0u
+        && ((id >= 1u && id <= 5u) || (id >= 12u && id <= 17u));
+}
+
+// Compute the footprint before wrapping, leaf jitter and animation. A
+// neighboring pixel may cross a block edge or a frame boundary. Neither
+// is evidence that the texture is being minified.
+struct Footprint {
+    lod: f32,
+    offset: vec2<f32>,
+}
+
+fn footprint(dx: vec3<f32>, dy: vec3<f32>, normal: vec3<f32>, tile: u32) -> Footprint {
+    let u = planar(dx, normal) * 16.;
+    let v = planar(dy, normal) * 16.;
+    let x2 = dot(u, u);
+    let y2 = dot(v, v);
+    let major = max(x2, y2);
+    if (tile & MINIATURE) != 0u || major <= 1. {
+        return Footprint(0., vec2(0.));
+    }
+    // Two samples along the longer axis keep shallow ground detailed.
+    // Use one isotropic sample for remapped, rotated and animated faces.
+    let lod = 0.5 * log2(major);
+    if plain_face(tile) {
+        let ratio = min(x2, y2) / major;
+        let amount = (1. - smoothstep(0.20, 0.5, ratio)) * smoothstep(0., 1., lod);
+        return Footprint(max(0., lod - amount), select(v, u, x2 > y2) * (amount / 64.));
+    }
+    return Footprint(lod, vec2(0.));
+}
+
+// Each tile ends at its own 1x1 mip. Nearest XY and a texel-center
+// address avoid borrowing from adjacent tiles, even at a bank edge.
+fn face_sample(origin: vec2<i32>, pos: vec2<i32>, lod: f32) -> vec4<f32> {
+    if lod <= 0. { return textureLoad(atlas, origin + pos, 0); }
+    let coord = (vec2<f32>(origin + pos) + 0.5) / vec2<f32>(textureDimensions(atlas, 0));
+    return textureSampleLevel(atlas, terrain_sampler, coord, lod);
+}
+
+fn tile_pos(uv: vec2<f32>) -> vec2<i32> {
+    // fract of a tiny negative can round to 1.0.
+    return min(vec2<i32>(floor(fract(uv) * 16.)), vec2<i32>(15));
+}
+
 fn block_color(
     s: Surface,
     normal: vec3<f32>,
@@ -2002,6 +2089,7 @@ fn block_color(
     mottling: f32,
     dist: f32,
     blend: bool,
+    area: Footprint,
 ) -> vec4<f32> {
     var tile = s.tile & TILE_MASK;
     // Barrel mouths swap only for a viewer of this specific cell. Merged
@@ -2017,6 +2105,26 @@ fn block_color(
                 break;
             }
         }
+    }
+    var origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
+    let face = select(
+        select(0.78, 0.89, abs(normal.z) > 0.5),
+        select(0.58, 1., normal.y < 0.),
+        abs(normal.y) > 0.5,
+    );
+    if plain_face(s.tile) {
+        if dist >= 95. { return vec4(base, 1.); }
+        let coords = planar(s.pos, normal);
+        var pixel: vec4<f32>;
+        if any(area.offset != vec2(0.)) {
+            let a = face_sample(origin, tile_pos(coords - area.offset), area.lod);
+            let b = face_sample(origin, tile_pos(coords + area.offset), area.lod);
+            pixel = 0.5 * (a + b);
+        } else {
+            pixel = face_sample(origin, tile_pos(coords), area.lod);
+        }
+        let color = pixel.rgb * face * (1. + mottling);
+        return vec4(mix(base, color, pixel.a * (1. - smoothstep(36., 95., dist))), 1.);
     }
     let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
@@ -2068,10 +2176,9 @@ fn block_color(
         let cell = floor(s.pos + normal * 0.001);
         uv += fract(vec2(dot(cell, vec3(5., 3., 9.)), dot(cell, vec3(7., 11., 3.))) / 16.);
     }
-    var origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
     var next_origin = vec2<i32>(0);
     var fade = 0.;
-    var pos = vec2<i32>(floor(fract(uv) * 16.));
+    var pos = tile_pos(uv);
     // The shelf's six slots read left to right from the front. World UVs
     // increase toward the viewer's left on north and east (inward normal).
     if tile >= 3257u && tile < 3321u && (s.tile & MINIATURE) == 0u
@@ -2222,9 +2329,9 @@ fn block_color(
         }
         origin = vec2<i32>(i32(index) * 16, 432);
     }
-    var texel = textureLoad(atlas, origin + pos, 0);
+    var texel = face_sample(origin, pos, area.lod);
     if fade > 0. {
-        texel = mix(texel, textureLoad(atlas, next_origin + pos, 0), fade);
+        texel = mix(texel, face_sample(next_origin, pos, area.lod), fade);
     }
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
@@ -2267,11 +2374,6 @@ fn block_color(
         discard;
     }
 
-    let face = select(
-        select(0.78, 0.89, abs(normal.z) > 0.5),
-        select(0.58, 1., normal.y < 0.),
-        abs(normal.y) > 0.5,
-    );
     // Preserve the shaded clusters and sunlit flecks in tinted leaves.
     // Keep the same ramp in textures::variants::tint for inventory icons.
     let luma = dot(texel.rgb, vec3(0.30, 0.59, 0.11));
@@ -2546,7 +2648,7 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     var base = s.color;
     var alpha = 1.;
     if has_block_texture(tile) {
-        let painted = block_color(s, normal, base, 0., 0., true);
+        let painted = block_color(s, normal, base, 0., 0., true, Footprint(0., vec2(0.)));
         base = painted.rgb;
         alpha = painted.a;
     } else if tile == 400u {
@@ -2606,8 +2708,10 @@ fn creature_material(s: Surface) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn material(s: Surface) -> @location(0) vec4<f32> {
-    let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
+fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let dx = dpdx(s.pos);
+    let dy = dpdy(s.pos);
+    let normal = normalize(cross(dx, dy));
     let inside = s.pos + normal * 0.001;
     let view = s.pos - camera.eye.xyz;
     let dist = length(view);
@@ -2619,6 +2723,11 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     // Grass overhang follows the voxel top. Bark varies in vertical strips.
     let tile = s.tile & TILE_MASK;
     let block_id = tile / 3u;
+    // Free surfaces have a single winding. Only show the underside to
+    // submerged viewers. Glass in the same pass still shades just once.
+    if !front && !(camera.range_data.z == 1. && (block_id == 8u || block_id == 9u)) {
+        discard;
+    }
     if abs(normal.y) < 0.1 && block_id == 2u {
         let rim = 0.8 + 0.12 * hash(vec3(fine.x, 0., fine.z));
         if fract(inside.y) > rim {
@@ -2630,8 +2739,9 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     }
 
     var alpha = 1.;
-    if has_block_texture(tile) {
-        let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u);
+    let textured = has_block_texture(tile);
+    if textured {
+        let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u, footprint(dx, dy, normal, s.tile));
         base = painted.rgb;
         alpha = painted.a;
     } else if tile == 480u {
@@ -2644,7 +2754,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base = skin_color(s, i32(tile - 400u));
     }
 
-    if (s.tile & MINIATURE) == 0u && (has_block_texture(tile) || tile == 509u)
+    if (s.tile & MINIATURE) == 0u && (textured || tile == 509u)
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }
@@ -2696,7 +2806,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         // surface so a full-height waterfall still reads as deep water.
         let depth = fract(s.pos.y - 0.001);
         let shallow = select(1., 0.16 + 0.84 * smoothstep(0., 0.22, depth),
-            block_id == 8u && abs(normal.y) > 0.5);
+            block_id == 8u && tile % 3u == 1u);
         return vec4(lit.rgb, opacity * shallow);
     }
     return vec4(lit.rgb, lit.a * alpha);
@@ -2765,15 +2875,67 @@ fn sky_light(coord: vec2<f32>) -> vec4<f32> {
             select(0., 0.87, lit) * min(1., camera.realm.z),
         );
     }
-    if (u32(camera.range_data.w) & 1u) != 0u && dir.y > 0.06 {
-        let drift = vec2(300. * camera.realm.y, 0.);
-        let position = camera.eye.xz + drift + dir.xz * (132. - camera.eye.y) / dir.y;
-        let uv = floor(position / vec2(20., 12.));
-        let density = hash(vec3(uv, 1.)) * 0.36 + hash(vec3(floor(uv / 3.), 7.)) * 0.64;
-        let clouds = smoothstep(0.43, 0.68, density);
-        rgb = mix(rgb, vec3(0.91, 0.94, 0.92), clouds * smoothstep(0.08, 0.29, dir.y) * 0.74);
-    }
     return vec4(rgb * camera.eye.w, 1.);
+}
+
+fn weather_uv(i: u32) -> vec2<f32> {
+    return vec2(f32(i == 1u || i == 2u || i == 4u), f32(i == 2u || i >= 4u));
+}
+
+struct Cloud {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) offset: vec3<f32>,
+    @location(1) light: f32,
+};
+
+@vertex
+fn cloud_vertex(@builtin(vertex_index) i: u32, @location(0) face: vec4<f32>) -> Cloud {
+    let uv = weather_uv(i);
+    let drift = (camera.realm.z + camera.realm.y) * 512.;
+    var dp = vec3(16. * uv.x, 0., 12. * uv.y);
+    var light = select(0.74, 1., face.w == 1.);
+    if face.w == 2. {
+        dp = vec3(0., 4. * uv.y, 12. * uv.x);
+        light = 0.83;
+    } else if face.w == 3. {
+        dp = vec3(16. * uv.x, 4. * uv.y, 0.);
+        light = 0.91;
+    }
+    let p = face.xyz + dp - vec3(drift, 0., 0.);
+    return Cloud(camera.view_proj * vec4(p, 1.), p - camera.eye.xyz, light);
+}
+
+@fragment
+fn cloud_material(c: Cloud) -> @location(0) vec4<f32> {
+    // Hide grid renewal at the rim. Fade the near face when passing
+    // through it, leaving the opposite wall visible from inside.
+    let rim = 1. - smoothstep(124., 188., length(c.offset.xz));
+    let alpha = 0.63 * rim * smoothstep(0.08, 1.6, length(c.offset));
+    return vec4(vec3(0.94, 0.97, 1.) * camera.eye.w * c.light, alpha);
+}
+
+struct Particle {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) tint: vec4<f32>,
+};
+
+@vertex
+fn particle_vertex(@builtin(vertex_index) i: u32, @location(0) center: vec4<f32>,
+                   @location(1) size: vec4<f32>) -> Particle {
+    let uv = (weather_uv(i) - 0.5) * size.xy;
+    let right = normalize(camera.sky_rays[0].xyz);
+    let up = select(normalize(camera.sky_rays[1].xyz), vec3(0., 1., 0.), center.w == 0.);
+    let p = center.xyz + right * uv.x + up * uv.y;
+    var tint = vec3(0.39, 0.63, 0.97);
+    if center.w == 1. { tint = vec3(0.96, 0.98, 1.); }
+    else if center.w == 2. { tint = vec3(0.62, 0.83, 1.); }
+    else if center.w == 3. { tint = vec3(0.11, 0.40, 0.95); }
+    return Particle(camera.view_proj * vec4(p, 1.), vec4(tint * (0.19 + 0.81*camera.eye.w), size.z));
+}
+
+@fragment
+fn particle_material(p: Particle) -> @location(0) vec4<f32> {
+    return p.tint;
 }
 
 struct Contact {

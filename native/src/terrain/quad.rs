@@ -1,8 +1,10 @@
 //! One GPU instance per terrain quad. The four corners share one material,
 //! RGB tint and light sample. Keep X and Z at full world precision even for
 //! curved tracks and other models whose coordinates do not lie on a grid.
-use super::{ChunkPos, Column, ColumnVertex, WIDTH, mesh_column};
-use std::mem::{size_of, size_of_val};
+#[cfg(test)]
+use super::mesh_column;
+use super::{ChunkPos, Column, ColumnVertex, WIDTH, mesh_groups};
+use std::mem::size_of;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -20,6 +22,7 @@ const AO: u16 = 3 << 10;
 const SLOPE: u32 = 1 << 31;
 
 impl ColumnQuad {
+    #[cfg(test)]
     pub(crate) fn translucent(&self) -> bool {
         super::translucent(self.material)
     }
@@ -84,6 +87,8 @@ pub(crate) struct Draws {
     pub full: u32,
     pub rectangles: u32,
     pub water: u32,
+    /// Exclusive ends of -X, +X (including all models), -Y, +Y, -Z, +Z.
+    pub ends: [u32; 6],
 }
 
 impl Draws {
@@ -111,6 +116,55 @@ pub(crate) struct ColumnMesh {
 }
 
 impl ColumnMesh {
+    fn encode(pos: ChunkPos, vertices: &[ColumnVertex], ends: [u32; 6]) -> Self {
+        let (faces, tail) = vertices.as_chunks::<4>();
+        debug_assert!(tail.is_empty());
+        let opaque = ends[5] as usize;
+        let origin = [pos.x, pos.z].map(|n| n as f32 * WIDTH as f32);
+        // Only the interval between the first and last off-grid faces needs
+        // full precision. Keep face order and emit straight into the upload.
+        let needs_full =
+            |face: &[ColumnVertex; 4]| ColumnQuad::new(face).rectangle(origin).is_none();
+        let end = faces[..opaque]
+            .iter()
+            .rposition(needs_full)
+            .map_or(0, |i| i + 1);
+        let start = faces[..end].iter().position(needs_full).unwrap_or(0);
+        let draws = Draws {
+            leading: start as u32,
+            full: (end - start) as u32,
+            rectangles: (opaque - end) as u32,
+            water: (faces.len() - opaque) as u32,
+            ends,
+        };
+        let origins = [origin; 4];
+        let compact = draws.leading > 0 || draws.rectangles > 0;
+        let extra = if compact { size_of_val(&origins) } else { 0 };
+        let mut bytes = Vec::with_capacity(draws.origin_offset() as usize + extra);
+        let mut write = |group: &[[ColumnVertex; 4]], packed: bool| {
+            for face in group {
+                let quad = ColumnQuad::new(face);
+                if packed {
+                    bytes.extend_from_slice(bytemuck::bytes_of(
+                        &quad.rectangle(origin).expect("checked rectangle"),
+                    ));
+                } else {
+                    bytes.extend_from_slice(bytemuck::bytes_of(&quad));
+                }
+            }
+        };
+        write(&faces[..start], true);
+        write(&faces[start..end], false);
+        write(&faces[end..opaque], true);
+        write(&faces[opaque..], false);
+        if compact {
+            bytes.extend_from_slice(bytemuck::cast_slice(&origins));
+        }
+        Self { draws, bytes }
+    }
+
+    // Independent reference packing from expanded quads for byte-for-byte tests.
+    #[cfg(test)]
     fn pack(pos: ChunkPos, quads: &[ColumnQuad]) -> Self {
         let origin = [pos.x, pos.z].map(|n| n as f32 * WIDTH as f32);
         let opaque = quads.partition_point(|q| !q.translucent());
@@ -130,6 +184,7 @@ impl ColumnMesh {
             full: (end - start) as u32,
             rectangles: (opaque - end) as u32,
             water: (quads.len() - opaque) as u32,
+            ..Default::default()
         };
         // The four shared vertex indices all read this column's same XZ.
         // Keep the origin in the one mesh upload, outside the instance data.
@@ -238,10 +293,15 @@ pub(crate) fn column_quads(
     column: &Column,
     neighbors: [Option<&Column>; 8],
 ) -> (ColumnMesh, ColumnLighting) {
-    let (quads, light) = column_faces(pos, column, neighbors);
-    (ColumnMesh::pack(pos, &quads), light)
+    let mut ends = [0; 6];
+    let (vertices, light) = mesh_groups(pos, column, neighbors, &mut ends);
+    (
+        ColumnMesh::encode(pos, &vertices, ends),
+        ColumnLighting::new(column, light),
+    )
 }
 
+#[cfg(test)]
 fn column_faces(
     pos: ChunkPos,
     column: &Column,
@@ -554,9 +614,33 @@ mod tests {
                 );
             }
             let column = world.column(pos);
-            let (vertices, light) = mesh_column(pos, column, [None; 8]);
+            let mut ends = [0; 6];
+            let (vertices, light) = mesh_groups(pos, column, [None; 8], &mut ends);
+            let upload = ColumnMesh::encode(pos, &vertices, ends);
             let (quads, packed_light) = column_faces(pos, column, [None; 8]);
             check_upload(pos, &quads);
+            let reference = ColumnMesh::pack(pos, &quads);
+            assert_eq!(upload.draws.leading, reference.draws.leading);
+            assert_eq!(upload.draws.full, reference.draws.full);
+            assert_eq!(upload.draws.rectangles, reference.draws.rectangles);
+            assert_eq!(upload.draws.water, reference.draws.water);
+            assert_eq!(upload.bytes, reference.bytes);
+            // An entire block-state sweep guards the renderer's winding
+            // assumption, including new models and waterlogged variants.
+            let mut start = 0;
+            for (group, end) in ends.into_iter().enumerate() {
+                let end = end as usize * 4;
+                if group != 1 {
+                    for face in vertices[start..end].as_chunks::<4>().0 {
+                        let [a, b, c, _] = face.map(|v| glam::Vec3::from(v.position()));
+                        let n = (b - a).cross(c - a);
+                        let outward =
+                            glam::Vec3::AXES[group / 2] * if group % 2 == 0 { -1. } else { 1. };
+                        assert!(n.dot(outward) > 0. && n.cross(outward) == glam::Vec3::ZERO);
+                    }
+                }
+                start = end;
+            }
             assert_eq!(light, packed_light.cells);
             assert_eq!(vertices.len(), quads.len() * 4);
             let split = quads.partition_point(|q| !q.translucent());

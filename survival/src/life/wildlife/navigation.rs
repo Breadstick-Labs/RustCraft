@@ -3,6 +3,34 @@ use super::*;
 use terrain::{fits, floor_here, landing, water};
 mod hopping;
 
+fn walks_underwater(kind: Creature) -> bool {
+    use Creature::*;
+    matches!(kind, Zombie | Husk | Pigman | Skeleton | Stray | Bogged)
+}
+
+/// Land movement in free water, after swimming and flying controllers.
+/// Settle without overshooting the waterline, even if the goal is idle.
+fn immersed_step(w: &World, me: Mob, floor: Option<f32>) -> f32 {
+    let [x, y, z] = me.at;
+    let target = if walks_underwater(me.kind) {
+        y - 0.10
+    } else {
+        let p = cell(me.at);
+        if w.loaded_block([p[0], p[1] + 1, p[2]])
+            .is_some_and(Block::is_water)
+        {
+            y + 0.12
+        } else {
+            let h = rustcraft_voxel::water::corners(p, |q| w.loaded_block(q).unwrap_or(Block::Air));
+            let surface =
+                y.floor() + rustcraft_voxel::water::height(h, x - x.floor(), z - z.floor());
+            let draft = (me.height() * 0.50).min(0.65);
+            (surface - draft).clamp(y - 0.1, y + 0.12)
+        }
+    };
+    target.max(floor.unwrap_or(f32::NEG_INFINITY))
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Navigation {
     route: Vec<Point>,
@@ -407,6 +435,12 @@ impl Navigation {
                 e.at[1] = floor;
             }
             self.vertical = 0.;
+        } else if water(current) && !sinking && self.vertical <= 0. {
+            let mut next = e.at;
+            next[1] = immersed_step(w, Mob { at: e.at, ..me }, ground);
+            if next[1] <= e.at[1] || fits(w, me, next) {
+                e.at = next;
+            }
         } else if self.vertical > 0. {
             let up = above(e.at, self.vertical);
             if fits(w, me, up) {
@@ -477,14 +511,6 @@ impl Navigation {
             }
             return;
         }
-        let feet = e.at;
-        let afloat = water(at(w, cell(feet)));
-        if afloat && !sinking && !current.is_bubble_column() {
-            let up = above(e.at, 0.32);
-            if fits(w, me, up) {
-                e.at = up;
-            }
-        }
         while self
             .route
             .last()
@@ -533,21 +559,17 @@ impl Navigation {
             e.at = place;
             return;
         }
-        // A flooded pen offers no dry landing. During a bob the feet
-        // can briefly rise above the water by up to one buoyancy step.
-        if (matches!(plan.goal, Goal::Follow | Goal::Tether) || fishing)
-            && (afloat || ground.is_none())
+        // Permit a stride into a flooded drop, but never step off a dry
+        // cliff. Continue moving horizontally as gravity takes over. A
+        // swimmer may still leave via a normal, supported step above.
+        if (walks_underwater(me.kind)
+            || matches!(plan.goal, Goal::Follow | Goal::Tether)
+            || fishing)
+            && (water(at(w, cell(next))) || water(at(w, cell(above(next, -1.)))))
+            && fits(w, me, next)
         {
-            let level = if afloat { feet } else { above(feet, -0.32) };
-            let wet_step = [next[0], level[1], next[2]];
-            if (afloat || water(at(w, cell(level))))
-                && water(at(w, cell(wet_step)))
-                && fits(w, me, wet_step)
-                && fits(w, me, next)
-            {
-                e.at = next;
-                return;
-            }
+            e.at = next;
+            return;
         }
         if matches!(me.kind, Creature::Spider | Creature::CaveSpider) && climb(w, me, next) {
             // When unsupported, overcome this tick's normal settling as well.
@@ -646,7 +668,7 @@ fn walk_step(w: &mut World, me: Mob, start: Point, next: Point) -> Option<Point>
         Creature::Spider | Creature::CaveSpider => 4.25,
         _ => 1.25,
     };
-    let mut step = landing(w, me, next, down, 1.001)?;
+    let mut step = terrain::walking_landing(w, me, next, down, 1.001, walks_underwater(me.kind))?;
     if step[1] > start[1] {
         let rise = step[1] - start[1];
         if !fits(w, me, above(start, rise)) {
@@ -688,7 +710,9 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
             if !visited.insert([x, z]) {
                 continue;
             }
-            let Some(place) = landing(w, me, next, 1.25, 1.001) else {
+            let Some(place) =
+                terrain::walking_landing(w, me, next, 1.25, 1.001, walks_underwater(me.kind))
+            else {
                 continue;
             };
             let d = horizontal(place, target);

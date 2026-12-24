@@ -75,6 +75,9 @@ pub struct Column {
     // Number of blocks needing random ticks per 16³ section. Keeping
     // this beside the voxels covers generation, replayed edits and machines.
     plants: [u16; SECTIONS],
+    // Conservative index. Removing the last liquid leaves a harmless extra
+    // section to inspect at the next installation, never an omitted outlet.
+    liquids: u32,
     sources: sources::Sources,
     // A single optional pointer per column. Sources are rebuilt by the
     // saved generator, while item stacks live in the simulation save.
@@ -92,11 +95,11 @@ pub struct Column {
 
 // Terrain fills visit tens of thousands of cells, mostly inert rock.
 // Classify each saved state once, leaving source positions in the column.
-static FILL: std::sync::LazyLock<[(u16, bool); Block::ALL.len()]> =
+static FILL: std::sync::LazyLock<[(u16, bool, bool); Block::ALL.len()]> =
     std::sync::LazyLock::new(|| {
-        let mut table = [(0, false); Block::ALL.len()];
+        let mut table = [(0, false, false); Block::ALL.len()];
         for &b in Block::ALL {
-            table[b as usize] = (ticks(b), sources::source(b).is_some());
+            table[b as usize] = (ticks(b), sources::source(b).is_some(), b.is_fluid());
         }
         table
     });
@@ -136,6 +139,7 @@ impl Column {
             max_y: generator.max_y(),
             sections: std::array::from_fn(|_| Section::Uniform(Block::Air)),
             plants: [0; SECTIONS],
+            liquids: 0,
             sources: Default::default(),
             chests: None,
             site_banners: None,
@@ -193,6 +197,13 @@ impl Column {
                 nests.wild.iter().copied().filter_map(translate).collect();
         }
         *self = dest;
+    }
+
+    /// Sections that may contain a free liquid, including bubble columns.
+    pub fn liquid_sections(&self) -> impl Iterator<Item = usize> {
+        const { assert!(SECTIONS <= u32::BITS as usize) };
+        let mask = self.liquids;
+        (0..SECTIONS).filter(move |i| mask & (1 << i) != 0)
     }
 
     pub fn plant_sections(&self) -> impl Iterator<Item = usize> + '_ {
@@ -262,8 +273,11 @@ impl Column {
             for dy in 0..WIDTH.min(height - y0) {
                 let cell = &mut cells[(dy * WIDTH + z) * WIDTH + x];
                 let next = block(self.min_y + (y0 + dy) as i32);
-                let (before, old_source) = table[*cell as usize];
-                let (after, new_source) = table[next as usize];
+                let (before, old_source, _) = table[*cell as usize];
+                let (after, new_source, liquid) = table[next as usize];
+                if liquid {
+                    self.liquids |= 1 << (y0 / WIDTH);
+                }
                 self.plants[y0 / WIDTH] = self.plants[y0 / WIDTH] - before + after;
                 if old_source || new_source {
                     self.sources.update(x, y0 + dy, z, *cell, next);
@@ -501,6 +515,9 @@ impl Column {
             } else if let Some(cells) = &mut self.pollen {
                 Arc::make_mut(cells).retain(|&v| v != local);
             }
+        }
+        if block.is_fluid() {
+            self.liquids |= 1 << (y / WIDTH);
         }
         self.sources.update(x, y, z, old, block);
         self.plants[y / WIDTH] = self.plants[y / WIDTH] - ticks(old) + ticks(block);

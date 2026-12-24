@@ -6,6 +6,7 @@ mod cart_focus;
 mod exit;
 mod gravity;
 mod height;
+mod liquids;
 mod maps;
 mod notes;
 mod passage;

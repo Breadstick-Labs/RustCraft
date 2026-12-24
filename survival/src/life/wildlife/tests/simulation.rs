@@ -3,7 +3,9 @@ use Creature::*;
 
 #[test]
 fn spawned_neighbors_choose_independent_routes_and_replay_exactly_after_reload() {
-    let (mut life, mut w) = arena();
+    // A save stores edits over the generated terrain, so exercise the
+    // same generated ground on both sides of the reload.
+    let (mut life, mut w) = arena_on(World::new(7));
     let a = add(&mut life, Cow, 0, 0);
     let b = add(&mut life, Cow, 3, 2);
     let actor = point(12, 2);

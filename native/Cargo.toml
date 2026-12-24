@@ -26,6 +26,7 @@ eframe = { version = "0.31.1", default-features = false, features = ["default_fo
 wgpu = "24"
 bytemuck = { version = "1", features = ["derive"] }
 glam = "0.29"
+smallvec = "1"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }

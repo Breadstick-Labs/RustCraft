@@ -31,6 +31,8 @@ pub struct Preferences {
     pub view_chunks: i32,
     pub world_resolution: u8,
     pub vsync: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub frame_limit: u16,
     pub view_bobbing: bool,
     pub clouds: bool,
     pub sound: f32,
@@ -79,6 +81,8 @@ impl Default for Preferences {
             },
             world_resolution: 100,
             vsync: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            frame_limit: 0,
             view_bobbing: true,
             clouds: true,
             sound: 0.7,
@@ -152,6 +156,9 @@ fn terrain_sample(ui: &mut egui::Ui, look: Look) {
         .on_hover_text("A sample of the built-in terrain");
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub const FRAME_LIMITS: [u16; 9] = [0, 30, 60, 90, 120, 144, 165, 240, 360];
+
 impl Preferences {
     pub fn load(root: &Path) -> Self {
         #[cfg(target_arch = "wasm32")]
@@ -163,6 +170,10 @@ impl Preferences {
             .ok()
             .and_then(|f| serde_json::from_reader(f).ok())
             .unwrap_or_default();
+        #[cfg(not(target_arch = "wasm32"))]
+        if !FRAME_LIMITS.contains(&s.frame_limit) {
+            s.frame_limit = 0;
+        }
         s.controller.validate();
         s.packs = crate::textures::installed(root);
         s.fov_effects = s.fov_effects.clamp(0., 1.);
@@ -391,6 +402,25 @@ impl Preferences {
         .on_hover_text("Small windows limit magnification so the controls stay in reach.");
         ui.horizontal_wrapped(|ui| {
             #[cfg(not(target_arch = "wasm32"))]
+            {
+                let label = |fps: u16| {
+                    if fps == 0 {
+                        "Unlimited".to_owned()
+                    } else {
+                        format!("{fps} FPS")
+                    }
+                };
+                egui::ComboBox::from_label("Frame limit")
+                    .selected_text(label(self.frame_limit))
+                    .show_ui(ui, |ui| {
+                        for fps in FRAME_LIMITS {
+                            ui.selectable_value(&mut self.frame_limit, fps, label(fps));
+                        }
+                    })
+                    .response
+                    .on_hover_text("Limit gameplay frame rate. Applies immediately.");
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             ui.checkbox(&mut self.vsync, "VSync (restart to apply)")
                 .on_hover_text(
                     "Sync to the display to reduce tearing and GPU use. Leave off for maximum FPS.",
@@ -612,6 +642,8 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     assert_eq!(prefs.view_chunks, 8);
     assert_eq!(prefs.world_resolution, 100);
     assert!(!prefs.vsync);
+    assert_eq!(prefs.frame_limit, 0);
+    prefs.frame_limit = 120;
     assert!(prefs.clouds && prefs.view_bobbing);
     assert_eq!(prefs.look, Look::Classic);
     assert_eq!(prefs.fov_effects, 1.);
@@ -632,6 +664,10 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     assert_eq!(restored.view_chunks, 12);
     assert_eq!(restored.world_resolution, 75);
     assert!(restored.vsync);
+    assert_eq!(restored.frame_limit, 120);
+    prefs.frame_limit = 1;
+    prefs.save(root.path()).unwrap();
+    assert_eq!(Preferences::load(root.path()).frame_limit, 0);
     assert!(!restored.clouds && !restored.view_bobbing);
     assert_eq!(restored.skin, "Dawn.png");
 }

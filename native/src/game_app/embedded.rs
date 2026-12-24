@@ -80,6 +80,8 @@ impl Desktop {
                 self.tick.wrapping_add(super::play::STEPS_PER_TICK),
             );
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let step_started = self.trace.as_ref().map(|_| std::time::Instant::now());
         let tick = self
             .slot
             .as_mut()
@@ -91,6 +93,10 @@ impl Desktop {
                 &mut self.explorer,
             )
             .advance(self.embedded.as_mut().unwrap());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(trace), Some(start)) = (&mut self.trace, step_started) {
+            trace.simulation(start, tick.changes.len());
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.sharing() {
             self.chat
@@ -104,11 +110,7 @@ impl Desktop {
             self.input.reset_commands();
             self.reset_scene();
         } else {
-            for change in tick.changes {
-                if change.dimension == dim {
-                    self.scene.invalidate_column(change.chunk);
-                }
-            }
+            self.scene.invalidate_tick(&tick, dim);
             if self.gameplay_audio() && self.prefs.sound > 0. {
                 if let Some(bounce) = tick.effects.shelf_bounce {
                     self.audio.shelf_landing(bounce, self.prefs.sound);

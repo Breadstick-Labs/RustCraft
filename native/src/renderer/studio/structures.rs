@@ -350,7 +350,7 @@ impl Model {
                     .then(|| (Vec3::from(cell.map(|n| n as f32 + 0.5)), egg))
             })
             .collect();
-        let mut columns = Columns::new(&state.device);
+        let mut columns = Columns::new(state);
         let positions: Vec<_> = world.loaded_positions().collect();
         for &pos in &positions {
             let sides = terrain::neighbors(pos).map(|p| world.loaded(p));
@@ -410,8 +410,9 @@ impl Model {
                 gpu.actors
                     .draw_structure_cages(&mut pass, state, &self.columns, &self.cages);
             }
-            self.columns.draw(&mut pass, view, &gpu.pipelines, false);
-            self.columns.draw(&mut pass, view, &gpu.pipelines, true);
+            self.columns
+                .draw_opaque(&mut pass, view, eye, &gpu.pipelines)
+                .draw(&mut pass, &gpu.pipelines);
         }
         state.queue.submit([encoder.finish()]);
     }
