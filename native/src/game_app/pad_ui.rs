@@ -2,6 +2,7 @@ use eframe::egui::{self, Context, Id, Ui, vec2};
 #[derive(Default, Copy, Clone)]
 pub(crate) struct Navigation {
     pub active: bool,
+    pub initial_focus: bool,
     pub split: bool,
     pub quick: bool,
     pub section: i8,

@@ -601,7 +601,12 @@ impl Desktop {
             if action(&mut columns[0], "Back") {
                 self.menu = Menu::Title;
             }
-            if primary(&mut columns[1], "Generate world") || submit {
+            let generate = super::theme::action_button(&mut columns[1], "Generate world", true);
+            // A accepts the defaults without toggling cheats or opening a keyboard.
+            if super::pad_ui::navigation(ctx).initial_focus {
+                generate.request_focus();
+            }
+            if generate.clicked() || submit {
                 self.create(ctx);
             }
         });
