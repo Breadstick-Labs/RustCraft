@@ -68,7 +68,14 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         PourWater => 0.36,
         Brush => 0.19,
         Shear => 0.24,
-        ShieldBlock => 0.26,
+        ShieldBlock => {
+            let speed = 0.94 + 0.12 * (tone.variant.wrapping_mul(113) & 255) as f32 / 255.;
+            return super::wildlife::sample_clip(
+                include_bytes!("wildlife/launch/deflect.pcm"),
+                speed,
+                tone.gain * 0.61,
+            );
+        }
         ShieldBreak => 0.39,
     };
     let mut state = tone.variant.wrapping_mul(0x9e37_79b9) | 1;
@@ -149,14 +156,13 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                     let snip = (TAU * 1690. * s * detune).sin() * envelope(s, 0.067);
                     grain * (envelope(t, 0.132) + 1.35 * envelope(s, 0.156)) + 0.32 * snip
                 }
-                ShieldBlock | ShieldBreak => {
+                ShieldBlock => unreachable!("sampled before the envelope"),
+                ShieldBreak => {
                     let wood = (TAU * t * detune * 152.).sin() * envelope(t, 0.114);
                     let rim = (TAU * t * detune * 1123.).sin() * envelope(t, 0.225);
                     let mut hit = wood * 0.9 + rim * 0.37 + grain * envelope(t, 0.09);
-                    if sound == ShieldBreak {
-                        for delay in [0.047, 0.092, 0.153] {
-                            hit += (noise - low) * 0.66 * envelope(t - delay, 0.18);
-                        }
+                    for delay in [0.047, 0.092, 0.153] {
+                        hit += (noise - low) * 0.66 * envelope(t - delay, 0.18);
                     }
                     hit
                 }

@@ -94,7 +94,7 @@ impl Cast {
 }
 
 /// Linear playback of a signed 12 kHz mono recording into the 24 kHz mixer.
-pub(super) fn sample_clip(data: &[u8], rate: f32, gain: f32) -> Vec<f32> {
+pub(in crate::audio) fn sample_clip(data: &[u8], rate: f32, gain: f32) -> Vec<f32> {
     let frames = data.as_chunks::<2>().0;
     let step = rate * 0.5;
     let scale = gain / 32768.;

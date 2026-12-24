@@ -16,6 +16,16 @@ pub(super) struct Lodged {
     settled: u32,
 }
 
+impl Lodged {
+    pub(super) fn view(&self) -> Entity {
+        let mut e = self.arrow.clone();
+        // Only the snapshot uses this byte. Zero means airborne, and
+        // 255 keeps an old contact silent without wrapping the clock.
+        e.fleece = self.settled.min(254) as u8 + 1;
+        e
+    }
+}
+
 pub(super) struct Contact {
     pub(super) fraction: f32,
     pub(super) at: Point,
@@ -88,6 +98,24 @@ impl Entity {
                 Some((velocity, self.age))
             }
             _ => self.arrow_sample(),
+        }
+    }
+
+    /// Ticks since a block stopped this shaft, saturated at 254. The
+    /// flight age is independent and still describes the final step.
+    pub fn arrow_impact_age(&self) -> Option<u8> {
+        if self.arrow_sample().is_some()
+            || matches!(
+                self.body,
+                Body::Shot {
+                    kind: ShotKind::Trident,
+                    ..
+                }
+            )
+        {
+            self.fleece.checked_sub(1)
+        } else {
+            None
         }
     }
 

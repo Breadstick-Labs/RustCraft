@@ -100,11 +100,17 @@ async fn one_lodged_pose_reaches_both_peers_and_survives_a_restart() -> Result<(
     let shot = arrow(&state).expect("shot on the log");
     let (velocity, age) = shot.arrow_sample().unwrap();
     assert_eq!(shot.at[0], 12.);
+    let contact = shot.arrow_impact_age().expect("host confirmed log impact");
     assert!(velocity[0] > 2. && velocity[1] < 0.);
     let check = |frame: &Frame| {
         let observed = arrow(frame).unwrap();
         assert_eq!(observed.id, shot.id);
         assert_eq!(observed.at, shot.at);
+        assert!(
+            observed
+                .arrow_impact_age()
+                .is_some_and(|age| age >= contact)
+        );
         assert_eq!(observed.arrow_sample(), Some((velocity, age)));
     };
     let before = watcher.exchange(Input::default()).await?;
@@ -114,6 +120,7 @@ async fn one_lodged_pose_reaches_both_peers_and_survives_a_restart() -> Result<(
     }
     let after = watcher.exchange(Input::default()).await?;
     assert!(after.player.feet[2] < before.player.feet[2]);
+    assert!(arrow(&after).unwrap().arrow_impact_age() > arrow(&before).unwrap().arrow_impact_age());
     check(&after);
     drop((watcher, shooter));
     host.shutdown().await?;

@@ -62,6 +62,7 @@ enum Cue {
     Devices(Vec<(rustcraft_voxel::machines::DeviceEvent, f32)>),
     Wildlife(wildlife::Voice),
     Positioned(wildlife::Voice, f32),
+    Lodged(u32, f32),
     Freight(f32),
     Chest(Block, bool),
 }
@@ -124,6 +125,14 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Collections(events) => return collections::render(&events, t.gain, t.variant),
         Cue::Devices(events) => return devices::render(&events, t.gain, t.variant),
         Cue::Notes(notes) => return crate::chime::render(&notes, t.gain),
+        Cue::Lodged(seed, _) => {
+            let speed = 0.93 + 0.14 * (seed & 255) as f32 / 255.;
+            return wildlife::sample_clip(
+                include_bytes!("audio/wildlife/launch/thunk.pcm"),
+                speed,
+                t.gain * 0.46,
+            );
+        }
         Cue::Positioned(voice, _) | Cue::Wildlife(voice) => return wildlife::render(voice, t.gain),
         Cue::Freight(pitch) => return freight::render(pitch, t.gain, t.variant),
         Cue::Music | Cue::Title => unreachable!(),
@@ -227,7 +236,7 @@ impl Audio {
         if gain > 0. && !matches!(cue, Cue::Title) {
             self.sequence = self.sequence.wrapping_add(1);
             let music = matches!(cue, Cue::Music);
-            let pan = if let Cue::Positioned(_, p) = &cue {
+            let pan = if let Cue::Positioned(_, p) | Cue::Lodged(_, p) = &cue {
                 *p
             } else {
                 0.
@@ -289,7 +298,7 @@ impl Audio {
                                     source.set_factor(gain);
                                 });
                         bus.add(music);
-                    } else if let Cue::Positioned(_, pan) = tone.cue {
+                    } else if let Cue::Positioned(_, pan) | Cue::Lodged(_, pan) = tone.cue {
                         let stereo: Vec<_> = render(tone)
                             .into_iter()
                             .flat_map(|v| [v * (1. - pan.max(0.)), v * (1. + pan.min(0.))])

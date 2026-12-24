@@ -1113,7 +1113,6 @@ impl Life {
                             .get(&e.id)
                             .is_some_and(|f| f.pending.is_some()))
             })
-            .chain(self.lodged_arrows.iter().map(|shot| &shot.arrow))
             .map(|e| (None, e))
             .chain(self.defeated.iter().map(|(until, e, _)| (Some(*until), e)))
             .filter(move |(_, e)| dist(e.at, feet) < 96. * 96.)
@@ -1135,6 +1134,12 @@ impl Life {
                 self.signal_view(&mut e, until);
                 e
             })
+            .chain(
+                self.lodged_arrows
+                    .iter()
+                    .filter(move |shot| dist(shot.arrow.at, feet) < 96. * 96.)
+                    .map(arrows::Lodged::view),
+            )
             .chain(
                 self.fleet
                     .views()

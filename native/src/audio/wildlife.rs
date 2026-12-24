@@ -10,6 +10,7 @@ mod cast;
 mod cube;
 mod launch;
 mod voice;
+pub(super) use cast::sample_clip;
 pub(super) use voice::render;
 #[cfg(test)]
 mod tests;
@@ -70,7 +71,14 @@ pub(super) struct Nearby {
     // Keep the three clearest simultaneous releases. Never queue a
     // missed transition for a later tick.
     volley: Vec<(Voice, f32, f32)>,
+    // Separate from launches so a nearby wall hit cannot swallow a bowstring.
+    impact: Option<(f32, u32, f32)>,
     next_idle: u64,
+}
+
+fn balance(yaw: f32, delta: Vec3) -> f32 {
+    let (s, c) = yaw.sin_cos();
+    0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5)
 }
 
 fn draw(id: u64, tick: u64) -> u32 {
@@ -210,6 +218,9 @@ impl Audio {
                 self.play(Cue::Positioned(shot, pan), gain * volume.min(1.));
             }
         }
+        if let Some((gain, seed, pan)) = self.wildlife.impact {
+            self.play(Cue::Lodged(seed, pan), gain * volume.min(1.));
+        }
         if fresh && let Some((pitch, level)) = self.wildlife.rolling.mix(now) {
             self.play(Cue::Freight(pitch), level * volume.min(1.));
         }
@@ -226,6 +237,8 @@ impl Nearby {
         village: &VillageView,
     ) -> Option<(Voice, f32)> {
         self.volley.clear();
+        self.impact = None;
+        let mut elapsed = 0;
         let listener = Vec3::from(feet);
         if let Some((tick, previous)) = self.last {
             if now <= tick {
@@ -237,6 +250,8 @@ impl Nearby {
             {
                 self.residents.clear();
                 self.rolling = Default::default();
+            } else {
+                elapsed = now - tick;
             }
         }
         self.last = Some((now, listener));
@@ -249,6 +264,20 @@ impl Nearby {
         let mut chosen: Option<(Voice, f32)> = None;
         // Match the Life::visible limit even for a larger incoming list.
         for e in entities.iter().take(512) {
+            if let Some(age) = e.arrow_impact_age() {
+                // The impact belongs to the interval (previous, now]. The
+                // same landed shaft may remain visible for a full minute.
+                if u64::from(age) < elapsed {
+                    let delta = Vec3::from(e.at) - listener;
+                    let distance = delta.length();
+                    let gain = 1. - distance / 16.;
+                    let seed = draw(e.id, now.saturating_sub(u64::from(age)));
+                    if gain > 0. && self.impact.is_none_or(|(g, s, _)| (gain, seed) > (g, s)) {
+                        self.impact = Some((gain, seed, balance(self.yaw, delta)));
+                    }
+                }
+                continue;
+            }
             let (kind, young) = match e.body {
                 Body::Vehicle(kind, _) if kind.hopper() => {
                     self.rolling.hear(e.id, now, listener, e.at.into());
@@ -545,9 +574,7 @@ impl Nearby {
             if gain <= 0. {
                 continue;
             }
-            let delta = at - listener;
-            let (s, c) = self.yaw.sin_cos();
-            let pan = 0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5);
+            let pan = balance(self.yaw, at - listener);
             let voice = Voice {
                 kind,
                 young,

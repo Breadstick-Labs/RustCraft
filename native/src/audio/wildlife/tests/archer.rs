@@ -286,3 +286,116 @@ fn launch_and_parched_recordings_vary_with_pitch_and_leave_mixer_headroom() {
         }
     }
 }
+
+#[test]
+fn a_lodged_shaft_is_heard_once_even_when_the_flight_was_skipped() {
+    let velocity = [1., 0., 0.];
+    for body in [
+        Body::Missile {
+            arrow: true,
+            velocity,
+        },
+        Body::Thrown {
+            item: 262,
+            velocity,
+        },
+        Body::Shot {
+            kind: rustcraft_survival::life::ShotKind::Trident,
+            velocity,
+        },
+    ] {
+        let mut scene = Nearby::default();
+        let mut e = resident(body);
+        e.at[0] = -8.;
+        e.fleece = 1;
+        listen(&mut scene, &e, 10);
+        assert!(scene.impact.is_none()); // Reconnect.
+        e.fleece = 0;
+        listen(&mut scene, &e, 11);
+        assert!(scene.impact.is_none()); // In flight.
+        e.fleece = 1;
+        listen(&mut scene, &e, 12);
+        assert_eq!(scene.impact, Some((0.5, draw(e.id, 12), -0.84)));
+        listen(&mut scene, &e, 12);
+        assert!(scene.impact.is_none());
+        e.fleece = 5;
+        listen(&mut scene, &e, 16);
+        assert!(scene.impact.is_none()); // Already heard at tick 12.
+        e.id += 1;
+        e.at[0] = 8.;
+        e.fleece = 3;
+        listen(&mut scene, &e, 19);
+        assert_eq!(scene.impact, Some((0.5, draw(e.id, 17), 0.84)));
+        e.fleece = 1;
+        listen(&mut scene, &e, 28);
+        assert!(scene.impact.is_none()); // Stale.
+        e.at[0] = 16.;
+        listen(&mut scene, &e, 29);
+        assert!(scene.impact.is_none());
+        for (tick, volume) in [(30, 1.), (31, 0.), (32, f32::NAN)] {
+            scene.sample(
+                std::slice::from_ref(&e),
+                tick,
+                [10., 0., 0.],
+                volume,
+                &VillageView::default(),
+            );
+            assert!(scene.impact.is_none()); // Teleport, mute, invalid volume.
+        }
+    }
+}
+
+#[test]
+fn the_nearest_wall_hit_does_not_silence_a_simultaneous_bowshot() {
+    let mut scene = Nearby::default();
+    let mob = resident(Body::Creature(Skeleton));
+    listen(
+        &mut scene,
+        &mob.clone().with_mob_pose(Draw(19), 0., 0., false),
+        20,
+    );
+    let mut far = resident(Body::Missile {
+        arrow: true,
+        velocity: [1., 0., 0.],
+    });
+    far.id = 2;
+    far.at[0] = 7.;
+    far.fleece = 1;
+    let mut near = far.clone();
+    near.id = 3;
+    near.at[0] = -4.;
+    let mut snow = far.clone();
+    snow.body = Body::Missile {
+        arrow: false,
+        velocity: [1., 0., 0.],
+    };
+    snow.id = 4;
+    snow.at[0] = 0.;
+    let all = [near, far, snow, mob.with_mob_pose(Strike(0), 0., 0., false)];
+    let view = VillageView::default();
+    assert_eq!(
+        scene.sample(&all, 21, [0.; 3], 1., &view).unwrap().0.sound,
+        Sound::Release
+    );
+    assert_eq!(scene.impact, Some((0.75, draw(3, 21), -0.84)));
+    assert!(scene.sample(&all, 21, [0.; 3], 1., &view).is_none());
+    assert!(scene.impact.is_none());
+}
+
+#[test]
+fn impact_transient_starts_within_a_tick_and_scales_with_distance() {
+    let clip = |seed, gain| {
+        crate::audio::render(Tone {
+            cue: Cue::Lodged(seed, 0.),
+            gain,
+            variant: 1,
+        })
+    };
+    for seed in [0, 127, 255] {
+        let full = clip(seed, 1.);
+        assert!(full.iter().all(|x| x.abs() <= 0.46));
+        assert!(full.iter().position(|x| x.abs() > 0.035).unwrap() < 1200);
+        assert!(full.iter().zip(clip(seed, 0.5)).all(|(x, y)| 0.5 * x == y));
+    }
+    assert_ne!(clip(0, 1.), clip(255, 1.));
+}
