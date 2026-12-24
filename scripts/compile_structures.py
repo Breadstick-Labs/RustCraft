@@ -1,4 +1,4 @@
-"""Compile a local Java structure pack into RustCraft's indexed text tables."""
+"""Compile a local structure pack into RustCraft's indexed text tables."""
 import argparse
 from hashlib import sha256
 from itertools import groupby
@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import zipfile
 
-from structure_qa import marker, reference, require, template
+from structure_qa import marker, reference, remap, require, template
 
 
 def pieces(archive):
@@ -22,7 +22,7 @@ def pieces(archive):
     require(seen, "no structure files found")
 
 
-def compile_pack(path):
+def compile_pack(path, namespace=None):
     states, lines = {}, []
     digest = sha256()
     total = variants = 0
@@ -31,11 +31,11 @@ def compile_pack(path):
             extras = {}
             for cell in root["blocks"]:
                 if value := marker(cell):
-                    extras[tuple(cell["pos"])] = value
+                    extras[tuple(cell["pos"])] = remap(value, namespace)
             palettes = []
             count = len(root.get("palettes", [None]))
             for i in range(count):
-                cells, size, _ = reference(root, i, (0, 0, 0))
+                cells, size, _ = reference(root, i, (0, 0, 0), namespace=namespace)
                 require(prod(size) <= 1_000_000, "template volume too large")
                 palettes.append(cells)
                 variants += 1
@@ -74,9 +74,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--check", action="store_true", help="verify without writing")
+    parser.add_argument("--source-namespace", help="translate this input namespace to rustcraft")
     args = parser.parse_args()
     folder = Path(__file__).resolve().parents[1] / "voxel/src/templates"
-    for filename, data in compile_pack(args.archive).items():
+    for filename, data in compile_pack(args.archive, args.source_namespace).items():
         output = folder / filename
         if args.check:
             require(output.read_bytes() == data.encode(), f"{filename} differs")

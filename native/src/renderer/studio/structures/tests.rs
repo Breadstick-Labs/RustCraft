@@ -243,7 +243,7 @@ fn source_export_has_explicit_air_and_rejects_invalid_palettes() {
     );
     assert!(ship.description().contains("material substitutions"));
     let export = piece_data("empty", 0).unwrap();
-    assert_eq!(export["blocks"][0]["state"], "minecraft:air");
+    assert_eq!(export["blocks"][0]["state"], "rustcraft:air");
     assert!(piece_data("empty", 1).is_err());
     assert!(piece_data("absent", 0).is_err());
 }

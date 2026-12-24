@@ -380,7 +380,7 @@ fn every_template_cage_keeps_its_position_and_mob_through_rotations() {
                     key.split('[')
                         .next()
                         .unwrap()
-                        .trim_start_matches("minecraft:"),
+                        .trim_start_matches("rustcraft:"),
                     "spawner" | "trial_spawner"
                 ) {
                     positions.push(p);

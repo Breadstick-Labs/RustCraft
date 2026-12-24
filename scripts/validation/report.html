@@ -142,14 +142,6 @@ function node(type, value, cls) {
   if (cls) el.className = cls;
   return el;
 }
-function link(label, url) {
-  if (!url || !url.startsWith("https://minecraft.wiki/w/")) return node("span",label);
-  const a = node("a",label);
-  a.href=url;
-  a.target="_blank";
-  a.rel="noopener noreferrer";
-  return a;
-}
 if (data.failure) {
   const {stage,message,probes}=data.failure;
   const count=Object.values(data.cases).reduce((n,group)=>n+Object.keys(group).length,0);
@@ -448,7 +440,7 @@ function detail(row) {
   right.append(node("h2","Reference"));
   for(const page of row.pages) {
     const p=node("p");
-    p.append(link(page.title,page.url));
+    p.append(node("span",page.title));
     right.append(p);
   }
   if (!row.comparisons.length) right.append(node("p","No external comparison for this case."));
@@ -459,7 +451,7 @@ function detail(row) {
       c.expected===null ? "unresolved" : JSON.stringify(c.expected);
     field.append(node("code","Observed "+JSON.stringify(c.observed)+" · Expected "+expected));
     if (c.reason) field.append(node("p",c.reason));
-    if (c.url) field.append(link("Source revision ↗",c.url));
+    if (c.url) field.append(node("span",c.url));
     right.append(field);
   }
   box.append(left);

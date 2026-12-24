@@ -6,7 +6,7 @@ use crate::Block;
 use Block::*;
 
 pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
-    let state = state.strip_prefix("minecraft:").unwrap_or(state);
+    let state = state.strip_prefix("rustcraft:").unwrap_or(state);
     let Some((name, props)) = state.split_once('[') else {
         return material(materials, state);
     };
@@ -995,22 +995,22 @@ mod tests {
         assert!(!is_substitute(Materials::Historical, "water"));
         assert!(is_substitute(Materials::Historical, "mud_brick_slab"));
         assert!(is_substitute(Materials::Historical, "waxed_copper_bulb"));
-        assert_eq!(map("minecraft:cave_air", 0), Air);
-        assert_eq!(map("minecraft:oak_planks", 0), Planks);
-        assert_eq!(map("minecraft:chiseled_tuff_bricks", 0), ChiseledTuffBricks);
-        assert_eq!(map("minecraft:water[level=6]", 0), WaterFlow6);
-        assert_eq!(map("minecraft:wheat[age=4]", 0), Wheat4);
+        assert_eq!(map("rustcraft:cave_air", 0), Air);
+        assert_eq!(map("rustcraft:oak_planks", 0), Planks);
+        assert_eq!(map("rustcraft:chiseled_tuff_bricks", 0), ChiseledTuffBricks);
+        assert_eq!(map("rustcraft:water[level=6]", 0), WaterFlow6);
+        assert_eq!(map("rustcraft:wheat[age=4]", 0), Wheat4);
         assert_eq!(
-            map("minecraft:mud_brick_slab[type=double]", 0),
+            map("rustcraft:mud_brick_slab[type=double]", 0),
             BrickSlab.slab().unwrap().double
         );
         assert_eq!(
-            map("minecraft:purpur_stairs[facing=east,half=bottom]", 1),
+            map("rustcraft:purpur_stairs[facing=east,half=bottom]", 1),
             MagentaConcreteStairs
         );
-        assert_eq!(map("minecraft:campfire[lit=true]", 0), JackOLantern);
+        assert_eq!(map("rustcraft:campfire[lit=true]", 0), JackOLantern);
         assert_eq!(
-            map("minecraft:waxed_copper_bulb[lit=false]", 0),
+            map("rustcraft:waxed_copper_bulb[lit=false]", 0),
             WaxedChiseledCopper
         );
     }
@@ -1033,10 +1033,10 @@ mod tests {
                 extended("white_candle[candles=4,lit=false,waterlogged=true]"),
                 WhiteCandle.with_candles(4, false, true).unwrap()
             );
-            assert_eq!(extended("minecraft:soul_fire"), SoulFire);
-            assert_ne!(map("minecraft:soul_fire", turn), SoulFire);
+            assert_eq!(extended("rustcraft:soul_fire"), SoulFire);
+            assert_ne!(map("rustcraft:soul_fire", turn), SoulFire);
             assert_eq!(
-                extended("minecraft:infested_cobblestone"),
+                extended("rustcraft:infested_cobblestone"),
                 InfestedCobblestone
             );
         }
@@ -1046,7 +1046,7 @@ mod tests {
     fn furnished_barrels_turn_on_walls_while_spikes_keep_their_axis() {
         for turn in 0..4 {
             let extended = |s: &str| super::map(Materials::Extended, s, turn);
-            let side = "minecraft:barrel[facing=west,open=false]";
+            let side = "rustcraft:barrel[facing=west,open=false]";
             assert_eq!(
                 extended(side),
                 Barrel.barrel_pose(((turn + 3) % 4) as u8, false)
@@ -1370,7 +1370,7 @@ mod tests {
     #[test]
     fn archaeology_preserves_generated_loot_provenance_in_all_turns() {
         for turn in 0..4 {
-            let key = "minecraft:suspicious_sand[dusted=0]";
+            let key = "rustcraft:suspicious_sand[dusted=0]";
             let sand = super::map(Materials::Extended, key, turn);
             assert_eq!(sand, Block::DesertWellSand);
             assert_eq!(sand.dusted(), Some(0));
@@ -1529,64 +1529,64 @@ mod tests {
 
     #[test]
     fn rotated_axes_shapes_and_mounts_keep_their_material() {
-        assert_eq!(map("minecraft:spruce_log[axis=x]", 1), SpruceLogZ);
-        assert_eq!(map("minecraft:spruce_log[axis=x]", 2), SpruceLogX);
-        assert_eq!(map("minecraft:spruce_log[axis=y]", 3), SpruceLog);
+        assert_eq!(map("rustcraft:spruce_log[axis=x]", 1), SpruceLogZ);
+        assert_eq!(map("rustcraft:spruce_log[axis=x]", 2), SpruceLogX);
+        assert_eq!(map("rustcraft:spruce_log[axis=y]", 3), SpruceLog);
         assert_eq!(
             map(
-                "minecraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=true]",
+                "rustcraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=true]",
                 1
             ),
             WetUpperOakStairsEast
         );
-        let slab = map("minecraft:cobblestone_slab[type=top,waterlogged=true]", 2);
+        let slab = map("rustcraft:cobblestone_slab[type=top,waterlogged=true]", 2);
         assert!(slab.is_upper_slab() && slab.is_waterlogged());
         let east = [1, 0, 0];
         assert_eq!(
-            map("minecraft:ladder[facing=north]", 1).support(),
+            map("rustcraft:ladder[facing=north]", 1).support(),
             Some([-1, 0, 0])
         );
         assert_eq!(
-            map("minecraft:wall_torch[facing=west]", 2).support(),
+            map("rustcraft:wall_torch[facing=west]", 2).support(),
             Some([-1, 0, 0])
         );
         assert_eq!(
-            map("minecraft:furnace[facing=south,lit=true]", 3).furnace_front(),
+            map("rustcraft:furnace[facing=south,lit=true]", 3).furnace_front(),
             Some(east)
         );
         assert_eq!(
-            map("minecraft:dispenser[facing=north]", 1).device_front(),
+            map("rustcraft:dispenser[facing=north]", 1).device_front(),
             Some(east)
         );
         assert_eq!(
-            map("minecraft:sticky_piston[facing=up]", 3).device_front(),
+            map("rustcraft:sticky_piston[facing=up]", 3).device_front(),
             Some([0, 1, 0])
         );
     }
 
     #[test]
     fn halves_still_pair_after_turning() {
-        let foot = map("minecraft:blue_bed[facing=north,part=foot]", 1);
-        let head = map("minecraft:blue_bed[facing=north,part=head]", 1);
+        let foot = map("rustcraft:blue_bed[facing=north,part=foot]", 1);
+        let head = map("rustcraft:blue_bed[facing=north,part=head]", 1);
         assert_eq!(foot, BlueBedFootEast);
         assert_eq!(foot.bed_partner([0; 3]), Some(([1, 0, 0], head)));
-        let left = map("minecraft:chest[facing=north,type=left]", 1);
-        let right = map("minecraft:chest[facing=north,type=right]", 1);
+        let left = map("rustcraft:chest[facing=north,type=left]", 1);
+        let right = map("rustcraft:chest[facing=north,type=right]", 1);
         assert_eq!(left.chest_front(), [1, 0, 0]);
         assert_eq!(left.chest_partner([0; 3]), Some(([0, 0, 1], right)));
         let lower = map(
-            "minecraft:spruce_door[facing=west,half=lower,hinge=left,open=true]",
+            "rustcraft:spruce_door[facing=west,half=lower,hinge=left,open=true]",
             2,
         );
         let upper = map(
-            "minecraft:spruce_door[facing=west,half=upper,hinge=left,open=true]",
+            "rustcraft:spruce_door[facing=west,half=upper,hinge=left,open=true]",
             2,
         );
         assert!(lower.is_open_door() && lower.left_hinge());
         assert_eq!(lower.fixture_side(), Some([1, 0, 0]));
         assert_eq!(lower.door_partner([0; 3]), Some(([0, 1, 0], upper)));
         let hatch = map(
-            "minecraft:waxed_oxidized_copper_trapdoor[facing=north,half=top,open=true,powered=true,waterlogged=true]",
+            "rustcraft:waxed_oxidized_copper_trapdoor[facing=north,half=top,open=true,powered=true,waterlogged=true]",
             1,
         );
         let p = hatch.copper_fixture().unwrap();

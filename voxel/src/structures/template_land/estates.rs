@@ -101,7 +101,7 @@ pub(super) fn village(b: &mut Brush, kind: Kind, biome: Biome) {
         let piece = templates::get(&name).unwrap();
         let [w, _, d] = piece.size();
         piece.source(v, |[x, y, z], state, _| {
-            if state.split('[').next() == Some("minecraft:wheat")
+            if state.split('[').next() == Some("rustcraft:wheat")
                 && crate::climate::hash(v, x.into(), y.into(), z.into()) % 1000 < chance
             {
                 let [dx, dy, dz] = Brush::turn_point([x - w / 2, y, z - d / 2], turn);
@@ -124,7 +124,7 @@ pub(in crate::structures) fn abandoned(
         .split('[')
         .next()
         .unwrap()
-        .trim_start_matches("minecraft:");
+        .trim_start_matches("rustcraft:");
     if block == Gravel {
         return MossyCobblestone;
     }

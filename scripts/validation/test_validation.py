@@ -856,7 +856,7 @@ class Evidence(unittest.TestCase):
         for scope in ("other", "unknown", "java", "unmarked"):
             row = diagram | {"scope": scope}
             self.assertEqual(reference.current_diagram(row, "craft"), scope in ("java", "unmarked"))
-            for section in ("History / Java Edition", "Usage / Crafting ingredient", "Overview"):
+            for section in ("History / Earlier builds", "Usage / Crafting ingredient", "Overview"):
                 self.assertFalse(reference.current_diagram(row | {"section": section}, "craft"))
         furnace = {"scope": "java", "station": "Furnace", "section": "Obtaining / Smelting"}
         self.assertTrue(reference.current_diagram(furnace, "smelt"))

@@ -228,8 +228,8 @@ fn cold_ruin_gravel_uses_the_whole_source_piece_across_seams() {
                     let piece = templates::get(&format!("underwater_ruin/{piece}")).unwrap();
                     let [w, _, d] = piece.size();
                     piece.source(v, |[x, y, z], state, _| {
-                        assert!(!state.starts_with("minecraft:suspicious_"));
-                        if state != "minecraft:gravel" {
+                        assert!(!state.starts_with("rustcraft:suspicious_"));
+                        if state != "rustcraft:gravel" {
                             return;
                         }
                         // Count each of the 36 source templates once.
@@ -330,27 +330,27 @@ fn abandonment_checks_source_states_before_material_substitution() {
         )
     };
     for style in ["plains", "snowy", "taiga", "savanna", "desert"] {
-        assert_eq!(apply(style, "minecraft:torch", Torch, 0), Air);
+        assert_eq!(apply(style, "rustcraft:torch", Torch, 0), Air);
         assert_eq!(
-            apply(style, "minecraft:wall_torch[facing=east]", Torch, 0),
+            apply(style, "rustcraft:wall_torch[facing=east]", Torch, 0),
             Air
         );
-        assert_eq!(apply(style, "minecraft:candle", Torch, 0), Torch);
+        assert_eq!(apply(style, "rustcraft:candle", Torch, 0), Torch);
         assert_eq!(
-            apply(style, "minecraft:lantern", Torch, 0),
+            apply(style, "rustcraft:lantern", Torch, 0),
             if style == "snowy" { Air } else { Torch }
         );
     }
     assert_eq!(
-        apply("plains", "minecraft:cobblestone", Cobblestone, 0),
+        apply("plains", "rustcraft:cobblestone", Cobblestone, 0),
         MossyCobblestone
     );
     assert_eq!(
-        apply("plains", "minecraft:cobblestone", Cobblestone, 4),
+        apply("plains", "rustcraft:cobblestone", Cobblestone, 4),
         Cobweb
     );
     assert_eq!(
-        apply("desert", "minecraft:cobblestone", Cobblestone, 4),
+        apply("desert", "rustcraft:cobblestone", Cobblestone, 4),
         Cobblestone
     );
 }

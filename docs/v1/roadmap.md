@@ -19,7 +19,7 @@ This audit is pinned to native preview commit `3f4aaa3f9cdb0e28f26b407f4bdd2d16a
 
 ## Launch rules
 
-Ordinary stone spans remain in place when their supports are removed. Sand falls, attached fixtures need support and light and biome conditions affect ice. Persist the generator and world settings so that returning to a world keeps those rules. [Historical block rules](launch-catalog.md#a-world-worth-exploring)
+Ordinary stone spans remain in place when their supports are removed. Sand falls, attached fixtures need support and light and biome conditions affect ice. Persist the generator and world settings so that returning to a world keeps those rules.
 
 Gameplay outcomes are the proposed compatibility boundary. Keep native Rust binaries, direct gameplay hosting and optional gRPC discovery. Choose original block art, sounds, UI and credits. Treat Java protocol 22, Java authentication, region-file import, seed-for-seed coordinate identity and reproduction of historical defects as separate compatibility projects if requested. They carry their own interoperability tests.
 

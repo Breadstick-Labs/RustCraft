@@ -1,6 +1,6 @@
 # RustCraft 1.0.0-preview.1 playtest record
 
-RustCraft’s native Survival campaign runs from the first tree in the Overworld to the dragon in the End and back home. The reference is Java Edition 1.0.0 from November 2011. The tests below exercise the campaign in segments. An uninterrupted playthrough from an empty inventory to the credits and a full historical parity comparison remain open. [Launch study](README.md) · [Release criteria](roadmap.md)
+RustCraft’s native Survival campaign runs from the first tree in the Overworld to the dragon in the End and back home. The tests below exercise the campaign in segments. An uninterrupted playthrough from an empty inventory to the credits and a full historical parity comparison remain open. [Playtest guides](README.md) · [Release criteria](roadmap.md)
 
 ## Try the first night
 
@@ -53,6 +53,6 @@ The distributed desktop profile compiles the voxel generator, mesher, simulation
 ## Where launch fidelity remains open
 
 - **Creatures and combat.** Broad historical comparisons of pathfinding, rare drop and spawn frequencies, knockback distances and exposure by creature shape remain open. The bow and guard tests verify charge, ammunition, tool wear and accepted hits. [Combat tests](../../survival/tests/weapon_use.rs)
-- **Building and machines.** Orientation and shape behavior for every placement face, sloped rail junctions and every redstone update order still need comparison with the launch client. [Mechanism measurements](reference/README.md)
+- **Building and machines.** Orientation and shape behavior for every placement face, sloped rail junctions and every redstone update order still need testing. [Data tables](reference/README.md)
 - **Furnishings and presentation.** Paintings currently occupy one block. The rod catches fish. Hooking entities remains open. Art, music, credits, terrain seeds, save files and the network protocol are RustCraft originals. [Fieldcraft](fieldcraft.md)
 - **Playtesting.** The complete solo route on each platform, paired human playthroughs on listen and dedicated hosts, and every rare achievement trigger remain manual acceptance work. The benchmark above records one Windows graphics configuration. [Historical test plan](roadmap.md)

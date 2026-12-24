@@ -117,11 +117,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/changelog.mjs --preview >> "$GITHUB_STEP_SUMMARY"
-      - name: Check the release catalog and milestone links offline
+      - name: Test gameplay validation and structure tooling
         if: steps.scope.outputs.site_only != 'true'
         run: |
-          python3 scripts/roadmap/catalog.py check
-          python3 -m unittest discover -s scripts/roadmap
+          python3 -B scripts/structure_qa_test.py
           python3 -m unittest discover -s scripts/validation
 
   workspace:

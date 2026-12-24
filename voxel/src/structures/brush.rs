@@ -102,12 +102,12 @@ impl Brush<'_> {
             (true, Kind::WarmOceanRuins) => Some((
                 Block::Sand,
                 Block::WarmRuinSand,
-                ruin_picks(piece, self.variant(), "minecraft:sand"),
+                ruin_picks(piece, self.variant(), "rustcraft:sand"),
             )),
             (true, Kind::ColdOceanRuins) => Some((
                 Block::Gravel,
                 Block::ColdRuinGravel,
-                ruin_picks(piece, self.variant(), "minecraft:gravel"),
+                ruin_picks(piece, self.variant(), "rustcraft:gravel"),
             )),
             _ => None,
         };

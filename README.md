@@ -2,7 +2,7 @@
 
 [RustCraft by Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) · [Noncommercial license](LICENSE)
 
-RustCraft is an independent project. It claims no rights to Minecraft and is not affiliated with or endorsed by Mojang or Microsoft.
+RustCraft is an independent project by Breadstick Labs. All third-party trademarks belong to their respective owners.
 
 RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
@@ -224,7 +224,7 @@ To enable an RCON console, put the password in the server process environment va
 
 ## Development
 
-The [release catalog and roadmap](docs/roadmap/README.md) connects version-by-version research to [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones). The [v1 launch study](docs/v1/README.md) documents the historical reference and crafting and content tables.
+Explore the [v1 playtest guides](docs/v1/README.md) or follow upcoming work on [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones).
 
 ### Keeping game menus in sync with Studio
 

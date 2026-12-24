@@ -119,7 +119,13 @@ def with_marker(state, value):
     return f"{state}|{value}" if value else state
 
 
-def reference(root, index, offset, *, source=False):
+def remap(value, namespace):
+    if namespace and value.startswith(namespace + ":"):
+        return "rustcraft:" + value[len(namespace) + 1:]
+    return value
+
+
+def reference(root, index, offset, *, source=False, namespace=None):
     size = xyz(root.get("size"))
     require(min(size) > 0, "template size must be positive")
     require(("palette" in root) != ("palettes" in root), "expected palette or palettes")
@@ -130,7 +136,7 @@ def reference(root, index, offset, *, source=False):
         index = 0
     require(0 <= index < len(palettes), "palette index out of range")
     require(isinstance(palettes[index], list), "invalid palette")
-    keys = [state_key(entry) for entry in palettes[index]]
+    keys = [remap(state_key(entry), namespace) for entry in palettes[index]]
     result = {}
     blocks = root.get("blocks")
     require(isinstance(blocks, list) and blocks, "expected a nonempty template blocks list")
@@ -142,7 +148,7 @@ def reference(root, index, offset, *, source=False):
         require(pos not in result, f"duplicate template position {pos}")
         state = block.get("state")
         require(type(state) is int and 0 <= state < len(keys), f"invalid state index at {pos}")
-        result[pos] = with_marker(keys[state], marker(block)) if source else keys[state]
+        result[pos] = with_marker(keys[state], remap(marker(block), namespace)) if source else keys[state]
     return result, size, index
 
 
@@ -162,7 +168,8 @@ def sample(document, *, source=False):
 
 def compare(args):
     root = template(args.template, metadata=args.source)
-    refs, size, index = reference(root, args.palette, args.offset, source=args.source)
+    refs, size, index = reference(root, args.palette, args.offset, source=args.source,
+                                  namespace=args.source_namespace)
     document = decode(args.sample.read_text(encoding="utf-8"))
     actual = sample(document, source=args.source)
     if args.source:
@@ -217,6 +224,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--map", type=Path, help="JSON reference key to Studio state mapping")
     mode.add_argument("--source", action="store_true", help="compare original source states verbatim")
+    parser.add_argument("--source-namespace", help="translate this input namespace to rustcraft")
     parser.add_argument("--offset", nargs=3, type=int, default=[0, 0, 0], metavar=("X", "Y", "Z"),
                         help="Studio coordinates of template position 0 0 0")
     parser.add_argument("--palette", type=int, help="zero-based variant index")

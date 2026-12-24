@@ -44,20 +44,20 @@ pub fn structure_cell(block: Block) -> Option<Block> {
 fn resolve(materials: Materials, key: &str, marker: &str, turn: u64) -> Option<Block> {
     let key = match key.split('[').next()? {
         // Shipwreck and End City use a marker *above* an actual container.
-        "minecraft:structure_block" => {
+        "rustcraft:structure_block" => {
             return matches!(
                 marker,
                 "chest" | "ChestNorth" | "ChestSouth" | "ChestEast" | "ChestWest"
             )
             .then_some(Block::Chest);
         }
-        "minecraft:jigsaw" if marker.is_empty() => {
+        "rustcraft:jigsaw" if marker.is_empty() => {
             return None;
         }
-        "minecraft:jigsaw" => marker,
+        "rustcraft:jigsaw" => marker,
         _ => key,
     };
-    structure_cell(if key.split('[').next()? == "minecraft:structure_void" {
+    structure_cell(if key.split('[').next()? == "rustcraft:structure_void" {
         Block::StructureVoid
     } else {
         mapping::map(materials, key, turn)
@@ -69,7 +69,7 @@ fn load_states(materials: Materials) -> Vec<State> {
         .lines()
         .map(|line| {
             let (key, marker) = line.split_once('|').unwrap_or((line, ""));
-            let name = if key.starts_with("minecraft:jigsaw") {
+            let name = if key.starts_with("rustcraft:jigsaw") {
                 marker
             } else {
                 key
@@ -78,7 +78,7 @@ fn load_states(materials: Materials) -> Vec<State> {
                 .split('[')
                 .next()
                 .unwrap()
-                .trim_start_matches("minecraft:");
+                .trim_start_matches("rustcraft:");
             let substitute = mapping::is_substitute(materials, name).then_some(name);
             State {
                 key,
@@ -343,9 +343,9 @@ mod tests {
             for turn in 0..4 {
                 let mut destination = Block::Stone;
                 for (key, marker, expected) in [
-                    ("minecraft:structure_void", "", Block::Stone),
-                    ("minecraft:jigsaw", "minecraft:structure_void", Block::Stone),
-                    ("minecraft:air", "", Block::Air),
+                    ("rustcraft:structure_void", "", Block::Stone),
+                    ("rustcraft:jigsaw", "rustcraft:structure_void", Block::Stone),
+                    ("rustcraft:air", "", Block::Air),
                 ] {
                     if let Some(block) = resolve(materials, key, marker, turn) {
                         destination = block;
@@ -557,8 +557,8 @@ mod tests {
                     piece.cells(Materials::Historical, variant, |p, state| {
                         if let Some(block) = piece.placement(state, turn) {
                             let key = match state.key {
-                                "minecraft:poppy" => Some("poppy"),
-                                k if k.starts_with("minecraft:tall_grass[") => Some("tall_grass"),
+                                "rustcraft:poppy" => Some("poppy"),
+                                k if k.starts_with("rustcraft:tall_grass[") => Some("tall_grass"),
                                 _ => state.substitute,
                             };
                             old.push((p, block, key, state.key));
@@ -590,7 +590,7 @@ mod tests {
                                     let wet = block.is_waterlogged();
                                     assert_eq!(
                                         source,
-                                        format!("minecraft:{name}[candles={n},lit={lit},waterlogged={wet}]"),
+                                        format!("rustcraft:{name}[candles={n},lit={lit},waterlogged={wet}]"),
                                         "{} {pos:?}, turn {turn}",
                                         piece.name()
                                     );

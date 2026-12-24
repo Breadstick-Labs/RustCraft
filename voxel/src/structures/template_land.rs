@@ -210,7 +210,7 @@ fn camp(b: &mut Brush, biome: Biome, habitat: Option<Habitat>) {
             templates::get(&name)
                 .unwrap()
                 .source(v, |[_, y, z], state, _| {
-                    if state == "minecraft:jigsaw[orientation=east_up]" {
+                    if state == "rustcraft:jigsaw[orientation=east_up]" {
                         joint = [y, z];
                     }
                 });

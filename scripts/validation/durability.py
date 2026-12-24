@@ -1,5 +1,6 @@
 """Java durability checks independent of the game's catalog and build script."""
 from math import perm
+from urllib.parse import urlsplit
 
 from checks import expect, require
 
@@ -59,8 +60,10 @@ def check_sources(checks):
             continue
         # Preserve the raw difference in the report. Only this revision
         # conflicts with both the Sword and Durability material tables.
+        source = urlsplit(row["url"])
         if (row["case"] == "272" and row["expected"] == 130 and row["observed"] == 131
-                and row["url"] == "https://minecraft.wiki/w/Stone_Sword?oldid=3773826"
+                and source.scheme == "https" and source.hostname and not source.fragment
+                and source.path == "/w/Stone_Sword" and source.query == "oldid=3773826"
                 and row["status"] == "different"):
             row["reason"] = ("The infobox lists 130. The Java tables for Sword (3901809) "
                              "and Durability (3876857) both specify 131 uses for stone.")

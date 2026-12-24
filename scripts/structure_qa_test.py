@@ -113,6 +113,14 @@ class StructureQA(unittest.TestCase):
         cell["marker"] = "demo:floor"
         self.sample.write_text(json.dumps(doc))
         self.assertEqual(self.check(0, "--source")["counts"]["matched"], 1)
+        cell.update(state="rustcraft:point[a=0,z=1]", marker="rustcraft:floor")
+        self.sample.write_text(json.dumps(doc))
+        self.assertEqual(self.check(0, "--source", "--source-namespace", "demo")["counts"]["matched"], 1)
+        from compile_structures import compile_pack
+        path = self.template.with_suffix(".zip")
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("structure/room.nbt", data)
+        self.assertEqual(compile_pack(path, "demo")["states.txt"], "rustcraft:point[a=0,z=1]|rustcraft:floor\n")
         for key, val in (("size", [7, 1, 1]), ("palette", 1)):
             self.sample.write_text(json.dumps({**doc, key: val}))
             self.assertIn("different source", self.check(2, "--source"))

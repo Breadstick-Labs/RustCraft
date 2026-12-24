@@ -11,6 +11,8 @@ python3 -B scripts/structure_qa.py target/ship.nbt target/ship.json --source
 target/desktop/rustcraft-studio structures substitutions
 ```
 
+Studio exports built-in states and namespaced placement markers under `rustcraft:`. For a local pack with a different prefix, add `--source-namespace demo` to both Python commands to translate `demo:` to `rustcraft:`. Other prefixes stay unchanged.
+
 The source export includes explicit air, local coordinates, sorted state properties and placement markers. Use a new output filename. For a piece with multiple palettes, pass the same zero-based number to Studio and to the comparison with `--palette`. The substitution report groups placement counts by original material and RustCraft replacement across all palettes. It counts alternate palettes separately. It cannot measure changes to individual properties.
 
 To verify every supplied template, point the compiler at a local ZIP containing a `structure/` or `structures/` directory. The check compares the indexed tables and a digest covering all 1,234,741 source records. The Rust test decodes the tables and recalculates the digest, including piece names, dimensions, palette indices, positions, states and markers.

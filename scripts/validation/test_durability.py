@@ -59,12 +59,13 @@ class Durability(TestCase):
             durability.validate(self.cases)
 
     def test_only_the_known_stone_sword_conflict_keeps_its_raw_measurement(self):
-        url = "https://minecraft.wiki/w/Stone_Sword?oldid=3773826"
+        url = "https://example.org/w/Stone_Sword?oldid=3773826"
         row = reference.measurement("wear", "272", "points_to_break", 131, 130, url)
         durability.check_sources([row])
         self.assertEqual((row["status"], row["expected"]), ("different", 130))
         self.assertIn("Sword", row["reason"])
-        for change in (dict(case="274"), dict(url=url + "1"), dict(expected=132),
+        for change in (dict(case="274"), dict(url=url + "1"),
+                       dict(url=url.replace("Stone", "Other")), dict(url=url.replace("https", "http")), dict(expected=132),
                        dict(observed=132), dict(status="unknown")):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "durability"):
                 durability.check_sources([row | change])
