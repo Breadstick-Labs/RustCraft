@@ -56,6 +56,11 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         sound,
         mut seed,
     } = voice;
+    if matches!(kind, Slime | MagmaCube | SulfurCube)
+        && let Some(samples) = super::cube::samples(voice, gain)
+    {
+        return samples;
+    }
     if let Sound::Cast(cue) = sound {
         return cue.samples(seed, gain);
     }

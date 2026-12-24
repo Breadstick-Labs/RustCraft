@@ -1,6 +1,7 @@
 use super::*;
 mod archer;
 mod cast;
+mod cube;
 mod glow;
 mod pasture;
 use crate::audio::Tone;
@@ -86,8 +87,11 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         let mut events = Vec::new();
         for tick in 181..201 {
             match kind {
-                Slime | MagmaCube if tick == 181 => {
-                    e.at[1] += if kind == Slime { 0.24 } else { 0.32 }
+                Slime | MagmaCube => {
+                    e.fleece = 0;
+                    if tick == 181 {
+                        e = e.with_cube_pulse(rustcraft_survival::life::CubePulse::Jump(0));
+                    }
                 }
                 Squid => e.at[1] += 0.1,
                 _ => e.at[0] += 0.1,
@@ -100,7 +104,11 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
             kind,
             Enderman | Blaze | Breeze | Ghast | HappyGhast | Shulker
         );
-        assert_eq!(events.contains(&Sound::Motion), !silent, "{kind:?}");
+        if matches!(kind, Slime | MagmaCube) {
+            assert_eq!(events, [Sound::Contact(super::cube::Contact::Jump)]);
+        } else {
+            assert_eq!(events.contains(&Sound::Motion), !silent, "{kind:?}");
+        }
     }
 }
 

@@ -62,24 +62,29 @@ impl Cast {
 
     pub(super) fn samples(self, seed: u32, gain: f32) -> Vec<f32> {
         let (data, rate, level) = self.clip();
-        let frames = data.as_chunks::<2>().0;
         // Keep the end of the low warning ahead of the 35-tick release.
         let pitch = match self {
             Self::Charge => 1.,
             Self::Snap => 0.85 + 0.20 * ((seed & 255) as f32 / 255.),
             _ => 0.955 + 0.09 * ((seed & 255) as f32 / 255.),
         };
-        let step = rate * pitch * 0.5;
-        let scale = gain * level / 32768.;
-        let count = ((frames.len() - 1) as f32 / step).floor() as usize;
-        (0..count)
-            .map(|i| {
-                let pos = i as f32 * step;
-                let j = pos as usize;
-                let a = f32::from(i16::from_le_bytes(frames[j]));
-                let b = f32::from(i16::from_le_bytes(frames[j + 1]));
-                (a + (b - a) * (pos - j as f32)) * scale
-            })
-            .collect()
+        sample_clip(data, rate * pitch, gain * level)
     }
+}
+
+/// Linear playback of a signed 12 kHz mono recording into the 24 kHz mixer.
+pub(super) fn sample_clip(data: &[u8], rate: f32, gain: f32) -> Vec<f32> {
+    let frames = data.as_chunks::<2>().0;
+    let step = rate * 0.5;
+    let scale = gain / 32768.;
+    let count = ((frames.len() - 1) as f32 / step).floor() as usize;
+    (0..count)
+        .map(|i| {
+            let pos = i as f32 * step;
+            let j = pos as usize;
+            let a = f32::from(i16::from_le_bytes(frames[j]));
+            let b = f32::from(i16::from_le_bytes(frames[j + 1]));
+            (a + (b - a) * (pos - j as f32)) * scale
+        })
+        .collect()
 }

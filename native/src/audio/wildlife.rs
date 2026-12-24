@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 mod bee;
 mod cast;
+mod cube;
 mod voice;
 pub(super) use voice::render;
 #[cfg(test)]
@@ -18,6 +19,7 @@ enum Sound {
     Alarm,
     Pollinate,
     Idle,
+    Contact(cube::Contact),
     Inflate,
     Deflate,
     Eat,
@@ -139,8 +141,8 @@ impl Track {
             return Some(Sound::Idle);
         }
 
-        // No support bit travels on the wire. Count short level strides,
-        // swimming strokes and the start of an upward hop, never a warp.
+        // Count short level strides and swimming strokes. Cubes have
+        // authoritative contact edges separate from these distances.
         let distance = delta.x.hypot(delta.z);
         let limit = if self.kind == Horse { 0.8 } else { 0.27 };
         if distance > limit * ticks as f32 {
@@ -150,10 +152,7 @@ impl Track {
         let spacing = match self.kind {
             Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid | Shulker | Allay | Vex
             | Phantom | Bat | Wither | Giant => return None,
-            Slime | MagmaCube => {
-                let lift = if self.kind == Slime { 0.24 } else { 0.32 };
-                return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
-            }
+            Slime | MagmaCube | SulfurCube => return None,
             Squid | Dolphin | Guardian | ElderGuardian | Nautilus | ZombieNautilus => 1.7,
             Cat | Ocelot | Fox | Rabbit | Armadillo | Endermite => 0.72,
             Warden | IronGolem | Ravager | Camel | CamelHusk => 1.64,
@@ -355,7 +354,7 @@ impl Nearby {
                 _ => None,
             };
             track.treating = treating;
-            track.inflation = e.fleece;
+            let previous_coat = std::mem::replace(&mut track.inflation, e.fleece);
             track.saddled = saddled;
             if track.kind != kind {
                 *track = first();
@@ -437,10 +436,16 @@ impl Nearby {
                 }
                 _ => None,
             };
+            let contact = if matches!(kind, Slime | MagmaCube | SulfurCube) {
+                cube::event(e, kind, previous_coat, old, elapsed)
+            } else {
+                None
+            };
             let Some(sound) = warning
                 .or_else(|| cast.map(Sound::Cast))
                 .or(change)
                 .or(heard)
+                .or(contact)
             else {
                 continue;
             };
@@ -453,6 +458,13 @@ impl Nearby {
                     (16., if young { 1. } else { 0.15 })
                 }
                 Sound::Motion if kind == Creeper && now >= self.next_motion => (16., 0.15),
+                Sound::Contact(cube::Contact::Swallow | cube::Contact::Expel) => (16., 0.8),
+                Sound::Contact(_) if now >= self.next_motion => (16., cube::level(e, young)),
+                Sound::Hurt | Sound::Lost
+                    if matches!(kind, Slime | MagmaCube | SulfurCube) && now >= self.next_voice =>
+                {
+                    (16., cube::level(e, young))
+                }
                 Sound::Cast(cast::Cast::Snap) => (16., 0.7),
                 Sound::Cast(_) => (16., 1.),
                 Sound::Release => (16., 0.8),
@@ -496,6 +508,12 @@ impl Nearby {
             };
             let event = match (sound, track.signal) {
                 (Sound::Idle, _) => due,
+                (
+                    Sound::Contact(
+                        cube::Contact::Jump | cube::Contact::Land | cube::Contact::Bounce,
+                    ),
+                    _,
+                ) => now.saturating_sub(e.cube_pulse().map_or(0, |p| u64::from(p.age()))),
                 (Sound::Cast(cast::Cast::Snap), Draw(n)) => now.saturating_sub(u64::from(n - 8)),
                 (Sound::Cast(_) | Sound::Release, Strike(age)) => {
                     now.saturating_sub(u64::from(age))
@@ -554,6 +572,7 @@ impl Nearby {
         }
         match voice.sound {
             Sound::Hiss | Sound::Release | Sound::Cast(_) => {}
+            Sound::Contact(_) => self.next_motion = now.saturating_add(3),
             Sound::Motion | Sound::Alarm | Sound::Inflate | Sound::Deflate => {
                 self.next_motion = now.saturating_add(5)
             }
