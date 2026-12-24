@@ -1,9 +1,10 @@
 //! Regional terrain. A watershed has one landform and one surface habitat.
 //! Wind, moisture and drainage select vegetation without introducing steps
-//! at their borders. Sample in signed world coordinates, without a cache.
+//! at their borders. Sample in signed world coordinates, independently of chunk load order.
 use super::{Biome, Habitat, SEA_LEVEL, Surface, field};
 use Habitat::*;
 
+#[derive(Clone, Copy)]
 pub(crate) struct Watershed {
     pub surface: Surface,
     pub habitat: Habitat,
@@ -194,7 +195,53 @@ fn blend(low: i32, high: i32, weight: i32) -> i32 {
     low + ((high - low) * weight + 512).div_euclid(1024)
 }
 
+// A column survey overlaps its neighbors and decoration reads much of
+// it again. Memoize the last immutable rays, never the generated cells.
+// Comparing the full key keeps wrapped slots and seed changes independent.
+pub(crate) struct Rays<T>(Vec<Option<Ray<T>>>);
+#[derive(Clone, Copy)]
+struct Ray<T> {
+    key: (u64, i64, i64),
+    value: T,
+}
+
+impl<T: Copy> Rays<T> {
+    pub(crate) fn new() -> Self {
+        Self(vec![None; 32 * 32])
+    }
+
+    fn index(x: i64, z: i64) -> usize {
+        ((z & 31) * 32 + (x & 31)) as usize
+    }
+
+    pub(crate) fn get(&self, seed: u64, x: i64, z: i64) -> Option<T> {
+        self.0[Self::index(x, z)]
+            .filter(|r| r.key == (seed, x, z))
+            .map(|r| r.value)
+    }
+
+    pub(crate) fn sample(&mut self, seed: u64, x: i64, z: i64, generate: impl FnOnce() -> T) -> T {
+        if let Some(value) = self.get(seed, x, z) {
+            return value;
+        }
+        let value = generate();
+        self.0[Self::index(x, z)] = Some(Ray {
+            key: (seed, x, z),
+            value,
+        });
+        value
+    }
+}
+
+thread_local! {
+    static REGIONS: std::cell::RefCell<Rays<Watershed>> = std::cell::RefCell::new(Rays::new());
+}
+
 pub(crate) fn watershed(seed: u64, x: i64, z: i64) -> Watershed {
+    REGIONS.with_borrow_mut(|r| r.sample(seed, x, z, || region(seed, x, z)))
+}
+
+fn region(seed: u64, x: i64, z: i64) -> Watershed {
     let local = |salt, period| field(seed ^ salt, x, z, period);
     // Warp the long wavelengths together to keep coastlines, tributaries
     // and foothills aligned. Keep four fractional bits when warping the

@@ -3,7 +3,7 @@
 //! gives narrower passages, including shafts that join distant floors.
 //! Keep the bed and hydraulic head separate from the shape of each opening.
 use crate::Block;
-use crate::climate::{Watershed, field, hash};
+use crate::climate::{Rays, Watershed, field, hash};
 
 type Sample = [i32; 3];
 
@@ -143,7 +143,7 @@ impl WaterTable {
 }
 
 /// One ray of openings. The upper half is always dry.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Caverns {
     lower: u128,
     upper: u128,
@@ -151,14 +151,26 @@ pub(crate) struct Caverns {
     lava: u128,
 }
 
+thread_local! {
+    static CAVES: std::cell::RefCell<Rays<Caverns>> = std::cell::RefCell::new(Rays::new());
+}
+
 impl Caverns {
     pub(super) fn sample(seed: u64, x: i64, z: i64, r: &Watershed) -> Self {
-        Self::sample_range(seed, x, z, r, -64, 191)
+        CAVES.with_borrow_mut(|c| {
+            c.sample(seed, x, z, || Self::sample_range(seed, x, z, r, -64, 191))
+        })
     }
 
+    /// Only the inclusive band y-1 through y+4 is valid for a survey.
+    /// A cached full ray is interchangeable within that band.
     pub(crate) fn chamber(seed: u64, x: i64, y: i32, z: i64) -> Option<Self> {
         let r = crate::climate::watershed(seed, x, z);
-        (r.surface.height >= y + 4).then(|| Self::sample_range(seed, x, z, &r, y - 1, y + 4))
+        (r.surface.height >= y + 4).then(|| {
+            CAVES
+                .with_borrow(|c| c.get(seed, x, z))
+                .unwrap_or_else(|| Self::sample_range(seed, x, z, &r, y - 1, y + 4))
+        })
     }
 
     /// Use the same lattice and pressure boundaries for a narrow
@@ -283,6 +295,31 @@ mod tests {
             }
         }
         assert!(openings > 1000);
+    }
+
+    #[test]
+    fn cached_survey_bands_match_misses_after_seed_and_coordinate_wrap() {
+        for (seed, x, z) in [
+            (64, -1, 33),
+            (64, 31, -31),
+            (3905553, 31, -31),
+            (64, -1, 33),
+        ] {
+            let r = watershed(seed, x, z);
+            let direct = Caverns::sample_range(seed, x, z, &r, -64, 191);
+            for warm in [false, true] {
+                if warm {
+                    Caverns::sample(seed, x, z, &r);
+                }
+                for y in -58..=r.surface.height - 4 {
+                    let survey = Caverns::chamber(seed, x, y, z).unwrap();
+                    for h in y - 1..=y + 4 {
+                        assert_eq!(survey.fill(h), direct.fill(h));
+                    }
+                }
+                assert!(Caverns::chamber(seed, x, r.surface.height - 3, z).is_none());
+            }
+        }
     }
 
     #[test]

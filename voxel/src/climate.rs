@@ -2,7 +2,7 @@
 mod habitat;
 mod watershed;
 pub use habitat::Habitat;
-pub(crate) use watershed::{Watershed, watershed};
+pub(crate) use watershed::{Rays, Watershed, watershed};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Biome {
