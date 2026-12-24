@@ -1288,6 +1288,14 @@ impl Life {
                         {
                             return false;
                         }
+                        if kind == Creature::Allay
+                            && self
+                                .throwers
+                                .get(&id)
+                                .is_some_and(|&owner| self.families.liked_by(e.id, owner))
+                        {
+                            return true;
+                        }
                         if e.linked_creaking() {
                             if self.throwers.contains_key(&id) {
                                 resin = self.brains.get(&e.id).and_then(wildlife::Brain::heart);

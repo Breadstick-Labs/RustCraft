@@ -20,6 +20,8 @@ const RECOVERY_TICKS: u64 = 6_000;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life) struct Families {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) allays: BTreeMap<u64, allay::Courier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) caravan_attempts: Option<u8>,
     // Only natural encounters participate. An egg or a historical resident
@@ -83,6 +85,9 @@ impl Families {
 
     // Solo explorers acquire a persistent owner ID on the first tame.
     pub(in crate::life) fn assign_solo_owner(&mut self, owner: u64) {
+        for courier in self.allays.values_mut() {
+            courier.assign_solo(owner);
+        }
         for feeder in self.trust.values_mut().flatten() {
             if *feeder == 0 {
                 *feeder = owner;

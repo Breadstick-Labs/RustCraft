@@ -1197,6 +1197,9 @@ impl Life {
                 } else if self.charged_creepers.contains(&e.id) {
                     e.body = Body::ChargedCreeper;
                 }
+                if matches!(e.body, Body::Creature(Creature::Allay)) && e.health > 0 {
+                    e.fleece = self.allay_flags(e.id);
+                }
                 self.signal_view(&mut e, until);
                 e
             })
@@ -2194,7 +2197,7 @@ impl Life {
             self.sentries.discard(self.entities.swap_remove(i).id);
             return true;
         }
-        if self.entities[i].charging() {
+        if self.entities[i].charging() || self.families.liked_by(self.entities[i].id, actor.owner) {
             return true;
         }
         if self.entities[i].linked_creaking() {
@@ -2687,6 +2690,7 @@ impl Life {
             && let Some(index) = self.animal_target(w, aim, player)
         {
             if self.use_tag(a, aim.slot, index)
+                || self.exchange_sample(a, aim.slot, index)
                 || self.golden_dandelion(a, aim.slot, index)
                 || self.capture_pond(a, aim.slot, index)
                 || self.capture_fish(a, aim.slot, index)

@@ -220,7 +220,11 @@ impl Life {
             .stored_stacks()
             .chain(self.fleet.stored_stacks())
             .map(|(id, meta, count)| Stack { id, meta, count });
-        loose.chain(stations).chain(stored).chain(raw)
+        loose
+            .chain(stations)
+            .chain(stored)
+            .chain(raw)
+            .chain(self.allay_stacks())
     }
 
     /// Check all dimensions together at the save boundary. Looking only
@@ -256,7 +260,8 @@ impl Life {
         let mut expected = BTreeMap::new();
         for (dimension, life) in layers {
             let apiary = &life.apiary;
-            if !boxes.layer(dimension, life)
+            if !life.valid_allays()
+                || !boxes.layer(dimension, life)
                 || apiary.issued > MAX_ISSUED
                 || !life
                     .environment

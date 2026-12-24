@@ -8,6 +8,7 @@ use rustcraft_voxel::Generator;
 use rustcraft_voxel::player::Player;
 use std::collections::BTreeSet;
 
+mod allay;
 mod attention;
 pub(super) mod bees;
 mod brain;

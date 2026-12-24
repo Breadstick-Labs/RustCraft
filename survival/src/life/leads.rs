@@ -146,7 +146,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
         Frog if matches!(e.body, Body::Young(_)) => return None,
-        Cat | Ocelot | Fox | Parrot | Axolotl | Frog | Sniffer | Dolphin | Nautilus
+        Cat | Ocelot | Fox | Parrot | Allay | Axolotl | Frog | Sniffer | Dolphin | Nautilus
         | ZombieNautilus => {
             let height = kind.species().dimensions(matches!(e.body, Body::Young(_)))[1];
             return Some((Subject::Mob(e.id), lift(e.at, height * 0.825)));

@@ -61,7 +61,7 @@ impl Encounter {
 
     pub(crate) fn creature_xp(kind: Creature, time: u64) -> u32 {
         match kind {
-            Creature::Villager | Creature::SnowGolem | Creature::Creaking => 0,
+            Creature::Villager | Creature::SnowGolem | Creature::Creaking | Creature::Allay => 0,
             Creature::SulfurCube => 1 + (crate::environment::mix(time) & 1) as u32,
             Creature::Blaze => 10,
             Creature::Wither => 50,

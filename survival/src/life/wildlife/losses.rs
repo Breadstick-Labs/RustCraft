@@ -208,6 +208,9 @@ impl Life {
             self.creature_loot(&e, looting);
         }
         self.release_gear(&e, Some(looting));
+        if matches!(e.body, Body::Creature(Allay)) {
+            self.spill_allay(&e);
+        }
         if matches!(e.body, Body::Creature(SulfurCube)) {
             for side in [-0.25, 0.25] {
                 let mut at = e.at;
