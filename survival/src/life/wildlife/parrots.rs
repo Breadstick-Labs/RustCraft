@@ -8,6 +8,8 @@ pub(super) use shoulders::Perch;
 pub(super) struct Bird {
     #[serde(default)]
     ready: u8,
+    #[serde(skip)]
+    pub(super) airborne: bool,
     music: Option<(Cell, u64)>,
     echo: Option<(u8, u64)>,
 }
@@ -82,6 +84,10 @@ impl Brain {
                 .target(Focus::Creature(other.id));
         }
         self.roam(w, s, 0.07, 12.)
+    }
+
+    pub(in crate::life) fn in_flight(&self) -> bool {
+        self.bird.as_ref().is_some_and(|b| b.airborne)
     }
 
     pub(in crate::life) fn parrot_pose(

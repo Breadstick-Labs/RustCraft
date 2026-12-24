@@ -566,3 +566,39 @@ fn buoyancy_and_long_descent_allow_recovery_above_a_pool_and_a_low_floor() {
     }
     assert_eq!(mob(&l, id).at, point(0, 0));
 }
+
+#[test]
+fn horizontal_flight_over_stone_is_not_a_ground_step() {
+    let (mut life, mut w) = arena();
+    let (mut owner, p) = player(3, 7);
+    owner.flying = true;
+    let ear = [-1, Y, 2];
+    w.set(ear[0], ear[1], ear[2], Block::SculkSensor);
+    let id = add(&mut life, Parrot, -3, 0);
+    life.environment.owner.insert(id, owner.owner);
+    life.entities[0].at[1] += 0.24;
+    life.entities[0].at[0] = -2.01;
+    for _ in 0..6 {
+        life.tick_players(&mut w, [(&owner, &p)]);
+        if mob(&life, id).at[0] >= -2. {
+            break;
+        }
+    }
+    let bird = view(&life, id);
+    assert!(bird.parrot_flying());
+    assert!(
+        bird.at[0] >= -2. && bird.at[1] < Y as f32 + 1.,
+        "{:?}",
+        bird.at
+    );
+    for _ in 0..6 {
+        life.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(life.machines.sculk_frequency(ear), 0);
+    }
+    life.machines
+        .vibrate(&mut w, [-2, Y, 0], life.time, 1, false);
+    for _ in 0..6 {
+        life.tick_players(&mut w, [(&owner, &p)]);
+    }
+    assert_eq!(life.machines.sculk_frequency(ear), 1);
+}

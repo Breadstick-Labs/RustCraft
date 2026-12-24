@@ -84,7 +84,26 @@ impl Entity {
     }
 
     pub fn parrot_dancing(&self) -> bool {
-        self.parrot_pose() & 7 == 1
+        self.parrot_pose() & 1 != 0
+    }
+
+    /// Both side bits together denote a free, airborne bird. This lets a
+    /// horizontal glide remain distinct from walking or riding a shoulder.
+    pub fn parrot_flying(&self) -> bool {
+        self.parrot_pose() & 6 == 6
+    }
+
+    #[must_use]
+    pub fn with_parrot_flight(mut self) -> Self {
+        self.project_flight();
+        self
+    }
+
+    fn project_flight(&mut self) {
+        if self.bond_kind() == Some(Creature::Parrot) && self.parrot_shoulder().is_none() {
+            self.kit =
+                MobKit::try_from(u32::from(self.kit) | (6 << 6)).expect("flight fits parrot pose");
+        }
     }
 
     /// True for the wearer's left shoulder, false for the right.
@@ -737,6 +756,9 @@ impl Life {
                 let (dancing, left, call) =
                     brain.map(|b| b.parrot_pose(self.time)).unwrap_or_default();
                 e.project_parrot(dancing, left, call);
+                if brain.is_some_and(wildlife::Brain::in_flight) {
+                    e.project_flight();
+                }
             } else if matches!(kind, Creature::Cat | Creature::Ocelot) {
                 e.project_feline(brain.map(|b| b.feline_pose(self.time)).unwrap_or_default());
             }

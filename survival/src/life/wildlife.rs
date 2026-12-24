@@ -724,7 +724,17 @@ impl Life {
             }
             // Flying above a floor is neither a footstep nor a landing.
             // Keep thorn contact, but never trample, impale or vibrate.
-            if me.kind == Creature::Bat {
+            if me.kind == Creature::Parrot
+                && let Some(bird) = &mut brain.bird
+            {
+                let here = Mob { at: e.at, ..me };
+                bird.airborne = here.loaded_footprint(w, e.at)
+                    && terrain::floor_here(w, here).is_none_or(|y| (y - e.at[1]).abs() > 0.001);
+            }
+            if me.kind == Creature::Bat || me.kind == Creature::Parrot && brain.in_flight() {
+                if me.owner.is_some() && me.kind == Creature::Parrot && e.at != me.at {
+                    moved_pets.push(e.at);
+                }
                 if thorns(e) {
                     e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
                 }

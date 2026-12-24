@@ -315,10 +315,14 @@ fn parrot_flies_over_a_step_and_returns_to_ground_but_cannot_pass_a_ceiling() {
             life.tick_players(&mut w, [(&owner, &p)]);
             let pet = mob(&life, id).collision_body().unwrap();
             assert!(terrain::fits(&mut w, pet, pet.at), "{:?}", pet.at);
+            if pet.at[1] > Y as f32 + 0.001 && (pet.at[1] - pet.at[1].round()).abs() > 0.001 {
+                assert!(view(&life, id).parrot_flying(), "{:?}", pet.at);
+            }
             peak = peak.max(pet.at[1]);
         }
         let at = mob(&life, id).at;
         assert_eq!(at[1], Y as f32);
+        assert!(!view(&life, id).parrot_flying());
         assert_eq!(at[0] < 0., blocked, "{at:?} {peak}");
         if !blocked {
             assert!(peak >= Y as f32 + 1.);
