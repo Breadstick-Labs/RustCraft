@@ -103,6 +103,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         214 => 730,
         601 => 731,
         420 => 155, // First tile after the five armor swatches.
+        421 => 156,
         256..=382 => u32::from(s.id - 256),
         _ => 255,
     };
@@ -760,6 +761,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         381 => materials::eye(c),
         383 => eggs::draw(c, s.meta),
         420 => materials::lead(c),
+        421 => keepsakes::name_tag(c),
         602 => aquatic::glow_ink(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}

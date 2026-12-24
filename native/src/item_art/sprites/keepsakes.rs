@@ -1,6 +1,59 @@
 //! Readable faces and bindings for small instruments, records and pages.
 use super::*;
 
+// A folded cream label, brass eyelet, red cord and two ink strokes.
+// The open loop survives the one-pixel border at inventory scale.
+pub(super) fn name_tag(c: &mut Sprite) {
+    c.stamp(
+        [1, 1],
+        &[
+            b"..........887.",
+            b".........8..76",
+            b"........8.__.6",
+            b"......4447._.7",
+            b".....455297.76",
+            b"....45529777..",
+            b"...45555232...",
+            b"..45515552....",
+            b".45515552.....",
+            b"45515552......",
+            b"3551522.......",
+            b".35122........",
+            b"..322.........",
+            b"...2..........",
+        ],
+        &[
+            INK,
+            [91, 57, 63],
+            [184, 121, 69],
+            [217, 161, 92],
+            [248, 202, 124],
+            [255, 238, 186],
+            [110, 32, 43],
+            [199, 51, 45],
+            [253, 105, 64],
+            [255, 188, 54],
+        ],
+    );
+}
+
+#[test]
+fn named_and_blank_tags_share_a_cutout_without_borrowing_another_item() {
+    let tag = Stack::one(421);
+    let [x, y] = origin(tag);
+    assert_eq!(origin(Stack { meta: 9, ..tag }), [x, y]);
+    for item in rustcraft_survival::ITEMS
+        .iter()
+        .filter(|i| i.id != tag.id && sprite_item(i.id))
+    {
+        assert_ne!(origin(Stack::one(item.id)), [x, y], "{}", item.id);
+    }
+    let pixels = sheet();
+    assert_eq!(pixels[(x + 11, y + 3)][3], 0);
+    assert_eq!(pixels[(x + 5, y + 8)].0, [91, 57, 63, 255]);
+    assert_eq!(pixels[(x + 11, y + 1)].0, [253, 105, 64, 255]);
+}
+
 pub(super) fn clock(c: &mut Sprite) {
     c.stamp(
         [2, 1],
