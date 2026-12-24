@@ -1,6 +1,6 @@
 //! A hopper cart stores its five wells in the same save record as other
 //! carts. Empty wells are explicit so a viewer keeps the same slot numbers.
-use super::{Fleet, Vehicle, VehicleKind};
+use super::{Fleet, Machines, Vehicle, VehicleKind, World};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use std::collections::HashSet;
 
@@ -167,14 +167,22 @@ impl<'de> Deserialize<'de> for Fleet {
 
 impl Fleet {
     /// Slot capacity and stored stacks for a cart on a detector rail.
-    pub fn cart_contents(&self, at: [i32; 3]) -> Option<(usize, &[Raw])> {
+    pub fn cart_contents(
+        &self,
+        at: [i32; 3],
+        w: &World,
+        machines: &Machines,
+    ) -> Option<(usize, &[Raw])> {
+        let rail = w.loaded_block(at).or_else(|| w.edited_block(at))?;
         self.crafts.iter().find_map(|v| {
             let slots = match v.view.kind {
                 VehicleKind::ChestCart => CHEST_CART_SLOTS,
                 VehicleKind::HopperCart { .. } => 5,
                 _ => return None,
             };
-            (super::cell(v.view.at) == at).then_some((slots, v.cargo.as_slice()))
+            machines
+                .detects_cart(w, at, rail, v.view.at)
+                .then_some((slots, v.cargo.as_slice()))
         })
     }
 
