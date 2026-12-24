@@ -147,7 +147,7 @@ impl Life {
         } else if source.hunter()
             || matches!(
                 source.kind,
-                Creature::Guardian | Creature::ElderGuardian | Creature::Warden
+                Creature::Guardian | Creature::ElderGuardian | Creature::Warden | Creature::Dolphin
             )
         {
             source.kind.species().hit
@@ -234,6 +234,14 @@ impl Life {
             && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
         {
             self.protect_caravan(struck, brain::Focus::Creature(source.id));
+            return;
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(e.body, Body::Creature(Creature::Dolphin))
+            && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.warn_pod(struck, brain::Focus::Creature(source.id));
             return;
         }
         if damage > 0 && e.health > 0 && e.bee() {

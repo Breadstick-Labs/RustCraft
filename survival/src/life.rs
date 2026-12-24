@@ -2265,7 +2265,9 @@ impl Life {
             return false;
         }
         damage = self.recovery.protect(self.entities[i].id, damage);
-        if !self.entities[i].bee() {
+        if !self.entities[i].bee()
+            && !matches!(self.entities[i].body, Body::Creature(Creature::Dolphin))
+        {
             self.alarm(self.entities[i].id, actor.owner, aim.feet);
         }
         let e = &mut self.entities[i];
@@ -2394,6 +2396,9 @@ impl Life {
         } else if e.bee() && damage != 0 {
             let point = e.at;
             self.bee_alarm(point, actor.owner);
+        } else if matches!(e.body, Body::Creature(Creature::Dolphin)) && damage != 0 {
+            let id = e.id;
+            self.alarm(id, actor.owner, aim.feet);
         } else if damage != 0
             && matches!(
                 e.body,

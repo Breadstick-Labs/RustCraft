@@ -1,7 +1,7 @@
 //! Air-breathing swimmers. The whole turn, including the swimmer selected
 //! for a speed boost, runs once on the host before any player receives it.
 use super::*;
-use crate::environment::{Environment, Precipitation};
+use crate::environment::Precipitation;
 use brain::Focus;
 use rustcraft_voxel::player::body_contact;
 
@@ -12,6 +12,7 @@ const AIR: u16 = 4800;
 const MOISTURE: u16 = 2400;
 const WET: u8 = 1;
 const BREACH: u8 = 2;
+const PLAY: u8 = 4;
 const GUIDE: u8 = 8;
 
 // Counters are spent ticks. Old brains and fresh arrivals start full.
@@ -26,6 +27,10 @@ pub(super) struct Pod {
     goal: Option<[i32; 2]>,
     lookup_after: u64,
     stuck: u8,
+    target: Option<Focus>,
+    unseen: u8,
+    playing: u8,
+    play_after: u64,
     #[serde(skip)]
     swimmer: Option<u64>,
     #[serde(skip)]
@@ -96,29 +101,102 @@ fn visible(w: &World, me: Mob, target: Point) -> bool {
     })
 }
 
-impl Brain {
-    pub(super) fn grace(&self, now: u64) -> Option<u64> {
-        let state = self.dolphin.as_ref()?;
-        (state.refresh == Some(now)).then_some(state.swimmer)?
+impl Life {
+    pub(super) fn warn_pod(&mut self, struck: Mob, source: Focus) {
+        if struck.young
+            || self.rules.difficulty == Difficulty::Peaceful
+            || !self
+                .entities
+                .iter()
+                .any(|e| e.id == struck.id && e.health > 0)
+        {
+            return;
+        }
+        for e in &self.entities {
+            if !matches!(e.body, Body::Creature(Creature::Dolphin))
+                || e.health == 0
+                || [0, 2]
+                    .into_iter()
+                    .any(|axis| (e.at[axis] - struck.at[axis]).abs() >= 17.4)
+                || (e.at[1] - struck.at[1]).abs() >= 10.6
+            {
+                continue;
+            }
+            let Some(mob) = Mob::snapshot(e, &self.environment, false, self.time) else {
+                continue;
+            };
+            let brain = self
+                .brains
+                .entry(e.id)
+                .or_insert_with(|| Brain::new(mob, self.time));
+            let state = brain.dolphin.get_or_insert_with(Default::default);
+            if e.id == struck.id || state.target.is_none() {
+                state.target = Some(source);
+                state.unseen = 0;
+            }
+        }
+    }
+
+    fn playmate(&self, w: &World, me: Mob) -> Option<usize> {
+        self.entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                matches!(e.body, Body::Drop(stack) if stack.count>0)
+                    && e.health > 0
+                    && dist(me.at, e.at) <= 64.
+                    && self.pickups.available(e)
+                    && wet(w, e.at, 0.125, 0.25)
+                    && visible(w, me, e.at)
+            })
+            .min_by(|(_, a), (_, b)| {
+                dist(a.at, me.at)
+                    .total_cmp(&dist(b.at, me.at))
+                    .then(a.id.cmp(&b.id))
+            })
+            .map(|(i, _)| i)
     }
 
     pub(super) fn dolphin_turn(
         &mut self,
         w: &mut World,
-        e: &mut Entity,
+        index: usize,
         s: &Senses,
-        env: &Environment,
-        breathing: bool,
-        speed: f32,
+        actions: &mut Vec<Action>,
     ) {
         let me = s.me;
         if !me.loaded_footprint(w, me.at) {
             return;
         }
-        let state = self.dolphin.get_or_insert_with(Default::default);
         let water = wet(w, me.at, me.radius(), me.height());
+        let ready = self
+            .brains
+            .get(&me.id)
+            .and_then(|b| b.dolphin.as_deref())
+            .is_none_or(|pod| pod.play_after <= s.now);
+        let toy = if water && ready {
+            self.playmate(w, me)
+        } else {
+            None
+        };
+        let meal = self.meal_pulse(me.id);
+        let point = toy.map(|i| self.entities[i].at);
+        let e = &mut self.entities[index];
+        let speed = self.alchemy.terrain_speed(at(w, cell(e.at)), e, me.kind);
+        let breathing = self
+            .alchemy
+            .active(me.id, crate::alchemy::Effect::WaterBreathing)
+            .is_some();
+        let brain = self
+            .brains
+            .entry(me.id)
+            .or_insert_with(|| Brain::new(me, s.now));
+        let state = brain.dolphin.get_or_insert_with(Default::default);
         let moist = water
-            || env.weather.precipitation_from(w, cell(above(me.at, 1.)))
+            || self
+                .environment
+                .weather
+                .precipitation_from(w, cell(above(me.at, 1.)))
                 == Some(Precipitation::Rain);
         if moist {
             state.dry = 0;
@@ -141,20 +219,67 @@ impl Brain {
         if e.health == 0 {
             return;
         }
-        self.plan = state.plan(w, s, self.plan, water);
+        if self.rules.difficulty == Difficulty::Peaceful || me.young {
+            state.target = None;
+        }
+        brain.plan = state.plan(w, s, brain.plan, water, point);
+        if state.refresh == Some(s.now)
+            && let Some(owner) = state.swimmer
+        {
+            self.swimmers_in_tow.insert(owner);
+        }
         if water
             && !state.jumping
-            && self.plan.goal == Goal::Roam
+            && brain.plan.goal == Goal::Roam
             && s.draw(w).is_multiple_of(5)
-            && let Some(motion) = breach(w, me, self.plan.destination)
+            && let Some(motion) = breach(w, me, brain.plan.destination)
         {
             state.jumping = true;
             state.motion = motion;
         }
-        state.move_body(w, e, me, self.plan, water, speed);
-        e.fleece = (u8::from(wet(w, e.at, me.radius(), me.height())) * WET)
+        state.move_body(w, e, me, brain.plan, water, speed);
+        let moved = Mob { at: e.at, ..me };
+        if brain.plan.goal == Goal::Pursue
+            && let Some(Focus::Creature(id)) = brain.plan.focus
+            && brain.next_attack <= s.now
+            && dist(brain.plan.destination, e.at) <= 2.3
+            && visible(w, moved, brain.plan.destination)
+        {
+            actions.push(Action::Strike(id, moved));
+            brain.release = Some((s.now, above(brain.plan.destination, -1.62)));
+            brain.next_attack = s.now + 20;
+        }
+        state.playing = state.playing.saturating_sub(1);
+        if brain.plan.goal == Goal::Forage
+            && let Some(i) = toy
+            && dist(brain.plan.destination, e.at) < 1.44
+            && visible(w, moved, brain.plan.destination)
+        {
+            // Redirect the existing stack in place. No hand copy, fresh
+            // entity, or lifetime reset on a second pass through the pod.
+            let [x, _, z] = e.at;
+            let [tx, _, tz] = brain.plan.destination;
+            let yaw = if (tx - x).hypot(tz - z) > 0.01 {
+                (tx - x).atan2(tz - z)
+            } else {
+                (s.draw(w) % 360) as f32 * std::f32::consts::PI / 180.
+            };
+            let velocity = [yaw.sin() * 0.3, 0.3, yaw.cos() * 0.3];
+            if self.pickups.play(&self.entities[i], velocity) {
+                state.playing = 8;
+                state.play_after = s.now + s.draw(w) % 100;
+            }
+        }
+        let e = &mut self.entities[index];
+        let wet_now = wet(w, e.at, me.radius(), me.height());
+        if wet_now && state.motion[1] <= 0. {
+            state.jumping = false;
+        }
+        e.fleece = meal
+            | (u8::from(wet_now) * WET)
             | (u8::from(state.jumping) * BREACH)
-            | (u8::from(self.plan.goal == Goal::Gather) * GUIDE);
+            | (u8::from(state.playing > 0) * PLAY)
+            | (u8::from(brain.plan.goal == Goal::Gather) * GUIDE);
     }
 }
 
@@ -245,10 +370,56 @@ impl Pod {
         )
     }
 
-    fn plan(&mut self, w: &World, s: &Senses, old: Plan, water: bool) -> Plan {
+    // Recheck the original attacker every turn. Silence, disappearance,
+    // and an invulnerable replacement do not transfer hostility.
+    fn defend(&mut self, w: &World, s: &Senses, old: Plan) -> Option<Plan> {
+        let focus = self.target.take()?;
+        let (feet, aim) = match focus {
+            Focus::Player(owner) => {
+                let p = s
+                    .player(owner)
+                    .filter(|p| p.vulnerable && !p.position_only)?;
+                (p.feet, above(p.feet, 0.45))
+            }
+            Focus::Creature(id) => {
+                let other = s
+                    .neighbors()
+                    .find(|m| m.id == id && m.kind != Creature::Dolphin)?;
+                (other.at, above(other.at, other.eye_height().min(0.6)))
+            }
+        };
+        if dist(s.me.at, feet) > 256. {
+            return None;
+        }
+        if !visible(w, s.me, aim) {
+            if self.unseen >= 60 || old.goal != Goal::Pursue {
+                return None;
+            }
+            self.unseen += 1;
+            self.target = Some(focus);
+            return Some(Plan::go(Goal::Pursue, old.destination, 0.24).until(s.now + 1));
+        }
+        self.unseen = 0;
+        self.target = Some(focus);
+        Some(
+            Plan::go(Goal::Pursue, aim, 0.24)
+                .target(focus)
+                .within(0.8)
+                .until(s.now + 1),
+        )
+    }
+
+    fn plan(&mut self, w: &World, s: &Senses, old: Plan, water: bool, toy: Option<Point>) -> Plan {
         let me = s.me;
         let now = s.now;
         let roll = s.draw(w);
+        if let Some(defense) = self.defend(w, s, old)
+            && water
+            && self.submerged < AIR - 140
+        {
+            self.swimmer = None;
+            return defense;
+        }
         if water
             && self.submerged < AIR - 140
             && s.lead.is_none()
@@ -303,6 +474,9 @@ impl Pod {
                 .within(1.8)
                 .target(Focus::Player(p.owner));
         }
+        if let Some(toy) = toy {
+            return Plan::go(Goal::Forage, toy, 0.21).within(0.6);
+        }
         if old.goal == Goal::Roam && old.until > now && dist(old.destination, me.at) > 0.2 {
             return old;
         }
@@ -318,6 +492,15 @@ impl Pod {
             return Plan::wait(Goal::Investigate, p.eye)
                 .target(Focus::Player(p.owner))
                 .until(now + 12);
+        }
+        if roll.is_multiple_of(11) {
+            let yaw = ((roll % 360) as f32).to_radians();
+            let look = [
+                me.at[0] + yaw.sin() * 2.,
+                me.at[1] + me.eye_height(),
+                me.at[2] + yaw.cos() * 2.,
+            ];
+            return Plan::wait(Goal::Investigate, look).until(now + 20);
         }
         for i in 1..=6 {
             let draw = mix(roll ^ i);

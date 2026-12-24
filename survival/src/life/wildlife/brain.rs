@@ -242,7 +242,8 @@ impl Brain {
         let to_go = self.next_attack.saturating_sub(now);
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
-            Goal::Gather if self.kind == Creature::Dolphin => MobSignal::Follow,
+            Goal::Gather | Goal::Forage if self.kind == Creature::Dolphin => MobSignal::Follow,
+            Goal::Investigate if self.kind == Creature::Dolphin => MobSignal::Rest,
             Goal::Rest | Goal::Investigate
                 if matches!(self.kind, Creature::Allay | Creature::Dolphin)
                     && self.plan.focus.is_some() =>
@@ -375,6 +376,7 @@ impl Brain {
                 || matches!(
                     me.kind,
                     Creature::Creaking
+                        | Creature::Dolphin
                         | Creature::Silverfish
                         | Creature::Slime
                         | Creature::MagmaCube
@@ -704,7 +706,7 @@ impl Brain {
                     w,
                     above(
                         e.at,
-                        if self.kind == Creature::Silverfish {
+                        if matches!(self.kind, Creature::Silverfish | Creature::Dolphin) {
                             e.gaze_height()
                         } else {
                             0.65
@@ -728,6 +730,14 @@ impl Brain {
                     combat.2,
                 ),
                 Creature::Wolf => 3,
+                Creature::Dolphin
+                    if self.plan.goal == Goal::Pursue
+                        && self.plan.until == now + 1
+                        && matches!(e.body, Body::Creature(Creature::Dolphin))
+                        && combat.2 != Difficulty::Peaceful =>
+                {
+                    arrows::flight::scaled(3, combat.2)
+                }
                 _ => return,
             }
         };
@@ -746,7 +756,10 @@ impl Brain {
         }
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
-        if matches!(self.kind, Creature::Phantom | Creature::Silverfish) {
+        if matches!(
+            self.kind,
+            Creature::Phantom | Creature::Silverfish | Creature::Dolphin
+        ) {
             // Persist the follow-through even if the world saves on contact.
             self.release = self.strike;
         }
@@ -809,6 +822,10 @@ impl Life {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if struck.kind == Creature::Dolphin {
+            self.warn_pod(struck, Focus::Player(owner));
+            return;
+        }
         if struck.kind == Creature::Bat {
             if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
                 e.fleece = 0;

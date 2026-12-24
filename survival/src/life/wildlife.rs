@@ -361,6 +361,16 @@ fn active(at: Point, players: &[Observer]) -> bool {
 }
 
 impl Life {
+    // Accepted meals and growth-lock flowers share a 16 tick affection.
+    // Pulse the first eight host frames for species with a distinct eat cue.
+    fn meal_pulse(&self, id: u64) -> u8 {
+        u8::from(
+            self.affection
+                .get(&id)
+                .is_some_and(|&end| end >= self.time.saturating_add(8)),
+        ) << 5
+    }
+
     pub(super) fn light_creeper(&mut self, index: usize) -> bool {
         let Some(me) = Mob::snapshot(
             &self.entities[index],
@@ -469,6 +479,10 @@ impl Life {
                 self.fly_bee(w, index, &senses, &mut arrivals, &mut actions);
                 continue;
             }
+            if me.kind == Creature::Dolphin {
+                self.dolphin_turn(w, index, &senses, &mut actions);
+                continue;
+            }
             let delivery = (me.kind == Creature::Allay && !me.young)
                 .then(|| self.courier_turn(w, index, &senses, &mut collected));
             let sulfur = if me.kind == Creature::SulfurCube {
@@ -533,19 +547,6 @@ impl Life {
             }
             let terrain = at(w, cell(e.at));
             let speed = self.alchemy.terrain_speed(terrain, e, me.kind);
-            if me.kind == Creature::Dolphin {
-                let breathing = self
-                    .alchemy
-                    .active(me.id, crate::alchemy::Effect::WaterBreathing)
-                    .is_some();
-                brain.dolphin_turn(w, e, &senses, &self.environment, breathing, speed);
-                if e.health > 0
-                    && let Some(owner) = brain.grace(now)
-                {
-                    self.swimmers_in_tow.insert(owner);
-                }
-                continue;
-            }
             let thorns = |e: &Entity| {
                 !matches!(me.kind, Creature::Fox | Creature::Bee)
                     && matches!(terrain.sweet_berry_age(), Some(1..))

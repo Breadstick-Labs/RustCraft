@@ -495,3 +495,360 @@ fn feeding_tracks_the_saved_site_only_through_loaded_water() {
         assert_eq!(w.loaded_count(), loaded);
     }
 }
+
+fn attacker() -> (Explorer, Player) {
+    let mut p = Player::new(64);
+    p.relocate([5.5, 111., 6.5]);
+    (
+        Explorer {
+            owner: 7,
+            ..Explorer::default()
+        },
+        p,
+    )
+}
+
+#[test]
+fn an_adult_defends_against_only_the_attacker_on_a_twenty_tick_cooldown() {
+    for (difficulty, hit) in [
+        (Difficulty::Peaceful, 0),
+        (Difficulty::Easy, 2),
+        (Difficulty::Normal, 3),
+        (Difficulty::Hard, 4),
+    ] {
+        for young in [false, true] {
+            let (mut l, mut w) = pool(young);
+            l.rules.difficulty = difficulty;
+            let (mut a, p) = attacker();
+            a.vitals.food = 12;
+            let mut bystander = Explorer {
+                owner: 9,
+                ..Explorer::default()
+            };
+            let id = l.entities[0].id;
+            l.alarm(id, a.owner, p.feet);
+            let hit = if young { 0 } else { hit };
+            for t in 1..=21 {
+                l.tick_players(&mut w, [(&bystander, &p), (&a, &p)]);
+                l.tick_avatar(&mut w, &mut bystander, &mut p.clone(), true);
+                l.tick_avatar(&mut w, &mut a, &mut p.clone(), true);
+                assert_eq!(bystander.vitals.health, 20);
+                assert_eq!(
+                    a.vitals.health,
+                    20 - hit * if t > 20 { 2 } else { 1 },
+                    "{difficulty:?} young={young} t={t}"
+                );
+                if t == 1 {
+                    l = checkpoint(&l);
+                    let strike = l.brains[&id]
+                        .signal(l.time)
+                        .is_some_and(|(s, _)| s == MobSignal::Strike(0));
+                    assert_eq!(strike, hit > 0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_a_surviving_adult_alerts_nearby_adults_and_logout_ends_the_chase() {
+    for (young, hp, joins) in [(false, 10, true), (false, 1, false), (true, 10, false)] {
+        let (mut l, mut w) = pool(young);
+        l.rules.difficulty = Difficulty::Normal;
+        l.entities[0].health = hp;
+        for (x, body) in [
+            (8., Body::Creature(Dolphin)),
+            (9., Body::Young(Dolphin)),
+            (23., Body::Creature(Dolphin)),
+        ] {
+            l.entity([x, 111., 5.5], body, 10);
+        }
+        let [near, calf, far] = [1, 2, 3].map(|i| l.entities[i].id);
+        let (mut a, p) = attacker();
+        assert!(l.attack(
+            &mut w,
+            Aim {
+                feet: p.feet,
+                direction: [0., 0., -1.],
+                slot: 0,
+                hit: None,
+                can_place: false
+            },
+            0,
+            &mut a,
+            0
+        ));
+        let alarmed = |l: &Life, id: u64| {
+            l.brains
+                .get(&id)
+                .and_then(|b| b.dolphin.as_ref())
+                .and_then(|s| s.target)
+        };
+        assert_eq!(alarmed(&l, near), joins.then_some(Focus::Player(7)));
+        assert_eq!(alarmed(&l, calf), None);
+        assert_eq!(alarmed(&l, far), None);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(alarmed(&l, near), joins.then_some(Focus::Player(7)));
+        l = checkpoint(&l);
+        let peer = Explorer {
+            owner: 8,
+            ..Explorer::default()
+        };
+        l.tick_players(&mut w, [(&peer, &p)]);
+        assert_eq!(alarmed(&l, near), None);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(alarmed(&l, near), None);
+    }
+}
+
+#[test]
+fn a_hit_but_not_a_missed_arrow_alerts_the_pod_against_a_foe() {
+    for hit in [true, false] {
+        let (mut l, mut w) = pool(false);
+        l.rules.difficulty = Difficulty::Normal;
+        l.entity([7.5, 111., 5.5], Body::Creature(Dolphin), 10);
+        l.entity([2.5, 111., 5.5], Body::Creature(Creature::Skeleton), 20);
+        let attacker = l.entities[2].id;
+        l.entity(
+            [4.5, 111.2, if hit { 5.5 } else { 6.5 }],
+            Body::Missile {
+                velocity: [1.4, 0., 0.],
+                arrow: true,
+            },
+            1,
+        );
+        let arrow = l.entities.last().unwrap().id;
+        l.arrow_flights.insert(
+            arrow,
+            arrows::flight::Flight {
+                source: Some((attacker, Creature::Skeleton)),
+                ..Default::default()
+            },
+        );
+        step(&mut l, &mut w);
+        assert_eq!(l.entities[0].health < 10, hit);
+        for e in &l.entities[..2] {
+            assert_eq!(
+                l.brains[&e.id].plan.focus,
+                hit.then_some(Focus::Creature(attacker))
+            );
+        }
+        l = checkpoint(&l);
+        l.entities.retain(|e| e.id != attacker);
+        step(&mut l, &mut w);
+        assert!(pod(&mut l).target.is_none());
+    }
+}
+
+#[test]
+fn a_melee_foe_can_be_bitten_but_a_barrier_blocks_contact() {
+    for wall in [true, false] {
+        let (mut l, mut w) = pool(false);
+        l.rules.difficulty = Difficulty::Normal;
+        l.entities[0].at[0] = 5.05;
+        l.entity([6.5, 111., 5.5], Body::Creature(Creature::Zombie), 20);
+        if wall {
+            w.set(6, 111, 5, Block::Stone);
+        }
+        let attacker = Mob::snapshot(&l.entities[1], &l.environment, false, 0).unwrap();
+        l.creature_strike(&w, l.entities[0].id, attacker);
+        assert_eq!(pod(&mut l).target, Some(Focus::Creature(attacker.id)));
+        step(&mut l, &mut w);
+        assert_eq!(l.entities[1].health, if wall { 20 } else { 17 });
+    }
+}
+
+const WOOL: Stack = Stack {
+    id: 35,
+    count: 12,
+    meta: 6,
+};
+
+#[test]
+fn two_dolphins_play_with_one_tinted_stack_without_stealing_a_private_toss() {
+    for young in [true, false] {
+        let (mut l, mut w) = pool(young);
+        l.entity(HOME, Body::Creature(Dolphin), 10);
+        l.drop_stack([5.8, 111.15, 5.5], WOOL);
+        let id = l.entities[2].id;
+        l.entities[2].age = 38;
+        l.pickups.toss(id, [1., 0., 0.], 21);
+        step(&mut l, &mut w);
+        assert!(l.entities[..2].iter().all(|e| e.fleece & PLAY == 0));
+        assert!(!l.pickups.available(&l.entities[2]));
+        l = checkpoint(&l);
+        step(&mut l, &mut w);
+        assert_eq!(
+            l.entities[..2]
+                .iter()
+                .filter(|e| e.fleece & PLAY != 0)
+                .count(),
+            1
+        );
+        let start = l.entities[2].at;
+        let mut player = Explorer::default();
+        for tick in 0..40 {
+            if tick == 5 || tick == 26 {
+                l = checkpoint(&l);
+            }
+            let e = &l.entities[2];
+            assert_eq!((e.id, e.age), (id, 40 + tick));
+            assert!(matches!(e.body, Body::Drop(WOOL)));
+            assert!(!l.pickups.available(e));
+            l.collect_drops(&mut player, e.at);
+            assert_eq!(l.entities.len(), 3);
+            if tick < 8 {
+                assert!(l.entities[..2].iter().any(|e| e.fleece & PLAY != 0));
+                step(&mut l, &mut w);
+            } else {
+                assert!(l.entities[..2].iter().all(|e| e.fleece & PLAY == 0));
+                l.time += 1;
+                l.wildlife_step(&mut w, &[]);
+            }
+        }
+        assert!(l.entities[2].at[1] > start[1]);
+        assert!(l.pickups.available(&l.entities[2]));
+        l.collect_drops(&mut player, l.entities[2].at);
+        assert_eq!(l.entities.len(), 2);
+        assert_eq!(player.pack.items.belt[0], Some(WOOL));
+        l.collect_drops(&mut player, start);
+        assert_eq!(player.pack.items.belt[0], Some(WOOL));
+    }
+}
+
+#[test]
+fn crossing_a_wet_column_seam_does_not_reset_age_merge_or_lose_an_item() {
+    let (mut l, mut w) = pool(false);
+    l.entities[0].at[0] = 15.1;
+    l.drop_stack([16.05, 111.2, 5.5], WOOL);
+    l.entities[1].age = 100;
+    let id = l.entities[1].id;
+    let me = Mob::snapshot(&l.entities[0], &l.environment, false, 0).unwrap();
+    let before = w.loaded_count();
+    assert_eq!(l.playmate(&w, me), None);
+    assert_eq!(w.loaded_count(), before);
+    for y in 110..114 {
+        w.set(16, y, 5, Block::Water);
+    }
+    assert_eq!(l.playmate(&w, me), Some(1));
+    w.set(16, 111, 5, Block::Stone);
+    assert_eq!(l.playmate(&w, me), None);
+    w.set(16, 111, 5, Block::Water);
+    for age in [100, 140, 180] {
+        l.entities[1].age = age;
+        assert_eq!(l.playmate(&w, me), Some(1));
+        assert!(l.pickups.play(&l.entities[1], [0., 0.3, 0.]));
+        assert!(!l.pickups.play(&l.entities[1], [0., 0.3, 0.]));
+        assert_eq!(l.playmate(&w, me), None);
+        l = checkpoint(&l);
+        assert_eq!((l.entities[1].id, l.entities[1].age), (id, age));
+        assert!(matches!(l.entities[1].body, Body::Drop(WOOL)));
+    }
+    l.drop_stack(l.entities[1].at, WOOL);
+    l.entities[2].age = 55;
+    l.pickups.group(&mut l.entities, &[1, 2]);
+    assert!(
+        l.entities[1..]
+            .iter()
+            .all(|e| e.health == 1 && matches!(e.body, Body::Drop(WOOL)))
+    );
+    l.entities[1].age = 5999;
+    step(&mut l, &mut w);
+    assert!(!l.entities.iter().any(|e| e.id == id));
+}
+
+#[test]
+fn only_visible_wet_reachable_drops_are_pursued() {
+    let (mut l, mut w) = pool(true);
+    l.drop_stack([7.5, 111., 5.5], WOOL);
+    l.drop_stack([5.5, 116., 5.5], WOOL);
+    l.drop_stack([14.5, 111., 5.5], WOOL);
+    for item in &mut l.entities[1..] {
+        item.age = 14;
+    }
+    let me = Mob::snapshot(&l.entities[0], &l.environment, false, 0).unwrap();
+    w.set(6, 111, 5, Block::Stone);
+    assert_eq!(l.playmate(&w, me), None);
+    w.set(6, 111, 5, Block::Water);
+    assert_eq!(l.playmate(&w, me), Some(1));
+    step(&mut l, &mut w);
+    assert_eq!(l.brains[&me.id].plan.goal, Goal::Forage);
+    assert_eq!(l.entities[0].fleece & PLAY, 0);
+    for _ in 0..20 {
+        step(&mut l, &mut w);
+        if l.entities[0].fleece & PLAY != 0 {
+            return;
+        }
+    }
+    panic!("calf never reached its toy")
+}
+
+#[test]
+fn breach_tracks_the_whole_dry_arc_until_the_first_splash_after_load() {
+    for young in [false, true] {
+        let (mut l, mut w) = pool(young);
+        l.entities[0].at = [5.5, 113.45, 5.5];
+        let me = Mob::snapshot(&l.entities[0], &l.environment, false, 0).unwrap();
+        let mut b = Brain::new(me, 0);
+        b.plan = Plan::go(Goal::Roam, [11.5, 113.45, 5.5], 0.16).until(200);
+        l.brains.insert(me.id, b);
+        let mut dry = 0;
+        let mut landed = false;
+        for t in 1..=40 {
+            step(&mut l, &mut w);
+            let bits = l.entities[0].fleece;
+            if bits & WET != 0 {
+                if dry != 0 {
+                    assert_eq!(bits & BREACH, 0);
+                    landed = true;
+                    println!("young={young}, dry={dry} splash={t}");
+                    break;
+                }
+            } else {
+                dry += 1;
+                assert_ne!(bits & BREACH, 0);
+                if dry == 5 {
+                    l = checkpoint(&l);
+                }
+            }
+        }
+        assert!(landed && dry > 5, "young={young} dry={dry}");
+    }
+}
+
+#[test]
+fn avoiding_guardians_requires_nearby_visible_danger() {
+    for kind in [Creature::Guardian, Creature::ElderGuardian] {
+        for (distance, wall, flees) in [(7.9, false, true), (8.1, false, false), (4., true, false)]
+        {
+            let (mut l, mut w) = pool(true);
+            let id = l.entities[0].id;
+            l.entity([5.5 + distance, 111., 5.5], Body::Creature(kind), 30);
+            if wall {
+                for y in 110..114 {
+                    w.set(7, y, 5, Block::Stone);
+                }
+            }
+            step(&mut l, &mut w);
+            assert_eq!(
+                l.brains[&id].plan.goal == Goal::Flee,
+                flees,
+                "{kind:?} d={distance}"
+            );
+        }
+    }
+}
+
+#[test]
+fn meal_pulse_only_follows_successful_feeding() {
+    for young in [true, false] {
+        for id in [296, 349] {
+            let (mut l, mut w) = pool(young);
+            let _ = hand(&mut l, id, false);
+            for t in 1..=9 {
+                step(&mut l, &mut w);
+                assert_eq!(l.entities[0].fleece & 32 != 0, id == 349 && t <= 8);
+            }
+        }
+    }
+}

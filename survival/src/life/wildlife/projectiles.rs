@@ -557,6 +557,8 @@ impl Life {
                     Creature::Llama | Creature::TraderLlama | Creature::WanderingTrader
                 ) {
                     self.protect_caravan(me, brain::Focus::Creature(source));
+                } else if me.kind == Creature::Dolphin {
+                    self.warn_pod(me, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Hoglin {
                     self.warn_herd(me, source);
                 } else if me.archer() || me.hunter() || me.salvo() || me.kind == Creature::Creeper {
