@@ -382,3 +382,59 @@ fn fox_kits_recognize_both_feeders_and_cats_inherit_the_standing_parents_owner()
         }
     }
 }
+
+#[test]
+fn losing_the_owner_on_the_bite_tick_cancels_the_attack_even_after_reload() {
+    let (base, mut w) = arena();
+    let (owner, p) = player(71, 0);
+    let (peer, q) = player(72, -5);
+    let mut fallen = owner.clone();
+    fallen.vitals.health = 0;
+    for i in 0..6 {
+        let mut life = base.clone();
+        life.next_id += i;
+        let id = add(&mut life, Wolf, 0, -2);
+        life.environment.owner.insert(id, owner.owner);
+        let enemy = add(&mut life, Zombie, 1, -2);
+        life.tick_players(&mut w, [(&owner, &p), (&peer, &q)]);
+        let due = life.brains[&id].next_attack;
+        for _ in 2..due {
+            life.tick_players(&mut w, [(&owner, &p), (&peer, &q)]);
+        }
+        for mut waiting in [life.clone(), reload(&life)] {
+            let mut dead = waiting.clone();
+            dead.tick_players(&mut w, [(&fallen, &p), (&peer, &q)]);
+            waiting.tick_players(&mut w, [(&peer, &q)]);
+            for paused in [&waiting, &dead] {
+                assert_eq!(paused.brains[&id].plan.goal, Goal::Sit);
+                assert_eq!(mob(paused, enemy).health, 20);
+                assert!(!paused.environment.sitting.contains(&id));
+            }
+            waiting.tick_players(&mut w, [(&peer, &q), (&owner, &p)]);
+            assert_eq!(waiting.brains[&id].plan.goal, Goal::Pursue);
+            assert!(mob(&waiting, enemy).health < 20);
+        }
+        life.tick_players(&mut w, [(&owner, &p), (&peer, &q)]);
+        assert!(mob(&life, enemy).health < 20);
+    }
+}
+
+#[test]
+fn pets_stop_following_as_soon_as_the_owner_leaves_and_resume_on_return() {
+    let (base, mut w) = arena();
+    let (owner, p) = player(71, 7);
+    let (peer, q) = player(72, -5);
+    for kind in [Wolf, Cat, Parrot] {
+        let mut life = base.clone();
+        let id = add(&mut life, kind, 0, 0);
+        life.environment.owner.insert(id, owner.owner);
+        life.tick_players(&mut w, [(&owner, &p), (&peer, &q)]);
+        let x = mob(&life, id).at[0];
+        life.tick_players(&mut w, [(&peer, &q)]);
+        assert_eq!(life.brains[&id].plan.goal, Goal::Sit);
+        assert_eq!(mob(&life, id).at[0], x);
+        life.tick_players(&mut w, [(&owner, &p)]);
+        assert_eq!(life.brains[&id].plan.goal, Goal::Follow);
+        assert!(mob(&life, id).at[0] > x);
+    }
+}

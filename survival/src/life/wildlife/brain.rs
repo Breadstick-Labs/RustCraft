@@ -362,7 +362,12 @@ impl Brain {
         {
             self.next_thought = s.now;
         }
-        if self.kind.companion() && s.sitting != (self.plan.goal == Goal::Sit) {
+        // Do not let a pending bite or follow step outlive the owner.
+        // A guest can leave, return, or die between scheduled decisions.
+        if self.kind.companion()
+            && let Some(owner) = s.me.owner
+            && (s.sitting || s.player(owner).is_none()) != (self.plan.goal == Goal::Sit)
+        {
             self.next_thought = s.now;
         }
         if s.me.archer()
