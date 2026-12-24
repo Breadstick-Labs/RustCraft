@@ -99,7 +99,7 @@ fn the_float_reads_weather_at_cast_and_after_a_missed_bite() {
         (0, -62, "bluffs"),
         (-217, 31, "peaks"),
     ] {
-        let mut w = World::new(79);
+        let mut w = World::with_generator(79, Generator::Trials);
         let aim = Aim {
             feet: [x as f32 + 0.5, 116., z as f32 + 0.5],
             direction: [0., -1., 0.],

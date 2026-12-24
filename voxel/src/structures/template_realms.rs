@@ -83,7 +83,7 @@ impl super::Site {
     /// Sentry markers carry no terrain state. Keep the placement independent
     /// of which column (or which order of columns) first reveals the city.
     pub fn sentries(self) -> Vec<[i32; 3]> {
-        if self.kind != Kind::EndCity || self.generator != crate::Generator::FurnishedEnd {
+        if self.kind != Kind::EndCity || !self.generator.has_furnished_end() {
             return Vec::new();
         }
         let mut cells = Vec::with_capacity(9);

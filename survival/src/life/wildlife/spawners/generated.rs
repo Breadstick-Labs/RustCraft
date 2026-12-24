@@ -162,7 +162,13 @@ fn generated_cages_spawn_the_displayed_creature_in_the_game_loop() {
 
 #[test]
 fn deep_chamber_starts_a_trial_and_preserves_its_breeze_after_reload() {
-    let mut w = World::new(3905553);
+    use rustcraft_voxel::Generator;
+    for version in [Generator::Trials, Generator::Watersheds] {
+        run_deep_chamber(World::with_generator(3905553, version));
+    }
+}
+
+fn run_deep_chamber(mut w: World) {
     let mut life = Life {
         time: 2,
         ..Default::default()
@@ -237,7 +243,7 @@ fn all_trial_pieces_hatch_their_configured_species() {
             };
             total += 1;
             let egg = crate::eggs::configured(b).unwrap();
-            let mob = hatch::hatchling(egg, [0.; 3], 0);
+            let mob = hatch::hatchling(&Life::default(), egg, [0.; 3], 0);
             let species = piece.name().rsplit('/').next().unwrap();
             let expected = match species {
                 "baby_zombie" => "zombie",

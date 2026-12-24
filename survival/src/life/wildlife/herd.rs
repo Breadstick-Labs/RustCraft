@@ -3,14 +3,18 @@ use super::*;
 use brain::Focus;
 use terrain::{landing, water};
 
+mod forage;
+
 const HOME_STOP: f32 = 0.5;
 
 // Stop short of pushing both heads through each other. Chickens have
 // shorter bodies. Partners on a step still need to get closer in X/Z
 // to meet the three-dimensional birth distance.
-fn court(me: Mob, mate: Point) -> Plan {
-    let stop = if me.kind == Creature::Chicken || me.at[1] != mate[1] {
+pub(super) fn court(me: Mob, mate: Point) -> Plan {
+    let stop: f32 = if me.kind == Creature::Chicken || me.at[1] != mate[1] {
         0.95
+    } else if me.kind == Creature::Camel {
+        2. * me.radius()
     } else {
         1.49
     };
@@ -56,6 +60,16 @@ impl Brain {
         if let Some(mate) = s.mate {
             return court(me, mate);
         }
+        if me.kind == Fox
+            && let Some(player) = s.visible_player(w, 16., |p| {
+                p.vulnerable
+                    && !p.quiet
+                    && !p.position_only
+                    && !s.trusted.is_some_and(|owners| owners.contains(&p.owner))
+            })
+        {
+            return Plan::escape(me, player.feet, 0.14);
+        }
         if me.young
             && let Some(parent) = s.closest(18., |m| !m.young && m.kind == me.kind)
             && dist(me.at, parent.at) > 2.25
@@ -63,12 +77,14 @@ impl Brain {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
         if !s.ridden
-            && let Some(player) = s.visible_player(w, 9., |p| {
-                if me.kind == Horse {
-                    matches!(p.held, 322 | crate::alchemy::GOLDEN_CARROT)
-                } else {
-                    me.kind.accepts_food(p.held) || me.kind == Pig && p.held == 643
-                }
+            && me.kind != Pig
+            && let Some(player) = s.visible_player(w, 10., |p| match me.kind {
+                kind if kind.horse_mount() => horses::temptation(kind, p.held),
+                Fox => false,
+                _ => me.kind.accepts_food_stack(Stack {
+                    meta: p.held_meta,
+                    ..Stack::one(p.held)
+                }),
             })
         {
             // Normal following stops short of a one-cell portal. Aim for
@@ -85,6 +101,16 @@ impl Brain {
             && let Some(prey) = s.visible_mob(w, 8., frogs::prey)
         {
             return chase(prey, 0.10);
+        }
+        if me.kind == Frog && self.nest_wait.is_some() {
+            return self.frog_nest(w, s);
+        }
+        if matches!(me.kind, Fox | Rabbit)
+            && self.plan.until <= s.now
+            && self.next_growth_bonus <= s.now
+            && let Some(plan) = self.find_crop(w, s)
+        {
+            return plan;
         }
         // Without a steering item a mounted pig can still wander.
         if !s.ridden
@@ -178,6 +204,13 @@ impl Brain {
                 .until(until);
         }
         if s.night {
+            if let Some(head) = self.night_bed
+                && w.loaded_block(head).is_some_and(Block::is_bed)
+            {
+                return Plan::go(Goal::Shelter, center(head), 0.08)
+                    .within(1.)
+                    .until(s.now + 100);
+            }
             if let Some(plan) = self.shelter(w, s) {
                 return plan;
             }
@@ -238,67 +271,6 @@ impl Brain {
         nearest.map(|p| Plan::go(Goal::Shelter, p, 0.09).until(s.now + 60))
     }
 
-    pub(super) fn wolf(&self, w: &mut World, s: &Senses) -> Plan {
-        let me = s.me;
-        if let Some(id) = me.owner {
-            let Some(owner) = s.player(id).filter(|_| !s.sitting) else {
-                return Plan::wait(Goal::Sit, me.at);
-            };
-            if !me.young
-                && let Some((target, until)) = self.defend
-                && until > s.now
-                && let Some(enemy) = s.visible_mob(w, 16., |m| {
-                    m.id == target
-                        && m.owner != me.owner
-                        && !matches!(m.kind, Creature::Creeper | Creature::Ghast)
-                })
-            {
-                return chase(enemy, 0.15);
-            }
-            if !me.young
-                && dist(me.at, owner.feet) < 12. * 12.
-                && let Some(enemy) = s.visible_mob(w, 9., |m| {
-                    m.threat
-                        && !matches!(m.kind, Creature::Creeper | Creature::Ghast)
-                        && dist(m.at, owner.feet) < 64.
-                })
-            {
-                return chase(enemy, 0.15);
-            }
-            if let Some(mate) = s.mate {
-                return court(me, mate);
-            }
-            return Plan::go(Goal::Follow, owner.feet, 0.13).within(2.5);
-        }
-        if self.alarm.is_some() {
-            return self.retaliate(w, s, 0.145);
-        }
-        if let Some(player) = s.visible_player(w, 7., |p| p.held == 352) {
-            return Plan::go(Goal::Follow, player.feet, 0.095).within(1.75);
-        }
-        if let Some(prey) = s.visible_mob(w, 10., |m| {
-            matches!(m.kind, Creature::Skeleton | Creature::Sheep)
-        }) {
-            return chase(prey, 0.125);
-        }
-        self.group(s, 5.)
-            .unwrap_or_else(|| self.roam(w, s, 0.068, 18.))
-    }
-
-    pub(super) fn golem(&self, w: &mut World, s: &Senses) -> Plan {
-        if let Some(enemy) = s.visible_mob(w, 14., |m| m.threat) {
-            let d = dist(s.me.at, enemy.at);
-            let mut plan = if d < 16. {
-                Plan::escape(s.me, enemy.at, 0.07)
-            } else {
-                Plan::go(Goal::Skirmish, enemy.at, 0.06).within(8.)
-            };
-            plan.goal = Goal::Skirmish;
-            return plan.target(Focus::Creature(enemy.id));
-        }
-        self.roam(w, s, 0.046, 6.)
-    }
-
     pub(super) fn squid(&self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
         if me.kind == Creature::Squid
@@ -309,7 +281,7 @@ impl Brain {
         // Active glow squid have already hydrated their own cell. A
         // speculative turn must not generate new terrain at the rim.
         let submerged = |w: &mut World, p| {
-            if me.kind == Creature::GlowSquid {
+            if me.kind == Creature::GlowSquid || me.amphibian() {
                 w.loaded_block(p).is_some_and(water)
             } else {
                 water(at(w, p))

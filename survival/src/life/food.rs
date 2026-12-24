@@ -40,7 +40,10 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         crate::alchemy::GOLDEN_CARROT => (6, 1.2),
         crate::orchard::BEETROOT => (1, 0.6),
         282 | 366 | 682 | crate::orchard::BEETROOT_SOUP => (6, 0.6),
-        297 | 350 => (5, 0.6),
+        297 | 350 | 412 => (5, 0.6),
+        413 => (10, 0.6),
+        424 => (6, 0.8),
+        701 => (4, 1.2),
         319 => (3, 0.1),
         320 | 364 => (8, 0.8),
         322 => (10, 1.2),
@@ -48,8 +51,8 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         crate::fish::COOKED_SALMON => (6, 0.8),
         crate::fish::PUFFER | crate::fish::REEF => (1, 0.1),
         357 => (1, 0.1),
-        363 => (3, 0.3),
-        360 | 365 => (2, 0.3),
+        363 | 411 => (3, 0.3),
+        360 | 365 | 423 => (2, 0.3),
         367 => (4, 0.1),
         375 => (2, 0.8),
         _ => return None,
@@ -87,7 +90,7 @@ impl Life {
 impl Explorer {
     /// Keep the belt and automation clients on the same whole-second readout.
     pub fn condition_label(&self) -> Option<String> {
-        if self.gear.effects.is_empty() && self.poison == 0 {
+        if self.gear.effects.is_empty() && self.poison == 0 && self.gear.absorption_ticks() == 0 {
             return None;
         }
         let mut poison = self.poison;
@@ -112,6 +115,7 @@ impl Explorer {
             ("Nausea", nausea),
             ("Water Breathing", breathing),
             ("Regen", regen),
+            ("Absorption IV", self.gear.absorption_ticks()),
         ] {
             if ticks > 0 {
                 use std::fmt::Write;
@@ -144,6 +148,7 @@ impl Explorer {
                 Effect::Haste => "Haste",
                 Effect::ConduitPower => "Conduit Power",
                 Effect::Levitation => "Levitation",
+                Effect::DolphinsGrace => "Dolphin's Grace",
                 _ => continue,
             };
             if !text.is_empty() {
@@ -190,14 +195,14 @@ impl Explorer {
         };
         if !self
             .vitals
-            .eat_meal(points, modifier, matches!(id, 322 | 682))
+            .eat_meal(points, modifier, matches!(id, 322 | 682 | 701))
         {
             return;
         }
         if let Some(dose) = self.pack.items.belt[slot].and_then(Stack::stew_effect) {
             self.apply(dose);
         }
-        if matches!(id, 282 | 682 | crate::orchard::BEETROOT_SOUP) {
+        if matches!(id, 282 | 413 | 682 | crate::orchard::BEETROOT_SOUP) {
             self.pack.items.belt[slot] = Some(Stack::one(281));
         } else {
             consume(&mut self.pack.items.belt[slot]);
@@ -216,6 +221,22 @@ impl Explorer {
         };
         let (effect, ticks) = match id {
             322 => (Effect::Regeneration, 600),
+            701 => {
+                for (effect, ticks, amplifier) in [
+                    (Effect::Regeneration, 400, 1),
+                    (Effect::Resistance, 6000, 0),
+                    (Effect::FireResistance, 6000, 0),
+                ] {
+                    self.apply(Dose {
+                        effect,
+                        ticks,
+                        amplifier,
+                        splash: false,
+                    });
+                }
+                self.gear.golden_hearts();
+                return;
+            }
             375 => (Effect::Poison, 100),
             crate::orchard::POISONOUS_POTATO if risk() < 6 => (Effect::Poison, 100),
             crate::fish::PUFFER => {

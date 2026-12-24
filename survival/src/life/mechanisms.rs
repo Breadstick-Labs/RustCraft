@@ -1,6 +1,6 @@
 use super::*;
 use crate::alchemy::ICE_BALL;
-pub(super) mod cart_ignition;
+use arrows::flight::{BodyHit, Sweep};
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
     vehicles::VehicleKind,
@@ -8,6 +8,15 @@ use rustcraft_voxel::{
 
 mod cart_damage;
 mod cart_dispenser;
+pub(super) mod cart_ignition;
+mod debris;
+
+pub(super) enum BlastSource {
+    Tnt,
+    BlockOrMob,
+    Charged(u64),
+    Skull(Option<BodyHit>),
+}
 
 // Dispenser effects name the cell ahead of the nozzle. Start 0.7
 // blocks from the dispenser center and 0.1 blocks higher.
@@ -38,59 +47,63 @@ pub(super) fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Poin
 // The rider's projectile starts close enough to hit its own mount.
 #[derive(Clone, Copy)]
 struct ProjectileTarget {
+    id: u64,
     feet: Point,
-    horse: Option<(bool, Option<u64>)>,
+    horse: Option<([f32; 3], Option<u64>)>,
     glow_size: f32,
     shell: bool,
+    breeze: bool,
     lid: Option<Point>,
     bullet: bool,
 }
 
 impl ProjectileTarget {
     fn new(e: &Entity, horses: &std::collections::BTreeMap<u64, horses::Horse>) -> Self {
-        let horse = matches!(
-            e.body,
-            Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
-        )
-        .then(|| {
-            (
-                matches!(e.body, Body::Young(_)),
+        let horse = match e.body {
+            Body::Creature(kind) | Body::Young(kind) if kind.horse_mount() => Some((
+                kind.species().dimensions(matches!(e.body, Body::Young(_))),
                 horses.get(&e.id).and_then(horses::Horse::rider),
-            )
-        });
+            )),
+            _ => None,
+        };
         Self {
+            id: e.id,
             feet: e.at,
             horse,
             shell: matches!(e.body, Body::Creature(Creature::Shulker)),
+            breeze: matches!(e.body, Body::Creature(Creature::Breeze)),
             lid: e.lid(),
             bullet: matches!(e.body, Body::ShulkerBullet { .. }),
             glow_size: if e.glow_squid() { e.glow_size() } else { 0. },
         }
     }
-    fn touches(self, point: Point, shooter: Option<&u64>) -> bool {
+    fn test(self, sweep: &mut Sweep, shooter: Option<u64>) {
+        let who = BodyHit::Creature(self.id);
         if self.bullet {
-            return dist(self.feet, point) <= wildlife::sentries::BULLET_RADIUS.powi(2);
+            sweep.sphere(who, self.feet, wildlife::sentries::BULLET_RADIUS);
+        } else if self.breeze {
+            sweep.test(who, self.feet, 0.3, 1.77);
+        } else if self.shell {
+            for p in std::iter::once(self.feet).chain(self.lid) {
+                sweep.test(who, p, 0.5, 1.);
+            }
+        } else if self.glow_size > 0. {
+            sweep.test(who, self.feet, self.glow_size * 0.5, self.glow_size);
+        } else if let Some(([width, height, _], rider)) = self.horse {
+            if rider.is_none() || rider != shooter {
+                sweep.test(who, self.feet, width * 0.5, height);
+            }
+        } else {
+            // Preserve the spherical interaction volume of the existing bow.
+            let [x, y, z] = self.feet;
+            sweep.sphere(who, [x, y + 0.6, z], 0.95);
         }
-        if self.shell {
-            return std::iter::once(self.feet).chain(self.lid).any(|p| {
-                (p[1]..=p[1] + 1.).contains(&point[1])
-                    && [0, 2].into_iter().all(|i| (point[i] - p[i]).abs() <= 0.5)
-            });
-        }
-        if self.glow_size > 0. {
-            return (self.feet[1]..=self.feet[1] + self.glow_size).contains(&point[1])
-                && [0, 2]
-                    .into_iter()
-                    .all(|i| (self.feet[i] - point[i]).abs() <= self.glow_size * 0.5);
-        }
-        if let Some((young, rider)) = self.horse {
-            return (rider.is_none() || rider.as_ref() != shooter)
-                && (self.feet[1]..=self.feet[1] + horses::height(young)).contains(&point[1])
-                && [0, 2]
-                    .into_iter()
-                    .all(|axis| (self.feet[axis] - point[axis]).abs() <= horses::radius(young));
-        }
-        dist([self.feet[0], self.feet[1] + 0.6, self.feet[2]], point) <= 0.95
+    }
+
+    fn touches(self, point: Point, shooter: Option<&u64>) -> bool {
+        let mut sweep = Sweep::new(point, [0.; 3], 0, None);
+        self.test(&mut sweep, shooter.copied());
+        sweep.hit.is_some()
     }
 }
 
@@ -142,8 +155,29 @@ impl Life {
         }
         self.next_id
     }
-    /// Remove a player-fired arrow on its first intersected live player this tick.
-    /// The first wall or cart hull occludes players farther along the ray.
+    fn arrow_targets(&self) -> Vec<ProjectileTarget> {
+        if !self
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
+        {
+            return Vec::new();
+        }
+        self.entities
+            .iter()
+            .filter(|e| {
+                e.health > 0
+                    && matches!(
+                        e.body,
+                        Body::Creature(_) | Body::Young(_) | Body::ShulkerBullet { .. }
+                    )
+            })
+            .map(|e| ProjectileTarget::new(e, &self.horses))
+            .collect()
+    }
+
+    /// Compatibility entry for callers settling PvP separately. A regular
+    /// world tick includes PvP in its shared sweep and handles shield use.
     pub fn hit_arrows(
         &mut self,
         world: &mut World,
@@ -152,6 +186,7 @@ impl Life {
         if !self.rules.pvp {
             return Vec::new();
         }
+        let targets = self.arrow_targets();
         let mut hits = Vec::new();
         for e in &mut self.entities {
             let Body::Thrown {
@@ -161,55 +196,50 @@ impl Life {
             else {
                 continue;
             };
-            if e.health == 0 {
-                continue;
-            }
             let Some(owner) = self.throwers.get(&e.id).copied() else {
                 continue;
             };
-            let mut nearest: Option<(f32, u64)> = None;
+            if e.health == 0
+                || self
+                    .arrow_flights
+                    .get(&e.id)
+                    .is_some_and(|f| f.pending.is_some())
+            {
+                continue;
+            }
+            let wall = arrows::contact(world, e.at, velocity);
+            let mut sweep = Sweep::new(e.at, velocity, 0, wall.as_ref());
             for &(who, feet) in people {
-                if who == owner {
-                    continue;
-                }
-                let mut enter = 0f32;
-                let mut leave = 1f32;
-                for i in 0..3 {
-                    let low = feet[i] - if i == 1 { 0. } else { 0.3 };
-                    let high = feet[i] + if i == 1 { 1.8 } else { 0.3 };
-                    if velocity[i].abs() < 0.00001 {
-                        if !(low..=high).contains(&e.at[i]) {
-                            leave = -1.;
-                            break;
-                        }
-                    } else {
-                        let a = (low - e.at[i]) / velocity[i];
-                        let b = (high - e.at[i]) / velocity[i];
-                        enter = enter.max(a.min(b));
-                        leave = leave.min(a.max(b));
-                    }
-                }
-                if enter <= leave && nearest.is_none_or(|(best, _)| enter < best) {
-                    nearest = Some((enter, who));
+                let flight = self.arrow_flights.get(&e.id);
+                if (who != owner || flight.is_some_and(|f| f.bounced.is_some()))
+                    && !flight.is_some_and(|f| f.deflected == Some(who))
+                {
+                    sweep.test(BodyHit::Player(who), feet, 0.3, 1.8);
                 }
             }
-            if let Some((along, who)) = nearest {
-                let blocked = arrows::contact(world, e.at, velocity)
-                    .is_some_and(|hit| hit.fraction <= along)
-                    || self
-                        .fleet
-                        .cart_intercept(e.at, velocity)
-                        .is_some_and(|(_, t)| t <= along);
-                if !blocked {
-                    e.health = 0;
-                    self.throwers.remove(&e.id);
-                    let critical = self.drawn_arrows.remove(&e.id).is_some_and(|arrow| arrow.0);
-                    hits.push((
-                        who,
-                        combat::arrow_damage(velocity, critical, self.time ^ e.id),
-                        self.alchemy.payloads.remove(&e.id),
-                    ));
+            for target in &targets {
+                if !self
+                    .arrow_flights
+                    .get(&e.id)
+                    .is_some_and(|f| f.bounced == Some(target.id))
+                {
+                    target.test(&mut sweep, Some(owner));
                 }
+            }
+            // A cart hit stays live for the ordinary projectile pass.
+            if let Some(BodyHit::Player(who)) = sweep.hit
+                && sweep.cart(&self.fleet).is_none()
+            {
+                e.health = 0;
+                self.throwers.remove(&e.id);
+                self.arrow_starts.remove(&e.id);
+                self.arrow_flights.remove(&e.id);
+                let critical = self.drawn_arrows.remove(&e.id).is_some_and(|arrow| arrow.0);
+                hits.push((
+                    who,
+                    combat::arrow_damage(velocity, critical, self.time ^ e.id),
+                    self.alchemy.payloads.remove(&e.id),
+                ));
             }
         }
         self.entities.retain(|e| e.health > 0);
@@ -219,10 +249,12 @@ impl Life {
     /// also handle saved rides whose animal or owner has since changed.
     pub(super) fn check_pig_ride(&self, a: &mut Explorer) {
         let Some(Ride::Pig(id)) = a.mount else { return };
-        if !self
-            .saddles
-            .get(&id)
-            .is_some_and(|seat| seat.is_some_and(|(owner, _)| owner == a.owner))
+        if a.vitals.health == 0
+            || !self.saddles.get(&id).is_some_and(|seat| {
+                seat.is_some_and(|(owner, last)| {
+                    owner == a.owner && self.time.checked_sub(last).is_some_and(|n| n <= 5)
+                })
+            })
             || !self.entities.iter().any(|e| {
                 e.id == id && e.health > 0 && matches!(e.body, Body::Creature(Creature::Pig))
             })
@@ -239,7 +271,12 @@ impl Life {
             return;
         }
         let mut loose = Vec::new();
-        self.saddles.retain(|id, _| {
+        self.saddles.retain(|id, seat| {
+            // A disconnected rider cannot reserve a saddle forever, or
+            // block an otherwise free pig from boarding a vehicle.
+            if seat.is_some_and(|(_, last)| self.time.checked_sub(last).is_none_or(|n| n > 5)) {
+                *seat = None;
+            }
             let Some(e) = self.entities.iter().find(|e| e.id == *id) else {
                 return false;
             };
@@ -299,6 +336,7 @@ impl Life {
             return;
         }
         self.machines.vibrate(w, p, self.time, 10, false);
+        self.hear_note(w, p);
         self.notes.push(Note {
             tick: self.time,
             at: p,
@@ -324,7 +362,11 @@ impl Life {
             for pos in active.clone() {
                 self.machines.press(w, pos, PressureBody::Player, self.time);
             }
-            for e in self.entities.iter().filter(|e| e.health > 0) {
+            for e in self
+                .entities
+                .iter()
+                .filter(|e| e.health > 0 && !matches!(e.body, Body::Creature(Creature::Bat)))
+            {
                 self.machines.press(w, e.at, e.pressure_body(), self.time);
             }
             // A lodged shot has left the active projectile list. Renew
@@ -421,16 +463,22 @@ impl Life {
                     item: 259,
                     meta,
                     direction,
-                } if direction != [0; 3] && super::at(w, at).is_campfire() => {
+                } if direction != [0; 3]
+                    && (super::at(w, at).is_campfire() || self.cube_outlet(at).is_some()) =>
+                {
                     let fire = super::at(w, at);
                     let mut tool = Some(Stack {
                         meta,
                         ..Stack::one(259)
                     });
                     if tool.is_some_and(|s| s.valid())
-                        && !fire.is_waterlogged()
-                        && !fire.campfire_lit()
-                        && self.change(w, at, fire.with_campfire_lit(true))
+                        && (self
+                            .cube_outlet(at)
+                            .is_some_and(|i| self.families.prime_cube(self.entities[i].id, 120))
+                            || fire.is_campfire()
+                                && !fire.is_waterlogged()
+                                && !fire.campfire_lit()
+                                && self.change(w, at, fire.with_campfire_lit(true)))
                     {
                         crate::use_tool(&mut tool, self.time);
                     }
@@ -445,13 +493,17 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
-                    item: id @ (325..=327 | 519..=522 | 652),
+                    item: id @ (325..=327 | 519..=525 | 652),
                     direction,
                     meta,
                 } if direction != [0; 3] => {
                     let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
                     let bucket = Stack { id, meta, count: 1 };
-                    let result = if !bucket.valid() || !bucket.fish_item() && meta != 0 {
+                    let result = if id == 523 {
+                        self.release_sulfur_cube(w, at, bucket)
+                    } else if matches!(id, 524 | 525) {
+                        self.release_pond(w, at, bucket)
+                    } else if !bucket.valid() || !bucket.fish_item() && meta != 0 {
                         None
                     } else if bucket.fish_item() {
                         self.release_fish(w, at, bucket)
@@ -615,6 +667,13 @@ impl Life {
                     if self.dispense_cart(w, at, direction, stack) {
                         continue;
                     }
+                    if direction != [0; 3]
+                        && Swallowed::of(stack).is_some()
+                        && let Some(i) = self.cube_outlet(at)
+                        && self.give_block(i, stack)
+                    {
+                        continue;
+                    }
                     if item == 89 && meta == 0 && direction != [0; 3] && self.charge_anchor(w, at) {
                         continue;
                     }
@@ -655,13 +714,15 @@ impl Life {
                         }
                         continue;
                     }
-                    if stack.id == 359
-                        && stack.valid()
-                        && direction != [0; 3]
-                        && super::at(w, at).bee_home()
-                    {
+                    if matches!(stack.id, 359 | 679) && stack.valid() && direction != [0; 3] {
                         let mut tool = Some(stack);
-                        if self.shear_home(w, at, None) {
+                        if stack.id == 679 {
+                            if self.brush_outlet(at) {
+                                crate::equipment::spend_tool_points(&mut tool, 16, self.time);
+                            }
+                        } else if (super::at(w, at).bee_home() && self.shear_home(w, at, None))
+                            || self.shear_outlet(w, at)
+                        {
                             crate::use_tool(&mut tool, self.time);
                         }
                         let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
@@ -684,6 +745,18 @@ impl Life {
                             continue;
                         }
                     }
+                    if stack == Stack::one(4256)
+                        && direction != [0; 3]
+                        && self.construct_golem(w, at, true)
+                    {
+                        continue;
+                    }
+                    if stack == Stack::one(4325)
+                        && direction != [0; 3]
+                        && self.construct_wither(w, at, true)
+                    {
+                        continue;
+                    }
                     if direction == [0; 3] || !self.dispense_tack(at, stack) {
                         self.drop_stack(loose_outlet(w, at, direction), stack);
                     }
@@ -697,23 +770,54 @@ impl Life {
         self.dispenser_flight(w, players, observers);
     }
 
+    /// Resolve a primed TNT burst, including one lit by another blast.
     pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
-        self.apply_blast_from(w, blast, None);
+        self.apply_blast_from(w, blast, BlastSource::Tnt);
     }
 
     pub(super) fn apply_blast_from(
         &mut self,
         w: &mut World,
         blast: rustcraft_voxel::machines::Blast,
-        charged_creeper: Option<u64>,
+        source: BlastSource,
     ) {
+        if let BlastSource::Skull(Some(BodyHit::Player(id))) = source {
+            self.direct_skulls.push((self.blasts.len(), id));
+        }
         self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
         for entity in &mut self.entities {
-            if matches!(entity.body, Body::Drop(s) if s.id == 689) {
+            // A pending shot represents a contact already decided during this
+            // tick. The resulting blast cannot cancel the defender's turn.
+            if self
+                .arrow_flights
+                .get(&entity.id)
+                .is_some_and(|flight| flight.pending.is_some())
+                || matches!(entity.body, Body::Drop(s) if s.id == 689)
+            {
+                continue;
+            }
+            if let BlastSource::Skull(hit) = source
+                && (hit == Some(BodyHit::Creature(entity.id))
+                    || matches!(entity.body, Body::Creature(Creature::Wither)))
+            {
                 continue;
             }
             let damage = blast.damage(w, entity.at);
+            if damage > 0
+                && self.families.launch_cube(
+                    entity,
+                    std::array::from_fn(|i| entity.at[i] - blast.origin()[i]),
+                    f32::from(damage),
+                    0.5,
+                )
+            {
+                self.families.prime_cube(
+                    entity.id,
+                    15 + (crate::environment::mix(entity.id ^ self.time) % 30) as u8,
+                );
+                continue;
+            }
             let damage = self
                 .horses
                 .get_mut(&entity.id)
@@ -721,10 +825,10 @@ impl Life {
             let alive = entity.health > 0;
             entity.health = entity
                 .health
-                .saturating_sub(self.alchemy.damage(entity, entity.shell_damage(damage)));
+                .saturating_sub(self.alchemy.damage(entity, entity.physical_damage(damage)));
             // Select one newly killed victim per charged creeper. Rank by ID
             // and blast seed so entity iteration order cannot bias the drop.
-            if let Some(source) = charged_creeper
+            if let BlastSource::Charged(source) = source
                 && alive
                 && entity.health == 0
                 && let Body::Creature(kind) | Body::Young(kind) = entity.body
@@ -751,16 +855,13 @@ impl Life {
         for &p in &blast.site_pots {
             self.prepare_trial_pot(w.seed(), p);
         }
+        let mut debris = debris::Debris::new(w.seed(), self.time, &blast, &source);
         for (&p, &block) in &blast.broken {
+            self.torches.remove(&p);
             self.conduit_targets.remove(&p);
             self.environment.remove_pale_state(p, block);
             if block.heart().is_some() {
-                let roll = crate::mining::HarvestRoll::new(w.seed(), self.time, p);
-                if let Some(stack) =
-                    roll.product(block, 0, Default::default(), Some(Stack::one(653)))
-                {
-                    self.drop_stack(center(p), stack);
-                }
+                self.sever_heart(p);
             }
             if block.infested_host().is_some() {
                 self.release_silverfish(p);
@@ -774,15 +875,17 @@ impl Life {
                 };
                 let stack = self.furnishings.unmount(p, initial);
                 self.drop_stack(center(p), stack);
-            } else if block.is_campfire() {
-                self.release_campfire(p);
             } else if let Some(pot) = self.pot_item(p, block) {
                 self.drop_pot(p, pot, block.pot_cracked());
-            } else if block.is_head()
-                || matches!(block.launch_id(), 4380 | 4381)
-                || block.is_shulker_box() && !self.shulker_filled(p)
-            {
-                self.drop_stack(center(p), Stack::one(block.launch_id()));
+            } else if block.is_head() || block.is_shulker_box() {
+                if !block.is_shulker_box() || !self.shulker_filled(p) {
+                    self.drop_stack(center(p), Stack::one(block.launch_id()));
+                }
+            } else {
+                debris.collect(self, w.seed(), p, block);
+            }
+            if block.is_campfire() {
+                self.release_campfire(p);
             }
             if block.bee_home() {
                 self.release_lost_home(w, p, blast.wild_nests.contains(&p));
@@ -804,6 +907,7 @@ impl Life {
             }
             self.environment.wake_in(w.generator(), self.time, p);
         }
+        debris.spill(self);
         self.drop_machine_contents();
         if self.recent_blasts.len() == 32 {
             self.recent_blasts.pop_front();
@@ -821,7 +925,6 @@ impl Life {
     ) {
         self.impacts.clear();
         self.alchemy.clear_ice_hits();
-        self.alchemy.dispenser_damage.clear();
         self.drawn_arrows
             .retain(|id, _| self.throwers.contains_key(id));
         self.creature_recovery
@@ -834,28 +937,15 @@ impl Life {
         let mut shattered = Vec::new();
         let mut cart_hits = Vec::new();
         let bodies = self.projectile_targets();
-        let targets: Vec<_> = if self
-            .entities
-            .iter()
-            .any(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
-        {
-            self.entities
-                .iter()
-                .filter(|e| {
-                    e.health > 0
-                        && matches!(
-                            e.body,
-                            Body::Creature(_) | Body::Young(_) | Body::ShulkerBullet { .. }
-                        )
-                })
-                .map(|e| ProjectileTarget::new(e, &self.horses))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let targets = self.arrow_targets();
         for projectile in &mut self.entities {
-            let Body::Thrown { mut velocity, item } = projectile.body else {
-                continue;
+            let (mut velocity, item, dragon) = match projectile.body {
+                Body::Thrown { velocity, item } => (velocity, item, false),
+                Body::Shot {
+                    kind: ShotKind::DragonFireball,
+                    velocity,
+                } => (velocity, 373, true),
+                _ => continue,
             };
             if projectile.health == 0
                 || !players
@@ -880,7 +970,15 @@ impl Life {
             // Typed thrown bottles accelerate, apply drag, then travel.
             // The dragon's fireball and legacy in-flight records use
             // their own trajectories.
-            if ice || bottle.is_some_and(|source| source.id != crate::alchemy::BREATH) {
+            if dragon {
+                if bottle != Some(&Stack::one(crate::alchemy::BREATH)) {
+                    projectile.health = 0;
+                    continue;
+                }
+                velocity = ShotKind::DragonFireball
+                    .step(velocity, at(w, cell(start)).is_water())
+                    .0;
+            } else if ice || bottle.is_some_and(|source| source.id != crate::alchemy::BREATH) {
                 let drag = if at(w, cell(start)).is_water() {
                     0.8
                 } else {
@@ -899,82 +997,118 @@ impl Life {
                     .is_some_and(|arrow| arrow.0),
                 self.time ^ projectile.id,
             );
+            let mut arrow_target = None;
             let mut cart = None;
             let mut fire_surface = None;
             let burning = matches!(item, 51 | 377);
-            if item == 262 || burning {
-                let block = arrows::contact(w, start, velocity);
-                cart = cart_ignition::intercept(&self.fleet, start, velocity, block.as_ref());
-                if item == 262 {
-                    wall = block;
-                } else {
-                    fire_surface = block;
-                }
-            }
             if item == 262 {
-                // Neither a target behind the cart nor the dragon should
-                // take damage before we resolve the nearer hull.
-                let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
-                let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
-                for n in 1..=steps {
-                    let t = n as f32 / steps as f32;
-                    if cart.is_some_and(|(_, entry)| t >= entry) {
-                        break;
+                let shooter = self.throwers.get(&projectile.id).copied();
+                let flight = self
+                    .arrow_flights
+                    .get(&projectile.id)
+                    .copied()
+                    .unwrap_or_default();
+                if flight.pending.is_some() {
+                    continue;
+                }
+                wall = arrows::contact(w, start, velocity);
+                let mut sweep = Sweep::new(start, velocity, 0, wall.as_ref());
+                for target in &targets {
+                    if flight.bounced != Some(target.id) {
+                        target.test(&mut sweep, shooter);
                     }
-                    if let Some(hit) = &wall
-                        && t >= hit.fraction
+                }
+                for p in observers {
+                    // Position-only simulations have no stable PvP owner.
+                    if !p.vulnerable
+                        || (p.position_only
+                            && projectile.age == 0
+                            && combat::contact(start, [0.; 3], p.feet, 0.3, 1.8).is_some())
+                        || flight.deflected == Some(p.owner)
+                        || shooter.is_some_and(|owner| {
+                            p.position_only
+                                || if p.owner == owner {
+                                    flight.bounced.is_none()
+                                } else {
+                                    !self.rules.pvp
+                                }
+                        })
                     {
-                        dest = hit.at;
-                        break;
+                        continue;
                     }
-                    let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
-                    if let Some(target) = targets
-                        .iter()
-                        .find(|p| p.touches(point, self.throwers.get(&projectile.id)))
-                    {
-                        if target.shell && target.lid.is_none() {
-                            // Bounce from the last clear sample. Keep the
-                            // arrow's identity, payload and pickup rights.
-                            let prior = (n - 1) as f32 / steps as f32;
-                            dest = std::array::from_fn(|i| start[i] + velocity[i] * prior);
-                            velocity = velocity.map(|d| -0.1 * d);
-                        } else {
-                            dest = point;
+                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+                }
+                cart = sweep.cart(&self.fleet);
+                if cart.is_some() || sweep.hit.is_some() {
+                    dest = sweep.point();
+                    wall = None;
+                    arrow_target = sweep.hit;
+                } else if let Some(hit) = &wall {
+                    dest = hit.at;
+                }
+                // The dragon has a multipart collision model. Clip its
+                // existing samples at the first ordinary intersection.
+                if let Some(dragon) = self.encounter.dragon.as_mut() {
+                    let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
+                    let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
+                    for n in 1..=steps {
+                        let t = n as f32 / steps as f32;
+                        if t >= sweep.fraction()
+                            && (wall.is_some() || arrow_target.is_some() || cart.is_some())
+                        {
+                            break;
                         }
-                        cart = None;
-                        wall = None;
-                        break;
-                    }
-                    if self.encounter.dragon.as_mut().is_some_and(|d| {
-                        d.hit_at(
+                        let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
+                        if dragon.hit_at(
                             w.seed(),
                             point,
-                            if d.perched() {
+                            if dragon.perched() {
                                 0
                             } else {
                                 u16::from(arrow_damage)
                             },
-                        )
-                    }) {
-                        dest = point;
-                        boss_hit = true;
-                        cart = None;
-                        wall = None;
-                        break;
+                        ) {
+                            dest = point;
+                            boss_hit = true;
+                            cart = None;
+                            arrow_target = None;
+                            wall = None;
+                            break;
+                        }
                     }
                 }
-            }
-            if let Some((_, t)) = cart {
-                dest = std::array::from_fn(|i| start[i] + velocity[i] * t);
-            }
-            if item == 262 {
+                if let Some(BodyHit::Creature(id)) = arrow_target
+                    && let Some(target) = targets
+                        .iter()
+                        .find(|t| t.id == id && (t.breeze || t.shell && t.lid.is_none()))
+                {
+                    // Restart just outside the reflector on the return path.
+                    let t = (sweep.fraction() - 0.001).max(0.);
+                    dest = std::array::from_fn(|i| start[i] + velocity[i] * t);
+                    velocity = if target.breeze {
+                        self.arrow_flights.entry(projectile.id).or_default().bounced = Some(id);
+                        velocity.map(|d| -d)
+                    } else {
+                        velocity.map(|d| -0.1 * d)
+                    };
+                    arrow_target = None;
+                }
                 cart_ignition::heat_arrow(w, projectile, dest);
+            } else if burning {
+                // Legacy in-flight ghast and blaze shots.
+                fire_surface = arrows::contact(w, start, velocity);
+                let mut sweep = Sweep::new(start, velocity, 0, fire_surface.as_ref());
+                cart = sweep.cart(&self.fleet);
+                if cart.is_some() {
+                    dest = sweep.point();
+                }
             }
-            if let Some((view, _)) = cart {
+            if let Some(view) = cart {
                 projectile.health = 0;
                 let id = projectile.id;
                 let owner = self.throwers.remove(&id);
                 self.arrow_starts.remove(&id);
+                self.arrow_flights.remove(&id);
                 self.drawn_arrows.remove(&id);
                 self.alchemy.payloads.remove(&id);
                 if item == 262 {
@@ -1019,7 +1153,7 @@ impl Life {
                 // only simulations can only identify the release body.
                 let people = players.iter().copied().enumerate().filter_map(|(i, feet)| {
                     let observer = observers.get(i);
-                    if observer.is_some_and(|o| !o.active) {
+                    if observer.is_some_and(|o| !o.active || dragon && !o.vulnerable) {
                         return None;
                     }
                     if let Some(owner) = shooter
@@ -1121,22 +1255,32 @@ impl Life {
             } else {
                 projectile.at = dest;
                 if item == 262 {
-                    if !self.throwers.contains_key(&projectile.id) {
-                        self.alchemy
-                            .dispenser_damage
-                            .push((projectile.id, arrow_damage));
-                    }
-                    let drag = if at(w, cell(dest)).is_water() {
-                        0.6
+                    if let Some(BodyHit::Player(owner)) = arrow_target {
+                        let flight = self.arrow_flights.entry(projectile.id).or_default();
+                        flight.pending = Some((self.time, owner));
+                        flight.ready = true;
                     } else {
-                        0.99
-                    };
-                    velocity = velocity.map(|v| v * drag);
-                    velocity[1] -= 0.05;
+                        if !self.throwers.contains_key(&projectile.id)
+                            && observers.iter().all(|p| p.position_only)
+                        {
+                            self.arrow_flights
+                                .entry(projectile.id)
+                                .or_default()
+                                .anonymous = Some((self.time, velocity));
+                        }
+                        velocity = arrows::flight::advance(w, dest, velocity);
+                    }
                 } else if !ice && bottle.is_none() && !matches!(item, 51 | 377) {
                     velocity[1] -= 0.025;
                 }
-                projectile.body = Body::Thrown { velocity, item };
+                projectile.body = if dragon {
+                    Body::Shot {
+                        kind: ShotKind::DragonFireball,
+                        velocity,
+                    }
+                } else {
+                    Body::Thrown { velocity, item }
+                };
             }
             impacts.push((
                 projectile.id,
@@ -1146,6 +1290,7 @@ impl Life {
                 blocked,
                 boss_hit,
                 arrow_damage,
+                arrow_target,
                 lodged,
                 ice,
                 ice_hit,
@@ -1174,11 +1319,23 @@ impl Life {
                 self.drop_pot(p, shell, true);
             }
         }
-        for (id, item, start, dest, blocked, boss_hit, arrow_damage, lodged, ice, ice_hit) in
-            impacts
+        for (
+            id,
+            item,
+            start,
+            dest,
+            blocked,
+            boss_hit,
+            arrow_damage,
+            arrow_target,
+            lodged,
+            ice,
+            ice_hit,
+        ) in impacts
         {
             let mut alarm = None;
             let mut vegetable = None;
+            let mut resin = None;
             let cut = leads::crossed_knot(&self.leads, w, start, dest);
             if let Some(p) = cut {
                 self.cut_knot(p);
@@ -1192,7 +1349,7 @@ impl Life {
                         if item == 262
                             && e.health > 0
                             && matches!(e.body, Body::ShulkerBullet { .. })
-                            && ProjectileTarget::new(e, &self.horses).touches(dest, None)
+                            && arrow_target == Some(BodyHit::Creature(e.id))
                         {
                             e.health = 0;
                             return true;
@@ -1207,16 +1364,45 @@ impl Life {
                             if contact.creature() != Some(e.id) {
                                 return false;
                             }
+                        } else if item == 262 {
+                            if arrow_target != Some(BodyHit::Creature(e.id)) {
+                                return false;
+                            }
                         } else if !ProjectileTarget::new(e, &self.horses)
                             .touches(dest, self.throwers.get(&id))
                         {
                             return false;
                         }
-                        if item == 262 && e.closed_shell() {
+                        if kind == Creature::Allay
+                            && self
+                                .throwers
+                                .get(&id)
+                                .is_some_and(|&owner| self.families.liked_by(e.id, owner))
+                        {
+                            return true;
+                        }
+                        if e.linked_creaking() {
+                            if self.throwers.contains_key(&id) {
+                                resin = self.brains.get(&e.id).and_then(wildlife::Brain::heart);
+                            }
+                            return true;
+                        }
+                        if e.charging() || item == 262 && (e.closed_shell() || e.wither_armor()) {
                             return true;
                         }
                         if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
                             wildlife::Brain::dodge(&mut self.brains, e, self.time);
+                            return true;
+                        }
+                        if self.families.launch_cube(
+                            e,
+                            std::array::from_fn(|i| dest[i] - start[i]),
+                            f32::from(arrow_damage.max(1)),
+                            dest[1] - e.at[1],
+                        ) {
+                            if matches!(item, 51 | 377) {
+                                self.families.prime_cube(e.id, 120);
+                            }
                             return true;
                         }
                         let damage = match item {
@@ -1244,7 +1430,18 @@ impl Life {
                             .horses
                             .get_mut(&e.id)
                             .map_or(damage, |h| h.physical_damage(damage));
-                        let damage = self.alchemy.damage(e, e.shell_damage(damage));
+                        let damage = self.alchemy.damage(e, e.physical_damage(damage));
+                        if self.throwers.contains_key(&id)
+                            && wildlife::Brain::axolotl_impact(
+                                &mut self.brains,
+                                w,
+                                e,
+                                self.time,
+                                damage,
+                            )
+                        {
+                            self.alchemy.grant_regeneration(e.id, 200);
+                        }
                         if damage > 0
                             && let Some(contact) = ice_hit
                         {
@@ -1282,7 +1479,7 @@ impl Life {
                                 self.time,
                                 magic,
                             );
-                            let extra = self.alchemy.damage(e, extra);
+                            let extra = self.alchemy.unarmored_damage(e, extra);
                             e.health = e.health.saturating_sub(extra);
                             damage.saturating_add(extra)
                         } else {
@@ -1300,8 +1497,12 @@ impl Life {
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                             ));
                         }
-                        if damage > 0 && e.health == 0 && self.throwers.contains_key(&id) {
+                        if damage > 0
+                            && e.health == 0
+                            && let Some(&owner) = self.throwers.get(&id)
+                        {
                             self.recovery.reward(&mut self.encounter, e, self.time);
+                            self.families.assist(&self.brains, e, owner, self.time);
                         }
                         if damage > 0
                             && e.health == 0
@@ -1310,7 +1511,7 @@ impl Life {
                                 e.body
                             && kind.monster()
                         {
-                            vegetable = super::loot::vegetable_loot(e, self.time, 0, &self.burning);
+                            vegetable = super::loot::player_drop(e, self.time, 0, &self.burning);
                             let entry = self.ranged_kills.entry(*owner).or_default();
                             entry.0 += 1;
                             entry.1 |= kind == Creature::Skeleton
@@ -1322,9 +1523,17 @@ impl Life {
                         }
                         true
                     });
+            if hit && !self.horses.is_empty() {
+                self.sync_jockeys();
+            }
+            if let Some(root) = resin {
+                self.environment
+                    .linked_creaking_hit(w, self.time, self.world_time(), root);
+            }
             // If another shot killed the first target in this same step,
             // the ice ball still shatters at the recorded intersection.
-            let hit = hit || ice_hit.is_some();
+            let hit =
+                hit || ice_hit.is_some() || matches!(arrow_target, Some(BodyHit::Creature(_)));
             if cut.is_none()
                 && let Some(contact) = ice_hit
             {
@@ -1340,6 +1549,7 @@ impl Life {
                 self.alchemy.payloads.remove(&id);
             }
             if hit || blocked {
+                self.arrow_flights.remove(&id);
                 let owner = self.throwers.remove(&id);
                 self.machines
                     .vibrate(w, cell(dest), self.time, 2, owner.is_some());
@@ -1376,8 +1586,9 @@ impl Life {
         }
     }
 
-    /// A peer may remove the vehicle after this passenger's own tick.
+    /// A peer may remove the vehicle or kill a mount after the rider's turn.
     pub fn validate_ride(&self, a: &mut Explorer) {
+        self.check_pig_ride(a);
         if let Some(Ride::Horse(id)) = a.mount
             && self.mounted_at(id, a.owner).is_none()
         {
@@ -1508,7 +1719,17 @@ impl Life {
                 .hit
                 .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
             for e in &mut self.entities {
-                if let Body::Thrown { velocity, item: 51 } = &mut e.body {
+                if e.health > 0
+                    && !self
+                        .arrow_flights
+                        .get(&e.id)
+                        .is_some_and(|flight| flight.pending.is_some())
+                    && let Body::Thrown { velocity, item: 51 }
+                    | Body::Shot {
+                        velocity,
+                        kind: ShotKind::Fireball | ShotKind::WindCharge,
+                    } = &mut e.body
+                {
                     let delta: Point = std::array::from_fn(|i| e.at[i] - eye[i]);
                     let t: f32 = delta.iter().zip(aim.direction).map(|(d, v)| d * v).sum();
                     if (0.0..reach).contains(&t)
@@ -1517,6 +1738,10 @@ impl Life {
                             .sum::<f32>()
                             < 0.85
                     {
+                        if let Some(flight) = self.arrow_flights.get_mut(&e.id) {
+                            flight.deflected = Some(a.owner);
+                            flight.bounced = None;
+                        }
                         *velocity = aim.direction.map(|d| d * 1.1);
                         e.at = std::array::from_fn(|i| e.at[i] + aim.direction[i] * 0.6);
                         self.throwers.insert(e.id, a.owner);
@@ -1671,3 +1896,6 @@ mod outlet_tests;
 
 #[cfg(test)]
 mod switch_tests;
+
+#[cfg(test)]
+mod debris_tests;

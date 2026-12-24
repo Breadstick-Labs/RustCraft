@@ -11,20 +11,28 @@ impl Audio {
     /// voices, bites and sips on their normal per-participant path.
     pub fn gestures(
         &mut self,
-        events: impl IntoIterator<Item = (Gesture, f32)>,
+        events: impl IntoIterator<Item = (Gesture, glam::Vec3)>,
         previous: u64,
         now: u64,
         gain: f32,
+        yaw: f32,
     ) {
         let mut bonds = [0_f32; rustcraft_voxel::SOUND_WINDOW as usize];
-        for (gesture, distance) in events {
+        for (gesture, delta) in events {
+            let distance = delta.length();
             if let Some((tick, ActionSound::Bond)) = gesture.sound {
                 if let Some((_, level)) = gesture.audible(previous, now, distance) {
                     let loudest = &mut bonds[(now - tick) as usize];
                     *loudest = loudest.max(level);
                 }
-            } else {
+            } else if delta.x == 0. && delta.z == 0. {
                 self.gesture(gesture, previous, now, distance, gain);
+            } else if gain.is_finite()
+                && gain > 0.
+                && let Some((sound, level)) = gesture.audible(previous, now, distance)
+            {
+                let pan = super::wildlife::balance(yaw, delta);
+                self.play(Cue::PositionedAction(sound, pan), level * gain);
             }
         }
         if gain.is_finite() && gain > 0. {
@@ -68,6 +76,31 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         PourWater => 0.36,
         Brush => 0.19,
         Shear => 0.24,
+        ShieldBlock => {
+            let speed = 0.94 + 0.12 * (tone.variant.wrapping_mul(113) & 255) as f32 / 255.;
+            return super::wildlife::sample_clip(
+                include_bytes!("wildlife/launch/deflect.ulaw"),
+                speed,
+                tone.gain * 0.61,
+            );
+        }
+        ShieldBreak => 0.39,
+        GoatHorn(horn) => {
+            use rustcraft_survival::life::GoatHorn::*;
+            // Each horn has one recognizable call, independent of the
+            // player's other sounds or the listener's local event order.
+            let clip: &[u8] = match horn {
+                Ponder => include_bytes!("wildlife/horn/ponder.ulaw"),
+                Sing => include_bytes!("wildlife/horn/sing.ulaw"),
+                Seek => include_bytes!("wildlife/horn/seek.ulaw"),
+                Feel => include_bytes!("wildlife/horn/feel.ulaw"),
+                Admire => include_bytes!("wildlife/horn/admire.ulaw"),
+                Call => include_bytes!("wildlife/horn/call.ulaw"),
+                Yearn => include_bytes!("wildlife/horn/yearn.ulaw"),
+                Dream => include_bytes!("wildlife/horn/dream.ulaw"),
+            };
+            return super::wildlife::sample_clip(clip, 1., tone.gain * 0.51);
+        }
     };
     let mut state = tone.variant.wrapping_mul(0x9e37_79b9) | 1;
     let detune = [1., 0.91, 1.12][tone.variant as usize % 3];
@@ -147,6 +180,16 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                     let snip = (TAU * 1690. * s * detune).sin() * envelope(s, 0.067);
                     grain * (envelope(t, 0.132) + 1.35 * envelope(s, 0.156)) + 0.32 * snip
                 }
+                ShieldBlock | GoatHorn(_) => unreachable!("sampled before the envelope"),
+                ShieldBreak => {
+                    let wood = (TAU * t * detune * 152.).sin() * envelope(t, 0.114);
+                    let rim = (TAU * t * detune * 1123.).sin() * envelope(t, 0.225);
+                    let mut hit = wood * 0.9 + rim * 0.37 + grain * envelope(t, 0.09);
+                    for delay in [0.047, 0.092, 0.153] {
+                        hit += (noise - low) * 0.66 * envelope(t - delay, 0.18);
+                    }
+                    hit
+                }
                 Bond => {
                     let second = (t - 0.105).max(0.);
                     0.4 * ((TAU * 493.88 * t).sin() * envelope(t, 0.25)
@@ -167,8 +210,20 @@ mod tests {
     fn action_cues_have_distinct_variants_silent_edges_and_linear_gain() {
         use ActionSound::*;
         for sound in [
-            Bite, Feed, Finish, Sip, Gulp, Bond, FillMilk, FillBowl, Brush, Shear, DrawWater,
+            Bite,
+            Feed,
+            Finish,
+            Sip,
+            Gulp,
+            Bond,
+            FillMilk,
+            FillBowl,
+            Brush,
+            Shear,
+            DrawWater,
             PourWater,
+            ShieldBlock,
+            ShieldBreak,
         ] {
             let samples = |gain, variant| {
                 super::super::render(Tone {
@@ -190,6 +245,55 @@ mod tests {
                 assert_ne!(full, samples(1., 2));
                 assert_ne!(full, samples(1., 3));
             }
+        }
+    }
+
+    #[test]
+    fn horns_are_distinct_fixed_blows_with_spatial_replay_protection() {
+        use rustcraft_survival::life::GoatHorn;
+        let (tx, rx) = mpsc::sync_channel(8);
+        let mut audio = Audio {
+            tx: Some(tx),
+            ..Default::default()
+        };
+        let mut unique = std::collections::HashSet::new();
+        for horn in GoatHorn::ALL {
+            let signal = ActionSound::GoatHorn(horn);
+            let event = Gesture {
+                sound: Some((200, signal)),
+                ..Default::default()
+            };
+            let at = glam::Vec3::X * 128.;
+            for (prev, now, position, volume) in [
+                (198, 202, at, 0.),
+                (198, 202, at * 2., 1.),
+                (200, 202, at, 1.),
+                (198, 199, at, 1.),
+                (198, 232, at, 1.),
+            ] {
+                audio.gestures([(event, position)], prev, now, volume, 0.);
+                assert!(rx.try_recv().is_err());
+            }
+            audio.gestures([(event, at), (event, -at)], 198, 202, 1., 0.);
+            let right = rx.try_recv().unwrap();
+            let left = rx.try_recv().unwrap();
+            assert_eq!(right.gain, 0.5);
+            assert!(matches!(right.cue, Cue::PositionedAction(s,p) if s==signal && p>0.8));
+            assert!(matches!(left.cue, Cue::PositionedAction(s,p) if s==signal && p < -0.8));
+            let data = super::super::render(right);
+            assert_eq!(data, super::super::render(left));
+            assert!((24000..168000).contains(&data.len()));
+            assert_eq!((data[0], data[data.len() - 1]), (0., 0.));
+            assert!(data.iter().all(|s| s.abs() < 0.2));
+            assert!(data[..480].iter().any(|s| s.abs() > 0.02));
+            assert!(
+                unique.insert(
+                    data.iter()
+                        .take(4096)
+                        .map(|v| v.to_bits())
+                        .collect::<Vec<_>>()
+                )
+            );
         }
     }
 
@@ -216,9 +320,10 @@ mod tests {
             (at(102, Bond), 0.),
             (at(102, Bond), 12.),
             (at(103, Bond), 0.), // future
-        ];
+        ]
+        .map(|(g, d)| (g, glam::Vec3::Y * d));
         for (last, volume) in [(90, 0.), (90, f32::NAN), (102, 1.)] {
-            audio.gestures(batch, last, 102, volume);
+            audio.gestures(batch, last, 102, volume, 0.);
             assert!(rx.try_recv().is_err());
         }
         for reverse in [false, true] {
@@ -226,7 +331,7 @@ mod tests {
             if reverse {
                 inputs.reverse();
             }
-            audio.gestures(inputs, 90, 102, 0.5);
+            audio.gestures(inputs, 90, 102, 0.5, 0.);
             let mut feedings = 0;
             let mut bonds = vec![];
             for tone in rx.try_iter() {

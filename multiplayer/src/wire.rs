@@ -53,13 +53,15 @@ impl Input {
     }
 }
 
-/// Continuous movement is sampled at the host tick. Action edges keep their original aim and slot.
+/// The host samples movement once per tick. A local frame clock can also
+/// supply controls for individual strides. Action edges keep their aim and slot.
 #[derive(Default)]
 pub struct InputBuffer {
     latest: Input,
     edges: std::collections::VecDeque<(u64, Input, bool)>,
     sequence: u64,
     pub(crate) applied: u64,
+    strides: crate::movement::Strides,
     tap: Option<[i8; 2]>,
     jump: bool,
 }
@@ -101,6 +103,7 @@ impl InputBuffer {
         {
             let edge = if self.edges.len() >= Self::LIMIT {
                 self.edges.clear();
+                self.strides = Default::default();
                 self.tap = None;
                 self.jump = false;
                 held = sample.released();
@@ -167,6 +170,44 @@ impl InputBuffer {
         input
     }
 
+    // Only the in-process owner knows how much of the tick was drawn.
+    // A press belongs to the first new stride. Holding continues via latest.
+    pub(crate) fn record_strides(&mut self, count: usize) {
+        for i in 0..count {
+            if self.strides[i].is_none() {
+                self.strides[i] = Some(self.local_controls());
+                self.tap = None;
+                self.jump = false;
+            }
+        }
+    }
+
+    // An older queued action still needs its own ray. Walking and looking
+    // around continue in the direction of the live camera.
+    fn local_controls(&self) -> crate::movement::Controls {
+        Input {
+            yaw: self.latest.yaw,
+            ..self.preview()
+        }
+        .into()
+    }
+
+    pub(crate) fn local_strides(&self) -> crate::movement::Strides {
+        let mut strides = self.strides;
+        if !self.edges.is_empty() {
+            let controls = self.local_controls();
+            for stride in &mut strides {
+                stride.get_or_insert(controls);
+            }
+        }
+        strides
+    }
+
+    pub(crate) fn restore_look(&self, player: &mut Player) {
+        player.yaw = self.latest.yaw.rem_euclid(std::f32::consts::TAU);
+        player.pitch = self.latest.pitch.clamp(-1.54, 1.54);
+    }
+
     pub fn sample(&mut self) -> Input {
         let input = self.preview();
         let (sequence, pulse) = self
@@ -176,10 +217,13 @@ impl InputBuffer {
                 (sequence, pulse)
             });
         self.applied = sequence;
-        if !pulse {
+        // If all three strides were already shown, a late tap must
+        // survive into the next tick instead of being silently discarded.
+        if !pulse && self.strides[2].is_none() {
             self.tap = None;
             self.jump = false;
         }
+        self.strides = Default::default();
         input
     }
 }
@@ -264,7 +308,9 @@ impl Peer {
                 .gesture
                 .meal_tick
                 .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
-            && self.weapon_pose.is_none_or(|pose| pose <= 21)
+            && self
+                .weapon_pose
+                .is_none_or(|pose| pose <= rustcraft_survival::life::combat::LAST_GUARD_POSE)
             && self.pitch.is_finite()
             && self.yaw.is_finite()
             && self.feet.iter().all(|n| n.is_finite())
@@ -359,7 +405,7 @@ impl Frame {
     }
 
     pub fn from_scene(scene: Scene) -> Option<Self> {
-        use rustcraft_survival::life::{Collection, Life};
+        use rustcraft_survival::life::{Body, Collection, Creature, Life};
         let mut frame = scene.frame;
         frame.collections.truncate(Collection::LIMIT);
         frame.leads.truncate(Life::VIEW_LIMIT);
@@ -369,6 +415,36 @@ impl Frame {
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !frame.village.valid()
+            || !frame.village.names.iter().all(|(id, _)| {
+                frame
+                    .entities
+                    .iter()
+                    .take(Life::VIEW_LIMIT)
+                    .any(|e| e.id == *id && e.can_be_named())
+            })
+            || !frame.village.allay_items.iter().all(|(id, _)| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == *id
+                        && e.health > 0
+                        && e.fleece & 1 != 0
+                        && matches!(e.body, Body::Creature(Creature::Allay))
+                })
+            })
+            || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                matches!(e.body, Body::Creature(Creature::Allay))
+                    && e.health > 0
+                    && (e.fleece & !15 != 0
+                        // Delivery cargo always has a reference item in hand.
+                        || e.fleece & 3 == 2
+                        || (e.fleece & 1 != 0 && frame.village.allay_item(e.id).is_none()))
+            })
+            || !frame.village.traders.iter().all(|stock| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == stock.id
+                        && e.health > 0
+                        && matches!(e.body, Body::Creature(Creature::WanderingTrader))
+                })
+            })
             || !frame
                 .village
                 .orders

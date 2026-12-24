@@ -2,7 +2,7 @@ use rustcraft_survival::{
     Slot, Stack,
     life::{Aim, Body, Command, Creature, Explorer, Life},
 };
-use rustcraft_voxel::{Block, Generator, World, strongholds};
+use rustcraft_voxel::{Block, Generator, World};
 
 type Point = [f32; 3];
 
@@ -79,6 +79,15 @@ fn hunt(
     species: Creature,
     item: u16,
 ) {
+    let q = rustcraft_voxel::ChunkPos::at(base[0].floor() as i32, base[2].floor() as i32);
+    for dx in -4..=4 {
+        for dz in -4..=4 {
+            w.column(rustcraft_voxel::ChunkPos {
+                x: q.x + dx,
+                z: q.z + dz,
+            });
+        }
+    }
     for _ in 0..12_000 {
         life.tick(w, &[base]);
         if let Some(id) = life
@@ -174,8 +183,9 @@ fn generated_fortress_and_overworld_mobs_supply_a_crafted_locator_eye() {
         .eyes
         .first()
         .expect("A crafted eye must produce a locator");
-    let nearest = strongholds(seed)
-        .into_iter()
+    let nearest = home
+        .generator()
+        .strongholds(seed)
         .min_by_key(|p| i64::from(p[0]).pow(2) + i64::from(p[1]).pow(2))
         .unwrap();
     let distance = (nearest[0] as f32).hypot(nearest[1] as f32);

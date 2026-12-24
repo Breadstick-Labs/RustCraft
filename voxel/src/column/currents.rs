@@ -8,38 +8,41 @@ use crate::{
 use Block::*;
 
 impl Column {
-    pub fn configure_currents(&mut self, seed: u64, pos: ChunkPos, nether: bool) {
-        if nether {
-            for z in 0..WIDTH {
-                for x in 0..WIDTH {
-                    let wx = i64::from(pos.x) * WIDTH as i64 + x as i64;
-                    let wz = i64::from(pos.z) * WIDTH as i64 + z as i64;
-                    if realms::protected(seed, wx, wz) {
-                        continue;
+    pub(crate) fn nether_currents(&mut self, seed: u64, pos: ChunkPos, fortified: bool) {
+        for z in 0..WIDTH {
+            for x in 0..WIDTH {
+                let wx = i64::from(pos.x) * WIDTH as i64 + x as i64;
+                let wz = i64::from(pos.z) * WIDTH as i64 + z as i64;
+                if fortified && realms::protected(seed, wx, wz) {
+                    continue;
+                }
+                let floor = realms::nether_floor(seed, wx, wz);
+                if self.get_signed(x, floor, z) == SoulSand
+                    && self.get_signed(x, floor + 1, z) == Air
+                    && field(seed ^ 0x5011, wx, wz, 7) > 0
+                {
+                    self.set_signed(x, floor, z, SoulSoil);
+                    if hash(seed, wx, i64::from(floor), wz).is_multiple_of(32) {
+                        self.set_signed(x, floor + 1, z, SoulFire);
                     }
-                    let floor = realms::nether_floor(seed, wx, wz);
-                    if self.get_signed(x, floor, z) == SoulSand
-                        && self.get_signed(x, floor + 1, z) == Air
-                        && field(seed ^ 0x5011, wx, wz, 7) > 0
-                    {
-                        self.set_signed(x, floor, z, SoulSoil);
-                        if hash(seed, wx, i64::from(floor), wz).is_multiple_of(32) {
-                            self.set_signed(x, floor + 1, z, SoulFire);
-                        }
-                    }
-                    // Cluster near the lava sea. World coordinates make
-                    // outcrops continuous across negative chunk boundaries.
-                    if field(seed ^ 0x6a61, wx, wz, 4) > 480 {
-                        let y =
-                            27 + (hash(seed, wx.div_euclid(4), 31, wz.div_euclid(4)) % 8) as i32;
-                        for h in y..=y + 2 {
-                            if self.get_signed(x, h, z) == Netherrack {
-                                self.set_signed(x, h, z, MagmaBlock);
-                            }
+                }
+                // Cluster near the lava sea. World coordinates make
+                // outcrops continuous across negative chunk boundaries.
+                if field(seed ^ 0x6a61, wx, wz, 4) > 480 {
+                    let y = 27 + (hash(seed, wx.div_euclid(4), 31, wz.div_euclid(4)) % 8) as i32;
+                    for h in y..=y + 2 {
+                        if self.get_signed(x, h, z) == Netherrack {
+                            self.set_signed(x, h, z, MagmaBlock);
                         }
                     }
                 }
             }
+        }
+    }
+
+    pub fn configure_currents(&mut self, seed: u64, pos: ChunkPos, nether: bool) {
+        if nether {
+            self.nether_currents(seed, pos, true);
             return;
         }
         for section in 0..self.sections.len() {

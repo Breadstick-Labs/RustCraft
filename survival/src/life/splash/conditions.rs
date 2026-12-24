@@ -4,18 +4,40 @@ use super::*;
 use crate::environment::mix;
 use equipment::conditions::{chill, resist};
 
+pub(in crate::life) fn undead(kind: Creature) -> bool {
+    use Creature::*;
+    matches!(
+        kind,
+        Zombie
+            | Husk
+            | Frostbite
+            | Pigman
+            | Drowned
+            | ZombieHorse
+            | ZombieNautilus
+            | CamelHusk
+            | Zoglin
+            | Skeleton
+            | Stray
+            | Bogged
+            | Parched
+            | WitherSkeleton
+            | SkeletonHorse
+            | Wither
+            | Phantom
+    )
+}
+
 pub(super) fn accepts(kind: Creature, effect: Effect) -> bool {
     use Creature::*;
+    if kind == Wither {
+        return matches!(effect, Effect::Healing | Effect::Harming);
+    }
     match effect {
-        Effect::Freezing => !matches!(
-            kind,
-            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | SnowGolem
-        ),
-        Effect::Poison => !matches!(
-            kind,
-            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | Spider | CaveSpider
-        ),
-        Effect::Regeneration => !matches!(kind, Zombie | Skeleton | Husk | Stray | Bogged | Pigman),
+        Effect::Freezing => !undead(kind) && !matches!(kind, PolarBear | SnowGolem),
+        Effect::Poison => !undead(kind) && !matches!(kind, Nautilus | Spider | CaveSpider),
+        Effect::Regeneration => !undead(kind),
+        Effect::Weakness => kind != Parched,
         Effect::Weaving => !matches!(kind, Spider | CaveSpider),
         Effect::Oozing => kind != Slime,
         Effect::Infested => kind != Silverfish,
@@ -24,7 +46,7 @@ pub(super) fn accepts(kind: Creature, effect: Effect) -> bool {
 }
 
 /// Independent per-target draws so unrelated hits cannot change outcomes.
-pub(in crate::life) fn hatch(id: u64, ticks: u16, health: u8) -> u8 {
+pub(in crate::life) fn hatch(id: u64, ticks: u16, health: u16) -> u8 {
     let draw = mix(id.rotate_left(29) ^ (u64::from(ticks) << 8) ^ u64::from(health));
     if draw.is_multiple_of(10) {
         1 + (draw >> 32) as u8 % 2
@@ -109,19 +131,45 @@ impl Alchemy {
         }
     }
 
-    pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u8 {
+    pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u16 {
+        if amount != 0
+            && e.health != 0
+            && matches!(e.body, Body::Creature(Creature::Wolf))
+            && let Some(armor) = self.wolf_armor.get_mut(&e.id)
+        {
+            // Even the blow that breaks the armor is fully intercepted.
+            if u16::from(amount) + armor.damage() >= 64 {
+                self.wolf_armor.remove(&e.id);
+            } else {
+                armor.meta += u64::from(amount);
+            }
+            return 0;
+        }
+        self.unarmored_damage(e, amount)
+    }
+
+    /// Magic and freezing bypass wolf armor but still respect resistance.
+    pub(in crate::life) fn unarmored_damage(&mut self, e: &Entity, amount: u8) -> u16 {
+        if e.charging() || e.linked_creaking() {
+            return 0;
+        }
+        let amount = if amount > 0 && e.health > 0 && e.rolled_up() {
+            self.shells.entry(e.id).or_default().absorb(amount)
+        } else {
+            amount
+        };
         if amount == 0 || e.health == 0 || self.affected.is_empty() {
-            return amount;
+            return amount.into();
         }
         self.infested_contact(e);
-        match self.active(e.id, Effect::Resistance) {
+        u16::from(match self.active(e.id, Effect::Resistance) {
             None => amount,
             Some(shield) => resist(
                 amount,
                 shield.amplifier,
                 &mut self.conditions.entry(e.id).or_default().resistance,
             ),
-        }
+        })
     }
 
     pub(in crate::life) fn powder_contact(
@@ -145,7 +193,7 @@ impl Alchemy {
         if *counter == 0 {
             self.powder.remove(&e.id);
         }
-        e.health = e.health.saturating_sub(self.damage(e, damage));
+        e.health = e.health.saturating_sub(self.unarmored_damage(e, damage));
     }
 
     pub(in crate::life) fn freeze(
@@ -171,7 +219,7 @@ impl Alchemy {
             counter,
             matches!(kind, Creature::Blaze | Creature::MagmaCube),
         );
-        e.health = e.health.saturating_sub(self.damage(e, amount));
+        e.health = e.health.saturating_sub(self.unarmored_damage(e, amount));
     }
 
     pub(in crate::life) fn terrain_speed(&self, block: Block, e: &Entity, kind: Creature) -> f32 {
@@ -182,7 +230,7 @@ impl Alchemy {
         if let Some(&cold) = self.powder.get(&e.id) {
             speed *= 1. - f32::from(cold.min(140)) / 280.;
         }
-        if block.sweet_berry_age().is_some() && kind != Creature::Bee {
+        if block.sweet_berry_age().is_some() && !matches!(kind, Creature::Bee | Creature::Fox) {
             speed *= 0.34;
         }
         if block == Block::PowderSnow && kind != Creature::Silverfish {

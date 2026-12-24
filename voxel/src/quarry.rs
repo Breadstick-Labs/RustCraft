@@ -69,7 +69,7 @@ pub(crate) fn overworld(
 ) {
     let x0 = i64::from(pos.x) * EDGE;
     let z0 = i64::from(pos.z) * EDGE;
-    {
+    if !generator.has_watersheds() {
         let mut paint = c.rock_painter();
         for z in 0..WIDTH {
             for x in 0..WIDTH {
@@ -95,7 +95,24 @@ pub(crate) fn overworld(
                 continue;
             }
             let top = surface.height as usize;
-            if matches!(surface.biome, Biome::SandstoneBluffs | Biome::Desert)
+            if generator.has_watersheds() {
+                // Regional palettes already distinguish dune sand from
+                // badlands. Cement just the exposed base of a loose lip.
+                if matches!(surface.biome, Biome::Desert | Biome::SandstoneBluffs)
+                    || surface.height <= SEA_LEVEL + 1
+                {
+                    for y in top.saturating_sub(3).max(1)..=top {
+                        let rock = match c.get(x, y, z) {
+                            Sand => Sandstone,
+                            RedSand => RedSandstone,
+                            _ => continue,
+                        };
+                        if !c.get(x, y - 1, z).is_solid() {
+                            c.set(x, y, z, rock);
+                        }
+                    }
+                }
+            } else if matches!(surface.biome, Biome::SandstoneBluffs | Biome::Desert)
                 && surface.height > SEA_LEVEL
                 && c.get(x, top, z) == Sand
                 && field(seed ^ 0xd035, wx, wz, 79) > -100
@@ -205,20 +222,21 @@ fn sphere(
     }
 }
 
-fn delta(seed: u64, ox: i64, oz: i64) -> bool {
+pub(crate) fn delta(seed: u64, ox: i64, oz: i64) -> bool {
     field(seed ^ 0xb454, ox * EDGE + 8, oz * EDGE + 8, 80) > 305
 }
 
-pub(crate) fn nether(seed: u64, pos: ChunkPos, c: &mut Column) {
+pub(crate) fn nether(g: Generator, seed: u64, pos: ChunkPos, c: &mut Column) {
     // Test the existing fortress envelope once per horizontal cell, not
     // once per overlapping vein or per block along the vertical axis.
     let protected: [[bool; WIDTH]; WIDTH] = std::array::from_fn(|z| {
         std::array::from_fn(|x| {
-            crate::realms::protected(
-                seed,
-                i64::from(pos.x) * EDGE + x as i64,
-                i64::from(pos.z) * EDGE + z as i64,
-            )
+            g.has_fortresses()
+                && crate::realms::protected(
+                    seed,
+                    i64::from(pos.x) * EDGE + x as i64,
+                    i64::from(pos.z) * EDGE + z as i64,
+                )
         })
     });
     {

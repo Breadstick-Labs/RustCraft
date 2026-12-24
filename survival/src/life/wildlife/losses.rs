@@ -7,6 +7,7 @@ impl Creature {
         let head = match self {
             Creeper => Block::CreeperHead,
             Skeleton => Block::SkeletonSkull,
+            WitherSkeleton => Block::WitherSkeletonSkull,
             Zombie => Block::ZombieHead,
             _ => return None,
         };
@@ -14,7 +15,18 @@ impl Creature {
     }
 
     pub(super) fn fireproof(self) -> bool {
-        matches!(self, Blaze | MagmaCube | Ghast | Pigman | Shulker)
+        matches!(
+            self,
+            Blaze
+                | MagmaCube
+                | Ghast
+                | Pigman
+                | Shulker
+                | Strider
+                | WitherSkeleton
+                | Wither
+                | Zoglin
+        )
     }
 }
 
@@ -64,6 +76,9 @@ impl Life {
             let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
                 continue;
             };
+            if kind == Creature::SulfurCube && self.families.carried.contains_key(&entity.id) {
+                continue;
+            }
             let mob = Mob::unowned(kind, entity.at, matches!(entity.body, Body::Young(_)));
             let [x, y, z] = entity.at;
             let r = mob.radius();
@@ -100,6 +115,11 @@ impl Life {
                 continue;
             }
             let id = entity.id;
+            if kind == SulfurCube
+                && (self.families.prime_cube(id, 120) || self.families.primer.contains_key(&id))
+            {
+                continue;
+            }
             if kind == Pig
                 && self.rules.allows_monsters()
                 && terrain::fits(w, Mob::unowned(Pigman, entity.at, false), entity.at)
@@ -162,10 +182,13 @@ impl Life {
         meal: Option<Stack>,
     ) {
         let id = e.id;
-        let xp = match e.body {
+        if matches!(e.body, Body::Creature(SkeletonHorse | Skeleton)) {
+            self.release_jockey(id);
+        }
+        let xp = e.sized_cube_xp().unwrap_or_else(|| match e.body {
             Body::Creature(k) => crate::encounter::Encounter::creature_xp(k, self.time),
             _ => 0,
-        };
+        });
         self.sculk_death(w, cell(e.at), Some(id), xp);
         let until = self.time + u64::from(DEATH_TICKS);
         self.alchemy.shed(&e);
@@ -185,9 +208,28 @@ impl Life {
             self.creature_loot(&e, looting);
         }
         self.release_gear(&e, Some(looting));
-        if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
-            self.split_cube(w, kind, e.at, id);
+        if let Some(piece) = self.alchemy.wolf_armor.remove(&e.id) {
+            self.drop_stack(e.at, piece);
         }
+        if matches!(e.body, Body::Creature(Allay)) {
+            self.spill_allay(&e);
+        }
+        if matches!(e.body, Body::Creature(SulfurCube)) {
+            for side in [-0.25, 0.25] {
+                let mut at = e.at;
+                at[0] += side;
+                self.entity(at, Body::Young(SulfurCube), 4);
+                if let Some(name) = self.names.get(&id).cloned() {
+                    self.names.insert(self.next_id, name);
+                } else {
+                    self.wild_since.insert(self.next_id, self.time);
+                }
+            }
+        }
+        if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
+            self.split_cube(w, kind, &e);
+        }
+        self.names.remove(&id);
         self.environment.love.remove(&id);
         self.environment.cooldown.remove(&id);
         self.environment.angry.remove(&id);
@@ -224,26 +266,36 @@ impl Life {
         });
     }
 
-    fn split_cube(&mut self, w: &mut World, kind: Creature, at: Point, id: u64) {
+    fn split_cube(&mut self, w: &mut World, kind: Creature, parent: &Entity) {
+        let at = parent.at;
+        let id = parent.id;
         // Match the simulation's per-individual draw. Removing a different
         // parent first must not change the size of this group.
         let draw = mix(w.seed() ^ id.rotate_left(31) ^ self.time);
         let mut remaining = 2 + draw % 3;
-        let child = Mob::unowned(kind, at, true);
-        if !terrain::fits(w, child, at) {
+        let child_size = parent.cube_size().unwrap() / 2;
+        if child_size == 0 {
             return;
         }
-        // Four non-overlapping corners fit inside the original footprint.
-        // Prefer opposite corners, then try edges and center in a tight space.
+        let child = Mob::sized_cube(kind, at, child_size);
+        // Allow a parent grazing a wall to split on its unobstructed
+        // side. Never emerge from inside a solid block.
+        let [x, y, z] = cell(at);
+        if w.get(x, y, z).is_solid() {
+            return;
+        }
+        // Separate siblings by at least a full body width. Include axial
+        // positions for one-block lanes and account for f32 rounding.
+        let step = child.radius() + 0.02;
         for [dx, dz] in [
-            [-0.22, -0.22],
-            [0.22, 0.22],
-            [0.22, -0.22],
-            [-0.22, 0.22],
-            [-0.22, 0.],
-            [0.22, 0.],
-            [0., -0.22],
-            [0., 0.22],
+            [-step, -step],
+            [step, step],
+            [step, -step],
+            [-step, step],
+            [-step, 0.],
+            [step, 0.],
+            [0., -step],
+            [0., step],
             [0., 0.],
         ] {
             let candidate = Mob {
@@ -251,7 +303,15 @@ impl Life {
                 ..child
             };
             if terrain::fits(w, candidate, candidate.at) && self.room_for(candidate) {
-                self.entity(candidate.at, Body::Young(kind), 2);
+                if parent.fleece & 3 == 0 {
+                    self.entity(candidate.at, Body::Young(kind), 2);
+                } else {
+                    self.cube_arrival(candidate);
+                }
+                if let Some(name) = self.names.get(&id).cloned() {
+                    self.names.insert(self.next_id, name);
+                    self.wild_since.remove(&self.next_id);
+                }
                 remaining -= 1;
                 if remaining == 0 {
                     break;

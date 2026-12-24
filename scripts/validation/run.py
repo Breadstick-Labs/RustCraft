@@ -137,7 +137,8 @@ def validate_content(cases, items, recipes):
               or item in (210, 211, 407, 408, 452, 600, 601, 602)
               or 218 <= item <= 229 or 603 <= item <= 606
               or 242 <= item <= 246 or item in (249, 250, 254, 386, 403)
-              or 644 <= item <= 671 or 675 <= item <= 699 or item >= 4096
+              or item in (411, 412, 413, 415, 421, 423, 424) or 523 <= item <= 525
+              or 644 <= item <= 671 or 675 <= item <= 704 or item >= 4096
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
@@ -211,8 +212,8 @@ def validate_mining(cases, states):
 
 
 def validate_families(families):
-    keys = ("Sheep/296 Sheep/124 Cow/296 Chicken/296 Chicken/295 Chicken/361 "
-            "Chicken/362 Mooshroom/296 Pig/296 Pig/585").split()
+    keys = ("Sheep/296 Sheep/124 Cow/296 Chicken/295 Chicken/361 Chicken/362 "
+            "Chicken/684 Chicken/687 Chicken/688 Mooshroom/296 Pig/659 Pig/685 Pig/585").split()
     require("family", families.keys(), keys)
     for key, sample in families.items():
         expect(sample, f"family/{key}", food=int(key.split("/")[1]), servings=2,
@@ -438,7 +439,7 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585 656 657 659 660 661 685 686",
+        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 412 413 423 424 515 516 517 518 584 585 656 657 659 660 661 685 686 701",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",

@@ -1,7 +1,12 @@
 use super::*;
 use crate::environment::mix;
 
-pub(super) const TAMED_WOLF_HEALTH: u8 = 20;
+mod carry;
+pub(super) use carry::POPPY;
+pub use carry::Swallowed;
+mod harvest;
+
+pub(super) const TAMED_WOLF_HEALTH: u16 = 40;
 
 /// Inspect live bodies only on a solid growth attempt. Loose drops, projectiles
 /// and offline players do not reserve space. A scripted Use can precede a tick.
@@ -55,22 +60,49 @@ impl Creature {
         }
     }
 
-    /// The same species rules drive lures and a direct feeding attempt.
-    /// Ownership, health and cooldown are checked on the individual.
+    /// Foods for the default variant. Use the whole stack for a live hand.
     pub fn accepts_food(self, id: u16) -> bool {
+        self.accepts_food_stack(Stack::one(id))
+    }
+
+    /// Dietary matches do not guarantee a transaction. Health, age, ownership
+    /// and breeding cooldown belong to the individual in the world.
+    pub fn accepts_food_stack(self, item: Stack) -> bool {
+        let id = item.id;
         use Creature::*;
         match self {
+            Armadillo => id == 375,
+            Camel => id == 81,
+            CamelHusk => id == 586,
+            Fox => matches!(id, 199 | crate::orchard::SWEET_BERRIES),
+            Cat | Ocelot => matches!(id, 349 | crate::fish::RAW_SALMON),
+            Dolphin => matches!(
+                id,
+                349 | 350
+                    | crate::fish::RAW_SALMON
+                    | crate::fish::COOKED_SALMON
+                    | crate::fish::REEF
+                    | crate::fish::PUFFER
+            ),
+            Panda => id == 203,
+            Rabbit => matches!(
+                id,
+                37 | crate::alchemy::CARROT | crate::alchemy::GOLDEN_CARROT
+            ),
+            Hoglin => id == 158 && item.meta == 0,
+            Strider => id == 158 && item.meta == 1,
             Frog => id == 341,
+            Axolotl => id == crate::fish::REEF_BUCKET,
             Turtle => id == 4282,
             Sniffer => id == crate::orchard::TORCHFLOWER_SEEDS,
             HappyGhast => id == 332,
-            Horse => horses::food(id),
-            Bee => matches!(id, 37 | 38 | 192 | 194 | 196 | 4369 | 4370),
+            kind if kind.horse_mount() => horses::food(kind, id),
+            Bee => wildlife::bees::food(item),
+            // Sunreed is also a pasture crop in RustCraft.
             Sheep => matches!(id, 296 | 124),
-            Chicken => matches!(
+            Chicken | Parrot => matches!(
                 id,
-                296 | 295
-                    | 361
+                295 | 361
                     | 362
                     | crate::orchard::BEETROOT_SEEDS
                     | crate::orchard::PITCHER_POD
@@ -78,13 +110,24 @@ impl Creature {
             ),
             Pig => matches!(
                 id,
-                296 | crate::alchemy::CARROT | crate::orchard::POTATO | crate::orchard::BEETROOT
+                crate::alchemy::CARROT | crate::orchard::POTATO | crate::orchard::BEETROOT
             ),
-            Cow | Mooshroom => id == 296,
-            Wolf => matches!(id, 319 | 320 | 349 | 350 | 363..=366 | 515..=518),
+            Cow | Mooshroom | Goat => id == 296,
+            Wolf => wolf_healing(id).is_some(),
             _ => false,
         }
     }
+}
+
+fn wolf_healing(id: u16) -> Option<u16> {
+    // Meat and fish each restore one heart per food point. The player-only
+    // poison and hunger rolls are never applied to the animal.
+    Some(match id {
+        319 | 320 | 349 | 350 | 363..=367 | 411..=413 | 423 | 424 | 515..=518 => {
+            2 * u16::from(food::nutrition(id)?.0)
+        }
+        _ => return None,
+    })
 }
 
 impl Explorer {
@@ -247,7 +290,7 @@ impl Life {
                 }
                 a.journal.use_item(id);
                 out.changed = Some(h);
-                self.construct_golem(w, h);
+                self.construct_golem(w, h, false);
             }
             return true;
         }
@@ -404,13 +447,35 @@ impl Life {
             out.field_action = Some(FieldAction::Grow);
             return true;
         }
-        if (crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET).contains(&id) {
+        if id == 523 {
+            if aim.can_place
+                && let Some(held) = a.pack.items.belt[aim.slot]
+                && let Some(result) = self.release_sulfur_cube(w, p, held)
+            {
+                if a.mode != crate::progress::Mode::Creative {
+                    a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                }
+                a.journal.use_item(id);
+                self.machines.vibrate(w, p, self.time, 13, true);
+                out.changed = Some(p);
+            }
+            return true;
+        }
+        if (crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET).contains(&id)
+            || matches!(id, 524 | 525)
+        {
             let destination = if soil == Block::Water { h } else { p };
             if aim.can_place
                 && let Some(held) = a.pack.items.belt[aim.slot]
-                && let Some(result) = self.release_fish(w, destination, held)
+                && let Some(result) = (if matches!(id, 524 | 525) {
+                    self.release_pond(w, destination, held)
+                } else {
+                    self.release_fish(w, destination, held)
+                })
             {
-                a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                if a.mode != crate::progress::Mode::Creative {
+                    a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                }
                 a.journal.use_item(id);
                 out.changed = Some(destination);
                 if !w.generator().is_nether() {
@@ -495,15 +560,8 @@ impl Life {
         target: Option<Cell>,
         item: Stack,
     ) -> Option<Creature> {
-        let held = item.id;
         use Creature::*;
-        if !wildlife::bees::food(item)
-            && ![
-                Chicken, Cow, Sheep, Pig, Mooshroom, Wolf, Horse, Frog, Turtle, Sniffer, HappyGhast,
-            ]
-            .into_iter()
-            .any(|k| k.accepts_food(held))
-        {
+        if !item.valid() || !Creature::ALL.iter().any(|k| k.accepts_food_stack(item)) {
             return None;
         }
         let i = self.nearest_animal(
@@ -519,10 +577,7 @@ impl Life {
             Body::SaddledPig => Creature::Pig,
             _ => return None,
         };
-        if kind == Bee {
-            return wildlife::bees::food(item).then_some(kind);
-        }
-        kind.accepts_food(held).then_some(kind)
+        kind.accepts_food_stack(item).then_some(kind)
     }
 
     /// Pick the nearest body before considering the held item. A different
@@ -632,34 +687,45 @@ impl Life {
         let e = &mut self.entities[i];
         let id = e.id;
         let env = &mut self.environment;
-        let note = if kind == Creature::Wolf && env.owner.get(&id) != Some(&a.owner) {
-            Feedback::NotOwner
-        } else if kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH {
-            let (points, _) = food::nutrition(held).expect("wolf food has a nutrition value");
-            // Fish are safe for a tamed wolf, including pufferfish. Each
-            // food point of fish restores one full heart.
-            let healing = if matches!(held, 349 | 350 | 515..=518) {
-                2 * points
-            } else {
-                points
-            };
-            e.health = (e.health + healing).min(TAMED_WOLF_HEALTH);
+        let healed =
+            matches!(kind, Creature::Camel | Creature::CamelHusk) && e.health < kind.max_hp();
+        if healed {
+            e.health = (e.health + 2).min(kind.max_hp());
+        }
+        let note = if kind == Creature::CamelHusk {
+            Feedback::Recovering
+        } else if kind == Creature::Cat
+            && env.owner.get(&id) == Some(&a.owner)
+            && e.health < kind.max_hp()
+        {
+            e.health = (e.health + 2).min(kind.max_hp());
+            Feedback::Healed
+        } else if kind == Creature::Wolf
+            && env.owner.contains_key(&id)
+            && e.health < TAMED_WOLF_HEALTH
+        {
+            e.health =
+                (e.health + wolf_healing(held).expect("accepted meat")).min(TAMED_WOLF_HEALTH);
             Feedback::Healed
         } else if matches!(e.body, Body::Young(_)) {
             let remaining = kind.growth_ticks().saturating_sub(e.age);
             if remaining == 0 || self.flowers.locked(id) {
                 Feedback::Recovering
             } else {
-                e.age += remaining.div_ceil(10);
+                // Young camels gain ten seconds. Other young animals gain
+                // one tenth of the remaining time in whole seconds.
+                e.age += if kind == Creature::Camel {
+                    200.min(remaining)
+                } else {
+                    remaining / 200 * 20
+                };
                 Feedback::Grew
             }
-        } else if kind == Creature::Wolf && env.sitting.contains(&id) {
-            Feedback::WolfFull
         } else if env
             .cooldown
             .get(&id)
             .is_some_and(|&until| until > self.time)
-            || kind == Creature::Turtle
+            || matches!(kind, Creature::Frog | Creature::Turtle)
                 && self
                     .brains
                     .get(&id)
@@ -674,21 +740,130 @@ impl Life {
             self.families.fed(id, a.owner);
             Feedback::Fed
         };
+        let note = if healed && matches!(note, Feedback::Recovering | Feedback::Ready) {
+            Feedback::Healed
+        } else {
+            note
+        };
         if matches!(note, Feedback::Healed | Feedback::Grew | Feedback::Fed) {
+            // A naturally spawned hoglin stays in its player's herd.
+            if kind == Creature::Hoglin {
+                self.wild_since.remove(&id);
+            }
             self.affection.insert(id, self.time + 16);
-            consume(&mut a.pack.items.belt[slot]);
+            if kind == Creature::Cat {
+                self.pet_meals.insert(id, self.time);
+            }
+            if held == crate::fish::REEF_BUCKET {
+                // Only the fish is eaten. Keep the filled bucket in Creative
+                // and never displace it while inserting the water sample.
+                let items = &mut a.pack.items;
+                if a.mode != crate::progress::Mode::Creative {
+                    items.belt[slot] = Some(Stack::one(326));
+                } else if !items
+                    .belt
+                    .iter()
+                    .chain(&items.bag)
+                    .flatten()
+                    .any(|s| s.id == 326)
+                {
+                    let _ = items.insert(Stack::one(326));
+                }
+            } else {
+                consume(&mut a.pack.items.belt[slot]);
+            }
+            if held == 413 && a.mode != crate::progress::Mode::Creative {
+                a.pack.items.belt[slot] = Some(Stack::one(281));
+            }
             a.journal.use_item(held);
+        } else if kind.companion() && env.owner.get(&id) == Some(&a.owner) {
+            // Repeated food on a full companion falls through to the order.
+            self.command_pet(id);
         }
         a.interaction.tell(note, self.time);
     }
 
+    // Try the saddle only after feeding and other animal interactions.
+    // A blocked mount still consumes the press, never a nearby block.
+    pub(super) fn mount_pig(&mut self, w: &mut World, a: &mut Explorer, i: usize) -> bool {
+        let e = &self.entities[i];
+        if !matches!(e.body, Body::Creature(Creature::Pig)) {
+            return false;
+        }
+        if a.mount.is_some() || self.vehicle_passenger(e.id) {
+            return self.saddles.contains_key(&e.id);
+        }
+        let Some(seat) = self.saddles.get_mut(&e.id) else {
+            return false;
+        };
+        if seat.is_none_or(|(_, t)| self.time.saturating_sub(t) > 5)
+            && horses::room_for_passenger(w, [e.at[0], e.at[1] + 1., e.at[2]])
+        {
+            *seat = Some((a.owner, self.time));
+            a.mount = Some(Ride::Pig(e.id));
+        }
+        true
+    }
+
     pub(super) fn pet_use(&mut self, a: &mut Explorer, slot: usize, i: usize, held: u16) -> bool {
         let e = &self.entities[i];
+        if e.health == 0 {
+            return false;
+        }
         let (kind, young) = match e.body {
             Body::Creature(k) => (k, false),
             Body::Young(k) => (k, true),
             _ => return false,
         };
+        if kind == Creature::IronGolem
+            && !young
+            && held == 265
+            && e.health < kind.max_hp()
+            && a.pack.items.belt[slot].is_some_and(|stack| stack.id == held && stack.valid())
+        {
+            self.entities[i].health = (e.health + 25).min(kind.max_hp());
+            if a.mode != crate::progress::Mode::Creative {
+                consume(&mut a.pack.items.belt[slot]);
+            }
+            a.journal.use_item(held);
+            a.interaction.tell(Feedback::Healed, self.time);
+            return true;
+        }
+        if kind == Creature::Armadillo && held == 679 {
+            if young {
+                a.interaction.tell(Feedback::NeedsAdult, self.time);
+            } else if a.pack.items.belt[slot].is_some_and(|s| s.id == held && s.valid())
+                && self.brush_shell(i)
+            {
+                if a.mode != crate::progress::Mode::Creative {
+                    crate::equipment::spend_tool_points(
+                        &mut a.pack.items.belt[slot],
+                        16,
+                        self.time,
+                    );
+                }
+                a.journal.use_item(held);
+            }
+            return true;
+        }
+        if e.rolled_up() {
+            return true;
+        }
+        if kind == Creature::SulfurCube && held == 259 {
+            if !young
+                && a.pack.items.belt[slot].is_some_and(|s| s.valid())
+                && self.families.prime_cube(e.id, 120)
+            {
+                crate::use_tool(&mut a.pack.items.belt[slot], self.time);
+            }
+            return true;
+        }
+        if kind == Creature::SulfurCube && held == 341 {
+            if young {
+                self.feed(a, slot, i, kind, held);
+            }
+            return true;
+        }
         if kind == Creature::Creeper && held == 259 {
             if self.light_creeper(i) {
                 crate::use_tool(&mut a.pack.items.belt[slot], self.time);
@@ -696,18 +871,30 @@ impl Life {
             return true;
         }
         // Handled by horse_use, which also needs the rider's head clearance.
-        if kind == Creature::Horse {
+        if kind.horse_mount() || kind == Creature::Parrot {
             return true;
         }
         if kind == Creature::HappyGhast && !young {
             return false;
         }
-        let edible = if kind == Creature::Bee {
-            a.pack.items.belt[slot].is_some_and(wildlife::bees::food)
-        } else {
-            kind.accepts_food(held)
-        };
+        if kind == Creature::SulfurCube
+            && let Some(item) = a.pack.items.belt[slot].filter(|s| Swallowed::of(*s).is_some())
+        {
+            if young {
+                a.interaction.tell(Feedback::NeedsAdult, self.time);
+            } else if self.give_block(i, item) {
+                consume(&mut a.pack.items.belt[slot]);
+                a.journal.use_item(held);
+            }
+            return true;
+        }
+        let edible = a.pack.items.belt[slot]
+            .is_some_and(|s| s.id == held && s.valid() && kind.accepts_food_stack(s));
         if edible {
+            if kind == Creature::Dolphin {
+                self.feed_dolphin(i, a, slot, held);
+                return true;
+            }
             if kind == Creature::Bee && held == 4306 {
                 wildlife::bees::eyeblossom_poison(&mut self.alchemy, e.id, self.rules.difficulty);
                 consume(&mut a.pack.items.belt[slot]);
@@ -731,7 +918,16 @@ impl Life {
         // first has already turned it into a cow during this tick.
         if matches!(
             (kind, held),
-            (Creature::Sheep, 351 | 359) | (Creature::Cow | Creature::Mooshroom, 281 | 325 | 359)
+            (Creature::Sheep, 351 | 359)
+                | (Creature::Cow | Creature::Mooshroom, 281 | 325 | 359)
+                | (Creature::Goat, 325)
+                | (
+                    Creature::SnowGolem
+                        | Creature::Bogged
+                        | Creature::CopperGolem
+                        | Creature::SulfurCube,
+                    359
+                )
         ) {
             let notice = if young {
                 Feedback::NeedsAdult
@@ -760,60 +956,18 @@ impl Life {
             a.interaction.tell(notice, self.time);
             return true;
         }
-        if young && kind != Creature::Wolf {
+        if young {
             return false;
         }
         let id = e.id;
         match (kind, held) {
-            (Creature::Pig, 329) if !self.saddles.contains_key(&id) => {
+            (Creature::Pig, 329)
+                if !self.saddles.contains_key(&id)
+                    && a.pack.items.belt[slot] == Some(Stack::one(329)) =>
+            {
                 self.saddles.insert(id, None);
                 a.journal.use_item(held);
                 consume(&mut a.pack.items.belt[slot]);
-                true
-            }
-            (Creature::Pig, _) if self.saddles.contains_key(&id) && !kind.accepts_food(held) => {
-                if a.mount.is_none()
-                    && !self.vehicle_passenger(id)
-                    && let Some(occupant) = self.saddles.get_mut(&id)
-                    && occupant.is_none_or(|(_, t)| self.time.saturating_sub(t) > 5)
-                {
-                    *occupant = Some((a.owner, self.time));
-                    a.mount = Some(Ride::Pig(id));
-                }
-                true
-            }
-            (Creature::Wolf, 352) => {
-                if let Some(&owner) = self.environment.owner.get(&id) {
-                    if owner != a.owner {
-                        a.interaction.tell(Feedback::NotOwner, self.time);
-                    }
-                    return true;
-                }
-                consume(&mut a.pack.items.belt[slot]);
-                a.journal.use_item(held);
-                if mix(self.time ^ id).is_multiple_of(3) {
-                    if a.owner == 0 {
-                        a.owner = mix(self.time ^ id ^ 49311).max(1);
-                        self.families.assign_solo_owner(a.owner);
-                        self.recovery.assign_solo_owner(a.owner);
-                    }
-                    self.entities[i].health = TAMED_WOLF_HEALTH;
-                    self.environment.owner.insert(id, a.owner);
-                    self.environment.angry.remove(&id);
-                    self.brains.remove(&id);
-                    self.affection.insert(id, self.time + 24);
-                    a.interaction.tell(Feedback::Tamed, self.time);
-                } else {
-                    a.interaction.tell(Feedback::Taming, self.time);
-                }
-                true
-            }
-            (Creature::Wolf, 0) if self.environment.owner.contains_key(&id) => {
-                if self.environment.owner[&id] != a.owner {
-                    a.interaction.tell(Feedback::NotOwner, self.time);
-                } else if !self.environment.sitting.insert(id) {
-                    self.environment.sitting.remove(&id);
-                }
                 true
             }
             _ => false,
@@ -835,11 +989,23 @@ impl Life {
         };
         let creative = a.mode == crate::progress::Mode::Creative;
         let animal = &self.entities[i];
-        let id = animal.id;
         let at = animal.at;
         match (kind, held) {
-            (Cow | Mooshroom, 325) | (Mooshroom, 281) => {
+            (Cow | Mooshroom | Goat, 325) | (Mooshroom, 281) => {
                 let product = Stack::one(if held == 325 { 335 } else { 282 });
+                // Infinite buckets supply one example, even on later presses.
+                // Bowls can produce multiple separate servings.
+                if creative
+                    && held == 325
+                    && a.pack
+                        .items
+                        .belt
+                        .iter()
+                        .chain(&a.pack.items.bag)
+                        .any(|s| *s == Some(product))
+                {
+                    return true;
+                }
                 if !creative && tool.count == 1 {
                     // The last container fills in the hand even if a slot
                     // earlier on the belt is empty.
@@ -848,7 +1014,9 @@ impl Life {
                     if !creative {
                         consume(&mut a.pack.items.belt[slot]);
                     }
-                    if let Some(left) = a.pack.items.insert(product) {
+                    if let Some(left) = a.pack.items.insert(product)
+                        && !creative
+                    {
                         self.drop_stack(at, left);
                     }
                 }
@@ -860,26 +1028,7 @@ impl Life {
                     consume(&mut a.pack.items.belt[slot]);
                 }
             }
-            (Sheep | Mooshroom, 359) => {
-                let harvest = if kind == Sheep {
-                    let color = animal.fleece & 15;
-                    self.environment.shorn.insert(id);
-                    self.entities[i].fleece = color | 16;
-                    Stack {
-                        id: 35,
-                        meta: u64::from(color),
-                        count: 1 + (mix(id ^ self.time) % 3) as u8,
-                    }
-                } else {
-                    self.environment.love.remove(&id);
-                    self.entities[i].body = Body::Creature(Cow);
-                    Stack {
-                        id: 40,
-                        meta: 0,
-                        count: 5,
-                    }
-                };
-                self.drop_stack(at, harvest);
+            (_, 359) if self.shear_animal(i) => {
                 if !creative {
                     crate::use_tool(&mut a.pack.items.belt[slot], self.time);
                 }

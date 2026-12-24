@@ -111,7 +111,7 @@ impl Herd {
 
 // Three independent uniforms give a concentration near the middle of
 // the interval. Truncate before converting so native and wasm agree.
-fn average(roll: u64) -> f32 {
+pub(super) fn average(roll: u64) -> f32 {
     let draw = |salt: u64| (mix(roll ^ salt) >> 40) as u32;
     let sum = draw(0xefb5_8259) + draw(0x88a4_6368) + draw(0x88e6_464c);
     sum as f32 / (3. * 16_777_216.)
@@ -119,7 +119,7 @@ fn average(roll: u64) -> f32 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(in crate::life) struct Traits {
-    pub(in crate::life) health: u8,
+    pub(in crate::life) health: u16,
     pub(super) speed: f32,
     pub(super) jump: f32,
 }
@@ -127,7 +127,9 @@ pub(in crate::life) struct Traits {
 impl Traits {
     pub(in crate::life) fn wild(roll: u64) -> Self {
         Self {
-            health: 15 + (mix(roll ^ 0xbc1a_9675) % 8) as u8 + (mix(roll ^ 0x6bf2_490a) % 9) as u8,
+            health: 15
+                + (mix(roll ^ 0xbc1a_9675) % 8) as u16
+                + (mix(roll ^ 0x6bf2_490a) % 9) as u16,
             speed: 0.1125 + 0.225 * average(roll ^ 0x3566_cd34),
             jump: 0.4 + 0.6 * average(roll ^ 0x1841_217b),
         }
@@ -163,7 +165,7 @@ impl Traits {
                 30.,
                 0xf0f1_65f4,
             )
-            .round() as u8,
+            .round() as u16,
             speed: inherit(self.speed, other.speed, 0.1125, 0.3375, 0x2cac_6c73),
             jump: inherit(self.jump, other.jump, 0.4, 1., 0xb615_497d),
         }

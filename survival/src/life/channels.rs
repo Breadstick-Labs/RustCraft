@@ -136,6 +136,7 @@ impl Life {
                 .enumerate()
                 .filter(|(_, e)| {
                     e.health > 0
+                        && !self.families.primer.contains_key(&e.id)
                         && (matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster())
                             || matches!(e.body, Body::ChargedCreeper))
                         && dist(e.at, origin(p)) <= 64.

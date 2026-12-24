@@ -8,7 +8,7 @@ use rustcraft_survival::life::{
 };
 
 mod tack;
-pub(super) use tack::equipment;
+pub(super) use tack::{colors, equipment};
 #[cfg(test)]
 mod tests;
 

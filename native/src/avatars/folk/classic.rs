@@ -2,13 +2,13 @@
 //! A single face painting carries the expression even from across a field.
 use super::{Design::*, Face::*, *};
 
-pub(super) fn draw(m: &mut Model<'_>, kind: Creature) {
+pub(super) fn draw(m: &mut Model<'_>, kind: Creature, appearance: u8) {
     match kind {
         Creature::Zombie => lost(m),
         Creature::Skeleton => skeleton(m),
         Creature::Pigman => boar(m),
         Creature::Enderman => watcher(m),
-        Creature::SnowGolem => porter(m),
+        Creature::SnowGolem => porter(m, appearance == 1),
         _ => unreachable!("unexpected biped {kind:?}"),
     }
 }
@@ -46,26 +46,25 @@ fn lost(m: &mut Model<'_>) {
             .art(Back, Arm)
             .art(NegX, Arm)
             .art(PosX, Arm);
-        m.pose(arm, [x, 22, 0], [74, 0, 0]);
         m.joint(arm, REACH + 1 - leg);
     }
 }
 
 fn skeleton(m: &mut Model<'_>) {
     let bone = 0xd5d4c4;
-    m.part([0, 28, 0], [8, 8, 8], bone).art(Front, Pale);
-    m.part([0, 18, 0], [2, 12, 3], 0xb7b7ae);
-    for y in [13, 17, 20, 23] {
-        m.part([0, y, 0], [8, 2, 4], bone);
+    let head = m.mark();
+    m.part([0, 49, 0], [16, 16, 16], bone).art(Front, Pale);
+    archer::head(m, head);
+    let torso = m.mark();
+    m.part([0, 31, 0], [4, 22, 5], 0xb7b7ae);
+    for y in [22, 28, 34, 39] {
+        m.part([0, y, 0], [16, 3, 8], bone);
     }
+    m.joint(torso, archer::CHEST);
     for (leg, side) in [(0, -1), (1, 1)] {
         let start = m.mark();
-        m.part([side * 2, 6, 0], [2, 12, 2], bone);
-        m.joint(start, HIP + leg);
-        let arm = m.mark();
-        m.part([side * 5, 18, 0], [2, 12, 2], bone);
-        m.pose(arm, [side * 5, 22, 0], [30 + 5 * side, 0, 0]);
-        m.joint(arm, SHOULDER + 1 - leg);
+        m.part([side * 4, 10, 0], [4, 20, 4], bone);
+        m.joint(start, super::HIP + leg);
     }
 }
 
@@ -96,27 +95,41 @@ fn boar(m: &mut Model<'_>) {
         let start = m.mark();
         m.part([side * 6, 18, 0], [4, 12, 4], rose)
             .art(Front, Bristle);
-        m.pose(start, [side * 6, 22, 0], [40 + 15 * side, 0, 0]);
         m.joint(start, SHOULDER + 1 - arm);
     }
 }
 
-fn porter(m: &mut Model<'_>) {
+fn porter(m: &mut Model<'_>, sheared: bool) {
+    let body = m.mark();
     m.part([0, 6, 0], [12, 12, 12], 0xe3ebec)
         .art(Front, Coalface);
     m.part([0, 17, 0], [10, 10, 10], 0xeaf1f2)
         .art(Front, Coalface);
-    m.part([0, 27, 0], [11, 10, 11], 0xdf792a)
-        .art(Front, Jack)
-        .art(Back, Rind)
-        .art(PosX, Rind)
-        .art(NegX, Rind)
-        .art(Top, Cap);
+    m.joint(body, SNOW_BODY);
+    let head = m.mark();
+    if sheared {
+        let charcoal = 0x383642;
+        m.part([0, 26, 0], [9, 8, 9], 0xf4faf9);
+        for side in [-1, 1] {
+            m.part([2 * side, 27, -5], [1, 1, 2], charcoal);
+            m.part([3 * side, 25, -5], [1, 1, 2], charcoal);
+            m.part([side, 24, -5], [1, 1, 2], charcoal);
+        }
+    } else {
+        m.part([0, 27, 0], [11, 10, 11], 0xdf792a)
+            .art(Front, Jack)
+            .art(Back, Rind)
+            .art(PosX, Rind)
+            .art(NegX, Rind)
+            .art(Top, Cap);
+    }
+    m.joint(head, SNOW_HEAD);
     for side in [-1, 1] {
         let start = m.mark();
         m.part([side * 9, 18, 0], [10, 1, 1], 0x81533b)
             .art(Front, Twig);
         m.pose(start, [side * 4, 18, 0], [0, 0, -side * 63]);
+        m.joint(start, SNOW_BRANCH);
     }
 }
 

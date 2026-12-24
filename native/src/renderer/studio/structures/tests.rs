@@ -340,34 +340,52 @@ fn configured_structure_cages_show_their_creatures_through_the_bars() -> Result<
 fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
-    for (cell, expected, sample, control) in [
+    use rustcraft_voxel::Generator::{Trials, Watersheds};
+    for (version, cell, expected, sample, control) in [
         (
+            Trials,
             [0, 10, 95],
             Block::SpiderSpawner,
             "game-monster-room.png",
             "game-control.png",
         ),
         (
+            Trials,
             [104, -36, 200],
             Block::TrialBreezeSpawner.trial_pose(false, 1),
             "game-trial.png",
             "game-trial-control.png",
         ),
+        (
+            Watersheds,
+            [-42, -39, 39],
+            Block::SpiderSpawner,
+            "game-deep-room.png",
+            "game-deep-room-control.png",
+        ),
+        (
+            Watersheds,
+            [792, -20, -1368],
+            Block::TrialBreezeSpawner.trial_pose(false, 1),
+            "game-watershed-trial.png",
+            "game-watershed-trial-control.png",
+        ),
     ] {
-        check_game_cage(&mut stage, cell, expected, sample, control)?;
+        check_game_cage(&mut stage, version, cell, expected, sample, control)?;
     }
     Ok(())
 }
 
 fn check_game_cage(
     stage: &mut Stage,
+    version: rustcraft_voxel::Generator,
     [x, y, z]: [i32; 3],
     expected: Block,
     sample: &str,
     control: &str,
 ) -> Result<()> {
     let state = &stage.state;
-    let mut world = World::new(3905553);
+    let mut world = World::with_generator(3905553, version);
     let pos = ChunkPos::at(x, z);
     let center = Vec3::new(x as f32, y as f32, z as f32) + Vec3::splat(0.5);
     let eye = center + Vec3::new(0.32, 0.41, -1.92);

@@ -185,7 +185,7 @@ fn frogspawn_needs_water_and_one_deadline_survives_reload() {
     l.change(&mut w, SITE, Frogspawn);
     advance(&mut w, &mut l, 1);
     let left = l.environment.incubation[&SITE].remaining;
-    assert!((3599..12000).contains(&left));
+    assert!((3599..11999).contains(&left));
     reload(&mut w, &mut l);
     advance(&mut w, &mut l, usize::from(left) - 1);
     assert_eq!(at(&mut w, SITE), Frogspawn);
@@ -564,4 +564,107 @@ fn turtle_eggs_can_suspend_a_lantern_until_the_last_egg_breaks() {
         assert_eq!(at(&mut w, BELOW), expected);
     }
     assert_eq!(drops(&l, 4174), 1);
+}
+
+#[test]
+fn frogspawn_delay_is_half_open_and_preserves_existing_deadlines() {
+    for (roll, remaining) in [(0, 3599), (8399, 11998), (8400, 3599)] {
+        let mut clock = Clock {
+            state: Frogspawn.state_id(),
+            remaining: 0,
+        };
+        assert!(clock.advance(Frogspawn, Water, 0, roll).is_none());
+        assert_eq!(clock.remaining, remaining);
+    }
+    let mut old = Clock {
+        state: Frogspawn.state_id(),
+        remaining: 12000,
+    };
+    assert!(old.advance(Frogspawn, Water, 0, 1).is_none());
+    assert_eq!(old.remaining, 11999);
+}
+
+#[test]
+fn a_committed_frog_carries_across_reload_and_walks_to_the_bank_exactly_once() {
+    let (mut w, mut l) = arena();
+    for x in -4..=4 {
+        for z in -4..=4 {
+            if x == -4 || x == 4 || z == -4 || z == 4 {
+                for y in 112..=115 {
+                    w.set(x, y, z, Stone);
+                }
+            }
+        }
+    }
+    let mut a = Explorer::default();
+    for (i, x) in [-1.5, -0.5].into_iter().enumerate() {
+        l.entity([x, 112., 0.5], Body::Creature(Creature::Frog), 10);
+        a.pack.items.belt[0] = Some(Stack::one(341));
+        assert!(l.pet_use(&mut a, 0, i, 341));
+    }
+    for _ in 0..60 {
+        l.tick(&mut w, &[OBSERVER]);
+        if l.brains.values().any(|b| b.nest_wait.is_some()) {
+            break;
+        }
+    }
+    let parents: Vec<_> = l
+        .brains
+        .iter()
+        .filter_map(|(&id, b)| b.nest_wait.map(|_| id))
+        .collect();
+    assert_eq!(parents.len(), 1);
+    let id = parents[0];
+    assert!(l.environment.incubation.is_empty());
+    assert_eq!(l.environment.cooldown.len(), 2);
+    reload(&mut w, &mut l);
+    assert_eq!(l.brains[&id].nest_wait, Some(0));
+    let mut old: serde_json::Value = serde_json::to_value(&l).unwrap();
+    old["brains"][id.to_string()]
+        .as_object_mut()
+        .unwrap()
+        .remove("nest_wait");
+    let old: Life = serde_json::from_value(old).unwrap();
+    assert!(old.brains[&id].nest_wait.is_none());
+    l.environment.cooldown.remove(&id);
+    let i = l.entities.iter().position(|e| e.id == id).unwrap();
+    a.pack.items.belt[0] = Some(Stack::one(341));
+    assert!(l.pet_use(&mut a, 0, i, 341));
+    assert!(l.environment.love.is_empty());
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(341)));
+    let start = l.entities[i].at;
+    w.set(2, 111, 0, Water);
+    for y in 112..=115 {
+        for z in -3..=3 {
+            w.set(0, y, z, Stone);
+        }
+    }
+    for _ in 0..60 {
+        l.tick(&mut w, &[OBSERVER]);
+    }
+    assert!(l.environment.incubation.is_empty());
+    assert_eq!(l.brains[&id].nest_wait, Some(0));
+    reload(&mut w, &mut l);
+    for y in 112..=115 {
+        w.set(0, y, 0, Air);
+    }
+    for _ in 0..220 {
+        l.tick(&mut w, &[OBSERVER]);
+        if l.brains[&id].nest_wait.is_none() {
+            break;
+        }
+    }
+    let end = l.entities.iter().find(|e| e.id == id).unwrap().at;
+    assert_eq!(at(&mut w, [2, 112, 0]), Frogspawn, "{start:?} -> {end:?}");
+    assert!(dist(start, end) > 1.);
+    let [x, y, z] = cell(end);
+    assert_eq!(y, 112);
+    assert_eq!((x - 2).abs() + z.abs(), 1);
+    assert_eq!(l.brains[&id].nest_wait, None);
+    assert_eq!(l.environment.incubation.len(), 1);
+    reload(&mut w, &mut l);
+    for _ in 0..40 {
+        l.tick(&mut w, &[OBSERVER]);
+    }
+    assert_eq!(l.environment.incubation.len(), 1);
 }

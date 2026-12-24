@@ -75,7 +75,7 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
             }
         }
         assert_eq!(a.vitals.health, 20 - damage);
-        assert_eq!(l.entities[0].health, 10 - damage);
+        assert_eq!(l.entities[0].health, 10 - u16::from(damage));
         assert!((a.gear.speed() - velocity).abs() < 0.0001);
         assert!((l.alchemy.speed(id) - velocity).abs() < 0.0001);
         record(
@@ -145,7 +145,7 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
 #[test]
 fn freezing_in_an_unloaded_pen_uses_exact_heat_after_moves_and_reload() {
     let mut w = World::new(65);
-    let [x, z] = rustcraft_voxel::strongholds(w.seed())[0];
+    let [x, z] = w.generator().strongholds(w.seed()).next().unwrap();
     assert_eq!(w.get(x, 24, z), Block::Lava);
     let feet = [x as f32 + 0.5, 24., z as f32 + 0.5];
     let mut l = Life::default();

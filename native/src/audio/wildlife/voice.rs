@@ -1,10 +1,12 @@
 //! A small source-filter synthesizer. A soft valve pulse and turbulent air
 //! excite two resonances. Changing the resonances independently of pitch
 //! keeps a calf and an adult recognizable as members of the same family.
-use super::{Creature::*, Sound, Voice};
+use super::{Creature, Creature::*, Sound, Voice};
 use std::f32::consts::{PI, TAU};
 
+mod archer;
 mod glow;
+mod pasture;
 
 const RATE: f32 = 24_000.;
 
@@ -54,23 +56,37 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         sound,
         mut seed,
     } = voice;
-    if matches!(sound, Sound::Hiss | Sound::Release) {
-        let hiss = sound == Sound::Hiss;
-        let frames = if hiss { 16800 } else { 4800 };
-        let mut band = Band::new(if hiss { 4200. } else { 1850. }, 1450.);
-        return (0..frames)
-            .map(|i| {
-                let t = i as f32 / frames as f32;
-                let air = band.sample(noise(&mut seed));
-                let env = (t * 50.).min(1.) * (1. - t);
-                let wave = if hiss {
-                    air * 0.48
-                } else {
-                    0.28 * air + 0.18 * (TAU * t * (67. - 26. * t)).sin()
-                };
-                gain * env * wave.clamp(-0.65, 0.65)
-            })
-            .collect();
+    if matches!(kind, Slime | MagmaCube | SulfurCube)
+        && let Some(samples) = super::cube::samples(voice, gain)
+    {
+        return samples;
+    }
+    if let Sound::Cast(cue) = sound {
+        return cue.samples(seed, gain);
+    }
+    if let Some(samples) = super::calls::samples(voice, gain) {
+        return samples;
+    }
+    if let Some(samples) = super::launch::samples(voice, gain) {
+        return samples;
+    }
+    if sound == Sound::Release || matches!(kind, Skeleton | Stray | Bogged) {
+        return archer::render(voice, gain);
+    }
+    if kind == Witch && sound == Sound::Eat {
+        use crate::audio::{ActionSound, Cue, Tone, interaction};
+        let sound = ActionSound::Sip;
+        return interaction::render(
+            Tone {
+                cue: Cue::Action(sound),
+                gain,
+                variant: seed,
+            },
+            sound,
+        );
+    }
+    if matches!(kind, Pig | Creeper) {
+        return pasture::render(voice, gain);
     }
     let tuning = 1. + 0.094 * noise(&mut seed);
     let pitch = tuning * if young { 1.39 } else { 1. };
@@ -85,7 +101,6 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Cow => (915., [78., 132., 89.], [365., 853.], 0.07),
         Mooshroom => (735., [107., 148., 75.], [425., 685.], 0.17),
         Sheep => (690., [244., 278., 192.], [869., 1650.], 0.085),
-        Pig => (364., [62., 113., 58.], [677., 1225.], 0.30),
         Chicken if young => (270., [1120., 1470., 900.], [1550., 3000.], 0.08),
         Chicken => (300., [387., 451., 355.], [1040., 1780.], 0.32),
         Wolf => (286., [121., 352., 145.], [680., 1330.], 0.58),
@@ -106,10 +121,8 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Spider => (392., [205., 251., 183.], [1350., 3590.], 0.94),
         CaveSpider => (308., [420., 320., 240.], [2230., 3880.], 0.92),
         Silverfish => (268., [431., 498., 375.], [1730., 3190.], 0.90),
-        Creeper => (213., [135., 162., 84.], [650., 2360.], 0.85),
-        Skeleton => (278., [370., 231., 186.], [870., 2265.], 0.47),
-        Stray => (351., [415., 335., 245.], [930., 2550.], 0.61),
-        Bogged => (315., [263., 186., 131.], [704., 1640.], 0.50),
+        Pig | Creeper => unreachable!("handled by pasture voice"),
+        Skeleton | Stray | Bogged => unreachable!("handled by archer voice"),
         Shulker => (363., [118., 84., 173.], [358., 1244.], 0.23),
         Enderman => (670., [105., 72., 144.], [242., 688.], 0.20),
         Slime => (188., [180., 345., 155.], [490., 890.], 0.26),
@@ -120,6 +133,57 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Frog => (238., [174., 286., 106.], [447., 979.], 0.31),
         Sniffer => (543., [106., 134., 83.], [323., 810.], 0.72),
         Turtle => (294., [259., 193., 183.], [603., 1104.], 0.68),
+        Allay => (1630., [790., 1130., 920.], [1600., 2720.], 0.12),
+        Armadillo => (372., [177., 239., 116.], [471., 1440.], 0.36),
+        Axolotl => (403., [515., 758., 320.], [853., 1900.], 0.52),
+        Bat => (187., [1180., 1940., 1400.], [2370., 4260.], 0.59),
+        Camel => (1146., [94., 132., 56.], [245., 688.], 0.16),
+        CamelHusk => (1911., [68., 85., 42.], [197., 748.], 0.36),
+        Cat => (589., [328., 541., 234.], [863., 1370.], 0.17),
+        CopperGolem => (501., [535., 713., 426.], [1210., 2034.], 0.41),
+        Creaking => (1434., [151., 295., 167.], [530., 1820.], 0.61),
+        Dolphin => (448., [965., 1650., 742.], [1375., 3210.], 0.39),
+        Donkey => (581., [235., 408., 123.], [740., 1280.], 0.28),
+        Drowned => (1365., [94., 109., 64.], [249., 930.], 0.45),
+        ElderGuardian => (2227., [62., 96., 49.], [205., 589.], 0.16),
+        Endermite => (317., [571., 723., 415.], [2465., 3795.], 0.93),
+        Evoker => (761., [125., 194., 139.], [362., 1058.], 0.19),
+        Fox => (482., [601., 904., 413.], [1342., 2270.], 0.52),
+        Frostbite => (1992., [145., 212., 69.], [476., 1964.], 0.63),
+        Giant => (1440., [53., 85., 34.], [263., 792.], 0.37),
+        Goat => (869., [208., 358., 149.], [885., 1720.], 0.47),
+        Guardian => (1510., [102., 161., 81.], [298., 733.], 0.14),
+        Hoglin => (634., [69., 114., 48.], [397., 901.], 0.28),
+        Illusioner => (577., [145., 213., 162.], [572., 1514.], 0.24),
+        IronGolem => (725., [132., 84., 59.], [387., 819.], 0.46),
+        Llama => (506., [170., 315., 136.], [551., 1154.], 0.24),
+        Mule => (484., [193., 332., 131.], [684., 1158.], 0.33),
+        Nautilus => (2094., [219., 324., 142.], [572., 1357.], 0.38),
+        Ocelot => (685., [236., 479., 148.], [738., 1143.], 0.28),
+        Panda => (558., [119., 228., 107.], [493., 1264.], 0.29),
+        Parched => (665., [244., 182., 113.], [892., 2206.], 0.72),
+        Parrot => (186., [685., 1202., 777.], [1287., 2473.], 0.28),
+        Phantom => (1329., [474., 678., 254.], [857., 2127.], 0.56),
+        Piglin => (723., [103., 168., 81.], [367., 903.], 0.23),
+        PiglinBrute => (784., [73., 132., 66.], [305., 819.], 0.25),
+        Pillager => (887., [89., 127., 77.], [418., 1087.], 0.27),
+        PolarBear => (1429., [82., 132., 51.], [218., 702.], 0.42),
+        Rabbit => (349., [784., 1422., 1220.], [2174., 4063.], 0.78),
+        Ravager => (1503., [73., 96., 44.], [211., 840.], 0.34),
+        SkeletonHorse => (902., [180., 418., 132.], [619., 1821.], 0.47),
+        Strider => (652., [124., 206., 91.], [430., 1028.], 0.23),
+        SulfurCube => (407., [250., 139., 307.], [519., 1266.], 0.38),
+        TraderLlama => (554., [188., 302., 119.], [602., 1321.], 0.25),
+        Vex => (1713., [669., 1020., 482.], [1277., 2615.], 0.46),
+        Vindicator => (451., [141., 185., 93.], [490., 1416.], 0.35),
+        WanderingTrader => (593., [153., 213., 123.], [553., 1186.], 0.18),
+        Warden => (2224., [46., 80., 38.], [189., 543.], 0.23),
+        Witch => (765., [209., 279., 202.], [508., 1287.], 0.22),
+        Wither => (1761., [82., 158., 66.], [328., 1399.], 0.52),
+        WitherSkeleton => (827., [194., 128., 84.], [490., 1522.], 0.54),
+        Zoglin => (1098., [71., 126., 57.], [357., 831.], 0.32),
+        ZombieHorse => (1242., [141., 307., 119.], [412., 1463.], 0.55),
+        ZombieNautilus => (2439., [125., 165., 87.], [292., 720.], 0.39),
         Ghast => (787., [318., 472., 308.], [497., 989.], 0.24),
     };
     let (length, transpose) = match sound {
@@ -142,6 +206,9 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     let mut peak = 0.001_f32;
     let mut energy = 0.;
     let wobble = match kind {
+        Allay | Vex | Dolphin => 0.071,
+        Creaking | Warden | Wither | Zoglin | CamelHusk => 0.112,
+        Cat | Ocelot | Fox | Goat => 0.056,
         Horse => 0.062,
         Sheep => 0.049,
         Enderman | Pigman => 0.081,
@@ -164,24 +231,34 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
                     ((t - 0.49) / 0.51, 1.)
                 }
             }
-            Skeleton | Stray | Bogged | Squid => ((t * 3.).fract(), 1. - 0.5 * t),
+            Allay | Vex | Dolphin | Nautilus | ZombieNautilus => {
+                ((t * 2.).fract(), 0.67 + 0.33 * t)
+            }
+            Creaking | CopperGolem | WitherSkeleton | Parched | Witch | Drowned | SkeletonHorse => {
+                ((t * 3.).fract(), 1. - 0.38 * t)
+            }
+            Ravager | Warden | Wither | IronGolem | PolarBear => (t, 0.86 + 0.14 * vibrato),
+            Cat | Ocelot | Goat | Donkey | Mule | Llama | TraderLlama => {
+                (t, 1. - 0.17 * t * (1. - vibrato))
+            }
+            Squid => ((t * 3.).fract(), 1. - 0.5 * t),
             Horse => (t, 1. - 0.33 * t * (1. - vibrato)),
             Sheep => (t, 0.8 + 0.2 * vibrato),
-            Spider | CaveSpider | Silverfish | Blaze => (t, 0.72 + 0.28 * (172. * t).sin()),
+            Spider | CaveSpider | Silverfish | Blaze | Endermite | Frostbite => {
+                (t, 0.72 + 0.28 * (172. * t).sin())
+            }
             _ => (t, 1.),
         };
         let u = u.clamp(0., 1.);
         let crest = match kind {
-            Skeleton | Stray | Bogged => 0.12,
             Horse => 0.26,
             Wolf => 0.30,
-            Pig => 0.47,
             Chicken if !young => 0.25,
             _ if sound == Sound::Hurt => 0.19,
             _ => 0.42,
         };
         let glide = match kind {
-            Skeleton | Stray | Bogged | Pigman => 1. - (1. - u).powi(3),
+            Pigman => 1. - (1. - u).powi(3),
             Wolf => 1. - (1. - u).powi(2),
             Chicken if !young => 1. - (1. - u).powi(2),
             _ => u,
@@ -204,10 +281,16 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let (openness, body, roughness) = match kind {
             Chicken if young => (3.2, 0.72, 0.),
             Chicken => (5.4, 0.09, 0.37),
-            Pig | Pigman => (10.5, 0.072, 0.35),
+            Pigman => (10.5, 0.072, 0.35),
             Horse => (4.7, 0.28, 0.13),
             Sheep => (6.3, 0.13, 0.07),
             Cow | Mooshroom => (4.9, 0.21, 0.),
+            Donkey | Mule | Goat | SkeletonHorse | ZombieHorse | Llama | TraderLlama => {
+                (5.9, 0.28, 0.17)
+            }
+            IronGolem | CopperGolem | Creaking => (7.4, 0.13, 0.47),
+            ZombieNautilus | Frostbite | CamelHusk | Drowned | PiglinBrute | Zoglin | Hoglin
+            | Giant | Warden | Ravager | Wither | PolarBear => (6.6, 0.16, 0.62),
             Wolf | Zombie | Husk => (5.2, 0.11, 0.58),
             _ => (3.65, 0.24, 0.),
         };
@@ -215,7 +298,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let reed = 4. * x * (1. - x.abs()).max(0.);
         let pressure = if alternate { 1. - roughness } else { 1. };
         let breathiness = match kind {
-            Pig | Pigman => air + 0.45 * arch(u) * (0.5 + 0.5 * vibrato),
+            Pigman => air + 0.45 * arch(u) * (0.5 + 0.5 * vibrato),
             Wolf => air + 0.32 * u,
             Chicken if !young => air + 0.35 * u,
             _ => air,
@@ -225,12 +308,11 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let mouth = high.sample(source);
         let voiced = (TAU * phase).sin() * (1. - air);
         let v = body * voiced + throat * (1.23 - 0.48 * u) + mouth * (0.34 + 0.44 * u);
-        let envelope =
-            if matches!(kind, Chicken | Wolf | Skeleton | Stray | Bogged) || sound == Sound::Hurt {
-                (u * 13.).clamp(0., 1.) * (1. - u).powi(2)
-            } else {
-                arch(u) * (1.1 - 0.42 * u)
-            };
+        let envelope = if matches!(kind, Chicken | Wolf) || sound == Sound::Hurt {
+            (u * 13.).clamp(0., 1.) * (1. - u).powi(2)
+        } else {
+            arch(u) * (1.1 - 0.42 * u)
+        };
         let fade = (i.min(frames - i) as f32 / 96.).min(1.);
         let sample = v * syllable * envelope * fade;
         samples.push(sample);
@@ -249,17 +331,36 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
 fn stride(voice: Voice, gain: f32, pitch: f32) -> Vec<f32> {
     let mut seed = voice.seed;
     let (base, grit, gap) = match voice.kind {
-        Horse => (243., 0.13, 0.047),
+        IronGolem | Ravager | Giant | Warden => (73., 0.35, 0.046),
+        CopperGolem | Creaking => (295., 0.25, 0.037),
+        Camel | CamelHusk | Llama | TraderLlama => (129., 0.21, 0.038),
+        Axolotl | Nautilus | ZombieNautilus | Dolphin | Guardian | ElderGuardian | SulfurCube => {
+            (265., 0.36, 0.031)
+        }
+        Armadillo | Cat | Ocelot | Rabbit | Fox | Endermite => (377., 0.56, 0.019),
+        Horse | Donkey | Mule | SkeletonHorse | ZombieHorse => (243., 0.13, 0.047),
         Cow | Mooshroom => (117., 0.24, 0.041),
-        Pig | Sheep => (186., 0.33, 0.029),
+        Sheep => (186., 0.33, 0.029),
         Chicken | Spider | CaveSpider | Silverfish => (492., 0.76, 0.020),
         Cod | Salmon | TropicalFish | Pufferfish => (348., 0.42, 0.024),
         Squid | Slime | MagmaCube => (246., 0.22, 0.035),
-        Skeleton | Stray | Bogged => (383., 0.41, 0.032),
         _ => (124., 0.67, 0.024),
     };
     let mut brush = Band::new(1160. * pitch, 1140.);
-    let wet = voice.kind.fish() || matches!(voice.kind, Squid | Slime | MagmaCube);
+    let wet = voice.kind.fish()
+        || matches!(
+            voice.kind,
+            Squid
+                | Slime
+                | MagmaCube
+                | Axolotl
+                | Nautilus
+                | ZombieNautilus
+                | Dolphin
+                | Guardian
+                | ElderGuardian
+                | SulfurCube
+        );
     let mut phase = 0.;
     (0..=2880)
         .map(|i| {

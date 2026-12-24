@@ -93,9 +93,29 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::SaddledPig => ("Saddled pig".into(), 0.7, 0.45),
             Body::ChargedCreeper => ("Charged creeper".into(), 0.7, 0.45),
             Body::Vehicle(kind, _) => (format!("{kind:?}"), 0.3, 0.5),
-            Body::Missile { arrow, .. } => {
-                (if arrow { "Arrow" } else { "Projectile" }.into(), 0., 0.1)
-            }
+            Body::Missile { arrow: true, .. } => ("Arrow".into(), 0., 0.1),
+            Body::Missile { arrow: false, .. } => ("Snowball".into(), 0., 0.125),
+            Body::Shot { kind, .. } => match kind {
+                rustcraft_survival::life::ShotKind::WindCharge => {
+                    ("Wind charge".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::Potion => ("Splash potion".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::Skull => ("Wither skull".into(), 0., 0.15625),
+                rustcraft_survival::life::ShotKind::BlueSkull => {
+                    ("Blue wither skull".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::DragonFireball => {
+                    ("Dragon fireball".into(), 0., 0.5)
+                }
+                rustcraft_survival::life::ShotKind::Fangs => ("Evoker fangs".into(), 0.4, 0.25),
+                rustcraft_survival::life::ShotKind::SmallFireball => {
+                    ("Small fireball".into(), 0., 0.15625)
+                }
+                rustcraft_survival::life::ShotKind::Fireball => ("Fireball".into(), 0., 0.5),
+                rustcraft_survival::life::ShotKind::Spit => ("Llama spit".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::IceBall => ("Ice ball".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::Trident => ("Trident".into(), 0., 0.25),
+            },
             Body::ShulkerBullet { .. } => ("Shulker bullet".into(), 0., 0.15625),
             Body::Thrown { .. } => ("Thrown item".into(), 0., 0.1),
             Body::FallingBlock { id, .. } => (format!("Falling block {id}"), 0., 0.49),

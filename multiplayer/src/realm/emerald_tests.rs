@@ -194,8 +194,8 @@ async fn emerald_ore_mined_in_place_replicates_and_keeps_its_reward_once() -> Re
     let mut saved = Default::default();
     let mut total = 0;
     for (site, grade) in [
-        ([-269, 20, 30], Block::EmeraldOre),
-        ([-246, 4, 41], Block::DeepslateEmeraldOre),
+        ([195, 26, 4], Block::EmeraldOre),
+        ([217, -3, 29], Block::DeepslateEmeraldOre),
     ] {
         let [x, y, z] = site;
         assert_eq!(world.get(x, y, z), grade);
@@ -277,7 +277,7 @@ async fn emerald_ore_mined_in_place_replicates_and_keeps_its_reward_once() -> Re
     let (mut miner, _) =
         Client::connect(Target::direct(host.address, String::new()), "Miner", root).await?;
     let f = miner.exchange(Input::default()).await?;
-    assert_eq!(patch(&f, [-246, 4, 41]), Some(Block::Air.state_id()));
+    assert_eq!(patch(&f, [217, -3, 29]), Some(Block::Air.state_id()));
     assert_eq!(
         f.explorer.pack.items.belt[1],
         Some(Stack {

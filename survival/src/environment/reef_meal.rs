@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn reef_meal_requires_suitable_ground_a_source_and_a_warm_ocean() {
-        let mut w = World::new(79);
+        let mut w = World::with_generator(79, Generator::Trials);
         let mut env = Environment::default();
         assert_eq!(w.surface(152, 8).biome, Biome::WarmOcean);
         let mut seen = std::collections::BTreeSet::new();
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn reef_meal_keeps_isolated_sources_dry_neighbors_and_distant_water_untouched() {
-        let mut w = World::new(79);
+        let mut w = World::with_generator(79, Generator::Trials);
         let mut env = Environment::default();
         for x in -6..=6 {
             put(&mut w, add(BELOW, [x, 0, 0]), Block::Sand);
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn reef_meal_reaches_two_levels_each_way_along_a_submerged_wall() {
-        let mut w = World::new(79);
+        let mut w = World::with_generator(79, Generator::Trials);
         let mut env = Environment::default();
         let west = [-1, 0, 0];
         let mut reached = [
@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn reef_grow_action_charges_once_in_survival_and_is_free_in_creative() {
-        let mut w = World::new(79);
+        let mut w = World::with_generator(79, Generator::Trials);
         for (face, base) in [(FLOOR, Block::Sand), (FLOOR, Block::Stone)]
             .into_iter()
             .chain(SIDES.map(|d| (d, Block::Stone)))
@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn reef_meal_rejected_actions_preserve_the_stack_support_and_target() {
-        let mut w = World::new(79);
+        let mut w = World::with_generator(79, Generator::Trials);
         let mut rejected = |face: Cell, base, target| {
             let hit = add(SOURCE, face);
             put(&mut w, hit, base);

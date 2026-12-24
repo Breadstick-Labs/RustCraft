@@ -172,11 +172,14 @@ fn ordinary_placement_constructs_snow_golem() {
     let p = [1, 112, 2];
     w.set(1, 111, 2, Block::Snow);
     w.set(1, 110, 2, Block::Snow);
-    a.pack.items.belt[0] = Some(Stack::one(86));
+    a.pack.items.belt[0] = Some(Stack::one(Block::CarvedPumpkin.launch_id()));
     l.act(
         &mut w,
         &mut a,
-        aim(0, [1, 111, 2], p),
+        Aim {
+            feet: [1.5, 111., 4.5],
+            ..aim(0, [1, 111, 2], p)
+        },
         false,
         Some(Command::Use),
     );
@@ -190,10 +193,10 @@ fn ordinary_placement_constructs_snow_golem() {
 #[test]
 fn the_same_stronghold_has_the_same_loot_and_breaking_an_unopened_chest_spills_it() {
     let seed = 91;
-    let [x, z] = strongholds(seed)[0];
+    let mut world = World::new(seed);
+    let [x, z] = world.generator().strongholds(seed).next().unwrap();
     let p = [x + 9, 25, z + 19];
     let mut life = Life::default();
-    let mut world = World::new(seed);
     assert_eq!(world.get(p[0], p[1], p[2]), Block::Chest);
     let mut actor = Explorer::default();
     life.act(

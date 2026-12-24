@@ -43,9 +43,9 @@ impl Desktop {
                 break;
             }
         }
-        self.preview_feet = if self.menu == Menu::Play && self.elapsed > 1e-7 {
-            self.embedded.as_ref().and_then(|driver| {
-                driver.preview_feet(&mut self.world, self.player, &self.explorer)
+        self.preview_feet = if self.menu == Menu::Play {
+            self.embedded.as_mut().and_then(|driver| {
+                driver.frame_feet(&mut self.world, self.player, &self.explorer, self.elapsed)
             })
         } else {
             None
@@ -58,6 +58,12 @@ impl Desktop {
     pub(super) fn embedded_tick(&mut self, ctx: &egui::Context) {
         let start = self.player.feet;
         let mount = self.explorer.mount;
+        if self.gameplay_audio() && self.audio.needs_wildlife_origin() {
+            // Sample the saved state before advancing it. A resident that
+            // ignites this tick must be distinguishable from a loaded fuse.
+            let residents = self.life.visible(start);
+            self.wildlife_sounds(&residents);
+        }
         let dim = self.explorer.journey.dimension;
         let before = input::locked(&self.explorer);
         let alive = self.explorer.vitals.health > 0;
@@ -279,7 +285,7 @@ fn compare_local_ticks() -> anyhow::Result<()> {
                     .advance(&mut driver);
             }
             if elapsed > 1e-7 {
-                std::hint::black_box(driver.preview_feet(&mut world, player, &actor));
+                std::hint::black_box(driver.frame_feet(&mut world, player, &actor, elapsed));
             }
             longest = longest.max(draw.elapsed());
         }

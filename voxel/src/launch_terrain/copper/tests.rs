@@ -31,7 +31,7 @@ fn both_deposits_coexist_at_signed_seams_with_reserved_gaps() {
         (1, [373, 104 + 132, 1]),
     ] {
         let mut col = stone();
-        place(2, &mut col, ChunkPos { x, z: 5 }, &roof);
+        place(2, &mut col, ChunkPos { x, z: 5 }, &roof, false);
         let mut counts = [0; 3];
         for y in 0..HEIGHT {
             for z in 0..WIDTH {
@@ -58,6 +58,7 @@ fn cluster_sides_use_the_actual_host_and_clip_at_the_floor() {
         x0: -32,
         z0: 80,
         surfaces: &roof,
+        layered: false,
     };
     for (host, expected) in [
         (Stone, CopperOre),
@@ -162,7 +163,7 @@ fn signed_galleries_preserve_tall_caves_and_match_each_ore_to_its_host() {
     for (x, z) in SAMPLES {
         let pos = ChunkPos { x, z };
         let old = Generator::TallWilderness.column(2, pos);
-        let current = Generator::WILDERNESS.column(2, pos);
+        let current = Generator::CopperVeinsWilderness.column(2, pos);
         for y in -64..0 {
             for z in 0..WIDTH {
                 for x in 0..WIDTH {
@@ -282,5 +283,115 @@ fn new_columns_change_only_eligible_rock_and_edits_survive_regeneration() {
         assert_eq!(after.generator(), new);
         assert_eq!(after.get(x, y, z), Air);
         assert_eq!(World::with_generator(2, new).get(x, y, z), CopperOre);
+    }
+}
+
+#[test]
+fn layered_ore_uses_the_local_stone_and_keeps_the_quarry_edges() {
+    let surfaces = plain(90);
+    let rock = Rock {
+        seed: 64,
+        x0: -80,
+        z0: 60,
+        surfaces: &surfaces,
+        layered: true,
+    };
+    let mut c = Column::empty_for(Generator::Watersheds);
+    for (y, host, expect) in [
+        (-17, Deepslate, Deepslate),
+        (-16, Deepslate, DeepslateCopperOre),
+        (0, Tuff, DeepslateCopperOre),
+        (3, Tuff, DeepslateCopperOre),
+        (4, Tuff, CopperOre),
+        (5, Granite, CopperOre),
+        (6, Water, Water),
+        (7, GoldOre, GoldOre),
+        (86, Stone, CopperOre),
+        (87, Stone, Stone),
+    ] {
+        c.set_signed(5, y, 3, host);
+        rock.deposit(&mut c, None, [5, i64::from(y), 3]);
+        assert_eq!(c.get_signed(5, y, 3), expect);
+    }
+    c.set_signed(5, 0, 3, Tuff);
+    Rock {
+        layered: false,
+        ..rock
+    }
+    .deposit(&mut c, None, [5, 0, 3]);
+    assert_eq!(c.get_signed(5, 0, 3), CopperOre);
+}
+
+#[test]
+fn layered_deposits_taper_within_the_neighbor_search_radius() {
+    let mut cells = [0, 0];
+    for i in 0..512 {
+        for (j, large) in [false, true].into_iter().enumerate() {
+            let mut seen = std::collections::BTreeSet::new();
+            nodule(
+                [0, 0, 0],
+                large,
+                |lane| hash(64 ^ lane, -1, i, 0),
+                |p| {
+                    let [x, y, z] = p;
+                    assert!(x.abs().max(z.abs()) <= 3 && y.abs() <= 2);
+                    assert!(seen.insert(p));
+                },
+            );
+            assert!(!seen.is_empty());
+            cells[j] += seen.len();
+        }
+    }
+    assert!((8 * 512..9 * 512).contains(&cells[0]));
+    assert!((32 * 512..34 * 512).contains(&cells[1]));
+}
+
+#[test]
+fn fresh_dripstone_deposit_crosses_a_signed_border_and_preserves_a_mined_cell() {
+    for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+        let mut w = World::with_generator(64, g);
+        let (x, y, z) = (-7856, 58, -8046);
+        for a in [x, x - 1] {
+            assert_eq!(w.habitat(a, y, z), Habitat::DripstoneCaves);
+            assert_eq!(w.get(a, y, z), CopperOre);
+        }
+        assert!(w.set(x, y, z, Air));
+        let mut bytes = Vec::new();
+        w.snapshot().write_to(&mut bytes).unwrap();
+        let mut restored = World::from_bytes(&bytes).unwrap();
+        assert_eq!(restored.get(x - 1, y, z), CopperOre);
+        assert_eq!(restored.get(x, y, z), Air);
+    }
+}
+
+#[test]
+fn fresh_lodes_leave_both_metal_and_gangue_around_raw_blocks() {
+    for (raw, [x, y, z], host, ore) in [
+        (RawCopperBlock, [929, 9, -4108], Granite, CopperOre),
+        (RawIronBlock, [3512, -49, -3668], Tuff, DeepslateIronOre),
+    ] {
+        for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+            let mut w = World::with_generator(3905553, g);
+            assert_eq!(w.get(x, y, z), raw);
+            let (mut host_cells, mut ore_cells) = (0, 0);
+            for i in x - 3..=x + 3 {
+                for j in y - 3..=y + 3 {
+                    for k in z - 3..=z + 3 {
+                        let b = w.get(i, j, k);
+                        host_cells += usize::from(b == host);
+                        ore_cells += usize::from(b == ore);
+                    }
+                }
+            }
+            assert!(
+                host_cells >= 4 && ore_cells >= 2,
+                "{raw:?}: {host_cells} host, {ore_cells} ore"
+            );
+            assert!(w.set(x, y, z, Air));
+            w.unload(ChunkPos::at(x, z));
+            let mut bytes = vec![];
+            w.snapshot().write_to(&mut bytes).unwrap();
+            assert_eq!(World::from_bytes(&bytes).unwrap().get(x, y, z), Air);
+        }
     }
 }

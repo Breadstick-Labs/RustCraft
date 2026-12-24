@@ -29,6 +29,8 @@ pub(super) struct Cloud {
     next: Vec<(Target, u16)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     inherited: Vec<Dose>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    perched: bool,
 }
 
 // Derive an existing display swatch without inventing a potion item
@@ -74,6 +76,21 @@ impl Alchemy {
     }
 }
 
+impl Life {
+    pub(crate) fn exhale(&mut self, at: Option<Point>) {
+        // A landed dragon maintains a single fixed plume. It ends on
+        // takeoff, unlike the expanding pools left by flying projectiles.
+        self.alchemy.clouds.retain(|c| !c.perched);
+        if let Some(origin) = at {
+            self.alchemy.clouds.push(Cloud {
+                radius: 5000,
+                perched: true,
+                ..Cloud::new(origin, Stack::one(BREATH), None)
+            });
+        }
+    }
+}
+
 impl Cloud {
     pub(super) fn new(at: Point, source: Stack, owner: Option<u64>) -> Self {
         Self {
@@ -84,6 +101,7 @@ impl Cloud {
             radius: 3000,
             next: Vec::new(),
             inherited: Vec::new(),
+            perched: false,
         }
     }
 
@@ -101,6 +119,12 @@ impl Cloud {
     }
 
     fn valid_contents(&self) -> bool {
+        if self.perched {
+            return self.inherited.is_empty()
+                && self.source == Stack::one(BREATH)
+                && self.radius <= 5000
+                && self.owner.is_none();
+        }
         if self.inherited.is_empty() {
             return match self.source.id {
                 BREATH => self.radius <= 7000 && self.owner.is_none(),
@@ -128,7 +152,9 @@ impl Cloud {
         }
     }
     fn lifetime(&self) -> u16 {
-        if self.inherited.is_empty() {
+        if self.perched {
+            200
+        } else if self.inherited.is_empty() {
             ACTIVE
         } else {
             FUSE_ACTIVE
@@ -141,7 +167,7 @@ impl Cloud {
 
     pub(super) fn advance(&mut self) -> bool {
         self.age += 1;
-        if self.age > self.wait() {
+        if !self.perched && self.age > self.wait() {
             self.radius = if self.source.id == BREATH {
                 self.radius.saturating_add(6).min(7000)
             } else if !self.inherited.is_empty() {

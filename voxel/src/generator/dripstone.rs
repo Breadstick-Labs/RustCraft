@@ -1,4 +1,4 @@
-//! Small dry clusters in inland galleries, after reservations and lichen.
+//! Pointed formations after reservations and lichen.
 use crate::{
     Block::{self, *},
     ChunkPos, Column, Generator, WIDTH,
@@ -6,10 +6,15 @@ use crate::{
 };
 
 const SIDE: i64 = WIDTH as i64;
+mod grotto;
 
-pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
+pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
     let (x0, z0) = (cx * SIDE, cz * SIDE);
+    if g.has_watersheds() {
+        grotto::place(seed, col, [x0, z0], g.spawn_reserve());
+        return;
+    }
     // Replay the same sparse centers on both sides of a seam. Only the
     // recipient's untouched rock and open space decide each vertical pair.
     for az in cz - 1..=cz + 1 {
@@ -36,7 +41,7 @@ pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
                     let draw = hash(seed ^ 0xd71c, wx, y.into(), wz);
                     if r2 > 9
                         || draw % 12 < r2 as u64
-                        || wx.abs().max(wz.abs()) <= Generator::Trials.spawn_reserve()
+                        || wx.abs().max(wz.abs()) <= g.spawn_reserve()
                         || crate::millwater::reshapes(wx, wz)
                         || crate::launch_terrain::sulfur_cave(seed, wx, wz)
                     {
@@ -61,7 +66,8 @@ fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64) {
         let level = (1..=12)
             .map(|i| y + i * step)
             .find(|&i| col.get_signed(x, i, z) != Air)?;
-        matches!(col.get_signed(x, level, z), Stone | Deepslate | Tuff).then_some(level)
+        let base = col.get_signed(x, level, z);
+        matches!(base, Stone | Deepslate | Tuff).then_some(level)
     };
     let (Some(floor), Some(ceiling)) = (rock(-1), rock(1)) else {
         return;
@@ -75,20 +81,24 @@ fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64) {
     let hanging = (rising + ((draw >> 32) % 3) as i32 - 1).clamp(1, max_len);
     for (root, step, len) in [(floor, 1, rising), (ceiling, -1, hanging)] {
         col.set_signed(x, root, z, DripstoneBlock);
-        for i in 1..=len {
-            let thickness = match len - i {
-                0 => 0,           // tip
-                1 => 2,           // frustum
-                _ if i == 1 => 4, // base
-                _ => 3,           // middle
-            };
-            col.set_signed(
-                x,
-                root + i * step,
-                z,
-                Block::dripstone(step < 0, thickness, false),
-            );
-        }
+        spike(col, [x, z], root, step, len, PointedDripstone);
+    }
+}
+
+fn spike(col: &mut Column, [x, z]: [usize; 2], root: i32, step: i32, len: i32, material: Block) {
+    for i in 1..=len {
+        let thickness = match len - i {
+            0 => 0,           // tip
+            1 => 2,           // frustum
+            _ if i == 1 => 4, // base
+            _ => 3,           // middle
+        };
+        col.set_signed(
+            x,
+            root + i * step,
+            z,
+            material.spike_pose(step < 0, thickness, material.is_waterlogged()),
+        );
     }
 }
 

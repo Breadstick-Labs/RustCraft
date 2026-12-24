@@ -57,11 +57,11 @@ pub(in crate::life) struct Forager {
     wet: u16,
     pursuit: Option<(Target, u16)>,
     spent: u16,
-    health: u8,
+    health: u16,
 }
 
 impl Forager {
-    pub(in crate::life) fn new(health: u8) -> Self {
+    pub(in crate::life) fn new(health: u16) -> Self {
         Self {
             health,
             ..Default::default()
@@ -336,7 +336,7 @@ impl Life {
                 continue;
             }
             let f = self.apiary.flight.remove(&id).unwrap();
-            self.unclip_bee(id);
+            self.unclip_resident(id);
             let e = self.entities.swap_remove(index);
             let effects = self.alchemy.house_bee(id);
             let cooldown = self

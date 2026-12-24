@@ -9,6 +9,11 @@ fn approaching_partners_share_the_last_step_even_with_swiftness() {
             let (farmer, p) = player(123, 0);
             let a = add(&mut life, kind, -1, -2);
             let b = add(&mut life, kind, 1, -2);
+            if kind == Wolf {
+                for pet in &mut life.entities {
+                    pet.health = 40;
+                }
+            }
             for id in [a, b] {
                 life.environment.love.insert(id, 600);
                 if kind == Wolf {
@@ -68,7 +73,7 @@ fn newborn_has_room_between_or_beside_both_parents_after_reloading() {
         (Sheep, 124),
         (Cow, 296),
         (Mooshroom, 296),
-        (Pig, 296),
+        (Pig, crate::alchemy::CARROT),
     ] {
         let (mut life, mut w) = arena();
         let (mut farmer, mut p) = player(123, 0);
@@ -77,6 +82,7 @@ fn newborn_has_room_between_or_beside_both_parents_after_reloading() {
         for side in [-1, 1] {
             let parent = add(&mut life, kind, side, -2);
             if kind == Wolf {
+                life.entities.last_mut().unwrap().health = 40;
                 life.environment.owner.insert(parent, farmer.owner);
             }
         }
@@ -96,6 +102,14 @@ fn newborn_has_room_between_or_beside_both_parents_after_reloading() {
                         -0.5_f32.atan()
                     };
                     point_use(&mut life, &mut w, &mut farmer, &p);
+                }
+                10 if kind == Wolf => {
+                    // The repeat press at t9 orders a full wolf to sit.
+                    assert_eq!(life.environment.sitting.len(), 1);
+                    farmer.pack.items.belt.swap(0, 1);
+                    point_use(&mut life, &mut w, &mut farmer, &p);
+                    farmer.pack.items.belt.swap(0, 1);
+                    assert!(life.environment.sitting.is_empty());
                 }
                 30 => life = reload(&life),
                 _ => {}

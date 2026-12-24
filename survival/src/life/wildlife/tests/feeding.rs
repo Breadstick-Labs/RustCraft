@@ -483,7 +483,7 @@ fn older_saves_without_pair_progress_choose_the_nearest_eligible_mate_once() {
 }
 
 #[test]
-fn tame_heal_and_feed_are_distinct_owner_actions_even_when_hungry() {
+fn tame_heal_and_feed_are_distinct_visiting_and_owner_actions_even_when_hungry() {
     for mode in [Mode::Survival, Mode::Creative] {
         let (mut life, mut w) = arena();
         let (mut owner, mut p) = player(9, 0);
@@ -498,12 +498,14 @@ fn tame_heal_and_feed_are_distinct_owner_actions_even_when_hungry() {
         guest.vitals.food = 10;
         owner.pack.items.belt[0] = stack(366, 3);
         point_use(&mut life, &mut w, &mut owner, &p);
-        assert_eq!(
-            owner.interaction.message(life.time),
-            Some(Feedback::NotOwner)
-        );
+        assert_eq!(owner.interaction.message(life.time), Some(Feedback::Fed));
         assert!(!owner.interaction.eating());
-        assert_eq!(owner.pack.items.belt[0], stack(366, 3));
+        assert_eq!(
+            owner.pack.items.belt[0],
+            stack(366, if mode == Mode::Creative { 3 } else { 2 })
+        );
+        assert_eq!(mob(&life, id).health, 8);
+        assert!(life.environment.love.remove(&id).is_some());
 
         owner.pack.items.belt[0] = stack(352, 2);
         while mix(life.time ^ id).is_multiple_of(3) {
@@ -526,34 +528,27 @@ fn tame_heal_and_feed_are_distinct_owner_actions_even_when_hungry() {
                 None
             }
         );
-        life.entities[0].health = 14;
+        assert_eq!(mob(&life, id).health, 40);
+        life.entities[0].health = 16;
         life = reload(&life);
         guest.pack.items.belt[0] = stack(366, 1);
         point_use(&mut life, &mut w, &mut guest, &p);
-        assert_eq!(
-            guest.interaction.message(life.time),
-            Some(Feedback::NotOwner)
-        );
+        assert_eq!(guest.interaction.message(life.time), Some(Feedback::Healed));
         assert!(!guest.interaction.eating());
-        assert_eq!(guest.pack.items.belt[0], stack(366, 1));
-        assert_eq!(mob(&life, id).health, 14);
+        assert_eq!(guest.pack.items.belt[0], None);
+        assert_eq!(mob(&life, id).health, 28);
 
         owner.pack.items.belt[0] = stack(366, 3);
         point_use(&mut life, &mut w, &mut owner, &p);
         assert_eq!(owner.interaction.message(life.time), Some(Feedback::Healed));
-        assert_eq!(mob(&life, id).health, 20);
+        assert_eq!(mob(&life, id).health, 40);
         assert!(life.environment.love.is_empty());
-        life.environment.sitting.insert(id);
-        point_use(&mut life, &mut w, &mut owner, &p);
-        assert_eq!(
-            owner.interaction.message(life.time),
-            Some(Feedback::WolfFull)
-        );
-        life.environment.sitting.remove(&id);
         point_use(&mut life, &mut w, &mut owner, &p);
         assert_eq!(owner.interaction.message(life.time), Some(Feedback::Fed));
+        assert!(life.environment.sitting.contains(&id));
         point_use(&mut life, &mut w, &mut owner, &p);
         assert_eq!(owner.interaction.message(life.time), Some(Feedback::Ready));
+        assert!(!life.environment.sitting.contains(&id));
         assert_eq!(
             owner.pack.items.belt[0],
             stack(366, if mode == Mode::Creative { 3 } else { 1 })
@@ -564,13 +559,18 @@ fn tame_heal_and_feed_are_distinct_owner_actions_even_when_hungry() {
 }
 
 #[test]
-fn healthy_owned_wolves_raise_a_pup_only_with_the_same_owner() {
+fn healthy_owned_wolves_raise_a_pup_even_with_different_owners() {
     for same in [true, false] {
         let (mut life, mut w) = arena();
         let (mut first, mut p) = player(4, 0);
         let (mut second, mut q) = player(if same { 4 } else { 7 }, 3);
         for (actor, viewer, x) in [(&mut first, &mut p, 0), (&mut second, &mut q, 3)] {
             let id = add(&mut life, Creature::Wolf, x, -2);
+            if x != 0 {
+                // Blue plus the first parent's default red yields purple.
+                life.families.collars.insert(id, 4);
+            }
+            life.entities.last_mut().unwrap().health = 40;
             life.environment.owner.insert(id, actor.owner);
             actor.pack.items.belt[0] = stack(320, 1);
             viewer.yaw = 0.;
@@ -586,13 +586,14 @@ fn healthy_owned_wolves_raise_a_pup_only_with_the_same_owner() {
             }
         }
         life = reload(&life);
-        assert_eq!(life.entities.len(), if same { 3 } else { 2 });
-        assert_eq!(life.encounter.view(p.feet).rewards.len(), usize::from(same));
-        if same {
+        assert_eq!(life.entities.len(), 3);
+        assert_eq!(life.encounter.view(p.feet).rewards.len(), 1);
+        {
             let pup = life.entities[2].id;
             assert!(matches!(mob(&life, pup).body, Body::Young(Creature::Wolf)));
-            assert_eq!(mob(&life, pup).health, 20);
+            assert_eq!(mob(&life, pup).health, 40);
             assert_eq!(life.environment.owner[&pup], 4);
+            assert_eq!(life.families.collars[&pup], 5);
             life.entities[2].age = DAY as u32 - 1;
             life.tick_players(&mut w, [(&first, &p)]);
             assert!(matches!(
@@ -600,7 +601,7 @@ fn healthy_owned_wolves_raise_a_pup_only_with_the_same_owner() {
                 Body::Creature(Creature::Wolf)
             ));
             assert_eq!(life.environment.owner[&pup], 4);
-            assert_eq!(mob(&life, pup).health, 20);
+            assert_eq!(mob(&life, pup).health, 40);
         }
     }
 }

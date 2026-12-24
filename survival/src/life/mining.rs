@@ -14,6 +14,7 @@ pub(super) struct Mining {
     // A pickup can add to the stack while the same hand keeps digging.
     tool: Option<(u16, u64)>,
     work: u32,
+    fraction: u32,
 }
 
 impl Explorer {
@@ -175,6 +176,7 @@ impl Life {
             slot: aim.slot,
             tool: held.map(|stack| (stack.id, stack.meta)),
             work: 0,
+            fraction: 0,
         };
         let mining = actor.mining.get_or_insert(start);
         if mining.cell != selected
@@ -192,7 +194,14 @@ impl Life {
             .active(crate::alchemy::Effect::Haste)
             .map_or(0, |n| u32::from(n.min(1)) + 1);
         let step = rate.per_tick * (5 + haste);
-        mining.work += step;
+        // Keep fractional work so slow tools still progress at 2.7%.
+        if self.mining_fatigue(actor.owner) > 0 && rate.threshold() > 0 {
+            let scaled = step * 27 + mining.fraction;
+            mining.fraction = scaled % 1000;
+            mining.work += scaled / 1000;
+        } else {
+            mining.work += step;
+        }
         let threshold = rate.threshold() * 5;
         if mining.work < threshold {
             actor.progress = mining.work as f32 / threshold as f32;

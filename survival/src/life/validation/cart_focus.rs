@@ -445,8 +445,8 @@ fn rowing_blocks_use_only_for_the_active_driver() {
     };
     let (mut a, front) = board(1);
     let (mut b, rear) = board(2);
-    l.control_carts(&a, &front, [0., 1.]);
-    l.control_carts(&b, &rear, [0., -1.]);
+    l.control_carts(&mut a, &front, [0., 1.]);
+    l.control_carts(&mut b, &rear, [0., -1.]);
     l.time = 1;
     l.fleet
         .tick(&mut w, &mut l.machines, &[front.feet, rear.feet], l.time);
@@ -466,7 +466,7 @@ fn rowing_blocks_use_only_for_the_active_driver() {
     press(&mut w, &mut l, &mut b, &rear, Command::Use, None);
     assert_eq!(b.pack.items.belt[0], None);
     p.relocate(seat);
-    l.control_carts(&a, &p, [0.; 2]);
+    l.control_carts(&mut a, &p, [0.; 2]);
     l.time += 1;
     l.fleet
         .tick(&mut w, &mut l.machines, &[p.feet, rear.feet], l.time);
@@ -474,6 +474,64 @@ fn rowing_blocks_use_only_for_the_active_driver() {
     press(&mut w, &mut l, &mut a, &p, Command::Use, None);
     assert_eq!(a.pack.items.belt[0], None);
     assert!(a.mount.is_some() && b.mount.is_some());
+}
+
+#[test]
+fn first_paddle_drops_a_draw_and_a_guard_but_the_rear_can_still_fire() {
+    for item in [261, 700] {
+        for (rear, axes) in [
+            (false, [0., 1.]),
+            (false, [1., 0.]),
+            (false, [0.; 2]),
+            (true, [0., 1.]),
+        ] {
+            let mut w = World::with_generator(61, Generator::End);
+            for x in -2..=2 {
+                for z in -2..=2 {
+                    w.set(x, 115, z, Block::Water);
+                }
+            }
+            let mut l = Life::default();
+            let id = l
+                .fleet
+                .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., -1.])
+                .unwrap();
+            let mut p = Player::new(61);
+            p.yaw = 0.;
+            p.pitch = 0.;
+            let (driver, pos) = l.fleet.board_boat(&mut w, id, 0).unwrap();
+            let (ticket, feet) = if rear {
+                l.fleet.board_boat(&mut w, id, 0).unwrap()
+            } else {
+                (driver, pos)
+            };
+            p.relocate(feet);
+            let mut a = Explorer {
+                owner: 1,
+                mount: Some(Ride::Craft(ticket)),
+                ..Default::default()
+            };
+            a.pack.items.belt[0] = Some(Stack::one(item));
+            a.pack.items.belt[1] = Some(Stack::one(262));
+            press(&mut w, &mut l, &mut a, &p, Command::Use, None);
+            l.time += 21;
+            l.tick_actor(&mut w, &mut a, feet, false);
+            assert!(a.weapon_pose.is_some());
+            if rear {
+                l.fleet.control_boat(driver, axes, l.time);
+            }
+            l.control_carts(&mut a, &p, axes);
+            let free = rear || axes == [0.; 2];
+            assert_eq!(a.weapon_pose.is_some(), free);
+            if item == 700 {
+                assert_eq!(a.guard_hit(l.time, [0., 0., 1.], 2), free);
+            }
+            press(&mut w, &mut l, &mut a, &p, Command::ReleaseWeapon, None);
+            let shot = item == 261 && free;
+            assert_eq!(a.pack.items.belt[1].is_none(), shot);
+            assert_eq!(l.entities.len(), usize::from(shot));
+        }
+    }
 }
 
 #[test]

@@ -299,6 +299,8 @@ impl CraftGrid {
             .iter()
             .flatten()
             .any(|s| s.id == crate::life::horses::Armor::Leather as u16)
+            || (self.slots.iter().flatten().any(|s| s.id == 703)
+                && self.slots.iter().flatten().any(|s| s.id == 351))
         {
             return horse_dye::mix(&self.slots);
         }

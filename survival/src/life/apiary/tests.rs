@@ -1,5 +1,6 @@
 use super::*;
 use crate::progress::Mode;
+use rustcraft_voxel::Generator;
 
 const P: Cell = [-1, 115, 17];
 const FEET: Point = [-0.5, 114., 14.25];
@@ -25,7 +26,7 @@ fn home(id: u16, n: usize) -> Home {
                 growth: None,
                 wither_ticks: None,
                 fed_ticks: None,
-                health: 7 + i as u8,
+                health: 7 + i as u16,
                 nectar: i != 0,
                 remaining: 15 + i as u16,
                 flower: Some([i as i32, 117, -1]),
@@ -306,7 +307,7 @@ fn apiary_powered_harvest_keeps_residents_and_pays_once_across_reload() {
 
 #[test]
 fn apiary_signed_tree_colony_wakes_once_and_does_not_refill_edited_or_empty_sites() {
-    let mut w = World::new(3905553);
+    let mut w = World::with_generator(3905553, Generator::Trials);
     let p = [-1730, 78, 704];
     let pos = rustcraft_voxel::ChunkPos::at(p[0], p[2]);
     let near = [-1731., 77., 704.];
@@ -350,7 +351,7 @@ fn apiary_signed_tree_colony_wakes_once_and_does_not_refill_edited_or_empty_site
 fn apiary_pre_activation_blast_preserves_exact_colony_across_burst_save_and_rebuild() {
     for p in [[-1730, 78, 704], [-1805, 94, 1408], [-1515, 70, 1306]] {
         for awake in [false, true] {
-            let mut w = World::new(3905553);
+            let mut w = World::with_generator(3905553, Generator::Trials);
             let mut l = Life::default();
             assert_eq!(at(&mut w, p), Block::BeeNestSouth);
             assert!(w.edited_block(p).is_none());
@@ -393,7 +394,7 @@ fn apiary_pre_activation_blast_preserves_exact_colony_across_burst_save_and_rebu
 #[test]
 fn apiary_loss_before_discovery_via_regular_replacement_never_creates_two_colonies() {
     let p = [-1730, 78, 704];
-    let mut w = World::new(3905553);
+    let mut w = World::with_generator(3905553, Generator::Trials);
     let mut l = Life::default();
     let expected = Home::seeded(p, w.seed()).residents.len();
     assert!(l.change(&mut w, p, Block::Air));
@@ -404,7 +405,7 @@ fn apiary_loss_before_discovery_via_regular_replacement_never_creates_two_coloni
     assert_eq!(l.entities.iter().filter(|e| e.bee()).count(), expected);
 
     // Mining owns its own release, including when it reaches the site first.
-    let mut w = World::new(3905553);
+    let mut w = World::with_generator(3905553, Generator::Trials);
     let mut l = Life::default();
     assert!(l.remove_home(&mut w, p, Block::BeeNestSouth, &Explorer::default(), false));
     assert_eq!(l.entities.iter().filter(|e| e.bee()).count(), expected);
@@ -423,7 +424,7 @@ fn apiary_chain_after_mid_fuse_save_releases_the_original_bees_only_once() {
     }
     let p @ [x, y, z] = [-1730, 78, 704];
     let tnt = [x + 2, y, z];
-    let mut w = World::new(3905553);
+    let mut w = World::with_generator(3905553, Generator::Trials);
     let mut l = Life::default();
     let expected = Home::seeded(p, w.seed()).residents.len();
     assert_eq!(at(&mut w, p), Block::BeeNestSouth);
@@ -460,7 +461,7 @@ fn apiary_chain_after_mid_fuse_save_releases_the_original_bees_only_once() {
 #[test]
 fn apiary_honey_edit_keeps_the_same_cold_colony_through_first_activation() {
     let p = [-1730, 78, 704];
-    let mut w = World::new(3905553);
+    let mut w = World::with_generator(3905553, Generator::Trials);
     let mut l = Life::default();
     let expected = Home::seeded(p, w.seed()).residents.len();
     let n = Block::BeeNestSouth;
@@ -525,10 +526,7 @@ fn apiary_sealed_home_moves_from_a_live_cart_to_hopper_and_dispenser_once() {
 
 #[test]
 fn apiary_honey_sounds_are_shared_by_listeners_and_expire_at_the_window() {
-    use rustcraft_voxel::{
-        Generator,
-        machines::{ApiarySound, DeviceEvent, DeviceSound},
-    };
+    use rustcraft_voxel::machines::{ApiarySound, DeviceEvent, DeviceSound};
     let mut w = World::with_generator(52, Generator::End);
     let mut l = Life::default();
     w.set(-1, 111, 16, Block::Stone);
@@ -575,7 +573,7 @@ fn apiary_honey_sounds_are_shared_by_listeners_and_expire_at_the_window() {
 fn blast_releases_the_wild_colony_and_clears_the_adjacent_coral_deadline() {
     let nest @ [x, y, z] = [-1730, 78, 704];
     let plant = [x + 1, y, z];
-    let mut w = World::new(3905553);
+    let mut w = World::with_generator(3905553, Generator::Trials);
     let mut l = Life::default();
     let expected = Home::seeded(nest, w.seed()).residents.len();
     assert!(expected > 0);

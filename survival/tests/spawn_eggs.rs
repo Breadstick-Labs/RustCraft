@@ -312,7 +312,7 @@ fn real_rays_prefer_a_reachable_wall_then_fall_back_to_fluid_sources() {
         assert_eq!(actor.pack.items.belt[0], None);
         assert_eq!(life.entities.len(), 1);
         assert!(matches!(life.entities[0].body,Body::Creature(k)|Body::Young(k) if k==kind));
-        assert_eq!(life.entities[0].at, [0.5, 116., 0.5]);
+        assert_eq!(life.entities[0].at, [0.5, 116., 0.5], "{kind:?}");
     }
     w.set(0, 116, 0, Block::FlowingWater);
     assert!(placement::target(&mut w, &player, Some(egg(94))).is_none());
@@ -375,11 +375,11 @@ fn creative_pick_ignores_out_of_range_hotbar_slots() {
 }
 
 #[test]
-fn slime_and_magma_cube_eggs_use_both_existing_sizes() {
+fn slime_and_magma_cube_eggs_use_all_three_natural_sizes() {
     let mut w = World::new(64);
     w.set(0, 115, 0, Block::Stone);
     for (meta, kind) in [(55, Creature::Slime), (62, Creature::MagmaCube)] {
-        let mut sizes = [false; 2];
+        let mut sizes = [false; 3];
         let mut life = Life::default();
         let mut actor = Explorer::default();
         for _ in 0..32 {
@@ -389,19 +389,23 @@ fn slime_and_magma_cube_eggs_use_both_existing_sizes() {
             life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
             assert_eq!(life.entities.len(), 1);
             let e = &life.entities[0];
-            match e.body {
-                Body::Young(k) if k == kind => {
-                    assert_eq!(e.health, 2);
+            match (e.body, e.cube_size()) {
+                (Body::Young(k), Some(1)) if k == kind => {
+                    assert_eq!(e.health, 1);
                     sizes[0] = true;
                 }
-                Body::Creature(k) if k == kind => {
-                    assert_eq!(e.health, 16);
+                (Body::Creature(k), Some(2)) if k == kind => {
+                    assert_eq!(e.health, 4);
                     sizes[1] = true;
+                }
+                (Body::Creature(k), Some(4)) if k == kind => {
+                    assert_eq!(e.health, 16);
+                    sizes[2] = true;
                 }
                 _ => panic!("wrong egg outcome"),
             }
         }
-        assert_eq!(sizes, [true, true]);
+        assert_eq!(sizes, [true; 3]);
     }
 }
 

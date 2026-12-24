@@ -1,5 +1,22 @@
 use super::*;
 
+pub const SHIELD: u16 = 700;
+pub const GUARD_DELAY: u8 = 5;
+pub const FIRST_GUARD_POSE: u8 = 22;
+pub const LAST_GUARD_POSE: u8 = FIRST_GUARD_POSE + GUARD_DELAY - 1;
+
+/// A ready guard shares the sword pose. Higher values lift the shield over
+/// five ticks. Bow draws retain their original range of one through 21.
+pub fn guard_lift(pose: Option<u8>) -> f32 {
+    match pose {
+        Some(0) => 1.,
+        Some(n @ FIRST_GUARD_POSE..=LAST_GUARD_POSE) => {
+            f32::from(n - FIRST_GUARD_POSE) / f32::from(GUARD_DELAY)
+        }
+        _ => 0.,
+    }
+}
+
 /// The host records the first pressed tick and owns ammunition, wear and release.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WeaponUse {
@@ -11,7 +28,7 @@ pub(super) struct WeaponUse {
 pub fn holdable(item: u16) -> bool {
     matches!(
         crate::equipment(item).kind,
-        crate::EquipmentKind::Bow | crate::EquipmentKind::Sword
+        crate::EquipmentKind::Bow | crate::EquipmentKind::Sword | crate::EquipmentKind::Shield
     )
 }
 
@@ -35,6 +52,85 @@ impl Explorer {
             .is_some_and(|held| crate::equipment(held.item).kind == crate::EquipmentKind::Sword)
     }
 
+    pub(super) fn weapon_progress(&self, now: u64) -> Option<u8> {
+        let held = self.weapon?;
+        let elapsed = now.saturating_sub(held.since);
+        Some(match crate::equipment(held.item).kind {
+            crate::EquipmentKind::Bow => 1 + elapsed.min(20) as u8,
+            crate::EquipmentKind::Shield if elapsed < u64::from(GUARD_DELAY) => {
+                FIRST_GUARD_POSE + elapsed as u8
+            }
+            _ => 0,
+        })
+    }
+
+    /// Resolve direction per source before selecting the strongest
+    /// unblocked hit. A second burst can arrive from behind the guard.
+    pub(super) fn blast_hit(
+        &mut self,
+        now: u64,
+        world: &mut World,
+        feet: Point,
+        burst: &rustcraft_voxel::machines::Blast,
+        player: Option<&mut Player>,
+    ) -> u8 {
+        let (damage, strength) = burst.impact(world, feet);
+        if damage == 0 {
+            return 0;
+        }
+        let origin = burst.origin();
+        if self.mount.is_none()
+            && let Some(body) = player
+        {
+            body.blast_impulse(origin, strength);
+        }
+        let incoming = std::array::from_fn(|i| feet[i] - origin[i]);
+        if self.guard_hit(now, incoming, damage) {
+            0
+        } else {
+            damage
+        }
+    }
+
+    /// Incoming points from the source toward the defender. Shield coverage
+    /// follows the player's current horizontal view even after a turn. Test
+    /// before hurt recovery, armor, knockback and on-hit effects.
+    pub(super) fn guard_hit(&mut self, now: u64, incoming: Point, damage: u8) -> bool {
+        let Some(held) = self.weapon.filter(|h| h.item == SHIELD) else {
+            return false;
+        };
+        let [dx, _, dz] = incoming;
+        let [x, z] = self.guard_facing;
+        let dot = dx * x + dz * z;
+        if damage == 0
+            || self.vitals.health == 0
+            || now.saturating_sub(held.since) < u64::from(GUARD_DELAY)
+            || !dot.is_finite()
+            || dot > 0.
+            || dx.hypot(dz) < 1e-6
+            || x.hypot(z) < 1e-6
+            || !matches!(self.station, Station::Closed)
+        {
+            return false;
+        }
+        let slot = &mut self.pack.items.belt[held.slot];
+        if slot.is_none_or(|stack| stack.id != SHIELD) {
+            return false;
+        }
+        if damage >= 3 && self.mode != crate::progress::Mode::Creative {
+            crate::equipment::spend_tool_points(slot, damage.saturating_add(1), now);
+        }
+        let sound = if slot.is_none() {
+            self.weapon = None;
+            self.weapon_pose = None;
+            ActionSound::ShieldBreak
+        } else {
+            ActionSound::ShieldBlock
+        };
+        self.interaction.last_sound = Some((now, sound));
+        true
+    }
+
     pub fn melee_damage(&self, base: u8) -> u8 {
         if self.falling && !self.blocking() && !self.protected_from_falls() {
             base.saturating_add(base / 2)
@@ -55,6 +151,12 @@ impl Life {
                     && actor.arrow_slot().is_none()
                 {
                     return true;
+                }
+                if item == SHIELD {
+                    if self.afflictions.disabled(actor.owner, self.time) {
+                        return true;
+                    }
+                    actor.guard_facing = [aim.direction[0], aim.direction[2]];
                 }
                 actor.weapon.get_or_insert(WeaponUse {
                     slot: aim.slot,
@@ -226,8 +328,7 @@ impl Life {
                             .filter(|&d| d < limit && e.health > 0)
                             .map(|d| (index, d));
                     }
-                    Body::Creature(HappyGhast | Frog | Sniffer | Turtle)
-                    | Body::Young(HappyGhast | Frog | Sniffer | Turtle) => {
+                    Body::Creature(_) | Body::Young(_) => {
                         let rustcraft_voxel::machines::PressureBody::Creature { radius, height } =
                             e.pressure_body()
                         else {
@@ -235,25 +336,6 @@ impl Life {
                         };
                         (radius, height)
                     }
-                    Body::Creature(kind) => match kind {
-                        kind if kind.fish() => schools::dimensions(kind, e.fleece),
-                        Horse => (horses::radius(false), horses::height(false)),
-                        Chicken | Silverfish => (0.25, 0.7),
-                        Spider => (0.7, 0.9),
-                        CaveSpider | Wolf => (0.4, 0.8),
-                        Pig | Squid => (0.45, 0.95),
-                        Cow | Mooshroom | Sheep => (0.45, 1.4),
-                        Enderman => (0.3, 2.9),
-                        Villager => (0.3, 1.95),
-                        Zombie if e.zombie_villager().is_some() => (0.3, 1.95),
-                        Ghast => (2., 4.),
-                        Slime | MagmaCube => (0.55, 1.1),
-                        _ => (0.3, 1.9),
-                    },
-                    Body::Young(Slime | MagmaCube) => (0.3, 0.55),
-                    Body::Young(Horse) => (horses::radius(true), horses::height(true)),
-                    Body::Young(Villager) => (0.245, 0.98),
-                    Body::Young(Zombie) if e.zombie_villager().is_some() => (0.245, 0.98),
                     _ => return None,
                 };
                 let d = contact(eye, dir, e.at, radius + 0.1, height + 0.1)?;
@@ -262,3 +344,6 @@ impl Life {
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }
+
+#[cfg(test)]
+mod shield;

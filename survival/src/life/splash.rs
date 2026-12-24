@@ -38,8 +38,31 @@ fn payload(s: Stack) -> bool {
     crate::alchemy::projectile_body(s).is_some()
 }
 
+/// A potion has a final hitter even when the victim pays no kill rewards.
+/// This event lives only during host resolution of one simulation tick.
+pub(super) struct PotionKill {
+    pub owner: u64,
+    pub victim: Entity,
+    pub reward: Option<Creature>,
+}
+impl PotionKill {
+    fn new(owner: u64, kind: Creature, victim: &Entity) -> Self {
+        let credited =
+            matches!(victim.body, Body::Creature(_)) || victim.zombie_villager().is_some();
+        Self {
+            owner,
+            victim: victim.clone(),
+            reward: credited.then_some(kind),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Alchemy {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) shells: BTreeMap<u64, wildlife::armadillo::Shell>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) wolf_armor: BTreeMap<u64, Stack>,
     // Numeric payloads in saves predate the full-strength splash rules.
     pub(super) bottles: BTreeMap<u64, u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -50,10 +73,6 @@ pub(super) struct Alchemy {
     sprays: Vec<Spray>,
     #[serde(skip)]
     ice_hits: Vec<ice::Hit>,
-    // Dispenser impacts are resolved when the actor steps, after
-    // projectiles have already updated velocity for the next tick.
-    #[serde(skip)]
-    pub(super) dispenser_damage: Vec<(u64, u8)>,
     #[serde(skip)]
     flashes: Vec<(u64, Point, Stack)>,
     affected: BTreeMap<u64, Vec<Dose>>,
@@ -97,10 +116,14 @@ pub(super) fn vitality_cap(
     kind: Creature,
     owners: &BTreeMap<u64, u64>,
     mounts: &BTreeMap<u64, horses::Horse>,
-) -> u8 {
+) -> u16 {
+    if e.fleece & 3 != 0
+        && let Some(size) = e.cube_size()
+    {
+        return u16::from(size).pow(2);
+    }
     match e.body {
         Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
-        Body::Creature(Creature::Slime) if e.fleece == 2 => 4,
         _ if kind == Creature::Wolf && owners.contains_key(&e.id) => farming::TAMED_WOLF_HEALTH,
         _ if kind == Creature::Horse => mounts.get(&e.id).map_or(e.health, |h| h.traits.health),
         _ => kind.max_hp(),
@@ -295,7 +318,7 @@ impl Alchemy {
             }
         }
     }
-    /// Return only newly credited kills. Wildlife cleanup owns the item drops.
+    #[cfg(test)]
     pub(super) fn tick(
         &mut self,
         impacts: &[Impact],
@@ -303,7 +326,27 @@ impl Alchemy {
         owners: &BTreeMap<u64, u64>,
         mounts: &BTreeMap<u64, horses::Horse>,
     ) -> Vec<(u64, Creature, Entity)> {
-        let mut rewards = Vec::new();
+        self.tick_protected(
+            impacts,
+            entities,
+            owners,
+            mounts,
+            &wildlife::Families::default(),
+        )
+        .into_iter()
+        .filter_map(|hit| Some((hit.owner, hit.reward?, hit.victim)))
+        .collect()
+    }
+    /// Return only new, owner-attributed kills. Wildlife cleanup owns the item drops.
+    pub(super) fn tick_protected(
+        &mut self,
+        impacts: &[Impact],
+        entities: &mut [Entity],
+        owners: &BTreeMap<u64, u64>,
+        mounts: &BTreeMap<u64, horses::Horse>,
+        families: &wildlife::Families,
+    ) -> Vec<PotionKill> {
+        let mut kills = Vec::new();
         self.burst.clear();
         self.hurt_silverfish.clear();
         for hit in impacts {
@@ -315,10 +358,13 @@ impl Alchemy {
         }
         let live = !self.sprays.is_empty() || !self.clouds.is_empty();
         if !live && self.burst.is_empty() && self.affected.is_empty() {
-            return rewards;
+            return kills;
         }
         'creatures: for e in entities {
-            if e.health == 0 {
+            if e.health == 0
+                || (matches!(e.body, Body::Creature(Creature::SulfurCube))
+                    && families.primer.contains_key(&e.id))
+            {
                 continue;
             }
             let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
@@ -326,22 +372,12 @@ impl Alchemy {
             };
             let before = e.health;
             let cap = vitality_cap(e, kind, owners, mounts);
-            let undead = matches!(
-                kind,
-                Creature::Zombie
-                    | Creature::Skeleton
-                    | Creature::Pigman
-                    | Creature::Husk
-                    | Creature::Stray
-                    | Creature::Bogged
-            );
+            let undead = conditions::undead(kind);
             if live {
-                let killer = self.live_creature(e, kind, cap, undead);
+                let killer = self.live_creature(e, kind, cap, undead, families);
                 if e.health == 0 {
-                    if let Some(owner) = killer
-                        && (matches!(e.body, Body::Creature(_)) || e.zombie_villager().is_some())
-                    {
-                        rewards.push((owner, kind, e.clone()));
+                    if let Some(owner) = killer {
+                        kills.push(PotionKill::new(owner, kind, e));
                     }
                     continue;
                 }
@@ -355,21 +391,21 @@ impl Alchemy {
                     Effect::Healing | Effect::Harming => {
                         let harm = (d.effect == Effect::Harming) ^ undead;
                         if harm {
-                            e.health = e.health.saturating_sub(self.damage(e, instant));
+                            if owner.is_some_and(|player| families.liked_by(e.id, player)) {
+                                continue;
+                            }
+                            e.health = e.health.saturating_sub(self.unarmored_damage(e, instant));
                             if e.health == 0 {
-                                if let Some(owner) = owner
-                                    && (matches!(e.body, Body::Creature(_))
-                                        || e.zombie_villager().is_some())
-                                {
-                                    rewards.push((owner, kind, e.clone()));
+                                if let Some(owner) = owner {
+                                    kills.push(PotionKill::new(owner, kind, e));
                                 }
                                 continue 'creatures;
                             }
                         } else if e.health < cap {
-                            e.health = e.health.saturating_add(instant).min(cap);
+                            e.health = e.health.saturating_add(instant.into()).min(cap);
                         }
                     }
-                    Effect::Poison | Effect::Regeneration if undead => {}
+                    _ if !conditions::accepts(kind, d.effect) => {}
                     _ => self.absorb(e.id, d, false),
                 }
             }
@@ -378,7 +414,7 @@ impl Alchemy {
                 .is_some_and(|d| d.pulse(25))
                 && e.health > 1
             {
-                e.health -= self.damage(e, 1);
+                e.health -= self.unarmored_damage(e, 1);
             }
             if kind == Creature::Silverfish && e.health > 0 && e.health < before {
                 self.hurt_silverfish.insert(e.id);
@@ -391,7 +427,7 @@ impl Alchemy {
                 e.health += 1;
             }
         }
-        rewards
+        kills
     }
     // Movement and heat resistance still apply on the final tick.
     pub(super) fn finish_step(&mut self, entities: &[Entity], now: u64) {

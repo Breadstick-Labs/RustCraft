@@ -115,8 +115,9 @@ impl Life {
         e.health > 0
             && e.body.can_ride_in(kind)
             && !self.passengers.contains_key(&e.id)
+            && !self.horses.values().any(|h| h.jockey == Some(e.id))
             && !self.saddles.get(&e.id).is_some_and(Option::is_some)
-            && !self.horses.get(&e.id).is_some_and(|h| h.rider().is_some())
+            && self.horses.get(&e.id).is_none_or(|h| h.can_be_passenger())
     }
 
     /// Transfer a walking player's short step to a mob in front of an

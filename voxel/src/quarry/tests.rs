@@ -80,12 +80,19 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         (44, Generator::NetherOresWilderness),
         (45, Generator::FurnishedEnd),
         (46, Generator::Trials),
+        (47, Generator::Watersheds),
+        (48, Generator::WatershedsWilderness),
+        (49, Generator::Void),
+        (50, Generator::RegionalNether),
+        (51, Generator::RegionalNetherWilderness),
+        (52, Generator::RegionalEnd),
+        (53, Generator::RegionalEndWilderness),
     ] {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Trials);
-    assert_eq!(Generator::WILDERNESS, Generator::CopperVeinsWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Watersheds);
+    assert_eq!(Generator::WILDERNESS, Generator::WatershedsWilderness);
     for home in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -363,18 +370,35 @@ fn ore_seams_keep_their_host_and_one_sided_edits_on_reload() {
         (NetherGoldOre, [-160, 102, -13], [1, 0]),
         (AncientDebris, [48, 13, -54], [1, 0]),
     ] {
-        let pairs = if matches!(ore, NetherGoldOre | AncientDebris) {
-            [
+        let pairs: &[_] = if matches!(ore, NetherGoldOre | AncientDebris) {
+            &[
                 (Generator::TallNether, Generator::NetherOres),
                 (Generator::NetherQuarry, Generator::NetherOresWilderness),
             ]
         } else {
-            [
+            &[
+                (Generator::Tall, Generator::Trials),
+                (Generator::TallWilderness, Generator::CopperVeinsWilderness),
                 (Generator::Tall, Generator::CURRENT),
                 (Generator::TallWilderness, Generator::WILDERNESS),
             ]
         };
-        for (old, new) in pairs {
+        for &(old, new) in pairs {
+            // Different height bands and source columns on the fresh
+            // profiles. Follow each deposit to an intact crossing.
+            let ([x, y, z], [dx, dz]) = if new.has_watersheds() {
+                match ore {
+                    DeepslateDiamondOre => ([-160, -37, -153], [1, 0]),
+                    DeepslateIronOre => ([-160, -21, -151], [1, 0]),
+                    DeepslateRedstoneOre => ([-149, -42, -160], [0, 1]),
+                    DeepslateGoldOre => ([-160, -23, -121], [1, 0]),
+                    DeepslateLapisOre => ([-150, -47, -96], [0, 1]),
+                    DeepslateCoalOre => ([-118, -2, -48], [0, 1]),
+                    _ => unreachable!(),
+                }
+            } else {
+                ([x, y, z], [dx, dz])
+            };
             let mut previous = World::with_generator(2, old);
             let mut world = World::with_generator(2, new);
             assert_ne!(ChunkPos::at(x, z), ChunkPos::at(x - dx, z - dz));
@@ -464,10 +488,11 @@ fn nether_ores_only_replace_eligible_rock_and_debris_stays_buried() {
 }
 
 #[test]
-fn wilderness_fortress_keeps_its_blaze_without_adding_landmarks() {
+fn legacy_wilderness_fortress_keeps_its_blaze_without_adding_landmarks() {
     let seed = 2;
     let [x, y, z] = [143, 63, 86];
-    let g = Generator::WILDERNESS.nether();
+    let g = Generator::CopperVeinsWilderness.nether();
+    assert_eq!(g, Generator::NetherOresWilderness);
     let mut old = crate::World::with_generator(seed, Generator::NetherQuarry);
     let mut new = crate::World::with_generator(seed, g);
     assert!(crate::structures::sites_in(g, seed, ChunkPos::at(x, z)).is_empty());
@@ -482,7 +507,7 @@ fn wilderness_fortress_keeps_its_blaze_without_adding_landmarks() {
 
 #[test]
 fn tall_shafts_expose_transition_ores_even_below_y_ten() {
-    for g in [Generator::CURRENT, Generator::WILDERNESS] {
+    for g in [Generator::Trials, Generator::CopperVeinsWilderness] {
         let mut w = crate::World::with_generator(2, g);
         // Only the buried lapis batch reaches this gallery wall.
         assert_eq!(w.get(152, 1, -41), Air);
@@ -496,5 +521,48 @@ fn tall_shafts_expose_transition_ores_even_below_y_ten() {
         }
         assert_eq!(w.get(10, 6, 84), Deepslate);
         assert_eq!(w.get(10, 7, 84), DeepslateGoldOre);
+    }
+}
+
+#[test]
+fn old_transition_ores_and_fresh_rock_border_the_neighboring_gallery() {
+    let mut old = crate::World::with_generator(2, Generator::Trials);
+    // Keep the previous profile’s gallery samples as well as the new pairs.
+    assert_eq!(old.get(-206, 3, -17), DeepslateLapisOre);
+    assert_eq!(old.get(-211, 1, -32), DeepslateGoldOre);
+    // The early profile keeps its veins. The same locations in the fresh
+    // region expose both rock types along the new gallery.
+    for (ore, [x, y, z], [dx, dz], expected) in [
+        (DeepslateLapisOre, [21, 4, 304], [0, -1], Deepslate),
+        (DeepslateCoalOre, [162, 6, -129], [0, 1], Stone),
+        (DeepslateGoldOre, [-135, 1, -544], [0, -1], Deepslate),
+        (DeepslateGoldOre, [141, 8, -123], [1, 0], Stone),
+    ] {
+        assert_eq!(old.get(x, y, z), ore);
+        if dz != 0 {
+            assert_ne!(ChunkPos::at(x, z), ChunkPos::at(x, z + dz));
+        }
+        for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+            let mut w = crate::World::with_generator(2, g);
+            assert_eq!(w.get(x, y, z), expected);
+            assert_eq!(w.get(x + dx, y, z + dz), Air);
+        }
+    }
+}
+
+#[test]
+fn fresh_dunes_keep_their_color_and_cement_only_the_overhang() {
+    use crate::climate::Habitat;
+    for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+        let mut w = crate::World::with_generator(64, g);
+        assert_eq!(w.habitat(-4440, 75, 3736), Habitat::Desert);
+        for y in 72..=75 {
+            assert_eq!(w.get(-4440, y, 3736), Sand);
+        }
+        assert_eq!(w.get(-4904, 65, 4488), Sandstone);
+        assert_eq!(w.get(-4904, 64, 4488), Air);
+        assert_eq!(w.habitat(-976, 105, -693), Habitat::Badlands);
+        assert_eq!(w.get(-976, 105, -693), RedSand);
+        assert_eq!(w.get(-976, 104, -693), YellowTerracotta);
     }
 }

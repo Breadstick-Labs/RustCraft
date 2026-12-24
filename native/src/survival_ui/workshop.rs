@@ -1,15 +1,113 @@
 //! The result well displays the host-verifiable offer. It is never a recipe.
 use super::*;
 use rustcraft_survival::{
+    life::{Cell, TagName, TagOffer},
     progress::Mode,
     stonecutting::Target,
     workshop::{Kind, Offer},
 };
 
 #[derive(Default)]
-pub(super) struct Feedback(Option<(Offer, Target)>);
+pub(super) struct Feedback {
+    blocked: Option<(Offer, Target)>,
+    tag_blocked: Option<(TagOffer, Target)>,
+    draft: Option<Draft>,
+}
+
+// The draft never enters the save or the network. Bind it to the input and
+// anvil revision so a returned stack or another player cannot inherit text.
+#[derive(PartialEq, Eq, Debug, Clone, Copy)]
+struct Binding {
+    at: Cell,
+    input: Stack,
+    owner: u64,
+    nonce: u64,
+}
+
+impl Binding {
+    fn current(actor: &Explorer) -> Option<Self> {
+        let Station::Workshop(at, Kind::Anvil) = actor.station else {
+            return None;
+        };
+        Some(Self {
+            at,
+            input: actor.tag_input()?,
+            owner: actor.owner,
+            nonce: actor.gear.nonce,
+        })
+    }
+}
+
+struct Draft {
+    source: Binding,
+    text: String,
+}
 
 impl Feedback {
+    fn edit(&mut self, ui: &mut egui::Ui, actor: &Explorer) -> Option<TagOffer> {
+        let Some(source) = Binding::current(actor) else {
+            self.draft = None;
+            self.tag_blocked = None;
+            return None;
+        };
+        if self.draft.as_ref().is_none_or(|d| d.source != source) {
+            self.tag_blocked = None;
+            self.draft = Some(Draft {
+                source,
+                text: actor
+                    .books
+                    .tag_name(source.input)
+                    .unwrap_or_default()
+                    .to_owned(),
+            });
+        }
+        let draft = self.draft.as_mut()?;
+        ui.horizontal(|ui| {
+            let title = ui.label("Name");
+            let field = egui::TextEdit::singleline(&mut draft.text)
+                .hint_text("Name your mob")
+                .id_salt((
+                    "mob-name",
+                    source.at,
+                    source.owner,
+                    source.nonce,
+                    source.input.meta,
+                ))
+                .char_limit(50)
+                .desired_width(f32::INFINITY);
+            ui.add(field).labelled_by(title.id);
+        });
+        self.tag(actor)
+    }
+
+    fn tag(&self, actor: &Explorer) -> Option<TagOffer> {
+        let draft = self.draft.as_ref()?;
+        (Some(draft.source) == Binding::current(actor)).then(|| actor.tag_offer(&draft.text))?
+    }
+
+    fn tag_status(&self, actor: &Explorer, offer: Option<TagOffer>) -> (String, Color32) {
+        let ready = Color32::from_rgb(171, 228, 154);
+        let Some(q) = offer else {
+            let text = self.draft.as_ref().map_or("", |d| d.text.as_str());
+            return if text.trim().is_empty() {
+                ("Enter a name".into(), crate::game_app::HINT)
+            } else if text.encode_utf16().count() > 50 {
+                ("Shorten the name".into(), ERROR)
+            } else if TagName::new(text).is_none() {
+                ("Remove invalid characters".into(), ERROR)
+            } else {
+                ("Choose a different name".into(), crate::game_app::HINT)
+            };
+        };
+        if !q.affordable {
+            ("Need 1 level".into(), ERROR)
+        } else if actor.mode == Mode::Creative {
+            ("No cost in Creative".into(), ready)
+        } else {
+            ("Cost 1 level".into(), ready)
+        }
+    }
+
     // A failed move may become possible on the very next inventory update.
     fn blocked(actor: &Explorer, target: Target) -> Option<&'static str> {
         let items = &actor.pack.items;
@@ -37,11 +135,20 @@ impl Feedback {
     }
 
     pub(super) fn command(&mut self, actor: &Explorer, cmd: Command) -> Option<Command> {
-        self.0 = None;
+        self.blocked = None;
+        self.tag_blocked = None;
         inventory::result_command(cmd, |target| {
+            if actor.tag_input().is_some() {
+                let tag = self.tag(actor).filter(|t| t.affordable)?;
+                if Self::blocked(actor, target).is_some() {
+                    self.tag_blocked = Some((tag, target));
+                    return None;
+                }
+                return Some(tag.command(target));
+            }
             let quote = actor.workshop().filter(|q| q.affordable)?;
             if Self::blocked(actor, target).is_some() {
-                self.0 = Some((quote, target));
+                self.blocked = Some((quote, target));
                 return None;
             }
             Some(quote.command(target))
@@ -49,10 +156,17 @@ impl Feedback {
     }
 
     fn error(&mut self, actor: &Explorer, quote: Option<Offer>) -> Option<&'static str> {
-        let (old, target) = self.0?;
+        if let Some((old, target)) = self.tag_blocked {
+            let error = Self::blocked(actor, target).filter(|_| Some(old) == self.tag(actor));
+            if error.is_none() {
+                self.tag_blocked = None;
+            }
+            return error;
+        }
+        let (old, target) = self.blocked?;
         let error = Self::blocked(actor, target).filter(|_| Some(old) == quote);
         if error.is_none() {
-            self.0 = None;
+            self.blocked = None;
         }
         error
     }
@@ -100,7 +214,7 @@ fn status(actor: &Explorer, kind: Kind, offer: Option<Offer>) -> (String, Color3
         .position(Option::is_none);
     let hint = match (kind, missing) {
         (_, None) => return ("These items cannot combine".to_owned(), ERROR),
-        (Kind::Anvil, Some(0)) => "Add gear or an enchanted book",
+        (Kind::Anvil, Some(0)) => "Add gear, a book or a name tag",
         (Kind::Anvil, _) if grid[0].is_some_and(|s| s.id == 403) => "Add a matching book",
         (Kind::Anvil, _) if grid[0].is_some_and(|s| s.armor_slot() == Some(3)) => {
             "Add material, boots or a Frost Walker book"
@@ -125,10 +239,16 @@ pub(super) fn show(
     feedback: &mut Feedback,
 ) {
     let offer = actor.workshop();
-    let (status, color) = status(actor, kind, offer);
+    let tag = feedback.edit(ui, actor);
+    actions.tag = tag;
+    let (status, color) = if actor.tag_input().is_some() {
+        feedback.tag_status(actor, tag)
+    } else {
+        status(actor, kind, offer)
+    };
     let roles: &[(&str, &str)] = match kind {
         Kind::Anvil => &[
-            ("Base", "Gear or enchanted book"),
+            ("Base", "Gear, enchanted book or name tag"),
             ("Add", "Material, matching gear or enchanted book"),
         ],
         Kind::Grindstone => &[("Gear", "First item"), ("Gear", "Second item")],
@@ -159,6 +279,13 @@ pub(super) fn show(
                     crate::game_app::HINT,
                 );
                 let mut label = role.to_owned();
+                if index == Slot::CraftResult
+                    && let Some(t) = tag
+                {
+                    label = t.text.to_string();
+                } else if let Some(text) = stack.and_then(|s| actor.books.tag_name(s)) {
+                    label = text.to_owned();
+                }
                 if index == Slot::CraftResult && (kind != Kind::Smithing || stack.is_none()) {
                     label.push('\n');
                     label.push_str(&status);
@@ -181,7 +308,7 @@ pub(super) fn show(
         let (arrow, _) =
             ui.allocate_exact_size(egui::vec2(gap + pitch * 0.5, side), egui::Sense::hover());
         inventory::craft_arrow(ui, arrow.center(), side);
-        if color == ERROR && offer.is_none() {
+        if color == ERROR && offer.is_none() && tag.is_none() {
             for dx in [-1., 1.] {
                 let d = egui::vec2(dx, 1.) * side * 0.28;
                 ui.painter()
@@ -191,10 +318,12 @@ pub(super) fn show(
         well(
             ui,
             Slot::CraftResult,
-            offer.map(|q| q.result),
+            offer
+                .map(|q| q.result)
+                .or_else(|| tag.map(|_| Stack::one(421))),
             "Result",
             "Result",
-            offer.is_some_and(|q| q.affordable),
+            offer.is_some_and(|q| q.affordable) || tag.is_some_and(|t| t.affordable),
         );
     });
     ui.vertical_centered(|ui| {

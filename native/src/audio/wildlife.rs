@@ -5,8 +5,16 @@ use glam::Vec3;
 use rustcraft_survival::life::{Body, Creature, Creature::*, Entity, recovery::VillageView};
 use std::collections::HashMap;
 
+mod bank;
 mod bee;
+mod calls;
+mod cast;
+mod companions;
+mod cube;
+mod launch;
+mod perch;
 mod voice;
+pub(super) use bank::sample_clip;
 pub(super) use voice::render;
 #[cfg(test)]
 mod tests;
@@ -17,14 +25,20 @@ enum Sound {
     Alarm,
     Pollinate,
     Idle,
+    Contact(cube::Contact),
     Inflate,
     Deflate,
+    Action(calls::Action),
+    Eat,
+    Saddle,
+    Unsaddle,
     Hurt,
     Squirt,
     Sting,
     Lost,
     Treatment,
     Recovered,
+    Cast(cast::Cast),
     Release,
     Hiss,
 }
@@ -41,12 +55,15 @@ struct Track {
     signal: rustcraft_survival::life::MobSignal,
     kind: Creature,
     at: Vec3,
-    health: u8,
+    health: u16,
     tick: u64,
     stride: f32,
     idle: u64,
     treating: Option<bool>,
     inflation: u8,
+    saddled: bool,
+    shake: Option<u8>,
+    presence: perch::Presence,
 }
 
 #[derive(Default)]
@@ -60,7 +77,17 @@ pub(super) struct Nearby {
     yaw: f32,
     pan: f32,
     next_voice: u64,
+    // Keep the three clearest simultaneous releases. Never queue a
+    // missed transition for a later tick.
+    volley: Vec<(Voice, f32, f32)>,
+    // Separate from launches so a nearby wall hit cannot swallow a bowstring.
+    impact: Option<(f32, u32, f32)>,
     next_idle: u64,
+}
+
+pub(super) fn balance(yaw: f32, delta: Vec3) -> f32 {
+    let (s, c) = yaw.sin_cos();
+    0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5)
 }
 
 fn draw(id: u64, tick: u64) -> u32 {
@@ -70,7 +97,7 @@ fn draw(id: u64, tick: u64) -> u32 {
 }
 
 impl Track {
-    fn listen(&mut self, now: u64, at: Vec3, health: u8, id: u64) -> Option<Sound> {
+    fn listen(&mut self, now: u64, at: Vec3, health: u16, id: u64) -> Option<Sound> {
         let ticks = now - self.tick;
         if ticks == 0 {
             return None;
@@ -84,7 +111,7 @@ impl Track {
             return (before > 0).then_some(Sound::Lost);
         }
         if health < before {
-            self.idle = now.saturating_add(130 + u64::from(draw(id, now) % 128));
+            self.idle = now.saturating_add(perch::pause(self.kind, id, now));
             return Some(Sound::Hurt);
         }
         if self.kind == Bee {
@@ -113,15 +140,62 @@ impl Track {
                 && (delta.x.hypot(delta.z) - 0.24).abs() < 0.001)
                 .then_some(Sound::Motion);
         }
-        if now >= self.idle && !matches!(self.kind, Creeper | SnowGolem | Slime | MagmaCube) {
+        if now >= self.idle
+            && !matches!(
+                self.kind,
+                Creeper
+                    | SnowGolem
+                    | Slime
+                    | MagmaCube
+                    | IronGolem
+                    | CopperGolem
+                    | SulfurCube
+                    | Giant
+            )
+        {
+            let roll = draw(id, self.idle);
             self.idle = self
                 .idle
-                .saturating_add(130 + u64::from(draw(id, self.idle) % 128));
-            return Some(Sound::Idle);
+                .saturating_add(perch::pause(self.kind, id, self.idle));
+            if self.kind != Bat || self.inflation & 1 == 0 || roll.is_multiple_of(4) {
+                return Some(Sound::Idle);
+            }
+        }
+        if self.kind == Parrot {
+            return self
+                .presence
+                .movement(&mut self.stride, delta.length(), ticks as f32);
+        }
+        if self.kind == Bat {
+            if self.inflation & 1 != 0 || delta.length_squared() < 0.0001 {
+                self.stride = 0.;
+            } else {
+                self.stride += ticks as f32;
+                if self.stride >= 30. {
+                    self.stride %= 30.;
+                    return Some(Sound::Motion);
+                }
+            }
+            return None;
         }
 
-        // No support bit travels on the wire. Count short level strides,
-        // swimming strokes and the start of an upward hop, never a warp.
+        // Measure a swimmer in three dimensions, including the ascent.
+        // A dry slide, breach or large correction resets the stroke.
+        if self.kind == Dolphin {
+            if self.inflation & 1 == 0 || delta.length() > 0.5 * ticks as f32 {
+                self.stride = 0.;
+            } else {
+                self.stride += delta.length();
+                if self.stride >= 1.7 {
+                    self.stride %= 1.7;
+                    return Some(Sound::Motion);
+                }
+            }
+            return None;
+        }
+
+        // Count short level strides and swimming strokes. Cubes have
+        // authoritative contact edges separate from these distances.
         let distance = delta.x.hypot(delta.z);
         let limit = if self.kind == Horse { 0.8 } else { 0.27 };
         if distance > limit * ticks as f32 {
@@ -129,14 +203,15 @@ impl Track {
             return None;
         }
         let spacing = match self.kind {
-            Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid | Shulker => return None,
-            Slime | MagmaCube => {
-                let lift = if self.kind == Slime { 0.24 } else { 0.32 };
-                return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
-            }
-            Squid => 1.7,
+            Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid | Shulker | Allay | Vex
+            | Phantom | Bat | Wither | Giant => return None,
+            Slime | MagmaCube | SulfurCube => return None,
+            Squid | Guardian | ElderGuardian | Nautilus | ZombieNautilus => 1.7,
+            Cat | Ocelot | Fox | Rabbit | Armadillo | Endermite => 0.72,
+            Warden | IronGolem | Ravager | Camel | CamelHusk => 1.64,
             Chicken | Silverfish | CaveSpider => 0.78,
             Horse => 1.81,
+            PolarBear => 1.05,
             Cow | Mooshroom => 1.42,
             _ => 1.16,
         };
@@ -156,6 +231,10 @@ impl Track {
 impl Audio {
     pub fn reset_wildlife(&mut self) {
         self.wildlife = Nearby::default();
+    }
+
+    pub fn needs_wildlife_origin(&self) -> bool {
+        self.wildlife.last.is_none()
     }
 
     pub fn listener_yaw(&mut self, yaw: f32) {
@@ -213,6 +292,13 @@ impl Audio {
                 _ => Cue::Wildlife(voice),
             };
             self.play(cue, level);
+            for i in 0..self.wildlife.volley.len() {
+                let (shot, gain, pan) = self.wildlife.volley[i];
+                self.play(Cue::Positioned(shot, pan), gain * volume.min(1.));
+            }
+        }
+        if let Some((gain, seed, pan)) = self.wildlife.impact {
+            self.play(Cue::Lodged(seed, pan), gain * volume.min(1.));
         }
         if fresh && let Some((pitch, level)) = self.wildlife.rolling.mix(now) {
             self.play(Cue::Freight(pitch), level * volume.min(1.));
@@ -229,6 +315,9 @@ impl Nearby {
         volume: f32,
         village: &VillageView,
     ) -> Option<(Voice, f32)> {
+        self.volley.clear();
+        self.impact = None;
+        let mut elapsed = 0;
         let listener = Vec3::from(feet);
         if let Some((tick, previous)) = self.last {
             if now <= tick {
@@ -241,6 +330,8 @@ impl Nearby {
                 self.residents.clear();
                 self.rolling = Default::default();
                 self.riding = Default::default();
+            } else {
+                elapsed = now - tick;
             }
         }
         self.last = Some((now, listener));
@@ -269,6 +360,20 @@ impl Nearby {
         let mut chosen: Option<(Voice, f32)> = None;
         // Match the Life::visible limit even for a larger incoming list.
         for e in entities.iter().take(512) {
+            if let Some(age) = e.arrow_impact_age() {
+                // The impact belongs to the interval (previous, now]. The
+                // same landed shaft may remain visible for a full minute.
+                if u64::from(age) < elapsed {
+                    let delta = Vec3::from(e.at) - listener;
+                    let distance = delta.length();
+                    let gain = 1. - distance / 16.;
+                    let seed = draw(e.id, now.saturating_sub(u64::from(age)));
+                    if gain > 0. && self.impact.is_none_or(|(g, s, _)| (gain, seed) > (g, s)) {
+                        self.impact = Some((gain, seed, balance(self.yaw, delta)));
+                    }
+                }
+                continue;
+            }
             let (kind, young) = match e.body {
                 Body::Vehicle(kind, _) if !kind.boat() => {
                     self.rolling.hear(e.id, now, listener, e.at.into());
@@ -278,6 +383,12 @@ impl Nearby {
                 Body::Young(k) => (k, true),
                 Body::SaddledPig => (Pig, false),
                 Body::ChargedCreeper => (Creeper, false),
+                // A bite belongs to the trap's ID and world position, even
+                // when its caster is out of earshot or already dead.
+                Body::Shot {
+                    kind: rustcraft_survival::life::ShotKind::Fangs,
+                    ..
+                } => (Evoker, false),
                 _ => continue,
             };
             if kind == Bee && e.fleece & !15 != 0 {
@@ -293,7 +404,11 @@ impl Nearby {
             } else {
                 None
             };
+            let saddled = matches!(e.body, Body::SaddledPig);
             let first = || Track {
+                saddled,
+                shake: e.wolf_shake(),
+                presence: perch::Presence::new(kind, e, now),
                 treating,
                 signal: Default::default(),
                 inflation: e.fleece,
@@ -309,8 +424,70 @@ impl Nearby {
             let track = self.residents.entry(e.id).or_insert_with(first);
             // Observe only transitions for the same live resident. A patient
             // first seen during treatment or after a rejoin is silent.
+            let phrase = if track.kind == kind
+                && now > track.tick
+                && matches!(kind, Cat | Ocelot | Parrot)
+            {
+                track
+                    .presence
+                    .hear(kind, e, now, now - track.tick, &mut track.stride)
+            } else {
+                None
+            };
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                _ if kind == IronGolem
+                    && track.kind == kind
+                    && now > track.tick
+                    && e.health > track.health =>
+                {
+                    Some(Sound::Action(calls::Action::Repair))
+                }
+                _ if kind == IronGolem
+                    && track.kind == kind
+                    && now > track.tick
+                    && e.health < track.health
+                    && e.fleece & 3 > track.inflation & 3 =>
+                {
+                    Some(Sound::Action(calls::Action::Crack))
+                }
+                _ if phrase.is_some() && e.health >= track.health => phrase,
+                _ if kind == Wolf
+                    && track.kind == kind
+                    && e.health >= track.health
+                    && track.shake.is_none()
+                    && e.wolf_shake()
+                        .is_some_and(|age| u64::from(age) < now - track.tick) =>
+                {
+                    Some(Sound::Action(calls::Action::Shake))
+                }
+                _ if matches!(kind, Allay | Armadillo | Bat | Dolphin | Goat | PolarBear)
+                    && (kind != PolarBear || !young && e.bear_warning())
+                    && track.kind == kind
+                    && e.health >= track.health
+                    && track.tick != now =>
+                {
+                    calls::change(kind, track.inflation, e.fleece)
+                        .filter(|sound| !young || *sound != Sound::Action(calls::Action::SnapHorn))
+                }
+                _ if kind == Pig
+                    && track.kind == Pig
+                    && track.tick != now
+                    && e.health >= track.health =>
+                {
+                    use rustcraft_survival::life::MobSignal::Affection;
+                    if track.saddled != saddled {
+                        Some(if saddled {
+                            Sound::Saddle
+                        } else {
+                            Sound::Unsaddle
+                        })
+                    } else if track.signal != Affection && e.mob_signal() == Affection {
+                        Some(Sound::Eat)
+                    } else {
+                        None
+                    }
+                }
                 _ if track.kind == Bee && kind == Bee && track.tick != now => {
                     // A first frame with the stinger missing is silent.
                     if track.inflation & 4 == 0 && e.fleece & 4 != 0 {
@@ -349,7 +526,9 @@ impl Nearby {
                 _ => None,
             };
             track.treating = treating;
-            track.inflation = e.fleece;
+            let previous_coat = std::mem::replace(&mut track.inflation, e.fleece);
+            track.saddled = saddled;
+            track.shake = e.wolf_shake();
             if track.kind != kind {
                 *track = first();
             }
@@ -359,28 +538,146 @@ impl Nearby {
                 track.at = at;
                 track.stride = 0.;
             }
+            let elapsed = now - track.tick;
             let due = track.idle;
             let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
-                // Tadpoles have neither a croak nor footsteps.
-                !(young && kind == Frog && matches!(sound, Sound::Idle | Sound::Motion))
-            });
-            use rustcraft_survival::life::MobSignal::{Fuse, Strike};
-            let old = std::mem::replace(&mut track.signal, e.mob_signal());
-            let warning = match (kind, old, track.signal) {
-                (Creeper, Fuse(_), Fuse(_)) | (Skeleton | Stray | Bogged, Strike(_), Strike(_)) => {
-                    None
+                // A feigning animal keeps its live track and hurt cues,
+                // but is as quiet as a tadpole between injuries.
+                if track.presence.busy() && *sound == Sound::Idle {
+                    return false;
                 }
-                (Creeper, _, Fuse(_)) => Some(Sound::Hiss),
-                (Skeleton | Stray | Bogged, _, Strike(_)) => Some(Sound::Release),
+                !((young && kind == Frog
+                    || e.goat_airborne()
+                    || e.goat_crouching()
+                    || e.playing_dead()
+                    || kind == Armadillo && e.fleece & 3 != 0)
+                    && matches!(sound, Sound::Idle | Sound::Motion))
+            });
+            use rustcraft_survival::life::{
+                MobSignal::{Draw, Drink, Fuse, Strike},
+                Weapon,
+            };
+            let old = std::mem::replace(&mut track.signal, e.mob_signal());
+            let cast = if let Some((_, age)) = e.projectile_sample() {
+                // Store the previously seen age to suppress repeated views.
+                // A whole ring receives at most one slot per observation.
+                let age = age.min(22) as u8;
+                track.signal = Draw(age);
+                (e.health > 0
+                    && age >= 8
+                    && u64::from(age - 8) < elapsed
+                    && matches!(old,Draw(n) if n<8))
+                .then_some(cast::Cast::Snap)
+            } else {
+                cast::event(e, old, elapsed)
+            };
+            let warning = match (kind, old, track.signal) {
+                (Goat, Draw(_), Draw(_)) => None,
+                (Goat, _, Draw(age))
+                    if e.health > 0
+                        && u64::from(age) < elapsed
+                        && age < 20
+                        && heard != Some(Sound::Hurt) =>
+                {
+                    Some(Sound::Action(calls::Action::Prepare))
+                }
+                (Creeper, Fuse(_), Fuse(_)) => None,
+                // A salvo crosses release every six ticks without a new draw.
+                // Never infer a new shot from a stale repeated pose.
+                (Blaze, Strike(prev), Strike(age))
+                    if e.health > 0
+                        && age < 6
+                        && elapsed + u64::from(prev) == 6 + u64::from(age) =>
+                {
+                    Some(Sound::Release)
+                }
+                (_, Strike(_), Strike(_)) => None,
+                (Witch, _, Drink(age))
+                    if e.health > 0
+                        && [7, 23].into_iter().any(|at| {
+                            age >= at
+                                && u64::from(age - at) < elapsed
+                                && !matches!(old, Drink(prev) if prev >= at)
+                        }) =>
+                {
+                    Some(Sound::Eat)
+                }
+                // Only sound a transition observed on a live track.
+                // Loading beside an already primed pod must be silent.
+                (Creeper, _, Fuse(_)) if elapsed > 0 && e.health > 0 => Some(Sound::Hiss),
+                // A late snapshot may cross release, but an old follow-through
+                // must be silent on join, unmute, teleport or reappearance.
+                (_, _, Strike(age)) if e.health > 0 && u64::from(age) < elapsed => {
+                    match (kind, e.weapon()) {
+                        // A courier can collect and return in one tick, or
+                        // send one from a larger stack. Neither changes
+                        // the public "has cargo" bit.
+                        (Allay, _) if e.fleece & 1 != 0 && heard != Some(Sound::Hurt) => {
+                            Some(Sound::Action(calls::Action::Deliver))
+                        }
+                        (Dolphin | Wolf | IronGolem | Goat, _) if heard != Some(Sound::Hurt) => {
+                            Some(Sound::Action(calls::Action::Attack))
+                        }
+                        (Illusioner, Weapon::Bow) if e.spell().is_none() => Some(Sound::Release),
+                        (Skeleton | Stray | Bogged | Parched, Weapon::Bow)
+                        | (Drowned, Weapon::Trident)
+                        | (Pillager | Piglin, Weapon::Crossbow)
+                        | (Witch | Ghast | Shulker | Breeze | SnowGolem | Llama | TraderLlama, _) => {
+                            Some(Sound::Release)
+                        }
+                        // A close hit can interrupt ignition. Require the
+                        // last observed charge to agree with a full windup.
+                        (Blaze, _)
+                            if matches!(old, Draw(n)
+                            if u64::from(n)==(60+u64::from(age)).saturating_sub(elapsed)/3) =>
+                        {
+                            Some(Sound::Release)
+                        }
+                        // The same icy fighter can switch to a close swipe.
+                        (Frostbite, Weapon::IceBall) if matches!(old, Draw(_)) => {
+                            Some(Sound::Release)
+                        }
+                        _ => None,
+                    }
+                }
                 _ => None,
             };
-            let Some(sound) = warning.or(change).or(heard) else {
+            let contact = if matches!(kind, Slime | MagmaCube | SulfurCube) {
+                cube::event(e, kind, previous_coat, old, elapsed)
+            } else {
+                None
+            };
+            let Some(sound) = warning
+                .or_else(|| cast.map(Sound::Cast))
+                .or(change)
+                .or(heard)
+                .or(contact)
+            else {
                 continue;
             };
             // Consume every transition, even when another resident gets
             // the slot. A crowded pasture never builds a backlog of calls.
             let (range, level) = match sound {
-                Sound::Hiss => (16., 1.),
+                Sound::Hiss | Sound::Eat | Sound::Unsaddle => (16., 1.),
+                Sound::Saddle => (16., 0.5),
+                Sound::Action(calls::Action::TakeOff) => (16., 0.45),
+                Sound::Action(_) => (16., 1.),
+                Sound::Motion if kind == Bat && now >= self.next_motion => (10., 0.16),
+                Sound::Idle if kind == Bat && now >= self.next_idle => (16., 0.10),
+                Sound::Hurt | Sound::Lost if kind == Bat && now >= self.next_voice => (16., 0.10),
+                Sound::Motion if kind == Pig && now >= self.next_motion => {
+                    (16., if young { 1. } else { 0.15 })
+                }
+                Sound::Motion if kind == Creeper && now >= self.next_motion => (16., 0.15),
+                Sound::Contact(cube::Contact::Swallow | cube::Contact::Expel) => (16., 0.8),
+                Sound::Contact(_) if now >= self.next_motion => (16., cube::level(e, young)),
+                Sound::Hurt | Sound::Lost
+                    if matches!(kind, Slime | MagmaCube | SulfurCube) && now >= self.next_voice =>
+                {
+                    (16., cube::level(e, young))
+                }
+                Sound::Cast(cast::Cast::Snap) => (16., 0.7),
+                Sound::Cast(_) => (16., 1.),
                 Sound::Release => (16., 0.8),
                 Sound::Inflate | Sound::Deflate if now >= self.next_motion => (10., 0.60),
                 Sound::Motion | Sound::Alarm if kind == Bee && now >= self.next_motion => {
@@ -397,49 +694,117 @@ impl Nearby {
                 Sound::Sting if now >= self.next_voice => (16., 1.),
                 Sound::Hurt | Sound::Lost if kind == Bee && now >= self.next_voice => (16., 0.4),
                 Sound::Motion if now >= self.next_motion => match kind {
-                    Zombie | Husk | Spider | Skeleton | Stray | Bogged | CaveSpider | Creeper
+                    Zombie | Husk | Spider | Skeleton | Stray | Bogged | Parched | CaveSpider
                     | Pigman | Silverfish => (13., 0.48),
                     _ => (9., 0.27),
                 },
-                Sound::Idle if now >= self.next_idle => {
-                    (16., if kind == GlowSquid { 1. } else { 0.62 })
-                }
-                Sound::Hurt | Sound::Squirt | Sound::Lost if now >= self.next_voice => {
-                    (16., if kind == GlowSquid { 1. } else { 0.9 })
-                }
+                Sound::Idle if now >= self.next_idle => (
+                    16.,
+                    if matches!(kind, GlowSquid | Pig) {
+                        1.
+                    } else {
+                        0.62
+                    },
+                ),
+                Sound::Hurt | Sound::Squirt | Sound::Lost if now >= self.next_voice => (
+                    16.,
+                    if matches!(kind, GlowSquid | Pig | Creeper) {
+                        1.
+                    } else {
+                        0.9
+                    },
+                ),
                 Sound::Treatment | Sound::Recovered => (16., 0.65),
                 _ => continue,
             };
-            let mut seed = draw(e.id, if sound == Sound::Idle { due } else { now });
+            let event = match (sound, track.signal) {
+                (Sound::Idle, _) => due,
+                (Sound::Action(calls::Action::Prepare), Draw(age)) => {
+                    now.saturating_sub(u64::from(age))
+                }
+                (
+                    Sound::Contact(
+                        cube::Contact::Jump | cube::Contact::Land | cube::Contact::Bounce,
+                    ),
+                    _,
+                ) => now.saturating_sub(e.cube_pulse().map_or(0, |p| u64::from(p.age()))),
+                (Sound::Cast(cast::Cast::Snap), Draw(n)) => now.saturating_sub(u64::from(n - 8)),
+                (
+                    Sound::Cast(_)
+                    | Sound::Release
+                    | Sound::Action(calls::Action::Deliver | calls::Action::Attack),
+                    Strike(age),
+                ) => now.saturating_sub(u64::from(age)),
+                _ => now,
+            };
+            let mut seed = perch::inflection(kind, e, young, draw(e.id, event));
+            if kind == Goat {
+                seed = (seed & !(1 << 30)) | (u32::from(e.fleece & 32) << 25);
+            }
+            if kind == Wolf {
+                seed = companions::wolf_voice(e, young, seed);
+            }
+            if matches!(kind, Allay | Dolphin) && sound == Sound::Idle {
+                seed = (seed & 0x7fff_ffff) | (u32::from(e.fleece & 1) << 31);
+            }
+            if kind == Pig {
+                // The top two bits select a call bank, independently of
+                // the coat. Steps, tack and piglet calls are shared.
+                let bank = match (young, sound, e.fleece >> 5) {
+                    (false, Sound::Idle | Sound::Eat | Sound::Lost | Sound::Hurt, code @ 1..=2) => {
+                        code
+                    }
+                    _ => 0,
+                };
+                seed = (seed & 0x3fff_ffff) | (u32::from(bank) << 30);
+            }
             if kind == Bee && matches!(sound, Sound::Motion | Sound::Alarm) {
                 let speed = (track.stride * 510.).round() as u32;
                 seed = (seed & 0x00ff_ffff) | (speed.min(255) << 24);
             }
             let gain = level * (1. - d2.sqrt() / range);
-            if gain > 0. && chosen.is_none_or(|(v, g)| (sound, gain, seed) > (v.sound, g, v.seed)) {
-                let delta = at - listener;
-                let (s, c) = self.yaw.sin_cos();
-                self.pan = 0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5);
-                chosen = Some((
-                    Voice {
-                        kind,
-                        young,
-                        sound,
-                        seed,
-                    },
-                    gain,
-                ));
+            if gain <= 0. {
+                continue;
+            }
+            let pan = balance(self.yaw, at - listener);
+            let voice = Voice {
+                kind,
+                young,
+                sound,
+                seed,
+            };
+            if sound == Sound::Release {
+                // Rank all shots at the same precision as the principal slot.
+                let slot = self
+                    .volley
+                    .partition_point(|(v, g, _)| (*g, v.seed) > (gain, seed));
+                if slot < 3 {
+                    self.volley.insert(slot, (voice, gain, pan));
+                    self.volley.truncate(3);
+                }
+            }
+            if chosen.is_none_or(|(v, g)| (sound, gain, seed) > (v.sound, g, v.seed)) {
+                self.pan = pan;
+                chosen = Some((voice, gain));
             }
         }
         self.residents.retain(|_, t| t.tick == now);
         let (voice, gain) = chosen?;
+        if voice.sound == Sound::Release {
+            // The strongest release already occupies the principal slot.
+            self.volley.remove(0);
+        }
         match voice.sound {
-            Sound::Hiss | Sound::Release => {}
+            Sound::Hiss | Sound::Release | Sound::Cast(_) | Sound::Action(_) => {}
+            Sound::Contact(_) => self.next_motion = now.saturating_add(3),
             Sound::Motion | Sound::Alarm | Sound::Inflate | Sound::Deflate => {
                 self.next_motion = now.saturating_add(5)
             }
             Sound::Idle | Sound::Pollinate => self.next_idle = now.saturating_add(42),
-            Sound::Hurt
+            Sound::Eat
+            | Sound::Saddle
+            | Sound::Unsaddle
+            | Sound::Hurt
             | Sound::Sting
             | Sound::Squirt
             | Sound::Lost

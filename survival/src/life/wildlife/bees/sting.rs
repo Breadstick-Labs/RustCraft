@@ -136,9 +136,10 @@ impl Life {
         if damage == 0 {
             return;
         }
-        let damage = self
-            .alchemy
-            .damage(target, self.recovery.protect(id, damage));
+        let damage = self.alchemy.damage(
+            target,
+            target.physical_damage(self.recovery.protect(id, damage)),
+        );
         target.health = target.health.saturating_sub(damage);
         use Creature::*;
         if target.health != 0

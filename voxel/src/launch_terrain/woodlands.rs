@@ -1,6 +1,7 @@
 //! Sample every stand from world coordinates before clipping its canopy.
 //! A chunk must never need to load its neighbor to determine a shared tree.
 use super::{Biome, Block, Column, SEA_LEVEL, WIDTH, field, hash};
+use crate::climate::Habitat;
 use crate::{climate::Surface, trees::Tree};
 
 fn relief(seed: u64, x: i64, z: i64, tall: bool) -> Surface {
@@ -47,7 +48,7 @@ pub(super) fn stand(
     column: &mut Column,
     seed: u64,
     [[x0, z0], [ax, az]]: [[i64; 2]; 2],
-    surface: Surface,
+    (surface, habitat): (Surface, Option<Habitat>),
     h: u64,
     colonies: &mut super::apiary::Colonies,
 ) -> bool {
@@ -61,27 +62,52 @@ pub(super) fn stand(
         -125..=509 => 2,
         _ => 5,
     };
+    let large_conifer = matches!(
+        habitat,
+        Some(Habitat::OldGrowthPineTaiga | Habitat::OldGrowthSpruceTaiga)
+    ) && (h >> 21).is_multiple_of(6);
     let (sapling, chance, wide) = match surface.biome {
+        Taiga if large_conifer => (SpruceSapling, 1, true),
+        Savanna if habitat.is_some() && (h >> 35).is_multiple_of(5) => (Sapling, 5, false),
         Savanna => (AcaciaSapling, 5, false),
         DarkForest => (DarkOakSapling, broad_oak(), true),
         PaleGarden => (PaleOakSapling, broad_oak(), true),
         CherryGrove => (CherrySapling, 2, false),
+        DappledForest if habitat.is_some() && (h >> 36).is_multiple_of(23) => {
+            (SpruceSapling, 2, false)
+        }
         DappledForest => (PoplarSapling, 2, false),
         Jungle => (JungleSapling, 1, (h >> 35).is_multiple_of(4)),
         MangroveSwamp => (MangrovePropagule, 2, false),
         _ => return false,
     };
-    let ravine =
-        |x, z| field(seed ^ 171, x, z, 180) > 428 && field(seed ^ 160, x, z, 94).abs() < 65;
+    let ravine = |x, z| {
+        habitat.is_none()
+            && field(seed ^ 171, x, z, 180) > 428
+            && field(seed ^ 160, x, z, 94).abs() < 65
+    };
     if !(h >> 24).is_multiple_of(chance) || ravine(ax, az) {
         return true;
     }
     let y = surface.height;
+    if habitat.is_some() && y <= SEA_LEVEL && sapling != MangrovePropagule {
+        return true;
+    }
     // A 2x2 trunk needs soil under every log, even when only the last
     // corner of its canopy is visible in this column.
     if wide {
         for (x, z) in [(ax + 1, az), (ax, az + 1), (ax + 1, az + 1)] {
-            let other = relief(seed, x, z, column.min_y() < 0);
+            let other = if generator.has_watersheds() {
+                let region = crate::climate::watershed(seed, x, z);
+                if super::regional::bare(seed, region.habitat, x, z)
+                    || super::Caverns::breaches(seed, x, z, &region)
+                {
+                    return true;
+                }
+                region.surface
+            } else {
+                relief(seed, x, z, column.min_y() < 0)
+            };
             if (other.height - y).abs() > 1 || other.height <= SEA_LEVEL || ravine(x, z) {
                 return true;
             }
@@ -93,7 +119,15 @@ pub(super) fn stand(
     } else {
         y + 1
     };
-    let tree = Tree::from_sapling(sapling, wide, h).unwrap();
+    let mut tree = Tree::from_sapling(sapling, wide, h).unwrap();
+    // Give the pines a high crown above a long clear stem. A spruce
+    // retains the lower skirt, including on the far side of a chunk seam.
+    let pine = large_conifer && habitat == Some(Habitat::OldGrowthPineTaiga);
+    if large_conifer {
+        tree.height += ((h >> 29) % 8) as i32 + if pine { 3 } else { 0 };
+    } else if habitat.is_some() && sapling == JungleSapling && !wide && h & 2 == 0 {
+        tree.height = 2;
+    }
     if stem + tree.height >= column.max_y() {
         return true;
     }
@@ -128,6 +162,9 @@ pub(super) fn stand(
         }
     }
     let emit = |[dx, dy, dz]: [i32; 3], b: Block| {
+        if pine && b.natural_leaves() && dy < tree.height - 5 {
+            return;
+        }
         let Some((x, z)) = local(dx, dz) else { return };
         let level = (stem + dy) as usize;
         let old = column.get(x, level, z);
@@ -147,7 +184,31 @@ pub(super) fn stand(
     } else {
         tree.visit(emit);
     }
-    if mangrove || sapling == JungleSapling {
+    if habitat == Some(Habitat::DappledForest)
+        && sapling == PoplarSapling
+        && let Some((x, z)) = local(0, 0)
+    {
+        // Keep the shelf with its supporting stem. If the first side is
+        // hidden by a branch or crosses a seam, try the next exposed face.
+        for i in 0..=usize::from((h >> 38).is_multiple_of(3)) {
+            let y = stem + 1 + 2 * i as i32;
+            if column.get_signed(x, y, z) != PoplarLog {
+                continue;
+            }
+            for turn in 0..4 {
+                let first = ((h >> (32 + 4 * i)) % 4) as u8;
+                let shelf = Block::shelf_mushroom(first + turn, false);
+                let [dx, _, dz] = shelf.support().unwrap();
+                if let Some((u, v)) = local(-dx, -dz)
+                    && column.get_signed(u, y, v) == Air
+                {
+                    column.set_signed(u, y, v, shelf);
+                    break;
+                }
+            }
+        }
+    }
+    if mangrove || sapling == JungleSapling && tree.height > 2 {
         for [dx, dz] in [[2, 0], [0, 2], [-2, 0], [0, -2]] {
             let Some((x, z)) = local(dx, dz) else {
                 continue;
@@ -183,6 +244,6 @@ pub(super) fn stand(
             }
         }
     }
-    colonies.offer([ax, az], surface.biome, stem, stem + tree.height);
+    colonies.offer([ax, az], surface.biome, habitat, stem, stem + tree.height);
     true
 }

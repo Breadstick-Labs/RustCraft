@@ -149,28 +149,38 @@ impl<S> Simulation<S> {
             );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 let inbox = p.inbox.get_mut().expect("player inbox");
+                let mut strides = if local.is_some() && id == session::OWNER {
+                    inbox.pending.local_strides()
+                } else {
+                    Default::default()
+                };
                 p.input = inbox.pending.sample();
                 // Expire held controls, but keep simulating gravity between requests.
                 if self.tick.saturating_sub(inbox.input_at) > 5 {
                     p.input = p.input.released();
+                    strides = Default::default();
                     if self.explorers[&id].interaction.eating() {
                         p.input.command = Some(Command::EndMeal);
                     }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
-                if let Some(steps) =
-                    p.input
-                        .player_strides(&mut terrain, &mut p.player, actor, |world, player| {
-                            // A shelf can reverse velocity during the first of three strides.
-                            if let Some((_, effects)) = &mut local
-                                && id == session::OWNER
-                                && rustcraft_voxel::player::support(world, player.feet)
-                                    .is_some_and(|b| b.shelf().is_some())
-                            {
-                                effects.shelf_bounce = Some(player.throw_motion()[1] > 0.);
-                            }
-                        })
-                {
+                if let Some(steps) = p.input.player_strides(
+                    &mut terrain,
+                    &mut p.player,
+                    actor,
+                    &strides,
+                    |_, world, player, landed| {
+                        // A shelf can reverse velocity during the first of three strides.
+                        if landed
+                            && let Some((_, effects)) = &mut local
+                            && id == session::OWNER
+                            && rustcraft_voxel::player::support(world, player.feet)
+                                .is_some_and(|b| b.shelf().is_some())
+                        {
+                            effects.shelf_bounce = Some(player.throw_motion()[1] > 0.);
+                        }
+                    },
+                ) {
                     // Apply effort in substep order to preserve rounding.
                     for step in steps {
                         step.apply(actor);
@@ -327,6 +337,11 @@ impl<S> Simulation<S> {
                     layer
                         .revisions
                         .insert(ChunkPos::at(pos[0], pos[2]), layer.revision);
+                }
+                // Finish the action with its original aim, then return the
+                // camera to the owner's most recent mouse position.
+                if local.is_some() && id == session::OWNER && Input::can_stride(actor) {
+                    inbox.pending.restore_look(&mut p.player);
                 }
                 if let Some(feet) = outcome.teleport {
                     if matches!(cmd, Some(Command::Respawn)) {

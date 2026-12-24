@@ -1049,9 +1049,17 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   // stone. Immediately close to exercise the inventory command queue.
   await page.mouse.move(533, 209)
   await frames(page)
+  const oreSlot = () => page.screenshot({ clip: { x: 736, y: 670, width: 32, height: 32 } })
+  const empty = await oreSlot()
   await page.keyboard.press('7')
-  await frames(page) // let egui sample the key while the ore is still hovered
+  // Wait for the stack inside the slot, excluding the selection border.
+  // A belt change during the next press cancels that gesture.
+  await expect.poll(async () => (await oreSlot()).equals(empty)).toBe(false)
+  await page.mouse.move(864, 686)
+  await frames(page)
   await page.mouse.click(864, 686)
+  await frames(page)
+  await page.mouse.move(483, 209)
   await frames(page)
   await page.keyboard.down('Shift')
   await page.mouse.click(483, 209)
@@ -1705,7 +1713,7 @@ test.describe('touch controls', () => {
     await tap(194, 277)
     await screen(page, 'new')
     await tap(114, 325)
-    await page.keyboard.insertText('64')
+    await page.keyboard.insertText('5652')
     await frames(page)
     await tap(275, 503)
     await screen(page, 'solo')
@@ -1713,6 +1721,9 @@ test.describe('touch controls', () => {
     await touch('touchMove', { x: 162, y: 267 })
     await touch('touchEnd')
     await frames(page, 4)
+    // The current generator leaves the first eight blocks clear. On seed
+    // 5652 the level path to the oak at (4, 68, -10) needs no jump.
+    await hold(78, 461, 1340, 18)
     // Aim just above the stump. Walk to the trunk without jumping.
     await hold(269, 470, 3650, 46)
     // At 5.61 blocks/s the original 620 ms stops just outside pickup
@@ -2809,6 +2820,8 @@ test('trying to place a bed over a ledge explains the refusal and keeps the item
     info.life.day_offset = 15500
     info.life.rules.spawn_monsters = false
     info.explorer.pack.items.belt[0] = { id: 355, count: 1, meta: 0 }
+    // The north edge of this grass shelf drops by one under the head.
+    info.player.feet = [-12.5, 81, 10.5]
     info.player.yaw = 0
     info.player.pitch = -0.78
   })

@@ -159,7 +159,7 @@ impl Life {
             if aquatic && !b.is_water() || !aquatic && b.is_fluid() {
                 continue;
             }
-            let mob = hatch::hatchling(egg, above(c, -0.5), roll);
+            let mob = hatch::hatchling(self, egg, above(c, -0.5), roll);
             if self.spawn_room(w, mob) {
                 self.spawn_hatchling(w, mob, roll);
                 return Some(self.next_id);

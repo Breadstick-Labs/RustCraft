@@ -20,9 +20,9 @@ fn infection_and_age_frequency_use_independent_draws() {
     let mut both = 0;
     let mut normal = 0;
     for n in 0..100_000u64 {
-        let roll = n * 5; // only rolls which the cave selector assigns to zombies
-        let infected = natural(roll);
-        let baby = self::infected([0.; 3], roll).young;
+        let roll = n % 100 + 100; // Forest zombie window, including singleton patients.
+        let infected = Life::patient_draw(roll).unwrap();
+        let baby = self::infected([0.; 3], mix(n + 1)).young;
         yes += u32::from(infected);
         babies += u32::from(baby);
         both += u32::from(infected && baby);
@@ -41,7 +41,7 @@ fn only_dark_spawn_rooms_recruit_undead_residents() {
     let mut w = World::with_generator(9, Generator::Uplands);
     for y in 42..=54 {
         w.set(
-            4,
+            36,
             y,
             3,
             if (48..=50).contains(&y) {
@@ -54,8 +54,10 @@ fn only_dark_spawn_rooms_recruit_undead_residents() {
     let mut l = Life::default();
     let mut jobs = BTreeSet::new();
     let mut baby = false;
-    for roll in (0..50000u64).step_by(5).filter(|&n| natural(n)) {
-        l.spawn_local(&mut w, [4, 48, 3], roll, true);
+    for roll in 0..50_000 {
+        if !l.try_patient(&mut w, [36, 48, 3], roll) {
+            continue;
+        }
         let e = l.entities.pop().unwrap();
         let look = e.zombie_villager().unwrap();
         assert_eq!(look.origin, Origin::at(&w, e.at));
@@ -71,13 +73,10 @@ fn only_dark_spawn_rooms_recruit_undead_residents() {
     }
     assert!(baby);
     assert_eq!(jobs.len(), Profession::ALL.len());
-    w.set(5, 48, 3, Block::Torch);
-    l.spawn_local(
-        &mut w,
-        [4, 48, 3],
-        (0..5000u64).step_by(5).find(|&n| natural(n)).unwrap(),
-        true,
-    );
+    w.set(37, 48, 3, Block::Torch);
+    for roll in 0..600 {
+        assert!(!l.try_patient(&mut w, [36, 48, 3], roll));
+    }
     assert!(l.entities.is_empty());
 }
 

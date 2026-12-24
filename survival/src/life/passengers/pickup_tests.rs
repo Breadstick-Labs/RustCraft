@@ -312,7 +312,7 @@ fn a_player_can_push_a_mob_into_a_stationary_cart() {
                 .move_player(&mut w, &mut player, walk, false, false, false)
                 .apply(&mut actor);
         }
-        life.control_carts(&actor, &player, walk);
+        life.control_carts(&mut actor, &player, walk);
         life.tick_players(&mut w, [(&actor, &player)]);
         life.tick_avatar(&mut w, &mut actor, &mut player, walking);
         if step == 0 {
@@ -343,9 +343,9 @@ fn a_cart_can_take_a_spider_along_its_wide_edge() {
 fn every_living_species_can_ride_a_stationary_cart_through_a_save() {
     let (empty, mut w) = stationary_cart();
     let cart = empty.fleet.views().next().unwrap();
-    for body in SHARED
-        .into_iter()
-        .chain(CART_ONLY)
+    for body in Creature::ALL
+        .iter()
+        .copied()
         .flat_map(|c| [Body::Creature(c), Body::Young(c)])
         .chain([Body::ChargedCreeper, Body::SaddledPig])
     {
@@ -405,13 +405,34 @@ fn a_powered_activator_ejects_and_denies_automatic_reboarding() {
 }
 
 #[test]
+fn cart_cannot_take_a_trap_horse_or_split_its_jockey_pair() {
+    let (mut life, mut w) = stationary_cart();
+    let at = [5.5, 115., 0.5];
+    life.storm_arrival(at);
+    let horse = life.entities[0].id;
+    life.ride_passengers(&mut w, &[at]);
+    assert!(life.passengers.is_empty());
+    life.entity(at, Body::Creature(Skeleton), 8);
+    let rider = life.entities[1].id;
+    life.horses.get_mut(&horse).unwrap().jockey = Some(rider);
+    life.ride_passengers(&mut w, &[at]);
+    assert!(life.passengers.is_empty());
+}
+
+#[test]
 fn a_horse_cannot_be_both_mount_and_passenger() {
     let (mut life, mut w) = stationary_cart();
     let at = [5.5, 115., 0.5];
     life.entity(at, Body::Creature(Horse), 8);
     let id = life.entities[0].id;
     let mut mounted = life.clone();
-    assert!(mounted.horses.get_mut(&id).unwrap().board(2, 0, false, 4));
+    assert!(
+        mounted
+            .horses
+            .get_mut(&id)
+            .unwrap()
+            .board(Creature::Horse, 2, 0, false, 4)
+    );
     mounted.ride_passengers(&mut w, &[at]);
     assert!(mounted.passengers.is_empty());
     life.ride_passengers(&mut w, &[at]);

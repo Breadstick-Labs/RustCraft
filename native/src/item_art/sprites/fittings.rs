@@ -476,7 +476,32 @@ pub(super) fn bucket(c: &mut Sprite, id: u16) {
         ),
     };
     c.stamp([2, 3], &surface, &colors);
-    if id == 652 {
+    if id == 523 {
+        // A little sulfur cap peeks over the rim. The stamped diamond
+        // below it remains legible on the small toolbar icon.
+        let amber = [
+            [82, 45, 29],
+            [162, 82, 31],
+            [219, 132, 39],
+            [249, 186, 49],
+            [255, 222, 96],
+            [255, 248, 166],
+        ];
+        c.stamp(
+            [3, 0],
+            &[
+                b".44444443.",
+                b"4534443432",
+                b"4343333332",
+                b"3300333002",
+                b"3200222001",
+                b"2222002221",
+                b".11111111.",
+            ],
+            &amber,
+        );
+        c.stamp([6, 9], &[b".43.", b"4522", b"2321", b".11."], &amber);
+    } else if id == 652 {
         c.stamp([4, 1], &[b"...22...", b".222221.", b"21122110"], &colors);
         c.stamp([9, 7], &[b"12221", b".10.0", b".1..."], &colors);
     }

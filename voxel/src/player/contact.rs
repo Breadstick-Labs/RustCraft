@@ -71,6 +71,11 @@ pub struct Contact {
 }
 
 impl Contact {
+    /// Whether the player's stroke intersects water deep enough for swimming.
+    pub fn swimming(self) -> bool {
+        self.swimming
+    }
+
     pub fn breaks_fall(self) -> bool {
         self.water
             || self.climbing

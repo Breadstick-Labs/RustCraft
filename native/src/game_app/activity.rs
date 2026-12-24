@@ -56,6 +56,34 @@ fn clear_hint(area: Rect, panel: Rect, (top, bottom): (f32, f32)) -> f32 {
     }
 }
 
+fn visitor_prompt(
+    quote: Option<rustcraft_survival::life::recovery::TraderOffer>,
+    slot: usize,
+    hand: Option<Stack>,
+    mode: Mode,
+    press: &str,
+) -> String {
+    use rustcraft_survival::labels::name;
+    if mode == Mode::Creative {
+        return "Wandering Trader · Trade in Survival".to_owned();
+    }
+    let Some(offer) = quote else {
+        return "Wandering Trader".to_owned();
+    };
+    let title = format!("Trader · Slot {}/9", slot + 1);
+    let give = name(Some(offer.cost));
+    let get = name(Some(offer.goods));
+    if offer.sold_out {
+        format!("{title} · {get} sold out · Switch slots")
+    } else if hand.is_some_and(|s| {
+        s.id == offer.cost.id && s.meta == offer.cost.meta && s.count >= offer.cost.count
+    }) {
+        format!("{title} · {press} to trade {give} for {get}")
+    } else {
+        format!("{title} · Hold {give} for {get} · Switch slots for offers")
+    }
+}
+
 fn village_prompt(
     e: &rustcraft_survival::life::Entity,
     hand: Option<Stack>,
@@ -224,7 +252,7 @@ pub(super) fn is_drink(id: u16) -> bool {
 }
 
 fn too_full(id: u16, food: u8) -> bool {
-    food >= 20 && !matches!(id, 322 | 682) && !is_drink(id)
+    food >= 20 && !matches!(id, 322 | 682 | 701) && !is_drink(id)
 }
 
 fn meal_prompt(id: u16, touch: bool, shortcut: Option<&str>, use_hint: &str) -> String {
@@ -519,6 +547,14 @@ impl Desktop {
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
+        } else if let Some(s) = stack.filter(|s| s.id == 421) {
+            if let Some(text) = self.explorer.books.tag_name(s) {
+                format!("{press} to name a mob · {text}")
+            } else if s.meta == 0 {
+                "Name Tag · Write a name at an anvil".to_owned()
+            } else {
+                "Name Tag".to_owned()
+            }
         } else if let Some((text, charge)) = self.horse_hint(
             target,
             stack,
@@ -549,14 +585,30 @@ impl Desktop {
                 );
                 &local
             };
-            village_prompt(
-                e,
-                stack,
-                self.explorer.mode,
-                press,
-                view,
-                self.explorer.journey.emerald_market(self.world.generator()),
-            )
+            let action = if !touch && super::pad_ui::navigation(paint.ctx()).active {
+                self.prefs.controller.use_button()
+            } else {
+                press
+            };
+            use rustcraft_survival::life::{Body, Creature};
+            if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
+                visitor_prompt(
+                    view.trader_offer(e, self.player.slot),
+                    self.player.slot,
+                    stack,
+                    self.explorer.mode,
+                    action,
+                )
+            } else {
+                village_prompt(
+                    e,
+                    stack,
+                    self.explorer.mode,
+                    action,
+                    view,
+                    self.explorer.journey.emerald_market(self.world.generator()),
+                )
+            }
         } else if (self.explorer.mount.is_none() || craft)
             && let Some(food_stack) = stack
             && let Some(kind) = {
@@ -616,7 +668,9 @@ impl Desktop {
                 } else {
                     hint(id)
                 }
-            } else if self.explorer.mount.is_none() && matches!(id, 296 | 295 | 361 | 362 | 124) {
+            } else if self.explorer.mount.is_none()
+                && matches!(id, 296 | 295 | 361 | 362 | 684 | 687 | 688 | 124)
+            {
                 let animal = match id {
                     296 => "animals",
                     124 => "sheep",
@@ -694,6 +748,62 @@ mod tests {
             let y = clear_hint(area, panel, (top, bottom)) - area.top();
             assert!(y - height / 2. >= bottom || y + height / 2. <= top);
             assert!(y + height / 2. < h / 2.);
+        }
+    }
+
+    #[test]
+    fn visiting_trader_prompts_agree_with_stock_price_and_hotbar_slot() {
+        use rustcraft_survival::{
+            labels::name,
+            life::{Body, Creature, Life},
+        };
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(Creature::WanderingTrader), 20);
+        let e = &life.entities[0];
+        let mut view = life.village_view([0.; 3], 0, &life.entities);
+        for slot in 0..9 {
+            let show = |q, hand| visitor_prompt(q, slot, hand, Mode::Survival, "Tap Use");
+            let quote = view.trader_offer(e, slot).unwrap();
+            let cost = quote.cost;
+            let paid = show(Some(quote), Some(cost));
+            assert!(paid.contains("Tap Use") && paid.contains(&format!("Slot {}/9", slot + 1)));
+            let need = show(Some(quote), None);
+            for text in [&paid, &need] {
+                assert!(
+                    text.contains(&name(Some(cost))) && text.contains(&name(Some(quote.goods)))
+                );
+            }
+            assert!(!need.contains("Tap Use") && need.contains("Switch slots"));
+            if cost.count > 1 {
+                assert_eq!(
+                    show(
+                        Some(quote),
+                        Some(Stack {
+                            count: cost.count - 1,
+                            ..cost
+                        })
+                    ),
+                    need
+                );
+            }
+            assert_eq!(
+                show(
+                    Some(quote),
+                    Some(Stack {
+                        meta: cost.meta ^ 1,
+                        ..cost
+                    })
+                ),
+                need
+            );
+            view.traders[0].sold_out |= 1 << slot;
+            let closed = show(view.trader_offer(e, slot), Some(cost));
+            assert!(closed.contains("sold out") && !closed.contains("Tap Use"));
+            assert_eq!(show(None, None), "Wandering Trader");
+            assert_eq!(
+                visitor_prompt(Some(quote), slot, Some(cost), Mode::Creative, "Use"),
+                "Wandering Trader · Trade in Survival"
+            );
         }
     }
 

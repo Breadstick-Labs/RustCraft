@@ -11,7 +11,7 @@ pub(super) fn draw(m: &mut Model, kind: Creature, charged: bool) {
         Slime => head(
             m,
             [0, 15, 0],
-            [29, 30, 29],
+            [28, 30, 28],
             [139, 199, 105],
             Coat::StillWater,
         ),
@@ -38,23 +38,30 @@ fn spore(m: &mut Model, charged: bool) {
         ([137, 177, 83], [97, 144, 69], [71, 99, 54])
     };
     // A modest overhang keeps the spore distinct from the slender stalk.
-    head(m, [0, 42, -1], [18, 18, 16], cap, Coat::PlainSpore);
+    let start = m.vertices.len();
+    head(m, [0, 41, 0], [16, 16, 16], cap, Coat::PlainSpore);
+    m.block([0, 49, 0], [18, 3, 17], cap);
+    m.wrap(Coat::Fleck);
+    m.joint(start, 86);
+    let trunk = m.vertices.len();
     m.block([0, 22, 0], [14, 26, 10], stem);
     m.wrap(Coat::Stem);
+    m.joint(trunk, 93);
     for s in [-1, 1] {
         for z in [-5, 5] {
+            let start = m.vertices.len();
             m.block([4 * s, 5, z], [7, 10, 8], root);
             m.wrap(Coat::Fleck);
+            m.joint(start, 88 + u32::from(s * z > 0));
         }
     }
     if charged {
-        for at in [[-11, 34, -4], [9, 22, -6], [11, 43, 3], [-8, 17, 7]] {
-            m.glow(at, [2, 2, 2], [147, 231, 255]);
-        }
+        super::crawlers::discharge(m);
     }
 }
 
 fn cloud(m: &mut Model) {
+    let bell = m.vertices.len();
     // A broad bell inside the four-block selection box. The offset keeps
     // its face in line with the breath origin and its fringe above ground.
     head(
@@ -64,6 +71,9 @@ fn cloud(m: &mut Model) {
         [224, 219, 210],
         Coat::CloudFace,
     );
+    m.glow([0, 59, -38], [12, 7, 2], [255, 114, 47]);
+    m.element(bell, 140);
+    let wisps = m.vertices.len();
     // Swept-back ends at different heights read as moving wisps.
     for arm in [
         [[-32, 48, -29], [-42, 19, -33], [-46, 6, -26]],
@@ -75,38 +85,52 @@ fn cloud(m: &mut Model) {
     ] {
         m.bend(arm, [11., 8., 5.], [[177, 173, 179], [155, 153, 169]], None);
     }
+    m.element(wisps, 142);
 }
 
 fn cinder(m: &mut Model) {
+    let mask = m.vertices.len();
     head(
         m,
         [0, 42, 0],
-        [15, 15, 15],
+        [13, 15, 13],
         [237, 159, 47],
         Coat::CinderFace,
     );
+    m.element(mask, 148);
+    let heart = m.vertices.len();
     m.glow([0, 26, 0], [7, 7, 7], [255, 179, 51]);
-    // Offset two sets of rods by a quarter turn. Leave room around
-    // the brow and across the core in both front and side views.
+    m.element(heart, 152);
+    // Six rods in each bank, offset to let the light through.
     for s in [-1, 1] {
-        for (x, y, z, length) in [
-            (11, 39 + s, 0, 16),
-            (4, 30 + 2 * s, 10, 13),
-            (8, 17 + s, 7, 17),
-            (5, 14 - s, -9, 18),
+        for (x, y, z, h) in [
+            (11, 39 + s, 0, 15),
+            (5, 36 + s, 9, 13),
+            (-5, 36 + s, 9, 13),
+            (0, 15 + s, 10, 16),
+            (9, 15 - s, 5, 16),
+            (-9, 15 - s, 5, 16),
         ] {
-            m.block([x * s, y, z * s], [3, length, 3], [227, 130, 37]);
+            let rod = m.vertices.len();
+            m.block([x * s, y, z * s], [2, h, 2], [227, 130, 37]);
             m.wrap(Coat::CinderRod);
+            m.element(rod, if y > 24 { 150 } else { 154 });
         }
     }
 }
 
 fn magma(m: &mut Model) {
     // A single hot seam between two dark slabs.
-    m.block([0, 4, 0], [29, 8, 29], [71, 38, 42]);
+    let bottom = m.vertices.len();
+    m.block([0, 4, 0], [28, 8, 28], [71, 38, 42]);
     m.wrap(Coat::Fleck);
+    m.element(bottom, 162);
+    let seam = m.vertices.len();
     m.glow([0, 9, 0], [27, 4, 27], [247, 98, 27]);
-    head(m, [0, 20, 0], [29, 20, 29], [84, 43, 46], Coat::BasaltFace);
+    m.element(seam, 164);
+    let top = m.vertices.len();
+    head(m, [0, 20, 0], [28, 20, 28], [84, 43, 46], Coat::BasaltFace);
+    m.element(top, 166);
 }
 
 fn squid(m: &mut Model) {

@@ -22,6 +22,7 @@ pub(super) struct CameraUniform {
     pub(super) lids: super::ChestLids,
     material_frames: [f32; 4],
     pub(super) bells: super::BellSwings,
+    obscurity: [f32; 4],
 }
 
 // Each axis has two half-length segments at nine grid points. XOR
@@ -111,6 +112,27 @@ fn sky_rays(view: glam::Mat4) -> glam::Mat4 {
     }
     let projection = Mat3::from_cols(rows.x_axis.truncate(), rows.y_axis.truncate(), w).transpose();
     Mat4::from_mat3(projection.inverse())
+}
+
+// Curses alter only the affected viewer's fog. Keep the streaming and
+// simulation ranges intact even while the player cannot see the horizon.
+fn obscurity(vision: super::Vision, far: f32) -> [f32; 4] {
+    let blind = f32::from(vision.blindness.min(20)) / 20.;
+    let dark = f32::from(vision.darkness.min(22)) / 22.;
+    if blind == 0. && dark == 0. {
+        return [0.; 4];
+    }
+    // Fading one effect cannot reveal terrain concealed by the other.
+    let fog = |limit: f32, amount| far + (limit.min(far) - far) * amount;
+    let blind_end = fog(5., blind);
+    let dark_end = fog(15., dark);
+    let near = if blind > 0. { blind_end * 0.25 } else { far };
+    let near = if dark > 0. {
+        near.min(dark_end * 0.75)
+    } else {
+        near
+    };
+    [near, blind_end.min(dark_end), blind.max(dark), 0.]
 }
 
 impl CameraUniform {
@@ -204,6 +226,7 @@ impl CameraUniform {
             lids: [[[0.; 4]; 2]; 32],
             material_frames: material_frames(scene.clock),
             bells: Default::default(),
+            obscurity: obscurity(scene.vision, scene.radius as f32 * WIDTH as f32),
             player_offset: scene
                 .player_offset
                 .map_or([0.; 4], |p| p.extend(1.).to_array()),
@@ -343,12 +366,13 @@ mod tests {
         assert_eq!(offset_of!(CameraUniform, lids), 256);
         assert_eq!(offset_of!(CameraUniform, material_frames), 1280);
         assert_eq!(offset_of!(CameraUniform, bells), 1296);
-        assert_eq!(size_of::<CameraUniform>(), 1552);
-        // The shader indexes dynamic banner records after bell swings, then
+        assert_eq!(offset_of!(CameraUniform, obscurity), 1552);
+        assert_eq!(size_of::<CameraUniform>(), 1568);
+        // The shader indexes dynamic banner records after the view effects, then
         // reads its static 16-by-32 array of loom masks from the same binding.
-        assert_eq!(super::START, 1552);
-        assert_eq!(super::MASK_START, 5648);
-        assert_eq!(super::VIEW_SIZE, 7696);
+        assert_eq!(super::START, 1568);
+        assert_eq!(super::MASK_START, 5664);
+        assert_eq!(super::VIEW_SIZE, 7712);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
         assert_eq!(offset_of!(CameraUniform, sky_rays), 64);
         assert_eq!(offset_of!(CameraUniform, eye), 128);
@@ -399,6 +423,23 @@ mod tests {
         assert_eq!(camera.light, [-1.5, 4.5, 8.5, 1.]);
         assert_eq!(camera.realm, [1., 0.5, 2., 0.25]);
         assert_eq!(camera.range_data, [128., 0.5, 0., 1.]);
+        assert_eq!(camera.obscurity, [0.; 4]);
+        for (darkness, blindness, expected) in [
+            (260, 0, [11.25, 15., 1., 0.]),
+            (260, 400, [1.25, 5., 1., 0.]),
+            (260, 1, [11.25, 15., 1., 0.]),
+            (1, 260, [1.25, 5., 1., 0.]),
+            (11, 10, [16.625, 66.5, 0.5, 0.]),
+            (0, 10, [16.625, 66.5, 0.5, 0.]),
+            (11, 0, [53.625, 71.5, 0.5, 0.]),
+            (0, 0, [0.; 4]),
+        ] {
+            scene.vision.darkness = darkness;
+            scene.vision.blindness = blindness;
+            let restricted = CameraUniform::new(&scene, 0.5);
+            assert_eq!(restricted.range_data, camera.range_data);
+            assert_eq!(restricted.obscurity, expected);
+        }
         scene.vision.night = true;
         let lit = CameraUniform::new(&scene, 0.5);
         assert_eq!(lit.range_data, [128., 0.5, 0., 3.]);

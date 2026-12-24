@@ -151,7 +151,7 @@ impl Explorer {
             return;
         };
         let item = stack.id;
-        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620 | 677 | 682) {
+        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620 | 677 | 682 | 701) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
@@ -257,7 +257,8 @@ impl Life {
                 } else {
                     a.consume_meal(aim.slot, item, w.seed() ^ self.time.rotate_left(33));
                     if item == 335 {
-                        self.flowers.players.clear(a.owner);
+                        self.flowers.clear_player(a.owner);
+                        self.afflictions.clear(a.owner);
                         self.relics.clear_omen(a.owner);
                     }
                 }

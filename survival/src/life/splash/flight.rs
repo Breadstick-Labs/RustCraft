@@ -158,9 +158,18 @@ impl Life {
 
     pub(crate) fn cast_dragon_fireball(&mut self, at: Point, target: Point) {
         let length = dist(at, target).sqrt().max(0.001);
-        let velocity = std::array::from_fn(|i| (target[i] - at[i]) * 0.9 / length);
-        let id = self.launch_projectile(at, velocity, 373, None);
-        self.alchemy.payloads.insert(id, Stack::one(BREATH));
+        let velocity = std::array::from_fn(|i| (target[i] - at[i]) * 0.1 / length);
+        self.entity(
+            at,
+            Body::Shot {
+                kind: ShotKind::DragonFireball,
+                velocity,
+            },
+            1,
+        );
+        self.alchemy
+            .payloads
+            .insert(self.next_id, Stack::one(BREATH));
     }
 }
 

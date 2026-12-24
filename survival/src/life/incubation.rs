@@ -16,7 +16,7 @@ pub(super) fn sand(block: Block) -> bool {
 
 // Search only loaded cells. Pairs can try again while still in love when
 // there is no suitable surface at the end of courtship.
-pub(super) fn nest(w: &World, middle: Point, kind: Creature) -> Option<Point> {
+pub(super) fn turtle_nest(w: &World, middle: Point) -> Option<Point> {
     let [x, y, z] = cell(middle);
     let mut best = None;
     let mut nearest = f32::INFINITY;
@@ -31,12 +31,7 @@ pub(super) fn nest(w: &World, middle: Point, kind: Creature) -> Option<Point> {
                 let Some(b) = w.loaded_block([i, j - 1, k]) else {
                     continue;
                 };
-                let suitable = match kind {
-                    Creature::Frog => b.water_material().is_water_source(),
-                    Creature::Turtle => sand(b),
-                    _ => false,
-                };
-                if suitable {
+                if sand(b) {
                     nearest = d;
                     best = Some(center(p));
                 }
@@ -145,7 +140,7 @@ impl Clock {
         }
         if self.remaining == 0 {
             self.remaining = match block {
-                Frogspawn => 3600 + (roll % 8401) as u16,
+                Frogspawn => 3600 + (roll % 8400) as u16,
                 b if b.sniffer_hatch().is_some() => {
                     if matches!(floor, MossBlock | PaleMossBlock) {
                         4000

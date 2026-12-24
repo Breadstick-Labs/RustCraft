@@ -7,7 +7,8 @@ mod gear;
 #[cfg(test)]
 mod tests;
 mod view;
-pub use view::{Patient, VillageView};
+pub use super::trader::TraderOffer;
+pub use view::{Patient, TraderStock, VillageView};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Recovery {
@@ -97,10 +98,6 @@ impl Entity {
     }
 }
 
-pub(super) fn natural(roll: u64) -> bool {
-    mix(roll ^ 0xd463_1b49).is_multiple_of(20)
-}
-
 pub(super) fn infected(at: Point, roll: u64) -> Mob {
     Mob {
         infected: true,
@@ -143,6 +140,39 @@ impl Life {
     }
 
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
+        let mut base = if source.cube_size().is_some() {
+            source.cube_damage()
+        } else if source.kind == Creature::Goat {
+            if source.young { 1 } else { 2 }
+        } else if source.kind == Creature::IronGolem {
+            Mob::guard_power(source.id, self.time, Difficulty::Normal)
+        } else if source.tusked() {
+            Mob::tusk_damage(source.young, source.id, self.time)
+        } else if source.hunter()
+            || matches!(
+                source.kind,
+                Creature::Guardian
+                    | Creature::ElderGuardian
+                    | Creature::Warden
+                    | Creature::Dolphin
+                    | Creature::PolarBear
+                    | Creature::Wolf
+                    | Creature::Cat
+                    | Creature::Ocelot
+            )
+        {
+            source.kind.species().hit
+        } else {
+            2
+        };
+        let mut dose = None;
+        if (source.hunter() || source.archer())
+            && let Some(brain) = self.brains.get(&source.id)
+            && let Some(attacker) = self.entities.iter().find(|e| e.id == source.id)
+        {
+            base = brain.hit_strength(attacker);
+            dose = brain.melee_dose(attacker.weapon(), self.rules.difficulty);
+        }
         let Some(e) = self
             .entities
             .iter_mut()
@@ -150,18 +180,142 @@ impl Life {
         else {
             return;
         };
-        let bite = source.kind == Creature::Zombie;
+        let undead = matches!(
+            source.kind,
+            Creature::Zombie | Creature::Frostbite | Creature::Husk | Creature::Drowned
+        );
+        let bite = undead && e.villager().is_some();
         // A second attacker may already have converted this target.
-        if bite && e.villager().is_none() {
+        if undead && e.zombie_villager().is_some() {
+            return;
+        }
+        let damage = self.recovery.attack(&self.alchemy, source.id, base);
+        if self.families.launch_cube(
+            e,
+            std::array::from_fn(|i| e.at[i] - source.at[i]),
+            f32::from(damage),
+            0.5,
+        ) {
             return;
         }
         let damage = self
-            .recovery
-            .attack(&self.alchemy, source.id, if bite { 3 } else { 2 });
-        let damage = self
             .alchemy
-            .damage(e, e.shell_damage(self.recovery.protect(id, damage)));
+            .damage(e, e.physical_damage(self.recovery.protect(id, damage)));
+        if Brain::axolotl_impact(&mut self.brains, w, e, self.time, damage) {
+            self.alchemy.grant_regeneration(e.id, 200);
+        }
         e.health = e.health.saturating_sub(damage);
+        if damage > 0 && e.health > 0 && source.kind == Creature::Goat {
+            if let Some(brain) = self.brains.get_mut(&id) {
+                brain.receive_ram(e, source);
+            }
+            // Herd or pack defense is not activated by an incidental ram.
+            if let Body::Creature(kind) | Body::Young(kind) = e.body
+                && !matches!(
+                    kind,
+                    Creature::Hoglin
+                        | Creature::Zoglin
+                        | Creature::Piglin
+                        | Creature::PiglinBrute
+                        | Creature::Warden
+                        | Creature::Wither
+                        | Creature::Vindicator
+                )
+            {
+                return;
+            }
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::PolarBear) | Body::Young(Creature::PolarBear)
+            )
+            && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.warn_bears(me, brain::Focus::Creature(source.id), source.at);
+            return;
+        }
+        if damage > 0
+            && e.health > 0
+            && source.kind == Creature::IronGolem
+            && let Some(brain) = self.brains.get_mut(&id)
+        {
+            brain.receive_swing(e);
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(e.body, Body::Creature(Creature::IronGolem))
+            && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.provoke_guardian(me, brain::Focus::Creature(source.id));
+            return;
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::Wolf) | Body::Young(Creature::Wolf)
+            )
+            && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.warn_pack(me, brain::Focus::Creature(source.id), source.at);
+            return;
+        }
+        if e.health > 0 && e.armadillo() {
+            self.startle_shell(id, brain::Focus::Creature(source.id));
+            return;
+        }
+        if source.kind == Creature::Axolotl
+            && damage > 0
+            && e.health == 0
+            && let Body::Creature(kind) | Body::Young(kind) = e.body
+            && pond::passive_prey(kind, matches!(e.body, Body::Young(_)))
+        {
+            self.families
+                .hunt_pause
+                .insert(source.id, self.time.saturating_add(2400));
+        }
+        if damage > 0
+            && e.health > 0
+            && source.tusked()
+            && let Some(brain) = self.brains.get_mut(&id)
+        {
+            brain.receive_tusk(e, source, self.time);
+        }
+        if damage > 0
+            && e.health > 0
+            && let Body::Creature(kind) | Body::Young(kind) = e.body
+        {
+            if let Some(dose) = dose {
+                self.alchemy.apply_coating(id, kind, dose);
+            }
+            if source.kind == Creature::WitherSkeleton
+                && !matches!(kind, Creature::Wither | Creature::WitherSkeleton)
+            {
+                self.flowers.struck_mobs.dose(id, self.time);
+            }
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::WanderingTrader | Creature::TraderLlama | Creature::Llama)
+                    | Body::Young(Creature::TraderLlama | Creature::Llama)
+            )
+            && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.protect_caravan(struck, brain::Focus::Creature(source.id));
+            return;
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(e.body, Body::Creature(Creature::Dolphin))
+            && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.warn_pod(struck, brain::Focus::Creature(source.id));
+            return;
+        }
         if damage > 0 && e.health > 0 && e.bee() {
             let point = e.at;
             self.alarmed_by_mob(point, source.id);
@@ -175,15 +329,30 @@ impl Life {
         if e.health == 0 && source.kind == Creature::Wolf && source.owner.is_some() {
             if e.zombie_villager().is_some()
                 || e.glow_squid()
-                || matches!(e.body, Body::Creature(Creature::Shulker))
+                || matches!(
+                    e.body,
+                    Body::Creature(Creature::Shulker | Creature::Wither | Creature::WitherSkeleton)
+                )
             {
                 self.recovery.reward(&mut self.encounter, e, self.time);
             }
             if let Some((at, stack)) =
-                crate::life::loot::vegetable_loot(e, self.time, 0, &self.burning)
+                crate::life::loot::player_drop(e, self.time, 0, &self.burning)
             {
                 self.drop_stack(at, stack);
             }
+            return;
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::Hoglin) | Body::Young(Creature::Hoglin)
+            )
+            && let Some(mut victim) = e.collision_body()
+        {
+            victim.id = id;
+            self.warn_herd(victim, source.id);
             return;
         }
         if e.health > 0

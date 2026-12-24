@@ -43,7 +43,7 @@ These 22 mob types are reachable in ordinary play, including construction of a s
 
 | Mob types | Distinguishing checks |
 | --- | --- |
-| Pig, sheep, cow, chicken, mooshroom | Breed each pair with wheat, observe the baby and its growth. Saddle the pig, dye/shear the sheep, milk the cow, collect the chicken’s egg, use a bowl on the mooshroom or shear it to a cow. |
+| Pig, sheep, cow, chicken, mooshroom | Breed pigs with carrots, potatoes or beetroot, chickens with seeds and the remaining pairs with wheat. Watch the young grow. Saddle the pig, dye/shear the sheep, milk the cow, collect the chicken’s egg, use a bowl on the mooshroom or shear it to a cow. |
 | Squid, wolf, villager, snow golem | Aquatic squid yields ink. A wolf can be tamed with bones, follow, sit and assist in combat. Village residents wander. Place a pumpkin atop two snow blocks to create the snowball-throwing golem. |
 | Zombie, skeleton, creeper | The zombie pursues, the skeleton shoots arrows, and both burn when appropriately exposed to sunlight. The creeper primes near a player and its blast affects terrain. Lightning can charge it. |
 | Spider, cave spider, silverfish | Spiders climb and can carry a skeleton rider. Cave spiders occur at mineshaft spawners and can poison. Breaking an infested block can release a silverfish and combat can wake others. |

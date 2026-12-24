@@ -11,10 +11,10 @@ mkdirSync(out, { recursive: true })
 // Start the demo after the camera has acquired the outcrop. Only the
 // approach, the break and the pickup are shown in the player.
 const scenes = [
-  ['chicks-v2', 'gallery', 51, 0, 120],
-  ['homestead-v2', 'frames', 344, 168, 180],
-  ['ore-v2', 'native/demo', 121, 42, 150],
-  ['supper-v2', 'gallery', 165, 120, 96],
+  ['chicks-v3', 'gallery', 51, 0, 120],
+  ['homestead-v3', 'frames', 344, 168, 180],
+  ['ore-v3', 'native/demo', 121, 42, 150],
+  ['supper-v3', 'gallery', 165, 120, 96],
   ['rest', 'gallery', 216],
   ['ravine', 'frames', 485],
   ['wheat', 'gallery', 218],

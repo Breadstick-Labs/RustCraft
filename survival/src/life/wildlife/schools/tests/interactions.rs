@@ -21,7 +21,10 @@ fn water_bucket_targets_the_live_body_and_pours_back_the_exact_fish() {
         assert_eq!(life.entities.len(), 1);
         let e = &life.entities[0];
         let expected = Fish::release(fish.bucket(2).unwrap(), 0).unwrap();
-        assert_eq!((life.fish_at(e).unwrap(), e.health), expected);
+        assert_eq!(
+            (life.fish_at(e).unwrap(), e.health),
+            (expected.0, u16::from(expected.1))
+        );
         assert!(life.swimmers[&e.id].released);
         actor.pack.items.belt[0] = Some(Stack::one(326));
         use_hand(&mut life, &mut world, &mut actor);

@@ -253,7 +253,7 @@ def validate_effects(cases):
                          fire=True, leather=True, saved=True),
         "Resistance/Base": dict(saved=True, incoming=5, loss=2),
         "Resistance/Strong": dict(saved=True, incoming=5, loss=1),
-        "Luck/weights": dict(pools=[84, 8, 7], supported_junk=11, supported_treasure=[329]),
+        "Luck/weights": dict(pools=[84, 8, 7], supported_junk=11, supported_treasure=[329, 421]),
         "Luck/cast/true/true": dict(saved=True, retrieved=stack(280)),
         "Luck/cast/true/false": dict(saved=True, retrieved=stack(329)),
         "Luck/cast/false/false": dict(saved=True, retrieved=dict(id=516, count=1, meta={"aquatic_item": 0})),

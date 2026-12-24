@@ -10,6 +10,7 @@ def validate_furnace_credit(cases):
                        (2, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7), strict=True))
     batches.update(dict.fromkeys(("151", "152", "153"), 3))
     batches["82:0"] = 7
+    batches.update({"411:0": 7, "423:0": 7})
     batches["418:0"] = 2
     batches["513:0"] = 2
     batches.update(dict.fromkeys(("218:0", "218:1", "604:0"), 14))
@@ -199,10 +200,15 @@ def validate_generated_chests(cases):
     require("site_removal", cases.get("site_removal", {}).keys(),
             (f"{kind}/{action}/{state}" for kind in removal for action in ("mine", "world")
              for state in ("sealed", "partial", "empty", "replacement")))
+    # The TNT control blows up an empty replacement on the same TALL_SITES
+    # terrain. Include the chest block and the eligible rubble, separate from
+    # the original inventory. Mining releases just the chest alongside it.
+    crater = {"Dungeon": 3, "Mine": 7, "Stronghold": 8}
     for key, row in cases["site_removal"].items():
         kind, action, state = key.split("/")
         loose = {"sealed": removal[kind], "partial": removal[kind] - 1}.get(state, 0)
-        expect(row, f"site_removal/{key}", spilled=loose, drops=loose + int(action == "mine"), replacement=0)
+        terrain = 1 if action == "mine" else crater[kind]
+        expect(row, f"site_removal/{key}", spilled=loose, drops=loose + terrain, replacement=0)
     overlaps = {"floor": (15901, 27), "overwrite": (17451, 27), "corridor": (98, 0),
                 "north": (17884, 54), "south": (17884, 54)}
     require("site_overlap", cases.get("site_overlap", {}).keys(), overlaps.keys())

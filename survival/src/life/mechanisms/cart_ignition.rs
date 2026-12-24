@@ -1,17 +1,6 @@
 //! Resolve the projectile once, using the same cart hull as the crosshair.
 use super::*;
-use rustcraft_voxel::vehicles::{Fleet, VehicleView};
-
-pub(in crate::life) fn intercept(
-    fleet: &Fleet,
-    start: Point,
-    velocity: Point,
-    wall: Option<&arrows::Contact>,
-) -> Option<(VehicleView, f32)> {
-    fleet
-        .cart_intercept(start, velocity)
-        .filter(|&(_, t)| wall.is_none_or(|block| t < block.fraction))
-}
+use rustcraft_voxel::vehicles::VehicleView;
 
 /// Visit each cell up to impact. A fire or water cell beyond the hull must
 /// not change the result, even on a shot crossing several cells per tick.

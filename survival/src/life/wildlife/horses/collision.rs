@@ -69,7 +69,11 @@ fn sweep(
 }
 
 pub(in crate::life) fn room_for_rider(world: &mut World, at: Point) -> bool {
-    sweep(world, rider(at), RIDER, 1, 0.).is_some()
+    room_for_passenger(world, rider(at))
+}
+
+pub(in crate::life) fn room_for_passenger(world: &mut World, feet: Point) -> bool {
+    sweep(world, feet, RIDER, 1, 0.).is_some()
 }
 
 pub(super) fn allowed(world: &mut World, at: Point, mounted: bool, axis: usize, delta: f32) -> f32 {

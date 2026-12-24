@@ -73,14 +73,14 @@ fn has_young_body(kind: Creature) -> bool {
 // World ID, starting health and the bounds for an ordinary adult's drops.
 // Split creatures have a separate outcome before their smaller forms drop anything.
 type DropRange = (u16, u8, u8);
-fn expected(kind: Creature) -> (Option<u16>, u8, &'static [DropRange]) {
-    let (id, hp, drops): (u16, u8, &'static [DropRange]) = match kind {
+fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
+    let (id, hp, drops): (u16, u16, &'static [DropRange]) = match kind {
         Zombie => (
             54,
             20,
             &[(367, 0, 2), (585, 0, 1), (crate::orchard::POTATO, 0, 1)],
         ),
-        Sheep => (91, 8, &[(35, 1, 1)]),
+        Sheep => (91, 8, &[(35, 1, 1), (423, 1, 2)]),
         Cow => (92, 10, &[(334, 0, 2), (363, 1, 3)]),
         Pig => (90, 10, &[(319, 1, 3)]),
         Chicken => (93, 4, &[(288, 0, 2), (365, 1, 1)]),
@@ -119,12 +119,69 @@ fn expected(kind: Creature) -> (Option<u16>, u8, &'static [DropRange]) {
         Sniffer => return (None, 14, &[]),
         Shulker => return (None, 30, &[(683, 0, 1)]),
         Turtle => return (None, 30, &[(4282, 0, 2)]),
+        // Added species have registry keys instead of numeric world IDs.
+        // Pack animals use the cap on the inherited health trait.
+        Creaking => return (None, 1, &[]),
+        Rabbit => return (None, 3, &[(411, 1, 1), (415, 0, 1)]),
+        Bat => return (None, 6, &[]),
+        Parrot => return (None, 6, &[(288, 1, 2)]),
+        Endermite | SulfurCube => return (None, 8, &[]),
+        Dolphin => return (None, 10, &[(349, 0, 1)]),
+        Cat | Fox | Goat | Ocelot => return (None, 10, &[]),
+        Armadillo => return (None, 12, &[]),
+        CopperGolem => return (None, 12, &[(605, 1, 3)]),
+        Axolotl | Vex => return (None, 14, &[]),
+        Nautilus | ZombieNautilus => return (None, 15, &[]),
+        SkeletonHorse => return (None, 15, &[(352, 0, 2)]),
+        Parched | Piglin => return (None, 16, &[]),
+        Allay | Drowned | Panda | Phantom | Strider | WanderingTrader | WitherSkeleton => {
+            return (None, 20, &[]);
+        }
+        Evoker | Frostbite | Pillager | Vindicator => return (None, 24, &[]),
+        ZombieHorse => return (None, 25, &[(367, 2, 3)]),
+        Witch => return (None, 26, &[]),
+        Donkey | Llama | Mule | TraderLlama => return (None, 30, &[(334, 0, 2)]),
+        Guardian | PolarBear => return (None, 30, &[]),
+        Camel | CamelHusk | Illusioner => return (None, 32, &[]),
+        Hoglin | Zoglin => return (None, 40, &[]),
+        PiglinBrute => return (None, 50, &[]),
+        ElderGuardian => return (None, 80, &[]),
+        Giant | Ravager => return (None, 100, &[]),
+        IronGolem => return (None, 100, &[(265, 3, 5), (250, 0, 2)]),
+        Wither => return (None, 300, &[]),
+        Warden => return (None, 500, &[]),
     };
     (Some(id), hp, drops)
 }
 
 fn reload(life: &Life) -> Life {
     serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap()
+}
+
+#[test]
+fn every_registered_body_survives_a_health_round_trip() {
+    let mut state = Life::default();
+    for &kind in Creature::ALL {
+        let (_, hp, _) = expected(kind);
+        assert_eq!(kind.max_hp(), hp, "{kind:?}");
+        state.entity(point(0, 0), Body::Creature(kind), hp);
+        state.entity(point(1, 0), Body::Creature(kind), hp.saturating_sub(1));
+    }
+    let restored = reload(&state);
+    assert_eq!(restored.entities.len(), 2 * Creature::ALL.len());
+    for (pair, &kind) in restored
+        .entities
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(Creature::ALL)
+    {
+        let (_, hp, _) = expected(kind);
+        for (entry, health) in pair.iter().zip([hp, hp.saturating_sub(1)]) {
+            assert_eq!(entry.health, health, "{kind:?}");
+            assert!(matches!(entry.body, Body::Creature(k) if k == kind));
+        }
+    }
 }
 
 #[test]
@@ -270,7 +327,7 @@ fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
         );
         assert_eq!(
             lost,
-            u8::from(matches!(kind, Zombie | Skeleton | Squid | Bogged | Stray)),
+            u16::from(matches!(kind, Zombie | Skeleton | Squid | Bogged | Stray)),
             "{kind:?} under open sky on dry land"
         );
         record(
@@ -541,12 +598,15 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         (Sheep, 296),
         (Sheep, 124),
         (Cow, 296),
-        (Chicken, 296),
+        (Chicken, 684),
+        (Chicken, 687),
+        (Chicken, 688),
         (Chicken, 295),
         (Chicken, 361),
         (Chicken, 362),
         (Mooshroom, 296),
-        (Pig, 296),
+        (Pig, crate::orchard::BEETROOT),
+        (Pig, crate::orchard::POTATO),
         (Pig, 585),
     ] {
         let (mut life, mut w) = arena();
@@ -619,7 +679,12 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         let child = life.entities[2].clone();
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         assert_eq!(child.health, expected(kind).1, "{kind:?}");
-        assert_eq!(child.fleece, if kind == Sheep { 14 } else { 0 }, "{kind:?}");
+        if kind == Pig {
+            assert_eq!(child.fleece & 31, 0);
+            assert!(child.fleece >> 5 < 3);
+        } else {
+            assert_eq!(child.fleece, if kind == Sheep { 14 } else { 0 }, "{kind:?}");
+        }
         let mut preview = Life::default();
         preview.creature_loot(&child, 0);
         assert!(preview.entities.is_empty(), "{kind:?} young");
@@ -690,7 +755,7 @@ fn shorn_sheep_need_a_complete_graze_and_keep_their_dye() {
 }
 
 #[test]
-fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
+fn a_wounded_tame_wolf_accepts_visitors_food_but_obeys_only_its_owner() {
     let (mut life, mut w) = arena();
     let (mut owner, _) = player(7, 0);
     let (mut guest, _) = player(4, 0);
@@ -702,25 +767,31 @@ fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
     owner.pack.items.belt[0] = Some(Stack::one(352));
     life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
     assert_eq!(life.environment.owner.get(&id), Some(&7));
-    assert_eq!(mob(&life, id).health, 20);
-    life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
+    assert_eq!(mob(&life, id).health, 40);
+    assert!(life.environment.sitting.contains(&id));
     life.entities[0].health = 10;
     life = reload(&life);
     guest.pack.items.belt[0] = Some(Stack::one(364));
     life.act(&mut w, &mut guest, near(0), false, Some(Command::Use));
     let guest_health = mob(&life, id).health;
-    assert_eq!(guest_health, 10);
-    assert_eq!(guest.pack.items.belt[0], Some(Stack::one(364)));
+    assert_eq!(guest_health, 26);
+    assert_eq!(guest.pack.items.belt[0], None);
     owner.pack.items.belt[0] = Some(Stack {
         count: 3,
         ..Stack::one(364)
     });
-    for health in [18, 20, 20] {
+    for seated in [true, true, false] {
         life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
-        assert_eq!(mob(&life, id).health, health);
-        assert!(life.environment.sitting.contains(&id));
+        assert_eq!(mob(&life, id).health, 40);
+        assert_eq!(life.environment.sitting.contains(&id), seated);
     }
-    assert_eq!(owner.pack.items.belt[0], Some(Stack::one(364)));
+    assert_eq!(
+        owner.pack.items.belt[0],
+        Some(Stack {
+            count: 1,
+            ..Stack::one(364)
+        })
+    );
     record(
         "husbandry",
         "wolf",

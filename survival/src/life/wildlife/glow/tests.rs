@@ -85,7 +85,7 @@ fn egg_on_surface_is_adult_but_matching_parent_creates_young_without_inheriting_
     let mut l = Life::default();
     let kind = from_meta(125).unwrap();
     for roll in 0..256 {
-        assert!(!hatch::hatchling(kind, HERE, roll).young);
+        assert!(!hatch::hatchling(&l, kind, HERE, roll).young);
     }
     assert!(l.hatch_at(&mut w, kind, [3, 115, 3], [0, 1, 0]));
     assert!(matches!(l.entities[0].body, Body::Creature(GlowSquid)));

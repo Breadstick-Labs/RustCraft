@@ -22,7 +22,7 @@ def budgets():
     result.update({"259": 64, "261": 384, "346": 64, "359": 238, "588": 275, "643": 25})
     for slot, base in enumerate((11, 16, 15, 13)):
         result[str(668 + slot)] = base * 37
-    result.update({"678": 500, "679": 64})
+    result.update({"678": 500, "679": 64, "700": 336, "703": 64})
     return result
 
 

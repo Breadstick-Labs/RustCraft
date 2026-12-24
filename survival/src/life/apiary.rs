@@ -18,7 +18,7 @@ const MAX_ISSUED: u64 = (1 << 46) - 1;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Resident {
-    pub health: u8,
+    pub health: u16,
     pub age: u32,
     pub young: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

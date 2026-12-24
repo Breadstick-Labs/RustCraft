@@ -85,9 +85,9 @@ fn every_weighted_piece_preserves_air_void_water_and_vent_geometry_across_four_c
 fn real_spring_crosses_a_negative_seam_and_edits_survive_replay() {
     let seed = 64;
     let (spring, y) = (-512..0)
-        .flat_map(|cx| (4..260).flat_map(move |cz| draws(seed, cx, cz)))
+        .flat_map(|cx| (4..260).flat_map(move |cz| draws(Generator::Trials, seed, cx, cz)))
         .filter(|s| matches!(s.x.rem_euclid(SIDE), 0 | 15))
-        .find_map(|s| s.anchor(seed).map(|y| (s, y)))
+        .find_map(|s| s.anchor(Generator::Trials, seed).map(|y| (s, y)))
         .expect("a spring crossing a seam");
     let (x, z) = (spring.x as i32, spring.z as i32);
     let pos = ChunkPos::at(x, z);
@@ -141,7 +141,7 @@ fn no_spring_at_spawn_millwater_or_an_adjacent_landmark_and_roots_spare_ores() {
             ceiling: -25,
             bits: 0,
         };
-        assert_eq!(s.anchor(64), None);
+        assert_eq!(s.anchor(Generator::Trials, 64), None);
     }
     for b in [
         DiamondOre,

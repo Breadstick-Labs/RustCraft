@@ -642,7 +642,7 @@ fn defeated_end_city_sentries_stay_gone_after_unload_park_and_checkpoint() -> Re
     cross(&mut realm, Overworld);
     assert_eq!(
         realm.frame(&VISITOR, &mut baseline)?.generator,
-        Generator::FurnishedEnd
+        Generator::CURRENT.end()
     );
     let island = realm.online[&VISITOR].player.feet;
     realm.online.get_mut(&VISITOR).unwrap().relocate(SHIP);
@@ -704,7 +704,7 @@ fn defeated_end_city_sentries_stay_gone_after_unload_park_and_checkpoint() -> Re
     cross(&mut realm, Overworld);
     assert_eq!(
         realm.frame(&VISITOR, &mut baseline)?.generator,
-        Generator::FurnishedEnd
+        Generator::CURRENT.end()
     );
     realm.online.get_mut(&VISITOR).unwrap().relocate(SHIP);
     advance(&mut realm, 41);

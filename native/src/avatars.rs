@@ -1,5 +1,6 @@
 //! Player, held-item and moving entity geometry.
 mod animals;
+mod bestiary;
 mod creatures;
 mod fish;
 mod folk;
@@ -712,9 +713,10 @@ pub fn append_entity(
 ) {
     use rustcraft_survival::life::Body;
     match e.body {
-        Body::Missile { .. } | Body::Thrown { .. } | Body::ShulkerBullet { .. } => {
-            projectiles::draw(vertices, e, ornate)
-        }
+        Body::Shot { .. }
+        | Body::Missile { .. }
+        | Body::Thrown { .. }
+        | Body::ShulkerBullet { .. } => projectiles::draw(vertices, e, ornate),
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {
@@ -807,12 +809,13 @@ mod tests {
             Body::Creature(Creature::MagmaCube),
             Body::Young(Creature::MagmaCube),
             Body::Creature(Creature::Pig),
+            Body::Young(Creature::Pig),
             Body::SaddledPig,
             Body::Creature(Creature::Creeper),
             Body::ChargedCreeper,
         ] {
             e.body = body;
-            for fleece in 0..=63 {
+            for fleece in 0..=u8::MAX {
                 e.fleece = fleece;
                 e.at = [5.25, 64.125, -8.5];
                 let mut direct = Vec::new();
@@ -833,7 +836,31 @@ mod tests {
                 }
             }
         }
-        // Only sheep need distinct meshes for their 32 fleece states.
-        assert_eq!(models.len(), 2 * 32 + 8);
+        // Voice and bonding bits cannot create additional coats. Each coat
+        // must be cached independently for adults, young and saddled pigs.
+        for coat in 0..=2 {
+            assert!(models.contains_key(&CreatureModel::Adult(Creature::Pig, coat)));
+            assert!(models.contains_key(&CreatureModel::Young(Creature::Pig, coat)));
+            assert!(models.contains_key(&CreatureModel::SaddledPig(coat)));
+        }
+        // Exactly one geometry per physical size, independent of jump
+        // phase, including the size-three slime from trial chambers.
+        for kind in [Creature::Slime, Creature::MagmaCube] {
+            for (size, key) in [
+                (1, CreatureModel::Young(kind, 0)),
+                (2, CreatureModel::Adult(kind, 0)),
+                (3, CreatureModel::Adult(kind, 3)),
+                (4, CreatureModel::Adult(kind, 4)),
+            ] {
+                e.body = Body::Creature(kind);
+                let allowed = size != 3 || kind == Creature::Slime;
+                assert_eq!(e.set_cube_size(size), allowed);
+                assert_eq!(models.contains_key(&key), allowed);
+                if allowed {
+                    assert!(CreatureModel::of(&e) == Some(key));
+                }
+            }
+        }
+        assert_eq!(models.len(), 2 * 32 + 3 * 3 + 3 + 2 + 2 + 2);
     }
 }

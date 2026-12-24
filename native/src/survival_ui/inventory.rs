@@ -183,7 +183,7 @@ pub(super) struct Panel {
     pub shulker: bool,
     pub touch: bool,
     pub beacon: beacon::Selection,
-    pub tack: Option<rustcraft_survival::life::horses::Tack>,
+    pub tack: Option<MountGear>,
     pub cutter: stonecutter::Selection,
     pub stations: stations::Selection,
     workshop: workshop::Feedback,
@@ -278,7 +278,7 @@ pub(super) fn panel(
         Station::HopperCart(_) => "Minecart with Hopper",
         Station::ChestCart(_) => "Minecart with Chest",
         Station::Pack => "Inventory",
-        Station::Horse(_) => "Horse gear",
+        Station::Horse(_) => "Mount gear",
         Station::Table(_) => "Crafting table",
         Station::Beacon(_) => "Beacon",
         Station::Loom(_) => "Loom",
@@ -535,12 +535,13 @@ pub(super) fn panel(
                 for (row, slots) in actor.pack.items.bag.as_chunks::<9>().0.iter().enumerate() {
                     ui.horizontal(|ui| {
                         for (col, s) in slots.iter().enumerate() {
-                            grid_button(
+                            grid_button_named(
                                 ui,
                                 *s,
                                 Slot::Bag((row * 9 + col) as u8),
                                 false,
                                 &mut actions,
+                                s.and_then(|stack| actor.books.tag_name(stack)),
                             );
                         }
                     });
@@ -548,7 +549,14 @@ pub(super) fn panel(
                 ui.separator();
                 ui.horizontal(|ui| {
                     for (i, s) in actor.pack.items.belt.iter().enumerate() {
-                        grid_button(ui, *s, Slot::Belt(i as u8), i == active, &mut actions);
+                        grid_button_named(
+                            ui,
+                            *s,
+                            Slot::Belt(i as u8),
+                            i == active,
+                            &mut actions,
+                            s.and_then(|stack| actor.books.tag_name(stack)),
+                        );
                     }
                 });
                 if size.y >= 400. {

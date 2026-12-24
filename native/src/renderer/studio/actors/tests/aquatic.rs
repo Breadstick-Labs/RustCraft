@@ -244,3 +244,60 @@ fn inventory(stage: &mut Stage, look: Look) -> Result<()> {
     assert_eq!(covered.len(), 18);
     Ok(())
 }
+
+#[test]
+fn axolotl_defensive_roll_holds_for_ten_seconds_and_releases_the_same_coat() -> Result<()> {
+    for (young, age) in [(false, ""), (true, "young")] {
+        for coat in Creature::Axolotl.coats_at(young) {
+            let d = preview(
+                "mob:Axolotl",
+                &format!("feign variant {coat} {age} frame 219"),
+            )?;
+            assert_eq!(d.frames(), 220);
+            let mut actor = d.actor.at_origin(73, 0).0.entities.remove(0);
+            let start = actor.fleece;
+            for frame in (0..220).chain((0..220).rev()) {
+                d.exercise.unwrap().pose(frame, &mut actor);
+                assert_eq!(actor.playing_dead(), (10..210).contains(&frame));
+                assert_eq!(actor.fleece & !16, start);
+                assert_eq!(d.approach(frame, young), 0.);
+                assert!(actor.health > 0);
+            }
+        }
+    }
+    assert!(preview("mob:Axolotl", "feign frame 220").is_err());
+    assert!(preview("mob:Dolphin", "feign").is_err());
+    assert!(preview("mob:Axolotl", "watch feign").is_err());
+    Ok(())
+}
+
+#[test]
+fn adults_and_calves_break_the_surface_but_only_adults_ram() -> Result<()> {
+    use rustcraft_survival::life::MobSignal;
+    for age in ["", "young"] {
+        let d = preview("mob:Dolphin", &format!("breach side {age}"))?;
+        let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
+        let mut crest = 0_f32;
+        let mut dry = 0;
+        for f in 0..d.frames() {
+            d.exercise.unwrap().pose(f, &mut e);
+            crest = crest.max(e.stage_breach(f.saturating_sub(12)));
+            dry += u32::from(e.fleece & 2 != 0);
+            assert!(!matches!(e.mob_signal(), MobSignal::Strike(_)));
+        }
+        assert_eq!(dry, 14);
+        assert!((crest - 2.424).abs() < 0.001);
+    }
+    let d = preview("mob:Dolphin", "ram")?;
+    let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
+    for t in (0..d.frames()).rev() {
+        d.exercise.unwrap().pose(t, &mut e);
+        assert_eq!(
+            matches!(e.mob_signal(), MobSignal::Strike(_)),
+            (30..38).contains(&t)
+        );
+    }
+    assert!(preview("mob:Dolphin", "ram young").is_err());
+    assert!(preview("mob:Axolotl", "breach").is_err());
+    Ok(())
+}

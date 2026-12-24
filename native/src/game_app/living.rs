@@ -92,7 +92,7 @@ impl Desktop {
             self.life.world_time(),
             gain,
         );
-        let local = (self.explorer.interaction.gesture(now), 0.);
+        let local = (self.explorer.interaction.gesture(now), glam::Vec3::ZERO);
         // Only a confirmed stroke lifts grains. The shared swish is also
         // used for dyes, so check both tool and target before adding grit.
         if matches!(
@@ -115,11 +115,18 @@ impl Desktop {
             self.chips(cell, block, point);
         }
         let nearby = peers.iter().map(|peer| {
-            let distance = glam::Vec3::from(feet).distance(peer.feet.into());
-            (peer.gesture, distance)
+            (
+                peer.gesture,
+                glam::Vec3::from(peer.feet) - glam::Vec3::from(feet),
+            )
         });
-        self.audio
-            .gestures(std::iter::once(local).chain(nearby), previous, now, gain);
+        self.audio.gestures(
+            std::iter::once(local).chain(nearby),
+            previous,
+            now,
+            gain,
+            self.player.yaw,
+        );
     }
 
     pub(super) fn blast_feedback(&mut self, previous: u64, effects: &[(u64, [i32; 3])]) {

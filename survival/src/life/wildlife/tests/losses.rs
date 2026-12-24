@@ -32,6 +32,31 @@ fn strike(life: &mut Life, w: &mut World) {
 }
 
 #[test]
+fn pigs_only_accept_a_single_unmodified_saddle() {
+    let (mut life, mut w) = arena();
+    life.spawn_creature(point(0, 0), Pig);
+    let id = life.next_id;
+    let (mut rider, _) = player(77, 0);
+    for (count, meta) in [(0, 0), (2, 0), (1, 1), (1, 999_999)] {
+        let bad = Stack {
+            id: 329,
+            count,
+            meta,
+        };
+        assert!(!bad.valid());
+        assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
+        rider.pack.items.belt[0] = Some(bad);
+        life.act(&mut w, &mut rider, near(), false, Some(Command::Use));
+        assert_eq!(rider.pack.items.belt[0], Some(bad));
+        assert!(!life.saddles.contains_key(&id));
+    }
+    rider.pack.items.belt[0] = Some(reload(&Stack::one(329)));
+    life.act(&mut w, &mut rider, near(), false, Some(Command::Use));
+    assert!(rider.pack.items.belt[0].is_none());
+    assert_eq!(life.saddles[&id], None);
+}
+
+#[test]
 fn lightning_releases_the_rider_and_saddle_once_and_drops_no_pork() {
     for reload_first in [false, true] {
         let (mut life, mut w) = arena();
@@ -40,7 +65,11 @@ fn lightning_releases_the_rider_and_saddle_once_and_drops_no_pork() {
         life.spawn_creature(point(0, 0), Pig);
         let id = life.next_id;
         let (mut rider, _) = player(77, 0);
-        for hand in [Some(Stack::one(329)), Some(Stack::one(296)), None] {
+        for hand in [
+            Some(Stack::one(329)),
+            Some(Stack::one(crate::alchemy::CARROT)),
+            None,
+        ] {
             rider.pack.items.belt[0] = hand;
             life.act(&mut w, &mut rider, near(), false, Some(Command::Use));
         }
@@ -110,6 +139,50 @@ fn a_strike_is_ordinary_damage_if_monsters_are_disallowed_or_would_clip_the_roof
 }
 
 #[test]
+fn a_late_peer_change_or_expired_saddle_cannot_publish_a_stale_pig_ride() {
+    let (mut life, mut w) = arena();
+    life.entity(point(0, 0), Body::Creature(Pig), 10);
+    let id = life.next_id;
+    life.time = 9;
+    for change in [
+        "held",
+        "owner",
+        "missing",
+        "killed",
+        "turned",
+        "dead rider",
+        "expired",
+        "future",
+    ] {
+        let mut l = reload(&life);
+        let (mut actor, _) = player(1, 0);
+        actor.mount = Some(Ride::Pig(id));
+        actor.pig_peak = Some(172.);
+        let mut ticket = (actor.owner, 4);
+        match change {
+            "owner" => ticket.0 += 1,
+            "missing" => l.entities.clear(),
+            "killed" => l.entities[0].health = 0,
+            "turned" => l.entities[0].body = Body::Creature(Pigman),
+            "dead rider" => actor.vitals.health = 0,
+            "expired" => ticket.1 -= 1,
+            "future" => ticket.1 = 10,
+            _ => (),
+        }
+        l.saddles.insert(id, Some(ticket));
+        l.validate_ride(&mut actor);
+        assert_eq!(actor.mount.is_some(), change == "held", "{change}");
+        assert_eq!(actor.pig_peak.is_some(), change == "held");
+        if change == "expired" || change == "future" {
+            let result = l.act(&mut w, &mut actor, near(), false, None);
+            assert!(result.teleport.is_none());
+            l.reconcile_saddles();
+            assert!(l.saddles[&id].is_none());
+        }
+    }
+}
+
+#[test]
 fn a_checkpoint_with_a_stale_pigman_seat_returns_the_saddle_and_cannot_teleport_a_rider() {
     let (mut life, mut w) = arena();
     let (mut actor, _) = player(1, 0);
@@ -157,7 +230,7 @@ fn cube_children_share_the_original_clearance_in_a_tight_corridor() {
             for x in [-1, 1] {
                 w.set(x, Y, 0, Block::Stone);
             }
-            life.entity(point(0, 0), Body::Creature(kind), u8::from(direct));
+            life.entity(point(0, 0), Body::Creature(kind), u16::from(direct));
             let id = life.next_id;
             if direct {
                 life.act(
@@ -332,6 +405,11 @@ fn fireproof_creatures_take_the_direct_hit_without_a_lingering_burn() {
     for kind in [Blaze, Ghast, MagmaCube, Pigman] {
         let (mut life, mut w) = arena();
         life.spawn_creature(point(0, 0), kind);
+        if kind == MagmaCube {
+            // Use the full sixteen-health body so the initial five-point
+            // strike leaves a survivor for the burn-duration check.
+            assert!(life.entities[0].set_cube_size(4));
+        }
         let id = life.next_id;
         strike(&mut life, &mut w);
         assert!(!life.burning.contains_key(&id));

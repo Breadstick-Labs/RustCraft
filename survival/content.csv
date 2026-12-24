@@ -52,6 +52,9 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 520,Bucket of Cod,,cod_bucket,1,0,0
 521,Bucket of Salmon,,salmon_bucket,1,0,0
 522,Bucket of Pufferfish,,pufferfish_bucket,1,0,0
+523,Bucket of Sulfur Cube,,sulfur_cube_bucket,1,0,0
+524,Bucket of Axolotl,,axolotl_bucket,1,0,0
+525,Bucket of Tadpole,,tadpole_bucket,1,0,0
 151,Stripped Log,stripped_log,stripped_log,64,0,300
 152,Wood,wood,wood,64,0,300
 153,Stripped Wood,stripped_wood,stripped_wood,64,0,300
@@ -524,3 +527,15 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 697,Explorer Pottery Sherd,,explorer_pottery_sherd,64,0,0
 698,Mourner Pottery Sherd,,mourner_pottery_sherd,64,0,0
 699,Plenty Pottery Sherd,,plenty_pottery_sherd,64,0,0
+700,Shield,,shield,1,336,0
+411,Raw Rabbit,,raw_rabbit,64,0,0
+412,Cooked Rabbit,,cooked_rabbit,64,0,0
+413,Rabbit Stew,,rabbit_stew,1,0,0
+415,Rabbit Hide,,rabbit_hide,64,0,0
+423,Raw Mutton,,raw_mutton,64,0,0
+424,Cooked Mutton,,cooked_mutton,64,0,0
+701,Enchanted Golden Apple,,enchanted_golden_apple,64,0,0
+421,Name Tag,,name_tag,64,0,0
+702,Armadillo Scute,,armadillo_scute,64,0,0
+703,Wolf Armor,,wolf_armor,1,64,0
+704,Goat Horn,,goat_horn,1,0,0

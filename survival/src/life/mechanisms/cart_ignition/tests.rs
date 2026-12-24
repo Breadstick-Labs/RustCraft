@@ -156,6 +156,84 @@ fn fast_fire_shot_cannot_prime_tnt_a_tick_after_crossing_a_wall_or_cart() {
 }
 
 #[test]
+fn observer_sweep_reserves_only_the_first_contact_for_the_defender() {
+    for (cart, player_x, shield) in [(9, 10.5, true), (10, 9.5, false)] {
+        let (mut w, mut life) = scene(&[(VehicleKind::ChestCart, cart)]);
+        let mut defender = Explorer {
+            owner: 4,
+            ..Explorer::default()
+        };
+        let mut player = Player::new(w.seed());
+        player.feet = [player_x, 116., 8.5];
+        let id = arrow(&mut life, 2.5, true);
+        life.tick_players(&mut w, [(&defender, &player)]);
+        let pending = life.arrow_flights.get(&id).and_then(|f| f.pending);
+        assert_eq!(pending, (!shield).then_some((life.time, defender.owner)));
+        assert_eq!(life.fleet.views().count(), usize::from(!shield));
+        life.tick_avatar(&mut w, &mut defender, &mut player, false);
+        assert_eq!(defender.vitals.health, if shield { 20 } else { 15 });
+    }
+}
+
+#[test]
+fn ghast_and_blaze_shots_reach_only_the_first_cart_and_keep_the_ghast_blast() {
+    for (kind, source) in [
+        (ShotKind::SmallFireball, Creature::Blaze),
+        (ShotKind::Fireball, Creature::Ghast),
+    ] {
+        for shield in [false, true] {
+            let (mut w, mut life) = scene(&[(VehicleKind::TntCart, 12)]);
+            life.rules.difficulty = Difficulty::Normal;
+            if shield {
+                life.fleet
+                    .launch(&mut w, VehicleKind::ChestCart, [9, 116, 8], [1., 0., 0.])
+                    .unwrap();
+            }
+            life.entity(
+                START,
+                Body::Shot {
+                    kind,
+                    velocity: [5., 0., 0.],
+                },
+                1,
+            );
+            let id = life.next_id;
+            life.arrow_flights.entry(id).or_default().source = Some((99, source));
+            life.tick(&mut w, &WATCH);
+            assert!(!life.arrow_flights.contains_key(&id));
+            assert!(!life.entities.iter().any(|e| e.id == id));
+            let (_, fuse) = life
+                .fleet
+                .occupied_views()
+                .find(|(v, _)| v.kind == VehicleKind::TntCart)
+                .unwrap();
+            assert_eq!(fuse != 0, !shield, "{kind:?}");
+            assert_eq!(life.blasts.len(), usize::from(kind == ShotKind::Fireball));
+        }
+    }
+}
+
+#[test]
+fn hot_live_arrow_looks_airborne_until_it_lodges() {
+    let (mut w, mut life) = scene(&[]);
+    w.set(11, 116, 8, Block::Stone);
+    let id = arrow(&mut life, 1.5, true);
+    life.tick(&mut w, &WATCH);
+    assert!(life.entities.iter().any(|e| e.id == id && e.fleece > 0));
+    let snapshot = |world: &Life| {
+        world
+            .visible(START)
+            .into_iter()
+            .find(|e| e.id == id && e.arrow_sample().is_some())
+            .unwrap()
+            .arrow_impact_age()
+    };
+    assert_eq!(snapshot(&life), None);
+    life.tick(&mut w, &WATCH);
+    assert_eq!(snapshot(&life), Some(0));
+}
+
+#[test]
 fn diagonal_arrow_crosses_brief_fire_or_water_before_the_hull_only() {
     // Cross x=9, then z=8 just 0.1125 blocks later. The cart starts
     // at x=10.01. The full shot would also enter the cell at x=11.

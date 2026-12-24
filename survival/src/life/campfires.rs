@@ -7,9 +7,15 @@ const COOK_TICKS: u16 = 600;
 
 fn product(raw: u16) -> Option<Stack> {
     match raw {
-        319 | 349 | 363 | 365 | crate::fish::RAW_SALMON | crate::orchard::POTATO | 4279 => {
-            Furnace::result_for(Stack::one(raw))
-        }
+        319
+        | 349
+        | 363
+        | 365
+        | 411
+        | 423
+        | crate::fish::RAW_SALMON
+        | crate::orchard::POTATO
+        | 4279 => Furnace::result_for(Stack::one(raw)),
         _ => None,
     }
 }

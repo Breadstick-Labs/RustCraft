@@ -87,18 +87,31 @@ fn only_an_accepted_result_sounds_once_for_each_click_or_batch() {
 
 #[test]
 fn a_real_mason_gets_a_work_cue_only_at_the_saw_during_a_shift() {
-    let mut world = World::new(3905553);
+    use rustcraft_voxel::Generator;
+    for (version, site) in [
+        (Generator::Trials, [1235, 71, 877]),
+        (Generator::Watersheds, [1683, 67, 2797]),
+    ] {
+        check_saw(World::with_generator(3905553, version), site);
+    }
+}
+
+fn check_saw(mut world: World, [x, y, z]: [i32; 3]) {
     assert_eq!(
-        world.get(1235, 71, 877).launch_id(),
+        world.get(x, y, z).launch_id(),
         Block::Stonecutter.launch_id()
     );
     let (mut audio, rx) = listener();
     let mut life = Life::default();
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
-    let feet = [1234.5, 71., 878.5];
+    let feet = [x as f32 - 0.5, y as f32, z as f32 + 1.5];
     life.set_world_time(2500);
-    life.entity([1234.5, 71., 877.5], Body::Creature(Creature::Villager), 20);
+    life.entity(
+        [feet[0], feet[1], feet[2] - 1.],
+        Body::Creature(Creature::Villager),
+        20,
+    );
     let newcomer = life.entities.clone();
     audio.mason_work(&newcomer, &world, 0, 2499, feet, 1.);
     life.tick(&mut world, &[feet]);
@@ -122,7 +135,7 @@ fn a_real_mason_gets_a_work_cue_only_at_the_saw_during_a_shift() {
         audio.mason_work(ready, &world, 7, time, listener, volume);
     }
     audio.reset_masons();
-    world.set(1235, 71, 877, Block::Air);
+    world.set(x, y, z, Block::Air);
     audio.mason_work(&newcomer, &world, 8, 2500, feet, 1.);
     audio.mason_work(ready, &world, 9, 2500, feet, 1.);
     assert!(rx.try_recv().is_err());

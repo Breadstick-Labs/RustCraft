@@ -121,7 +121,7 @@ impl Actors {
         self.begin_entities();
         for entity in frame.entities {
             if let Some(key) = CreatureModel::of(entity) {
-                self.instance_creature(device, columns, &frame, entity, key);
+                self.instance_creature(None, device, columns, &frame, entity, key);
             } else {
                 let pos = match entity.body {
                     Body::Drop(_) => collections::pose(entity.at, entity.id, frame.tick).0,

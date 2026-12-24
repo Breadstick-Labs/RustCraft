@@ -171,7 +171,7 @@ pub(in crate::structures) fn abandoned(
     }
 }
 
-pub(super) fn mansion(b: &mut Brush) {
+pub(super) fn mansion(b: &mut Brush, jail: bool) {
     // Stack the 8- and 11-high room sets around a two-storey stairwell.
     // One-block partitions leave a seven-wide clear central gallery.
     let v = b.variant();
@@ -190,6 +190,9 @@ pub(super) fn mansion(b: &mut Brush) {
             }
         }
         for (x, z) in [(-8, -8), (8, -8), (-8, 8), (8, 8)] {
+            if (floor, x, z) == (0, 8, 8) && jail {
+                continue;
+            }
             // Split one double room into two single bays on some starts.
             // Leave the partition and gallery wall of the secret bay intact.
             if (floor, x, z) == (0, 8, 8) && b.configured_cages() && (v >> 10) % 4 == 1 {
@@ -224,6 +227,19 @@ pub(super) fn mansion(b: &mut Brush) {
             );
         }
     }
+    if jail {
+        // Project one ground-floor wing beyond the upper storey. Its
+        // central passage opens to the gallery, never through a cell.
+        b.fill([4, -4, 0], [19, 0, 16], Cobblestone);
+        b.fill([3, 0, 0], [19, 7, 16], DarkOakPlanks);
+        b.fill([4, 1, 1], [18, 6, 15], Air);
+        b.stamp("woodland_mansion/2x2_a1", JAIL, JAIL_TURN);
+        b.fill([3, 1, 10], [5, 3, 11], Air);
+        b.fill([14, 8, 0], [19, 8, 16], OakSlab);
+        for z in [0, 8, 16] {
+            b.fill([19, 0, z], [19, 7, z], DarkOakLog);
+        }
+    }
     b.fill([-1, 1, -16], [1, 4, -15], Air);
     for z in [-12, -4, 4, 12] {
         for x in [-8, 0, 8] {
@@ -252,7 +268,7 @@ fn trials_village_beetroots_replace_only_source_wheat_across_columns() {
         (SnowyVillage, 0),
         (AbandonedVillage, 0),
     ] {
-        let site = plan::example(kind);
+        let site = plan::legacy_example(kind);
         let old = view::isolated(Site {
             generator: Generator::CopperVeins,
             ..site

@@ -13,9 +13,26 @@ pub struct Effort {
 }
 
 impl Life {
+    // Guard contacts and avatar snapshots can precede the next hand
+    // command. Interrupt an existing draw the moment the driver takes the
+    // oars, even if no ReleaseWeapon has arrived.
+    pub(super) fn occupy_oars(&self, actor: &mut Explorer) -> bool {
+        if actor.craft_ticket().is_some_and(|t| self.fleet.rowing(t)) {
+            actor.weapon = None;
+            actor.weapon_pose = None;
+            return true;
+        }
+        false
+    }
+
     /// Solo can queue a short tap between world ticks. The host supplies
     /// one sample per tick. Prediction never advances the fleet.
-    pub fn control_carts(&mut self, actor: &Explorer, player: &Player, [side, forward]: [f32; 2]) {
+    pub fn control_carts(
+        &mut self,
+        actor: &mut Explorer,
+        player: &Player,
+        [side, forward]: [f32; 2],
+    ) {
         if self.fleet.views().next().is_none()
             || actor.station != Station::Closed
             || actor.vitals.health == 0
@@ -29,6 +46,7 @@ impl Life {
                 if self.fleet.rider_kind(ticket).is_some_and(|k| k.boat()) =>
             {
                 self.fleet.control_boat(ticket, [side, forward], self.time);
+                self.occupy_oars(actor);
             }
             _ if [side, forward] == [0.; 2] => {}
             Some(Ride::Craft(ticket))
@@ -120,8 +138,16 @@ impl Explorer {
             };
         }
         use crate::alchemy::Effect;
+        // A sprint stroke normally covers 2.8 * 1.3 m/s. Change only
+        // horizontal travel in the same water volume as the controller.
+        let mut speed = self.movement_speed(sprint);
+        if self.gear.active(Effect::DolphinsGrace).is_some()
+            && rustcraft_voxel::player::contact(w, player.feet).swimming()
+        {
+            speed *= 9.8 / (2.8 * 1.3);
+        }
         let control = rustcraft_voxel::player::Motion {
-            speed: self.movement_speed(sprint),
+            speed,
             sprint,
             jump_speed: (8.3 + 2. * f32::from(self.gear.jump_level()))
                 * (1. - f32::from(self.gear.frost()) / 280.),
@@ -137,6 +163,8 @@ impl Explorer {
 
 impl Effort {
     pub fn apply(self, actor: &mut Explorer) {
+        actor.sprint_swim = self.sprint && self.stride.swim > 0.;
+        actor.sprinting_now = self.sprint;
         if self.stride.jumped {
             actor.journal.jumps = actor.journal.jumps.saturating_add(1);
         }

@@ -45,7 +45,7 @@ impl Lane {
                 .move_player(&mut self.w, &mut self.p, walk, false, false, run);
             effort.apply(&mut self.actor);
         }
-        self.life.control_carts(&self.actor, &self.p, walk);
+        self.life.control_carts(&mut self.actor, &self.p, walk);
         self.life
             .tick_players(&mut self.w, [(&self.actor, &self.p)]);
         self.life
@@ -257,7 +257,7 @@ fn a_tap_in_any_solo_substep_gives_the_same_impulse_as_one_host_sample() {
         for substep in 0..3 {
             let down = pressed == substep || pressed == 3;
             lane.life
-                .control_carts(&lane.actor, &lane.p, [0., f32::from(down)]);
+                .control_carts(&mut lane.actor, &lane.p, [0., f32::from(down)]);
         }
         // Mid-tick controls stay ephemeral even in a manual save.
         let mut saved: Life =
@@ -683,7 +683,9 @@ fn seat_controls_and_outside_pushes_do_not_overwrite_one_another() {
             lane.board();
             for i in 0..3 {
                 match if reverse { 2 - i } else { i } {
-                    0 => lane.life.control_carts(&lane.actor, &lane.p, [0., walk]),
+                    0 => lane
+                        .life
+                        .control_carts(&mut lane.actor, &lane.p, [0., walk]),
                     1 => lane.shove(0.5, 0.2),
                     _ if opposite => lane.shove(0.5, -0.2),
                     _ => {}

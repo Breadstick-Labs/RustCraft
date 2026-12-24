@@ -171,7 +171,7 @@ impl Life {
         if !protected && body.campfire_damage != 0 {
             actor.hurt(body.campfire_damage, 1, false);
         }
-        if self.flowers.players.tick(
+        if self.flowers.tick_player(
             actor.owner,
             self.time,
             body.wither_rose,
@@ -333,6 +333,7 @@ impl Life {
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
         debug_assert_eq!(actor.vitals.health, 0);
+        actor.awake_ticks = 0;
         // Hits can arrive without a World borrow. Resolve the catalyst on
         // the next world step, before any pending rewards can be collected.
         self.environment
@@ -346,7 +347,8 @@ impl Life {
     // Draining the actual slots also makes this safe on old death-screen
     // saves with unclaimed items, without guessing at past journal counts.
     fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
-        self.flowers.players.clear(actor.owner);
+        self.flowers.clear_player(actor.owner);
+        self.afflictions.remove(actor.owner);
         self.relics.clear_omen(actor.owner);
         self.release_leads(actor.owner);
         for s in actor.pack.death_drops() {
@@ -393,6 +395,7 @@ impl Life {
         }
 
         self.release_life(actor, feet);
+        actor.awake_ticks = 0;
         actor.vitals = Vitals::default();
         let here = Dimension::of(world);
         if here == Dimension::Nether && actor.anchor.is_some() {

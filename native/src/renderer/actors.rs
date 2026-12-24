@@ -14,6 +14,7 @@ mod glow;
 mod hearth;
 mod leads;
 mod motes;
+mod perched;
 mod rides;
 mod shelves;
 mod signals;
@@ -263,50 +264,6 @@ fn reaction_details(v: &mut Vec<Vertex>, e: &Entity) {
                 [1., 0.88, 0.36],
             );
         }
-        Draw(_) | Strike(_)
-            if matches!(
-                e.body,
-                Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged)
-            ) =>
-        {
-            let Some(yaw) = e.aim_yaw() else { return };
-            let draw = match e.mob_signal() {
-                Draw(n) => f32::from(n) / 16.,
-                _ => 0.,
-            };
-            let mut part =
-                |y, z, half, color| avatars::cuboid(v, e.at, yaw, [-0.28, y, z], half, color);
-            let wood = [0.47, 0.25, 0.10];
-            part(1.22, -0.65, [0.03, 0.17, 0.03], wood);
-            for side in [-1., 1.] {
-                for i in 0..4 {
-                    let step = i as f32;
-                    part(
-                        1.22 + side * (0.20 + step * 0.07),
-                        -0.62 + step * 0.04,
-                        [0.028, 0.04, 0.033],
-                        wood,
-                    );
-                }
-                for i in 0..12 {
-                    let t = (i as f32 + 0.5) / 12.;
-                    part(
-                        1.22 + side * 0.42 * t,
-                        -0.50 + draw * 0.34 * (1. - t),
-                        [0.009, 0.019, 0.016],
-                        [0.94, 0.92, 0.8],
-                    );
-                }
-            }
-            if draw > 0. {
-                part(
-                    1.22,
-                    -0.88 + draw * 0.34,
-                    [0.016, 0.016, 0.38],
-                    [0.88, 0.70, 0.42],
-                );
-            }
-        }
         _ => {}
     }
 }
@@ -318,7 +275,7 @@ fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw:
     let phase = ((tick % 32 + entity.id % 32) % 32) as f32 * std::f32::consts::TAU / 32.;
     let height = match entity.body {
         Body::Creature(Creature::Chicken) => 1.13,
-        Body::Creature(Creature::Horse) => 2.2,
+        Body::Creature(k) if k.horse_mount() => k.species().adult[1] + 0.6,
         Body::Creature(Creature::Sheep) => 1.60,
         Body::Creature(Creature::Cow | Creature::Mooshroom) => 1.70,
         _ => 1.55,
@@ -602,6 +559,11 @@ impl Actors {
 
     pub fn collect(&mut self, now: u64, event: Collection) {
         self.pulls.push(now, event);
+    }
+
+    #[cfg(feature = "item-studio")]
+    pub(super) fn clear_preview_bursts(&mut self) {
+        self.bursts.clear();
     }
 
     pub fn block_effect(&mut self, burst: Burst) {
@@ -910,6 +872,9 @@ impl Actors {
     ) {
         self.begin_entities();
         for entity in frame.entities.iter().take(MAX_ACTORS) {
+            if perched::in_camera(frame, entity) {
+                continue;
+            }
             self.append_entity(vertices, device, columns, frame, entity, true);
             if let MobSignal::Defeat(n) = entity.mob_signal() {
                 self.death_clouds.insert(
@@ -962,13 +927,29 @@ impl Actors {
         blend: bool,
     ) {
         if let Some(key) = CreatureModel::of(entity) {
-            let previous = self.instance_creature(device, columns, frame, entity, key);
+            let previous =
+                self.instance_creature(Some(vertices), device, columns, frame, entity, key);
             let start = vertices.len();
+            let mut hand = None;
             if !frame
                 .elixirs
                 .is_some_and(|v| v.creature(entity.id).invisible)
             {
+                if matches!(entity.body, Body::Creature(Creature::Allay))
+                    && entity.health > 0
+                    && entity.fleece & 1 != 0
+                    && let Some(stack) = frame.village.and_then(|v| v.allay_item(entity.id))
+                    && let Some(motion) = self.motion.get(&entity.id)
+                {
+                    let last = self
+                        .previous_motion
+                        .get(&entity.id)
+                        .filter(|m| m.at == previous);
+                    let offset = motion.carry(vertices, stack, entity.id, last);
+                    hand = Some((offset, vertices.len()));
+                }
                 reaction_details(vertices, entity);
+                avatars::projectiles::casting(vertices, entity, frame.tick, self.ornate);
                 if vertices.len() > start {
                     columns.illuminate(&mut vertices[start..], entity.at);
                 }
@@ -990,7 +971,12 @@ impl Actors {
             if start != vertices.len() && blend {
                 let offset = self.rides.seat(entity.at).map_or_else(
                     || {
-                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
+                        // Share the entity's offset slot. Flames and other
+                        // effects must never follow a rotating hand.
+                        let shift = hand
+                            .filter(|(_, end)| *end == vertices.len())
+                            .map_or(glam::Vec3::ZERO, |(shift, _)| shift);
+                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at) + shift)
                             .extend(0.)
                             .to_array()
                     },
@@ -1106,16 +1092,25 @@ impl Actors {
             {
                 avatars::append_entity(vertices, entity, self.ornate);
             }
-            if let Some((velocity, age)) = entity.arrow_sample() {
+            if let Some((velocity, age)) = entity.projectile_sample() {
                 // Sample the exposed shaft, outside the supporting block.
                 let velocity = glam::Vec3::from(velocity);
-                let shaft = glam::Vec3::from(entity.at) - velocity.normalize_or_zero() * 0.4;
+                let mut shaft = glam::Vec3::from(entity.at) - velocity.normalize_or_zero() * 0.4;
+                let offset = if blend {
+                    self.arrows
+                        .offset(entity, velocity, age, frame.tick, frame.listener)
+                } else {
+                    None
+                };
+                if blend && age == 0 {
+                    let launch = self.arrows.launch(entity.id, frame.listener, frame.world);
+                    shaft += launch;
+                    for v in &mut vertices[start..] {
+                        v.pos = (glam::Vec3::from(v.pos) + launch).to_array();
+                    }
+                }
                 columns.illuminate_at(&mut vertices[start..], shaft.to_array());
-                if blend
-                    && let Some(offset) =
-                        self.arrows
-                            .offset(entity, velocity, age, frame.tick, frame.listener)
-                {
+                if let Some(offset) = offset {
                     interpolate(&mut vertices[start..], &mut self.offsets, offset);
                 }
             } else if let Body::FallingBlock { descent, .. } = entity.body {
@@ -1147,6 +1142,7 @@ impl Actors {
 
     fn instance_creature(
         &mut self,
+        vertices: Option<&mut Vec<Vertex>>,
         device: &wgpu::Device,
         columns: &Columns,
         frame: &ActorFrame<'_>,
@@ -1170,31 +1166,114 @@ impl Actors {
             motion.shulker(&mut instance, self.previous_motion.get(&entity.id), state);
         } else {
             instance.react(entity);
-        }
-        // Horse gait uses the same bits as the death roll.
-        if entity.health > 0
-            && matches!(
+            if matches!(
+                entity.body,
+                Body::Creature(Creature::Evoker | Creature::Illusioner)
+            ) {
+                motion.archer(
+                    &mut instance,
+                    self.previous_motion.get(&entity.id),
+                    entity,
+                    frame.tick,
+                );
+            } else if matches!(
                 key,
-                CreatureModel::Adult(Creature::Horse, _) | CreatureModel::Young(Creature::Horse, _)
-            )
+                CreatureModel::Adult(
+                    Creature::Pig
+                        | Creature::Creeper
+                        | Creature::Ghast
+                        | Creature::SnowGolem
+                        | Creature::Blaze
+                        | Creature::Slime
+                        | Creature::MagmaCube
+                        | Creature::Breeze,
+                    _
+                ) | CreatureModel::Young(
+                    Creature::Pig | Creature::Creeper | Creature::Slime | Creature::MagmaCube,
+                    _
+                ) | CreatureModel::Adult(Creature::Wolf, _)
+                    | CreatureModel::Young(Creature::Wolf, _)
+                    | CreatureModel::Companion { .. }
+                    | CreatureModel::SaddledPig(_)
+                    | CreatureModel::ChargedCreeper
+            ) || matches!(key, CreatureModel::Adult(k, _) | CreatureModel::Young(k, _) if CreatureModel::hinged(k) && !matches!(entity.body, Body::Creature(Creature::Piglin)))
+            {
+                motion.watch(
+                    &mut instance,
+                    self.previous_motion.get(&entity.id),
+                    entity,
+                    frame.tick,
+                );
+            }
+            if let Body::Creature(k) | Body::Young(k) = entity.body
+                && (CreatureModel::soldier(k)
+                    || matches!(entity.body, Body::Creature(Creature::Piglin)))
+            {
+                let prior = self.previous_motion.get(&entity.id);
+                if CreatureModel::archer(k)
+                    && entity.weapon() == rustcraft_survival::life::Weapon::Bow
+                {
+                    motion.archer(&mut instance, prior, entity, frame.tick);
+                    if k == Creature::Skeleton
+                        && entity.health != 0
+                        && let Some(seat) = frame
+                            .horses
+                            .and_then(|h| h.animals.iter().find(|a| a.jockey == Some(entity.id)))
+                        && let Some(mount) = frame.entities.iter().find(|e| {
+                            e.id == seat.id
+                                && matches!(e.body, Body::Creature(Creature::SkeletonHorse))
+                                && e.health > 0
+                        })
+                    {
+                        Motion::seat_archer(
+                            &mut instance,
+                            mount,
+                            self.previous_motion.get(&mount.id),
+                            frame.tick,
+                            self.horse_blend,
+                        );
+                    }
+                } else {
+                    motion.soldier(&mut instance, prior, entity, frame.tick);
+                }
+            }
+        }
+        // Full horse gait and the other equines' hinged joints share only
+        // the rider anchor. Neither may overwrite the death pose.
+        if entity.health > 0
+            && let CreatureModel::Adult(kind, _) | CreatureModel::Young(kind, _) = key
+            && kind.horse_mount()
         {
             let look = frame.horses.and_then(|h| h.animal(entity.id));
             let rider_yaw = look.and_then(|h| h.rider).and_then(|index| match index {
                 0 => Some(frame.view_yaw),
                 n => frame.peers.get(usize::from(n - 1)).map(|p| p.yaw),
             });
-            motion.horse(
-                &mut instance,
-                self.previous_motion.get(&entity.id),
-                look,
-                rider_yaw,
-                self.horse_blend,
-            );
+            let previous = self.previous_motion.get(&entity.id);
+            if kind == Creature::Horse {
+                motion.horse(&mut instance, previous, look, rider_yaw, self.horse_blend);
+            } else {
+                let steer = rider_yaw.filter(|_| look.is_some_and(|h| h.tack.saddle.is_some()));
+                motion.mount_anchor(&mut instance, previous, steer, self.horse_blend);
+                if let CreatureModel::Adult(_, ref mut code) = key
+                    && look.is_some_and(|h| h.tame)
+                {
+                    *code |= 16;
+                }
+            }
             if let Some(appearance) = look {
-                for gear in CreatureModel::tack(appearance) {
+                for gear in CreatureModel::tack(kind, appearance) {
                     self.herd(device, gear).instances.push(instance);
                 }
             }
+        }
+        if matches!(entity.body, Body::Creature(Creature::Wolf))
+            && entity.health > 0
+            && let Some(piece) = frame.village.and_then(|v| v.wolf_armor(entity.id))
+        {
+            self.herd(device, CreatureModel::wolf_armor(piece, entity.seated()))
+                .instances
+                .push(instance);
         }
         if let Some(fish) = frame.fish.and_then(|view| view.animal(entity)) {
             key = CreatureModel::Fish(fish);
@@ -1254,7 +1333,7 @@ impl Actors {
                 0.42
             }
             CreatureModel::Adult(Creature::Horse, _) => 0.64,
-            CreatureModel::Young(..) => {
+            CreatureModel::Young(..) | CreatureModel::Companion { young: true, .. } => {
                 // The shader uses a lower hip pivot on young models.
                 instance.lighting |= 1 << 10;
                 0.27
@@ -1278,15 +1357,18 @@ impl Actors {
                 ride.rail,
                 (ride.view, index),
                 entity,
-                self.ornate,
             );
-        } else if !status.invisible && !matches!(key, CreatureModel::Adult(Creature::Shulker, _)) {
+        } else if !status.invisible
+            && entity.parrot_shoulder().is_none()
+            && !matches!(key, CreatureModel::Adult(Creature::Shulker, _))
+        {
             self.contacts
                 .add(frame.world, entity.at, instance.previous, radius);
         }
         self.motion.insert(entity.id, motion);
+        let mut legacy = [0; 5];
         if let Some(view) = frame.village {
-            if let Some(outfit) = entity.zombie_villager()
+            if entity.zombie_villager().is_some()
                 && let Some(p) = view.patient(entity.id)
             {
                 if p.remaining > 0 {
@@ -1294,22 +1376,51 @@ impl Actors {
                         (f32::from(p.remaining % 20) * std::f32::consts::TAU * 0.35).sin() * 0.075,
                     );
                 }
-                let young = matches!(entity.body, Body::Young(_));
-                if p.gear[1] != 0 {
-                    key = CreatureModel::Helmeted {
-                        outfit: outfit.code(),
-                        young,
-                    };
-                }
-                for id in p.gear.into_iter().filter(|&item| item != 0) {
-                    self.herd(device, CreatureModel::equipment(id, young))
-                        .instances
-                        .push(instance);
+                legacy = p.gear;
+                if legacy[0] != 0 {
+                    instance.patient_tool();
                 }
             } else if entity.villager().is_some() && view.dizzy.contains(&entity.id) {
                 instance
                     .turn(((frame.tick % 40) as f32 * std::f32::consts::TAU / 40.).sin() * 0.16);
             }
+        }
+        let gear = CreatureModel::loadout(entity, legacy);
+        if let Some(outfit) = entity.zombie_villager()
+            && gear[1].is_some()
+        {
+            key = CreatureModel::Helmeted {
+                outfit: outfit.code(),
+                young: matches!(entity.body, Body::Young(_)),
+            };
+        }
+        if status.invisible && matches!(entity.body, Body::Creature(Creature::Illusioner)) {
+            let copies = instance.mirrors(entity.id, frame.tick, &motion);
+            // Every image makes the same gesture. Drawing the particles at
+            // the hidden body's origin instead would disclose the target.
+            if entity.spell().is_some()
+                && let Some(vertices) = vertices
+            {
+                let mut mirror = entity.clone();
+                for copy in copies {
+                    mirror.at = copy.position();
+                    let start = vertices.len();
+                    avatars::projectiles::casting(vertices, &mirror, frame.tick, self.ornate);
+                    columns.illuminate(&mut vertices[start..], mirror.at);
+                }
+            }
+            for layer in gear.into_iter().flatten() {
+                self.herd(device, layer).instances.extend(copies);
+            }
+            self.herd(device, key).instances.extend(copies);
+            if status.glowing {
+                // Glowing reveals the actual caster, not the illusions.
+                self.contours.creature(key, instance);
+            }
+            return instance.previous;
+        }
+        for layer in gear.into_iter().flatten() {
+            self.herd(device, layer).instances.push(instance);
         }
         if status.glowing {
             self.contours.creature(key, instance);
@@ -1393,10 +1504,7 @@ impl Actors {
         // process, even if cache entries were created in a different order.
         let mut layered = false;
         let mut body = |key: &CreatureModel, herd: &Herd| {
-            if matches!(
-                key,
-                CreatureModel::HorseArmor { .. } | CreatureModel::HorseSaddle { .. }
-            ) {
+            if key.tack_layer().is_some() {
                 layered |= !herd.range.is_empty();
             } else {
                 draw(herd);
@@ -1416,17 +1524,11 @@ impl Actors {
             }
         }
         if layered {
-            for (key, herd) in &self.creature_models {
-                if matches!(key, CreatureModel::HorseArmor { .. }) {
-                    draw(herd);
-                }
-            }
-            for ridden in [false, true] {
-                if let Some(herd) = self
-                    .creature_models
-                    .get(&CreatureModel::HorseSaddle { ridden })
-                {
-                    draw(herd);
+            for pass in 0..=2 {
+                for (key, herd) in &self.creature_models {
+                    if key.tack_layer() == Some(pass) {
+                        draw(herd);
+                    }
                 }
             }
         }

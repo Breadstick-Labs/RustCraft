@@ -30,16 +30,35 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'melee', 'thrust', 'throw', 'volley', 'drink', 'cast', 'watch', 'tempt', 'flee', 'prime', 'cancel', 'hop', 'ignite', 'sit', 'feign', 'deliver', 'dance', 'roost', 'breach', 'ram', 'curl', 'shake', 'beg', 'bite', 'pounce', 'nap', 'hiss', 'flight', 'mimic', 'lift', 'offer', 'rear', 'leap']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
+  if (actor.feign) motions.feign = 'Play dead'
   const motion = field(parent, 'Motion', motions)
   const scenery = field(parent, 'Stage', { '': 'Isolated', field: 'Field' })
+  const gear = (label, values, none = 'None') => choice(label, values && { '': none,
+    ...Object.fromEntries(values.map(v => [v, v.replace(/([a-z])([A-Z])/g, '$1 $2')])) })
+  const weapon = gear('Weapon', actor.weapons, 'Automatic')
+  const left = actor.left && field(parent, 'Left-handed')
   const selects = {
+    weapon, helmet: gear('Helmet', actor.materials), chest: gear('Chestplate', actor.materials),
+    legs: gear('Leggings', actor.materials), boots: gear('Boots', actor.materials),
+    variant: choice('Variant', actor.variants), voice: choice('Voice', actor.voices),
+    carrying: gear('Carrying', actor.carrying),
+    carpet: gear('Carpet', actor.carpet),
     biome: choice('Region', actor.biomes), job: choice('Job', actor.professions),
     coat: choice('Coat', actor.coats), marking: choice('Marking', actor.markings),
     armor: choice('Armor', actor.armor && { '': 'None', ...Object.fromEntries(actor.armor.map(s => [s, s])) }),
     size: choice('Size', actor.sizes), puff: choice('Inflation', actor.puffs),
+  }
+  const bonded = actor.bonded && field(parent, 'Bonded')
+  const collar = actor.collars && field(parent, 'Collar', actor.collars, 'Red')
+  const scutes = gear('Wolf armor', actor.scutes)
+  const dyed = scutes && field(parent, 'Dyed scutes')
+  const scuteTint = scutes && field(parent, 'Armor color')
+  if (scuteTint) {
+    scuteTint.type = 'color'
+    scuteTint.value = '#2c9b9d'
   }
   const saddle = actor.saddle && field(parent, 'Saddle')
   const tint = actor.armor && field(parent, 'Leather dye')
@@ -59,18 +78,71 @@ function actorControls(parent, actor) {
       gait.value = young.checked ? 'swim' : 'walk'
       gait.text = young.checked ? 'Swim' : 'Walk'
     }
+    // Young piglins cannot equip the adult kit. Preserve it for switching back.
+    const youngPiglin = actor.name === 'Piglin' && young.checked
+    if (left) left.disabled = youngPiglin
+    for (const key of ['shoot', 'volley', 'drink', 'cast', 'ram', 'melee', 'thrust']) {
+      if (!actor[key]) continue
+      const action = motion.querySelector('[value=' + key + ']')
+      const canSpit = key === 'volley' && ['Llama', 'TraderLlama'].includes(actor.name)
+      const canRam = key === 'ram' && actor.name === 'Goat'
+      action.disabled = key === 'melee' || key === 'thrust'
+        ? youngPiglin
+        : !!young?.checked && !canSpit && !canRam
+      if (action.disabled && motion.value === key) motion.value = ''
+    }
+    // The inspector and the CLI use the same compatibility lists and default
+    // weapons. Never submit the weapon from an incompatible previous pose.
+    if (weapon) {
+      const allowed = actor[motion.value + '_weapons'] || actor.weapons
+      for (const option of weapon.options) {
+        option.disabled = option.value !== '' && !allowed.includes(option.value)
+      }
+      if (weapon.selectedOptions[0].disabled) weapon.value = ''
+    }
+    if (actor.name === 'SulfurCube') {
+      const carried = young.checked ? '' : selects.carrying.value
+      for (const key of ['hop', 'ignite']) {
+        const action = motion.querySelector('[value=' + key + ']')
+        action.disabled = key === 'hop' ? !!carried : carried !== 'Tnt'
+        if (action.disabled && motion.value === key) motion.value = ''
+      }
+    }
     const args = [motion.value, scenery.value].filter(Boolean)
+    if (left?.checked && !left.disabled) args.push('left')
     if (young?.checked) args.push('young')
+    if (bonded) {
+      const sit = motion.value === 'sit'
+      bonded.disabled = sit || (!!young?.checked && !actor.young_bond)
+      if (sit || (!bonded.disabled && bonded.checked)) args.push('bonded')
+      if (collar) {
+        collar.disabled = !sit && (bonded.disabled || !bonded.checked)
+        if (!collar.disabled) args.push('collar', collar.value)
+      }
+    }
+    if (scutes) {
+      scutes.disabled = collar.disabled || young.checked
+      dyed.disabled = scutes.disabled || !scutes.value
+      scuteTint.parentElement.hidden = dyed.disabled || !dyed.checked
+      if (!dyed.disabled) args.push('scutes', scutes.value)
+      if (!scuteTint.parentElement.hidden) args.push('tint', scuteTint.value.slice(1))
+    }
     if (appearance?.value) args.push(...appearance.value.split(' '))
     for (const [key, control] of Object.entries(selects)) {
       if (!control) continue
-      control.disabled = !!young?.checked && (key === 'job' || key === 'armor')
-      if (!control.disabled && control.value) args.push(key, control.value)
+      control.disabled = !!young?.checked && (key === 'job' || key === 'armor' || key === 'carrying' || key === 'carpet' ||
+        (youngPiglin && ['weapon', 'helmet', 'chest', 'legs', 'boots'].includes(key)) ||
+        (key === 'variant' && actor.adult_variants))
+      if (!control.disabled && control.value) {
+        args.push(key, key === 'carpet' ? String(control.selectedIndex - 1) : control.value)
+      }
     }
-    if (saddle) {
+    if (tint) {
       tint.parentElement.hidden = selects.armor.disabled || selects.armor.value !== 'Leather'
       if (!tint.parentElement.hidden) args.push('tint', tint.value.slice(1))
-      saddle.disabled = !!young.checked
+    }
+    if (saddle) {
+      saddle.disabled = !!young?.checked
       if (saddle.checked && !saddle.disabled) args.push('saddle')
     }
     if (dye) {
@@ -83,7 +155,8 @@ function actorControls(parent, actor) {
       if (pattern.disabled) args.push('preset', preset.value)
       else args.push('pattern', pattern.value, 'base', String(base.selectedIndex), 'accent', String(accent.selectedIndex))
     }
-    return { actor: actor.key, args }
+    const length = actor[motion.value + '_frames'] ?? actor.frames
+    return { actor: actor.key, args, length }
   }
 }
 
@@ -348,11 +421,12 @@ export function catalog(root, request, save, openScript) {
       signal.throwIfAborted()
       do {
         const start = performance.now()
-        const opts = params()
+        const { length = 80, ...opts } = params()
+        if (frame.max !== String(length - 1)) frame.max = String(length - 1)
         if (isActor && view.value) opts.args.push(view.value)
         const inspect = { ...opts, yaw, pitch, zoom: ui.zoom.valueAsNumber / 100,
           look: ui.look.value, night: ui.night.checked, frame: frame.valueAsNumber }
-        ui.number.textContent = inspect.frame + ' / 79'
+        ui.number.textContent = inspect.frame + ' / ' + frame.max
         const result = await request({ inspect }, signal)
         signal.throwIfAborted()
         const bytes = isSite ? result.pixels : result
@@ -366,7 +440,7 @@ export function catalog(root, request, save, openScript) {
         if (!playing && !motion) return
         await new Promise(resolve => setTimeout(resolve, Math.max(0, 50 - (performance.now() - start))))
         signal.throwIfAborted()
-        if (playing) frame.value = (inspect.frame + 1) % 80
+        if (playing) frame.value = (inspect.frame + 1) % length
       } while (playing || motion)
     } catch (reason) { error(reason, signal) }
   }

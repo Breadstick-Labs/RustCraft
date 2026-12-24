@@ -222,6 +222,7 @@ fn a_distant_bank_cannot_consume_a_local_listeners_budget() {
     let mut l = setup(&mut w, Block::Sand, Block::Air);
     for x in 128..384 {
         w.set(x, 116, 0, Block::NoteBlock);
+        w.set(x, 117, 0, Block::Air);
         assert!(l.machines.interact(&mut w, [x, 116, 0], 0));
     }
     l.step_machines(&mut w, &[]);

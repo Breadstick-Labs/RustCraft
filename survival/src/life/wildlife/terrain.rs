@@ -24,15 +24,25 @@ pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
 
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
 pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
-    trace(w, start, end, false)
+    trace(w, start, end, false, false)
 }
 
 // A solid cage is the target of the ray, not an intervening obstruction.
 pub(super) fn sees_device(w: &mut World, start: Point, end: Point) -> bool {
-    trace(w, start, end, true)
+    trace(w, start, end, true, false)
 }
 
-fn trace(w: &mut World, start: Point, end: Point, device: bool) -> bool {
+/// Thin cover may occlude just part of the view through a doorway.
+pub(super) fn archer_sight(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, false, true)
+}
+
+impl Life {
+    pub(crate) fn dragon_sight(w: &mut World, start: Point, end: Point) -> bool {
+        archer_sight(w, start, end)
+    }
+}
+fn trace(w: &mut World, start: Point, end: Point, device: bool, shaped: bool) -> bool {
     let mut p = cell(start);
     let dest = cell(end);
     let mut step = [0; 3];
@@ -55,7 +65,7 @@ fn trace(w: &mut World, start: Point, end: Point, device: bool) -> bool {
         let block = at(w, p);
         // The source retained by copper profiles does not fill the sight gap.
         // A grate still has a full collision face, even when it transmits light.
-        if matches!(block.launch_id(), 224..=226) {
+        if shaped || matches!(block.launch_id(), 224..=226) {
             let local: Point = std::array::from_fn(|i| start[i] - p[i] as f32);
             let direction: Point = std::array::from_fn(|i| end[i] - start[i]);
             if collision_parts(w, p, block)
@@ -97,8 +107,50 @@ impl Mob {
                     || matches!(b, Block::Lava | Block::FlowingLava)))
     }
 
+    pub(super) fn archer(self) -> bool {
+        matches!(
+            self.kind,
+            Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched
+        )
+    }
+
     pub(super) fn eye_height(self) -> f32 {
-        self.height() * 0.85
+        if let Some(size) = self.cube_size() {
+            return f32::from(size) * 0.325;
+        }
+        if self.kind == Creature::Pig && self.young {
+            0.40625
+        } else if self.archer()
+            || self.tusked()
+            || self.hunter()
+            || self.salvo()
+            || matches!(
+                self.kind,
+                Creature::Guardian
+                    | Creature::Bat
+                    | Creature::Dolphin
+                    | Creature::Armadillo
+                    | Creature::Allay
+                    | Creature::Llama
+                    | Creature::TraderLlama
+                    | Creature::SnowGolem
+                    | Creature::IronGolem
+                    | Creature::PolarBear
+                    | Creature::Wolf
+                    | Creature::Parrot
+                    | Creature::Phantom
+                    | Creature::Silverfish
+                    | Creature::ElderGuardian
+                    | Creature::Warden
+                    | Creature::Evoker
+                    | Creature::Illusioner
+                    | Creature::Wither
+            )
+        {
+            self.kind.species().dimensions(self.young)[2]
+        } else {
+            self.height() * 0.85
+        }
     }
 
     pub(super) fn pressure_body(self) -> rustcraft_voxel::machines::PressureBody {
@@ -113,88 +165,32 @@ impl Mob {
             .overlaps(self.at, other.pressure_body(), other.at)
     }
 
-    pub(super) fn height(self) -> f32 {
-        use Creature::*;
-        let adult = match self.kind {
-            kind if kind.fish() => return schools::dimensions(kind, self.appearance).1,
-            Horse => return horses::height(self.young),
-            GlowSquid => return glow::size(self.young),
-            Bee => return if self.young { 0.25 } else { 0.5 },
-            Enderman => 2.7,
-            _ if self.kind == Villager || self.infected => {
-                return if self.young { 0.98 } else { 1.95 };
-            }
-            Zombie | Skeleton | Husk | Stray | Bogged | SnowGolem | Pigman => 1.8,
-            Breeze => 1.77,
-            Shulker => 1.,
-            HappyGhast => return if self.young { 0.95 } else { 4. },
-            Frog => return if self.young { 0.3 } else { 0.5 },
-            Turtle => return if self.young { 0.12 } else { 0.4 },
-            Sniffer => return if self.young { 0.875 } else { 1.75 },
-            Ghast => 1.9,
-            Creeper | Blaze => 1.6,
-            Spider | CaveSpider | Silverfish => 0.65,
-            Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
-            _ => 1.3,
+    /// Keep navigation, displacement, pressure contacts, targeting and
+    /// spawn clearance on one body. Fish can inflate or change size and
+    /// an infected villager keeps the villager envelope until it recovers.
+    fn bounds(self) -> (f32, f32) {
+        if let Some(size) = self.cube_size() {
+            let side = f32::from(size) * 0.52;
+            return (side * 0.5, side);
+        }
+        if self.kind.fish() {
+            return schools::dimensions(self.kind, self.appearance);
+        }
+        let kind = if self.infected {
+            Creature::Villager
+        } else {
+            self.kind
         };
-        if self.young { adult * 0.58 } else { adult }
+        let [width, height, _] = kind.species().dimensions(self.young);
+        (width * 0.5, height)
+    }
+
+    pub(super) fn height(self) -> f32 {
+        self.bounds().1
     }
 
     pub(super) fn radius(self) -> f32 {
-        use Creature::*;
-        match self.kind {
-            _ if self.kind == Villager || self.infected => {
-                if self.young {
-                    0.245
-                } else {
-                    0.3
-                }
-            }
-            kind if kind.fish() => schools::dimensions(kind, self.appearance).0,
-            Horse => horses::radius(self.young),
-            GlowSquid => glow::size(self.young) * 0.5,
-            Bee => {
-                if self.young {
-                    0.1375
-                } else {
-                    0.275
-                }
-            }
-            HappyGhast => {
-                if self.young {
-                    0.475
-                } else {
-                    2.
-                }
-            }
-            Frog => {
-                if self.young {
-                    0.2
-                } else {
-                    0.25
-                }
-            }
-            Turtle => {
-                if self.young {
-                    0.18
-                } else {
-                    0.6
-                }
-            }
-            Sniffer => {
-                if self.young {
-                    0.475
-                } else {
-                    0.95
-                }
-            }
-            _ if self.young => 0.18,
-            Chicken | CaveSpider | Silverfish => 0.2,
-            Ghast => 0.95,
-            Shulker => 0.5,
-            Spider | Slime | MagmaCube => 0.42,
-            _ => 0.29,
-        }
+        self.bounds().0
     }
 }
 
@@ -324,6 +320,18 @@ impl Entity {
         })
     }
 
+    /// Aim originates at the eyes, independent of the direction of travel.
+    pub(in crate::life) fn gaze_height(&self) -> f32 {
+        match self.body {
+            Body::Creature(
+                Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched,
+            ) => 1.74,
+            Body::SaddledPig | Body::Creature(Creature::Pig) => 0.765,
+            Body::Young(Creature::Pig) => 0.40625,
+            _ => self.collision_body().map_or(1., |m| m.eye_height()),
+        }
+    }
+
     /// Bounds of visible flames, including young and variant bodies.
     pub fn flame_bounds(&self) -> Option<(f32, f32)> {
         if !self.on_fire() {
@@ -365,6 +373,11 @@ pub(super) fn spawn_floor(block: Block) -> bool {
 }
 
 pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
+    spawn_point_for(w, p, Mob::unowned(kind, center(p), false))
+}
+
+pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Point> {
+    let kind = m.kind;
     let [x, y, z] = p;
     if y <= w.min_y() || y >= w.max_y() {
         return None;
@@ -386,7 +399,8 @@ pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Poin
                 | Block::RedMushroom
         );
     let on_mud = kind == Creature::Frog && floor == Block::Mud;
-    if !(on_mud || spawn_floor(floor)) || !open {
+    let on_ice = kind == Creature::PolarBear && floor == Block::Ice;
+    if !(on_mud || on_ice || spawn_floor(floor)) || !open {
         return None;
     }
     let top = if on_mud || floor == Block::SoulSand {
@@ -397,7 +411,7 @@ pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Poin
         0.
     };
     let feet = [x as f32 + 0.5, y as f32 + top, z as f32 + 0.5];
-    let m = Mob::unowned(kind, feet, false);
+    m.at = feet;
     // Movement permits swimming and fireproof creatures in lava. Natural
     // land spawns need a dry, unobstructed body volume instead.
     let r = m.radius();
@@ -520,13 +534,20 @@ pub(super) fn landing(
     let y = if let Some(y) = powder_floor(w, me.kind, dest, low) {
         y
     } else {
-        let y = surface(w, dest, me.radius(), low, high)?;
+        // Rails can extend above their own cell. Testing just below the
+        // contact plane would mistake the top half of a fence for air.
+        let (y, support) = surface_contact(w, dest, me.radius(), low, high)?;
+        if matches!(support.launch_id(), 81 | 85 | 107 | 113) {
+            return None;
+        }
         surface(w, dest, 0.001, low, high)?;
         y
     };
     dest[1] = y;
     let floor = at(w, cell(above(dest, -0.01)));
     if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
+        || me.kind == Creature::Goat
+            && (floor == Block::PowderSnow || at(w, cell(dest)) == Block::PowderSnow)
         || at(w, cell(dest)).is_fluid()
         || !fits(w, me, dest)
     {
@@ -535,9 +556,12 @@ pub(super) fn landing(
     Some(dest)
 }
 
-// Silverfish can cross a flush powder surface without falling through.
+// Light creatures and frostbites can cross a flush powder surface without falling through.
 fn powder_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
-    if kind != Creature::Silverfish {
+    if !matches!(
+        kind,
+        Creature::Silverfish | Creature::Frostbite | Creature::Endermite
+    ) {
         return None;
     }
     let [x, y, z] = cell(p);
@@ -551,6 +575,28 @@ pub(super) fn floor_here(w: &mut World, me: Mob) -> Option<f32> {
 
 pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
     surface_contact(w, me.at, me.radius(), me.at[1] - 0.3, me.at[1] + 0.001)
+}
+
+#[test]
+fn a_bobbing_follower_cannot_climb_onto_a_fence_from_the_water() {
+    let mut w = World::new(7);
+    w.set(0, 115, 0, Block::Water);
+    w.set(1, 115, 0, Block::Fence);
+    let dest = [1.5, 116.1, 0.5];
+    for kind in [Creature::Wolf, Creature::Cow] {
+        let me = Mob::unowned(kind, [0.5, 116.1, 0.5], false);
+        assert_eq!(
+            surface_contact(&mut w, dest, me.radius(), 115., 117.),
+            Some((116.5, Block::Fence))
+        );
+        assert_eq!(landing(&mut w, me, dest, 1.25, 1.001), None);
+        w.set(1, 115, 0, Block::Stone);
+        assert_eq!(
+            landing(&mut w, me, dest, 1.25, 1.001),
+            Some([1.5, 116., 0.5])
+        );
+        w.set(1, 115, 0, Block::Fence);
+    }
 }
 
 #[test]
@@ -730,4 +776,37 @@ fn copper_profiles_leave_only_unoccupied_layers_visible() {
             assert_eq!(arrows::contact(&mut w, start, delta).is_none(), open);
         }
     }
+}
+
+/// Check a proposed body against loaded collision shapes only. Treat
+/// an absent column as a boundary for flight and swimming decisions.
+pub(super) fn loaded_space(w: &World, p: Point, r: f32, height: f32) -> bool {
+    let body = rustcraft_voxel::machines::PressureBody::Creature { radius: r, height };
+    let low = [p[0] - r, p[1], p[2] - r];
+    let high = [p[0] + r, p[1] + height, p[2] + r];
+    if low[1] < w.min_y() as f32 || high[1] > w.max_y() as f32 {
+        return false;
+    }
+    let [x0, y0, z0] = cell(low);
+    let [x1, y1, z1] = cell(high);
+    for x in x0..=x1 {
+        for z in z0..=z1 {
+            for y in (y0 - 1).max(w.min_y())..=y1.min(w.max_y() - 1) {
+                let q = [x, y, z];
+                let Some(b) = w.loaded_block(q) else {
+                    return false;
+                };
+                if b == Block::Air || (y < y0 && !b.tall_barrier()) {
+                    continue;
+                }
+                let s = rustcraft_voxel::shape::resolve(b, q, true, |n| {
+                    w.loaded_block(n).unwrap_or(Block::Stone)
+                });
+                if body.intersects_shape(p, q, &s) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }

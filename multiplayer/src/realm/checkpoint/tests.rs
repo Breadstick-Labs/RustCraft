@@ -191,6 +191,13 @@ fn checkpoints_keep_their_dimension_family_and_edits() -> Result<()> {
         (CopperVeins, NetherOres, FurnishedEnd),
         (Trials, NetherOres, FurnishedEnd),
         (CopperVeinsWilderness, NetherOresWilderness, TallEnd),
+        (Watersheds, RegionalNether, RegionalEnd),
+        (
+            WatershedsWilderness,
+            RegionalNetherWilderness,
+            RegionalEndWilderness,
+        ),
+        (Void, RegionalNetherWilderness, RegionalEndWilderness),
     ] {
         let root = tempfile::tempdir()?;
         let folder = root.path().join("realm");
@@ -235,6 +242,10 @@ fn checkpoints_reject_mismatched_parked_dimensions() -> Result<()> {
         (Dimension::Nether, NetherOres),
         (Dimension::Nether, NetherOresWilderness),
         (Dimension::End, FurnishedEnd),
+        (Dimension::Nether, RegionalNether),
+        (Dimension::Nether, RegionalNetherWilderness),
+        (Dimension::End, RegionalEnd),
+        (Dimension::End, RegionalEndWilderness),
     ] {
         let root = tempfile::tempdir()?;
         let folder = root.path().join("realm");
@@ -262,6 +273,10 @@ fn a_destination_snapshot_cannot_be_imported_as_the_home_world() -> Result<()> {
         Generator::EndIslands,
         Generator::TallEnd,
         Generator::FurnishedEnd,
+        Generator::RegionalNether,
+        Generator::RegionalNetherWilderness,
+        Generator::RegionalEnd,
+        Generator::RegionalEndWilderness,
     ] {
         let root = tempfile::tempdir()?;
         let map = root.path().join("destination.rcworld");

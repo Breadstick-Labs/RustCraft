@@ -158,8 +158,9 @@ impl Life {
                 z + ((roll >> 32) % 9) as i32 - 4,
             ];
             let feet = [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5];
-            let mob = hatch::hatchling(egg, feet, roll);
-            // Cages reserve adult clearance even when rolling a small cube.
+            let mob = hatch::hatchling(self, egg, feet, roll);
+            // Reserve adult clearance for growing young. Cubes carry a
+            // fixed size marker independent of the juvenile flag.
             if self.spawn_room(
                 w,
                 Mob {
@@ -220,6 +221,17 @@ mod tests {
     use crate::eggs::EGGS;
     const P: Cell = [-1, 116, 16];
     const NEAR: Point = [-0.5, 116.5, 26.5];
+
+    // The index returns every loaded cage in the surrounding columns. The
+    // monster room below this fixture is too deep to start its own clock.
+    fn only_deep_room(w: &mut World) {
+        let room = [8, -46, 14];
+        assert_eq!(w.block_state(room), Block::ZombieSpawner);
+        assert_eq!(
+            w.spawners_near(NEAR).collect::<Vec<_>>(),
+            [(room, Block::ZombieSpawner)]
+        );
+    }
 
     fn room(w: &mut World, floor: Block) {
         for x in -6..=4 {
@@ -379,6 +391,7 @@ mod tests {
     #[test]
     fn two_players_advance_one_clock_restored_at_the_same_tick() {
         let mut w = World::new(1);
+        only_deep_room(&mut w);
         room(&mut w, Block::Stone);
         let mut l = Life::default();
         let mut inactive = Observer::at(NEAR);
@@ -433,12 +446,14 @@ mod tests {
         advance(&mut l, &mut w, &both, 35);
         assert_eq!(l.entities.len(), n, "daylight inhibits zombies");
         l.change(&mut w, P, Block::Air);
-        assert!(l.spawner_ticks.is_empty() && w.spawners_near(NEAR).next().is_none());
+        assert!(l.spawner_ticks.is_empty());
+        only_deep_room(&mut w);
     }
 
     #[test]
     fn detonation_retires_the_clock_before_rebuilding_on_the_same_site() {
         let mut w = World::new(1);
+        only_deep_room(&mut w);
         let mut l = Life::default();
         let players = [Observer::at(NEAR)];
         l.change(&mut w, P, Block::SheepSpawner);
@@ -447,7 +462,7 @@ mod tests {
         let blast = l.machines.detonate(&mut w, P, 4, l.time);
         assert_eq!(blast.broken.get(&P), Some(&Block::SheepSpawner));
         l.apply_blast(&mut w, blast);
-        assert!(w.spawners_near(NEAR).next().is_none());
+        only_deep_room(&mut w);
         assert!(l.spawner_ticks.is_empty());
         l.change(&mut w, P, Block::EmptySpawner);
         l.change(&mut w, P, Block::CowSpawner);

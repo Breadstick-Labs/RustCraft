@@ -68,53 +68,9 @@ impl Run {
             .changed
     }
 
-    // Knockback can carry a Breeze behind a pillar. Use the nearest
-    // chamber floor where the normal attack ray reaches that Breeze.
-    fn approach(&mut self, id: u64, pos: Point) -> Aim {
-        let [x, _, z] = cell(pos);
-        let mut stands = Vec::new();
-        for dx in -2..=2 {
-            for dz in -2..=2 {
-                if let Some(feet) = standing_on(&mut self.world, [x + dx, -21, z + dz])
-                    && dist(feet, pos) >= 0.8
-                {
-                    stands.push(feet);
-                }
-            }
-        }
-        let start = self.avatar.feet;
-        stands.sort_by(|a, b| dist(*a, start).total_cmp(&dist(*b, start)));
-        for feet in stands {
-            self.avatar.feet = feet;
-            let aim = self.aim_at(above(pos, 0.9));
-            let eye = self.avatar.eye().to_array();
-            let reach = aim
-                .hit
-                .and_then(|(cell, _)| {
-                    rustcraft_voxel::player::surface_distance(
-                        &mut self.world,
-                        cell,
-                        eye,
-                        aim.direction,
-                    )
-                })
-                .unwrap_or(4.);
-            if let Some((index, _)) = self.life.creature_target(eye, aim.direction, reach)
-                && self.life.entities[index].id == id
-            {
-                return aim;
-            }
-        }
-        panic!(
-            "no clear attack from {start:?} to {pos:?} at {}",
-            self.life.time
-        )
-    }
-
     fn win_key(&mut self, start: u64, ominous: bool) {
         self.until(start - 1);
-        let cage_side = standing_on(&mut self.world, [792, -21, -1369]).unwrap();
-        self.avatar.feet = cage_side;
+        self.avatar.feet = standing_on(&mut self.world, [792, -21, -1369]).unwrap();
         self.select(663);
         self.until(start);
         // Deliver the new hand before combat. The preceding bottle use
@@ -124,46 +80,73 @@ impl Run {
         assert_eq!(at(&mut self.world, CAGE), BREEZE.trial_pose(ominous, 2));
         let before = self.actor.journal.kills;
         // Three fully charged Sharpness II hits defeat a Breeze. Keep
-        // twelve ticks even when changing targets. The first kill at +53
-        // preserves the second spawn. The last blow sets the seeded key draw.
+        // at least twelve ticks between swings even when changing targets.
+        // The last blow sets the seeded key draw in each wave.
         let swings: &[u64] = if ominous {
-            &[20, 32, 53, 65, 77, 90]
+            &[20, 32, 44, 92, 104, 119]
         } else {
             &[20, 32, 53, 65, 77, 89]
         };
-        for &offset in swings {
+        let mut defeated = BTreeSet::new();
+        for offset in 20..=*swings.last().unwrap() {
             self.until(start + offset);
-            let breeze = self
+            let Some(breeze) = self
                 .life
                 .entities
                 .iter()
                 .find(|e| matches!(e.body, Body::Creature(Creature::Breeze)))
-                .unwrap_or_else(|| panic!("no Breeze at {}", self.life.time));
-            let pos = breeze.at;
-            let id = breeze.id;
-            let health = breeze.health;
-            let aim = if ominous {
-                self.approach(id, pos)
-            } else {
-                self.aim_at(above(pos, 0.9))
+            else {
+                assert!(!swings.contains(&offset), "no Breeze at {}", self.life.time);
+                continue;
             };
-            self.act(aim, Some(Command::Attack));
-            assert_eq!(
-                self.life
+            let (id, feet, health) = (breeze.id, breeze.at, breeze.health);
+            let aim = self.aim_at(above(feet, 0.9));
+            if swings.contains(&offset) {
+                self.act(aim, Some(Command::Attack));
+                let remaining = self
+                    .life
                     .entities
                     .iter()
                     .find(|e| e.id == id)
-                    .map_or(0, |e| e.health),
-                health - 10,
-                "at {offset} from {:?} to {pos:?}, ominous {ominous}",
-                self.avatar.feet
-            );
+                    .map_or(0, |e| e.health);
+                assert_eq!(
+                    remaining,
+                    health - 10,
+                    "at {offset} from {:?} to {feet:?}, ominous {ominous}",
+                    self.avatar.feet
+                );
+                if remaining == 0 {
+                    defeated.insert(id);
+                }
+            }
+            // Circle the edge of the stairs to keep the retreating
+            // Breeze in reach without placing the player through a wall.
+            if ominous && (33..44).contains(&offset) {
+                self.avatar.yaw = std::f32::consts::FRAC_PI_2;
+                self.avatar
+                    .step(&mut self.world, [0., 1.].into(), false, 0.05);
+            } else if dist(self.avatar.feet, feet) > 1.8 * 1.8 {
+                self.avatar
+                    .step(&mut self.world, [0., 1.].into(), false, 0.05);
+            }
         }
+        assert_eq!(defeated.len(), 2);
         assert!(self.actor.journal.kills >= before + 2);
         let end = start + swings.last().unwrap() + 1;
         self.until(end);
         assert_eq!(at(&mut self.world, CAGE), BREEZE.trial_pose(ominous, 3));
-        self.avatar.feet = cage_side;
+
+        // Walk back to the cage in time to collect the reward.
+        let pickup = standing_on(&mut self.world, [792, -21, -1369]).unwrap();
+        for tick in 1..=60 {
+            if dist(self.avatar.feet, pickup) < 0.09 {
+                break;
+            }
+            self.aim_at(pickup);
+            self.avatar
+                .step(&mut self.world, [0., 1.].into(), false, 0.05);
+            self.until(end + tick);
+        }
         self.until(end + 69);
         let key = Stack::one(if ominous { 676 } else { 675 });
         assert!(!drops(&self.life).contains(&key));
@@ -179,6 +162,10 @@ impl Run {
         self.until(end + 80);
         assert!(!drops(&self.life).contains(&key));
         self.select(key.id);
+        assert_eq!(self.actor.pack.items.belt[self.avatar.slot], Some(key));
+        // A quit after pickup must preserve the actual key in the pack,
+        // independently of the earlier reload during the pending payout.
+        self.actor = serde_json::from_slice(&serde_json::to_vec(&self.actor).unwrap()).unwrap();
         assert_eq!(self.actor.pack.items.belt[self.avatar.slot], Some(key));
     }
 
@@ -201,6 +188,12 @@ impl Run {
 
 #[test]
 fn generated_trials_earn_both_keys_and_turn_the_first_vault_bottle_into_a_core() {
+    for version in [Generator::Trials, Generator::Watersheds] {
+        earn_trial_keys(version);
+    }
+}
+
+fn earn_trial_keys(version: Generator) {
     // Choose favorable encounter and opening times. Only gear and safe
     // standing positions are supplied. The walking route is tested separately.
     let mut run = Run {
@@ -208,7 +201,7 @@ fn generated_trials_earn_both_keys_and_turn_the_first_vault_bottle_into_a_core()
             time: 123_077,
             ..Default::default()
         },
-        world: World::with_generator(3905553, Generator::Trials),
+        world: World::with_generator(3905553, version),
         actor: player(18),
         avatar: Player::new(3905553),
     };

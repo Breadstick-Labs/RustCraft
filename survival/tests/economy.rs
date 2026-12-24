@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1198);
+    assert_eq!(RECIPES.len(), 1207);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -97,6 +97,11 @@ fn recipe_book_matches_player_actions() {
         (357, 2), // Original dye metadata and the distinct cocoa bean item.
         (452, 1),
         (600, 13),
+        (334, 1), // Leather from rabbit hides.
+        (413, 3), // Rabbit stew with each mushroom.
+        (421, 3), // Name tag with each nugget.
+        (700, 1), // Shield.
+        (703, 1), // Wolf armor.
     ] {
         assert_eq!(
             RECIPES.iter().filter(|r| r.output.id == id).count(),
@@ -128,7 +133,7 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 76);
+    assert_eq!(SMELTING.len(), 78);
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),
@@ -346,6 +351,6 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
         }
     }
     assert_eq!(hives, 1);
-    // The original layouts minus Tideglass and Mill Counter, plus boats, hook, barrel, five workstations and a chiseled bookshelf.
-    assert_eq!(uses, 152 - 2 + 10 + 1 + 1 + 5 + 1);
+    // The original layouts minus Tideglass and Mill Counter, plus boats, hook, barrel, five workstations, a chiseled bookshelf and a shield.
+    assert_eq!(uses, 152 - 2 + 10 + 1 + 1 + 5 + 1 + 1);
 }

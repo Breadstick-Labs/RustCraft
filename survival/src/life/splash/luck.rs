@@ -19,12 +19,18 @@ impl Alchemy {
         // Check the shell before the book when both treasure rolls hit.
         let shell = mix(roll ^ 691).is_multiple_of(120);
         let book = mix(roll ^ 403);
-        if (shell || book.is_multiple_of(120))
+        // A blank tag occupies one of the six treasure shares. With Luck,
+        // let the weighted draw below decide whether this is treasure.
+        let tag = a.gear.active(Effect::Luck).is_none() && mix(roll ^ 421).is_multiple_of(120);
+        if (shell || book.is_multiple_of(120) || tag)
             && self.closed_water.get(&a.owner) != Some(&line.cast)
             && open_water(w, line.float)
         {
             if shell {
                 return Stack::one(691);
+            }
+            if !book.is_multiple_of(120) {
+                return Stack::one(421);
             }
             return Stack {
                 meta: book >> 63,
@@ -82,7 +88,7 @@ fn draw(roll: u64, level: u8, open: bool) -> Stack {
         return crate::fish::catch(detail);
     }
     if slot >= fish + junk {
-        return Stack::one(329);
+        return Stack::one(if detail % 6 == 5 { 421 } else { 329 });
     }
     // Reweight supported junk entries after excluding the tripwire hook.
     let mut result = match detail % 90 {
@@ -131,6 +137,42 @@ mod validation {
         w
     }
     #[test]
+    fn a_name_tag_is_treasure_only_on_an_uninterrupted_open_water_cast() {
+        let ordinary = |n: u64| {
+            mix(n ^ 421).is_multiple_of(120)
+                && !mix(n ^ 691).is_multiple_of(120)
+                && !mix(n ^ 403).is_multiple_of(120)
+        };
+        let count = (0..120_000).filter(|&n| ordinary(n)).count();
+        assert!((860..1140).contains(&count));
+        let roll = (0..1_000).find(|&n| ordinary(n)).unwrap();
+        let mut w = pool();
+        let a = Explorer::default();
+        let mut alchemy = Alchemy::default();
+        let line = FishingLine {
+            hand: [0.5, 111., 0.5],
+            float: FLOAT,
+            cast: 39,
+            nibble: 452,
+        };
+        assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), Stack::one(421));
+        w.set(-2, 109, 2, Block::Stone);
+        alchemy.observe_line(&mut w, a.owner, line);
+        w.set(-2, 109, 2, Block::Water);
+        let mut restored: Alchemy =
+            serde_json::from_slice(&serde_json::to_vec(&alchemy).unwrap()).unwrap();
+        assert_eq!(
+            restored.retrieve(&mut w, &a, line, roll),
+            crate::fish::catch(roll)
+        );
+        for luck in 1..=3 {
+            let roll = (0..10_000)
+                .find(|&n| draw(n, luck, true).id == 421)
+                .unwrap();
+            assert_ne!(draw(roll, luck, false).id, 421);
+        }
+    }
+    #[test]
     fn channel_shell_requires_an_unbroken_open_water_cast() {
         // When both treasure rolls hit, the shell takes priority over the book.
         let roll = (0..1_000_000)
@@ -159,10 +201,10 @@ mod validation {
         let mut totals = [0; 3];
         for roll in 0..99 {
             let s = draw(roll, 1, true);
-            assert!(s.valid() && draw(roll, 1, false).id != 329);
+            assert!(s.valid() && !matches!(draw(roll, 1, false).id, 329 | 421));
             totals[match s.id {
                 349 | crate::fish::RAW_SALMON | crate::fish::REEF | crate::fish::PUFFER => 0,
-                329 => 2,
+                329 | 421 => 2,
                 _ => 1,
             }] += 1;
         }
@@ -188,7 +230,7 @@ mod validation {
         record(
             "elixir_behavior",
             "Luck/weights",
-            json!({"pools":totals,"supported_junk":11,"supported_treasure":[329]}),
+            json!({"pools":totals,"supported_junk":11,"supported_treasure":[329,421]}),
         );
     }
     #[test]

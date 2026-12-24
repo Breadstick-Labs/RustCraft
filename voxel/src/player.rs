@@ -174,6 +174,22 @@ impl Player {
         self.launch.map(|[x, z]| [x, self.velocity, z])
     }
 
+    /// Blast strength is in blocks per tick. Add it to existing momentum
+    /// and keep the resulting launch inside the shared snapshot bounds.
+    pub fn blast_impulse(&mut self, origin: [f32; 3], strength: f32) {
+        let away = self.eye() - Vec3::from(origin);
+        let Some(direction) = away.try_normalize() else {
+            return;
+        };
+        let impulse = direction * (strength * 20.);
+        let [x, z] = self.launch.unwrap_or_default();
+        self.reconcile_launch(Some([
+            (x + impulse.x).clamp(-20., 20.),
+            (self.velocity + impulse.y).clamp(-35., 35.),
+            (z + impulse.z).clamp(-20., 20.),
+        ]));
+    }
+
     pub fn reconcile_launch(&mut self, launch: Option<[f32; 3]>) {
         if let Some([x, y, z]) = launch
             && x.abs() <= 20.

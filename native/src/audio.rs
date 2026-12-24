@@ -57,11 +57,13 @@ enum Cue {
     Music,
     Title,
     Action(ActionSound),
+    PositionedAction(ActionSound, f32),
     Collections(Vec<collections::Voice>),
     Notes(Vec<(Note, f32, bool)>),
     Devices(Vec<(rustcraft_voxel::machines::DeviceEvent, f32)>),
     Wildlife(wildlife::Voice),
     Positioned(wildlife::Voice, f32),
+    Lodged(u32, f32),
     Freight(f32),
     Paddle(bool),
     InsideCart(bool),
@@ -122,10 +124,20 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Brewing(cue) => return brewing::render(cue, t.gain, t.variant),
         Cue::Button => (392., 0.13, 0.035),
         Cue::Hurt => (99., 0.27, 0.098),
-        Cue::Action(sound) => return interaction::render(t, sound),
+        Cue::Action(sound) | Cue::PositionedAction(sound, _) => {
+            return interaction::render(t, sound);
+        }
         Cue::Collections(events) => return collections::render(&events, t.gain, t.variant),
         Cue::Devices(events) => return devices::render(&events, t.gain, t.variant),
         Cue::Notes(notes) => return crate::chime::render(&notes, t.gain),
+        Cue::Lodged(seed, _) => {
+            let speed = 0.93 + 0.14 * (seed & 255) as f32 / 255.;
+            return wildlife::sample_clip(
+                include_bytes!("audio/wildlife/launch/thunk.ulaw"),
+                speed,
+                t.gain * 0.46,
+            );
+        }
         Cue::Positioned(voice, _) | Cue::Wildlife(voice) => return wildlife::render(voice, t.gain),
         Cue::Paddle(wet) => return freight::paddle(wet, t.gain, t.variant),
         Cue::InsideCart(wet) => return freight::interior(wet, t.gain, t.variant),
@@ -231,7 +243,10 @@ impl Audio {
         if gain > 0. && !matches!(cue, Cue::Title) {
             self.sequence = self.sequence.wrapping_add(1);
             let music = matches!(cue, Cue::Music);
-            let pan = if let Cue::Positioned(_, p) = &cue {
+            let pan = if let Cue::Positioned(_, p)
+            | Cue::Lodged(_, p)
+            | Cue::PositionedAction(_, p) = &cue
+            {
                 *p
             } else {
                 0.
@@ -293,7 +308,10 @@ impl Audio {
                                     source.set_factor(gain);
                                 });
                         bus.add(music);
-                    } else if let Cue::Positioned(_, pan) = tone.cue {
+                    } else if let Cue::Positioned(_, pan)
+                    | Cue::Lodged(_, pan)
+                    | Cue::PositionedAction(_, pan) = tone.cue
+                    {
                         let stereo: Vec<_> = render(tone)
                             .into_iter()
                             .flat_map(|v| [v * (1. - pan.max(0.)), v * (1. + pan.min(0.))])

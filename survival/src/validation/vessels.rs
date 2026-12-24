@@ -329,6 +329,8 @@ fn rain_collects_once_only_in_a_warm_open_overworld_column() {
         let generator = match name {
             "nether" => Generator::Nether,
             "end" => Generator::End,
+            // The weather schedule and basin coordinates form a matched pair.
+            "desert" | "snow" | "powder" => Generator::Trials,
             _ => Generator::CURRENT,
         };
         for level in 0..=3 {

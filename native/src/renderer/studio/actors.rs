@@ -1,11 +1,13 @@
 //! Model catalog shared by the interactive bench, batch previews and shot scripts.
 //! Render snapshot bodies and the End encounter through their in-world paths.
 //! Inventory art can look different from the in-world model.
+mod actions;
 #[cfg(not(target_arch = "wasm32"))]
 mod bench;
 mod display;
 mod fish;
 mod horse;
+mod scutes;
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
 #[cfg(not(target_arch = "wasm32"))]
@@ -16,6 +18,7 @@ use rustcraft_survival::{
     encounter,
     life::{
         Creature,
+        horses::TackSlot,
         villagers::{Origin, Outfit, Profession},
     },
 };
@@ -28,60 +31,17 @@ pub(super) enum Mob {
         young: bool,
         fleece: u8,
     },
-    SaddledPig,
+    SaddledPig(u8),
     ChargedCreeper,
 }
 
-// Keep the names identical to Creature's serde spelling. An added species needs
-// a catalog entry and a decision about any special appearance controls.
-macro_rules! species {
-    ($($kind:ident),+ $(,)?) => {
-        const SPECIES: &[Creature] = &[$(Creature::$kind),+];
-        fn species_name(kind: Creature) -> &'static str {
-            match kind { $(Creature::$kind => stringify!($kind)),+ }
-        }
-    };
+const SPECIES: &[Creature] = Creature::ALL;
+fn species_name(kind: Creature) -> &'static str {
+    kind.symbol()
 }
 
-species!(
-    Bee,
-    Blaze,
-    Bogged,
-    Breeze,
-    CaveSpider,
-    Chicken,
-    Cod,
-    Cow,
-    Creeper,
-    Enderman,
-    Frog,
-    Ghast,
-    GlowSquid,
-    HappyGhast,
-    Horse,
-    Husk,
-    MagmaCube,
-    Mooshroom,
-    Pig,
-    Pigman,
-    Pufferfish,
-    Salmon,
-    Sheep,
-    Shulker,
-    Silverfish,
-    Skeleton,
-    Slime,
-    Sniffer,
-    SnowGolem,
-    Spider,
-    Squid,
-    Stray,
-    TropicalFish,
-    Turtle,
-    Villager,
-    Wolf,
-    Zombie,
-);
+mod forms;
+use forms::young_form;
 
 const SUPPORTS: [&str; 6] = ["floor", "ceiling", "north", "south", "west", "east"];
 
@@ -104,7 +64,7 @@ impl Mob {
 
     fn all() -> impl Iterator<Item = Self> {
         SPECIES.iter().copied().map(Self::new).chain([
-            Self::SaddledPig,
+            Self::SaddledPig(0),
             Self::ChargedCreeper,
             Self::Creature {
                 kind: Creature::Zombie,
@@ -123,7 +83,7 @@ impl Mob {
             } => "ZombieVillager",
             Self::Fish(fish) => species_name(fish.kind()),
             Self::Creature { kind, .. } => species_name(kind),
-            Self::SaddledPig => "SaddledPig",
+            Self::SaddledPig(_) => "SaddledPig",
             Self::ChargedCreeper => "ChargedCreeper",
         }
     }
@@ -134,6 +94,10 @@ impl Mob {
         let mut mob = Self::all()
             .find(|m| m.name() == name)
             .with_context(|| format!("unknown mob '{name}'. See actors list"))?;
+        if let Self::SaddledPig(_) = mob {
+            ensure!(!young, "A piglet cannot wear a saddle");
+            return Ok(Self::SaddledPig(forms::parse(Creature::Pig, false, words)?));
+        }
         if let Self::Fish(fish) = mob {
             ensure!(!young, "Fish have no young form");
             return Ok(Self::Fish(fish::parse(fish, words)?));
@@ -144,7 +108,12 @@ impl Mob {
             fleece,
         } = &mut mob
         {
+            ensure!(!young || young_form(*kind), "{name} has no young form");
             *age = young;
+            if forms::applies(*kind) {
+                *fleece = forms::parse(*kind, young, words)?;
+                return Ok(mob);
+            }
             if *kind == Creature::Shulker {
                 ensure!(!young, "Shulkers have no young form");
                 let mut support = None;
@@ -262,15 +231,34 @@ impl Mob {
             } => Body::Young(kind),
             Self::Fish(fish) => Body::Creature(fish.kind()),
             Self::Creature { kind, .. } => Body::Creature(kind),
-            Self::SaddledPig => Body::SaddledPig,
+            Self::SaddledPig(_) => Body::SaddledPig,
             Self::ChargedCreeper => Body::ChargedCreeper,
+        }
+    }
+
+    // Shot scripts and the model bench use the same variant order.
+    pub(super) fn configure(self, entity: &mut rustcraft_survival::life::Entity) {
+        entity.fleece = self.fleece();
+        if let Mob::Creature {
+            kind: kind @ (Creature::Slime | Creature::MagmaCube),
+            young,
+            fleece,
+        } = self
+        {
+            let units = match (kind, young, fleece) {
+                (_, true, _) => 1,
+                (_, _, 0) => 4,
+                (Creature::Slime, _, 1) => 3,
+                _ => 2,
+            };
+            entity.set_cube_size(units);
         }
     }
 
     pub(super) fn fleece(self) -> u8 {
         match self {
             Self::Fish(fish) => fish.appearance(),
-            Self::Creature { fleece, .. } => fleece,
+            Self::Creature { fleece, .. } | Self::SaddledPig(fleece) => fleece,
             _ => 0,
         }
     }
@@ -287,11 +275,19 @@ pub(super) enum Projectile {
     BlazeFireball,
     SkeletonArrow,
     GolemSnowball,
+    Spit,
     ShulkerBullet,
+    WindCharge,
+    Trident,
+    IceBall,
+    Skull,
+    BlueSkull,
+    DragonFireball,
+    Fangs,
 }
 
 impl Projectile {
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 18] = [
         Self::Arrow,
         Self::Snowball,
         Self::Egg,
@@ -301,7 +297,15 @@ impl Projectile {
         Self::BlazeFireball,
         Self::SkeletonArrow,
         Self::GolemSnowball,
+        Self::Spit,
         Self::ShulkerBullet,
+        Self::WindCharge,
+        Self::Trident,
+        Self::IceBall,
+        Self::Skull,
+        Self::BlueSkull,
+        Self::DragonFireball,
+        Self::Fangs,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -315,7 +319,15 @@ impl Projectile {
             Self::BlazeFireball => "BlazeFireball",
             Self::SkeletonArrow => "SkeletonArrow",
             Self::GolemSnowball => "GolemSnowball",
+            Self::Spit => "Spit",
             Self::ShulkerBullet => "ShulkerBullet",
+            Self::WindCharge => "WindCharge",
+            Self::Trident => "Trident",
+            Self::IceBall => "IceBall",
+            Self::Skull => "Skull",
+            Self::BlueSkull => "BlueSkull",
+            Self::DragonFireball => "DragonFireball",
+            Self::Fangs => "Fangs",
         }
     }
 
@@ -325,6 +337,35 @@ impl Projectile {
 
     pub(super) fn body(self, velocity: [f32; 3]) -> Body {
         let item = match self {
+            Self::WindCharge
+            | Self::Trident
+            | Self::Spit
+            | Self::IceBall
+            | Self::Skull
+            | Self::BlueSkull
+            | Self::DragonFireball
+            | Self::Fangs => {
+                use rustcraft_survival::life::ShotKind;
+                let kind = match self {
+                    Self::WindCharge => ShotKind::WindCharge,
+                    Self::Trident => ShotKind::Trident,
+                    Self::IceBall => ShotKind::IceBall,
+                    Self::Spit => ShotKind::Spit,
+                    Self::Skull => ShotKind::Skull,
+                    Self::BlueSkull => ShotKind::BlueSkull,
+                    Self::DragonFireball => ShotKind::DragonFireball,
+                    Self::Fangs => ShotKind::Fangs,
+                    _ => unreachable!(),
+                };
+                return Body::Shot {
+                    kind,
+                    velocity: if self == Self::Fangs {
+                        [0.; 3]
+                    } else {
+                        velocity
+                    },
+                };
+            }
             Self::ShulkerBullet => return Body::ShulkerBullet { velocity },
             Self::SkeletonArrow | Self::GolemSnowball => {
                 return Body::Missile {
@@ -353,6 +394,14 @@ enum Actor {
 }
 
 impl Actor {
+    fn can_decorate(self) -> bool {
+        matches!(self,Self::Mob(Mob::Creature{kind,young:false,..}) if TackSlot::can_decorate(kind))
+    }
+
+    fn wears(self, slot: TackSlot) -> bool {
+        matches!(self,Self::Mob(Mob::Creature{kind,young:false,..}) if slot.allowed(kind))
+    }
+
     fn all() -> impl Iterator<Item = Self> {
         Mob::all()
             .map(Self::Mob)
@@ -416,11 +465,22 @@ impl Actor {
                 life.entities.push(display.staged(fish, 1, [0.; 3]));
             }
             Self::Mob(mob) => {
-                life.entity([0.; 3], mob.body(), 1);
-                life.entities[0].fleece = mob.fleece();
+                let health = match mob.body() {
+                    Body::Creature(kind) | Body::Young(kind) => kind.species().health,
+                    _ => 1,
+                };
+                life.entity([0.; 3], mob.body(), health);
+                mob.configure(&mut life.entities[0]);
             }
             Self::Projectile(p) => {
                 life.entity([0.; 3], p.body([0., 0., -1.]), 1);
+                if matches!(p, Projectile::WindCharge | Projectile::Fangs) {
+                    let period = if p == Projectile::Fangs { 22 } else { 20 };
+                    for _ in 0..frame % period {
+                        life.entities[0].stage_bow_step();
+                    }
+                    life.entities[0].at = [0.; 3];
+                }
             }
             Self::Dragon => {
                 view.dragon = Some(Dragon::staged(
@@ -446,6 +506,21 @@ impl Actor {
         )
     }
 
+    fn archer(self) -> bool {
+        matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::Skeleton
+                    | Creature::Stray
+                    | Creature::Bogged
+                    | Creature::Parched
+                    | Creature::Illusioner,
+                young: false,
+                ..
+            })
+        )
+    }
+
     fn bee(self) -> bool {
         matches!(
             self,
@@ -456,8 +531,13 @@ impl Actor {
         )
     }
 
+    fn moving(self, movement: rustcraft_survival::life::species::Movement) -> bool {
+        matches!(self, Self::Mob(Mob::Creature { kind, .. }) if kind.species().movement == movement)
+    }
+
     fn hovers(self) -> bool {
-        self.bee()
+        self.moving(rustcraft_survival::life::species::Movement::Fly)
+            || self.bee()
             || matches!(
                 self,
                 Self::Mob(Mob::Creature {
@@ -472,6 +552,7 @@ impl Actor {
             return None;
         };
         match kind {
+            Creature::Slime | Creature::MagmaCube => Some("Small"),
             Creature::Frog => Some("Tadpole"),
             Creature::HappyGhast => Some("Ghastling"),
             Creature::Sniffer => Some("Snifflet"),
@@ -491,7 +572,8 @@ impl Actor {
     }
 
     fn swims(self) -> bool {
-        self.glow_squid()
+        self.moving(rustcraft_survival::life::species::Movement::Swim)
+            || self.glow_squid()
             || matches!(
                 self,
                 Self::Mob(
@@ -506,6 +588,29 @@ impl Actor {
     }
 
     fn walks(self) -> bool {
+        use rustcraft_survival::life::species::Movement;
+        // A cube has no stride. Empty cubes expose the vertical Hop
+        // exercise, and a swallowed block prevents even that jump.
+        if matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::Slime | Creature::MagmaCube | Creature::SulfurCube,
+                ..
+            })
+        ) {
+            return false;
+        }
+        if actions::soldier(self).is_some() {
+            return true;
+        }
+        if let Self::Mob(Mob::Creature { kind, .. }) = self
+            && kind as usize > Creature::Shulker as usize
+        {
+            return matches!(
+                kind.species().movement,
+                Movement::Walk | Movement::Amphibious | Movement::Hop | Movement::Skim
+            );
+        }
         matches!(
             self,
             Self::Mob(
@@ -517,8 +622,11 @@ impl Actor {
                     kind: Creature::Sniffer
                         | Creature::Turtle
                         | Creature::Chicken
+                        | Creature::Creeper
                         | Creature::Zombie
                         | Creature::Skeleton
+                        | Creature::Bogged
+                        | Creature::Stray
                         | Creature::Villager
                         | Creature::Pigman
                         | Creature::Enderman
@@ -529,7 +637,8 @@ impl Actor {
                         | Creature::Pig
                         | Creature::Wolf,
                     ..
-                } | Mob::SaddledPig
+                } | Mob::SaddledPig(_)
+                    | Mob::ChargedCreeper
             )
         )
     }
@@ -583,6 +692,16 @@ impl Actor {
                 ) {
                     let [coat, marks] = horse::names(mob.fleece());
                     line.push_str(&format!(" coat {coat} marking {marks}"));
+                } else if let Mob::Creature {
+                    kind,
+                    young,
+                    fleece,
+                } = mob
+                    && forms::applies(kind)
+                {
+                    forms::write(&mut line, kind, young, fleece);
+                } else if let Mob::SaddledPig(coat) = mob {
+                    forms::write(&mut line, Creature::Pig, false, coat);
                 } else {
                     if mob.fleece() & 15 != 0 {
                         line.push_str(&format!(" dye {}", mob.fleece() & 15));
@@ -679,7 +798,15 @@ pub(super) fn listing() -> serde_json::Value {
             row["title"] = json!(actor.title());
         }
         if actor.is_mob() {
-            row["young"] = json!(matches!(actor, Actor::Mob(Mob::Creature { .. })));
+            row["young"] = json!(false);
+            if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
+                row["young"] = json!(young_form(kind));
+                if forms::applies(kind) {
+                    forms::describe(&mut row, kind);
+                }
+            } else if let Actor::Mob(Mob::SaddledPig(_)) = actor {
+                forms::describe(&mut row, Creature::Pig);
+            }
             row["fleece"] = json!(matches!(
                 actor,
                 Actor::Mob(Mob::Creature {
@@ -688,6 +815,21 @@ pub(super) fn listing() -> serde_json::Value {
                 })
             ));
             row["walk"] = json!(actor.walks());
+            for exercise in display::Exercise::ALL {
+                if exercise.supports(actor) {
+                    row[exercise.key()] = json!(true);
+                    if matches!(exercise, display::Exercise::Feign | display::Exercise::Curl) {
+                        let mut display = Display::new(actor);
+                        display.exercise = Some(exercise);
+                        row[format!("{}_frames", exercise.key())] = json!(display.frames());
+                    }
+                }
+            }
+            if actor.name() == "SulfurCube" {
+                // The selector enables ignition only for an adult carrying TNT.
+                row["ignite"] = json!(true);
+                row["ignite_frames"] = json!(140);
+            }
             #[cfg(target_arch = "wasm32")]
             if row["fleece"] == true {
                 row["colors"] = json!(rustcraft_survival::fish::COLORS);
@@ -697,6 +839,13 @@ pub(super) fn listing() -> serde_json::Value {
             }
             if let Some(name) = actor.young_name() {
                 row["young_name"] = json!(name);
+            }
+            actions::describe(actor, &mut row);
+            if actor.archer() {
+                let mut attack = Display::new(actor);
+                attack.shoot = true;
+                row["shoot"] = json!(true);
+                row["shoot_frames"] = json!(attack.frames());
             }
             if actor.hovers() {
                 row["hover"] = json!(true);
@@ -721,7 +870,14 @@ pub(super) fn listing() -> serde_json::Value {
             if actor.name() == "Horse" {
                 row["coats"] = json!(horse::COATS);
                 row["markings"] = json!(horse::MARKINGS);
+            }
+            if actor.can_decorate() {
+                row["carpet"] = json!(rustcraft_survival::fish::COLORS);
+            }
+            if actor.wears(TackSlot::Armor) {
                 row["armor"] = json!(horse::PLATES);
+            }
+            if actor.wears(TackSlot::Saddle) {
                 row["saddle"] = json!(true);
             }
             if actor.infected() {
@@ -741,6 +897,9 @@ pub(super) fn listing() -> serde_json::Value {
             }
             mobs.push(row);
         } else {
+            if actor == Actor::Projectile(Projectile::Fangs) {
+                row["frames"] = json!(Display::new(actor).frames());
+            }
             projectiles.push(row);
         }
     }
