@@ -323,8 +323,8 @@ fn earthen_pot_placement_checks_the_inset_shape_across_a_column_edge() {
         hit: Some(([15, 114, 0], P)),
         ..AIM
     };
-    // A pig's radius is 0.29. Only the first overlaps the pot's east edge at 15 + 15/16.
-    for (x, blocked) in [(16.20, true), (16.25, false)] {
+    // A pig's radius is 0.45. Only the first overlaps the pot's east edge at 15 + 15/16.
+    for (x, blocked) in [(16.38, true), (16.40, false)] {
         let (mut life, mut w, mut a) = (Life::default(), World::new(77), Explorer::default());
         w.set(15, 114, 0, Block::Stone);
         w.set(15, 115, 0, Block::Water);

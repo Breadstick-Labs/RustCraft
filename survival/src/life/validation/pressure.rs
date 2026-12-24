@@ -20,15 +20,10 @@ fn contact_requires_positive_overlap_on_every_axis() {
     for pad in [Block::StonePlate, Block::WoodPlate, Block::DetectorRail] {
         for (name, body, radius, height) in [
             ("player", None, 0.29, 1.8),
-            ("sheep", Some(Body::Creature(Creature::Sheep)), 0.29, 1.3),
-            ("calf", Some(Body::Young(Creature::Cow)), 0.18, 0.58 * 1.3),
-            ("ghast", Some(Body::Creature(Creature::Ghast)), 0.95, 1.9),
-            (
-                "chicken",
-                Some(Body::Creature(Creature::Chicken)),
-                0.2,
-                0.95,
-            ),
+            ("sheep", Some(Body::Creature(Creature::Sheep)), 0.45, 1.3),
+            ("calf", Some(Body::Young(Creature::Cow)), 0.225, 0.7),
+            ("ghast", Some(Body::Creature(Creature::Ghast)), 2., 4.),
+            ("chicken", Some(Body::Creature(Creature::Chicken)), 0.2, 0.7),
             ("pickup", Some(Body::Drop(Stack::one(4))), 0.125, 0.25),
             (
                 "egg",

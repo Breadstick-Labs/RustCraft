@@ -484,6 +484,8 @@ fn resistance_covers_the_last_tick_and_clears_existing_burns() {
     life.tick(&mut w, &[AIM.feet]);
     assert_eq!(life.entities[0].health, 20);
     assert!(!life.burning.contains_key(&id));
+    // Isolate the impact from the zombie's own pending melee strike.
+    let mut life = Life::default();
     let mut a = Explorer::default();
     let mut last = dose(8195).unwrap();
     last.ticks = 1;

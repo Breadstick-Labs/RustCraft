@@ -14,7 +14,7 @@ fn spawn_sites_fit_the_whole_animal_and_reject_unsafe_floors() {
         (Zombie, 2),
         (Creeper, 2),
         (Blaze, 2),
-        (Ghast, 2),
+        (Ghast, 4),
         (SnowGolem, 2),
         (Cow, 2),
         (Sheep, 2),
@@ -25,8 +25,8 @@ fn spawn_sites_fit_the_whole_animal_and_reject_unsafe_floors() {
         (Spider, 1),
         (CaveSpider, 1),
         (Silverfish, 1),
-        (Creature::Slime, 1),
-        (MagmaCube, 1),
+        (Creature::Slime, 2),
+        (MagmaCube, 2),
     ] {
         w.set(0, Y + clearance, 0, Stone);
         assert_eq!(
@@ -580,6 +580,13 @@ fn below_the_slime_boundary_only_slime_pockets_ignore_light() {
                     Block::Air
                 },
             );
+        }
+        // Leave the full 1.04-block body clear of the cave walls.
+        for i in x - 1..=x + 1 {
+            for k in 2..=4 {
+                w.set(i, y, k, Block::Air);
+                w.set(i, y + 1, k, Block::Air);
+            }
         }
         w.set(x + 1, y, 3, Block::Torch);
         assert!(w.light_at([x, y, 3], 0) > 7);

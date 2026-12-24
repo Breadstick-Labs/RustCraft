@@ -98,20 +98,22 @@ class Displacement(TestCase):
             rows[key] = dict(open=[True]*2, water=[True]*2, wall=[False]*2,
                              fence=[False]*2, one_high=[key.endswith("/young")]*2,
                              two_high=[key != "Enderman/adult"]*2, side=[key != "Ghast/adult"]*2)
+        broad = rows["Ghast/adult"].copy()
+        rows["Ghast/adult"]["two_high"] = [False]*2
         cases["health"]["Bee"] = {}
         for age in ("young", "adult"):
             rows[f"Bee/{age}"] = dict(rows["Pig/young"])
         cases["health"]["GlowSquid"] = {}
-        rows["GlowSquid/adult"] = dict(rows["Ghast/adult"], one_high=[True]*2)
+        rows["GlowSquid/adult"] = dict(broad, one_high=[True]*2)
         rows["GlowSquid/young"] = dict(rows["Pig/young"])
         cases["health"]["Horse"] = {}
         for age in ("young", "adult"):
-            rows[f"Horse/{age}"] = dict(rows["Ghast/adult"])
+            rows[f"Horse/{age}"] = dict(broad)
         for kind in ("HappyGhast", "Sniffer", "Turtle", "Frog", "Shulker"):
             cases["health"][kind] = {}
-        rows["HappyGhast/adult"] = dict(rows["Ghast/adult"], two_high=[False]*2)
-        rows["Sniffer/adult"] = dict(rows["Ghast/adult"])
-        rows["Shulker/adult"] = dict(rows["Ghast/adult"], one_high=[True]*2)
+        rows["HappyGhast/adult"] = dict(broad, two_high=[False]*2)
+        rows["Sniffer/adult"] = dict(broad)
+        rows["Shulker/adult"] = dict(broad, one_high=[True]*2)
         rows["Turtle/adult"] = dict(rows["GlowSquid/adult"])
         rows["Frog/adult"] = dict(rows["Pig/young"])
         for kind in ("HappyGhast", "Sniffer"):

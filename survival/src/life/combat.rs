@@ -311,8 +311,7 @@ impl Life {
                             .filter(|&d| d < limit && e.health > 0)
                             .map(|d| (index, d));
                     }
-                    Body::Creature(HappyGhast | Frog | Sniffer | Turtle)
-                    | Body::Young(HappyGhast | Frog | Sniffer | Turtle) => {
+                    Body::Creature(_) | Body::Young(_) => {
                         let rustcraft_voxel::machines::PressureBody::Creature { radius, height } =
                             e.pressure_body()
                         else {
@@ -320,25 +319,6 @@ impl Life {
                         };
                         (radius, height)
                     }
-                    Body::Creature(kind) => match kind {
-                        kind if kind.fish() => schools::dimensions(kind, e.fleece),
-                        Horse => (horses::radius(false), horses::height(false)),
-                        Chicken | Silverfish => (0.25, 0.7),
-                        Spider => (0.7, 0.9),
-                        CaveSpider | Wolf => (0.4, 0.8),
-                        Pig | Squid => (0.45, 0.95),
-                        Cow | Mooshroom | Sheep => (0.45, 1.4),
-                        Enderman => (0.3, 2.9),
-                        Villager => (0.3, 1.95),
-                        Zombie if e.zombie_villager().is_some() => (0.3, 1.95),
-                        Ghast => (2., 4.),
-                        Slime | MagmaCube => (0.55, 1.1),
-                        _ => (0.3, 1.9),
-                    },
-                    Body::Young(Slime | MagmaCube) => (0.3, 0.55),
-                    Body::Young(Horse) => (horses::radius(true), horses::height(true)),
-                    Body::Young(Villager) => (0.245, 0.98),
-                    Body::Young(Zombie) if e.zombie_villager().is_some() => (0.245, 0.98),
                     _ => return None,
                 };
                 let d = contact(eye, dir, e.at, radius + 0.1, height + 0.1)?;

@@ -43,7 +43,7 @@ fn feed_pair(kind: Creature, feed: u16, mode: Mode, narrow: bool) {
             }
         }
     }
-    let radius = if kind == Chicken { 0.20 } else { 0.29 };
+    let radius = kind.species().dimensions(false)[0] * 0.5;
     for tick in 0..140 {
         if tick == 66 {
             life = reload(&life);
@@ -73,6 +73,7 @@ fn feed_pair(kind: Creature, feed: u16, mode: Mode, narrow: bool) {
             (Chicken, true) => 0.80,
             (Chicken, false) => 1.2,
             (Pig, true) => 0.44,
+            (Sheep, true) => 0.24,
             (_, true) => 0.13,
             _ => 0.75,
         };

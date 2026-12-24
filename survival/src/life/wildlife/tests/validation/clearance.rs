@@ -29,8 +29,6 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | Pufferfish
                         | GlowSquid
                         | Bee
-                        | Slime
-                        | MagmaCube
                         | Spider
                         | CaveSpider
                         | Silverfish
@@ -38,7 +36,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | Turtle
                         | Shulker
                 );
-            let tall = !young && matches!(kind, Enderman | HappyGhast);
+            let tall = !young && matches!(kind, Enderman | Ghast | HappyGhast);
             let wide = matches!(kind, Horse | HappyGhast | Sniffer)
                 || (!young
                     && matches!(
@@ -69,7 +67,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                 ("water", 0, 0, Block::Water, true),
             ] {
                 world.set(1, Y + dy, dx, block);
-                let runs = if kind == HappyGhast && !young {
+                let runs = if matches!(kind, Ghast | HappyGhast) && !young {
                     // Start the four-block-wide adult clear of the obstacle
                     // and sweep the same 2.4 blocks as the other species.
                     [(-2., 0.4), (5., 2.6)]

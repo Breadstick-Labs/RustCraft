@@ -154,7 +154,8 @@ impl Machines {
     pub fn press(&mut self, w: &World, [x, y, z]: [f32; 3], body: PressureBody, time: u64) {
         let (r, h) = body.dimensions();
         // Keep the cell scan bounded even for malformed external inputs.
-        if !(0. < r && r <= 1. && 0. < h && h <= 3.) {
+        // The widest bodies are Ghasts, the tallest is a Giant.
+        if !(0. < r && r <= 2. && 0. < h && h <= 12.) {
             return;
         }
         // The high end of an inclined detector reaches into the next cell.

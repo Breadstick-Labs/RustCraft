@@ -130,101 +130,28 @@ impl Mob {
             .overlaps(self.at, other.pressure_body(), other.at)
     }
 
-    pub(super) fn height(self) -> f32 {
-        use Creature::*;
-        let adult = match self.kind {
-            kind if kind.fish() => return schools::dimensions(kind, self.appearance).1,
-            Horse => return horses::height(self.young),
-            GlowSquid => return glow::size(self.young),
-            Bee => return if self.young { 0.25 } else { 0.5 },
-            Enderman | Zombie | Pigman | Husk | Drowned | Frostbite | Endermite | Spider
-            | CaveSpider => return self.kind.species().dimensions(self.young)[1],
-            _ if self.kind == Villager || self.infected => {
-                return if self.young { 0.98 } else { 1.95 };
-            }
-            Skeleton | Stray | Bogged | Parched => 1.99,
-            SnowGolem => 1.8,
-            Breeze => 1.77,
-            Shulker => 1.,
-            HappyGhast => return if self.young { 0.95 } else { 4. },
-            Frog => return if self.young { 0.3 } else { 0.5 },
-            Turtle => return if self.young { 0.12 } else { 0.4 },
-            Sniffer => return if self.young { 0.875 } else { 1.75 },
-            Ghast => 1.9,
-            Pig => return if self.young { 0.45 } else { 0.9 },
-            Creeper => 1.7,
-            Blaze => 1.6,
-            Silverfish => 0.65,
-            Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
-            Cow | Sheep | Mooshroom => 1.3,
-            _ => return self.kind.species().dimensions(self.young)[1],
+    /// Keep navigation, displacement, pressure contacts, targeting and
+    /// spawn clearance on one body. Fish can inflate or change size and
+    /// an infected villager keeps the villager envelope until it recovers.
+    fn bounds(self) -> (f32, f32) {
+        if self.kind.fish() {
+            return schools::dimensions(self.kind, self.appearance);
+        }
+        let kind = if self.infected {
+            Creature::Villager
+        } else {
+            self.kind
         };
-        if self.young { adult * 0.58 } else { adult }
+        let [width, height, _] = kind.species().dimensions(self.young);
+        (width * 0.5, height)
+    }
+
+    pub(super) fn height(self) -> f32 {
+        self.bounds().1
     }
 
     pub(super) fn radius(self) -> f32 {
-        use Creature::*;
-        match self.kind {
-            _ if self.kind == Villager || self.infected => {
-                if self.young {
-                    0.245
-                } else {
-                    0.3
-                }
-            }
-            kind if kind.fish() => schools::dimensions(kind, self.appearance).0,
-            Horse => horses::radius(self.young),
-            GlowSquid => glow::size(self.young) * 0.5,
-            Bee => {
-                if self.young {
-                    0.1375
-                } else {
-                    0.275
-                }
-            }
-            HappyGhast => {
-                if self.young {
-                    0.475
-                } else {
-                    2.
-                }
-            }
-            Frog => {
-                if self.young {
-                    0.2
-                } else {
-                    0.25
-                }
-            }
-            Turtle => {
-                if self.young {
-                    0.18
-                } else {
-                    0.6
-                }
-            }
-            Sniffer => {
-                if self.young {
-                    0.475
-                } else {
-                    0.95
-                }
-            }
-            Pig => {
-                if self.young {
-                    0.225
-                } else {
-                    0.45
-                }
-            }
-            Creeper => 0.3,
-            _ if self.young => self.kind.species().dimensions(true)[0] * 0.5,
-            Chicken | Silverfish => 0.2,
-            Ghast => 0.95,
-            Shulker => 0.5,
-            Slime | MagmaCube => 0.42,
-            _ => self.kind.species().dimensions(false)[0] * 0.5,
-        }
+        self.bounds().0
     }
 }
 

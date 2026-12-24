@@ -70,7 +70,7 @@ def validate_body_paths(cases):
     adults = set(cases["health"])
     require("body_path", rows.keys(),
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
-    short = {"Chicken", "Pig", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
+    short = {"Chicken", "Pig", "Wolf", "Squid", "Spider", "CaveSpider", "Silverfish"}
     short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid", "Bee", "Frog", "Turtle"))
     # A closed shulker fills its block. It fits under a one-block ceiling,
     # but the offset side passage catches the edge of its full-width shell.
@@ -83,7 +83,7 @@ def validate_body_paths(cases):
         broad = kind in ({"Horse", "Sniffer", "HappyGhast"} if form == "young" else wide)
         expect(row, f"body_path/{key}", open=[True, True], water=[True, True],
                wall=[False, False], fence=[False, False], one_high=[small or kind in short]*2,
-               two_high=[key not in {"Enderman/adult", "HappyGhast/adult"}]*2, side=[not broad]*2)
+               two_high=[key not in {"Enderman/adult", "Ghast/adult", "HappyGhast/adult"}]*2, side=[not broad]*2)
 
 
 def validate_tree_space(cases):

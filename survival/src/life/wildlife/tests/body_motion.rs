@@ -57,10 +57,10 @@ fn shelter_height_and_tall_fences_apply_even_when_the_foot_cell_is_empty() {
         (Young(Slime), 1),
         (Adult(Spider), 1),
         (Adult(Cow), 2),
-        (Adult(Ghast), 2),
+        (Adult(Ghast), 4),
         (Adult(Enderman), 3),
     ] {
-        for height in [1, 2] {
+        for height in [1, 2, 3, 4] {
             w.set(1, Y + height, 0, Block::Stone);
             let start = [0., Y as f32, 0.5];
             assert_eq!(
@@ -251,4 +251,32 @@ fn fatal_hit_leaves_only_a_timed_visual_copy() {
         l.tick(&mut w, &[point(0, 0)]);
     }
     assert!(l.visible(point(0, 0)).iter().all(|e| e.id != id));
+}
+
+#[test]
+fn every_living_form_can_be_targeted_and_missed() {
+    for &kind in Creature::ALL {
+        for young in [false, true] {
+            if young && kind.species().young.is_none() {
+                continue;
+            }
+            let mut life = Life::default();
+            let body = if young { Young(kind) } else { Adult(kind) };
+            life.entity([0.; 3], body, 1);
+            let mob = life.entities[0].collision_body().unwrap();
+            let eye = [0., 0.5 * mob.height(), 3.5];
+            let forward = [0., 0., -1.];
+            let hit = life.creature_target(eye, forward, 4.);
+            assert!(hit.is_some(), "{body:?}");
+            let near = hit.unwrap().1;
+            assert!(life.creature_target(eye, forward, near).is_none());
+            assert!(
+                life.creature_target([2.2, eye[1], 3.5], forward, 4.)
+                    .is_none(),
+                "{body:?}"
+            );
+            life.entities[0].health = 0;
+            assert!(life.creature_target(eye, forward, 4.).is_none());
+        }
+    }
 }
