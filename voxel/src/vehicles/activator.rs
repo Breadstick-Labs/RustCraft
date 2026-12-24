@@ -99,10 +99,11 @@ impl Fleet {
             [0, -1],
             [0, 1],
         ];
-        for [right, front] in sides {
-            let u = x + front * dx - right * dz;
-            let v = z + front * dz + right * dx;
-            for floor in [y - 1, y, y - 2] {
+        // Exhaust level exits before stepping up or down.
+        for floor in [y - 1, y, y - 2] {
+            for [right, front] in sides {
+                let u = x + front * dx - right * dz;
+                let v = z + front * dz + right * dx;
                 if let Some(feet) = standing_on(w, [u, floor, v])
                     && (feet[1] - cart.view.at[1]).abs() <= 1.25
                 {

@@ -81,28 +81,41 @@ impl RailBend {
 /// On a level T, the isolated branch curves toward the south/east by
 /// default and north/west under power. A cart entering the loose branch
 /// continues toward the connected side.
-fn junction_exit(
+fn junction_bend(
     w: &mut World,
     machines: &Machines,
     [x, y, z]: Cell,
-    travel: [f32; 2],
+    cart: &Vehicle,
     path: RailPath,
-) -> Option<[i32; 2]> {
-    let arms = path.links.map(|l| l.is_some());
+) -> Option<RailBend> {
+    let mut arms = path.links.map(|l| l.is_some());
     if arms.iter().filter(|v| **v).count() != 3 {
         return None;
     }
-    let split = if arms[0] && arms[1] { 0 } else { 2 };
-    let stem = (0..4).find(|&i| i / 2 != split / 2 && arms[i])?;
-    let side = split + usize::from(machines.adjacent(w, [x, y, z]) > 0);
-    let entry = [-(travel[0] as i32), -(travel[1] as i32)];
-    if entry == CARDINAL[side] {
-        Some(CARDINAL[stem])
-    } else if entry == CARDINAL[stem] {
-        Some(CARDINAL[side])
+    let split = if arms[0] && arms[1] { 0 } else { 1 };
+    let [cx, _, cz] = cart.view.at;
+    let offset = [cx - x as f32 - 0.5, cz - z as f32 - 0.5];
+    // Once on the arc, the cart's quadrant identifies the chosen arm,
+    // even across a save or a lever flip while the cart is turning.
+    let negative = if offset[0] != 0. && offset[1] != 0. {
+        offset[split] < 0.
     } else {
-        None
-    }
+        // Sample power only on entry. A loose-arm cart already crossing
+        // straight through the switch must stay on that line.
+        let from = [cx - cart.dir[0] * cart.speed, cz - cart.dir[1] * cart.speed]
+            .map(|v| v.floor() as i32);
+        if from == [x, z] {
+            return None;
+        }
+        let powered = machines.adjacent(w, [x, y, z]) > 0;
+        let center = [x, z][split];
+        if from[split] != center && (from[split] < center) != powered {
+            return None;
+        }
+        powered
+    };
+    arms[2 * split + usize::from(!negative)] = false;
+    RailBend::from_neighbors(arms)
 }
 #[test]
 fn carts_follow_all_four_bends_in_either_direction() {
@@ -825,6 +838,12 @@ impl Fleet {
                 let track = w.get(p[0], y, p[2]);
                 let here = [p[0], y, p[2]];
                 let path = RailPath::at(here, track, |[x, y, z]| w.get(x, y, z));
+                // Resolve switch entry before controls change the incoming velocity.
+                let bend = if track.launch_id() == 66 && path.bend.is_none() {
+                    junction_bend(w, m, here, v, path)
+                } else {
+                    path.bend
+                };
                 let driven = v.fuel > 0;
                 if driven {
                     v.fuel -= 1;
@@ -847,7 +866,7 @@ impl Fleet {
                     path.align(w, here, &mut v.view.at);
                     continue;
                 }
-                if let Some(bend) = path.bend {
+                if let Some(bend) = bend {
                     bend.advance(v, here);
                     path.align(w, here, &mut v.view.at);
                     continue;
@@ -862,22 +881,14 @@ impl Fleet {
                             });
                     }
                 }
-                let junction = if track.launch_id() == 66 {
-                    junction_exit(w, m, here, v.dir, path)
-                } else {
-                    None
-                };
                 let candidate = path
                     .edges()
                     .filter_map(|[dx, _, dz]| {
-                        if junction.is_some_and(|exit| exit != [dx, dz]) {
-                            return None;
-                        }
                         let dot = dx as f32 * v.dir[0] + dz as f32 * v.dir[1];
                         (dot >= 0.).then_some((dot, [dx, dz]))
                     })
                     .max_by(|a, b| a.0.total_cmp(&b.0));
-                let Some((_, [dx, dz])) = candidate else {
+                let Some((_, [mut dx, mut dz])) = candidate else {
                     v.speed = 0.;
                     path.align(w, here, &mut v.view.at);
                     continue;
@@ -887,7 +898,16 @@ impl Fleet {
                     && let Some(up) = path.rise()
                 {
                     if up == [dx, dz] {
-                        v.speed = (v.speed - 0.006).max(0.);
+                        // Gravity can carry an uphill cart through rest.
+                        // Only reverse onto a connected downhill piece.
+                        let remaining = v.speed - 0.006;
+                        if remaining < 0. && path.edges().any(|[x, _, z]| [x, z] == [-dx, -dz]) {
+                            dx = -dx;
+                            dz = -dz;
+                            v.speed = -remaining;
+                        } else {
+                            v.speed = remaining.max(0.);
+                        }
                     } else {
                         v.speed = (v.speed + 0.012).min(0.4);
                     }
