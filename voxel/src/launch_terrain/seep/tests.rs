@@ -62,6 +62,8 @@ fn shaft(kind: Spring, y: i32, x: i64) -> Outlet {
         y,
         source: [x, 3],
         mouth: [4, 3],
+        floor: -64,
+        cooled: None,
     }
 }
 
@@ -154,4 +156,31 @@ fn an_excavation_at_the_city_boundary_leaves_no_stranded_flow() {
     let mut city = World::with_generator(3_905_553, Generator::Watersheds);
     assert_eq!(city.get(8, -12, 95), Air);
     assert_eq!(city.get(8, -12, 94), Air);
+}
+
+#[test]
+fn parallel_falls_cool_at_the_first_shared_face() {
+    for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+        let mut w = World::with_generator((-5_980_818_903_672_030_633_i64) as u64, g);
+        assert_eq!(w.get(-895, 16, 434), Lava);
+        assert_eq!(w.get(-896, 11, 434), Water);
+        assert_eq!(w.get(-896, 11, 433), FlowingWater);
+        assert_eq!(w.get(-895, 12, 433), FlowingLava);
+        assert_eq!(w.get(-895, 11, 433), Cobblestone);
+        for y in -7..11 {
+            assert_eq!(w.get(-896, y, 433), FallingWater);
+            assert_ne!(w.get(-895, y, 433), FlowingLava);
+        }
+    }
+}
+
+#[test]
+fn adjacent_sources_do_not_replace_each_others_bank() {
+    for g in [Generator::Watersheds, Generator::WatershedsWilderness] {
+        let mut w = World::with_generator((-2_830_835_560_183_094_113_i64) as u64, g);
+        assert_eq!(w.get(-822, 45, 403), Lava);
+        assert!(w.get(-821, 45, 403).is_solid());
+        assert_eq!(w.get(-822, 45, 404), FlowingLava);
+        assert_ne!(w.get(-821, 45, 404), FlowingLava);
+    }
 }

@@ -279,6 +279,31 @@ impl Spring {
     }
 }
 
+// A buried chamber can break a sulfur spring's support even without
+// breaching the surface. Resolve the stamp before clipping either piece.
+pub(super) fn overlaps(
+    g: Generator,
+    seed: u64,
+    [x, z]: [i64; 2],
+    radius: i64,
+    span: std::ops::RangeInclusive<i32>,
+) -> bool {
+    if *span.end() < SEA_LEVEL - 7 {
+        return false;
+    }
+    let r = REACH + radius;
+    let near = |v: i64| (v - r).div_euclid(SIDE)..=(v + r).div_euclid(SIDE);
+    near(x).any(|cx| {
+        near(z).any(|cz| {
+            draws(g, seed, cx, cz).any(|s| {
+                (s.x - x).abs().max((s.z - z).abs()) <= r
+                    && s.anchor(g, seed)
+                        .is_some_and(|y| y - 7 <= *span.end() && y + 9 >= *span.start())
+            })
+        })
+    })
+}
+
 pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
     let (x0, z0) = (cx * SIDE, cz * SIDE);

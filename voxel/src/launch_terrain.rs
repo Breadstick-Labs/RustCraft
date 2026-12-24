@@ -12,6 +12,7 @@ mod emeralds;
 mod garden;
 mod lodes;
 pub(crate) use garden::lush;
+mod basin;
 mod reefs;
 mod regional;
 mod seep;
@@ -624,6 +625,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     if generator.has_watersheds() {
         openings.border(seed, [x0, z0]);
         seep::place(generator, seed, [x0, z0], &mut column, &openings);
+        basin::place(generator, seed, [x0, z0], &mut column);
     }
     if generator.has_emeralds() && !generator.has_watersheds() {
         emeralds::place(generator, seed, &mut column, pos);

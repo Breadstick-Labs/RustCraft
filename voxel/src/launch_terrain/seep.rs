@@ -5,7 +5,7 @@ use super::{Block, Column, Generator, Habitat, cave_rock::Openings, ground, hash
 
 const SIDES: [[i64; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Spring {
     Water,
     Lava,
@@ -56,6 +56,8 @@ struct Outlet {
     source: [i64; 2],
     mouth: [i64; 2],
     y: i32,
+    floor: i32,
+    cooled: Option<i32>,
 }
 
 impl Outlet {
@@ -79,6 +81,7 @@ impl Outlet {
             };
             let block = match (s.water(), col.get_signed(x, s.y, z)) {
                 (true, Air) => FlowingWater,
+                (false, Air) if s.cooled == Some(s.y) => Cobblestone,
                 (false, Air) => FlowingLava,
                 (true, FlowingLava) | (false, FlowingWater) => Cobblestone,
                 _ => continue,
@@ -96,6 +99,7 @@ impl Outlet {
             };
             for y in (col.min_y()..s.y).rev() {
                 let b = match (s.water(), col.get_signed(x, y, z)) {
+                    (_, Air | TallGrass) if s.cooled == Some(y) => Cobblestone,
                     (_, Air | TallGrass) => falling,
                     (true, Lava) => Obsidian,
                     (true, FlowingLava) => Cobblestone,
@@ -116,7 +120,7 @@ impl Survey<'_> {
         if let Some([x, z]) = local(p) {
             return f(self.column, x, z);
         }
-        // Only reached for a candidate with a possible exit on this edge.
+        // Sample raw rock beyond an edge without loading the neighbor.
         let mut other = Column::empty_for(self.g);
         ground(
             self.g,
@@ -131,7 +135,6 @@ impl Survey<'_> {
     }
 
     fn outlet(&self, kind: Spring, source: [i64; 2], y: i32) -> Option<Outlet> {
-        use Habitat::*;
         if !(-54..=192).contains(&y) {
             return None;
         }
@@ -149,6 +152,12 @@ impl Survey<'_> {
                 return None;
             }
         }
+        self.candidate(kind, source, y)
+    }
+
+    fn candidate(&self, kind: Spring, source: [i64; 2], y: i32) -> Option<Outlet> {
+        use Habitat::*;
+        let [x, z] = source;
         let (wx, wz) = (x + self.origin[0], z + self.origin[1]);
         if wx.abs().max(wz.abs()) <= self.g.spawn_reserve() + 1 {
             return None;
@@ -179,49 +188,107 @@ impl Survey<'_> {
             }
         }
         let mouth = mouth?;
-        if self.g.structures() {
-            let floor = self.ray(mouth, |c, lx, lz| {
-                let mut h = y;
-                while h > c.min_y()
-                    && matches!(c.get_signed(lx, h - 1, lz), Block::Air | Block::TallGrass)
-                {
-                    h -= 1;
-                }
-                h
-            });
-            if super::built(self.g, self.seed, [wx, wz], 1, floor - 1..=y + 1) {
-                return None;
+        let floor = self.ray(mouth, |c, lx, lz| {
+            let mut h = y;
+            while h > c.min_y()
+                && matches!(c.get_signed(lx, h - 1, lz), Block::Air | Block::TallGrass)
+            {
+                h -= 1;
             }
+            h
+        });
+        if super::built(self.g, self.seed, [wx, wz], 1, floor - 1..=y + 1)
+            || super::basin::reserved(self.g, self.seed, [wx, wz], floor - 1..=y + 1)
+        {
+            return None;
         }
         Some(Outlet {
             kind,
             source,
             mouth,
             y,
+            floor,
+            cooled: None,
         })
     }
 
-    fn collect(&self) -> Vec<Outlet> {
+    fn attempts(&self, [dx, dz]: [i64; 2]) -> impl Iterator<Item = (Spring, [i64; 2], i32)> {
         use Spring::*;
-        let mut result = Vec::new();
-        // Fixed world order also resolves the rare overlapping candidates.
-        for [dx, dz] in [[-1, 0], [0, -1], [0, 0], [0, 1], [1, 0]] {
-            let cx = self.origin[0].div_euclid(16) + dx;
-            let cz = self.origin[1].div_euclid(16) + dz;
-            for (kind, salt, count) in [
-                (Water, 0x7461_726e, 25),
-                (Lava, 0x6469_6b65, 20),
-                (Melt, 0x6669_726e, 20),
-            ] {
-                for i in 0..count {
-                    let bits = hash(self.seed ^ salt, cx, i, cz);
-                    let p = [
-                        dx * 16 + (bits & 15) as i64,
-                        dz * 16 + ((bits >> 4) & 15) as i64,
-                    ];
-                    if let Some(flow) = self.outlet(kind, p, kind.height(bits >> 8)) {
-                        result.push(flow);
+        let cx = self.origin[0].div_euclid(16) + dx;
+        let cz = self.origin[1].div_euclid(16) + dz;
+        [
+            (Water, 0x7461_726e, 25),
+            (Lava, 0x6469_6b65, 20),
+            (Melt, 0x6669_726e, 20),
+        ]
+        .into_iter()
+        .flat_map(move |(kind, salt, count)| {
+            (0..count).map(move |i| {
+                let bits = hash(self.seed ^ salt, cx, i, cz);
+                let p = [
+                    dx * 16 + (bits & 15) as i64,
+                    dz * 16 + ((bits >> 4) & 15) as i64,
+                ];
+                (kind, p, kind.height(bits >> 8))
+            })
+        })
+    }
+
+    // Earlier water attempts have priority. Query candidates around the
+    // actual source, even if the other fall is in a different chunk.
+    fn settle(&self, s: &mut Outlet) -> bool {
+        let [x, z] = s.source;
+        let [u, v] = s.mouth;
+        let near = |q: i64| (q - 3).div_euclid(16)..=(q + 3).div_euclid(16);
+        for cx in near(x) {
+            for cz in near(z) {
+                for (kind, p, y) in self.attempts([cx, cz]) {
+                    let distance = (x - p[0]).abs() + (z - p[1]).abs();
+                    let rival = distance + (s.y - y).abs() as i64 <= 1
+                        && (kind, p, y) < (s.kind, s.source, s.y);
+                    let water =
+                        !s.water() && kind == Spring::Water && distance <= 3 && y >= s.floor;
+                    if !(rival || water) || !(-54..=192).contains(&y) {
+                        continue;
                     }
+                    let Some(other) = self.candidate(kind, p, y) else {
+                        continue;
+                    };
+                    if rival {
+                        return false;
+                    }
+                    if water && (other.mouth[0] - u).abs() + (other.mouth[1] - v).abs() == 1 {
+                        let first = y.min(s.y);
+                        if first >= s.floor.max(other.floor) {
+                            s.cooled = s.cooled.max(Some(first));
+                        }
+                    }
+                }
+            }
+        }
+        // A stationary aquifer edge can also meet a descending lava jet.
+        if !s.water() {
+            for [dx, dz] in SIDES {
+                let lo = s.cooled.map_or(s.floor, |h| h + 1);
+                let water = self.ray([u + dx, v + dz], |col, a, b| {
+                    (lo..=s.y)
+                        .rev()
+                        .find(|&y| col.get_signed(a, y, b).is_water())
+                });
+                s.cooled = s.cooled.max(water);
+            }
+        }
+        true
+    }
+
+    fn collect(&self) -> Vec<Outlet> {
+        let mut result = Vec::new();
+        for offset in [[-1, 0], [0, -1], [0, 0], [0, 1], [1, 0]] {
+            for (kind, p, y) in self.attempts(offset) {
+                if let Some(mut flow) = self.outlet(kind, p, y)
+                    && self.settle(&mut flow)
+                {
+                    result.push(flow);
                 }
             }
         }
