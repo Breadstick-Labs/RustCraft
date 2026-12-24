@@ -217,13 +217,13 @@ fn stale_suggestions_cannot_grant_authority_or_block_new_permissions() {
 
 #[test]
 fn offline_cheats_recheck_the_world_switch_before_mutating() {
-    let mut clock = 0;
     for (role, allowed) in [
         (Role::Solo, false),
         (Role::SoloCheats, true),
         (Role::CreativeOwner, true),
         (Role::Solo, false),
     ] {
+        let mut clock = 6000;
         assert_eq!(
             suggest("/ti", 3, role, &[])
                 .choices
@@ -242,6 +242,5 @@ fn offline_cheats_recheck_the_world_switch_before_mutating() {
         assert_eq!(result.is_ok(), allowed);
         assert_eq!(clock, if allowed { 13000 } else { before });
         assert!(solo("/cheats on", role, |_| unreachable!()).is_err());
-        clock += 1;
     }
 }
