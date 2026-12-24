@@ -59,6 +59,18 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     if sound == Sound::Release || matches!(kind, Skeleton | Stray | Bogged) {
         return archer::render(voice, gain);
     }
+    if kind == Witch && sound == Sound::Eat {
+        use crate::audio::{ActionSound, Cue, Tone, interaction};
+        let sound = ActionSound::Sip;
+        return interaction::render(
+            Tone {
+                cue: Cue::Action(sound),
+                gain,
+                variant: seed,
+            },
+            sound,
+        );
+    }
     if matches!(kind, Pig | Creeper) {
         return pasture::render(voice, gain);
     }

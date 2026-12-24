@@ -255,10 +255,11 @@ pub(super) enum Projectile {
     SkeletonArrow,
     GolemSnowball,
     ShulkerBullet,
+    WindCharge,
 }
 
 impl Projectile {
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Arrow,
         Self::Snowball,
         Self::Egg,
@@ -269,6 +270,7 @@ impl Projectile {
         Self::SkeletonArrow,
         Self::GolemSnowball,
         Self::ShulkerBullet,
+        Self::WindCharge,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -283,6 +285,7 @@ impl Projectile {
             Self::SkeletonArrow => "SkeletonArrow",
             Self::GolemSnowball => "GolemSnowball",
             Self::ShulkerBullet => "ShulkerBullet",
+            Self::WindCharge => "WindCharge",
         }
     }
 
@@ -292,6 +295,12 @@ impl Projectile {
 
     pub(super) fn body(self, velocity: [f32; 3]) -> Body {
         let item = match self {
+            Self::WindCharge => {
+                return Body::Shot {
+                    kind: rustcraft_survival::life::ShotKind::WindCharge,
+                    velocity,
+                };
+            }
             Self::ShulkerBullet => return Body::ShulkerBullet { velocity },
             Self::SkeletonArrow | Self::GolemSnowball => {
                 return Body::Missile {
@@ -388,6 +397,12 @@ impl Actor {
             }
             Self::Projectile(p) => {
                 life.entity([0.; 3], p.body([0., 0., -1.]), 1);
+                if p == Projectile::WindCharge {
+                    for _ in 0..frame % 20 {
+                        life.entities[0].stage_bow_step();
+                    }
+                    life.entities[0].at = [0.; 3];
+                }
             }
             Self::Dragon => {
                 view.dragon = Some(Dragon::staged(

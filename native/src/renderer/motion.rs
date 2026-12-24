@@ -38,7 +38,7 @@ impl Arrows {
         listener: [f32; 3],
     ) -> Option<[f32; 4]> {
         let at = Vec3::from(e.at);
-        let skeleton = matches!(e.body, Body::Missile { .. });
+        let skeleton = matches!(e.body, Body::Missile { arrow: true, .. });
         let shot = if let Body::Shot { kind, .. } = e.body {
             Some(kind)
         } else {
@@ -75,8 +75,8 @@ impl Arrows {
         {
             return None;
         }
-        // Ice accelerates before movement, shafts after movement.
-        let axis = if shot == Some(rustcraft_survival::life::ShotKind::IceBall) {
+        // Thrown charges accelerate before movement, shafts afterwards.
+        let axis = if shot.is_some_and(|k| k != rustcraft_survival::life::ShotKind::Trident) {
             velocity
         } else {
             prior.velocity
@@ -153,6 +153,7 @@ impl Instance {
             }
             Strike(n) => (2, n),
             Draw(n) => (3, n),
+            Drink(n) => (7, n),
             Defeat(n) => {
                 self.stride = 0.;
                 match e.body {
@@ -370,6 +371,7 @@ impl Motion {
             || matches!(e.mob_signal(), Strike(_)) && prior.is_some_and(|(p, _)| p.throwing);
         let style = match weapon {
             Weapon::Bare => 0u32,
+            Weapon::Crossbow => 5,
             w if w.spear() => 2,
             Weapon::Trident => 3,
             Weapon::IceBall if self.throwing || !matches!(e.mob_signal(), Strike(_)) => 4,
@@ -410,7 +412,25 @@ impl Motion {
             let d = aim - body;
             d.sin().atan2(d.cos())
         });
-        if distance < 0.001 {
+        // Turn the shoulders under the hands before loading, including
+        // when strafing. A projectile must not leave the actor's back.
+        use rustcraft_survival::life::Creature::{Blaze, Breeze, Ghast, Piglin, Pillager, Witch};
+        let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
+        let caster = matches!(e.body, Body::Creature(Blaze | Breeze | Ghast));
+        if armed && e.kit.left_handed() {
+            instance.lighting |= 1 << 13;
+        }
+        if (armed || caster)
+            && e.aim_yaw().is_some()
+            && matches!(
+                e.mob_signal(),
+                MobSignal::Draw(_) | MobSignal::Strike(_) | MobSignal::Follow
+            )
+        {
+            body += yaw;
+            yaw = 0.;
+            self.heading = Vec2::new(body.sin(), body.cos());
+        } else if distance < 0.001 {
             // Let the neck cover small turns on its own. Once the head
             // reaches the shoulder, bring the body around gradually.
             let turn = (yaw - yaw.clamp(-0.58, 0.58)).clamp(-0.16 * elapsed, 0.16 * elapsed);
@@ -471,6 +491,7 @@ impl Motion {
         // the seam so linear frame interpolation never runs backwards.
         let cycle = match e.body {
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 1.75,
+            Body::Creature(Piglin) => 1.75,
             _ => 0.64,
         };
         instance.stride = phase + distance / (cycle * scale);
@@ -1249,5 +1270,52 @@ fn ice_and_three_pronged_shots_follow_their_own_integration_order() {
             velocity,
         };
         assert!(tracks.offset(e, velocity.into(), age, 4, [0.; 3]).is_none());
+    }
+}
+
+#[test]
+fn loaded_raiders_turn_over_strafing_feet_without_losing_pose_or_lighting() {
+    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*, Weapon};
+    for kind in [Pillager, Piglin, Witch, Ghast, Blaze, Breeze] {
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(kind), 12);
+        let actor = life.entities.pop().unwrap();
+        let mut previous = None;
+        for tick in 0..=34 {
+            let (pose, code, age) = match tick {
+                0..=19 => (Draw(tick as u8), 3, tick),
+                20..=24 => (Draw(20), 3, 20),
+                25..=32 => (Strike((tick - 25) as u8), 2, tick - 25),
+                _ if kind == Witch => (Drink(12), 7, 12),
+                _ => (Follow, 0, 0),
+            };
+            let mut e = actor.clone().with_mob_pose(pose, 2.34, 0.42, false);
+            e.at[0] += 0.12 * tick as f32;
+            e.kit = e.kit.with_left_handed(true);
+            let (mut motion, mut i) = Motion::sample(previous, e.at, 12, tick, 0x188);
+            i.react(&e);
+            if kind == Piglin {
+                assert_eq!(e.weapon(), Weapon::Crossbow);
+                motion.soldier(&mut i, previous.as_ref(), &e, tick);
+                assert_eq!((i.lighting >> 24) & 7, 5);
+            } else {
+                motion.watch(&mut i, previous.as_ref(), &e, tick);
+            }
+            assert_eq!(i.lighting & 511, 0x188);
+            assert_eq!(
+                (i.lighting >> 13) & 1,
+                u32::from(matches!(kind, Piglin | Pillager | Witch))
+            );
+            assert_eq!((i.lighting >> 14) & 7, code);
+            assert_eq!((i.lighting >> 17) & 31, age as u32);
+            if tick <= 32 {
+                let heading = i.facing[0].atan2(i.facing[1]);
+                assert!((heading - 2.34).abs() < 0.02);
+                if tick >= 2 {
+                    assert!(motion.gaze.unwrap().pace > 0.8);
+                }
+            }
+            previous = Some(motion);
+        }
     }
 }

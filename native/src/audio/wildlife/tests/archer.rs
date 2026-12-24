@@ -172,3 +172,60 @@ fn thrown_weapons_have_separate_cues_and_never_sound_on_swipes() {
         }
     }
 }
+
+#[test]
+fn barrage_cues_only_on_witnessed_releases_and_drinks() {
+    use rustcraft_survival::life::{MobSignal::Drink, Weapon};
+    for k in [Blaze, Ghast, Breeze, Shulker, Witch, Pillager, Piglin] {
+        for step in 1..=6 {
+            let mut scene = Nearby::default();
+            let resident = resident(Body::Creature(k));
+            let mut events = vec![];
+            for t in (0..=72).step_by(step) {
+                let pose = match t {
+                    0..=11 => Draw((16 + t / 3) as u8),
+                    12..=23 if k == Blaze => Strike(((t - 12) % 6) as u8),
+                    24..=31 if k == Blaze => Strike((t - 24) as u8),
+                    12..=19 => Strike((t - 12) as u8),
+                    34..=65 if k == Witch => Drink((t - 34) as u8),
+                    _ => Rest,
+                };
+                let e = resident.clone().with_mob_pose(pose, 0., 0., false);
+                if let Some(v) = listen(&mut scene, &e, t)
+                    && matches!(v.sound, Sound::Release | Sound::Eat)
+                {
+                    events.push(v.sound);
+                }
+                assert!(listen(&mut scene, &e, t).is_none());
+            }
+            let want = match k {
+                Blaze => vec![Sound::Release; 3],
+                Witch => vec![Sound::Release, Sound::Eat, Sound::Eat],
+                _ => vec![Sound::Release],
+            };
+            assert_eq!(events, want, "{k:?} every {step}");
+        }
+        let mut scene = Nearby::default();
+        let mut e = resident(Body::Creature(k)).with_mob_pose(Strike(0), 0., 0., false);
+        assert!(listen(&mut scene, &e, 10).is_none());
+        assert!(listen(&mut scene, &e, 11).is_none());
+        if k == Piglin {
+            e.kit = e.kit.with_weapon(Weapon::GoldenSword);
+            let draw = e.clone().with_mob_pose(Draw(20), 0., 0., false);
+            assert!(listen(&mut scene, &draw, 12).is_none());
+            assert!(listen(&mut scene, &e, 13).is_none());
+        }
+    }
+}
+
+#[test]
+fn fire_spirit_breaking_off_ignition_for_a_swipe_has_no_shot() {
+    let mob = resident(Body::Creature(Blaze));
+    for step in 1..=6 {
+        let mut scene = Nearby::default();
+        let drawing = mob.clone().with_mob_pose(Draw(11), 0., 0., false);
+        let swipe = mob.clone().with_mob_pose(Strike(0), 0., 0., false);
+        assert!(listen(&mut scene, &drawing, 0).is_none());
+        assert!(listen(&mut scene, &swipe, step).is_none());
+    }
+}

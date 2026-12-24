@@ -8,7 +8,9 @@ pub(super) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     let tune = scale * (1. + 0.105 * noise(&mut seed));
     let mut samples = if voice.sound == Sound::Release {
         match voice.kind {
-            Drowned | Frostbite => cast(&mut seed, tune, voice.kind == Drowned),
+            Drowned | Frostbite | Blaze | Ghast | Witch | Shulker | Breeze => {
+                cast(&mut seed, tune, voice.kind == Drowned)
+            }
             _ => release(&mut seed, tune),
         }
     } else {

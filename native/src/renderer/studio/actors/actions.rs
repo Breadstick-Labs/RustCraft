@@ -1,5 +1,6 @@
 //! One set of compatibility checks for CLI options, exported catalog
 //! rows and posed residents. Resolve age and motion before default gear.
+pub(super) mod barrage;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) mod controls;
 use super::*;
@@ -23,12 +24,24 @@ pub(super) enum Attack {
     Melee,
     Thrust,
     Throw,
+    Volley,
+    Drink,
 }
 
 impl Attack {
+    fn available(self, actor: Actor) -> bool {
+        match self {
+            Self::Volley => barrage::caster(actor).is_some(),
+            Self::Drink => barrage::caster(actor) == Some(Creature::Witch),
+            _ => soldier(actor).is_some_and(|k| supported(k, self.default_weapon(k))),
+        }
+    }
     fn default_weapon(self, kind: Creature) -> Weapon {
         let inherited = MobKit::default().weapon(kind);
         match self {
+            Self::Volley => Weapon::Crossbow,
+            Self::Drink => Weapon::Potion,
+            Self::Melee if kind == Creature::Piglin => Weapon::GoldenSword,
             Self::Melee if inherited == Weapon::Bow => Weapon::Bare,
             Self::Melee => inherited,
             Self::Thrust if kind == Creature::Pigman => Weapon::GoldenSpear,
@@ -40,6 +53,8 @@ impl Attack {
 
     pub(super) fn period(self, actor: Actor) -> u32 {
         match self {
+            Self::Volley => barrage::period(actor),
+            Self::Drink => 60,
             // Stationary Hard target ten blocks away.
             Self::Throw if actor.name() == "Drowned" => 40,
             Self::Throw => 24,
@@ -49,10 +64,20 @@ impl Attack {
 
     fn accepts(self, w: Weapon) -> bool {
         match self {
+            Self::Volley => w == Weapon::Crossbow,
+            Self::Drink => w == Weapon::Potion,
             Self::Thrust => w.spear(),
             Self::Throw => matches!(w, Weapon::Trident | Weapon::IceBall),
             Self::Melee => {
-                !w.spear() && !matches!(w, Weapon::Bow | Weapon::Trident | Weapon::IceBall)
+                !w.spear()
+                    && !matches!(
+                        w,
+                        Weapon::Bow
+                            | Weapon::Trident
+                            | Weapon::IceBall
+                            | Weapon::Crossbow
+                            | Weapon::Potion
+                    )
             }
         }
     }
@@ -63,6 +88,9 @@ impl Attack {
         use MobSignal::*;
         let f = frame % self.period(actor);
         match self {
+            Self::Volley => barrage::pose(actor, frame),
+            Self::Drink if (10..=42).contains(&f) => Drink((f - 10).min(31) as u8),
+            Self::Drink => Rest,
             Self::Melee => match f {
                 0..=7 | 62.. => Rest,
                 28..=35 => Strike((f - 28) as u8),
@@ -93,6 +121,9 @@ impl Attack {
 
     pub(super) fn enact(self, actor: Actor, frame: u32, life: &mut Life) {
         let signal = self.pose(actor, frame);
+        if matches!(self, Self::Volley | Self::Drink) {
+            return barrage::enact(actor, signal, life);
+        }
         let e = &mut life.entities[0];
         let young = matches!(e.body, Body::Young(_));
         // Aim at an observer's eyes. The throw follows a distinct arc to
@@ -119,10 +150,7 @@ impl Attack {
             };
             let muzzle = eye - 0.1;
             let origin = Vec3::from(e.at) + Vec3::Y * muzzle;
-            let rise = match kind {
-                ShotKind::Trident => 0.2,
-                ShotKind::IceBall => 0.12,
-            };
+            let rise = if kind == ShotKind::Trident { 0.2 } else { 0.12 };
             let line = Vec3::new(0., 0.6 - muzzle + 10. * rise, -10.);
             let velocity = (line.normalize() * 1.6).to_array();
             life.entity(origin.into(), Body::Shot { kind, velocity }, 1);
@@ -139,20 +167,38 @@ fn supported(k: Creature, w: Weapon) -> bool {
         Bow => CreatureModel::archer(k),
         Trident | FishingRod => k == Creature::Drowned,
         IceBall => k == Creature::Frostbite,
-        Potion | Totem | Crossbow => false,
-        w if w.spear() => matches!(k, Creature::Zombie | Creature::Husk | Creature::Pigman),
+        Crossbow => k == Creature::Piglin,
+        Potion | Totem => false,
+        w if w.spear() => matches!(
+            k,
+            Creature::Zombie | Creature::Husk | Creature::Pigman | Creature::Piglin
+        ),
         _ => true,
     }
 }
 
 pub(super) fn soldier(actor: Actor) -> Option<Creature> {
     match actor {
+        Actor::Mob(Mob::Creature {
+            kind: Creature::Piglin,
+            young: false,
+            ..
+        }) => Some(Creature::Piglin),
         Actor::Mob(Mob::Creature { kind, .. }) if CreatureModel::soldier(kind) => Some(kind),
         _ => None,
     }
 }
 
 pub(super) fn describe(actor: Actor, row: &mut serde_json::Value) {
+    for (key, a) in [("volley", Attack::Volley), ("drink", Attack::Drink)] {
+        if a.available(actor) {
+            row[key] = json!(true);
+            row[format!("{key}_frames")] = json!(a.period(actor));
+        }
+    }
+    if barrage::hands(actor) {
+        row["left"] = json!(true);
+    }
     let Some(k) = soldier(actor) else { return };
     let choices: Vec<_> = Weapon::ALL
         .iter()
@@ -166,6 +212,7 @@ pub(super) fn describe(actor: Actor, row: &mut serde_json::Value) {
         row["shoot_weapons"] = json!(["Bow"]);
     }
     for (key, a) in [
+        ("volley", Attack::Volley),
         ("melee", Attack::Melee),
         ("thrust", Attack::Thrust),
         ("throw", Attack::Throw),
@@ -187,7 +234,7 @@ pub(super) fn describe(actor: Actor, row: &mut serde_json::Value) {
 impl Display {
     pub(super) fn equip(&mut self, key: &str, value: &str) -> Result<()> {
         ensure!(
-            soldier(self.actor).is_some(),
+            soldier(self.actor).is_some() || key == "left" && barrage::hands(self.actor),
             "This actor cannot equip {key}"
         );
         match key {
@@ -227,6 +274,21 @@ impl Display {
 
     pub(super) fn resolve_attack(&mut self) -> Result<()> {
         if self.attack.is_none() && self.kit == MobKit::default() {
+            return Ok(());
+        }
+        if let Some(a) = self.attack {
+            ensure!(
+                a.available(self.actor),
+                "This actor does not support this action"
+            );
+        }
+        if soldier(self.actor).is_none() {
+            ensure!(
+                self.kit == MobKit::default()
+                    || barrage::hands(self.actor)
+                        && self.kit == MobKit::default().with_left_handed(true),
+                "Unsupported equipment for this form"
+            );
             return Ok(());
         }
         let kind = soldier(self.actor).context("This form cannot use combat gear")?;
@@ -282,7 +344,7 @@ mod tests {
                     parse(name, &cmd).is_ok(),
                     options.contains(&json!(w.name()))
                 );
-                for action in ["shoot", "melee", "throw", "thrust"] {
+                for action in ["shoot", "melee", "throw", "thrust", "volley", "drink"] {
                     let valid = row[format!("{action}_weapons")]
                         .as_array()
                         .is_some_and(|list| list.contains(&json!(w.name())));
@@ -300,7 +362,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(actors, 11); // ten species and a patient
+        assert_eq!(actors, 12); // eleven species and a patient
         for (mob, args) in [
             ("Horse", "helmet Copper"),
             ("Horse", "left"),

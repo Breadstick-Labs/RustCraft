@@ -61,6 +61,7 @@ fn spore(m: &mut Model, charged: bool) {
 }
 
 fn cloud(m: &mut Model) {
+    let bell = m.vertices.len();
     // A broad bell inside the four-block selection box. The offset keeps
     // its face in line with the breath origin and its fringe above ground.
     head(
@@ -70,6 +71,9 @@ fn cloud(m: &mut Model) {
         [224, 219, 210],
         Coat::CloudFace,
     );
+    m.glow([0, 59, -38], [12, 7, 2], [255, 114, 47]);
+    m.element(bell, 140);
+    let wisps = m.vertices.len();
     // Swept-back ends at different heights read as moving wisps.
     for arm in [
         [[-32, 48, -29], [-42, 19, -33], [-46, 6, -26]],
@@ -81,28 +85,36 @@ fn cloud(m: &mut Model) {
     ] {
         m.bend(arm, [11., 8., 5.], [[177, 173, 179], [155, 153, 169]], None);
     }
+    m.element(wisps, 142);
 }
 
 fn cinder(m: &mut Model) {
+    let mask = m.vertices.len();
     head(
         m,
         [0, 42, 0],
-        [15, 15, 15],
+        [13, 15, 13],
         [237, 159, 47],
         Coat::CinderFace,
     );
+    m.element(mask, 148);
+    let heart = m.vertices.len();
     m.glow([0, 26, 0], [7, 7, 7], [255, 179, 51]);
-    // Offset two sets of rods by a quarter turn. Leave room around
-    // the brow and across the core in both front and side views.
+    m.element(heart, 152);
+    // Six rods in each bank, offset to let the light through.
     for s in [-1, 1] {
-        for (x, y, z, length) in [
-            (11, 39 + s, 0, 16),
-            (4, 30 + 2 * s, 10, 13),
-            (8, 17 + s, 7, 17),
-            (5, 14 - s, -9, 18),
+        for (x, y, z, h) in [
+            (11, 39 + s, 0, 15),
+            (5, 36 + s, 9, 13),
+            (-5, 36 + s, 9, 13),
+            (0, 15 + s, 10, 16),
+            (9, 15 - s, 5, 16),
+            (-9, 15 - s, 5, 16),
         ] {
-            m.block([x * s, y, z * s], [3, length, 3], [227, 130, 37]);
+            let rod = m.vertices.len();
+            m.block([x * s, y, z * s], [2, h, 2], [227, 130, 37]);
             m.wrap(Coat::CinderRod);
+            m.element(rod, if y > 24 { 150 } else { 154 });
         }
     }
 }

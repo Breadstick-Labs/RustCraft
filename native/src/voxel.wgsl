@@ -219,7 +219,7 @@ fn soldier(p: vec3<f32>, joint: u32, gaze: vec3<f32>, cycle: f32,
     let swing = select(0., 1. - smoothstep(0., 7., age), striking);
     let follow = select(0., sin(3.14159265 * clamp(age / 7., 0., 1.)), striking);
     let gait = 0.52 * gaze.z * sin(6.28318531 * cycle);
-    let twist = handed * (0.34 * launch - 0.35 * swing + 0.10 * follow) + 0.12 * gaze.x;
+    let twist = select(handed * (0.34 * launch - 0.35 * swing + 0.10 * follow) + 0.12 * gaze.x, 0., style == 5u);
     if joint <= 121u {
         let neck = vec3(0., 1.34, 0.);
         return neck + archer_turn(archer_tilt(p - neck, gaze.y - 0.08 * follow), gaze.x);
@@ -300,6 +300,121 @@ fn watch(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32) -> vec3<
         }
         let breath = select(0.023, 0.055, pig) * sin(clock);
         q = neck + archer_turn(archer_tilt(q - neck, gaze.y + breath), gaze.x);
+    }
+    return q;
+}
+
+// Both hands derive from the same grip and track as the weapon. Solve
+// the elbow after mirroring, preserving triangle winding on lefties.
+fn raider(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
+          left: bool, boar: bool, pose: u32, t: f32) -> vec3<f32> {
+    // Same dominant side as the soldier grip when a raider swaps gear.
+    let hand = select(-1., 1., left);
+    let arm = (j & 3u);
+    let side = select(1., -1., arm >= 2u);
+    let swing = cos(cycle * 6.2831853) * gaze.z;
+    let idle = 0.012 * sin(clock);
+    let draw = pose == 3u;
+    let released = pose == 2u;
+    // A repeating shot rejoins a load in progress on the first
+    // tick after recoil. Keep both hands near the stock until then.
+    let load = select(0., smoothstep(0., 5., t), draw || (released && j < 135u));
+    let pull = select(0., smoothstep(4., 15., t), draw);
+    let aim = select(select(0., smoothstep(15., 20., t), draw),
+                     1. - smoothstep(2., 8., t), released);
+    let kick = select(0., exp(-t * 0.73), released);
+    let unit = vec3(0.025, 1.95 / 32., 0.025);
+    let origin = vec3(11., 10., 0.) * unit;
+    var wrist: vec3<f32>;
+    if j >= 135u {
+        // At rest the alchemist's wrists fold across the chest. The
+        // bottle inverts at the lips, or lifts above the throwing elbow.
+        let sip = select(0., smoothstep(0., 7., t) * (1. - smoothstep(26., 32., t)), pose == 7u);
+        let toss = select(0., 1. - smoothstep(1., 8., t), released);
+        let rear = select(0., smoothstep(4., 17., t), draw);
+        var main = vec3(0.069, 0.992 + idle, -0.236);
+        main = mix(main, vec3(0.043, 1.419 + 0.019 * sin(t * 1.1), -0.684), sip);
+        main = mix(main, vec3(0.39, 1.15, -0.31), load);
+        main = mix(main, vec3(0.421, 1.59, 0.08), rear);
+        main = mix(main, vec3(0.191, 1.38, -0.648), toss);
+        if j == 135u {
+            let tilt = sip * (1.84 + 0.12 * sin(t * 1.1)) - 0.49 * rear;
+            let flask = archer_tilt(p - origin, tilt) * max(load, sip);
+            return main * vec3(hand, 1., 1.) + flask;
+        }
+        let off = mix(vec3(-0.072, 0.985, -0.252), vec3(-0.32, 0.75, -0.153), max(max(load, sip), toss));
+        wrist = select(main, off, arm >= 2u) * vec3(hand, 1., 1.);
+    } else {
+        let rest = vec3(0.247, 0.707 + idle, -0.173 - 0.12 * swing);
+        var grip = mix(rest, vec3(0.139, 1.003, -0.236), load);
+        grip = mix(grip, vec3(0.103, select(1.245, 1.377, boar), -0.243 + 0.057 * kick), aim);
+        let pitch = mix(-0.119 + 0.022 * swing, 0., load) + (gaze.y + kick * 0.186) * aim;
+        let mount = grip * vec3(hand, 1., 1.);
+        if j >= 132u {
+            var stock = p - origin;
+            if j == 133u {
+                stock.z += 0.25 * pull * (1. - abs(stock.x) / 0.30);
+            } else if j == 134u {
+                // Degenerate the bolt into the grip on the release tick.
+                stock *= smoothstep(12., 15., pull * 15.);
+            }
+            return mount + archer_tilt(stock, pitch);
+        }
+        let low = vec3(-0.298, 0.642, 0.118 * swing);
+        let draw_hand = vec3(-0.088, 0.187, -0.274 + 0.25 * pull);
+        let brace = vec3(-0.133, -0.014, -0.206);
+        let offer = mount + archer_tilt(mix(draw_hand, brace, aim) * vec3(hand, 1., 1.), pitch);
+        let off = mix(low * vec3(hand, 1., 1.), offer, max(load, aim));
+        wrist = select(mount, off, arm >= 2u);
+    }
+    // Map the two short grid segments to the same lengths as the
+    // skeletal elbow solver. The bracers overlap the joint at full bend.
+    let fore = (arm & 1u) != 0u;
+    let dy = p.y / unit.y - select(21., 15., fore);
+    let y = select(1.25, 0.90625, fore) + dy * 0.34375 / select(6., 5., fore);
+    let v = vec3(p.x - side * origin.x + side * hand * 0.3125, y, p.z);
+    return archer_arm(v, select(74u, 76u, side * hand < 0.) + (arm & 1u), 0., 1.25, wrist);
+}
+
+// Counter-rotating banks keep turning through each burst. The 20 tick
+// instance clock loops by whole revolutions, even at low frame rates.
+fn tempest(p: vec3<f32>, j: u32, gaze: vec3<f32>, clock: f32, pose: u32, t: f32) -> vec3<f32> {
+    let k = j & 254u;
+    let draw = select(0., smoothstep(0., 20., t), pose == 3u);
+    let flash = select(0., 1. - smoothstep(0., 8., t), pose == 2u);
+    let heat = draw + flash;
+    var q = p;
+    if k < 148u {
+        let scale = select(1., 0.5, k >= 144u);
+        let center = vec3(0., 2.49 * scale, 0.);
+        if k == 142u || k == 146u {
+            let reach = max(0., 1.45 * scale - p.y);
+            let phase = clock + p.x * 1.3 / scale + p.z;
+            q += reach * vec3(0.13 * sin(phase), 0.048 * cos(phase), 0.17 * cos(phase));
+        }
+        if j == 141u {
+            let mouth = vec3(0., 59., -38.) / 32.;
+            q = mouth + (q - mouth) * heat * vec3(1.3, 2.05, 1.7);
+        } else if j == 145u && p.y < 1.103 {
+            let lip = vec3(0., 1., -21. / 32.);
+            q = lip + (q - lip) * vec3(1. + 0.35 * heat, 1. + 0.56 * heat, 1.);
+        }
+        q = center + archer_turn(archer_tilt(q - center, gaze.y * 0.53 + 0.13 * flash), gaze.x);
+        q.y += scale * (0.045 + 0.041 * sin(clock));
+    } else if k == 148u {
+        let neck = vec3(0., 1.045, 0.);
+        q = neck + archer_turn(archer_tilt(q - neck, gaze.y + 0.11 * flash), gaze.x);
+        q.y += 0.025 * sin(clock) + 0.044 * draw;
+    } else if k == 152u {
+        q.x *= 1. + 0.57 * heat;
+        q.z *= 1. + 0.57 * heat;
+        q = archer_turn(q, clock);
+    } else {
+        let wind = k >= 156u;
+        let side = select(-1., 1., k == 150u || k == 156u);
+        let radius = 1. + select(0.033, 0.25, wind) * heat + 0.019 * sin(clock + side);
+        q = archer_turn(p * vec3(radius, 1., radius), side * clock * select(1., 2., wind));
+        q.y += side * (0.035 * sin(clock + side) - 0.086 * heat);
     }
     return q;
 }
@@ -407,6 +522,11 @@ fn creature_surface(
     look: vec4<f32>,
 ) -> Surface {
     let joint = part & 255u;
+    let elemental = joint >= 140u && joint <= 159u;
+    let raiding = joint >= 128u && joint <= 139u;
+    let crossbow = ((lighting >> 24u) & 7u) == 5u;
+    let repeater = raiding && crossbow;
+    let shoulder = crossbow && (joint == 125u || joint == 126u);
     let rigid = joint >= 96u && joint <= 119u;
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
@@ -426,7 +546,7 @@ fn creature_surface(
         // previous and stride for pivot and scale, retaining the coat UVs.
         center = at;
         local = (pos - previous) * stride;
-        if joint == 73u { local = vec3(0.); }
+        if joint == 73u || (joint >= 134u && joint <= 135u) { local = vec3(0.); }
     } else if bow {
         let blend = camera.range_data.y;
         let pitch = mix(look.y, look.z, blend);
@@ -435,6 +555,29 @@ fn creature_surface(
         var posed = archer(bow_input(pos / size, joint, left), joint, pose, stride, pull, pitch);
         posed.x = select(posed.x, -posed.x, left);
         local = size * archer_turn(posed, look.x * (1. - blend));
+    } else if elemental {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let posed = tempest(pos, joint, gaze, clock, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
+    } else if raiding || shoulder {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let left = (lighting & 8192u) != 0u;
+        // An armored boar reuses the melee chest plates. Attach each
+        // shoulder cap to its corresponding upper arm through the draw.
+        var input = pos;
+        var limb = joint;
+        if shoulder {
+            let side = select(-1., 1., joint == 126u);
+            input += vec3(side * (select(-0.275, 0.275, left) - 0.34375), 21. * 1.95 / 32. - 1.25, 0.);
+            limb = select(128u, 130u, (joint == 126u) != left);
+        }
+        let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
+                           left, crossbow, pose, progress + blend);
+        local = archer_turn(posed, look.x * (1. - blend));
     } else if rigid {
         let blend = camera.range_data.y;
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
@@ -657,7 +800,7 @@ fn creature_surface(
         let width = 1. + 0.40 * pressure + pulse;
         local *= vec3(width, 1. + 0.10 * pressure - pulse, width);
         warning = ticks >= 29. || (u32(ticks / 3.) & 1u) != 0u;
-    } else if pose == 2u && !combat {
+    } else if pose == 2u && !combat && !repeater {
         local.z -= 0.16 * size * strike;
     } else if pose == 4u || pose == 6u {
         // Ease onto one side over half a second. Low crawlers roll
@@ -681,7 +824,11 @@ fn creature_surface(
     let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
-    let self_lit = joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let flaring = elemental && (pose == 3u || pose == 2u);
+    if flaring && (joint == 141u || joint == 145u) {
+        out.color = mix(out.color, vec3(1., 0.19, 0.04), 0.56);
+    }
+    let self_lit = (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.

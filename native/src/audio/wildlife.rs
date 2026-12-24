@@ -357,12 +357,32 @@ impl Nearby {
                 !(young && kind == Frog && matches!(sound, Sound::Idle | Sound::Motion))
             });
             use rustcraft_survival::life::{
-                MobSignal::{Draw, Fuse, Strike},
+                MobSignal::{Draw, Drink, Fuse, Strike},
                 Weapon,
             };
             let old = std::mem::replace(&mut track.signal, e.mob_signal());
             let warning = match (kind, old, track.signal) {
-                (Creeper, Fuse(_), Fuse(_)) | (_, Strike(_), Strike(_)) => None,
+                (Creeper, Fuse(_), Fuse(_)) => None,
+                // A salvo crosses release every six ticks without a new draw.
+                // Never infer a new shot from a stale repeated pose.
+                (Blaze, Strike(prev), Strike(age))
+                    if e.health > 0
+                        && age < 6
+                        && elapsed + u64::from(prev) == 6 + u64::from(age) =>
+                {
+                    Some(Sound::Release)
+                }
+                (_, Strike(_), Strike(_)) => None,
+                (Witch, _, Drink(age))
+                    if e.health > 0
+                        && [7, 23].into_iter().any(|at| {
+                            age >= at
+                                && u64::from(age - at) < elapsed
+                                && !matches!(old, Drink(prev) if prev >= at)
+                        }) =>
+                {
+                    Some(Sound::Eat)
+                }
                 // Only sound a transition observed on a live track.
                 // Loading beside an already primed pod must be silent.
                 (Creeper, _, Fuse(_)) if elapsed > 0 && e.health > 0 => Some(Sound::Hiss),
@@ -371,7 +391,17 @@ impl Nearby {
                 (_, _, Strike(age)) if e.health > 0 && u64::from(age) < elapsed => {
                     match (kind, e.weapon()) {
                         (Skeleton | Stray | Bogged | Parched, Weapon::Bow)
-                        | (Drowned, Weapon::Trident) => Some(Sound::Release),
+                        | (Drowned, Weapon::Trident)
+                        | (Pillager | Piglin, Weapon::Crossbow)
+                        | (Witch | Ghast | Shulker | Breeze, _) => Some(Sound::Release),
+                        // A close hit can interrupt ignition. Require the
+                        // last observed charge to agree with a full windup.
+                        (Blaze, _)
+                            if matches!(old, Draw(n)
+                            if u64::from(n)==(60+u64::from(age)).saturating_sub(elapsed)/3) =>
+                        {
+                            Some(Sound::Release)
+                        }
                         // The same icy fighter can switch to a close swipe.
                         (Frostbite, Weapon::IceBall) if matches!(old, Draw(_)) => {
                             Some(Sound::Release)

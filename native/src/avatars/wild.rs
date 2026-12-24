@@ -88,6 +88,18 @@ impl Model<'_> {
         }
     }
 
+    // Paired elemental joints share a transform. The odd joint
+    // retains the self-light flag on all faces, including painted ones.
+    fn element(&mut self, start: usize, tag: u32) {
+        for v in &mut self.vertices[start..] {
+            if v.tile == u32::MAX {
+                v.tile = tag;
+            } else {
+                v.tile = (v.tile & !255) | (tag + u32::from(v.tile & 255 == paint::GLOW));
+            }
+        }
+    }
+
     fn paint(&mut self, face: Face, coat: Coat) {
         paint::hide(self.vertices, face, coat as usize);
     }
@@ -248,7 +260,9 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
                 );
                 assert!(
                     matches!(v.tile & 255, 255 | paint::GLOW)
-                        || (kind == Creeper && matches!(v.tile & 255, 86..=94)),
+                        || (kind == Creeper && matches!(v.tile & 255, 86..=94))
+                        || (kind == Ghast && matches!(v.tile & 255, 140..=147))
+                        || (matches!(kind, Blaze | Breeze) && matches!(v.tile & 255, 148..=159)),
                     "leg joint on {kind:?}"
                 );
             }

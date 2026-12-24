@@ -104,7 +104,8 @@ impl CreatureModel {
         let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
             return [None; 5];
         };
-        if !Self::soldier(kind) {
+        let piglin = matches!(entity.body, Body::Creature(Creature::Piglin));
+        if !Self::soldier(kind) && !piglin {
             return [None; 5];
         }
         let young = matches!(entity.body, Body::Young(_));
@@ -116,11 +117,14 @@ impl CreatureModel {
                 return Some(Self::equipment(legacy[index], young));
             }
             if index == 0 {
-                return (!archer && weapon != Weapon::Bare).then_some(Self::Carried {
-                    weapon,
-                    young,
-                    tall,
-                });
+                return (!archer
+                    && !(piglin && weapon == Weapon::Crossbow)
+                    && weapon != Weapon::Bare)
+                    .then_some(Self::Carried {
+                        weapon,
+                        young,
+                        tall,
+                    });
             }
             let material = entity.kit.armor(index - 1);
             (material != ArmorMaterial::None).then_some(Self::Worn {
@@ -147,6 +151,9 @@ impl CreatureModel {
             Creature::Bee => entity.fleece & 7,
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
+            }
+            Creature::Piglin if matches!(entity.body, Body::Creature(_)) => {
+                u8::from(entity.weapon() != Weapon::Crossbow)
             }
             k if Self::archer(k) => {
                 // The bow and the Bogged's cap are independent mesh choices.

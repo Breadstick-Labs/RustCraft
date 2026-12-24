@@ -91,7 +91,7 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
     assert_eq!(list["mobs"].as_array().unwrap().len(), 92);
-    assert_eq!(list["projectiles"].as_array().unwrap().len(), 11);
+    assert_eq!(list["projectiles"].as_array().unwrap().len(), 12);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
         assert!(keys.insert(actor.key()));
@@ -104,8 +104,8 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), 103);
-    assert_eq!(variants().len(), 702);
+    assert_eq!(keys.len(), 104);
+    assert_eq!(variants().len(), 703);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -143,7 +143,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (690, 10));
+    assert_eq!((models.len(), projectiles.len()), (690, 11));
     Ok(())
 }
 
@@ -931,3 +931,5 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
     assert!(preview("mob:Cow", "watch").is_err());
     Ok(())
 }
+
+mod barrage;

@@ -984,11 +984,17 @@ impl Actors {
             instance.react(entity);
             if matches!(
                 key,
-                CreatureModel::Adult(Creature::Pig | Creature::Creeper, _)
-                    | CreatureModel::Young(Creature::Pig | Creature::Creeper, _)
+                CreatureModel::Adult(
+                    Creature::Pig
+                        | Creature::Creeper
+                        | Creature::Ghast
+                        | Creature::Blaze
+                        | Creature::Breeze,
+                    _
+                ) | CreatureModel::Young(Creature::Pig | Creature::Creeper, _)
                     | CreatureModel::SaddledPig(_)
                     | CreatureModel::ChargedCreeper
-            ) || matches!(key, CreatureModel::Adult(k, _) | CreatureModel::Young(k, _) if CreatureModel::hinged(k))
+            ) || matches!(key, CreatureModel::Adult(k, _) | CreatureModel::Young(k, _) if CreatureModel::hinged(k) && !matches!(entity.body, Body::Creature(Creature::Piglin)))
             {
                 motion.watch(
                     &mut instance,
@@ -998,7 +1004,8 @@ impl Actors {
                 );
             }
             if let Body::Creature(k) | Body::Young(k) = entity.body
-                && CreatureModel::soldier(k)
+                && (CreatureModel::soldier(k)
+                    || matches!(entity.body, Body::Creature(Creature::Piglin)))
             {
                 let prior = self.previous_motion.get(&entity.id);
                 if CreatureModel::archer(k)

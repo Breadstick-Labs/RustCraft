@@ -1,0 +1,124 @@
+use super::*;
+use rustcraft_survival::life::{Body, MobSignal::*, ShotKind::*};
+
+#[test]
+fn ranged_modes_scrub_both_ways_with_live_launches() -> Result<()> {
+    for (name, period, first, kind, starts) in [
+        ("Pillager", 62, 61, None, 1),
+        ("Piglin", 55, 54, None, 1),
+        ("Blaze", 172, 60, Some(SmallFireball), 3),
+        ("Ghast", 60, 19, Some(Fireball), 1),
+        ("Breeze", 36, 30, Some(WindCharge), 1),
+        ("Witch", 60, 0, Some(Potion), 1),
+        ("Shulker", 80, 19, None, 1),
+    ] {
+        let key = format!("mob:{name}");
+        assert!(preview(&key, &format!("volley frame {period}")).is_err());
+        let d = preview(&key, &format!("volley frame {first}"))?;
+        assert_eq!(d.frames(), period);
+        let action = d.attack.unwrap();
+        let mut releases = vec![];
+        for f in (0..period * 2).rev() {
+            let (mut life, _) = d.actor.at_origin(77, f % period);
+            action.enact(d.actor, f, &mut life);
+            let caster = &life.entities[0];
+            let pose = caster.mob_signal();
+            if pose == Strike(0) {
+                releases.push(f);
+                let shot = &life.entities[1];
+                match shot.body {
+                    Body::Shot { kind: actual, .. } => assert_eq!(Some(actual), kind),
+                    Body::Missile { arrow: true, .. } => {
+                        assert!(matches!(name, "Piglin" | "Pillager"))
+                    }
+                    Body::ShulkerBullet { .. } => assert_eq!(name, "Shulker"),
+                    _ => panic!("{name} fired {:?}", shot.body),
+                }
+                for ornate in [true, false] {
+                    let mut mesh = vec![];
+                    crate::avatars::append_entity(&mut mesh, shot, ornate);
+                    assert!(!mesh.is_empty(), "{name}");
+                }
+            }
+            if let Some(e) = life.entities.get(1) {
+                let Strike(age) = pose else {
+                    panic!("stale projectile")
+                };
+                if name != "Shulker" {
+                    let (velocity, t) = e.projectile_sample().unwrap();
+                    assert_eq!(t, u32::from(age));
+                    assert!(velocity[2] < 0.);
+                }
+            }
+            if matches!(name, "Pillager" | "Piglin") {
+                match f % period {
+                    0..=6 => assert!(matches!(pose, Strike(1..=7))),
+                    7..=24 => assert!(matches!(pose, Draw(5..=19))),
+                    n if n == first => assert_eq!(pose, Strike(0)),
+                    _ => assert_eq!(pose, Draw(20)),
+                }
+            }
+        }
+        let want: Vec<_> = (0..=1)
+            .rev()
+            .flat_map(|i| (0..starts).rev().map(move |n| i * period + first + n * 6))
+            .collect();
+        assert_eq!(releases, want, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn charge_and_drink_use_dedicated_hinges_in_both_packs() -> Result<()> {
+    for (mob, options, range) in [
+        ("Piglin", "volley left", 128..=134),
+        ("Pillager", "volley", 128..=134),
+        ("Witch", "drink left", 135..=139),
+        ("Witch", "volley", 135..=139),
+        ("Ghast", "volley", 140..=141),
+    ] {
+        let d = preview(&format!("mob:{mob}"), options)?;
+        let (mut life, _) = d.actor.at_origin(77, 0);
+        life.entities[0].kit = d.kit;
+        d.attack.unwrap().enact(d.actor, 20, &mut life);
+        for ornate in [true, false] {
+            let mut mesh = vec![];
+            crate::avatars::append_entity(&mut mesh, &life.entities[0], ornate);
+            for id in range.clone() {
+                let id = if mob == "Ghast" && ornate { id + 4 } else { id };
+                assert!(
+                    mesh.iter().any(|v| v.tile & 255 == id),
+                    "{mob} {ornate} joint {id}"
+                );
+            }
+        }
+    }
+    let witch = preview("mob:Witch", "drink")?;
+    for f in 0..witch.frames() {
+        let (mut life, _) = witch.actor.at_origin(56, f);
+        witch.attack.unwrap().enact(witch.actor, f, &mut life);
+        assert_eq!(life.entities.len(), 1);
+        let want = if (10..=42).contains(&f) {
+            Drink((f - 10).min(31) as u8)
+        } else {
+            Rest
+        };
+        assert_eq!(life.entities[0].mob_signal(), want);
+    }
+    for (name, options) in [
+        ("Witch", "drink volley"),
+        ("Witch", "drink walk"),
+        ("Piglin", "young volley"),
+        ("Piglin", "volley weapon GoldenSword"),
+        ("Pillager", "volley drink"),
+        ("Ghast", "volley left"),
+        ("Breeze", "volley helmet Iron"),
+        ("Cow", "volley"),
+    ] {
+        assert!(
+            preview(&format!("mob:{name}"), options).is_err(),
+            "{name} {options}"
+        );
+    }
+    Ok(())
+}

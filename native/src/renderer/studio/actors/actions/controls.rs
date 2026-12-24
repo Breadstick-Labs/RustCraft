@@ -44,7 +44,16 @@ impl Mode {
         ]
         .into_iter()
         .chain(Exercise::ALL.map(Self::Exercise))
-        .chain([Attack::Melee, Attack::Thrust, Attack::Throw].map(Self::Attack))
+        .chain(
+            [
+                Attack::Melee,
+                Attack::Thrust,
+                Attack::Throw,
+                Attack::Volley,
+                Attack::Drink,
+            ]
+            .map(Self::Attack),
+        )
         .filter(move |&m| m.available(actor))
     }
 
@@ -60,6 +69,8 @@ impl Mode {
             Self::Exercise(Exercise::Flee) => "Flee",
             Self::Exercise(Exercise::Prime) => "Prime",
             Self::Exercise(Exercise::Cancel) => "Cancel",
+            Self::Attack(Attack::Volley) => "Volley",
+            Self::Attack(Attack::Drink) => "Drink",
             Self::Attack(Attack::Melee) => "Melee",
             Self::Attack(Attack::Throw) => "Throw",
             Self::Attack(Attack::Thrust) => "Thrust",
@@ -74,7 +85,7 @@ impl Mode {
             Self::Hover => actor.hovers(),
             Self::Shoot => actor.archer(),
             Self::Exercise(e) => e.supports(actor),
-            Self::Attack(a) => soldier(actor).is_some_and(|k| supported(k, a.default_weapon(k))),
+            Self::Attack(a) => a.available(actor),
         }
     }
 
@@ -118,6 +129,9 @@ impl Mode {
 }
 
 pub(in super::super) fn refresh(d: &mut Display) {
+    if soldier(d.actor).is_none() && !barrage::hands(d.actor) {
+        d.kit = MobKit::default();
+    }
     let mode = Mode::active(d);
     if !mode.available(d.actor) || d.attack.is_some() && d.curing {
         Mode::Orbit.select(d);
@@ -141,7 +155,14 @@ pub(in super::super) fn show(ui: &mut Ui, d: &mut Display) {
             mode.select(d);
         }
     }
-    let Some(k) = soldier(d.actor) else { return };
+    let Some(k) = soldier(d.actor) else {
+        if barrage::hands(d.actor) {
+            let mut left = d.kit.left_handed();
+            ui.checkbox(&mut left, "Left handed");
+            d.kit = d.kit.with_left_handed(left);
+        }
+        return;
+    };
     ui::heading(ui, "EQUIPMENT");
     let mut weapon = d.kit.weapon(k);
     egui::ComboBox::from_label("Weapon")
@@ -227,7 +248,13 @@ mod tests {
                 let mut d = Display::new(actor);
                 let mut row = json!({});
                 describe(actor, &mut row);
-                for a in [Attack::Melee, Attack::Throw, Attack::Thrust] {
+                for a in [
+                    Attack::Melee,
+                    Attack::Throw,
+                    Attack::Thrust,
+                    Attack::Volley,
+                    Attack::Drink,
+                ] {
                     let m = Mode::Attack(a);
                     assert_eq!(
                         m.available(actor),

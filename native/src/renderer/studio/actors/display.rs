@@ -158,8 +158,10 @@ impl Display {
                 "weapon" | "helmet" | "chest" | "legs" | "boots" => {
                     display.equip(opt, opts.next().context("missing equipment choice")?)?
                 }
-                "melee" | "throw" | "thrust" if display.attack.is_none() => {
+                "melee" | "throw" | "thrust" | "volley" | "drink" if display.attack.is_none() => {
                     display.attack = Some(match opt {
+                        "drink" => actions::Attack::Drink,
+                        "volley" => actions::Attack::Volley,
                         "melee" => actions::Attack::Melee,
                         "throw" => actions::Attack::Throw,
                         _ => actions::Attack::Thrust,
@@ -570,6 +572,11 @@ impl Display {
             // Hold the camera on the torso. The eight-block wings reach
             // farther as they flap, so reserve space for the whole cycle.
             (Vec3::ZERO, 8.75)
+        } else if matches!(
+            self.attack,
+            Some(actions::Attack::Volley | actions::Attack::Drink)
+        ) {
+            actions::barrage::bounds(self.actor)
         } else if self.attack.is_some() {
             let tall = self.actor.name() == "WitherSkeleton";
             let long = self.attack != Some(actions::Attack::Melee);
