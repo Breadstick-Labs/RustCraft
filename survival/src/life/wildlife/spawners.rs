@@ -159,7 +159,8 @@ impl Life {
             ];
             let feet = [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5];
             let mob = hatch::hatchling(egg, feet, roll);
-            // Cages reserve adult clearance even when rolling a small cube.
+            // Reserve adult clearance for growing young. Cubes carry a
+            // fixed size marker independent of the juvenile flag.
             if self.spawn_room(
                 w,
                 Mob {

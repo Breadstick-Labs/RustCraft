@@ -199,6 +199,11 @@ impl Life {
                 return (self.rules.spawn_animals && open_water(w, site, kind)).then_some(feet);
             }
         }
+        if matches!(kind, Slime | MagmaCube) {
+            let mut mob = Mob::wild_cube(kind, feet, draw);
+            mob.at = terrain::spawn_point_for(w, site, mob)?;
+            return self.room_for(mob).then_some(mob.at);
+        }
         self.spawn_position(w, site, kind)
     }
 
@@ -424,7 +429,13 @@ impl Pack {
             if !density_allows(life, w, region, kind, pos) {
                 continue;
             }
-            let mut mob = Mob::unowned(kind, pos, false);
+            // Reserve the exact body that admit_natural will materialize.
+            // The same draw drives both decisions.
+            let mut mob = if matches!(kind, Slime | MagmaCube) {
+                Mob::wild_cube(kind, pos, draw)
+            } else {
+                Mob::unowned(kind, pos, false)
+            };
             let variant = match kind {
                 TropicalFish if self.roll.is_multiple_of(10) => draw - draw % 10,
                 TropicalFish => self.roll,
@@ -439,9 +450,10 @@ impl Pack {
                 };
             }
             if !life.spawn_room(w, mob)
-                || seats
-                    .iter()
-                    .any(|&q| mob.overlaps(Mob::unowned(kind, q, false)))
+                || mob.cube_size().is_none()
+                    && seats
+                        .iter()
+                        .any(|&q| mob.overlaps(Mob::unowned(kind, q, false)))
             {
                 continue;
             }

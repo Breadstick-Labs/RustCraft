@@ -198,7 +198,7 @@ impl Life {
         }
         self.release_gear(&e, Some(looting));
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
-            self.split_cube(w, kind, e.at, id);
+            self.split_cube(w, kind, &e);
         }
         self.environment.love.remove(&id);
         self.environment.cooldown.remove(&id);
@@ -236,12 +236,18 @@ impl Life {
         });
     }
 
-    fn split_cube(&mut self, w: &mut World, kind: Creature, at: Point, id: u64) {
+    fn split_cube(&mut self, w: &mut World, kind: Creature, parent: &Entity) {
+        let at = parent.at;
+        let id = parent.id;
         // Match the simulation's per-individual draw. Removing a different
         // parent first must not change the size of this group.
         let draw = mix(w.seed() ^ id.rotate_left(31) ^ self.time);
         let mut remaining = 2 + draw % 3;
-        let child = Mob::unowned(kind, at, true);
+        let child_size = parent.cube_size().unwrap() / 2;
+        if child_size == 0 {
+            return;
+        }
+        let child = Mob::sized_cube(kind, at, child_size);
         // Allow a parent grazing a wall to split on its unobstructed
         // side. Never emerge from inside a solid block.
         let [x, y, z] = cell(at);
@@ -267,7 +273,11 @@ impl Life {
                 ..child
             };
             if terrain::fits(w, candidate, candidate.at) && self.room_for(candidate) {
-                self.entity(candidate.at, Body::Young(kind), 2);
+                if parent.fleece & 3 == 0 {
+                    self.entity(candidate.at, Body::Young(kind), 2);
+                } else {
+                    self.cube_arrival(candidate);
+                }
                 remaining -= 1;
                 if remaining == 0 {
                     break;

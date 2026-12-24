@@ -115,6 +115,9 @@ impl Mob {
     }
 
     pub(super) fn eye_height(self) -> f32 {
+        if let Some(size) = self.cube_size() {
+            return f32::from(size) * 0.325;
+        }
         if self.kind == Creature::Pig && self.young {
             0.40625
         } else if self.archer()
@@ -155,6 +158,10 @@ impl Mob {
     /// spawn clearance on one body. Fish can inflate or change size and
     /// an infected villager keeps the villager envelope until it recovers.
     fn bounds(self) -> (f32, f32) {
+        if let Some(size) = self.cube_size() {
+            let side = f32::from(size) * 0.52;
+            return (side * 0.5, side);
+        }
         if self.kind.fish() {
             return schools::dimensions(self.kind, self.appearance);
         }
@@ -354,6 +361,11 @@ pub(super) fn spawn_floor(block: Block) -> bool {
 }
 
 pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
+    spawn_point_for(w, p, Mob::unowned(kind, center(p), false))
+}
+
+pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Point> {
+    let kind = m.kind;
     let [x, y, z] = p;
     if y <= w.min_y() || y >= w.max_y() {
         return None;
@@ -386,7 +398,7 @@ pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Poin
         0.
     };
     let feet = [x as f32 + 0.5, y as f32 + top, z as f32 + 0.5];
-    let m = Mob::unowned(kind, feet, false);
+    m.at = feet;
     // Movement permits swimming and fireproof creatures in lava. Natural
     // land spawns need a dry, unobstructed body volume instead.
     let r = m.radius();

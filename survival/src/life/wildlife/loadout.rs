@@ -92,6 +92,11 @@ impl Entity {
         }
         let mut armor = if matches!(self.body, Body::Creature(Creature::Wither)) {
             4
+        } else if matches!(
+            self.body,
+            Body::Creature(Creature::MagmaCube) | Body::Young(Creature::MagmaCube)
+        ) {
+            i32::from(self.cube_size().unwrap()) * 3
         } else {
             0
         };

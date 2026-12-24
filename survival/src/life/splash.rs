@@ -94,9 +94,13 @@ pub(super) fn vitality_cap(
     owners: &BTreeMap<u64, u64>,
     mounts: &BTreeMap<u64, horses::Horse>,
 ) -> u16 {
+    if e.fleece & 3 != 0
+        && let Some(size) = e.cube_size()
+    {
+        return u16::from(size).pow(2);
+    }
     match e.body {
         Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
-        Body::Creature(Creature::Slime) if e.fleece == 2 => 4,
         _ if kind == Creature::Wolf && owners.contains_key(&e.id) => farming::TAMED_WOLF_HEALTH,
         _ if kind == Creature::Horse => mounts.get(&e.id).map_or(e.health, |h| h.traits.health),
         _ => kind.max_hp(),

@@ -56,6 +56,12 @@ impl Life {
         if kind == Creature::Horse {
             let draw = mix(self.time.rotate_left(29) ^ self.next_id);
             self.wild_horse(at, false, draw);
+        } else if matches!(kind, Creature::Slime | Creature::MagmaCube) {
+            self.cube_arrival(Mob::wild_cube(
+                kind,
+                at,
+                self.time.rotate_left(29) ^ self.next_id,
+            ));
         } else {
             self.entity(at, Body::Creature(kind), kind.max_hp());
         }
@@ -89,6 +95,10 @@ impl Life {
     }
 
     pub(super) fn spawn_with_fleece(&mut self, pos: Point, kind: Creature, h: u64) {
+        if matches!(kind, Creature::Slime | Creature::MagmaCube) {
+            self.cube_arrival(Mob::wild_cube(kind, pos, h));
+            return;
+        }
         self.spawn_creature(pos, kind);
         if kind == Creature::Sheep {
             let draw = mix(h ^ self.next_id.rotate_left(19)) % 1000;

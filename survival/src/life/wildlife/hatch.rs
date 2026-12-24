@@ -4,15 +4,20 @@ use super::*;
 use crate::eggs::{EGGS, Egg, from_meta};
 use rustcraft_voxel::machines::PressureBody;
 
-// Slimes and magma cubes already have two simulated sizes. Reuse their
-// split form, including its hit box, health, loot and inability to split.
 pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
     if egg.infected() {
         return recovery::infected(feet, roll);
     }
     let kind = egg.kind;
-    let small = egg.spawner == Block::TrialBabyZombieSpawner
-        || matches!(kind, Creature::Slime | Creature::MagmaCube) && mix(roll) & 1 == 1;
+    if egg.spawner == Block::TrialSlimeSpawner {
+        // Both trial modes favor medium slimes 3:1 over size three.
+        let units = if mix(roll).is_multiple_of(4) { 3 } else { 2 };
+        return Mob::sized_cube(kind, feet, units);
+    }
+    if matches!(kind, Creature::Slime | Creature::MagmaCube) {
+        return Mob::wild_cube(kind, feet, roll);
+    }
+    let small = egg.spawner == Block::TrialBabyZombieSpawner;
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
         mob.appearance = fish.appearance();
@@ -22,7 +27,9 @@ pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
 
 impl Life {
     pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) {
-        if let Some(fish) = crate::fish::Fish::draw(mob.kind, mix(roll)) {
+        if mob.cube_size().is_some() {
+            self.cube_arrival(mob);
+        } else if let Some(fish) = crate::fish::Fish::draw(mob.kind, mix(roll)) {
             self.fish_arrival(mob.at, fish, 3, false);
         } else if mob.kind == Creature::Horse {
             self.wild_horse(mob.at, mob.young, roll);

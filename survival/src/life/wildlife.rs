@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 mod attention;
 pub(super) mod bees;
 mod brain;
+mod cubes;
 mod family;
 mod frogs;
 pub(super) mod glow;

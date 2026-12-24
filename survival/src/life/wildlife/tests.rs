@@ -93,6 +93,7 @@ mod grove;
 mod losses;
 mod monsters;
 mod simulation;
+mod sizes;
 mod spells;
 mod swarm;
 mod swoop;

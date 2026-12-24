@@ -180,7 +180,10 @@ impl Life {
             }
             Body::Creature(SnowGolem) => give(332, roll(332, 16)),
             Body::Young(Slime) => give(341, roll(341, 3) + bonus(341)),
-            Body::Young(MagmaCube) => give(378, 1 + bonus(378)),
+            Body::Young(MagmaCube) if e.fleece & 3 == 0 => give(378, 1 + bonus(378)),
+            Body::Creature(MagmaCube) if e.fleece & 3 != 0 => {
+                give(378, (roll(378, 4) + bonus(378)).saturating_sub(2))
+            }
             Body::Creature(Wolf | Villager | Silverfish | Slime | MagmaCube) | Body::Young(_) => (),
             _ => (),
         }
