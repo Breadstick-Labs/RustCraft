@@ -1400,8 +1400,12 @@ impl Life {
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                             ));
                         }
-                        if damage > 0 && e.health == 0 && self.throwers.contains_key(&id) {
+                        if damage > 0
+                            && e.health == 0
+                            && let Some(&owner) = self.throwers.get(&id)
+                        {
                             self.recovery.reward(&mut self.encounter, e, self.time);
+                            self.families.assist(&self.brains, e, owner, self.time);
                         }
                         if damage > 0
                             && e.health == 0

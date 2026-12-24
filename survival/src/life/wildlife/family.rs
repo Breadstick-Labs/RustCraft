@@ -22,6 +22,10 @@ const RECOVERY_TICKS: u64 = 6_000;
 pub(in crate::life) struct Families {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) hunt_pause: BTreeMap<u64, u64>,
+    // Killer -> (hunting axolotl -> last eligible player tick). Pending
+    // support survives the checkpoint between a hit and the owner's turn.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) assists: BTreeMap<u64, BTreeMap<u64, u64>>,
     // A harmless lightning visual can precede the player's tick in a save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::life) flash: Option<u64>,

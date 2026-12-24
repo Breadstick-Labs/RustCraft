@@ -31,6 +31,11 @@ impl Afflictions {
             c.tired = 0;
         }
     }
+    pub(super) fn lift_fatigue(&mut self, id: u64) {
+        if let Some(c) = self.0.get_mut(&id) {
+            c.tired = 0;
+        }
+    }
     pub(super) fn remove(&mut self, id: u64) {
         self.0.remove(&id);
     }

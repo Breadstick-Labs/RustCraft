@@ -1177,6 +1177,10 @@ impl Life {
         self.families
             .hunt_pause
             .retain(|id, until| living.contains(id) && *until > self.time);
+        self.families.assists.retain(|_, hunters| {
+            hunters.retain(|id, end| living.contains(id) && *end >= self.time);
+            !hunters.is_empty()
+        });
         self.wild_since.retain(|id, _| living.contains(id));
         self.families.trust.retain(|id, _| living.contains(id));
         self.families

@@ -213,3 +213,137 @@ fn water_flasks_restore_ninety_seconds_of_air_only_to_nearby_axolotls() {
         assert_eq!(l.brains[&tadpole].pond_air, Some(1));
     }
 }
+
+use crate::alchemy::{Dose, Effect};
+
+fn focused_hunt(young: bool) -> (Life, World, u64, u64) {
+    let (mut l, mut w) = pond();
+    let id = l.next_id;
+    l.entities[0].at = point(4, -2);
+    if young {
+        l.entities[0].body = Body::Young(Axolotl);
+    }
+    l.entity(point(0, -2), Body::Creature(Cod), 3);
+    let prey = l.next_id;
+    ticks(&mut l, &mut w, point(0, 0), 1);
+    assert_eq!(l.brains[&id].plan.focus, Some(Focus::Creature(prey)));
+    l.entities.iter_mut().find(|e| e.id == prey).unwrap().at = point(0, -2);
+    (l, w, id, prey)
+}
+
+fn regen(a: &Explorer) -> Vec<(u8, u16)> {
+    a.gear
+        .effects
+        .iter()
+        .filter(|d| d.effect == Effect::Regeneration)
+        .map(|d| (d.amplifier, d.ticks))
+        .collect()
+}
+
+#[test]
+fn only_the_killing_blow_can_collect_support_and_clear_fatigue_once_after_reload() {
+    let (mut l, mut w, _, target) = focused_hunt(false);
+    let (mut a, mut p) = farmer(Survival);
+    let (mut guest, q) = player(8, 1);
+    p.pitch = -0.64;
+    let mut elder = l.entities[0].clone();
+    elder.body = Body::Creature(ElderGuardian);
+    elder.id = 1200 - l.time;
+    l.afflictions.aura(
+        &elder,
+        l.time,
+        &[Observer::new(&a, &p), Observer::new(&guest, &q)],
+    );
+    l.afflictions.blind(a.owner, l.time);
+    assert!(l.mining_fatigue(a.owner) > 0);
+    let mut weak = l.clone();
+    press(&mut weak, &mut w, &mut a.clone(), &p, Command::Attack);
+    assert!(weak.families.assists.is_empty());
+    assert_eq!(mob(&weak, target).health, 2);
+    a.pack.items.belt[0] = Some(Stack::one(267));
+    press(&mut l, &mut w, &mut a, &p, Command::Attack);
+    assert!(l.families.assists.contains_key(&a.owner));
+    l = reload(&l);
+    l.tick_effects(&mut guest, q.feet);
+    assert!(regen(&guest).is_empty());
+    assert!(l.mining_fatigue(guest.owner) > 0);
+    l.tick_effects(&mut a, p.feet);
+    assert_eq!(l.mining_fatigue(a.owner), 0);
+    assert!(l.blindness(a.owner) > 0);
+    assert_eq!(regen(&a), [(0, 99)]);
+    l.tick_effects(&mut a, p.feet);
+    assert_eq!(regen(&a), [(0, 98)]);
+    assert!(!serde_json::to_string(&l).unwrap().contains("\"assists\""));
+}
+
+#[test]
+fn a_crossing_arrow_only_assists_its_shooter_with_a_current_combat_target() {
+    let (base, mut w, _, target) = focused_hunt(false);
+    for (owner, delay, earned) in [(None, 0, false), (Some(8), 0, true), (Some(8), 2, false)] {
+        let mut l = base.clone();
+        let (mut a, mut p) = player(7, -2);
+        let (mut b, mut q) = player(8, -1);
+        l.launch_projectile(above(point(-2, -2), 0.2), [5., 0., 0.], 262, owner);
+        l = reload(&l);
+        l.time += delay;
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        assert!(!l.entities.iter().any(|e| e.id == target && e.health > 0));
+        l = reload(&l);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        l.tick_avatar(&mut w, &mut b, &mut q, false);
+        assert!(regen(&a).is_empty());
+        assert_eq!(!regen(&b).is_empty(), earned, "{owner:?} delay {delay}");
+        assert!(l.families.assists.is_empty());
+    }
+}
+
+#[test]
+fn support_intersects_each_age_box_and_ignores_former_or_late_claims() {
+    for (young, d, ok) in [
+        (false, 20.67, true),
+        (false, 20.68, false),
+        (true, 20.45, true),
+        (true, 20.5, false),
+    ] {
+        let (mut l, _, id, target) = focused_hunt(young);
+        let mut prey = mob(&l, target).clone();
+        prey.health = 0;
+        l.families.assist(&l.brains, &prey, 7, l.time);
+        let [x, y, z] = mob(&l, id).at;
+        let mut late = reload(&l);
+        late.time += 2;
+        assert_eq!(late.pond_support(7, [x, y, z]), 0);
+        let mut removed = l.clone();
+        removed.entities.retain(|e| e.id != id);
+        assert_eq!(removed.pond_support(7, [x, y, z]), 0);
+        assert_eq!(l.pond_support(7, [x + d, y, z + d]), usize::from(ok));
+        assert_eq!(l.pond_support(7, [x, y, z]), 0);
+    }
+}
+
+#[test]
+fn multiple_hunters_extend_only_until_the_cap_and_preserve_stronger_effects() {
+    let (mut l, mut w, _, target) = focused_hunt(false);
+    add(&mut l, Axolotl, 6, -2);
+    ticks(&mut l, &mut w, point(0, 0), 1);
+    let mut prey = mob(&l, target).clone();
+    prey.health = 0;
+    l.families.assist(&l.brains, &prey, 7, l.time);
+    for (amp, ticks, expected) in [
+        (0, 0, vec![(0, 199)]),
+        (0, 2250, vec![(0, 2399)]),
+        (0, 2600, vec![(0, 2599)]),
+        (1, 120, vec![(1, 119), (0, 219)]),
+    ] {
+        let mut copy = reload(&l);
+        let (mut a, p) = farmer(Survival);
+        a.apply(Dose {
+            effect: Effect::Regeneration,
+            ticks,
+            amplifier: amp,
+            splash: false,
+        });
+        copy.tick_effects(&mut a, p.feet);
+        assert_eq!(regen(&a), expected);
+    }
+}

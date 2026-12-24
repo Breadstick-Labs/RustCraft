@@ -1467,6 +1467,8 @@ impl Life {
         ) {
             self.recovery
                 .reward(&mut self.encounter, &victim, self.time);
+            self.families
+                .assist(&self.brains, &victim, owner, self.time);
             self.player_loot(&victim, 0);
             if kind.monster() {
                 self.ranged_kills.entry(owner).or_default().0 += 1;
@@ -2238,6 +2240,8 @@ impl Life {
         }
         if e.health == 0 {
             self.recovery.reward(&mut self.encounter, e, self.time);
+            self.families
+                .assist(&self.brains, e, actor.owner, self.time);
             actor.journal.kills = actor.journal.kills.saturating_add(1);
             if matches!(
                 e.body,

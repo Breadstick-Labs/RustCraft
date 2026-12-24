@@ -25,7 +25,74 @@ impl Mob {
     }
 }
 
+impl Families {
+    /// Capture the victim of the final blow before wildlife chooses its next
+    /// target. A previous hit, an abandoned pursuit and a wild projectile
+    /// have no claim. Only the player who owns the hit can collect it.
+    pub(in crate::life) fn assist(
+        &mut self,
+        brains: &BTreeMap<u64, Brain>,
+        victim: &Entity,
+        owner: u64,
+        now: u64,
+    ) {
+        let (Body::Creature(kind) | Body::Young(kind)) = victim.body else {
+            return;
+        };
+        if victim.health != 0
+            || !(passive_prey(kind, matches!(victim.body, Body::Young(_)))
+                || matches!(
+                    kind,
+                    Creature::Drowned | Creature::Guardian | Creature::ElderGuardian
+                ))
+        {
+            return;
+        }
+        for (&id, b) in brains {
+            if b.kind == Axolotl
+                && !b.feigning()
+                && b.plan.goal == Goal::Pursue
+                && b.plan.until >= now
+                && b.plan.until <= now.saturating_add(1)
+                && b.plan.focus == Some(brain::Focus::Creature(victim.id))
+            {
+                self.assists
+                    .entry(owner)
+                    .or_default()
+                    .insert(id, now.saturating_add(1));
+            }
+        }
+    }
+}
+
 impl Life {
+    pub(in crate::life) fn pond_support(&mut self, owner: u64, [x, y, z]: Point) -> usize {
+        let Some(hunters) = self.families.assists.remove(&owner) else {
+            return 0;
+        };
+        self.entities
+            .iter()
+            .filter(|e| {
+                if e.health == 0
+                    || !hunters.get(&e.id).is_some_and(|end| *end >= self.time)
+                    || !matches!(e.body, Body::Creature(Axolotl) | Body::Young(Axolotl))
+                {
+                    return false;
+                }
+                // Intersect both body boxes, including the smaller juvenile. This
+                // is an expansion on each axis, not a spherical sight check.
+                let [width, height, _] = Axolotl
+                    .species()
+                    .dimensions(matches!(e.body, Body::Young(_)));
+                let reach = 20. + 0.3 + width * 0.5;
+                (e.at[0] - x).abs() < reach
+                    && (e.at[2] - z).abs() < reach
+                    && y < e.at[1] + height + 20.
+                    && e.at[1] < y + 1.8 + 20.
+            })
+            .count()
+    }
+
     pub(super) fn pond_baby_site(&self, w: &mut World, young: Mob) -> Option<Point> {
         let [x, y, z] = young.at;
         [[0., 0.], [0., 1.], [0., -1.], [1., 0.], [-1., 0.]]
@@ -168,7 +235,8 @@ impl Brain {
                         .flatten()
                 });
             if let Some(prey) = target {
-                return herd::chase(prey, 0.13);
+                // A dormant chunk must not keep a combat claim indefinitely.
+                return herd::chase(prey, 0.13).until(s.now.saturating_add(1));
             }
         }
         if self.kind == Axolotl

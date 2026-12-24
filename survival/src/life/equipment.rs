@@ -382,6 +382,24 @@ impl Life {
         hot: bool,
         powder: bool,
     ) {
+        let assists = self.pond_support(a.owner, feet);
+        if assists > 0 && a.vitals.health > 0 {
+            self.afflictions.lift_fatigue(a.owner);
+            for _ in 0..assists {
+                let previous = active_effects(&a.gear.effects)
+                    .find(|d| d.effect == Effect::Regeneration)
+                    .map_or(0, |d| d.ticks);
+                if previous >= 2400 {
+                    break;
+                }
+                a.apply(Dose {
+                    effect: Effect::Regeneration,
+                    ticks: (previous + 100).min(2400),
+                    amplifier: 0,
+                    splash: false,
+                });
+            }
+        }
         let creative = a.mode == crate::progress::Mode::Creative;
         let damage = a.gear.chill(hot || a.vitals.fire_ticks > 0, powder);
         if !creative {
