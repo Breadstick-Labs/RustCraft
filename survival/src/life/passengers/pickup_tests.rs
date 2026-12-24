@@ -48,6 +48,16 @@ fn pickup_world() -> World {
     w
 }
 
+fn push_along_z(life: &mut Life, w: &mut World, [x, y, z]: [f32; 3]) {
+    for i in 0..3 {
+        let start = z - 0.85 + 0.2 * i as f32;
+        life.fleet.push_carts([x, y, start], [x, y, start + 0.2]);
+        life.time += 1;
+        life.fleet
+            .tick(w, &mut life.machines, &[[x, y, z]], life.time);
+    }
+}
+
 fn pickup_fixture(w: &mut World, kind: VehicleKind) -> Life {
     let mut life = Life::default();
     let origin = if kind.boat() {
@@ -62,10 +72,7 @@ fn pickup_fixture(w: &mut World, kind: VehicleKind) -> Life {
             kind == VehicleKind::Cart
         );
         let [x, y, z] = life.fleet.views().next().unwrap().at;
-        life.fleet.push_carts([x, y, z - 0.85], [x, y, z - 0.55]);
-        life.time += 1;
-        life.fleet
-            .tick(w, &mut life.machines, &[[x, y, z]], life.time);
+        push_along_z(&mut life, w, [x, y, z]);
         assert!(
             life.fleet.views().next().unwrap().at[2] > z + 0.1,
             "{kind:?}"
@@ -372,9 +379,7 @@ fn rolling_cart_reaches_farther_but_cannot_claim_a_dead_or_high_mob() {
     let center = [5.5, 115.14, 0.5];
     life.ride_passengers(&mut w, &[center]);
     assert!(life.passengers.is_empty());
-    life.fleet
-        .push_carts([5.5, 115., -0.35], [5.5, 115., -0.05]);
-    life.fleet.tick(&mut w, &mut life.machines, &[center], 1);
+    push_along_z(&mut life, &mut w, center);
     life.ride_passengers(&mut w, &[center]);
     assert!(life.vehicle_passenger(id));
 }

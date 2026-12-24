@@ -182,7 +182,7 @@ fn activator_overhang_keeps_a_positive_sliver_but_excludes_touching_faces() {
 }
 
 #[test]
-fn same_push_distinguishes_occupied_carts_and_cargo_weight() {
+fn equal_initial_speed_distinguishes_occupied_carts_and_cargo_weight() {
     let mut w = World::new(11);
     for x in -4..=30 {
         w.set(x, 114, 0, Block::Stone);
@@ -191,7 +191,7 @@ fn same_push_distinguishes_occupied_carts_and_cargo_weight() {
     let hopper = VehicleKind::HopperCart { enabled: true };
     for (kind, slots, distance) in [
         (VehicleKind::Cart, 0, 4.916),
-        (VehicleKind::Cart, -1, 16.666),
+        (VehicleKind::Cart, -1, 12.976),
         (VehicleKind::TntCart, 0, 4.916),
         (VehicleKind::FurnaceCart, 0, 3.362),
         (VehicleKind::ChestCart, 0, 15.769),
@@ -206,16 +206,13 @@ fn same_push_distinguishes_occupied_carts_and_cargo_weight() {
         for _ in 0..slots * 64 {
             assert!(f.store(id, 4, 0, 64));
         }
-        f.push_carts([-0.2, 115., 0.5], [0., 115., 0.5]);
-        let mut rider = None;
+        f.crafts[0].speed = 0.2;
+        let rider = (slots < 0).then(|| f.board_cart(&mut w, id, 0).unwrap());
         for t in 1..=100 {
             if let Some(ticket) = rider {
                 f.steer(ticket, [1., 0., 0.], false, t);
             }
             f.tick(&mut w, &mut m, &[[12., 115., 4.]], t);
-            if t == 1 && slots < 0 {
-                rider = f.board_cart(&mut w, id, t);
-            }
         }
         let actual = f.crafts[0].view.at[0] - 0.5;
         assert!(
@@ -265,4 +262,68 @@ fn furnace_visual_tracks_actual_burn_time_even_after_derailing() {
     w.set(0, 115, 0, Block::Air);
     f.tick(&mut w, &mut m, &[[0., 115., 3.]], 3);
     assert_eq!(flags(&f), 0);
+}
+
+#[test]
+fn rail_caps_limit_travel_without_discarding_momentum() {
+    use VehicleKind::{Cart, FurnaceCart};
+    let mut w = World::new(11);
+    for (kind, wet, rider, lit, travel, drag) in [
+        (Cart, false, false, false, 0.4, 0.96),
+        (Cart, false, true, false, 0.3, 0.997),
+        (Cart, true, true, false, 0.2, 0.997),
+        (Cart, true, false, false, 0.2, 0.96),
+        (FurnaceCart, false, false, false, 0.2, 0.96 * 0.98),
+        (FurnaceCart, true, false, false, 0.15, 0.96 * 0.98),
+        (FurnaceCart, false, false, true, 0.2, 1.),
+        (FurnaceCart, true, false, true, 0.15, 1.),
+    ] {
+        for x in -1..=2 {
+            w.set(x, 114, 0, Block::Stone);
+            w.set(x, 115, 0, Block::RailEastWest.with_waterlogged(wet));
+        }
+        let mut fleet = Fleet::default();
+        let east = [1., 0., 0.];
+        let id = fleet.launch(&mut w, kind, [0, 115, 0], east).unwrap();
+        if rider {
+            fleet.board_cart(&mut w, id, 0).unwrap();
+        }
+        if lit {
+            assert!(fleet.fuel(id, east));
+        }
+        fleet.crafts[0].speed = 0.4;
+        fleet.tick(&mut w, &mut Machines::default(), &[[0., 115., 3.]], 1);
+        let v = &fleet.crafts[0];
+        assert!(
+            (v.view.at[0] - 0.5 - travel).abs() < 0.00001,
+            "{kind:?} wet={wet} rider={rider} lit={lit} {v:?}"
+        );
+        let expected = if lit {
+            0.2
+        } else {
+            0.4 * drag * if wet { 0.95 } else { 1. }
+        };
+        assert!((v.speed - expected).abs() < 0.00001);
+    }
+}
+
+#[test]
+fn a_braking_rail_halves_before_travel_and_still_applies_drag() {
+    let mut w = World::new(11);
+    for x in -1..=2 {
+        w.set(x, 114, 0, Block::Stone);
+        w.set(x, 115, 0, Block::PoweredRail);
+    }
+    let mut f = Fleet::default();
+    f.launch(&mut w, VehicleKind::Cart, [0, 115, 0], [1., 0., 0.])
+        .unwrap();
+    f.crafts[0].speed = 0.2;
+    let mut m = Machines::default();
+    for (i, travel) in [0.1, 0.048, 0.02304, 0.].into_iter().enumerate() {
+        let start = f.crafts[0].view.at[0];
+        f.tick(&mut w, &mut m, &[[0., 115., 3.]], i as u64 + 1);
+        let v = &f.crafts[0];
+        assert!((v.view.at[0] - start - travel).abs() < 0.00001);
+        assert!((v.speed - 0.96 * travel).abs() < 0.00001);
+    }
 }

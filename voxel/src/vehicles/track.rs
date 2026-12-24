@@ -260,8 +260,7 @@ impl RailPath {
         }
     }
 
-    /// Rider controls add a small impulse toward walking input. A player
-    /// on foot can transfer their full walking speed through contact.
+    /// Project one walking contact or rider input onto the available rails.
     pub(super) fn propel(self, v: &mut super::Vehicle, mut push: [f32; 2]) {
         const RIDER_LIMIT: f32 = 1. / 20.;
         const RIDER_ACCELERATION: f32 = 0.012;
@@ -278,11 +277,7 @@ impl RailPath {
             return;
         }
         let rider = v.rider.is_some();
-        let impulse = if rider {
-            RIDER_ACCELERATION
-        } else {
-            speed.min(0.4)
-        };
+        let impulse = if rider { RIDER_ACCELERATION } else { speed };
         if v.speed > 0. && push[0] * v.dir[0] + push[1] * v.dir[1] < -0.001 {
             v.speed = (v.speed - impulse).max(0.);
             return;
@@ -290,11 +285,7 @@ impl RailPath {
         if v.speed == 0. {
             v.dir = push.map(|d| d / speed);
         }
-        let target = if rider {
-            (v.speed + impulse).min(RIDER_LIMIT)
-        } else {
-            impulse
-        };
+        let target = (v.speed + impulse).min(if rider { RIDER_LIMIT } else { 0.4 });
         // A nudge must never cap momentum from another source.
         v.speed = v.speed.max(target);
     }

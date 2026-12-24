@@ -75,7 +75,7 @@ fn wall_impacts_detonate_at_speed_and_break_the_unprimed_rail() {
     let (mut w, mut f, _) = track(Block::Rail);
     w.set(2, 115, 0, Block::Stone);
     let mut m = Machines::default();
-    f.push_carts([-0.34, 115., 0.5], [0., 115., 0.5]);
+    w.set(0, 115, 0, Block::ActiveRail);
     for t in 0..16 {
         f.tick(&mut w, &mut m, &[WATCH], t);
         if let Some(burst) = f.tick_explosives(&w, &[WATCH], t).pop() {
@@ -123,8 +123,11 @@ fn moving_damage_fire_lava_and_chain_ignition_use_a_short_nonrenewable_fuse() {
         let mut m = Machines::default();
         match cause {
             0 => {
-                f.push_carts([-0.35, 115., 0.5], [0., 115., 0.5]);
-                f.tick(&mut w, &mut m, &[WATCH], 0);
+                w.set(0, 115, 0, Block::ActiveRail);
+                for t in 0..2 {
+                    f.tick(&mut w, &mut m, &[WATCH], t);
+                }
+                assert!(f.cart_motion(id).unwrap().0 >= 0.1);
                 assert!(f.hit_tnt(id, 1));
             }
             1 => {

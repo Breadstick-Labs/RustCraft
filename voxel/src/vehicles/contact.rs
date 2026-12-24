@@ -157,6 +157,18 @@ impl Fleet {
 }
 
 impl Vehicle {
+    /// Travel limits affect displacement only. Keep the original momentum
+    /// for drag, collisions and dismounting.
+    pub(super) fn rail_travel(&self, wet: bool) -> f32 {
+        let cap = match (self.view.kind == super::VehicleKind::FurnaceCart, wet) {
+            (true, true) => 0.15,
+            (true, false) | (false, true) => 0.2,
+            (false, false) => MAX_SPEED,
+        };
+        let factor = if self.rider.is_some() { 0.75 } else { 1. };
+        (self.speed * factor).min(cap)
+    }
+
     pub(super) fn hit_wall(&mut self) {
         self.motion.impact = self.speed;
         self.speed = 0.;
@@ -181,8 +193,9 @@ impl Vehicle {
             let sign = self.dir[axis].signum();
             let center = [x, y, z][axis] as f32 + 0.5;
             let clearance = (center - self.view.at[axis]) * sign + (0.5 - CART_HALF_WIDTH);
-            self.view.at[axis] += sign * self.speed.min(clearance.max(0.));
-            if self.speed < clearance {
+            let travel = self.rail_travel(w.get(x, y, z).is_waterlogged());
+            self.view.at[axis] += sign * travel.min(clearance.max(0.));
+            if travel < clearance {
                 return;
             }
             self.hit_wall();

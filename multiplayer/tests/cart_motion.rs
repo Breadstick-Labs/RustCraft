@@ -149,13 +149,14 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
             .await?;
         let at = cart(&ride, false);
         let distance = z - at[2];
-        assert!(distance > 0. && distance <= (ride.tick - last) as f32 * 0.0501);
+        assert!(distance > 0. && distance <= (ride.tick - last) as f32 * 0.03751);
         assert_eq!(ride.player.feet, [at[0], at[1] + 0.45, at[2]]);
     }
     let mut peer = walker.exchange(Input::default()).await?;
     assert!(cart(&peer, false)[2] <= cart(&ride, false)[2]);
     let before = cart(&peer, true);
-    for _ in 0..14 {
+    // Keep walking into the cart for at least five contacts before release.
+    for _ in 0..16 {
         peer = walker
             .exchange(Input {
                 movement: [0, -1],

@@ -89,9 +89,11 @@ fn idle_rider_and_walking_contact_have_distinct_traces() {
     println!("DISTANCES {traces:?}");
     let [rest, riding, pushed] = traces;
     assert_eq!(rest, 0.);
-    assert!((1.5..=2.1).contains(&riding));
-    // An unoccupied cart retains 96% of its horizontal speed per tick.
-    assert!((4.0..=4.2).contains(&pushed));
+    // A rider covers 75% of the stored speed, even at the input limit.
+    assert!((1.439..1.441).contains(&riding));
+    // One aligned contact on tick six, then 96% retention.
+    let expected = 0.05 * (1. - 0.96_f32.powi(35)) / 0.04;
+    assert!((pushed - expected).abs() < 0.00001);
 }
 
 #[test]
@@ -129,10 +131,16 @@ fn controls_follow_the_camera_and_reverse_through_rest() {
 #[test]
 fn boarding_a_rolling_cart_preserves_speed_across_release_reload_and_dismount() {
     let mut lane = Lane::new();
-    for _ in 0..6 {
+    let id = lane.life.fleet.views().next().unwrap().id;
+    for t in 1..=10 {
+        let before = lane.x();
         lane.tick([0., 1.], None);
+        if t >= 6 {
+            let expected = [0.05, 0.098, 0.14408, 0.1883168, 0.21585][t - 6];
+            assert!((lane.x() - before - expected).abs() < 0.0001);
+        }
     }
-    assert!(lane.x() > 0.2);
+    assert!(lane.x() > 0.69);
     lane.p.pitch = -0.85;
     lane.tick([0.; 2], Some(Command::Use));
     assert!(lane.actor.mount.is_some());
@@ -144,8 +152,11 @@ fn boarding_a_rolling_cart_preserves_speed_across_release_reload_and_dismount() 
     ] {
         lane.life = serde_json::from_slice(&serde_json::to_vec(&lane.life).unwrap()).unwrap();
         let x = lane.x();
+        let before = lane.life.fleet.cart_motion(id).unwrap().0;
+        assert!((0.19..0.20).contains(&before));
         lane.tick(walk, cmd);
-        assert!((0.19..0.22).contains(&(lane.x() - x)));
+        assert!((lane.x() - x - 0.75 * before).abs() < 0.00001);
+        assert!((lane.life.fleet.cart_motion(id).unwrap().0 - before * 0.997).abs() < 0.00001);
         assert!(lane.actor.mount.is_some());
         assert_eq!(lane.p.feet[0], lane.x() + 0.5);
     }
@@ -294,8 +305,10 @@ fn a_rolling_cart_transfers_momentum_instead_of_crossing_a_parked_cart() {
     for id in [328, 342, 343, 408] {
         let mut lane = Lane::new();
         let front = lane.launch(VehicleKind::from_item(id).unwrap(), 2);
-        lane.shove(0.5, 0.35);
         for t in 1..=18 {
+            if t <= 5 {
+                lane.shove(lane.x() + 0.5, 0.22);
+            }
             lane.roll(t);
             let gap = lane.cart(front)[0] - (lane.x() + 0.5);
             assert!(gap >= 0.979, "item {id} tick {t} gap {gap}");
@@ -308,8 +321,10 @@ fn a_rolling_cart_transfers_momentum_instead_of_crossing_a_parked_cart() {
 fn a_player_standing_in_the_lane_stops_an_oncoming_cart() {
     let mut lane = Lane::new();
     lane.p.feet = [3.5, 115., 0.5];
-    lane.shove(0.5, 0.35);
     for t in 1..=20 {
+        if t <= 5 {
+            lane.shove(lane.x() + 0.5, 0.22);
+        }
         lane.tick([0.; 2], None);
         assert!(lane.x() <= 2.2201, "tick {t} distance {}", lane.x());
     }
@@ -355,15 +370,19 @@ fn opposing_carts_separate_and_never_change_tracks_or_sides() {
     let mut lane = Lane::new();
     // Use identical empty carts so that drag is symmetric.
     let front = lane.launch(VehicleKind::Cart, 4);
-    lane.shove(0.5, 0.39);
-    lane.shove(4.5, -0.39);
     let mut gap = 4.;
+    let mut touched = false;
     for t in 1..=30 {
+        if t <= 5 {
+            lane.shove(lane.x() + 0.5, 0.22);
+            lane.shove(lane.cart(front)[0], -0.22);
+        }
         lane.roll(t);
         gap = lane.cart(front)[0] - lane.x() - 0.5;
         assert!(gap >= 0.979, "{t} {gap}");
+        touched |= gap < 0.981;
     }
-    assert!(gap > 2.);
+    assert!(touched && gap > 2., "{gap}");
     assert!((lane.cart(front)[0] + lane.x() - 4.5).abs() < 0.01);
 }
 
@@ -439,9 +458,11 @@ fn impact_distinguishes_horizontal_stone_a_missing_rail_and_a_three_block_landin
     let mut lane = Lane::new();
     let id = lane.life.fleet.views().next().unwrap().id;
     lane.w.set(2, 115, 0, Block::Stone);
-    lane.shove(0.5, 0.35);
     let mut impacts = 0;
     for t in 1..=12 {
+        if t <= 5 {
+            lane.shove(lane.x() + 0.5, 0.22);
+        }
         lane.roll(t);
         let (_, impact, derailed, fall) = lane.life.fleet.cart_motion(id).unwrap();
         assert!(!derailed && fall == 0.);
@@ -463,4 +484,68 @@ fn impact_distinguishes_horizontal_stone_a_missing_rail_and_a_three_block_landin
     }
     assert_eq!(landings, 1);
     assert_eq!(lane.cart(id)[1], 112.);
+}
+
+#[test]
+fn one_oblique_contact_is_projected_onto_the_rail_once_per_tick() {
+    for (x, z, expected) in [(0.2, 0.1, 0.03), (0.8, 0.1, -0.03), (0.5, 0., 0.)] {
+        let mut lane = Lane::new();
+        for delta in [0.07, 0.14, 0.21] {
+            lane.life
+                .fleet
+                .push_carts([x, 115., z - delta], [x, 115., z]);
+        }
+        lane.roll(1);
+        assert!((lane.x() - expected).abs() < 0.00001);
+        lane.roll(2);
+        assert!((lane.x() - expected * 1.96).abs() < 0.00001);
+    }
+}
+
+#[test]
+fn inventory_loaded_carts_use_real_stack_limits_after_a_reload() {
+    use rustcraft_survival::{Slot, Stack};
+    for (kind, filled, drag) in [
+        (VehicleKind::ChestCart, 13, 0.988_f32),
+        (VehicleKind::HopperCart { enabled: true }, 2, 0.989),
+        (VehicleKind::HopperCart { enabled: true }, 5, 0.98),
+    ] {
+        let mut lane = Lane::new();
+        lane.life.fleet = Default::default();
+        lane.launch(kind, 0);
+        lane.p.pitch = -0.52;
+        lane.tick([0.; 2], Some(Command::Use));
+        for i in 0..filled {
+            // A single pickaxe and a full stack of stone each fill one slot.
+            let stack = if i % 2 == 0 {
+                Stack::one(257)
+            } else {
+                Stack {
+                    count: 64,
+                    ..Stack::one(4)
+                }
+            };
+            lane.actor.pack.items.belt[0] = Some(stack);
+            lane.tick(
+                [0.; 2],
+                Some(Command::MoveStack(Slot::Belt(0), Slot::Chest(i))),
+            );
+            assert_eq!(lane.actor.pack.items.belt[0], None);
+            assert_eq!(
+                lane.life.viewer_storage(&lane.actor).unwrap()[i as usize],
+                Some(stack)
+            );
+        }
+        lane.tick([0.; 2], Some(Command::Close));
+        lane.life = serde_json::from_slice(&serde_json::to_vec(&lane.life).unwrap()).unwrap();
+        for t in 1..=105 {
+            lane.tick([0., f32::from(t <= 6)], None);
+        }
+        let expected = 0.05 * (1. - drag.powi(100)) / (1. - drag);
+        assert!(
+            (lane.x() - expected).abs() < 0.0001,
+            "{kind:?} {filled} {}",
+            lane.x()
+        );
+    }
 }

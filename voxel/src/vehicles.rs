@@ -62,7 +62,7 @@ impl RailBend {
         } else {
             -1.
         };
-        let mut next = angle + sign * v.speed * 2.;
+        let mut next = angle + sign * v.rail_travel(w.get(x, y, z).is_waterlogged()) * 2.;
         // A saved bend survives the loss of its exit rail. If the player
         // builds a wall there, stop on the arc when the leading face meets it.
         let exit = if sign > 0. {
@@ -127,8 +127,8 @@ fn junction_bend(
     } else {
         // Sample power only on entry. A loose-arm cart already crossing
         // straight through the switch must stay on that line.
-        let from = [cx - cart.dir[0] * cart.speed, cz - cart.dir[1] * cart.speed]
-            .map(|v| v.floor() as i32);
+        let travel = cart.rail_travel(w.get(x, y, z).is_waterlogged());
+        let from = [cx - cart.dir[0] * travel, cz - cart.dir[1] * travel].map(|v| v.floor() as i32);
         if from == [x, z] {
             return None;
         }
@@ -678,23 +678,36 @@ impl Fleet {
         }
         v.view.seat(0)
     }
-    /// Transfer actual walking displacement only while closing on a cart.
+    /// Sample one contact per world tick, even with multiple input substeps.
     /// Reject teleports and stationary overlap, including a recent dismount.
     pub fn push_carts(&mut self, from: Point, feet: Point) {
         let dx = feet[0] - from[0];
         let dz = feet[2] - from[2];
-        if !(0.001..=0.4).contains(&dx.hypot(dz)) || (feet[1] - from[1]).abs() > 1. {
+        let walking = dx.hypot(dz);
+        if !(0.001..=0.4).contains(&walking) || (feet[1] - from[1]).abs() > 1. {
             return;
         }
         for v in &mut self.crafts {
             let at = v.view.at;
+            let (x, z) = (at[0] - feet[0], at[2] - feet[2]);
             if !v.view.kind.boat()
                 && v.rider.is_none()
                 && !v.powered_engine()
                 && PressureBody::Player.overlaps(feet, PressureBody::Cart, at)
-                && dx * (at[0] - feet[0]) + dz * (at[2] - feet[2]) > 0.
+                && dx * x + dz * z > 0.
             {
-                v.push = [dx, dz];
+                // Push along the line of centers. Repeated contacts build
+                // up to walking speed without capping faster coasting.
+                let distance = x.hypot(z);
+                if distance >= 0.01 {
+                    let along = if x * v.dir[0] + z * v.dir[1] > 0. {
+                        v.speed
+                    } else {
+                        0.
+                    };
+                    let impulse = (0.05 / distance.max(1.)).min((walking - along).max(0.));
+                    v.push = [x * impulse / distance, z * impulse / distance];
+                }
             }
         }
     }
@@ -947,7 +960,7 @@ impl Fleet {
                 }
                 if let Some(bend) = bend {
                     bend.advance(v, here, w, path);
-                    if !driven && track.launch_id() != 27 {
+                    if !driven && (track.launch_id() != 27 || brake) {
                         v.coast(track.is_waterlogged(), &limit);
                     }
                     path.align(w, here, &mut v.view.at);
@@ -1000,9 +1013,10 @@ impl Fleet {
                 } else {
                     v.view.at[2] = p[2] as f32 + 0.5;
                 }
-                v.view.at[0] += v.dir[0] * v.speed;
-                v.view.at[2] += v.dir[1] * v.speed;
-                if !driven && track.launch_id() != 27 {
+                let travel = v.rail_travel(track.is_waterlogged());
+                v.view.at[0] += v.dir[0] * travel;
+                v.view.at[2] += v.dir[1] * travel;
+                if !driven && (track.launch_id() != 27 || brake) {
                     v.coast(track.is_waterlogged(), &limit);
                 }
                 path.align(w, here, &mut v.view.at);
