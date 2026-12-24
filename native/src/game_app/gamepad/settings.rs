@@ -98,6 +98,10 @@ impl Settings {
         BUTTONS[usize::from(self.bindings[super::LT.trailing_zeros() as usize])]
     }
 
+    pub(crate) fn sneak_button(&self) -> &'static str {
+        BUTTONS[usize::from(self.bindings[super::RS.trailing_zeros() as usize])]
+    }
+
     pub(super) fn map(&self, physical: u16) -> u16 {
         self.bindings
             .iter()

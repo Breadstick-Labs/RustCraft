@@ -1,6 +1,6 @@
 //! A hopper cart stores its five wells in the same save record as other
 //! carts. Empty wells are explicit so a viewer keeps the same slot numbers.
-use super::{Fleet, Vehicle, VehicleKind};
+use super::{Fleet, Machines, Vehicle, VehicleKind, World};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use std::collections::HashSet;
 
@@ -27,6 +27,8 @@ struct SavedFleet<T> {
     crafts: T,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rowing: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    passengers: Vec<(u64, u64, u64)>,
 }
 
 impl Serialize for Fleet {
@@ -42,7 +44,18 @@ impl Serialize for Fleet {
                 }
             }
         }
+        let passengers: Vec<_> = self
+            .crafts
+            .iter()
+            .filter_map(|v| v.passenger.map(|(ticket, time)| (v.view.id, ticket, time)))
+            .collect();
+        if !serializer.is_human_readable() && !passengers.is_empty() {
+            return Err(serde::ser::Error::custom(
+                "second seats require a world checkpoint",
+            ));
+        }
         SavedFleet {
+            passengers,
             next: self.next,
             crafts: &self.crafts,
             rowing,
@@ -61,6 +74,7 @@ impl<'de> Deserialize<'de> for Fleet {
         let SavedFleet {
             next,
             mut crafts,
+            passengers,
             rowing,
         } = if de.is_human_readable() {
             SavedFleet::deserialize(de)?
@@ -70,6 +84,7 @@ impl<'de> Deserialize<'de> for Fleet {
                 next,
                 crafts,
                 rowing: Vec::new(),
+                passengers: Vec::new(),
             }
         };
         let mut pending: HashSet<_> = rowing.iter().copied().collect();
@@ -127,6 +142,22 @@ impl<'de> Deserialize<'de> for Fleet {
                 v.push = v.dir;
             }
         }
+        for (id, ticket, time) in passengers {
+            let v = crafts
+                .iter_mut()
+                .find(|v| v.view.id == id)
+                .ok_or_else(|| D::Error::custom("unknown passenger vehicle"))?;
+            if v.view.kind.seat_count() != 2
+                || v.rider.is_none()
+                || v.passenger.is_some()
+                || ticket <= id
+                || ticket > next
+                || !ids.insert(ticket)
+            {
+                return Err(D::Error::custom("invalid passenger ticket"));
+            }
+            v.passenger = Some((ticket, time));
+        }
         if !pending.is_empty() {
             return Err(D::Error::custom("invalid rowing seat"));
         }
@@ -136,14 +167,22 @@ impl<'de> Deserialize<'de> for Fleet {
 
 impl Fleet {
     /// Slot capacity and stored stacks for a cart on a detector rail.
-    pub fn cart_contents(&self, at: [i32; 3]) -> Option<(usize, &[Raw])> {
+    pub fn cart_contents(
+        &self,
+        at: [i32; 3],
+        w: &World,
+        machines: &Machines,
+    ) -> Option<(usize, &[Raw])> {
+        let rail = w.loaded_block(at).or_else(|| w.edited_block(at))?;
         self.crafts.iter().find_map(|v| {
             let slots = match v.view.kind {
                 VehicleKind::ChestCart => CHEST_CART_SLOTS,
                 VehicleKind::HopperCart { .. } => 5,
                 _ => return None,
             };
-            (super::cell(v.view.at) == at).then_some((slots, v.cargo.as_slice()))
+            machines
+                .detects_cart(w, at, rail, v.view.at)
+                .then_some((slots, v.cargo.as_slice()))
         })
     }
 

@@ -90,7 +90,7 @@ impl ParserBudget {
     pub fn charge(&mut self, command: &str, line: usize) -> Result<()> {
         let overhead = match command {
             "build" => 256 * 1024,
-            "mob" | "young" | "projectile" | "drop" | "player" | "shot" => 2048,
+            "vehicle" | "mob" | "young" | "projectile" | "drop" | "player" | "shot" => 2048,
             _ => 1024,
         };
         self.bytes = self

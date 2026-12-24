@@ -1,7 +1,7 @@
 //! Server-side player sessions, simulation and per-client updates.
 use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
-use rustcraft_survival::life::{Aim, Command, Entity, Explorer, FieldAction, Life, Station};
+use rustcraft_survival::life::{Aim, Command, Entity, Explorer, FieldAction, Life, Ride, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -216,6 +216,39 @@ struct Layer {
 }
 
 impl Layer {
+    /// Standing at the exact anchor of a rider would present a second
+    /// seated player. Use the normal dismount search without releasing
+    /// or renewing the actual rider's ticket.
+    fn standing_arrival(&mut self, player: &Player) -> Option<[f32; 3]> {
+        let fleet = &self.life.fleet;
+        let Some(ticket) = fleet.occupied_seat_at(player.feet) else {
+            return Some(player.feet);
+        };
+        let exit = fleet.rider_exit(&mut self.world, ticket, player.forward().into())?;
+        // An empty boat deck is a valid ordinary dismount. Here a pilot
+        // remains aboard, so prefer a clear bank or adjacent water.
+        if fleet.rider_kind(ticket)?.boat()
+            && let Some(at) = player.landing_beside_vehicle(&mut self.world)
+            && fleet.occupied_seat_at(at).is_none()
+        {
+            return Some(at);
+        }
+        fleet.occupied_seat_at(exit).is_none().then_some(exit)
+    }
+
+    // Unlike an optional teleport, a returning player cannot cancel a
+    // forced exit and continue riding on someone else's ticket.
+    fn recover_standing(&mut self, player: &mut Player) -> bool {
+        match self.standing_arrival(player) {
+            None => player.recover_occupied_seat(&mut self.world),
+            Some(at) if at == player.feet => false,
+            Some(at) => {
+                player.relocate(at);
+                true
+            }
+        }
+    }
+
     fn new(world: World, life: Life) -> Self {
         let revisions = world.edited_positions().map(|p| (p, 1)).collect();
         Self {
@@ -327,20 +360,51 @@ impl<S> Simulation<S> {
         };
         Ok(format!("Gave {given} of item {key}"))
     }
+
+    /// The fleet owns seat positions. Moving a promoted passenger must
+    /// preserve queued input, unlike teleporting the departing driver.
+    fn align_craft_rider(life: &Life, actor: &Explorer, player: &mut Player) {
+        if let Some(Ride::Craft(ticket)) = actor.mount
+            && let Some(at) = life.fleet.rider_position(ticket)
+            && player.feet != at
+        {
+            player.relocate(at);
+        }
+    }
+
+    /// A frame or checkpoint can precede the next step, or the source
+    /// dimension can be parked indefinitely after its last player leaves.
+    fn sync_promotions(&mut self, dim: Dimension) {
+        let life = &mut self.layers.get_mut(&dim).unwrap().life;
+        life.sync_passengers();
+        for (id, p) in &mut self.online {
+            let actor = &self.explorers[id];
+            if actor.journey.dimension == dim {
+                Self::align_craft_rider(life, actor, &mut p.player);
+            }
+        }
+    }
+
     pub(crate) fn teleport_to(&mut self, id: Id, target: Id) -> Result<()> {
         let destination = self
             .online
             .get(&target)
             .context("Destination player is offline")?
-            .player
-            .feet;
+            .player;
         let dest_dim = self.explorers[&target].journey.dimension;
         let session = self.online.get_mut(&id).context("Player is offline")?;
-        let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
-        let layer = self
+        // A seated target can fit under a ceiling that blocks a visitor.
+        // Resolve the destination before discarding input or leaving a ride.
+        let destination = self
             .layers
-            .get_mut(&actor.journey.dimension)
-            .expect("loaded dimension");
+            .get_mut(&dest_dim)
+            .expect("loaded dimension")
+            .standing_arrival(&destination)
+            .context("No safe place beside the destination vehicle")?;
+        let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
+        let source = actor.journey.dimension;
+        let seated = matches!(actor.mount, Some(Ride::Craft(_)));
+        let layer = self.layers.get_mut(&source).expect("loaded dimension");
         layer
             .life
             .depart_world(&mut layer.world, actor, session.player.feet);
@@ -357,6 +421,9 @@ impl<S> Simulation<S> {
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
         session.relocate(destination);
+        if seated {
+            self.sync_promotions(source);
+        }
         self.locations.take();
         Ok(())
     }
@@ -398,15 +465,19 @@ impl<S> Simulation<S> {
             .remove(&id)
             .unwrap_or_else(|| Player::at_spawn(&mut layer.world));
         layer.life.leave_bed(&mut layer.world, actor);
-        // A saved hot checkpoint may still show the previous connection's
-        // passenger. Never let the replacement session inherit controls.
-        if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_)))
-            || matches!(actor.station, Station::Horse(_))
+        // Horse controls belong to the previous connection. Craft tickets
+        // survive hot checkpoints, but can expire while peers are online.
+        if matches!(actor.mount, Some(Ride::Horse(_))) || matches!(actor.station, Station::Horse(_))
         {
             layer.life.depart(actor, player.feet);
             actor.reset_fall();
         }
-        if layer.life.recover_player(&mut layer.world, &mut player) {
+        layer
+            .life
+            .recover_rider(&mut layer.world, &mut player, actor);
+        // A saved driver may have been replaced while offline. Even a
+        // clear standing pose can now coincide with the promoted rider.
+        if actor.mount.is_none() && actor.vitals.health > 0 && layer.recover_standing(&mut player) {
             actor.reset_fall();
         }
         // A restored menu can straddle a column boundary. Reattach the
@@ -437,18 +508,20 @@ impl<S> Simulation<S> {
             self.locations.take();
             p.player.reconcile_launch(None);
             let actor = self.explorers.entry(*id).or_default();
-            let layer = self.layers.get_mut(&actor.journey.dimension).unwrap();
+            let dim = actor.journey.dimension;
+            let layer = self.layers.get_mut(&dim).unwrap();
             let life = &mut layer.life;
             life.leave_bed(&mut layer.world, actor);
-            if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
-                && life.fleet.rider_kind(ticket).is_some_and(|k| k.boat())
-            {
-                life.fleet.dismount(ticket);
-                actor.mount = None;
-            }
-            if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_))) {
+            if let Some(ride) = actor.mount {
                 life.depart(actor, p.player.feet);
                 actor.reset_fall();
+                // A clean disconnect saves a standing player without the
+                // ticket that would otherwise trigger recovery on rejoin.
+                if matches!(ride, Ride::Craft(_)) {
+                    p.player.recover_ejection(&mut layer.world);
+                    layer.recover_standing(&mut p.player);
+                }
+                self.sync_promotions(dim);
             } else {
                 life.close(actor, p.player.feet);
             }
@@ -523,13 +596,24 @@ impl<S> Simulation<S> {
         let feet = self.online[id].player.feet;
         let c = center(&self.online[id].player);
         let dim = self.explorers[id].journey.dimension;
+        // A dead driver stays at the death location until respawn, but
+        // must not appear as a second rider over the promoted passenger.
+        // Filter before assigning peer indices to gear, effects and skins.
+        let visible = |actor: &Explorer, v: &Connected| {
+            actor.vitals.health > 0
+                || self.layers[&actor.journey.dimension]
+                    .life
+                    .fleet
+                    .occupied_seat_at(v.player.feet)
+                    .is_none()
+        };
         if self.online.len() <= crate::MAX_PEERS + 1 {
             return self
                 .online
                 .iter()
                 .filter(|(k, v)| *k != id && nearby(center(&v.player), c))
                 .map(|(k, v)| (&self.explorers[k], v))
-                .filter(|(actor, _)| actor.journey.dimension == dim)
+                .filter(|(actor, v)| actor.journey.dimension == dim && visible(actor, v))
                 .collect();
         }
         let locations = &self
@@ -538,11 +622,14 @@ impl<S> Simulation<S> {
                 Population::new(
                     self.online
                         .iter()
-                        .map(|(&id, v)| Location {
-                            id,
-                            dim: self.explorers[&id].journey.dimension,
-                            chunk: center(&v.player),
-                            feet: v.player.feet,
+                        .filter_map(|(&id, v)| {
+                            let actor = &self.explorers[&id];
+                            visible(actor, v).then(|| Location {
+                                id,
+                                dim: actor.journey.dimension,
+                                chunk: center(&v.player),
+                                feet: v.player.feet,
+                            })
                         })
                         .collect(),
                 )

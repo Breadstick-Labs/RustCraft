@@ -26,6 +26,9 @@ pub(super) struct Scene {
     pub viewer: Option<Peer>,
     pub skins: Vec<(&'static str, Vec<u8>)>,
     pub layers: Vec<u32>,
+    pub seats: crate::renderer::ShotSeats,
+    // Stable entity IDs include hidden roles but skip player roles.
+    entity_ids: Vec<u64>,
     // Only visible consecutive poses contribute to the model's facing.
     motion: Vec<Option<(Vec3, Vec3)>>,
     live: bool,
@@ -78,6 +81,15 @@ impl Scene {
             viewer: None,
             skins: vec![],
             layers: vec![],
+            seats: Default::default(),
+            entity_ids: shot
+                .cast
+                .iter()
+                .scan(0u64, |id, role| {
+                    *id += u64::from(matches!(role.part, Part::Entity(_)));
+                    Some(*id)
+                })
+                .collect(),
             motion: vec![None; shot.cast.len()],
             live: shot.live_circuit(),
             dirty: BTreeSet::new(),
@@ -404,6 +416,10 @@ impl Scene {
                 &self.courting,
             ),
         )?;
+        if !self.seats.players.is_empty() || !self.seats.mobs.is_empty() {
+            self.trace.update(b"\0seats\0");
+            serde_json::to_writer(&mut self.trace, &self.seats)?;
+        }
         if !self.fish.patterns.is_empty() {
             self.trace.update(b"\0fish\0");
             self.trace.update(serde_json::to_vec(&self.fish.patterns)?);
@@ -441,21 +457,20 @@ impl Scene {
         self.encounter.eyes.clear();
         self.courting.clear();
         self.fish.patterns.clear();
-        let mut id = 0;
+        self.seats.players.clear();
+        self.seats.mobs.clear();
         for (i, role) in shot.cast.iter().enumerate() {
             if i.is_multiple_of(1024) {
                 check()?;
             }
             let pov = shot.pov.is_some_and(|(index, _)| index == i);
-            if matches!(role.part, Part::Entity(_)) {
-                id += 1;
-            }
+            let id = self.entity_ids[i];
             if matches!(role.visible.at(frame), Some((_, false))) {
                 self.motion[i] = None;
                 ensure!(!pov, "cannot hide the pov player");
                 continue;
             }
-            let [x, y, z, yaw, pitch] = role.pose.sample(frame, vars)?;
+            let [x, y, z, yaw, pitch] = shot.actor_pose(i, frame, vars)?;
             let local = vec3(x, y, z);
             ensure!(
                 local.is_finite()
@@ -466,10 +481,33 @@ impl Scene {
                 "invalid position or angle for {}",
                 role.name
             );
+            // Round the hull to world coordinates first, exactly as for the
+            // corresponding vehicle entity. Otherwise the seat lookup can
+            // disagree by an entire float step on distant sets.
+            let position = if let Some((hull, seat)) = role.ride(frame) {
+                let binding = (self.entity_ids[hull], seat);
+                if matches!(role.part, Part::Entity(_)) {
+                    self.seats.mobs.insert(id, binding);
+                } else if !pov {
+                    self.seats.players.insert(self.peers.len(), binding);
+                }
+                let vehicle = &shot.cast[hull];
+                let [x, y, z, yaw, _] = vehicle.pose.sample(frame, vars)?;
+                rustcraft_voxel::vehicles::VehicleView {
+                    id: 0,
+                    kind: vehicle.vehicle(frame).context("missing vehicle")?,
+                    at: (self.origin.as_vec3() + vec3(x, y, z) + CENTER).to_array(),
+                    yaw,
+                }
+                .seat(seat)
+                .context("missing seat")?
+            } else {
+                (self.origin.as_vec3() + local + CENTER).to_array()
+            };
             match role.part {
                 Part::Player(style) => {
                     let mut peer = role.player(self.origin, frame, fps, vars)?;
-                    peer.feet = (self.origin.as_vec3() + CENTER + local).to_array();
+                    peer.feet = position;
                     peer.yaw = yaw;
                     peer.pitch = pitch;
                     if let Some((head, foot)) = peer.gesture.bed {
@@ -500,7 +538,7 @@ impl Scene {
                 }
                 Part::Entity(ref track) => {
                     let (start, model) = track.at(frame).unwrap();
-                    let position = (self.origin.as_vec3() + local + CENTER).to_array();
+
                     let hearts = matches!(role.hearts.at(frame), Some((_, true)));
                     let mut facing = |default: Vec3| {
                         // Preserve the heading when an actor stops. A new model or
@@ -524,6 +562,20 @@ impl Scene {
                         direction.to_array()
                     };
                     let (body, fleece) = match *model {
+                        Model::Vehicle(kind) => {
+                            // Scene replays every frame even when the renderer skips
+                            // to a range. Derive movement here and phase from shot time.
+                            let seats = role.seats.at(frame).map_or(0, |(_, n)| *n);
+                            let moving = self.motion[i]
+                                .is_some_and(|(at, prior)| at != local || prior.x != yaw);
+                            self.motion[i] = Some((local, Vec3::X * yaw));
+                            let paddles = if kind.boat() && matches!(seats, 1 | 2) && moving {
+                                0x30
+                            } else {
+                                0
+                            };
+                            (Body::Vehicle(kind, yaw), 0xc0 | seats | paddles)
+                        }
                         Model::Creature(actors::Mob::Fish(fish)) => {
                             ensure!(!hearts, "Fish cannot court");
                             self.life
@@ -576,13 +628,18 @@ impl Scene {
 
     fn camera(&self, shot: &Shot, frame: u32, vars: &[f32]) -> Result<Camera> {
         let (eye, aim, fov) = if let Some((index, fov)) = shot.pov {
-            let [x, y, z, yaw, pitch] = shot.cast[index].pose.sample(frame, vars)?;
+            let [x, y, z, yaw, pitch] = shot.actor_pose(index, frame, vars)?;
             let mut player = rustcraft_voxel::player::Player::new(shot.seed);
             player.feet = (CENTER + vec3(x, y, z)).to_array();
             player.yaw = yaw;
             player.pitch = pitch;
             player.sneaking = self.viewer.as_ref().unwrap().sneak;
-            (player.eye(), player.eye() + player.forward(), fov)
+            let eye = if shot.cast[index].ride(frame).is_some() {
+                Vec3::from(player.feet) + Vec3::Y * rustcraft_voxel::vehicles::SEATED_EYE
+            } else {
+                player.eye()
+            };
+            (eye, eye + player.forward(), fov)
         } else {
             let [x, y, z, a, b, c, fov] = shot.camera.sample(frame, vars)?;
             (vec3(x, y, z) + CENTER, vec3(a, b, c) + CENTER, fov)
@@ -674,7 +731,7 @@ impl Role {
             yaw: 0.,
             pitch: 0.,
             feet: [0.; 3],
-            armor: [0; 4],
+            armor: self.armor.at(frame).map_or([0; 4], |(_, armor)| *armor),
             swing: 0,
             weapon_pose: None,
             sneak: matches!(self.crouch.at(frame), Some((_, true))),

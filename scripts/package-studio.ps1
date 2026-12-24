@@ -30,7 +30,7 @@ try {
     $source = Join-Path $bin $Profile $name
     $executable = if ($IsMacOS) { 'RustCraft Studio.app/Contents/MacOS/rustcraft-studio' } else { $name }
     $examples = @('workshop', 'doorway', 'before-nightfall', 'gallery', 'flight',
-        'breakwater', 'lantern-loom', 'swatches') | ForEach-Object { "examples/shots/$_.shot" }
+        'breakwater', 'lantern-loom', 'swatches', 'passengers') | ForEach-Object { "examples/shots/$_.shot" }
     $guides = @('docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-video.md',
         'docs/studio-agents.md', 'docs/studio-roadmap.md', 'docs/browser-studio.md')
     # Include the actor and farming guides linked by this workbench version.
@@ -89,6 +89,7 @@ $launch from the extracted folder. Studio runs on its own.
 1. Select Scripts, then Examples and Before Nightfall.
 2. Choose Prepare for smoother playback, then press Play or drag the timeline.
 3. Try Workshop to edit a camera move or First Flight to follow an egg.
+   Open Passengers for a two-seat river crossing and a minecart ride.
    Apply your changes and play again. Use Save as to keep your own copy.
 4. With FFmpeg installed, click Export, choose a filename and click Save.
    Watch progress below the preview. Studio saves one WebM video.

@@ -952,6 +952,65 @@ impl Studio {
             .or_else(|| entry.placed())
             .filter(|&b| !b.is_air());
         if !self.controls.grip
+            && let Some(kind) = VehicleKind::from_item(stack.id)
+        {
+            heading(ui, "PASSENGERS");
+            if kind.seat_count() == 0 {
+                ui.label("Utility cart · no passenger seats");
+            }
+            let mut changed = false;
+            for (i, choice) in self.controls.riders.iter_mut().enumerate() {
+                if i >= kind.seat_count() && *choice == 0 {
+                    continue;
+                }
+                ui.label(if i >= kind.seat_count() {
+                    "Unavailable seat · remove or change vehicle"
+                } else if i == 1 {
+                    "Seat 1 · passenger"
+                } else if kind.boat() {
+                    "Seat 0 · driver"
+                } else {
+                    "Seat 0 · rider"
+                });
+                egui::ComboBox::from_id_salt(("rider", i))
+                    .selected_text(seats::choices().nth(*choice).unwrap_or("Empty"))
+                    .show_ui(ui, |ui| {
+                        for (n, name) in seats::choices().enumerate() {
+                            if i < kind.seat_count() || n == 0 {
+                                changed |= ui.selectable_value(choice, n, name).changed();
+                            }
+                        }
+                    });
+            }
+            if kind.seat_count() == 2 && ui.button("Swap seats").clicked() {
+                self.controls.riders.swap(0, 1);
+                changed = true;
+            }
+            if kind.seat_count() > 0 {
+                changed |= ui
+                    .checkbox(&mut self.controls.rowing, "Moving ride")
+                    .changed();
+                if changed {
+                    self.selected = View::Model;
+                }
+                if ui
+                    .add_enabled(
+                        seats::valid(kind, self.controls.riders),
+                        egui::Button::new("Open ride in Scripts"),
+                    )
+                    .clicked()
+                {
+                    let mut text = seats::base(kind, self.controls.rowing);
+                    for (i, choice) in self.controls.riders.into_iter().enumerate() {
+                        text.push_str(&seats::actor(choice, i));
+                    }
+                    self.open_scripts(None, false);
+                    self.editor.as_mut().unwrap().open_passengers(text);
+                    return;
+                }
+            }
+        }
+        if !self.controls.grip
             && let Some(b) = preview_chest(block, Some(stack))
         {
             let mut focus = self.lid.show(ui, &mut self.controls, b);

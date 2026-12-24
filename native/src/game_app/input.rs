@@ -2,8 +2,10 @@
 //! Local simulation and network play consume the same action queue.
 use web_time::{Duration, Instant};
 
+mod actions;
 use super::gamepad;
 use crate::preferences::{Binding, Preferences};
+pub(super) use actions::Actions;
 use eframe::egui::{self, Key};
 use glam::Vec2;
 use rustcraft_survival::{
@@ -12,7 +14,7 @@ use rustcraft_survival::{
     placement,
     progress::Mode,
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 const STROKE: Duration = Duration::from_millis(500);
 const SWING: Duration = Duration::from_millis(300);
@@ -46,16 +48,19 @@ pub(super) struct FrameInput {
 pub(super) struct PlayInput {
     pub pad: gamepad::Frame,
     pub command: Option<Command>,
-    // Leave egui's original held state intact for Shift-click, text and drag.
-    modal_keys: HashSet<Key>,
-    modal_shift: bool,
-    modal_ctrl: bool,
+    held: u64,
+    modifiers: [bool; 3],
+    #[cfg(not(target_arch = "wasm32"))]
+    physical_keys: Vec<(Key, Key)>,
+    #[cfg(target_arch = "wasm32")]
+    pub touch: Vec<(Binding, bool)>,
     weapon_pressed: bool,
     inventory: VecDeque<Command>,
     pub mine_held: bool,
     pub last_dig: Option<([i32; 3], u64)>,
     swing: Option<Instant>,
     pub descend: bool,
+    dismount_pending: bool,
     pub sprint: bool,
     use_edges: VecDeque<Command>,
     use_pressed: bool,
@@ -87,9 +92,7 @@ impl PlayInput {
     /// held until release, including controls pressed while the UI was open.
     pub fn suspend(&mut self, input: &egui::InputState) {
         self.reset_pointer();
-        self.modal_keys.clone_from(&input.keys_down);
-        self.modal_shift = input.modifiers.shift;
-        self.modal_ctrl = input.modifiers.ctrl;
+        self.suspend_actions(input);
         if matches!(
             self.command,
             Some(Command::Attack | Command::PickBlock | Command::Toss | Command::ToggleFlight)
@@ -106,10 +109,6 @@ impl PlayInput {
         }
     }
 
-    fn key_down(&self, input: &egui::InputState, key: Key) -> bool {
-        input.key_down(key) && !self.modal_keys.contains(&key)
-    }
-
     fn reset_pointer(&mut self) {
         self.weapon_pressed = false;
         self.forward_tap = None;
@@ -117,6 +116,7 @@ impl PlayInput {
         self.double_running = false;
         self.wheel_remainder = 0.;
         self.descend = false;
+        self.dismount_pending = false;
         self.sprint = false;
         #[cfg(any(target_arch = "wasm32", test))]
         self.touch_meals.clear();
@@ -175,6 +175,7 @@ impl PlayInput {
             .or_else(|| self.command.take())
             .or_else(|| self.use_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use))
+            .or_else(|| std::mem::take(&mut self.dismount_pending).then_some(Command::Dismount))
             .or_else(|| std::mem::take(&mut self.repeat_placement).then_some(Command::RepeatUse))
             // A brush advances once per simulation tick, even when a slow
             // rendering frame spans multiple ticks. The host validates aim.
@@ -192,18 +193,20 @@ impl PlayInput {
         }
     }
 
-    fn update_sprint(&mut self, input: &egui::InputState, forward: Key) {
-        if just_pressed(input, forward) {
+    fn update_sprint(&mut self, actions: &Actions) {
+        if actions.pressed(Binding::Forward) {
             let now = Instant::now();
             self.double_running = self
                 .forward_tap
                 .is_some_and(|prev| now.duration_since(prev) < Duration::from_millis(300));
             self.forward_tap = Some(now);
         }
-        if !self.key_down(input, forward) {
+        if !actions.held(Binding::Forward) {
             self.double_running = false;
         }
-        self.sprint = self.double_running || input.modifiers.ctrl && !self.modal_ctrl;
+        self.sprint = self.double_running
+            || actions.held(Binding::Sprint)
+            || actions.pressed(Binding::Sprint);
     }
 
     pub fn opening_inventory(&self) -> bool {
@@ -212,10 +215,21 @@ impl PlayInput {
             .any(|c| matches!(c, Command::Inventory))
     }
 
-    pub fn sample(
+    #[cfg(test)]
+    pub(super) fn sample(
         &mut self,
         input: &egui::InputState,
         prefs: &Preferences,
+        explorer: &mut Explorer,
+        slot: usize,
+    ) -> FrameInput {
+        let actions = self.actions(input, prefs);
+        self.sample_actions(input, &actions, explorer, slot)
+    }
+    pub fn sample_actions(
+        &mut self,
+        input: &egui::InputState,
+        actions: &Actions,
         explorer: &mut Explorer,
         slot: usize,
     ) -> FrameInput {
@@ -229,21 +243,29 @@ impl PlayInput {
             self.suspend(input);
             return FrameInput::default();
         }
-        self.modal_keys
-            .retain(|key| input.key_down(*key) && !input.key_released(*key));
-        self.modal_shift &= input.modifiers.shift;
-        self.modal_ctrl &= input.modifiers.ctrl;
-        self.descend = self.pad.sneak || input.modifiers.shift && !self.modal_shift;
-        self.update_sprint(input, prefs.key(Binding::Forward));
+        let sneak =
+            self.pad.sneak || actions.held(Binding::Sneak) || actions.pressed(Binding::Sneak);
+        if matches!(
+            explorer.mount,
+            Some(rustcraft_survival::life::Ride::Craft(_) | rustcraft_survival::life::Ride::Pig(_))
+        ) {
+            // A quick tap can end before the next simulation step. Preserve
+            // earlier use edges and never send a second command for a hold.
+            self.dismount_pending |= self.pad.dismount || (sneak && !self.descend);
+        } else {
+            self.dismount_pending = false;
+        }
+        self.descend = sneak;
+        self.update_sprint(actions);
         self.sprint |= self.pad.sprint;
-        let down = |binding| i32::from(self.key_down(input, prefs.key(binding)));
+        let held = |binding| i32::from(actions.held(binding));
         let walk = self.pad.walk
             + Vec2::new(
-                (down(Binding::Right) - down(Binding::Left)) as f32,
-                (down(Binding::Forward) - down(Binding::Back)) as f32,
+                (held(Binding::Right) - held(Binding::Left)) as f32,
+                (held(Binding::Forward) - held(Binding::Back)) as f32,
             );
         #[cfg(target_arch = "wasm32")]
-        let look = crate::web::mouse_motion(input.unstable_dt, |key| self.key_down(input, key));
+        let look = crate::web::mouse_motion();
         #[cfg(not(target_arch = "wasm32"))]
         let look = input
             .events
@@ -254,6 +276,13 @@ impl PlayInput {
             })
             .fold(egui::Vec2::ZERO, |a, b| a + b);
 
+        // Look applies this frame, including a complete wheel tap.
+        let down = |binding| i32::from(actions.held(binding) || actions.pressed(binding));
+        let look = look
+            + egui::vec2(
+                (down(Binding::LookRight) - down(Binding::LookLeft)) as f32,
+                (down(Binding::LookDown) - down(Binding::LookUp)) as f32,
+            ) * (700. * input.unstable_dt.min(0.1));
         if explorer.interaction.resting() {
             // Wake the sleeper once, without replaying the gesture in the world.
             let end_meal = matches!(self.use_edges.front(), Some(Command::EndMeal));
@@ -261,11 +290,11 @@ impl PlayInput {
             if end_meal {
                 self.use_edges.push_back(Command::EndMeal);
             }
-            if self.pad.hit(gamepad::LT) || input.pointer.secondary_pressed() {
+            if self.pad.hit(gamepad::LT) || actions.pressed(Binding::Use) {
                 self.command.get_or_insert(Command::Use);
             } else if self.pad.hit(gamepad::A | gamepad::RT)
                 || self.pad.walk != Vec2::ZERO
-                || input.pointer.primary_pressed()
+                || actions.pressed(Binding::Attack)
                 || [
                     Binding::Forward,
                     Binding::Back,
@@ -274,23 +303,17 @@ impl PlayInput {
                     Binding::Jump,
                 ]
                 .into_iter()
-                .any(|key| just_pressed(input, prefs.key(key)))
+                .any(|key| actions.pressed(key))
             {
                 self.command.get_or_insert(Command::CancelWeapon);
             }
             return FrameInput::default();
         }
 
-        let jump_key = prefs.key(Binding::Jump);
-        // The down and up events can both arrive within one draw. The
-        // session buffer retains this tap until one authoritative tick.
+        // A press and release within one draw belong to one session tick.
+        // Keep the tap separate so it cannot become held input during a stall.
         let walk_tap = if walk == Vec2::ZERO {
-            let tap = |binding| {
-                i32::from(
-                    just_pressed(input, prefs.key(binding))
-                        && !self.modal_keys.contains(&prefs.key(binding)),
-                )
-            };
+            let tap = |binding| i32::from(actions.pressed(binding));
             Vec2::new(
                 (tap(Binding::Right) - tap(Binding::Left)) as f32,
                 (tap(Binding::Forward) - tap(Binding::Back)) as f32,
@@ -298,10 +321,9 @@ impl PlayInput {
         } else {
             Vec2::ZERO
         };
-        let jump_press = self.pad.hit(gamepad::A)
-            || (just_pressed(input, jump_key) && !self.modal_keys.contains(&jump_key));
-        self.action_keys(input, jump_press, explorer);
-        let selection = self.hotbar(input, slot);
+        let jump_press = self.pad.hit(gamepad::A) || actions.pressed(Binding::Jump);
+        self.action_keys(actions, jump_press, explorer);
+        let selection = self.hotbar(actions, slot);
         let selected = selection.unwrap_or(slot);
         if selected != slot {
             #[cfg(any(target_arch = "wasm32", test))]
@@ -322,11 +344,11 @@ impl PlayInput {
         let cancelled = crate::web::touch_cancel_use();
         #[cfg(not(target_arch = "wasm32"))]
         let cancelled = false;
-        let edit = self.pointer_edit(input, explorer, selected, prefs, cancelled);
+        let edit = self.pointer_edit(actions, explorer, selected, cancelled);
         FrameInput {
             walk,
             walk_tap,
-            jump: self.pad.held(gamepad::A) || self.key_down(input, jump_key),
+            jump: self.pad.held(gamepad::A) || actions.held(Binding::Jump),
             jump_press: Some(jump_press),
             look,
             slot: selection,
@@ -348,74 +370,43 @@ impl PlayInput {
         pair
     }
 
-    fn action_keys(&mut self, input: &egui::InputState, jump_press: bool, explorer: &mut Explorer) {
+    fn action_keys(&mut self, actions: &Actions, jump_press: bool, explorer: &mut Explorer) {
         if jump_press {
-            if matches!(
-                explorer.mount,
-                Some(rustcraft_survival::life::Ride::Horse(_))
-            ) {
+            if explorer.mount.is_some() {
                 self.last_jump = None;
             } else if self.double_jump() && explorer.mode == Mode::Creative {
                 self.command = Some(Command::ToggleFlight);
             }
         }
-        if self.pad.hit(gamepad::B) || just_pressed(input, Key::Q) {
+        if self.pad.hit(gamepad::B) || actions.pressed(Binding::Drop) {
             self.command = Some(Command::Toss);
         }
-        if self.pad.hit(gamepad::LEFT) || input.pointer.button_pressed(egui::PointerButton::Middle)
-        {
+        if self.pad.hit(gamepad::LEFT) || actions.pressed(Binding::Pick) {
             self.command = Some(Command::PickBlock);
         }
-        if self.pad.hit(gamepad::RT) || input.pointer.primary_pressed() {
+        if self.pad.hit(gamepad::RT) || actions.pressed(Binding::Attack) {
             self.command = Some(Command::Attack);
         }
     }
 
-    fn hotbar(&mut self, input: &egui::InputState, slot: usize) -> Option<usize> {
-        const DIGITS: [Key; 9] = [
-            Key::Num1,
-            Key::Num2,
-            Key::Num3,
-            Key::Num4,
-            Key::Num5,
-            Key::Num6,
-            Key::Num7,
-            Key::Num8,
-            Key::Num9,
-        ];
-        let number = DIGITS.iter().position(|&key| just_pressed(input, key));
-        if !input.focused || number.is_some() {
+    fn hotbar(&mut self, actions: &Actions, slot: usize) -> Option<usize> {
+        if let Some(number) = actions.slot() {
             self.wheel_remainder = 0.;
-            return number;
+            return Some(number);
         }
-        let mut selected = (slot as i8 + self.pad.slot_delta()).rem_euclid(9) as usize;
-        for event in &input.events {
-            if let egui::Event::MouseWheel {
-                unit,
-                delta,
-                modifiers,
-            } = event
-                && !modifiers.command
-                && !modifiers.ctrl
-            {
-                let motion = match unit {
-                    egui::MouseWheelUnit::Point => delta.y / 40.,
-                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
-                };
-                // A browser notch can report 100+ pixels or several lines. Normalize
-                // each event separately so two notches in one frame still count twice.
-                if motion.is_finite() && motion != 0. {
-                    if motion.signum() != self.wheel_remainder.signum() || motion.abs() >= 1. {
-                        self.wheel_remainder = 0.;
-                    }
-                    self.wheel_remainder += motion.clamp(-1., 1.);
-                    let step = self.wheel_remainder.trunc();
-                    self.wheel_remainder -= step;
-                    selected = (selected as i32 - step as i32).rem_euclid(9) as usize;
-                }
+        let mut selected = (slot as i32 + i32::from(self.pad.slot_delta())).rem_euclid(9);
+        for &(action, pressed) in &actions.edges {
+            if pressed {
+                selected = (selected
+                    + match action {
+                        Binding::Previous => -1,
+                        Binding::Next => 1,
+                        _ => 0,
+                    })
+                .rem_euclid(9);
             }
         }
-        (selected != slot).then_some(selected)
+        (selected as usize != slot).then_some(selected as usize)
     }
 
     #[cfg(any(target_arch = "wasm32", test))]
@@ -467,10 +458,9 @@ impl PlayInput {
 
     fn pointer_edit(
         &mut self,
-        input: &egui::InputState,
+        actions: &Actions,
         explorer: &Explorer,
         slot: usize,
-        prefs: &Preferences,
         cancelled: bool,
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
@@ -501,28 +491,15 @@ impl PlayInput {
                 self.meal_edge(false, 8, Command::Use);
             }
             // A click that begins and ends between ticks must still release.
-            // F can eat directly while the crosshair is over a station or pet.
+            // Direct eating works even over a station or pet.
             // Holding two physical controls describes one use. Repeating a
             // press cannot restart the timer, or feed a second animal.
-            for event in &input.events {
-                let (pressed, button, start) = match event {
-                    egui::Event::PointerButton {
-                        button: egui::PointerButton::Secondary,
-                        pressed,
-                        ..
-                    } => (*pressed, 1, Command::Use),
-                    egui::Event::Key {
-                        key: Key::F,
-                        pressed,
-                        repeat: false,
-                        modifiers,
-                        ..
-                    } if prefs.eat_shortcut() && (!*pressed || !modifiers.command) => {
-                        (*pressed, 2, Command::Eat)
-                    }
-                    _ => continue,
-                };
-                self.meal_edge(pressed, button, start);
+            for &(a, pressed) in &actions.edges {
+                match a {
+                    Binding::Use => self.meal_edge(pressed, 1, Command::Use),
+                    Binding::Eat => self.meal_edge(pressed, 2, Command::Eat),
+                    _ => {}
+                }
             }
         } else {
             self.meal_buttons = 0;
@@ -531,14 +508,9 @@ impl PlayInput {
             self.weapon_pressed = false;
         }
         if holdable {
-            for event in &input.events {
-                if let egui::Event::PointerButton {
-                    button: egui::PointerButton::Secondary,
-                    pressed,
-                    ..
-                } = event
-                {
-                    self.weapon_edge(*pressed);
+            for &(a, pressed) in &actions.edges {
+                if a == Binding::Use {
+                    self.weapon_edge(pressed);
                 }
             }
             if self.pad.hit(gamepad::LT) {
@@ -550,22 +522,21 @@ impl PlayInput {
         }
 
         let now = Instant::now();
-        let pointer = &input.pointer;
         // A press inside a menu cannot arm mining when the menu closes.
-        let mine = self.pad.hit(gamepad::RT) || pointer.primary_pressed();
+        let mine = self.pad.hit(gamepad::RT) || actions.pressed(Binding::Attack);
         self.mine_held =
-            mine || self.mine_held && (self.pad.held(gamepad::RT) || pointer.primary_down());
+            mine || self.mine_held && (self.pad.held(gamepad::RT) || actions.held(Binding::Attack));
         let pressed = !self.mine_held
             && !holdable
             && !meal
-            && (self.pad.hit(gamepad::LT) || pointer.secondary_pressed());
+            && (self.pad.hit(gamepad::LT) || actions.pressed(Binding::Use));
         let brush = held.is_some_and(|stack| stack.id == 679);
         self.brushing = brush
             && !cancelled
             && !self.mine_held
             && !explorer.interaction.resting()
             && (pressed || self.brushing)
-            && (self.pad.held(gamepad::LT) || pointer.secondary_down());
+            && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
         let repeatable =
             !explorer.interaction.resting() && held.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
@@ -574,7 +545,7 @@ impl PlayInput {
             pressed,
             repeatable
                 && !self.mine_held
-                && (self.pad.held(gamepad::LT) || pointer.secondary_down()),
+                && (self.pad.held(gamepad::LT) || actions.held(Binding::Use)),
         );
         let using = pressed || repeat;
         if using
@@ -784,6 +755,43 @@ mod tests {
     }
 
     #[test]
+    fn a_rebound_sneak_tap_dismounts_once_after_queued_use() {
+        let mut input = PlayInput::default();
+        let mut actor = Explorer::default();
+        let prefs = serde_json::from_str(r#"{"bindings":{"sneak":"Z"}}"#).unwrap();
+        let ctx = egui::Context::default();
+        for mount in [
+            rustcraft_survival::life::Ride::Craft(5),
+            rustcraft_survival::life::Ride::Pig(6),
+        ] {
+            actor.mount = Some(mount);
+            for events in [
+                vec![secondary(true), secondary(false)],
+                [true, false]
+                    .map(|pressed| egui::Event::Key {
+                        key: Key::Z,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .into(),
+                vec![],
+            ] {
+                ctx.begin_pass(egui::RawInput {
+                    events,
+                    ..Default::default()
+                });
+                ctx.input(|i| input.sample(i, &prefs, &mut actor, 0));
+                let _ = ctx.end_pass();
+            }
+            assert!(matches!(input.next_command(), Some(Command::Use)));
+            assert!(matches!(input.next_command(), Some(Command::Dismount)));
+            assert!(input.next_command().is_none());
+        }
+    }
+
+    #[test]
     fn quick_taps_survive_until_one_authoritative_tick() {
         let events = [Key::W, Key::Space]
             .into_iter()
@@ -965,7 +973,10 @@ mod tests {
                 focused: true,
                 ..Default::default()
             });
-            ctx.input(|i| input.hotbar(i, slot))
+            ctx.input(|i| {
+                let actions = input.actions(i, &Preferences::default());
+                input.hotbar(&actions, slot)
+            })
         };
         for event in [
             wheel(Point, -100.),

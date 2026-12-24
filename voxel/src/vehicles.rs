@@ -81,28 +81,41 @@ impl RailBend {
 /// On a level T, the isolated branch curves toward the south/east by
 /// default and north/west under power. A cart entering the loose branch
 /// continues toward the connected side.
-fn junction_exit(
+fn junction_bend(
     w: &mut World,
     machines: &Machines,
     [x, y, z]: Cell,
-    travel: [f32; 2],
+    cart: &Vehicle,
     path: RailPath,
-) -> Option<[i32; 2]> {
-    let arms = path.links.map(|l| l.is_some());
+) -> Option<RailBend> {
+    let mut arms = path.links.map(|l| l.is_some());
     if arms.iter().filter(|v| **v).count() != 3 {
         return None;
     }
-    let split = if arms[0] && arms[1] { 0 } else { 2 };
-    let stem = (0..4).find(|&i| i / 2 != split / 2 && arms[i])?;
-    let side = split + usize::from(machines.adjacent(w, [x, y, z]) > 0);
-    let entry = [-(travel[0] as i32), -(travel[1] as i32)];
-    if entry == CARDINAL[side] {
-        Some(CARDINAL[stem])
-    } else if entry == CARDINAL[stem] {
-        Some(CARDINAL[side])
+    let split = if arms[0] && arms[1] { 0 } else { 1 };
+    let [cx, _, cz] = cart.view.at;
+    let offset = [cx - x as f32 - 0.5, cz - z as f32 - 0.5];
+    // Once on the arc, the cart's quadrant identifies the chosen arm,
+    // even across a save or a lever flip while the cart is turning.
+    let negative = if offset[0] != 0. && offset[1] != 0. {
+        offset[split] < 0.
     } else {
-        None
-    }
+        // Sample power only on entry. A loose-arm cart already crossing
+        // straight through the switch must stay on that line.
+        let from = [cx - cart.dir[0] * cart.speed, cz - cart.dir[1] * cart.speed]
+            .map(|v| v.floor() as i32);
+        if from == [x, z] {
+            return None;
+        }
+        let powered = machines.adjacent(w, [x, y, z]) > 0;
+        let center = [x, z][split];
+        if from[split] != center && (from[split] < center) != powered {
+            return None;
+        }
+        powered
+    };
+    arms[2 * split + usize::from(!negative)] = false;
+    RailBend::from_neighbors(arms)
 }
 #[test]
 fn carts_follow_all_four_bends_in_either_direction() {
@@ -139,7 +152,7 @@ fn carts_follow_all_four_bends_in_either_direction() {
     }
 }
 const FURNACE_CHARGE: u16 = 3_600;
-const FURNACE_CAPACITY: u16 = 32_767;
+const FURNACE_CAPACITY: u16 = 32_000;
 const FURNACE_SPEED: f32 = 4. / 20.;
 
 fn cell(p: Point) -> Cell {
@@ -160,6 +173,21 @@ pub enum VehicleKind {
     WoodBoat(u16),
 }
 impl VehicleKind {
+    pub fn seat_count(self) -> usize {
+        match self {
+            Self::Boat | Self::WoodBoat(_) => 2,
+            Self::Cart | Self::ChestBoat(_) => 1,
+            _ => 0,
+        }
+    }
+    /// Height of the rider's hip joint relative to the model origin.
+    pub fn seat_hip(self, _index: usize) -> f32 {
+        match self {
+            Self::WoodBoat(641) | Self::ChestBoat(631) => 0.30,
+            Self::Cart => 0.34,
+            _ => 0.39,
+        }
+    }
     pub fn boat(self) -> bool {
         matches!(self, Self::Boat | Self::WoodBoat(_) | Self::ChestBoat(_))
     }
@@ -189,12 +217,77 @@ impl VehicleKind {
         }
     }
 }
+/// Distance from the simulation seat anchor to a seated player's eye.
+pub const SEATED_EYE: f32 = 1.285 - 0.45;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct VehicleView {
     pub id: u64,
     pub kind: VehicleKind,
     pub at: Point,
     pub yaw: f32,
+}
+impl VehicleView {
+    /// Simulation feet, shared by stage direction and live riders. The bow
+    /// points down local +Z. Cargo occupies the back of a chest boat.
+    pub fn seat(self, index: usize) -> Option<Point> {
+        if index >= self.kind.seat_count() {
+            return None;
+        }
+        let z = match self.kind {
+            VehicleKind::Cart => 0.,
+            VehicleKind::ChestBoat(_) => 0.24,
+            _ if index == 0 => 0.22,
+            _ => -0.38,
+        };
+        let [x, y, w] = self.at;
+        Some([x + z * self.yaw.sin(), y + 0.45, w + z * self.yaw.cos()])
+    }
+
+    /// The rear passenger extends past the hull. Check actual block shapes
+    /// at each rotated seat. A cart rider fits in a two-block-high tunnel.
+    fn seats_clear(self, w: &mut World, count: usize) -> bool {
+        use crate::player::{HALF, block_shape};
+        use glam::{IVec3, Vec3};
+
+        (0..count).all(|i| {
+            let Some(feet) = self.seat(i) else {
+                return false;
+            };
+            let p = Vec3::from(feet);
+            let low = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
+            let high = p + Vec3::new(HALF, SEATED_EYE + 0.25, HALF) - Vec3::splat(0.0001);
+            let (a, b) = (low.floor().as_ivec3(), high.floor().as_ivec3());
+            for x in a.x..=b.x {
+                for z in a.z..=b.z {
+                    for y in a.y - 1..=b.y {
+                        let block = w.get(x, y, z);
+                        if block == Block::Air || (y < a.y && !block.tall_barrier()) {
+                            continue;
+                        }
+                        let cell = IVec3::new(x, y, z);
+                        let base = cell.as_vec3();
+                        if matches!(
+                            block,
+                            Block::Fire
+                                | Block::SoulFire
+                                | Block::Lava
+                                | Block::FlowingLava
+                                | Block::NetherPortal
+                                | Block::EndPortal
+                        ) || block_shape(w, cell, block, true)
+                            .parts()
+                            .iter()
+                            .any(|part| part.overlaps(low - base, high - base))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        })
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Vehicle {
@@ -205,12 +298,25 @@ struct Vehicle {
     #[serde(skip)]
     push: [f32; 2],
     #[serde(skip)]
+    oars: Option<[f32; 2]>,
+    #[serde(skip)]
+    turn: f32,
+    #[serde(skip)]
+    paddles: u8,
+    #[serde(skip)]
+    submerged: u8,
+    #[serde(skip)]
     eject: bool,
     #[serde(skip)]
     hurt: u8,
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
+    // Human-readable checkpoints append a separate passenger table.
+    #[serde(skip)]
+    passenger: Option<(u64, u64)>,
+    #[serde(skip)]
+    mob_driver: bool,
     last_ridden: u64,
 }
 #[derive(Debug, Clone, Default)]
@@ -219,7 +325,52 @@ pub struct Fleet {
     crafts: Vec<Vehicle>,
 }
 
+impl Vehicle {
+    fn index(&self, ticket: u64) -> Option<usize> {
+        if self.rider == Some(ticket) {
+            Some(0)
+        } else if self.passenger.is_some_and(|(id, _)| id == ticket) {
+            Some(1)
+        } else {
+            None
+        }
+    }
+    fn accepts_mob(&self) -> bool {
+        match self.view.kind {
+            VehicleKind::Cart => self.rider.is_none() && !self.eject && self.speed.abs() > 0.1,
+            kind => {
+                kind.boat()
+                    && self.submerged == 0
+                    && (self.rider.is_none()
+                        || (self.mob_driver && self.passenger.is_none() && kind.seat_count() == 2))
+            }
+        }
+    }
+    fn release_driver(&mut self) {
+        self.mob_driver = false;
+        self.oars = None;
+        self.paddles = 0;
+        self.rider = self.passenger.take().map(|(id, time)| {
+            self.last_ridden = time;
+            id
+        });
+        self.push = [0.; 2];
+    }
+}
 impl Fleet {
+    pub fn occupied_views(&self) -> impl Iterator<Item = (VehicleView, u8)> + '_ {
+        self.crafts.iter().map(|v| {
+            (
+                v.view,
+                (u8::from(v.rider.is_some()) + u8::from(v.passenger.is_some()))
+                    | if v.view.kind.boat() && v.rider.is_some() {
+                        0x40 | v.paddles
+                    } else {
+                        0
+                    },
+            )
+        })
+    }
     pub fn views(&self) -> impl Iterator<Item = VehicleView> + '_ {
         self.crafts.iter().map(|v| v.view)
     }
@@ -268,6 +419,10 @@ impl Fleet {
             dir,
             speed: 0.,
             push: [0.; 2],
+            oars: None,
+            turn: 0.,
+            paddles: 0,
+            submerged: 0,
             eject: false,
             hurt: 0,
             fuel: 0,
@@ -279,13 +434,27 @@ impl Fleet {
                 vec![]
             },
             rider: None,
+            passenger: None,
+            mob_driver: false,
             last_ridden: 0,
         });
         Some(self.next)
     }
     /// Pick the closest unobstructed craft in the aimed ray.
     pub fn target(&self, eye: Point, look: Point, reach: f32) -> Option<VehicleView> {
-        self.views()
+        self.target_except(eye, look, reach, None)
+    }
+    pub fn target_except(
+        &self,
+        eye: Point,
+        look: Point,
+        reach: f32,
+        ticket: Option<u64>,
+    ) -> Option<VehicleView> {
+        self.crafts
+            .iter()
+            .filter(|v| ticket.is_none_or(|id| v.index(id).is_none()))
+            .map(|v| v.view)
             .filter_map(|v| {
                 let d = [v.at[0] - eye[0], v.at[1] + 0.32 - eye[1], v.at[2] - eye[2]];
                 let depth = d.iter().zip(look).map(|(a, b)| a * b).sum::<f32>();
@@ -297,44 +466,145 @@ impl Fleet {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|x| x.1)
     }
-    /// Only the ticket holder can steer or release this seat, even after a disconnect.
+    /// Claim in boarding order. Boarding the back seat never cancels a stroke.
     pub fn board(&mut self, id: u64, time: u64) -> Option<u64> {
         let v = self.crafts.iter_mut().find(|v| v.view.id == id)?;
-        if v.rider.is_some()
-            || !matches!(
-                v.view.kind,
-                VehicleKind::Boat
-                    | VehicleKind::WoodBoat(_)
-                    | VehicleKind::ChestBoat(_)
-                    | VehicleKind::Cart
-            )
-        {
+        if v.passenger.is_some() || usize::from(v.rider.is_some()) >= v.view.kind.seat_count() {
             return None;
         }
         self.next = self.next.checked_add(1)?;
-        v.rider = Some(self.next);
-        v.eject = false;
-        v.last_ridden = time;
-        v.push = [0.; 2];
-        v.rider
+        if v.rider.is_some() {
+            v.passenger = Some((self.next, time));
+        } else {
+            v.rider = Some(self.next);
+            v.mob_driver = false;
+            v.eject = false;
+            v.last_ridden = time;
+            v.push = [0.; 2];
+        }
+        Some(self.next)
     }
-    pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
+    /// Only an empty boat or a boat with a non-player controller can
+    /// pick up another mob. A moving ordinary cart can pick up one mob.
+    pub fn pickup_candidates(&self) -> impl Iterator<Item = VehicleView> + '_ {
         self.crafts
             .iter()
-            .find(|v| v.rider == Some(ticket))
-            .map(|v| v.view.kind)
+            .filter(|v| v.accepts_mob())
+            .map(|v| v.view)
+    }
+    /// Unlike a player, a second mob must leave the first one in front.
+    /// Check contact and clearance before issuing either kind of ticket.
+    pub fn board_mob(&mut self, w: &mut World, id: u64, time: u64) -> Option<(u64, Point)> {
+        let v = self
+            .crafts
+            .iter()
+            .find(|v| v.view.id == id && v.accepts_mob())?;
+        if v.view.kind.boat() {
+            boat::room(w, v.view.at, false)?;
+        } else if activator::contact(w, v.view.at) == Some(true) {
+            return None;
+        }
+        if !v.view.seats_clear(w, 1 + usize::from(v.rider.is_some())) {
+            return None;
+        }
+        let ticket = self.board(id, time)?;
+        Some((ticket, self.follow_mob(ticket, time)?))
+    }
+    pub fn board_cart(&mut self, w: &mut World, id: u64, time: u64) -> Option<u64> {
+        let cart = self
+            .views()
+            .find(|v| v.id == id && v.kind == VehicleKind::Cart)?;
+        if !cart.seats_clear(w, 1) {
+            return None;
+        }
+        self.board(id, time)
+    }
+    /// A peer snapshot identifies seats by position, with 0.001 tolerance
+    /// per axis. A matching ticket is for exit planning only, never boarding.
+    pub fn occupied_seat_at(&self, feet: Point) -> Option<u64> {
+        self.crafts.iter().find_map(|v| {
+            let matches = |index| {
+                v.view
+                    .seat(index)
+                    .is_some_and(|p| glam::Vec3::from(p).abs_diff_eq(feet.into(), 0.001))
+            };
+            v.rider
+                .filter(|_| matches(0))
+                .or_else(|| v.passenger.map(|(ticket, _)| ticket).filter(|_| matches(1)))
+        })
+    }
+
+    /// A departure can promote a passenger after it already moved this tick.
+    /// Reading the final position must not renew a lease or apply controls.
+    pub fn rider_position(&self, ticket: u64) -> Option<Point> {
+        self.crafts
+            .iter()
+            .find_map(|v| v.view.seat(v.index(ticket)?))
+    }
+    pub fn follow_mob(&mut self, ticket: u64, time: u64) -> Option<Point> {
+        let v = self.crafts.iter_mut().find(|v| v.index(ticket).is_some())?;
+        let i = v.index(ticket)?;
+        if i == 0 {
+            v.last_ridden = time;
+            v.mob_driver = true;
+        } else {
+            v.passenger = Some((ticket, time));
+        }
+        v.view.seat(i)
+    }
+    pub fn rider_view(&self, ticket: u64) -> Option<VehicleView> {
+        self.crafts
+            .iter()
+            .find(|v| v.index(ticket).is_some())
+            .map(|v| v.view)
+    }
+    pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
+        self.rider_view(ticket).map(|v| v.kind)
     }
     pub fn dismount(&mut self, ticket: u64) {
-        if let Some(v) = self.crafts.iter_mut().find(|v| v.rider == Some(ticket)) {
-            v.rider = None;
-            v.push = [0.; 2];
+        if let Some(v) = self.crafts.iter_mut().find(|v| v.index(ticket).is_some()) {
+            if v.rider == Some(ticket) {
+                v.release_driver();
+            } else {
+                v.passenger = None;
+            }
+        }
+    }
+    /// Applied paddle state belongs to the driver, never the second seat.
+    pub fn rowing(&self, ticket: u64) -> bool {
+        self.crafts.iter().any(|v| {
+            v.rider == Some(ticket) && v.view.kind.boat()
+                // Host melee runs after controls but before the fleet tick.
+                && v.oars.map_or(v.paddles != 0, |axes| axes != [0.; 2])
+        })
+    }
+    /// Keep the bow independent of camera yaw. Only the controlling seat
+    /// supplies impulses and only a world tick consumes a sample.
+    pub fn control_boat(&mut self, ticket: u64, axes: [f32; 2], time: u64) {
+        if let Some(v) = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.rider == Some(ticket) && v.view.kind.boat())
+        {
+            v.last_ridden = time;
+            let axes = axes.map(|a| if a.is_finite() { a.clamp(-1., 1.) } else { 0. });
+            // A press and release can both arrive between 20 Hz ticks.
+            if axes != [0.; 2] || v.oars.is_none() {
+                v.oars = Some(axes);
+            }
         }
     }
     pub fn steer(&mut self, ticket: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
-        let v = self.crafts.iter_mut().find(|v| v.rider == Some(ticket))?;
+        let v = self.crafts.iter_mut().find(|v| v.index(ticket).is_some())?;
+        if v.rider != Some(ticket) {
+            v.passenger = Some((ticket, time));
+            return v.view.seat(1);
+        }
         v.last_ridden = time;
         if v.view.kind == VehicleKind::Cart {
             v.push = if forward { [look[0], look[2]] } else { [0.; 2] };
+        } else if v.oars.is_some() {
+            return v.view.seat(0);
         } else if forward {
             let len = look[0].hypot(look[2]).max(0.001);
             v.dir = [look[0] / len, look[2] / len];
@@ -342,7 +612,7 @@ impl Fleet {
         } else {
             v.push = [0.; 2];
         }
-        Some([v.view.at[0], v.view.at[1] + 0.45, v.view.at[2]])
+        v.view.seat(0)
     }
     /// Transfer actual walking displacement only while closing on a cart.
     /// Reject teleports and stationary overlap, including a recent dismount.
@@ -545,17 +815,33 @@ impl Fleet {
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
         let mut pushers = vec![];
         for v in &mut self.crafts {
-            let push = std::mem::take(&mut v.push);
+            let mut push = std::mem::take(&mut v.push);
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
             }
             v.hurt = v.hurt.saturating_sub(1);
-            if time.saturating_sub(v.last_ridden) > 5 {
-                v.rider = None
+            if v.passenger.is_some_and(|(_, t)| time.saturating_sub(t) > 5) {
+                v.passenger = None;
+            }
+            if v.rider.is_some() && time.saturating_sub(v.last_ridden) > 5 {
+                v.release_driver();
+                push = [0.; 2];
             }
             let p = cell(v.view.at);
             if v.view.kind.boat() {
+                let [x, y, z] = p;
+                if w.get(x, y + 1, z).is_water() {
+                    v.submerged = v.submerged.saturating_add(1);
+                    if v.submerged >= 60 {
+                        v.passenger = None;
+                        v.release_driver();
+                        push = [0.; 2];
+                    }
+                } else {
+                    v.submerged = 0;
+                }
                 v.sail(w, &mut boats, push != [0.; 2], &mut uproot);
+                continue;
             } else {
                 let level = [p[1], p[1] - 1, p[1] + 1]
                     .into_iter()
@@ -567,6 +853,12 @@ impl Fleet {
                 let track = w.get(p[0], y, p[2]);
                 let here = [p[0], y, p[2]];
                 let path = RailPath::at(here, track, |[x, y, z]| w.get(x, y, z));
+                // Resolve switch entry before controls change the incoming velocity.
+                let bend = if track.launch_id() == 66 && path.bend.is_none() {
+                    junction_bend(w, m, here, v, path)
+                } else {
+                    path.bend
+                };
                 let driven = v.fuel > 0;
                 if driven {
                     v.fuel -= 1;
@@ -589,7 +881,7 @@ impl Fleet {
                     path.align(w, here, &mut v.view.at);
                     continue;
                 }
-                if let Some(bend) = path.bend {
+                if let Some(bend) = bend {
                     bend.advance(v, here);
                     path.align(w, here, &mut v.view.at);
                     continue;
@@ -604,22 +896,14 @@ impl Fleet {
                             });
                     }
                 }
-                let junction = if track.launch_id() == 66 {
-                    junction_exit(w, m, here, v.dir, path)
-                } else {
-                    None
-                };
                 let candidate = path
                     .edges()
                     .filter_map(|[dx, _, dz]| {
-                        if junction.is_some_and(|exit| exit != [dx, dz]) {
-                            return None;
-                        }
                         let dot = dx as f32 * v.dir[0] + dz as f32 * v.dir[1];
                         (dot >= 0.).then_some((dot, [dx, dz]))
                     })
                     .max_by(|a, b| a.0.total_cmp(&b.0));
-                let Some((_, [dx, dz])) = candidate else {
+                let Some((_, [mut dx, mut dz])) = candidate else {
                     v.speed = 0.;
                     path.align(w, here, &mut v.view.at);
                     continue;
@@ -629,7 +913,16 @@ impl Fleet {
                     && let Some(up) = path.rise()
                 {
                     if up == [dx, dz] {
-                        v.speed = (v.speed - 0.006).max(0.);
+                        // Gravity can carry an uphill cart through rest.
+                        // Only reverse onto a connected downhill piece.
+                        let remaining = v.speed - 0.006;
+                        if remaining < 0. && path.edges().any(|[x, _, z]| [x, z] == [-dx, -dz]) {
+                            dx = -dx;
+                            dz = -dz;
+                            v.speed = -remaining;
+                        } else {
+                            v.speed = remaining.max(0.);
+                        }
                     } else {
                         v.speed = (v.speed + 0.012).min(0.4);
                     }
@@ -658,7 +951,16 @@ impl Fleet {
         }
         for (id, p, d) in pushers {
             for v in &mut self.crafts {
-                if v.view.id != id && !v.view.kind.boat() && d2(v.view.at, p) < 2.2 {
+                if v.view.id == id || v.view.kind.boat() || d2(v.view.at, p) >= 2.2 {
+                    continue;
+                }
+                // Test the swept front of the engine. Adjacent tracks are a
+                // block apart and two cart half-widths leave a gap between them.
+                let dx = v.view.at[0] - p[0];
+                let dz = v.view.at[2] - p[2];
+                let ahead = dx * d[0] + dz * d[1];
+                let across = dx * d[1] - dz * d[0];
+                if ahead > 0. && ahead < 0.98 + FURNACE_SPEED && across.abs() < 0.98 {
                     v.speed = v.speed.max(FURNACE_SPEED);
                     v.dir = d;
                 }

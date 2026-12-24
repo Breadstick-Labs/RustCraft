@@ -60,6 +60,103 @@ impl Player {
         player
     }
 
+    /// A standing player may hit a roof that cleared the seat. Keep free
+    /// swimmers in place. Try a nearby floor before a water surface and
+    /// never dig an exit or cross a wall to reach a more distant column.
+    pub fn recover_ejection(&mut self, world: &mut World) -> bool {
+        if !blocked(world, self.feet.into()) {
+            return false;
+        }
+        self.recover_occupied_seat(world)
+    }
+
+    /// An old save can put an unmounted visitor inside an occupied
+    /// cart with no side exit. Try the floor under the seat as well.
+    pub fn recover_occupied_seat(&mut self, world: &mut World) -> bool {
+        let Some(p) = self.vehicle_landing(world, true) else {
+            return false;
+        };
+        self.relocate(p);
+        true
+    }
+
+    /// An unmounted visitor at someone else's seat needs a separate
+    /// column, even in open water with no solid obstruction.
+    pub fn landing_beside_vehicle(&self, world: &mut World) -> Option<[f32; 3]> {
+        self.vehicle_landing(world, false)
+    }
+
+    fn vehicle_landing(&self, world: &mut World, allow_origin: bool) -> Option<[f32; 3]> {
+        let [x, y, z] = self.feet.map(|v| v.floor() as i32);
+        // Two passengers in one column usually have different nearest sides.
+        let mut sides = SIDES;
+        let distance = |[dx, dz]: [i32; 2]| {
+            ((x + dx) as f32 + 0.5 - self.feet[0]).powi(2)
+                + ((z + dz) as f32 + 0.5 - self.feet[2]).powi(2)
+        };
+        sides.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
+        for h in [y - 1, y, y - 2] {
+            for [dx, dz] in allow_origin.then_some([0, 0]).into_iter().chain(sides) {
+                let [u, v] = [x + dx, z + dz];
+                if let Some(p) = standing_on(world, [u, h, v])
+                    && (p[1] - self.feet[1]).abs() <= 1.
+                    && (dx != 0 || dz != 0 || p[1] <= self.feet[1])
+                    && (h..=(p[1] + HEIGHT).floor() as i32).all(|level| {
+                        let block = world.get(u, level, v);
+                        !block.campfire_lit()
+                            && block.sweet_berry_age().is_none()
+                            && block != Block::WitherRose
+                    })
+                    && !exposed(world, p)
+                {
+                    return Some(p);
+                }
+            }
+        }
+        for [dx, dz] in sides {
+            let [u, v] = [x + dx, z + dz];
+            for h in [y, y - 1] {
+                if !world.contains_y(h - 1)
+                    || !world.contains_y(h + 2)
+                    || u.unsigned_abs() >= 16_000_000
+                    || v.unsigned_abs() >= 16_000_000
+                {
+                    continue;
+                }
+                let water = world.get(u, h, v);
+                let below = world.get(u, h - 1, v);
+                if !water.is_water()
+                    || water.is_bubble_column()
+                    || water.water_level().is_some_and(|level| level >= 8)
+                    || world.get(u, h + 1, v) != Block::Air
+                    || world.get(u, h + 2, v) != Block::Air
+                    || below.campfire_lit()
+                    || matches!(
+                        below,
+                        Block::MagmaBlock
+                            | Block::Lava
+                            | Block::FlowingLava
+                            | Block::BubbleColumnDown
+                            | Block::Cactus
+                            | Block::Fire
+                            | Block::SoulFire
+                    )
+                {
+                    continue;
+                }
+                let mut p = [u as f32 + 0.5, h as f32, v as f32 + 0.5];
+                p[1] = world.water_surface(p);
+                if (p[1] - self.feet[1]).abs() <= 1.
+                    && !blocked(world, p.into())
+                    && !exposed(world, p)
+                {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
     /// Only move a genuinely obstructed visitor. A free airborne or
     /// swimming pose must survive reload. Never cross a sealed wall.
     pub fn recover_obstruction(&mut self, world: &mut World) -> bool {
@@ -93,6 +190,47 @@ impl Player {
 mod tests {
     use super::*;
     use crate::Generator;
+
+    #[test]
+    fn ejection_needs_a_collision_and_an_adjacent_safe_exit() {
+        let mut w = World::new(5);
+        let mut p = Player::in_world(&w);
+        let start = [0.5, 116.3, 0.5];
+        p.relocate(start);
+        for x in -2..=2 {
+            for z in -2..=2 {
+                for y in 114..=119 {
+                    w.set(x, y, z, if y < 116 { Block::Water } else { Block::Air });
+                }
+            }
+        }
+        for y in 116..=119 {
+            w.set(0, y, 0, Block::Water);
+        }
+        assert!(!p.recover_ejection(&mut w));
+        assert_eq!(p.feet, start);
+
+        // A roof intersects the standing player. Reject a second low roof,
+        // a down-current, a burning campfire and an exposed magma floor.
+        w.set(0, 117, 0, Block::Stone);
+        w.set(1, 117, 0, Block::Stone);
+        w.set(-1, 115, 0, Block::BubbleColumnDown);
+        w.set(0, 115, 1, Block::Campfire);
+        w.set(0, 115, -1, Block::MagmaBlock);
+        assert!(!p.recover_ejection(&mut w));
+        assert_eq!(p.feet, start);
+        w.set(1, 117, 0, Block::Air);
+        assert!(p.recover_ejection(&mut w));
+        assert_eq!([p.feet[0], p.feet[2]], [1.5, 0.5]);
+        assert!(!blocked(&mut w, p.feet.into()));
+
+        // A dry surface wins when the alternatives are open water.
+        p.relocate(start);
+        w.set(-1, 115, 0, Block::Stone);
+        assert!(p.recover_ejection(&mut w));
+        assert_eq!(p.feet, [-0.5, 116., 0.5]);
+        assert_eq!(w.get(0, 117, 0), Block::Stone);
+    }
 
     #[test]
     fn spawn_uses_real_floor_and_headroom_and_respects_edits() {

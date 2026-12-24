@@ -125,6 +125,7 @@ pub struct Desktop {
     scene: Scene,
     lake: Option<crate::lake::Lake>,
     view_mode: view::ViewMode,
+    boat_look: view::BoatLook,
     hide_hud: bool,
     debug_overlay: bool,
     frame_stats: hud::FrameStats,
@@ -258,6 +259,7 @@ impl Desktop {
             scene: Scene::default(),
             lake: benchmark.is_none().then(crate::lake::Lake::default),
             view_mode: Default::default(),
+            boat_look: Default::default(),
             hide_hud: false,
             debug_overlay: false,
             frame_stats: Default::default(),
@@ -314,6 +316,14 @@ impl eframe::App for Desktop {
         if let Some(walk) = &mut self.walkthrough {
             walk.input(input);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.menu == Menu::Play
+            && !self.chat.open
+            && self.book.is_none()
+            && !input::locked(&self.explorer)
+        {
+            self.input.play_keys(&mut input.events);
+        }
         self.controller_input(ctx, input);
         #[cfg(target_arch = "wasm32")]
         {
@@ -330,12 +340,14 @@ impl eframe::App for Desktop {
                     0.8 // egui's normal desktop and menu threshold
                 };
             });
-            crate::web::touch_input(ctx, input, &self.prefs, |pressed| {
+            let mut touch = Vec::new();
+            crate::web::touch_input(input, &mut touch, |pressed| {
                 if self.menu == Menu::Play {
                     self.input
                         .touch_meal(&self.explorer, self.player.slot, pressed);
                 }
             });
+            self.input.touch = touch;
         }
     }
 
@@ -429,6 +441,13 @@ impl eframe::App for Desktop {
             &self.interaction_label(),
             self.saves.protect_tab(self.menu, self.slot.is_some()),
             self.menu == Menu::Play && self.explorer.interaction.resting(),
+            match self.view_mode {
+                view::ViewMode::FirstPerson => "first",
+                view::ViewMode::Behind => "rear",
+                view::ViewMode::Facing => "front",
+            },
+            self.debug_overlay,
+            self.menu == Menu::Play && self.explorer.mount.is_some(),
             self.menu == Menu::Play && self.chat.open,
         );
         #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]

@@ -21,11 +21,16 @@ impl Life {
             || actor.vitals.health == 0
             || actor.interaction.resting()
             || actor.journey.ending == crate::encounter::Ending::Reading
-            || [side, forward] == [0.; 2]
         {
             return;
         }
         match actor.mount {
+            Some(Ride::Craft(ticket))
+                if self.fleet.rider_kind(ticket).is_some_and(|k| k.boat()) =>
+            {
+                self.fleet.control_boat(ticket, [side, forward], self.time);
+            }
+            _ if [side, forward] == [0.; 2] => {}
             Some(Ride::Craft(ticket))
                 if self.fleet.rider_kind(ticket)
                     == Some(rustcraft_voxel::vehicles::VehicleKind::Cart) =>

@@ -94,6 +94,7 @@ pub(super) struct Motion {
     pending: VecDeque<Sample>,
     path: Option<Path>,
     confirmed: Vec3,
+    craft: Option<u64>,
     tick: u64,
 }
 
@@ -162,6 +163,18 @@ impl Motion {
             self.pending.pop_front().and_then(|sample| sample.expected)
         } else {
             None
+        };
+        // An exit onto the platform can be shorter than the warp threshold.
+        // Retain the input queue but never ease a walk from a seat or vice versa.
+        let craft = match actor.mount {
+            Some(rustcraft_survival::life::Ride::Craft(id)) => Some(id),
+            _ => None,
+        };
+        let expected = if std::mem::replace(&mut self.craft, craft) != craft {
+            self.path = None;
+            None
+        } else {
+            expected
         };
         let at = Vec3::from(confirmed.feet);
         let error = at - expected.map_or(self.confirmed, |p| p.feet.into());

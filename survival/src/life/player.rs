@@ -96,7 +96,7 @@ impl Life {
     ) -> bool {
         let eye = [
             feet[0],
-            feet[1] + if motion.sneaking { 1.50 } else { 1.62 },
+            feet[1] + actor.eye_height(motion.sneaking),
             feet[2],
         ];
         let body = rustcraft_voxel::player::contact(world, feet);

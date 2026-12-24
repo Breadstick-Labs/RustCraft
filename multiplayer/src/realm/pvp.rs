@@ -28,15 +28,16 @@ pub(super) fn melee(
         let actor = &actors[&source];
         let attack = matches!(player.input.command, Some(Command::Attack));
         if !(attack || matches!(player.input.edit, Some(Edit::Mine(_))))
+            || matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(t)) if layer.life.fleet.rowing(t))
             || actor.vitals.health == 0
             || !matches!(actor.station, Station::Closed)
         {
             continue;
         }
-        let origin = player.player.eye();
-        let dir = player.player.forward();
-        let wall = player
-            .player
+        let view = actor.aiming_player(&player.player);
+        let origin = view.eye();
+        let dir = view.forward();
+        let wall = view
             .target(&mut layer.world)
             .and_then(|h| {
                 rustcraft_voxel::player::surface_distance(

@@ -22,7 +22,7 @@ async function expectPoster(page) {
 
 for (const [width, height] of [[390, 540], [1024, 720], [1440, 1080]]) {
   test('Before Nightfall at ' + width + ' paints frame zero before autoplay', async ({ page }) => {
-    const prefix = '/hero/before-nightfall-' + height
+    const prefix = '/hero/before-nightfall-v2-' + height
     const requests = new Set()
     page.on('request', request => {
       const { pathname } = new URL(request.url())
@@ -56,7 +56,7 @@ for (const [width, height] of [[390, 540], [1024, 720], [1440, 1080]]) {
     await expectPlaying(page)
     const src = await clip.evaluate(v => new URL(v.currentSrc).pathname)
     if (src.endsWith('.mp4')) {
-      expect(src).toBe('/hero/before-nightfall-720.mp4')
+      expect(src).toBe('/hero/before-nightfall-v2-720.mp4')
       expect([...requests].filter(path => path !== src)).toEqual([prefix + '.webp'])
     } else {
       expect([...requests]).toEqual([prefix + '.webp', prefix + '.webm'])
@@ -217,7 +217,7 @@ test('a browser without VP9 decoding selects just the silent MP4', async ({ page
   await page.goto('/')
   const clip = page.locator(film)
   await expectPlaying(page)
-  const file = new URL('/hero/before-nightfall-720.mp4', page.url()).href
+  const file = new URL('/hero/before-nightfall-v2-720.mp4', page.url()).href
   await expect(clip).toHaveJSProperty('currentSrc', file)
   await expect(clip).toHaveJSProperty('muted', true)
   await expect(clip).toHaveJSProperty('loop', true)

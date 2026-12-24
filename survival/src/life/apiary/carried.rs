@@ -224,6 +224,12 @@ impl Life {
         layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
         players: impl Iterator<Item = &'a Explorer> + Clone,
     ) -> std::io::Result<()> {
+        if !layers
+            .clone()
+            .all(|(dimension, life)| life.distinct_seats(dimension, players.clone()))
+        {
+            return Err(std::io::Error::other("Duplicate vehicle seat claim"));
+        }
         if !Self::valid_books(layers.clone(), players.clone()) {
             return Err(std::io::Error::other("Invalid book custody"));
         }

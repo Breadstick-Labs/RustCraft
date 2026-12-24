@@ -130,6 +130,7 @@ impl<S> Simulation<S> {
         self.locations.take();
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
+        let mut promotions = BTreeSet::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
         for id in self.online.keys() {
             members
@@ -175,6 +176,21 @@ impl<S> Simulation<S> {
                         step.apply(actor);
                     }
                 }
+                // Accept Sneak from older clients too. A command or edit
+                // already queued for this tick must never be overwritten.
+                if matches!(
+                    actor.mount,
+                    Some(
+                        rustcraft_survival::life::Ride::Craft(_)
+                            | rustcraft_survival::life::Ride::Pig(_)
+                    )
+                ) && p.input.descend
+                    && p.input.command.is_none()
+                    && p.input.edit.is_none()
+                    && actor.station == Station::Closed
+                {
+                    p.input.command = Some(Command::Dismount);
+                }
                 if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_))) {
                     if p.input.descend && actor.station == Station::Closed {
                         p.input.command = Some(Command::Dismount);
@@ -219,7 +235,7 @@ impl<S> Simulation<S> {
                     .tick_avatar(&mut layer.world, actor, &mut p.player, moving);
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
-                    &p.player,
+                    &actor.aiming_player(&p.player),
                     actor.pack.items.belt[p.player.slot],
                 );
                 let hit = target.map(|t| t.hit);
@@ -241,7 +257,18 @@ impl<S> Simulation<S> {
                     hit,
                     can_place,
                 };
-                let cmd = p.input.command.take().or(place.then_some(Command::Use));
+                // In transit the host ray can cross onto a different block
+                // before the click arrives. A rejected placement hint must
+                // not turn into a Use on the newly targeted block.
+                let stale = matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
+                    && matches!(edit, Some(Edit::Place(_)))
+                    && !place;
+                let cmd = p
+                    .input
+                    .command
+                    .take()
+                    .filter(|c| !stale || !matches!(c, Command::Use | Command::RepeatUse))
+                    .or(place.then_some(Command::Use));
                 if let Some((_, effects)) = &mut local
                     && id == session::OWNER
                     && (cmd.is_some() || edit.is_some())
@@ -317,6 +344,9 @@ impl<S> Simulation<S> {
                     // A Nether crossing needs an available return gate. Keep
                     // the source session intact until all layers have stepped.
                     let gate = !travel.return_home && travel.dest != Dimension::End;
+                    if matches!(actor.mount, Some(Ride::Craft(_))) {
+                        promotions.insert(dim);
+                    }
                     if !gate {
                         layer
                             .life
@@ -334,9 +364,13 @@ impl<S> Simulation<S> {
                     for (&other, &feet) in ids.iter().zip(&positions) {
                         let peer = self.explorers.get_mut(&other).unwrap();
                         if other != id && peer.journey.dimension == dim {
+                            let seated = matches!(peer.mount, Some(Ride::Craft(_)));
                             layer
                                 .life
                                 .action_damage(&mut layer.world, peer, feet, before_blasts);
+                            if seated && peer.mount.is_none() {
+                                promotions.insert(dim);
+                            }
                         }
                     }
                 }
@@ -353,7 +387,16 @@ impl<S> Simulation<S> {
                 if let Some(feet) = actor.take_wake_position() {
                     player.relocate(feet);
                 }
+                // A peer may have broken this seat after the rider's own turn.
+                let seated = matches!(actor.mount, Some(Ride::Craft(_)));
                 layer.life.validate_ride(actor);
+                if seated && actor.mount.is_none() {
+                    player.recover_ejection(&mut layer.world);
+                    actor.reset_fall();
+                }
+                // A later driver's departure can promote an earlier
+                // passenger. Publish the final seat for both viewpoints.
+                Self::align_craft_rider(&layer.life, actor, player);
                 // A later player can seal a lid or remove another player's
                 // station in this tick. Close that view before sending frames.
                 layer
@@ -463,6 +506,11 @@ impl<S> Simulation<S> {
                     );
                 }
             }
+        }
+        // A gate can still fail after contact. Wait for all decisions so a
+        // promoted rider always reads the fleet in their final dimension.
+        for dim in promotions {
+            self.sync_promotions(dim);
         }
         for (dest, frogs, feet) in arrivals {
             self.layers

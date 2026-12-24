@@ -1,4 +1,5 @@
 use crate::game_app::pad_ui;
+use crate::preferences::Button;
 use crate::{game_app::tooltip, item_art::paint_slot};
 mod beacon;
 mod belt;
@@ -58,10 +59,31 @@ enum DragSource {
     Catalog(u16),
 }
 
+fn quick_button(ctx: &egui::Context) -> Option<Button> {
+    ctx.data(|d| d.get_temp(egui::Id::new("quick_move")))
+        .unwrap_or(Some(Button::Shift))
+}
+fn quick_click(ctx: &egui::Context) -> bool {
+    quick_button(ctx).is_some_and(|button| ctx.input(|i| i.focused && button.down(i)))
+}
+fn quick_hint(ctx: &egui::Context) -> String {
+    match quick_button(ctx) {
+        None => "Bind Quick move".to_owned(),
+        Some(Button::Shift) => "Shift-click".to_owned(),
+        Some(button) => format!("{} + click", button.name()),
+    }
+}
+
 fn number(button: &egui::Response) -> Option<u8> {
     use egui::Key::*;
     if !button.hovered() || button.ctx.wants_keyboard_input() {
         return None;
+    }
+    if let Some(slot) = button
+        .ctx
+        .data(|d| d.get_temp::<Option<u8>>(egui::Id::new("inventory_slot")))
+    {
+        return slot;
     }
     button.ctx.input(|i| {
         [Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9]
@@ -204,7 +226,7 @@ fn interact_named(
     } else if let Some(key) = number(&response) {
         *cmd = Some(Command::SwapBelt(index, key));
     } else if response.clicked() || response.secondary_clicked() {
-        *cmd = Some(if response.ctx.input(|i| i.modifiers.shift) {
+        *cmd = Some(if quick_click(&response.ctx) {
             Command::QuickMove(index)
         } else if matches!(index, Slot::CraftResult | Slot::SmeltResult) {
             Command::TakeOutput(index)
@@ -501,17 +523,14 @@ impl Palette {
                                     {
                                         cmd = Some(Command::CreativePick(*index, true));
                                     } else if response.clicked() || response.secondary_clicked() {
-                                        cmd = Some(
-                                            if touch() || response.ctx.input(|i| i.modifiers.shift)
-                                            {
-                                                Command::CreativeAssign(*index, active as u8)
-                                            } else {
-                                                Command::CreativePick(
-                                                    *index,
-                                                    response.secondary_clicked(),
-                                                )
-                                            },
-                                        );
+                                        cmd = Some(if touch() || quick_click(&response.ctx) {
+                                            Command::CreativeAssign(*index, active as u8)
+                                        } else {
+                                            Command::CreativePick(
+                                                *index,
+                                                response.secondary_clicked(),
+                                            )
+                                        });
                                     }
                                 }
                             });
@@ -527,10 +546,11 @@ impl Palette {
                     } else if carrying {
                         ui.label("Drag • Left shares • Right adds 1 • Middle fills");
                     } else if compact {
-                        ui.label("Click or drag to the hotbar • 1–9 for a stack");
+                        ui.label("Drag or use hotbar keys to assign");
                     } else {
                         ui.label(format!(
-                            "Drag to the hotbar • 1–9 to assign • Shift-click for slot {}",
+                            "Drag to the hotbar • Hotbar keys to assign • {} for slot {}",
+                            quick_hint(ctx),
                             active + 1
                         ));
                     }

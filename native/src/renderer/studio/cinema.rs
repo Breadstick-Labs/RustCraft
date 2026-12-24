@@ -75,6 +75,11 @@ const EXAMPLES: &[(&str, &str, &str)] = &[
     ("example:flight", "First Flight", FLIGHT),
     ("example:before-nightfall", "Before Nightfall", HERO),
     ("example:gallery", "Gallery", GALLERY),
+    (
+        "example:passengers",
+        "Passengers",
+        include_str!("../../../../examples/shots/passengers.shot"),
+    ),
     ("example:breakwater", "Breakwater", BREAKWATER),
     ("example:lantern-loom", "Lantern Loom", LOOM),
     (

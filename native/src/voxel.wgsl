@@ -24,6 +24,53 @@ struct View {
 // MAX_OFFSETS in actors.rs includes 512 entities, 32 peers and the viewer.
 @group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 545>;
 @group(0) @binding(5) var coats: texture_2d<f32>;
+// Slots 0..511 hold hull pivots, 512..544 seated necks. Pack two
+// [yaw, pitch delta] pairs into each of the 256 remaining entries.
+@group(0) @binding(6) var<uniform> pivots: array<vec4<f32>, 801>;
+
+// Hull, cargo, passengers and held gear rotate around the same origin.
+// Interpolate the short arc before translating the pivot toward its start.
+fn ride_turn(pos: vec3<f32>, slot: u32) -> vec3<f32> {
+    let pivot = pivots[slot];
+    let angle = pivot.w * (1. - camera.range_data.y);
+    let p = pos.xz - pivot.xz;
+    let xz = pivot.xz + mat2x2f(cos(angle), -sin(angle), sin(angle), cos(angle)) * p;
+    return vec3(xz.x, pos.y, xz.y);
+}
+
+// The current CPU pose is already on the track. Rotate back toward the
+// preceding slope before applying yaw. Rigid parts share the axle frame.
+// A seated player's upper body counter-leans over the hip as in rider.rs.
+fn grade(pos: vec3f, slot: u32, peer: u32, part: u32) -> vec3f {
+    let pair = pivots[545u + slot / 2u];
+    let rail = select(pair.xy, pair.zw, (slot & 1u) != 0u);
+    var delta = rail.y * (1. - camera.range_data.y);
+    if delta == 0. { return pos; }
+    let forward = vec3f(sin(rail.x), 0., cos(rail.x));
+    let up = vec3f(0., 1., 0.);
+    var p = pos - pivots[slot].xyz;
+    var shift = vec3f(0.);
+    if part != 0u {
+        let pitch = pivots[peer].y;
+        let prior = pitch + delta;
+        let hip = 0.34 * (up * cos(pitch) - forward * sin(pitch));
+        let before = 0.34 * (up * cos(prior) - forward * sin(prior));
+        let lean = -asin(0.34 * sin(pitch) / 0.675);
+        let old = -asin(0.34 * sin(prior) / 0.675);
+        if part == 1u {
+            // The gaze stays level and the neck stays centered.
+            return pos + up * (before.y - hip.y + 0.675 * (cos(old) - cos(lean)));
+        }
+        p -= hip;
+        shift = before - hip;
+        delta = old - lean;
+    }
+    let local = vec2f(dot(p, forward), p.y);
+    let c = cos(delta);
+    let s = sin(delta);
+    let step = mat2x2f(c, s, -s, c) * local - local;
+    return pos + shift + forward * step.x + up * step.y;
+}
 
 // Vertex packing in terrain.rs. Bits 9..16 hold light unless the motion
 // code is 1020..1023, in which case they carry the low eight motion bits.
@@ -156,7 +203,9 @@ fn creature_surface(
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = joint >= 44u && joint <= 47u;
     let tentacle = joint == 45u || joint == 47u;
-    let size = select(1., 0.58, (lighting & 1024u) != 0u);
+    let seated = (lighting & 0x80000000u) != 0u;
+    let half_size = seated && (lighting & 0x40000000u) != 0u;
+    let size = select(1., select(0.58, 0.5, half_size), (lighting & 1024u) != 0u);
     let pose = select((lighting >> 14u) & 7u, 0u, (lighting & 4096u) != 0u);
     let progress = f32((lighting >> 17u) & 31u);
     let strike = sin((progress + 1.) * 0.392699);
@@ -353,6 +402,11 @@ fn creature_surface(
             }
             pivot = vec2(height / 32., 0.);
         }
+        if seated {
+            // Rest the animal's fore and hind legs toward one another
+            // around their usual hip pivots. Hold the toes and arms still.
+            swing = select(0., sign(pos.z) * 0.42, joint < 2u || joint >= 20u);
+        }
         let arms = (joint >= 6u && joint <= 11u) || (joint >= 16u && joint <= 19u);
         if arms && pose == 2u {
             swing += 0.75 * strike;
@@ -364,6 +418,10 @@ fn creature_surface(
         let limb = pos.yz - pivot;
         local.y = pivot.x + limb.x * cos(swing) - limb.y * sin(swing);
         local.z = pivot.y + limb.x * sin(swing) + limb.y * cos(swing);
+        if seated && (joint == 2u || joint == 3u || joint == 14u || joint == 15u) {
+            // Place biped boots forward in the footwell, clear of the bow.
+            local = vec3(pos.x, pivot.x - pos.z, limb.x * 0.52);
+        }
         if arms && (joint & 1u) == 0u && (pose == 3u || pose == 5u) {
             // Bring the string hand across the chest, then let it recoil.
             let shoulder = select(10., 9., joint >= 16u) / 32.;
@@ -390,12 +448,24 @@ fn creature_surface(
         local = vec3(local.x * cos(angle) + local.y * sin(angle),
                      local.y * cos(angle) - local.x * sin(angle) + size * lift, local.z);
     }
+    var heading = facing;
+    if seated {
+        let magnitude = length(facing);
+        let angle = magnitude - 1.;
+        heading /= magnitude;
+        local = vec3(local.x, mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle)) * local.yz);
+    }
     let rotated = vec3(
-        local.x * facing.y - local.z * facing.x,
+        local.x * heading.y - local.z * heading.x,
         local.y,
-        local.x * facing.x + local.z * facing.y,
+        local.x * heading.x + local.z * heading.y,
     );
-    var out = surface(vertex, select(rotated, local, attached) + center, color, 0u);
+    var world = select(rotated, local, attached) + center;
+    if seated && camera.range_data.y < 1. {
+        let cart = u32(stride);
+        world = ride_turn(grade(rotated + at, cart, 0u, 0u), cart) + (center - at);
+    }
+    var out = surface(vertex, world, color, 0u);
     out.light = lighting & 511u;
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
@@ -692,17 +762,32 @@ fn actor_surface(
     var at = pos;
     // Indices start at one. A solid-color vertex may have all bits set.
     let code = (tile >> 20u) & 1023u;
-    let index = select(code, ((code & 3u) << 8u) | ((tile >> 9u) & 255u), (tile & BRIGHT) == BRIGHT);
+    var index = select(code, ((code & 3u) << 8u) | ((tile >> 9u) & 255u), (tile & BRIGHT) == BRIGHT);
+    var part = 0u;
+    if index > 545u && index <= 578u {
+        index -= 545u;
+        part = 1u;
+        at = ride_turn(at, 512u + index - 1u);
+    } else if index > 578u && index <= 611u {
+        index -= 578u;
+        part = 2u;
+    }
     if index > 0u && index <= 545u {
         let offset = offsets[index - 1u];
-        // Only the local standing avatar carries this flag. Keep other
+        // Only the local visible avatar carries a positive flag. Keep other
         // players, the world and the sleeper visible when the camera closes in.
         if offset.w > 0. && camera.player_offset.w == 0. {
             var hidden: Surface;
             hidden.clip = vec4(0., 0., -1., 1.);
             return hidden;
         }
-        at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
+        if abs(offset.w) >= 2. {
+            let slot = u32(abs(offset.w) - 2.);
+            at = ride_turn(grade(at, slot, 512u + index - 1u, part), slot);
+        } else {
+            at += camera.player_offset.xyz * offset.w;
+        }
+        at += offset.xyz * (1. - camera.range_data.y);
     }
     var out = moving_surface(vertex, at, color, tile);
     let selector = out.tile & TILE_MASK;

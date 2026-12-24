@@ -3,6 +3,8 @@ use super::*;
 use rustcraft_survival::{Stack, life::Body, progress::Mode};
 use rustcraft_voxel::{Block, vehicles::VehicleKind};
 
+mod transitions;
+
 const A: Id = [1; 32];
 const B: Id = [2; 32];
 const BANK: [f32; 3] = [0.5, 116., 0.5];
@@ -70,7 +72,7 @@ fn boats(f: &Frame) -> Vec<[f32; 3]> {
 }
 
 #[test]
-fn a_busy_dock_has_one_boat_one_seat_and_one_displaced_pad() -> Result<()> {
+fn a_busy_dock_has_one_boat_two_seats_and_one_displaced_pad() -> Result<()> {
     for mode in [Mode::Survival, Mode::Creative] {
         let dir = tempfile::tempdir()?;
         let mut r = dock(dir.path(), mode)?;
@@ -85,7 +87,7 @@ fn a_busy_dock_has_one_boat_one_seat_and_one_displaced_pad() -> Result<()> {
         let b = frame(&r, B, &mut Baseline::default())?;
         assert_eq!(boats(&a).len(), 1);
         assert_eq!(boats(&a), boats(&b));
-        assert_eq!(b.player.feet[2], -1.5);
+        assert!((b.player.feet[2] + 1.72).abs() < 0.001);
         assert_eq!(a.peers[0].feet, b.player.feet);
         assert!(a.explorer.mount.is_none());
         assert!(b.explorer.mount.is_some());
@@ -97,19 +99,21 @@ fn a_busy_dock_has_one_boat_one_seat_and_one_displaced_pad() -> Result<()> {
 
         input(&mut r, A, Some(Command::Use), 0)?;
         r.step();
-        assert!(r.explorers[&A].mount.is_none());
+        let a_ticket = r.explorers[&A].mount.unwrap();
+        let b_ticket = r.explorers[&B].mount.unwrap();
+        assert_ne!(a_ticket, b_ticket);
+        assert_ne!(r.online[&A].player.feet, r.online[&B].player.feet);
         r.checkpoint().write()?;
         drop(r);
         let mut r = Realm::open(dir.path(), "61", None)?;
         join(&mut r)?;
         r.step();
-        assert!(r.explorers[&B].mount.is_some());
-        // A disconnect releases the ticket on this tick. The other player
-        // can board immediately, without waiting for a lease timeout.
+        assert_eq!(r.explorers[&B].mount, Some(b_ticket));
+        assert_eq!(r.explorers[&A].mount, Some(a_ticket));
+        // The remaining passenger takes over without a second boarding press.
         r.leave(&B);
-        input(&mut r, A, Some(Command::Use), 0)?;
         r.step();
-        assert!(r.explorers[&A].mount.is_some());
+        assert_eq!(r.explorers[&A].mount, Some(a_ticket));
         r.join(B, "Second".into(), 2)?;
         assert!(r.explorers[&B].mount.is_none());
         r.online.get_mut(&B).unwrap().player.relocate(BANK);
@@ -212,6 +216,10 @@ fn removing_an_occupied_boat_releases_the_other_player_in_the_same_frame() -> Re
         r.step();
     }
     assert!(r.explorers[&A].mount.is_some());
+    // A seated head clears this bridge. A standing player would clip it.
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 118, -2, Block::Stone);
+    assert!(r.online[&A].player.obstructed_by_edit(&layer.world));
     r.explorers.get_mut(&B).unwrap().pack.items.belt[0] = None;
     input(&mut r, B, Some(Command::Attack), 0)?;
     r.step();
@@ -219,6 +227,10 @@ fn removing_an_occupied_boat_releases_the_other_player_in_the_same_frame() -> Re
         let f = frame(&r, id, &mut Baseline::default())?;
         assert!(f.explorer.mount.is_none());
         assert!(boats(&f).is_empty());
+        assert!(
+            !f.player
+                .obstructed_by_edit(&r.layers[&Dimension::Overworld].world)
+        );
         assert_eq!(
             f.entities
                 .iter()
@@ -226,6 +238,46 @@ fn removing_an_occupied_boat_releases_the_other_player_in_the_same_frame() -> Re
                 .count(),
             1
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn strokes_block_melee_before_the_fleet_step_but_coasting_permits_it() -> Result<()> {
+    for forward in [1, -1] {
+        let dir = tempfile::tempdir()?;
+        let mut r = dock(dir.path(), Mode::Survival)?;
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .life
+            .rules
+            .pvp = true;
+        for _ in 0..2 {
+            input(&mut r, A, Some(Command::Use), 0)?;
+            r.step();
+        }
+        assert!(r.explorers[&A].mount.is_some());
+        let [x, y, z] = r.online[&A].player.feet;
+        r.online
+            .get_mut(&B)
+            .unwrap()
+            .player
+            .relocate([x, y, z - 2.]);
+        let health = r.explorers[&B].vitals.health;
+        for movement in [[0, forward], [0, 0]] {
+            r.input(
+                &A,
+                Input {
+                    command: Some(Command::Attack),
+                    movement,
+                    ..Default::default()
+                },
+            )?;
+            r.step();
+            assert_eq!(r.explorers[&B].vitals.health < health, movement == [0, 0]);
+            assert!(r.explorers[&A].mount.is_some());
+        }
     }
     Ok(())
 }

@@ -266,15 +266,12 @@ impl Life {
             }
         }
     }
-    fn follow_ride(&mut self, ride: Ride, a: &Explorer, aim: Aim) -> Option<Point> {
+    pub(super) fn follow_ride(&mut self, ride: Ride, a: &Explorer) -> Option<Point> {
         match ride {
             Ride::Horse(id) => self.follow_horse(id, a.owner),
-            Ride::Craft(ticket) => {
-                // Cart controls were sampled before the fleet tick. Boats
-                // still use the rider's look direction here.
-                let row = a.moving && self.fleet.rider_kind(ticket).is_some_and(|k| k.boat());
-                self.fleet.steer(ticket, aim.direction, row, self.time)
-            }
+            // Oars and cart controls were sampled before the fleet tick.
+            // Renew this seat without turning the boat to face the camera.
+            Ride::Craft(ticket) => self.fleet.steer(ticket, [0.; 3], false, self.time),
             Ride::Pig(id) => {
                 let seat = self.saddles.get_mut(&id)?.as_mut()?;
                 if seat.0 != a.owner {
@@ -1321,20 +1318,6 @@ impl Life {
         }
     }
 
-    // A sustained action like eating owns the command for longer than
-    // the ticket timeout. Keep the seat and the rider in sync meanwhile.
-    pub(super) fn follow_boat(&mut self, a: &Explorer, aim: Aim) -> Option<Point> {
-        if let Some(Ride::Horse(id)) = a.mount {
-            self.follow_horse(id, a.owner)
-        } else if let Some(Ride::Craft(ticket)) = a.mount
-            && self.fleet.rider_kind(ticket).is_some_and(|k| k.boat())
-        {
-            self.fleet.steer(ticket, aim.direction, a.moving, self.time)
-        } else {
-            None
-        }
-    }
-
     /// Resolve a fresh press before any device behind the vehicle. Even
     /// a full cart or occupied seat consumes the press. Only a miss falls
     /// through to the background block.
@@ -1345,25 +1328,13 @@ impl Life {
         aim: Aim,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Option<Outcome> {
-        if let Some(Ride::Craft(ticket)) = a.mount {
-            let exit = if self.fleet.rider_kind(ticket) == Some(VehicleKind::Cart) {
-                [aim.feet[0], aim.feet[1] + 0.7, aim.feet[2]]
-            } else {
-                self.fleet.boat_exit(w, ticket, aim.direction)?
-            };
-            self.fleet.dismount(ticket);
-            self.machines.vibrate(w, cell(aim.feet), self.time, 5, true);
-            a.mount = None;
-            return Some(Outcome {
-                teleport: Some(exit),
-                ..Default::default()
-            });
-        }
-        if a.mount.is_some() || self.fleet.views().next().is_none() {
+        if !a.can_interact() || self.fleet.views().next().is_none() {
             return None;
         }
         let (eye, reach) = craft_ray(w, aim, player);
-        let v = self.fleet.target(eye, aim.direction, reach)?;
+        let v = self
+            .fleet
+            .target_except(eye, aim.direction, reach, a.craft_ticket())?;
         let mut out = Outcome::default();
         let hand = &mut a.pack.items.belt[aim.slot];
         let free = a.mode == crate::progress::Mode::Creative;
@@ -1372,6 +1343,11 @@ impl Life {
                 a.station = Station::HopperCart(v.id);
                 a.window = Some([v.id, 0]);
             }
+            VehicleKind::Boat
+            | VehicleKind::WoodBoat(_)
+            | VehicleKind::ChestBoat(_)
+            | VehicleKind::Cart
+                if a.mount.is_some() => {}
             VehicleKind::Boat | VehicleKind::WoodBoat(_) | VehicleKind::ChestBoat(_) => {
                 if let Some((ticket, seat)) = self.fleet.board_boat(w, v.id, self.time) {
                     a.mount = Some(Ride::Craft(ticket));
@@ -1379,7 +1355,7 @@ impl Life {
                 }
             }
             VehicleKind::Cart => {
-                a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
+                a.mount = self.fleet.board_cart(w, v.id, self.time).map(Ride::Craft);
             }
             VehicleKind::FurnaceCart => {
                 if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())
@@ -1422,6 +1398,10 @@ impl Life {
                 }
             }
         }
+        if a.mount.is_some() {
+            a.flying = false;
+            a.reset_fall();
+        }
         Some(out)
     }
 
@@ -1454,26 +1434,18 @@ impl Life {
             // A rider can still swing, fire, and use a held item.
             return false;
         }
-        if let Some(id) = a.mount {
-            if matches!(cmd, Some(Command::Use)) || a.vitals.health == 0 {
-                self.release_ride(id, a.owner);
-                a.mount = None;
-                out.teleport = Some([aim.feet[0], aim.feet[1] + 0.7, aim.feet[2]]);
-                return true;
-            }
-            out.teleport = self.follow_ride(id, a, aim);
-            if out.teleport.is_none() {
-                a.mount = None;
-            }
-            if out.teleport.is_some() {
-                return true;
-            }
+        if matches!(a.mount, Some(Ride::Pig(_))) {
+            // Use and Attack continue through the normal action handlers.
+            // The common follow step renews the saddle after any early return.
+            return false;
         }
         if !matches!(cmd, Some(Command::Use | Command::Attack)) {
             return false;
         }
         if matches!(cmd, Some(Command::Attack)) {
-            let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+            let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+                p.eye().to_array()
+            });
             let reach = aim
                 .hit
                 .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
@@ -1495,9 +1467,11 @@ impl Life {
                 }
             }
         }
+        let ticket = a.craft_ticket();
+        let anchor = a.aim_anchor(aim.feet);
         let (eye, reach) = craft_ray(w, aim, player);
         if matches!(cmd, Some(Command::Attack)) {
-            let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
+            let Some(v) = self.fleet.target_except(eye, aim.direction, reach, ticket) else {
                 return false;
             };
             if v.kind.hopper() {
@@ -1527,7 +1501,7 @@ impl Life {
         {
             if s.valid() {
                 let motion = player
-                    .filter(|p| p.feet == aim.feet)
+                    .filter(|p| p.feet == anchor)
                     .map_or([0.; 3], Player::throw_motion);
                 let mut source = eye;
                 source[1] -= 0.1;
@@ -1550,17 +1524,27 @@ impl Life {
             return false;
         };
         let held = hand.map_or(0, |s| s.id);
-        if matches!(held, 333 | 621..=641) {
+        // A passenger can aim past their own hull. A second vehicle in
+        // hand must not swallow Use on a workstation or launch on the
+        // track beside it. Only a directly targeted surface can launch.
+        let launch = VehicleKind::from_item(held).filter(|kind| {
+            ticket.is_none()
+                || if kind.boat() {
+                    rustcraft_voxel::vehicles::boat_surface(at(w, h))
+                } else {
+                    rustcraft_voxel::vehicles::rail(at(w, h))
+                }
+        });
+        if let Some(kind) = launch
+            && kind.boat()
+        {
             // Only launch on the surface seen by the player, never the
             // neighboring cell behind a hit or under another passenger.
             if aim.can_place
                 && hand.is_some_and(|s| s.meta == 0 && s.valid())
                 && rustcraft_voxel::vehicles::boat_surface(at(w, h))
                 && rustcraft_voxel::player::surface_distance(w, h, eye, aim.direction).is_some()
-                && self
-                    .fleet
-                    .launch(w, VehicleKind::from_item(held).unwrap(), h, aim.direction)
-                    .is_some()
+                && self.fleet.launch(w, kind, h, aim.direction).is_some()
             {
                 self.machines.vibrate(w, h, self.time, 14, true);
                 a.journal.use_item(held);
@@ -1568,11 +1552,17 @@ impl Life {
             }
             return true;
         }
-        if let Some(kind) = VehicleKind::from_item(held) {
+        if let Some(kind) = launch {
             if self
                 .fleet
                 .launch(w, kind, h, aim.direction)
-                .or_else(|| self.fleet.launch(w, kind, p, aim.direction))
+                .or_else(|| {
+                    if ticket.is_none() {
+                        self.fleet.launch(w, kind, p, aim.direction)
+                    } else {
+                        None
+                    }
+                })
                 .is_some()
             {
                 self.machines.vibrate(w, h, self.time, 14, true);

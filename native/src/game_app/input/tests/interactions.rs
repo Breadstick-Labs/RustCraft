@@ -221,8 +221,8 @@ fn cancellation_and_a_fresh_direct_hold_between_frames_preserve_only_the_new_ges
         s.input.touch_meal(&s.explorer, 0, true);
         s.ctx.begin_pass(Default::default());
         s.ctx.input(|input| {
-            s.input
-                .pointer_edit(input, &s.explorer, 0, &Preferences::default(), true);
+            let a = s.input.actions(input, &Preferences::default());
+            s.input.pointer_edit(&a, &s.explorer, 0, true);
         });
         let _ = s.ctx.end_pass();
         s.tick();
@@ -577,8 +577,8 @@ fn cancelled_touch_use_with_food_cannot_wake_a_sleeper() {
             ..Default::default()
         });
         s.ctx.input(|input| {
-            s.input
-                .pointer_edit(input, &s.explorer, 0, &Preferences::default(), true);
+            let a = s.input.actions(input, &Preferences::default());
+            s.input.pointer_edit(&a, &s.explorer, 0, true);
         });
         let _ = s.ctx.end_pass();
         s.tick();

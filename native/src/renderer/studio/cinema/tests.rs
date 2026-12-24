@@ -1349,3 +1349,203 @@ at 61 pose Wing linear -2.4,0.85,0
     }
     Ok(())
 }
+
+#[test]
+fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<()> {
+    let mut film = Script::parse(include_str!(
+        "../../../../../examples/shots/passengers.shot"
+    ))?;
+    film.shots[0].origin.z = 65536;
+    assert_eq!(film.shots.len(), 3);
+    for (n, shot) in film.shots.iter().enumerate() {
+        let mut scene = Scene::new(shot)?;
+        let mut samples = vec![];
+        for f in 0..shot.length {
+            scene.advance(&film, shot, f, &mut || Ok(()))?;
+            let hull = &scene.life.entities[0];
+            let Body::Vehicle(kind, yaw) = hull.body else {
+                panic!("missing hull")
+            };
+            let view = rustcraft_voxel::vehicles::VehicleView {
+                id: hull.id,
+                at: hull.at,
+                kind,
+                yaw,
+            };
+            let player = scene.viewer.as_ref().unwrap_or_else(|| &scene.peers[0]);
+            if n == 2 {
+                assert_eq!(player.armor, [306, 307, 308, 309]);
+            }
+            let seated = n != 2 || (12..78).contains(&f);
+            assert_eq!(shot.cast[1].ride(f).is_some(), seated);
+            if seated {
+                assert!(Vec3::from(view.seat(0).unwrap()).distance(player.feet.into()) < 0.0002);
+            }
+            if n < 2 {
+                assert!(
+                    Vec3::from(view.seat(1).unwrap()).distance(scene.life.entities[1].at.into())
+                        < 0.0002
+                );
+                assert_eq!(player.held.map(|s| s.id), Some(280));
+            }
+            samples.push(shot.actor_pose(
+                1,
+                f,
+                &[f as f32, f as f32 / shot.length as f32, 0., 0., 0.],
+            )?);
+        }
+        for f in (0..shot.length).rev() {
+            assert_eq!(
+                samples[f as usize],
+                shot.actor_pose(1, f, &[f as f32, f as f32 / shot.length as f32, 0., 0., 0.])?
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
+    use rustcraft_voxel::vehicles::VehicleView;
+    for id in (621..=641).chain([333, 328, 342, 343, 408]) {
+        let kind = VehicleKind::from_item(id).unwrap();
+        let mut source = seats::base(kind, false);
+        for i in 0..kind.seat_count() {
+            source.push_str(&seats::actor(1, i));
+        }
+        Script::parse(&source)?;
+        for seat in 0..2 {
+            for (choice, label) in seats::choices().enumerate().skip(1) {
+                let mut riders = [0; 2];
+                riders[seat] = choice;
+                let valid = seats::valid(kind, riders);
+                let script = seats::base(kind, true) + &seats::actor(choice, seat);
+                let film = Script::parse(&script);
+                if seat >= kind.seat_count() {
+                    assert!(!valid && film.is_err(), "{label} in {id}, seat {seat}");
+                    continue;
+                }
+                assert!(valid);
+                let film = film.with_context(|| format!("{label} in {id}, seat {seat}"))?;
+                let shot = &film.shots[0];
+                for frame in [0, 99, 36, 0] {
+                    assert_eq!(shot.cast[1].ride(frame), Some((0, seat)));
+                }
+                let mut life = Life::default();
+                let mut peers = Vec::new();
+                seats::stage(
+                    &mut life,
+                    &mut peers,
+                    kind,
+                    super::super::Controls {
+                        riders,
+                        rowing: true,
+                        ..Default::default()
+                    },
+                );
+                let hull = &life.entities[0];
+                let view = VehicleView {
+                    id: hull.id,
+                    at: hull.at,
+                    kind,
+                    yaw: 0.,
+                };
+                assert_eq!(life.entities.len() + peers.len(), 2);
+                let feet = peers
+                    .first()
+                    .map(|p| p.feet)
+                    .unwrap_or_else(|| life.entities[1].at);
+                assert_eq!(Some(feet), view.seat(seat));
+                assert_eq!(hull.fleece & 3, if seat == 0 { 1 } else { 3 });
+                assert_eq!(hull.fleece & 0x30 != 0, kind.boat() && seat == 0);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn passenger_conflicts_identify_the_shot_frame_and_line() {
+    for (cue, reason) in [
+        ("wear A 280", "is not armor"),
+        ("wear A 306 306", "same armor slot"),
+        ("gaze A 0,0", "needs a seated player"),
+        ("board A hull 0\nat 1 show A off", "hide seated actor"),
+        ("board A hull 2", "cannot use seat"),
+        ("board A hull 0\nat 1 board A hull 1", "already seated"),
+        ("board A hull 0\nboard B hull 0", "occupied"),
+        (
+            "board A hull 1\nat 1 recast hull vehicle 621",
+            "cannot use seat",
+        ),
+        ("board A hull 0\nat 2 pose A 0,0,0 | 0,0", "attached"),
+        (
+            "board A hull 0\nat 12 pose A linear 4,0,0 | 0,0",
+            "attached",
+        ),
+        ("board A hull 0\nat 2 leave A", "pose at the exit"),
+        ("board A hull 0\nat 2 show hull off", "hide occupied"),
+        ("board A cargo 0", "cannot use seat"),
+        ("board stone hull 0", "cannot ride"),
+        ("board X hull 0", "X"),
+    ] {
+        let text = format!(
+            "{BASIC}vehicle hull 333\npose hull 0,0,0 | 0,0\nvehicle cargo 342\npose cargo 2,0,0 | 0,0\nplayer A coast\nplayer B keeper\ndrop stone 280\n{cue}"
+        );
+        let error = format!(
+            "{:#}",
+            Script::parse(&text).err().expect("must reject conflict")
+        );
+        if cue == "board A hull 2" {
+            assert!(
+                error.contains(&format!("line {} ", text.lines().count())),
+                "{error}"
+            );
+        }
+        assert!(
+            ["Test", "frame", "line", reason]
+                .iter()
+                .all(|s| error.contains(s)),
+            "{cue}: {error}"
+        );
+    }
+}
+
+#[test]
+fn passenger_bindings_distinguish_overlapping_hulls_and_unseated_roles() -> Result<()> {
+    let film = Script::parse(&format!(
+        "{BASIC}vehicle first 328
+pose first 0,0,0 | 0,0
+player A keeper
+vehicle second 328
+pose second 0,0,0 | 1,0
+mob hen Chicken
+player B coast
+pose B 0,0.45,0 | 0,0
+board A second 0
+board hen first 0"
+    ))?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    scene.advance(&film, shot, 0, &mut || Ok(()))?;
+    assert_eq!(scene.peers[0].feet, scene.peers[1].feet);
+    assert_eq!(scene.seats.players.get(&0), Some(&(2, 0)));
+    assert!(!scene.seats.players.contains_key(&1));
+    assert_eq!(scene.seats.mobs.get(&3), Some(&(1, 0)));
+    let invalid = format!(
+        "{BASIC}vehicle boat 333
+pose boat 0,0,0 | 0,0
+player A keeper
+board A boat 0
+at 1 crouch A on
+at 1 show A on
+at 1 hold A 280"
+    );
+    let line = invalid.lines().count() - 2;
+    let error = format!(
+        "{:#}",
+        Script::parse(&invalid).err().expect("conflicting crouch")
+    );
+    assert!(error.contains(&format!("line {line} frame 1")), "{error}");
+    Ok(())
+}

@@ -173,10 +173,10 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
 test('the viewer loads all eight screenshots, including offscreen ones, and wraps', async ({ page }) => {
   await page.goto('/')
   const labels = [
-    { src: '/gallery/chicks.webp', caption: 'Raise a chick' },
-    { src: '/gallery/homestead.webp', caption: 'Build a lakeside home' },
-    { src: '/gallery/ore.webp', caption: 'Find your first diamond' },
-    { src: '/gallery/supper.webp', caption: 'Share a meal' },
+    { src: '/gallery/chicks-v2.webp', caption: 'Raise a chick' },
+    { src: '/gallery/homestead-v2.webp', caption: 'Build a lakeside home' },
+    { src: '/gallery/ore-v2.webp', caption: 'Find your first diamond' },
+    { src: '/gallery/supper-v2.webp', caption: 'Share a meal' },
     { src: '/gallery/rest.webp', caption: 'Settle in for the night' },
     { src: '/gallery/ravine.webp', caption: 'Bridge the gorge' },
     { src: '/gallery/wheat.webp', caption: 'Grow a golden field' },
@@ -336,7 +336,7 @@ for (const gesture of ['mouse', 'key', 'touch']) {
 }
 
 test('failed gallery playback leaves the still and closes cleanly', async ({ page }) => {
-  await page.route('**/gallery/chicks.webm', route => route.abort())
+  await page.route('**/gallery/chicks-v2.webm', route => route.abort())
   await page.goto('/')
   await page.locator('.reel a:visible').first().click()
   await expect(page.locator('dialog img')).toBeVisible()

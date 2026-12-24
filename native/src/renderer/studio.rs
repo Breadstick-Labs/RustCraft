@@ -8,6 +8,7 @@ mod export;
 #[cfg(not(target_arch = "wasm32"))]
 mod pack;
 mod readback;
+mod seats;
 mod structures;
 #[cfg(test)]
 mod tests;
@@ -478,6 +479,8 @@ impl<'a> Preview<'a> {
 
 #[derive(Clone, Copy, PartialEq, Default)]
 struct Controls {
+    riders: [usize; 2],
+    rowing: bool,
     yaw: f32,
     pitch: f32,
     zoom: f32,
@@ -841,7 +844,11 @@ impl Stage {
         item_art::install(ctx, &art.terrain);
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
         let mut gpu = TerrainGpu::new(&state, art);
-        gpu.upload_skin(&state.queue, 0, skin::ranger().as_raw());
+        // Explorer previews use the local layer. Named riders use the
+        // default peer layer when they have no custom skin.
+        let ranger = skin::ranger();
+        gpu.upload_skin(&state.queue, 0, ranger.as_raw());
+        gpu.upload_skin(&state.queue, 1, ranger.as_raw());
         let mut world = World::new(73);
         for x in 0..WIDTH as i32 {
             for z in 0..WIDTH as i32 {
@@ -936,9 +943,10 @@ impl Stage {
             }
             life.furnishings.signs.insert(at, Default::default());
         }
+        let mut peers = Vec::new();
         if showcase && let Some(stack) = stack {
             if let Some(vehicle) = VehicleKind::from_item(stack.id) {
-                life.entity(FEET.to_array(), Body::Vehicle(vehicle, 0.), 1);
+                seats::stage(&mut life, &mut peers, vehicle, controls);
             } else if stack.id == 321 {
                 life.furnishings
                     .picture([8, Y, 8], [0, 1], self.world.seed());
@@ -955,9 +963,9 @@ impl Stage {
             && !placed
             && life.entities.is_empty()
             && life.furnishings.paintings.is_empty();
-        let peer = stack
-            .filter(|_| view == View::Explorer)
-            .map(|s| explorer(s, controls));
+        if let Some(s) = stack.filter(|_| view == View::Explorer) {
+            peers.push(explorer(s, controls));
+        }
         let design = stack.filter(|s| {
             showcase
                 && placed
@@ -977,7 +985,16 @@ impl Stage {
         });
         // Exhibit::place clears the stage after meshing. The actor pass
         // reads the live block for signs, finds, banners, sherds and cages.
-        let (eye, view_proj) = camera(view, block, aspect, controls);
+        let mut framing = controls;
+        if !showcase
+            || !life
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Vehicle(..)) && e.fleece & 3 != 0)
+        {
+            framing.riders = [0; 2];
+        }
+        let (eye, view_proj) = camera(view, block, aspect, framing);
         let actor_block = block.filter(|b| {
             placed
                 && (matches!(b.launch_id(), 4389..=4391)
@@ -1032,8 +1049,11 @@ impl Stage {
             &state.device,
             &state.queue,
             ActorFrame {
+                local_craft: false,
+                #[cfg(feature = "item-studio")]
+                shot_seats: None,
                 campfires: &[],
-                peers: peer.as_slice(),
+                peers: &peers,
                 entities: &life.entities,
                 courting: &[],
                 leads: &[],
@@ -1212,6 +1232,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         return (player.eye(), player.camera(aspect));
     }
     let (mut focus, distance, mut yaw, mut pitch) = match view {
+        View::Model if controls.riders != [0; 2] && !controls.grip => {
+            (FEET + Vec3::Y * 0.72, 3.8, 1.29, 0.32)
+        }
         View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
         View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),
         View::Explorer if block.is_some_and(|b| b.launch_id() == 4321) => {

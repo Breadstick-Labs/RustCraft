@@ -1,6 +1,8 @@
 //! User-facing camera modes and scene submission to the terrain renderer.
 
+mod boat;
 mod standing;
+pub(super) use boat::BoatLook;
 
 use super::{Desktop, Menu, play::PHYSICS_HZ};
 use crate::{
@@ -340,9 +342,18 @@ fn both_external_views_follow_the_mattress_and_stay_inside_the_room() {
     assert!(eye.y > 117. && eye.y < 118.);
 }
 
+// In classic play the remainder belongs to a 60 Hz physics step. Embedded
+// play accumulates a whole world tick. Both use the same 20 Hz fleet.
+fn craft_blend(tick: u32, elapsed: f32, embedded: bool) -> f32 {
+    let steps = super::play::STEPS_PER_TICK;
+    let partial = if embedded { 0. } else { (tick % steps) as f32 };
+    ((partial + elapsed * PHYSICS_HZ) / steps as f32).clamp(0., 1.)
+}
+
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.boat_look = Default::default();
         self.lake = None;
         self.book = None;
         self.inscription.reset();
@@ -399,6 +410,18 @@ impl Desktop {
                 self.prefs.sound,
                 village,
             );
+            let seated = matches!(
+                self.explorer.mount,
+                Some(rustcraft_survival::life::Ride::Craft(_))
+            );
+            self.audio.ride_sounds(
+                entities,
+                self.life.time,
+                self.player.feet,
+                seated.then(|| self.explorer.aiming_player(&self.player).eye()),
+                self.prefs.sound,
+                &self.world,
+            );
         }
     }
 
@@ -445,10 +468,17 @@ impl Desktop {
             .get_mut::<TerrainGpu>()
             .expect("GPU initialized");
         gpu.gateway_beams(self.life.gateway_beams(&self.world));
+        gpu.network_motion(self.online.playing);
         gpu.update_actors(
             &self.renderer.device,
             &self.renderer.queue,
             ActorFrame {
+                local_craft: matches!(
+                    self.explorer.mount,
+                    Some(rustcraft_survival::life::Ride::Craft(_))
+                ),
+                #[cfg(feature = "item-studio")]
+                shot_seats: None,
                 campfires,
                 peers,
                 entities,
@@ -499,7 +529,23 @@ impl Desktop {
         self.viewer_sample().0
     }
 
-    fn viewer_sample(&self) -> (glam::Vec3, Option<f32>) {
+    fn viewer_sample(&self) -> (glam::Vec3, Option<f32>, Option<f32>) {
+        if matches!(
+            self.explorer.mount,
+            Some(rustcraft_survival::life::Ride::Craft(_))
+        ) {
+            let fixed = (!self.online.playing)
+                .then(|| craft_blend(self.tick, self.elapsed, self.embedded.is_some()));
+            let (offset, blend, heading) = self
+                .renderer
+                .renderer
+                .read()
+                .callback_resources
+                .get::<TerrainGpu>()
+                .expect("GPU initialized")
+                .craft_sample(self.player.feet, fixed);
+            return (offset, Some(blend), heading);
+        }
         if let Some(rustcraft_survival::life::Ride::Horse(id)) = self.explorer.mount {
             let (offset, blend) = self
                 .renderer
@@ -509,7 +555,7 @@ impl Desktop {
                 .get::<TerrainGpu>()
                 .expect("GPU initialized")
                 .horse_sample(id, self.player.feet);
-            return (offset, Some(blend));
+            return (offset, Some(blend), None);
         }
         let offset = if self.online.playing {
             self.remote.offset
@@ -528,7 +574,7 @@ impl Desktop {
         } else {
             glam::Vec3::ZERO
         };
-        (offset, None)
+        (offset, None, None)
     }
 
     pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
@@ -536,7 +582,7 @@ impl Desktop {
     }
 
     fn camera_at(&mut self, offset: glam::Vec3) -> (glam::Vec3, glam::Vec3) {
-        let mut eye = self.player.eye() + offset;
+        let mut eye = self.explorer.aiming_player(&self.player).eye() + offset;
         let mut view = self.player;
         let settle = self.recline();
         if self.view_mode == ViewMode::FirstPerson && settle > 0. {
@@ -560,11 +606,25 @@ impl Desktop {
                 settle,
             );
         }
-        standing::pose(&mut self.world, eye, forward, self.view_mode)
+        // A downward boarding aim would swing the front camera below
+        // the deck or underwater. Only constrain the external camera arm.
+        // Neither the player's gaze nor their interaction ray changes.
+        if self.view_mode == ViewMode::Facing
+            && matches!(
+                self.explorer.mount,
+                Some(rustcraft_survival::life::Ride::Craft(_))
+            )
+        {
+            view.pitch = seated_front_pitch(view.pitch);
+        }
+        standing::pose(&mut self.world, eye, view.forward(), self.view_mode)
     }
 
     pub(super) fn walking_motion(&self) -> glam::Vec2 {
-        if self.prefs.view_bobbing && self.view_mode == ViewMode::FirstPerson {
+        if self.prefs.view_bobbing
+            && self.view_mode == ViewMode::FirstPerson
+            && self.explorer.mount.is_none()
+        {
             self.stride.previous.lerp(
                 self.stride.current,
                 (self.elapsed * PHYSICS_HZ).clamp(0., 1.),
@@ -639,7 +699,9 @@ impl Desktop {
             self.prefs.view_chunks
         };
         self.scene.set_radius(radius);
-        let (sample, rider_blend) = self.viewer_sample();
+        let (sample, rider_blend, heading) = self.viewer_sample();
+        self.boat_look
+            .sample(self.explorer.mount, heading, &mut self.player.yaw);
         let (eye, look) = self.camera_at(sample);
         if let Some(benchmark) = &mut self.benchmark {
             benchmark.observe_camera(eye);
@@ -668,7 +730,10 @@ impl Desktop {
                 eye.to_array(),
             );
             let visible = self.view_mode != ViewMode::FirstPerson
-                && standing::clear_of_body(eye, self.player.eye() + sample);
+                && standing::clear_of_body(
+                    eye,
+                    self.explorer.aiming_player(&self.player).eye() + sample,
+                );
             visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample))
         };
         if self.menu == Menu::Loading {
@@ -686,7 +751,7 @@ impl Desktop {
         let aimed = (matches!(self.menu, Menu::Play)
             && !self.explorer.interaction.resting()
             && matches!(self.explorer.station, Station::Closed))
-        .then(|| self.aimed_block())
+        .then(|| self.aimed_block_at(sample))
         .flatten();
         let target = aimed.map(|hit| hit.hit.0).filter(|&cell| {
             self.world.loaded_block(cell).is_none_or(|b| {
@@ -882,5 +947,57 @@ fn chill_stays_at_the_edge_and_scales_with_the_timer() {
         assert_eq!(alpha(0), 0);
         assert!(alpha(70) < alpha(140));
         assert_eq!(alpha(140), alpha(255));
+    }
+}
+
+#[test]
+fn private_vehicle_clock_tracks_render_time_across_substeps_and_catch_up() {
+    for hz in [24, 30, 60, 90, 120, 144, 240] {
+        for embedded in [false, true] {
+            let mut elapsed = 0.;
+            let mut ticks = 0;
+            for frame in 1..=hz * 3 {
+                if embedded {
+                    ticks += super::embedded::ticks(&mut elapsed, 1. / hz as f32)
+                        * super::play::STEPS_PER_TICK;
+                } else {
+                    elapsed += 1. / hz as f32;
+                    while elapsed >= super::play::PHYSICS_STEP - 1e-7 {
+                        ticks += 1;
+                        elapsed = (elapsed - super::play::PHYSICS_STEP).max(0.);
+                    }
+                }
+                let time = (ticks / super::play::STEPS_PER_TICK) as f32
+                    + craft_blend(ticks, elapsed, embedded);
+                let expected = frame as f32 * 20. / hz as f32;
+                assert!(
+                    (expected - time).abs() < 0.0001,
+                    "{hz} Hz embedded={embedded} frame={frame}"
+                );
+            }
+        }
+    }
+}
+
+fn seated_front_pitch(pitch: f32) -> f32 {
+    // At full extension (3.68) allow at most 0.66 below the seated eye.
+    // Ease into the limit so small movements around level are one-to-one.
+    const LIMIT: f32 = 0.18;
+    if pitch < 0. {
+        LIMIT * (pitch / LIMIT).tanh()
+    } else {
+        pitch
+    }
+}
+
+#[test]
+fn seated_front_camera_stays_above_the_deck_without_reversing_look() {
+    for pitch in [-1.54, -0.62, -0.53, -0.1, 0., 0.45, 1.54] {
+        let arm = seated_front_pitch(pitch);
+        assert!(0.835 + arm.sin() * 3.68 > 0.17);
+        assert!(arm >= seated_front_pitch(pitch - 0.01));
+        if pitch >= 0. {
+            assert_eq!(arm, pitch);
+        }
     }
 }

@@ -7,7 +7,12 @@ use egui::{
 
 /// Remove the opening keystroke and at most its own text. Another T or slash
 /// typed before this draw is input, as are paste and IME events.
-pub(super) fn opening(i: &mut egui::InputState, chat: Key, command: Key) -> Option<bool> {
+pub(super) fn opening(
+    i: &mut egui::InputState,
+    prefs: &Preferences,
+    actions: &input::Actions,
+    pad: bool,
+) -> Option<bool> {
     if !i.focused {
         return None;
     }
@@ -19,41 +24,91 @@ pub(super) fn opening(i: &mut egui::InputState, chat: Key, command: Key) -> Opti
         .iter()
         .rposition(|e| matches!(e, Event::WindowFocused(false)))
         .map_or(0, |n| n + 1);
-    let start = begin
-        + i.events[begin..].iter().position(|event| match event {
-            Event::Key {
-                key,
-                pressed: true,
-                repeat: false,
-                ..
-            } => *key == command || *key == chat,
-            // A logical slash can arrive as Shift+7 with no Slash key event.
-            Event::Text(s) => command == Key::Slash && s == "/",
-            _ => false,
-        })?;
+    let chat = prefs.button(Binding::Chat);
+    let command = prefs.button(Binding::Command);
+    let opener = i
+        .events
+        .iter()
+        .enumerate()
+        .skip(begin)
+        .find_map(|(n, event)| {
+            let button = match event {
+                // A logical slash can arrive as Shift+7 with no Slash key event.
+                Event::Text(s) if s == "/" => {
+                    // A held key can keep producing text after dismissal.
+                    // Check both orders used by native and browser input.
+                    let repeat = |e: &Event| {
+                        matches!(
+                            e,
+                            Event::Key {
+                                repeat: true,
+                                pressed: true,
+                                ..
+                            }
+                        )
+                    };
+                    if i.events[..n].last().is_some_and(repeat)
+                        || i.events.get(n + 1).is_some_and(repeat)
+                    {
+                        return None;
+                    }
+                    Button::Key(Key::Slash)
+                }
+                Event::MouseWheel {
+                    delta, modifiers, ..
+                } if Button::allows_input(*modifiers) && delta.y != 0. => {
+                    // Fractional trackpad events don't always make a whole step.
+                    let wheel = Button::wheel(delta.y);
+                    if !prefs.action(wheel).is_some_and(|a| actions.pressed(a)) {
+                        return None;
+                    }
+                    wheel
+                }
+                _ => match Button::edge(event) {
+                    Some((button, true)) => button,
+                    _ => return None,
+                },
+            };
+            (Some(button) == chat || Some(button) == command)
+                .then_some((n, Some(button) == command))
+        });
+    let Some((start, is_command)) = opener else {
+        // Modifiers, touch and gamepad have no corresponding text event.
+        let command = actions.pressed(Binding::Command);
+        if command || actions.pressed(Binding::Chat) || pad {
+            i.events.drain(..begin);
+            return Some(command);
+        }
+        return None;
+    };
     // Discard gameplay text already queued before opening. On web, eframe
     // sends Text *before* the corresponding Key while the canvas has focus.
     let event = i.events.remove(start);
     let Event::Key { key, .. } = event else {
-        if matches!(
-            i.events.get(start),
-            Some(Event::Key {
-                key: Key::Slash,
-                pressed: true,
-                ..
-            })
-        ) {
+        if matches!(event, Event::Text(_))
+            && matches!(
+                i.events.get(start),
+                Some(Event::Key {
+                    key: Key::Slash,
+                    pressed: true,
+                    ..
+                })
+            )
+        {
             i.events.remove(start);
         }
         i.events.drain(..start);
-        return Some(true);
+        return Some(is_command);
     };
-    let matches_key =
-        |s: &str| Key::from_name(s) == Some(key) || s.eq_ignore_ascii_case(key.name());
+    let matches_key = |s: &str| {
+        Key::from_name(s) == Some(key)
+            || s.eq_ignore_ascii_case(key.name())
+            || key == Key::Space && s == " "
+    };
     let text_first = matches!(i.events[..start].last(), Some(Event::Text(s)) if matches_key(s));
     i.events.drain(..start);
     if text_first {
-        return Some(key == command);
+        return Some(is_command);
     }
     for (n, event) in i.events.iter().enumerate() {
         match event {
@@ -67,7 +122,7 @@ pub(super) fn opening(i: &mut egui::InputState, chat: Key, command: Key) -> Opti
             _ => {}
         }
     }
-    Some(key == command)
+    Some(is_command)
 }
 
 #[derive(Default)]
