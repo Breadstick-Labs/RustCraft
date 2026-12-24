@@ -76,6 +76,11 @@ pub(crate) fn field(seed: u64, x: i64, z: i64, scale: i64) -> i32 {
     ) as i32
 }
 
+/// Same seepage field for the wall substrate and the later growth pass.
+pub(crate) fn cave_patch(seed: u64, x: i64, z: i64) -> i32 {
+    field(seed ^ 0xe4cf, x, z, 9)
+}
+
 pub fn surface(seed: u64, x: i64, z: i64) -> Surface {
     use Biome::*;
     let land = field(seed ^ 271, x, z, 240);

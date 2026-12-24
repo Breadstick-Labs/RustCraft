@@ -1,6 +1,6 @@
 //! Decorate exposed cave floors and ceilings after landmark reservations.
 //! Never excavate ore, change the water table or fill an entrance.
-use crate::climate::{Habitat, field, hash, watershed};
+use crate::climate::{Habitat, cave_patch, hash, watershed};
 use crate::{Block, Block::*, Column, WIDTH};
 
 pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i64) {
@@ -18,7 +18,7 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
             if layers.iter().all(|band| band.is_empty()) {
                 continue;
             }
-            let patch = field(seed ^ 0xe4cf, wx, wz, 9);
+            let patch = cave_patch(seed, wx, wz);
             let mut key = |y| region.at(y);
             for y in layers.into_iter().flatten() {
                 let cell = col.get_signed(x, y, z);
