@@ -440,6 +440,7 @@ impl Life {
         let mut guards = Vec::new();
         let mut bites = Vec::new();
         let mut searches = DETOURS_PER_TICK;
+        let mut flown = Vec::new();
         let mut moved_pets = Vec::new();
         let mut collected = BTreeSet::new();
         // Rotate priority so the same individuals cannot take every search.
@@ -686,6 +687,13 @@ impl Life {
                 &mut actions,
                 &mut searches,
             );
+            if me.kind == Creature::Allay && e.at != me.at {
+                if allay::room_to_fly(&senses, e.at, &flown) {
+                    flown.push(e.at);
+                } else {
+                    e.at = me.at;
+                }
+            }
             // Flying above a floor is neither a footstep nor a landing.
             // Keep thorn contact, but never trample, impale or vibrate.
             if me.kind == Creature::Bat {

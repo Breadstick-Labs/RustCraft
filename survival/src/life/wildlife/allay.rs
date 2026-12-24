@@ -6,6 +6,20 @@ mod delivery;
 mod resonance;
 pub(super) use delivery::fly;
 
+// The neighborhood index is the start of the tick. Also reserve destinations
+// already reached this tick, so two couriers cannot move into the same gap.
+// In older saves allow already intersecting bodies to separate.
+pub(super) fn room_to_fly(s: &Senses<'_>, to: Point, flown: &[Point]) -> bool {
+    let next = Mob { at: to, ..s.me };
+    let blocks = |at| {
+        let other = Mob { at, ..s.me };
+        next.overlaps(other) && (!s.me.overlaps(other) || dist(to, at) <= dist(s.me.at, at))
+    };
+    !flown.iter().copied().any(blocks)
+        && s.closest_matching(1.25, Some(Creature::Allay), |m| blocks(m.at))
+            .is_none()
+}
+
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Courier {
     hand: Option<(u64, Stack)>,

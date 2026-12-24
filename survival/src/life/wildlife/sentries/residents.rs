@@ -31,8 +31,8 @@ impl Life {
                     0.05 + (if home.count == 2 { 0.88 } else { 0.64 }) * f32::from(i),
                 );
                 if home.count > 1 {
-                    p[0] += if i == 1 { 0.23 } else { -0.23 };
-                    p[2] += if i == 0 { 0.23 } else { -0.23 };
+                    p[0] += if i == 0 { 0.23 } else { -0.23 };
+                    p[2] += if i == 1 { -0.23 } else { 0.23 };
                 }
                 p
             });
@@ -158,5 +158,118 @@ mod tests {
         l.entities.clear();
         l.spawn_near(&mut w, &[other, feet]);
         assert!(allays(&l).is_empty());
+    }
+
+    fn assert_rescuable(w: &mut World, l: &Life, feet: Point, e: &Entity) {
+        let eye = above(feet, 1.62);
+        let target = above(e.at, 0.35);
+        let len = dist(target, eye).sqrt();
+        let aim = Aim {
+            feet,
+            direction: std::array::from_fn(|i| (target[i] - eye[i]) / len),
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        assert_eq!(
+            l.animal_target(w, aim, None).map(|i| l.entities[i].id),
+            Some(e.id)
+        );
+    }
+
+    #[test]
+    fn opening_the_roof_gives_access_to_each_resident() {
+        for [x, y, z] in [CAGE, [-16008, 67, -1231]] {
+            let mut w = World::with_generator(SEED, Generator::Watersheds);
+            let mut l = Life::default();
+            let site = [x, y, z];
+            let mut feet = above(base(site), 3.);
+            feet[0] += 0.26;
+            w.block_state(site);
+            l.captive_allays(&w, feet, &[feet]);
+            for dy in 2..=5 {
+                w.set(x, y + dy, z, Block::Air);
+            }
+            let mut seen = 0;
+            for e in allays(&l) {
+                if cell(e.at)[0] == x && cell(e.at)[2] == z {
+                    assert_rescuable(&mut w, &l, feet, e);
+                    seen += 1;
+                }
+            }
+            assert_eq!(seen, if site == CAGE { 2 } else { 3 });
+        }
+    }
+
+    #[test]
+    fn three_residents_can_be_selected_from_the_corridor() {
+        let mut w = World::with_generator(SEED, Generator::Watersheds);
+        let mut l = Life::default();
+        let site = [-16008, 67, -1231];
+        let feet = [-16005.5, 67., -1231.5];
+        w.block_state(site);
+        l.captive_allays(&w, feet, &[feet]);
+        let mut seen = 0;
+        for e in allays(&l) {
+            let [x, _, z] = cell(e.at);
+            if x != site[0] || z != site[2] {
+                continue;
+            }
+            assert_rescuable(&mut w, &l, feet, e);
+            seen += 1;
+        }
+        assert_eq!(seen, 3);
+    }
+
+    #[test]
+    fn confined_residents_keep_individual_bodies_during_flight_and_reload() {
+        for site in [CAGE, [-16008, 67, -1231]] {
+            let mut w = World::with_generator(SEED, Generator::Watersheds);
+            let mut l = Life::default();
+            let [x, y, z] = site;
+            let mut feet = above(base(site), 3.);
+            l.rules.spawn_monsters = false;
+            w.block_state(site);
+            l.captive_allays(&w, feet, &[feet]);
+            l.entities
+                .retain(|e| cell(e.at)[0] == x && cell(e.at)[2] == z);
+            l.rules.spawn_animals = false;
+            let count = if site == CAGE { 2 } else { 3 };
+            assert_eq!(l.entities.len(), count);
+            for j in -1..=2 {
+                for i in -1..=1 {
+                    for k in -1..=1 {
+                        if i != 0 || k != 0 || !(0..=1).contains(&j) {
+                            w.set(x + i, y + j, z + k, Block::Stone);
+                        }
+                    }
+                }
+            }
+            feet[0] += 0.26;
+            let start = l.entities[0].at;
+            let mut moved = false;
+            for t in 1..=500 {
+                l.tick(&mut w, &[feet]);
+                if matches!(t, 160 | 400) {
+                    l = reload(&l);
+                }
+                let flock = allays(&l);
+                assert_eq!(flock.len(), count);
+                moved |= flock[0].at != start;
+                for (i, a) in flock.iter().enumerate() {
+                    for b in &flock[..i] {
+                        assert!(
+                            !a.collision_body()
+                                .unwrap()
+                                .overlaps(b.collision_body().unwrap()),
+                            "{site:?} t{t} {:?} {:?}",
+                            a.at,
+                            b.at
+                        );
+                    }
+                }
+            }
+            assert!(moved);
+        }
     }
 }
