@@ -20,7 +20,7 @@ impl Default for Invite {
             interface: lan_ipv4().map(|ip| ip.to_string()).unwrap_or_default(),
             port: 45210,
             capacity: 4,
-            require_code: true,
+            require_code: false,
         }
     }
 }
@@ -294,9 +294,9 @@ impl Desktop {
 }
 
 #[test]
-fn new_lan_invitations_require_a_code_and_never_suggest_a_public_address() {
+fn new_lan_invitations_need_no_code_and_never_suggest_a_public_address() {
     let invitation = Invite::default();
-    assert!(invitation.require_code);
+    assert!(!invitation.require_code);
     assert!(
         invitation.interface.is_empty()
             || invitation

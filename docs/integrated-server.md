@@ -7,13 +7,17 @@ different server. Browser players can [join a server](server.md#join-from-the-br
 but cannot host.
 
 1. Open the world and play privately. No listener is active.
-2. Choose **Pause → Invite to LAN**, enter this computer’s private IPv4
-   address, and confirm the UDP port and player limit including yourself.
-   Choose **Start sharing**. Hardcore worlds stay private.
-3. Send your friend the address, code and fingerprint privately. They
-   can use **Join game**. Time keeps advancing while menus are open.
+2. Choose **Pause → Invite to LAN**. Check the suggested private address.
+   Use **Advanced network settings** to switch interfaces or change ports.
+   **No code** lets anyone who can reach the game join. On a shared network,
+   select **Require join code**. Choose **Start sharing**. Hardcore worlds stay private.
+3. Desktop guests can use **Join game → Find LAN games** for open games.
+   If the game is private or missing from the list, share the address and any
+   required code privately for **Direct connect**. If the host changed, compare
+   the **Host check** on both screens before joining. Time keeps advancing
+   while menus are open. For browser guests, start from **Host game** instead.
 4. Choose **Stop sharing** to disconnect guests and return to private
-   pause. Resume in the same world. Each invitation uses a fresh code.
+   pause. Each private invitation uses a fresh code.
    **Generate new code** revokes the old one. Use **Kick** to disconnect
    an existing guest or **Ban** to block that identity from returning.
 

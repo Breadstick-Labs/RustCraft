@@ -110,19 +110,34 @@ pub(crate) fn binding(conn: &Connection) -> Result<[u8; 32]> {
     Ok(bytes)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct HostChanged {
+    pub address: std::net::SocketAddr,
+    pub fingerprint: [u8; 32],
+}
+impl std::fmt::Display for HostChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The host changed. Confirm the new host with your friend before joining.")
+    }
+}
+impl std::error::Error for HostChanged {}
+
 pub(crate) fn remember(
     dir: &Path,
     addr: std::net::SocketAddr,
-    fingerprint: &[u8],
+    fingerprint: &[u8; 32],
     verified: bool,
 ) -> Result<()> {
     let path = dir
         .join("trusted-hosts")
         .join(hex::encode(addr.to_string()));
     atomic(&path, fingerprint, verified)?;
-    ensure!(
-        fs::read(path)? == fingerprint,
-        "Host certificate changed. Confirm the new fingerprint with the host and enter it under Verify host or pass --fingerprint to rustcraft-agent."
-    );
+    if fs::read(path)? != fingerprint {
+        return Err(HostChanged {
+            address: addr,
+            fingerprint: *fingerprint,
+        }
+        .into());
+    }
     Ok(())
 }

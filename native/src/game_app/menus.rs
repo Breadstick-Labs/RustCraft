@@ -435,6 +435,8 @@ impl Desktop {
         }
         ui.separator();
         if self.online.playing {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.online.host_details(ui);
             if action(ui, "Leave game") {
                 self.leave_network(ctx);
                 self.online.open = false;

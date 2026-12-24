@@ -45,7 +45,7 @@ impl Browser {
         match self.access {
             Access::Off => return,
             Access::Local => {
-                ui.small("Join here at ws://127.0.0.1:45211. Other devices using the published site need a secure WebSocket proxy (wss://).");
+                ui.small("On this computer, join at ws://127.0.0.1:45211. For another computer, choose Trusted LAN.");
             }
             Access::Lan => {
                 ui.small("Unencrypted. Only use a trusted network. Keep TCP port 45211 off the internet.");
@@ -62,7 +62,7 @@ impl Browser {
                         self.address = rustcraft_net::host::sharing::lan_ipv4();
                     }
                 });
-                ui.small("Each guest runs scripts/lan-browser.py on their computer and opens its local link. The published site needs wss:// for remote play.");
+                ui.small("Guests need the local browser launcher. The public website needs a secure connection. See the setup guide.");
             }
         }
         ui.hyperlink_to("Browser setup guide", "https://github.com/Breadstick-Labs/RustCraft/blob/main/docs/server.md#join-from-the-browser");

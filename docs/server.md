@@ -207,7 +207,7 @@ Run `docker compose up -d --wait` again. Allow UDP on that port only from the in
 
 Direct connections encrypt gameplay and remember the host certificate by IP and port on first contact. For a verified first connection, ask the host for the 64 hex characters after `certificate` in `docker compose logs server` through a trusted channel. Paste them under **Verify host** before choosing **Direct connect**. RustCraft checks the fingerprint before sending the invite. Without a supplied fingerprint, make that first connection on a trusted network.
 
-If a certificate changes, RustCraft blocks reconnection until you confirm the replacement with the host and enter its fingerprint under **Verify host**. Keep the server’s `host.key` and each player’s `player.key` secret. Players using the same computer need separate `RUSTCRAFT_DATA_DIR` profiles.
+If a remembered LAN host changes, compare **Host check** with the owner’s pause menu. Only choose **Checks match · Join** if both match. RustCraft verifies the full new fingerprint on retry. For other servers, confirm the replacement privately and enter the full fingerprint under **Verify host**. Keep the server’s `host.key` and each player’s `player.key` secret. Players using the same computer need separate `RUSTCRAFT_DATA_DIR` profiles.
 
 ## Keep and manage your world
 

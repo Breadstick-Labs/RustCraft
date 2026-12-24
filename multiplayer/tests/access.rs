@@ -155,7 +155,17 @@ async fn readiness_and_admission_respect_host_and_player_identity() -> Result<()
     let pins = player.join("trusted-hosts");
     let saved = pins.join(hex::encode(host.address.to_string()));
     fs::write(&saved, [0; 32])?;
-    assert!(Client::connect(contact(), "Miner", &player).await.is_err());
+    let changed = Client::connect(contact(), "Miner", &player)
+        .await
+        .err()
+        .unwrap();
+    let prompt = changed
+        .downcast_ref::<rustcraft_net::identity::HostChanged>()
+        .unwrap();
+    assert_eq!(prompt.address, host.address);
+    assert_eq!(prompt.fingerprint, host.fingerprint);
+    assert_eq!(fs::read(&saved)?, [0; 32]);
+    assert!(host.player_names().await.is_empty());
     for wrong in ["malformed".to_owned(), hex::encode([3; 32])] {
         let result = Client::connect_checked(contact(), "Miner", &player, vec![], &wrong).await;
         assert!(result.is_err());

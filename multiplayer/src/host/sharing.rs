@@ -20,7 +20,7 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -119,6 +119,7 @@ enum Message {
 
 pub struct Sharing {
     invite: Invitation,
+    occupancy: Arc<AtomicU32>,
     generation: Arc<AtomicU64>,
     endpoint: quinn::Endpoint,
     task: JoinHandle<()>,
@@ -177,8 +178,27 @@ impl Sharing {
         // One outstanding request per connection, plus handshakes.
         let max_tasks = capacity as usize + 20;
         let (tx, inbox) = mpsc::channel(max_tasks);
+        let occupancy = Arc::new(AtomicU32::new(1));
+        let count = occupancy.clone();
         let task = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
+            if !require_code && !address.ip().is_loopback() {
+                tasks.spawn(async move {
+                    if let Err(error) = crate::lan::advertise(
+                        "LAN world".into(),
+                        capacity,
+                        Some(address.ip()),
+                        address.port(),
+                        fingerprint,
+                        count,
+                    )
+                    .await
+                    {
+                        eprintln!("LAN announcement unavailable: {error}");
+                    }
+                    Ok(())
+                });
+            }
             let mut monitor = tokio::time::interval(Duration::from_secs(2));
             loop {
                 tokio::select! {
@@ -204,6 +224,7 @@ impl Sharing {
             listener.close(0u8.into(), b"Interface unavailable");
         });
         Ok(Self {
+            occupancy,
             invite: Invitation {
                 address,
                 fingerprint,
@@ -351,6 +372,8 @@ impl Sharing {
         }
     }
     pub(crate) fn finish(&mut self, sim: &mut Simulation, owner: &Id) {
+        self.occupancy
+            .store(self.seats.len() as u32 + 1, Ordering::Relaxed);
         for (id, seat) in &mut self.seats {
             if let Some(reply) = seat.reply.take() {
                 let frame = sim.frame(id, &mut seat.baseline).map(|mut f| {
