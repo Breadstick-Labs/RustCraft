@@ -129,6 +129,7 @@ impl Mob {
                 Creature::Guardian
                     | Creature::Bat
                     | Creature::Dolphin
+                    | Creature::Armadillo
                     | Creature::Allay
                     | Creature::Llama
                     | Creature::TraderLlama

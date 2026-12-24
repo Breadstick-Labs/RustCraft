@@ -59,6 +59,8 @@ impl PotionKill {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Alchemy {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) shells: BTreeMap<u64, wildlife::armadillo::Shell>,
     // Numeric payloads in saves predate the full-strength splash rules.
     pub(super) bottles: BTreeMap<u64, u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

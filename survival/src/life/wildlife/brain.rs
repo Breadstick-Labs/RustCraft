@@ -411,6 +411,17 @@ impl Brain {
             self.bat_step(w, e, s, speed);
             return;
         }
+        if e.rolled_up() {
+            if matches!(self.plan.focus, Some(Focus::Player(_))) {
+                self.next_growth_bonus = s.now + 100;
+            }
+            self.navigation.clear_route();
+            self.plan = Plan::wait(Goal::Rest, e.at).until(s.now + 1);
+            self.next_thought = s.now + 1;
+            // Defense stops deliberate travel, not falling or knockback.
+            self.navigation.advance(w, e, s, self.plan, speed, searches);
+            return;
+        }
         if self.alarm.is_some_and(|a| a.until <= s.now) {
             self.alarm = None;
             self.next_thought = s.now;
@@ -451,6 +462,7 @@ impl Brain {
                     | Slime
                     | MagmaCube
             )
+            || self.kind == Armadillo
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -512,8 +524,9 @@ impl Brain {
                 Parrot => self.roam(w, s, 0.07, 12.),
                 Allay | Axolotl | Bat | Dolphin => self.plan,
                 Nautilus | ZombieNautilus => self.squid(w, s),
-                Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Mule | Ocelot
-                | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | ZombieHorse => {
+                Armadillo => self.armadillo_plan(w, s),
+                Camel | CamelHusk | Cat | Donkey | Fox | Goat | Mule | Ocelot | Panda
+                | PolarBear | Rabbit | SkeletonHorse | Strider | ZombieHorse => {
                     self.farm_animal(w, s)
                 }
                 CopperGolem | IronGolem | WanderingTrader | SulfurCube => {
@@ -533,6 +546,9 @@ impl Brain {
             self.next_thought = s.now + 4 + (s.draw(w) % 4);
         }
 
+        if self.kind == Armadillo {
+            self.armadillo_gaze(w, s);
+        }
         if self.kind == Phantom || e.creaking_frozen() {
             self.navigation.clear_route();
             self.navigation.recoil = None;
@@ -822,6 +838,10 @@ impl Life {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if struck.kind == Creature::Armadillo {
+            self.startle_shell(id, Focus::Player(owner));
+            return;
+        }
         if struck.kind == Creature::Dolphin {
             self.warn_pod(struck, Focus::Player(owner));
             return;

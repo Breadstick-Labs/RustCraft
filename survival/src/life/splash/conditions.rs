@@ -135,6 +135,11 @@ impl Alchemy {
         if e.charging() || e.linked_creaking() {
             return 0;
         }
+        let amount = if amount > 0 && e.health > 0 && e.rolled_up() {
+            self.shells.entry(e.id).or_default().absorb(amount)
+        } else {
+            amount
+        };
         if amount == 0 || e.health == 0 || self.affected.is_empty() {
             return amount.into();
         }

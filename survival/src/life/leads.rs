@@ -147,7 +147,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Wolf | Pig | Squid => 0.74,
         Frog if matches!(e.body, Body::Young(_)) => return None,
         Cat | Ocelot | Fox | Parrot | Allay | Axolotl | Frog | Sniffer | Dolphin | Nautilus
-        | ZombieNautilus => {
+        | ZombieNautilus | Armadillo => {
             let height = kind.species().dimensions(matches!(e.body, Body::Young(_)))[1];
             return Some((Subject::Mob(e.id), lift(e.at, height * 0.825)));
         }
@@ -327,6 +327,9 @@ impl Life {
                 last: position,
                 paid: !creative,
             });
+            if let Some(index) = animal {
+                self.open_shell(index);
+            }
             if !creative {
                 consume(hand);
             }

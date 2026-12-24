@@ -194,6 +194,10 @@ impl Life {
             self.alchemy.grant_regeneration(e.id, 200);
         }
         e.health = e.health.saturating_sub(damage);
+        if e.health > 0 && e.armadillo() {
+            self.startle_shell(id, brain::Focus::Creature(source.id));
+            return;
+        }
         if source.kind == Creature::Axolotl
             && damage > 0
             && e.health == 0

@@ -164,6 +164,7 @@ impl Explorer {
 impl Effort {
     pub fn apply(self, actor: &mut Explorer) {
         actor.sprint_swim = self.sprint && self.stride.swim > 0.;
+        actor.sprinting_now = self.sprint;
         if self.stride.jumped {
             actor.journal.jumps = actor.journal.jumps.saturating_add(1);
         }

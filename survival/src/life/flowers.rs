@@ -188,7 +188,7 @@ impl Life {
         let Body::Young(kind) = e.body else {
             return false;
         };
-        if kind.monster() || kind == Creature::Villager {
+        if kind.monster() || kind == Creature::Villager || e.rolled_up() {
             return false;
         }
         let growth = self.flowers.growth.entry(e.id).or_default();

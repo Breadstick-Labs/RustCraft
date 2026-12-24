@@ -9,6 +9,7 @@ use rustcraft_voxel::player::Player;
 use std::collections::BTreeSet;
 
 mod allay;
+pub(super) mod armadillo;
 mod attention;
 pub(super) mod bat;
 pub(super) mod bees;
@@ -81,6 +82,7 @@ pub(super) struct Observer {
     weak: bool,
     quiet: bool,
     swimming: bool,
+    startling: bool,
     pub(super) rowing: bool,
 }
 
@@ -107,6 +109,7 @@ impl Observer {
             weak: false,
             quiet: false,
             swimming: false,
+            startling: false,
             rowing: false,
         }
     }
@@ -140,6 +143,7 @@ impl Observer {
             quiet: player.sneaking,
             rowing: false,
             swimming: actor.sprint_swim && actor.mount.is_none() && !actor.flying,
+            startling: actor.sprinting_now || actor.mount.is_some(),
             weak: actor.gear.active(Effect::Weakness).is_some(),
             target_visibility: actor.gear.visibility(false)
                 * if player.sneaking { 0.8 } else { 1. },
@@ -424,7 +428,8 @@ impl Life {
         self.pigman_anger = 0;
 
         let targets = self.lead_targets(w, players);
-        let mobs = self.prepare_mobs(w, players, night);
+        let mut mobs = self.prepare_mobs(w, players, night);
+        self.armadillo_steps(w, players, &mut mobs);
         let groups = nearby::groups(&mobs);
         self.assign_work(w, &mobs);
         self.hear_bells(w, &mobs);
@@ -1235,6 +1240,7 @@ impl Life {
             .map(|e| e.id)
             .collect();
         self.flowers.prune(self.time, &living);
+        self.alchemy.shells.retain(|id, _| living.contains(id));
         self.families
             .hunt_pause
             .retain(|id, until| living.contains(id) && *until > self.time);

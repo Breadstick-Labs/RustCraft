@@ -701,9 +701,13 @@ impl Life {
                         }
                         continue;
                     }
-                    if stack.id == 359 && stack.valid() && direction != [0; 3] {
+                    if matches!(stack.id, 359 | 679) && stack.valid() && direction != [0; 3] {
                         let mut tool = Some(stack);
-                        if (super::at(w, at).bee_home() && self.shear_home(w, at, None))
+                        if stack.id == 679 {
+                            if self.brush_outlet(at) {
+                                crate::equipment::spend_tool_points(&mut tool, 16, self.time);
+                            }
+                        } else if (super::at(w, at).bee_home() && self.shear_home(w, at, None))
                             || self.shear_outlet(w, at)
                         {
                             crate::use_tool(&mut tool, self.time);

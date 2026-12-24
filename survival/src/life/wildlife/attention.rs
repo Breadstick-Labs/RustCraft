@@ -186,6 +186,64 @@ impl Brain {
             .is_some_and(|a| a.updated == now && a.swelling)
     }
 
+    pub(super) fn armadillo_gaze(&mut self, w: &mut World, s: &Senses) {
+        let mut a = self.attention.take().unwrap_or_default();
+        let draw = s.draw(w);
+        let me = s.me;
+        let plan = self.plan;
+        let mut eye = match plan.focus {
+            Some(Focus::Player(id)) => s.player(id).map(|p| p.eye),
+            _ if matches!(plan.goal, Goal::Court | Goal::Follow) => {
+                Some(above(plan.destination, me.eye_height()))
+            }
+            _ => None,
+        };
+        if eye.is_some() || plan.goal == Goal::Flee {
+            a.watch = None;
+            a.idle = None;
+        } else {
+            if let Some((who, end)) = a.watch.take()
+                && s.now < end
+                && let Some(p) = s.player(who)
+                && dist(me.at, p.feet) <= 36.
+                && visible(w, me, p.eye)
+            {
+                eye = Some(p.eye);
+                a.watch = Some((who, end));
+            }
+            if eye.is_none() && s.now >= a.ready[0] {
+                a.ready[0] = s.now + 30 + (draw % 31);
+                if let Some(p) = nearest(s, 6., |p| visible(w, me, p.eye)) {
+                    a.watch = Some((p.owner, s.now + 30));
+                    a.idle = None;
+                    eye = Some(p.eye);
+                }
+            }
+            if eye.is_none() && (plan.speed == 0. || plan.reached(me.at)) {
+                if s.now >= a.ready[1] {
+                    a.ready[1] = s.now + 150 + ((draw >> 16) % 101);
+                    let theta = std::f32::consts::TAU * ((draw >> 32) as f32 / u32::MAX as f32);
+                    let slope = ((draw >> 8) % 61) as f32 - 30.;
+                    let [x, y, z] = me.at;
+                    a.idle = Some((
+                        [
+                            x + theta.sin(),
+                            y + me.eye_height() + slope.to_radians().tan(),
+                            z - theta.cos(),
+                        ],
+                        s.now + 30,
+                    ));
+                }
+                eye = a
+                    .idle
+                    .filter(|(_, end)| *end > s.now)
+                    .map(|(point, _)| point);
+            }
+        }
+        a.face(s, eye, false);
+        self.attention = Some(a);
+    }
+
     pub(super) fn pig(&mut self, w: &mut World, s: &Senses) -> Plan {
         let mut a = self.attention.take().unwrap_or_default();
         let free = self.alarm.is_none() && s.mate.is_none();

@@ -812,6 +812,26 @@ impl Life {
             Body::Young(k) => (k, true),
             _ => return false,
         };
+        if kind == Creature::Armadillo && held == 679 {
+            if young {
+                a.interaction.tell(Feedback::NeedsAdult, self.time);
+            } else if a.pack.items.belt[slot].is_some_and(|s| s.id == held && s.valid())
+                && self.brush_shell(i)
+            {
+                if a.mode != crate::progress::Mode::Creative {
+                    crate::equipment::spend_tool_points(
+                        &mut a.pack.items.belt[slot],
+                        16,
+                        self.time,
+                    );
+                }
+                a.journal.use_item(held);
+            }
+            return true;
+        }
+        if e.rolled_up() {
+            return true;
+        }
         if kind == Creature::SulfurCube && held == 259 {
             if !young
                 && a.pack.items.belt[slot].is_some_and(|s| s.valid())

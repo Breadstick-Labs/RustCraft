@@ -294,6 +294,12 @@ impl Brain {
         self.defend = self.defend.filter(|(_, end)| *end > now);
         self.barrage = None;
         self.bow = None;
+        if matches!(me.kind, Spider | CaveSpider)
+            && let Some(m) = s.visible_mob(w, 6., |m| m.kind == Armadillo && m.appearance & 3 == 0)
+        {
+            self.pursuit = None;
+            return Plan::escape(me, m.at, 0.19);
+        }
         if me.kind == Vindicator
             && let Some(m) = s.visible_kind(w, 8., Creaking)
         {

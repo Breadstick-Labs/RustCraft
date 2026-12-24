@@ -417,3 +417,19 @@ fn ambient_bats_are_an_independent_pool_in_all_eligible_habitats() {
     }
     assert_eq!(eligible, 56);
 }
+
+#[test]
+fn armadillos_mix_in_only_at_the_six_dry_grassland_and_mesa_sites() {
+    for &h in Habitat::ALL {
+        let expected = match h {
+            Savanna | SavannaPlateau | WindsweptSavanna => Some(group(Armadillo, 10, 2, 3)),
+            Badlands | WoodedBadlands | ErodedBadlands => Some(group(Armadillo, 6, 1, 2)),
+            _ => None,
+        };
+        with_groups(h, Category::Animal, false, |pool| {
+            let mut candidates = pool.iter().copied().filter(|g| g.kind == Armadillo);
+            assert_eq!(candidates.next(), expected, "{h:?}");
+            assert_eq!(candidates.next(), None);
+        });
+    }
+}

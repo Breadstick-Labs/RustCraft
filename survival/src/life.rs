@@ -253,6 +253,8 @@ pub struct Explorer {
     last_position: Option<Point>,
     #[serde(skip)]
     sprint_swim: bool,
+    #[serde(skip)]
+    sprinting_now: bool,
     // Joining or landing retriggers the effect, standing through a thaw does not.
     #[serde(skip)]
     frost_step: Option<(Cell, u16, u8)>,
@@ -1787,6 +1789,7 @@ impl Life {
         self.record_progress(a, feet);
         self.channel_effects(w, a, feet);
         a.sprint_swim = false;
+        a.sprinting_now = false;
         if self.swimmers_in_tow.remove(&a.owner) && a.vitals.health > 0 {
             // Both survival and Creative advance effects below.
             a.apply(crate::alchemy::Dose {
@@ -2266,6 +2269,7 @@ impl Life {
         }
         damage = self.recovery.protect(self.entities[i].id, damage);
         if !self.entities[i].bee()
+            && !self.entities[i].armadillo()
             && !matches!(self.entities[i].body, Body::Creature(Creature::Dolphin))
         {
             self.alarm(self.entities[i].id, actor.owner, aim.feet);
@@ -2396,7 +2400,9 @@ impl Life {
         } else if e.bee() && damage != 0 {
             let point = e.at;
             self.bee_alarm(point, actor.owner);
-        } else if matches!(e.body, Body::Creature(Creature::Dolphin)) && damage != 0 {
+        } else if e.armadillo()
+            || (matches!(e.body, Body::Creature(Creature::Dolphin)) && damage != 0)
+        {
             let id = e.id;
             self.alarm(id, actor.owner, aim.feet);
         } else if damage != 0
