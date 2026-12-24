@@ -360,6 +360,18 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
         await page.keyboard.up('w')
       }
       await Promise.all([frames(page, 25), page.waitForTimeout(1250)])
+      if (route === 'cart_drop') {
+        // Verify the fall alone seated the cow. After reopening, a walker
+        // behind the occupied cart must be able to start it rolling.
+        await saveAndLeave(page)
+        const { life } = (await savedWorld(page)).info
+        expect(life.fleet.crafts[0].view.at[0]).toBeCloseTo(0.5)
+        expect(life.fleet.crafts[0].rider).toBeTruthy()
+        await reopenWorld(page)
+        await page.keyboard.down('w')
+        await Promise.all([frames(page, 25), page.waitForTimeout(1000)])
+        await page.keyboard.up('w')
+      }
     } else {
       await use()
       // The TNT course targets the lever directly beside the activator.
@@ -380,7 +392,10 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
       expect(explorer.pack.items.belt[0]).toBeNull()
     } else if (route !== 'cart_tnt') {
       expect(carts[0].rider).toBeTruthy()
-      expect(life.entities.some(entity => entity.body.Creature === 'Cow')).toBe(true)
+      const cow = life.entities.find(entity => entity.body.Creature === 'Cow')
+      expect(cow).toBeDefined()
+      expect(life.passengers[cow.id]).toBe(carts[0].rider)
+      if (route === 'cart_drop') expect(carts[0].view.at[0]).toBeGreaterThan(1)
     }
   })
 }
