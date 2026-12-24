@@ -1,6 +1,11 @@
 //! Write disposable, browser-importable worlds without accessing the save library.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use rustcraft_survival::{
+    Stack,
+    life::{Body, Creature},
+    progress::Mode,
+};
 use rustcraft_voxel::{Block, vehicles::VehicleKind};
 
 #[test]
@@ -11,6 +16,11 @@ fn browser_riding_courses() -> anyhow::Result<()> {
         ("river", 61, VehicleKind::Boat),
         ("raft", 61, VehicleKind::WoodBoat(641)),
         ("station", 22, VehicleKind::Cart),
+        ("cart_chest", 22, VehicleKind::ChestCart),
+        ("cart_furnace", 22, VehicleKind::FurnaceCart),
+        ("cart_tnt", 22, VehicleKind::TntCart),
+        ("cart_drop", 22, VehicleKind::Cart),
+        ("cart_push", 22, VehicleKind::Cart),
     ] {
         let (mut slot, mut world) = Slot::create(&root, name.into(), seed)?;
         let info = &mut slot.info;
@@ -81,6 +91,36 @@ fn browser_riding_courses() -> anyhow::Result<()> {
                 world.set(x, 115, 1, Block::Lever);
             }
             world.set(16, 115, 1, Block::Chest);
+            match name {
+                "cart_chest" => info.explorer.pack.items.belt[0] = Some(Stack::one(407)),
+                "cart_furnace" => info.explorer.pack.items.belt[0] = Some(Stack::one(263)),
+                "cart_drop" => info
+                    .life
+                    .entity([0.5, 118., 0.5], Body::Creature(Creature::Cow), 8),
+                "cart_push" => {
+                    info.player.relocate([0.5, 115., -1.18]);
+                    info.player.yaw = std::f32::consts::PI;
+                    info.life
+                        .entity([0.5, 115., -0.46], Body::Creature(Creature::Cow), 8);
+                }
+                "cart_tnt" => {
+                    info.explorer.mode = Mode::Creative;
+                    info.player.relocate([0.5, 115., 4.5]);
+                    info.player.yaw = 0.;
+                    info.player.pitch = -1.42_f32.atan2(3.);
+                    for (z, block) in [(0, Block::ActivatorRail), (1, Block::Lever)] {
+                        world.set(0, 115, z, block);
+                        info.life
+                            .machines
+                            .edit(&mut world, [0, 115, z], [1., 0., 0.], [0, -1, 0]);
+                    }
+                    assert_eq!(
+                        info.player.target(&mut world).unwrap().cell.to_array(),
+                        [0, 115, 1]
+                    );
+                }
+                _ => (),
+            }
             info.life
                 .fleet
                 .launch(&mut world, kind, [0, 115, 0], [1., 0., 0.])

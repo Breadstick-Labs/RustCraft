@@ -197,3 +197,20 @@ fn fuel_charges_respect_hand_capacity_and_survive_reload() {
         assert!((cart.at[2] - moved.at[2] - 2.).abs() < 0.01, "{moved:?}");
     }
 }
+
+#[test]
+fn invalid_tnt_cart_metadata_neither_launches_nor_consumes() {
+    let (mut w, mut l, p) = course(Block::Rail);
+    let mut a = Explorer::default();
+    a.owner = 1;
+    let invalid = Some(Stack {
+        id: 407,
+        meta: 1,
+        count: 1,
+    });
+    a.pack.items.belt[0] = invalid;
+    press(&mut w, &mut l, &p, &mut a, Command::Use);
+    assert!(l.fleet.views().next().is_none());
+    assert_eq!(a.pack.items.belt[0], invalid);
+    assert_eq!(w.loaded_block([8, 116, 8]), Some(Block::Rail));
+}

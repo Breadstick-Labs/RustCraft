@@ -321,6 +321,70 @@ test('saved controls take effect immediately in an occupied boat', async ({ page
   await saveAndLeave(page)
 })
 
+for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'cart_push']) {
+  test('minecart course ' + route, async ({ page }) => {
+    test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+    const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, route + '.json'), 'utf8')
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await insertWorld(page, data, route)
+    await reopenWorld(page)
+    const use = async () => {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 6)
+    }
+    if (route === 'cart_chest') {
+      // Holding another cart must open the window without placing or storing it.
+      await use()
+      await screen(page, 'inventory')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+      await saveAndLeave(page)
+      const before = (await savedWorld(page)).info
+      expect(before.explorer.pack.items.belt[0]?.id).toBe(407)
+      expect(before.life.fleet.crafts).toHaveLength(1)
+      expect(before.life.fleet.crafts[0].cargo).toHaveLength(27)
+      await reopenWorld(page)
+      await use()
+      await screen(page, 'inventory')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(468, 503)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+    } else if (route === 'cart_push' || route === 'cart_drop') {
+      if (route === 'cart_push') {
+        await page.keyboard.down('w')
+        await Promise.all([frames(page, 8), page.waitForTimeout(220)])
+        await page.keyboard.up('w')
+      }
+      await Promise.all([frames(page, 25), page.waitForTimeout(1250)])
+    } else {
+      await use()
+      // The TNT course targets the lever directly beside the activator.
+      if (route === 'cart_tnt') await Promise.all([frames(page, 90), page.waitForTimeout(4500)])
+    }
+    await expect(page.locator('#world')).not.toHaveAttribute('data-mounted', '')
+    await saveAndLeave(page)
+    const { life, explorer } = (await savedWorld(page)).info
+    const carts = life.fleet.crafts
+    expect(carts).toHaveLength(route === 'cart_tnt' ? 0 : 1)
+    if (route === 'cart_chest') {
+      expect(carts[0].cargo.filter(slot => slot[2])).toEqual([[407, 0, 1]])
+      expect(explorer.pack.items.belt[0]).toBeNull()
+      expect(explorer.pack.cursor).toBeNull()
+    } else if (route === 'cart_furnace') {
+      expect(carts[0].fuel).toBeGreaterThan(0)
+      expect(carts[0].view.at[0]).toBeGreaterThan(0.5)
+      expect(explorer.pack.items.belt[0]).toBeNull()
+    } else if (route !== 'cart_tnt') {
+      expect(carts[0].rider).toBeTruthy()
+      expect(life.entities.some(entity => entity.body.Creature === 'Cow')).toBe(true)
+    }
+  })
+}
+
 for (const route of ['river', 'raft', 'station']) {
   test(`saved controls board, ride and dismount on the ${route} course`, async ({ page }) => {
     test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
