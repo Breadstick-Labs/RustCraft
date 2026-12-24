@@ -94,6 +94,7 @@ mod grove;
 mod hops;
 mod losses;
 mod monsters;
+mod polar;
 mod simulation;
 mod sizes;
 mod spells;

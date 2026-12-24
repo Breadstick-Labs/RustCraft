@@ -433,10 +433,11 @@ impl Pack {
             // Reserve the exact body that admit_natural will materialize.
             // The same draw drives both decisions.
             // The first accepted animal leads, even when the first placement
-            // failed. All ocelot followers are kittens. A dolphin pod may
-            // instead include a calf on each subsequent arrival.
+            // failed. Ocelot and polar bear followers are always young.
+            // A dolphin pod may include a calf on each subsequent arrival.
             let young = !seats.is_empty()
-                && (kind == Ocelot || kind == Dolphin && mix(draw ^ 0xfee1).is_multiple_of(10));
+                && (matches!(kind, Ocelot | PolarBear)
+                    || kind == Dolphin && mix(draw ^ 0xfee1).is_multiple_of(10));
             let mut mob = if matches!(kind, Slime | MagmaCube) {
                 life.wild_cube(kind, pos, draw)
             } else {

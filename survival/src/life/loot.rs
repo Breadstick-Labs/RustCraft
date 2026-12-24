@@ -113,6 +113,17 @@ impl Life {
                 }
             }
             Body::Creature(Parrot) => give(288, 1 + roll(288, 2) + bonus(288)),
+            Body::Creature(PolarBear) => {
+                let (raw, cooked) = if roll(0xb3a4, 4) == 0 {
+                    (crate::fish::RAW_SALMON, crate::fish::COOKED_SALMON)
+                } else {
+                    (349, 350)
+                };
+                give(
+                    if burning { cooked } else { raw },
+                    roll(raw.into(), 3) + bonus(raw),
+                );
+            }
             Body::Creature(Chicken) => {
                 give(288, roll(288, 3) + bonus(288));
                 give(if burning { 366 } else { 365 }, 1 + bonus(365));

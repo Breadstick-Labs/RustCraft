@@ -190,3 +190,51 @@ fn ghast_tries_the_rest_of_the_pack_but_never_admits_two_in_one_cluster() {
     assert_eq!(alternate.entities.len(), 1);
     assert_eq!(cell(alternate.entities[0].at), [97, 42, 121]);
 }
+
+#[test]
+fn polar_bears_reach_open_sea_ice_only_in_daylight_and_a_second_member_is_a_cub() {
+    let mut w = World::with_generator(3_905_553, Generator::Watersheds);
+    let site @ [x, y, z] = [1352, 63, -1528];
+    let q = ChunkPos::at(x, z);
+    for i in -1..=1 {
+        for j in -1..=1 {
+            w.column(ChunkPos {
+                x: q.x + i,
+                z: q.z + j,
+            });
+        }
+    }
+    assert_eq!(w.habitat(x, y, z), FrozenOcean);
+    assert_eq!(w.get(x, y - 1, z), Block::Ice);
+    let players = [center([x + 32, y, z])];
+    let mut pair = false;
+    for roll in 0..32 {
+        let Some(pack) = Pack::choose(&w, site, Category::Animal, roll) else {
+            continue;
+        };
+        let mut life = Life::default();
+        life.set_world_time(6000);
+        let area = Area::new(&w, &players);
+        if !pack.place(&mut life, &mut w, &area) {
+            continue;
+        }
+        assert!(matches!(life.entities[0].body, Body::Creature(PolarBear)));
+        if life.entities.len() == 1 {
+            continue;
+        }
+        assert_eq!(life.entities.len(), 2);
+        assert!(matches!(life.entities[1].body, Body::Young(PolarBear)));
+        pair = true;
+        break;
+    }
+    assert!(pair);
+    let mut life = Life::default();
+    life.set_world_time(6000);
+    assert!(life.natural_position(PolarBear, &mut w, site, 0).is_some());
+    life.set_world_time(18000);
+    assert!(life.natural_position(PolarBear, &mut w, site, 0).is_none());
+    for region in [SnowyPlains, IceSpikes] {
+        assert!(!soil(PolarBear, Block::Ice, 63, region));
+        assert!(soil(PolarBear, Block::Grass, 63, region));
+    }
+}
