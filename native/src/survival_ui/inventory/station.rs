@@ -113,9 +113,13 @@ pub(super) fn horse(
             (TackSlot::Saddle, "Saddle", 329),
             (TackSlot::Armor, "Armor", 417),
         ] {
-            if !slot.allowed(kind) {
+            let (caption, ghost) = if slot == TackSlot::Armor && TackSlot::can_decorate(kind) {
+                ("Carpet", 171)
+            } else if slot.allowed(kind) {
+                (caption, ghost)
+            } else {
                 continue;
-            }
+            };
             let stack = tack.get(slot);
             ui.push_id((id, ghost), |ui| {
                 let size = side(ui.ctx());

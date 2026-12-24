@@ -26,16 +26,11 @@ pub(super) fn herd(m: &mut Model) {
                 m.pair(BODY, [9, h + 4, f], [2, 7, 3], 0xc9ba86);
             }
         }
-    } else if trader || m.bonded {
-        let rug = if trader { 0x244b9b } else { 0x337565 };
+    } else if trader {
+        let rug = 0x244b9b;
         m.part(BODY, [0, h + 7, 1], [20, 7, 14], rug);
         m.pair(BODY, [10, h + 3, 1], [2, 3, 14], HONEY);
-        m.pair(
-            BODY,
-            [10, h + 7, 1],
-            [2, 4, 6],
-            if trader { RED } else { SHELL },
-        );
+        m.pair(BODY, [10, h + 7, 1], [2, 4, 6], RED);
         m.pair(BODY, [10, h + 1, 6], [2, 4, 2], rug);
     } else {
         m.pair(BODY, [8, h + 1, 2], [3, 7, 8], shade(coat, 11));
@@ -221,6 +216,34 @@ pub(super) fn charge(m: &mut Model) {
 pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
     use super::super::creatures::Harness;
     match layer {
+        Harness::Carpet(color) => {
+            let [r, g, b] = crate::item_art::DYES[usize::from(color)];
+            let field = u32::from_be_bytes([0, r, g, b]);
+            let hem = shade(field, -35);
+            let thread = if u16::from(r) + 2 * u16::from(g) + u16::from(b) > 550 {
+                NAVY
+            } else {
+                SHELL
+            };
+            // The decorated drape lies over a trader's narrower blue cloth.
+            // Keep its hem clear of the moving knees on both rigs.
+            m.part(BODY, [0, 24, 1], [23, 2, 16], field);
+            m.pair(BODY, [11, 20, 1], [2, 9, 16], field);
+            m.pair(BODY, [11, 15, 1], [2, 2, 16], hem);
+            m.pair(BODY, [12, 17, 1], [1, 1, 16], thread);
+            for z in [-5, 7] {
+                m.pair(BODY, [12, 21, z], [1, 7, 1], hem);
+                m.pair(BODY, [11, 13, z], [2, 2, 2], HONEY);
+            }
+            let (a, b) = if color % 2 == 0 { (3, 5) } else { (5, 3) };
+            m.pair(BODY, [12, 21, 1], [1, a, b], thread);
+            m.pair(BODY, [13, 21, 1], [1, 1, 1], hem);
+            if m.ornate {
+                for z in [-3, 1, 5] {
+                    m.pair(BODY, [12, 15, z], [1, 1, 2], HONEY);
+                }
+            }
+        }
         Harness::Saddle { ridden } => {
             // Rider support points are in thirty-seconds of a block. The
             // working animals instead have their own height and shoulder width.

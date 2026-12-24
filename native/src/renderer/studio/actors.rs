@@ -393,6 +393,10 @@ enum Actor {
 }
 
 impl Actor {
+    fn can_decorate(self) -> bool {
+        matches!(self,Self::Mob(Mob::Creature{kind,young:false,..}) if TackSlot::can_decorate(kind))
+    }
+
     fn wears(self, slot: TackSlot) -> bool {
         matches!(self,Self::Mob(Mob::Creature{kind,young:false,..}) if slot.allowed(kind))
     }
@@ -854,6 +858,9 @@ pub(super) fn listing() -> serde_json::Value {
             if actor.name() == "Horse" {
                 row["coats"] = json!(horse::COATS);
                 row["markings"] = json!(horse::MARKINGS);
+            }
+            if actor.can_decorate() {
+                row["carpet"] = json!(rustcraft_survival::fish::COLORS);
             }
             if actor.wears(TackSlot::Armor) {
                 row["armor"] = json!(horse::PLATES);

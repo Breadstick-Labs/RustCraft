@@ -832,13 +832,23 @@ mod tests {
             assert!(models.contains_key(&CreatureModel::Young(Creature::Pig, coat)));
             assert!(models.contains_key(&CreatureModel::SaddledPig(coat)));
         }
-        // Adult slime and magma sizes have separate keys. Their smallest
-        // (young) forms deliberately ignore any size bits.
+        // Exactly one geometry per physical size, independent of jump
+        // phase, including the size-three slime from trial chambers.
         for kind in [Creature::Slime, Creature::MagmaCube] {
-            for index in 0..kind.coats().len() {
-                assert!(models.contains_key(&CreatureModel::Adult(kind, index as u8)));
+            for (size, key) in [
+                (1, CreatureModel::Young(kind, 0)),
+                (2, CreatureModel::Adult(kind, 0)),
+                (3, CreatureModel::Adult(kind, 3)),
+                (4, CreatureModel::Adult(kind, 4)),
+            ] {
+                e.body = Body::Creature(kind);
+                let allowed = size != 3 || kind == Creature::Slime;
+                assert_eq!(e.set_cube_size(size), allowed);
+                assert_eq!(models.contains_key(&key), allowed);
+                if allowed {
+                    assert!(CreatureModel::of(&e) == Some(key));
+                }
             }
-            assert!(models.contains_key(&CreatureModel::Young(kind, 0)));
         }
         assert_eq!(models.len(), 2 * 32 + 3 * 3 + 3 + 2 + 2 + 2);
     }

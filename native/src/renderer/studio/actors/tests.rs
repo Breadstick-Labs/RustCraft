@@ -948,6 +948,54 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
 mod barrage;
 
 #[test]
+fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
+    use rustcraft_survival::life::horses::Appearance;
+    for kind in [Creature::Llama, Creature::TraderLlama] {
+        let key = format!("mob:{}", kind.symbol());
+        for options in [
+            "carpet 16",
+            "carpet 3 carpet 4",
+            "young carpet 2",
+            "carpet 6 young",
+            "carpet 1 tint ffffff",
+            "carpet 5 saddle",
+        ] {
+            assert!(preview(&key, options).is_err(), "{options}");
+        }
+        for ornate in [false, true] {
+            let mut colors = std::collections::HashSet::new();
+            for i in 0..16 {
+                let d = preview(&key, &format!("carpet {i}"))?;
+                assert_eq!(d.gear.carpet(), Some(i));
+                assert_eq!(d.gear.material(), None);
+                let h = Appearance {
+                    id: 1,
+                    tame: true,
+                    tack: d.gear,
+                    max_health: kind.species().health,
+                    grazing: false,
+                    airborne: false,
+                    jockey: None,
+                    rider: None,
+                    charge: 0,
+                };
+                let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
+                assert_eq!(layers.len(), 1);
+                assert_eq!(layers[0].tack_layer(), Some(0));
+                assert!(colors.insert(layers[0]));
+                let mut v = Vec::new();
+                layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                assert!(!v.is_empty() && v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.));
+            }
+        }
+    }
+    for key in ["mob:Horse", "mob:Mule", "mob:Sheep"] {
+        assert!(preview(key, "carpet 4").is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
     use rustcraft_survival::life::horses::Appearance;
     for kind in [

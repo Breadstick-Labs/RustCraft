@@ -167,6 +167,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
 ./rustcraft-studio preview mob:SaddledPig saddle.png walk field front frame 10
 ./rustcraft-studio preview mob:Horse foal.png young coat Creamy marking Dots side
+./rustcraft-studio preview mob:Llama pack.png carpet 9 walk side frame 7
 ./rustcraft-studio preview mob:Horse riderless.png coat Brown marking Stockings saddle armor Leather tint 2A65BD walk frame 7
 ./rustcraft-studio preview mob:ChargedCreeper charged.png night field prime frame 39
 ./rustcraft-studio preview mob:Pig watch.png watch front frame 20
@@ -184,6 +185,8 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ```
 
 `actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side`, `back` or `iso` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
+
+Select an adult **Llama** or **Trader Llama** and choose **Carpet** to compare the sixteen colors. The preview command accepts `carpet 0` through `carpet 15`. In the world, use a carpet on a tame adult or sneak and use it to open the gear slot. A carpet adds no armor.
 
 For a [horse](horse-care.md), choose **Coat** and **Marks**. An adult can wear a saddle and any of six armor materials. Choose **Leather** to pick a tint or **Clear dye** to restore the hide. On the command line, use the case-sensitive names from the horse’s `coats`, `markings` and `armor` lists. Give `tint` six hexadecimal digits. Scripts keep the age, coat and markings. Equipment is a preview control.
 

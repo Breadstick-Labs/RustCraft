@@ -124,6 +124,19 @@ fn a_nearby_player_excludes_an_entire_seeded_group() {
     let site = [-30, 30, 0];
     let first = mix(mix(11) ^ 0x676c_6f77_7365_6101);
     let draw = mix(first.wrapping_add(1));
+    // Force this column's first eligible water to be the chamber.
+    // A natural aquifer farther below can also host an independent pack.
+    for y in 0..30 {
+        w.set(-30, y, 0, Block::Stone);
+    }
+    let mut whole_turn = Life::default();
+    whole_turn.underground_school(&mut w, &[HOME], HOME, mix(11));
+    assert!(
+        whole_turn
+            .entities
+            .iter()
+            .any(|e| e.glow_squid() && cell(e.at) == site)
+    );
     let mut control = Life::default();
     assert!(control.gather_school(&mut w, &[HOME], site, draw));
     assert!(!control.glow_squids.is_empty());
@@ -139,14 +152,26 @@ fn a_nearby_player_excludes_an_entire_seeded_group() {
 
 #[test]
 fn dark_water_outside_the_underground_population_table_is_cage_only() {
-    let mut w = chamber(12, 2, 30);
-    assert_eq!(
-        w.habitat(2, 30, 30),
-        rustcraft_voxel::climate::Habitat::SulfurCaves
-    );
-    assert!(dark_water(&mut w, [2, 30, 30]));
-    assert!(!habitat(&mut w, [2, 30, 30]));
-    let mut l = Life::default();
-    l.underground_school(&mut w, &[HOME], HOME, mix(12));
-    assert!(l.glow_squids.is_empty());
+    use rustcraft_voxel::climate::Habitat::{DripstoneCaves, SulfurCaves};
+
+    for (seed, x, z, key) in [(129, -27, -7, DripstoneCaves), (38, 19, 21, SulfurCaves)] {
+        let mut w = chamber(seed, x, z);
+        let site = [x, 30, z];
+        let first = mix(mix(seed) ^ 0x676c_6f77_7365_6101);
+        assert_eq!(((first >> 16) % 73) as i32 - 36, x);
+        assert_eq!(((first >> 24) % 73) as i32 - 36, z);
+        assert_eq!(w.habitat(x, 30, z), key);
+        assert!(dark_water(&mut w, site));
+        let natural = key == DripstoneCaves;
+        assert_eq!(habitat(&mut w, site), natural);
+        let mut l = Life::default();
+        assert_eq!(
+            l.gather_school(&mut w, &[HOME], site, mix(first.wrapping_add(1))),
+            natural
+        );
+        assert_eq!(!l.glow_squids.is_empty(), natural);
+        w.set(x + 1, 30, z, Block::Glowstone);
+        assert!(!dark_water(&mut w, site));
+        assert!(!habitat(&mut w, site));
+    }
 }

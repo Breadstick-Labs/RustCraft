@@ -58,6 +58,16 @@ fn prompt(
         _ if h.rider.is_some() => "Occupied".to_owned(),
         _ if kind == Creature::SkeletonHorse && !h.tame => "Cannot be tamed by riding".to_owned(),
         Some(329) if h.tame && saddle && h.tack.saddle.is_none() => format!("{use_item} to saddle"),
+        Some(171)
+            if h.tame
+                && TackSlot::can_decorate(kind)
+                && h.tack.armor.is_none()
+                && stack.is_some_and(|s| {
+                    TackSlot::accepts_for(kind, Stack { count: 1, ..s }).is_some()
+                }) =>
+        {
+            format!("{use_item} to fit carpet")
+        }
         _ if h.tame
             && TackSlot::Armor.allowed(kind)
             && h.tack.armor.is_none()
@@ -68,7 +78,9 @@ fn prompt(
         Some(359) if h.tack.armor.is_some() || h.tack.saddle.is_some() => {
             format!("{use_item} to remove gear")
         }
-        None if h.tame && saddle => format!("{use_item} to ride  ·  Sneak and use for gear"),
+        None if h.tame && (saddle || TackSlot::can_decorate(kind)) => {
+            format!("{use_item} to ride  ·  Sneak and use for gear")
+        }
         None if h.tame => format!("{use_item} to ride"),
         None => format!("{use_item} to try taming"),
         _ => "Use an empty hand to ride".to_owned(),
@@ -199,6 +211,32 @@ fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
             hint(417).contains("to equip"),
             TackSlot::Armor.allowed(kind)
         );
+        assert_eq!(
+            hint(171).contains("fit carpet"),
+            TackSlot::can_decorate(kind)
+        );
+        if TackSlot::can_decorate(kind) {
+            let carpet = Some(Stack {
+                id: 171,
+                count: 12,
+                meta: 9,
+            });
+            assert!(
+                prompt(kind, &h, 23, false, carpet, true)
+                    .0
+                    .contains("Tap Use to fit carpet")
+            );
+            assert!(
+                !prompt(kind, &h, 23, true, carpet, true)
+                    .0
+                    .contains("fit carpet")
+            );
+            assert!(
+                prompt(kind, &h, 23, false, None, false)
+                    .0
+                    .contains("Sneak and use")
+            );
+        }
         for id in [40, 296, 701, 4099] {
             assert_eq!(hint(id).contains("to feed"), kind.accepts_food(id));
         }

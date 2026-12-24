@@ -11,6 +11,7 @@ use rustcraft_survival::{
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Harness {
+    Carpet(u8),
     Saddle {
         ridden: bool,
     },
@@ -86,13 +87,14 @@ impl CreatureModel {
         });
         armor
             .into_iter()
+            .chain(gear.carpet().map(Harness::Carpet))
             .chain(saddle)
             .map(move |layer| Self::Tack(kind, layer))
     }
 
     pub fn tack_layer(self) -> Option<u8> {
         match self {
-            Self::Tack(_, Harness::Armor { .. }) => Some(0),
+            Self::Tack(_, Harness::Armor { .. } | Harness::Carpet(_)) => Some(0),
             Self::Tack(_, Harness::Saddle { ridden }) => Some(1 + u8::from(ridden)),
             _ => None,
         }
@@ -175,6 +177,17 @@ impl CreatureModel {
                 dye: entity.collar_dye().unwrap_or(1),
             });
         }
+        // The physical size wins over a legacy age marker. Use one cache
+        // key per geometry, including the trial-only size-three slime.
+        if let Body::Creature(kind) | Body::Young(kind) = entity.body
+            && let Some(size) = entity.cube_size()
+        {
+            return Some(match size {
+                1 => Self::Young(kind, 0),
+                2 => Self::Adult(kind, 0),
+                n => Self::Adult(kind, n),
+            });
+        }
         let fleece = |kind| match kind {
             Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
             k if k.fish() => entity.fleece,
@@ -187,12 +200,6 @@ impl CreatureModel {
                 _ => 0,
             },
             Creature::Bee => entity.fleece & 7,
-            // Live size markers differ from the Studio variant order. Preserve the
-            // existing mesh keys for legacy medium bodies and their small splits.
-            Creature::Slime | Creature::MagmaCube => match entity.cube_size() {
-                Some(n @ (3 | 4)) => n,
-                _ => 0,
-            },
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
             }

@@ -4,7 +4,7 @@ use rustcraft_voxel::climate::Habitat::*;
 #[test]
 fn clay_pool_accepts_a_wild_axolotl_without_a_second_layer_of_water() {
     let mut w = World::with_generator(3_905_553, Generator::Watersheds);
-    let site @ [x, y, z] = [-36, 13, -408];
+    let site @ [x, y, z] = [-66, 24, -485];
     let q = ChunkPos::at(x, z);
     for a in -4..=4 {
         for b in -4..=4 {

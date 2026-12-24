@@ -81,7 +81,7 @@ The generator chooses pieces and assembles rooms, roads and foundations with Rus
 
 A new Overworld spans Y −64 through 319. With structures enabled it uses generator 47, Nether 50 and End 52. Wilderness uses 48, Nether 51 and End 53. Existing worlds keep their generation rules, including the previous Overworld 46 and 42, Nether 43 and 44, and End 45. The Nether and End span Y 0 through 255. Automatic Nether portals stay within the lower 128 blocks.
 
-Look for the ancient city at 8, −27, −712 and a second trial chamber at 104, −38, 200. Mines and monster rooms can also extend below zero. Rock galleries connect to some existing tunnels.
+Look for the ancient city at −1752, −27, −552 and a second trial chamber at 104, −38, 200. Mines and monster rooms can also extend below zero. Rock galleries connect to some existing tunnels.
 
 Each column enumerates nearby candidates, including starts across its borders. The planner uses signed coordinates, separate placement and layout seeds, biome and height checks, and a fixed priority for intersecting volumes. It protects the spawn clearing, separates outposts from villages and can reject a whole site before it writes a block. Foundations blend into nearby slopes. Buried rooms carve their own space. The drawing pass clips writes to the current column without generating neighbors.
 

@@ -250,6 +250,14 @@ impl Display {
                 {
                     display.gear.saddle = Some(rustcraft_survival::Stack::one(329));
                 }
+                "carpet" if display.actor.can_decorate() && display.gear.armor.is_none() => {
+                    let color = opts
+                        .next()
+                        .and_then(|v| v.parse::<u8>().ok())
+                        .filter(|&v| v < 16)
+                        .context("choose a carpet color from 0 to 15")?;
+                    display.gear.armor = Some(horse::carpet(color));
+                }
                 "armor" if display.actor.wears(TackSlot::Armor) && display.gear.armor.is_none() => {
                     display.gear.armor = Some(horse::plate(
                         opts.next().context("choose a horse armor material")?,
@@ -382,7 +390,7 @@ impl Display {
         }
         ensure!(
             !young || display.gear == Default::default(),
-            "Foals cannot wear a saddle or armor"
+            "Young mounts cannot wear gear"
         );
         ensure!(
             [
