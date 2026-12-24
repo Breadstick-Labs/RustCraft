@@ -179,21 +179,54 @@ fn candidates(
             }
             continue;
         }
-        let Some((spacing, _, _)) = grid(g, k) else {
-            continue;
-        };
-        let reach = margin + k.profile_for(g).radius;
-        for j in (z - reach).div_euclid(spacing)..=(z + reach).div_euclid(spacing) {
-            for i in (x - reach).div_euclid(spacing)..=(x + reach).div_euclid(spacing) {
-                let (a, b, h) = anchor(g, seed, k, i, j);
-                if nearby(k, a, b)
-                    && let Some(s) = viable(g, seed, k, a, b, h)
-                {
-                    visit(s)
-                }
+        grid_sites(g, seed, k, [x, z], margin, &mut visit);
+    }
+}
+
+fn grid_sites(
+    g: Generator,
+    seed: u64,
+    k: Kind,
+    [x, z]: [i32; 2],
+    margin: i32,
+    mut visit: impl FnMut(Site),
+) {
+    let Some((spacing, _, _)) = grid(g, k) else {
+        return;
+    };
+    let reach = margin + k.profile_for(g).radius;
+    for j in (z - reach).div_euclid(spacing)..=(z + reach).div_euclid(spacing) {
+        for i in (x - reach).div_euclid(spacing)..=(x + reach).div_euclid(spacing) {
+            let (a, b, h) = anchor(g, seed, k, i, j);
+            if x.abs_diff(a).max(z.abs_diff(b)) <= reach as u32
+                && let Some(s) = viable(g, seed, k, a, b, h)
+            {
+                visit(s)
             }
         }
     }
+}
+
+/// Captive groups in accepted outposts and mansions within the active
+/// neighborhood. Query the same two site grids as generation without
+/// materializing columns or scanning unrelated cave features each second.
+pub fn allay_homes(g: Generator, seed: u64, center: [i32; 2]) -> Vec<super::AllayHome> {
+    let mut homes = Vec::new();
+    if g != Generator::Watersheds
+        || center
+            .iter()
+            .any(|n| n.unsigned_abs() > i32::MAX as u32 - 1024)
+    {
+        return homes;
+    }
+    for kind in [PillagerOutpost, WoodlandMansion] {
+        grid_sites(g, seed, kind, center, 64, |site| {
+            if site.accepted(g, seed) {
+                site.allay_homes(&mut homes);
+            }
+        });
+    }
+    homes
 }
 
 // The original underworld and gallery coordinates are part of existing
@@ -680,5 +713,99 @@ fn a_low_ocean_shelf_allows_trials_but_a_deep_dark_start_does_not() {
             let mut world = crate::World::with_generator(seed, g);
             assert_eq!(world.get(x, y + 2, z), crate::Block::BreezeTrialReady);
         }
+    }
+}
+
+#[test]
+fn captive_markers_follow_rotations_and_produce_open_cells_in_either_load_order() {
+    use crate::{Block::*, World};
+    let g = Generator::Watersheds;
+    let seed = 3905553;
+    for (kind, origins) in [
+        (
+            PillagerOutpost,
+            [
+                [-1336, 66, -2536],
+                [-5528, 70, 1560],
+                [344, 104, 5208],
+                [-5112, 66, -4376],
+            ],
+        ),
+        (
+            WoodlandMansion,
+            [
+                [-2952, 74, -29000],
+                [23400, 66, -60040],
+                [-15992, 65, -1224],
+                [49016, 77, 8216],
+            ],
+        ),
+    ] {
+        for (turn, origin) in origins.into_iter().enumerate() {
+            let [x, _, z] = origin;
+            let site = sites_in(g, seed, ChunkPos::at(x, z))
+                .into_iter()
+                .find(|s| s.origin == origin && s.kind == kind)
+                .unwrap();
+            assert_eq!(site.variant % 4, turn as u64);
+            let homes = allay_homes(g, seed, [x, z]);
+            let post = kind == PillagerOutpost;
+            let expected = if post {
+                &[[-10, 2, -6]][..]
+            } else {
+                &[[14, 2, 13], [16, 2, 7], [13, 2, 3], [6, 2, 3]][..]
+            };
+            assert_eq!(homes.len(), expected.len());
+            let coord = |[a, h, b]: [i32; 3]| {
+                let (a, b) = [(a, b), (-b, a), (-a, -b), (b, -a)][turn];
+                [x + a, origin[1] + h, z + b]
+            };
+            let mut forward = World::with_generator(seed, g);
+            let mut reverse = World::with_generator(seed, g);
+            for home in homes.iter().rev() {
+                reverse.block_state(home.cell);
+            }
+            for (h, offset) in homes.iter().zip(expected) {
+                assert_eq!(h.cell, coord(*offset));
+                assert!(if post {
+                    h.count == 2
+                } else {
+                    (1..=3).contains(&h.count)
+                });
+                let [a, y, b] = h.cell;
+                for w in [&mut forward, &mut reverse] {
+                    assert_eq!(w.block_state([a, y, b]), Air);
+                    assert_eq!(w.block_state([a, y + 1, b]), Air);
+                    if post {
+                        assert_eq!(w.block_state([a, y + 2, b]), DarkOakFence);
+                    } else {
+                        assert_eq!(w.block_state([a, y - 1, b]), Cobblestone);
+                    }
+                }
+            }
+            if !post {
+                for i in 2..=7 {
+                    for j in 1..=3 {
+                        assert_eq!(
+                            forward.block_state(coord([i, j, 10])),
+                            if (i, j) == (2, 1) { WhiteCarpet } else { Air },
+                            "{origin:?} path {i}, {j}"
+                        );
+                    }
+                }
+            }
+            for old in [
+                Generator::Trials,
+                Generator::WILDERNESS,
+                Generator::Void,
+                Generator::NaturalNether,
+                Generator::FurnishedEnd,
+            ] {
+                assert!(allay_homes(old, seed, [x, z]).is_empty());
+            }
+        }
+    }
+    for edge in [i32::MIN, i32::MAX] {
+        assert!(allay_homes(g, seed, [edge, edge]).is_empty());
     }
 }

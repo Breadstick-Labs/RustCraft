@@ -31,7 +31,8 @@ pub(in crate::life::wildlife) enum Category {
 impl Category {
     pub(super) fn of(kind: Creature) -> Option<Self> {
         use crate::life::species::Population;
-        if kind == Creature::Shulker {
+        // Structure residents and their duplicates have permanent residence.
+        if matches!(kind, Creature::Shulker | Creature::Allay) {
             return None;
         }
         match kind.species().population {

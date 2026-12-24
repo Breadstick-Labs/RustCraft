@@ -24,7 +24,8 @@ mod view;
 
 use brush::Brush;
 pub(crate) use plan::sites_near;
-pub use plan::{Site, sites_in};
+pub use plan::{Site, allay_homes, sites_in};
+pub use template_land::AllayHome;
 pub use terrain::{
     gateway_cells, gateway_destination, gateway_index, gateway_sites, uses_gateway_blocks,
 };

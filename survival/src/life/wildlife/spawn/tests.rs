@@ -429,3 +429,11 @@ fn each_new_member_respects_every_observer_before_the_first_movement_step() {
         );
     }
 }
+
+#[test]
+fn persistent_structure_residents_never_occupy_wild_slots() {
+    for kind in [Shulker, Allay] {
+        assert_eq!(Category::of(kind), None);
+    }
+    assert_eq!(Category::of(Cow), Some(Category::Animal));
+}

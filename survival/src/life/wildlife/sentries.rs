@@ -1,6 +1,7 @@
-//! End City residents. The first visit consumes each marker once, independent
+//! Structure residents. The first visit consumes each marker once, independent
 //! of terrain streaming, each resident's later location, or its death.
 use super::*;
+mod residents;
 use rustcraft_voxel::{ChunkPos, machines::PressureBody, structures};
 use std::collections::BTreeMap;
 

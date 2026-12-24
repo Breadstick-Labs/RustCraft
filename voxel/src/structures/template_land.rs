@@ -21,7 +21,7 @@ pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
     let biome = || site.generator.base_surface(seed, x.into(), z.into()).biome;
     match site.kind {
         k if k.village() => estates::village(b, k, biome()),
-        WoodlandMansion => estates::mansion(b),
+        WoodlandMansion => estates::mansion(b, site.has_jail()),
         AbandonedCamp => {
             let habitat = site
                 .generator
@@ -73,13 +73,66 @@ fn igloo(b: &mut Brush) {
     b.focus(-2, -depth - 5, 0);
 }
 
+const CAGE: [i32; 3] = [-11, 1, -5];
+const CAGE_TURN: u64 = 3;
+const JAIL: [i32; 3] = [11, 0, 8];
+const JAIL_TURN: u64 = 2;
+
+fn outpost_cage(v: u64) -> &'static str {
+    ["cage1", "cage2", "cage_with_allays"][((v >> 2) % 3) as usize]
+}
+
+/// A one-time group. Its marker is the stable identity across loads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AllayHome {
+    pub cell: [i32; 3],
+    pub count: u8,
+}
+
+impl Site {
+    fn has_jail(self) -> bool {
+        self.generator == crate::Generator::Watersheds
+            && (self.variant.rotate_right(2) >> 10) % 4 == 2
+    }
+
+    pub(super) fn allay_homes(self, homes: &mut Vec<AllayHome>) {
+        let v = self.variant.rotate_right(2);
+        let mut group = |offset: [i32; 3], turn, p: [i32; 3], count| {
+            let pos = Brush::turn_point(p, turn);
+            let rotated =
+                Brush::turn_point(std::array::from_fn(|i| pos[i] + offset[i]), self.variant);
+            homes.push(AllayHome {
+                cell: std::array::from_fn(|i| self.origin[i] + rotated[i]),
+                count,
+            });
+        };
+        if self.kind == PillagerOutpost && outpost_cage(v) == "cage_with_allays" {
+            // A pair shares the same column of the cage, at different heights.
+            group(CAGE, CAGE_TURN, [1, 1, 1], 2);
+        } else if self.kind == WoodlandMansion && self.has_jail() {
+            let room = templates::get("woodland_mansion/2x2_a1").unwrap();
+            let [w, _, d] = room.size();
+            room.source(v, |[x, y, z], _, marker| {
+                if marker == "Group of Allays" {
+                    let roll = crate::climate::hash(v, x.into(), y.into(), z.into());
+                    group(
+                        JAIL,
+                        JAIL_TURN,
+                        [x - w / 2, y, z - d / 2],
+                        1 + (roll % 3) as u8,
+                    );
+                }
+            });
+        }
+    }
+}
+
 fn outpost(b: &mut Brush) {
     let v = b.variant();
     b.stamp("pillager_outpost/watchtower", [0; 3], 0);
     b.stamp("pillager_outpost/watchtower_overgrown", [0; 3], 0);
-    let cages = ["cage1", "cage2", "cage_with_allays"];
     for (name, x, z, turn) in [
-        (cages[((v >> 2) % 3) as usize], -11, -5, 3),
+        (outpost_cage(v), CAGE[0], CAGE[2], CAGE_TURN),
         (if v & 2 == 0 { "tent1" } else { "tent2" }, 11, -5, 1),
         ("targets", -11, 6, 3),
         ("logs", 11, 6, 1),

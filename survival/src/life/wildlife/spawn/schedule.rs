@@ -246,6 +246,7 @@ impl Life {
                 .wrapping_add(turn.wrapping_mul(6364136223846793005))
                 ^ index as u64);
             if self.rules.spawn_animals && overworld {
+                self.captive_allays(w, feet, players);
                 self.populate_columns(w, &area, feet);
                 self.underground_school(w, players, feet, draw);
                 self.attempt(w, &area, feet, Category::Squid, mix(draw ^ 7));
