@@ -343,6 +343,9 @@ impl Life {
             }
             actor.reset_fall();
             actor.wake_position = wake;
+            if elapsed >= REST_TICKS && (advance || self.rules.advance_time && dawn) {
+                self.cat_gift(world, actor.owner, head, foot);
+            }
             actor.interaction.tell(
                 if advance || self.rules.advance_time && dawn {
                     Feedback::Morning

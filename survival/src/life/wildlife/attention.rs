@@ -24,6 +24,10 @@ pub(super) struct Attention {
     pub(super) offering: Option<(u64, Point, Point)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) wary_until: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) lounge: Option<felines::Lounge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) hiss_until: Option<u64>,
 }
 
 fn visible(w: &mut World, me: Mob, eye: Point) -> bool {

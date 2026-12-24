@@ -577,7 +577,8 @@ impl Life {
             }
             bonded
                 && kind.companion()
-                && self.environment.sitting.contains(&e.id)
+                && (self.environment.sitting.contains(&e.id)
+                    || brain.is_some_and(wildlife::Brain::on_perch))
                 && !brain.is_some_and(wildlife::Brain::fleeing_danger)
         } else {
             false

@@ -76,6 +76,7 @@ pub(super) struct Observer {
     pub(super) vulnerable: bool,
     pub(super) position_only: bool,
     awake_ticks: u32,
+    sleep: Option<(Cell, Cell)>,
     target_visibility: f32,
     gold: bool,
     health: u8,
@@ -103,6 +104,7 @@ impl Observer {
             vulnerable: true,
             position_only: true,
             awake_ticks: 0,
+            sleep: None,
             target_visibility: 1.,
             gold: false,
             health: 20,
@@ -133,6 +135,10 @@ impl Observer {
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             position_only: false,
             awake_ticks: actor.awake_ticks,
+            sleep: match actor.interaction.activity {
+                Activity::Resting { head, foot, .. } => Some((head, foot)),
+                _ => None,
+            },
             gold: actor
                 .gear
                 .armor

@@ -193,7 +193,7 @@ impl Brain {
         let me = s.me;
         let (around, radius) = match self.kind {
             k if k.companion() && !s.sitting => {
-                if self.plan.goal == Goal::Pursue {
+                if self.plan.goal == Goal::Pursue || self.resting_on_bed() {
                     return None;
                 }
                 let owner = s.player(me.owner?)?;

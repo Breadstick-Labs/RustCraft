@@ -360,10 +360,9 @@ impl Life {
         }
         if block.is_chest() && block != Block::Chest {
             let cells = explicit_pair(p, block, |q| Some(at(w, q)))?;
-            return (!cells
-                .into_iter()
-                .flatten()
-                .any(|[x, y, z]| blocks_lid(w.get(x, y + 1, z))))
+            return (!cells.into_iter().flatten().any(|[x, y, z]| {
+                blocks_lid(w.get(x, y + 1, z)) || self.cat_blocks_lid([x, y, z])
+            }))
             .then_some(cells);
         }
         if block != Block::Chest {
@@ -403,7 +402,7 @@ impl Life {
         if cells
             .into_iter()
             .flatten()
-            .any(|[x, y, z]| blocks_lid(w.get(x, y + 1, z)))
+            .any(|[x, y, z]| blocks_lid(w.get(x, y + 1, z)) || self.cat_blocks_lid([x, y, z]))
         {
             return None;
         }

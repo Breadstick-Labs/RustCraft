@@ -551,7 +551,7 @@ impl Brain {
                 Wither => self.bombard(w, s, e, difficulty, actions),
                 Creaking => self.stalk(w, s, e),
                 Hoglin | Zoglin => self.herd_plan(w, s),
-                Phantom => self.swoop(w, s, e, speed, difficulty),
+                Phantom => self.swoop(w, s, e, speed, difficulty, actions),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();

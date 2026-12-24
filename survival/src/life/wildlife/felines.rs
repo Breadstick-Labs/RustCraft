@@ -4,6 +4,9 @@ use super::*;
 use brain::Focus;
 use herd::court;
 
+mod rest;
+pub(super) use rest::Lounge;
+
 const STALK: f32 = 0.071;
 const SPRINT: f32 = 0.211;
 const WALK: f32 = 0.11;
@@ -27,6 +30,9 @@ impl Brain {
         use FelinePose::*;
         if !matches!(self.kind, Creature::Cat | Creature::Ocelot) {
             return Idle;
+        }
+        if let Some(pose) = self.resting_pose(now) {
+            return pose;
         }
         match self.plan.goal {
             Goal::Pursue
@@ -81,6 +87,7 @@ impl Brain {
         use Creature::*;
         let me = s.me;
         if burning {
+            self.leave_perch();
             if self.plan.goal == Goal::Flee && self.plan.until > s.now && !self.plan.reached(me.at)
             {
                 return self.plan;
@@ -94,8 +101,12 @@ impl Brain {
         }
         if let Some(owner) = me.owner {
             let Some(p) = s.player(owner).filter(|_| !s.sitting) else {
+                self.leave_perch();
                 return Plan::wait(Goal::Sit, me.at);
             };
+            if let Some(plan) = self.perch(w, s, p) {
+                return plan;
+            }
             let d = dist(me.at, p.feet);
             if d >= 100. || d > 25. && self.plan.goal == Goal::Follow {
                 return Plan::go(Goal::Follow, p.feet, 0.14)
@@ -105,7 +116,12 @@ impl Brain {
             if let Some(mate) = s.mate {
                 return court(me, mate);
             }
-            return Plan::wait(Goal::Rest, me.at);
+            if self.plan.goal == Goal::Roam && self.plan.until > s.now
+                || (s.now + me.id).is_multiple_of(80)
+            {
+                return self.roam(w, s, WALK, 6.);
+            }
+            return Plan::wait(Goal::Rest, me.at).until(s.now + 1);
         }
         if let Some(plan) = self.offer(w, s) {
             return plan;

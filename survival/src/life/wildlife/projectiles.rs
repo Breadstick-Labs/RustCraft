@@ -14,6 +14,7 @@ pub(super) enum Action {
     Blind(u64),
     Nest(u64),
     Wake(Cell),
+    Hiss(u64),
     Burrow(u64, Cell),
     Drop(Point, Stack),
     Blast(u64, Cell, u8),
@@ -671,6 +672,16 @@ impl Life {
                             .linked_creaking_hit(w, self.time, self.world_time(), root);
                     }
                     self.creature_strike(w, id, attacker)
+                }
+                Action::Hiss(id) => {
+                    if let Some(brain) = self.brains.get_mut(&id)
+                        && brain.kind == Creature::Cat
+                    {
+                        brain
+                            .attention
+                            .get_or_insert_with(Default::default)
+                            .hiss_until = Some(self.time + 8);
+                    }
                 }
                 Action::Wake([x, y, z]) => {
                     // Search loaded stone only. A group alarm must not trigger

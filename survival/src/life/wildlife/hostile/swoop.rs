@@ -79,6 +79,7 @@ impl Brain {
         e: &mut Entity,
         speed: f32,
         difficulty: Difficulty,
+        actions: &mut Vec<Action>,
     ) -> Plan {
         let now = s.now;
         let me = s.me;
@@ -124,9 +125,14 @@ impl Brain {
         } = f.phase
         {
             let elapsed = now.saturating_sub(since);
-            let startled = s
+            let mut startled = false;
+            for cat in s
                 .neighbors()
-                .any(|m| m.kind == Creature::Cat && dist(m.at, me.at) <= 16. * 16.);
+                .filter(|m| m.kind == Creature::Cat && dist(m.at, me.at) <= 16. * 16.)
+            {
+                startled = true;
+                actions.push(Action::Hiss(cat.id));
+            }
             if !interrupted
                 && !startled
                 && difficulty != Difficulty::Peaceful
