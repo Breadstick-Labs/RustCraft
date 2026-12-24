@@ -139,11 +139,14 @@ impl Life {
     }
 
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
-        let mut base = if source.hunter()
+        let mut base = if source.tusked() {
+            Mob::tusk_damage(source.young, source.id, self.time)
+        } else if source.hunter()
             || matches!(
                 source.kind,
                 Creature::Guardian | Creature::ElderGuardian | Creature::Warden
-            ) {
+            )
+        {
             source.kind.species().hit
         } else {
             2
@@ -177,6 +180,13 @@ impl Life {
             .alchemy
             .damage(e, e.physical_damage(self.recovery.protect(id, damage)));
         e.health = e.health.saturating_sub(damage);
+        if damage > 0
+            && e.health > 0
+            && source.tusked()
+            && let Some(brain) = self.brains.get_mut(&id)
+        {
+            brain.receive_tusk(e, source, self.time);
+        }
         if damage > 0
             && e.health > 0
             && let Body::Creature(kind) | Body::Young(kind) = e.body
@@ -215,6 +225,18 @@ impl Life {
             {
                 self.drop_stack(at, stack);
             }
+            return;
+        }
+        if damage > 0
+            && e.health > 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::Hoglin) | Body::Young(Creature::Hoglin)
+            )
+            && let Some(mut victim) = e.collision_body()
+        {
+            victim.id = id;
+            self.warn_herd(victim, source.id);
             return;
         }
         if e.health > 0

@@ -95,6 +95,7 @@ mod monsters;
 mod simulation;
 mod spells;
 mod turtles;
+mod tusks;
 mod validation;
 
 const Y: i32 = 116;

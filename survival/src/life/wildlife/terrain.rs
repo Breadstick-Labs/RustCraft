@@ -118,6 +118,7 @@ impl Mob {
         if self.kind == Creature::Pig && self.young {
             0.40625
         } else if self.archer()
+            || self.tusked()
             || self.hunter()
             || self.salvo()
             || matches!(

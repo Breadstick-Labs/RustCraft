@@ -738,6 +738,24 @@ impl Life {
                             && players.iter().any(|p| p.active && p.owner == id)
                     });
                 if simulated {
+                    if matches!(
+                        mob.kind,
+                        Creature::Hoglin | Creature::Piglin | Creature::PiglinBrute
+                    ) && self
+                        .brains
+                        .entry(e.id)
+                        .or_insert_with(|| Brain::new(mob, now))
+                        .exposure(e, &mut mob, w.generator().is_nether(), now)
+                    {
+                        self.alchemy.absorb(
+                            e.id,
+                            crate::alchemy::Dose {
+                                ticks: 201,
+                                ..crate::alchemy::SULFUR_GAS
+                            },
+                            true,
+                        );
+                    }
                     if w.sulfur_gas(e.at, mob.radius(), mob.height()) {
                         // Creature effects age at the end of this tick.
                         let mut dose = crate::alchemy::SULFUR_GAS;
@@ -948,6 +966,7 @@ impl Life {
                             | Creature::Husk
                             | Creature::Drowned
                             | Creature::Pigman
+                            | Creature::Zoglin
                             | Creature::Frostbite
                     )
                     && e.age >= mob.kind.growth_ticks()

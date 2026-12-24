@@ -116,6 +116,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) grove: Option<Box<hostile::Grove>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) herd: Option<Box<hostile::Herd>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
@@ -287,6 +289,7 @@ impl Brain {
             ritual: None,
             crown: None,
             grove: None,
+            herd: None,
             drink: None,
             stare: None,
             attention: None,
@@ -338,6 +341,7 @@ impl Brain {
             self.next_thought = s.now;
         }
         if s.me.archer()
+            || s.me.tusked()
             || s.me.hunter()
             || s.me.salvo()
             || matches!(
@@ -412,7 +416,8 @@ impl Brain {
                 Evoker | Illusioner => self.ritual(w, s, e.weapon(), difficulty, actions),
                 Wither => self.bombard(w, s, e, difficulty, actions),
                 Creaking => self.stalk(w, s, e),
-                Hoglin | Phantom | Zoglin => self.monster(w, s),
+                Hoglin | Zoglin => self.herd_plan(w, s),
+                Phantom => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -561,6 +566,10 @@ impl Brain {
                 Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
                 Creature::Blaze => arrows::flight::scaled(6, combat.2),
                 Creature::Creaking if !e.creaking_frozen() => arrows::flight::scaled(3, combat.2),
+                Creature::Hoglin | Creature::Zoglin => arrows::flight::scaled(
+                    Mob::tusk_damage(matches!(e.body, Body::Young(_)), e.id, now),
+                    combat.2,
+                ),
                 Creature::MagmaCube | Creature::Wolf | Creature::Slime | Creature::Silverfish => 3,
                 _ => return,
             }
@@ -581,6 +590,9 @@ impl Brain {
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
         self.record_contact(now);
+        if matches!(self.kind, Creature::Hoglin | Creature::Zoglin) {
+            self.tusk_hit(now, matches!(e.body, Body::Young(_)), feet);
+        }
         if self.kind == Creature::Creaking {
             self.release = Some((now, feet));
             self.next_attack = now + 41;
@@ -644,6 +656,8 @@ impl Life {
         }
         let (range, duration) = match struck.kind {
             Creature::Pigman => (16., 600),
+            Creature::Hoglin if struck.young => (0., 100),
+            Creature::Hoglin => (16., 200),
             Creature::Wolf if struck.owner.is_none() => (12., 400),
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
@@ -680,6 +694,9 @@ impl Life {
                 continue;
             };
             if me.kind != struck.kind || me.owner.is_some() {
+                continue;
+            }
+            if me.kind == Creature::Hoglin && me.young && me.id != id {
                 continue;
             }
             let brain = self

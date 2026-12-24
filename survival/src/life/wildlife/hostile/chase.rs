@@ -441,6 +441,11 @@ impl Brain {
         plan
     }
     pub(in crate::life) fn contact_range(&self, e: &Entity, feet: Point, now: u64) -> bool {
+        if matches!(self.kind, Creature::Hoglin | Creature::Zoglin) {
+            return e
+                .collision_body()
+                .is_some_and(|m| m.reaches(feet, 1.8, 0.6));
+        }
         let Some(h) = &self.pursuit else {
             return dist(feet, e.at) <= 2.3;
         };

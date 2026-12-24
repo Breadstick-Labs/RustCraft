@@ -39,6 +39,19 @@ impl Brain {
                 let Some(other) = s.neighbors().find(|m| m.id == id) else {
                     return;
                 };
+                if me.tusked() {
+                    if me.reaches(other.at, other.height(), other.radius() * 2.)
+                        && clear_line(
+                            w,
+                            above(me.at, me.eye_height()),
+                            above(other.at, other.eye_height()),
+                        )
+                    {
+                        actions.push(Action::Strike(id, me));
+                        self.tusk_hit(s.now, me.young, other.at);
+                    }
+                    return;
+                }
                 if me.kind == Frog {
                     if !me.young
                         && frogs::prey(&other)
@@ -473,6 +486,8 @@ impl Life {
             if let Some((source, _)) = flight.source {
                 if me.kind == Creature::Bee {
                     self.alarmed_by_mob(point, source);
+                } else if me.kind == Creature::Hoglin {
+                    self.warn_herd(me, source);
                 } else if me.archer() || me.hunter() || me.salvo() || me.kind == Creature::Creeper {
                     let brain = self
                         .brains

@@ -1,0 +1,240 @@
+use super::*;
+use Creature::{Hoglin, Piglin, PiglinBrute, Pigman, Zoglin};
+
+fn reload(l: &mut Life) {
+    *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
+}
+
+fn spawn(l: &mut Life, k: Creature, young: bool) -> u64 {
+    l.entity(
+        point(0, 0),
+        if young {
+            Body::Young(k)
+        } else {
+            Body::Creature(k)
+        },
+        k.max_hp(),
+    );
+    l.next_id
+}
+
+#[test]
+fn crossing_dimensions_restarts_conversion_and_preserves_age_identity_and_equipment() {
+    for (source, dest) in [(Hoglin, Zoglin), (Piglin, Pigman), (PiglinBrute, Pigman)] {
+        for young in [false, true] {
+            if source == PiglinBrute && young {
+                continue;
+            }
+            let (mut l, mut w) = arena();
+            let (_, mut n) = arena_in(w.generator().nether());
+            let id = spawn(&mut l, source, young);
+            let weapon = mob(&l, id).weapon();
+            ticks(&mut l, &mut w, point(20, 0), 80);
+            assert_eq!(mob(&l, id).fleece & 1, 1);
+            ticks(&mut l, &mut n, point(20, 0), 2);
+            assert_eq!(mob(&l, id).fleece & 1, 0);
+            ticks(&mut l, &mut w, point(20, 0), 289);
+            reload(&mut l);
+            ticks(&mut l, &mut w, point(20, 0), 11);
+            assert_eq!(mob(&l, id).fleece & 1, 1);
+            assert!(matches!(mob(&l,id).body,Body::Creature(k)|Body::Young(k) if k==source));
+            ticks(&mut l, &mut w, point(20, 0), 1);
+            let e = mob(&l, id);
+            assert_eq!(e.fleece & 1, 0);
+            assert!(matches!(e.body,Body::Creature(k)|Body::Young(k) if k==dest));
+            assert_eq!(matches!(e.body, Body::Young(_)), young);
+            assert_eq!(e.weapon(), weapon);
+            assert!(e.health <= dest.max_hp());
+            assert!(
+                l.alchemy
+                    .active(id, crate::alchemy::Effect::Nausea)
+                    .is_some()
+            );
+            if young {
+                l.entities.iter_mut().find(|e| e.id == id).unwrap().age = 24001;
+                ticks(&mut l, &mut w, point(20, 0), 1);
+                assert!(matches!(mob(&l, id).body, Body::Young(_)));
+            }
+            l.rules.difficulty = Difficulty::Peaceful;
+            ticks(&mut l, &mut w, point(20, 0), 1);
+            assert!(!l.entities.iter().any(|e| e.id == id));
+        }
+    }
+}
+
+#[test]
+fn adult_throw_and_calf_nip_have_different_intervals_and_reach() {
+    for kind in [Hoglin, Zoglin] {
+        for young in [false, true] {
+            for range in [1., 6., 10., 16., 16.1] {
+                let (mut l, mut w) = arena();
+                l.rules.difficulty = Difficulty::Normal;
+                let id = spawn(&mut l, kind, young);
+                let (mut a, mut p) = player(7, 1);
+                p.feet[0] = range + 0.5;
+                let mut hits = Vec::new();
+                for t in 1..=130 {
+                    l.tick_players(&mut w, [(&a, &p)]);
+                    l.tick_avatar(&mut w, &mut a, &mut p, false);
+                    if range > 16. && t == 1 {
+                        assert!(l.brains[&id].plan.focus.is_none());
+                        break;
+                    }
+                    if a.vitals.health < 20 {
+                        let damage = 20 - a.vitals.health;
+                        assert!(
+                            if young {
+                                damage == 1
+                            } else {
+                                (3..=8).contains(&damage)
+                            },
+                            "{kind:?} {damage}"
+                        );
+                        assert_eq!(p.launch_velocity().is_some(), !young);
+                        p.reconcile_launch(None);
+                        a.vitals = Default::default();
+                        hits.push(t);
+                        if hits.len() == 2 {
+                            break;
+                        }
+                        reload(&mut l);
+                    }
+                }
+                if range <= 16. {
+                    eprintln!("{kind:?} young={young} d={range} contacts={hits:?}");
+                    assert_eq!(hits.len(), 2);
+                    assert_eq!(hits[1] - hits[0], if young { 16 } else { 41 });
+                    if range >= 6. {
+                        let target = (range * 5.) as i32 - 3;
+                        assert!((hits[0] - target).abs() <= 2);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_living_herd_fears_warped_fungi_portals_and_anchors() {
+    for b in [
+        Block::WarpedFungus,
+        Block::PottedWarpedFungus,
+        Block::RespawnAnchor4,
+        Block::NetherPortal,
+    ] {
+        for kind in [Hoglin, Zoglin] {
+            let (mut l, mut w) = arena();
+            let id = spawn(&mut l, kind, false);
+            w.set(2, Y, 1, b);
+            let (a, p) = player(7, 4);
+            l.tick_players(&mut w, [(&a, &p)]);
+            assert_eq!(
+                l.brains[&id].plan.goal,
+                if kind == Hoglin {
+                    Goal::Flee
+                } else {
+                    Goal::Follow
+                }
+            );
+            w.set(2, Y, 1, Block::Air);
+            reload(&mut l);
+            l.tick_players(&mut w, [(&a, &p)]);
+            assert_eq!(l.brains[&id].plan.focus.is_none(), kind == Hoglin);
+        }
+    }
+}
+
+#[test]
+fn shielding_blocks_damage_but_never_a_second_toss_for_one_swing() {
+    for kind in [Hoglin, Zoglin] {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = Difficulty::Normal;
+        let id = spawn(&mut l, kind, false);
+        let (mut a, mut p) = player(7, 1);
+        p.yaw = -std::f32::consts::FRAC_PI_2;
+        a.pack.items.belt[0] = Some(Stack::one(combat::SHIELD));
+        l.act(
+            &mut w,
+            &mut a,
+            Aim {
+                feet: p.feet,
+                direction: [-1., 0., 0.],
+                can_place: true,
+                ..aim(1.)
+            },
+            false,
+            Some(Command::Use),
+        );
+        for _ in 1..=20 {
+            l.tick_players(&mut w, [(&a, &p)]);
+            l.tick_avatar(&mut w, &mut a, &mut p, false);
+            if p.launch_velocity().is_some() {
+                break;
+            }
+        }
+        let [x, y, z] = p.launch_velocity().unwrap();
+        assert!(x > 0. && y > 0. && z.abs() < 0.01);
+        assert_eq!(a.vitals.health, 20);
+        let wear = a.pack.items.belt[0].unwrap().meta;
+        assert!((4..=9).contains(&wear));
+        assert_eq!(
+            l.brains[&id].signal(l.time).unwrap().0,
+            MobSignal::Strike(0)
+        );
+        reload(&mut l);
+        p.reconcile_launch(None);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert!(p.launch_velocity().is_none());
+        assert_eq!(a.pack.items.belt[0].unwrap().meta, wear);
+    }
+}
+
+#[test]
+fn sight_is_required_and_only_zoglins_seek_non_exempt_creatures() {
+    use Creature::*;
+    for kind in [Hoglin, Zoglin] {
+        let (mut l, mut w) = arena();
+        let id = spawn(&mut l, kind, false);
+        let (a, p) = player(7, 6);
+        for y in Y..Y + 3 {
+            w.set(3, y, 0, Block::Stone);
+        }
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert!(l.brains[&id].plan.focus.is_none());
+        for c in [Ghast, Creeper, Zoglin] {
+            add(&mut l, c, -5, 0);
+        }
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert!(l.brains[&id].plan.focus.is_none());
+        let cow = add(&mut l, Cow, 0, 4);
+        l.tick_players(&mut w, [(&a, &p)]);
+        if kind == Zoglin {
+            assert_eq!(l.brains[&id].plan.focus, Some(brain::Focus::Creature(cow)));
+        } else {
+            assert!(l.brains[&id].plan.focus.is_none());
+        }
+    }
+}
+
+#[test]
+fn calves_retreat_alone_and_an_attacked_adult_warns_its_herd() {
+    for young in [true, false] {
+        let (mut l, mut w) = arena();
+        let id = spawn(&mut l, Hoglin, young);
+        let neighbor = add(&mut l, Hoglin, 0, 4);
+        let (a, p) = player(7, 4);
+        let (b, q) = player(8, -2);
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        l.alarm(id, a.owner, p.feet);
+        reload(&mut l);
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        assert_eq!(
+            l.brains[&id].plan.goal,
+            if young { Goal::Flee } else { Goal::Follow }
+        );
+        assert_eq!(
+            l.brains[&neighbor].plan.focus,
+            Some(brain::Focus::Player(if young { 8 } else { 7 }))
+        );
+    }
+}

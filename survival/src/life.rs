@@ -1920,6 +1920,7 @@ impl Life {
                     &mut self.afflictions,
                 ) || brain.contact_range(e, feet, self.time))
             {
+                let tossed = brain.toss(e, feet, self.time).is_some();
                 brain.contact(
                     w,
                     e,
@@ -1943,7 +1944,14 @@ impl Life {
                 {
                     self.flowers.struck_players.dose(a.owner, self.time);
                 }
-                if a.vitals.health < before
+                if !tossed
+                    && a.vitals.health > 0
+                    && a.mount.is_none()
+                    && let Some(push) = brain.toss(e, feet, self.time)
+                    && let Some(body) = player.as_deref_mut()
+                {
+                    body.reconcile_launch(Some(push));
+                } else if a.vitals.health < before
                     && a.vitals.health > 0
                     && a.mount.is_none()
                     && let Some(body) = player.as_deref_mut()
