@@ -25,6 +25,7 @@ mod herd;
 pub mod horses;
 mod hostile;
 mod insomnia;
+mod parrots;
 pub(super) use insomnia::NightWatch;
 mod loadout;
 mod losses;
@@ -492,6 +493,9 @@ impl Life {
             if me.kind == Creature::Bee {
                 self.fly_bee(w, index, &senses, &mut arrivals, &mut actions);
                 continue;
+            }
+            if me.kind == Creature::Parrot {
+                self.listen_parrot(w, &senses);
             }
             if me.kind == Creature::Dolphin {
                 self.dolphin_turn(w, index, &senses, &mut actions);

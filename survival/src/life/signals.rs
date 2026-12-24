@@ -4,6 +4,128 @@
 //! growth, saved ages, coats, or the schema of a scene.
 use super::*;
 
+/// A parrot can mimic some creatures, the dragon, and an infected villager.
+/// The latter two do not have independent creature IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParrotCall {
+    Mob(Creature),
+    EnderDragon,
+    ZombieVillager,
+}
+
+impl ParrotCall {
+    /// Stable one-based indices on the presentation copy. Zero means quiet.
+    pub const ALL: [Self; 42] = [
+        Self::Mob(Creature::Blaze),
+        Self::Mob(Creature::Bogged),
+        Self::Mob(Creature::Breeze),
+        Self::Mob(Creature::CamelHusk),
+        Self::Mob(Creature::CaveSpider),
+        Self::Mob(Creature::Creaking),
+        Self::Mob(Creature::Creeper),
+        Self::Mob(Creature::Drowned),
+        Self::Mob(Creature::ElderGuardian),
+        Self::EnderDragon,
+        Self::Mob(Creature::Endermite),
+        Self::Mob(Creature::Evoker),
+        Self::Mob(Creature::Frostbite),
+        Self::Mob(Creature::Ghast),
+        Self::Mob(Creature::Guardian),
+        Self::Mob(Creature::Hoglin),
+        Self::Mob(Creature::Husk),
+        Self::Mob(Creature::Illusioner),
+        Self::Mob(Creature::MagmaCube),
+        Self::Mob(Creature::Parched),
+        Self::Mob(Creature::Phantom),
+        Self::Mob(Creature::Piglin),
+        Self::Mob(Creature::PiglinBrute),
+        Self::Mob(Creature::Pillager),
+        Self::Mob(Creature::Ravager),
+        Self::Mob(Creature::Shulker),
+        Self::Mob(Creature::Silverfish),
+        Self::Mob(Creature::Skeleton),
+        Self::Mob(Creature::Slime),
+        Self::Mob(Creature::Spider),
+        Self::Mob(Creature::Stray),
+        Self::Mob(Creature::Vex),
+        Self::Mob(Creature::Vindicator),
+        Self::Mob(Creature::Warden),
+        Self::Mob(Creature::Witch),
+        Self::Mob(Creature::Wither),
+        Self::Mob(Creature::WitherSkeleton),
+        Self::Mob(Creature::Zoglin),
+        Self::Mob(Creature::Zombie),
+        Self::Mob(Creature::ZombieHorse),
+        Self::Mob(Creature::ZombieNautilus),
+        Self::ZombieVillager,
+    ];
+
+    pub(super) fn index(self) -> Option<u8> {
+        Self::ALL
+            .into_iter()
+            .position(|c| c == self)
+            .map(|i| i as u8 + 1)
+    }
+
+    pub(super) fn decode(index: u8) -> Option<Self> {
+        Self::ALL.get(index.checked_sub(1)? as usize).copied()
+    }
+}
+
+impl Entity {
+    // The armor fields are free for parrots. These bits carry only an
+    // attachment side and momentary activity, never an owner's identity.
+    fn parrot_pose(&self) -> u32 {
+        if self.health != 0 && self.bond_kind() == Some(Creature::Parrot) {
+            (u32::from(self.kit) >> 6) & 511
+        } else {
+            0
+        }
+    }
+
+    pub fn parrot_dancing(&self) -> bool {
+        self.parrot_pose() & 7 == 1
+    }
+
+    /// True for the wearer's left shoulder, false for the right.
+    pub fn parrot_shoulder(&self) -> Option<bool> {
+        match (self.parrot_pose() >> 1) & 3 {
+            1 => Some(true),
+            2 => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The call is held for eight ticks. Observe the onset once.
+    pub fn parrot_imitation(&self) -> Option<ParrotCall> {
+        ParrotCall::decode((self.parrot_pose() >> 3) as u8)
+    }
+
+    pub fn with_parrot_pose(
+        mut self,
+        dancing: bool,
+        left: Option<bool>,
+        mimic: Option<ParrotCall>,
+    ) -> Self {
+        self.project_parrot(dancing, left, mimic);
+        self
+    }
+
+    fn project_parrot(&mut self, dancing: bool, left: Option<bool>, mimic: Option<ParrotCall>) {
+        if self.bond_kind() != Some(Creature::Parrot) {
+            return;
+        }
+        let state = match left {
+            Some(true) => 2,
+            Some(false) => 4,
+            None => u32::from(dancing),
+        };
+        let call = u32::from(mimic.and_then(ParrotCall::index).unwrap_or(0));
+        let bits = (u32::from(self.kit) & !(511 << 6)) | ((state | (call << 3)) << 6);
+        self.kit = MobKit::try_from(bits).expect("parrot pose fits unused armor bits");
+    }
+}
+
 /// Body posture independent of head direction, orders and attack phase.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FelinePose {
@@ -569,6 +691,10 @@ impl Life {
                 let (wet, shake, angry, begging) =
                     brain.map(|b| b.wolf_pose(self.time)).unwrap_or_default();
                 e.project_wolf(wet, shake, angry, begging);
+            } else if kind == Creature::Parrot {
+                let (dancing, left, call) =
+                    brain.map(|b| b.parrot_pose(self.time)).unwrap_or_default();
+                e.project_parrot(dancing, left, call);
             } else if matches!(kind, Creature::Cat | Creature::Ocelot) {
                 e.project_feline(brain.map(|b| b.feline_pose(self.time)).unwrap_or_default());
             }

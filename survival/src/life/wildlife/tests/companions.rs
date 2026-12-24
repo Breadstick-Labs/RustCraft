@@ -2,6 +2,7 @@ use super::*;
 use crate::progress::Mode;
 use Creature::*;
 
+mod birds;
 mod cats;
 mod wolf;
 

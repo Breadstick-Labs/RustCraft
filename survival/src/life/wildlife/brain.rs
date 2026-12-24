@@ -104,6 +104,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) dolphin: Option<Box<dolphin::Pod>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) bird: Option<Box<parrots::Bird>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) play_dead: Option<u8>,
     pub(super) kind: Creature,
     // A Vindicator keeps this trait after a second tag changes its caption.
@@ -378,6 +380,7 @@ impl Brain {
             cube_contacts: Vec::new(),
             pond_air: None,
             dolphin: None,
+            bird: None,
             play_dead: None,
             drink: None,
             stare: None,
