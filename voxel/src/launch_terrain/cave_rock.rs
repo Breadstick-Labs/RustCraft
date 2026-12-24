@@ -1,4 +1,4 @@
-//! Line exposed galleries without replacing ores or opening water pockets.
+//! Shape cave strata and exposed faces without replacing ores or draining aquifers.
 //! Trials retain their original lower sulfur and cinnabar pass.
 use super::{Block, Column, Generator, WIDTH, field, galleries, hash, lower_tunnel, sulfur_cave};
 use crate::climate::{Habitat, Surface, cave_patch, watershed};
@@ -47,6 +47,28 @@ fn rock(n: f64) -> Option<Block> {
         Some(Cinnabar)
     } else {
         None
+    }
+}
+
+// Mining into a sulfur cave should reveal the same bands as its walls.
+// Leave other deposits intact, including the ore bodies laid down earlier.
+// The full stratum samples interior rock too. Dampen extremes to keep
+// broad sulfur beds between cinnabar bands instead of speckling the wall.
+const STRATUM_SCALE: f64 = 2.0 / 3.0;
+
+fn sulfur_strata(
+    column: &mut Column,
+    [x, z]: [usize; 2],
+    [wx, wz]: [i64; 2],
+    seed: u64,
+    band: std::ops::Range<i32>,
+) {
+    for y in band {
+        if matches!(column.get_signed(x, y, z), Stone | Deepslate)
+            && let Some(material) = rock(gradient(seed, wx, y, wz) * STRATUM_SCALE)
+        {
+            column.set_signed(x, y, z, material);
+        }
     }
 }
 
@@ -175,8 +197,14 @@ pub(super) fn place(
             let region = g.has_watersheds().then(|| watershed(seed, wx, wz));
             if let Some(r) = region {
                 let [_, band] = r.cave_layers();
-                if !band.is_empty() && r.at(band.start) == Habitat::IceCaves {
-                    frozen::place(seed, column, [x, z], [wx, wz], band, g.spawn_reserve());
+                if !band.is_empty() {
+                    match r.at(band.start) {
+                        Habitat::IceCaves => {
+                            frozen::place(seed, column, [x, z], [wx, wz], band, g.spawn_reserve())
+                        }
+                        Habitat::SulfurCaves => sulfur_strata(column, [x, z], [wx, wz], seed, band),
+                        _ => {}
+                    }
                 }
             }
             let mut patch = None;
@@ -188,7 +216,7 @@ pub(super) fn place(
                         && matches!(column.get_signed(x, y, z), Stone | Deepslate)
                     {
                         let material = match region.as_ref().map(|r| r.at(y)) {
-                            None | Some(Habitat::SulfurCaves) => rock(gradient(seed, wx, y, wz)),
+                            None => rock(gradient(seed, wx, y, wz)),
                             Some(Habitat::LushCaves) => Some(Block::MossBlock),
                             Some(Habitat::DripstoneCaves) => {
                                 // Even high cave tips need a patch score >= -35.
@@ -295,6 +323,56 @@ mod tests {
         assert_eq!(rock(0.0), Some(Sulfur));
         assert_eq!(rock(c), Some(Sulfur));
         assert_eq!(rock(c.next_up()), Some(Cinnabar));
+    }
+
+    #[test]
+    fn buried_sulfur_preserves_the_band_edges_and_ore_hosts() {
+        use Block::*;
+        let mut col = Column::empty_for(Generator::Watersheds);
+        let keep = [
+            CopperOre,
+            DeepslateIronOre,
+            Air,
+            Water,
+            Lava,
+            Bedrock,
+            Tuff,
+            Calcite,
+        ];
+        let mut counts = [0; 3];
+        for (x, wx) in [-17, -16, -1, 0, 15, 16].into_iter().enumerate() {
+            for y in -54..=52 {
+                let block = if (-4..4).contains(&y) {
+                    keep[(y + 4) as usize]
+                } else if y < 0 {
+                    Deepslate
+                } else {
+                    Stone
+                };
+                col.set_signed(x, y, 0, block);
+            }
+            sulfur_strata(&mut col, [x, 0], [wx, -16], 64, -47..43);
+            for y in -54..=52 {
+                let b = col.get_signed(x, y, 0);
+                let host = if y < 0 { Deepslate } else { Stone };
+                if (-4..4).contains(&y) {
+                    assert_eq!(b, keep[(y + 4) as usize]);
+                } else if !(-47..43).contains(&y) {
+                    assert_eq!(b, host);
+                } else {
+                    assert_eq!(
+                        b,
+                        rock(gradient(64, wx, y, -16) * STRATUM_SCALE).unwrap_or(host)
+                    );
+                    counts[match b {
+                        Sulfur => 0,
+                        Cinnabar => 1,
+                        _ => 2,
+                    }] += 1;
+                }
+            }
+        }
+        assert!(counts.iter().all(|&n| n > 0));
     }
 
     #[test]

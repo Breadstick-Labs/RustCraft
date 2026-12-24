@@ -144,15 +144,15 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
             (-228, 36, -142, IceCaves, IceCrystal, PackedIce),
             (158, 18, -28, IceCaves, SnowLayer, PackedIce),
             (52, -47, -20, DeepDark, SculkSensor, Sculk),
-            (-204, -4, 486, SulfurCaves, SulfurSpikeFrustum, Sulfur),
+            (-204, -4, 488, SulfurCaves, SulfurSpikeFrustum, Sulfur),
             (-11232, 109, 5014, Grove, PowderSnow, Dirt),
         ] {
             assert_eq!(w.habitat(x, y, z), key);
             assert_eq!(w.get(x, y, z), plant);
             assert_eq!(w.get(x, y - 1, z), support);
         }
-        assert_eq!(w.get(-204, -3, 486), SulfurSpike);
-        assert_eq!(w.get(-204, -2, 486), Air);
+        assert_eq!(w.get(-204, -3, 488), SulfurSpike);
+        assert_eq!(w.get(-204, -2, 488), Air);
         let shelf = w.get(-11825, 82, -2975);
         assert_eq!(shelf, ShelfMushroomSouth);
         let [dx, dy, dz] = shelf.support().unwrap();
@@ -168,6 +168,41 @@ fn dappled_wood_and_cave_growth_share_supported_anchors() {
             (34, Air),
         ] {
             assert_eq!(w.get(-205, y, -160), expected);
+        }
+    }
+}
+
+#[test]
+fn cave_vents_give_off_gas_without_erupting_and_remember_drainage() {
+    for (seed, [x, y, z], depth) in [
+        (64, [-498, -12, 524], 1),
+        (64, [-519, -13, 500], 3),
+        (3905553, [246, -14, -515], 1),
+    ] {
+        let p = [x, y, z];
+        let top = y + depth;
+        let feet = [x as f32 + 0.5, top as f32, z as f32 + 0.5];
+        for g in PROFILES {
+            let mut w = World::with_generator(seed, g);
+            assert_eq!(w.habitat(x, y, z), Habitat::SulfurCaves);
+            assert_eq!(w.get(x, y, z), WetPotentSulfur);
+            for h in y + 1..=top {
+                assert_eq!(w.get(x, h, z), Water);
+            }
+            assert_eq!(w.get(x, top + 1, z), Air);
+            assert_eq!(w.get(x, top + 2, z), Air);
+            assert_eq!(w.sulfur_spring(p), Some((top, 0)));
+            assert!(w.sulfur_gas(feet, 0.3, 1.8));
+            assert!(w.set(x, y + 1, z, Air));
+            assert_eq!(w.sulfur_spring(p), None);
+            w.unload(ChunkPos::at(x, z));
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut restored = World::from_bytes(&bytes).unwrap();
+            assert_eq!(restored.get(x, y + 1, z), Air);
+            assert!(!restored.sulfur_gas(feet, 0.3, 1.8));
+            assert!(restored.set(x, y + 1, z, Water));
+            assert_eq!(restored.sulfur_spring(p), Some((top, 0)));
         }
     }
 }

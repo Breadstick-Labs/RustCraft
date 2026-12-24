@@ -1,11 +1,13 @@
 //! Decorate exposed cave floors and ceilings after landmark reservations.
 //! Keep ore and existing water intact. Seal new pools under brittle ice.
+mod basin;
 mod crevasse;
 use crate::climate::{Habitat, cave_patch, hash, watershed};
 use crate::{Block, Block::*, Column, WIDTH};
 
 pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i64) {
     let mut sites = Vec::new();
+    let mut sulfur = basin::Shelf::default();
     for z in 0..WIDTH {
         for x in 0..WIDTH {
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
@@ -30,6 +32,12 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                 let above = col.get_signed(x, y + 1, z);
                 let below = col.get_signed(x, y - 1, z);
                 let draw = hash(seed ^ 0x53fe, wx, y.into(), wz);
+                if (matches!(below, Sulfur | Cinnabar) || matches!(above, Sulfur | Cinnabar))
+                    && key(y) == Habitat::SulfurCaves
+                {
+                    sulfur.sample([x, z], y, draw, cell, [below, above], patch);
+                    continue;
+                }
                 if cell == Water {
                     // Leave the water clear above the clay for axolotls.
                     if patch > -280
@@ -106,24 +114,18 @@ pub(super) fn place(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], reserve: i6
                 {
                     let h = Habitat::IceCaves;
                     mineral(col, [x, z], y, 1, h, mineral_draw(h, 1, draw), &mut key);
-                } else if patch >= 120 && draw.is_multiple_of(3) {
-                    let (h, step) = if above == PackedIce {
-                        (Habitat::IceCaves, -1)
-                    } else if matches!(above, Sulfur | Cinnabar) {
-                        (Habitat::SulfurCaves, -1)
-                    } else if matches!(below, Sulfur | Cinnabar) {
-                        (Habitat::SulfurCaves, 1)
-                    } else {
-                        continue;
-                    };
-                    if key(y) == h {
-                        let growth = mineral_draw(h, step, draw);
-                        mineral(col, [x, z], y, step, h, growth, &mut key);
-                    }
+                } else if above == PackedIce
+                    && patch >= 120
+                    && draw.is_multiple_of(3)
+                    && key(y) == Habitat::IceCaves
+                {
+                    let h = Habitat::IceCaves;
+                    mineral(col, [x, z], y, -1, h, mineral_draw(h, -1, draw), &mut key);
                 }
             }
         }
     }
+    sulfur.place(col, seed, [x0, z0], reserve);
     crevasse::Shelf::place(&mut sites, col, seed, [x0, z0], reserve);
 }
 
@@ -167,9 +169,20 @@ fn mineral_draw(habitat: Habitat, step: i32, bits: u64) -> (Block, usize) {
             1,
         );
     }
-    let material = if ice { Icicle } else { SulfurSpike };
-    let limit = if ice { 5 } else { 4 };
-    (material, 1 + ((bits >> 23) % limit) as usize)
+    if ice {
+        (Icicle, 1 + ((bits >> 23) % 5) as usize)
+    } else {
+        // A patch is mostly short points with occasional taller columns.
+        let n = (bits >> 23) % 16;
+        (
+            SulfurSpike,
+            match n {
+                0..=3 => 1 + n as usize,
+                4..=5 => 2,
+                _ => 1,
+            },
+        )
+    }
 }
 
 fn mineral(
@@ -199,8 +212,12 @@ fn mineral(
     let len = (0..room.min(length))
         .take_while(|&i| key(y + step * i as i32) == habitat)
         .count();
-    if wet && len > 0 {
-        col.set_signed(x, y - step, z, DripstoneBlock);
+    if len > 0 {
+        if habitat == Habitat::SulfurCaves {
+            col.set_signed(x, y - step, z, Sulfur);
+        } else if wet {
+            col.set_signed(x, y - step, z, DripstoneBlock);
+        }
     }
     super::spike(col, [x, z], y - step, step, len as i32, material);
 }
