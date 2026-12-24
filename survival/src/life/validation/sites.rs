@@ -125,8 +125,11 @@ fn both_lids_must_be_clear_before_access_to_preserved_site_loot() {
             ("south", 0, 1),
         ] {
             for first in ["site", "placed"] {
-                let (mut w, mut life, mut a) =
-                    (World::new(seed), Life::default(), Explorer::default());
+                let (mut w, mut life, mut a) = (
+                    World::with_generator(seed, Generator::Trials),
+                    Life::default(),
+                    Explorer::default(),
+                );
                 assert_eq!(w.chest_source(p), Some(source));
                 let loot = pristine(&mut w, p);
                 let [x, y, z] = p;
@@ -214,7 +217,10 @@ fn destroying_a_chest_before_or_after_opening_spills_only_its_remaining_contents
     for (seed, p, source) in TALL_SITES {
         for action in ["mine", "world"] {
             for state in ["sealed", "partial", "empty", "replacement"] {
-                let (mut w, mut life) = (World::new(seed), Life::default());
+                let (mut w, mut life) = (
+                    World::with_generator(seed, Generator::Trials),
+                    Life::default(),
+                );
                 assert_eq!(w.chest_source(p), Some(source));
                 let mut expected = pristine(&mut w, p);
                 if source == ChestSource::Mine {
@@ -340,7 +346,7 @@ fn structure_overlap_preserves_the_author_of_each_surviving_chest() {
 fn ambiguous_legacy_rows_cannot_be_opened_from_an_endpoint() {
     let (seed, p, _) = SITES[0];
     let [x, y, z] = p;
-    let mut w = World::new(seed);
+    let mut w = World::with_generator(seed, Generator::Trials);
     let mut life = Life::default();
     for dx in [-1, 1] {
         w.set(x + dx, y, z, Block::Chest);

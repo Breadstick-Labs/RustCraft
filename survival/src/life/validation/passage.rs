@@ -369,10 +369,8 @@ fn ruined_portals_preserve_existing_slots_on_open_hopper_blast_and_replacement()
         structures::{Kind, preview},
     };
     let mut awarded = 0;
-    for (kind, g) in [
-        (Kind::RuinedPortal, Generator::CopperVeins),
-        (Kind::NetherRuinedPortal, Generator::NetherOres),
-    ] {
+    for kind in [Kind::RuinedPortal, Kind::NetherRuinedPortal] {
+        let g = kind.generator();
         let view = preview(kind);
         let [x, _, z] = view
             .blocks

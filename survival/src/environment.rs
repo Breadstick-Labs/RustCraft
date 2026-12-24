@@ -1336,7 +1336,7 @@ mod tests {
     fn apiary_fire_before_activation_and_save_before_drain_release_exactly_one_colony() {
         let p = [-1730, 78, 704];
         let source = [-1730, 78, 705];
-        let mut w = World::new(3905553);
+        let mut w = World::with_generator(3905553, rustcraft_voxel::Generator::Trials);
         let mut l = crate::life::Life::default();
         assert_eq!(get(&mut w, p), Block::BeeNestSouth);
         assert!(w.edited_block(p).is_none());
