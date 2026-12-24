@@ -1,5 +1,6 @@
 //! Resolve creature interactions after every member of the group has decided.
 use super::*;
+use crate::life::mechanisms::cart_ignition;
 use brain::Focus;
 
 pub(super) enum Action {
@@ -148,6 +149,7 @@ impl Life {
         };
         let mut hits = Vec::new();
         let mut knots = Vec::new();
+        let mut cart_hits = Vec::new();
         for e in &mut self.entities {
             let Body::Missile {
                 mut velocity,
@@ -169,12 +171,37 @@ impl Life {
             } else {
                 None
             };
-            e.at = wall.as_ref().map_or_else(
-                || std::array::from_fn(|axis| start[axis] + velocity[axis]),
-                |hit| hit.at,
-            );
+            let cart = if arrow {
+                cart_ignition::intercept(&self.fleet, start, velocity, wall.as_ref())
+            } else {
+                None
+            };
+            let dest = if let Some((_, t)) = cart {
+                std::array::from_fn(|axis| start[axis] + velocity[axis] * t)
+            } else {
+                wall.as_ref().map_or_else(
+                    || std::array::from_fn(|axis| start[axis] + velocity[axis]),
+                    |hit| hit.at,
+                )
+            };
+            if arrow {
+                cart_ignition::heat_arrow(w, e, dest);
+            }
+            e.at = dest;
             if let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
                 knots.push(post);
+                e.health = 0;
+                continue;
+            }
+            if let Some((view, _)) = cart {
+                let damage = combat::arrow_damage(velocity, false, 0);
+                cart_hits.push(cart_ignition::Hit::arrow(
+                    view,
+                    velocity,
+                    e.fleece != 0,
+                    damage,
+                ));
+                self.apiary.shooters.remove(&e.id);
                 e.health = 0;
                 continue;
             }
@@ -218,6 +245,9 @@ impl Life {
                 hits.push((id, true, Some(shooter), velocity));
                 e.health = 0;
             }
+        }
+        for hit in cart_hits {
+            hit.apply(self, w);
         }
         for post in knots {
             self.cut_knot(post);

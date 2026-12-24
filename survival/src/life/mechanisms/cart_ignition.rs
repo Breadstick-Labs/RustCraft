@@ -1,60 +1,77 @@
 //! Resolve the projectile once, using the same cart hull as the crosshair.
 use super::*;
-use rustcraft_voxel::vehicles::{CartBurst, Fleet};
+use rustcraft_voxel::vehicles::{Fleet, VehicleView};
 
-pub(super) fn strike(
-    fleet: &mut Fleet,
-    w: &mut World,
-    projectile: &mut Entity,
-    dest: Point,
-    time: u64,
-    bursts: &mut Vec<CartBurst>,
-) -> bool {
-    let Body::Thrown { item, velocity } = projectile.body else {
-        return false;
-    };
-    let arrow = item == 262;
+pub(in crate::life) fn intercept(
+    fleet: &Fleet,
+    start: Point,
+    velocity: Point,
+    wall: Option<&arrows::Contact>,
+) -> Option<(VehicleView, f32)> {
+    fleet
+        .cart_intercept(start, velocity)
+        .filter(|&(_, t)| wall.is_none_or(|block| t < block.fraction))
+}
+
+/// Only sample up to impact. A fire or water cell beyond the hull must
+/// not change the result, even on a shot crossing several cells per tick.
+pub(in crate::life) fn heat_arrow(w: &World, projectile: &mut Entity, dest: Point) {
     let start = projectile.at;
     let delta: Point = std::array::from_fn(|k| dest[k] - start[k]);
     let span = delta.iter().map(|v| v.abs()).fold(0., f32::max);
-    if !(0.00001..=8.).contains(&span) {
-        return false;
+    if span > 8. || delta.iter().any(|v| !v.is_finite()) {
+        return;
     }
-    // Arrow flight already clipped the segment against solid blocks and
-    // creatures. The other missiles normally test only their destination.
-    let limit = if arrow {
-        1.
-    } else {
-        arrows::contact(w, start, delta).map_or(1., |h| h.fraction)
-    };
-    let hit = fleet.tnt_intercept(start, delta, limit);
-    if arrow {
-        // Body-specific metadata is saved with the arrow between ticks.
-        // Only sample up to contact, so fire behind the cart cannot light it.
-        projectile.fleece = projectile.fleece.saturating_sub(1);
-        let stop = hit.map_or(1., |(_, t)| t);
-        let steps = (span * stop * 4.).ceil().max(1.) as u32;
-        for i in 0..=steps {
-            let t = stop * i as f32 / steps as f32;
-            let p = cell(std::array::from_fn(|k| start[k] + t * delta[k]));
-            match w.loaded_block(p) {
-                Some(Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava) => {
-                    projectile.fleece = 100
+    projectile.fleece = projectile.fleece.saturating_sub(1);
+    let steps = (span * 4.).ceil().max(1.) as u32;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let p = cell(std::array::from_fn(|k| start[k] + t * delta[k]));
+        match w.loaded_block(p) {
+            Some(Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava) => {
+                projectile.fleece = 100
+            }
+            Some(b) if b.is_water() || b.is_waterlogged() => projectile.fleece = 0,
+            _ => {}
+        }
+    }
+}
+
+// Resolve after tracing the shots, since both cargo drops and explosions
+// can change the entity list being traversed.
+pub(in crate::life) enum Hit {
+    Ignite(u64, Option<f32>),
+    Damage(u64, u8),
+}
+
+impl Hit {
+    pub(in crate::life) fn arrow(
+        cart: VehicleView,
+        velocity: Point,
+        hot: bool,
+        damage: u8,
+    ) -> Self {
+        if hot && cart.kind == VehicleKind::TntCart {
+            let speed = velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+            Self::Ignite(cart.id, Some(speed))
+        } else {
+            Self::Damage(cart.id, damage)
+        }
+    }
+
+    pub(in crate::life) fn apply(self, life: &mut Life, w: &mut World) {
+        match self {
+            Self::Ignite(id, speed) => {
+                if let Some(burst) = life.fleet.ignite_cart(id, w, life.time, speed) {
+                    let blast = life.machines.detonate_cart(w, burst, life.time);
+                    life.apply_blast(w, blast);
                 }
-                Some(b) if b.is_water() || b.is_waterlogged() => projectile.fleece = 0,
-                _ => {}
+            }
+            Self::Damage(id, damage) => {
+                life.damage_cart(id, damage, false);
             }
         }
-        if projectile.fleece == 0 {
-            return false;
-        }
     }
-    let Some((id, _)) = hit else { return false };
-    let speed = arrow.then(|| velocity.iter().map(|v| v * v).sum::<f32>().sqrt());
-    if let Some(burst) = fleet.ignite_cart(id, w, time, speed) {
-        bursts.push(burst);
-    }
-    true
 }
 
 #[test]
@@ -83,7 +100,8 @@ fn tnt_cart_stops_fire_shots_and_respects_walls_water_and_cold_arrows() {
             [0.5, 115.5, 0.5],
             Body::Thrown {
                 item,
-                velocity: [2.2, 0., 0.],
+                // Four damage does not break a cold cart.
+                velocity: [1.9, 0., 0.],
             },
             1,
         );
@@ -102,3 +120,6 @@ fn tnt_cart_stops_fire_shots_and_respects_walls_water_and_cold_arrows() {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

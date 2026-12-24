@@ -1,6 +1,6 @@
 //! TNT carts use the ordinary cart solver. Consume each impact just once,
 //! then remove detonated carts before applying any blast or chain ignition.
-use super::{Block, Fleet, Point, Vehicle, VehicleKind, World, activator, cell, d2};
+use super::{Block, Fleet, Point, Vehicle, VehicleKind, VehicleView, World, activator, cell, d2};
 use crate::machines::Blast;
 
 #[derive(Debug)]
@@ -38,17 +38,22 @@ fn entropy(id: u64, time: u64) -> u64 {
 }
 
 impl Fleet {
-    /// First cart along a projectile segment, before the nearest obstruction.
-    pub fn tnt_intercept(&self, start: Point, delta: Point, limit: f32) -> Option<(u64, f32)> {
-        let (cart, t) = self
-            .crafts
+    /// First cart hull intersected along the entire projectile segment.
+    /// The caller compares its entry fraction with block and actor hits.
+    pub fn cart_intercept(&self, start: Point, delta: Point) -> Option<(VehicleView, f32)> {
+        if self.crafts.is_empty()
+            || start.iter().any(|v| !v.is_finite())
+            || delta.iter().any(|v| !v.is_finite() || v.abs() > 8.)
+        {
+            return None;
+        }
+        self.crafts
             .iter()
             .filter(|v| !v.view.kind.boat())
             .filter_map(|v| {
-                super::contact::cart_hit(v.view.at, start, delta, limit).map(|t| (v, t))
+                super::contact::cart_hit(v.view.at, start, delta, 1.).map(|t| (v.view, t))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1))?;
-        (cart.view.kind == VehicleKind::TntCart && t < limit).then_some((cart.view.id, t))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.id.cmp(&b.0.id)))
     }
 
     /// A burning arrow triggers an immediate burst. A direct fire hit

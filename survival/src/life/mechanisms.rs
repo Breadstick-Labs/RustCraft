@@ -1,6 +1,6 @@
 use super::*;
 use crate::alchemy::ICE_BALL;
-mod cart_ignition;
+pub(super) mod cart_ignition;
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
     vehicles::VehicleKind,
@@ -143,7 +143,7 @@ impl Life {
         self.next_id
     }
     /// Remove a player-fired arrow on its first intersected live player this tick.
-    /// Ray tests use the same dimensions as the physical avatar; a wall stops the ray.
+    /// The first wall or cart hull occludes players farther along the ray.
     pub fn hit_arrows(
         &mut self,
         world: &mut World,
@@ -194,8 +194,12 @@ impl Life {
                 }
             }
             if let Some((along, who)) = nearest {
-                let blocked =
-                    arrows::contact(world, e.at, velocity).is_some_and(|hit| hit.fraction <= along);
+                let blocked = arrows::contact(world, e.at, velocity)
+                    .is_some_and(|hit| hit.fraction <= along)
+                    || self
+                        .fleet
+                        .cart_intercept(e.at, velocity)
+                        .is_some_and(|(_, t)| t <= along);
                 if !blocked {
                     e.health = 0;
                     self.throwers.remove(&e.id);
@@ -828,7 +832,7 @@ impl Life {
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         let mut impacts = Vec::new();
         let mut shattered = Vec::new();
-        let mut cart_bursts = Vec::new();
+        let mut cart_hits = Vec::new();
         let bodies = self.projectile_targets();
         let targets: Vec<_> = if self
             .entities
@@ -895,14 +899,24 @@ impl Life {
                     .is_some_and(|arrow| arrow.0),
                 self.time ^ projectile.id,
             );
+            let mut cart = None;
+            if matches!(item, 262 | 51 | 377) {
+                let block = arrows::contact(w, start, velocity);
+                cart = cart_ignition::intercept(&self.fleet, start, velocity, block.as_ref());
+                if item == 262 {
+                    wall = block;
+                }
+            }
             if item == 262 {
-                // Resolve the first solid face, including partial shapes.
-                // Keep existing creature and boss samples strictly in front of it.
-                wall = arrows::contact(w, start, velocity);
+                // Neither a target behind the cart nor the dragon should
+                // take damage before we resolve the nearer hull.
                 let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
                 let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
                 for n in 1..=steps {
                     let t = n as f32 / steps as f32;
+                    if cart.is_some_and(|(_, entry)| t >= entry) {
+                        break;
+                    }
                     if let Some(hit) = &wall
                         && t >= hit.fraction
                     {
@@ -923,6 +937,7 @@ impl Life {
                         } else {
                             dest = point;
                         }
+                        cart = None;
                         wall = None;
                         break;
                     }
@@ -939,23 +954,44 @@ impl Life {
                     }) {
                         dest = point;
                         boss_hit = true;
+                        cart = None;
                         wall = None;
                         break;
                     }
                 }
             }
-            if matches!(item, 262 | 51 | 377)
-                && !boss_hit
-                && cart_ignition::strike(
-                    &mut self.fleet,
-                    w,
-                    projectile,
-                    dest,
-                    self.time,
-                    &mut cart_bursts,
-                )
-            {
+            if let Some((_, t)) = cart {
+                dest = std::array::from_fn(|i| start[i] + velocity[i] * t);
+            }
+            if item == 262 {
+                cart_ignition::heat_arrow(w, projectile, dest);
+            }
+            if let Some((view, _)) = cart {
                 projectile.health = 0;
+                let id = projectile.id;
+                let owner = self.throwers.remove(&id);
+                self.arrow_starts.remove(&id);
+                self.drawn_arrows.remove(&id);
+                self.alchemy.payloads.remove(&id);
+                if item == 262 {
+                    let hit = cart_ignition::Hit::arrow(
+                        view,
+                        velocity,
+                        projectile.fleece != 0,
+                        arrow_damage,
+                    );
+                    cart_hits.push((start, dest, hit));
+                } else if view.kind == VehicleKind::TntCart {
+                    cart_hits.push((start, dest, cart_ignition::Hit::Ignite(view.id, None)));
+                }
+                self.machines
+                    .vibrate(w, cell(dest), self.time, 2, owner.is_some());
+                self.impacts.push(Impact {
+                    projectile: id,
+                    item,
+                    at: dest,
+                    owner,
+                });
                 continue;
             }
             let ice_hit = if ice {
@@ -1113,9 +1149,12 @@ impl Life {
                 ice_hit,
             ));
         }
-        for burst in cart_bursts {
-            let blast = self.machines.detonate_cart(w, burst, self.time);
-            self.apply_blast(w, blast);
+        for (start, dest, hit) in cart_hits {
+            if let Some(post) = leads::crossed_knot(&self.leads, w, start, dest) {
+                self.cut_knot(post);
+            } else {
+                hit.apply(self, w);
+            }
         }
         for p in shattered {
             let pot = at(w, p);
