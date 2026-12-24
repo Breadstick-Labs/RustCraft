@@ -14,10 +14,10 @@ pub(super) struct Motion {
     start: Point,
     driven: bool,
     players: Vec<Point>,
-    impact: f32,
-    derailed: bool,
+    pub(super) impact: f32,
+    pub(super) derailed: bool,
     falling: f32,
-    landed: f32,
+    pub(super) landed: f32,
     clipped: bool,
 }
 
@@ -176,7 +176,7 @@ impl Vehicle {
         let drop = (0.04 + (self.motion.falling * 0.08).sqrt()).min(0.8);
         let low = p - Vec3::new(CART_HALF_WIDTH, drop, CART_HALF_WIDTH);
         let high = p + Vec3::new(CART_HALF_WIDTH, 0.0001, CART_HALF_WIDTH);
-        let mut floor = 0_f32;
+        let mut floor = w.min_y() as f32;
         for x in low.x.floor() as i32..=high.x.floor() as i32 {
             for z in low.z.floor() as i32..=high.z.floor() as i32 {
                 for y in low.y.floor() as i32 - 1..=p.y.floor() as i32 {
@@ -228,7 +228,11 @@ fn limit(a: &mut Vehicle, b: Option<&mut Vehicle>, at: Point, clearance: f32) ->
         let start = Vec3::from(v.motion.start);
         v.view.at = start.lerp(v.view.at.into(), fraction).to_array();
         v.motion.clipped = true;
-        v.motion.impact = 0.;
+        v.motion.impact = if v.view.kind == super::VehicleKind::TntCart {
+            v.speed.abs()
+        } else {
+            0.
+        };
     };
     if closing_a > 0. {
         clip(a);

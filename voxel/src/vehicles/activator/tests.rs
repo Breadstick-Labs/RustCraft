@@ -150,9 +150,11 @@ fn rolling_resistance_shortens_a_full_carts_run() {
     let empty = rollout(1, 0);
     let half = rollout(1, 160);
     let full = rollout(1, 320);
-    assert_eq!((empty, full), (64, 16));
+    // Four powered ticks cover 0.60 blocks before exiting the first cell.
+    // Coasting from 0.24 blocks/tick loses 0.5% empty and 2% full.
+    assert_eq!((empty, full), (48, 13));
     assert!(full < half && half < (empty + full) / 2);
-    assert!(rollout(2, 0) > 85);
+    assert_eq!(rollout(2, 0), 81);
 }
 
 #[test]
@@ -177,4 +179,90 @@ fn activator_overhang_keeps_a_positive_sliver_but_excludes_touching_faces() {
             }
         }
     }
+}
+
+#[test]
+fn same_push_distinguishes_occupied_carts_and_cargo_weight() {
+    let mut w = World::new(11);
+    for x in -4..=30 {
+        w.set(x, 114, 0, Block::Stone);
+        w.set(x, 115, 0, Block::Rail);
+    }
+    let hopper = VehicleKind::HopperCart { enabled: true };
+    for (kind, slots, distance) in [
+        (VehicleKind::Cart, 0, 4.916),
+        (VehicleKind::Cart, -1, 16.666),
+        (VehicleKind::TntCart, 0, 4.916),
+        (VehicleKind::FurnaceCart, 0, 3.362),
+        (VehicleKind::ChestCart, 0, 15.769),
+        (VehicleKind::ChestCart, 13, 11.683),
+        (VehicleKind::ChestCart, 27, 8.674),
+        (hopper, 0, 15.769),
+        (hopper, 5, 8.674),
+    ] {
+        let mut f = Fleet::default();
+        let mut m = Machines::default();
+        let id = f.launch(&mut w, kind, [0, 115, 0], [1., 0., 0.]).unwrap();
+        for _ in 0..slots * 64 {
+            assert!(f.store(id, 4, 0, 64));
+        }
+        f.push_carts([-0.2, 115., 0.5], [0., 115., 0.5]);
+        let mut rider = None;
+        for t in 1..=100 {
+            if let Some(ticket) = rider {
+                f.steer(ticket, [1., 0., 0.], false, t);
+            }
+            f.tick(&mut w, &mut m, &[[12., 115., 4.]], t);
+            if t == 1 && slots < 0 {
+                rider = f.board_cart(&mut w, id, t);
+            }
+        }
+        let actual = f.crafts[0].view.at[0] - 0.5;
+        assert!(
+            (actual - distance).abs() < 0.002,
+            "{kind:?} {slots} {actual}"
+        );
+    }
+}
+
+#[test]
+fn stack_limits_and_water_change_container_drag() {
+    let mut w = World::new(11);
+    w.set(0, 115, 0, Block::Rail);
+    let mut f = Fleet::default();
+    f.launch(&mut w, VehicleKind::ChestCart, [0, 115, 0], [1., 0., 0.])
+        .unwrap();
+    let cart = &mut f.crafts[0];
+    cart.cargo.fill((1, 0, 1));
+    for (limit, water, drag) in [
+        (1, false, 0.98),
+        (16, false, 0.994),
+        (64, true, 0.994 * 0.95),
+    ] {
+        cart.speed = 0.2;
+        cart.coast(water, |_| limit);
+        assert!((cart.speed - 0.2 * drag).abs() < 0.000001);
+    }
+}
+
+#[test]
+fn furnace_visual_tracks_actual_burn_time_even_after_derailing() {
+    let (mut w, mut m, mut f) = (World::new(11), Machines::default(), Fleet::default());
+    w.set(0, 114, 0, Block::Stone);
+    w.set(0, 115, 0, Block::Rail);
+    let id = f
+        .launch(&mut w, VehicleKind::FurnaceCart, [0, 115, 0], [1., 0., 0.])
+        .unwrap();
+    let flags = |f: &Fleet| f.occupied_views().next().unwrap().1;
+    assert_eq!(flags(&f), 0);
+    assert!(f.fuel(id, [1., 0., 0.]));
+    assert_eq!(flags(&f), 4);
+    f.crafts[0].fuel = 2;
+    f.tick(&mut w, &mut m, &[], 1);
+    assert_eq!(f.crafts[0].fuel, 2);
+    f.tick(&mut w, &mut m, &[[0., 115., 3.]], 2);
+    assert_eq!(flags(&f), 4);
+    w.set(0, 115, 0, Block::Air);
+    f.tick(&mut w, &mut m, &[[0., 115., 3.]], 3);
+    assert_eq!(flags(&f), 0);
 }

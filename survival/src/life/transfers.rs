@@ -505,7 +505,12 @@ impl Life {
         let Some(Some(stack)) = self.slot_value(actor, from) else {
             return;
         };
-        if !stack.valid_for_transfer() {
+        if !stack.valid_for_transfer()
+            || (matches!(
+                actor.station,
+                Station::ChestCart(_) | Station::HopperCart(_)
+            ) && !stack.valid())
+        {
             return;
         }
         let mut carried = Some(stack);

@@ -238,7 +238,7 @@ fn charging_is_safe_but_setting_spawn_explodes_in_other_dimensions() {
         assert_eq!(at(&mut w, SITE), RespawnAnchor1);
         assert!(l.blasts().is_empty());
         l.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
-        assert_eq!(l.blasts()[0].power, 5);
+        assert_eq!(l.blasts()[0].power, 5.);
         assert_eq!(at(&mut w, SITE), Fire);
         assert!(a.vitals.health < 20);
         assert_eq!(a.anchor, None);

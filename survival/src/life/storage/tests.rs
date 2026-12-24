@@ -801,7 +801,7 @@ fn blast_leaves_one_chest_free_to_rejoin_without_losing_items() {
         &mut w,
         rustcraft_voxel::machines::Blast {
             at: P,
-            power: 4,
+            power: 4.,
             broken: [(P, first)].into(),
             site_chests: Default::default(),
             site_pots: Default::default(),

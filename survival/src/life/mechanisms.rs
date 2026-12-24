@@ -362,6 +362,10 @@ impl Life {
                 .leaf_contact(w, self.time, &self.machines, v.at, body);
         }
         self.fleet.activators(w, players);
+        for burst in self.fleet.tick_explosives(w, players, self.time) {
+            let blast = self.machines.detonate_cart(w, burst, self.time);
+            self.apply_blast(w, blast);
+        }
         self.notes
             .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {
@@ -692,6 +696,7 @@ impl Life {
         blast: rustcraft_voxel::machines::Blast,
         charged_creeper: Option<u64>,
     ) {
+        self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
         for entity in &mut self.entities {
             if matches!(entity.body, Body::Drop(s) if s.id == 689) {
@@ -1357,6 +1362,7 @@ impl Life {
             VehicleKind::Cart => {
                 a.mount = self.fleet.board_cart(w, v.id, self.time).map(Ride::Craft);
             }
+            VehicleKind::TntCart => {}
             VehicleKind::FurnaceCart => {
                 if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())
                     && self.fleet.fuel(v.id, aim.direction)
@@ -1375,7 +1381,7 @@ impl Life {
                 // Opening storage never deposits the hand or withdraws a stack.
                 if self
                     .freight_view(v.id)
-                    .is_some_and(|slots| slots.iter().flatten().all(|s| s.valid_for_transfer()))
+                    .is_some_and(|slots| slots.iter().flatten().all(|s| s.valid()))
                 {
                     a.station = Station::ChestCart(v.id);
                     a.window = Some([v.id, 0]);
@@ -1458,7 +1464,7 @@ impl Life {
             let Some(v) = self.fleet.target_except(eye, aim.direction, reach, ticket) else {
                 return false;
             };
-            if v.kind.hopper() {
+            if v.kind.hopper() || v.kind == VehicleKind::TntCart {
                 let hand = a.pack.items.belt[aim.slot];
                 let damage = a.contact_damage(
                     hand.map_or(0, |s| s.id),
@@ -1468,7 +1474,8 @@ impl Life {
                 );
                 a.record_attack(self.time);
                 if a.mode != crate::progress::Mode::Creative
-                    && !self.fleet.strike_hopper(v.id, damage)
+                    && (!self.fleet.strike_cart(v.id, damage)
+                        || (v.kind == VehicleKind::TntCart && self.fleet.hit_tnt(v.id, self.time)))
                 {
                     return true;
                 }

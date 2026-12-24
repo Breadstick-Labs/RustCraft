@@ -118,6 +118,9 @@ impl<'de> Deserialize<'de> for Fleet {
             {
                 return Err(D::Error::custom("invalid vehicle or seat identity"));
             }
+            if kind == VehicleKind::TntCart && (v.fuel > 80 || !v.cargo.is_empty()) {
+                return Err(D::Error::custom("invalid explosive cart"));
+            }
             // Legacy carts serialized only occupied slots, in insertion order.
             if kind == VehicleKind::ChestCart && v.cargo.len() < CHEST_CART_SLOTS {
                 v.cargo.resize(CHEST_CART_SLOTS, EMPTY);

@@ -5,6 +5,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 mod activator;
+mod explosives;
+pub use explosives::CartBurst;
 mod boat;
 mod cargo;
 mod contact;
@@ -172,6 +174,7 @@ pub enum VehicleKind {
     HopperCart { enabled: bool },
     ChestBoat(u16),
     WoodBoat(u16),
+    TntCart,
 }
 impl VehicleKind {
     pub fn seat_count(self) -> usize {
@@ -203,6 +206,7 @@ impl VehicleKind {
             328 => Some(Self::Cart),
             342 => Some(Self::ChestCart),
             343 => Some(Self::FurnaceCart),
+            407 => Some(Self::TntCart),
             408 => Some(Self::HopperCart { enabled: true }),
             _ => None,
         }
@@ -215,6 +219,7 @@ impl VehicleKind {
             Self::ChestCart => 342,
             Self::FurnaceCart => 343,
             Self::HopperCart { .. } => 408,
+            Self::TntCart => 407,
         }
     }
 }
@@ -312,6 +317,8 @@ struct Vehicle {
     hurt: u8,
     #[serde(skip)]
     motion: contact::Motion,
+    // Remaining burn ticks on a furnace, remaining fuse ticks on TNT.
+    // Zero means cold or unprimed. Only a furnace can supply traction.
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
@@ -371,6 +378,12 @@ impl Fleet {
                 (u8::from(v.rider.is_some()) + u8::from(v.passenger.is_some()))
                     | if v.view.kind.boat() && v.rider.is_some() {
                         0x40 | v.paddles
+                    } else if v.powered_engine() {
+                        4
+                    } else if v.view.kind == VehicleKind::TntCart {
+                        // The low two bits always describe seats. Quantize the
+                        // 80-tick fuse to five-tick flash intervals.
+                        (v.fuel.div_ceil(5) as u8) << 2
                     } else {
                         0
                     },
@@ -839,6 +852,10 @@ impl Fleet {
                 v.sail(w, &mut boats, push != [0.; 2], &mut uproot);
                 continue;
             } else {
+                let driven = v.powered_engine();
+                if driven {
+                    v.fuel -= 1;
+                }
                 let level = [p[1], p[1] - 1, p[1] + 1]
                     .into_iter()
                     .find(|&y| rail(w.get(p[0], y, p[2])));
@@ -860,15 +877,14 @@ impl Fleet {
                 } else {
                     path.bend
                 };
-                let driven = v.powered_engine();
                 let brake = track.launch_id() == 27 && track == Block::PoweredRail;
                 if driven {
-                    v.fuel -= 1;
                     v.speed = FURNACE_SPEED;
                 } else {
                     // A slow rider can start a stopped cart on an unpowered
                     // rail. In the absence of thrust it brakes to rest.
                     let starting = brake
+                        && path.rise().is_none()
                         && v.rider.is_some()
                         && v.speed < 0.1
                         && path.edges().any(|[x, _, z]| {
@@ -884,9 +900,7 @@ impl Fleet {
                             }
                         }
                         _ if !brake && track.launch_id() == 27 => (v.speed + 0.06).min(0.4),
-                        _ if v.view.kind.hopper() => v.freight_speed(&limit),
-                        _ if v.rider.is_some() => v.speed * 0.997,
-                        _ => v.speed * 0.995,
+                        _ => v.speed,
                     };
                 }
                 if v.speed == 0. && path.rise().is_none() {
@@ -897,6 +911,9 @@ impl Fleet {
                 }
                 if let Some(bend) = bend {
                     bend.advance(v, here);
+                    if !driven && track.launch_id() != 27 {
+                        v.coast(track.is_waterlogged(), &limit);
+                    }
                     path.align(w, here, &mut v.view.at);
                     continue;
                 }
@@ -949,6 +966,9 @@ impl Fleet {
                 }
                 v.view.at[0] += v.dir[0] * v.speed;
                 v.view.at[2] += v.dir[1] * v.speed;
+                if !driven && track.launch_id() != 27 {
+                    v.coast(track.is_waterlogged(), &limit);
+                }
                 path.align(w, here, &mut v.view.at);
             }
             v.view.yaw = v.dir[0].atan2(v.dir[1]);

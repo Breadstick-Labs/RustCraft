@@ -4,6 +4,7 @@ mod archaeology;
 mod bees;
 #[cfg(feature = "item-studio")]
 mod capture;
+mod cart_smoke;
 mod channel;
 mod collections;
 mod contours;
@@ -439,6 +440,7 @@ pub(super) struct Actors {
     pub(super) ornate: bool,
     pub(super) gateway_beams: crate::ending::GatewayBeams,
     pub(super) vehicle_lids: Vec<(u64, f32)>,
+    cart_smoke: cart_smoke::Smoke,
     bursts: VecDeque<Burst>,
     pulls: collections::Pulls,
     fireflies: fireflies::Swarm,
@@ -534,6 +536,7 @@ impl Actors {
             contacts,
             gateway_beams: [None; 2],
             vehicle_lids: Vec::new(),
+            cart_smoke: Default::default(),
             contours: Default::default(),
             ornate,
             bursts: VecDeque::new(),
@@ -916,6 +919,7 @@ impl Actors {
                 self.death_clouds.remove(&entity.id);
             }
         }
+        self.cart_smoke.append(vertices, frame.tick);
         self.death_clouds.retain(|&id, cloud| {
             let Some(age) = frame.tick.checked_sub(cloud.start) else {
                 return cloud.start - frame.tick <= u64::from(DEATH_TICKS);
@@ -1045,6 +1049,20 @@ impl Actors {
                     self.ornate,
                     ride.filter(|r| r.occupied).map(|r| r.stroke.angles()),
                 );
+                self.cart_smoke.emit(entity, frame.tick);
+                if matches!(kind, rustcraft_voxel::vehicles::VehicleKind::TntCart)
+                    && entity.fleece != 0
+                    && entity.fleece & 4 != 0
+                {
+                    crate::avatars::cuboid(
+                        vertices,
+                        entity.at,
+                        -yaw,
+                        [0., 0.36, 0.],
+                        [0.353; 3],
+                        [1., 0.93, 0.78],
+                    );
+                }
                 if let Some(ride) = ride {
                     ride.rail.place(&mut vertices[start..], entity.at, yaw);
                 }
@@ -1416,6 +1434,7 @@ impl Actors {
         self.contacts.clear();
         self.contours = Default::default();
         self.creature_models.clear();
+        self.cart_smoke = Default::default();
         self.bursts.clear();
         self.pulls = Default::default();
         self.fireflies = Default::default();

@@ -493,7 +493,7 @@ pub(crate) fn moving_vehicle(
         lid: Option<(usize, glam::Vec3)>,
     }
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Model>; 52] = [const { OnceLock::new() }; 52];
+    static MODELS: [OnceLock<Model>; 54] = [const { OnceLock::new() }; 54];
     let index = match kind {
         Kind::Boat => 0,
         Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
@@ -502,6 +502,7 @@ pub(crate) fn moving_vehicle(
         Kind::ChestCart => 2,
         Kind::FurnaceCart => 3,
         Kind::HopperCart { .. } => 4,
+        Kind::TntCart => 26,
     };
     if kind.boat()
         && let Some(stroke) = stroke
@@ -547,7 +548,7 @@ pub(crate) fn moving_vehicle(
             );
         }
     }
-    let model = MODELS[index + 26 * usize::from(ornate)].get_or_init(|| {
+    let model = MODELS[index + 27 * usize::from(ornate)].get_or_init(|| {
         let mut vertices = Vec::new();
         build_vehicle(&mut vertices, kind, ornate);
         let lid = if matches!(kind, Kind::ChestBoat(_) | Kind::ChestCart) {
@@ -581,6 +582,7 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     match kind {
         Kind::ChestBoat(_) => Some((Block::Chest, [0.52, 0.45, 0.49])),
         Kind::ChestCart => Some((Block::Chest, [0.62, 0.50, 0.66])),
+        Kind::TntCart => Some((Block::Tnt, [0.7, 0.7, 0.7])),
         Kind::FurnaceCart => Some((Block::Furnace, [0.64, 0.52, 0.68])),
         Kind::HopperCart { .. } => Some((Block::Hopper, [0.75, 0.58, 0.75])),
         Kind::Boat | Kind::WoodBoat(_) | Kind::Cart => None,

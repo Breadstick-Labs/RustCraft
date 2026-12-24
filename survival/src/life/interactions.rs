@@ -48,6 +48,13 @@ impl Life {
             | Station::Crafter(..)
             | Station::Dropper(_) => {
                 if let Slot::Chest(index) = slot {
+                    if actor
+                        .pack
+                        .cursor
+                        .is_some_and(|s| !actor.station.fits_input(slot, s))
+                    {
+                        return;
+                    }
                     if self.toggle_slot(actor, index) {
                         return;
                     }

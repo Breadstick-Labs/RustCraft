@@ -210,6 +210,11 @@ impl Station {
     }
 
     pub(crate) fn fits_input(&self, slot: Slot, stack: Stack) -> bool {
+        if matches!(self, Self::ChestCart(_) | Self::HopperCart(_))
+            && matches!(slot, Slot::Chest(_))
+        {
+            return stack.valid();
+        }
         !matches!(
             self,
             Self::Beacon(_) | Self::Loom(_) | Self::Cartography(..)

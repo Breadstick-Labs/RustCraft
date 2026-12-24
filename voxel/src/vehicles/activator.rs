@@ -116,12 +116,10 @@ impl Fleet {
 
     /// The transient damage accumulator recovers between attacks. Older
     /// vehicles retain the original single-hit behavior.
-    pub fn strike_hopper(&mut self, id: u64, damage: u8) -> bool {
-        let Some(v) = self
-            .crafts
-            .iter_mut()
-            .find(|v| v.view.id == id && v.view.kind.hopper())
-        else {
+    pub fn strike_cart(&mut self, id: u64, damage: u8) -> bool {
+        let Some(v) = self.crafts.iter_mut().find(|v| {
+            v.view.id == id && (v.view.kind.hopper() || v.view.kind == VehicleKind::TntCart)
+        }) else {
             return false;
         };
         v.hurt = v.hurt.saturating_add(damage.saturating_mul(10));
@@ -130,18 +128,35 @@ impl Fleet {
 }
 
 impl Vehicle {
-    pub(super) fn freight_speed(&self, limit: impl Fn(u16) -> u8) -> f32 {
-        let load = self
-            .cargo
-            .iter()
-            .filter(|s| s.2 > 0)
-            .map(|s| f32::from(s.2) / f32::from(limit(s.0).max(1)))
-            .sum::<f32>()
-            / 5.;
-        // Calibrate the one-powered-cell run to 64 blocks empty and
-        // 16 full. Linear rolling resistance yields nonlinear distance.
-        let speed = self.speed * (1. - 0.00375 * (1. + 3. * load));
-        if speed < 0.001 { 0. } else { speed }
+    /// Standard (non-experimental) cart drag at 20 Hz. Container mass is
+    /// the same 0..15 fullness used by a comparator, including stack limits.
+    pub(super) fn coast(&mut self, water: bool, limit: impl Fn(u16) -> u8) {
+        if self.speed == 0. {
+            return;
+        }
+        let drag = match self.view.kind {
+            VehicleKind::ChestCart | VehicleKind::HopperCart { .. } => {
+                let load = self
+                    .cargo
+                    .iter()
+                    .filter(|s| s.2 != 0)
+                    .map(|s| f32::from(s.2) / f32::from(limit(s.0).max(1)))
+                    .sum::<f32>();
+                let signal = if load == 0. {
+                    0.
+                } else {
+                    1. + (14. * load / self.cargo.len() as f32).floor().min(14.)
+                };
+                0.98 + (15. - signal) * 0.001
+            }
+            VehicleKind::FurnaceCart => 0.98 * 0.96,
+            _ if self.rider.is_some() => 0.997,
+            _ => 0.96,
+        };
+        self.speed *= drag * if water { 0.95 } else { 1. };
+        if self.speed < 0.001 {
+            self.speed = 0.;
+        }
     }
 }
 

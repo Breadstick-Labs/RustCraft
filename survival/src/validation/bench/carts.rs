@@ -252,7 +252,7 @@ fn one_charge_has_a_fixed_range_across_grades_tracks_and_reload() {
 
 #[test]
 fn cart_additions_accept_both_orders_in_a_pocket_or_table() {
-    for (part, cart) in [(54, 342), (61, 343), (210, 408)] {
+    for (part, cart) in [(54, 342), (61, 343), (46, 407), (210, 408)] {
         for i in 0..9 {
             for j in 0..9 {
                 if i == j {

@@ -555,3 +555,36 @@ fn legacy_chest_cart_stacks_keep_their_order_and_new_empty_slots_on_reload() {
     fleet["crafts"][0]["cargo"] = json!(vec![(4, 0, 1); 28]);
     assert!(serde_json::from_value::<rustcraft_voxel::vehicles::Fleet>(fleet).is_err());
 }
+
+#[test]
+fn tnt_cart_keeps_the_exact_fuse_without_a_rider_or_a_second_drop() {
+    let (mut w, mut l, id, p) = setup(VehicleKind::TntCart, Block::CraftingTable);
+    let mut a = Explorer::default();
+    press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+    assert_eq!(a.station, Station::Closed);
+    assert!(a.mount.is_none());
+    w.set(8, 116, 8, Block::activator(false, None, true, false));
+    for t in 0..80 {
+        assert!(l.fleet.tick_explosives(&w, &[p.feet], t).is_empty());
+        let visible = l.visible(p.feet);
+        let e = visible
+            .iter()
+            .find(|e| matches!(e.body, Body::Vehicle(VehicleKind::TntCart, _)))
+            .unwrap();
+        assert_ne!(e.fleece, 0);
+        assert_eq!(e.fleece & 3, 0);
+        if t == 37 {
+            l = reload(&l);
+            w.set(8, 116, 8, Block::Rail);
+        }
+    }
+    l.time = 80;
+    l.step_machines(&mut w, &[p.feet]);
+    assert_eq!(l.blasts().len(), 1);
+    assert!(l.fleet.break_vehicle(id).is_empty());
+    assert!(
+        l.entities
+            .iter()
+            .all(|e| !matches!(e.body, Body::Drop(Stack { id: 407, .. })))
+    );
+}
