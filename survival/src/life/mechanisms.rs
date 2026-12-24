@@ -356,7 +356,11 @@ impl Life {
             for pos in active.clone() {
                 self.machines.press(w, pos, PressureBody::Player, self.time);
             }
-            for e in self.entities.iter().filter(|e| e.health > 0) {
+            for e in self
+                .entities
+                .iter()
+                .filter(|e| e.health > 0 && !matches!(e.body, Body::Creature(Creature::Bat)))
+            {
                 self.machines.press(w, e.at, e.pressure_body(), self.time);
             }
             // A lodged shot has left the active projectile list. Renew

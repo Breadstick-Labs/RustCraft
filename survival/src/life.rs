@@ -1072,6 +1072,11 @@ impl Life {
         self.environment.weather.daylight(self.world_time())
     }
     pub fn entity(&mut self, at: Point, body: Body, health: u16) {
+        if matches!(body, Body::Creature(Creature::Bat)) {
+            self.append_entity(at, body, health.min(Creature::Bat.max_hp()));
+            self.entities.last_mut().unwrap().fleece = wildlife::bat::HANGING;
+            return;
+        }
         if matches!(
             body,
             Body::Creature(Creature::Bee) | Body::Young(Creature::Bee)

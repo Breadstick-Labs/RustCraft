@@ -63,12 +63,16 @@ impl Brain {
             return;
         }
         me.id = entity.id;
+        if me.kind == Creature::Bat {
+            entity.fleece = 0;
+        }
         let [x, y, z] = me.at;
         entity.knockback(w, [x + push[0], y, z + push[1]], terminal);
         // Bees and fish have separate flight and swimming controllers.
         if me.kind.fish()
             || me.kind == Creature::HappyGhast
             || me.kind == Creature::Parrot
+            || me.kind == Creature::Bat
             || me.kind == Creature::Frog && me.young
             || me.kind == Creature::Bee
             || water(at(w, cell(me.at)))

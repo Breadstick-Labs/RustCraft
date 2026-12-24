@@ -127,6 +127,7 @@ impl Mob {
             || matches!(
                 self.kind,
                 Creature::Guardian
+                    | Creature::Bat
                     | Creature::Allay
                     | Creature::Llama
                     | Creature::TraderLlama

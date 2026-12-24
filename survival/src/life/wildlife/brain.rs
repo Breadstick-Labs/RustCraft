@@ -181,6 +181,11 @@ pub(in crate::life) struct Brain {
 
 impl Brain {
     pub(in crate::life) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
+        if self.kind == Creature::Bat {
+            // Bat waypoints refer to the body. The shared aim projection
+            // expects the feet of a standing player.
+            return Some((MobSignal::Rest, above(self.plan.destination, 0.45 - 1.62)));
+        }
         if let Some(g) = &self.grove {
             return g.signal(now, self.release);
         }
@@ -393,6 +398,10 @@ impl Brain {
         searches: &mut u8,
     ) {
         use Creature::*;
+        if self.kind == Bat {
+            self.bat_step(w, e, s, speed);
+            return;
+        }
         if self.alarm.is_some_and(|a| a.until <= s.now) {
             self.alarm = None;
             self.next_thought = s.now;
@@ -491,8 +500,8 @@ impl Brain {
                 Silverfish => self.skitter(w, s),
                 Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
-                Parrot | Bat => self.roam(w, s, 0.07, 12.),
-                Allay | Axolotl => self.plan,
+                Parrot => self.roam(w, s, 0.07, 12.),
+                Allay | Axolotl | Bat => self.plan,
                 Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
                 Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Mule | Ocelot
                 | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | ZombieHorse => {
@@ -793,6 +802,12 @@ impl Life {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if struck.kind == Creature::Bat {
+            if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
+                e.fleece = 0;
+            }
+            return;
+        }
         if matches!(
             struck.kind,
             Creature::Llama | Creature::TraderLlama | Creature::WanderingTrader

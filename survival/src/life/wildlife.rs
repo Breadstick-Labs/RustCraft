@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 mod allay;
 mod attention;
+pub(super) mod bat;
 pub(super) mod bees;
 mod brain;
 mod cubes;
@@ -658,6 +659,14 @@ impl Life {
                 &mut actions,
                 &mut searches,
             );
+            // Flying above a floor is neither a footstep nor a landing.
+            // Keep thorn contact, but never trample, impale or vibrate.
+            if me.kind == Creature::Bat {
+                if thorns(e) {
+                    e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
+                }
+                continue;
+            }
             if senses.ridden {
                 let clear = match me.kind {
                     k if k.horse_mount() => horses::room_for_rider(w, e.at),
@@ -840,6 +849,7 @@ impl Life {
                     | Body::Missile { .. }
                     | Body::Shot { .. }
                     | Body::ShulkerBullet { .. }
+                    | Body::Creature(Creature::Bat)
             ) {
                 self.environment
                     .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());
