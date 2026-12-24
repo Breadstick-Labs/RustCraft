@@ -848,7 +848,7 @@ fn iron_prisoners_follow_their_cages() {
     let g = Generator::Watersheds;
     let seed = 3905553;
     for (turn, (origin, marker)) in [
-        ([-3224, 120, -2936], [-3235, 122, -2942]),
+        ([-3224, 107, -2936], [-3235, 109, -2942]),
         ([2696, 65, 1656], [2701, 67, 1645]),
         ([-8104, 74, 4904], [-8094, 76, 4909]),
         ([-1944, 65, 4184], [-1950, 67, 4194]),
@@ -910,7 +910,7 @@ fn captive_markers_follow_rotations_and_produce_open_cells_in_either_load_order(
             [
                 [-1336, 66, -2536],
                 [-5528, 70, 1560],
-                [344, 104, 5208],
+                [344, 97, 5208],
                 [-5112, 66, -4376],
             ],
         ),
