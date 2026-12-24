@@ -522,10 +522,10 @@ fn watersheds_expose_transition_ore_in_the_actual_neighboring_gallery() {
     // Unchanged placement draws. The newer cavity exposes the buried
     // lapis and coal and both outcomes of the half-discard gold batch.
     for (ore, [x, y, z], [dx, dz], kept) in [
-        (DeepslateLapisOre, [216, 7, -241], [0, 1], false),
-        (DeepslateCoalOre, [290, 2, -113], [0, 1], false),
-        (DeepslateGoldOre, [-212, 1, -32], [0, -1], true),
-        (DeepslateGoldOre, [-77, 6, -121], [1, 0], false),
+        (DeepslateLapisOre, [-206, 3, -17], [0, 1], false),
+        (DeepslateCoalOre, [162, 6, -129], [0, 1], false),
+        (DeepslateGoldOre, [-211, 1, -32], [0, -1], true),
+        (DeepslateGoldOre, [141, 8, -123], [1, 0], false),
     ] {
         assert_eq!(old.get(x, y, z), ore);
         if dz != 0 {

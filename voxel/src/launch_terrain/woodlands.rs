@@ -81,8 +81,11 @@ pub(super) fn stand(
         MangroveSwamp => (MangrovePropagule, 2, false),
         _ => return false,
     };
-    let ravine =
-        |x, z| field(seed ^ 171, x, z, 180) > 428 && field(seed ^ 160, x, z, 94).abs() < 65;
+    let ravine = |x, z| {
+        habitat.is_none()
+            && field(seed ^ 171, x, z, 180) > 428
+            && field(seed ^ 160, x, z, 94).abs() < 65
+    };
     if !(h >> 24).is_multiple_of(chance) || ravine(ax, az) {
         return true;
     }
@@ -96,7 +99,9 @@ pub(super) fn stand(
         for (x, z) in [(ax + 1, az), (ax, az + 1), (ax + 1, az + 1)] {
             let other = if generator.has_watersheds() {
                 let region = crate::climate::watershed(seed, x, z);
-                if super::regional::bare(seed, region.habitat, x, z) {
+                if super::regional::bare(seed, region.habitat, x, z)
+                    || super::carver::reaches(seed, x, z, region.surface.height)
+                {
                     return true;
                 }
                 region.surface

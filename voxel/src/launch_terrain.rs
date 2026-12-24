@@ -3,6 +3,7 @@ use crate::sites;
 
 mod apiary;
 mod bamboo;
+mod carver;
 mod cave_rock;
 mod density;
 use density::Caverns;
@@ -103,11 +104,18 @@ fn ground(
         regional::cold,
     );
     let roof = s.height;
-    let cave = field(seed ^ 110, x, z, 39).abs();
-    let tunnel_y = 19 + field(seed ^ 113, x, z, 71) / 49;
-    let cave_y = 43 + field(seed ^ 114, x, z, 52) / 73;
-    let ravine = field(seed ^ 160, x, z, 94).abs();
-    let ravine_region = field(seed ^ 171, x, z, 180) > 428;
+    let legacy = |salt, period| {
+        if region.is_none() {
+            field(seed ^ salt, x, z, period)
+        } else {
+            0
+        }
+    };
+    let cave = legacy(110, 39).abs();
+    let tunnel_y = 19 + legacy(113, 71) / 49;
+    let cave_y = 43 + legacy(114, 52) / 73;
+    let ravine = legacy(160, 94).abs();
+    let ravine_region = legacy(171, 180) > 428;
     let shore = roof < SEA_LEVEL + 1 && !mushroom;
     let protected = x.abs().max(z.abs()) <= if region.is_some() { 6 } else { 3 };
 
@@ -365,6 +373,9 @@ fn forest(
             let s = region
                 .as_ref()
                 .map_or_else(|| generator.base_surface(seed, ax, az), |r| r.surface);
+            if region.is_some() && carver::reaches(seed, ax, az, s.height) {
+                continue;
+            }
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
             // The closed canopy also has occasional gaps containing an
             // oak, birch, or a broad mushroom. Plan from the same anchor.
@@ -410,7 +421,10 @@ fn forest(
                 continue;
             }
             // Ravines are open at the surface; skip anchors over their entrances.
-            if field(seed ^ 171, ax, az, 180) > 428 && field(seed ^ 160, ax, az, 94).abs() < 65 {
+            if region.is_none()
+                && field(seed ^ 171, ax, az, 180) > 428
+                && field(seed ^ 160, ax, az, 94).abs() < 65
+            {
                 continue;
             }
             let mushroom =

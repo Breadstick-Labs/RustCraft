@@ -58,10 +58,10 @@ impl Rock {
     fn density(&self, y: i32, room: Sample, seams: Sample) -> i32 {
         // Regional variation in resistance leaves broad stretches of
         // uninterrupted bedrock above the bottom of the build range.
-        let load = (-36 - y).max(0) * 12 + (y - 6).clamp(0, 58) * 2;
+        let load = (-37 - y).max(0) * 11 + (y - 11).clamp(0, 60) * 2 + (y - 48).max(0) * 3;
         let reinforcement = (-56 - y).max(0) * 180;
         let pillars = (95 - self.column + room[1] / 12).max(0) * 3;
-        let chamber = (3 * room[0] + seams[0]) / 4 - 404 - self.resistance - load - pillars;
+        let chamber = (3 * room[0] + seams[0]) / 4 - 400 - self.resistance - load - pillars;
         let width = 74 + room[2] / 22 - load / 3;
         let gallery = width - (seams[1] + room[1] / 3).abs() - (seams[2] + room[2] / 4).abs();
         chamber.max(gallery) - reinforcement
@@ -110,6 +110,15 @@ impl WaterTable {
         } else {
             shell
         };
+        // A band of permeable seabed tracks the continental shelf.
+        // Where it meets a fissure, let the water join the ocean.
+        if r.inland < -76 {
+            let shelf = 55 + (r.inland + 140).min(0).div_euclid(18);
+            if r.inland < -108 {
+                water |= interval(shelf, 62);
+            }
+            rock = (rock | interval(shelf - 3, 62)) & !water;
+        }
         // Isolated deep pockets avoid the roots of the least eroded hills.
         let deep = local(0xbee1, 68);
         if deep > 560 {
@@ -180,6 +189,20 @@ impl Caverns {
             coarse = next;
         }
         let table = WaterTable::new(seed, x, z, r);
+        let cut = super::carver::at(seed, x, z);
+        // Below low tide a fissure can meet the sea only in saturated
+        // rock. A dry tunnel keeps its roof. The central landing also
+        // keeps its roof even if a course crosses the origin.
+        let roof = if x.abs().max(z.abs()) > 16 {
+            r.surface.height.min(191)
+        } else {
+            top
+        };
+        let cap = interval(-64, top.min(63)) | interval(63, 63) | table.water;
+        bits[0] |= cut[0] & interval(-64, roof.min(63)) & cap;
+        if roof >= 64 {
+            bits[1] |= cut[1] & (u128::MAX >> (191 - roof));
+        }
         Self {
             lower: bits[0] & !table.rock,
             upper: bits[1],
@@ -278,7 +301,17 @@ mod tests {
                 let air = a.openings();
                 assert_eq!(a.fill(-65), None);
                 assert_eq!(a.fill(192), None);
-                assert_eq!(a.fill(r.surface.height - 3), None);
+                if x.abs().max(z.abs()) <= 16 {
+                    assert_eq!(a.fill(r.surface.height - 3), None);
+                }
+                assert_eq!(a.fill(r.surface.height + 1), None);
+                let cut = super::super::carver::reaches(seed, x, z, r.surface.height);
+                if r.surface.height >= 63 {
+                    assert_eq!(cut, a.fill(r.surface.height).is_some());
+                } else if let Some(fluid) = a.fill(r.surface.height) {
+                    assert!(cut);
+                    assert_eq!(fluid, Block::Water);
+                }
                 for y in -54..=73 {
                     assert_eq!(
                         air & (1_u128 << (y + 54)) != 0,
