@@ -274,6 +274,7 @@ fn only_the_killing_blow_can_collect_support_and_clear_fatigue_once_after_reload
     l.tick_effects(&mut a, p.feet);
     assert_eq!(regen(&a), [(0, 98)]);
     assert!(!serde_json::to_string(&l).unwrap().contains("\"assists\""));
+    assert!(reload(&l).families.assists.is_empty());
 }
 
 #[test]
@@ -345,5 +346,52 @@ fn multiple_hunters_extend_only_until_the_cap_and_preserve_stronger_effects() {
         });
         copy.tick_effects(&mut a, p.feet);
         assert_eq!(regen(&a), expected);
+    }
+}
+
+#[test]
+fn potion_owners_can_rescue_a_hunter_without_awarding_juvenile_kills() {
+    use crate::alchemy::{Delivery, Formula, Grade, Kind};
+    for (body, effect, paid) in [
+        (Body::Young(Frog), Kind::Harming, false),
+        (Body::Young(Drowned), Kind::Healing, false),
+        (Body::Creature(Drowned), Kind::Healing, true),
+        (Body::Creature(Guardian), Kind::Harming, true),
+        (Body::Creature(ElderGuardian), Kind::Harming, true),
+    ] {
+        for form in [Delivery::Splash, Delivery::Lingering] {
+            let (mut l, mut w) = pond();
+            let id = l.next_id;
+            let pos = point(6, 0);
+            let viewer = point(12, 4);
+            l.entity(pos, body, 1);
+            let target = l.next_id;
+            ticks(&mut l, &mut w, viewer, 1);
+            assert_eq!(l.brains[&id].plan.focus, Some(Focus::Creature(target)));
+            let bottle = Formula::find(effect, Grade::Strong).unwrap().stack(form);
+            l.cast_bottle(above(pos, 0.1), [0., -1., 0.], bottle, Some(7), [0.; 3]);
+            l = reload(&l);
+            for t in 0..=22 {
+                l.entities.iter_mut().find(|e| e.id == target).unwrap().at = pos;
+                l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(0, 0);
+                ticks(&mut l, &mut w, viewer, 1);
+                if !l.entities.iter().any(|e| e.id == target && e.health > 0) {
+                    break;
+                }
+                if t == 10 {
+                    l = reload(&l);
+                }
+            }
+            assert_eq!(l.pond_support(8, viewer), 0);
+            assert_eq!(l.pond_support(7, viewer), 1, "{body:?} {form:?}");
+            assert_eq!(
+                l.ranged_kills.get(&7).map(|r| r.0),
+                paid.then_some(1),
+                "{body:?} {form:?}"
+            );
+            ticks(&mut l, &mut w, viewer, 5);
+            assert_eq!(l.pond_support(7, viewer), 0);
+            assert_eq!(l.ranged_kills.get(&7).map(|r| r.0), paid.then_some(1));
+        }
     }
 }

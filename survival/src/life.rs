@@ -1458,20 +1458,21 @@ impl Life {
         }
         self.step_spells(w, observers);
         self.release_bottles(w);
-        for (owner, kind, victim) in self.alchemy.tick_protected(
+        for kill in self.alchemy.tick_protected(
             &self.impacts,
             &mut self.entities,
             &self.environment.owner,
             &self.horses,
             &self.families.primer,
         ) {
-            self.recovery
-                .reward(&mut self.encounter, &victim, self.time);
             self.families
-                .assist(&self.brains, &victim, owner, self.time);
-            self.player_loot(&victim, 0);
+                .assist(&self.brains, &kill.victim, kill.owner, self.time);
+            let Some(kind) = kill.reward else { continue };
+            self.recovery
+                .reward(&mut self.encounter, &kill.victim, self.time);
+            self.player_loot(&kill.victim, 0);
             if kind.monster() {
-                self.ranged_kills.entry(owner).or_default().0 += 1;
+                self.ranged_kills.entry(kill.owner).or_default().0 += 1;
             }
         }
         self.nether_impacts(w);

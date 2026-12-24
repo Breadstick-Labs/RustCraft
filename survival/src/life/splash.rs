@@ -38,6 +38,25 @@ fn payload(s: Stack) -> bool {
     crate::alchemy::projectile_body(s).is_some()
 }
 
+/// A potion has a final hitter even when the victim pays no kill rewards.
+/// This event lives only during host resolution of one simulation tick.
+pub(super) struct PotionKill {
+    pub owner: u64,
+    pub victim: Entity,
+    pub reward: Option<Creature>,
+}
+impl PotionKill {
+    fn new(owner: u64, kind: Creature, victim: &Entity) -> Self {
+        let credited =
+            matches!(victim.body, Body::Creature(_)) || victim.zombie_villager().is_some();
+        Self {
+            owner,
+            victim: victim.clone(),
+            reward: credited.then_some(kind),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Alchemy {
     // Numeric payloads in saves predate the full-strength splash rules.
@@ -304,8 +323,11 @@ impl Alchemy {
         mounts: &BTreeMap<u64, horses::Horse>,
     ) -> Vec<(u64, Creature, Entity)> {
         self.tick_protected(impacts, entities, owners, mounts, &BTreeMap::new())
+            .into_iter()
+            .filter_map(|hit| Some((hit.owner, hit.reward?, hit.victim)))
+            .collect()
     }
-    /// Return only newly credited kills. Wildlife cleanup owns the item drops.
+    /// Return only new, owner-attributed kills. Wildlife cleanup owns the item drops.
     pub(super) fn tick_protected(
         &mut self,
         impacts: &[Impact],
@@ -313,8 +335,8 @@ impl Alchemy {
         owners: &BTreeMap<u64, u64>,
         mounts: &BTreeMap<u64, horses::Horse>,
         primer: &BTreeMap<u64, u8>,
-    ) -> Vec<(u64, Creature, Entity)> {
-        let mut rewards = Vec::new();
+    ) -> Vec<PotionKill> {
+        let mut kills = Vec::new();
         self.burst.clear();
         self.hurt_silverfish.clear();
         for hit in impacts {
@@ -326,7 +348,7 @@ impl Alchemy {
         }
         let live = !self.sprays.is_empty() || !self.clouds.is_empty();
         if !live && self.burst.is_empty() && self.affected.is_empty() {
-            return rewards;
+            return kills;
         }
         'creatures: for e in entities {
             if e.health == 0
@@ -344,10 +366,8 @@ impl Alchemy {
             if live {
                 let killer = self.live_creature(e, kind, cap, undead);
                 if e.health == 0 {
-                    if let Some(owner) = killer
-                        && (matches!(e.body, Body::Creature(_)) || e.zombie_villager().is_some())
-                    {
-                        rewards.push((owner, kind, e.clone()));
+                    if let Some(owner) = killer {
+                        kills.push(PotionKill::new(owner, kind, e));
                     }
                     continue;
                 }
@@ -363,11 +383,8 @@ impl Alchemy {
                         if harm {
                             e.health = e.health.saturating_sub(self.damage(e, instant));
                             if e.health == 0 {
-                                if let Some(owner) = owner
-                                    && (matches!(e.body, Body::Creature(_))
-                                        || e.zombie_villager().is_some())
-                                {
-                                    rewards.push((owner, kind, e.clone()));
+                                if let Some(owner) = owner {
+                                    kills.push(PotionKill::new(owner, kind, e));
                                 }
                                 continue 'creatures;
                             }
@@ -397,7 +414,7 @@ impl Alchemy {
                 e.health += 1;
             }
         }
-        rewards
+        kills
     }
     // Movement and heat resistance still apply on the final tick.
     pub(super) fn finish_step(&mut self, entities: &[Entity], now: u64) {
