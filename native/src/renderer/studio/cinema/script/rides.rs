@@ -114,11 +114,16 @@ impl Shot {
                 keys.extend(role.lines.range(frame..end).map(|(&n, _)| n));
                 keys.extend(hull.lines.range(frame..end).map(|(&n, _)| n));
                 for at in keys {
-                    let source = if at == frame {
-                        line
-                    } else {
-                        hull.lines.get(&at).copied().unwrap_or(line)
+                    // On entry the board command must accept the existing state.
+                    // Later errors belong to the property that changed at this frame.
+                    let source_for = |r: &Role, cue: fn(&CueLines) -> Option<usize>| {
+                        if at == frame {
+                            line
+                        } else {
+                            r.lines.get(&at).and_then(cue).unwrap_or(line)
+                        }
                     };
+                    let source = source_for(hull, |c| c.model);
                     let kind = hull.vehicle(at).with_context(|| {
                         format!("line {source} frame {at}: {} is not a vehicle", hull.name)
                     })?;
@@ -128,30 +133,34 @@ impl Shot {
                         hull.name,
                         kind.seat_count()
                     );
+                    let source = source_for(hull, |c| c.visible);
                     ensure!(
                         !matches!(hull.visible.at(at), Some((_, false))),
                         "line {source} frame {at}: cannot hide occupied vehicle {}",
                         hull.name
                     );
-                    let source = if at == frame {
-                        line
-                    } else {
-                        role.lines.get(&at).copied().unwrap_or(line)
-                    };
+                    let source = source_for(role, |c| c.visible);
                     ensure!(
                         !matches!(role.visible.at(at), Some((_, false))),
                         "line {source} frame {at}: cannot hide seated actor {}",
                         role.name
                     );
+                    let source = source_for(role, |c| c.model);
                     ensure!(
                         role.eligible(at),
                         "line {source} frame {at}: {} cannot ride",
                         role.name
                     );
+                    let source = source_for(role, |c| c.bed);
                     ensure!(
-                        !matches!(role.bed.at(at), Some((_, Some(_))))
-                            && !matches!(role.crouch.at(at), Some((_, true))),
-                        "line {source} frame {at}: {} cannot sleep or crouch in a seat",
+                        !matches!(role.bed.at(at), Some((_, Some(_)))),
+                        "line {source} frame {at}: {} cannot sleep in a seat",
+                        role.name
+                    );
+                    let source = source_for(role, |c| c.crouch);
+                    ensure!(
+                        !matches!(role.crouch.at(at), Some((_, true))),
+                        "line {source} frame {at}: {} cannot crouch in a seat",
                         role.name
                     );
                 }

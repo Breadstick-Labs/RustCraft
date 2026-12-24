@@ -92,6 +92,14 @@ pub(super) enum Prop {
     Meal(Stack),
 }
 
+#[derive(Default)]
+struct CueLines {
+    model: Option<usize>,
+    visible: Option<usize>,
+    crouch: Option<usize>,
+    bed: Option<usize>,
+}
+
 pub(super) struct Role {
     pub name: String,
     pub part: Part,
@@ -102,7 +110,7 @@ pub(super) struct Role {
     gaze: Track<2>,
     gaze_keys: Vec<(u32, usize)>,
     poses: BTreeMap<u32, usize>,
-    lines: BTreeMap<u32, usize>,
+    lines: BTreeMap<u32, CueLines>,
     pub visible: Steps<bool>,
     pub hearts: Steps<bool>,
     pub prop: Steps<Prop>,
@@ -666,7 +674,7 @@ impl Shot {
                 let (name, rest) = word(args);
                 let (kind, spec) = word(rest);
                 let i = self.role(name)?;
-                self.cast[i].lines.insert(frame, line);
+                self.cast[i].lines.entry(frame).or_default().model = Some(line);
                 let Part::Entity(track) = &mut self.cast[i].part else {
                     bail!("recast needs a creature, projectile or drop")
                 };
@@ -702,7 +710,12 @@ impl Shot {
         let (name, params) = word(args);
         let i = self.role(name)?;
         if matches!(cmd, "show" | "crouch" | "sleep" | "wake") {
-            self.cast[i].lines.insert(frame, line);
+            let lines = self.cast[i].lines.entry(frame).or_default();
+            match cmd {
+                "show" => lines.visible = Some(line),
+                "crouch" => lines.crouch = Some(line),
+                _ => lines.bed = Some(line),
+            }
         }
         let player = matches!(self.cast[i].part, Part::Player(_));
         ensure!(

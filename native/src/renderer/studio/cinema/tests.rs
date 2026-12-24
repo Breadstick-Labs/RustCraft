@@ -1538,9 +1538,10 @@ pose boat 0,0,0 | 0,0
 player A keeper
 board A boat 0
 at 1 crouch A on
+at 1 show A on
 at 1 hold A 280"
     );
-    let line = invalid.lines().count() - 1;
+    let line = invalid.lines().count() - 2;
     let error = format!(
         "{:#}",
         Script::parse(&invalid).err().expect("conflicting crouch")
