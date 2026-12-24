@@ -78,12 +78,17 @@ function actorControls(parent, actor) {
       gait.value = young.checked ? 'swim' : 'walk'
       gait.text = young.checked ? 'Swim' : 'Walk'
     }
-    for (const key of ['shoot', 'volley', 'drink', 'cast', 'ram']) {
+    // Young piglins cannot equip the adult kit. Preserve it for switching back.
+    const youngPiglin = actor.name === 'Piglin' && young.checked
+    if (left) left.disabled = youngPiglin
+    for (const key of ['shoot', 'volley', 'drink', 'cast', 'ram', 'melee', 'thrust']) {
       if (!actor[key]) continue
       const action = motion.querySelector('[value=' + key + ']')
       const canSpit = key === 'volley' && ['Llama', 'TraderLlama'].includes(actor.name)
       const canRam = key === 'ram' && actor.name === 'Goat'
-      action.disabled = !!young?.checked && !canSpit && !canRam
+      action.disabled = key === 'melee' || key === 'thrust'
+        ? youngPiglin
+        : !!young?.checked && !canSpit && !canRam
       if (action.disabled && motion.value === key) motion.value = ''
     }
     // The inspector and the CLI use the same compatibility lists and default
@@ -104,7 +109,7 @@ function actorControls(parent, actor) {
       }
     }
     const args = [motion.value, scenery.value].filter(Boolean)
-    if (left?.checked) args.push('left')
+    if (left?.checked && !left.disabled) args.push('left')
     if (young?.checked) args.push('young')
     if (bonded) {
       const sit = motion.value === 'sit'
@@ -126,6 +131,7 @@ function actorControls(parent, actor) {
     for (const [key, control] of Object.entries(selects)) {
       if (!control) continue
       control.disabled = !!young?.checked && (key === 'job' || key === 'armor' || key === 'carrying' || key === 'carpet' ||
+        (youngPiglin && ['weapon', 'helmet', 'chest', 'legs', 'boots'].includes(key)) ||
         (key === 'variant' && actor.adult_variants))
       if (!control.disabled && control.value) {
         args.push(key, key === 'carpet' ? String(control.selectedIndex - 1) : control.value)

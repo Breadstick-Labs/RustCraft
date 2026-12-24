@@ -692,7 +692,9 @@ at 15 lid 0 0 0 close
     await actors.getByLabel('Bonded').check()
     await actors.getByLabel('Young').check()
     await preview()
-    await expect(actors.getByLabel('Bonded')).toBeDisabled()
+    // Kittens can inherit a bond. The selector must preserve it across age changes.
+    await expect(actors.getByLabel('Bonded')).toBeEnabled()
+    await expect(actors.getByLabel('Bonded')).toBeChecked()
     await search.fill('mob:Wolf')
     const scutes = actors.getByLabel('Wolf armor')
     await expect(scutes).toBeDisabled()
@@ -798,6 +800,10 @@ at 15 lid 0 0 0 close
       const drawn = await seek(29)
       expect(await seek(30) !== drawn).toBe(true)
       expect(await seek(29) === drawn).toBe(true)
+      if (archer === 'Parched') {
+        await expect(actors.getByLabel('Young')).toHaveCount(0)
+        continue
+      }
       await actors.getByLabel('Young').check()
       await expect(motion).toHaveValue('')
       await expect(frame).toHaveAttribute('max', '79')
@@ -859,6 +865,9 @@ at 15 lid 0 0 0 close
         await actors.getByLabel('Chestplate').selectOption('Iron')
         await actors.getByLabel('Weapon').selectOption('Crossbow')
       }
+      // The inspector preserves the playhead when switching actors.
+      await frame.press('Home')
+      await expect(frame).toHaveValue('0')
       await preview()
       const initial = await snapshot()
       await frame.evaluate((el, n) => {
@@ -870,7 +879,17 @@ at 15 lid 0 0 0 close
       if (name === 'Piglin') {
         await actors.getByLabel('Young').check()
         await expect(motion).toHaveValue('')
-        await expect(motion.locator('option[value=volley]')).toBeDisabled()
+        for (const key of ['volley', 'melee', 'thrust']) {
+          await expect(motion.locator('[value=' + key + ']')).toBeDisabled()
+        }
+        for (const label of ['Left-handed', 'Weapon', 'Helmet', 'Chestplate', 'Leggings', 'Boots']) {
+          await expect(actors.getByLabel(label)).toBeDisabled()
+        }
+        await preview()
+        await actors.getByLabel('Young').uncheck()
+        await expect(actors.getByLabel('Weapon')).toHaveValue('Crossbow')
+        await expect(actors.getByLabel('Chestplate')).toHaveValue('Iron')
+        await expect(actors.getByLabel('Left-handed')).toBeChecked()
         await preview()
       }
       if (name === 'Llama' || name === 'TraderLlama') {

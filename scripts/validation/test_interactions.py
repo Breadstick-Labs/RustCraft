@@ -26,13 +26,14 @@ class AnimalCare(TestCase):
                     cases["ranch_container"][f"{animal}/{item}/{count}/{mode}/{space}"] = dict(
                         item=item, product=output, hand=hand, slot=slot, uses=1,
                         sound="FillBowl" if output == 282 else "FillMilk",
-                        drops=[] if slot is not None else [product])
+                        drops=[product] if cost and slot is None else [])
         interactions.validate_ranch(cases)
         for group, key, field, bad in [
             ("ranch_dye", "Creative/15", "wear", 1),
             ("ranch_dye", "Survival/1", "dye_uses", 0),
             ("ranch_dye", "Survival/0", "wool", dict(id=35, count=2, meta=0)),
             ("ranch_container", "Cow/325/1/Survival/bag", "slot", 9),
+            ("ranch_container", "Goat/325/1/Creative/full", "drops", [dict(id=335, count=1, meta=0)]),
             ("ranch_container", "Mooshroom/281/2/Survival/full", "drops", []),
             ("ranch_container", "Mooshroom/281/1/Creative/belt", "sound", "FillMilk"),
         ]:

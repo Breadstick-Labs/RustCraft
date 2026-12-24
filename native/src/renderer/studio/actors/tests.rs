@@ -364,16 +364,19 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
                 let mut display = Display::new(actor);
                 display.walk = true;
                 display.frame = 5;
-                assert!(
-                    canvas != display.image(&mut stage)?,
-                    "no stride {actor:?} in {look:?}"
-                );
+                let stride = display.image(&mut stage)?;
+                assert!(canvas != stride, "no stride {actor:?} in {look:?}");
                 display.frame += 20;
-                let repeat = display.image(&mut stage)?;
+                let next = display.image(&mut stage)?;
+                // Rehearsed walks also sample the live gaze and tail. Those
+                // tracks can continue across a full 20-frame stride.
+                if !display::Exercise::Watch.supports(actor) {
+                    assert!(stride == next, "unstable stride {actor:?}");
+                }
                 display.frame -= 20;
                 assert!(
-                    repeat == display.image(&mut stage)?,
-                    "unstable stride {actor:?}"
+                    stride == display.image(&mut stage)?,
+                    "unstable seek {actor:?}"
                 );
             }
             if let Actor::Mob(Mob::Creature {

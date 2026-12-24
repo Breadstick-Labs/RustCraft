@@ -29,7 +29,7 @@ def validate_ranch(cases):
         hand = dict(id=item, count=remaining, meta=0) if remaining else filled
         slot = location[space] if remaining else 5
         expect(row, f"ranch_container/{key}", item=item, uses=1, product=filled["id"],
-               slot=slot, hand=hand, drops=[filled] if slot is None else [],
+               slot=slot, hand=hand, drops=[filled] if slot is None and mode == "Survival" else [],
                sound="FillMilk" if item == 325 else "FillBowl")
 
 
