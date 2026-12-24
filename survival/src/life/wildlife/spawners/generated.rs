@@ -162,7 +162,13 @@ fn generated_cages_spawn_the_displayed_creature_in_the_game_loop() {
 
 #[test]
 fn deep_chamber_starts_a_trial_and_preserves_its_breeze_after_reload() {
-    let mut w = World::new(3905553);
+    use rustcraft_voxel::Generator;
+    for version in [Generator::Trials, Generator::Watersheds] {
+        run_deep_chamber(World::with_generator(3905553, version));
+    }
+}
+
+fn run_deep_chamber(mut w: World) {
     let mut life = Life {
         time: 2,
         ..Default::default()

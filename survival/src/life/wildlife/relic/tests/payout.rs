@@ -188,6 +188,12 @@ impl Run {
 
 #[test]
 fn generated_trials_earn_both_keys_and_turn_the_first_vault_bottle_into_a_core() {
+    for version in [Generator::Trials, Generator::Watersheds] {
+        earn_trial_keys(version);
+    }
+}
+
+fn earn_trial_keys(version: Generator) {
     // Choose favorable encounter and opening times. Only gear and safe
     // standing positions are supplied. The walking route is tested separately.
     let mut run = Run {
@@ -195,7 +201,7 @@ fn generated_trials_earn_both_keys_and_turn_the_first_vault_bottle_into_a_core()
             time: 123_077,
             ..Default::default()
         },
-        world: World::with_generator(3905553, Generator::Trials),
+        world: World::with_generator(3905553, version),
         actor: player(18),
         avatar: Player::new(3905553),
     };

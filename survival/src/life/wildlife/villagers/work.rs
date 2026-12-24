@@ -649,7 +649,7 @@ mod tests {
         use rustcraft_voxel::Generator;
         for (generator, site, side) in [
             (Generator::Trials, [1235, 71, 877], 1.),
-            (Generator::Watersheds, [4707, 79, 2323], -1.),
+            (Generator::Watersheds, [1683, 67, 2797], 1.),
         ] {
             let mut w = World::with_generator(3905553, generator);
             let [x, y, z] = site;
