@@ -165,7 +165,13 @@ impl Vehicle {
                 let signal = if load == 0. {
                     0.
                 } else {
-                    1. + (14. * load / self.cargo.len() as f32).floor().min(14.)
+                    // Compact chest saves still have a capacity of 27.
+                    let capacity = if self.view.kind.hopper() {
+                        5
+                    } else {
+                        super::cargo::CHEST_CART_SLOTS
+                    };
+                    1. + (14. * load / capacity as f32).floor().min(14.)
                 };
                 0.98 + (15. - signal) * 0.001
             }

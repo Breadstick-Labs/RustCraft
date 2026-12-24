@@ -381,6 +381,17 @@ fn a_pre_hopper_fleet_keeps_occupied_seats_loose_cargo_and_ids() {
     saved["fleet"] = source.clone();
     let mut restored: Life = from_value(saved.clone()).unwrap();
     assert_eq!(to_value(&restored).unwrap()["fleet"], source);
+    let view = restored.fleet.vehicle_chest_slots(4).unwrap();
+    assert_eq!(view.len(), 27);
+    assert_eq!(view[2], (373, 65535, 1));
+    assert_eq!(view[26], (0, 0, 0));
+    assert_eq!(to_value(&restored).unwrap()["fleet"], source);
+    let mut edited = restored.clone();
+    *edited.fleet.window_slot(4, 26).unwrap() = (407, 0, 1);
+    let edited: Life = from_value(to_value(edited).unwrap()).unwrap();
+    let slots = edited.fleet.vehicle_chest_slots(4).unwrap();
+    assert_eq!(&slots[..26], &view[..26]);
+    assert_eq!(slots[26], (407, 0, 1));
     assert_eq!(restored.fleet.rider_kind(2), Some(VehicleKind::Boat));
     assert_eq!(restored.fleet.rider_kind(6), Some(VehicleKind::Cart));
     assert_eq!(restored.fleet.unload(4), Some((373, 65535, 1)));

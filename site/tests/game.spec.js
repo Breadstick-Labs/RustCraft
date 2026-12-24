@@ -380,7 +380,8 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
     await expect(page.locator('#world')).not.toHaveAttribute('data-mounted', '')
     await saveAndLeave(page)
     const { life, explorer } = (await savedWorld(page)).info
-    const carts = life.fleet.crafts
+    // Guarded item identities, including TNT carts in storage, wrap the fleet.
+    const carts = (Array.isArray(life.fleet) ? life.fleet[1] : life.fleet).crafts
     expect(carts).toHaveLength(route === 'cart_tnt' ? 0 : 1)
     if (route === 'cart_chest') {
       expect(carts[0].cargo.filter(slot => slot[2])).toEqual([[407, 0, 1]])

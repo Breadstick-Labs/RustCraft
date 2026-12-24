@@ -479,7 +479,7 @@ impl Fleet {
             motion: Default::default(),
             fuel: 0,
             cargo: if matches!(kind, VehicleKind::ChestBoat(_) | VehicleKind::ChestCart) {
-                vec![cargo::EMPTY; 27]
+                vec![cargo::EMPTY; cargo::CHEST_CART_SLOTS]
             } else if kind.hopper() {
                 vec![cargo::EMPTY; 5]
             } else {
@@ -747,7 +747,7 @@ impl Fleet {
             return false;
         }
         // Automation scans physical slots from left to right, including gaps.
-        for slot in &mut v.cargo {
+        for slot in v.storage_mut() {
             if *slot == cargo::EMPTY {
                 *slot = (item, meta, 1);
                 return true;
