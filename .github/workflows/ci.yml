@@ -118,7 +118,7 @@ jobs:
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
           cd site && node --test tests/{ci-scope,changelog,release}.test.mjs
       - name: Require an increasing stable version for game changes
-        if: steps.scope.outputs.site_only != 'true'
+        if: steps.scope.outputs.site_only != 'true' && steps.scope.outputs.suite != 'layer'
         run: git tag --list 'v*' | node scripts/release.mjs check
       - name: Preview the player changelog for review
         if: github.event_name == 'pull_request' && steps.scope.outputs.site_only != 'true'
@@ -158,7 +158,7 @@ jobs:
       - name: Compile workspace tests and run representative regressions
         run: |
           cargo test --locked --workspace --lib --bin rustcraft-native --test weapon_use --features rustcraft-native/item-studio -- \
-            game_app::input:: game_app::gamepad:: hotbar transfer ::chat:: ::commands:: \
+            game_app::input:: game_app::gamepad:: online:: lan_timeout_guidance hotbar transfer ::chat:: ::commands:: \
             block:: detour ::sharing:: sleep sword physics:: crafting:: movement:: protocol::
 
   workspace:
