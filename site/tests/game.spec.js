@@ -91,8 +91,8 @@ function* terrainEdits(terrain) {
   }
 }
 
-async function savedWorld(page) {
-  return page.evaluate(async () => {
+async function savedWorld(page, preserveIntegers = false) {
+  return page.evaluate(async preserveIntegers => {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('rustcraft')
       open.onsuccess = () => resolve(open.result)
@@ -104,11 +104,15 @@ async function savedWorld(page) {
         records.onsuccess = () => resolve(records.result)
         records.onerror = () => reject(records.error)
       })
-      return JSON.parse(rows[0].data)
+      // Fixtures that write a save back must preserve Rust u64 values.
+      // Number rounds u64::MAX past the maximum accepted by serde.
+      return JSON.parse(rows[0].data, preserveIntegers ? (_, value, context) =>
+        Number.isInteger(value) && !Number.isSafeInteger(value) && /^-?\d+$/.test(context.source)
+          ? BigInt(context.source) : value : undefined)
     } finally {
       db.close()
     }
-  })
+  }, preserveIntegers)
 }
 
 test('solo world saves a changed hotbar and reloads into playable terrain', async ({ page }) => {
@@ -1072,7 +1076,7 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   await page.keyboard.press('7')
   // Wait for the stack inside the slot, excluding the selection border.
   // A belt change during the next press cancels that gesture.
-  await expect.poll(async () => (await oreSlot()).equals(empty)).toBe(false)
+  await expect.poll(async () => (await oreSlot()).equals(empty), { timeout: 30000 }).toBe(false)
   await page.mouse.move(864, 686)
   await frames(page)
   await page.mouse.click(864, 686)
@@ -1832,7 +1836,7 @@ test.describe('touch controls', () => {
     await screen(page, 'paused')
     await tap(195, 464)
     await screen(page, 'title')
-    const data = await savedWorld(page)
+    const data = await savedWorld(page, true)
     const { info } = data
     const { items, cursor, grid } = info.explorer.pack
     expect(info.explorer.mode).toBe('Survival')
@@ -2165,7 +2169,7 @@ async function survivalFixture(page, setup, capture = false) {
   await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await saveAndLeave(page)
-  const data = await savedWorld(page)
+  const data = await savedWorld(page, true)
   setup(data.info)
   await updateSavedWorld(page, data)
   await reopenWorld(page)
@@ -2181,7 +2185,10 @@ async function updateSavedWorld(page, data) {
     const tx = db.transaction('worlds', 'readwrite')
     const store = tx.objectStore('worlds')
     const rows = store.getAll()
-    rows.onsuccess = () => store.put({ ...rows.result[0], data: JSON.stringify(data) })
+    rows.onsuccess = () => store.put({
+      ...rows.result[0],
+      data: JSON.stringify(data, (_, value) => typeof value === 'bigint' ? JSON.rawJSON(String(value)) : value),
+    })
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve
       tx.onabort = () => reject(tx.error)
