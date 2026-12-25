@@ -28,6 +28,9 @@ mod shared;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Info {
+    // Old saves inherit the original Creative owner permissions.
+    #[serde(default)]
+    pub(crate) cheats: Option<bool>,
     #[cfg(not(target_arch = "wasm32"))]
     #[serde(skip)]
     pub(crate) sharing: Option<Box<shared::Sharing>>,
@@ -43,6 +46,11 @@ pub struct Info {
     pub player: Player,
 }
 impl Info {
+    pub(crate) fn allow_cheats(&self) -> bool {
+        self.cheats
+            .unwrap_or(self.explorer.mode == rustcraft_survival::progress::Mode::Creative)
+    }
+
     fn check_custody(&self) -> io::Result<()> {
         let players = std::iter::once(&self.explorer);
         #[cfg(not(target_arch = "wasm32"))]
@@ -257,7 +265,14 @@ impl Slot {
         } else {
             rustcraft_voxel::Generator::WILDERNESS
         };
-        Self::create_with_profile(folder, name, seed, mode, generator)
+        Self::create_with_profile(
+            folder,
+            name,
+            seed,
+            mode,
+            generator,
+            mode == rustcraft_survival::progress::Mode::Creative,
+        )
     }
 
     pub(crate) fn create_with_profile(
@@ -266,6 +281,7 @@ impl Slot {
         seed: u64,
         mode: rustcraft_survival::progress::Mode,
         generator: rustcraft_voxel::Generator,
+        cheats: bool,
     ) -> io::Result<(Self, World)> {
         let path = folder.join(uuid::Uuid::new_v4().to_string());
         #[cfg(not(target_arch = "wasm32"))]
@@ -281,6 +297,7 @@ impl Slot {
             #[cfg(not(target_arch = "wasm32"))]
             _lock,
             info: Info {
+                cheats: Some(cheats),
                 #[cfg(not(target_arch = "wasm32"))]
                 sharing: None,
                 checkpoint: None,
@@ -460,6 +477,7 @@ impl Slot {
         self.capture(
             world,
             Info {
+                cheats: self.info.cheats,
                 player,
                 life: life.clone(),
                 explorer: explorer.clone(),
@@ -508,6 +526,28 @@ fn terrain_file(slot: Option<bool>) -> &'static str {
 mod modes {
     use super::*;
     use rustcraft_survival::progress::{Goal, Mode};
+    #[test]
+    fn cheats_are_independent_across_worlds_and_reloads() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        for (mode, default) in [(Mode::Creative, true), (Mode::Survival, false)] {
+            let (mut slot, world) =
+                Slot::create_with_rules(root.path(), "Test".into(), 17, mode, true)?;
+            let path = slot.path.clone();
+            assert_eq!(slot.info.allow_cheats(), default);
+            let mut legacy = serde_json::to_value(&slot.info)?;
+            legacy.as_object_mut().unwrap().remove("cheats");
+            assert_eq!(
+                serde_json::from_value::<Info>(legacy)?.allow_cheats(),
+                default
+            );
+            slot.info.cheats = Some(!default);
+            slot.save(&world)?;
+            drop(slot);
+            let (restored, _) = Slot::open(path)?;
+            assert_eq!(restored.info.allow_cheats(), !default);
+        }
+        Ok(())
+    }
     #[test]
     fn aquatic_bodies_and_tropical_buckets_survive_a_slot_restart_and_reject_missing_markings()
     -> io::Result<()> {

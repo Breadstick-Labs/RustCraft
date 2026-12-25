@@ -108,12 +108,17 @@ The three key lists add roles for this run only. They leave the saved permission
 
 In game start with **/**. In the server terminal omit the slash. Run `help` to check your current role and `help give` for syntax and an example. The authority checks permissions again when the command arrives. A rejection goes back to the sender. A busy server limits each player to six submissions per 40 ticks, including commands.
 
+**Allow Cheats** unlocks restricted slash commands. For desktop or browser singleplayer, set it during world creation or under **Pause → Settings**. This setting follows each save. New and legacy Creative worlds default to on. Survival and Hardcore default to off. Try `/time set night` while offline. Turning cheats off keeps earlier changes.
+
+On a dedicated server or in Host Game, an operator can use `/cheats off` or `/cheats on`. The console accepts the same commands without a slash. The switch applies immediately to everyone, including the console. It is stored in `cheats.rcnet` in the server world folder and defaults to on for compatibility. Disabling cheats blocks `/time`, `/tp`, `/give`, `/logic` and `/test`. Administration and chat remain available. Enabling cheats never promotes a guest.
+
 | Role | Commands |
 | --- | --- |
 | Everyone, including offline players | `/help [command]` or `/?`, `/list`, `/me <action>` |
 | Multiplayer guests, shared owners and agents | Also `/tell <player> <message>`, `/msg` and `/w` |
-| Private Creative owner | Also `/give @s <operator-item-id>`, `/logic`, `/test` |
-| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
+| Private owner with cheats | Also `/time [set] day\|night\|<ticks>` |
+| Private Creative owner with cheats | Also `/give @s <operator-item-id>`, `/logic`, `/test` |
+| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/cheats on\|off`, `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
 
 Use a unique single-word name or a full identity key from `/list`. Use the key for names containing spaces or matching multiple people. For example, `/time set night` sets the clock to 13000 and `/give Pat 272 1` grants a stone sword. Logic blocks require an operator recipient. To manage admission use `whitelist on`, `off`, `list`, `add <player>` or `remove <player>` after the command name. Use a full key to manage an offline player. The server checkpoints on `stop`.
 

@@ -541,7 +541,16 @@ impl Desktop {
     }
 
     fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        crate::game_app::heading(ui, "Create world");
+        ui.horizontal_wrapped(|ui| {
+            crate::game_app::heading(ui, "Create world");
+            let mut enabled = self
+                .new_world
+                .cheats
+                .unwrap_or(self.new_world.mode == Mode::Creative);
+            if crate::preferences::cheats_toggle(ui, &mut enabled) {
+                self.new_world.cheats = Some(enabled);
+            }
+        });
         ui.add_space(4.);
         let compact = ctx.screen_rect().height() < 460. && ui.available_width() >= 400.;
         let mut name = |ui: &mut egui::Ui| {
@@ -592,7 +601,12 @@ impl Desktop {
             if action(&mut columns[0], "Back") {
                 self.menu = Menu::Title;
             }
-            if primary(&mut columns[1], "Generate world") || submit {
+            let generate = super::theme::action_button(&mut columns[1], "Generate world", true);
+            // A accepts the defaults without toggling cheats or opening a keyboard.
+            if super::pad_ui::navigation(ctx).initial_focus {
+                generate.request_focus();
+            }
+            if generate.clicked() || submit {
                 self.create(ctx);
             }
         });

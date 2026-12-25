@@ -114,14 +114,25 @@ impl SlotState<'_> {
     pub fn private_command(
         &mut self,
         _driver: &Embedded,
-        text: &str,
+        edit: crate::commands::OwnerEdit<'_>,
     ) -> Result<String, &'static str> {
         #[cfg(not(target_arch = "wasm32"))]
         if _driver.sharing.is_some() {
             return Err("Use the host console while sharing");
         }
-        self.life
-            .owner_logic(self.world, self.explorer, self.player, text)
+        match edit {
+            crate::commands::OwnerEdit::Time(time) => {
+                self.life.set_world_time(time);
+                for life in self.other_life.values_mut() {
+                    life.set_world_time(time);
+                }
+                Ok(format!("Set world time to {time}"))
+            }
+            crate::commands::OwnerEdit::Creative(text) => {
+                self.life
+                    .owner_logic(self.world, self.explorer, self.player, text)
+            }
+        }
     }
 
     pub fn advance(&mut self, driver: &mut Embedded) -> Tick {

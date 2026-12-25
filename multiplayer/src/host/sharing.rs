@@ -421,6 +421,9 @@ async fn closing_drops_a_queued_admission_and_lost_endpoint_stops_listener() -> 
 
 #[tokio::test]
 async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<()> {
+    // This covers two real clients, periodic interface detection and OS
+    // socket release on a busy test runner. Keep transport deadlines intact.
+    const PHASE_LIMIT: Duration = Duration::from_secs(20);
     use crate::Input;
     use crate::client::{Client, Target};
     use std::sync::atomic::AtomicBool;
@@ -448,7 +451,7 @@ async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<
         )
     };
     tokio::pin!(joins);
-    let ((mut first, _), (mut second, _)) = timeout(TIMEOUT, async {
+    let ((mut first, _), (mut second, _)) = timeout(PHASE_LIMIT, async {
         loop {
             tokio::select! {
                 result = &mut joins => break result,
@@ -460,23 +463,25 @@ async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<
             }
         }
     })
-    .await??;
+    .await
+    .context("joining two LAN guests")??;
     assert_eq!(sim.count(), 3);
     // Only the address probe is substituted. The accept loop, transport,
     // admissions, and shutdown all use real sockets and guests.
     up.store(false, Ordering::Release);
-    timeout(TIMEOUT, async {
+    timeout(PHASE_LIMIT, async {
         while !server.stopped() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
-    .await?;
+    .await
+    .context("detecting interface loss")?;
     server.close(&mut sim);
     drop(server);
     assert_eq!(sim.count(), 1);
     assert!(first.exchange(Input::default()).await.is_err());
     assert!(second.exchange(Input::default()).await.is_err());
-    let mut retry = timeout(TIMEOUT, async {
+    let mut retry = timeout(PHASE_LIMIT, async {
         loop {
             if let Ok(next) = Sharing::start(root.path(), addr, 3, owner) {
                 break next;
@@ -484,7 +489,8 @@ async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
-    .await?;
+    .await
+    .context("reopening the LAN port")?;
     assert_ne!(retry.invite.code, target.code);
     retry.close(&mut sim);
     Ok(())

@@ -141,6 +141,7 @@ impl Focus {
         }
         if !valid {
             if !self.restoring {
+                nav.initial_focus = true;
                 tap(raw, Key::Tab, false);
             }
         } else if frame.hit(A) {

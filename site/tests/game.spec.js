@@ -707,6 +707,22 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
   await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(1)
 })
 
+test('offline cheats use the world setting and save the new clock', async ({ page, context }) => {
+  await survivalFixture(page, info => { info.cheats = true })
+  await context.setOffline(true)
+  await page.keyboard.press('/')
+  await expect(page.locator('input[type=text]')).toBeFocused()
+  await frames(page)
+  await page.keyboard.insertText('time set night')
+  await frames(page)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#chat-log > div')).toHaveText(['System · Set world time to 13000'])
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await expect.poll(async () => (await savedWorld(page)).info.life.day_offset).toBeGreaterThan(0)
+  expect((await savedWorld(page)).info.cheats).toBe(true)
+})
+
 test('offline chat recalls a line, completes commands privately and inspects the held sword', async ({ page, context }) => {
   if (!softwareGPU) test.setTimeout(180000)
   await survivalFixture(page, info => {
@@ -750,7 +766,7 @@ test('offline chat recalls a line, completes commands privately and inspects the
   await open('/')
   await page.keyboard.insertText('time set night')
   await enter()
-  await expect(lines.nth(3)).toHaveText(/Error · Operator permission required.*Try \/help/)
+  await expect(lines.nth(3)).toHaveText(/Error · Cheats are disabled.*Try \/help/)
   await open('t')
   await page.keyboard.type('e123wi')
   await frames(page)

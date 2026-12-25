@@ -159,6 +159,12 @@ fn terrain_sample(ui: &mut egui::Ui, look: Look) {
 #[cfg(not(target_arch = "wasm32"))]
 pub const FRAME_LIMITS: [u16; 9] = [0, 30, 60, 90, 120, 144, 165, 240, 360];
 
+pub(crate) fn cheats_toggle(ui: &mut egui::Ui, enabled: &mut bool) -> bool {
+    ui.checkbox(enabled, "Allow Cheats")
+        .on_hover_text("Unlock restricted slash commands in this world. Try /time set day.")
+        .changed()
+}
+
 impl Preferences {
     pub fn load(root: &Path) -> Self {
         #[cfg(target_arch = "wasm32")]
@@ -231,7 +237,7 @@ impl Preferences {
     }
 
     /// The caller persists settings when the panel closes.
-    pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
+    pub fn panel(&mut self, ctx: &egui::Context, root: &Path, cheats: Option<&mut bool>) -> bool {
         let capturing = self.pending.is_some() || self.capture_binding(ctx);
         let mut done =
             !capturing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
@@ -251,7 +257,12 @@ impl Preferences {
                     }
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
-                    crate::game_app::heading(ui, "Settings");
+                    ui.horizontal_wrapped(|ui| {
+                        crate::game_app::heading(ui, "Settings");
+                        if let Some(enabled) = cheats {
+                            cheats_toggle(ui, enabled);
+                        }
+                    });
                     ui.add_space(5.);
                     let sections = [
                         (Section::Display, "Display"),
@@ -700,7 +711,7 @@ fn key_capture_swaps_conflicts_and_escape_only_exits_one_level() {
                     .into(),
                 ..Default::default()
             },
-            |ctx| closed |= prefs.panel(ctx, root.path()),
+            |ctx| closed |= prefs.panel(ctx, root.path(), None),
         );
         closed
     };
@@ -758,7 +769,7 @@ fn settings_navigation_and_close_are_always_visible() {
                         ..Default::default()
                     },
                     |ctx| {
-                        assert!(!prefs.panel(ctx, root.path()));
+                        assert!(!prefs.panel(ctx, root.path(), None));
                     },
                 )
             };

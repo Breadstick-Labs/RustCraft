@@ -53,6 +53,7 @@ struct Session {
 pub(crate) struct Operators {
     path: Option<PathBuf>,
     permissions: Permissions,
+    cheats: bool,
     startup: StartupPermissions,
     sessions: BTreeMap<Id, Session>,
 }
@@ -64,6 +65,7 @@ impl Operators {
         let mut chat = Self {
             path: None,
             permissions: Default::default(),
+            cheats: false,
             startup: Default::default(),
             sessions: BTreeMap::new(),
         };
@@ -77,7 +79,19 @@ impl Operators {
         } else {
             Permissions::default()
         };
+        // Keep older postcard permission files byte-compatible. The absence
+        // of a switch preserves the previous server operator capabilities.
+        let cheats = match fs::read(folder.join("cheats.rcnet")) {
+            Ok(bytes) => match bytes.as_slice() {
+                b"on" => true,
+                b"off" => false,
+                _ => bail!("Invalid server cheats setting"),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            Err(error) => return Err(error.into()),
+        };
         Ok(Self {
+            cheats,
             path: Some(path),
             permissions,
             startup,
@@ -107,6 +121,14 @@ impl Operators {
     pub fn player_names(&self) -> Vec<String> {
         self.sessions.values().map(|s| s.name.clone()).collect()
     }
+    fn operator_notice(&self) -> &'static str {
+        if self.cheats {
+            commands::GRANTED
+        } else {
+            commands::LIMITED
+        }
+    }
+
     pub fn joined(&mut self, id: Id, name: String) {
         self.join_as(id, name, Role::Guest);
     }
@@ -118,7 +140,7 @@ impl Operators {
                 messages: VecDeque::new(),
                 last_sent: VecDeque::new(),
                 role,
-                role_notice: self.is_operator(&id).then_some(commands::GRANTED),
+                role_notice: self.is_operator(&id).then_some(self.operator_notice()),
             },
         );
         self.broadcast(&format!("{name} joined"));
@@ -252,6 +274,11 @@ impl Operators {
             }
             Some(id) => self.sessions[&id].role,
         };
+        let role = if !self.cheats && matches!(role, Role::Console | Role::Operator) {
+            Role::AdminOnly
+        } else {
+            role
+        };
         let line = |s: String| Ok((Action::None, s));
         let (verb, rest) = match commands::parse(command, role)? {
             Parsed::Time(time) => {
@@ -331,12 +358,13 @@ impl Operators {
                         };
                     })?;
                 }
+                let notice = self.operator_notice();
                 if matches!(verb, "op" | "deop")
                     && let Some(target) = self.sessions.get_mut(&id)
                     && target.role == Role::Guest
                 {
                     target.role_notice = Some(if verb == "op" {
-                        commands::GRANTED
+                        notice
                     } else {
                         commands::REVOKED
                     });
@@ -352,6 +380,25 @@ impl Operators {
                     },
                     format!("{verb} {}", hex::encode(id)),
                 ))
+            }
+            "cheats" => {
+                let path = self
+                    .path
+                    .as_ref()
+                    .context("No server settings")?
+                    .with_file_name("cheats.rcnet");
+                atomic(&path, rest.as_bytes(), true)?;
+                self.cheats = rest == "on";
+                let notice = self.operator_notice();
+                for (id, session) in &mut self.sessions {
+                    if session.role == Role::Guest
+                        && (self.permissions.operators.contains(id)
+                            || self.startup.operators.contains(id))
+                    {
+                        session.role_notice = Some(notice);
+                    }
+                }
+                line(format!("Allow Cheats is {rest}"))
             }
             "whitelist" => {
                 let (op, query) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -401,6 +448,51 @@ impl Operators {
 mod tests {
     use super::*;
     use crate::commands::gift;
+
+    #[test]
+    fn cheats_persist_restrict_direct_requests_and_refresh_operator_help() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut ops = Operators::open(root.path(), Default::default())?;
+        let admin = [1; 32];
+        let guest = [2; 32];
+        ops.joined(admin, "Admin".into());
+        ops.joined(guest, "Guest".into());
+        ops.run(None, "op Admin", 0)?;
+        assert!(matches!(
+            ops.run(Some(admin), "/time day", 0)?.0,
+            Action::Time(1000)
+        ));
+        assert!(ops.run(Some(guest), "/cheats off", 0).is_err());
+        ops.run(None, "cheats off", 0)?;
+        assert!(ops.drained(&admin).contains(&commands::LIMITED.to_string()));
+        assert!(!ops.run(Some(admin), "/help", 0)?.1.contains("/time"));
+        for (tick, cmd) in [
+            "/give Guest 264",
+            "/time night",
+            "/tp Admin Guest",
+            "/logic help",
+            "/test help",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(ops.run(Some(admin), cmd, 100 + tick as u64).is_err());
+            assert!(ops.run(None, cmd, 0).is_err());
+        }
+        let mut ops = Operators::open(root.path(), Default::default())?;
+        ops.joined(admin, "Admin".into());
+        ops.joined(guest, "Guest".into());
+        assert!(ops.drained(&admin).contains(&commands::LIMITED.to_string()));
+        assert!(ops.run(Some(admin), "/time night", 0).is_err());
+        ops.run(Some(admin), "/cheats on", 0)?;
+        assert!(ops.drained(&admin).contains(&commands::GRANTED.to_string()));
+        assert!(matches!(
+            ops.run(Some(admin), "/time night", 0)?.0,
+            Action::Time(13000)
+        ));
+        assert!(ops.run(Some(guest), "/time night", 0).is_err());
+        Ok(())
+    }
 
     #[test]
     fn startup_grants_are_temporary_and_never_bypass_bans() -> Result<()> {

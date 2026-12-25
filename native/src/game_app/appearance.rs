@@ -84,7 +84,23 @@ impl Desktop {
     }
 
     pub(super) fn settings_panel(&mut self, ctx: &egui::Context) {
-        if !self.prefs.panel(ctx, &self.root) {
+        let private = self.menu == super::Menu::Paused && !self.online.playing;
+        #[cfg(not(target_arch = "wasm32"))]
+        let private = private && !self.sharing();
+        let mut cheats = self
+            .slot
+            .as_ref()
+            .filter(|_| private)
+            .map(|slot| slot.info.allow_cheats());
+        let closed = self.prefs.panel(ctx, &self.root, cheats.as_mut());
+        if let (Some(enabled), Some(slot)) = (cheats, &mut self.slot)
+            && enabled != slot.info.allow_cheats()
+        {
+            slot.info.cheats = Some(enabled);
+            self.saves.dirty = true;
+            self.save();
+        }
+        if !closed {
             return;
         }
         self.settings_open = false;

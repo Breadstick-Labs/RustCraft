@@ -242,7 +242,7 @@ fn title_control(
         width
     };
     let size = egui::vec2(width, if compact { 32. } else { 44. });
-    control(ui, label, main, size, skin)
+    control(ui, label, main, size, skin).clicked()
 }
 
 pub(super) fn panel() -> egui::Frame {
@@ -250,14 +250,14 @@ pub(super) fn panel() -> egui::Frame {
 }
 
 pub(crate) fn primary(ui: &mut egui::Ui, label: &str) -> bool {
-    action_button(ui, label, true)
+    action_button(ui, label, true).clicked()
 }
 
 pub(super) fn action(ui: &mut egui::Ui, label: &str) -> bool {
-    action_button(ui, label, false)
+    action_button(ui, label, false).clicked()
 }
 
-fn action_button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
+pub(super) fn action_button(ui: &mut egui::Ui, label: &str, main: bool) -> egui::Response {
     control(ui, label, main, egui::vec2(ui.available_width(), 36.), None)
 }
 
@@ -267,7 +267,7 @@ fn control(
     main: bool,
     mut size: egui::Vec2,
     skin: Option<egui::TextureId>,
-) -> bool {
+) -> egui::Response {
     let mut font = egui::TextStyle::Button.resolve(ui.style());
     font.size = if size.y >= 44. { 19. } else { 16. };
     let icon = if skin.is_some() { size.y - 18. } else { 0. };
@@ -318,7 +318,7 @@ fn control(
             p.image(texture, destination, uv, Color32::WHITE);
         }
     }
-    response.clicked()
+    response
 }
 
 // Two intersecting bars reproduce Studio's five-pixel steps without a texture.

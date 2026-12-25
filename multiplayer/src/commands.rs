@@ -7,11 +7,14 @@ use std::ops::Range;
 // Only exact, private server notices affect discovery. Ordinary speech,
 // emotes, announcements and whispers are always prefixed by the authority.
 pub const GRANTED: &str = "Operator commands enabled.";
+pub const LIMITED: &str = "Operator commands enabled. Cheats disabled.";
 pub const REVOKED: &str = "Operator commands disabled.";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
     Solo,
+    SoloCheats,
+    AdminOnly,
     CreativeOwner,
     SharedOwner,
     Guest,
@@ -24,6 +27,8 @@ pub enum Role {
 enum Access {
     Public,
     Multiplayer,
+    Cheat,
+    OperatorCheat,
     CreativeOrOperator,
     Operator,
 }
@@ -51,11 +56,12 @@ commands! {
     "me" => Public, "<action>", "me waves";
     "tell" | "msg" | "w" => Multiplayer, "<player> <message>", "tell Scout hello";
     "say" => Operator, "<message>", "say Welcome";
-    "time" => Operator, "[set] <day|night|ticks>", "time set night";
+    "cheats" => Operator, "<on|off>", "cheats off";
+    "time" => Cheat, "[set] <day|night|ticks>", "time set night";
     "give" => CreativeOrOperator, "<player> <item-id> [count]", "give Scout 264 3";
     "logic" => CreativeOrOperator, "[edit|help]", "logic help items";
     "test" => CreativeOrOperator, "[action|help]", "test help";
-    "tp" => Operator, "<player> <destination>", "tp Miner Scout";
+    "tp" => OperatorCheat, "<player> <destination>", "tp Miner Scout";
     "op" => Operator, "<player>", "op Scout";
     "deop" => Operator, "<player>", "deop Scout";
     "ban" => Operator, "<player>", "ban Scout";
@@ -70,11 +76,18 @@ impl Spec {
     fn available(&self, role: Role) -> bool {
         match self.access {
             Access::Public => true,
-            Access::Multiplayer => !matches!(role, Role::Solo | Role::CreativeOwner),
+            Access::Multiplayer => {
+                !matches!(role, Role::Solo | Role::SoloCheats | Role::CreativeOwner)
+            }
+            Access::Cheat => matches!(
+                role,
+                Role::SoloCheats | Role::CreativeOwner | Role::Operator | Role::Console
+            ),
+            Access::OperatorCheat => matches!(role, Role::Operator | Role::Console),
             Access::CreativeOrOperator => {
                 matches!(role, Role::CreativeOwner | Role::Operator | Role::Console)
             }
-            Access::Operator => matches!(role, Role::Operator | Role::Console),
+            Access::Operator => matches!(role, Role::Operator | Role::Console | Role::AdminOnly),
         }
     }
 
@@ -106,6 +119,12 @@ fn definition(name: &str) -> Option<&'static Spec> {
 fn lookup(name: &str, role: Role) -> Result<&'static Spec> {
     let spec = definition(name).context("Unknown command. Use /help")?;
     if !spec.available(role) {
+        if role == Role::AdminOnly
+            || role == Role::Solo
+                && matches!(spec.access, Access::Cheat | Access::CreativeOrOperator)
+        {
+            bail!("Cheats are disabled. Try /help")
+        }
         match spec.access {
             Access::Multiplayer => {
                 bail!("Whispers require multiplayer. Use /list to see who's here")
@@ -233,6 +252,7 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
             *token = tail;
             !first.is_empty() && !tail.is_empty()
         }
+        "cheats" => matches!(rest, "on" | "off"),
         "time" => {
             *token = if first == "set" { tail } else { rest };
             return Ok(Parsed::Time(time(rest)?));
@@ -331,12 +351,17 @@ pub fn correction(text: &str, role: Role) -> Option<String> {
     Some(format!("{token} · {error}"))
 }
 
+pub enum OwnerEdit<'a> {
+    Time(u64),
+    Creative(&'a str),
+}
+
 /// No networking, persistence, or role changes. The callback stays behind
 /// both the registry's owner check and Life's own world-state checks.
 pub fn solo(
     text: &str,
-    creative: bool,
-    edit: impl FnOnce(&str) -> Result<String>,
+    role: Role,
+    edit: impl FnOnce(OwnerEdit<'_>) -> Result<String>,
 ) -> Result<String> {
     ensure!(
         crate::valid_chat_line(text),
@@ -347,20 +372,23 @@ pub fn solo(
     let Some(command) = text.strip_prefix('/') else {
         return Ok(format!("<Owner> {text}"));
     };
-    let role = if creative {
-        Role::CreativeOwner
-    } else {
-        Role::Solo
-    };
+    ensure!(
+        matches!(role, Role::Solo | Role::SoloCheats | Role::CreativeOwner),
+        "Expected private owner"
+    );
     match parse(command, role)? {
         Parsed::Help(text) => Ok(text),
         Parsed::Words("list", _) => Ok("Owner · Playing offline".into()),
         Parsed::Words("me", action) => Ok(format!("* Owner {action}")),
+        Parsed::Time(time) => edit(OwnerEdit::Time(time)),
         Parsed::Give(rest, _) => {
             let item = split(rest).1;
-            edit(&format!("/give @s {item}"))
+            edit(OwnerEdit::Creative(&format!("/give @s {item}")))
         }
-        Parsed::Logic(verb, _) => edit(&format!("/{verb} {}", split(command).1)),
+        Parsed::Logic(verb, _) => edit(OwnerEdit::Creative(&format!(
+            "/{verb} {}",
+            split(command).1
+        ))),
         _ => bail!("Not available in solo play. Use /help"),
     }
 }
@@ -416,6 +444,7 @@ pub fn suggest(line: &str, caret: usize, role: Role, players: &[String]) -> Sugg
                 &[]
             }
             ("give", []) if role == Role::CreativeOwner => &["@s"],
+            ("cheats", []) => &["on", "off"],
             ("time", []) => &["set", "day", "night"],
             ("time", ["set"]) => &["day", "night"],
             ("whitelist", []) => &["on", "off", "list", "add", "remove"],
