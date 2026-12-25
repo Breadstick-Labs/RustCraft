@@ -96,7 +96,7 @@ fn sleep_entry_boundaries_respect_weather_and_the_simulation_clock() {
 
 #[test]
 fn cancelling_or_losing_a_bed_never_moves_the_clock() {
-    for cause in ["use", "walk", "damage", "broken", "leave", "unsafe"] {
+    for cause in ["use", "walk", "damage", "broken", "leave"] {
         let (mut w, mut life, mut actor) = fixture();
         actor.bed = Some([5, 117, 5]);
         life.set_world_time(15000);
@@ -111,11 +111,6 @@ fn cancelling_or_losing_a_bed_never_moves_the_clock() {
                         life.change(&mut w, [0, 116, -2], Block::Air);
                     }
                     "leave" => life.depart(&mut actor, AIM.feet),
-                    "unsafe" => life.entity(
-                        [3., 116., -2.],
-                        crate::life::Body::Creature(crate::life::Creature::Zombie),
-                        20,
-                    ),
                     _ => (),
                 }
             }
@@ -137,6 +132,28 @@ fn cancelling_or_losing_a_bed_never_moves_the_clock() {
             json!({"material":26,"elapsed":105,"clock_after":life.world_time(),"resting":actor.interaction.resting()}),
         );
     }
+}
+
+#[test]
+fn nearby_monster_after_entry_does_not_wake_the_player() {
+    let (mut w, mut life, mut actor) = fixture();
+    life.set_world_time(15000);
+    life.act(&mut w, &mut actor, AIM, false, Some(Command::Use));
+    assert!(actor.interaction.resting());
+    life.entity(
+        [3., 116., -2.],
+        crate::life::Body::Creature(crate::life::Creature::Zombie),
+        20,
+    );
+    life.time += crate::life::REST_TICKS;
+    life.act(&mut w, &mut actor, AIM, false, None);
+    assert_eq!(life.world_time(), 24000);
+    assert!(!actor.interaction.resting());
+    record(
+        "wake",
+        "approach",
+        json!({"material":26,"elapsed":crate::life::REST_TICKS,"clock_after":life.world_time(),"resting":false}),
+    );
 }
 
 #[test]

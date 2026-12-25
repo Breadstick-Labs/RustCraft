@@ -233,10 +233,11 @@ impl Life {
         }
     }
 
-    pub(super) fn valid_rest(&self, world: &mut World, head: Cell, foot: Cell, mode: Mode) -> bool {
+    // Nearby monsters prevent entry. Once asleep, damage wakes the player,
+    // but an approaching monster alone cannot cancel an accepted rest.
+    pub(super) fn valid_rest(&self, world: &mut World, head: Cell, foot: Cell) -> bool {
         halves(world, head) == Some((head, foot))
             && at(world, head).is_straw_bed() == self.straw_beds.contains_key(&head)
-            && self.safe_to_rest(head, mode)
     }
 
     /// Reserve each occupied bed once, before any simultaneous Use requests.
@@ -290,7 +291,7 @@ impl Life {
                 .get(&head)
                 .map_or(actor.bed_other_side, |rest| rest.other_side);
             if actor.vitals.damaged_since_rest
-                || !self.valid_rest(world, head, foot, actor.mode)
+                || !self.valid_rest(world, head, foot)
                 || (self.time.wrapping_sub(started) >= REST_TICKS
                     && exit(world, head, foot, side).is_none())
             {

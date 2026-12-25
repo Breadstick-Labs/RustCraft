@@ -296,8 +296,10 @@ impl Life {
                     || a.vitals.damaged_since_rest
                     || a.vitals.health < health
                     || dist(aim.feet, center(head)) > 49.
-                    || !self.valid_rest(w, head, foot, a.mode)
-                    || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse))
+                    || !self.valid_rest(w, head, foot)
+                    // A sword can use the bed without starting a guard. Its
+                    // corresponding button release is not a request to leave.
+                    || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse | Command::ReleaseWeapon))
                 {
                     self.leave_bed(w, a);
                     a.interaction.tell(Feedback::Interrupted, self.time);
