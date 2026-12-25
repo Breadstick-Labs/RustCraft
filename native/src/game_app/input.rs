@@ -990,6 +990,29 @@ mod tests {
             scroll(0, vec![wheel(Point, 120.), wheel(Line, 3.)]),
             Some(7)
         );
+        // A fast series of presses can arrive in one frame. The last
+        // explicit selection wins and clears any partial trackpad step.
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert_eq!(
+            scroll(
+                8,
+                vec![
+                    wheel(Point, -30.),
+                    key(Key::Num1),
+                    key(Key::Num2),
+                    key(Key::Num3)
+                ]
+            ),
+            Some(2)
+        );
+        assert_eq!(scroll(2, vec![wheel(Point, -10.)]), None);
+        assert_eq!(scroll(2, vec![]), None);
         assert_eq!(scroll(0, vec![wheel(Point, 30.)]), None);
         assert_eq!(scroll(0, vec![wheel(Point, -30.)]), None);
         assert_eq!(scroll(0, vec![wheel(Point, -10.)]), Some(1));

@@ -203,9 +203,12 @@ impl InputBuffer {
         strides
     }
 
-    pub(crate) fn restore_look(&self, player: &mut Player) {
-        player.yaw = self.latest.yaw.rem_euclid(std::f32::consts::TAU);
-        player.pitch = self.latest.pitch.clamp(-1.54, 1.54);
+    pub(crate) fn restore_owner_view(&self, player: &mut Player, restore_look: bool) {
+        player.slot = usize::from(self.latest.slot);
+        if restore_look {
+            player.yaw = self.latest.yaw.rem_euclid(std::f32::consts::TAU);
+            player.pitch = self.latest.pitch.clamp(-1.54, 1.54);
+        }
     }
 
     pub fn sample(&mut self) -> Input {
