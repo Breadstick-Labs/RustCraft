@@ -1832,7 +1832,8 @@ test.describe('touch controls', () => {
     await screen(page, 'paused')
     await tap(195, 464)
     await screen(page, 'title')
-    const { info } = await savedWorld(page)
+    const data = await savedWorld(page)
+    const { info } = data
     const { items, cursor, grid } = info.explorer.pack
     expect(info.explorer.mode).toBe('Survival')
     expect(info.explorer.journal.jumps).toBe(0)
@@ -1840,25 +1841,21 @@ test.describe('touch controls', () => {
     expect(grid.slots.filter(Boolean)).toEqual([])
     expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 58, meta: 0, count: 1 }])
 
-    // Reopen the same save. Turn back toward the spawn clearing and place
-    // the table. A second Use on that face must open the station.
+    // Use the same save and crafted item. Timed walking and swiping can
+    // end at a flower or the stump on slow renderers. Face the clear grass
+    // at (1.5, 68, -7.5) from the path beside the stump on seed 5652.
+    Object.assign(info.player, {
+      feet: [4.1, 68, -8.6],
+      yaw: Math.atan2(-2.6, -1.1),
+      pitch: -Math.atan2(1.62, Math.hypot(2.6, 1.1)),
+    })
+    await updateSavedWorld(page, data)
+    await page.reload()
+    await screen(page, 'title')
     await tap(194, 329)
     await screen(page, 'load')
     await tap(130, 348)
     await screen(page, 'solo')
-    // The hold above covers different distances on software renderers.
-    // Aim at a clear grass face on seed 5652 instead of grazing a flower.
-    const { feet: [x, y, z], yaw, pitch } = info.player
-    const dx = 1.5 - x, dz = -7.5 - z
-    const turn = Math.atan2(dx, -dz) - yaw
-    const tilt = pitch + Math.atan2(y + 1.62 - 68, Math.hypot(dx, dz))
-    const radiansPerPixel = 0.0021 * 990 / 390
-    for (let i = 0; i < 2; i++) {
-      await touch('touchStart', { x: 300, y: 214 })
-      await touch('touchMove', { x: 300 + turn / (2 * radiansPerPixel), y: 214 + tilt / (2 * radiansPerPixel) })
-      await touch('touchEnd')
-      await frames(page, 4)
-    }
     const use = page.locator('#touch [data-action="use"]')
     await use.tap()
     await frames(page, 6)
@@ -2170,6 +2167,11 @@ async function survivalFixture(page, setup, capture = false) {
   await saveAndLeave(page)
   const data = await savedWorld(page)
   setup(data.info)
+  await updateSavedWorld(page, data)
+  await reopenWorld(page)
+}
+
+async function updateSavedWorld(page, data) {
   await page.evaluate(async data => {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('rustcraft')
@@ -2186,7 +2188,6 @@ async function survivalFixture(page, setup, capture = false) {
     })
     db.close()
   }, data)
-  await reopenWorld(page)
 }
 
 async function reopenWorld(page) {
