@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { canPublish, scope } from '../../scripts/ci-scope.mjs'
+import { canPublish, dependencyKey, scope } from '../../scripts/ci-scope.mjs'
 import { packages, studio, server, sums } from '../../scripts/release.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -125,4 +125,29 @@ test('a queued footer edit keeps the tested game release and replaces only its w
   assert.equal(canPublish('game', footer, game), false)
   writeFileSync('Cargo.toml', 'new game')
   check(commit(), [false, false])
+})
+
+test('patch releases reuse compiled dependencies but dependency upgrades invalidate them', () => {
+  const lock = 'name = "rustcraft-native"\nversion = "1.5.0"\n\nname = "serde"\nversion = "1.0.0"\n'
+  assert.equal(dependencyKey(lock), dependencyKey(lock.replace('1.5.0', '1.5.1')))
+  assert.notEqual(dependencyKey(lock), dependencyKey(lock.replace('1.0.0', '1.0.1')))
+})
+
+test('only confirmed lower layers use quick checks, even with a site-only tip', t => {
+  const base = repository(t)
+  writeFileSync('site/index.html', 'updated')
+  const head = commit()
+  const pr = { number: 7, base: { sha: base }, head: { sha: head } }
+  const check = (position, size, overrides = {}) => scope('pull_request', { pull_request: pr }, path => {
+    assert.equal(path, 'pulls/7')
+    return { ...pr, stack: { base: { ref: 'main' }, position, size }, ...overrides }
+  })
+  assert.deepEqual(check(1, 3), { siteOnly: false, intermediate: true })
+  assert.deepEqual(check(2, 3), { siteOnly: false, intermediate: true })
+  assert.deepEqual(check(3, 3), { siteOnly: false })
+  assert.deepEqual(check(0, 3), { siteOnly: false })
+  assert.deepEqual(check(1, '3'), { siteOnly: false })
+  assert.deepEqual(check(1, 3, { head: { sha: base } }), { siteOnly: false })
+  assert.deepEqual(check(1, 3, { base: { sha: head } }), { siteOnly: false })
+  assert.deepEqual(check(1, 3, { stack: null }), { siteOnly: true })
 })

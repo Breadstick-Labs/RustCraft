@@ -3069,6 +3069,16 @@ impl Life {
         if self.equipment(w, a, aim, cmd, &mut out, player) {
             return out;
         }
+        // An interactive target gets first refusal before a sword starts
+        // guarding. Attack and sustained mining never enter this Use path.
+        if matches!(a.station, Station::Closed)
+            && matches!(cmd, Some(Command::Use))
+            && aim.hit.is_some()
+            && crate::equipment(id).kind == crate::EquipmentKind::Sword
+            && self.use_target(w, a, aim, held, &mut out, player)
+        {
+            return out;
+        }
         if matches!(a.station, Station::Closed)
             && (self.wield(a, aim, cmd) || self.encounter_act(w, a, aim, cmd))
         {

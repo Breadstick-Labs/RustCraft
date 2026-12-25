@@ -98,8 +98,10 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      intermediate: ${{ steps.scope.outputs.intermediate }}
       site_only: ${{ steps.scope.outputs.site_only }}
       tag: ${{ steps.scope.outputs.tag }}
+      dependencies: ${{ steps.scope.outputs.dependencies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,7 +110,13 @@ jobs:
       - id: scope
         run: node scripts/ci-scope.mjs
         env:
-          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+          GH_TOKEN: ${{ github.token }}
+      - name: Check intermediate stack layer
+        if: steps.scope.outputs.intermediate == 'true'
+        run: |
+          cargo fmt --all --check
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
+          cd site && node --test tests/{ci-scope,changelog,release}.test.mjs
       - name: Require an increasing stable version for game changes
         if: steps.scope.outputs.site_only != 'true'
         run: git tag --list 'v*' | node scripts/release.mjs check
@@ -126,7 +134,7 @@ jobs:
   workspace:
     name: Check Windows workspace
     needs: changes
-    if: needs.changes.outputs.site_only != 'true'
+    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -142,7 +150,8 @@ jobs:
           path: |
             ~/.cargo/registry
             target/debug
-          key: workspace-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+            target/desktop
+          key: workspace-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Lint the workspace
@@ -154,7 +163,7 @@ jobs:
   registry:
     name: Check gameplay registry
     needs: changes
-    if: needs.changes.outputs.site_only != 'true'
+    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -166,7 +175,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target/desktop
-          key: registry-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: registry-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
       - name: Verify gameplay coverage against the live registries
         env:
           PYTHONUTF8: '1'
@@ -175,7 +184,7 @@ jobs:
   native:
     name: Package on ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.outputs.site_only != 'true'
+    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     strategy:
@@ -193,9 +202,9 @@ jobs:
             ~/.cargo/registry
             target/desktop
             target/release
-          key: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.event_name }}
+          key: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}-${{ github.event_name }}
           # New pull requests can reuse dependencies built on the default branch.
-          restore-keys: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-push
+          restore-keys: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}-push
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
@@ -255,7 +264,7 @@ jobs:
   server:
     name: Test server on ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.outputs.site_only != 'true'
+    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -290,7 +299,7 @@ jobs:
     name: Verify website and release tooling
     needs: changes
     # A site-only push runs these checks against the real tag in website.
-    if: needs.changes.outputs.tag == ''
+    if: needs.changes.outputs.tag == '' && needs.changes.outputs.intermediate != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -316,7 +325,7 @@ jobs:
             target/tools
             target/wasm32-unknown-unknown
             target/desktop
-          key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ needs.changes.outputs.dependencies }}
       - name: Build and lint the browser client and matching test server
         if: needs.changes.outputs.site_only != 'true'
         working-directory: .
@@ -364,7 +373,7 @@ jobs:
   browser:
     name: Browser tests ${{ matrix.shard }}/4
     needs: [changes, site]
-    if: needs.changes.outputs.site_only != 'true'
+    if: needs.changes.outputs.site_only != 'true' && needs.changes.outputs.intermediate != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -421,10 +430,11 @@ jobs:
     steps:
       - name: Require all applicable checks
         env:
-          EXPECTED: ${{ needs.changes.outputs.site_only == 'true' && 'skipped' || 'success' }}
+          SITE: ${{ needs.changes.outputs.intermediate == 'true' && 'skipped' || 'success' }}
+          EXPECTED: ${{ (needs.changes.outputs.site_only == 'true' || needs.changes.outputs.intermediate == 'true') && 'skipped' || 'success' }}
         run: |
           test "${{ needs.changes.result }}" = success
-          test "${{ needs.site.result }}" = success
+          test "${{ needs.site.result }}" = "$SITE"
           test "${{ needs.workspace.result }}" = "$EXPECTED"
           test "${{ needs.registry.result }}" = "$EXPECTED"
           test "${{ needs.browser.result }}" = "$EXPECTED"

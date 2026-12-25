@@ -1,7 +1,15 @@
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { packages, server, sums, tagPattern } from './release.mjs'
+
+// Keep compiled dependencies warm across RustCraft patch releases. Cargo
+// still checks the real lockfile and rebuilds changed workspace packages.
+export function dependencyKey(lock) {
+  const dependencies = lock.replace(/^(name = "rustcraft(?:-(?:native|voxel|survival|net|discovery))?"\n)version = "[0-9.]+"/gm, '$1version = "workspace"')
+  return createHash('sha256').update(dependencies).digest('hex')
+}
 
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
@@ -60,7 +68,21 @@ function reusableTag(before, api) {
 
 export function scope(event, payload, api) {
   if (event === 'pull_request') {
-    const { base, head } = payload.pull_request
+    const { base, head, number } = payload.pull_request
+    // Native stacks land together. Only their tip exercises the combined tree.
+    // An old event, missing stack data or API failure must never narrow CI.
+    if (api && Number.isSafeInteger(number)) {
+      const current = api('pulls/' + number)
+      const stack = current.stack
+      if (stack?.base?.ref === 'main' && current.head?.sha === head.sha &&
+          current.base?.sha === base.sha && Number.isSafeInteger(stack.position) &&
+          Number.isSafeInteger(stack.size) && stack.position > 0 && stack.position < stack.size) {
+        return { siteOnly: false, intermediate: true }
+      }
+      if (stack || current.head?.sha !== head.sha || current.base?.sha !== base.sha) {
+        return { siteOnly: false }
+      }
+    }
     return { siteOnly: scopeOfDiff(base.sha + '...' + head.sha) !== 'game' }
   }
   if (event === 'workflow_dispatch' && payload.ref === 'refs/heads/main') {
@@ -104,6 +126,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } catch (error) {
     console.warn('Could not establish website-only scope. Running full CI.', error.message)
   }
-  console.log(result.siteOnly ? 'Website and tooling checks' : 'Full CI', result.tag ?? '')
-  appendFileSync(GITHUB_OUTPUT, `site_only=${result.siteOnly}\ntag=${result.tag ?? ''}\n`)
+  console.log(result.intermediate ? 'Intermediate stack checks' : result.siteOnly ? 'Website and tooling checks' : 'Full CI', result.tag ?? '')
+  const dependencies = dependencyKey(readFileSync('Cargo.lock', 'utf8'))
+  appendFileSync(GITHUB_OUTPUT, `dependencies=${dependencies}\nintermediate=${!!result.intermediate}\nsite_only=${result.siteOnly}\ntag=${result.tag ?? ''}\n`)
 }
