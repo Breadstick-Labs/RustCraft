@@ -14,7 +14,7 @@ export function dependencyKey(lock) {
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
 const maintenance = [
-  '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
+  '.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
   'CONTRIBUTING.md', 'SECURITY.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
 ]
 const sitePaths = ['site/', 'LICENSE', ':(exclude)site/tests/ci-scope.test.mjs']
@@ -64,6 +64,17 @@ function reusableTag(before, api) {
   // Only the publication job can promote a draft after checking every
   // upload and pulling the pinned server without registry credentials.
   return tag
+}
+
+// Keep release eligibility independent of how much a PR needs to test.
+export function suite(event, payload, result) {
+  if (event !== 'pull_request') return result.siteOnly ? 'site' : 'full'
+  if (result.intermediate) return 'layer'
+  if (payload.pull_request.title?.includes('[full ci]')) return 'full'
+  if (!result.siteOnly) return 'quick'
+  const { base, head } = payload.pull_request
+  // Exercise the PR gate itself on workflow changes without publishing a game.
+  return changed(base.sha + '...' + head.sha, '.github/workflows/ci.yml') ? 'quick' : 'site'
 }
 
 export function scope(event, payload, api) {
@@ -116,17 +127,21 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const api = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + GITHUB_REPOSITORY + '/' + path],
     { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }))
   let result = { siteOnly: false }
+  let checks = 'full'
   try {
-    result = scope(GITHUB_EVENT_NAME, JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')), api)
+    const payload = JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8'))
+    result = scope(GITHUB_EVENT_NAME, payload, api)
     if (!result.siteOnly && GITHUB_EVENT_NAME !== 'pull_request' && process.env.GITHUB_REF === 'refs/heads/main') {
       // Retrying the exact commit after a successful publish only needs the site.
       const tag = reusableTag('HEAD', api)
       if (tag) result = { siteOnly: true, tag }
     }
+    checks = suite(GITHUB_EVENT_NAME, payload, result)
   } catch (error) {
-    console.warn('Could not establish website-only scope. Running full CI.', error.message)
+    result = { siteOnly: false }
+    console.warn('Could not establish CI scope. Running full CI.', error.message)
   }
-  console.log(result.intermediate ? 'Intermediate stack checks' : result.siteOnly ? 'Website and tooling checks' : 'Full CI', result.tag ?? '')
+  console.log('CI suite:', checks, result.tag ?? '')
   const dependencies = dependencyKey(readFileSync('Cargo.lock', 'utf8'))
-  appendFileSync(GITHUB_OUTPUT, `dependencies=${dependencies}\nintermediate=${!!result.intermediate}\nsite_only=${result.siteOnly}\ntag=${result.tag ?? ''}\n`)
+  appendFileSync(GITHUB_OUTPUT, `dependencies=${dependencies}\nsuite=${checks}\nsite_only=${result.siteOnly}\ntag=${result.tag ?? ''}\n`)
 }
