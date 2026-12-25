@@ -14,7 +14,7 @@ export function dependencyKey(lock) {
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
 const maintenance = [
-  '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
+  '.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
   'CONTRIBUTING.md', 'SECURITY.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
 ]
 const sitePaths = ['site/', 'LICENSE', ':(exclude)site/tests/ci-scope.test.mjs']

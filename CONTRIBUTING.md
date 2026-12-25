@@ -33,7 +33,7 @@ For item art and rendering changes, use [RustCraft Studio](docs/item-studio.md) 
 
 Game PRs compile workspace tests on Linux, run focused gameplay and networking regressions, check the WebAssembly build with Clippy, and test the website. Site-only changes use website checks. Lower layers of a native GitHub stack run formatting, metadata and tooling checks. The tip covers the combined changes.
 
-For a higher-risk change, include `[full ci]` in the PR title before opening it or pushing the next commit. Use the tip for a stack. This adds Windows validation, the gameplay registry, package and server checks, and all browser gameplay replays. A game release on `main` always requires the full release matrix before publishing. CodeQL runs separately.
+For a higher-risk change, include `[full ci]` in the PR title before opening it or pushing the next commit. Use the tip for a stack. This adds Windows validation, the gameplay registry, package and server checks, and all browser gameplay replays. A game release on `main` always requires the full release matrix before publishing. CodeQL scans Actions, JavaScript/TypeScript, Python and Rust on pushes to `main` only. Keep GitHub default setup off while the advanced workflow is active.
 
 ## Credit and licensing
 
