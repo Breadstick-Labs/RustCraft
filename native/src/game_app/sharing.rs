@@ -1,6 +1,7 @@
 //! Pause menu controls belong to the local owner. A network request can
 //! never reach these methods, including requests from the owner's profile.
 use super::{Desktop, Menu, primary, theme::action};
+use crate::online::{LAN_PORT, firewall_help, share_address};
 use anyhow::{Context, Result, ensure};
 use eframe::egui;
 use rustcraft_net::host::sharing::{host_check, lan_ipv4};
@@ -18,7 +19,7 @@ impl Default for Invite {
     fn default() -> Self {
         Self {
             interface: lan_ipv4().map(|ip| ip.to_string()).unwrap_or_default(),
-            port: 45210,
+            port: LAN_PORT,
             capacity: 4,
             require_code: false,
         }
@@ -149,9 +150,13 @@ impl Desktop {
             let missing = config.interface.trim().is_empty();
             if missing {
                 ui.label("No private address detected. Connect to a LAN or enter this computer’s private IPv4 address.");
-            } else {
-                ui.label(format!("LAN address  {}:{}", config.interface, config.port));
+            } else if let Ok(ip) = config.interface.trim().parse::<Ipv4Addr>() {
+                ui.label(format!(
+                    "LAN address  {}",
+                    share_address((ip, config.port).into())
+                ));
             }
+            firewall_help(ui);
             egui::CollapsingHeader::new("Advanced network settings")
                 .default_open(missing)
                 .show(ui, |ui| {
@@ -229,9 +234,10 @@ impl Desktop {
         let require_code = !invite.code.is_empty();
         ui.monospace(format!("Host check  {}", host_check(&invite.fingerprint)));
         ui.horizontal_wrapped(|ui| {
-            ui.monospace(invite.address.to_string());
+            firewall_help(ui);
+            ui.monospace(share_address(invite.address));
             if ui.button("Copy address").clicked() {
-                ctx.copy_text(invite.address.to_string());
+                ctx.copy_text(share_address(invite.address));
             }
             if require_code {
                 if ui.button("Copy code").clicked() {

@@ -78,6 +78,39 @@ impl ServerCertVerifier for Verifier {
     }
 }
 
+fn connection_timeout(addr: SocketAddr) -> String {
+    let lan = match addr.ip() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
+        std::net::IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
+    };
+    if lan {
+        format!(
+            "No reply from {addr}. Check that both devices are on the same network and the world is open to LAN. On a Windows host, allow RustCraft through Windows Firewall on Private networks."
+        )
+    } else {
+        format!(
+            "No reply from {addr}. Check the game address and ask the host if the server is running."
+        )
+    }
+}
+
+#[test]
+fn lan_timeout_guidance() {
+    let message = connection_timeout("192.168.0.2:45210".parse().unwrap());
+    assert!(message.contains("Private networks"));
+    assert!(!connection_timeout("203.0.113.2:45210".parse().unwrap()).contains("Windows"));
+}
+
+#[tokio::test]
+async fn silent_listener_reports_no_reply() {
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let result = handshake(silent.local_addr().unwrap(), None).await;
+    let Err(error) = result else {
+        panic!("silent listener accepted a connection")
+    };
+    assert!(error.to_string().starts_with("No reply from"), "{error}");
+}
+
 async fn handshake(
     addr: SocketAddr,
     fingerprint: Option<[u8; 32]>,
@@ -113,7 +146,8 @@ async fn handshake(
         Duration::from_secs(5),
         endpoint.connect(addr, "island.local")?,
     )
-    .await??;
+    .await
+    .with_context(|| connection_timeout(addr))??;
     Ok((endpoint, conn))
 }
 
@@ -245,7 +279,7 @@ impl Client {
             Duration::from_secs(8),
             wire::receive::<Welcome>(&mut recv, wire::MAX_FRAME),
         )
-        .await??;
+        .await.context("The host answered but did not finish joining. Wait for the world to load and try again.")??;
         Ok((
             Self {
                 compact: protocol == wire::COMPACT_PROTOCOL,
@@ -294,7 +328,8 @@ impl Frames<'_> {
             Duration::from_secs(8),
             wire::read_packet(self.0, wire::MAX_FRAME, self.1),
         )
-        .await??;
+        .await
+        .context("Lost contact with the host. Check your network and rejoin.")??;
         Frame::from_scene(packet).context("Invalid world view")
     }
 }
