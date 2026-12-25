@@ -45,8 +45,6 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
     World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "64".into(),
         folder: dir.path().join("hospital"),
         import: Some(course),

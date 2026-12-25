@@ -353,8 +353,6 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     let folder = root.path().join("host");
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         lan: false,
         import: Some(initial_terrain(root.path())?),
         name: "Stress".into(),

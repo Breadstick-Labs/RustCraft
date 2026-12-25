@@ -65,8 +65,6 @@ async fn quic_and_web_share_a_paid_batch_and_withdraw_the_powder_once() -> Resul
     World::with_generator(49, rustcraft_voxel::Generator::Bamboo).save(&import)?;
     let mut config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "49".into(),
         folder: root.path().join("stills"),
         import: Some(import),

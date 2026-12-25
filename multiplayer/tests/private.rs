@@ -20,8 +20,6 @@ async fn imported_voxels_are_shared_and_private_direct_access_is_throttled() -> 
     let code = "canyon-4928";
     let host = RunningHost::start(Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Private island".into(),
         seed: "Unused".into(),
         folder: folder.path().join("host"),

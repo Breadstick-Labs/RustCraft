@@ -11,8 +11,6 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
     let root = tempdir()?;
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Operators".into(),
         seed: "Public square".into(),
         folder: root.path().join("world"),

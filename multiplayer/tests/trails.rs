@@ -64,8 +64,6 @@ async fn a_remote_step_reacts_to_removal_rejoin_and_host_restart() -> Result<()>
     world.save(&path)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Steps".into(),
         seed: seed.to_string(),
         folder: folder.path().join("host"),

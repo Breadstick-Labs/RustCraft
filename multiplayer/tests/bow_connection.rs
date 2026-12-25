@@ -12,8 +12,6 @@ async fn dedicated_server_owns_draw_time_and_keeps_arrow_cost_after_restart() ->
     let identity = dir.path().join("archer");
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Range".into(),
         seed: "Birch".into(),
         folder: dir.path().join("world"),

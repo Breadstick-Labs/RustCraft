@@ -1,6 +1,6 @@
 use crate::{
     identity,
-    wire::{self, Frame, Hello, Input, PROTOCOL, Welcome},
+    wire::{self, Frame, Hello, Input, Welcome},
 };
 use anyhow::{Context, Result, bail, ensure};
 use ed25519_dalek::Signer;
@@ -78,40 +78,11 @@ impl ServerCertVerifier for Verifier {
     }
 }
 
-pub async fn directory_join(url: &str, id: String, code: String, dir: &Path) -> Result<Target> {
-    use rustcraft_discovery::{connect, pb};
-    let key = identity::player_key(dir)?;
-    let mut directory = connect(url).await.map_err(anyhow::Error::from_boxed)?;
-    let a = directory
-        .join(pb::JoinRequest {
-            host_id: id,
-            join_code: code,
-            identity: key.verifying_key().to_bytes().to_vec(),
-            protocol: PROTOCOL,
-        })
-        .await?
-        .into_inner();
-    ensure!(
-        a.fingerprint == Sha256::digest(&a.certificate).as_slice(),
-        "Invalid directory certificate"
-    );
-    Ok(Target {
-        address: a.endpoint.parse()?,
-        fingerprint: Some(
-            a.fingerprint
-                .try_into()
-                .map_err(|_| anyhow::anyhow!("Invalid directory fingerprint"))?,
-        ),
-        ticket: a.ticket,
-        code: String::new(),
-    })
-}
-
 async fn handshake(
     addr: SocketAddr,
     fingerprint: Option<[u8; 32]>,
 ) -> Result<(quinn::Endpoint, quinn::Connection)> {
-    // Match Quinn, rcgen and tonic's explicit TLS backend on all desktop builds.
+    // Match Quinn and rcgen's explicit TLS backend on all desktop builds.
     #[expect(
         deprecated,
         reason = "The workspace uses ring, which lacks post-quantum groups"

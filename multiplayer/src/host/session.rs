@@ -2,7 +2,7 @@
 //! admission transaction and the per-tick state updates need exclusive access.
 mod agent;
 
-use super::{BrowserConfig, Config, GameHost, HostState, link::Link};
+use super::{BrowserConfig, GameHost, HostState, link::Link};
 use crate::{
     identity,
     operators::Id,
@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::{Signature, VerifyingKey};
-use rustcraft_discovery::Tickets;
+
 use std::{
     collections::HashMap,
     net::IpAddr,
@@ -29,40 +29,24 @@ const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 pub(super) struct Admissions {
     pub(super) capacity: u32,
     code: String,
-    ticket_key: Option<[u8; 32]>,
-    tickets: Tickets,
     failures: HashMap<IpAddr, (Instant, u8)>,
 }
 
 impl Admissions {
-    pub(super) fn new(cfg: &Config, ticket_key: Option<[u8; 32]>) -> Self {
-        Self {
-            capacity: cfg.capacity,
-            code: cfg.code.clone(),
-            ticket_key,
-            tickets: Tickets::default(),
-            failures: HashMap::new(),
-        }
-    }
-
     pub(super) fn private(capacity: u32, code: String) -> Self {
         Self {
             capacity,
             code,
-            ticket_key: None,
-            tickets: Tickets::default(),
             failures: HashMap::new(),
         }
     }
 
     pub(super) fn authorize(&mut self, addr: IpAddr, hello: &Hello) -> Result<()> {
-        if !hello.ticket.is_empty() {
-            let secret = self.ticket_key.context("Directory admission is disabled")?;
-            return self
-                .tickets
-                .consume(&secret, &hello.key, &hello.ticket)
-                .map_err(anyhow::Error::msg);
-        }
+        // Keep the legacy wire field for protocol compatibility. Never accept a lookup ticket.
+        ensure!(
+            hello.ticket.is_empty(),
+            "Join directly using the game address."
+        );
         let now = Instant::now();
         self.failures
             .retain(|_, (start, _)| now.duration_since(*start) < FAILURE_WINDOW);

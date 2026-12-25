@@ -25,8 +25,6 @@ pub async fn skeleton(folder: &Path) -> Result<Config> {
     world.save(&path)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Field".into(),
         seed: seed.to_string(),
         folder: folder.join("host"),

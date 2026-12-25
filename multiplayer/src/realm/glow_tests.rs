@@ -123,8 +123,6 @@ async fn current_quic_and_browser_peers_share_one_glow_squid_world() -> Result<(
     let root = tempfile::tempdir()?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "49".into(),
         folder: root.path().join("harbor"),
         import: Some(super::coral_tests::previous_landscape(root.path(), 49)?),

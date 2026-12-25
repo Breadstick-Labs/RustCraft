@@ -236,8 +236,6 @@ async fn rider_and_guests_share_one_horse_without_sharing_controls() -> Result<(
     World::with_generator(79, rustcraft_voxel::Generator::EmeraldHighlands).save(&map)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "79".into(),
         folder: root.path().join("pasture"),
         import: Some(map),

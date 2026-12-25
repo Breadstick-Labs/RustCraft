@@ -31,7 +31,7 @@ try {
     $game = [IO.Directory]::CreateDirectory((Join-Path $staging 'game')).FullName
     $tools = [IO.Directory]::CreateDirectory((Join-Path $staging 'tools')).FullName
     $extension = if ($Platform -eq 'windows-x64') { '.exe' } else { '' }
-    foreach ($tool in 'rustcraft-server','rustcraft-directory','rustcraft-agent') {
+    foreach ($tool in 'rustcraft-server','rustcraft-agent') {
         $filename = $tool + $extension
         $copy = Join-Path $tools $filename
         Copy-Item -LiteralPath (Join-Path $bin $filename) -Destination $copy

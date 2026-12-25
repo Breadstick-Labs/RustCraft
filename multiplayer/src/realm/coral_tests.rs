@@ -182,8 +182,6 @@ async fn reef_current_peers_receive_every_pose_over_quic_and_websocket() -> Resu
     let root = tempfile::tempdir()?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "49".into(),
         folder: root.path().join("reef"),
         import: Some(previous_landscape(root.path(), 49)?),

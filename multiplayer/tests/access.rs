@@ -119,8 +119,6 @@ async fn readiness_and_admission_respect_host_and_player_identity() -> Result<()
     let code = private_join_code(&world)?;
     let host = RunningHost::start(Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Private".into(),
         seed: "Cove".into(),
         folder: world.clone(),
@@ -149,7 +147,7 @@ async fn readiness_and_admission_respect_host_and_player_identity() -> Result<()
     assert!(
         denied
             .to_string()
-            .contains("Directory admission is disabled")
+            .contains("Join directly using the game address")
     );
 
     let pins = player.join("trusted-hosts");

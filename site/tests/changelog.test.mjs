@@ -51,7 +51,7 @@ test('downloads distinguish the player, standalone Studio and server tools', () 
   const downloads = releaseNotes(input).split('### Downloads')[1]
   assert.match(downloads, /player archive.*host from the title screen/)
   assert.match(downloads, /RustCraft Studio.*Studio runs without the player\./)
-  assert.match(downloads, /RustCraft-tools.*dedicated server, directory and headless agent/)
+  assert.match(downloads, /RustCraft-tools.*dedicated server and headless agent/)
   for (const guide of ['item-studio', 'shot-scripting', 'studio-video', 'studio-agents']) {
     assert.ok(downloads.includes('https://github.com/' + input.repo + '/blob/' + input.sha + '/docs/' + guide + '.md'))
   }

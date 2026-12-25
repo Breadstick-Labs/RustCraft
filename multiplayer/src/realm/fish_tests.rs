@@ -63,8 +63,6 @@ async fn aquatic_quic_and_web_players_share_a_bucket_across_restart() -> Result<
     World::with_generator(79, rustcraft_voxel::Generator::MasonVillages).save(&map)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "79".into(),
         folder: root.path().join("shoal"),
         import: Some(map),

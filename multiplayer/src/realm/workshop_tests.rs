@@ -225,8 +225,6 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
     let restored = root.path().join("recovered");
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "64".into(),
         folder: saved.clone(),
         import: None,

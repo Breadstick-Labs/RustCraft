@@ -18,8 +18,6 @@ async fn cow_tether_survives_a_host_restart_and_is_visible_on_both_transports() 
     World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         seed: "64".into(),
         folder: root.path().join("pasture"),
         import: Some(course),

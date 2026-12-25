@@ -7,7 +7,7 @@ import { packages, server, sums, tagPattern } from './release.mjs'
 // Keep compiled dependencies warm across RustCraft patch releases. Cargo
 // still checks the real lockfile and rebuilds changed workspace packages.
 export function dependencyKey(lock) {
-  const dependencies = lock.replace(/^(name = "rustcraft(?:-(?:native|voxel|survival|net|discovery))?"\n)version = "[0-9.]+"/gm, '$1version = "workspace"')
+  const dependencies = lock.replace(/^(name = "rustcraft(?:-(?:native|voxel|survival|net))?"\n)version = "[0-9.]+"/gm, '$1version = "workspace"')
   return createHash('sha256').update(dependencies).digest('hex')
 }
 

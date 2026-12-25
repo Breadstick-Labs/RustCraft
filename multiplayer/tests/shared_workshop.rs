@@ -61,8 +61,6 @@ async fn workshop(meta: u64, tree: Block, board: Block) -> Result<()> {
     map.save(&course)?;
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
-        advertised: None,
-        directory: None,
         name: "Workshop".into(),
         seed: seed.to_string(),
         folder: root.path().join("host"),
