@@ -18,7 +18,7 @@ impl Desktop {
         self.refresh_worlds();
     }
 
-    fn refresh_worlds(&mut self) {
+    pub(super) fn refresh_worlds(&mut self) {
         self.rename = None;
         self.error.clear();
         self.available.clear();

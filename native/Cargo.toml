@@ -14,7 +14,7 @@ test = false
 bench = false
 
 [features]
-item-studio = ["rustcraft-survival/studio", "dep:futures-channel", "dep:pollster", "dep:hex", "dep:sha2"]
+item-studio = ["rustcraft-survival/studio", "dep:futures-channel", "dep:pollster", "dep:hex"]
 
 [dependencies]
 rustcraft-survival = {path = "../survival"}
@@ -60,7 +60,7 @@ rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 hex = { version = "0.4", optional = true }
-sha2 = { version = "0.10", optional = true }
+sha2 = "0.10"
 uuid = { version = "1", features = ["js"] }
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
