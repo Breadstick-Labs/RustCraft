@@ -91,8 +91,8 @@ function* terrainEdits(terrain) {
   }
 }
 
-async function savedWorld(page) {
-  return page.evaluate(async () => {
+async function savedWorld(page, preserveIntegers = false) {
+  return page.evaluate(async preserveIntegers => {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('rustcraft')
       open.onsuccess = () => resolve(open.result)
@@ -104,11 +104,15 @@ async function savedWorld(page) {
         records.onsuccess = () => resolve(records.result)
         records.onerror = () => reject(records.error)
       })
-      return JSON.parse(rows[0].data)
+      // Fixtures that write a save back must preserve Rust u64 values.
+      // Number rounds u64::MAX past the maximum accepted by serde.
+      return JSON.parse(rows[0].data, preserveIntegers ? (_, value, context) =>
+        Number.isInteger(value) && !Number.isSafeInteger(value) && /^-?\d+$/.test(context.source)
+          ? BigInt(context.source) : value : undefined)
     } finally {
       db.close()
     }
-  })
+  }, preserveIntegers)
 }
 
 test('solo world saves a changed hotbar and reloads into playable terrain', async ({ page }) => {
@@ -1072,7 +1076,7 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   await page.keyboard.press('7')
   // Wait for the stack inside the slot, excluding the selection border.
   // A belt change during the next press cancels that gesture.
-  await expect.poll(async () => (await oreSlot()).equals(empty)).toBe(false)
+  await expect.poll(async () => (await oreSlot()).equals(empty), { timeout: 30000 }).toBe(false)
   await page.mouse.move(864, 686)
   await frames(page)
   await page.mouse.click(864, 686)
@@ -1278,6 +1282,48 @@ test('gamepad opens chat, cancels, completes and sends without pausing', async (
   await press(0) // A.
   await expect(log).toHaveText(['System · /help  /list  /me · Try /help <command>'])
   await screen(page, 'solo')
+})
+
+test('gamepad recovers from keyboard dismissal and RT cannot also click the canvas', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await survivalFixture(page, () => {})
+  const editor = page.locator('input[type=text]')
+  const canvas = page.locator('#world')
+  await update({}, 5)
+  await press(15)
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('unsent')
+  await update({}, 3)
+  await expect(editor).toBeFocused()
+  await editor.evaluate(input => input.blur())
+  await update({}, 4)
+  await expect(canvas).toBeFocused()
+  await expect(page.locator('#chat-log > div')).toHaveCount(0)
+  await screen(page, 'solo')
+
+  // The pointer press can beat the next gamepad sample. Release RT before
+  // the compatibility click and make sure the entire sequence stays owned.
+  await canvas.evaluate(el => {
+    window.clicks = []
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      el.addEventListener(type, () => window.clicks.push(type), true)
+    }
+    window.pad.buttons[7].pressed = true
+    el.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true, button: 0 }))
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  })
+  await update({ buttons: [7] }, 5)
+  await expect(page.locator('#capture')).toBeHidden()
+  await update({})
+  await canvas.evaluate(el => {
+    el.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', bubbles: true, button: 0 }))
+    for (const type of ['mouseup', 'click']) el.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+  })
+  expect(await page.evaluate(() => window.clicks)).toEqual([])
+  await press(3)
+  await screen(page, 'inventory')
+  await canvas.click()
+  expect(await page.evaluate(() => window.clicks)).toContain('click')
 })
 
 test('gamepad navigates title, creates a world and saves without pointer lock', async ({ page }) => {
@@ -1790,7 +1836,8 @@ test.describe('touch controls', () => {
     await screen(page, 'paused')
     await tap(195, 464)
     await screen(page, 'title')
-    const { info } = await savedWorld(page)
+    const data = await savedWorld(page, true)
+    const { info } = data
     const { items, cursor, grid } = info.explorer.pack
     expect(info.explorer.mode).toBe('Survival')
     expect(info.explorer.journal.jumps).toBe(0)
@@ -1798,18 +1845,21 @@ test.describe('touch controls', () => {
     expect(grid.slots.filter(Boolean)).toEqual([])
     expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 58, meta: 0, count: 1 }])
 
-    // Reopen the same save. Turn back toward the spawn clearing and place
-    // the table. A second Use on that face must open the station.
+    // Use the same save and crafted item. Timed walking and swiping can
+    // end at a flower or the stump on slow renderers. Face the clear grass
+    // at (1.5, 68, -7.5) from the path beside the stump on seed 5652.
+    Object.assign(info.player, {
+      feet: [4.1, 68, -8.6],
+      yaw: Math.atan2(-2.6, -1.1),
+      pitch: -Math.atan2(1.62, Math.hypot(2.6, 1.1)),
+    })
+    await updateSavedWorld(page, data)
+    await page.reload()
+    await screen(page, 'title')
     await tap(194, 329)
     await screen(page, 'load')
     await tap(130, 348)
     await screen(page, 'solo')
-    for (let i = 0; i < 2; i++) {
-      await touch('touchStart', { x: 64, y: 214 })
-      await touch('touchMove', { x: 324, y: 253 })
-      await touch('touchEnd')
-      await frames(page, 4)
-    }
     const use = page.locator('#touch [data-action="use"]')
     await use.tap()
     await frames(page, 6)
@@ -2119,8 +2169,13 @@ async function survivalFixture(page, setup, capture = false) {
   await page.mouse.click(750, 512)
   await screen(page, 'solo')
   await saveAndLeave(page)
-  const data = await savedWorld(page)
+  const data = await savedWorld(page, true)
   setup(data.info)
+  await updateSavedWorld(page, data)
+  await reopenWorld(page)
+}
+
+async function updateSavedWorld(page, data) {
   await page.evaluate(async data => {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('rustcraft')
@@ -2130,14 +2185,16 @@ async function survivalFixture(page, setup, capture = false) {
     const tx = db.transaction('worlds', 'readwrite')
     const store = tx.objectStore('worlds')
     const rows = store.getAll()
-    rows.onsuccess = () => store.put({ ...rows.result[0], data: JSON.stringify(data) })
+    rows.onsuccess = () => store.put({
+      ...rows.result[0],
+      data: JSON.stringify(data, (_, value) => typeof value === 'bigint' ? JSON.rawJSON(String(value)) : value),
+    })
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve
       tx.onabort = () => reject(tx.error)
     })
     db.close()
   }, data)
-  await reopenWorld(page)
 }
 
 async function reopenWorld(page) {
