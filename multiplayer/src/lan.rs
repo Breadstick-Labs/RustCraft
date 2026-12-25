@@ -1,4 +1,4 @@
-use crate::{host::Config, wire::PROTOCOL};
+use crate::wire::PROTOCOL;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -33,7 +33,9 @@ pub struct LanGame {
 }
 
 pub(crate) async fn advertise(
-    config: Config,
+    name: String,
+    capacity: u32,
+    interface: Option<IpAddr>,
     port: u16,
     fingerprint: [u8; 32],
     occupancy: Arc<AtomicU32>,
@@ -45,12 +47,19 @@ pub(crate) async fn advertise(
         if &buf[..n] != QUERY {
             continue;
         }
+        // Broadcast reception needs a wildcard socket. Answer only peers
+        // reached through the interface the solo host chose.
+        if let Some(ip) = interface
+            && !on_interface(peer, ip).await
+        {
+            continue;
+        }
         let beacon = Beacon {
             protocol: PROTOCOL,
-            name: config.name.clone(),
+            name: name.clone(),
             port,
             players: occupancy.load(Ordering::Relaxed),
-            capacity: config.capacity,
+            capacity,
             cert: fingerprint,
         };
         socket
@@ -90,4 +99,23 @@ pub async fn browse() -> Result<Vec<LanGame>> {
         }
     }
     Ok(games.into_values().collect())
+}
+
+async fn on_interface(peer: SocketAddr, ip: IpAddr) -> bool {
+    if !matches!(peer.ip(),IpAddr::V4(v) if v.is_private() || v.is_loopback()) {
+        return false;
+    }
+    let Ok(route) = UdpSocket::bind(("0.0.0.0", 0)).await else {
+        return false;
+    };
+    route.connect(peer).await.is_ok() && route.local_addr().is_ok_and(|local| local.ip() == ip)
+}
+
+#[tokio::test]
+async fn solo_announcements_stay_on_the_selected_interface() -> Result<()> {
+    let peer: SocketAddr = "127.0.0.1:9988".parse()?;
+    assert!(on_interface(peer, peer.ip()).await);
+    assert!(!on_interface(peer, "192.168.1.2".parse()?).await);
+    assert!(!on_interface("203.0.113.22:9988".parse()?, peer.ip()).await);
+    Ok(())
 }

@@ -7,7 +7,9 @@ use eframe::egui;
 use rustcraft_net::{
     Input, PROTOCOL,
     client::{Client, Target, directory_join},
+    host::sharing::{host_check, lan_ipv4},
     host::{Config, RunningHost},
+    identity::HostChanged,
     lan,
 };
 use std::{
@@ -21,6 +23,21 @@ use tokio::{
     sync::{Notify, mpsc as async_mpsc, watch},
     task::JoinHandle,
 };
+
+mod browser;
+
+fn game_address(text: &str) -> Option<SocketAddr> {
+    let text = text.trim();
+    text.parse()
+        .ok()
+        .or_else(|| text.parse().ok().map(|ip| SocketAddr::new(ip, 45210)))
+}
+fn local_host(address: SocketAddr) -> bool {
+    match address.ip() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_loopback(),
+        std::net::IpAddr::V6(ip) => ip.is_unique_local() || ip.is_loopback(),
+    }
+}
 
 enum Route {
     Address(Target),
@@ -38,10 +55,11 @@ enum Route {
         config: Box<Config>,
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
-        browser: bool,
+        browser: Option<SocketAddr>,
     },
 }
 struct Connection {
+    changed_host: mpsc::Receiver<HostChanged>,
     events: async_mpsc::Receiver<Update>,
     chat: async_mpsc::Sender<String>,
     input: Arc<Mutex<Controls>>,
@@ -58,6 +76,9 @@ impl Connection {
         let shared = input.clone();
         let (chat, mut outgoing) = async_mpsc::channel::<String>(8);
         let (stop, mut stopping) = watch::channel(false);
+        let (prompt, changed_host) = mpsc::channel();
+        let direct = matches!(&route,Route::Direct{fingerprint,..} if fingerprint.trim().is_empty())
+            || matches!(&route,Route::Address(t) if t.fingerprint.is_none()&&t.ticket.is_empty());
         let worker = rt.spawn(async move {
             let mut host = None;
             let operation = async {
@@ -91,13 +112,12 @@ impl Connection {
                         structures,
                         browser,
                     } => {
-                        let web = browser.then_some(SocketAddr::from(([127, 0, 0, 1], 45211)));
                         let server = RunningHost::start_with_web(
                             *config,
                             mode,
                             structures,
                             Default::default(),
-                            web,
+                            browser,
                         )
                         .await?;
                         let server = host.insert(server);
@@ -105,12 +125,14 @@ impl Connection {
                         let id = profile.verifying_key().to_bytes();
                         let identity_key: String = id.iter().map(|v| format!("{v:02x}")).collect();
                         server.console(&format!("op {identity_key}")).await?;
-                        events
-                            .send(Update::Info(format!(
-                                "Hosting on UDP {}",
-                                server.address.port()
-                            )))
-                            .await?;
+                        let mut address = server.address;
+                        if address.ip().is_unspecified() && let Some(ip) = lan_ipv4() {
+                            address.set_ip(ip.into());
+                        }
+                        let check = host_check(&server.fingerprint);
+                        events.send(Update::Info(format!(
+                            "Game address: {address}\nHost check: {check}"
+                        ))).await?;
                         let (mut owner, snapshot) =
                             server.local_owner(&profile, name, skin).await?;
                         welcome(snapshot).await?;
@@ -169,10 +191,24 @@ impl Connection {
             }
             let _ = events.try_send(Update::Closed(match result {
                 Ok(()) => "Left the game".into(),
-                Err(e) => format!("{e:#}"),
+                Err(e) => {
+                    if direct
+                        && let Some(change) = e.downcast_ref::<HostChanged>().filter(|c| local_host(c.address))
+                    {
+                        let _ = prompt.send(*change);
+                    }
+                    match e.downcast_ref::<std::io::Error>().map(|e| e.kind()) {
+                        Some(std::io::ErrorKind::AddrInUse) =>
+                            "That port is already in use. Close the other game or choose another port.".into(),
+                        Some(std::io::ErrorKind::AddrNotAvailable) =>
+                            "That address is unavailable. Check your network and refresh the address.".into(),
+                        _ => e.to_string(),
+                    }
+                },
             }));
         });
         Self {
+            changed_host,
             events: rx,
             chat,
             input,
@@ -208,7 +244,7 @@ pub struct Online {
     addr: String,
     fingerprint: String,
     bind: String,
-    browser: bool,
+    browser: browser::Browser,
     advertise: String,
     directory: String,
     listed: bool,
@@ -221,6 +257,7 @@ pub struct Online {
 
     entries: Vec<Entry>,
     discovery: Option<mpsc::Receiver<Result<Vec<Entry>, String>>>,
+    review: Option<HostChanged>,
     notice: String,
 }
 impl Online {
@@ -249,7 +286,7 @@ impl Online {
             addr: "127.0.0.1:45210".into(),
             fingerprint: String::new(),
             bind: "0.0.0.0:45210".into(),
-            browser: false,
+            browser: Default::default(),
             advertise: String::new(),
             directory: "http://127.0.0.1:50051".into(),
             listed: false,
@@ -262,6 +299,7 @@ impl Online {
 
             entries: vec![],
             discovery: None,
+            review: None,
             notice: String::new(),
         }
     }
@@ -273,7 +311,9 @@ impl Online {
             String::new()
         };
         self.open_access = false;
+        self.browser = Default::default();
         self.reveal_code = false;
+        self.review = None;
         self.fingerprint.clear();
         self.open = true;
         self.mode = mode;
@@ -285,6 +325,8 @@ impl Online {
         self.start(Route::Address(Target::direct(addr, String::new())));
     }
     fn start(&mut self, route: Route) {
+        self.review = None;
+        self.discovery = None;
         self.notice = "Connecting…".into();
         self.connection = Some(Connection::start(
             &self.rt,
@@ -408,6 +450,12 @@ impl Online {
             match c.events.try_recv() {
                 Ok(Update::Info(s)) => self.notice = s,
                 Ok(Update::Closed(s)) => {
+                    if let Ok(change) = c.changed_host.try_recv() {
+                        self.leave();
+                        self.notice.clear();
+                        self.review = Some(change);
+                        break;
+                    }
                     updates.push(Update::Closed(s.clone()));
                     self.leave();
                     self.notice = s;
@@ -448,7 +496,7 @@ impl Online {
     }
     fn invite_field(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label("Private join code");
+            ui.label("Private game code");
             ui.checkbox(&mut self.reveal_code, "Show");
             if self.mode == Mode::Host && ui.button("Copy code").clicked() {
                 ui.ctx().copy_text(self.code.clone());
@@ -461,6 +509,14 @@ impl Online {
         );
     }
 
+    pub fn host_details(&self, ui: &mut egui::Ui) {
+        if self.mode == Mode::Host {
+            ui.label(&self.notice);
+            if !self.open_access && ui.button("Copy join code").clicked() {
+                ui.ctx().copy_text(self.code.clone());
+            }
+        }
+    }
     pub fn panels(&mut self, ctx: &egui::Context) {
         ctx.request_repaint_after(Duration::from_millis(20));
         let title = if self.mode == Mode::Host {
@@ -469,6 +525,24 @@ impl Online {
             "Join game"
         };
         crate::game_app::dialog(ctx, title, 446., |ui| {
+            if let Some(change) = self.review {
+                ui.heading("Is this your friend's game?");
+                ui.label(format!("A different host is using {}. Ask your friend to open the game menu and compare the Host check.", change.address));
+                ui.monospace(host_check(&change.fingerprint));
+                ui.label("Only join if both checks match. This will remember the new host.");
+                if crate::game_app::primary(ui, "Checks match · Join") {
+                    self.start(Route::Direct {
+                        address: change.address,
+                        code: self.code.clone(),
+                        fingerprint: hex::encode(change.fingerprint),
+                    });
+                } else if ui.button("Cancel").clicked()
+                    || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                {
+                    self.review = None;
+                }
+                return;
+            }
             if self.connection.is_none() {
                 field(ui, "Player name", &mut self.name);
                 if self.mode == Mode::Host {
@@ -486,15 +560,15 @@ impl Online {
                         self.invite_field(ui);
                         ui.small("Share this code with friends before hosting. Use 8–64 characters without spaces.");
                     }
+                    self.browser.panel(ui);
                     ui.collapsing("Server settings", |ui| {
                         field(ui, "Bind IP and UDP port", &mut self.bind);
-                        ui.checkbox(&mut self.browser, "Allow browser players on this computer");
-                        if self.browser {
-                            ui.label("ws://127.0.0.1:45211");
-                            ui.small("Remote browsers need a secure WebSocket proxy. See the server guide.");
-                        }
                         field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
-                        ui.add(egui::DragValue::new(&mut self.capacity).range(1..=rustcraft_net::MAX_PLAYERS).prefix("Player limit "));
+                        ui.add(
+                            egui::DragValue::new(&mut self.capacity)
+                                .range(1..=rustcraft_net::MAX_PLAYERS)
+                                .prefix("Player limit "),
+                        );
                         ui.checkbox(&mut self.listed, "Register with directory");
                         if self.listed {
                             field(ui, "Directory URL", &mut self.directory);
@@ -502,12 +576,15 @@ impl Online {
                         }
                     });
                     if crate::game_app::primary(ui, "Start hosting") {
-                        match self.host() {
-                            Ok(config) => self.start(Route::Host {
+                        match self
+                            .host()
+                            .and_then(|config| Ok((config, self.browser.listener()?)))
+                        {
+                            Ok((config, browser)) => self.start(Route::Host {
                                 config: Box::new(config),
                                 mode: self.game_mode,
                                 structures: self.structures,
-                                browser: self.browser,
+                                browser,
                             }),
                             Err(e) => self.notice = format!("{e:#}"),
                         };
@@ -533,6 +610,7 @@ impl Online {
                         self.start(entry.route);
                     }
                     ui.separator();
+                    ui.small("Leave the code blank for open games.");
                     self.invite_field(ui);
                     if ui.button("Join by code").clicked() {
                         self.start(Route::Directory {
@@ -541,19 +619,21 @@ impl Online {
                             code: self.code.clone(),
                         });
                     }
-                    field(ui, "Direct IP and UDP port", &mut self.addr);
+                    field(ui, "Game address (IP or IP:port)", &mut self.addr);
                     ui.collapsing("Verify host", |ui| {
                         ui.small("An exact match saves this certificate for the address. Ask the host for it privately.");
                         field(ui, "Certificate SHA-256 (optional)", &mut self.fingerprint);
                     });
                     if crate::game_app::primary(ui, "Direct connect") {
-                        match self.addr.parse::<SocketAddr>() {
-                            Ok(a) => self.start(Route::Direct {
+                        match game_address(&self.addr) {
+                            Some(a) => self.start(Route::Direct {
                                 address: a,
                                 code: self.code.clone(),
                                 fingerprint: self.fingerprint.clone(),
                             }),
-                            Err(_) => self.notice = "Enter an IP address and port.".into(),
+                            None => {
+                                self.notice = "Enter the game address shown by the host.".into()
+                            }
                         }
                     }
                 }
@@ -578,4 +658,14 @@ impl Drop for Online {
     fn drop(&mut self) {
         self.leave();
     }
+}
+
+#[test]
+fn lan_address_defaults_and_review_scope() {
+    let addr = game_address(" 192.168.1.4 ").unwrap();
+    assert_eq!(addr.port(), 45210);
+    assert!(local_host(addr));
+    assert_eq!(game_address("10.0.0.2:55").unwrap().port(), 55);
+    assert!(!local_host(game_address("203.0.113.1").unwrap()));
+    assert!(game_address("invalid").is_none());
 }

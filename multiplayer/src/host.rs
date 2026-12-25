@@ -275,7 +275,16 @@ impl RunningHost {
             let occ = occupancy.clone();
             let config = cfg.clone();
             tasks.spawn(async move {
-                if let Err(e) = lan::advertise(config, address.port(), fingerprint, occ).await {
+                if let Err(e) = lan::advertise(
+                    config.name,
+                    config.capacity,
+                    None,
+                    address.port(),
+                    fingerprint,
+                    occ,
+                )
+                .await
+                {
                     eprintln!("LAN announcement unavailable: {e}");
                 }
             });

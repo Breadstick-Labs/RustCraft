@@ -16,11 +16,11 @@ use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -30,6 +30,61 @@ use tokio::{
     time::timeout,
 };
 const TIMEOUT: Duration = Duration::from_secs(6);
+
+/// Compare the two screens only. Certificate checks use the full fingerprint.
+pub fn host_check(fingerprint: &[u8; 32]) -> String {
+    let prefix = hex::encode(&fingerprint[..6]);
+    format!("{}-{}-{}", &prefix[..4], &prefix[4..8], &prefix[8..])
+}
+
+/// Ask the OS which interface it would use. UDP connect chooses a route
+/// without sending a datagram. Try directly connected LANs if offline.
+pub fn lan_ipv4() -> Option<Ipv4Addr> {
+    private_route(|peer| {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+        socket.connect((peer, 9)).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    })
+}
+
+fn private_route(mut lookup: impl FnMut(Ipv4Addr) -> Option<IpAddr>) -> Option<Ipv4Addr> {
+    [
+        Ipv4Addr::new(192, 0, 2, 1),
+        Ipv4Addr::new(192, 168, 1, 1),
+        Ipv4Addr::new(192, 168, 0, 1),
+        Ipv4Addr::new(10, 0, 0, 1),
+        Ipv4Addr::new(172, 16, 0, 1),
+    ]
+    .into_iter()
+    .find_map(|peer| match lookup(peer)? {
+        IpAddr::V4(ip) if ip.is_private() => Some(ip),
+        _ => None,
+    })
+}
+
+#[test]
+fn host_check_preserves_leading_zeroes() {
+    let mut fingerprint = [255; 32];
+    fingerprint[..6].copy_from_slice(&[0, 1, 0xab, 0xcd, 0x0e, 0xf0]);
+    assert_eq!(host_check(&fingerprint), "0001-abcd-0ef0");
+}
+
+#[test]
+fn lan_routes_require_a_private_interface() {
+    assert_eq!(private_route(|_| None), None);
+    for ip in [
+        Ipv4Addr::UNSPECIFIED,
+        Ipv4Addr::LOCALHOST,
+        Ipv4Addr::new(203, 0, 113, 9),
+    ] {
+        assert_eq!(private_route(|_| Some(ip.into())), None);
+    }
+    let private = Ipv4Addr::new(192, 168, 0, 8);
+    assert_eq!(
+        private_route(|peer| (peer == Ipv4Addr::new(192, 168, 0, 1)).then_some(private.into())),
+        Some(private)
+    );
+}
 
 pub struct Invitation {
     pub address: SocketAddr,
@@ -64,6 +119,7 @@ enum Message {
 
 pub struct Sharing {
     invite: Invitation,
+    occupancy: Arc<AtomicU32>,
     generation: Arc<AtomicU64>,
     endpoint: quinn::Endpoint,
     task: JoinHandle<()>,
@@ -76,8 +132,14 @@ pub struct Sharing {
 }
 
 impl Sharing {
-    pub(crate) fn start(folder: &Path, bind: SocketAddr, capacity: u32, owner: Id) -> Result<Self> {
-        Self::listen(folder, bind, capacity, owner, |ip| {
+    pub(crate) fn start(
+        folder: &Path,
+        bind: SocketAddr,
+        capacity: u32,
+        owner: Id,
+        require_code: bool,
+    ) -> Result<Self> {
+        Self::listen(folder, bind, capacity, owner, require_code, |ip| {
             std::net::UdpSocket::bind((ip, 0)).is_ok()
         })
     }
@@ -87,6 +149,7 @@ impl Sharing {
         bind: SocketAddr,
         capacity: u32,
         owner: Id,
+        require_code: bool,
         available: impl Fn(IpAddr) -> bool + Send + 'static,
     ) -> Result<Self> {
         ensure!(
@@ -103,7 +166,11 @@ impl Sharing {
         let fingerprint = Sha256::digest(&keys.cert).into();
         let endpoint = endpoint(bind, keys.cert, keys.key, capacity)?;
         let address = endpoint.local_addr()?;
-        let code = identity::random_join_code();
+        let code = if require_code {
+            identity::random_join_code()
+        } else {
+            String::new()
+        };
         let admissions = Admissions::private(capacity, code.clone());
         let generation = Arc::new(AtomicU64::new(1));
         let current = generation.clone();
@@ -111,8 +178,27 @@ impl Sharing {
         // One outstanding request per connection, plus handshakes.
         let max_tasks = capacity as usize + 20;
         let (tx, inbox) = mpsc::channel(max_tasks);
+        let occupancy = Arc::new(AtomicU32::new(1));
+        let count = occupancy.clone();
         let task = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
+            if !require_code && !address.ip().is_loopback() {
+                tasks.spawn(async move {
+                    if let Err(error) = crate::lan::advertise(
+                        "LAN world".into(),
+                        capacity,
+                        Some(address.ip()),
+                        address.port(),
+                        fingerprint,
+                        count,
+                    )
+                    .await
+                    {
+                        eprintln!("LAN announcement unavailable: {error}");
+                    }
+                    Ok(())
+                });
+            }
             let mut monitor = tokio::time::interval(Duration::from_secs(2));
             loop {
                 tokio::select! {
@@ -138,6 +224,7 @@ impl Sharing {
             listener.close(0u8.into(), b"Interface unavailable");
         });
         Ok(Self {
+            occupancy,
             invite: Invitation {
                 address,
                 fingerprint,
@@ -285,6 +372,8 @@ impl Sharing {
         }
     }
     pub(crate) fn finish(&mut self, sim: &mut Simulation, owner: &Id) {
+        self.occupancy
+            .store(self.seats.len() as u32 + 1, Ordering::Relaxed);
         for (id, seat) in &mut self.seats {
             if let Some(reply) = seat.reply.take() {
                 let frame = sim.frame(id, &mut seat.baseline).map(|mut f| {
@@ -385,6 +474,7 @@ async fn closing_drops_a_queued_admission_and_lost_endpoint_stops_listener() -> 
         "127.0.0.1:0".parse()?,
         crate::MAX_PLAYERS,
         owner,
+        true,
     )?;
     let target = Target {
         address: server.invite.address,
@@ -406,7 +496,7 @@ async fn closing_drops_a_queued_admission_and_lost_endpoint_stops_listener() -> 
     assert!(timeout(TIMEOUT, pending).await??.is_err());
     assert_eq!(sim.count(), 1);
 
-    let mut next = Sharing::start(root.path(), "127.0.0.1:0".parse()?, 2, owner)?;
+    let mut next = Sharing::start(root.path(), "127.0.0.1:0".parse()?, 2, owner, true)?;
     next.endpoint.close(0u8.into(), b"Lost interface");
     timeout(TIMEOUT, async {
         while !next.stopped() {
@@ -437,9 +527,14 @@ async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<
     sim.join(owner, "Owner".into(), 3)?;
     let up = Arc::new(AtomicBool::new(true));
     let probe = up.clone();
-    let mut server = Sharing::listen(root.path(), "127.0.0.1:0".parse()?, 3, owner, move |ip| {
-        ip.is_loopback() && probe.load(Ordering::Acquire)
-    })?;
+    let mut server = Sharing::listen(
+        root.path(),
+        "127.0.0.1:0".parse()?,
+        3,
+        owner,
+        true,
+        move |ip| ip.is_loopback() && probe.load(Ordering::Acquire),
+    )?;
     let addr = server.invite.address;
     let target = Target::direct(addr, server.invite.code.clone());
     let a = root.path().join("a");
@@ -483,7 +578,7 @@ async fn interface_loss_stops_two_guests_and_allows_same_port_retry() -> Result<
     assert!(second.exchange(Input::default()).await.is_err());
     let mut retry = timeout(PHASE_LIMIT, async {
         loop {
-            if let Ok(next) = Sharing::start(root.path(), addr, 3, owner) {
+            if let Ok(next) = Sharing::start(root.path(), addr, 3, owner, true) {
                 break next;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;

@@ -254,7 +254,7 @@ impl Client {
             identity::remember(
                 identity_dir,
                 addr,
-                &Sha256::digest(cert.as_ref()),
+                &Sha256::digest(cert.as_ref()).into(),
                 supplied.is_some(),
             )?;
         }

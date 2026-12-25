@@ -143,7 +143,7 @@ Prefer mounted secret files. People with Docker access can inspect environment v
 
 Launch [RustCraft for the web](https://rustcraft.breadsticklabs.com/play/), select **Join game**, and enter a name, server URL and private invite. Choose **Connect**. A browser can play solo or join multiplayer. Use a desktop or dedicated server to host.
 
-**On the server computer**, use `ws://127.0.0.1:45211` and grant local network access if prompted. Docker enables this endpoint automatically. The standalone server enables it with `--web 127.0.0.1:45211`. In the desktop game use **Host game → Server settings → Allow browser players on this computer**.
+**On the server computer**, use `ws://127.0.0.1:45211` and grant local network access if prompted. Docker enables this endpoint automatically. The standalone server enables it with `--web 127.0.0.1:45211`. In the desktop game choose **Host game → Browser players → This computer**. This keeps the browser listener on loopback. Browser players default to **Off** each time you open Host game. The desktop game port and browser port are separate.
 
 **Upgrading a server from 1.2.1 or earlier?** Version 1.3.0 trusts `https://rustcraft.breadsticklabs.com` by default. If an older server returns 403 “Unknown game origin”, set `RUSTCRAFT_WEB_ORIGINS=https://rustcraft.breadsticklabs.com` and restart the server. If you already trust other origins, append the new origin to the comma-separated list. With Compose, update `.env` and run `docker compose up -d --wait` to apply the change. This workaround only fixes the origin check for a matching client. A 1.3 host uses protocol 22 and needs an upgrade before it can accept a 1.4 client.
 
@@ -155,10 +155,12 @@ The published HTTPS game's [connection policy](https://developer.mozilla.org/en-
 
 The browser game runs on the player's computer and connects straight to the host over **unencrypted** WebSockets. Anyone able to observe or change this traffic could read the invite and game data. Use a private network you trust, restrict the TCP port to that LAN and keep port forwarding off. Use WSS on shared or public networks.
 
-1. **On the host**, replace the example IP with the server's private IPv4 address. Run `./rustcraft-server --world shared-world --private --no-lan --web 192.168.1.25:45211`. With Compose, set `RUSTCRAFT_WEB_BIND_IP=192.168.1.25` in `.env`, leave both web TLS options unset and run `docker compose up -d --wait`. Give players the address and private invite separately. The UDP and administration listeners can stay on loopback.
+For a desktop host, choose **Host game → Browser players → Trusted LAN**. Check the automatically selected private IPv4 address. Choose **Refresh IP** after switching networks. Select **Copy address**, share it with guests and start hosting. Send any required invite separately. This selects one LAN address for the browser listener instead of loopback. Guests follow steps 2–4 below using the copied address. This option applies only to **Host game**.
+
+1. **On a dedicated host**, replace the example IP with the server's private IPv4 address. Run `./rustcraft-server --world shared-world --private --no-lan --web 192.168.1.25:45211`. With Compose, set `RUSTCRAFT_WEB_BIND_IP=192.168.1.25` in `.env`, leave both web TLS options unset and run `docker compose up -d --wait`. Give players the address and private invite separately. The UDP and administration listeners can stay on loopback.
 2. **On the player's computer**, download the source ZIP and `RustCraft-web.tar.gz` from the [matching release](https://github.com/Breadstick-Labs/RustCraft/releases). Verify the engine against `SHA256SUMS.txt`. Extract the source ZIP and extract the engine into its own folder named `engine` inside the source root. The folder should contain `rustcraft.js`, `rustcraft_bg.wasm` and `snippets`. No Rust or npm build is needed.
 3. From the source root, run `python3 scripts/lan-browser.py 192.168.1.25:45211 --engine engine` using Python 3.9 or newer. On Windows use `py -3`. A source build can omit `--engine engine` after running `./scripts/build-web.sh`.
-4. Open the printed link, normally `http://127.0.0.1:8794/play/`, in a WebGPU browser **on that same computer**. Choose **Join game**, confirm the prefilled address, enter the invite and choose **Connect**. Leave the launcher running until you finish. Press Ctrl+C to stop it. To change servers, restart it with the new address.
+4. Open the printed link, normally `http://127.0.0.1:8794/play/`, in a WebGPU browser **on that same computer**. Choose **Join game**, confirm the prefilled address, enter the invite if required and choose **Connect**. Leave the launcher running until you finish. Press Ctrl+C to stop it. To change servers, restart it with the new address.
 
 Use a numeric address in the [private IPv4 ranges](https://www.rfc-editor.org/rfc/rfc1918#section-3) starting with 10, 172.16–172.31 or 192.168. The default server port is 45211. The launcher serves only the game files on loopback and pins plain LAN connections to that server. Keep the same browser profile, local page port and server address to retain your player identity. The invite goes in the game, never in a URL.
 
@@ -205,7 +207,7 @@ Run `docker compose up -d --wait` again. Allow UDP on that port only from the in
 
 Direct connections encrypt gameplay and remember the host certificate by IP and port on first contact. For a verified first connection, ask the host for the 64 hex characters after `certificate` in `docker compose logs server` through a trusted channel. Paste them under **Verify host** before choosing **Direct connect**. RustCraft checks the fingerprint before sending the invite. Without a supplied fingerprint, make that first connection on a trusted network.
 
-If a certificate changes, RustCraft blocks reconnection until you confirm the replacement with the host and enter its fingerprint under **Verify host**. Keep the server’s `host.key` and each player’s `player.key` secret. Players using the same computer need separate `RUSTCRAFT_DATA_DIR` profiles.
+If a remembered LAN host changes, compare **Host check** with the owner’s pause menu. Only choose **Checks match · Join** if both match. RustCraft verifies the full new fingerprint on retry. For other servers, confirm the replacement privately and enter the full fingerprint under **Verify host**. Keep the server’s `host.key` and each player’s `player.key` secret. Players using the same computer need separate `RUSTCRAFT_DATA_DIR` profiles.
 
 ## Keep and manage your world
 

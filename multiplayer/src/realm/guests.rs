@@ -53,13 +53,29 @@ impl Embedded {
         capacity: u32,
         skin: Vec<u8>,
     ) -> Result<()> {
+        self.start_lan_sharing(folder, bind, capacity, skin, true)
+    }
+
+    /// A code-free invitation is opt-in for this listener only.
+    pub fn start_lan_sharing(
+        &mut self,
+        folder: &std::path::Path,
+        bind: std::net::SocketAddr,
+        capacity: u32,
+        skin: Vec<u8>,
+        require_code: bool,
+    ) -> Result<()> {
         ensure!(self.sharing.is_none(), "Already sharing");
         ensure!(
             self.local.simulation.mode != Mode::Hardcore,
             "Hardcore worlds cannot be shared"
         );
         self.sharing = Some(crate::host::sharing::Sharing::start(
-            folder, bind, capacity, OWNER,
+            folder,
+            bind,
+            capacity,
+            OWNER,
+            require_code,
         )?);
         self.local.simulation.set_skin(OWNER, skin);
         Ok(())
@@ -289,6 +305,15 @@ mod tests {
         }
         assert_eq!(driver.sharing().unwrap().guests().count(), 0);
         assert_eq!(before, (driver.tick(), slot.player.feet));
+        assert!(!target.code.is_empty());
+        for code in ["", "wrong"] {
+            let bad = Target::direct(target.address, code.into());
+            assert!(
+                drive(&mut slot, &mut driver, Client::connect(bad, "Twin", &a))
+                    .await
+                    .is_err()
+            );
+        }
         let (mut first, _) = drive(
             &mut slot,
             &mut driver,
@@ -468,6 +493,42 @@ mod tests {
             drive(&mut slot, &mut driver, Client::connect(next, "Twin", &b)).await?;
         assert!(arrival.tick >= frozen);
         assert_eq!(driver.sharing().unwrap().guests().count(), 1);
+        slot.stop_sharing(&mut driver);
+        // A code-free listener has the same host identity, guest bans and
+        // capacity limits. Stopping it must not change the default policy.
+        driver.start_lan_sharing(&host, bind, 2, vec![], false)?;
+        let invite = driver.sharing().unwrap().invitation();
+        assert!(invite.code.is_empty());
+        assert_eq!(pin, invite.fingerprint);
+        let open = Target::direct(invite.address, String::new());
+        assert!(
+            drive(
+                &mut slot,
+                &mut driver,
+                Client::connect(open.clone(), "Banned", &a)
+            )
+            .await
+            .is_err()
+        );
+        let (_guest, _) = drive(
+            &mut slot,
+            &mut driver,
+            Client::connect(open.clone(), "Twin", &b),
+        )
+        .await?;
+        assert!(
+            drive(
+                &mut slot,
+                &mut driver,
+                Client::connect(open, "Full", &dir.join("third"))
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(driver.sharing().unwrap().guests().count(), 1);
+        slot.stop_sharing(&mut driver);
+        driver.start_sharing(&host, bind, 2, vec![])?;
+        assert!(!driver.sharing().unwrap().invitation().code.is_empty());
         slot.stop_sharing(&mut driver);
         slot.explorer.mode = Mode::Hardcore;
         assert!(slot.open()?.start_sharing(&host, bind, 3, vec![]).is_err());
