@@ -12,6 +12,14 @@ During loading the game rejects dispensers with more than nine stacks and chest 
 
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
+## Join a desktop LAN game
+
+Open **Invite to LAN** on the host. On the other computer choose **Join game → Find LAN games** or enter the host IP, such as `192.168.1.25`. Desktop games use UDP 45210 by default. If the host changes it in **Advanced network settings**, use the copied address including the custom port, such as `192.168.1.25:50000`.
+
+If the host does not answer, confirm both computers are on the same trusted network and the game is still shared. Guest Wi-Fi can isolate devices. Check that the address belongs to the host's active network adapter.
+
+On Windows, a declined firewall prompt may not return. On the host, open **Friends can’t connect? → Open Windows Firewall**. Choose **Allow an app or feature through Windows Defender Firewall → Change settings**. Enable the current RustCraft executable for **Private** networks only. If missing, choose **Allow another app** and use **Copy game path** to find it. Check that the trusted home network uses the Private profile. Keep the firewall enabled. Retry from the other computer.
+
 ## Start with Docker
 
 Use current Docker Desktop or Docker Engine 28+ with the Compose plugin and Linux containers. Older engines have a [loopback publishing caveat](https://docs.docker.com/engine/network/port-publishing/). Choose one route. Compose and direct Docker commands use separate named volumes by default.
@@ -35,7 +43,7 @@ docker compose exec server cat /data/join-code
 ```
 
 1. Open **Join game** and enter your player name.
-2. On the host computer, enter `127.0.0.1:45210` in **Game address**.
+2. On the host computer, enter `127.0.0.1` in **Game address**.
 3. Expand **Private game code**, paste the invite and choose **Direct connect**.
 
 The first launch generates a random 32-character code and a host key. The health check verifies the actual QUIC listener against this world’s certificate without joining as a player. The server runs as an unprivileged user with a read-only root filesystem, writes to the `world` volume at `/data` and maps both game ports to loopback by default. LAN announcements, status queries and remote administration are off.

@@ -26,11 +26,37 @@ use tokio::{
 
 mod browser;
 
+pub(crate) const LAN_PORT: u16 = 45210;
+
+pub(crate) fn share_address(address: SocketAddr) -> String {
+    if address.port() == LAN_PORT {
+        address.ip().to_string()
+    } else {
+        address.to_string()
+    }
+}
+
+pub(crate) fn firewall_help(ui: &mut egui::Ui) {
+    #[cfg(target_os = "windows")]
+    ui.collapsing("Friends can’t connect?", |ui| {
+        ui.label("On a trusted private network, choose Allow an app through Windows Firewall → Change settings. Allow this copy of RustCraft for Private networks only. If missing, choose Allow another app.");
+        if ui.button("Open Windows Firewall").clicked() {
+            let _ = std::process::Command::new("control.exe").arg("firewall.cpl").spawn();
+        }
+        if let Ok(path) = std::env::current_exe()
+            && ui.button("Copy game path").clicked() {
+            ui.ctx().copy_text(path.display().to_string());
+        }
+    });
+    #[cfg(not(target_os = "windows"))]
+    let _ = ui;
+}
+
 fn game_address(text: &str) -> Option<SocketAddr> {
     let text = text.trim();
     text.parse()
         .ok()
-        .or_else(|| text.parse().ok().map(|ip| SocketAddr::new(ip, 45210)))
+        .or_else(|| text.parse().ok().map(|ip| SocketAddr::new(ip, LAN_PORT)))
 }
 fn local_host(address: SocketAddr) -> bool {
     match address.ip() {
@@ -122,6 +148,7 @@ impl Connection {
                             address.set_ip(ip.into());
                         }
                         let check = host_check(&server.fingerprint);
+                        let address = share_address(address);
                         events.send(Update::Info(format!(
                             "Game address: {address}\nHost check: {check}"
                         ))).await?;
@@ -272,9 +299,9 @@ impl Online {
             game_mode: Default::default(),
             structures: true,
             seed: "Expedition".into(),
-            addr: "127.0.0.1:45210".into(),
+            addr: String::new(),
             fingerprint: String::new(),
-            bind: "0.0.0.0:45210".into(),
+            bind: "0.0.0.0".into(),
             browser: Default::default(),
             code: String::new(),
             reveal_code: false,
@@ -328,10 +355,8 @@ impl Online {
             "Enter a private join code or allow players to join without one."
         );
         Ok(Config {
-            bind: self
-                .bind
-                .parse()
-                .context("Enter a bind address and UDP port")?,
+            bind: game_address(&self.bind)
+                .context("Enter an IP address, optionally followed by :port.")?,
             name: self.world_name.clone(),
             seed: self.seed.clone(),
             folder: PathBuf::from(&self.folder),
@@ -388,7 +413,7 @@ impl Online {
             match result {
                 Ok(entries) => {
                     self.notice = if entries.is_empty() {
-                        "No matching games found.".into()
+                        "No games found. Try the host’s IP below on the same network.".into()
                     } else {
                         String::new()
                     };
@@ -516,8 +541,9 @@ impl Online {
                         ui.small("Share this code with friends before hosting. Use 8–64 characters without spaces.");
                     }
                     self.browser.panel(ui);
+                    firewall_help(ui);
                     ui.collapsing("Server settings", |ui| {
-                        field(ui, "Bind IP and UDP port", &mut self.bind);
+                        field(ui, "Bind IP (optional :port)", &mut self.bind);
                         field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
                         ui.add(
                             egui::DragValue::new(&mut self.capacity)
@@ -554,14 +580,22 @@ impl Online {
                         self.start(entry.route);
                     }
                     ui.separator();
-                    field(ui, "Game address (IP or IP:port)", &mut self.addr);
+                    ui.label("Game address");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.addr)
+                            .hint_text("192.168.1.25")
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.small("Just the IP is enough. Add :port only if the host changed it.");
                     ui.collapsing("Private game code (optional)", |ui| self.invite_field(ui));
                     ui.collapsing("Verify host", |ui| {
                         ui.small("An exact match saves this certificate for the address. Ask the host for it privately.");
                         field(ui, "Certificate SHA-256 (optional)", &mut self.fingerprint);
                     });
                     if crate::game_app::primary(ui, "Direct connect") {
-                        match game_address(&self.addr) {
+                        match game_address(&self.addr)
+                            .filter(|a| a.port() != 0 && !a.ip().is_unspecified())
+                        {
                             Some(a) => self.start(Route::Direct {
                                 address: a,
                                 code: self.code.clone(),
@@ -601,6 +635,12 @@ fn lan_address_defaults_and_review_scope() {
     let addr = game_address(" 192.168.1.4 ").unwrap();
     assert_eq!(addr.port(), 45210);
     assert!(local_host(addr));
+    assert_eq!(share_address(addr), "192.168.1.4");
+    for text in ["192.168.1.4", "10.0.0.2:55", "fd00::4", "[fd00::4]:55"] {
+        let address = game_address(text).unwrap();
+        assert_eq!(share_address(address), text);
+        assert_eq!(game_address(&share_address(address)), Some(address));
+    }
     assert_eq!(game_address("10.0.0.2:55").unwrap().port(), 55);
     assert!(!local_host(game_address("203.0.113.1").unwrap()));
     assert!(game_address("invalid").is_none());
