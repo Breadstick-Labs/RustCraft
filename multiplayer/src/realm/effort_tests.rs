@@ -42,6 +42,107 @@ fn walk() -> Input {
 }
 
 #[test]
+fn first_sprint_preview_after_a_portal_uses_the_arrival_view() -> Result<()> {
+    for source_blind in [true, false] {
+        let mut world = World::new(79);
+        let mut player = Player::at_spawn(&mut world);
+        player.relocate([0.5, 119., 0.5]);
+        world.set(0, 118, 0, Block::Stone);
+        world.set(0, 119, 0, Block::EndPortal);
+        let mut actor = Explorer::default();
+        actor.owner = 827;
+        let mut effect = json!(Life::default());
+        effect["afflictions"] = json!({"827":{"blind":4,"dim":0,"tired":0,"shield":0}});
+        let blind: Life = serde_json::from_value(effect)?;
+        let end = World::with_generator(79, Dimension::End.generator_for(world.generator()));
+        let (mut here, there) = if source_blind {
+            (blind, Life::default())
+        } else {
+            (Life::default(), blind)
+        };
+        let mut slot = super::embedded::SlotState {
+            world: &mut world,
+            player: &mut player,
+            explorer: &mut actor,
+            life: &mut here,
+            parked: &mut BTreeMap::from([(Dimension::End, end)]),
+            other_life: &mut BTreeMap::from([(Dimension::End, there)]),
+        };
+        let mut driver = slot.open()?;
+        assert_eq!(slot.explorer.sprinting(true, 1., false), !source_blind);
+        assert_eq!(
+            slot.advance(&mut driver).players[0].dimension,
+            Dimension::End
+        );
+        for elapsed in 0..6 {
+            let remaining = if source_blind {
+                3_u16.saturating_sub(elapsed)
+            } else {
+                0
+            };
+            assert_eq!(slot.life.blindness(827), remaining);
+            assert_eq!(
+                slot.explorer.sprinting(true, 1., false),
+                slot.life.blindness(827) == 0
+            );
+            driver.submit(walk())?;
+            let path = driver
+                .preview_feet(slot.world, *slot.player, slot.explorer)
+                .unwrap();
+            slot.advance(&mut driver);
+            assert_eq!(slot.player.feet, path);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn spell_blindness_restricts_the_owner_on_host_and_predicted_steps_until_expiry() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = rig(dir.path())?;
+    let owner = r.explorers[&A].owner;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    let mut saved = json!(&layer.life);
+    saved["afflictions"] =
+        json!({(owner.to_string()): {"blind":layer.life.time+4,"dim":0,"tired":0,"shield":0}});
+    layer.life = serde_json::from_value(saved)?;
+    // A slot restored straight into play can preview input before the host ticks.
+    let mut actor = r.explorers[&A].clone();
+    for (id, allowed) in [(owner, false), (owner + 1, true)] {
+        actor.owner = id;
+        let mut slot = super::embedded::SlotState {
+            world: &mut layer.world,
+            player: &mut r.online.get_mut(&A).unwrap().player,
+            explorer: &mut actor,
+            life: &mut layer.life,
+            parked: &mut BTreeMap::new(),
+            other_life: &mut BTreeMap::new(),
+        };
+        slot.open()?;
+        assert_eq!(slot.explorer.sprinting(true, 1., false), allowed);
+    }
+    for t in 0..6 {
+        if t == 2 {
+            r.checkpoint().write()?;
+            drop(r);
+            r = Realm::open(dir.path(), "ignored", None)?;
+            r.join(A, "Walker".into(), 1)?;
+        }
+        let frame = r.frame(&A, &mut Baseline::default())?;
+        let seen = Frame::from_scene(frame.decode_scene()?).unwrap();
+        assert_eq!(seen.elixirs.blindness, 4u16.saturating_sub(t));
+        let mut body = seen.player;
+        let w = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        let sprint = walk().step_player(w, &mut body, &seen.explorer);
+        assert_eq!(sprint, Some(t >= 4), "prediction tick {t}");
+        r.input(&A, walk())?;
+        r.step();
+        assert_eq!(r.online[&A].player.feet, body.feet, "authority tick {t}");
+    }
+    Ok(())
+}
+
+#[test]
 fn agents_and_clients_pay_for_the_same_accepted_steps_across_a_midair_rejoin() -> Result<()> {
     let mut reference = Vec::new();
     for (agent, restore) in [(false, false), (false, true), (true, true)] {
@@ -287,7 +388,7 @@ fn a_creative_inventory_keeps_a_flying_player_aloft_and_still() -> Result<()> {
 #[tokio::test]
 async fn loaded_slot_matches_server_interactions_drops_sleep_and_steering_each_tick() -> Result<()>
 {
-    for fps in [30, 60, 144] {
+    for fps in [30, 60, 120, 144] {
         compare_interactions(fps)?;
     }
     Ok(())

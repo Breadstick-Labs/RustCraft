@@ -12,7 +12,10 @@ mod residents;
 #[cfg(test)]
 mod tests;
 
-pub(super) const WORK: u16 = 2400;
+// The exit check observes elapsed ticks from before this update and
+// requires more than the minimum stay (600 resting, 2400 with nectar).
+pub(super) const REST: u16 = 602;
+pub(super) const WORK: u16 = 2402;
 pub(super) const CAPACITY: usize = 3;
 const MAX_ISSUED: u64 = (1 << 46) - 1;
 
@@ -35,6 +38,16 @@ pub(super) struct Resident {
 }
 
 impl Resident {
+    fn growing(&self) -> bool {
+        self.young && !self.growth.as_ref().is_some_and(|g| g.locked)
+    }
+
+    fn exit_feet(&self, outlet: Cell) -> Point {
+        let mut feet = center(outlet);
+        feet[1] -= if self.young { 0.125 } else { 0.25 };
+        feet
+    }
+
     fn valid(&self) -> bool {
         (1..=10).contains(&self.health)
             && self.remaining <= WORK

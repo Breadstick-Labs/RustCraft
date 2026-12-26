@@ -82,6 +82,8 @@ pub struct Column {
     // A single optional pointer per column. Sources are rebuilt by the
     // saved generator, while item stacks live in the simulation save.
     chests: Option<Arc<Vec<(u32, ChestSource)>>>,
+    // Chest positions reflect live blocks, including edits and unlooted chests.
+    chest_cells: Option<Arc<Vec<u32>>>,
     // Generated tower mounts only. A player replacement is always an edit.
     site_banners: Option<Arc<Vec<u32>>>,
     nests: Option<Arc<honey::Nests>>,
@@ -142,6 +144,7 @@ impl Column {
             liquids: 0,
             sources: Default::default(),
             chests: None,
+            chest_cells: None,
             site_banners: None,
             nests: None,
             pollen: None,
@@ -429,6 +432,11 @@ impl Column {
         self.indexed_positions(pos, &self.hearts)
     }
 
+    /// Positions of chest blocks, independent of whether loot was initialized.
+    pub fn chest_cells(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.indexed_positions(pos, &self.chest_cells)
+    }
+
     fn indexed_positions<'a>(
         &'a self,
         pos: ChunkPos,
@@ -492,6 +500,14 @@ impl Column {
                 Arc::make_mut(self.cages.get_or_insert_with(Arc::default)).push(key);
             } else if let Some(cages) = &mut self.cages {
                 Arc::make_mut(cages).retain(|&at| at != key);
+            }
+        }
+        if old.is_chest() != block.is_chest() {
+            let key = ((y * WIDTH + z) * WIDTH + x) as u32;
+            if block.is_chest() {
+                Arc::make_mut(self.chest_cells.get_or_insert_with(Arc::default)).push(key);
+            } else if let Some(cells) = &mut self.chest_cells {
+                Arc::make_mut(cells).retain(|&at| at != key);
             }
         }
         if (old.is_chest() || old.is_barrel())

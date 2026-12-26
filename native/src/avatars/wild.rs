@@ -51,6 +51,16 @@ pub(super) fn draw(
         model.element(first, 160);
         return;
     }
+    if kind == Silverfish {
+        let start = model.vertices.len();
+        if ornate {
+            crawlers::silverfish(&mut model);
+        } else {
+            classic::draw(&mut model, kind, charged);
+        }
+        model.joint(start, 224);
+        return;
+    }
     if !ornate {
         return classic::draw(&mut model, kind, charged);
     }
@@ -60,7 +70,6 @@ pub(super) fn draw(
         MagmaCube => elementals::magma_cube(&mut model),
         Squid => tide::squid(&mut model),
         Spider | CaveSpider => crawlers::spider(&mut model, kind == CaveSpider),
-        Silverfish => crawlers::silverfish(&mut model),
         Creeper => crawlers::seedpod(&mut model, charged),
         _ => unreachable!("non-wild creature {kind:?}"),
     }
@@ -272,6 +281,10 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
                 );
                 assert!(
                     matches!(v.tile & 255, 255 | paint::GLOW)
+                        || (matches!(kind, Spider | CaveSpider)
+                            && matches!(v.tile & 255, 222..=223))
+                        || (kind == Silverfish && v.tile & 255 == 224)
+                        || (kind == Squid && matches!(v.tile & 255, 225..=240))
                         || (kind == Creeper && matches!(v.tile & 255, 86..=94))
                         || (kind == Ghast && matches!(v.tile & 255, 140..=147))
                         || (matches!(kind, Blaze | Breeze) && matches!(v.tile & 255, 148..=159))
@@ -297,6 +310,61 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
             }
             if !matches!(kind, Blaze | Breeze | Ghast | Squid) {
                 assert!(mesh.iter().any(|v| v.pos[1] == 0.), "{kind:?} floats");
+            }
+        }
+    }
+}
+
+#[test]
+fn squid_arms_keep_their_sockets_and_paint_at_both_scales() {
+    use super::CreatureModel;
+    for (ornate, first, grid, y, sockets) in [
+        (
+            false,
+            225u32,
+            34.,
+            16.,
+            [(2., -4.), (4., -1.), (4., 1.), (2., 4.)],
+        ),
+        (
+            true,
+            233,
+            32.,
+            12.,
+            [(3., -4.), (5., -1.), (5., 3.), (2., 5.)],
+        ),
+    ] {
+        for (model, scale) in [
+            (CreatureModel::Adult(Creature::Squid, 0), 1.),
+            (CreatureModel::Young(Creature::Squid, 0), 0.58),
+        ] {
+            let mut mesh = vec![];
+            model.append_with_style(&mut mesh, [0.; 3], ornate);
+            for arm in 0..8 {
+                let strip: Vec<_> = mesh
+                    .iter()
+                    .filter(|v| v.tile & 255 == first + arm)
+                    .collect();
+                let pair = (arm % 4) as usize;
+                let pieces = if ornate {
+                    2 + usize::from(pair != 2)
+                } else {
+                    1
+                };
+                assert_eq!(strip.len(), 36 * pieces);
+                assert_eq!(
+                    strip.iter().filter(|v| v.tile > 255).count(),
+                    if ornate { 24 } else { 0 }
+                );
+                // The first shaft's bottom face is its socket in section().
+                let root = strip[12..18]
+                    .iter()
+                    .map(|v| Vec3::from(v.pos))
+                    .sum::<Vec3>()
+                    / 6.;
+                let (x, z) = sockets[pair];
+                let socket = Vec3::new(if arm < 4 { -x } else { x }, y, z) * (scale / grid);
+                assert!(root.distance(socket) < 1e-6);
             }
         }
     }

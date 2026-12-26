@@ -77,11 +77,32 @@ impl Profession {
 }
 
 impl Offer {
-    pub fn quote(mut self, grateful: bool) -> Self {
-        if grateful {
-            self.price = self.price.saturating_sub(1).max(1);
-            self.buys.count = self.buys.count.saturating_sub(1).max(1);
-        }
+    fn discount(base: u8, grateful: bool, hero_level: u8) -> u8 {
+        let hero = match hero_level {
+            1..=5 => {
+                let rate = 24 + 5 * u16::from(hero_level - 1);
+                (u16::from(base) * rate / 80).max(1) as u8
+            }
+            _ => 0,
+        };
+        hero + u8::from(grateful)
+    }
+
+    fn price_for(base: u8, grateful: bool, hero_level: u8) -> u8 {
+        base.saturating_sub(Self::discount(base, grateful, hero_level))
+            .max(1)
+    }
+
+    pub fn quote(self, grateful: bool) -> Self {
+        self.discounted(grateful, 0)
+    }
+
+    /// Both discounts use the original lot. Each level beyond the
+    /// first adds one sixteenth to the initial thirty percent.
+    pub fn discounted(mut self, grateful: bool, hero_level: u8) -> Self {
+        let cost = |base| Self::price_for(base, grateful, hero_level);
+        self.price = cost(self.price);
+        self.buys.count = cost(self.buys.count);
         self
     }
 
@@ -111,22 +132,30 @@ fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
     independent_post(top).or_else(|| job_at(top, w.loaded_block([x, y - 1, z])?))
 }
 
-fn job_at(top: Block, support: Block) -> Option<Profession> {
+// Legacy posts use one of these support blocks under the work surface.
+fn paired_jobs(top: Block) -> &'static [(u16, Profession)] {
     use Profession::*;
-    Some(match (top.launch_id(), support.launch_id()) {
-        (61 | 62, 42) => Armorer,
-        (61 | 62, 17) => Butcher,
-        (58, 20) => Cartographer,
-        (58, 86) => Farmer,
-        (54, 5) => Fisherman,
-        (58, 13) => Fletcher,
-        (47, 5) => Librarian,
-        (58, 1) => Mason,
-        (58, 35) => Shepherd,
-        (58, 42) => Toolsmith,
-        (61 | 62, 4) => Weaponsmith,
-        _ => return independent_post(top),
-    })
+    match top.launch_id() {
+        61 | 62 => &[(42, Armorer), (17, Butcher), (4, Weaponsmith)],
+        58 => &[
+            (20, Cartographer),
+            (86, Farmer),
+            (13, Fletcher),
+            (1, Mason),
+            (35, Shepherd),
+            (42, Toolsmith),
+        ],
+        54 => &[(5, Fisherman)],
+        47 => &[(5, Librarian)],
+        _ => &[],
+    }
+}
+
+fn job_at(top: Block, support: Block) -> Option<Profession> {
+    paired_jobs(top)
+        .iter()
+        .find_map(|&(id, job)| (support.launch_id() == id).then_some(job))
+        .or_else(|| independent_post(top))
 }
 
 // These jobs do not depend on the block under the post.
@@ -159,6 +188,8 @@ pub(in crate::life) struct Career {
     experience: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     produce: Option<market::Supply>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    demand: Option<Box<[i32; 18]>>,
     #[serde(default, skip_serializing_if = "empty_orders")]
     filled: [u8; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +201,42 @@ fn empty_orders(filled: &[u8; 4]) -> bool {
 }
 
 impl Career {
+    pub(in crate::life::wildlife) fn claimed_post(
+        &self,
+        w: &World,
+        job: Profession,
+    ) -> Option<Cell> {
+        self.site.filter(|&site| workshop(w, site) == Some(job))
+    }
+
+    // The assigned site, unlike an unclaimed nearby post, is evidence
+    // across a restart. Known edits still override the previous assignment.
+    pub(in crate::life::wildlife) fn pending_post(
+        &self,
+        w: &World,
+        job: Profession,
+    ) -> Option<Cell> {
+        self.site.filter(|&site @ [x, y, z]| {
+            if w.loaded_block(site).is_some()
+                || matches!(job, Profession::Unemployed | Profession::Nitwit)
+            {
+                return false;
+            }
+            let Some(top) = w.edited_block(site) else {
+                return true;
+            };
+            match w.edited_block([x, y - 1, z]) {
+                Some(base) => job_at(top, base) == Some(job),
+                None => {
+                    independent_post(top) == Some(job)
+                        || paired_jobs(top)
+                            .iter()
+                            .any(|&(_, candidate)| candidate == job)
+                }
+            }
+        })
+    }
+
     pub(in crate::life::wildlife) fn legacy(e: &Entity) -> Self {
         Self {
             traded: e
@@ -306,7 +373,14 @@ impl Life {
                 // public identity but not career records. Keep that identity.
                 Career::legacy(e)
             });
-            if !career.traded && career.site.is_none() {
+            // A cure briefly retains an untraded outfit. Release that job
+            // on the first active scan, even if the resident was dormant.
+            // A new claim can start on the third turn after conversion.
+            let unassigned = !career.traded && career.site.is_none();
+            let recovering = unassigned
+                && (look.profession != Profession::Unemployed || e.age < 3)
+                && self.recovery.cured(m.id);
+            if unassigned {
                 look.profession = Profession::Unemployed;
             }
             let supply = shift(now).filter(|&period| career.last_supply != Some(period));
@@ -322,7 +396,7 @@ impl Life {
                     look.profession = Profession::Unemployed;
                 }
             }
-            if career.site.is_none() && now % DAY < 12_000 {
+            if !recovering && career.site.is_none() && now % DAY < 12_000 {
                 let [x, y, z] = cell(m.at);
                 let mut best = None;
                 for dx in -2..=2 {
@@ -357,9 +431,7 @@ impl Life {
             {
                 career.used = 0;
                 career.filled = [0; 4];
-                if let Some(supply) = &mut career.produce {
-                    supply.restock();
-                }
+                career.refill(m.id, look.profession);
                 career.last_supply = Some(period);
                 cleric = (look.profession == Profession::Cleric).then_some(site);
             }
@@ -473,6 +545,14 @@ impl Life {
         let Some(look) = e.villager() else {
             return false;
         };
+        // Let the player reach the bed to wake its occupant.
+        if self
+            .brains
+            .get(&e.id)
+            .is_some_and(|b| b.sleeping_at.is_some())
+        {
+            return false;
+        }
         if self
             .mill
             .as_ref()
@@ -519,9 +599,19 @@ impl Life {
         };
         let emeralds = a.journey.emerald_market(w.generator());
         let grateful = self.recovery.grateful(id, a.owner);
-        let quote = if emeralds && let Some(stock) = career.market_stock(id, look.profession) {
+        let hero = self.relics.hero_level(a.owner);
+        let quote = if emeralds
+            && let Some(stock) =
+                career.buyer_stock(id, look, self.recovery.reputation(id, a.owner, self.time))
+        {
             stock
-                .quote(look, aim.slot, Some(hand), grateful)
+                .quote_with_hero(
+                    look,
+                    aim.slot,
+                    Some(hand),
+                    hero,
+                    player.is_some_and(|p| p.sneaking),
+                )
                 .map(|(i, offer)| (offer, Some(i)))
         } else {
             look.profession
@@ -531,7 +621,7 @@ impl Life {
                     emeralds,
                     e.sold_out() || career.exhausted(),
                 )
-                .and_then(|o| o.quote(grateful).exchange(hand, emeralds))
+                .and_then(|o| o.discounted(grateful, hero).exchange(hand, emeralds))
                 .map(|(cost, goods)| {
                     (
                         MarketOffer {
@@ -563,6 +653,7 @@ impl Life {
         }
         career.traded = true;
         let promoted = if let Some(i) = listing {
+            self.recovery.traded(id, a.owner, self.time);
             career.fill_order(i)
         } else {
             career.record(cost);
@@ -754,6 +845,11 @@ mod tests {
                 l.entities[1].villager().unwrap().profession,
                 Profession::Unemployed
             );
+            // Reopen a traded saw from before individual clay and brick stock.
+            let career = l.careers.get_mut(&id).unwrap();
+            assert!(career.market_stock(id, Profession::Mason).is_some());
+            career.produce = None;
+            career.traded = true;
             let mut customer = Explorer::default();
             let aim = Aim {
                 feet: visitor,

@@ -225,7 +225,9 @@ fn status(actor: &Explorer, kind: Kind, offer: Option<Offer>) -> (String, Color3
             return ("Add matching gear to repair".to_owned(), ERROR);
         }
         (Kind::Grindstone, _) => "Add enchanted gear, a book or a repair pair",
-        (Kind::Smithing, Some(0)) => "Add a netherite upgrade template",
+        (Kind::Smithing, Some(0)) => "Add a smithing template",
+        (Kind::Smithing, Some(1)) if grid[0].is_some_and(|s| s.id == 729) => "Add armor",
+        (Kind::Smithing, Some(2)) if grid[0].is_some_and(|s| s.id == 729) => "Add a trim material",
         (Kind::Smithing, Some(1)) => "Add diamond gear",
         (Kind::Smithing, _) => "Add a netherite ingot",
     };
@@ -254,9 +256,9 @@ pub(super) fn show(
         ],
         Kind::Grindstone => &[("Gear", "First item"), ("Gear", "Second item")],
         Kind::Smithing => &[
-            ("Template", "Netherite upgrade template"),
-            ("Gear", "Diamond gear"),
-            ("Ingot", "Netherite ingot"),
+            ("Template", "Netherite upgrade or Tide armor trim"),
+            ("Gear", "Diamond gear or armor"),
+            ("Material", "Netherite ingot or trim material"),
         ],
     };
     let side = side(ui.ctx());

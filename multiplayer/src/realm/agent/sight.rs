@@ -130,9 +130,15 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
     for at in encounter.rewards {
         add("Experience".into(), at, 0., 0.2);
     }
+    for d in encounter.summons {
+        add("Dragon".into(), d.position, 0., 1.5);
+    }
     if let Some(d) = encounter.dragon {
         if d.phase != Phase::Finished {
             add("Dragon".into(), d.position, 0., 1.5);
+        }
+        for at in d.summoning_crystals() {
+            add("Crystal".into(), at, 0., 0.75);
         }
         for (i, at) in Dragon::crystal_positions(layer.world.seed())
             .into_iter()

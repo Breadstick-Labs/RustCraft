@@ -41,20 +41,79 @@ pub fn gateway_index([x, y, z]: [i32; 3]) -> Option<usize> {
     gateway_cells().iter().position(|&p| p == [x, y, z])
 }
 
+/// Keep the original eastward route. Later victories choose the remaining
+/// nineteen points on a radius-96 ring in a seed-stable order. Use integer
+/// sites so a saved route cannot move with platform trigonometry.
+pub fn gateway_pair(seed: u64, victory: u8) -> Option<[[i32; 3]; 2]> {
+    if victory == 1 {
+        return Some(gateway_cells());
+    }
+    if !(2..=20).contains(&victory) {
+        return None;
+    }
+    let mut ring = [
+        (91, 29),
+        (77, 56),
+        (56, 77),
+        (29, 91),
+        (-1, 96),
+        (-30, 91),
+        (-57, 77),
+        (-78, 56),
+        (-92, 29),
+        (-96, -1),
+        (-92, -30),
+        (-78, -57),
+        (-57, -78),
+        (-30, -92),
+        (0, -96),
+        (29, -92),
+        (56, -78),
+        (77, -57),
+        (91, -30),
+    ];
+    for i in (1..ring.len()).rev() {
+        let draw = crate::climate::hash(seed, i as i64, 75, 96);
+        ring.swap(i, (draw % (i as u64 + 1)) as usize);
+    }
+    let (x, z) = ring[usize::from(victory - 2)];
+    // The local islands begin at a square boundary. Search along the ray
+    // without loading columns. A void ray still gets a safe landing pad.
+    let far = (1024..=2048)
+        .step_by(16)
+        .find_map(|r| {
+            let (a, b) = (x * r / 96, z * r / 96);
+            let (top, depth) = island(seed, i64::from(a), i64::from(b))?;
+            (depth >= 6).then_some([a, top + 10, b])
+        })
+        .unwrap_or([x * 21, 75, z * 21]);
+    Some([[x, 75, z], far])
+}
+
 /// A return step lands off the trigger. A player can disable either endpoint
 /// by breaking its light or blocking the destination.
 pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]> {
+    gateway_destination_for(world, feet, gateway_cells())
+}
+
+pub fn gateway_destination_for(
+    world: &mut World,
+    feet: [f32; 3],
+    pair: [[i32; 3]; 2],
+) -> Option<[f32; 3]> {
     if !uses_gateway_blocks(world.generator())
-        && !matches!(
-            world.generator(),
-            Generator::EndIslands | Generator::NaturalEnd | Generator::TallEnd
-        )
+        && (pair != gateway_cells()
+            || !matches!(
+                world.generator(),
+                Generator::EndIslands | Generator::NaturalEnd | Generator::TallEnd
+            ))
     {
         return None;
     }
     let [x, y, z] = feet.map(|v| v.floor() as i32);
-    let i = gateway_index([x, y, z])?;
-    let [a, b, c] = GATES[1 - i];
+    let i = pair.iter().position(|&p| p == [x, y, z])?;
+    let [a, h, c] = pair[1 - i];
+    let b = h - 1;
     if uses_gateway_blocks(world.generator())
         && (world.get(x, y, z) != Block::EndGateway || world.get(a, b + 1, c) != Block::EndGateway)
     {

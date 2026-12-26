@@ -390,19 +390,9 @@ impl Life {
 
     // Automation reaches covered chests. Check the other half using
     // resident terrain and saved ownership without generating a column.
-    pub(super) fn hopper_chest(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
-        let block = w.loaded_block(p)?;
+    fn loaded_chest_halves(&self, w: &World, p: Cell, block: Block) -> Option<[Option<Cell>; 2]> {
         if block != Block::Chest {
-            if !(block.is_chest() || block.is_barrel() || block.is_shulker_box())
-                || block.launch_id() == 240
-            {
-                return None;
-            }
-            let cells = explicit_pair(p, block, |q| w.loaded_block(q))?;
-            for cell in cells.into_iter().flatten() {
-                self.prepare_storage(w, cell);
-            }
-            return Some(cells);
+            return explicit_pair(p, block, |q| w.loaded_block(q));
         }
         let neighbor = |q| match w.loaded_block(q) {
             Some(b) => Some(b == Block::Chest),
@@ -426,12 +416,66 @@ impl Life {
                 }
             }
         }
-        let halves = pair(p, mate);
+        Some(pair(p, mate))
+    }
+
+    pub(super) fn hopper_chest(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
+        let block = w.loaded_block(p)?;
+        if !(block.is_chest() || block.is_barrel() || block.is_shulker_box())
+            || block.launch_id() == 240
+        {
+            return None;
+        }
+        let halves = self.loaded_chest_halves(w, p, block)?;
         for q in halves.into_iter().flatten() {
-            self.windows.pairs.insert(q, halves);
+            if block == Block::Chest {
+                self.windows.pairs.insert(q, halves);
+            }
             self.prepare_storage(w, q);
         }
         Some(halves)
+    }
+
+    pub(super) fn golem_chest_halves(
+        &self,
+        w: &World,
+        p: Cell,
+        carrying: bool,
+    ) -> Option<[Option<Cell>; 2]> {
+        let block = w.loaded_block(p)?;
+        let allowed = if carrying {
+            matches!(block.launch_id(), 54 | 239)
+        } else {
+            block.launch_id() == 241
+        };
+        if !allowed {
+            return None;
+        }
+        self.loaded_chest_halves(w, p, block)
+    }
+
+    pub(super) fn golem_chest_lid_clear(&self, w: &World, halves: [Option<Cell>; 2]) -> bool {
+        halves.into_iter().flatten().all(|p @ [x, y, z]| {
+            !w.loaded_block([x, y + 1, z]).is_some_and(blocks_lid) && !self.cat_blocks_lid(p)
+        })
+    }
+
+    pub(super) fn open_golem_window(
+        &mut self,
+        w: &mut World,
+        halves: [Option<Cell>; 2],
+    ) -> [u64; 2] {
+        for p in halves.into_iter().flatten() {
+            self.prepare_storage(w, p);
+        }
+        self.windows.identify(halves)
+    }
+
+    pub(super) fn golem_window_ids(&self, halves: [Option<Cell>; 2]) -> [u64; 2] {
+        halves.map(|p| {
+            p.and_then(|p| self.windows.ids.get(&p).copied())
+                .unwrap_or(0)
+        })
     }
 
     pub(super) fn accessible_halves(
@@ -722,6 +766,11 @@ impl Life {
     pub fn storage_view(&self, window: &Station) -> Option<Vec<Option<Stack>>> {
         match *window {
             Station::Chest(p) => self.chest_view(p),
+            Station::Horse(id) => self
+                .horses
+                .get(&id)
+                .filter(|h| !h.cargo.is_empty())
+                .map(|h| h.cargo.clone()),
             Station::Crafter(p, _) | Station::Dropper(p) => {
                 self.automation.get(&p).map(|d| d.slots.to_vec())
             }

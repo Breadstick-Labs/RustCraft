@@ -14,6 +14,7 @@ fn a_portable_cutter_keeps_the_blade_deck_and_frame_on_the_move() {
         yaw: 0.,
         pitch: 0.,
         swing: 0,
+        offhand_spear: None,
         weapon_pose: None,
         sneak: false,
         name: String::new(),

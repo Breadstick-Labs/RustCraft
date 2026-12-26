@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 mod activity;
 mod apiary;
+mod rescue;
 pub use apiary::MovingHomes;
 mod archaeology;
 pub use archaeology::brush_loot;
@@ -34,11 +35,13 @@ pub use activity::{
 pub use gesture::{ActionSound, Gesture, GoatHorn};
 pub mod combat;
 mod sensors;
+mod shell;
+pub use shell::ShulkerShell;
 mod shulkers;
 mod signals;
 pub mod species;
 pub use signals::{
-    BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, MobSignal, ParrotCall, Spell,
+    BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, MobSignal, PandaPose, ParrotCall, Spell,
 };
 pub mod equipment;
 mod farming;
@@ -53,6 +56,7 @@ mod frog_gates;
 pub use frog_gates::MovingFrogs;
 mod food;
 mod hoppers;
+mod ignition;
 pub(crate) mod incubation;
 pub use automation::crafter_result;
 mod inscriptions;
@@ -67,6 +71,7 @@ mod mechanisms;
 mod names;
 mod passage;
 mod passengers;
+mod refight;
 pub use names::{TagName, TagOffer};
 mod village;
 pub(crate) use village::BONE_MEAL;
@@ -89,9 +94,11 @@ mod transfers;
 #[cfg(test)]
 mod validation;
 mod wildlife;
+mod wind;
+pub use wind::WindPassage;
 mod wither;
 mod workshop;
-pub use wildlife::{horses, recovery, schools, villagers};
+pub use wildlife::{GateGuests, Jockey, horses, recovery, schools, villagers};
 
 pub use legacy::{LegacyExplorer, LegacyLife};
 pub use transfers::Spread;
@@ -220,11 +227,33 @@ pub enum Command {
     },
     NameTag(TagOffer, crate::stonecutting::Target),
 }
+
+// Only active simulation time charges a weapon. World clocks can be
+// arbitrarily far apart, including a destination still at tick zero.
+#[derive(Clone, Copy, Debug, Default)]
+enum AttackClock {
+    #[default]
+    Ready,
+    Rejoining,
+    Active {
+        start: u64,
+        carried: u64,
+    },
+    Crossing(u64),
+}
+
+fn rejoining() -> AttackClock {
+    AttackClock::Rejoining
+}
+
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
     /// Set only for the duration of one authenticated host action.
     #[serde(skip)]
     logic_access: bool,
+    /// Derived from the owner's spell timer before movement. Life owns expiry.
+    #[serde(skip)]
+    spell_blind: bool,
     #[serde(skip)]
     pub books: BookView,
     // Checkpoints include the slots here. A network frame supplies them
@@ -256,6 +285,12 @@ pub struct Explorer {
         skip_serializing_if = "gesture::FruitCooldown::ready"
     )]
     fruit_cooldown: gesture::FruitCooldown,
+    #[serde(
+        default,
+        with = "rustcraft_voxel::player::checkpoint",
+        skip_serializing_if = "gesture::WindCooldown::ready"
+    )]
+    wind_cooldown: gesture::WindCooldown,
     #[serde(skip)]
     placing: Option<(usize, u16, u64)>,
     #[serde(default)]
@@ -318,10 +353,15 @@ pub struct Explorer {
     break_delay: u8,
     #[serde(skip)]
     pub swing: u8,
-    #[serde(skip)]
-    last_attack: Option<u64>,
+    #[serde(skip, default = "rejoining")]
+    attack_clock: AttackClock,
     #[serde(skip)]
     last_hand: Option<u16>,
+    // Derived from the authoritative player before impacts and actions.
+    #[serde(skip)]
+    selected: usize,
+    #[serde(skip)]
+    pending_rescue: Option<rescue::PendingRescue>,
     #[serde(default)]
     pub journey: crate::travel::Journey,
     #[serde(default)]
@@ -329,6 +369,9 @@ pub struct Explorer {
     pub progress: f32,
     #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
     last_height: Option<f32>,
+    // Portable wind charges forgive only the height gained since impact.
+    #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
+    wind_height: Option<f32>,
     /// A landing after the start of a rest settles on the first awake
     /// tick. Keep it in saves even though the rest itself is transient.
     #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
@@ -339,7 +382,8 @@ pub struct Explorer {
     falling: bool,
     #[serde(skip)]
     guard_facing: [f32; 2],
-    /// Zero denotes a ready guard. A bow uses 1–21 and a rising shield 22–26.
+    /// Zero is a guard, 1–21 a draw, 22–26 a rising shield, then spear
+    /// fatigue. Use main_pose and offhand_spear to select the active hand.
     #[serde(default)]
     pub weapon_pose: Option<u8>,
 }
@@ -494,6 +538,40 @@ pub struct Entity {
     pub health: u16,
     age: u32,
 }
+
+impl Entity {
+    fn restore_nested<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let entity = Self::deserialize(d)?;
+        entity.check_saved_pose()?;
+        Ok(entity)
+    }
+
+    fn check_saved_pose<E: serde::de::Error>(&self) -> Result<(), E> {
+        if !self.valid_enderman_hand() {
+            return Err(E::custom("invalid carried Enderman block"));
+        }
+        if self.kit.shows_gold() {
+            return Err(E::custom("saved Piglin hand pose"));
+        }
+        Ok(())
+    }
+
+    pub fn valid_egg_color(&self) -> bool {
+        !matches!(self.body, Body::Thrown { item: 344, .. }) || self.fleece <= 2
+    }
+}
+
+fn restore_entities<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Entity>, D::Error> {
+    let entities = Vec::<Entity>::deserialize(d)?;
+    for e in &entities {
+        e.check_saved_pose()?;
+        if !e.valid_egg_color() {
+            return Err(serde::de::Error::custom("invalid thrown egg color"));
+        }
+    }
+    Ok(entities)
+}
+
 #[cfg(feature = "studio")]
 impl Entity {
     /// A shot supplies its own stable identities and appearances. Staging
@@ -513,6 +591,10 @@ impl Entity {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(skip)]
+    gusts: Vec<wind::Gust>,
+    #[serde(skip)]
+    wind_departures: Vec<wind::Departure>,
     // Produced by active dolphins and consumed by this tick's owner updates.
     #[serde(skip)]
     swimmers_in_tow: std::collections::BTreeSet<u64>,
@@ -539,6 +621,10 @@ pub struct Life {
     compost_roll: u64,
     #[serde(default, skip_serializing_if = "wildlife::Relics::empty")]
     relics: wildlife::Relics,
+    #[serde(default, skip_serializing_if = "wildlife::Raids::empty")]
+    raids: wildlife::Raids,
+    #[serde(skip)]
+    captain_impacts: loot::CaptainImpacts,
     #[serde(default, skip_serializing_if = "shulkers::Shulkers::unused")]
     shulkers: shulkers::Shulkers,
     #[serde(default, skip_serializing_if = "wildlife::sentries::Sentries::empty")]
@@ -547,6 +633,8 @@ pub struct Life {
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "afflictions::Afflictions::empty")]
     afflictions: afflictions::Afflictions,
+    #[serde(skip)]
+    listeners: Vec<afflictions::Listener>,
     #[serde(default, skip_serializing_if = "wildlife::Waves::empty")]
     waves: wildlife::Waves,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
@@ -570,6 +658,12 @@ pub struct Life {
     pub(crate) gateway_birth: Option<u64>,
     #[serde(default)]
     gateway_ready: [u64; 2],
+    #[serde(
+        default,
+        deserialize_with = "passage::routes",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    extra_gateways: std::collections::BTreeMap<u8, passage::Route>,
     #[serde(skip)]
     action_blasts: usize,
     #[serde(default)]
@@ -580,8 +674,20 @@ pub struct Life {
     ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
     #[serde(default)]
     drawn_arrows: std::collections::BTreeMap<u64, (bool, bool)>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    tridents: std::collections::BTreeMap<u64, arrows::Trident>,
     #[serde(default)]
     creature_recovery: std::collections::BTreeMap<u64, (u64, u8)>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    gate_delay: std::collections::BTreeMap<u64, u16>,
+    #[serde(skip)]
+    gate_contacts: Vec<u64>,
+    #[serde(skip)]
+    spear_contacts: combat::spear::Contacts,
+    #[serde(default, skip_serializing_if = "loot::RecentHits::is_empty")]
+    recent_hits: loot::RecentHits,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    helmet_wear: std::collections::BTreeMap<u64, u16>,
     #[serde(default, skip_serializing_if = "wildlife::NightWatch::empty")]
     night_watch: wildlife::NightWatch,
     pub time: u64,
@@ -589,7 +695,10 @@ pub struct Life {
     day_offset: u64,
     #[serde(default)]
     pub rules: crate::rules::ServerRules,
+    #[serde(deserialize_with = "restore_entities")]
     pub entities: Vec<Entity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    jockeys: Vec<Jockey>,
     // Only naturally admitted, distance-sensitive residents get an idle clock.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     wild_since: std::collections::BTreeMap<u64, u64>,
@@ -613,6 +722,8 @@ pub struct Life {
     // Private, authoritative state. Only Entity snapshots travel on the wire.
     #[serde(default)]
     brains: std::collections::BTreeMap<u64, wildlife::Brain>,
+    #[serde(default, skip_serializing_if = "wildlife::Horde::empty")]
+    horde: wildlife::Horde,
     #[serde(default)]
     families: wildlife::Families,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -656,6 +767,10 @@ pub struct Life {
     pub notes: Vec<rustcraft_voxel::machines::Note>,
     #[serde(default)]
     saddles: std::collections::BTreeMap<u64, Option<(u64, u64)>>,
+    // A pig struck by lightning can keep its passenger but never its saddle.
+    // Only that rider can renew this seat. It cannot be boarded or steered.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pigman_riders: std::collections::BTreeMap<u64, (u64, u64)>,
     #[serde(default)]
     throwers: std::collections::BTreeMap<u64, u64>,
     #[serde(default)]
@@ -668,12 +783,16 @@ pub struct Life {
     // from the hearts without persisting audio across checkpoints.
     #[serde(skip)]
     pet_meals: std::collections::BTreeMap<u64, u64>,
+    // The view lasts seven ticks. Only the owner can claim the notice,
+    // even when someone else fed the cookie after the owner's turn.
+    #[serde(skip)]
+    parrot_losses: std::collections::BTreeMap<u64, (u64, Option<u64>)>,
     #[serde(skip)]
     blasts: Vec<rustcraft_voxel::machines::Blast>,
     // The direct skull impact is resolved through the normal guard path.
     // Exclude only its own blast, never another simultaneous explosion.
     #[serde(skip)]
-    direct_skulls: Vec<(usize, u64)>,
+    mob_blasts: std::collections::BTreeMap<usize, mechanisms::MobBlast>,
     // The simulation resolves damage once. Keep a short window of locations
     // for spectators whose next network frame skips the exact tick.
     #[serde(skip)]
@@ -740,7 +859,19 @@ pub struct Life {
     )]
     swimmers: std::collections::BTreeMap<u64, schools::Swimmer>,
     #[serde(skip)]
-    horse_steps: std::collections::BTreeMap<u64, (u64, horses::RideStep)>,
+    horse_steps: std::collections::BTreeMap<(u64, u64), horses::RideStep>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    shell_breath: std::collections::BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    copper_cargo: std::collections::BTreeMap<u64, Stack>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    copper_weather: std::collections::BTreeMap<u64, wildlife::Patina>,
+    #[serde(
+        default,
+        with = "crate::environment::entries",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    statue_names: std::collections::BTreeMap<Cell, TagName>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ride {
@@ -782,10 +913,24 @@ pub enum FieldAction {
 
 #[derive(Default)]
 pub struct Outcome {
+    pub thrust: Option<combat::spear::Thrust>,
     pub field_action: Option<FieldAction>,
     pub changed: Option<Cell>,
     pub teleport: Option<Point>,
     pub travel: Option<crate::travel::Travel>,
+    pub impulses: Vec<BlastImpulse>,
+}
+
+/// The host may be processing a different player when a burst lands.
+pub struct BlastImpulse {
+    origin: Point,
+    strength: f32,
+}
+
+impl BlastImpulse {
+    pub fn apply(self, player: &mut Player) {
+        player.blast_impulse(self.origin, self.strength);
+    }
 }
 
 fn at(w: &mut World, p: Cell) -> Block {
@@ -960,8 +1105,19 @@ impl Life {
         }
         let broken = !self.gates.is_empty() && matches!(old, Block::Obsidian | Block::NetherPortal);
         let wild = old == Block::BeeNestSouth && w.edited_block(p).is_none();
+        let warning = if old.launch_id() == 4333 {
+            self.machines.retain_shrieker(w, p)
+        } else {
+            None
+        };
         if !self.environment.set(w, self.time, p, b) {
             return false;
+        }
+        if old.copper_statue().is_none() || b.copper_statue().is_none() {
+            self.statue_names.remove(&p);
+        }
+        if matches!(old.launch_id(), 64 | 228) {
+            self.horde.door_changed(p);
         }
         if old.heart().is_some() && b.heart().is_none() {
             self.sever_heart(p);
@@ -981,6 +1137,11 @@ impl Life {
         if old.launch_id() != b.launch_id() {
             if matches!(old.launch_id(), 4329 | 4331..=4333) {
                 self.machines.edit(w, p, [0., 0., 1.], [0, -1, 0]);
+                if old.sculk_active()
+                    && let Some(rank @ 1..=4) = warning
+                {
+                    self.finish_warning(w, p, rank);
+                }
             }
             self.split_chest(w, p, old);
             if old.is_campfire() || b.is_campfire() {
@@ -1100,7 +1261,10 @@ impl Life {
         self.day_offset = time.wrapping_sub(self.time);
     }
     pub fn night(&self) -> bool {
-        (12500..23500).contains(&(self.world_time() % DAY))
+        Self::night_at(self.world_time())
+    }
+    fn night_at(time: u64) -> bool {
+        (12500..23500).contains(&(time % DAY))
     }
     pub fn daylight(&self) -> f32 {
         self.environment.weather.daylight(self.world_time())
@@ -1159,6 +1323,42 @@ impl Life {
 
     fn append_entity(&mut self, at: Point, body: Body, health: u16) {
         self.next_id = self.next_id.wrapping_add(1);
+        // Apply carried goods or genes only after the animal receives
+        // its ID. Ignore records left for unallocated IDs in older saves.
+        match body {
+            Body::Creature(Creature::Villager | Creature::Zombie)
+            | Body::Young(Creature::Villager | Creature::Zombie) => {
+                self.recovery.forget_customer_history(self.next_id);
+            }
+            Body::Creature(Creature::Fox | Creature::SulfurCube | Creature::CopperGolem)
+            | Body::Young(Creature::Fox | Creature::SulfurCube) => {
+                self.families.eject(self.next_id);
+            }
+            Body::Creature(Creature::Panda) | Body::Young(Creature::Panda) => {
+                self.families.forget_genes(self.next_id);
+                self.brains.remove(&self.next_id);
+            }
+            _ => {}
+        }
+        if matches!(body, Body::Creature(Creature::Warden)) {
+            self.recovery.reset_emergence(self.next_id);
+        }
+        if matches!(body, Body::Creature(_) | Body::Young(_)) {
+            // A restored clock for an unallocated ID cannot belong to this birth.
+            self.alchemy.clear_powder(self.next_id);
+            self.alchemy.armor_wounds.remove(&self.next_id);
+            self.gate_delay.remove(&self.next_id);
+        }
+        if matches!(
+            body,
+            Body::Creature(Creature::Piglin) | Body::Young(Creature::Piglin)
+        ) {
+            // A new trader cannot inherit someone else's inspection or payment.
+            self.brains.remove(&self.next_id);
+        }
+        if matches!(body, Body::Creature(Creature::Witch)) {
+            self.alchemy.clear_witch(self.next_id);
+        }
         self.entities.push(Entity {
             id: self.next_id,
             kit: Default::default(),
@@ -1173,6 +1373,7 @@ impl Life {
         self.entity(at, Body::Drop(s), 1)
     }
     pub const VIEW_LIMIT: usize = 512;
+    const VIEW_RADIUS_SQUARED: f32 = 96. * 96.;
 
     fn view_candidates(&self, feet: Point) -> impl Iterator<Item = Entity> + '_ {
         // A removed block must not vanish mid-fall or mid-countdown when
@@ -1195,7 +1396,7 @@ impl Life {
                         )
                     }),
             )
-            .filter(move |(at, _, _)| dist(*at, feet) < 96. * 96.)
+            .filter(move |(at, _, _)| dist(*at, feet) < Self::VIEW_RADIUS_SQUARED)
             .enumerate()
             .map(|(index, (at, body, variant))| Entity {
                 // The existing appearance byte carries the pigment in flight.
@@ -1220,7 +1421,7 @@ impl Life {
             })
             .map(|e| (None, e))
             .chain(self.defeated.iter().map(|(until, e, _)| (Some(*until), e)))
-            .filter(move |(_, e)| dist(e.at, feet) < 96. * 96.)
+            .filter(move |(_, e)| dist(e.at, feet) < Self::VIEW_RADIUS_SQUARED)
             .map(move |(until, resident)| {
                 let mut e = resident.clone();
                 if matches!(e.body, Body::Creature(Creature::Pig))
@@ -1251,13 +1452,27 @@ impl Life {
             .chain(
                 self.lodged_arrows
                     .iter()
-                    .filter(move |shot| dist(shot.arrow.at, feet) < 96. * 96.)
+                    .filter(move |shot| dist(shot.arrow.at, feet) < Self::VIEW_RADIUS_SQUARED)
                     .map(arrows::Lodged::view),
             )
+            .map(|mut e| {
+                if let Body::Thrown {
+                    velocity,
+                    item: 262,
+                } = e.body
+                    && self.tridents.contains_key(&e.id)
+                {
+                    e.body = Body::Shot {
+                        velocity,
+                        kind: ShotKind::Trident,
+                    };
+                }
+                e
+            })
             .chain(
                 self.fleet
                     .occupied_views()
-                    .filter(move |(v, _)| dist(v.at, feet) < 96. * 96.)
+                    .filter(move |(v, _)| dist(v.at, feet) < Self::VIEW_RADIUS_SQUARED)
                     .map(|(v, occupied)| Entity {
                         // Body-specific visual data, like wool colour on sheep.
                         kit: Default::default(),
@@ -1278,7 +1493,7 @@ impl Life {
             // A mount and its rider travel in the same snapshot.
             // A busy farm must never evict the seat beneath the viewer.
             Body::Creature(kind)
-                if kind.horse_mount()
+                if kind.tack_mount()
                     && e.health > 0
                     && self.horses.get(&e.id).is_some_and(|h| h.rider().is_some()) =>
             {
@@ -1297,8 +1512,24 @@ impl Life {
             {
                 1
             }
+            Body::Creature(
+                Creature::Chicken
+                | Creature::Villager
+                | Creature::Drowned
+                | Creature::Zombie
+                | Creature::ZombieHorse
+                | Creature::ZombieNautilus
+                | Creature::Husk
+                | Creature::Parched
+                | Creature::CamelHusk,
+            )
+            | Body::Young(_)
+                if e.health > 0 && self.in_jockey_pair(e.id) =>
+            {
+                1
+            }
             Body::Creature(Creature::Skeleton)
-                if e.health > 0 && self.horses.values().any(|h| h.jockey == Some(e.id)) =>
+                if e.health > 0 && self.jockey_vehicle(e).is_some() =>
             {
                 1
             }
@@ -1344,11 +1575,13 @@ impl Life {
         // Prefer living actors to excess loot even outside interaction
         // range. Vehicle and resident IDs come from separate counters.
         const LIMIT: usize = Life::VIEW_LIMIT;
-        // A selected cart is part of the inventory view. A crowd of other
-        // vehicles must not evict it before an inspecting peer can verify it.
+        // Keep the inventory's vehicle or mount visible to its viewer.
+        // Vehicle and creature IDs are separate namespaces.
         let priority = |e: &Entity| {
             let selected = matches!(station, Station::HopperCart(id) | Station::ChestCart(id) if *id == e.id)
-                && matches!(e.body, Body::Vehicle(k, _) if k.fixed_slots());
+                && matches!(e.body, Body::Vehicle(k, _) if k.fixed_slots())
+                || matches!(station, Station::Horse(id) if *id == e.id)
+                    && matches!(e.body, Body::Creature(k) if k.tack_mount());
             (!selected, self.view_priority(feet, e))
         };
         let mut stream = self.view_candidates(feet);
@@ -1382,6 +1615,7 @@ impl Life {
         self.close(actor, feet);
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
+        self.leave_trader(actor.owner);
         self.close_shulker(actor);
         for p in std::mem::take(&mut actor.trap).into_iter().flatten() {
             self.machines.chest_viewer(p, false)
@@ -1442,15 +1676,22 @@ impl Life {
         w: &mut World,
         players: impl IntoIterator<Item = (&'a Explorer, &'a rustcraft_voxel::player::Player)>,
     ) -> Vec<Point> {
+        let mut charging = false;
         let observers: Vec<_> = players
             .into_iter()
             .map(|(actor, player)| {
+                charging |= actor
+                    .weapon
+                    .is_some_and(|h| combat::spear::profile(h.item).is_some());
                 if actor.vitals.health > 0
                     && actor.mount.is_none()
                     && player.grounded()
                     && !player.sneaking
                 {
                     self.environment.step_on_ore(w, self.time, player.feet);
+                }
+                if actor.station != Station::Closed || !actor.can_interact() {
+                    self.leave_trader(actor.owner);
                 }
                 let mut observer = wildlife::Observer::new(actor, player);
                 observer.rowing = actor.craft_ticket().is_some_and(|t| self.fleet.rowing(t));
@@ -1468,6 +1709,7 @@ impl Life {
             .collect();
         let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
         self.relics.pause_absent_omens(self.time, &observers);
+        self.track_spears(charging);
         self.step_world(w, &positions, &observers);
         for p in &mut positions {
             *p = w.after_push(*p);
@@ -1476,11 +1718,20 @@ impl Life {
     }
 
     fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {
+        self.gusts.clear();
+        self.wind_departures.clear();
         self.clear_abandoned_beds(w);
         // A hand-operated door may have opened after the last machine step.
         self.release_mounts(w);
         self.time = self.time.wrapping_add(1);
-        self.afflictions.expire(self.time);
+        self.alchemy.begin_step(self.time);
+        self.listeners.clear();
+        self.listeners.extend(
+            observers
+                .iter()
+                .filter_map(afflictions::Listener::from_observer),
+        );
+        self.afflictions.expire(self.time, &self.listeners);
         for (at, xp) in std::mem::take(&mut self.environment.player_deaths) {
             self.sculk_death(w, at, None, xp);
         }
@@ -1489,7 +1740,7 @@ impl Life {
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
         }
-        self.direct_skulls.clear();
+        self.mob_blasts.clear();
         self.blasts.clear();
         self.action_blasts = 0;
         self.recent_blasts
@@ -1497,6 +1748,8 @@ impl Life {
         self.affection.retain(|_, until| *until > self.time);
         self.pet_meals
             .retain(|_, tick| self.time.saturating_sub(*tick) < 7);
+        self.parrot_losses
+            .retain(|_, (tick, _)| self.time.wrapping_sub(*tick) < 7);
         self.advance_defeated(w);
         self.defeated_patterns
             .retain(|_, (until, _)| *until > self.time);
@@ -1629,25 +1882,46 @@ impl Life {
         self.tick_homes(w, players);
         if self.rules.difficulty == Difficulty::Peaceful {
             self.entities
-                .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster() && k != Creature::Shulker));
-            self.recovery.prune(&self.entities, self.time);
+                .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster() && !matches!(k, Creature::Shulker | Creature::ZombieNautilus | Creature::ZombieHorse | Creature::CamelHusk)));
+            self.prune_recovery(None);
         }
         self.step_spells(w, observers);
         self.release_bottles(w);
-        for kill in self.alchemy.tick_protected(
+        self.recent_hits.expire(self.time);
+        let kills = self.alchemy.tick_protected(
             &self.impacts,
             &mut self.entities,
             &self.environment.owner,
             &self.horses,
-            &self.families,
-        ) {
+            &mut rescue::hands!(self),
+            &self.horde,
+        );
+        for &id in self.alchemy.player_hits.keys() {
+            self.flowers.rose_mobs.remove(&id);
+            self.recent_hits.remember(id, self.time);
+        }
+        if !self.alchemy.player_hits.is_empty() && !self.horde.empty() {
+            for e in &self.entities {
+                if let Some(&owner) = self.alchemy.player_hits.get(&e.id)
+                    && let Some(o) = observers.iter().find(|o| o.active && o.owner == owner)
+                {
+                    self.horde
+                        .struck(e, self.brains.get(&e.id), owner, o.feet, self.rules);
+                }
+            }
+        }
+        for kill in kills {
+            self.flowers.rose_mobs.remove(&kill.victim.id);
+            self.recent_hits.forget(kill.victim.id);
+            self.raids.killed(&kill.victim, kill.owner);
             self.families
                 .assist(&self.brains, &kill.victim, kill.owner, self.time);
-            let Some(kind) = kill.reward else { continue };
+            // Young undead still yield experience and equipment even
+            // when they don't advance the ranged kill counter.
             self.recovery
                 .reward(&mut self.encounter, &kill.victim, self.time);
             self.player_loot(&kill.victim, 0);
-            if kind.monster() {
+            if kill.counted_kind.is_some_and(Creature::monster) {
                 self.ranged_kills.entry(kill.owner).or_default().0 += 1;
             }
         }
@@ -1687,6 +1961,7 @@ impl Life {
         self.tick_mill(w, players);
         self.attack_conduits(w, players);
         self.wildlife_step(w, observers);
+        self.retire_tridents();
         self.alchemy.finish_step(&self.entities, self.time);
         self.prune_names();
     }
@@ -1701,7 +1976,7 @@ impl Life {
                 });
             }
             self.environment
-                .machine_support_changed(w.generator(), self.time, p, block);
+                .machine_support_changed(w, self.time, p, block);
         }
         // A post can itself hold another sign. Process the next row
         // iteratively, so removing a long run never recurses.
@@ -1784,8 +2059,10 @@ impl Life {
         player: &mut Player,
         moving: bool,
     ) {
+        a.visible_blindness(self.blindness(a.owner));
         a.horn_cooldown.tick();
         let before = player.feet;
+        a.select_hand(player.slot);
         if moving
             && a.mount.is_none()
             && !a.flying
@@ -1813,9 +2090,9 @@ impl Life {
         // The host resolves impacts before processing the next action. A
         // guard from the previous slot must not survive that first contact.
         if a.weapon.is_some_and(|held| {
-            held.item == combat::SHIELD
-                && (held.slot != player.slot
-                    || a.pack.items.belt[held.slot].is_none_or(|s| s.id != held.item))
+            (matches!(held.item, combat::SHIELD | 532)
+                || combat::spear::profile(held.item).is_some())
+                && !held.matches(a, player.slot)
         }) {
             a.weapon = None;
             a.weapon_pose = None;
@@ -1824,16 +2101,20 @@ impl Life {
         let descent = player.take_descent();
         let impact = a.field_impact(player.feet, descent);
         self.tick_motion(w, a, player.feet, moving, descent, Some(player));
-        // Resolve fall damage and sounds against the original 15/16 surface.
+        // Apply the gust at the original 15/16 landing height. Trampling
+        // can lift the player onto dirt after the fall damage is resolved.
+        self.take_wind(w, a, player);
         if let Some((soil, distance)) = impact {
             self.trample_field(w, a, player, soil, distance);
         }
+        self.finish_rescue(a);
     }
 
     /// Position-only callers have no intermediate motion to report.
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
         self.ice_damage(w, a, feet, None);
         self.tick_motion(w, a, feet, moving, Descent::default(), None);
+        self.finish_rescue(a);
     }
 
     fn tick_motion(
@@ -1846,6 +2127,8 @@ impl Life {
         player: Option<&mut Player>,
     ) {
         a.fruit_cooldown.tick();
+        a.wind_cooldown.tick();
+        self.finish_rescue(a);
         if a.vitals.health == 0 || a.interaction.resting() {
             a.awake_ticks = 0;
         } else {
@@ -1871,6 +2154,7 @@ impl Life {
                 self.alchemy.observe_line(w, a.owner, *line);
             }
         }
+        self.notify_parrot_loss(a);
         if self.families.take_birth(a.owner) {
             a.interaction.tell(Feedback::Born, self.time);
         }
@@ -1880,6 +2164,7 @@ impl Life {
         {
             a.guard_facing = [view.yaw.sin(), -view.yaw.cos()];
         }
+        self.finish_loading(a);
         a.weapon_pose = a.weapon_progress(self.time);
         let previous = a.last_position;
         self.frost_walk(w, a, feet, player.as_deref());
@@ -1899,7 +2184,7 @@ impl Life {
                     );
                 }
                 if surface.launch_id() == 4333 && (feet[1] - step[1] as f32 - 0.5).abs() < 0.02 {
-                    self.machines.sculk_step(w, step, self.time);
+                    self.try_warning(w, step, a.owner);
                 }
                 if moving
                     && !matches!(surface.launch_id(), 35 | 171)
@@ -1907,7 +2192,8 @@ impl Life {
                     && player.as_ref().is_none_or(|p| !p.sneaking && p.grounded())
                     && a.last_position.is_some_and(|last| cell(last) != cell(feet))
                 {
-                    self.machines.vibrate(w, cell(feet), self.time, 1, true);
+                    self.machines
+                        .vibrate_from(w, cell(feet), self.time, 1, Some(a.owner));
                 }
             }
         }
@@ -1954,6 +2240,8 @@ impl Life {
             self.tick_contacts(w, a, feet, previous, motion, player);
         }
         if a.vitals.health == 0 {
+            let rose = self.flowers.rose_players.remove(&a.owner);
+            self.rose_for(w, feet, rose);
             self.leave_bed(w, a);
             self.drop_on_death(a, feet);
         } else {
@@ -1989,17 +2277,37 @@ impl Life {
             }
         }
         let owner = a.owner;
-        if let Some(damage) = self
+        if let Some((damage, attacker)) = self
             .blasts
             .iter()
             .take(self.blasts.len().saturating_sub(self.action_blasts))
             .enumerate()
-            .filter(|(i, _)| !self.direct_skulls.contains(&(*i, owner)))
-            .map(|(_, burst)| a.blast_hit(self.time, w, feet, burst, player.as_deref_mut()))
-            .max()
+            .filter_map(|(i, burst)| {
+                let attacker = self.mob_blasts.get(&i).copied();
+                if attacker.is_some_and(|a| a.direct_player == Some(owner)) {
+                    return None;
+                }
+                let damage = a.blast_hit(
+                    self.time,
+                    self.rules.difficulty,
+                    w,
+                    feet,
+                    burst,
+                    |impulse| {
+                        if let Some(body) = player.as_deref_mut() {
+                            impulse.apply(body);
+                        }
+                    },
+                );
+                Some((damage, attacker))
+            })
+            .max_by_key(|(damage, _)| *damage)
             && damage > 0
+            && a.apply_hit(damage, 3, true)
         {
-            a.hurt(damage, 3, true);
+            if let Some(hit) = attacker {
+                hit.record(&mut self.flowers.rose_players, owner, self.time);
+            }
             a.vitals.fatal(FatalHit::Blast);
         }
         if a.vitals.health == 0 {
@@ -2010,8 +2318,7 @@ impl Life {
         if self.time.is_multiple_of(10)
             && self.rules.difficulty != Difficulty::Peaceful
             && a.vitals.health > 0
-            && let Some((damage, push)) =
-                self.encounter.dragon.as_ref().and_then(|d| d.contact(feet))
+            && let Some((damage, push)) = self.encounter.dragons().find_map(|d| d.contact(feet))
         {
             a.hurt(
                 arrows::flight::scaled(damage, self.rules.difficulty),
@@ -2041,17 +2348,17 @@ impl Life {
         {
             a.hurt(1, 0, true);
         }
-        if let Some(at) = self.waves.touch(a, self.time, self.rules.difficulty)
+        if let Some(push) = self.waves.touch(a, feet, self.time, self.rules.difficulty)
             && let Some(body) = player.as_deref_mut()
             && a.mount.is_none()
+            && a.vitals.health > 0
         {
-            let dx = feet[0] - at[0];
-            let dz = feet[2] - at[2];
-            let scale = 1.2 / dx.hypot(dz).max(0.001);
-            body.knockback(w, [dx * scale, 0.3, dz * scale].into());
+            body.reconcile_launch(Some(push));
         }
         let mut skull_kill = None;
         let mut attacker = None;
+        let mut player_attacker = None;
+        let mut unseated = None;
         for e in &mut self.entities {
             if a.vitals.health == 0 {
                 break;
@@ -2091,15 +2398,23 @@ impl Life {
                     continue;
                 };
                 let damage = match e.body {
+                    Body::Shot {
+                        kind: ShotKind::WindCharge,
+                        ..
+                    } if flight.wind.is_some() => 1,
                     Body::Shot { kind, .. } => {
                         arrows::flight::scaled(kind.damage(velocity), self.rules.difficulty)
                     }
-                    Body::Thrown { .. } => combat::arrow_damage(
+                    Body::Thrown { .. } if self.tridents.contains_key(&e.id) => 8,
+                    Body::Thrown { .. } => flight.bow.damage(
                         velocity,
                         self.drawn_arrows.get(&e.id).is_some_and(|d| d.0),
                         self.time ^ e.id,
                     ),
-                    _ => arrows::flight::damage(velocity, self.rules.difficulty),
+                    _ => arrows::flight::scaled(
+                        flight.bow.damage(velocity, false, 0),
+                        self.rules.difficulty,
+                    ),
                 };
                 let ember = matches!(
                     e.body,
@@ -2108,7 +2423,15 @@ impl Life {
                         ..
                     }
                 );
-                if ember
+                let fireball = ember
+                    || matches!(
+                        e.body,
+                        Body::Shot {
+                            kind: ShotKind::Fireball,
+                            ..
+                        }
+                    );
+                if fireball
                     && a.gear
                         .active(crate::alchemy::Effect::FireResistance)
                         .is_some()
@@ -2152,9 +2475,24 @@ impl Life {
                 }
                 let coating = self.alchemy.payloads.remove(&e.id);
                 if damage > 0 && a.vitals.health > 0 {
-                    let health = a.vitals.health;
-                    a.arrow_hit(damage, coating);
-                    if a.vitals.health < health {
+                    let landed = if fireball {
+                        a.fireball_hit(damage)
+                    } else {
+                        a.arrow_hit(damage, coating)
+                    };
+                    if landed {
+                        // An ownerless dispenser hit cannot replace the last attacker.
+                        let device = match e.body {
+                            Body::Thrown { .. } => !self.throwers.contains_key(&e.id),
+                            Body::Shot {
+                                kind: ShotKind::WindCharge,
+                                ..
+                            } => flight.unclaimed_charge(),
+                            _ => false,
+                        };
+                        if !device {
+                            self.flowers.rose_players.remove(&owner);
+                        }
                         if matches!(
                             e.body,
                             Body::Shot {
@@ -2167,22 +2505,57 @@ impl Life {
                                 self.time,
                                 self.rules.difficulty,
                             );
-                            if a.vitals.health == 0 {
-                                skull_kill = flight.source.map(|pair| pair.0);
+                            if let Some((source, Creature::Wither)) = flight.source {
+                                self.flowers.rose_players.insert(owner, (source, self.time));
+                                if a.vitals.health == 0 {
+                                    skull_kill = Some(source);
+                                }
                             }
                         }
-                        if ember {
+                        let lit = e.fleece != 0
+                            && matches!(
+                                e.body,
+                                Body::Missile { arrow: true, .. } | Body::Thrown { item: 262, .. }
+                            )
+                            && !self.tridents.contains_key(&e.id);
+                        if ember || lit {
                             a.vitals.fire_ticks = a.vitals.fire_ticks.max(100);
+                        }
+                        let punch = flight.bow.punch() * a.gear.knockback_scale();
+                        if punch > 0.
+                            && a.mount.is_none()
+                            && let Some(body) = player.as_deref_mut()
+                        {
+                            let [x, _, z] = velocity;
+                            let length = x.hypot(z);
+                            if length > 0.001 {
+                                body.arrow_impulse([x / length * punch, 0.1, z / length * punch]);
+                            }
                         }
                         if let Some(dose) = flight.coating() {
                             a.apply(dose);
                         }
-                        if let Some((source, _)) = flight.source {
+                        if let Some(player) = flight
+                            .deflected
+                            .or_else(|| flight.wind_owner())
+                            .or_else(|| self.throwers.get(&e.id).copied())
+                        {
+                            player_attacker = Some(player);
+                        } else if let Some((source, _)) = flight.source {
                             attacker = Some(source);
                         }
                     }
                     a.vitals.fatal(match (e.body, flight.source) {
                         (Body::Shot { .. }, Some((_, kind))) => FatalHit::Mob(kind),
+                        (
+                            Body::Shot {
+                                kind: ShotKind::WindCharge,
+                                ..
+                            },
+                            None,
+                        ) if flight.crossed.is_some() && flight.wind.is_none() => {
+                            FatalHit::Mob(Creature::Breeze)
+                        }
                         _ => FatalHit::Arrow,
                     });
                 }
@@ -2191,10 +2564,15 @@ impl Life {
                 self.throwers.remove(&e.id);
                 self.arrow_starts.remove(&e.id);
                 self.drawn_arrows.remove(&e.id);
-                e.health = 0;
+                if let Some(cast) = self.tridents.get_mut(&e.id) {
+                    cast.rebound(e);
+                } else {
+                    e.health = 0;
+                }
                 continue;
             }
-            let before = a.vitals.health;
+            let before = a.vitals.exact_health();
+            let mut landed = false;
             if e.bee() {
                 if let Some(f) = self.apiary.flight.get_mut(&e.id) {
                     f.touch(w, e, a, feet, self.rules.difficulty, &self.alchemy);
@@ -2204,6 +2582,7 @@ impl Life {
                 && [0, 2].into_iter().all(|i| (e.at[i] - feet[i]).abs() < 0.79)
                 && feet[1] < e.at[1] + 0.98
                 && e.at[1] < feet[1] + 1.8
+                && a.frost_walker().is_none()
                 && a.gear
                     .active(crate::alchemy::Effect::FireResistance)
                     .is_none()
@@ -2232,10 +2611,28 @@ impl Life {
                     self.time,
                     self.rules.difficulty,
                     &mut self.afflictions,
-                ) || brain.contact_range(e, feet, self.time))
+                ) || brain.contact_range(e, feet, self.time)
+                    || brain.player_spear(a.owner, feet, self.time).is_some()
+                    || matches!(e.body, Body::Creature(Creature::Vindicator))
+                        && self.jockeys.iter().any(|j| j.rider == e.id)
+                        && brain.mounted_contact(e, feet, self.time))
             {
                 let tossed = brain.toss(e, feet, self.time).is_some();
-                brain.contact(
+                let spear = brain.player_spear(a.owner, feet, self.time);
+                if spear.is_some_and(|hit| hit.unseat)
+                    && let Some(ride) = a.mount.take()
+                {
+                    unseated = Some(ride);
+                    a.reset_fall();
+                }
+                let mouth = match e.body {
+                    Body::Creature(Creature::Fox) | Body::Young(Creature::Fox) => {
+                        self.families.fox_weapon(e.id)
+                    }
+                    _ => None,
+                };
+                let guard_push;
+                (landed, guard_push) = brain.contact(
                     w,
                     e,
                     a,
@@ -2246,9 +2643,16 @@ impl Life {
                         &self.recovery,
                         self.rules.difficulty,
                         &mut self.afflictions,
+                        mouth,
                     ),
                 );
-                if a.vitals.health < before
+                let mut knock = 0.;
+                if landed && let Some(item) = mouth {
+                    let spells = item.spells();
+                    a.vitals.fire_ticks = a.vitals.fire_ticks.max(80 * u16::from(spells.level(20)));
+                    knock = f32::from(spells.level(19)) * a.gear.knockback_scale();
+                }
+                if landed
                     && a.vitals.health > 0
                     && matches!(
                         e.body,
@@ -2261,39 +2665,46 @@ impl Life {
                 if !tossed
                     && a.vitals.health > 0
                     && a.mount.is_none()
-                    && let Some(mut push) = brain.toss(e, feet, self.time)
+                    && let Some(mut push) = guard_push.or_else(|| brain.toss(e, feet, self.time))
                     && let Some(body) = player.as_deref_mut()
                 {
                     if matches!(e.body, Body::Creature(Creature::IronGolem)) {
                         push[1] *= a.gear.knockback_scale();
                     }
                     body.reconcile_launch(Some(push));
-                } else if a.vitals.health < before
+                } else if spear.map_or(landed || a.vitals.exact_health() < before, |hit| hit.push)
                     && a.vitals.health > 0
                     && a.mount.is_none()
                     && let Some(body) = player.as_deref_mut()
                 {
-                    let dx = feet[0] - e.at[0];
-                    let dz = feet[2] - e.at[2];
-                    let scale = 0.35 / dx.hypot(dz).max(0.001);
+                    let origin = brain.contact_origin(e, self.time);
+                    let dx = feet[0] - origin[0];
+                    let dz = feet[2] - origin[2];
+                    let scale = (0.35 + knock) / dx.hypot(dz).max(0.001);
                     body.knockback(w, [dx * scale, 0., dz * scale].into());
                 }
             }
-            if a.vitals.health < before {
+            if landed || a.vitals.exact_health() < before {
+                self.flowers.rose_players.remove(&owner);
                 attacker = Some(e.id);
             }
-            if before > 0
+            if before > 0.
                 && a.vitals.health == 0
                 && let Body::Creature(kind) | Body::Young(kind) = e.body
             {
                 a.vitals.fatal(FatalHit::Mob(kind));
             }
         }
+        if let Some(ride) = unseated {
+            self.release_ride_in(w, ride, a.owner);
+        }
         if let Some(source) = skull_kill {
             self.heal_crown(source);
         }
         if let Some(id) = attacker {
             self.protect_owner(a.owner, id, feet);
+        } else if let Some(source) = player_attacker {
+            self.defend_player(a.owner, source, feet);
         }
         // Spines sting for the first four ticks only, even though the
         // fallen body remains visible for the rest of the animation.
@@ -2312,8 +2723,10 @@ impl Life {
         self.collect_arrows(a, feet);
         self.entities.retain_mut(|e| {
             if e.health == 0 {
-                // The world step settles damaged containers exactly once.
-                return matches!(e.body, Body::Drop(s) if s.has_payload());
+                // Settle dead carriers and damaged containers once during
+                // the world step, even when an avatar updates first.
+                return matches!(e.body, Body::Creature(_) | Body::Young(_))
+                    || matches!(e.body, Body::Drop(s) if s.has_payload());
             }
             let Body::Drop(stack) = e.body else {
                 return true;
@@ -2357,6 +2770,18 @@ impl Life {
         actor: &mut Explorer,
         i: usize,
     ) -> bool {
+        self.attack_with(w, aim, held, actor, i, None)
+    }
+
+    fn attack_with(
+        &mut self,
+        w: &mut World,
+        aim: Aim,
+        held: u16,
+        actor: &mut Explorer,
+        i: usize,
+        charge: Option<combat::spear::Impact>,
+    ) -> bool {
         if matches!(self.entities[i].body, Body::ShulkerBullet { .. }) {
             self.sentries.discard(self.entities.swap_remove(i).id);
             return true;
@@ -2395,7 +2820,16 @@ impl Life {
             }
             _ => 0,
         };
-        let damage = actor.strike_damage(held, self.time, bonus + spells.level(16));
+        let bonus = bonus + spells.level(16);
+        let eject = charge.filter(|hit| hit.unseat).map(|_| self.entities[i].id);
+        let damage = if let Some(hit) = charge {
+            hit.damage_with(bonus)
+        } else if crate::equipment(held).kind == crate::EquipmentKind::Spear {
+            // Every contact samples the same jab. Commit the clock once at the end.
+            actor.contact_damage(held, self.time, bonus, false)
+        } else {
+            actor.strike_damage(held, self.time, bonus)
+        };
         let (mut damage, fresh) = combat::creature_impact(
             &mut self.creature_recovery,
             self.entities[i].id,
@@ -2403,12 +2837,40 @@ impl Life {
             damage,
         );
         if damage == 0 {
+            if let Some(id) = eject {
+                self.unseat_creature(id);
+            }
+            if charge.is_some_and(|hit| hit.push) {
+                let e = &mut self.entities[i];
+                if !matches!(
+                    e.body,
+                    Body::Creature(Creature::Warden | Creature::Wither | Creature::IronGolem)
+                ) {
+                    let scale = self
+                        .horses
+                        .get(&e.id)
+                        .map_or(1., |h| h.tack.knockback_scale());
+                    let d = (0.4 + f32::from(spells.level(19))) * scale;
+                    wildlife::Brain::hit_motion(
+                        &mut self.brains,
+                        w,
+                        e,
+                        self.time,
+                        [aim.direction[0] * d, aim.direction[2] * d],
+                        false,
+                    );
+                }
+            }
             return false;
         }
-        damage = self.recovery.protect(self.entities[i].id, damage);
         if !self.entities[i].bee()
             && !self.entities[i].armadillo()
-            && !matches!(self.entities[i].body, Body::Creature(Creature::Dolphin))
+            && !self.entities[i].zombie_family()
+            && !matches!(
+                self.entities[i].body,
+                Body::Creature(Creature::Dolphin | Creature::Piglin | Creature::PiglinBrute)
+                    | Body::Young(Creature::Piglin)
+            )
         {
             self.alarm(self.entities[i].id, actor.owner, aim.feet);
         }
@@ -2428,9 +2890,14 @@ impl Life {
         } else {
             1.
         };
+        let mut fractional_hit = false;
         if let Some(h) = self.horses.get_mut(&e.id) {
+            let incoming = damage;
             damage = h.physical_damage(damage);
-            push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
+            // A hit carried entirely in the mount's fractional wound
+            // still applies its impulse without costing a whole HP.
+            fractional_hit = incoming > 0 && damage == 0;
+            push = h.tack.knockback_scale();
         }
         if fresh && matches!(e.body, Body::Creature(Creature::SulfurCube)) {
             let distance = (aim.feet[0] - e.at[0]).hypot(aim.feet[2] - e.at[2]);
@@ -2446,7 +2913,7 @@ impl Life {
                 self.families.prime_cube(e.id, 120);
             }
         }
-        let damage = self.alchemy.damage(e, e.physical_damage(damage));
+        let (damage, landed) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
         if wildlife::Brain::axolotl_impact(&mut self.brains, w, e, self.time, damage) {
             self.alchemy.grant_regeneration(e.id, 200);
         }
@@ -2454,7 +2921,9 @@ impl Life {
             e.squirt();
         }
         let knock = spells.level(19);
-        if damage > 0 && fresh {
+        let before_push = e.at;
+        let impact = landed || fractional_hit;
+        if charge.map_or(impact && fresh, |hit| hit.push) {
             let distance = (0.4 + f32::from(knock)) * push;
             wildlife::Brain::hit_motion(
                 &mut self.brains,
@@ -2464,7 +2933,7 @@ impl Life {
                 [aim.direction[0] * distance, aim.direction[2] * distance],
                 damage >= e.health,
             );
-        } else if damage > 0 && knock > 0 {
+        } else if charge.is_none() && impact && knock > 0 {
             let extra = f32::from(knock) * push;
             e.knockback(
                 w,
@@ -2486,6 +2955,7 @@ impl Life {
                         | Creature::Ghast
                         | Creature::Pigman
                         | Creature::Shulker
+                        | Creature::Vex
                         | Creature::Wither
                         | Creature::WitherSkeleton
                 )
@@ -2497,17 +2967,36 @@ impl Life {
         if damage >= 18 {
             actor.journal.award(crate::progress::Goal::HeavyHit);
         }
-        e.health = e.health.saturating_sub(damage);
-        if damage > 0 {
-            self.machines.vibrate(
+        rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+        self.captain_impacts.record(e, before_push);
+        if landed {
+            self.horde
+                .struck(e, self.brains.get(&e.id), actor.owner, aim.feet, self.rules);
+            self.flowers.rose_mobs.remove(&e.id);
+            self.recent_hits.struck(e, self.time);
+            // A killing Fire Aspect strike smelts drops even if the victim
+            // could not catch fire. Removal consumes this heat immediately.
+            if e.health == 0 && spells.level(20) > 0 {
+                self.burning.insert(e.id, self.time + 1);
+            }
+            self.machines.vibrate_from(
                 w,
                 cell(e.at),
                 self.time,
                 if e.health == 0 { 15 } else { 7 },
-                true,
+                Some(actor.owner),
             );
         }
+        let sync_seat = landed
+            && e.health != 0
+            && (self.jockeys.iter().any(|pair| pair.contains(e.id))
+                || (!self.horses.is_empty()
+                    && matches!(
+                        e.body,
+                        Body::Creature(Creature::Skeleton | Creature::SkeletonHorse)
+                    )));
         if e.health == 0 {
+            self.raids.killed(e, actor.owner);
             self.recovery.reward(&mut self.encounter, e, self.time);
             self.families
                 .assist(&self.brains, e, actor.owner, self.time);
@@ -2535,24 +3024,43 @@ impl Life {
             ) {
                 actor.journal.award(crate::progress::Goal::Enemy);
             }
+            if matches!(
+                e.body,
+                Body::Creature(Creature::Piglin | Creature::PiglinBrute)
+                    | Body::Young(Creature::Piglin)
+            ) {
+                let id = e.id;
+                self.alarm_at(Some(w), id, actor.owner, aim.feet);
+            } else if landed && e.villager().is_some() {
+                let id = e.id;
+                self.resident_harmed(w, id, actor.owner, before_push);
+            }
             let e = self.entities.swap_remove(i);
             self.player_loot(&e, spells.level(21));
             self.finish_creature(w, e, spells.level(21));
-        } else if e.bee() && damage != 0 {
+        } else if landed && e.villager().is_some() {
+            let id = e.id;
+            self.resident_harmed(w, id, actor.owner, before_push);
+        } else if e.bee() && landed {
             let point = e.at;
             self.bee_alarm(point, actor.owner);
         } else if e.armadillo()
-            || (matches!(e.body, Body::Creature(Creature::Dolphin)) && damage != 0)
+            || (e.zombie_family()
+                || matches!(
+                    e.body,
+                    Body::Creature(Creature::Dolphin | Creature::Piglin | Creature::PiglinBrute)
+                        | Body::Young(Creature::Piglin)
+                ))
+                && landed
         {
             let id = e.id;
-            self.alarm(id, actor.owner, aim.feet);
-        } else if damage != 0
-            && matches!(
-                e.body,
-                Body::Creature(Creature::Skeleton | Creature::SkeletonHorse)
-            )
-            && !self.horses.is_empty()
-        {
+            self.alarm_at(Some(w), id, actor.owner, aim.feet);
+        }
+        // A fatal charge settles the rider's original seat before dismount.
+        if let Some(id) = eject {
+            self.unseat_creature(id);
+        }
+        if sync_seat {
             // A checkpoint can be written between consecutive inputs.
             // A punch may displace the mount, never its passenger alone.
             self.sync_jockeys();
@@ -2597,6 +3105,7 @@ impl Life {
         // Direct act()/act_from() callers skip the actor-tick guard; recheck
         // the hand so a selection that moved off the rod cannot keep or
         // regain a cast, while a rod-for-rod swap keeps the same cast.
+        a.select_hand(aim.slot);
         self.reel_in_if_not_holding_rod(a, aim.slot);
         if let Some(Ride::Craft(ticket)) = a.mount
             && let Some(exit) = self.fleet.eject_cart(w, ticket)
@@ -2607,6 +3116,7 @@ impl Life {
             self.finish_food_if_due(a, aim.feet);
             let teleport = (a.vitals.health > 0).then_some(exit);
             self.track_relocation(a, aim.feet, teleport);
+            a.sync_weapon(self.time, aim.slot);
             return Outcome {
                 teleport,
                 ..Default::default()
@@ -2660,12 +3170,17 @@ impl Life {
             a.reset_fall();
             a.pending_fall = 0;
             a.falling = false;
+            // This action's blast hit the body at the entrance. The
+            // gateway resets its motion before physics can apply it.
+            result.impulses.clear();
             result.teleport = Some(exit);
         }
         // A driver may take the helm from a mob, leave or destroy
         // the hull between the fleet tick and the first rendered frame.
         self.sync_passengers();
         self.track_relocation(a, aim.feet, result.teleport);
+        self.finish_rescue(a);
+        a.sync_weapon(self.time, aim.slot);
         result
     }
 
@@ -2820,7 +3335,8 @@ impl Life {
             a.swing = 6;
         }
         if a.weapon.is_some_and(|held| {
-            held.slot != aim.slot || a.pack.items.belt[aim.slot].is_none_or(|s| s.id != held.item)
+            !held.matches(a, aim.slot)
+                || (held.offhand && matches!(cmd, Some(Command::EndMeal | Command::ReleaseWeapon)))
         }) || !matches!(a.station, Station::Closed)
             || matches!(
                 cmd,
@@ -2842,11 +3358,11 @@ impl Life {
         }
         if active
             && matches!(cmd, Some(Command::Dismount))
-            && let Some(ride @ Ride::Pig(_)) = a.mount
+            && let Some(ride @ Ride::Pig(id)) = a.mount
             && a.station == Station::Closed
         {
-            if let Some(mut at) = self.follow_ride(ride, a) {
-                at[1] -= 1.;
+            if let Some(mount) = self.pig_mount(id, a.owner) {
+                let at = mount.at;
                 let yaw = aim.direction[0].atan2(-aim.direction[2]);
                 if let Some(exit) = horses::exit(w, at, yaw) {
                     self.release_ride(ride, a.owner);
@@ -2868,7 +3384,8 @@ impl Life {
             let exit = self.fleet.rider_exit(w, ticket, aim.direction);
             if exit.is_some() {
                 self.fleet.dismount(ticket);
-                self.machines.vibrate(w, cell(aim.feet), self.time, 5, true);
+                self.machines
+                    .vibrate_from(w, cell(aim.feet), self.time, 5, Some(a.owner));
                 a.mount = None;
                 a.reset_fall();
             }
@@ -2908,12 +3425,16 @@ impl Life {
             && !self.arrivals.contains_key(&a.owner)
             && let Some(index) = self.animal_target(w, aim, player)
         {
+            if let Some(out) = self.treat_copper(a, aim.slot, index) {
+                return out;
+            }
             if self.use_tag(a, aim.slot, index)
                 || self.duplicate_allay(w, a, aim.slot, index)
                 || self.exchange_sample(a, aim.slot, index)
+                || self.receive_copper_cargo(a, aim.slot, index)
                 || self.golden_dandelion(a, aim.slot, index)
-                || self.capture_pond(a, aim.slot, index)
-                || self.capture_fish(a, aim.slot, index)
+                || self.capture_pond(w, a, aim.slot, index)
+                || self.capture_fish(w, a, aim.slot, index)
                 || self.capture_sulfur_cube(a, aim.slot, index)
             {
                 return Outcome::default();
@@ -2931,6 +3452,7 @@ impl Life {
             && aim.slot < a.pack.items.belt.len()
             && let Some(index) = self.animal_target(w, aim, player)
             && (self.egg_on_mob(w, a, aim.slot, index)
+                || self.offer_gold(a, aim.slot, index)
                 || self.try_cure(w, a, aim, index, player)
                 || self.villager_use(w, a, aim, index, player)
                 || self.trader_use(w, a, aim, index, player)
@@ -2941,10 +3463,12 @@ impl Life {
             if (original != a.pack.items.belt[aim.slot] || a.mount.is_some())
                 && let Some(e) = self.entities.get(index)
             {
-                self.machines.vibrate(w, cell(e.at), self.time, 6, true);
+                self.machines
+                    .vibrate_from(w, cell(e.at), self.time, 6, Some(a.owner));
             }
             // Repairing a seated wolf spends the scute even in Creative.
             if a.mode == crate::progress::Mode::Creative
+                && !original.is_some_and(|s| s.is_named_pond() && self.retired_home(s))
                 && !(original.is_some_and(|s| s.id == 702)
                     && self
                         .entities
@@ -2961,7 +3485,8 @@ impl Life {
             && let Some(out) = self.vehicle_use(w, a, aim, player)
         {
             if a.mount.is_some() {
-                self.machines.vibrate(w, cell(aim.feet), self.time, 6, true);
+                self.machines
+                    .vibrate_from(w, cell(aim.feet), self.time, 6, Some(a.owner));
             }
             return out;
         }
@@ -3137,7 +3662,8 @@ impl Life {
         if let Some(p) = chest
             && !matches!(a.station, Station::Chest(_))
         {
-            self.machines.vibrate(w, p, self.time, 9, true);
+            self.machines
+                .vibrate_from(w, p, self.time, 9, Some(a.owner));
         }
         // Settle after the action so a consumed bottle leaves glass and a
         // lethal teleport drops the inventory at the arrival point.
@@ -3154,6 +3680,12 @@ impl Life {
             )
             && let Some(s) = original
             && !self.retired_home(s)
+            // Configuring a cage spends one egg even in Creative. Hatching
+            // on terrain and a rejected reassignment keep the original stack.
+            && !(s.id == 383 && result.changed.is_some_and(|p| at(w, p).launch_id() == 52))
+            // Firing spends the charge even when ammo and durability are free.
+            && !(s.loaded_arrow().is_some() && a.pack.items.belt[aim.slot]
+                .is_some_and(|now| now.id == 532 && now.loaded_arrow().is_none()))
             // Washing modifies the selected item itself. Replacing it with
             // the snapshot would restore the dye after spending water.
             && !(s.is_shulker_box() && a.pack.items.belt[aim.slot] == Some(Stack {id: 4337, ..s}))
@@ -3186,6 +3718,24 @@ impl Life {
         if self.equipment(w, a, aim, cmd, &mut out, player) {
             return out;
         }
+        if matches!(a.station, Station::Closed)
+            && let Some(tier) = combat::spear::profile(a.weapon.map_or(id, |u| u.item))
+            && ((a.weapon.is_some()
+                && matches!(
+                    cmd,
+                    None | Some(Command::Attack | Command::RepeatUse | Command::Use)
+                ))
+                || matches!(cmd, Some(Command::Attack))
+                || (mining && cmd.is_none()))
+        {
+            // Holding a spear cannot mine the block behind a missed jab.
+            if a.weapon.is_some() || matches!(cmd, Some(Command::Attack)) {
+                out.thrust = self.thrust(w, a, aim, player, tier);
+            } else {
+                a.reset_mining();
+            }
+            return out;
+        }
         // An interactive target gets first refusal before a sword starts
         // guarding. Attack and sustained mining never enter this Use path.
         if matches!(a.station, Station::Closed)
@@ -3197,7 +3747,12 @@ impl Life {
             return out;
         }
         if matches!(a.station, Station::Closed)
-            && (self.wield(a, aim, cmd) || self.encounter_act(w, a, aim, cmd))
+            && (self.wield(
+                a,
+                aim,
+                cmd,
+                player.map_or([0.; 3], rustcraft_voxel::player::Player::throw_motion),
+            ) || self.encounter_act(w, a, aim, cmd))
         {
             return out;
         }
@@ -3213,6 +3768,7 @@ impl Life {
                 {
                     a.station = Station::HopperCart(v.id);
                     a.window = Some([v.id, 0]);
+                    self.anger_piglins(w, a, aim.feet, player, true);
                 } else {
                     a.station = Station::Pack;
                 }
@@ -3237,6 +3793,22 @@ impl Life {
                     }
                 } else {
                     a.start_meal(aim.slot, self.time);
+                    // Only a press declined by the main hand can start an
+                    // offhand charge. Remember the selected slot for cancellation.
+                    if !a.interaction.eating()
+                        && !self.boost_pig(a, aim.slot)
+                        && !self.boost_strider(a, aim.slot)
+                        && let Some(s) = a.gear.offhand
+                        && combat::spear::profile(s.id).is_some()
+                        && s.valid()
+                    {
+                        a.weapon.get_or_insert(combat::WeaponUse {
+                            offhand: true,
+                            slot: aim.slot,
+                            item: s.id,
+                            since: self.time,
+                        });
+                    }
                 }
                 return out;
             }

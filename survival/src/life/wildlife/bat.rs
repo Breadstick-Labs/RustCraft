@@ -20,13 +20,32 @@ pub(super) fn sheltered(w: &mut World, [x, y, z]: Cell) -> bool {
         && crate::environment::upper_blocks(w, overhead).any(|(_, b)| b != Block::Air)
 }
 
+/// Shared by random cave arrivals and cages. The first coin flip is
+/// independent of the 0–3 light cutoff. A roof can be well above the bat.
+pub(super) fn admitted(w: &mut World, site: Cell, floor: Block, sky: u8, draw: u64) -> bool {
+    draw & 1 == 0
+        && matches!(
+            floor,
+            Block::Stone
+                | Block::Granite
+                | Block::Andesite
+                | Block::Diorite
+                | Block::Tuff
+                | Block::Deepslate
+                | Block::DeepslateX
+                | Block::DeepslateZ
+        )
+        && sheltered(w, site)
+        && w.light_at(site, sky) <= ((draw >> 8) & 3) as u8
+}
+
 /// Natural arrivals need extra open space to unfold beneath a slab.
+/// A cage checks the spawned body's own collision box instead.
 pub(super) fn covered(w: &mut World, site: Cell) -> bool {
     let [x, y, z] = site;
     w.loaded_block([x, y + 1, z])
         .is_some_and(|b| !b.is_fluid() && !b.is_waterlogged())
         && open(w, [x as f32 + 0.5, y as f32, z as f32 + 0.5], 1.5)
-        && sheltered(w, site)
 }
 
 fn perch(w: &World, me: Mob) -> Option<Point> {

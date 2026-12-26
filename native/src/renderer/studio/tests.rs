@@ -71,9 +71,11 @@ fn orchard_portraits_and_pumpkin_follow_the_real_equipment_slots() {
 
 #[test]
 fn every_equipped_piece_keeps_its_material_as_the_explorer_moves() {
-    for id in (298..=317).chain([588]).chain(668..=671) {
+    for id in (298..=317).chain([588]).chain(668..=671).chain(725..=728) {
         let mut peer = explorer(Stack::one(id), Controls::default());
-        if id >= 668 {
+        if id >= 725 {
+            assert_eq!(peer.armor[usize::from(id - 725)], id);
+        } else if id >= 668 {
             assert_eq!(peer.armor[usize::from(id - 668)], id);
         } else if id == 588 {
             assert_eq!(peer.armor, [588, 0, 0, 0]);
@@ -110,6 +112,7 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
         ..rest
     };
     let mut seen = Vec::new();
+    let mut strengths = Vec::new();
     let mut original_drinks = 0;
     let mut thrown = [0; 2];
     for entry in catalog::items() {
@@ -130,6 +133,9 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
             continue;
         }
         assert_eq!(tick, Some((MEAL_TICKS / 2) as u8));
+        if stack.id == 677 {
+            strengths.push(stack.meta);
+        }
         seen.push(stack.id);
         let draw = |controls: Controls| {
             let mut vertices = Vec::new();
@@ -167,7 +173,9 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     }
     // The plain stew and the ten distinct flower effects appear once each.
     assert_eq!(seen.iter().filter(|&&id| id == 682).count(), 11);
-    assert_eq!(seen.len(), 107);
+    strengths.sort_unstable();
+    assert_eq!(strengths, [0, 1, 2, 3, 4]);
+    assert_eq!(seen.len(), 111);
 }
 
 #[test]
@@ -212,7 +220,7 @@ fn matching_armor_sets_fill_all_slots_without_altering_the_selected_stack() {
         armor_set: true,
         ..Default::default()
     };
-    for first in (298..=314).step_by(4).chain([668]) {
+    for first in (298..=314).step_by(4).chain([668, 725]) {
         for id in first..first + 4 {
             let peer = explorer(Stack::one(id), controls);
             assert_eq!(peer.armor, [first, first + 1, first + 2, first + 3]);

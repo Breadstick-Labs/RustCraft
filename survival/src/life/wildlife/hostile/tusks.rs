@@ -111,12 +111,14 @@ impl Brain {
         } else {
             Body::Creature(kind)
         };
-        e.health = e.health.min(kind.max_hp());
+        e.health = kind.max_hp();
         e.fleece = 0;
         me.kind = kind;
         me.threat = kind == Zoglin;
         me.appearance = 0;
+        let kept = self.converted_gold(me.young);
         *self = Self::new(*me, now);
+        self.barter = kept;
         true
     }
 
@@ -140,6 +142,7 @@ impl Brain {
         let enemy = self
             .defend
             .and_then(|(id, t)| (s.now < t).then_some(id))
+            .filter(|id| s.seats.get(id) != Some(&me.id))
             .and_then(|id| Mark::within(s, Focus::Creature(id), 16.))
             .filter(|m| m.visible(w, me));
         if me.kind == Hoglin
@@ -188,7 +191,9 @@ impl Brain {
             }
             let other = s
                 .visible_mob(w, 16., |m| {
-                    m.id != me.id && !matches!(m.kind, Zoglin | Creature::Ghast | Creature::Creeper)
+                    m.id != me.id
+                        && s.seats.get(&m.id) != Some(&me.id)
+                        && !matches!(m.kind, Zoglin | Creature::Ghast | Creature::Creeper)
                 })
                 .map(Mark::creature);
             player

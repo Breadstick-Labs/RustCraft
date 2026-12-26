@@ -646,6 +646,7 @@ fn guest() -> Peer {
         armor: [0; 4],
         held: None,
         swing: 0,
+        offhand_spear: None,
         weapon_pose: None,
         sneak: false,
         pitch: 0.,

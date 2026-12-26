@@ -178,6 +178,23 @@ fn common_food_tickets_keep_the_full_denominators() {
 }
 
 #[test]
+fn vault_bottles_keep_the_reward_pool_level_range() {
+    for (ominous, allowed) in [(false, 0..=1), (true, 2..=4)] {
+        let mut found = std::collections::BTreeSet::new();
+        for seed in 0..1024 {
+            for (index, raw) in vault(seed, ominous).into_iter().enumerate() {
+                let s = level_bottle(raw, seed, index, ominous);
+                if s.id == 677 {
+                    assert!(s.valid() && s.count == 1);
+                    found.insert(s.omen_amplifier().unwrap());
+                }
+            }
+        }
+        assert_eq!(found, allowed.collect());
+    }
+}
+
+#[test]
 fn trial_consumables_keep_ten_tickets_and_vary_potato_counts() {
     use crate::orchard::BAKED_POTATO;
     for ominous in [false, true] {

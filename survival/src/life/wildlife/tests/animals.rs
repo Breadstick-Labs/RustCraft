@@ -187,7 +187,58 @@ fn squid_swim_at_multiple_depths_stay_in_water_and_strand_when_the_pool_drains()
     assert!(highest > Y as f32 + 1. && lateral > 1.);
     fill(&mut w, Block::Air);
     ticks(&mut life, &mut w, viewer, 40);
-    assert_eq!(mob(&life, id).health, 18);
+    assert_eq!(mob(&life, id).health, 20);
+}
+
+#[test]
+fn squid_air_counts_active_contact_and_not_the_world_clock() {
+    let (base, mut w) = arena();
+    let viewer = point(8, 0);
+    for phase in [0, 19] {
+        let mut l = base.clone();
+        l.time = phase;
+        l.entity(point(0, 0), Body::Creature(Squid), 10);
+        let id = l.entities[0].id;
+        ticks(&mut l, &mut w, viewer, 319);
+        assert_eq!(mob(&l, id).health, 10);
+        let mut bad = serde_json::to_value(&l).unwrap();
+        bad["brains"][id.to_string()]["squid_dry"] = 320.into();
+        assert!(serde_json::from_value::<Life>(bad).is_err());
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        for _ in 0..25 {
+            l.tick(&mut w, &[]);
+        }
+        assert_eq!(mob(&l, id).health, 10);
+        l.tick(&mut w, &[viewer, viewer]);
+        assert_eq!(mob(&l, id).health, 8);
+        let mut stranded = l.clone();
+        ticks(&mut stranded, &mut w, viewer, 79);
+        assert_eq!(mob(&stranded, id).health, 2);
+        stranded.tick(&mut w, &[viewer]);
+        assert!(stranded.entities.iter().all(|e| e.id != id));
+        let encounter = serde_json::to_value(&stranded.encounter).unwrap();
+        assert!(encounter["rewards"].as_array().unwrap().is_empty());
+        ticks(&mut l, &mut w, viewer, 19);
+        assert_eq!(mob(&l, id).health, 8);
+        w.set(0, Y, 0, Block::WaterFlow7);
+        l.tick(&mut w, &[viewer]);
+        assert_eq!(mob(&l, id).health, 8);
+        assert!(
+            serde_json::to_value(&l).unwrap()["brains"][id.to_string()]
+                .get("squid_dry")
+                .is_none()
+        );
+        w.set(0, Y, 0, Block::Air);
+        ticks(&mut l, &mut w, viewer, 379);
+        assert_eq!(mob(&l, id).health, 2);
+        l.tick(&mut w, &[viewer]);
+        assert!(l.entities.iter().all(|e| e.id != id));
+        assert!(
+            l.entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Drop(s) if s.id == 601))
+        );
+    }
 }
 
 #[test]
@@ -237,9 +288,13 @@ fn hatched_sniffer_digs_one_ancient_seed_only_after_growing_up() {
     let viewer = point(-9, 0);
     life.growth_players = vec![viewer];
     assert!(life.change(&mut w, [0, Y, 0], Block::SnifferEgg));
-    for _ in 0..12000 {
+    for t in 1..=3 * 4299 {
         life.time += 1;
         life.advance_incubation(&mut w);
+        if !life.entities.is_empty() {
+            assert!(t >= 12_000);
+            break;
+        }
     }
     let id = life.entities[0].id;
     assert!(matches!(mob(&life, id).body, Body::Young(Sniffer)));
@@ -258,4 +313,86 @@ fn hatched_sniffer_digs_one_ancient_seed_only_after_growing_up() {
         .collect();
     assert_eq!(seeds.len(), 1);
     assert!([Stack::one(PITCHER_POD), Stack::one(TORCHFLOWER_SEEDS)].contains(&seeds[0]));
+}
+
+#[test]
+fn rabbit_birth_can_choose_the_local_coat_instead_of_either_parent() {
+    let (mut prepared, mut w) = arena();
+    let first = add(&mut prepared, Rabbit, 0, 0);
+    let second = add(&mut prepared, Rabbit, 1, 0);
+    let habitat = w.habitat(0, Y, 0);
+    // Pick two coats that do not occur in the current region.
+    let coats = if spawn::regional_coat(Rabbit, habitat, 0) == 1 {
+        [0, 2]
+    } else {
+        [1, 3]
+    };
+    for (index, coat) in coats.into_iter().enumerate() {
+        prepared.entities[index].fleece = coat;
+        prepared
+            .environment
+            .love
+            .insert(prepared.entities[index].id, 600);
+    }
+    ticks(&mut prepared, &mut w, point(12, 0), 49);
+    assert_eq!(prepared.entities.len(), 2);
+    let saved = serde_json::to_vec(&prepared).unwrap();
+    let mut counts = [0; 3];
+    // Replay the final courtship tick for all combinations of the two
+    // parent choices and twenty chances of a habitat-dependent coat.
+    let seed = w.seed() ^ first.rotate_left(31) ^ second.rotate_left(17);
+    for slot in 0..40 {
+        let tick = (50..600)
+            .find(|&tick| mix(seed ^ tick) % 40 == slot)
+            .unwrap();
+        let mut life: Life = serde_json::from_slice(&saved).unwrap();
+        life.time = tick - 1;
+        life.tick(&mut w, &[point(12, 0)]);
+        let life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        let child = life
+            .entities
+            .iter()
+            .find(|e| matches!(e.body, Body::Young(Rabbit)))
+            .unwrap();
+        assert!(
+            life.visible(point(12, 0))
+                .iter()
+                .any(|e| e.id == child.id && e.fleece == child.fleece)
+        );
+        let class = coats.iter().position(|c| *c == child.fleece).unwrap_or(2);
+        if class == 2 {
+            assert_eq!(
+                child.fleece,
+                spawn::regional_coat(Rabbit, habitat, mix(seed ^ tick) / 40)
+            );
+        }
+        counts[class] += 1;
+    }
+    assert_eq!(counts, [19, 19, 2]);
+}
+
+#[test]
+fn a_baby_rabbit_follows_food_without_following_an_unrelated_adult() {
+    let (empty, mut w) = arena();
+    for distance in [3, 9, 17] {
+        for carrot in [false, true] {
+            let mut life = empty.clone();
+            let (mut farmer, p) = player(8, -7);
+            farmer.pack.items.belt[0] = carrot.then_some(Stack::one(crate::alchemy::CARROT));
+            life.entity(point(0, 0), Body::Young(Rabbit), Rabbit.max_hp());
+            let baby = life.next_id;
+            add(&mut life, Rabbit, distance, 0);
+            life.tick_players(&mut w, [(&farmer, &p)]);
+            let plan = life.brains[&baby].plan;
+            if carrot {
+                assert_eq!(plan.goal, Goal::Follow);
+                assert_eq!(plan.destination, p.feet);
+            } else {
+                assert!(
+                    !matches!(plan.goal, Goal::Follow | Goal::Gather),
+                    "{distance} {plan:?}"
+                );
+            }
+        }
+    }
 }

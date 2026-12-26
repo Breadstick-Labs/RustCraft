@@ -15,6 +15,7 @@ mod rime;
 mod sculk;
 mod spikes;
 mod storm;
+pub(crate) use storm::catches as can_light_fire;
 mod sulfur;
 
 /// Reuse one column lookup and skip the empty sections above its contents.
@@ -468,6 +469,14 @@ impl Environment {
     pub(crate) fn wake_in(&mut self, generator: Generator, time: u64, p: Cell) {
         self.wake_neighbors(generator, time, p, |_| true);
     }
+    pub(crate) fn wake_loaded(&mut self, w: &World, t: u64, p: Cell) {
+        use rustcraft_voxel::ChunkPos;
+        let here = ChunkPos::at(p[0], p[2]);
+        self.wake_neighbors(w.generator(), t, p, |q| {
+            let next = ChunkPos::at(q[0], q[2]);
+            here == next || w.loaded(next).is_some()
+        });
+    }
     fn wake_neighbors(
         &mut self,
         generator: Generator,
@@ -485,17 +494,12 @@ impl Environment {
     pub fn mark(&mut self, p: Cell) {
         self.changed.insert(p);
     }
-    pub(crate) fn machine_support_changed(
-        &mut self,
-        generator: Generator,
-        time: u64,
-        p: Cell,
-        block: Block,
-    ) {
+    pub(crate) fn machine_support_changed(&mut self, w: &World, time: u64, p: Cell, block: Block) {
+        let generator = w.generator();
         // A piston can refill the gap with another live coral in the same
         // stroke. Discard the old occupant's deadline before checking the arrival.
         self.drying.cancel(p);
-        self.incubation_change(p, block);
+        self.incubation_change(w, time, p, block);
         // A stair can still be present with a new corner and new openings.
         if block.is_solid() && block.stair().is_none() && block.hatch_side().is_none() {
             if block.stem_pores().is_some() {
@@ -538,6 +542,29 @@ impl Environment {
     }
 
     fn replace(&mut self, w: &mut World, t: u64, p: Cell, old: Block, b: Block) -> bool {
+        self.replace_with_wakes(w, t, p, old, b, false)
+    }
+
+    // Passive trampling must not generate an unseen column on the next
+    // update. Keep existing wakes and notify every loaded neighbor.
+    pub(crate) fn trample_plant(&mut self, w: &mut World, t: u64, p: Cell, old: Block) -> bool {
+        let replacement = if old.is_waterlogged() {
+            Block::Water
+        } else {
+            Block::Air
+        };
+        self.replace_with_wakes(w, t, p, old, replacement, true)
+    }
+
+    fn replace_with_wakes(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        old: Block,
+        b: Block,
+        loaded_only: bool,
+    ) -> bool {
         use rustcraft_voxel::vehicles::{RailPath, rail};
         let b = if rail(old) || rail(b) {
             RailPath::prepare_edit(w, p, old, b, |q| {
@@ -562,7 +589,7 @@ impl Environment {
                 self.schedule_thaw(w, t, p);
             }
             if matches!(old.launch_id(), 4373..=4376) || matches!(b.launch_id(), 4373..=4376) {
-                self.incubation_change(p, b);
+                self.incubation_change(w, t, p, b);
             }
             if b.heart().is_none() {
                 self.remove_pale_state(p, old);
@@ -610,15 +637,11 @@ impl Environment {
             // Recheck the seam when it loads instead of generating a new
             // ring of terrain for every wave. Keep normal edit wakes for
             // structural blocks and player source placement.
-            if matches!(b.launch_id(), 8 | 10) && (old == Block::Air || old.is_fluid())
+            if loaded_only
+                || matches!(b.launch_id(), 8 | 10) && (old == Block::Air || old.is_fluid())
                 || b == Block::Air && matches!(old.launch_id(), 8 | 10)
             {
-                use rustcraft_voxel::ChunkPos;
-                let here = ChunkPos::at(p[0], p[2]);
-                self.wake_neighbors(w.generator(), t, p, |q| {
-                    let next = ChunkPos::at(q[0], q[2]);
-                    here == next || w.loaded(next).is_some()
-                });
+                self.wake_loaded(w, t, p);
             } else {
                 self.wake_in(w.generator(), t, p);
             }
@@ -659,7 +682,11 @@ impl Environment {
             if let Some((other, expected)) = old.meadow_partner(p)
                 && get(w, other) == expected
             {
-                self.set(w, t, other, Block::Air);
+                if loaded_only {
+                    self.trample_plant(w, t, other, expected);
+                } else {
+                    self.set(w, t, other, Block::Air);
+                }
             }
             if old.is_straw_bed()
                 && let Some((other, expected)) = old.bed_partner(p)
@@ -1142,7 +1169,7 @@ impl Environment {
             self.schedule_thaw(w, t, p);
         }
         if matches!(block.launch_id(), 4373..=4376) && !self.incubation.contains_key(&p) {
-            self.incubation_change(p, block);
+            self.incubation_change(w, t, p, block);
         }
         if block.stem_pores().is_some() {
             // A moving piston can bring two skin faces together.

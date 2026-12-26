@@ -66,6 +66,12 @@ impl Senses<'_> {
                     continue;
                 }
                 let d = dist(self.me.at, candidate.at);
+                // Concealment shortens a fresh hostile search. Direct
+                // retaliation and remembered targets use their own checks.
+                if candidate.veiled && self.me.kind.monster() && d > (range * 0.07).max(2.).powi(2)
+                {
+                    continue;
+                }
                 if (d < limit || (d == limit && best.is_some_and(|m: Mob| candidate.id < m.id)))
                     && filter(&candidate)
                 {
@@ -104,6 +110,8 @@ fn bounds_preserve_sight_order_range_and_ties() {
         sunny: false,
         sitting: false,
         ridden: false,
+        jockey_chicken: false,
+        seats: &crate::life::wildlife::NO_SEATS,
         work: None,
         mate: None,
     };

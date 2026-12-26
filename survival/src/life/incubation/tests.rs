@@ -200,14 +200,20 @@ fn frogspawn_needs_water_and_one_deadline_survives_reload() {
 }
 
 #[test]
-fn sniffer_cracks_twice_only_loaded_ticks_and_moss_halves_time() {
+fn sniffer_cracks_twice_only_loaded_ticks_and_moss_halves_the_base_delay() {
     let (mut w, mut l) = arena();
-    for (i, (floor, ticks)) in [(Air, 8000), (MossBlock, 4000), (PaleMossBlock, 4000)]
+    for (i, (floor, base)) in [(Dirt, 8000), (MossBlock, 4000), (PaleMossBlock, 8000)]
         .into_iter()
         .enumerate()
     {
         w.set(0, 111, -1, floor);
         l.change(&mut w, SITE, SnifferEgg);
+        let deadline = |l: &Life| {
+            let n = l.environment.incubation[&SITE].remaining;
+            assert!((base..base + 300).contains(&n), "{floor:?} {n}");
+            usize::from(n)
+        };
+        let ticks = deadline(&l);
         advance(&mut w, &mut l, ticks - 1);
         l.growth_players = vec![[129., 112., 0.]];
         l.advance_incubation(&mut w);
@@ -217,9 +223,12 @@ fn sniffer_cracks_twice_only_loaded_ticks_and_moss_halves_time() {
         assert_eq!(at(&mut w, SITE), SnifferEgg);
         advance(&mut w, &mut l, 1);
         assert_eq!(at(&mut w, SITE), SnifferEgg1);
+        let ticks = deadline(&l);
         reload(&mut w, &mut l);
+        assert_eq!(deadline(&l), ticks);
         advance(&mut w, &mut l, ticks);
         assert_eq!(at(&mut w, SITE), SnifferEgg2);
+        let ticks = deadline(&l);
         advance(&mut w, &mut l, ticks - 1);
         assert_eq!(young(&l, Creature::Sniffer), i);
         l.tick(&mut w, &[OBSERVER, OBSERVER]);
@@ -419,6 +428,32 @@ fn pigman_seeks_exposed_eggs_and_ignores_covered_or_distant_clutches() {
     }
     assert_eq!(at(&mut w, SITE), Air);
     assert_eq!(drops(&l, 4376), 0);
+}
+
+#[test]
+fn a_saved_egg_route_stops_when_mob_griefing_is_disabled() {
+    let approach = |allowed| {
+        let (mut w, mut l) = arena();
+        l.change(&mut w, SITE, TurtleEgg);
+        l.entity([3.5, 112., -0.5], Body::Creature(Creature::Pigman), 20);
+        for _ in 0..10 {
+            l.tick(&mut w, &[OBSERVER]);
+        }
+        let before = l.entities[0].at;
+        assert!(before[0] < 3.);
+        l.rules.mob_griefing = allowed;
+        reload(&mut w, &mut l);
+        l.tick(&mut w, &[OBSERVER]);
+        let after = l.entities[0].at;
+        for _ in 0..500 {
+            l.tick(&mut w, &[OBSERVER]);
+        }
+        (after, at(&mut w, SITE))
+    };
+    let (continuing, broken) = approach(true);
+    let (stopped, saved) = approach(false);
+    assert_ne!(continuing, stopped);
+    assert_eq!((broken, saved), (Air, TurtleEgg));
 }
 
 #[test]
@@ -667,4 +702,90 @@ fn a_committed_frog_carries_across_reload_and_walks_to_the_bank_exactly_once() {
         l.tick(&mut w, &[OBSERVER]);
     }
     assert_eq!(l.environment.incubation.len(), 1);
+}
+
+#[test]
+fn frogspawn_clocks_hatch_independently_at_both_ends_of_the_delay_range() {
+    use crate::environment::incubation_roll;
+    for limit in [3600, 11999] {
+        let (mut w, mut l) = arena();
+        let other = [2, 112, -1];
+        let start = (1..1_000_000)
+            .find(|&t| incubation_roll(w.seed(), t, SITE) % 8400 == limit - 3600)
+            .unwrap();
+        l.time = start - 1;
+        let mut deadlines = [SITE, other].map(|p @ [x, y, z]| {
+            l.change(&mut w, [x, y - 1, z], Water);
+            l.change(&mut w, p, Frogspawn);
+            (3600 + incubation_roll(w.seed(), start, p) % 8400, p)
+        });
+        assert_eq!(deadlines[0].0, limit);
+        assert_ne!(deadlines[1].0, limit);
+        deadlines.sort();
+        let mut elapsed = 0;
+        let mut total = 0;
+        for (deadline, p) in deadlines {
+            advance(&mut w, &mut l, (deadline - elapsed - 1) as usize);
+            reload(&mut w, &mut l);
+            assert_eq!(at(&mut w, p), Frogspawn);
+            assert_eq!(young(&l, Creature::Frog), total);
+            advance(&mut w, &mut l, 1);
+            assert_eq!(at(&mut w, p), Air);
+            let count = young(&l, Creature::Frog);
+            assert!((2..=5).contains(&(count - total)));
+            elapsed = deadline;
+            total = count;
+        }
+        advance(&mut w, &mut l, (12000 - elapsed) as usize);
+        assert_eq!(young(&l, Creature::Frog), total);
+        assert!(l.environment.incubation.is_empty());
+    }
+    for n in 2..=5 {
+        let mut clock = Clock {
+            state: Frogspawn.state_id(),
+            remaining: 1,
+        };
+        assert_eq!(
+            clock.advance(Frogspawn, Water, 0, n - 2),
+            Some((Air, Some((Creature::Frog, n as u8))))
+        );
+    }
+}
+
+#[test]
+fn sniffer_egg_samples_support_at_each_crack_and_honors_legacy_save_clocks() {
+    let (mut w, mut l) = arena();
+    let mut spans = std::collections::BTreeSet::new();
+    for t in 0..64 {
+        l.time = t;
+        l.change(&mut w, SITE, SnifferEgg);
+        let first = l.environment.incubation[&SITE].remaining;
+        assert!((8000..8300).contains(&first));
+        spans.insert(first);
+        l.change(&mut w, SITE, Air);
+    }
+    assert!(spans.len() > 1);
+    l.change(&mut w, SITE, SnifferEgg);
+    let first = l.environment.incubation[&SITE].remaining;
+    l.change(&mut w, BELOW, MossBlock);
+    reload(&mut w, &mut l);
+    advance(&mut w, &mut l, usize::from(first) - 1);
+    assert_eq!(at(&mut w, SITE), SnifferEgg);
+    advance(&mut w, &mut l, 1);
+    assert_eq!(at(&mut w, SITE), SnifferEgg1);
+    assert!((4000..4300).contains(&l.environment.incubation[&SITE].remaining));
+
+    // A partially elapsed old clock is authoritative, even over changed ground.
+    l.environment.incubation.get_mut(&SITE).unwrap().remaining = 2;
+    l.change(&mut w, BELOW, PaleMossBlock);
+    reload(&mut w, &mut l);
+    advance(&mut w, &mut l, 1);
+    assert_eq!(at(&mut w, SITE), SnifferEgg1);
+    advance(&mut w, &mut l, 1);
+    assert_eq!(at(&mut w, SITE), SnifferEgg2);
+    // Old saves between placement and the first tick have no deadline yet.
+    l.environment.incubation.get_mut(&SITE).unwrap().remaining = 0;
+    reload(&mut w, &mut l);
+    advance(&mut w, &mut l, 1);
+    assert!((7999..8299).contains(&l.environment.incubation[&SITE].remaining));
 }

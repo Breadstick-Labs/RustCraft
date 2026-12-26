@@ -1,6 +1,41 @@
 //! Terrain queries shared by perception, path searches and movement.
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum TerrainRead {
+    Generate,
+    Loaded,
+}
+
+impl TerrainRead {
+    pub(super) fn get(self, w: &mut World, p: Cell) -> Option<Block> {
+        match self {
+            Self::Generate => Some(at(w, p)),
+            Self::Loaded => w.loaded_block(p),
+        }
+    }
+
+    fn collision(self, w: &mut World, p: Cell, b: Block) -> rustcraft_voxel::shape::Shape {
+        // A connected shape can read outside the query's body or sight line.
+        // At a missing boundary, keep those faces obstructed until it loads.
+        rustcraft_voxel::shape::resolve(b, p, true, |q| self.get(w, q).unwrap_or(Block::Stone))
+    }
+}
+
+impl Mob {
+    pub(super) fn terrain_read(self) -> TerrainRead {
+        if matches!(
+            self.kind,
+            Creature::CopperGolem | Creature::Creaking | Creature::Enderman | Creature::Endermite
+        ) || self.patrolling
+        {
+            TerrainRead::Loaded
+        } else {
+            TerrainRead::Generate
+        }
+    }
+}
+
 pub(super) fn above(mut p: Point, height: f32) -> Point {
     p[1] += height;
     p
@@ -15,6 +50,27 @@ pub(super) fn water(block: Block) -> bool {
     block.is_water()
 }
 
+// Water animals start with 300 ticks of air. Once exhausted, each
+// complete 20-tick interval costs two health. Keep the saved clock bounded.
+pub(super) const DRY_LIMIT: u16 = 320;
+
+pub(super) fn breathe_water(w: &World, me: Mob, dry: &mut u16, e: &mut Entity) -> bool {
+    let wet = rustcraft_voxel::player::body_contact(e.at, me.radius(), me.height(), |p| {
+        w.loaded_block(p).unwrap_or(Block::Stone)
+    })
+    .water;
+    if wet {
+        *dry = 0;
+    } else {
+        *dry += 1;
+        if *dry >= DRY_LIMIT {
+            *dry = DRY_LIMIT - 20;
+            e.health = e.health.saturating_sub(2);
+        }
+    }
+    wet
+}
+
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
     let [x, y, z] = cell(feet);
     // A solid glass roof stops movement but transmits sunlight.
@@ -22,19 +78,44 @@ pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
         .all(|(_, block)| rustcraft_voxel::lighting::opacity(block) == 0 || block == Block::Ice)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ray {
+    Sight,
+    Device,
+    Shaped,
+    Claws,
+}
+
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
 pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
-    trace(w, start, end, false, false)
+    trace(w, start, end, Ray::Sight, TerrainRead::Generate)
+}
+
+pub(super) fn loaded_sight(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, Ray::Shaped, TerrainRead::Loaded)
+}
+
+pub(super) fn loaded_line(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, Ray::Sight, TerrainRead::Loaded)
 }
 
 // A solid cage is the target of the ray, not an intervening obstruction.
 pub(super) fn sees_device(w: &mut World, start: Point, end: Point) -> bool {
-    trace(w, start, end, true, false)
+    trace(w, start, end, Ray::Device, TerrainRead::Generate)
+}
+
+pub(super) fn sees_loaded_device(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, Ray::Device, TerrainRead::Loaded)
 }
 
 /// Thin cover may occlude just part of the view through a doorway.
 pub(super) fn archer_sight(w: &mut World, start: Point, end: Point) -> bool {
-    trace(w, start, end, false, true)
+    trace(w, start, end, Ray::Shaped, TerrainRead::Generate)
+}
+
+// A feline can strike prey across doors and fences once its claws can reach.
+pub(super) fn claws_clear(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, Ray::Claws, TerrainRead::Generate)
 }
 
 impl Life {
@@ -42,7 +123,7 @@ impl Life {
         archer_sight(w, start, end)
     }
 }
-fn trace(w: &mut World, start: Point, end: Point, device: bool, shaped: bool) -> bool {
+fn trace(w: &mut World, start: Point, end: Point, ray: Ray, read: TerrainRead) -> bool {
     let mut p = cell(start);
     let dest = cell(end);
     let mut step = [0; 3];
@@ -59,23 +140,31 @@ fn trace(w: &mut World, start: Point, end: Point, device: bool, shaped: bool) ->
     }
     // Every caller has a short perception range, never traverse unloaded paths to remote targets.
     for _ in 0..128 {
-        if device && p == dest {
-            return true;
+        if ray == Ray::Device && p == dest {
+            return match read {
+                TerrainRead::Generate => true,
+                TerrainRead::Loaded => w.loaded_block(p).is_some(),
+            };
         }
-        let block = at(w, p);
+        let Some(block) = read.get(w, p) else {
+            return false;
+        };
         // The source retained by copper profiles does not fill the sight gap.
         // A grate still has a full collision face, even when it transmits light.
-        if shaped || matches!(block.launch_id(), 224..=226) {
+        if ray == Ray::Shaped || matches!(block.launch_id(), 224..=226) {
             let local: Point = std::array::from_fn(|i| start[i] - p[i] as f32);
             let direction: Point = std::array::from_fn(|i| end[i] - start[i]);
-            if collision_parts(w, p, block)
+            if read
+                .collision(w, p, block)
                 .parts()
                 .iter()
                 .any(|part| part.ray(local.into(), direction.into(), 1.).is_some())
             {
                 return false;
             }
-        } else if block.is_solid() {
+        } else if block.is_solid()
+            && !(ray == Ray::Claws && matches!(block.launch_id(), 64 | 71 | 85 | 107 | 113 | 228))
+        {
             return false;
         }
         if p == dest {
@@ -136,6 +225,8 @@ impl Mob {
                     | Creature::SnowGolem
                     | Creature::IronGolem
                     | Creature::PolarBear
+                    | Creature::Panda
+                    | Creature::Rabbit
                     | Creature::Wolf
                     | Creature::Parrot
                     | Creature::Phantom
@@ -194,10 +285,6 @@ impl Mob {
     }
 }
 
-fn collision_parts(w: &mut World, [x, y, z]: Cell, b: Block) -> rustcraft_voxel::shape::Shape {
-    rustcraft_voxel::shape::resolve(b, [x, y, z], true, |p| at(w, p))
-}
-
 /// Horizontal overlap must last for a nonempty interval on both axes at
 /// once. Face contact is free, even while sliding along a wall or floor.
 fn crosses(
@@ -232,6 +319,16 @@ impl Mob {
     /// Check the whole width at every point of a short horizontal move.
     /// A newborn also needs a safe route to its landing spot.
     pub(super) fn clear_slide(self, w: &mut World, target: Point, avoid_hazards: bool) -> bool {
+        self.slide_with(w, target, avoid_hazards, self.terrain_read())
+    }
+
+    pub(super) fn slide_with(
+        self,
+        w: &mut World,
+        target: Point,
+        avoid_hazards: bool,
+        read: TerrainRead,
+    ) -> bool {
         let delta: Point = std::array::from_fn(|i| target[i] - self.at[i]);
         // The normal maximum is 2.4 blocks. Bound the query even for an invalid direction.
         if delta[1] != 0. || !delta.iter().all(|d| d.abs() <= 3.) {
@@ -249,7 +346,9 @@ impl Mob {
         for x in x0..=x1 {
             for z in z0..=z1 {
                 for y in y0 - 1..=y1 {
-                    let b = w.get(x, y, z);
+                    let Some(b) = read.get(w, [x, y, z]) else {
+                        return false;
+                    };
                     if b == Block::Air || (y < y0 && !b.tall_barrier()) {
                         continue;
                     }
@@ -259,7 +358,8 @@ impl Mob {
                     } else {
                         b
                     };
-                    if collision_parts(w, base, obstacle)
+                    if read
+                        .collision(w, base, obstacle)
                         .parts()
                         .iter()
                         .any(|part| crosses(low, high, delta, base, *part))
@@ -280,8 +380,15 @@ impl Entity {
         if matches!(self.body, Body::Creature(Creature::Shulker)) {
             return;
         }
-        let target = if self.glow_squid() {
-            std::array::from_fn(|i| self.at[i] + (target[i] - self.at[i]) * 0.15)
+        let scale = if self.glow_squid() {
+            0.15
+        } else if matches!(self.body, Body::Creature(k) | Body::Young(k) if k.nautilus()) {
+            0.7
+        } else {
+            1.
+        };
+        let target = if scale < 1. {
+            std::array::from_fn(|i| self.at[i] + (target[i] - self.at[i]) * scale)
         } else {
             target
         };
@@ -318,6 +425,26 @@ impl Entity {
             appearance: self.fleece,
             ..Mob::unowned(kind, self.at, young)
         })
+    }
+
+    /// Gusts may reach the edge of the active area. Keep even connected
+    /// fence and pane reads on the loaded side of that boundary.
+    pub(in crate::life) fn wind_slide(&mut self, w: &mut World, [dx, dz]: [f32; 2]) {
+        let Some(mob) = self.collision_body() else {
+            return;
+        };
+        if mob.kind == Creature::Shulker {
+            return;
+        }
+        let [x, y, z] = self.at;
+        for n in (1..=8).rev() {
+            let scale = n as f32 / 8.;
+            let target = [x + dx * scale, y, z + dz * scale];
+            if mob.slide_with(w, target, false, TerrainRead::Loaded) {
+                self.at = target;
+                break;
+            }
+        }
     }
 
     /// Aim originates at the eyes, independent of the direction of travel.
@@ -372,19 +499,8 @@ pub(super) fn spawn_floor(block: Block) -> bool {
             && rustcraft_voxel::shape::at(block, [Block::Air; 4], true).full())
 }
 
-pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
-    spawn_point_for(w, p, Mob::unowned(kind, center(p), false))
-}
-
-pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Point> {
-    let kind = m.kind;
-    let [x, y, z] = p;
-    if y <= w.min_y() || y >= w.max_y() {
-        return None;
-    }
-    let floor = w.get(x, y - 1, z);
-    let occupant = at(w, p);
-    let open = occupant.is_meadow()
+pub(super) fn open_for_spawn(occupant: Block) -> bool {
+    occupant.is_meadow()
         || occupant.launch_id() == 250 && occupant != Block::WitherRose
         || matches!(
             occupant,
@@ -397,7 +513,22 @@ pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Poin
                 | Block::Rose
                 | Block::BrownMushroom
                 | Block::RedMushroom
-        );
+        )
+}
+
+pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
+    spawn_point_for(w, p, Mob::unowned(kind, center(p), false))
+}
+
+pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Point> {
+    let kind = m.kind;
+    let [x, y, z] = p;
+    if y <= w.min_y() || y >= w.max_y() {
+        return None;
+    }
+    let floor = w.get(x, y - 1, z);
+    let occupant = at(w, p);
+    let open = open_for_spawn(occupant);
     let on_mud = kind == Creature::Frog && floor == Block::Mud;
     let on_ice = kind == Creature::PolarBear && floor == Block::Ice;
     if !(on_mud || on_ice || spawn_floor(floor)) || !open {
@@ -455,16 +586,27 @@ pub(super) fn surface_contact(
     low: f32,
     high: f32,
 ) -> Option<(f32, Block)> {
+    surface_contact_read(w, p, radius, low, high, TerrainRead::Generate)
+}
+
+pub(super) fn surface_contact_read(
+    w: &mut World,
+    p: Point,
+    radius: f32,
+    low: f32,
+    high: f32,
+    read: TerrainRead,
+) -> Option<(f32, Block)> {
     let [x, _, z] = p;
     let mut best = None;
     for ix in (x - radius).floor() as i32..=(x + radius).floor() as i32 {
         for iz in (z - radius).floor() as i32..=(z + radius).floor() as i32 {
             for iy in (low.floor() as i32 - 2..=high.floor() as i32).rev() {
-                let b = w.get(ix, iy, iz);
+                let b = read.get(w, [ix, iy, iz])?;
                 if b == Block::Air {
                     continue;
                 }
-                for part in collision_parts(w, [ix, iy, iz], b).parts() {
+                for part in read.collision(w, [ix, iy, iz], b).parts() {
                     let top = iy as f32 + f32::from(part.max[1]) / 16.;
                     let center = ix == x.floor() as i32 && iz == z.floor() as i32;
                     if top < low
@@ -487,6 +629,10 @@ pub(super) fn surface_contact(
 }
 
 pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
+    fits_read(w, me, p, me.terrain_read())
+}
+
+pub(super) fn fits_read(w: &mut World, me: Mob, p: Point, read: TerrainRead) -> bool {
     let r = me.radius();
     let low = [p[0] - r, p[1], p[2] - r];
     let high = [p[0] + r, p[1] + me.height(), p[2] + r];
@@ -498,7 +644,9 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
     for x in x0..=x1 {
         for z in z0..=z1 {
             for y in y0 - 1..=y1 {
-                let b = w.get(x, y, z);
+                let Some(b) = read.get(w, [x, y, z]) else {
+                    return false;
+                };
                 if b == Block::Air || (y < y0 && !b.tall_barrier()) {
                     continue;
                 }
@@ -506,7 +654,7 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
                     return false;
                 }
                 let base = [x, y, z];
-                if collision_parts(w, base, b).parts().iter().any(|part| {
+                if read.collision(w, base, b).parts().iter().any(|part| {
                     (0..3).all(|i| {
                         low[i] < base[i] as f32 + f32::from(part.max[i]) / 16.
                             && high[i] > base[i] as f32 + f32::from(part.min[i]) / 16.
@@ -538,21 +686,22 @@ pub(super) fn walking_landing(
 ) -> Option<Point> {
     let low = dest[1] - down;
     let high = dest[1] + up;
-    let y = if let Some(y) = powder_floor(w, me.kind, dest, low) {
+    let read = me.terrain_read();
+    let y = if let Some(y) = light_floor(w, me.kind, dest, low) {
         y
     } else {
         // Rails can extend above their own cell. Testing just below the
         // contact plane would mistake the top half of a fence for air.
-        let (y, support) = surface_contact(w, dest, me.radius(), low, high)?;
+        let (y, support) = surface_contact_read(w, dest, me.radius(), low, high, read)?;
         if matches!(support.launch_id(), 81 | 85 | 107 | 113) {
             return None;
         }
-        surface(w, dest, 0.001, low, high)?;
+        surface_contact_read(w, dest, 0.001, low, high, read)?;
         y
     };
     dest[1] = y;
-    let floor = at(w, cell(above(dest, -0.01)));
-    let feet = at(w, cell(dest));
+    let floor = read.get(w, cell(above(dest, -0.01)))?;
+    let feet = read.get(w, cell(dest))?;
     if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
         || me.kind == Creature::Goat && (floor == Block::PowderSnow || feet == Block::PowderSnow)
         || feet.is_fluid() && !(submerged && feet.is_water())
@@ -563,8 +712,19 @@ pub(super) fn walking_landing(
     Some(dest)
 }
 
-// Light creatures and frostbites can cross a flush powder surface without falling through.
-fn powder_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
+pub(super) fn on_lava(w: &World, p: Point) -> bool {
+    matches!(
+        w.loaded_block(cell(above(p, -0.01))),
+        Some(Block::Lava | Block::FlowingLava)
+    )
+}
+
+// Some creatures can walk on surfaces that have no collision for other bodies.
+fn light_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
+    if kind == Creature::Strider {
+        let surface = p[1].floor();
+        return (surface >= low && on_lava(w, [p[0], surface, p[2]])).then_some(surface);
+    }
     if !matches!(
         kind,
         Creature::Silverfish | Creature::Frostbite | Creature::Endermite
@@ -576,12 +736,19 @@ fn powder_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32
 }
 
 pub(super) fn floor_here(w: &mut World, me: Mob) -> Option<f32> {
-    powder_floor(w, me.kind, me.at, me.at[1] - 0.3)
+    light_floor(w, me.kind, me.at, me.at[1] - 0.3)
         .or_else(|| floor_contact(w, me).map(|(top, _)| top))
 }
 
 pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
-    surface_contact(w, me.at, me.radius(), me.at[1] - 0.3, me.at[1] + 0.001)
+    surface_contact_read(
+        w,
+        me.at,
+        me.radius(),
+        me.at[1] - 0.3,
+        me.at[1] + 0.001,
+        me.terrain_read(),
+    )
 }
 
 #[test]

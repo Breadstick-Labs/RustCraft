@@ -1,5 +1,5 @@
-//! Amphibians keep age, health and the breeding and hunting delays in their
-//! water bucket. A new release receives a new ID, never the prior courtship.
+//! Amphibians keep age, health, a custom name and applicable delays in
+//! their water bucket. A new release receives a fresh entity ID.
 use super::*;
 use Creature::{Axolotl, Frog};
 use std::collections::BTreeMap;
@@ -95,8 +95,16 @@ impl Life {
 
     pub(super) fn pond_baby_site(&self, w: &mut World, young: Mob) -> Option<Point> {
         let [x, y, z] = young.at;
+        // Diagonally aligned shells can cover the center and all four
+        // adjacent cells. Keep the usual water and clearance checks.
+        let corners = [[1., 1.], [-1., 1.], [1., -1.], [-1., -1.]];
         [[0., 0.], [0., 1.], [0., -1.], [1., 0.], [-1., 0.]]
             .into_iter()
+            .chain(
+                corners
+                    .into_iter()
+                    .filter(|_| young.kind == Creature::Nautilus),
+            )
             .map(|[dx, dz]| [x + dx, y, z + dz])
             .find(|&p| {
                 young.loaded_footprint(w, p)
@@ -303,7 +311,11 @@ struct Specimen {
 
 impl Stack {
     pub(crate) fn valid_pond_bucket(self) -> bool {
-        Specimen::read(self).is_some()
+        if self.is_named_pond() {
+            self.pond_ticket().is_some() && Specimen::read(self.pond_display()).is_some()
+        } else {
+            Specimen::read(self).is_some()
+        }
     }
 }
 
@@ -357,9 +369,25 @@ impl Specimen {
     }
 }
 
+impl Explorer {
+    // Creative retains the water bucket. Reserve space for the unique fish
+    // or pond animal before issuing a ticket and removing the live animal.
+    pub(super) fn can_store_named_bucket(&self) -> bool {
+        self.mode != crate::progress::Mode::Creative
+            || self
+                .pack
+                .items
+                .belt
+                .iter()
+                .chain(&self.pack.items.bag)
+                .any(Option::is_none)
+    }
+}
+
 impl Life {
     pub(in crate::life) fn capture_pond(
         &mut self,
+        w: &World,
         actor: &mut Explorer,
         slot: usize,
         index: usize,
@@ -388,7 +416,7 @@ impl Life {
         if breeding > 6000 || hunting > 2400 {
             return true;
         }
-        let bucket = Stack {
+        let mut bucket = Stack {
             meta: u64::from(coat)
                 | u64::from(max - e.health) << 3
                 | ticks << 7
@@ -399,6 +427,19 @@ impl Life {
         };
         if !bucket.valid() {
             return true;
+        }
+        if let Some(name) = self.names.get(&id) {
+            if !actor.can_store_named_bucket() {
+                return true;
+            }
+            let Some(name) = TagName::new(name) else {
+                return true;
+            };
+            let Some(named) = self.library.seal_pond(w, bucket, name) else {
+                return true;
+            };
+            bucket = named;
+            self.names.remove(&id);
         }
         self.unclip_resident(id);
         self.wild_since.remove(&id);
@@ -429,7 +470,12 @@ impl Life {
         p: Cell,
         bucket: Stack,
     ) -> Option<u16> {
-        let s = Specimen::read(bucket)?;
+        let stored = if bucket.is_named_pond() {
+            self.library.pond(bucket)?.bucket
+        } else {
+            bucket
+        };
+        let s = Specimen::read(stored)?;
         let feet = [p[0] as f32 + 0.5, p[1] as f32, p[2] as f32 + 0.5];
         let kind = if bucket.id == 524 { Axolotl } else { Frog };
         let mob = Mob::unowned(kind, feet, matches!(s.body, Body::Young(_)));
@@ -456,6 +502,9 @@ impl Life {
             self.families
                 .hunt_pause
                 .insert(e.id, self.time.saturating_add(s.hunting));
+        }
+        if let Some(packed) = self.library.take_pond(bucket) {
+            self.names.insert(e.id, packed.name.to_string());
         }
         Some(325)
     }

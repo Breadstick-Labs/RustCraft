@@ -20,6 +20,17 @@ impl Life {
             return 0;
         }
         let radius = (i32::from(level) + 2).min(16);
+        self.freeze_disk(w, ground, radius * radius, players)
+    }
+
+    pub(crate) fn freeze_disk(
+        &mut self,
+        w: &mut World,
+        ground: Cell,
+        radius_sq: i32,
+        players: &[Point],
+    ) -> usize {
+        let radius = radius_sq.isqrt();
         let occupants = FarmOccupants {
             players,
             entities: &self.entities,
@@ -28,7 +39,7 @@ impl Life {
         let mut frozen = 0;
         for dx in -radius..=radius {
             for dz in -radius..=radius {
-                if dx * dx + dz * dz > radius * radius {
+                if dx * dx + dz * dz > radius_sq {
                     continue;
                 }
                 let p = add(ground, [dx, 0, dz]);

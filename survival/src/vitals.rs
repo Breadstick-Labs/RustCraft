@@ -1,17 +1,32 @@
 use serde::{Deserialize, Serialize};
 
+pub(crate) enum Hazard {
+    Contact,
+    Burn,
+    Drown,
+}
+
+/// Water extinguishes an existing burn. Temporary immunity only suppresses
+/// damage while the remaining time continues to count down.
+pub(crate) enum Burn {
+    Exposed,
+    Protected,
+    Quench,
+}
+
+/// Resolved damage after mitigation and temporary hearts.
+#[derive(Default)]
+pub(crate) struct Impact {
+    pub damage: f32,
+    pub physical: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Difficulty {
     Peaceful,
     Easy,
     Normal,
     Hard,
-}
-
-pub(crate) enum Hazard {
-    Drowning,
-    HeatContact,
-    Burning,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +46,10 @@ pub struct Vitals {
     peaceful_ticks: u8,
     hurt_ticks: u8,
     last_hit: u8,
+    // Only the host resolves hurt immunity. Preserve the legacy whole-point
+    // field and positional peer layout even after a half-point hit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    half_hit: bool,
     // Reset on bed entry. Healing later in the same tick must not erase a hit.
     #[serde(skip)]
     pub(crate) damaged_since_rest: bool,
@@ -61,7 +80,11 @@ impl Serialize for Vitals {
 impl<'de> Deserialize<'de> for Vitals {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         if d.is_human_readable() {
-            return Self::deserialize(d);
+            let saved = Self::deserialize(d)?;
+            if !(0.0..1.0).contains(&saved.health_gap) {
+                return Err(serde::de::Error::custom("invalid fractional health"));
+            }
+            return Ok(saved);
         }
         let (
             health,
@@ -103,6 +126,7 @@ impl Default for Vitals {
             peaceful_ticks: 0,
             hurt_ticks: 0,
             last_hit: 0,
+            half_hit: false,
             damaged_since_rest: false,
         }
     }
@@ -231,32 +255,38 @@ impl Vitals {
         }
     }
     pub fn hit(&mut self, damage: u8) {
-        let applied = self.accept_hit(damage, false);
+        let applied = self.accept_hit(f32::from(damage));
         self.lose_health(applied);
     }
-    pub(crate) fn lose_health(&mut self, damage: u8) {
-        self.damaged_since_rest |= damage > 0 && self.health > 0;
-        if damage > 0 {
-            self.set_health(self.exact_health() - f32::from(damage));
+
+    fn lose_health(&mut self, damage: f32) {
+        if damage > 0. && self.health > 0 {
+            self.damaged_since_rest = true;
+            self.set_health(self.exact_health() - damage);
         }
     }
-    /// Only a distinct, armor-eligible impact has an exertion cost.
-    /// Falling, drowning, starvation and lingering effects bypass it.
-    pub(crate) fn accept_hit(&mut self, damage: u8, physical: bool) -> u8 {
-        if damage == 0 || self.health == 0 {
-            return 0;
+
+    pub(crate) fn apply_impact(&mut self, hit: Impact) {
+        if hit.physical && hit.damage > 0. {
+            self.exhaust(0.1);
+        }
+        self.lose_health(hit.damage);
+    }
+
+    pub(crate) fn accept_hit(&mut self, damage: f32) -> f32 {
+        if damage == 0. || self.health == 0 {
+            return 0.;
         }
         let applied = if self.hurt_ticks > 10 {
-            damage.saturating_sub(self.last_hit)
+            let previous = f32::from(self.last_hit) + if self.half_hit { 0.5 } else { 0. };
+            (damage - previous).max(0.)
         } else {
             self.hurt_ticks = 20;
             damage
         };
-        if applied > 0 {
-            self.last_hit = damage;
-            if physical {
-                self.exhaust(0.1);
-            }
+        if applied > 0. {
+            self.last_hit = damage as u8;
+            self.half_hit = damage.fract() != 0.;
         }
         applied
     }
@@ -270,7 +300,16 @@ impl Vitals {
         fire: bool,
         lava: bool,
     ) {
-        self.tick_hazards(submerged, wet, u8::from(fire), lava, |damage, _| damage);
+        self.tick_hazards(
+            submerged,
+            if wet { Burn::Quench } else { Burn::Exposed },
+            u8::from(fire),
+            lava,
+            |damage, source| Impact {
+                damage,
+                physical: matches!(source, Hazard::Contact),
+            },
+        );
         self.tick_food(
             crate::rules::ServerRules {
                 difficulty,
@@ -282,10 +321,10 @@ impl Vitals {
     pub(crate) fn tick_hazards(
         &mut self,
         submerged: bool,
-        wet: bool,
+        burn: Burn,
         fire: u8,
         lava: bool,
-        mut reduce: impl FnMut(u8, Hazard) -> u8,
+        mut reduce: impl FnMut(f32, Hazard) -> Impact,
     ) {
         if self.health == 0 {
             return;
@@ -295,8 +334,8 @@ impl Vitals {
             self.air -= 1;
             if self.air <= -20 {
                 self.air = 0;
-                let d = self.accept_hit(2, false);
-                self.lose_health(reduce(d, Hazard::Drowning));
+                let d = self.accept_hit(2.);
+                self.apply_impact(reduce(d, Hazard::Drown));
             }
         } else {
             self.air = 300
@@ -307,30 +346,29 @@ impl Vitals {
         } else if fire > 0 {
             self.fire_ticks = 160;
             fire
-        } else if wet {
+        } else if matches!(burn, Burn::Quench) {
             self.fire_ticks = 0;
             0
         } else if self.fire_ticks > 0 {
-            let burning = self.fire_ticks.is_multiple_of(20);
+            let burning = matches!(burn, Burn::Exposed) && self.fire_ticks.is_multiple_of(20);
             self.fire_ticks -= 1;
             u8::from(burning)
         } else {
             0
         };
-        let contact = fire > 0 || lava;
-        let accepted = self.accept_hit(heat, contact);
-        let hazard = if contact {
-            Hazard::HeatContact
+        let accepted = self.accept_hit(f32::from(heat));
+        let source = if fire > 0 || lava {
+            Hazard::Contact
         } else {
-            Hazard::Burning
+            Hazard::Burn
         };
-        self.lose_health(reduce(accepted, hazard));
+        self.apply_impact(reduce(accepted, source));
     }
 
     pub(crate) fn tick_food(
         &mut self,
         rules: crate::rules::ServerRules,
-        spend_absorption: impl FnOnce(u8) -> u8,
+        spend_absorption: impl FnOnce(f32) -> f32,
     ) {
         // A lethal contact wins even when natural recovery is due on this tick.
         if self.health == 0 {
@@ -384,7 +422,7 @@ impl Vitals {
                 if self.health > floor {
                     // Starvation bypasses armor and Resistance, but still
                     // spends golden hearts before ordinary health.
-                    let accepted = self.accept_hit(1, false);
+                    let accepted = self.accept_hit(1.);
                     self.lose_health(spend_absorption(accepted));
                 }
                 self.food_timer = 0;
@@ -449,8 +487,24 @@ mod tests {
         let saved = serde_json::to_value(&v).unwrap();
         let mut restored: Vitals = serde_json::from_value(saved).unwrap();
         assert_eq!((restored.health, restored.exact_health()), (1, 0.5));
-        restored.lose_health(1);
+        restored.lose_health(1.);
         assert_eq!(restored.health, 0);
+    }
+
+    #[test]
+    fn fractional_saves_cannot_create_or_conceal_hit_points() {
+        let mut saved = serde_json::to_value(Vitals::default()).unwrap();
+        for gap in [-0.5, 1., 10.] {
+            saved["health_gap"] = gap.into();
+            assert!(serde_json::from_value::<Vitals>(saved.clone()).is_err());
+        }
+        saved.as_object_mut().unwrap().remove("health_gap");
+        assert_eq!(
+            serde_json::from_value::<Vitals>(saved)
+                .unwrap()
+                .exact_health(),
+            20.
+        );
     }
 
     #[test]
@@ -521,7 +575,10 @@ mod tests {
             ..Default::default()
         };
         let tick = |v: &mut Vitals| {
-            v.tick_hazards(false, false, 0, false, |d, _| d);
+            v.tick_hazards(false, Burn::Exposed, 0, false, |d, _| Impact {
+                damage: d,
+                physical: false,
+            });
             v.tick_food(rules, |d| d);
         };
         tick(&mut v);

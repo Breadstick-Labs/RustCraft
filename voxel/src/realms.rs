@@ -124,15 +124,55 @@ pub(crate) fn protected(seed: u64, x: i64, z: i64) -> bool {
     let (dx, dz) = fortress_offset(seed, x, z);
     (dx.abs() <= 9 && dz.abs() <= 44) || (dz.abs() <= 9 && dx.abs() <= 44)
 }
+const FORTRESS_FLOOR: usize = 62;
+const SPAN: i64 = 43;
+const CAGE: i64 = 39;
+const CAGE_RADIUS: i64 = 5;
+
+enum FortressPiece {
+    Room,
+    Cage,
+    Bridge,
+}
+
+fn fortress_piece(dx: i64, dz: i64) -> Option<FortressPiece> {
+    if dx.abs() <= 8 && dz.abs() <= 8 {
+        Some(FortressPiece::Room)
+    } else if (dx - CAGE).abs() <= CAGE_RADIUS && dz.abs() <= CAGE_RADIUS {
+        Some(FortressPiece::Cage)
+    } else if (dx.abs() < 4 && dz.abs() <= SPAN) || (dz.abs() < 4 && dx.abs() <= SPAN) {
+        Some(FortressPiece::Bridge)
+    } else {
+        None
+    }
+}
+
+/// Select the fortress population without generating terrain. Inside a piece
+/// the floor can change. Between pieces only nether bricks qualify. Supports
+/// below the double deck do not extend the volume down to the lava.
+pub fn in_nether_fortress(
+    generator: crate::Generator,
+    seed: u64,
+    [x, y, z]: [i32; 3],
+    support: Block,
+) -> bool {
+    let floor = FORTRESS_FLOOR as i32;
+    if !generator.has_fortresses() || !(floor - 1..=floor + 6).contains(&y) {
+        return false;
+    }
+    let (dx, dz) = fortress_offset(seed, x.into(), z.into());
+    fortress_piece(dx, dz).is_some()
+        || support == Block::NetherBricks
+            && (-SPAN..=CAGE + CAGE_RADIUS).contains(&dx)
+            && dz.abs() <= SPAN
+}
+
 pub(crate) fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
     let (dx, dz) = fortress_offset(seed, wx, wz);
-    let bridge = (dx.abs() < 4 && dz.abs() <= 43) || (dz.abs() < 4 && dx.abs() <= 43);
-    let room = dx.abs() <= 8 && dz.abs() <= 8;
-    let cage = (dx - 39).abs() <= 5 && dz.abs() <= 5;
-    if !bridge && !room && !cage {
+    let Some(piece) = fortress_piece(dx, dz) else {
         return;
-    }
-    let floor = 62;
+    };
+    let floor = FORTRESS_FLOOR;
     for y in floor..floor + 7 {
         c.set(x, y, z, Block::Air);
     }
@@ -143,7 +183,7 @@ pub(crate) fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, see
             c.set(x, y, z, Block::NetherBricks);
         }
     }
-    if room {
+    if matches!(piece, FortressPiece::Room) {
         c.set(x, floor + 6, z, Block::NetherBricks);
         if (dx.abs() == 8 && dz.abs() > 2) || (dz.abs() == 8 && dx.abs() > 2) {
             for y in floor + 1..floor + 6 {
@@ -153,7 +193,7 @@ pub(crate) fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, see
             c.set(x, floor, z, Block::SoulSand);
             c.set(x, floor + 1, z, Block::NetherWart);
         }
-    } else if cage && dx == 39 && dz == 0 {
+    } else if dx == CAGE && dz == 0 {
         c.set(x, floor + 1, z, Block::Spawner);
     } else if (dx.abs() == 3 || dz.abs() == 3) && (dx.abs() > 8 || dz.abs() > 8) {
         c.set(x, floor + 1, z, Block::NetherFence);

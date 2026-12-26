@@ -10,6 +10,15 @@ pub(crate) struct Clock {
     remaining: u16,
 }
 
+fn sniffer_delay(floor: Block, roll: u64) -> u16 {
+    let base = if floor == Block::MossBlock {
+        4000
+    } else {
+        8000
+    };
+    base + (roll % 300) as u16
+}
+
 pub(super) fn sand(block: Block) -> bool {
     matches!(block, Block::Sand | Block::RedSand) || block.launch_id() == 4335
 }
@@ -41,6 +50,14 @@ pub(super) fn turtle_nest(w: &World, middle: Point) -> Option<Point> {
     best
 }
 
+pub(super) fn exposed_turtle_egg(w: &World, [x, y, z]: Cell) -> bool {
+    w.loaded_block([x, y, z])
+        .and_then(Block::turtle_eggs)
+        .is_some()
+        && w.loaded_block([x, y + 1, z]) == Some(Block::Air)
+        && w.loaded_block([x, y + 2, z]) == Some(Block::Air)
+}
+
 impl Environment {
     /// Restrict searches to the known clocks in the 47 x 7 x 47 box.
     /// Eggs with a blocked approach above them are not bait.
@@ -52,13 +69,7 @@ impl Environment {
             .range(lo..=hi)
             .filter_map(|(&p, _)| {
                 let [i, j, k] = p;
-                if j.abs_diff(y) > 3 || k.abs_diff(z) > 23 {
-                    return None;
-                }
-                w.loaded_block(p)?.turtle_eggs()?;
-                if w.loaded_block([i, j + 1, k]) != Some(Block::Air)
-                    || w.loaded_block([i, j + 2, k]) != Some(Block::Air)
-                {
+                if j.abs_diff(y) > 3 || k.abs_diff(z) > 23 || !exposed_turtle_egg(w, p) {
                     return None;
                 }
                 Some([i as f32 + 0.5, j as f32 + 7. / 16., k as f32 + 0.5])
@@ -66,15 +77,27 @@ impl Environment {
             .min_by(|&a, &b| dist(a, feet).total_cmp(&dist(b, feet)))
     }
 
-    pub(crate) fn incubation_change(&mut self, p: Cell, block: Block) {
+    pub(crate) fn incubation_change(&mut self, w: &World, time: u64, p: Cell, block: Block) {
         if matches!(block.launch_id(), 4373..=4376)
             && !matches!(block.dried_ghast_state(), Some((_, 0, false)))
         {
+            // Each new crack commits its own deadline. Replacing the floor
+            // before the next active tick cannot change a scheduled crack.
+            let remaining = if block.sniffer_hatch().is_some() {
+                let [x, y, z] = p;
+                let floor = w.loaded_block([x, y - 1, z]).unwrap_or(Block::Air);
+                sniffer_delay(
+                    floor,
+                    crate::environment::incubation_roll(w.seed(), time, p),
+                )
+            } else {
+                0
+            };
             self.incubation.insert(
                 p,
                 Clock {
                     state: block.state_id(),
-                    remaining: 0,
+                    remaining,
                 },
             );
         } else if !self.incubation.is_empty() {
@@ -141,13 +164,8 @@ impl Clock {
         if self.remaining == 0 {
             self.remaining = match block {
                 Frogspawn => 3600 + (roll % 8400) as u16,
-                b if b.sniffer_hatch().is_some() => {
-                    if matches!(floor, MossBlock | PaleMossBlock) {
-                        4000
-                    } else {
-                        8000
-                    }
-                }
+                // Legacy eggs saved before their first active tick.
+                b if b.sniffer_hatch().is_some() => sniffer_delay(floor, roll),
                 _ => {
                     // Hydration and drying both wait for a random tick before
                     // the 250 second countdown starts.

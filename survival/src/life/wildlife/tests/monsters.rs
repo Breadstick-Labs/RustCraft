@@ -223,7 +223,7 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
         }
         assert_eq!(shots.len(), expected, "{kind:?} shots at {shots:?}");
         if kind == Skeleton {
-            assert_eq!(shots, [20, 80]);
+            assert_eq!(shots, [22, 82]);
         }
         if kind == Blaze {
             assert_eq!(shots, [60, 66, 72]);
@@ -425,13 +425,47 @@ fn gourds_carved_head_prevents_new_enderman_gaze_but_does_not_cancel_anger() {
 }
 
 #[test]
+fn detonations_start_at_the_actual_position_after_a_fuse_reload() {
+    for charged in [false, true] {
+        let (mut life, mut w) = arena();
+        let at = [-0.125, Y as f32, 0.875];
+        life.entity(at, Body::Creature(Creeper), 20);
+        let id = life.entities.last().unwrap().id;
+        if charged {
+            life.charged_creepers.insert(id);
+        }
+        let player = point(1, 0);
+        ticks(&mut life, &mut w, player, 12);
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        for _ in 0..24 {
+            let before = mob(&life, id).at;
+            ticks(&mut life, &mut w, player, 1);
+            if let Some(blast) = life.blasts().first() {
+                assert_eq!(blast.at, cell(before));
+                assert_eq!(blast.origin(), before);
+                assert_eq!(blast.power, if charged { 6. } else { 3. });
+                break;
+            }
+        }
+        assert!(!life.entities.iter().any(|e| e.id == id));
+    }
+}
+
+#[test]
 fn charged_blast_awards_one_head_only_for_a_newly_killed_eligible_target() {
     for (victims, expected) in [
         (vec![Creeper], vec![4320]),
         (vec![Skeleton], vec![4324]),
+        (vec![WitherSkeleton], vec![4325]),
+        (vec![WitherSkeleton, WitherSkeleton], vec![4325]),
         (vec![Zombie], vec![4326]),
-        (vec![Creeper, Zombie, Skeleton], vec![4320, 4324, 4326]),
-        (vec![Pigman, Husk, Stray, Bogged, Cow], vec![]),
+        (vec![Piglin], vec![4322]),
+        (vec![Piglin, PiglinBrute], vec![4322]),
+        (
+            vec![Creeper, Piglin, Zombie, Skeleton],
+            vec![4320, 4322, 4324, 4326],
+        ),
+        (vec![PiglinBrute, Pigman, Husk, Stray, Bogged, Cow], vec![]),
     ] {
         for charged in [false, true] {
             let (mut life, mut w) = arena();
@@ -445,7 +479,7 @@ fn charged_blast_awards_one_head_only_for_a_newly_killed_eligible_target() {
                 life.entity(point(1, 0), Body::Creature(kind), 1);
             }
             let power = if charged { 6 } else { 3 };
-            life.resolve_actions(&mut w, vec![Action::Blast(id, [0, Y, 0], power)]);
+            life.resolve_actions(&mut w, vec![Action::Blast(id, point(0, 0), power)]);
             assert_eq!(mob(&life, far).health, 20);
             assert!(life.entities.iter().all(|e| e.id != id));
             let heads: Vec<_> = life
@@ -504,13 +538,43 @@ fn wearing_the_matching_head_halves_initial_detection_range() {
             let (mut actor, p) = player(41, 0);
             actor.gear.armor[0] = Some(Stack::one(worn));
             let id = add(&mut life, kind, range, 0);
-            life.tick_players(&mut w, [(&actor, &p)]);
+            for _ in 0..if kind == Skeleton { 3 } else { 1 } {
+                life.entities[0].at = point(range, 0);
+                life.tick_players(&mut w, [(&actor, &p)]);
+            }
             assert_eq!(
                 matches!(life.brains[&id].plan.focus, Some(Focus::Player(41))),
                 detected,
                 "{kind:?} {range} {worn}"
             );
         }
+    }
+}
+
+#[test]
+fn lightning_charges_even_a_wounded_creeper_without_direct_damage() {
+    let (mut life, mut w) = arena();
+    let fresh = add(&mut life, Creeper, 0, 0);
+    life.entity(point(1, 0), Body::Creature(Creeper), 1);
+    let wounded = life.entities.last().unwrap().id;
+    let outside = add(&mut life, Creeper, 8, 0);
+    let zombie = add(&mut life, Zombie, 2, 0);
+    for strike in 1..=2 {
+        life.strike_creatures(
+            &mut w,
+            crate::environment::Lightning {
+                at: [0, Y, 0],
+                tick: life.time,
+            },
+        );
+        for (id, hp) in [(fresh, 20), (wounded, 1)] {
+            assert_eq!(mob(&life, id).health, hp);
+            assert!(life.charged_creepers.contains(&id));
+            assert!(life.burning.contains_key(&id));
+        }
+        assert!(!life.charged_creepers.contains(&outside));
+        assert!(!life.burning.contains_key(&outside));
+        assert_eq!(mob(&life, zombie).health, 20 - 5 * strike);
     }
 }
 
@@ -538,4 +602,105 @@ fn a_lightning_charged_creeper_pays_a_head_after_reloading_mid_fuse() {
             .count(),
         1
     );
+}
+
+#[test]
+fn visible_monsters_and_missiles_keep_moving_only_with_loaded_neighbors() {
+    use rustcraft_voxel::{ChunkPos, Column};
+    for (ready, observers, moves) in [
+        (true, &[point(0, 8)][..], true),
+        (false, &[point(0, 8)][..], false),
+        (true, &[point(-8, 8)][..], false),
+        (true, &[point(-8, 8), point(0, 8)][..], true),
+    ] {
+        let (mut life, mut w) = arena();
+        for x in 4..=6 {
+            for z in -1..=1 {
+                if ready || (x, z) != (6, 1) {
+                    w.install(ChunkPos { x, z }, Column::empty_for(w.generator()));
+                }
+            }
+        }
+        let start = [88.5, Y as f32 + 2., 8.5];
+        w.set(88, Y - 1, 8, Block::Stone);
+        life.entity(start, Body::Creature(Zombie), 20);
+        let zombie = life.entities.last().unwrap().id;
+        let cow = add(&mut life, Cow, 84, 8);
+        let arrow_start = [88.5, Y as f32 + 4., 8.5];
+        life.entity(
+            arrow_start,
+            Body::Missile {
+                velocity: [0.3, 0., 0.],
+                arrow: true,
+            },
+            1,
+        );
+        let arrow = life.entities.last().unwrap().id;
+        let snow_start = [88.5, Y as f32 + 4., 5.5];
+        life.entity(
+            snow_start,
+            Body::Missile {
+                velocity: [0.5, 0., 0.],
+                arrow: false,
+            },
+            1,
+        );
+        let snow = life.entities.last().unwrap().id;
+        assert_eq!(
+            observers
+                .iter()
+                .any(|&p| life.visible(p).iter().any(|e| e.id == zombie)),
+            observers.contains(&point(0, 8))
+        );
+        let loaded = w.loaded_count();
+        for _ in 0..10 {
+            life.tick(&mut w, observers);
+        }
+        assert_eq!(life.brains.contains_key(&zombie), moves, "{observers:?}");
+        assert_eq!(mob(&life, zombie).at[1] < start[1], moves);
+        assert_eq!(mob(&life, arrow).at != arrow_start, moves, "arrow motion");
+        assert_eq!(mob(&life, snow).at != snow_start, moves, "snowball motion");
+        // The cow at x=84 is still inside the view even from x=-8.
+        assert_eq!(life.brains.contains_key(&cow), ready);
+        assert_eq!(w.loaded_count(), loaded);
+    }
+}
+
+#[test]
+fn a_visible_archer_can_acquire_a_golem_beyond_the_near_field() {
+    use rustcraft_voxel::{ChunkPos, Column};
+    let (mut life, mut w) = arena();
+    for x in 4..=6 {
+        for z in -1..=1 {
+            w.install(ChunkPos { x, z }, Column::empty_for(w.generator()));
+        }
+    }
+    for x in 64..112 {
+        for z in 0..16 {
+            w.set(x, Y - 1, z, Block::Stone);
+        }
+    }
+    life.rules.difficulty = Difficulty::Hard;
+    life.set_world_time(18_000);
+    let archer = add(&mut life, Skeleton, 81, 8);
+    life.entity(point(94, 8), Body::Creature(IronGolem), 100);
+    let golem = life.entities.last().unwrap().id;
+    let loaded = w.loaded_count();
+    // This archer first spots the golem on its second scheduled scan.
+    ticks(&mut life, &mut w, point(0, 8), 2);
+    assert_eq!(life.brains[&archer].plan.focus, None);
+    ticks(&mut life, &mut w, point(0, 8), 1);
+    assert_eq!(
+        life.brains[&archer].plan.focus,
+        Some(Focus::Creature(golem))
+    );
+    ticks(&mut life, &mut w, point(0, 8), 20);
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Missile { arrow: true, .. }))
+    );
+    ticks(&mut life, &mut w, point(0, 8), 24);
+    assert!(mob(&life, golem).health < 100);
+    assert_eq!(w.loaded_count(), loaded);
 }

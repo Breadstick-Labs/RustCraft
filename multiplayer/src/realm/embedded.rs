@@ -62,6 +62,14 @@ impl SlotState<'_> {
             self.other_life,
         )?;
         let mut sim = Simulation::new(self.world.seed(), home, self.explorer.mode)?;
+        // A local camera can preview movement before the first simulated step.
+        self.explorer
+            .visible_blindness(self.life.blindness(self.explorer.owner));
+        // exchange() swaps saved layers into the simulation. Normalize both
+        // the active and parked saves before the first world tick.
+        for life in std::iter::once(&mut *self.life).chain(self.other_life.values_mut()) {
+            life.rules.difficulty = life.rules.difficulty.for_mode(self.explorer.mode);
+        }
         for (dim, world) in self
             .parked
             .iter()
@@ -263,6 +271,59 @@ mod tests {
                 }
                 assert!(slot.open().is_err(), "{home:?} with {active:?} active");
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hardcore_slots_lock_all_dimensions_to_hard_and_keep_other_rules() -> Result<()> {
+        use rustcraft_survival::Difficulty;
+        for (mode, expected) in [
+            (Mode::Hardcore, Difficulty::Hard),
+            (Mode::Survival, Difficulty::Easy),
+            (Mode::Creative, Difficulty::Easy),
+        ] {
+            let mut slot = SlotState {
+                player: &mut Player::new(71),
+                explorer: &mut Explorer::default(),
+                world: &mut World::with_generator(71, Generator::CURRENT),
+                life: &mut Life::default(),
+                parked: &mut BTreeMap::new(),
+                other_life: &mut BTreeMap::new(),
+            };
+            slot.explorer.mode = mode;
+            slot.life.rules.difficulty = Difficulty::Easy;
+            slot.life.rules.spawn_animals = false;
+            let nether = Dimension::Nether;
+            slot.parked.insert(
+                nether,
+                World::with_generator(71, nether.generator_for(Generator::CURRENT)),
+            );
+            let mut parked = Life::default();
+            parked.rules = slot.life.rules;
+            slot.other_life.insert(nether, parked);
+            let mut driver = slot.open()?;
+            assert_eq!(slot.life.rules.difficulty, expected);
+            assert_eq!(slot.other_life[&nether].rules.difficulty, expected);
+            assert!(!slot.life.rules.spawn_animals);
+            slot.advance(&mut driver);
+            assert_eq!(slot.life.rules.difficulty, expected);
+            assert_eq!(slot.other_life[&nether].rules.difficulty, expected);
+            let sim = &mut driver.local.simulation;
+            sim.configure(crate::realm::session::RuleOptions {
+                difficulty: Some(Difficulty::Peaceful),
+                ..Default::default()
+            });
+            let configured = if mode == Mode::Hardcore {
+                Difficulty::Hard
+            } else {
+                Difficulty::Peaceful
+            };
+            assert!(
+                sim.layers
+                    .values()
+                    .all(|layer| layer.life.rules.difficulty == configured)
+            );
         }
         Ok(())
     }

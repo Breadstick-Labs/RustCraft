@@ -31,8 +31,8 @@ const CART_ONLY: [Creature; 28] = [
     Turtle,
     Shulker,
 ];
-const SHARED: [Creature; 9] = [
-    Chicken, Pig, Wolf, Cow, Sheep, Mooshroom, Zombie, Skeleton, Villager,
+const SHARED: [Creature; 10] = [
+    Chicken, Pig, Wolf, Cat, Cow, Sheep, Mooshroom, Zombie, Skeleton, Villager,
 ];
 use rustcraft_voxel::vehicles::VehicleKind;
 
@@ -478,7 +478,7 @@ fn adjacent_carts_share_neither_claims_nor_reach_across_a_lane() {
 
 #[test]
 fn seated_swimmers_keep_their_air_clock_and_release_the_ticket_on_death() {
-    for (kind, air) in [(GlowSquid, 300), (Cod, 220)] {
+    for (kind, air) in [(GlowSquid, 380), (Squid, 380), (Cod, 340)] {
         let (mut life, mut w) = stationary_cart();
         let cart = life.fleet.views().next().unwrap();
         let observer = [[5.5, 115., -3.5]];

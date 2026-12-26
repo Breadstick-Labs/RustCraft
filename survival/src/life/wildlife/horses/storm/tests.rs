@@ -139,6 +139,13 @@ fn a_real_storm_receives_one_harmless_strike_and_can_release_four_pairs() {
             assert_eq!(l.creature_recovery.contains_key(&mount), mount != id);
         }
         l = checkpoint(&l);
+        l.entities.reverse();
+        let visible = l.visible(at);
+        let view = l.horse_view(at, &visible, &actor, []);
+        assert!(view.valid(&visible, &actor, 0));
+        for (&id, horse) in &l.horses {
+            assert_eq!(view.animal(id).unwrap().jockey, horse.jockey);
+        }
         l.tick_actor(&mut w, &mut actor, at, false);
         assert_eq!(actor.vitals.health, 20);
         assert_eq!(actor.vitals.fire_ticks, 0);
@@ -208,6 +215,13 @@ fn both_observers_get_a_unique_live_pair_or_no_link_in_a_partial_frame() {
     bad = view.clone();
     bad.animals[0].jockey = Some(id);
     assert!(!bad.valid(&e, &viewer, 1));
+    let duplicate = crate::life::Jockey { mount: id, rider };
+    bad = view.clone();
+    bad.jockeys.push(duplicate);
+    assert!(!bad.valid(&e, &viewer, 1));
+    let mut duplicate_save = checkpoint(&l);
+    duplicate_save.jockeys.push(duplicate);
+    assert!(!duplicate_save.valid_horses());
     for i in 0..6 {
         let mut bad = checkpoint(&l);
         match i {
@@ -405,7 +419,8 @@ fn knockback_can_be_saved_before_the_next_tick() {
         let index = life.entities.iter().position(|e| e.id == victim).unwrap();
         let health = get(&life, victim).health;
         assert!(life.attack(&mut world, aim, 0, &mut Explorer::default(), index));
-        assert!((1..health).contains(&get(&life, victim).health));
+        assert!(get(&life, victim).health > 0);
+        assert!(life.alchemy.potion_wounded(get(&life, victim), health));
         let mut life = checkpoint(&life);
         let at = get(&life, mount).at;
         assert_eq!(at == PLACE, passenger);

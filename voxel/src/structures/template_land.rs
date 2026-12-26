@@ -97,6 +97,13 @@ pub struct AllayHome {
     pub count: u8,
 }
 
+/// A resident's fixed marker, independent of terrain edits or later movement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MansionResident {
+    Evoker([i32; 3]),
+    Vindicator([i32; 3]),
+}
+
 impl Site {
     fn has_jail(self) -> bool {
         self.generator.has_watershed_structures() && (self.variant.rotate_right(2) >> 10) % 4 == 2
@@ -118,6 +125,52 @@ impl Site {
         };
         let (a, b) = (corner(0), corner(1));
         Some(std::array::from_fn(|i| self.origin[i] + a[i].min(b[i])))
+    }
+
+    pub(super) fn ruin_residents(self, residents: &mut Vec<[i32; 3]>) {
+        let v = self.variant.rotate_right(2);
+        ruin_pieces(v, self, |name, offset, turn| {
+            let room = templates::get(name).unwrap();
+            let [w, _, d] = room.size();
+            room.source(v, |[x, y, z], _, marker| {
+                if marker != "drowned" {
+                    return;
+                }
+                let p = Brush::turn_point([x - w / 2, y, z - d / 2], turn);
+                let p = Brush::turn_point(std::array::from_fn(|i| p[i] + offset[i]), self.variant);
+                residents.push(std::array::from_fn(|i| self.origin[i] + p[i]));
+            });
+        });
+    }
+
+    pub(super) fn mansion_residents(self, residents: &mut Vec<MansionResident>) {
+        let v = self.variant.rotate_right(2);
+        let mut visit = |name: &str, offset: [i32; 3], turn| {
+            let room = templates::get(name).unwrap();
+            let [w, _, d] = room.size();
+            room.source(v, |[x, y, z], _, marker| {
+                let kind = match marker {
+                    "Mage" => MansionResident::Evoker,
+                    "Warrior" => MansionResident::Vindicator,
+                    _ => return,
+                };
+                let p = Brush::turn_point([x - w / 2, y, z - d / 2], turn);
+                let p = Brush::turn_point(std::array::from_fn(|i| p[i] + offset[i]), self.variant);
+                residents.push(kind(std::array::from_fn(|i| self.origin[i] + p[i])));
+            });
+        };
+        for floor in [0, 8] {
+            estates::storey(
+                v,
+                floor,
+                self.has_jail(),
+                self.generator.has_configured_cages(),
+                &mut visit,
+            );
+        }
+        if self.has_jail() {
+            visit("woodland_mansion/2x2_a1", JAIL, JAIL_TURN);
+        }
     }
 
     pub(super) fn allay_homes(self, homes: &mut Vec<AllayHome>) {
@@ -319,8 +372,7 @@ fn wreck(b: &mut Brush) {
     b.focus(0, 0, 2);
 }
 
-fn ruins(b: &mut Brush, site: Site) {
-    let v = b.variant();
+fn ruin_pieces(v: u64, site: Site, mut visit: impl FnMut(&str, [i32; 3], u64)) -> bool {
     let warm = site.kind == WarmOceanRuins;
     let material = if warm {
         "warm"
@@ -331,7 +383,7 @@ fn ruins(b: &mut Brush, site: Site) {
     let large = if warm { [4, 5, 6, 7] } else { [1, 2, 3, 8] };
     let big = site.is_large_ocean_ruin();
     if big {
-        b.stamp(
+        visit(
             &format!("underwater_ruin/big_{material}_{}", large[i]),
             [0; 3],
             0,
@@ -339,13 +391,20 @@ fn ruins(b: &mut Brush, site: Site) {
     } else {
         for (j, x) in [-5, 5].into_iter().enumerate() {
             let number = 1 + (v % 8 + j as u64 * 3) % 8;
-            b.stamp(
+            visit(
                 &format!("underwater_ruin/{material}_{number}"),
                 [x, 0, 0],
                 j as u64 * 2,
             );
         }
     }
+    big
+}
+
+fn ruins(b: &mut Brush, site: Site) {
+    let big = ruin_pieces(b.variant(), site, |name, offset, turn| {
+        b.stamp(name, offset, turn)
+    });
     b.interior(0, 1, 0);
     b.focus(if big { 0 } else { -5 }, 1, 0);
 }

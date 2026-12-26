@@ -611,7 +611,7 @@ impl Scene {
                     let mut entity =
                         rustcraft_survival::life::Entity::staged(id, position, body, fleece);
                     if let Model::Creature(mob) = *model {
-                        mob.configure(&mut entity);
+                        mob.configure(&mut entity, tick(frame, fps) as u32);
                     }
                     self.life.entities.push(entity);
                     if hearts {
@@ -734,6 +734,7 @@ impl Role {
             feet: [0.; 3],
             armor: self.armor.at(frame).map_or([0; 4], |(_, armor)| *armor),
             swing: 0,
+            offhand_spear: None,
             weapon_pose: None,
             sneak: matches!(self.crouch.at(frame), Some((_, true))),
             gesture: Default::default(),

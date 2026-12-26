@@ -10,7 +10,7 @@ fn turtle_shell_pays_exactly_275_points_before_breaking() {
     assert_eq!(head.armor_points(), 2);
     assert_eq!(crate::item(SHELL).unwrap().wear, 275);
     for n in 1..=275 {
-        let _ = head.reduce_damage(1, 0, true);
+        let _ = head.reduce_damage(1., 0, true);
         if n < 275 {
             let worn = head.armor[0].unwrap();
             assert_eq!(worn.damage(), n);
@@ -32,7 +32,7 @@ fn turtle_shell_pays_exactly_275_points_before_breaking() {
     assert!(!spent.valid());
     assert!(serde_json::from_slice::<Stack>(&serde_json::to_vec(&spent).unwrap()).is_err());
     for (incoming, cost) in [
-        (0, 0),
+        (0u8, 0),
         (1, 1),
         (3, 1),
         (4, 1),
@@ -44,9 +44,9 @@ fn turtle_shell_pays_exactly_275_points_before_breaking() {
         (255, 63),
     ] {
         head.armor[0] = Some(shell);
-        let _ = head.reduce_damage(incoming, 0, false);
+        let _ = head.reduce_damage(f32::from(incoming), 0, false);
         assert_eq!(head.armor[0], Some(shell));
-        let _ = head.reduce_damage(incoming, 0, true);
+        let _ = head.reduce_damage(f32::from(incoming), 0, true);
         assert_eq!(head.armor[0].unwrap().damage(), cost);
         record(
             "shell",

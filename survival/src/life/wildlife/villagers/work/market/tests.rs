@@ -136,6 +136,8 @@ fn seller_id(index: usize) -> u64 {
                 id,
                 level: 5,
                 sold_out: 0,
+                expanded_armorer: false,
+                prices: None,
             };
             board.choices(Profession::Farmer) & (1 << index) != 0
         })
@@ -182,10 +184,8 @@ fn all_fourteen_offers_match_the_actual_cost_goods_and_experience() {
         assert_eq!((q.goods.count, q.stock, q.sold_out), (count, limit, false));
         assert!(q.goods.valid());
         assert_eq!(q.cost, hand);
-        let stock = life.careers[&id]
-            .market_stock(id, Profession::Farmer)
-            .unwrap();
-        let (_, discounted) = stock.quote(FARMER, slot, Some(hand), true).unwrap();
+        let stock = life.careers[&id].buyer_stock(id, FARMER, 20).unwrap();
+        let (_, discounted) = stock.quote(FARMER, slot, Some(hand)).unwrap();
         assert_eq!(discounted.cost.count, (cost - 1).max(1));
         let mut a = Explorer::default();
         a.pack.items.belt.fill(Some(stack(4, 64)));
@@ -342,14 +342,15 @@ fn crops_unlock_a_path_to_pie_stew_and_master_goods() {
     for (hand, goods, reps, target) in [
         (crop, 388, 5, 10),
         (Stack::one(EMERALD), 720, 12, 70),
-        (stack(103, 4), 388, 4, 150),
+        (stack(103, 3), 388, 4, 150),
         (Stack::one(EMERALD), 682, 7, 250),
-        (stack(EMERALD, 3), 584, 1, 250),
+        (stack(EMERALD, 2), 584, 1, 250),
     ] {
         let slot = (0..9)
             .find(|&s| quote(&life, s, Some(hand)).goods.id == goods)
             .unwrap();
         let q = quote(&life, slot, Some(hand));
+        assert_eq!(q.cost, hand);
         for n in 1..=reps {
             a.pack.items.belt.fill(Some(Stack::one(1)));
             a.pack.items.belt[slot] = Some(hand);
@@ -404,3 +405,6 @@ fn every_journeyman_smoker_buys_beef_and_mutton() {
 }
 
 mod food_posts;
+mod guild;
+mod pricing;
+mod specialists;

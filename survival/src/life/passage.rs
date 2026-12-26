@@ -1,4 +1,5 @@
 //! Bound instruments and dimension-specific travel.
+mod gates;
 use super::{
     Aim, Block, Cell, Explorer, Feedback, Life, Outcome, Point, Stack, World, at, consume,
 };
@@ -6,6 +7,7 @@ use crate::{
     progress::Mode,
     travel::{Dimension, Travel},
 };
+pub(super) use gates::{Route, routes};
 use rustcraft_voxel::player::standing_on;
 
 // Two signed 25-bit horizontal coordinates, nine bits for -64..320,
@@ -182,6 +184,16 @@ impl Life {
             }
             return Some(out);
         }
+        if b.launch_id() == 26 && !b.is_straw_bed() && !w.generator().is_overworld() {
+            let Some((center, _)) = super::rest::halves(w, p) else {
+                return Some(out);
+            };
+            if self.change(w, p, Block::Air) {
+                out.impulses = self.respawn_blast(w, actor, aim.feet, center);
+                out.changed = Some(p);
+            }
+            return Some(out);
+        }
         let charges = b.anchor_charges()?;
         if held.is_some_and(|s| s.id == 89 && s.meta == 0 && s.count > 0)
             && self.charge_anchor(w, p)
@@ -197,31 +209,43 @@ impl Life {
             actor.anchor = Some(p);
             actor.interaction.tell(Feedback::AnchorSet, self.time);
         } else if self.change(w, p, Block::Air) {
-            let start = self.blasts.len();
-            let blast = self.machines.detonate(w, p, 5, self.time);
-            let debris = blast.broken.keys().copied().collect::<Vec<_>>();
-            self.apply_blast_from(w, blast, super::mechanisms::BlastSource::BlockOrMob);
-            self.action_blasts += 1;
-            self.action_damage(w, actor, aim.feet, start);
-            for q @ [x, y, z] in std::iter::once(p).chain(debris) {
-                if (p == q
-                    || crate::environment::mix(
-                        w.seed()
-                            ^ self.time
-                            ^ x as u64
-                            ^ (z as u64).rotate_left(17)
-                            ^ (y as u64).rotate_left(32),
-                    )
-                    .is_multiple_of(3))
-                    && at(w, q) == Block::Air
-                    && at(w, [x, y - 1, z]).is_solid()
-                {
-                    self.change(w, q, Block::Fire);
-                }
-            }
+            out.impulses = self.respawn_blast(w, actor, aim.feet, p);
             out.changed = Some(p);
         }
         Some(out)
+    }
+
+    /// Beds and charged anchors explode after removing the respawn block.
+    fn respawn_blast(
+        &mut self,
+        w: &mut World,
+        actor: &mut Explorer,
+        feet: Point,
+        p: Cell,
+    ) -> Vec<super::BlastImpulse> {
+        let start = self.blasts.len();
+        let blast = self.machines.detonate(w, p, 5, self.time);
+        let debris = blast.broken.keys().copied().collect::<Vec<_>>();
+        self.apply_blast_from(w, blast, super::mechanisms::BlastSource::BlockOrMob);
+        self.action_blasts += 1;
+        let impulses = self.action_damage(w, actor, feet, start);
+        for q @ [x, y, z] in std::iter::once(p).chain(debris) {
+            if (p == q
+                || crate::environment::mix(
+                    w.seed()
+                        ^ self.time
+                        ^ x as u64
+                        ^ (z as u64).rotate_left(17)
+                        ^ (y as u64).rotate_left(32),
+                )
+                .is_multiple_of(3))
+                && at(w, q) == Block::Air
+                && at(w, [x, y - 1, z]).is_solid()
+            {
+                self.change(w, q, Block::Fire);
+            }
+        }
+        impulses
     }
 
     /// Player-triggered bursts happen after the shared contact phase.
@@ -231,73 +255,33 @@ impl Life {
         actor: &mut Explorer,
         feet: Point,
         start: usize,
-    ) {
+    ) -> Vec<super::BlastImpulse> {
+        let mut impulses = Vec::new();
         if actor.vitals.health != 0
             && let Some(damage) = self
                 .blasts
                 .iter()
                 .skip(start)
-                .map(|blast| actor.blast_hit(self.time, w, feet, blast, None))
+                .map(|blast| {
+                    actor.blast_hit(
+                        self.time,
+                        self.rules.difficulty,
+                        w,
+                        feet,
+                        blast,
+                        |impulse| impulses.push(impulse),
+                    )
+                })
                 .max()
             && damage > 0
         {
             actor.hurt(damage, 3, true);
+            self.finish_rescue(actor);
             actor.vitals.fatal(crate::vitals::FatalHit::Blast);
             if actor.vitals.health == 0 {
                 self.drop_on_death(actor, feet);
             }
         }
-    }
-}
-
-impl Life {
-    /// Cell, creation (magenta) vs cooldown (purple), and fade intensity.
-    /// A parked endpoint needs no column generation for presentation.
-    pub fn gateway_beams(&self, world: &World) -> [Option<(Cell, bool, f32)>; 2] {
-        use rustcraft_voxel::structures::{gateway_cells, uses_gateway_blocks};
-        let Some(age) = self
-            .gateway_birth
-            .and_then(|birth| self.time.checked_sub(birth))
-        else {
-            return [None; 2];
-        };
-        if !uses_gateway_blocks(world.generator()) {
-            return [None; 2];
-        }
-        let cells = gateway_cells();
-        std::array::from_fn(|index| {
-            let p = cells[index];
-            if world.edited_block(p) != Some(Block::EndGateway) {
-                return None;
-            }
-            let cooldown = self.gateway_ready[index].saturating_sub(self.time);
-            let (creation, progress) = if cooldown > 0 {
-                (false, 1. - cooldown.min(40) as f32 / 40.)
-            } else if age < 200 {
-                (true, age as f32 / 200.)
-            } else if age >= 2400 && age % 2400 < 40 {
-                (false, (age % 2400) as f32 / 40.)
-            } else {
-                return None;
-            };
-            Some((p, creation, (std::f32::consts::PI * progress).sin()))
-        })
-    }
-
-    pub(super) fn enter_gateway(&mut self, w: &mut World, feet: Point) -> Option<Point> {
-        use rustcraft_voxel::structures::{
-            gateway_destination, gateway_index, uses_gateway_blocks,
-        };
-        if !uses_gateway_blocks(w.generator()) {
-            return gateway_destination(w, feet);
-        }
-        let index = gateway_index(super::cell(feet))?;
-        let age = self.time.checked_sub(self.gateway_birth?)?;
-        if self.time < self.gateway_ready[index] || age >= 2400 && age % 2400 < 40 {
-            return None;
-        }
-        let exit = gateway_destination(w, feet)?;
-        self.gateway_ready[index] = self.time.saturating_add(40);
-        Some(exit)
+        impulses
     }
 }

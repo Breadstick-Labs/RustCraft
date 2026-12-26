@@ -42,6 +42,20 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 418,Golden Horse Armor,,golden_horse_armor,1,0,0
 419,Diamond Horse Armor,,diamond_horse_armor,1,0,0
 514,Netherite Horse Armor,,netherite_horse_armor,1,0,0
+526,Copper Nautilus Armor,,copper_nautilus_armor,1,0,0
+527,Iron Nautilus Armor,,iron_nautilus_armor,1,0,0
+528,Golden Nautilus Armor,,golden_nautilus_armor,1,0,0
+529,Diamond Nautilus Armor,,diamond_nautilus_armor,1,0,0
+530,Netherite Nautilus Armor,,netherite_nautilus_armor,1,0,0
+531,Trident,,trident,1,250,0
+532,Crossbow,,crossbow,1,465,300
+533,Wooden Spear,,wooden_spear,1,59,200
+534,Stone Spear,,stone_spear,1,131,0
+535,Copper Spear,,copper_spear,1,190,0
+536,Iron Spear,,iron_spear,1,250,0
+537,Golden Spear,,golden_spear,1,32,0
+538,Diamond Spear,,diamond_spear,1,1561,0
+539,Netherite Spear,,netherite_spear,1,2031,0
 149,Stonecutter,stonecutter,stonecutter,64,0,0
 150,Wall,brick_wall,brick_wall,64,0,0
 515,Tropical Fish,,tropical_fish,64,0,0
@@ -542,3 +556,17 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 720,Pumpkin Pie,,pumpkin_pie,64,0,0
 721,White Dye,,white_dye,64,0,0
 722,Copper Hoe,,copper_hoe,1,190,0
+2267,Music disc wait,,item.record,1,0,0
+385,Fire Charge,,fire_charge,64,0,0
+705,Totem of Undying,,totem_of_undying,1,0,0
+707,Warped Fungus on a Stick,,warped_fungus_on_a_stick,1,100,0
+708,Harness,,harness,1,0,0
+723,Wind Charge,,wind_charge,64,0,0
+724,End Crystal,,end_crystal,64,0,0
+2268,Music disc Tears,,item.record,1,0,0
+2269,Music disc Lava Chicken,,item.record,1,0,0
+725,Copper Helmet,,copper_helmet,1,121,0
+726,Copper Chestplate,,copper_chestplate,1,176,0
+727,Copper Leggings,,copper_leggings,1,165,0
+728,Copper Boots,,copper_boots,1,143,0
+729,Tide Armor Trim Smithing Template,,tide_armor_trim_smithing_template,64,0,0

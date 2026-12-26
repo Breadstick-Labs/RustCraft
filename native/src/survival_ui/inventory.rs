@@ -154,14 +154,28 @@ fn equipment(
                 grid_button(ui, *item, Slot::Armor(i as u8), false, actions);
             }
         });
-        let armor = actor.gear.armor.map(|item| item.map_or(0, |s| s.id));
+        let armor = actor
+            .gear
+            .armor
+            .map(|item| item.map_or(0, |s| s.worn_appearance()));
         wardrobe.inventory(
             ui,
-            egui::vec2(3.25 * side, 4. * side + 9.),
+            egui::vec2(2.5 * side - 3., 4. * side + 9.),
             armor,
             actor.pack.items.belt[active],
         );
-        ui.add_space(side * 0.35);
+        ui.vertical(|ui| {
+            ui.add_space(3. * side + 9.);
+            grid_button_named(
+                ui,
+                actor.gear.offhand,
+                Slot::Offhand,
+                false,
+                actions,
+                Some("Offhand"),
+            );
+        });
+        ui.add_space(side * 0.10);
         ui.vertical(|ui| {
             if touch {
                 ui.add_space((side * 0.46 - 6.).max(0.));
@@ -278,6 +292,7 @@ pub(super) fn panel(
         Station::HopperCart(_) => "Minecart with Hopper",
         Station::ChestCart(_) => "Minecart with Chest",
         Station::Pack => "Inventory",
+        Station::Horse(_) if chest.is_some() => "Gear and chest",
         Station::Horse(_) => "Mount gear",
         Station::Table(_) => "Crafting table",
         Station::Beacon(_) => "Beacon",
@@ -330,7 +345,7 @@ pub(super) fn panel(
                             );
                         } else if matches!(
                             actor.station,
-                            Station::HopperCart(_) | Station::ChestCart(_)
+                            Station::HopperCart(_) | Station::ChestCart(_) | Station::Horse(_)
                         ) && ui.available_width() < 350.
                         {
                             // Leave the entire Done target clear, even when the
@@ -392,7 +407,30 @@ pub(super) fn panel(
                             .beacon
                             .show(ui, at, actor.pack.grid.slots[0], &mut actions);
                     } else if let Station::Horse(id) = actor.station {
-                        station::horse(ui, id, panel.tack, &mut actions.cmd);
+                        if let Some(slots) = chest {
+                            ui.horizontal(|ui| {
+                                station::horse(ui, id, panel.tack, &mut actions.cmd);
+                                ui.add_space(side(ui.ctx()) * 0.4);
+                                ui.vertical(|ui| {
+                                    let columns = (slots.len() / 3).max(1);
+                                    for (row, cells) in slots.chunks(columns).enumerate() {
+                                        ui.horizontal(|ui| {
+                                            for (col, item) in cells.iter().enumerate() {
+                                                grid_button(
+                                                    ui,
+                                                    *item,
+                                                    Slot::Chest((columns * row + col) as u8),
+                                                    false,
+                                                    &mut actions,
+                                                );
+                                            }
+                                        });
+                                    }
+                                });
+                            });
+                        } else {
+                            station::horse(ui, id, panel.tack, &mut actions.cmd);
+                        }
                     } else if matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) {
                         panel.stations.show(ui, actor, &mut actions);
                     } else if matches!(actor.station, Station::Stonecutter(_)) {
@@ -570,7 +608,7 @@ pub(super) fn panel(
                     ui.add_space(5.);
                     if actor.pack.cursor.is_some() {
                         ui.label(name(actor.pack.cursor));
-                    } else if matches!(actor.station, Station::Horse(_)) {
+                    } else if matches!(actor.station, Station::Horse(_)) && chest.is_none() {
                         ui.colored_label(crate::game_app::HINT, "Select a piece, then its slot");
                     } else if matches!(actor.station, Station::Crafter(..))
                         && tap.as_deref().is_none_or(|mode| *mode == Tap::Stack)
@@ -799,6 +837,7 @@ mod tests {
             for (equipped, touch) in [(false, false), (true, false), (false, true), (true, true)] {
                 actor.gear.armor =
                     [306, 307, 300, 301].map(|id| equipped.then_some(Stack::one(id)));
+                actor.gear.offhand = equipped.then_some(Stack::one(700));
                 let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
                 let draw = || {
                     ctx.run(
@@ -823,7 +862,7 @@ mod tests {
                 let _ = draw();
                 let output = draw();
                 let mut count = 0;
-                let mut slots = 0;
+                let mut slots = Vec::new();
                 for shape in &output.shapes {
                     if let egui::Shape::Rect(r) = &shape.shape
                         && r.rect.size() == egui::Vec2::splat(side(&ctx))
@@ -831,11 +870,13 @@ mod tests {
                     {
                         assert!(
                             shape.clip_rect.intersect(screen).contains_rect(r.rect),
-                            "{size:?} clips slot {slots} at {:?} to {:?}",
+                            "{size:?} clips slot {} at {:?} to {:?}",
+                            slots.len(),
                             r.rect,
                             shape.clip_rect
                         );
-                        slots += 1;
+                        assert!(slots.iter().all(|&s| !r.rect.shrink(0.5).intersects(s)));
+                        slots.push(r.rect);
                     }
                     if let egui::Shape::Mesh(mesh) = &shape.shape
                         && mesh.texture_id == wardrobe.texture.id()
@@ -844,8 +885,8 @@ mod tests {
                         count += mesh.vertices.len();
                     }
                 }
-                // Four equipment, five crafting, 27 bag, nine hotbar.
-                assert_eq!(slots, 45, "inventory at {size:?}");
+                // Four armor, offhand, five crafting, 27 bag, nine hotbar.
+                assert_eq!(slots.len(), 46, "inventory at {size:?}");
                 assert!(count >= 48);
             }
         }

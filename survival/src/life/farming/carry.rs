@@ -143,6 +143,14 @@ impl Life {
     pub(in crate::life) fn carried(&self, e: &Entity) -> Option<Stack> {
         let item = *self.families.carried.get(&e.id)?;
         match e.body {
+            Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
+                if self.families.fox_chew.contains_key(&e.id)
+                    && item.count == 1
+                    && item.valid() =>
+            {
+                Some(item)
+            }
+            Body::Creature(Creature::Fox) if Entity::fox_find_index(item).is_some() => Some(item),
             Body::Creature(Creature::CopperGolem) if item == POPPY => Some(item),
             Body::Creature(Creature::SulfurCube)
                 if item.count == 1 && Swallowed::of(item).is_some() =>
@@ -170,9 +178,7 @@ impl Life {
             return false;
         }
         let (id, at) = (e.id, e.at);
-        // A lingering contact belongs to the previous material.
-        self.families.rebounds.remove(&id);
-        self.families.carried.insert(id, item);
+        self.families.equip_cube(id, item, group);
         self.wild_since.remove(&id);
         self.entities[index].fleece = (e.fleece & !31) | 16 | group as u8;
         if let Some(old) = old {

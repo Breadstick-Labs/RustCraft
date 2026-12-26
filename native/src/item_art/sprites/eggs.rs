@@ -7,18 +7,68 @@ use rustcraft_survival::{eggs, life::Creature};
 #[rustfmt::skip]
 fn style(egg:eggs::Egg) -> (u32, Rgb) {
     use Creature::*;
+    if egg.tadpole(){return (570,[94,70,48]);}
     if egg.infected(){return (210,[104,143,65]);}
     match egg.kind {
-        // Trial configurations, hatchlings and city sentries have no inventory sprite.
-        Husk | Stray | Bogged | Breeze | HappyGhast | Frog | Sniffer | Turtle | Shulker
-        | Allay | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat
-        | CopperGolem | Creaking | Dolphin | Donkey | Drowned | ElderGuardian | Endermite
-        | Evoker | Fox | Frostbite | Giant | Goat | Guardian | Hoglin
-        | Illusioner | IronGolem | Llama | Mule | Nautilus | Ocelot | Panda
-        | Parched | Parrot | Phantom | Piglin | PiglinBrute | Pillager | PolarBear
-        | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama | Vex
-        | Vindicator | WanderingTrader | Warden | Witch | Wither | WitherSkeleton | Zoglin
-        | ZombieHorse | ZombieNautilus => (255, [0; 3]),
+        Husk          => (546, [191, 157, 95]),
+        Stray         => (547, [166, 196, 205]),
+        Bogged        => (548, [132, 158, 97]),
+        Parched       => (549, [209, 167, 110]),
+        Frostbite     => (550, [118, 197, 214]),
+        Drowned       => (551, [75, 136, 130]),
+        Phantom       => (552, [56, 75, 126]),
+        Pillager      => (553, [119, 134, 128]),
+        Vindicator    => (554, [140, 149, 151]),
+        Evoker        => (555, [87, 97, 90]),
+        Ravager       => (556, [126, 109, 93]),
+        Witch         => (557, [94, 59, 129]),
+        Vex           => (558, [152, 185, 204]),
+        Breeze        => (559, [124, 134, 198]),
+        CopperGolem   => (560, [187, 98, 63]),
+        IronGolem     => (561, [194, 189, 169]),
+        Creaking      => (562, [119, 112, 106]),
+        SulfurCube    => (563, [213, 185, 78]),
+        Allay         => (564, [73, 193, 228]),
+        Sniffer       => (565, [163, 56, 46]),
+        Warden        => (566, [22, 53, 58]),
+        Endermite     => (567, [73, 52, 96]),
+        Shulker       => (568, [153, 95, 163]),
+        Frog          => (569, [176, 97, 55]),
+        Turtle        => (571, [89, 159, 75]),
+        Axolotl       => (572, [235, 158, 174]),
+        Dolphin       => (573, [95, 142, 172]),
+        Nautilus      => (574, [218, 155, 103]),
+        ZombieNautilus => (575, [117, 138, 120]),
+        Guardian      => (589, [77, 147, 141]),
+        ElderGuardian => (590, [202, 187, 156]),
+        Donkey        => (591, [127, 123, 119]),
+        Mule          => (592, [116, 70, 52]),
+        Llama         => (593, [213, 180, 137]),
+        TraderLlama   => (594, [197, 176, 133]),
+        WanderingTrader => (595, [54, 85, 173]),
+        Camel         => (596, [209, 146, 68]),
+        CamelHusk     => (597, [143, 112, 78]),
+        SkeletonHorse => (598, [199, 199, 183]),
+        ZombieHorse   => (599, [68, 112, 80]),
+        HappyGhast    => (600, [228, 232, 225]),
+        Wither => (601, [51,49,58]),
+        Giant | Illusioner => (255, [0; 3]),
+        Armadillo   => (310, [184, 105, 71]),
+        Ocelot      => (311, [238, 172, 68]),
+        PolarBear   => (312, [231, 239, 242]),
+        Rabbit      => (313, [176, 129, 102]),
+        Cat         => (314, [220, 140, 62]),
+        Parrot      => (315, [204, 50, 43]),
+        Goat        => (316, [212, 203, 181]),
+        Bat         => (317, [91, 76, 107]),
+        Fox         => (318, [225, 110, 47]),
+        Panda       => (319, [241, 239, 218]),
+        Piglin        => (540, [213, 131, 98]),
+        PiglinBrute   => (541, [131, 76, 62]),
+        Hoglin        => (542, [195, 108, 78]),
+        Zoglin        => (543, [211, 147, 127]),
+        WitherSkeleton=> (544, [54, 54, 65]),
+        Strider       => (545, [209, 66, 54]),
         TropicalFish=> (264, [245, 123, 42]),
         Cod         => (265, [204, 178, 125]),
         Salmon      => (266, [202, 74, 68]),
@@ -51,6 +101,9 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
 }
 
 pub(super) fn tile(meta: u64) -> u32 {
+    if meta == u64::from(eggs::DRAGON) {
+        return 602;
+    }
     eggs::from_meta(meta).map_or(255, |egg| style(egg).0)
 }
 
@@ -59,8 +112,11 @@ fn profile(kind: Creature) -> (usize, &'static [usize]) {
     use Creature::*;
     match kind {
         Bee => (2, &[2, 3, 4, 4, 4, 4, 4, 5, 5, 5, 4, 3]),
-        Chicken | CaveSpider | Silverfish => (4, &[1, 2, 3, 3, 4, 4, 4, 3, 2]),
-        Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube => {
+        Chicken | CaveSpider | Silverfish | Armadillo | Ocelot | Rabbit | Cat | Parrot | Bat
+        | Endermite | Allay => (4, &[1, 2, 3, 3, 4, 4, 4, 3, 2]),
+        Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube | PolarBear | Panda
+        | Hoglin | Zoglin | Ravager | IronGolem | Sniffer | Warden | Donkey | Mule | Camel
+        | CamelHusk | HappyGhast | SkeletonHorse | ZombieHorse | Llama | TraderLlama => {
             (1, &[1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 6, 5, 4, 2])
         }
         _ => (2, &[1, 2, 3, 4, 4, 5, 5, 5, 5, 4, 3, 2]),
@@ -74,14 +130,312 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
     let side = x.min(15 - x);
     let band = y + usize::from(side <= 4);
     match kind {
-        Husk | Stray | Bogged | Breeze | HappyGhast | Frog | Sniffer | Turtle | Shulker | Allay
-        | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat | CopperGolem | Creaking
-        | Dolphin | Donkey | Drowned | ElderGuardian | Endermite | Evoker | Fox | Frostbite
-        | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule | Nautilus
-        | Ocelot | Panda | Parched | Parrot | Phantom | Piglin | PiglinBrute | Pillager
-        | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
-        | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | WitherSkeleton
-        | Zoglin | ZombieHorse | ZombieNautilus => base,
+        Giant | Illusioner => base,
+        Wither => match (side, band) {
+            (4 | 6, 5) | (3, 8) => [224, 228, 224],
+            (6.., 7) | (4..=5, 8..=9) => [21, 20, 26],
+            (4.., 10 | 12) | (7, 11) => [125, 132, 142],
+            _ => base,
+        },
+        Donkey | Mule => match (side, band) {
+            (6.., 1..=3) | (2..=3, 7..=11) => [53, 42, 40],
+            (4, 6) => [32, 26, 27],
+            (_, 10..=12) if side >= 5 => [210, 193, 164],
+            (_, 8 | 9) if kind == Mule => [96, 60, 42],
+            _ => base,
+        },
+        Llama | TraderLlama => match (side, band) {
+            (_, 4 | 11) if kind == TraderLlama => [36, 81, 157],
+            (3..=5, 5 | 12) if kind == TraderLlama => [196, 55, 38],
+            (6.., 5 | 12) if kind == TraderLlama => [238, 185, 72],
+            (4, 7) | (7, 9) => [59, 38, 31],
+            (5.., 8..=10) => [246, 235, 201],
+            (3..=4, 9) | (6.., 3) => [150, 110, 82],
+            _ => base,
+        },
+        WanderingTrader => match (side, band) {
+            (_, 4 | 11) => [237, 186, 70],
+            (5.., 5..=8) => {
+                if band == 6 && side == 5 {
+                    [83, 152, 84]
+                } else {
+                    [150, 92, 64]
+                }
+            }
+            (6.., 9) => [106, 64, 52],
+            (3..=5, 12) => [171, 42, 33],
+            _ => base,
+        },
+        Camel | CamelHusk => match (side, band) {
+            (3..=4, 5..=6) => {
+                if kind == Camel {
+                    [61, 43, 24]
+                } else {
+                    [39, 33, 30]
+                }
+            }
+            (5.., 8..=9) => [98, 62, 34],
+            (_, 10..=12) if side >= 5 => [235, 192, 122],
+            (_, 3 | 7 | 11) if kind == CamelHusk => [100, 88, 67],
+            (4, 8) | (7, 13) => [174, 102, 39],
+            _ => base,
+        },
+        SkeletonHorse => match (side, band) {
+            (4..=5, 5..=6) | (7, 9) => [64, 59, 56],
+            (2..=5, 9 | 11 | 13) => [116, 113, 101],
+            (6.., 2..=4) => [236, 232, 211],
+            _ => base,
+        },
+        ZombieHorse => match (side, band) {
+            (4..=5, 5..=6) => [39, 45, 27],
+            (3, 7..=9) | (6, 11..=13) => [146, 148, 71],
+            (6.., 1..=4) | (3..=4, 12) => [43, 67, 43],
+            (5.., 9..=10) => [95, 85, 70],
+            _ => base,
+        },
+        HappyGhast => match (side, band) {
+            (3..=5, 6) | (3 | 5, 7) | (6.., 10) | (5, 9) => [80, 76, 87],
+            (3..=4, 9) => [226, 164, 157],
+            (6.., 3) | (4..=5, 12) | (2, 10) => [183, 190, 196],
+            _ => base,
+        },
+        Frog => match (side, band) {
+            (4..=5, 6) => [48, 36, 23],
+            (4..=5, 5 | 7) => [242, 182, 69],
+            (_, 9) => [92, 57, 41],
+            (5.., 10..) => [242, 217, 144],
+            _ => base,
+        },
+        Turtle => match (side, band) {
+            (5, 5 | 6) => [182, 219, 110],
+            (_, 7 | 11) | (7, 7..=11) => [43, 91, 59],
+            (5..=6, 8..=10) => [101, 128, 52],
+            _ => base,
+        },
+        Axolotl => match (side, y) {
+            (3..=4, 6 | 8 | 10) => [209, 51, 96],
+            (5, 8) => [96, 39, 74],
+            (6.., 10..=12) => [255, 212, 183],
+            _ => base,
+        },
+        Dolphin => match (side, band) {
+            (4, 7) => [27, 54, 64],
+            (_, 9..) => [190, 225, 238],
+            (6.., 4..=6) => [66, 95, 133],
+            _ => base,
+        },
+        Nautilus | ZombieNautilus => match (x, y) {
+            (6..=9, 5 | 10) | (5, 6..=9) | (10, 6..=8) | (7..=9, 8) | (7, 7) => [109, 63, 48],
+            (_, 11..) => {
+                if kind == ZombieNautilus {
+                    [55, 76, 68]
+                } else {
+                    [250, 197, 142]
+                }
+            }
+            _ => base,
+        },
+        Guardian | ElderGuardian => match (side, band) {
+            (7, 7..=8) => [136, 35, 29],
+            (6, 7..=8) => [245, 236, 211],
+            (5..=7, 6 | 9) => [53, 75, 68],
+            (4, 5 | 11) | (3, 8) => [235, 124, 54],
+            _ => base,
+        },
+        CopperGolem | IronGolem => match (side, y) {
+            (5, 7) if kind == IronGolem => [164, 41, 24],
+            (4..=6, 7) => [48, 40, 35],
+            (7, 7..=10) => [91, 77, 60],
+            (4 | 5, 10..=12) if x < 8 && kind == IronGolem => [84, 121, 63],
+            (_, 5) if kind == CopperGolem => [244, 168, 100],
+            (_, 11) if kind == CopperGolem => [95, 49, 36],
+            _ => base,
+        },
+        Creaking => match (x, y) {
+            (5, 8) | (8, 6) | (9, 9) => [255, 166, 26],
+            (5 | 8 | 9, 5..=10) => [53, 44, 39],
+            (6 | 10, 8..=12) => [174, 159, 142],
+            _ => base,
+        },
+        SulfurCube => match (side, band) {
+            (5..=6, 7..=8) => [102, 67, 31],
+            (7, 10) => [125, 81, 43],
+            (4, 5..=11) | (_, 4 | 12) => [255, 227, 131],
+            _ => base,
+        },
+        Allay => match (side, y) {
+            (5..=6, 7..=8) => [238, 253, 247],
+            (4..=5, 10..=12) => [155, 232, 241],
+            (7, 10..=12) => [43, 121, 198],
+            _ => base,
+        },
+        Sniffer => match (side, band) {
+            (5, 8) => [39, 30, 17],
+            (5 | 6, 11) => [118, 71, 25],
+            (_, 0..=5) => [72, 117, 50],
+            (4 | 6, 6) => [131, 160, 62],
+            (_, 10..=12) => [243, 182, 58],
+            _ => base,
+        },
+        Warden => match (side, y) {
+            (3..=4, 5..=7) | (5, 7) | (7, 10..=11) => [74, 220, 189],
+            (5..=6, 10 | 12) => [195, 201, 154],
+            (5..=7, 7..=8) => [6, 17, 35],
+            _ => base,
+        },
+        Endermite => match (side, band) {
+            (7, 8) => [244, 66, 143],
+            (_, 6 | 9 | 11) => [39, 27, 55],
+            (_, 7) => [139, 106, 157],
+            _ => base,
+        },
+        Shulker => match (side, y) {
+            (5, 8) => [61, 43, 47],
+            (5..=7, 8..=9) => [234, 214, 138],
+            (_, 7 | 10) => [81, 46, 110],
+            (4, 5..=6) => [200, 144, 189],
+            _ => base,
+        },
+        Husk | Frostbite | Drowned => match (side, band) {
+            (4..=6, 6..=7) if kind == Drowned => [141, 244, 210],
+            (5..=6, 6..=7) => [44, 39, 29],
+            (_, 4 | 10) if kind == Husk => [145, 102, 65],
+            (4 | 7, 9..=12) if kind == Frostbite => [218, 250, 255],
+            (_, 11..) => [45, 74, 84],
+            _ => base,
+        },
+        Stray | Bogged | Parched => match (side, y) {
+            (4..=6, 6 | 7) | (7, 8) => [42, 40, 33],
+            (5..=7, 9) | (5 | 7, 10) => [239, 230, 195],
+            (_, 11..) if kind == Stray => [75, 90, 115],
+            (_, 11..) => [125, 81, 45],
+            (6, 3..=4) if kind == Bogged => [207, 81, 61],
+            _ => base,
+        },
+        Evoker | Vindicator | Pillager | Witch => match (side, y) {
+            (_, 2..=5) if kind == Witch => [43, 34, 55],
+            (4..=6, 6) => [28, 30, 34],
+            (5, 7) => [138, 219, 172],
+            (7, 7..=9) => [81, 81, 76],
+            (6, 10..) if kind == Evoker => [245, 201, 72],
+            (_, 10..) if kind == Pillager => [112, 48, 48],
+            (_, 10..) if kind == Vindicator => [47, 74, 86],
+            _ => base,
+        },
+        Ravager => match (side, y) {
+            (4..=5, 4..=6) => [223, 214, 171],
+            (5, 7) => [76, 178, 163],
+            (4..=6, 8) => [43, 39, 36],
+            (6.., 10..=11) => [72, 60, 54],
+            (_, 12) => [174, 176, 167],
+            _ => base,
+        },
+        Phantom | Vex => match (side, y) {
+            (5..=6, 7) if kind == Phantom => [138, 244, 86],
+            (5..=6, 7) => [254, 249, 232],
+            (3..=4, 7..=10) | (5, 9..=10) => [196, 221, 236],
+            (6.., 9 | 11) => [58, 64, 98],
+            _ => base,
+        },
+        Breeze => match (side, band) {
+            (5..=6, 6) => [252, 235, 148],
+            (_, 7) | (7, 5..=6) => [53, 43, 94],
+            (_, 4 | 9 | 12) => [214, 226, 246],
+            _ => base,
+        },
+        Piglin | PiglinBrute => match (side, band) {
+            (4, 6..=7) | (6.., 10) => [96, 50, 42],
+            (5, 9..=10) => [255, 237, 198],
+            (6.., 8..=9) => [241, 159, 138],
+            (_, 11..) if kind == PiglinBrute => [43, 35, 43],
+            (3..=5, 5) | (_, 12) => [247, 185, 58],
+            _ => base,
+        },
+        Hoglin | Zoglin => match (x, y) {
+            (_, 5..=11) if kind == Zoglin && x >= 8 => [127, 153, 99],
+            (7..=8, 2..=6) | (6..=9, 3) => [70, 46, 45],
+            (3 | 12, 7..=9) | (4 | 11, 9..=10) => [251, 223, 178],
+            (5..=10, 9..=10) => [133, 67, 57],
+            (_, 12..) => [94, 57, 54],
+            _ => base,
+        },
+        WitherSkeleton => match (side, y) {
+            (4..=6, 6 | 7) | (7, 8) => [22, 18, 29],
+            (5 | 7, 10..=11) => [152, 146, 150],
+            (_, 9 | 12) => [98, 92, 105],
+            _ => base,
+        },
+        Strider => match (side, y) {
+            (3..=4, 6 | 8 | 10) => [238, 213, 186],
+            (5, 6..=7) | (6.., 9) => [78, 39, 56],
+            (_, 11..) => [128, 42, 65],
+            _ => base,
+        },
+        Armadillo => match (side, band) {
+            (6.., 10..) => [250, 195, 142],
+            (_, 6 | 9 | 12) => [112, 63, 54],
+            (_, 7 | 10) => [219, 143, 88],
+            _ => base,
+        },
+        Ocelot => match (x, y) {
+            (6 | 9, 5..=6) | (4..=5 | 8, 8) | (10..=11, 9) | (5, 10) => [76, 47, 36],
+            (7..=9, 10..) => [255, 232, 175],
+            (_, 7 | 11) => [211, 129, 39],
+            _ => base,
+        },
+        Fox => match (side, y) {
+            (5, 7) | (7, 9) | (4, 6) => [47, 35, 38],
+            (4, 8..=9) | (5..=6, 9..=10) | (7, 10..=11) => [255, 234, 185],
+            (6, 7) => [245, 180, 56],
+            (_, 12..) => [114, 52, 41],
+            _ => base,
+        },
+        Panda => match (side, y) {
+            (5, 7) => [249, 249, 241],
+            (4..=5, 6..=8) | (6, 6..=7) | (7, 9) => [40, 47, 50],
+            (_, 11..=12) => [43, 49, 50],
+            (7, 10) => [172, 101, 98],
+            _ => base,
+        },
+        Bat => match (side, y) {
+            (5, 6) | (7, 9) => [208, 137, 151],
+            (5, 8) => [240, 199, 122],
+            (6.., 10..=11) => [152, 128, 151],
+            (4, 9..=10) | (5, 11) => [48, 39, 61],
+            _ => base,
+        },
+        Rabbit => match (side, y) {
+            (5, 5..=6) | (7, 9) => [245, 159, 152],
+            (5, 8) => [56, 41, 41],
+            (6.., 9..=11) => [248, 222, 192],
+            _ => base,
+        },
+        Cat => match (side, band) {
+            (7, 5..=6) | (4..=5, 7 | 10) => [117, 66, 40],
+            (5, 8) => [52, 96, 59],
+            (6.., 9..) => [255, 237, 190],
+            _ => base,
+        },
+        Parrot => match (side, band) {
+            (5, 7..=8) => [250, 237, 201],
+            (7, 8..=9) => [57, 50, 66],
+            (0..=5, 9..=10) => [254, 200, 50],
+            (0..=5, 11..) => [35, 117, 194],
+            _ => base,
+        },
+        Goat => match (side, y) {
+            (5, 7) | (7, 9) => [61, 53, 54],
+            (6.., 9..=10) => [142, 112, 90],
+            (7, 11..) | (3..=4, 5..=6) => [252, 240, 212],
+            (0..=4, 9..) => [173, 159, 137],
+            _ => base,
+        },
+        PolarBear => match (side, y) {
+            (5, 7) | (7, 9..=10) | (6, 9) => [43, 53, 68],
+            (6.., 8..=11) => [255, 254, 240],
+            (0..=3, _) | (_, 13..) => [152, 186, 202],
+            _ => base,
+        },
         TropicalFish => match (side, band) {
             (4 | 7, 5..=8) | (5.., 10..=11) => [252, 242, 212],
             (3 | 6, 6..=8) | (5.., 9 | 12) => [56, 51, 63],
@@ -251,6 +605,28 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
 
 pub(super) fn draw(c: &mut Sprite, meta: u64) {
     use Creature::*;
+    if meta == u64::from(eggs::DRAGON) {
+        for (i, w) in [2usize, 3, 4, 4, 5, 5, 6, 6, 6, 6, 5, 5, 4, 2]
+            .into_iter()
+            .enumerate()
+        {
+            let y = i + 1;
+            for (x, pixel) in c.pixels[y].iter_mut().enumerate().take(8 + w).skip(8 - w) {
+                let edge = x.min(15 - x);
+                let color = match (edge, y) {
+                    (4..=6, 7) | (5..=6, 8) => [213, 100, 252],
+                    (4, 3..=5) | (3, 3..=4) => [172, 171, 196],
+                    (5..=7, 2..=4) => [88, 72, 120],
+                    (6..=7, 10..=11) => [105, 59, 137],
+                    (4..=6, 12) => [149, 90, 176],
+                    _ if x > 8 || y >= 12 => [29, 22, 39],
+                    _ => [60, 50, 76],
+                };
+                *pixel = Some(color);
+            }
+        }
+        return;
+    }
     let Some(egg) = eggs::from_meta(meta) else {
         return;
     };
@@ -265,6 +641,13 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
                     [102, 193, 231]
                 } else {
                     [43, 120, 192]
+                }
+            } else if egg.tadpole() {
+                match (x, y) {
+                    (5 | 10, 7) => [20, 18, 22],
+                    (5..=10, 9) => [164, 118, 73],
+                    (7, 10) | (8, 11) | (9, 12) => [209, 176, 115],
+                    _ => base,
                 }
             } else if egg.infected() {
                 match (x.min(15 - x), y) {
@@ -326,6 +709,33 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
             pair(4, 4, [205, 204, 196]);
             pair(4, 5, [143, 125, 114]);
         }
+        Fox => {
+            pair(5, 2, [60, 37, 39]);
+            pair(5, 3, [254, 190, 112]);
+            pair(5, 4, [203, 75, 36]);
+        }
+        Panda => {
+            pair(4, 2, [51, 54, 58]);
+            pair(4, 3, [36, 41, 46]);
+            pair(5, 2, [67, 74, 75]);
+        }
+        Bat => {
+            pair(5, 4, [62, 53, 79]);
+            pair(5, 5, [178, 106, 128]);
+        }
+        Rabbit => {
+            pair(5, 4, [156, 106, 80]);
+            pair(5, 5, [249, 174, 174]);
+        }
+        Cat => {
+            pair(5, 5, [150, 86, 45]);
+            pair(5, 6, [238, 163, 91]);
+        }
+        Goat => {
+            pair(4, 2, [85, 74, 73]);
+            pair(4, 3, [125, 107, 89]);
+            pair(5, 4, [143, 119, 94]);
+        }
         Spider | CaveSpider => {
             for y in [9, 11] {
                 pair(3, y, light(base, 34));
@@ -355,12 +765,15 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
 fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
     use rustcraft_survival::life::Creature::*;
     let mut sizes = [0; 3];
-    for egg in eggs::EGGS {
+    for egg in eggs::all() {
         let mut c = Sprite::default();
         draw(&mut c, egg.meta.into());
         let i = match egg.kind {
-            Chicken | CaveSpider | Silverfish => 0,
-            Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube => 2,
+            Chicken | CaveSpider | Silverfish | Armadillo | Ocelot | Rabbit | Cat | Parrot
+            | Bat | Endermite | Allay => 0,
+            Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube | PolarBear | Panda
+            | Hoglin | Zoglin | Ravager | IronGolem | Sniffer | Warden | Donkey | Mule | Camel
+            | CamelHusk | HappyGhast | SkeletonHorse | ZombieHorse | Llama | TraderLlama => 2,
             _ => 1,
         };
         sizes[i] += 1;
@@ -394,7 +807,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         );
         assert!(colors.len() >= 10, "{}", egg.name);
     }
-    assert_eq!(sizes, [3, 19, 7]);
+    assert_eq!(sizes, [11, 53, 24]);
 }
 
 #[test]
@@ -415,21 +828,24 @@ fn all_eggs_have_unique_art_and_do_not_overwrite_existing_pack_slots() {
             ..Stack::one(id)
         }));
     }
-    for n in (298..=317).filter_map(armor_tile) {
+    for n in (298..=317).chain(725..=728).filter_map(armor_tile) {
         used.insert([n % 16 * 16, n / 16 * 16]);
     }
     let atlas = sheet();
     let mut art = HashSet::new();
-    for egg in eggs::EGGS {
+    for (meta, name) in eggs::all()
+        .map(|e| (e.meta, e.name))
+        .chain([(eggs::DRAGON, "Ender Dragon")])
+    {
         let [x, y] = origin(Stack {
-            meta: egg.meta.into(),
+            meta: meta.into(),
             ..Stack::one(383)
         });
-        assert!(used.insert([x, y]), "{}", egg.name);
+        assert!(used.insert([x, y]), "{}", name);
         let pixels = (0..256)
             .map(|i| atlas[(x + i % 16, y + i / 16)].0)
             .collect::<Vec<_>>();
         assert!(pixels.iter().filter(|p| p[3] > 0).count() > 70);
-        assert!(art.insert(pixels), "{}", egg.name);
+        assert!(art.insert(pixels), "{}", name);
     }
 }

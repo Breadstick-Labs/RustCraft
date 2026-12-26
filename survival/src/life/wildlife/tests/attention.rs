@@ -137,12 +137,14 @@ fn pig_turns_on_the_short_arc_and_uses_both_eye_heights() {
 
 #[test]
 fn only_the_riders_stick_can_override_the_nearby_bait() {
-    for steering in [true, false] {
+    for (steering, off) in [(true, false), (true, true), (false, false)] {
         let (mut l, mut w) = arena();
         let id = add(&mut l, Pig, 0, 0);
         l.entities[0].fleece = 2 | (1 << 5);
         let (mut rider, mut p) = hand(9, 0, 643);
-        if !steering {
+        if off {
+            rider.gear.offhand = rider.pack.items.belt[0].take();
+        } else if !steering {
             rider.pack.items.belt[0] = None;
         }
         p.yaw = FRAC_PI_2;
@@ -337,8 +339,49 @@ fn fuse_starts_inside_three_and_continues_through_seven() {
 }
 
 #[test]
-fn natural_charge_cannot_finish_through_cover_or_transfer_on_the_last_tick() {
-    for loss in ["blocked", "reassigned", "creative", "asleep", "absent"] {
+fn natural_charge_finishes_before_rechecking_sight_and_range() {
+    for age in [8, 28, 29] {
+        for loss in ["wall", "slab", "far", "outside", "distant"] {
+            let (mut l, mut w) = arena();
+            let id = add(&mut l, Creeper, 0, 0);
+            let (a, mut p) = player(1, 2);
+            for _ in 0..=age {
+                l.tick_players(&mut w, [(&a, &p)]);
+            }
+            assert_eq!(view(&l, id).mob_signal(), MobSignal::Fuse(age));
+            reload(&mut l);
+            match loss {
+                "wall" => {
+                    for y in Y..Y + 3 {
+                        w.set(1, y, 0, Block::Obsidian);
+                    }
+                }
+                "slab" => {
+                    w.set(1, Y + 1, 0, Block::Slab);
+                }
+                "outside" => p.feet[0] = point(0, 0)[0] + 16.001,
+                "distant" => p.feet[0] = point(0, 0)[0] + 20.,
+                _ => p.feet[0] = point(0, 0)[0] + 7.001,
+            }
+            l.tick_players(&mut w, [(&a, &p)]);
+            if age == 29 {
+                assert_eq!(l.blasts().len(), 1, "{loss}");
+                assert!(!l.entities.iter().any(|e| e.id == id));
+            } else {
+                assert_eq!(view(&l, id).mob_signal(), MobSignal::Fuse(age + 1));
+            }
+            l.tick_players(&mut w, [(&a, &p)]);
+            assert!(l.blasts().is_empty(), "{loss}, {age}");
+            if age < 29 {
+                assert_eq!(view(&l, id).mob_signal(), MobSignal::Fuse(age), "{loss}");
+            }
+        }
+    }
+}
+
+#[test]
+fn natural_charge_cannot_transfer_on_the_last_tick() {
+    for loss in ["reassigned", "creative", "asleep", "absent"] {
         let (mut l, mut w) = arena();
         let id = add(&mut l, Creeper, 0, 0);
         let (mut a, p) = player(1, 2);
@@ -348,11 +391,6 @@ fn natural_charge_cannot_finish_through_cover_or_transfer_on_the_last_tick() {
         assert_eq!(view(&l, id).mob_signal(), MobSignal::Fuse(29));
         reload(&mut l);
         match loss {
-            "blocked" => {
-                for y in Y..Y + 3 {
-                    w.set(1, y, 0, Block::Stone);
-                }
-            }
             "reassigned" => a.owner = 2,
             "creative" => a.mode = crate::progress::Mode::Creative,
             "asleep" => l.tick(&mut w, &[point(80, 0)]),
@@ -434,7 +472,7 @@ fn steering_boost_spends_seven_once_and_preserves_the_curve_and_seat_across_a_re
     assert_eq!(a.pack.items.belt[0].unwrap().damage(), 7);
     let end = l.brains[&id].boost_until;
     let duration = end - start;
-    assert!((140..=980).contains(&duration));
+    assert!((140..=700).contains(&duration));
     reload(&mut l);
     let b = &l.brains[&id];
     assert_eq!(b.boost_start, Some(start));
@@ -464,8 +502,8 @@ fn steering_boost_spends_seven_once_and_preserves_the_curve_and_seat_across_a_re
 }
 
 #[test]
-fn an_understrength_stick_cannot_boost_and_creative_riders_pay_no_wear() {
-    for (remaining, free, boosted) in [(6, false, false), (7, false, true), (6, true, true)] {
+fn the_final_use_returns_a_rod_and_creative_riders_pay_no_wear() {
+    for (remaining, free) in [(1, false), (6, false), (7, false), (6, true)] {
         let (mut l, mut w) = arena();
         let id = add(&mut l, Pig, 0, 0);
         let (mut a, p) = hand(13, 0, 643);
@@ -488,14 +526,11 @@ fn an_understrength_stick_cannot_boost_and_creative_riders_pay_no_wear() {
             false,
             Some(Command::Use),
         );
-        assert_eq!(l.brains[&id].boost_until > l.time, boosted);
+        assert!(l.brains[&id].boost_until > l.time);
+        assert_eq!(a.journal.used[&643], 1);
         assert_eq!(
             a.pack.items.belt[0],
-            Some(if boosted && !free {
-                Stack::one(346)
-            } else {
-                stick
-            })
+            Some(if !free { Stack::one(346) } else { stick })
         );
     }
 }
@@ -625,4 +660,23 @@ fn a_pig_tracks_the_crouched_eye_and_drops_an_inactive_observer() {
     l.tick_players(&mut w, [(&a, &p)]);
     assert_eq!(l.brains[&id].plan.focus, None);
     assert_ne!(view(&l, id).mob_signal(), MobSignal::Follow);
+}
+
+#[test]
+fn boosts_reach_both_limits_without_overwriting_an_active_timer() {
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Pig, 0, 0);
+    let (a, p) = hand(11, 0, 643);
+    l.tick_players(&mut w, [(&a, &p)]);
+    let brain = l.brains.get_mut(&id).unwrap();
+    let mut durations = std::collections::BTreeSet::new();
+    for draw in 1..=8192 {
+        let now = brain.boost_until;
+        assert!(brain.start_boost(draw, now));
+        let end = brain.boost_until;
+        durations.insert(end - now);
+        assert!(!brain.start_boost(draw + 1, end - 1));
+        assert_eq!((brain.boost_start, brain.boost_until), (Some(now), end));
+    }
+    assert_eq!(durations, (140..=700).collect());
 }

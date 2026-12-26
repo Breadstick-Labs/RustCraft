@@ -145,7 +145,7 @@ fn attack_marks_twenty_ticks_of_ink_and_five_seconds_of_darkness() {
 }
 
 #[test]
-fn dry_air_resets_in_water_persists_and_expires_after_three_hundred_ticks() {
+fn dry_air_resets_in_water_and_hurts_in_twenty_tick_intervals_after_reload() {
     let mut w = pool();
     let mut l = Life::default();
     l.spawn_creature(HERE, GlowSquid);
@@ -157,8 +157,14 @@ fn dry_air_resets_in_water_persists_and_expires_after_three_hundred_ticks() {
     w.set(3, 115, 3, Block::Air);
     tick(&mut l, &mut w, 100);
     let mut saved = reload(&l);
-    tick(&mut saved, &mut w, 199);
+    tick(&mut saved, &mut w, 219);
     assert_eq!(saved.entities[0].health, 10);
+    tick(&mut saved, &mut w, 1);
+    assert_eq!(saved.entities[0].health, 8);
+    assert_eq!(saved.entities[0].dark_ticks(), 100);
+    assert_eq!(saved.entities[0].ink_age(), None);
+    tick(&mut saved, &mut w, 79);
+    assert_eq!(saved.entities[0].health, 2);
     tick(&mut saved, &mut w, 1);
     assert_eq!(saved.entities[0].health, 0);
 }
@@ -170,7 +176,7 @@ fn reject_invalid_clocks_or_missing_swimmers_and_retain_unmodified_worlds() {
     l.spawn_creature(HERE, GlowSquid);
     let id = l.entities[0].id.to_string();
     for (field, value) in [
-        ("dry", json!(300)),
+        ("dry", json!(320)),
         ("health", json!(11)),
         ("fall", json!(-0.25)),
         ("extra", json!(0)),

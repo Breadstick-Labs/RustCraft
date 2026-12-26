@@ -54,12 +54,11 @@ impl Simulation {
         let layers = [Dimension::Overworld, Dimension::Nether, Dimension::End]
             .into_iter()
             .map(|dim| {
+                let mut life = Life::default();
+                life.rules.difficulty = life.rules.difficulty.for_mode(mode);
                 (
                     dim,
-                    Layer::new(
-                        World::with_generator(seed, dim.generator_for(home)),
-                        Life::default(),
-                    ),
+                    Layer::new(World::with_generator(seed, dim.generator_for(home)), life),
                 )
             })
             .collect();
@@ -133,6 +132,8 @@ impl<S> Simulation<S> {
         self.locations.take();
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
+        let mut walkers = Vec::new();
+        let mut charges = Vec::new();
         let mut promotions = BTreeSet::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
         for id in self.online.keys() {
@@ -167,6 +168,8 @@ impl<S> Simulation<S> {
                     }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
+                actor.visible_blindness(layer.life.blindness(actor.owner));
+                Life::refresh_deck(&mut p.player, &layer.life.entities);
                 if let Some(steps) = p.input.player_strides(
                     &mut terrain,
                     &mut p.player,
@@ -189,6 +192,9 @@ impl<S> Simulation<S> {
                         step.apply(actor);
                     }
                 }
+                // Any earlier participant may detonate a block before
+                // this avatar's turn. Resolve protection from this input.
+                actor.select_hand(p.player.slot);
                 // Accept Sneak from older clients too. A command or edit
                 // already queued for this tick must never be overwritten.
                 if matches!(
@@ -213,10 +219,11 @@ impl<S> Simulation<S> {
                             p.input.command,
                             Some(Command::Dismount | Command::Inventory | Command::CancelWeapon)
                         );
-                    layer.life.control_horse(
+                    layer.life.control_mount(
                         actor,
                         &p.player,
                         live.then_some((p.input.movement.map(f32::from), p.input.jump)),
+                        p.input.sprint,
                     );
                 }
                 layer
@@ -230,12 +237,14 @@ impl<S> Simulation<S> {
             layer
                 .life
                 .begin_sleep_tick(ids.iter().map(|id| &self.explorers[id]));
-            let positions = layer.life.tick_players(
+            let mut positions = layer.life.tick_players(
                 &mut layer.world,
                 ids.iter()
                     .map(|id| (&self.explorers[id], &self.online[id].player)),
             );
-            for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
+            let mut impulses = Vec::new();
+            for (index, &id) in ids.iter().enumerate() {
+                let p = self.online.get_mut(&id).unwrap();
                 p.player.apply_push(&layer.world);
                 let actor = self.explorers.entry(id).or_default();
                 let inbox = p.inbox.get_mut().expect("player inbox");
@@ -363,7 +372,14 @@ impl<S> Simulation<S> {
                         p.relocate(feet);
                     } else {
                         p.player.relocate(feet);
+                        if matches!(cmd, Some(Command::Dismount)) {
+                            Life::refresh_deck(&mut p.player, &layer.life.entities);
+                        }
                     }
+                    // Earlier bursts hit the old body. Later actions must
+                    // test the destination, including a same-tick respawn.
+                    impulses.retain(|(target, _)| *target != id);
+                    positions[index] = p.player.feet;
                 }
                 if actor.vitals.health > 0
                     && let Some(travel) = outcome
@@ -389,19 +405,57 @@ impl<S> Simulation<S> {
                         outcome.travel.is_some() && matches!(cmd, Some(Command::Respawn)),
                     ));
                 }
+                if let Some(thrust) = outcome.thrust {
+                    let mut contacts = 0;
+                    for (peer_index, &other) in ids.iter().enumerate() {
+                        if !layer.life.rules.pvp {
+                            break;
+                        }
+                        if other == id {
+                            continue;
+                        }
+                        let peer = self.explorers.get_mut(&other).unwrap();
+                        let body = &mut self.online.get_mut(&other).unwrap().player;
+                        if thrust.hit_peer(&mut layer.life, &mut layer.world, peer, body) {
+                            contacts += 1;
+                            positions[peer_index] = body.feet;
+                        }
+                    }
+                    thrust.finish(
+                        self.explorers.get_mut(&id).unwrap(),
+                        layer.life.time,
+                        contacts,
+                        &mut self.online.get_mut(&id).unwrap().player,
+                    );
+                }
                 if layer.life.blasts().len() > before_blasts {
+                    for impulse in outcome.impulses {
+                        impulses.push((id, impulse));
+                    }
                     for (&other, &feet) in ids.iter().zip(&positions) {
                         let peer = self.explorers.get_mut(&other).unwrap();
                         if other != id && peer.journey.dimension == dim {
                             let seated = matches!(peer.mount, Some(Ride::Craft(_)));
-                            layer
-                                .life
-                                .action_damage(&mut layer.world, peer, feet, before_blasts);
+                            for impulse in layer.life.action_damage(
+                                &mut layer.world,
+                                peer,
+                                feet,
+                                before_blasts,
+                            ) {
+                                impulses.push((other, impulse));
+                            }
                             if seated && peer.mount.is_none() {
                                 promotions.insert(dim);
                             }
                         }
                     }
+                }
+            }
+            // Send every impulse to physics at the same point in the tick,
+            // including peers whose turn preceded the triggering action.
+            for (id, impulse) in impulses {
+                if self.explorers[&id].vitals.health > 0 {
+                    impulse.apply(&mut self.online.get_mut(&id).unwrap().player);
                 }
             }
             layer.life.finish_sleep_tick(
@@ -416,6 +470,9 @@ impl<S> Simulation<S> {
                 if let Some(feet) = actor.take_wake_position() {
                     player.relocate(feet);
                 }
+                // A queued action can use an older slot. Reconcile the displayed
+                // hand after restoring the latest input and spending contact wear.
+                actor.sync_weapon(layer.life.time, player.slot);
                 // A peer may have broken this seat after the rider's own turn.
                 let seated = matches!(actor.mount, Some(Ride::Craft(_)));
                 layer.life.validate_ride(actor);
@@ -425,7 +482,7 @@ impl<S> Simulation<S> {
                 }
                 // A later driver's departure can promote an earlier
                 // passenger. Publish the final seat for both viewpoints.
-                Self::align_craft_rider(&layer.life, actor, player);
+                Self::align_rider(&layer.life, actor, player);
                 // A later player can seal a lid or remove another player's
                 // station in this tick. Close that view before sending frames.
                 layer
@@ -462,10 +519,15 @@ impl<S> Simulation<S> {
                     layer.world.unload(p);
                 }
             }
+            charges.extend(layer.life.wind_passages(&layer.world));
+            for group in layer.life.walking_guests(&layer.world) {
+                walkers.push((dim, group, None));
+            }
         }
-        // Finish every departure before installing any frogs. Opposing
+        // Finish every departure before installing any creatures. Opposing
         // travelers can use both ends of the same link on this tick.
         let mut arrivals = Vec::new();
+        let mut guests = Vec::new();
         for (id, source, mut travel, gate, respawn) in transfers {
             // Check each transfer in turn. The previous player may just
             // have spent the last charge in this shared destination.
@@ -475,7 +537,7 @@ impl<S> Simulation<S> {
                     .get_mut(&Dimension::Nether)
                     .map(|layer| &mut layer.world),
             );
-            let frogs = if gate {
+            let (frogs, guests_here) = if gate {
                 let residents = members
                     .get(&travel.dest)
                     .into_iter()
@@ -492,9 +554,12 @@ impl<S> Simulation<S> {
                 let old = self.layers.get_mut(&source).unwrap();
                 old.life
                     .depart_world(&mut old.world, actor, self.online[&id].player.feet);
-                old.life.take_gate_frogs(&mut old.world, actor, travel)
+                (
+                    old.life.take_gate_frogs(&mut old.world, actor, travel),
+                    old.life.gate_guests(&mut old.world, actor, travel),
+                )
             } else {
-                None
+                (None, None)
             };
             members.get_mut(&source).unwrap().remove(&id);
             members.entry(travel.dest).or_default().insert(id);
@@ -519,6 +584,9 @@ impl<S> Simulation<S> {
             }
             if let Some(frogs) = frogs {
                 arrivals.push((travel.dest, frogs, p.player.feet));
+            }
+            if let Some(group) = guests_here {
+                guests.push((source, group, Some(p.player.feet)));
             }
             let center = center(&p.player);
             for dx in -1..=1 {
@@ -552,6 +620,30 @@ impl<S> Simulation<S> {
                 .unwrap()
                 .life
                 .bring_gate_frogs(frogs, feet);
+        }
+        // A confirmed departure has priority over an unaccompanied walk
+        // through the same gate. A parked layer may have no players.
+        for (source, group, feet) in guests.into_iter().chain(walkers) {
+            let dest = group.destination();
+            let players: Vec<_> = members
+                .get(&dest)
+                .into_iter()
+                .flatten()
+                .map(|id| self.online[id].player.feet)
+                .collect();
+            let mut old = std::mem::take(&mut self.layers.get_mut(&source).unwrap().life);
+            let layer = self.layers.get_mut(&dest).unwrap();
+            if let Some(feet) = feet {
+                group.arrive(&mut old, &mut layer.life, &mut layer.world, feet, &players);
+            } else {
+                group.arrive_loaded(&mut old, &mut layer.life, &mut layer.world, &players);
+            }
+            self.layers.get_mut(&source).unwrap().life = old;
+        }
+        // All realms have stepped. Each arriving shot advances next tick.
+        for shot in charges {
+            let layer = self.layers.get_mut(&shot.destination()).unwrap();
+            shot.arrive_loaded(&mut layer.life, &layer.world);
         }
     }
 }

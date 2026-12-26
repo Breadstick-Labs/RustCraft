@@ -19,37 +19,83 @@ pub(super) fn build(b: &mut Brush, kind: Kind) -> bool {
 }
 
 fn treasure(b: &mut Brush) {
-    let v = b.variant();
+    b.fill([-12, -3, -12], [11, 0, 11], Block::Air);
+    treasure_pieces(b.variant(), |name, offset, turn| {
+        b.stamp(name, offset, turn)
+    });
+    b.interior(-1, 0, 2);
+    b.focus(-1, 0, -2);
+}
+
+fn treasure_pieces(v: u64, mut stamp: impl FnMut(&str, [i32; 3], u64)) {
     // The basin spans -12..=11 along both axes. Mate each inner wall
     // connector with its basin socket, rotating around the half-block center.
-    b.fill([-12, -3, -12], [11, 0, 11], Block::Air);
-    b.stamp("bastion/treasure/bases/lava_basin", [0, -5, 0], 0);
+    stamp("bastion/treasure/bases/lava_basin", [0, -5, 0], 0);
     let wall = [[-15, -5, 0], [-1, -5, -15], [14, -5, -1], [0, -5, 14]];
     let corner = [[-15, -5, -15], [14, -5, -15], [14, -5, 14], [-15, -5, 14]];
     for turn in 0..4 {
         let index = turn as usize;
         let w = (v >> (turn * 2)) % 4;
         let c = (v >> (turn + 8)) % 2;
-        b.stamp(
+        stamp(
             &format!("bastion/treasure/walls/bottom/wall_{w}"),
             wall[index],
             turn,
         );
-        b.stamp(
+        stamp(
             &format!("bastion/treasure/corners/bottom/corner_{c}"),
             corner[index],
             turn,
         );
     }
     let center = (v >> 12) % 4;
-    b.stamp(
+    stamp(
         &format!("bastion/treasure/bases/centers/center_{center}"),
         [-1, -4, 0],
         0,
     );
-    b.stamp("bastion/treasure/stairs/lower_stairs", [0, 6, -8], 0);
-    b.interior(-1, 0, 2);
-    b.focus(-1, 0, -2);
+    stamp("bastion/treasure/stairs/lower_stairs", [0, 6, -8], 0);
+}
+
+/// Eligibility of the resident socket, before the survival equipment draw.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BastionPool {
+    Brute,
+    Melee,
+    General,
+}
+
+impl super::Site {
+    pub(super) fn bastion_posts(self, posts: &mut Vec<([i32; 3], BastionPool)>) {
+        let v = self.variant.rotate_right(2);
+        treasure_pieces(v, |name, offset, turn| {
+            if !name.contains("/bases/") && !name.contains("/walls/") {
+                return;
+            }
+            let room = crate::templates::get(name).unwrap();
+            let [w, _, d] = room.size();
+            let basin = name.ends_with("/lava_basin");
+            room.source(v, |[x, y, z], key, marker| {
+                if !key.starts_with("rustcraft:jigsaw[orientation=up_") {
+                    return;
+                }
+                // Only the north-facing brick socket takes a melee guard.
+                // The other basin connectors join the stair and central room.
+                let pool = match marker {
+                    "rustcraft:blackstone" => BastionPool::Brute,
+                    "rustcraft:polished_blackstone_bricks" if basin && key.ends_with("_north]") => {
+                        BastionPool::Melee
+                    }
+                    "rustcraft:basalt" | "rustcraft:air" if !basin => BastionPool::General,
+                    _ => return,
+                };
+                let feet = y + i32::from(marker != "rustcraft:air");
+                let p = Brush::turn_point([x - w / 2, feet, z - d / 2], turn);
+                let p = Brush::turn_point(std::array::from_fn(|i| p[i] + offset[i]), self.variant);
+                posts.push((std::array::from_fn(|i| self.origin[i] + p[i]), pool));
+            });
+        });
+    }
 }
 
 fn city(b: &mut Brush) {
@@ -117,5 +163,61 @@ impl super::Site {
             );
         }
         cells
+    }
+}
+
+#[test]
+fn treasure_posts_follow_piece_turns_and_reject_unbuilt_layouts() {
+    use super::bastion_posts;
+    use crate::Generator::*;
+    use BastionPool::*;
+    let seed = 3_905_553;
+    let center = [-72, -200];
+    let posts = bastion_posts(RegionalNether, seed, center);
+    assert_eq!(
+        posts,
+        [
+            ([-68, 49, -200], Brute),
+            ([-80, 49, -200], Melee),
+            ([-63, 44, -216], General),
+            ([-65, 44, -216], General),
+            ([-56, 44, -192], General),
+            ([-56, 44, -194], General),
+            ([-77, 44, -185], General),
+            ([-68, 44, -186], General),
+            ([-63, 44, -185], General),
+            ([-86, 44, -209], Brute),
+            ([-86, 43, -190], General),
+            ([-74, 41, -203], Brute),
+        ]
+    );
+    for g in [
+        NaturalNether,
+        CagesNether,
+        TallNether,
+        NetherOres,
+        RegionalNether,
+    ] {
+        assert_eq!(bastion_posts(g, seed, [-110, -225]), posts);
+    }
+    for g in [
+        NetherLandmarks,
+        NetherOresWilderness,
+        RegionalNetherWilderness,
+        Watersheds,
+        RegionalEnd,
+    ] {
+        assert!(bastion_posts(g, seed, center).is_empty());
+    }
+    assert!(bastion_posts(RegionalNether, seed, [i32::MAX, i32::MIN]).is_empty());
+    for (center, count, post) in [
+        ([536, -168], 14, [533, 48, -171]),
+        ([-328, 696], 14, [-325, 34, 699]),
+        ([216, -248], 13, [215, 34, -249]),
+        ([-568, -248], 13, [-567, 46, -245]),
+    ] {
+        let batch = bastion_posts(RegionalNether, seed, center);
+        assert_eq!(batch.len(), count, "{batch:?}");
+        assert!(batch.contains(&(post, Brute)), "{batch:?}");
     }
 }

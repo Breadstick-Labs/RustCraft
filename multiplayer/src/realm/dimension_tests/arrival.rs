@@ -602,8 +602,35 @@ fn passage_simultaneous_respawns_share_one_saved_nether_charge() -> Result<()> {
 
 #[test]
 fn passage_anchor_explosion_hits_bystanders_once_on_either_side_of_actor_turn() -> Result<()> {
+    anchor_explosion(rustcraft_survival::Difficulty::Normal, None)
+}
+
+#[test]
+fn peaceful_anchor_launches_the_user_and_both_bystanders_without_damage() -> Result<()> {
+    anchor_explosion(rustcraft_survival::Difficulty::Peaceful, None)
+}
+
+#[test]
+fn rescue_uses_both_bystanders_current_hands_regardless_of_action_order() -> Result<()> {
+    for hands in [(4, false), (4, true), (8, true), (8, false)] {
+        anchor_explosion(rustcraft_survival::Difficulty::Normal, Some(hands))?;
+    }
+    Ok(())
+}
+
+fn anchor_explosion(
+    difficulty: rustcraft_survival::Difficulty,
+    hands: Option<(usize, bool)>,
+) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut realm = Realm::open(dir.path(), "Blast", None)?;
+    realm
+        .layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .life
+        .rules
+        .difficulty = difficulty;
     let peers = [([11; 32], -1), ([12; 32], 0), ([13; 32], 1)];
     for (id, x) in peers {
         realm.join(id, format!("Peer{}", id[0]), 3)?;
@@ -611,6 +638,22 @@ fn passage_anchor_explosion_hits_bystanders_once_on_either_side_of_actor_turn() 
         p.relocate([x as f32 + 0.5, 110., 2.5]);
         p.yaw = 0.;
         p.pitch = 0.;
+        if x != 0
+            && let Some((slot, off)) = hands
+        {
+            let a = realm.explorers.get_mut(&id).unwrap();
+            a.select_hand(12 - slot);
+            let charm = rustcraft_survival::Stack::one(705);
+            a.pack.items.belt[4] = Some(charm);
+            a.gear.offhand = off.then_some(charm);
+            realm.input(
+                &id,
+                Input {
+                    slot: slot as u8,
+                    ..Default::default()
+                },
+            )?;
+        }
     }
     let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
     for x in -2..=2 {
@@ -631,12 +674,167 @@ fn passage_anchor_explosion_hits_bystanders_once_on_either_side_of_actor_turn() 
     )?;
     realm.step();
     assert_eq!(realm.layers[&Dimension::Overworld].life.blasts().len(), 1);
-    for (id, _) in peers {
+    for (id, x) in peers {
         let a = &realm.explorers[&id];
-        assert_eq!(a.vitals.health, 0);
-        assert_eq!(a.journal.deaths, 1);
+        if difficulty == rustcraft_survival::Difficulty::Peaceful {
+            assert_eq!(a.vitals.health, 20);
+            assert_eq!(a.journal.deaths, 0);
+            let body = &realm.online[&id].player;
+            let mut expected = *body;
+            expected.reconcile_launch(None);
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            let blast = &layer.life.blasts()[0];
+            let (_, strength) = blast.player_impact(&mut layer.world, body.feet);
+            assert!(strength > 0.);
+            expected.blast_impulse(blast.origin(), strength);
+            assert_eq!(body.launch_velocity(), expected.launch_velocity(), "x={x}");
+        } else if x != 0
+            && let Some((slot, off)) = hands
+            && (slot == 4 || off)
+        {
+            assert_eq!(a.journal.deaths, 0, "x={x}");
+            assert_eq!(a.gear.absorption(), 8);
+            assert_eq!(a.pack.items.belt[4].is_some(), slot != 4);
+            assert_eq!(a.gear.offhand.is_some(), off && slot == 4);
+            assert_eq!(
+                a.interaction.rescue,
+                Some(realm.layers[&Dimension::Overworld].life.time)
+            );
+        } else {
+            assert_eq!(a.vitals.health, 0);
+            assert_eq!(a.journal.deaths, 1);
+        }
     }
     Ok(())
+}
+
+fn respawn_next_to_burst(respawn_first: bool, earlier_burst: bool) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Respawn next to blast", None)?;
+    let trigger = [12; 32];
+    let peer = [if respawn_first { 11 } else { 13 }; 32];
+    let first = [10; 32];
+    let mut players = vec![(trigger, 40.5), (peer, 41.5)];
+    if earlier_burst {
+        players.push((first, 33.5));
+    }
+    for (id, x) in players {
+        realm.join(id, format!("Peer{}", id[0]), 3)?;
+        let p = &mut realm.online.get_mut(&id).unwrap().player;
+        p.relocate([x, 110., 2.5]);
+        p.yaw = 0.;
+        p.pitch = 0.;
+    }
+    if respawn_first {
+        realm.explorers.get_mut(&peer).unwrap().vitals.health = 0;
+    }
+    let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    for x in 31..=42 {
+        for z in -2..=3 {
+            w.set(x, 109, z, Block::Obsidian);
+            for y in 110..=113 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    w.set(40, 111, 0, Block::RespawnAnchor1);
+    let mut commands = vec![(trigger, Command::Use), (peer, Command::Respawn)];
+    if earlier_burst {
+        // The peer survives the distant explosion with a queued impulse.
+        // A lethal second hit must discard both pushes before respawning.
+        w.set(33, 111, 0, Block::RespawnAnchor1);
+        commands.push((first, Command::Use));
+    }
+    for (id, command) in commands {
+        realm.input(
+            &id,
+            Input {
+                command: Some(command),
+                ..Default::default()
+            },
+        )?;
+    }
+    realm.step();
+    assert_eq!(
+        realm.layers[&Dimension::Overworld].life.blasts().len(),
+        1 + usize::from(earlier_burst)
+    );
+    assert_eq!(realm.explorers[&trigger].vitals.health, 0);
+    let player = &realm.online[&peer].player;
+    assert!((player.feet[0] - 40.5).abs() > 10., "{:?}", player.feet);
+    assert_eq!(realm.explorers[&peer].vitals.health, 20);
+    assert_eq!(
+        realm.explorers[&peer].journal.deaths,
+        u32::from(!respawn_first)
+    );
+    assert_eq!(player.launch_velocity(), None);
+    Ok(())
+}
+
+#[test]
+fn a_gateway_leaves_the_triggering_blast_at_the_departure_pad() -> Result<()> {
+    use crate::SlotState;
+    use rustcraft_survival::{
+        Difficulty,
+        dragon::{Dragon, Phase},
+        life::{Explorer, Life},
+    };
+    use rustcraft_voxel::player::Player;
+
+    for blocked in [true, false] {
+        let pad = [60.5, 68., 0.5];
+        let mut slot = SlotState {
+            player: &mut Player::new(7),
+            explorer: &mut Explorer::default(),
+            world: &mut World::with_generator(7, Generator::CURRENT.end()),
+            life: &mut Life::default(),
+            parked: &mut [(Dimension::Overworld, World::new(7))].into(),
+            other_life: &mut [(Dimension::Overworld, Life::default())].into(),
+        };
+        let mut dragon = Dragon::new(7);
+        dragon.phase = Phase::Dying(199);
+        slot.life.encounter.dragon = Some(dragon);
+        slot.life.rules.difficulty = Difficulty::Peaceful;
+        slot.life.rules.spawn_animals = false;
+        slot.life.tick(slot.world, &[pad]);
+        slot.life.time = 200;
+        slot.explorer.journey.dimension = Dimension::End;
+        slot.player.relocate(pad);
+        slot.player.yaw = 0.;
+        slot.player.pitch = 0.;
+        if blocked {
+            slot.world.set(1153, 66, 0, Block::Stone);
+        }
+        slot.world.set(60, 69, -4, Block::RespawnAnchor1);
+        let mut driver = slot.open()?;
+        driver.submit(Input {
+            command: Some(Command::Use),
+            ..Default::default()
+        })?;
+        slot.advance(&mut driver);
+        assert_eq!(slot.life.blasts().len(), 1);
+        assert_eq!(
+            slot.player.feet,
+            if blocked { pad } else { [1153.5, 65., 0.5] }
+        );
+        assert_eq!(slot.player.launch_velocity().is_some(), blocked);
+    }
+    Ok(())
+}
+
+#[test]
+fn same_tick_respawn_discards_the_fatal_anchor_impulse() -> Result<()> {
+    respawn_next_to_burst(false, false)
+}
+
+#[test]
+fn same_tick_respawn_discards_earlier_nonfatal_impulses_too() -> Result<()> {
+    respawn_next_to_burst(false, true)
+}
+
+#[test]
+fn later_anchor_checks_the_respawn_point_instead_of_the_corpse() -> Result<()> {
+    respawn_next_to_burst(true, false)
 }
 
 #[test]
@@ -722,5 +920,76 @@ fn channel_support_edits_across_an_unloaded_boundary_reach_current_players() -> 
     assert_eq!(channel::beacon(&peer, beacon).tier, 0);
     assert_eq!(channel::conduit(&peer, conduit), 0);
     assert_eq!(peer.loaded_count(), 1);
+    Ok(())
+}
+
+#[test]
+fn nether_guests_follow_opposing_travelers_once_and_keep_their_ids_after_restart() -> Result<()> {
+    use rustcraft_survival::life::{
+        Body,
+        Creature::{Piglin, PiglinBrute},
+    };
+    let brute = |body| matches!(body, Body::Creature(PiglinBrute));
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Two way gate", None)?;
+    let travelers = [
+        ([1; 32], Dimension::Overworld, Body::Creature(PiglinBrute)),
+        ([2; 32], Dimension::Nether, Body::Young(Piglin)),
+    ];
+    for (id, dim, _) in travelers {
+        realm.join(id, format!("Player{}", id[0]), 2)?;
+        let layer = realm.layers.get_mut(&dim).unwrap();
+        layer
+            .life
+            .gates
+            .push(portals::build_gate(&mut layer.world, [0, 99, 0]));
+        realm.explorers.get_mut(&id).unwrap().journey.dimension = dim;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 99., 0.5]);
+    }
+    for _ in 0..79 {
+        realm.step();
+    }
+    for (_, dim, body) in travelers {
+        let life = &mut realm.layers.get_mut(&dim).unwrap().life;
+        life.entity([1.5, 99., 0.5], body, 7);
+    }
+    realm.step();
+    let mut arrivals = Vec::new();
+    for (id, source, kind) in travelers {
+        let dest = realm.explorers[&id].journey.dimension;
+        assert_ne!(dest, source);
+        let guests: Vec<_> = realm.layers[&dest]
+            .life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Creature(PiglinBrute) | Body::Young(Piglin)))
+            .collect();
+        assert_eq!(guests.len(), 1);
+        let guest = guests[0];
+        assert_eq!(brute(guest.body), brute(kind));
+        assert_eq!(guest.health, 7);
+        assert_eq!(guest.fleece & 1, 0);
+        assert_ne!(guest.at, realm.online[&id].player.feet);
+        arrivals.push((id, dest, guest.id, guest.at, guest.body));
+    }
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "", None)?;
+    for (id, dest, guest, at, body) in arrivals {
+        let (resumed, mut cursor) = realm.join(id, format!("Player{}", id[0]), 2)?;
+        assert_eq!(resumed.dimension, dest);
+        let frame = realm.frame(&id, &mut cursor)?;
+        let e = frame.entities.iter().find(|e| e.id == guest).unwrap();
+        assert_eq!((e.at, brute(e.body), e.health), (at, brute(body), 7));
+        assert!(matches!(
+            e.body,
+            Body::Creature(PiglinBrute) | Body::Young(Piglin)
+        ));
+    }
     Ok(())
 }

@@ -28,6 +28,7 @@ fn crossing_dimensions_restarts_conversion_and_preserves_age_identity_and_equipm
             let (mut l, mut w) = arena();
             let (_, mut n) = arena_in(w.generator().nether());
             let id = spawn(&mut l, source, young);
+            l.entities.iter_mut().find(|e| e.id == id).unwrap().health = 7;
             let weapon = mob(&l, id).weapon();
             ticks(&mut l, &mut w, point(20, 0), 80);
             assert_eq!(mob(&l, id).fleece & 1, 1);
@@ -38,13 +39,14 @@ fn crossing_dimensions_restarts_conversion_and_preserves_age_identity_and_equipm
             ticks(&mut l, &mut w, point(20, 0), 11);
             assert_eq!(mob(&l, id).fleece & 1, 1);
             assert!(matches!(mob(&l,id).body,Body::Creature(k)|Body::Young(k) if k==source));
+            assert_eq!(mob(&l, id).health, 7);
             ticks(&mut l, &mut w, point(20, 0), 1);
             let e = mob(&l, id);
             assert_eq!(e.fleece & 1, 0);
             assert!(matches!(e.body,Body::Creature(k)|Body::Young(k) if k==dest));
             assert_eq!(matches!(e.body, Body::Young(_)), young);
             assert_eq!(e.weapon(), weapon);
-            assert!(e.health <= dest.max_hp());
+            assert_eq!(e.health, dest.max_hp());
             assert!(
                 l.alchemy
                     .active(id, crate::alchemy::Effect::Nausea)
@@ -273,3 +275,5 @@ fn crimson_fungus_pairs_living_hogs_unless_warded() {
         );
     }
 }
+
+mod crossing;

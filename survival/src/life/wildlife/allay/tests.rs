@@ -129,6 +129,60 @@ fn owner_cannot_hit_but_another_player_can_and_death_returns_both_slots_once() {
 }
 
 #[test]
+fn a_lethal_blow_spends_the_sample_and_preserves_the_spare() {
+    use crate::alchemy::{Dose, Effect};
+    let (mut l, mut w, id) = pen();
+    let charm = Stack::one(crate::life::rescue::TOTEM);
+    give(&mut l, charm);
+    l.entities[0].health = 1;
+    l.families.allays.get_mut(&id).unwrap().cargo = Some(charm);
+    l.alchemy.absorb(
+        id,
+        Dose {
+            effect: Effect::Poison,
+            ticks: 80,
+            amplifier: 0,
+            splash: false,
+        },
+        true,
+    );
+    let mut l = save(&l);
+    press(&mut l, &mut w, &mut actor(7, None), Attack);
+    assert_eq!(l.allay_sample(id), Some(charm));
+    let mut rival = actor(8, None);
+    press(&mut l, &mut w, &mut rival, Attack);
+    let mut l = save(&l);
+    assert_eq!(l.entities[0].id, id);
+    assert_eq!(l.entities[0].health, 1);
+    assert_eq!(rival.journal.kills, 0);
+    assert_eq!(l.allay_sample(id), None);
+    assert!(l.families.liked_by(id, 7));
+    assert_eq!(l.families.allays[&id].cargo, Some(charm));
+    assert_eq!(l.physical_stacks().collect::<Vec<_>>(), [charm]);
+    assert!(l.alchemy.active(id, Effect::Poison).is_none());
+    for (effect, ticks, amplifier) in [
+        (Effect::Regeneration, 900, 1),
+        (Effect::FireResistance, 800, 0),
+    ] {
+        let dose = l.alchemy.active(id, effect).unwrap();
+        assert_eq!((dose.ticks, dose.amplifier), (ticks, amplifier));
+    }
+    assert_eq!(l.alchemy.damage(&l.entities[0], 5), 0);
+    let mut l = save(&l);
+    assert_eq!(l.alchemy.unarmored_damage(&l.entities[0], 5), 2);
+    let apple = Stack::one(260);
+    give(&mut l, apple);
+    let mut l = save(&l);
+    assert_eq!(l.allay_sample(id), Some(apple));
+    assert_eq!(l.families.allays[&id].cargo, Some(charm));
+    let mut guest = actor(9, None);
+    press(&mut l, &mut w, &mut guest, Use);
+    assert_eq!(guest.pack.items.belt[0], Some(apple));
+    assert!(!l.families.liked_by(id, 7));
+    assert_eq!(l.physical_stacks().collect::<Vec<_>>(), [charm]);
+}
+
+#[test]
 fn missing_legacy_state_is_safe_and_orphan_cargo_is_invalid() {
     let (mut l, mut w, id) = pen();
     assert!(!serde_json::to_string(&l).unwrap().contains("allays"));
@@ -393,4 +447,30 @@ fn follow_uses_the_actual_living_keeper_and_has_no_stale_focus_after_departure()
     l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
     assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
     assert!(l.visible(HOME)[0].aim_yaw().is_some());
+}
+
+#[test]
+fn allay_healing_counts_only_simulated_turns_across_a_restart() {
+    for away in [0, 1, 8, 10, 91] {
+        let (mut l, mut w, id) = pen();
+        give(&mut l, Stack::one(705));
+        l.entities[0].health = 17;
+        for _ in 0..8 {
+            visit(&mut l, &mut w, 7, HOME);
+        }
+        for _ in 0..away {
+            visit(&mut l, &mut w, 7, [384.5, 100., 0.5]);
+        }
+        let mut l = save(&l);
+        assert_eq!(l.entities[0].health, 17);
+        for turn in 9..=40 {
+            visit(&mut l, &mut w, 7, HOME);
+            assert_eq!(
+                l.entities[0].health,
+                (17 + turn / 10).min(20),
+                "away {away}, active turn {turn}"
+            );
+            assert_eq!(l.allay_sample(id), Some(Stack::one(705)));
+        }
+    }
 }

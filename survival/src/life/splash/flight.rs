@@ -14,7 +14,8 @@ pub(in crate::life) struct Bounds {
     pub(super) target: Target,
     radius: f32,
     height: f32,
-    rider: Option<u64>,
+    riders: [Option<u64>; 4],
+    pub(in crate::life) reflector: Option<u64>,
 }
 
 impl Bounds {
@@ -23,14 +24,15 @@ impl Bounds {
             feet,
             radius: 0.3,
             height: 1.8,
-            rider: None,
+            riders: [None; 4],
+            reflector: None,
             target: Target::Player(owner),
         }
     }
 
     // First intersection of the current segment with the box. A thin
     // creature must not be skipped by a fast dispenser shot.
-    pub(super) fn contact(self, start: Point, velocity: Point) -> Option<f32> {
+    pub(in crate::life) fn contact(self, start: Point, velocity: Point) -> Option<f32> {
         let mut enter = 0.0_f32;
         let mut leave = 1.0_f32;
         for i in 0..3 {
@@ -64,9 +66,20 @@ impl Bounds {
 
 impl Life {
     pub(in crate::life) fn projectile_targets(&self) -> Vec<Bounds> {
-        if !self.alchemy.payloads.values().any(|s| {
+        let typed = self.alchemy.payloads.values().any(|s| {
             crate::alchemy::throwable(*s) || matches!(s.id, BREATH | crate::alchemy::ICE_BALL)
-        }) {
+        });
+        if !typed
+            && !self.entities.iter().any(|e| {
+                matches!(
+                    e.body,
+                    Body::Thrown {
+                        item: 332 | 344 | 368,
+                        ..
+                    }
+                )
+            })
+        {
             return Vec::new();
         }
         self.entities
@@ -79,9 +92,14 @@ impl Life {
                 Some(Bounds {
                     feet: e.at,
                     target: Target::Creature(e.id),
+                    reflector: matches!(e.body, Body::Creature(Creature::Breeze)).then_some(e.id),
                     radius,
                     height,
-                    rider: self.horses.get(&e.id).and_then(horses::Horse::rider),
+                    riders: self
+                        .horses
+                        .get(&e.id)
+                        .map(horses::Horse::riders)
+                        .unwrap_or_default(),
                 })
             })
             .collect()
@@ -180,15 +198,23 @@ pub(super) enum Strike {
     Body(Bounds),
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::life) struct Contact {
+    pub at: Point,
+    pub support: Option<Cell>,
+    pub reflector: Option<u64>,
+    pub creature: Option<u64>,
+}
+
 pub(in crate::life) fn contact(
     world: &mut World,
     start: Point,
     velocity: Point,
-    targets: &[Bounds],
+    targets: impl Iterator<Item = Bounds>,
     people: impl Iterator<Item = Point>,
     shooter: Option<u64>,
     lingering: bool,
-) -> Option<(Point, Option<Cell>)> {
+) -> Option<Contact> {
     let (at, direct) = sweep(
         world,
         start,
@@ -197,10 +223,25 @@ pub(in crate::life) fn contact(
         people.map(|p| Bounds::player(p, None)),
         shooter,
     )?;
-    // A cloud starts at the target's feet even for a head shot.
-    Some(match direct {
-        Strike::Block(p) => (at, Some(p)),
-        Strike::Body(b) => (if lingering { b.feet } else { b.surface(at) }, None),
+    // An intact projectile reverses at the contact point. A cloud
+    // starts at the target's feet even for a head shot.
+    let creature = match direct {
+        Strike::Body(Bounds {
+            target: Target::Creature(id),
+            ..
+        }) => Some(id),
+        _ => None,
+    };
+    let (at, support, reflector) = match direct {
+        Strike::Block(p) => (at, Some(p), None),
+        Strike::Body(b) if b.reflector.is_some() => (at, None, b.reflector),
+        Strike::Body(b) => (if lingering { b.feet } else { b.surface(at) }, None, None),
+    };
+    Some(Contact {
+        at,
+        support,
+        reflector,
+        creature,
     })
 }
 
@@ -208,14 +249,14 @@ pub(super) fn sweep(
     world: &mut World,
     start: Point,
     velocity: Point,
-    targets: &[Bounds],
+    targets: impl Iterator<Item = Bounds>,
     players: impl Iterator<Item = Bounds>,
     shooter: Option<u64>,
 ) -> Option<(Point, Strike)> {
     let mut nearest = arrows::contact(world, start, velocity)
         .map(|hit| ((hit.fraction - 0.0001).max(0.), Strike::Block(hit.support)));
-    for body in targets.iter().copied().chain(players) {
-        if shooter.is_some() && body.rider == shooter {
+    for body in targets.chain(players) {
+        if shooter.is_some() && body.riders.contains(&shooter) {
             continue;
         }
         if let Some(t) = body.contact(start, velocity)

@@ -334,6 +334,11 @@ struct Vehicle {
     turn: f32,
     #[serde(skip)]
     paddles: u8,
+    // A link is sampled each tick. The fall survives cutting it and saving.
+    #[serde(skip)]
+    sling: Option<Point>,
+    #[serde(skip)]
+    aloft: bool,
     #[serde(skip)]
     submerged: u8,
     #[serde(skip)]
@@ -378,6 +383,7 @@ impl Vehicle {
             VehicleKind::Cart => self.rider.is_none() && !self.eject,
             kind => {
                 kind.boat()
+                    && !self.aloft
                     && self.submerged == 0
                     && (self.rider.is_none()
                         || (self.mob_driver && self.passenger.is_none() && kind.seat_count() == 2))
@@ -473,6 +479,8 @@ impl Fleet {
             oars: None,
             turn: 0.,
             paddles: 0,
+            sling: None,
+            aloft: false,
             submerged: 0,
             eject: false,
             hurt: 0,
@@ -524,7 +532,10 @@ impl Fleet {
     /// Claim in boarding order. Boarding the back seat never cancels a stroke.
     pub fn board(&mut self, id: u64, time: u64) -> Option<u64> {
         let v = self.crafts.iter_mut().find(|v| v.view.id == id)?;
-        if v.passenger.is_some() || usize::from(v.rider.is_some()) >= v.view.kind.seat_count() {
+        if v.aloft
+            || v.passenger.is_some()
+            || usize::from(v.rider.is_some()) >= v.view.kind.seat_count()
+        {
             return None;
         }
         self.next = self.next.checked_add(1)?;
@@ -877,6 +888,7 @@ impl Fleet {
             v.motion.begin(v.view.at, v.powered_engine());
             let walking = v.motion.take_walk();
             let mut push = std::mem::take(&mut v.push);
+            let sling = v.sling.take();
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
             }
@@ -890,6 +902,9 @@ impl Fleet {
             }
             let p = cell(v.view.at);
             if v.view.kind.boat() {
+                if v.carry(w, &mut boats, sling) {
+                    continue;
+                }
                 let [x, y, z] = p;
                 if w.get(x, y + 1, z).is_water() {
                     v.submerged = v.submerged.saturating_add(1);

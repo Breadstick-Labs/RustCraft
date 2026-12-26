@@ -27,7 +27,7 @@ impl Home {
                 cooldown: 0,
                 effects: Default::default(),
                 // Generated residents may already have spent time inside.
-                remaining: (mix(random.wrapping_add(i)) % u64::from(WORK)) as u16,
+                remaining: REST - (mix(random.wrapping_add(i)) % 599) as u16,
             });
         }
         home
@@ -165,7 +165,9 @@ impl Life {
             }
         }
         for p in active {
-            let block = at(w, p);
+            let Some(block) = w.loaded_block(p) else {
+                continue;
+            };
             if block.launch_id() != self.apiary.homes[&p].id {
                 self.abandon_home(p);
                 continue;
@@ -177,41 +179,59 @@ impl Life {
             }
             for r in &mut home.residents {
                 r.remaining = r.remaining.saturating_sub(1);
+                r.cooldown = r.cooldown.saturating_sub(1);
+                if r.growing() {
+                    r.age = r.age.saturating_add(1);
+                    if r.age >= Creature::Bee.growth_ticks() {
+                        r.young = false;
+                        r.growth = None;
+                    }
+                }
             }
-            if shelter {
-                continue;
+            if !shelter && home.residents.iter().any(|r| r.remaining == 0) {
+                self.open_exit(w, p, block);
             }
-            let Some(index) = home.residents.iter().position(|r| r.remaining == 0) else {
-                continue;
-            };
-            let face = block.hive_face().unwrap();
-            let front = std::array::from_fn(|i| p[i] + face[i]);
-            let mut feet = center(front);
-            feet[1] -= if home.residents[index].young {
-                0.125
-            } else {
-                0.25
-            };
-            if !self.bee_exit_open(w, feet, self.apiary.homes[&p].residents[index].young) {
-                continue;
+        }
+    }
+
+    fn open_exit(&mut self, w: &mut World, p: Cell, block: Block) {
+        let face = block.hive_face().unwrap();
+        let front = std::array::from_fn(|i| p[i] + face[i]);
+        if w.loaded_block(front).is_none() {
+            return;
+        }
+        // Check the doorway against the same starting occupants. Siblings
+        // leaving together must not block each other or multiply the yield.
+        let mut exits = Vec::new();
+        for (i, r) in self.apiary.homes[&p].residents.iter().enumerate() {
+            if r.remaining == 0 {
+                let feet = r.exit_feet(front);
+                if self.bee_exit_open(w, feet, r.young) {
+                    exits.push((i, feet));
+                }
             }
-            let draw = mix(roll(w.seed(), p) ^ self.time.rotate_left(9));
+        }
+        let draw = mix(roll(w.seed(), p) ^ self.time.rotate_left(9));
+        let mut delivered = false;
+        for (prior, (i, feet)) in exits.into_iter().enumerate() {
             let home = self.apiary.homes.get_mut(&p).unwrap();
-            let mut r = home.residents.remove(index);
+            let mut r = home.residents.remove(i - prior);
             if r.flower.is_none() && !draw.rotate_left(41).is_multiple_of(10) {
                 r.flower = home.flower;
             }
-            if r.nectar {
-                let extra = 1 + u8::from(draw.is_multiple_of(100));
-                let level = (block.honey().unwrap() + extra).min(5);
-                if level != block.honey().unwrap() {
-                    self.change(w, p, block.with_honey(level).unwrap());
-                }
-                r.nectar = false;
+            delivered |= r.nectar;
+            r.nectar = false;
+            if r.growing() {
+                // The live wildlife pass also runs this tick.
+                r.age -= 1;
             }
             self.release_bee(feet, r, Some(p));
             self.machines
                 .apiary(self.time, p, rustcraft_voxel::machines::ApiarySound::Exit);
+        }
+        if delivered && let Some(level @ 0..=4) = block.honey() {
+            let extra = 1 + u8::from(draw.is_multiple_of(100));
+            self.change(w, p, block.with_honey((level + extra).min(5)).unwrap());
         }
     }
 }

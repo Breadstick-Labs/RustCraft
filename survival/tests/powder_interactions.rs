@@ -54,7 +54,7 @@ fn reloading_a_frozen_creature_preserves_the_next_damage_pulse() {
     let feet = [-15.5, -63., 0.5];
     let observer = [[-15.5, -63., 3.5]];
     life.entity(feet, Body::Creature(Creature::Cow), 10);
-    for _ in 0..179 {
+    for _ in 0..159 {
         life.tick(&mut w, &observer);
     }
     assert_eq!(life.entities[0].health, 10);

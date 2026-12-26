@@ -19,6 +19,12 @@ impl Attack {
 }
 
 pub fn weapon(id: u16) -> Option<Attack> {
+    if let Some(tier) = super::spear::profile(id) {
+        return Some(Attack {
+            damage: f32::from(tier.damage),
+            speed: 20. / f32::from(tier.period),
+        });
+    }
     // Each pair is added to the unarmed player's 1 damage and 4 attacks/s.
     let (damage, speed) = match id {
         268 | 283 => (6, -24),
@@ -27,6 +33,7 @@ pub fn weapon(id: u16) -> Option<Attack> {
         276 => (12, -24),
         663 => (14, -24),
         678 => (10, -34),
+        531 => (16, -29),
         270 | 285 => (2, -28),
         274 => (4, -28),
         257 => (6, -28),
@@ -55,17 +62,52 @@ pub fn weapon(id: u16) -> Option<Attack> {
     })
 }
 
+use crate::life::AttackClock;
+
 impl super::Explorer {
+    /// An offline player returning to a running host has the same first
+    /// equipped tick as a player loaded from a checkpoint.
+    pub fn rejoin_combat(&mut self) {
+        self.attack_clock = AttackClock::Rejoining;
+    }
+
+    pub(crate) fn attack_elapsed(&self, tick: u64) -> Option<u64> {
+        match self.attack_clock {
+            AttackClock::Ready => None,
+            AttackClock::Rejoining => Some(0),
+            AttackClock::Active { start, carried } => {
+                Some(tick.saturating_sub(start).saturating_add(carried))
+            }
+            AttackClock::Crossing(elapsed) => Some(elapsed),
+        }
+    }
+
+    pub(crate) fn depart_combat(&mut self, tick: u64) {
+        if matches!(self.attack_clock, AttackClock::Active { .. })
+            && let Some(elapsed) = self.attack_elapsed(tick)
+        {
+            self.attack_clock = AttackClock::Crossing(elapsed);
+        }
+    }
+
+    /// Rebase after a portal crossing or host teleport. A player who
+    /// hasn't yet equipped a hand still starts on their first live tick.
+    pub fn arrive_combat(&mut self, tick: u64) {
+        if let AttackClock::Crossing(carried) = self.attack_clock {
+            self.attack_clock = AttackClock::Active {
+                start: tick,
+                carried,
+            };
+        }
+    }
+
     /// Sample half a tick ahead, independently of swing animation and a
     /// victim's own recovery. A second target shares the attacker's clock.
     pub(crate) fn contact_damage(&self, id: u16, tick: u64, bonus: u8, critical: bool) -> u8 {
         let attack = weapon(id).unwrap_or(Attack::HAND);
-        let charge = self
-            .last_attack
-            .and_then(|start| tick.checked_sub(start))
-            .map_or(1., |elapsed| {
-                ((elapsed as f32 + 0.5) / attack.period()).min(1.)
-            });
+        let charge = self.attack_elapsed(tick).map_or(1., |elapsed| {
+            ((elapsed as f32 + 0.5) / attack.period()).min(1.)
+        });
         let base = (attack.damage + f32::from(self.gear.strength())
             - f32::from(self.gear.weakness()))
         .max(0.);
@@ -86,17 +128,20 @@ impl super::Explorer {
 
     // Wear and stack count changes don't change the equipped item.
     pub(crate) fn track_hand(&mut self, id: u16, tick: u64) {
-        if self
+        let changed = self
             .last_hand
             .replace(id)
-            .is_some_and(|previous| previous != id)
-        {
+            .is_some_and(|previous| previous != id);
+        if matches!(self.attack_clock, AttackClock::Rejoining) || changed {
             self.record_attack(tick);
         }
     }
 
     pub(crate) fn record_attack(&mut self, tick: u64) {
-        self.last_attack = Some(tick);
+        self.attack_clock = AttackClock::Active {
+            start: tick,
+            carried: 0,
+        };
     }
 
     /// Call only after the authority has resolved a melee target.
@@ -120,7 +165,10 @@ mod tests {
             use EquipmentKind::*;
             assert_eq!(
                 weapon(def.id).is_some(),
-                matches!(def.equipment.kind, Pick | Shovel | Hoe | Axe | Sword | Mace),
+                matches!(
+                    def.equipment.kind,
+                    Pick | Shovel | Hoe | Axe | Sword | Mace | Trident | Spear
+                ),
                 "{}",
                 def.name
             );
@@ -132,6 +180,7 @@ mod tests {
             (277, 5.5, 1.),
             (664, 6., 1.2),
             (678, 6., 0.6),
+            (531, 9., 1.1),
             (667, 1., 4.),
             (722, 1., 2.),
         ] {
@@ -149,6 +198,22 @@ mod tests {
         assert_eq!(actor.strike_damage(272, 128, 0), 5);
         let saved = serde_json::to_vec(&actor).unwrap();
         let mut restored: Explorer = serde_json::from_slice(&saved).unwrap();
-        assert_eq!(restored.strike_damage(272, 128, 0), 5);
+        assert_eq!(restored.strike_damage(272, 128, 0), 1);
+        assert_eq!(restored.strike_damage(272, 140, 0), 5);
+    }
+
+    #[test]
+    fn the_first_hand_after_loading_starts_recharge_even_when_saved_ready() {
+        let mut actor = Explorer::default();
+        actor.track_hand(272, 20);
+        assert_eq!(actor.contact_damage(272, 100, 0, false), 5);
+        let saved = serde_json::to_vec(&actor).unwrap();
+        for (tick, damage) in [(0, 1), (6, 2), (12, 5)] {
+            let mut restored: Explorer = serde_json::from_slice(&saved).unwrap();
+            for time in 100..=100 + tick {
+                restored.track_hand(272, time);
+            }
+            assert_eq!(restored.strike_damage(272, 100 + tick, 0), damage);
+        }
     }
 }

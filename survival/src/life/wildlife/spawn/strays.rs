@@ -3,9 +3,9 @@
 //! depend on the roaming population cap.
 use super::*;
 use Creature::{Cat, Witch};
-use rustcraft_voxel::structures::{Kind, sites_in};
+use rustcraft_voxel::structures::{Kind, Site, sites_in};
 
-fn coat(draw: u64, hut: bool, full: bool) -> u8 {
+pub(super) fn coat(draw: u64, hut: bool, full: bool) -> u8 {
     let color = if hut {
         1
     } else if full {
@@ -23,7 +23,10 @@ fn candidate(players: &[Point], draw: u64) -> Cell {
     [x + step(mix(draw)), y, z + step(mix(draw ^ 1))]
 }
 
-fn hut(w: &World, q: ChunkPos) -> Option<Cell> {
+fn hut(w: &World, q: ChunkPos) -> Option<Site> {
+    if !w.generator().has_furnished_landmarks() || w.loaded(q).is_none() {
+        return None;
+    }
     let x = q.x * 16 + 8;
     let z = q.z * 16 + 8;
     // A potential center must still contain a raised workroom floor.
@@ -33,9 +36,14 @@ fn hut(w: &World, q: ChunkPos) -> Option<Cell> {
         return None;
     }
     sites_in(w.generator(), w.seed(), q)
-        .iter()
-        .any(|s| s.kind == Kind::SwampHut && s.origin == [x, y, z])
-        .then_some([x, y + 4, z])
+        .into_iter()
+        .find(|s| s.kind == Kind::SwampHut && s.origin == [x, y, z])
+}
+
+pub(super) fn workroom(w: &World, p @ [x, _, z]: Cell) -> Option<Cell> {
+    let site = hut(w, ChunkPos::at(x, z))?;
+    let [a, b, c] = site.origin;
+    site.in_swamp_hut_room(p).then_some([a, b + 4, c])
 }
 
 impl Life {
@@ -60,7 +68,7 @@ impl Life {
 
     pub(super) fn stray_cat(&mut self, w: &mut World, players: &[Point]) {
         let draw = mix(w.seed() ^ 0xc471 ^ (self.time / 1200));
-        let p @ [x, y, z] = candidate(players, draw);
+        let p @ [x, _, z] = candidate(players, draw);
         // A ten block square around the candidate must already be loaded.
         if ![-10, 0, 10].into_iter().all(|a| {
             [-10, 0, 10]
@@ -75,9 +83,7 @@ impl Life {
         if !self.clear_of_travelers(w, Mob::unowned(Cat, pos, false), players) {
             return;
         }
-        let room = hut(w, ChunkPos::at(x, z))
-            .filter(|[a, b, c]| *b == y && x.abs_diff(*a) <= 3 && z.abs_diff(*c) <= 2);
-        let persistent = if let Some([a, b, c]) = room {
+        let persistent = if let Some([a, b, c]) = workroom(w, p) {
             // A first visit belongs to the marker, not the periodic attempt.
             if !self.sentries.occupied.contains(&[a + 1, b, c]) || self.cats_here(p, 16.) != 0 {
                 return;
@@ -110,12 +116,11 @@ impl Life {
                     x: p.x + dx,
                     z: p.z + dz,
                 };
-                if w.loaded(q).is_none() {
-                    continue;
-                }
-                let Some([a, b, c]) = hut(w, q) else {
+                let Some(site) = hut(w, q) else {
                     continue;
                 };
+                let [a, floor, c] = site.origin;
+                let b = floor + 4;
                 if dist(center([a, b, c]), feet) > ACTIVE_RADIUS * ACTIVE_RADIUS {
                     continue;
                 }

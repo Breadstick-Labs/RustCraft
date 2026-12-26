@@ -17,7 +17,7 @@ pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
     if matches!(kind, Creature::Slime | Creature::MagmaCube) {
         return life.wild_cube(kind, feet, roll);
     }
-    let small = egg.spawner == Block::TrialBabyZombieSpawner;
+    let small = egg.tadpole() || egg.spawner == Block::TrialBabyZombieSpawner;
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
         mob.appearance = fish.appearance();
@@ -26,7 +26,22 @@ pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
 }
 
 impl Life {
-    pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) {
+    /// Ordinary undead eggs draw the same age and equipment in a hand,
+    /// dispenser or cage. Fixed trial encounters keep their own loadouts.
+    pub(super) fn spawn_from_egg(&mut self, w: &World, mob: Mob, roll: u64) {
+        use Creature::*;
+        if matches!(
+            mob.kind,
+            Husk | Stray | Bogged | Parched | Frostbite | Drowned
+        ) {
+            self.entity(mob.at, Body::Creature(mob.kind), mob.kind.max_hp());
+            self.equip_raider(roll, mob.kind);
+        } else {
+            self.spawn_hatchling(w, mob, roll);
+        }
+    }
+
+    pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) -> u64 {
         if mob.cube_size().is_some() {
             self.cube_arrival(mob);
         } else if let Some(fish) = crate::fish::Fish::draw(mob.kind, mix(roll)) {
@@ -35,22 +50,39 @@ impl Life {
             self.wild_horse(mob.at, mob.young, roll);
         } else if mob.infected {
             self.infected_arrival(w, mob, roll);
+        } else if mob.kind == Creature::Piglin {
+            // Placement, dispensers and cages share the wild kit and age draw.
+            // Bastion guards are equipped separately by their template.
+            self.entity(mob.at, Body::Creature(mob.kind), mob.kind.max_hp());
+            self.equip_raider(roll, mob.kind);
+        } else if matches!(mob.kind, Creature::Hoglin | Creature::Zoglin)
+            && mix(roll ^ 0x706c_6179) % 10000 < 2000
+        {
+            self.entity(mob.at, Body::Young(mob.kind), mob.kind.max_hp());
         } else if mob.young {
             self.entity(
                 mob.at,
                 Body::Young(mob.kind),
-                if mob.kind == Creature::Zombie {
-                    mob.kind.max_hp()
-                } else {
-                    2
+                match mob.kind {
+                    Creature::Zombie => mob.kind.max_hp(),
+                    Creature::Frog => 6,
+                    _ => 2,
                 },
             );
         } else {
-            self.spawn_with_fleece(mob.at, mob.kind, roll);
+            let [x, y, z] = cell(mob.at);
+            self.hatch_adult(w, mob.at, mob.kind, roll, w.habitat(x, y, z));
             if mob.kind == Creature::Villager {
                 villagers::arrival(w, self.entities.last_mut().unwrap(), false);
             }
         }
+        self.roll_horde(roll);
+        // Trial membership follows the creature requested by the cage.
+        let primary = self.next_id;
+        if mob.kind == Creature::Spider {
+            self.try_spider_jockey(w, roll);
+        }
+        primary
     }
 
     pub(super) fn may_spawn(&self, kind: Creature) -> bool {
@@ -80,7 +112,9 @@ impl Life {
             _ => return None,
         };
         let egg = EGGS.iter().find(|egg| {
-            egg.kind == kind && egg.infected() == self.entities[index].zombie_villager().is_some()
+            egg.kind == kind
+                && egg.infected() == self.entities[index].zombie_villager().is_some()
+                && egg.tadpole() == matches!(self.entities[index].body, Body::Young(Creature::Frog))
         })?;
         Some(Stack {
             meta: u64::from(egg.meta),
@@ -115,7 +149,41 @@ impl Life {
         if (infected
             || matches!(
                 kind,
-                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager | Horse | GlowSquid | Bee
+                Sheep
+                    | Pig
+                    | Cow
+                    | Mooshroom
+                    | Chicken
+                    | Wolf
+                    | Villager
+                    | Horse
+                    | GlowSquid
+                    | Bee
+                    | Armadillo
+                    | Ocelot
+                    | PolarBear
+                    | Piglin
+                    | Hoglin
+                    | Zoglin
+                    | Strider
+                    | Sniffer
+                    | Donkey
+                    | Mule
+                    | Llama
+                    | TraderLlama
+                    | Camel
+                    | SkeletonHorse
+                    | ZombieHorse
+                    | HappyGhast
+                    | Turtle
+                    | Dolphin
+                    | Axolotl
+                    | Nautilus
+                    | Fox
+                    | Panda
+                    | Rabbit
+                    | Goat
+                    | Cat
             ))
             && held.valid()
             && from_meta(held.meta)
@@ -123,28 +191,96 @@ impl Life {
             && self.may_spawn(kind)
             && let Some(feet) = (if kind == GlowSquid {
                 self.glow_baby_site(w, child)
+            } else if kind == HappyGhast {
+                // The adult is four blocks across. Give the ghastling
+                // space beside it in midair, including above a crowded pen.
+                [
+                    [2.5, 0., 0.],
+                    [-2.5, 0., 0.],
+                    [0., 0., 2.5],
+                    [0., 0., -2.5],
+                    [0., 4., 0.],
+                    [0., -1., 0.],
+                ]
+                .into_iter()
+                .find_map(|offset| {
+                    let at = std::array::from_fn(|i| child.at[i] + offset[i]);
+                    (child.clear_slide(w, at, true) && self.spawn_room(w, Mob { at, ..child }))
+                        .then_some(at)
+                })
             } else if kind == Bee {
                 self.bee_baby_site(w, child)
+            } else if matches!(kind, Turtle | Axolotl | Dolphin | Nautilus) {
+                self.pond_baby_site(w, child)
+                    .or_else(|| self.newborn_landing(w, child, [parent.at; 2]))
             } else {
                 self.newborn_landing(w, child, [parent.at; 2])
             })
         {
             let fleece = if kind == Villager || infected {
                 villagers::Outfit::from_code(parent.fleece, true).code()
-            } else if kind == Pig {
+            } else if matches!(kind, Pig | Goat | Rabbit | Cat | Wolf) {
                 let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
-                family::piglet(parent.fleece, parent.fleece, roll)
+                family::offspring_coat(w, kind, parent, parent.fleece, roll)
             } else {
                 parent.fleece & 15
             };
+            let genes = (kind == Panda).then(|| {
+                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
+                self.families.cub(parent, parent, roll)
+            });
+            let parent_id = parent.id;
             if kind == Horse {
                 let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
                 self.wild_horse(feet, true, roll);
+            } else if kind.inherits_horse_traits() {
+                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
+                let animal = horses::Horse::with_stock_movement(horses::Traits::wild_health(roll));
+                self.equine_arrival(feet, Body::Young(kind), fleece, animal);
+            } else if kind == Rabbit && fleece == rabbits::KILLER {
+                self.killer_rabbit_arrival(feet, true);
             } else {
-                self.entity(feet, Body::Young(kind), kind.max_hp());
-            }
-            if infected || matches!(kind, Sheep | Pig | Villager) {
-                self.entities.last_mut().unwrap().fleece = fleece;
+                let owner = self.environment.owner.get(&parent_id).copied();
+                let health = if kind == Wolf && owner.is_some() {
+                    farming::TAMED_WOLF_HEALTH
+                } else {
+                    kind.max_hp()
+                };
+                self.entity(feet, Body::Young(kind), health);
+                if kind == Piglin {
+                    let baby = self.entities.last_mut().unwrap();
+                    baby.kit = baby.kit.with_weapon(Weapon::Bare);
+                }
+                if infected
+                    || matches!(
+                        kind,
+                        Cow | Chicken
+                            | Sheep
+                            | Pig
+                            | Villager
+                            | Goat
+                            | Rabbit
+                            | Cat
+                            | Wolf
+                            | Fox
+                            | Axolotl
+                    )
+                {
+                    self.entities.last_mut().unwrap().fleece = fleece;
+                }
+                if let Some(genes) = genes {
+                    self.families
+                        .newborn_panda(self.entities.last_mut().unwrap(), genes);
+                }
+                // An egg used by a visitor does not transfer a pet to them.
+                if matches!(kind, Cat | Wolf)
+                    && let Some(owner) = owner
+                {
+                    self.environment.owner.insert(self.next_id, owner);
+                    if let Some(&dye) = self.families.collars.get(&parent_id) {
+                        self.families.collars.insert(self.next_id, dye);
+                    }
+                }
             }
             if infected {
                 self.recovery.admit(self.entities.last().unwrap().id);
@@ -166,32 +302,50 @@ impl Life {
         let Some(held) = actor.pack.items.belt[aim.slot].filter(|s| s.valid()) else {
             return;
         };
-        let Some(egg) = from_meta(held.meta) else {
+        let egg = from_meta(held.meta);
+        let dragon = held.meta == u64::from(crate::eggs::DRAGON);
+        if !dragon && egg.is_none() {
             return;
-        };
+        }
         if dist(center(hit), aim.feet) > 36. || !w.contains_y(hit[1]) {
             return;
         }
         let block = at(w, hit);
         if block.launch_id() == 52 {
-            if block == egg.spawner {
-                if self
-                    .configured_egg(hit, block)
-                    .is_some_and(|current| current.meta == egg.meta)
+            if dragon {
+                if self.dragon_cage(hit, block)
+                    || (block != Block::PigSpawner && !self.change(w, hit, Block::PigSpawner))
                 {
                     return;
                 }
-                self.spawner_ticks.remove(&hit);
-            } else if !self.change(w, hit, egg.spawner) {
-                return;
-            }
-            if egg.kind == Creature::Horse || egg.kind.aquatic_cage() {
-                self.spawner_ticks.insert(hit, Countdown::set(egg.kind, 20));
-            }
-            if egg.infected() {
-                self.recovery.cages.insert(hit);
-            } else {
+                self.spawner_ticks.insert(
+                    hit,
+                    Countdown::Assigned {
+                        egg: crate::eggs::DRAGON,
+                        ticks: 20,
+                    },
+                );
                 self.recovery.cages.remove(&hit);
+            } else if let Some(egg) = egg {
+                if block == egg.spawner {
+                    if self
+                        .configured_egg(hit, block)
+                        .is_some_and(|current| current.meta == egg.meta)
+                    {
+                        return;
+                    }
+                    self.spawner_ticks.remove(&hit);
+                } else if !self.change(w, hit, egg.spawner) {
+                    return;
+                }
+                if egg.shared_cage() || egg.kind == Creature::Horse || egg.kind.aquatic_cage() {
+                    self.spawner_ticks.insert(hit, Countdown::for_egg(egg, 20));
+                }
+                if egg.infected() {
+                    self.recovery.cages.insert(hit);
+                } else {
+                    self.recovery.cages.remove(&hit);
+                }
             }
             out.changed = Some(hit);
         } else {
@@ -214,12 +368,24 @@ impl Life {
             } else {
                 face
             };
-            if !self.hatch_at(w, egg, p, face) {
+            let hatched = match egg {
+                Some(egg) => self.hatch_at(w, egg, p, face),
+                None => self.hatch_dragon(w, p),
+            };
+            if !hatched {
                 return;
             }
         }
         consume(&mut actor.pack.items.belt[aim.slot]);
         actor.journal.use_item(383);
+    }
+
+    pub(in crate::life) fn hatch_dragon(&mut self, w: &mut World, [x, y, z]: Cell) -> bool {
+        w.contains_y(y)
+            && self.rules.spawn_monsters
+            && self
+                .encounter
+                .summon(w.seed(), [x as f32 + 0.5, y as f32, z as f32 + 0.5])
     }
 
     pub(in crate::life) fn hatch_at(
@@ -260,7 +426,7 @@ impl Life {
         // advertise them to peers. A successful use still costs an egg.
         if !peaceful {
             self.machines.vibrate(w, cell(mob.at), self.time, 14, true);
-            self.spawn_hatchling(w, mob, roll);
+            self.spawn_from_egg(w, mob, roll);
         }
         true
     }

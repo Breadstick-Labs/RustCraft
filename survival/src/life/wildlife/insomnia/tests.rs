@@ -243,3 +243,43 @@ fn real_player_poll_keeps_creative_eligibility_and_each_natural_body_clock() {
     l.sleepless(&mut w, &[Observer::new(&a, &p)]);
     assert_eq!(n, l.entities.len());
 }
+
+#[test]
+fn phantom_poll_cannot_borrow_sky_or_debt_from_the_other_player() {
+    let (base, mut w, a, p) = setup();
+    let mut q = p;
+    q.feet[0] += 4.;
+    // At this watch the two owners independently roll groups of two and four.
+    for (covered, debt, expected) in [
+        (true, 72_000, 0),
+        (false, 72_000, 2),
+        (true, a.awake_ticks, 4),
+        (false, a.awake_ticks, 6),
+    ] {
+        let b = Explorer {
+            owner: 45,
+            awake_ticks: debt,
+            ..Explorer::default()
+        };
+        w.set(0, 120, 0, if covered { Block::Stone } else { Block::Air });
+        for reverse in [false, true] {
+            let mut l = base.clone();
+            l.time = 3;
+            let mut pair = [(&a, &p), (&b, &q)];
+            if reverse {
+                pair.reverse();
+            }
+            l.tick_players(&mut w, pair);
+            let count = |life: &Life| {
+                life.entities
+                    .iter()
+                    .filter(|e| matches!(e.body, Body::Creature(Creature::Phantom)))
+                    .count()
+            };
+            assert_eq!(count(&l), expected);
+            let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            l.tick_players(&mut w, pair);
+            assert_eq!(count(&l), expected);
+        }
+    }
+}

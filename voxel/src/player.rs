@@ -3,8 +3,10 @@ pub mod checkpoint;
 mod contact;
 mod landing;
 mod pickup;
+#[cfg(test)]
+mod platform_tests;
 pub use camera::third_person_eye;
-pub use contact::{Contact, Descent, body_contact, contact, support};
+pub use contact::{Contact, Descent, body_contact, contact, soul_surface, support};
 pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
 use crate::{Block, World, spawn};
@@ -13,6 +15,9 @@ pub use pickup::{can_collect, move_pickup};
 use serde::{Deserialize, Serialize};
 
 const WALK_SPEED: f32 = 4.317;
+// A level-three spear jab contributes 27.48 blocks/s before existing
+// motion. Snapshots and reconciliation must accept the same bounded carry.
+pub const MAX_HORIZONTAL_LAUNCH: f32 = 35.;
 pub(crate) const HALF: f32 = 0.29;
 pub(crate) const HEIGHT: f32 = 1.8;
 pub const BUILD: [Block; 7] = [
@@ -40,13 +45,40 @@ pub struct Player {
     descent: Descent,
     #[serde(default, with = "checkpoint", skip_serializing_if = "Option::is_none")]
     launch: Option<[f32; 2]>,
+    // An active Soul Speed route continues through a jump until landing.
+    #[serde(
+        default,
+        with = "checkpoint",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    soul_jump: bool,
     // A sampled displacement is never positional save or protocol data.
     // Used for projectile release and horizontal momentum on ice.
     #[serde(skip)]
     sweep: ([f32; 3], [f32; 3]),
+    // Sampled from living entities for this tick or prediction frame only.
+    #[serde(skip)]
+    platform: Option<Platform>,
     #[serde(skip)]
     pub sneaking: bool,
 }
+#[derive(Debug, Clone, Copy)]
+struct Platform {
+    center: Vec3,
+    half: f32,
+}
+
+impl Platform {
+    fn overlaps(self, p: Vec3) -> bool {
+        let edge = self.half + HALF - 0.0001;
+        (self.center.x - p.x).abs() < edge && (self.center.z - p.z).abs() < edge
+    }
+
+    fn supports(self, p: Vec3) -> bool {
+        self.center.y == p.y && self.overlaps(p)
+    }
+}
+
 /// Motion resolved by one physical step. The sweep excludes pushes and
 /// relocations, which can happen between two samples of a player's feet.
 #[derive(Clone, Copy, Default)]
@@ -77,6 +109,7 @@ pub struct Motion {
     pub levitating: bool,
     pub weaving: bool,
     pub leather_boots: bool,
+    pub soul_speed: u8,
 }
 impl Default for Motion {
     fn default() -> Self {
@@ -88,6 +121,7 @@ impl Default for Motion {
             levitating: false,
             weaving: false,
             leather_boots: false,
+            soul_speed: 0,
         }
     }
 }
@@ -104,7 +138,9 @@ impl Player {
             grounded: false,
             descent: Descent::default(),
             launch: None,
+            soul_jump: false,
             sweep: Default::default(),
+            platform: None,
             sneaking: false,
         }
     }
@@ -116,7 +152,9 @@ impl Player {
     }
     pub fn relocate(&mut self, feet: [f32; 3]) {
         self.feet = feet;
+        self.platform = None;
         self.sweep = Default::default();
+        self.soul_jump = false;
         self.launch = None;
         self.velocity = 0.;
         self.grounded = false;
@@ -182,18 +220,48 @@ impl Player {
             return;
         };
         let impulse = direction * (strength * 20.);
+        self.add_impulse(impulse, 20.);
+    }
+
+    /// Arrows transfer a per-tick impulse, including the small vertical
+    /// lift. Preserve momentum from an earlier launch in the same tick.
+    pub fn arrow_impulse(&mut self, direction: [f32; 3]) {
+        self.add_impulse(Vec3::from(direction) * 20., MAX_HORIZONTAL_LAUNCH);
+    }
+
+    fn add_impulse(&mut self, impulse: Vec3, limit: f32) {
         let [x, z] = self.launch.unwrap_or_default();
         self.reconcile_launch(Some([
-            (x + impulse.x).clamp(-20., 20.),
+            (x + impulse.x).clamp(-limit, limit),
             (self.velocity + impulse.y).clamp(-35., 35.),
-            (z + impulse.z).clamp(-20., 20.),
+            (z + impulse.z).clamp(-limit, limit),
         ]));
+    }
+
+    pub fn lunge(&mut self, facing: [f32; 3], level: u8, contacts: usize) {
+        if !facing.into_iter().all(f32::is_finite) {
+            return;
+        }
+        // Ordinary walking comes from input on the next step. Only a
+        // persistent impulse should carry over, never last step's walk.
+        if level == 0 && self.launch.is_none() {
+            return;
+        }
+        let [vx, vz] = self.launch.unwrap_or_default();
+        let slow = 0.6f32.powi(contacts.min(64) as i32);
+        let speed = 0.458 * 20. * f32::from(level.min(3));
+        let add = |v: f32, d: f32| {
+            (v * slow + d * speed).clamp(-MAX_HORIZONTAL_LAUNCH, MAX_HORIZONTAL_LAUNCH)
+        };
+        // Preserve pitch attenuation and vertical speed. The ordinary
+        // movement sweep handles obstacles and applies ground or air drag.
+        self.launch = Some([add(vx, facing[0]), add(vz, facing[2])]);
     }
 
     pub fn reconcile_launch(&mut self, launch: Option<[f32; 3]>) {
         if let Some([x, y, z]) = launch
-            && x.abs() <= 20.
-            && z.abs() <= 20.
+            && x.abs() <= MAX_HORIZONTAL_LAUNCH
+            && z.abs() <= MAX_HORIZONTAL_LAUNCH
             && y.abs() <= 35.
         {
             self.launch = Some([x, z]);
@@ -228,11 +296,21 @@ impl Player {
             .all(|v| v.is_finite() && v.abs() < 16_000_000.)
             && self.velocity.is_finite()
             && self.velocity.abs() <= 35.
-            && self.launch.is_none_or(|v| v.iter().all(|x| x.abs() <= 20.))
+            && self
+                .launch
+                .is_none_or(|v| v.iter().all(|x| x.abs() <= MAX_HORIZONTAL_LAUNCH))
             && self.yaw.is_finite()
             && self.pitch.is_finite()
             && self.slot < 9
     }
+    /// A one-way support, resolved against the same live objects on host and client.
+    pub fn set_platform(&mut self, center: Option<[f32; 3]>, half: f32) {
+        self.platform = center.map(|p| Platform {
+            center: p.into(),
+            half,
+        });
+    }
+
     pub fn grounded(&self) -> bool {
         self.grounded
     }
@@ -293,9 +371,19 @@ impl Player {
         let web = body.web || body.sweet_berry_age.is_some();
         let powder = body.powder_snow.is_some();
         let walk_on_powder = control.leather_boots && !self.sneaking;
+        let platform = self.platform.filter(|surface| {
+            let [x, _, z] = surface.center.floor().as_ivec3().to_array();
+            world.loaded(crate::ChunkPos::at(x, z)).is_some()
+        });
         let was_grounded = self.grounded;
         let can_step = self.grounded && !jump;
         let traction = honey_factor(world, self.feet);
+        let soul = control.soul_speed > 0
+            && !wet
+            && !web
+            && !powder
+            && !ladder
+            && (self.soul_jump && !was_grounded || soul_surface(world, self.feet));
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.)
             * control.speed
             * if !body.web && body.sweet_berry_age.is_some() {
@@ -310,6 +398,8 @@ impl Player {
                 2.8
             } else if traction < 1. {
                 WALK_SPEED * traction
+            } else if soul {
+                WALK_SPEED * (1.3 + 0.105 * f32::from(control.soul_speed.min(3)))
             } else {
                 match world.get(
                     p.x.floor() as i32,
@@ -325,7 +415,8 @@ impl Player {
         // grounded flag. Always check the launch surface on a jump.
         let supported = !jump && was_grounded
             || (jump || input != Vec2::ZERO)
-                && (support(world, self.feet).is_some()
+                && (platform.is_some_and(|s| s.supports(p))
+                    || support(world, self.feet).is_some()
                     || walk_on_powder && p.y.fract() == 0. && contact::powder_below(world, p, p.y));
         if jump && supported {
             self.velocity = control.jump_speed * traction;
@@ -409,8 +500,10 @@ impl Player {
         if self.sneaking {
             delta.x *= 0.3;
             delta.z *= 0.3;
-            if self.grounded && !jump {
-                let supports = |w: &mut World, q: Vec3| blocked(w, q - Vec3::Y * 0.49);
+            if (self.grounded || platform.is_some_and(|s| s.supports(p))) && !jump {
+                let supports = |w: &mut World, q: Vec3| {
+                    platform.is_some_and(|s| s.supports(q)) || blocked(w, q - Vec3::Y * 0.49)
+                };
                 if !supports(world, p + Vec3::X * delta.x) {
                     delta.x = 0.;
                 }
@@ -454,7 +547,7 @@ impl Player {
             }
         }
         let incoming = self.velocity;
-        self.move_by(world, p, delta, can_step);
+        self.move_by(world, p, delta, can_step, platform);
         // At normal gravity a fall of 2.5 blocks reaches ~11 m/s.
         // Longer falls sink into powder even in leather boots.
         let top = p.y.floor();
@@ -467,6 +560,7 @@ impl Player {
             self.velocity = 0.;
             self.grounded = true;
         }
+        self.soul_jump = soul && !self.grounded;
         if let Some(mut carry) = self.launch {
             let drag = (if self.grounded { 0.52f32 } else { 0.91f32 }).powf(dt * 20.);
             for (i, axis) in [0usize, 2].into_iter().enumerate() {
@@ -572,6 +666,7 @@ impl Player {
     ) {
         let speed = if sprint { 21.6 } else { 10.9 };
         self.resolve_overlap(world);
+        self.soul_jump = false;
         self.launch = None;
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.);
@@ -582,6 +677,7 @@ impl Player {
             start,
             (motion * speed + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
             false,
+            None,
         );
         self.sample_motion(Vec3::from(self.feet) - start, dt);
     }
@@ -591,9 +687,17 @@ impl Player {
             self.feet.into(),
             Vec3::new(direction.x, 0., direction.z),
             false,
+            None,
         );
     }
-    fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3, can_step: bool) {
+    fn move_by(
+        &mut self,
+        world: &mut World,
+        mut p: Vec3,
+        delta: Vec3,
+        can_step: bool,
+        platform: Option<Platform>,
+    ) {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
         let started_grounded = self.grounded;
         self.grounded = false;
@@ -639,6 +743,14 @@ impl Player {
             for axis in [0, 2, 1] {
                 let mut next = p;
                 next[axis] += stride[axis];
+                if axis == 1
+                    && let Some(s) = platform
+                    && p.y >= s.center.y
+                    && next.y < s.center.y
+                    && s.overlaps(p)
+                {
+                    next.y = s.center.y;
+                }
                 if blocked_by(
                     |x, y, z| world.get(x, y, z),
                     p,
@@ -674,6 +786,9 @@ impl Player {
             && let Some((top, _)) = contact::floor_below(world, p, 0.)
         {
             p.y = top;
+            self.grounded = true;
+            self.velocity = 0.;
+        } else if delta.y <= 0. && platform.is_some_and(|s| s.supports(p)) {
             self.grounded = true;
             self.velocity = 0.;
         }
@@ -831,10 +946,27 @@ fn body_bounds(p: Vec3, radius: f32, height: f32) -> (IVec3, IVec3) {
 }
 /// Cells touched by the player's body, with the same face tolerance as placement.
 pub fn occupied_cells(feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> {
-    let (lo, hi) = bounds(feet.into());
+    body_cells(feet, HALF, HEIGHT)
+}
+
+/// Cells intersecting an upright body, including the edges used by [`body_contact`].
+pub fn body_cells(feet: [f32; 3], radius: f32, height: f32) -> impl Iterator<Item = [i32; 3]> {
+    let (lo, hi) = body_bounds(feet.into(), radius, height);
     (lo.x..=hi.x)
         .flat_map(move |x| (lo.z..=hi.z).flat_map(move |z| (lo.y..=hi.y).map(move |y| [x, y, z])))
 }
+/// Check a standing avatar against the current collision shapes. Missing
+/// terrain cannot supply a clear destination while columns stream in.
+pub fn can_occupy_loaded(world: &World, feet: [f32; 3]) -> bool {
+    let p = feet.into();
+    !blocked_by(
+        |x, y, z| world.loaded_block([x, y, z]).unwrap_or(Block::Stone),
+        p,
+        p,
+        false,
+    )
+}
+
 pub(crate) fn blocked(world: &mut World, p: Vec3) -> bool {
     blocked_by(|x, y, z| world.get(x, y, z), p, p, false)
 }
@@ -1419,7 +1551,7 @@ impl World {
         let mut probe = Player::new(self.seed());
         probe.relocate(self.after_push(start));
         let from = probe.feet.into();
-        probe.move_by(self, from, impulse.into(), false);
+        probe.move_by(self, from, impulse.into(), false, None);
         if let Some(pair) = self.pushes.iter_mut().find(|(p, _)| *p == start) {
             pair.1 = probe.feet;
         } else if probe.feet != start {

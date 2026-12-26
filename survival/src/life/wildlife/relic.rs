@@ -5,7 +5,11 @@ use super::*;
 use crate::eggs::{self, Egg};
 use std::collections::{BTreeMap, VecDeque};
 
+mod effects;
+pub(in crate::life) use effects::CarriedOmens;
+mod heroes;
 mod loot;
+mod omen;
 #[cfg(test)]
 mod tests;
 mod trial;
@@ -21,6 +25,10 @@ pub(in crate::life) struct Relics {
     #[serde(with = "crate::environment::entries")]
     vaults: BTreeMap<Cell, Vault>,
     omens: BTreeMap<u64, Omen>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    raid_omens: BTreeMap<u64, effects::RaidOmen>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    heroes: BTreeMap<u64, heroes::Hero>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -65,12 +73,6 @@ struct Omen {
     trial_until: u64,
 }
 
-pub(in crate::life) struct MovingOmen {
-    owner: u64,
-    departed: u64,
-    effect: Option<Omen>,
-}
-
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum SavedOmen {
@@ -81,6 +83,8 @@ enum SavedOmen {
     Legacy {
         trial: bool,
         until: u64,
+        #[serde(default, deserialize_with = "effects::amplifier")]
+        amplifier: u8,
     },
 }
 
@@ -94,17 +98,21 @@ impl From<SavedOmen> for Omen {
                 bad_until,
                 trial_until,
             },
-            SavedOmen::Legacy { trial: true, until } => Self {
+            SavedOmen::Legacy {
+                trial: true, until, ..
+            } => Self {
                 trial_until: until,
                 ..Self::default()
             },
             SavedOmen::Legacy {
                 trial: false,
                 until,
-            } => Self {
-                bad_until: [until, 0, 0, 0, 0],
-                ..Self::default()
-            },
+                amplifier,
+            } => {
+                let mut effect = Self::default();
+                effect.bad_until[amplifier as usize] = until;
+                effect
+            }
         }
     }
 }
@@ -135,6 +143,8 @@ impl Relics {
             && self.claims.is_empty()
             && self.vaults.is_empty()
             && self.omens.is_empty()
+            && self.raid_omens.is_empty()
+            && self.heroes.is_empty()
     }
 
     pub(in crate::life) fn forget(&mut self, p: Cell) {
@@ -160,26 +170,8 @@ impl Relics {
 
     pub(in crate::life) fn clear_omen(&mut self, owner: u64) {
         self.omens.remove(&owner);
-    }
-
-    pub(in crate::life) fn take_omen(&mut self, owner: u64, departed: u64) -> MovingOmen {
-        MovingOmen {
-            owner,
-            departed,
-            effect: self.omens.remove(&owner),
-        }
-    }
-
-    pub(in crate::life) fn bring_omen(&mut self, moving: MovingOmen, now: u64) {
-        // A parked layer in a legacy checkpoint can still have an old copy,
-        // even when milk or death cleared the effect in the active layer.
-        self.clear_omen(moving.owner);
-        if let Some(mut effect) = moving.effect {
-            effect.rebase(moving.departed, now);
-            if effect.trial_until > now || effect.bad_level(now).is_some() {
-                self.omens.insert(moving.owner, effect);
-            }
-        }
+        self.raid_omens.remove(&owner);
+        self.heroes.remove(&owner);
     }
 
     // The chamber needs absolute deadlines. Only the owner's online ticks
@@ -313,6 +305,7 @@ impl Life {
         self.relics
             .omens
             .retain(|_, o| self.time < o.trial_until || o.bad_level(self.time).is_some());
+        self.tick_raid_omens(w, observers);
         // Keep loaded encounters running even if the last player leaves.
         // Never force terrain to load for a distant reward or cooldown.
         for &p in self.relics.waves.keys().chain(self.relics.vaults.keys()) {

@@ -128,12 +128,17 @@ impl Life {
                 consume(held);
             }
         } else {
-            let light = hand.id == 259 && !fire.campfire_lit() && !fire.is_waterlogged();
+            let light =
+                ignition::igniter(hand.id) && !fire.campfire_lit() && !fire.is_waterlogged();
             let douse = crate::equipment(hand.id).kind == crate::EquipmentKind::Shovel
                 && fire.campfire_lit()
                 && face[1] >= p[1];
             if !(light || douse) || !self.change(world, p, fire.with_campfire_lit(light)) {
                 return false;
+            }
+            if light {
+                actor.finish_ignition(aim.slot, self.time);
+                return true;
             }
             if !creative {
                 crate::use_tool(held, self.time);

@@ -255,14 +255,27 @@ impl Life {
         self.build_link(w, target, &occupied).is_some()
     }
 
+    fn gate_distance(p: Cell, target: Cell) -> i64 {
+        p.into_iter()
+            .zip(target)
+            .map(|(a, b)| i64::from(a.abs_diff(b)).pow(2))
+            .sum()
+    }
+
+    /// Guests can only use known, active links. They cannot build a new
+    /// partner, load terrain or extinguish a partially loaded frame.
+    pub(crate) fn loaded_partner(&self, w: &World, from: Cell) -> Option<[Cell; 6]> {
+        let target = Self::gate_target(w, from, Dimension::of(w) == Dimension::Nether);
+        self.gates
+            .iter()
+            .copied()
+            .filter(|&p| Self::nearby_gate(p, target))
+            .filter_map(|p| portals::loaded_field(w, p))
+            .min_by_key(|cells| Self::gate_distance(cells[0], target))
+    }
+
     pub(super) fn linked_landing(&mut self, w: &mut World, from: Cell, to_nether: bool) -> Point {
         let target = Self::gate_target(w, from, to_nether);
-        let distance = |p: Cell| {
-            p.into_iter()
-                .zip(target)
-                .map(|(a, b)| i64::from(a.abs_diff(b)).pow(2))
-                .sum::<i64>()
-        };
         let mut found = None;
         self.gates.retain(|&p| {
             if !Self::nearby_gate(p, target) {
@@ -275,7 +288,9 @@ impl Life {
                 }
                 return false;
             }
-            if found.is_none_or(|old| distance(p) < distance(old)) {
+            if found
+                .is_none_or(|old| Self::gate_distance(p, target) < Self::gate_distance(old, target))
+            {
                 found = Some(p);
             }
             true

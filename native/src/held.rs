@@ -2,6 +2,9 @@
 //! explorers and the inventory preview. Dimensions are in source texels.
 pub(crate) mod crumbs;
 mod model;
+mod spear;
+use rustcraft_survival::life::combat::spear::OffhandSpear;
+pub(crate) use spear::attach_left;
 #[cfg(test)]
 mod stonecutter;
 #[cfg(feature = "item-studio")]
@@ -18,6 +21,9 @@ enum Grip {
     Arm,
     Tool,
     Bow,
+    Crossbow,
+    Trident,
+    Spear,
     Shield,
     Block,
     Torch,
@@ -43,9 +49,12 @@ fn grip(stack: Option<Stack>) -> Grip {
     match stack {
         None => Grip::Arm,
         Some(s) if s.id == 261 => Grip::Bow,
+        Some(s) if s.id == 532 => Grip::Crossbow,
+        Some(s) if s.id == 531 => Grip::Trident,
+        Some(s) if (533..=539).contains(&s.id) => Grip::Spear,
         Some(s) if s.id == rustcraft_survival::life::combat::SHIELD => Grip::Shield,
         Some(s) if crate::item_art::sprite_block(s.id) => Grip::Item,
-        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 722 | 678 | 352 | 369 | 581 | 582 | 679) => {
+        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 707 | 722 | 678 | 352 | 369 | 581 | 582 | 679) => {
             Grip::Tool
         }
         Some(s) => match crate::item_art::model_block(s) {
@@ -131,6 +140,7 @@ impl Equip {
         }
         let equipped = self.visible.map(key) == stack.map(key);
         Hand {
+            left: None,
             stack: self.visible,
             equipped,
             meal: None,
@@ -146,6 +156,7 @@ impl Equip {
 
 #[derive(Clone, Copy)]
 pub struct Hand {
+    left: Option<OffhandSpear>,
     stack: Option<Stack>,
     equipped: bool,
     meal: Option<f32>,
@@ -202,6 +213,26 @@ impl Pose {
                 )
             }
             (Grip::Bow, None) => Self::new([17., -13., -24.], [0.22, -0.38, 0.], 1.18),
+            (Grip::Crossbow, None) => Self::new([15., -11.5, -24.], [-0.26, 0.22, 0.12], 0.94),
+            (Grip::Crossbow, Some(ticks)) => {
+                let draw = windup(Some(ticks));
+                Self::new(
+                    [9. - 9. * draw, -10. + 3. * draw, -24.],
+                    [-0.22 * (1. - draw), 0.12 * (1. - draw), 0.10],
+                    0.94,
+                )
+            }
+            (Grip::Spear, pose) => spear::rest(pose),
+            (Grip::Trident, pose) => {
+                // Lift the fork into an overhand throw. Its long axis runs
+                // through the wrist along -Z, just as it does in flight.
+                let draw = windup(pose);
+                Self::new(
+                    [17. - 3. * draw, -13. + 8. * draw, -24.],
+                    [-0.08 - 0.24 * draw, 0.19 + 0.08 * draw, 1.07 - 0.97 * draw],
+                    0.75,
+                )
+            }
             (Grip::Bow, Some(ticks)) => {
                 let draw = f32::from(ticks.saturating_sub(1).min(20)) / 20.;
                 Self::new(
@@ -256,11 +287,12 @@ impl Pose {
         let (center, turn, height) = match grip {
             Grip::Arm => ([4.7, -3.1, -32.], [1.48, -0.95, -1.14], 3.4),
             Grip::Tool => ([7., -12.6, -36.], [0.58, 1.40, 0.08], 4.25),
+            Grip::Trident | Grip::Spear => ([5., -3., -39.], [-0.25, 0.24, 0.1], 2.8),
             Grip::Block => ([7.2, -13.2, -37.], [0.22, 0.18, -0.66], 4.2),
             Grip::Item | Grip::Panel | Grip::Torch | Grip::Shield => {
                 ([7.6, -10.1, -38.], [0.78, 1.16, -0.91], 4.1)
             }
-            Grip::Bow => ([7., -9.4, -34.], [0.74, -0.16, -0.7], 3.5),
+            Grip::Bow | Grip::Crossbow => ([7., -9.4, -34.], [0.74, -0.16, -0.7], 3.5),
         };
         let contact = Self::new(center, turn, self.size);
         self.wrist = self.wrist.lerp(contact.wrist, reach);
@@ -280,6 +312,10 @@ impl Hand {
         self
     }
 
+    pub fn with_spear(mut self, left: Option<OffhandSpear>) -> Self {
+        self.left = left;
+        self
+    }
     pub fn eating(mut self, item: u16, progress: f32) -> Self {
         // The previous bottle can still be lowering when a new drink starts.
         if self.equipped
@@ -294,7 +330,8 @@ impl Hand {
 
     fn transform(self) -> Pose {
         let grip = grip(self.stack);
-        let mut pose = Pose::rest(grip, self.pose);
+        let ready = self.stack.and_then(Stack::loaded_arrow).is_some();
+        let mut pose = Pose::rest(grip, if ready { Some(21) } else { self.pose });
         let tack = self
             .stack
             .is_some_and(|s| matches!(s.id,417..=419|512..=514) || (s.id == 383 && s.meta == 100));
@@ -493,6 +530,9 @@ impl Hand {
     }
 
     pub fn vertices(self, out: &mut Vec<Vertex>) {
+        if let Some(left) = self.left {
+            spear::first_person(out, self, left);
+        }
         let pose = self.transform();
         model::append(
             out,
@@ -532,7 +572,19 @@ pub(super) fn forearm(p: &rustcraft_net::Peer, upper: f32) -> Quat {
     Quat::from_rotation_y(0.46 * lift) * Quat::from_rotation_x(upper + (1.74 + 0.08 * bite) * lift)
 }
 
+fn windup(pose: Option<u8>) -> f32 {
+    f32::from(pose.unwrap_or_default().min(21)) / 21.
+}
+
 pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
+    let (right, left) = main_angles(p, stride);
+    let left = p
+        .offhand_spear
+        .map_or(left, |s| spear::arm(s.pose, 0.30 - 0.5 * stride, p.pitch));
+    (right, left)
+}
+
+fn main_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
     let swing = 1. - f32::from(p.swing.min(6)) / 6.;
     let resting = if p.held.is_some() {
         0.30 + 0.5 * stride
@@ -545,6 +597,16 @@ pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
         return (resting + (angle - resting) * lift, -stride);
     }
     let right = resting + arc(swing) * (1.6 + p.pitch * 0.7) - 0.36 * (swing * PI).sin();
+    if grip(p.held) == Grip::Spear {
+        return (spear::arm(p.weapon_pose, right, p.pitch), -stride);
+    }
+    if grip(p.held) == Grip::Trident {
+        let draw = windup(p.weapon_pose);
+        return (right + (2.42 + 0.28 * p.pitch - right) * draw, -stride);
+    }
+    if p.held.and_then(Stack::loaded_arrow).is_some() {
+        return (FRAC_PI_2 + p.pitch, 1.34 + p.pitch);
+    }
     match p.weapon_pose {
         Some(0 | 22..) => {
             let lift = rustcraft_survival::life::combat::guard_lift(p.weapon_pose);
@@ -567,7 +629,14 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
     // model's own axis, so a stem or torch handle stays inside the fist.
     let (offset, lift, tilt, yaw, size) = match grip(Some(stack)) {
         Grip::Tool => (0.85, 0., -1.39, 1.42, 0.84),
+        Grip::Spear => return spear::attach(out, p, body, arm, crouch, None),
+        Grip::Trident => {
+            let draw = windup(p.weapon_pose);
+            let tilt = (1.38 - arm).min(1.) - 0.85 * arc(1. - f32::from(p.swing.min(6)) / 6.);
+            (0.45, 0., tilt + (p.pitch - arm - tilt) * draw, 0., 0.69)
+        }
         Grip::Bow => (1.7, 0., -1.44, -1.30, 0.86),
+        Grip::Crossbow => (0.3, 0., p.pitch - arm, 0.18, 0.82),
         Grip::Shield => (
             2.7,
             0.,
@@ -657,6 +726,7 @@ mod tests {
                 yaw: 0.,
                 pitch: 0.,
                 swing: 0,
+                offhand_spear: None,
                 weapon_pose: None,
                 sneak: crouch != 0.,
                 name: String::new(),
@@ -695,6 +765,43 @@ mod tests {
                     assert_eq!(attached(stack, crouch), attached(original, crouch));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn chicken_egg_slots_hands_and_pickups_keep_their_shell_color() {
+        use crate::item_art::{sprite_item, sprite_origin, sprite_sheet};
+        for (meta, tile, shell) in [
+            (0, 88, [231, 206, 162, 255]),
+            (1, 963, [127, 190, 204, 255]),
+            (2, 989, [181, 106, 64, 255]),
+        ] {
+            let egg = Stack {
+                meta,
+                ..Stack::one(344)
+            };
+            let [x, y] = sprite_origin(egg);
+            assert_eq!(x / 16 + y, tile);
+            assert_eq!(sprite_sheet()[(x + 8, y + 8)].0, shell);
+            for &(id, variant) in rustcraft_survival::creative::PALETTE {
+                if id != 344 && sprite_item(id) {
+                    let other = Stack {
+                        id,
+                        meta: variant.into(),
+                        count: 1,
+                    };
+                    assert_ne!(sprite_origin(other), [x, y], "{other:?}");
+                }
+            }
+            let color = [shell[0], shell[1], shell[2]].map(|c| f32::from(c) / 255.);
+            let hand = model(Some(egg), 0.5, 1.);
+            assert!(hand.iter().any(|v| v.color == color));
+            let mut dropped = Vec::new();
+            crate::avatars::miniature(&mut dropped, [1., 2., 3.], 0.5, egg);
+            assert_eq!(dropped.len(), 12);
+            assert!(dropped.iter().all(|v| v.tile & 511 == 480
+                && (x..x + 16).contains(&(v.color[0] as u32))
+                && (y..y + 16).contains(&(v.color[1] as u32))));
         }
     }
 
@@ -1030,6 +1137,7 @@ mod tests {
                     yaw: 0.8,
                     pitch: 0.,
                     swing,
+                    offhand_spear: None,
                     weapon_pose: None,
                     sneak: false,
                     name: String::new(),
@@ -1093,6 +1201,161 @@ mod tests {
             high = high.max(screen);
         }
         (low, high)
+    }
+
+    #[test]
+    fn crossbow_stock_stays_in_view_and_the_loaded_bolt_rises_to_center() {
+        for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+            for pose in [None, Some(1), Some(11), Some(21)] {
+                let ready = pose == Some(21);
+                let stack = if ready {
+                    Stack::charged_crossbow()
+                } else {
+                    Stack::one(532)
+                };
+                let mut mesh = Vec::new();
+                Equip::default()
+                    .view(
+                        Some(stack),
+                        if ready { None } else { pose },
+                        0.,
+                        Vec2::ZERO,
+                        aspect,
+                        None,
+                    )
+                    .vertices(&mut mesh);
+                assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x < 0.96 && hi.x > 0.48 && lo.y < 0.97 && hi.y > 0.48,
+                    "{aspect} {pose:?} {lo:?} {hi:?}"
+                );
+                if ready {
+                    assert!(
+                        lo.x < 0.5 && hi.x > 0.5 && lo.y > 0.50,
+                        "{aspect} {lo:?} {hi:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn spear_phases_remain_visible_in_each_hand_and_show_fatigue() {
+        use rustcraft_survival::life::combat::spear::{
+            DISENGAGED, EXPIRED, FIRST_TIRED, LAST_TIRED,
+        };
+        let heights = |p| spear::rest(Some(p)).wrist.y;
+        assert!(heights(21) > heights(DISENGAGED));
+        assert!(heights(DISENGAGED) > heights(EXPIRED));
+        let direction = |p| spear::rest(Some(p)).rotation * -Vec3::Z;
+        assert!(direction(FIRST_TIRED + 2).y > direction(FIRST_TIRED + 6).y + 0.06);
+        assert!(direction(DISENGAGED).y < direction(21).y - 0.18);
+        for item in 533..=539 {
+            for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+                let phases = [None, Some(1), Some(21), Some(DISENGAGED), Some(EXPIRED)];
+                for pose in phases
+                    .into_iter()
+                    .chain((FIRST_TIRED..=LAST_TIRED).map(Some))
+                {
+                    let hand = Equip::default().view(
+                        Some(Stack::one(item)),
+                        pose,
+                        0.,
+                        Vec2::ZERO,
+                        aspect,
+                        None,
+                    );
+                    let mut right = Vec::new();
+                    hand.vertices(&mut right);
+                    let mut both = Vec::new();
+                    hand.with_spear(Some(OffhandSpear { item, pose }))
+                        .vertices(&mut both);
+                    assert_eq!(both.len(), 2 * right.len());
+                    let (lo, hi) = projected_extents(&right, aspect);
+                    let (l, h) = projected_extents(&both[..right.len()], aspect);
+                    assert!(
+                        lo.x > 0.5 && lo.x < 0.95 && lo.y < 0.94 && hi.y > 0.45,
+                        "{item}, {aspect}, {pose:?}: {lo:?} - {hi:?}"
+                    );
+                    assert!((lo.x + h.x - 1.).abs() < 0.001 && (l.x + hi.x - 1.).abs() < 0.001);
+                    assert!((lo.y - l.y).abs() < 0.001 && (hi.y - h.y).abs() < 0.001);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn spear_remains_visible_as_the_player_lowers_its_point() {
+        for id in 533..=539 {
+            let held = Some(Stack::one(id));
+            for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+                for pose in [None, Some(1), Some(11), Some(21)] {
+                    let mut hand = Vec::new();
+                    Equip::default()
+                        .view(held, pose, 0., Vec2::ZERO, aspect, None)
+                        .vertices(&mut hand);
+                    let (lo, hi) = projected_extents(&hand, aspect);
+                    assert!(
+                        lo.x > 0.5 && lo.x < 0.94 && lo.y < 0.9 && hi.y > 0.45,
+                        "{id} {aspect} {pose:?} {lo:?} {hi:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn trident_winds_up_on_one_arm_and_tracks_the_throw() {
+        let held = Some(Stack::one(531));
+        for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+            for pose in [None, Some(1), Some(11), Some(21)] {
+                let mut hand = Vec::new();
+                Equip::default()
+                    .view(held, pose, 0., Vec2::ZERO, aspect, None)
+                    .vertices(&mut hand);
+                let (lo, hi) = projected_extents(&hand, aspect);
+                assert!(
+                    lo.x > 0.52 && lo.x < 0.94 && lo.y < 0.9 && hi.y > 0.45,
+                    "{aspect} {pose:?} {lo:?} {hi:?}"
+                );
+            }
+        }
+        for pitch in [-0.9, 0., 0.9] {
+            let mut peer = rustcraft_net::Peer {
+                gesture: Default::default(),
+                held,
+                feet: [0.; 3],
+                armor: [0; 4],
+                yaw: 0.3,
+                pitch,
+                swing: 0,
+                offhand_spear: None,
+                weapon_pose: None,
+                sneak: false,
+                name: String::new(),
+                skin: None,
+            };
+            let mut previous = arm_angles(&peer, 0.25).0;
+            for pose in [1, 11, 21] {
+                peer.weapon_pose = Some(pose);
+                let (arm, free) = arm_angles(&peer, 0.25);
+                assert!(arm > previous);
+                assert_eq!(free, -0.25);
+                previous = arm;
+            }
+            let mut shaft = Vec::new();
+            let body = Quat::from_rotation_y(-peer.yaw);
+            attach(&mut shaft, &peer, body, previous, 0.);
+            let direction = body * Quat::from_rotation_x(pitch) * -Vec3::Z;
+            let (lo, hi) = shaft
+                .iter()
+                .map(|v| Vec3::from(v.pos).dot(direction))
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), d| {
+                    (lo.min(d), hi.max(d))
+                });
+            assert!((1.78..1.86).contains(&(hi - lo)), "{pitch} {lo} {hi}");
+        }
     }
 
     #[test]
@@ -1637,6 +1900,7 @@ mod tests {
                         yaw: 0.8,
                         pitch,
                         swing: 0,
+                        offhand_spear: None,
                         weapon_pose: None,
                         sneak: true,
                         name: String::new(),
@@ -1776,6 +2040,7 @@ mod tests {
                 yaw: 0.,
                 pitch: 0.,
                 swing: 0,
+                offhand_spear: None,
                 weapon_pose: None,
                 sneak: false,
                 name: String::new(),

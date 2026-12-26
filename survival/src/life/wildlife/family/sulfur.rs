@@ -3,6 +3,18 @@
 use super::*;
 use Creature::SulfurCube;
 
+// Expired timers are removed on the turn they reach zero. Silently
+// dropping a corrupt fuse would let the player shear live TNT back out.
+pub(super) fn read_timers<'de, D: serde::Deserializer<'de>, const MAX: u8>(
+    de: D,
+) -> Result<BTreeMap<u64, u8>, D::Error> {
+    let timers = BTreeMap::<u64, u8>::deserialize(de)?;
+    if timers.values().any(|n| !(1..=MAX).contains(n)) {
+        return Err(serde::de::Error::custom("invalid sulfur cube timer"));
+    }
+    Ok(timers)
+}
+
 #[derive(Clone, Copy)]
 struct Material {
     horizontal: f32,
@@ -46,9 +58,21 @@ impl Swallowed {
 impl Families {
     pub(in crate::life) fn eject(&mut self, id: u64) -> Option<Stack> {
         self.flight.remove(&id);
+        self.pickup_delay.remove(&id);
         self.rebounds.remove(&id);
         self.primer.remove(&id);
+        self.fox_chew.remove(&id);
         self.carried.remove(&id)
+    }
+
+    pub(in crate::life) fn equip_cube(&mut self, id: u64, item: Stack, material: Swallowed) {
+        self.carried.insert(id, item);
+        self.rebounds.remove(&id);
+        if material == Swallowed::BlueIce {
+            // Schedule the first ground check, preserving momentum if the
+            // previous block was already moving. Only idle checks use zero.
+            self.flight.entry(id).or_default();
+        }
     }
 
     pub(in crate::life) fn prime_cube(&mut self, id: u64, ticks: u8) -> bool {
@@ -88,20 +112,6 @@ impl Families {
         }
         v[1] = (v[1].max(0.) * 0.5 + m.lift * rise * power).min(4.);
         true
-    }
-}
-
-impl Mob {
-    pub(in crate::life::wildlife) fn touches_heat(self, w: &World) -> bool {
-        let touch =
-            rustcraft_voxel::player::body_contact(self.at, self.radius(), self.height(), |p| {
-                w.loaded_block(p).unwrap_or(Block::Air)
-            });
-        touch.fire
-            || touch.soul_fire
-            || touch.lava
-            || touch.campfire_damage > 0
-            || w.loaded_block(cell(above(self.at, -0.01))) == Some(Block::MagmaBlock)
     }
 }
 
@@ -252,29 +262,32 @@ impl Life {
                 }
                 if mob.overlaps(me) {
                     let e = &mut self.entities[other];
-                    e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
+                    let damage = self.alchemy.damage(e, 1);
+                    crate::life::rescue::hands!(self).burn(e, damage, &mut self.alchemy, self.time);
                 }
             }
         }
         let center = cell(above(me.at, 0.49));
         if material == Swallowed::Tnt {
+            let burning = self.burning.remove(&id).is_some();
             if let Some(left) = self.families.primer.get_mut(&id) {
                 *left = left.saturating_sub(1);
                 if *left == 0 {
                     self.families.eject(id);
-                    self.burning.remove(&id);
                     self.entities[index].health = 0;
-                    actions.push(Action::Blast(id, center, 3));
+                    actions.push(Action::Blast(id, center.map(|n| n as f32 + 0.5), 3));
                     return true;
                 }
-            } else if self.burning.contains_key(&id)
+            } else if burning
+                || me.touches_heat(w)
                 || self.machines.signal(center) > 0
                 || self.machines.adjacent(w, center) > 0
             {
                 self.families.prime_cube(id, 120);
             }
         }
-        let mut velocity = self.families.flight.remove(&id).unwrap_or_default();
+        let motion = self.families.flight.remove(&id);
+        let mut velocity = motion.unwrap_or_default();
         if let Some(point) = s.lead {
             for i in 0..3 {
                 velocity[i] += ((point[i] - me.at[i]) * 0.03).clamp(-0.13, 0.13);
@@ -287,14 +300,19 @@ impl Life {
         if velocity != [0.; 3] {
             self.families.flight.insert(id, velocity);
         }
-        // Sample the block below the body centre. A shallow slide lifts
-        // the feet slightly and can cross a boundary before landing.
-        let ground = cell(above(*pos, -0.51));
-        if material == Swallowed::BlueIce && ground != cell(above(me.at, -0.51)) {
-            self.freeze_water(
+        // Activate on equip, landing and grounded cell changes. A low
+        // airborne crossing and an unloaded corner are not support.
+        if material == Swallowed::BlueIce
+            && (motion == Some([0.; 3]) || pos[1] < me.at[1] || cell(*pos) != cell(me.at))
+            && clear(w, me, *pos)
+            && !clear(w, me, above(*pos, -0.004))
+        {
+            let ground = cell(above(*pos, -1.));
+            // Source water strictly within three blocks of the centre.
+            self.freeze_disk(
                 w,
                 ground,
-                1,
+                8,
                 &s.players
                     .iter()
                     .filter(|p| p.active)

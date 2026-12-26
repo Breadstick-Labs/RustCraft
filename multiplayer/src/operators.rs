@@ -681,6 +681,7 @@ mod tests {
         let id = [3; 32];
         ops.joined(id, "Pat".to_owned());
         assert!(ops.run(Some(id), "/give Pat 383:27", 0).is_err());
+        assert!(ops.run(Some(id), "/give Pat 383:190", 0).is_err());
         for token in [
             "383:0",
             "383:44",
@@ -704,6 +705,8 @@ mod tests {
             ("383:27", 27),
             ("383:54", 54),
             ("383:100", 100),
+            ("383:190", 190),
+            ("383:191", 191),
         ] {
             let (Action::Give(recipient, stack), _) =
                 ops.run(None, &format!("give Pat {token} 64"), 0)?

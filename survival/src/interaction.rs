@@ -14,6 +14,7 @@ pub enum Slot {
     Chest(u8),
     Brew(u8),
     Armor(u8),
+    Offhand,
 }
 
 impl Slot {

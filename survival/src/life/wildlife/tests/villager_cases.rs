@@ -161,16 +161,21 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
                     Some(Stack::one(tender)),
                     "{expected:?} sale"
                 );
+                let (price, goods) = if profession == Profession::Leatherworker && tender == 388 {
+                    // Emerald-world cauldrons draw two novice offers. This resident
+                    // buys leather and sells a tunic. The old leggings price is short.
+                    let short = quantity(tender, 3);
+                    assert_eq!(
+                        press(&mut life, &mut w, &mut actor, x, z, short),
+                        Some(short)
+                    );
+                    (7, Stack::one(299))
+                } else {
+                    (offer.price, offer.sells)
+                };
                 assert_eq!(
-                    press(
-                        &mut life,
-                        &mut w,
-                        &mut actor,
-                        x,
-                        z,
-                        quantity(tender, offer.price)
-                    ),
-                    Some(offer.sells),
+                    press(&mut life, &mut w, &mut actor, x, z, quantity(tender, price)),
+                    Some(goods),
                     "{expected:?} purchase"
                 );
             } else {

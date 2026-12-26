@@ -13,6 +13,9 @@ pub(super) struct Group {
     weight: u16,
 }
 
+pub(super) const MONUMENT: Group = group(Guardian, 1, 2, 4);
+pub(super) const OUTPOST: Group = group(Pillager, 1, 1, 1);
+
 const fn group(kind: Creature, weight: u16, min: u8, max: u8) -> Group {
     Group {
         kind,
@@ -431,5 +434,44 @@ fn armadillos_mix_in_only_at_the_six_dry_grassland_and_mesa_sites() {
             assert_eq!(candidates.next(), expected, "{h:?}");
             assert_eq!(candidates.next(), None);
         });
+    }
+}
+
+#[test]
+fn endermites_are_absent_from_all_natural_monster_pools() {
+    for &region in Habitat::ALL {
+        for fortress in [true, false] {
+            with_groups(region, Category::Monster, fortress, |pool| {
+                assert!(!pool.iter().any(|g| g.kind == Endermite), "{region:?}");
+            });
+        }
+    }
+}
+
+#[test]
+fn special_actors_are_excluded_from_every_population_table() {
+    let mut seen = std::collections::HashSet::new();
+    for &region in Habitat::ALL {
+        for fortress in [false, true] {
+            for category in [
+                Category::Monster,
+                Category::Animal,
+                Category::Ambient,
+                Category::Axolotl,
+                Category::Underground,
+                Category::Squid,
+                Category::Fish,
+            ] {
+                with_groups(region, category, fortress, |pool| {
+                    for group in pool {
+                        assert!(!matches!(group.kind, Giant | Illusioner), "{region:?}");
+                        seen.insert(group.kind as usize);
+                    }
+                });
+            }
+        }
+    }
+    for kind in [Spider, Ghast, Enderman, Blaze, Zombie] {
+        assert!(seen.contains(&(kind as usize)), "{kind:?}");
     }
 }

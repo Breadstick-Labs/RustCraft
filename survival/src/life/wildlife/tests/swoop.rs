@@ -135,3 +135,43 @@ fn chooses_highest_visible_player_independent_of_order_and_burns_in_the_day() {
         assert!(l.burning.contains_key(&id));
     }
 }
+
+#[test]
+fn phantom_search_overlaps_feline_bodies_even_behind_cover() {
+    let (mut base, mut w, a, p, id) = flight();
+    for _ in 1..13 {
+        base.tick_players(&mut w, [(&a, &p)]);
+    }
+    let [x, y, z] = mob(&base, id).at;
+    w.set(3, y.floor() as i32, -6, Block::Stone);
+    for (young, dx, dy, dz, breaks_off) in [
+        (false, 16.74, 0., 0., true),
+        (false, 16.75, 0., 0., false),
+        (false, 15., 15., 15., true),
+        (false, 0., 16.49, 0., true),
+        (false, 0., 16.51, 0., false),
+        (false, 0., -16.69, 0., true),
+        (false, 0., -16.71, 0., false),
+        (true, -16.59, 0., 0., true),
+        (true, -16.61, 0., 0., false),
+        (true, 0., -16.34, 0., true),
+        (true, 0., -16.36, 0., false),
+    ] {
+        let mut l = base.clone();
+        let body = if young {
+            Body::Young(Creature::Cat)
+        } else {
+            Body::Creature(Creature::Cat)
+        };
+        l.entity([x + dx, y + dy, z + dz], body, 10);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(
+            pose(&l, id) != MobSignal::Follow,
+            breaks_off,
+            "{body:?} {dx} {dy} {dz}"
+        );
+    }
+    base.entity([x + 6., y, z], Body::Creature(Creature::Cat), 0);
+    base.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(pose(&base, id), MobSignal::Follow);
+}

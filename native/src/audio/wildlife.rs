@@ -592,7 +592,7 @@ impl Nearby {
                     Some(Sound::Release)
                 }
                 (_, Strike(_), Strike(_)) => None,
-                (Witch, _, Drink(age))
+                (Witch | WanderingTrader, _, Drink(age))
                     if e.health > 0
                         && [7, 23].into_iter().any(|at| {
                             age >= at
@@ -746,6 +746,9 @@ impl Nearby {
             }
             if matches!(kind, Allay | Dolphin) && sound == Sound::Idle {
                 seed = (seed & 0x7fff_ffff) | (u32::from(e.fleece & 1) << 31);
+            }
+            if voice::pasture_call(kind, young, sound) {
+                seed = (seed & 0x7fff_ffff) | (u32::from(kind.voice(e.fleece)) << 31);
             }
             if kind == Pig {
                 // The top two bits select a call bank, independently of

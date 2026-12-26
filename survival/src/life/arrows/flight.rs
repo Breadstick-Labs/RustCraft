@@ -4,9 +4,77 @@ use super::*;
 use crate::alchemy::{Dose, Effect};
 use rustcraft_voxel::vehicles::{Fleet, VehicleView};
 
+/// The shot keeps the weapon's bonuses even after a swap, death or reload.
+/// Pickups are plain shafts. No weapon stack or owner lookup is needed.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub(in crate::life) struct BowShot(u8);
+
+impl TryFrom<u8> for BowShot {
+    type Error = &'static str;
+    fn try_from(bits: u8) -> Result<Self, Self::Error> {
+        if bits & 7 > 5 || bits >> 3 > 2 {
+            return Err("Invalid bow bonuses");
+        }
+        Ok(Self(bits))
+    }
+}
+
+impl From<BowShot> for u8 {
+    fn from(shot: BowShot) -> Self {
+        shot.0
+    }
+}
+
+impl BowShot {
+    fn plain(&self) -> bool {
+        self.0 == 0
+    }
+
+    pub(in crate::life) fn capture(weapon: Stack, arrow: &mut Entity) -> Self {
+        use crate::enchant::{FLAME, POWER, PUNCH};
+        if weapon.id != 261 {
+            return Self::default();
+        }
+        let spells = weapon.spells();
+        if spells.level(FLAME) > 0 {
+            // Flame outlasts even the longest possible flight. The shared
+            // heat trace still extinguishes the shaft when it enters water.
+            arrow.fleece = u8::MAX;
+        }
+        Self::try_from(spells.level(POWER) | (spells.level(PUNCH) << 3)).unwrap_or_default()
+    }
+
+    pub(in crate::life) fn punch(self) -> f32 {
+        0.6 * f32::from(self.0 >> 3)
+    }
+
+    pub(in crate::life) fn damage(self, velocity: Point, critical: bool, roll: u64) -> u8 {
+        let power = self.0 & 7;
+        let base = if power == 0 {
+            2.
+        } else {
+            2.5 + 0.5 * f32::from(power)
+        };
+        let speed = velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let damage = (speed * base).ceil() as u8;
+        if critical {
+            damage.saturating_add((crate::environment::mix(roll) % u64::from(damage / 2 + 2)) as u8)
+        } else {
+            damage
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Flight {
+    #[serde(default, skip_serializing_if = "BowShot::plain")]
+    pub bow: BowShot,
     pub source: Option<(u64, Creature)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<wind::Origin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crossed: Option<wind::ReturnDelay>,
     // The token is valid only in the originating live actor pass.
     // Save the consumed segment but never arm it again on load.
     #[serde(skip)]
@@ -21,9 +89,21 @@ pub(in crate::life) struct Flight {
     // The return path ignores the reflector instead of the shooter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounced: Option<u64>,
+    // A Shulker stops a shot without turning it against the shooter.
+    // A return to this shell must cross a face before reflecting again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<u64>,
 }
 
 impl Flight {
+    /// The reflector never becomes the shooter. Keep the same flight
+    /// record so that the weapon, coating and owner survive the turn.
+    pub(in crate::life) fn reflect(&mut self, reflector: u64, velocity: Point) -> Point {
+        self.bounced = Some(reflector);
+        self.shell = None;
+        velocity.map(|v| -0.5 * v)
+    }
+
     pub fn claim(
         &mut self,
         now: u64,
@@ -102,18 +182,32 @@ impl Sweep {
         self.padding = 0.3;
     }
 
-    pub fn test(&mut self, who: BodyHit, mut feet: Point, radius: f32, height: f32) {
+    fn entry(&self, mut feet: Point, radius: f32, height: f32) -> Option<f32> {
         feet[1] -= self.padding;
-        let Some(t) = combat::contact(
+        combat::contact(
             self.start,
             self.velocity,
             feet,
             radius + self.padding,
             height + self.padding * 2.,
-        ) else {
-            return;
-        };
-        self.consider(who, t);
+        )
+    }
+
+    pub fn test(&mut self, who: BodyHit, feet: Point, radius: f32, height: f32) {
+        if let Some(t) = self.entry(feet, radius, height) {
+            self.consider(who, t);
+        }
+    }
+
+    pub fn reenter_shell(&mut self, who: BodyHit, feet: Point) {
+        // A growing margin can contain the start of a departing segment.
+        // Count a new crossing of the padded face, or the solid shell if
+        // gravity turns the shaft around while still within the margin.
+        if let Some(t) = self.entry(feet, 0.5, 1.).filter(|&t| t > 0.).or_else(|| {
+            combat::contact(self.start, self.velocity, feet, 0.5, 1.).filter(|&t| t > 0.)
+        }) {
+            self.consider(who, t);
+        }
     }
 
     /// Intersect a spherical target without replacing it by a larger box.
@@ -160,10 +254,6 @@ impl Sweep {
     }
 }
 
-pub(in crate::life) fn damage(v: Point, difficulty: Difficulty) -> u8 {
-    scaled(combat::arrow_damage(v, false, 0), difficulty)
-}
-
 impl ShotKind {
     pub(in crate::life) fn damage(self, v: Point) -> u8 {
         match self {
@@ -192,7 +282,7 @@ pub(in crate::life) fn advance(w: &mut World, p: Point, v: Point) -> Point {
     velocity_after_step(v, at(w, cell(p)).is_water())
 }
 
-pub(super) fn velocity_after_step(v: Point, in_water: bool) -> Point {
+pub(in crate::life) fn velocity_after_step(v: Point, in_water: bool) -> Point {
     let drag = if in_water { 0.6 } else { 0.99 };
     let mut next = v.map(|n| n * drag);
     next[1] -= 0.05;

@@ -182,6 +182,7 @@ fn barrage_cues_only_on_witnessed_releases_and_drinks() {
         Breeze,
         Shulker,
         Witch,
+        WanderingTrader,
         Pillager,
         Piglin,
         Llama,
@@ -198,7 +199,7 @@ fn barrage_cues_only_on_witnessed_releases_and_drinks() {
                     12..=23 if k == Blaze => Strike(((t - 12) % 6) as u8),
                     24..=31 if k == Blaze => Strike((t - 24) as u8),
                     12..=19 => Strike((t - 12) as u8),
-                    34..=65 if k == Witch => Drink((t - 34) as u8),
+                    34..=65 if matches!(k, Witch | WanderingTrader) => Drink((t - 34) as u8),
                     _ => Rest,
                 };
                 let e = resident.clone().with_mob_pose(pose, 0., 0., false);
@@ -212,6 +213,7 @@ fn barrage_cues_only_on_witnessed_releases_and_drinks() {
             let want = match k {
                 Blaze => vec![Sound::Release; 3],
                 Witch => vec![Sound::Release, Sound::Eat, Sound::Eat],
+                WanderingTrader => vec![Sound::Eat, Sound::Eat],
                 _ => vec![Sound::Release],
             };
             assert_eq!(events, want, "{k:?} every {step}");

@@ -153,6 +153,12 @@ class Elixirs(unittest.TestCase):
             elixirs.validate_delivery(cases)
         self.assertEqual(len(cases["elixir_use"]), 147)
         self.assertEqual(len(cases["elixir_creature_shot"]), 153)
+        mobs = cases["elixir_creature_shot"]
+        self.assertEqual(mobs["262/0/Pigman"], dict(health=13, damage=8, effects=[]))
+        self.assertEqual(mobs["262/0/Creeper"], dict(health=12, damage=8, effects=[]))
+        self.assertEqual(mobs["581/23/Pigman"], dict(health=9, damage=12, effects=[]))
+        self.assertEqual(mobs["581/24/Pigman"], dict(health=17, damage=8, effects=[]))
+        self.assertEqual(mobs["581/25/Pigman"], dict(health=20, damage=8, effects=[]))
         elixirs.validate_delivery(cases)
         for group, case, diff in [
             ("elixir_use", "580/42", dict(delay=0)),
@@ -164,7 +170,10 @@ class Elixirs(unittest.TestCase):
             ("elixir_pickup", "581/20", dict(tick599=elixirs.stack(262))),
             ("elixir_pickup", "581/20", dict(tick600=elixirs.stack(581, 20))),
             ("elixir_pickup", "582/0", dict(tick600=elixirs.stack(262))),
-            ("elixir_creature_shot", "581/47/Pigman", dict(health=13)),
+            ("elixir_creature_shot", "581/47/Pigman", dict(health=12)),
+            ("elixir_creature_shot", "262/0/Pigman", dict(damage=7)),
+            ("elixir_creature_shot", "581/23/Pigman", dict(health=8)),
+            ("elixir_creature_shot", "581/25/Pigman", dict(health=21)),
             ("elixir_creature_shot", "581/47/Creeper", dict(effects=[])),
             ("elixir_creature_shot", "581/47/Enderman", dict(damage=8)),
             ("elixir_creature_shot", "582/0/Enderman", dict(effects=[dict(effect="Glowing")])),

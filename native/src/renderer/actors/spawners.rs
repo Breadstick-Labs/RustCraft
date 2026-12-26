@@ -6,6 +6,14 @@ use glam::Vec3;
 // Keep the nearest cages in dense Creative play. Studio budgets all of them.
 pub(super) const LIMIT: usize = 24;
 
+fn preview_model(egg: rustcraft_survival::eggs::Egg) -> CreatureModel {
+    if egg.tadpole() || egg.spawner == rustcraft_voxel::Block::TrialBabyZombieSpawner {
+        CreatureModel::Young(egg.kind, 0)
+    } else {
+        CreatureModel::Adult(egg.kind, u8::from(egg.infected()))
+    }
+}
+
 pub(super) fn nearby(
     frame: &ActorFrame<'_>,
 ) -> impl ExactSizeIterator<Item = (Vec3, CreatureModel)> {
@@ -24,6 +32,14 @@ pub(super) fn nearby(
                 None => block,
             };
             let mut kind = rustcraft_survival::eggs::configured(block)?.kind;
+            if kind == Creature::Pig && frame.village.is_some_and(|v| v.dragon_cage(p)) {
+                return None;
+            }
+            if kind == Creature::Pig
+                && let Some(egg) = frame.village.and_then(|v| v.assigned_egg(p))
+            {
+                return Some((d, center, preview_model(egg)));
+            }
             if kind == Creature::Cow
                 && frame
                     .horses
@@ -63,11 +79,7 @@ impl Actors {
     ) {
         self.begin_entities();
         for &(center, egg) in cages.iter().take(super::INSTANCE_LIMIT) {
-            let model = if egg.spawner == rustcraft_voxel::Block::TrialBabyZombieSpawner {
-                CreatureModel::Young(egg.kind, 0)
-            } else {
-                CreatureModel::Adult(egg.kind, u8::from(egg.infected()))
-            };
+            let model = preview_model(egg);
             // A fixed pose faces the open side of the Special cutaway.
             self.preview(&state.device, columns, model, center, 32);
         }
@@ -133,14 +145,26 @@ impl Fit {
 }
 
 #[test]
+fn frog_and_tadpole_preview_the_right_age() {
+    let preview = |meta| preview_model(rustcraft_survival::eggs::from_meta(meta).unwrap());
+    assert!(matches!(
+        preview(171),
+        CreatureModel::Adult(Creature::Frog, 0)
+    ));
+    assert!(matches!(
+        preview(172),
+        CreatureModel::Young(Creature::Frog, 0)
+    ));
+}
+
+#[test]
 fn every_configured_model_spins_inside_the_cage_in_both_looks() {
     let mut mesh = Vec::new();
     let center = Vec3::new(8.5, 109.5, 8.5);
     for egg in rustcraft_survival::eggs::EGGS {
         for ornate in [true, false] {
             mesh.clear();
-            CreatureModel::Adult(egg.kind, u8::from(egg.infected()))
-                .append_with_style(&mut mesh, [0.; 3], ornate);
+            preview_model(*egg).append_with_style(&mut mesh, [0.; 3], ornate);
             assert!(!mesh.is_empty());
             let fit = Fit::new(&mesh);
             let first = fit.preview(center, 0, 0xea);
@@ -166,8 +190,21 @@ fn every_configured_model_spins_inside_the_cage_in_both_looks() {
 
 // A display has no entity, collision, pickup shadow or motion history. Use
 // the shared preview stream only while a vault is offering an opening.
-pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
+pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>, ornate: bool) {
     use rustcraft_survival::life::Life;
+    if let Some(v) = frame.village {
+        for &(p, _) in v
+            .assigned_cages
+            .iter()
+            .filter(|(_, m)| *m == rustcraft_survival::eggs::DRAGON)
+            .take(LIMIT)
+        {
+            let center = Vec3::from(p.map(|n| n as f32 + 0.5));
+            if frame.world.loaded_state(p) == rustcraft_voxel::Block::PigSpawner {
+                crate::ending::cage_dragon(vertices, center, frame.tick, ornate);
+            }
+        }
+    }
     let mut dust = super::motes::Dust::new(vertices, frame);
     let eye = Vec3::from(frame.listener);
     // A wall of dormant vaults must not exhaust the active effect budget.
@@ -257,7 +294,7 @@ fn relic_display_preserves_young_and_retires_at_reward() {
             assert!(render.is_none());
         }
         let mut out = Vec::new();
-        relics(&mut out, &frame);
+        relics(&mut out, &frame, false);
         let reward = rustcraft_survival::life::Life::vault_preview(cell, b, frame.tick);
         let preview: Vec<_> = out
             .iter()

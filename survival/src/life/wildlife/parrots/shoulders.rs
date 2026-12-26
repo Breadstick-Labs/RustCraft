@@ -5,6 +5,7 @@ use super::*;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Perch {
+    #[serde(deserialize_with = "Entity::restore_nested")]
     bird: Entity,
     owner: u64,
     left: bool,
@@ -311,14 +312,26 @@ impl Life {
         }
     }
 
-    pub(in crate::life::wildlife) fn shoulder_calls(&mut self, mobs: &[(usize, Mob)]) {
+    pub(in crate::life::wildlife) fn shoulder_calls(
+        &mut self,
+        mobs: &[(usize, Mob)],
+        players: &[Observer],
+    ) {
         for i in 0..self.families.shoulders.len() {
             let p = &self.families.shoulders[i];
             let draw = mix(self.time ^ mix(p.bird.id));
             // Shoulder ambient attempts occur twice as often as free flight.
             if draw.is_multiple_of(400)
                 && p.echo.is_none_or(|(_, until)| until < self.time)
-                && let Some(call) = self.imitation(p.bird.at, mobs, draw)
+                && let Some(carrier) = players
+                    .iter()
+                    .find(|a| a.owner == p.owner && !a.position_only)
+                && let Some(call) = self.imitation(
+                    p.bird.at,
+                    [0.3, if carrier.quiet { 1.5 } else { 1.8 }],
+                    mobs,
+                    draw,
+                )
             {
                 self.families.shoulders[i].echo = Some((call, self.time + 8));
             }

@@ -138,13 +138,18 @@ fn squid(m: &mut Model) {
     // The visible arm span is nearly as long as the mantle. Leave a
     // channel between the arms so they separate cleanly in silhouette.
     for s in [-1, 1] {
-        for (x, z, dx, y, dz) in [
+        for (i, (x, z, dx, y, dz)) in [
             (2, -4, 2, 1, -5),
             (4, -1, 6, 3, -2),
             (4, 1, 5, 2, 2),
             (2, 4, 2, 1, 6),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let arm = m.vertices.len();
             m.taper([s * x, 16, z], [s * dx, y, dz], [2.1, 1.9], [39, 65, 93]);
+            m.joint(arm, 225 + 4 * u32::from(s > 0) + i as u32);
         }
     }
 }
@@ -187,6 +192,7 @@ fn spider(m: &mut Model, cave: bool) {
             (1, [14, 10, 4], [20, 0, 7]),
             (4, [11, 11, 10], [14, 0, 17]),
         ] {
+            let start = m.vertices.len();
             let mirror = |[x, y, z]: Grid| [x * s, y, z];
             m.bend(
                 [[4 * s, 10, root], mirror(knee), mirror(foot)],
@@ -194,6 +200,7 @@ fn spider(m: &mut Model, cave: bool) {
                 legs,
                 None,
             );
+            m.joint(start, 222 + u32::from(matches!(root, -2 | 4) == (s > 0)));
         }
     }
 }

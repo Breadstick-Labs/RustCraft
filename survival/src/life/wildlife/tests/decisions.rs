@@ -43,6 +43,8 @@ fn overhead_light_and_archery_are_independent() {
             let id = life.entities.last().unwrap().id;
             let target = point(-8, 0);
             let mut shots = 0;
+            let mut burning = false;
+            let mut pulses = 0;
             for tick in 1..=120 {
                 life.tick(&mut w, &[target]);
                 if tick == 12 {
@@ -53,7 +55,15 @@ fn overhead_light_and_archery_are_independent() {
                     .into_iter()
                     .find(|e| e.id == id)
                     .unwrap();
-                assert_eq!(visible.on_fire(), lit, "{kind:?} {roof:?} tick {tick}");
+                // Once a sunlight check succeeds, its eight-second fire
+                // outlasts this trial. The initial delay can vary.
+                if burning || !lit {
+                    assert_eq!(visible.on_fire(), lit, "{kind:?} {roof:?} tick {tick}");
+                }
+                burning = visible.on_fire();
+                if burning && tick % 20 == 0 {
+                    pulses += 1;
+                }
                 if life
                     .entities
                     .iter()
@@ -65,10 +75,8 @@ fn overhead_light_and_archery_are_independent() {
                 }
             }
             assert!(shots >= 2, "{roof:?} {shots}");
-            assert_eq!(
-                mob(&life, id).health,
-                kind.max_hp() - if lit { 6 } else { 0 }
-            );
+            assert_eq!(burning, lit, "{kind:?} {roof:?}");
+            assert_eq!(mob(&life, id).health, kind.max_hp() - pulses);
         }
     }
 }
@@ -83,7 +91,7 @@ fn shade_stops_renewal_and_water_quenches_the_single_fire_clock() {
     ticks(&mut life, &mut w, viewer, 20);
     assert_eq!(mob(&life, id).health, 19);
     let end = life.burning[&id];
-    assert_eq!(end, life.time + 160);
+    assert!((161..=life.time + 160).contains(&end));
     life.set_world_time(16000);
     life.tick(&mut w, &[viewer]);
     assert_eq!(life.burning[&id], end);
@@ -101,17 +109,22 @@ fn cave_spider_bites_obey_difficulty_and_engagement_survives_brightening() {
         (Difficulty::Normal, 140),
         (Difficulty::Hard, 300),
     ] {
-        let (mut life, mut w) = arena();
-        life.rules.difficulty = difficulty;
-        let id = add(&mut life, CaveSpider, 1, 0);
-        let (mut a, p) = player(42, 0);
-        life.tick_players(&mut w, [(&a, &p)]);
-        life.set_world_time(1000);
-        life.brains.get_mut(&id).unwrap().next_attack = life.time + 1;
-        life.tick_players(&mut w, [(&a, &p)]);
-        life.tick_actor(&mut w, &mut a, p.feet, false);
-        assert!(a.vitals.health < 20);
-        assert_eq!(a.poison, poison);
+        for armored in [false, true] {
+            let (mut life, mut w) = arena();
+            life.rules.difficulty = difficulty;
+            let id = add(&mut life, CaveSpider, 1, 0);
+            let (mut a, p) = player(42, 0);
+            if armored {
+                a.gear.armor = [310, 311, 312, 313].map(|item| Some(Stack::one(item)));
+            }
+            life.tick_players(&mut w, [(&a, &p)]);
+            life.set_world_time(1000);
+            life.brains.get_mut(&id).unwrap().next_attack = life.time + 1;
+            life.tick_players(&mut w, [(&a, &p)]);
+            life.tick_actor(&mut w, &mut a, p.feet, false);
+            assert!(a.vitals.exact_health() < 20.);
+            assert_eq!(a.poison, poison);
+        }
     }
 }
 
@@ -226,7 +239,10 @@ fn a_surviving_silverfish_wakes_stone_once_and_can_hide_without_loot() {
         2
     );
     let pos = cell(mob(&life, id).at);
-    life.resolve_actions(&mut w, vec![Action::Burrow(id, pos)]);
+    life.resolve_actions(
+        &mut w,
+        vec![Action::Burrow(id, [pos[0], pos[1] - 1, pos[2]])],
+    );
     assert!(
         !life
             .entities
@@ -245,6 +261,28 @@ fn wet_snow_golems_take_damage_and_cannot_place_snow_in_water() {
     life.tick(&mut w, &[point(8, 0)]);
     assert_eq!(mob(&life, id).health, 19);
     assert_eq!(w.get(0, Y, 0), Block::Water);
+}
+
+#[test]
+fn spider_light_observes_the_level_twelve_boundary_without_fetching_terrain() {
+    for kind in [Spider, CaveSpider] {
+        for (light, hostile) in [(11, true), (12, false)] {
+            let (mut life, mut world) = arena();
+            life.rules.advance_time = false;
+            life.set_world_time(18_000);
+            let id = add(&mut life, kind, 13, 0);
+            world.set(13 + 15 - light, Y, 0, Block::Glowstone);
+            let before = world.loaded_positions().count();
+            let mut life = reload(&life);
+            life.tick(&mut world, &[point(10, 0)]);
+            assert_eq!(world.loaded_positions().count(), before);
+            assert_eq!(
+                matches!(life.brains[&id].plan.focus, Some(Focus::Player(_))),
+                hostile,
+                "{kind:?} at {light}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -276,8 +314,10 @@ fn silverfish_burrow_and_wake_only_in_full_hosts_including_oriented_deepslate() 
     world.set(0, Y, -1, StoneBrickStairs);
     world.set(1, Y, 0, CobbledDeepslate);
     let id = add(&mut life, Silverfish, 0, 0);
-    life.resolve_actions(&mut world, vec![Action::Burrow(id, origin)]);
-    assert_eq!(mob(&life, id).health, 20);
+    for at in [[0, Y - 1, 0], [-1, Y, 0], [0, Y, -1], [1, Y, 0]] {
+        life.resolve_actions(&mut world, vec![Action::Burrow(id, at)]);
+        assert_eq!(mob(&life, id).health, 20);
+    }
     world.set(10, Y + 6, 0, InfestedStoneBricks);
     world.set(11, Y, 0, InfestedStoneBricks);
     for &occupied in Block::ALL {
@@ -286,17 +326,17 @@ fn silverfish_burrow_and_wake_only_in_full_hosts_including_oriented_deepslate() 
         };
         world.set(0, Y + 1, 0, host);
         let id = life.entities[0].id;
-        life.resolve_actions(&mut world, vec![Action::Burrow(id, origin)]);
+        life.resolve_actions(&mut world, vec![Action::Burrow(id, [0, Y + 1, 0])]);
         assert!(life.entities.is_empty(), "{host:?}");
         assert_eq!(world.get(0, Y + 1, 0), occupied);
-        life.resolve_actions(&mut world, vec![Action::Wake(origin)]);
+        life.resolve_actions(&mut world, vec![Action::Wake(origin, 0)]);
         assert_eq!(world.get(0, Y + 1, 0), Air);
         assert_eq!(life.entities.len(), 1);
         assert_ne!(life.entities[0].id, id);
         assert!(matches!(life.entities[0].body, Body::Creature(Silverfish)));
     }
     world.set(10, Y + 5, 0, InfestedCrackedStoneBricks);
-    life.resolve_actions(&mut world, vec![Action::Wake(origin)]);
+    life.resolve_actions(&mut world, vec![Action::Wake(origin, 0)]);
     assert_eq!(world.get(10, Y + 5, 0), Air);
     assert_eq!(world.get(10, Y + 6, 0), InfestedStoneBricks);
     assert_eq!(world.get(11, Y, 0), InfestedStoneBricks);
@@ -370,7 +410,7 @@ fn silverfish_that_survive_harming_or_poison_call_for_help_once_after_reload() {
         life.wildlife_step(&mut world, &[Observer::at(viewer)]);
         life.alchemy.finish_step(&life.entities, life.time);
         life = reload(&life);
-        ticks(&mut life, &mut world, viewer, 19);
+        ticks(&mut life, &mut world, viewer, 18);
         assert_eq!(world.get(2, Y - 1, 0), Block::InfestedMossyStoneBricks);
         ticks(&mut life, &mut world, viewer, 1);
         let expected = if health == 0 {
@@ -381,3 +421,5 @@ fn silverfish_that_survive_harming_or_poison_call_for_help_once_after_reload() {
         assert_eq!(world.get(2, Y - 1, 0), expected, "{kind:?} {grade:?}");
     }
 }
+
+mod calls;

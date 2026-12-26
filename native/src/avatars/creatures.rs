@@ -4,14 +4,20 @@ use rustcraft_survival::{
     Stack,
     fish::{Fish, PRESETS, Pattern},
     life::{
-        ArmorMaterial, Body, Creature, Entity, Point, Weapon,
+        ArmorMaterial, Body, Creature, Entity, MobSignal, Point, ShulkerShell, Weapon,
         horses::{Appearance, Armor, Coat, Tack},
     },
+    trim::{Trim, worn_piece},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Harness {
     Carpet(u8),
+    Flight {
+        color: u8,
+        ridden: bool,
+    },
+    Chest,
     Saddle {
         ridden: bool,
     },
@@ -26,6 +32,9 @@ pub enum Harness {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CreatureModel {
     Adult(Creature, u8),
+    TraderDrink {
+        milk: bool,
+    },
     Fish(Fish),
     Young(Creature, u8),
     Helmeted {
@@ -35,15 +44,19 @@ pub enum CreatureModel {
     Equipment {
         id: u16,
         young: bool,
+        shell: Option<bool>,
+        tall: bool,
     },
     Carried {
         weapon: Weapon,
+        shell: Option<bool>,
         young: bool,
         tall: bool,
     },
     Worn {
         slot: u8,
         material: ArmorMaterial,
+        trim: Option<Trim>,
         young: bool,
         archer: bool,
         tall: bool,
@@ -73,12 +86,17 @@ impl CreatureModel {
 
     // Share wearable meshes across all origins and professions. Keep the
     // generic parcel to one model, regardless of its inventory contents.
-    pub fn equipment(id: u16, young: bool) -> Self {
+    pub fn equipment(id: u16, young: bool, shell: Option<bool>, tall: bool) -> Self {
         let id = match id {
-            256..=258 | 267..=279 | 283..=286 | 298..=317 => id,
+            256..=258 | 267..=279 | 283..=286 | 298..=317 | 663..=671 | 678 | 725..=728 => id,
             _ => 0,
         };
-        Self::Equipment { id, young }
+        Self::Equipment {
+            id,
+            young,
+            shell,
+            tall,
+        }
     }
 
     pub fn tack(kind: Creature, view: &Appearance) -> impl Iterator<Item = Self> {
@@ -93,6 +111,14 @@ impl CreatureModel {
         armor
             .into_iter()
             .chain(gear.carpet().map(Harness::Carpet))
+            .chain(gear.harness().map(|color| Harness::Flight {
+                color,
+                ridden: view.rider.is_some(),
+            }))
+            .chain(
+                kind.supports_pack(view.cargo_slots)
+                    .then_some(Harness::Chest),
+            )
             .chain(saddle)
             .map(move |layer| Self::Tack(kind, layer))
     }
@@ -113,7 +139,13 @@ impl CreatureModel {
 
     pub fn tack_layer(self) -> Option<u8> {
         match self {
-            Self::Tack(_, Harness::Armor { .. } | Harness::Carpet(_)) => Some(0),
+            Self::Tack(
+                _,
+                Harness::Armor { .. }
+                | Harness::Carpet(_)
+                | Harness::Chest
+                | Harness::Flight { .. },
+            ) => Some(0),
             Self::Tack(_, Harness::Saddle { ridden }) => Some(1 + u8::from(ridden)),
             _ => None,
         }
@@ -150,37 +182,83 @@ impl CreatureModel {
         let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
             return [None; 5];
         };
+        // The drink is visible in the hand even after the body disappears.
+        if kind == Creature::WanderingTrader
+            && entity.health > 0
+            && matches!(entity.mob_signal(), MobSignal::Drink(_))
+        {
+            return [
+                Some(Self::TraderDrink {
+                    milk: entity.trader_milk(),
+                }),
+                None,
+                None,
+                None,
+                None,
+            ];
+        }
         let piglin = matches!(entity.body, Body::Creature(Creature::Piglin));
         if !Self::soldier(kind) && !piglin {
             return [None; 5];
         }
         let young = matches!(entity.body, Body::Young(_));
         let tall = kind == Creature::WitherSkeleton;
-        let weapon = entity.weapon();
+        let patient = Weapon::patient_hand(legacy[0]);
+        let weapon = if patient.spear() {
+            patient
+        } else {
+            entity.weapon()
+        };
         let archer = Self::archer(kind) && weapon == Weapon::Bow;
         std::array::from_fn(|index| {
-            if legacy[index] != 0 {
-                return Some(Self::equipment(legacy[index], young));
+            // The projected kit has a complete spear rig. Patient slots
+            // also contain its numeric item ID, which would draw a parcel.
+            if legacy[index] != 0 && !(index == 0 && patient.spear()) {
+                let shell =
+                    (index == 0 && entity.carries_shell()).then_some(entity.kit.left_handed());
+                return Some(Self::equipment(legacy[index], young, shell, tall));
             }
             if index == 0 {
                 return (!archer
-                    && !(piglin && weapon == Weapon::Crossbow)
-                    && weapon != Weapon::Bare)
-                    .then_some(Self::Carried {
-                        weapon,
-                        young,
-                        tall,
-                    });
+                    && (!piglin || weapon != Weapon::Crossbow || entity.kit.inspecting_gold())
+                    && (weapon != Weapon::Bare || entity.carries_shell()))
+                .then_some(Self::Carried {
+                    weapon,
+                    shell: entity.carries_shell().then_some(entity.kit.left_handed()),
+                    young,
+                    tall,
+                });
             }
             let material = entity.kit.armor(index - 1);
             (material != ArmorMaterial::None).then_some(Self::Worn {
                 slot: (index - 1) as u8,
                 material,
+                trim: None,
                 young,
                 archer,
                 tall,
             })
         })
+    }
+
+    /// Decorate only the armor layers selected for this actor. Each
+    /// material is a separate cache key, never another per-actor draw.
+    pub fn dressed(entity: &Entity, legacy: [u16; 5], trims: [u16; 4]) -> [Option<Self>; 5] {
+        let mut layers = Self::loadout(entity, legacy);
+        for (i, word) in trims.into_iter().enumerate() {
+            let (base, Some(style)) = worn_piece(word) else {
+                continue;
+            };
+            if Stack::one(base).armor_slot() != Some(i as u8) {
+                continue;
+            }
+            match &mut layers[i + 1] {
+                Some(Self::Worn { trim, .. }) => *trim = Some(style),
+                Some(Self::Equipment { id, .. }) if legacy[i + 1] == base => *id = word,
+                _ => {}
+            }
+        }
+        layers
     }
 
     pub fn of(entity: &Entity) -> Option<Self> {
@@ -213,23 +291,47 @@ impl CreatureModel {
             });
         }
         let fleece = |kind| match kind {
+            Creature::WanderingTrader => {
+                u8::from(matches!(entity.mob_signal(), MobSignal::Drink(_)))
+            }
             Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
             k if k.fish() => entity.fleece,
+            Creature::Sheep if entity.rainbow_wool_tick().is_some() => 32 | (entity.fleece & 16),
             Creature::Sheep => entity.fleece & 31,
             Creature::Illusioner => u8::from(entity.weapon() != Weapon::Bow),
-            Creature::Shulker => entity.fleece & 15,
+            Creature::Shulker => ShulkerShell::decode(entity.fleece).encode(),
             // Voice and bonding metadata never create extra mesh keys.
             Creature::Pig => match entity.fleece & 15 {
                 coat @ 0..=2 => coat,
                 _ => 0,
             },
+            Creature::Fox if entity.fox_find().is_some() => {
+                Creature::Fox.appearance(entity.fleece, false) | (entity.fleece & 0xe0)
+            }
+            Creature::Enderman if entity.enderman_block().is_some() => entity.fleece,
             Creature::Goat => entity.fleece & 3,
             Creature::Bee | Creature::IronGolem => entity.fleece & 7,
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
             }
-            Creature::Piglin if matches!(entity.body, Body::Creature(_)) => {
-                u8::from(entity.weapon() != Weapon::Crossbow)
+            Creature::Pigman
+                if matches!(entity.body, Body::Young(_)) && entity.kit.keeping_gold() =>
+            {
+                4 | (u8::from(entity.kit.left_handed()) << 3)
+            }
+            Creature::Piglin => {
+                // The one-handed rig leaves the other arm free to present
+                // an ingot. Only visible gold needs handed mesh variants.
+                let hands = (u8::from(entity.kit.inspecting_gold()) << 1)
+                    | (u8::from(entity.kit.keeping_gold()) << 2);
+                if hands != 0 {
+                    hands | (u8::from(entity.kit.left_handed()) << 3)
+                } else {
+                    u8::from(
+                        matches!(entity.body, Body::Creature(_))
+                            && entity.weapon() != Weapon::Crossbow,
+                    )
+                }
             }
             k if Self::archer(k) => {
                 // The bow and the Bogged's cap are independent mesh choices.
@@ -261,6 +363,9 @@ impl CreatureModel {
         use Creature::*;
         let mut collar = crate::item_art::DYES[14];
         let (kind, fleece, young) = match self {
+            Self::TraderDrink { milk } => {
+                return super::bestiary::trader_drink(vertices, at, ornate, milk);
+            }
             Self::Companion {
                 kind,
                 coat,
@@ -282,18 +387,45 @@ impl CreatureModel {
             Self::Helmeted { outfit, young } => (Zombie, outfit, young),
             Self::Carried {
                 weapon,
+                shell,
                 young,
                 tall,
-            } => return folk::grip(vertices, at, weapon, young, tall, ornate),
+            } => {
+                folk::grip(vertices, at, weapon, young, tall, ornate);
+                if let Some(left_handed) = shell {
+                    folk::shell(vertices, at, left_handed, young, ornate);
+                }
+                return;
+            }
             Self::Worn {
                 slot,
                 material,
+                trim,
                 young,
                 archer,
                 tall,
-            } => return folk::guard(vertices, at, (slot, material), young, archer, tall, ornate),
-            Self::Equipment { id, young } => {
-                return folk::equipment(vertices, at, id, young, ornate);
+            } => {
+                return folk::guard(
+                    vertices,
+                    at,
+                    (slot, material, trim),
+                    young,
+                    archer,
+                    tall,
+                    ornate,
+                );
+            }
+            Self::Equipment {
+                id,
+                young,
+                shell,
+                tall,
+            } => {
+                folk::equipment(vertices, at, id, young, tall, ornate);
+                if let Some(left_handed) = shell {
+                    folk::shell(vertices, at, left_handed, young, ornate);
+                }
+                return;
             }
             Self::Tack(
                 Horse,
@@ -318,6 +450,9 @@ impl CreatureModel {
                     armor: None,
                 };
                 return super::horse::equipment(vertices, at, gear, ridden, ornate);
+            }
+            Self::Tack(HappyGhast, Harness::Flight { color, ridden }) => {
+                return wild::hatchlings::harness(vertices, at, color, ridden, ornate);
             }
             Self::Tack(kind, layer) => {
                 return super::bestiary::tack(vertices, at, kind, ornate, layer);
@@ -445,6 +580,197 @@ fn trial_creatures_have_distinct_shapes_and_colors_in_both_styles() {
 }
 
 #[test]
+fn converted_ingot_stays_in_the_juvenile_main_hand_in_both_styles() {
+    use glam::Vec3;
+    use rustcraft_survival::life::{Life, MobKit};
+    let mut life = Life::default();
+    life.entity([2., 1., 3.], Body::Young(Creature::Pigman), 20);
+    let e = &mut life.entities[0];
+    let mesh = |entity: &Entity, ornate| {
+        let mut out = Vec::new();
+        CreatureModel::of(entity)
+            .unwrap()
+            .append_with_style(&mut out, entity.at, ornate);
+        out
+    };
+    for ornate in [false, true] {
+        for left in [false, true] {
+            e.kit = MobKit::default()
+                .with_weapon(Weapon::Bare)
+                .with_left_handed(left);
+            let base = mesh(e, ornate);
+            e.kit = MobKit::try_from(u32::from(e.kit) | (1 << 20)).unwrap();
+            assert!(e.valid_gold_pose());
+            assert!(CreatureModel::loadout(e, [0; 5])[0].is_none());
+            let held = mesh(e, ornate);
+            let (body, bar) = held.split_at(base.len());
+            let arm = 125 + u32::from(left);
+            assert!(
+                bar.iter()
+                    .all(|v| v.tile & 255 == arm && (v.pos[0] > e.at[0]) == left)
+            );
+            // Both the hand and the ingot must include the same point, even
+            // after the smaller model is scaled around nonzero feet.
+            let grip =
+                Vec3::from(e.at) + Vec3::new(if left { 11. } else { -11. }, 18.25, -3.) / 64.;
+            for part in [body, bar] {
+                assert!(part.as_chunks::<36>().0.iter().any(|cube| {
+                    let mut min = Vec3::splat(f32::INFINITY);
+                    let mut max = -min;
+                    for v in cube {
+                        let p = Vec3::from(v.pos);
+                        min = min.min(p);
+                        max = max.max(p);
+                    }
+                    cube[0].tile & 255 == arm && min.cmple(grip).all() && grip.cmple(max).all()
+                }));
+            }
+        }
+    }
+}
+
+#[test]
+fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
+    use glam::Vec3;
+    use rustcraft_survival::life::{Life, MobKit};
+
+    fn check_grip(mesh: &[Vertex], young: bool, left: bool, held: bool, expected: bool) {
+        let negative = left != held;
+        let arm = if young {
+            100 + u32::from(negative)
+        } else {
+            125 + u32::from(!negative)
+        };
+        let [width, height, _] = Creature::Piglin.species().dimensions(young);
+        let unit = Vec3::new(width / 24., height / 32., width / 24.);
+        // The grip enters the lower rear edge of the gold bar.
+        let (y, z) = if held {
+            (13., -4.)
+        } else if young {
+            (19., -7.)
+        } else {
+            (18., -9.)
+        };
+        let mut ingot = false;
+        let mut hand = false;
+        for cube in mesh
+            .as_chunks::<36>()
+            .0
+            .iter()
+            .filter(|c| c[0].tile & 255 == arm)
+        {
+            let mut min = Vec3::splat(f32::INFINITY);
+            let mut max = -min;
+            for v in cube {
+                assert_eq!(v.pos[0] < 0., negative);
+                let p = Vec3::from(v.pos) / unit;
+                min = min.min(p);
+                max = max.max(p);
+            }
+            if min.y <= y && max.y >= y && min.z <= z && max.z >= z {
+                if max.x - min.x > 9.5 {
+                    assert!(cube[0].color[0] > cube[0].color[2]);
+                    ingot = true;
+                } else if max.x - min.x > 6.5 {
+                    hand = true;
+                }
+            }
+        }
+        assert_eq!(ingot, expected);
+        assert!(!expected || hand);
+    }
+
+    let mut life = Life::default();
+    for weapon in [Weapon::Bare, Weapon::Crossbow, Weapon::GoldenSword] {
+        let young = weapon == Weapon::Bare;
+        let body = if young {
+            Body::Young(Creature::Piglin)
+        } else {
+            Body::Creature(Creature::Piglin)
+        };
+        life.entity([0.; 3], body, 16);
+        let mut e = life.entities.pop().unwrap();
+        for left in [false, true] {
+            for ornate in [false, true] {
+                for pose in 0u32..=if young { 3 } else { 1 } {
+                    e.kit = MobKit::try_from(pose << 19)
+                        .unwrap()
+                        .with_left_handed(left)
+                        .with_weapon(weapon);
+                    assert!(e.valid_gold_pose());
+                    let mut mesh = vec![];
+                    CreatureModel::of(&e)
+                        .unwrap()
+                        .append_with_style(&mut mesh, e.at, ornate);
+                    let stock = weapon == Weapon::Crossbow && pose == 0;
+                    assert_eq!(mesh.iter().any(|v| v.tile & 255 == 132), stock);
+                    let carried = CreatureModel::loadout(&e, [0; 5])[0];
+                    if !young && !stock {
+                        let Some(item @ CreatureModel::Carried { weapon: actual, .. }) = carried
+                        else {
+                            panic!("missing weapon")
+                        };
+                        assert_eq!(actual, weapon);
+                        let mut tool = vec![];
+                        item.append_with_style(&mut tool, e.at, ornate);
+                        assert!(!tool.is_empty() && tool.iter().all(|v| v.tile & 255 == 127));
+                    } else {
+                        assert!(carried.is_none());
+                    }
+                    check_grip(&mesh, young, left, false, pose & 1 != 0);
+                    check_grip(&mesh, young, left, true, pose & 2 != 0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn drowned_shell_uses_the_opposite_arm_during_a_throw_in_both_styles() {
+    use rustcraft_survival::life::Life;
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Drowned), 20);
+    let mut e = life.entities.pop().unwrap();
+    for left in [false, true] {
+        for ornate in [false, true] {
+            for weapon in [Weapon::Bare, Weapon::Trident, Weapon::FishingRod] {
+                e.kit = e
+                    .kit
+                    .with_left_handed(left)
+                    .with_weapon(weapon)
+                    .with_shell(true);
+                let draw = |e: &Entity| {
+                    let mut out = Vec::new();
+                    CreatureModel::loadout(e, [0; 5])[0]
+                        .unwrap()
+                        .append_with_style(&mut out, [0.; 3], ornate);
+                    out
+                };
+                e.body = Body::Creature(Creature::Drowned);
+                let adult = draw(&e);
+                e.body = Body::Young(Creature::Drowned);
+                let baby = draw(&e);
+                assert_eq!(adult.len(), baby.len());
+                let arm = if left { 125 } else { 126 };
+                let mut shell = 0;
+                for (v, b) in adult.iter().zip(&baby) {
+                    assert_eq!(v.pos.map(|x| x * 0.5), b.pos);
+                    if v.tile & 255 == 127 {
+                        assert_ne!(weapon, Weapon::Bare);
+                    } else {
+                        assert_eq!(v.tile & 255, arm);
+                        assert_eq!(v.pos[0] < 0., left);
+                        shell += 1;
+                    }
+                }
+                assert!(shell > 0);
+                assert_eq!(shell == adult.len(), weapon == Weapon::Bare);
+            }
+        }
+    }
+}
+
+#[test]
 fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
     use Creature::*;
     use glam::Vec3;
@@ -536,8 +862,18 @@ fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
                     }
                 }
                 let mut legacy = keys;
-                legacy[0] = Some(CreatureModel::equipment(267, young));
-                legacy[2] = Some(CreatureModel::equipment(307, young));
+                legacy[0] = Some(CreatureModel::equipment(
+                    267,
+                    young,
+                    None,
+                    kind == WitherSkeleton,
+                ));
+                legacy[2] = Some(CreatureModel::equipment(
+                    307,
+                    young,
+                    None,
+                    kind == WitherSkeleton,
+                ));
                 assert!(legacy == CreatureModel::loadout(&e, [267, 0, 307, 0, 0]));
             }
         }
@@ -555,6 +891,7 @@ fn equipment_layers_are_finite_and_material_specific() {
                 CreatureModel::Worn {
                     slot,
                     material,
+                    trim: None,
                     young: false,
                     archer: true,
                     tall: false,
@@ -568,6 +905,7 @@ fn equipment_layers_are_finite_and_material_specific() {
             let mut mesh = vec![];
             CreatureModel::Carried {
                 weapon,
+                shell: None,
                 young: false,
                 tall: false,
             }
@@ -577,6 +915,183 @@ fn equipment_layers_are_finite_and_material_specific() {
                 mesh.iter()
                     .all(|v| v.tile & 255 == 127 && v.pos.iter().all(|x| x.is_finite()))
             );
+        }
+    }
+}
+
+#[test]
+fn carried_tools_preserve_the_offhand_without_revealing_parcel_contents() {
+    use rustcraft_survival::life::Life;
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Drowned), 20);
+    let mut e = life.entities.pop().unwrap();
+    for left in [true, false] {
+        e.kit = e.kit.with_shell(true).with_left_handed(left);
+        for ornate in [false, true] {
+            let draw = |item| {
+                let mut vertices = vec![];
+                CreatureModel::loadout(&e, [item, 0, 0, 0, 0])[0]
+                    .unwrap()
+                    .append_with_style(&mut vertices, e.at, ornate);
+                let arm = 125 + u32::from(!left);
+                assert!(vertices.iter().any(|v| v.tile & 255 == arm));
+                assert!(vertices.iter().any(|v| v.tile & 255 == 127));
+                vertices
+                    .iter()
+                    .map(|v| (v.pos, v.color))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(draw(1), draw(4));
+            let mut shapes = vec![draw(1)];
+            for item in [663, 664, 665, 666, 667, 678] {
+                let mesh = draw(item);
+                assert!(!shapes.contains(&mesh), "tool {item}");
+                shapes.push(mesh);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_patients_item_id_does_not_hide_the_projected_spear() {
+    let mut life = rustcraft_survival::life::Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Zombie), 20);
+    let mut e = life.entities.pop().unwrap();
+    for (item, weapon) in (533..=539).zip([
+        Weapon::WoodenSpear,
+        Weapon::StoneSpear,
+        Weapon::CopperSpear,
+        Weapon::IronSpear,
+        Weapon::GoldenSpear,
+        Weapon::DiamondSpear,
+        Weapon::NetheriteSpear,
+    ]) {
+        for projected in [Weapon::Bare, weapon] {
+            e.kit = e.kit.with_weapon(projected);
+            let slot = CreatureModel::loadout(&e, [item, 0, 0, 0, 0])[0];
+            assert!(
+                matches!(slot, Some(CreatureModel::Carried {weapon: actual, ..}) if actual == weapon)
+            );
+        }
+    }
+}
+
+#[test]
+fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
+    use rustcraft_survival::life::Life;
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Fox), 10);
+    let mut e = life.entities.pop().unwrap();
+    for ornate in [false, true] {
+        for coat in [0, 1, 16, 17] {
+            let mut keys = std::collections::HashSet::new();
+            let mut empty = 0;
+            for find in 0..=7u8 {
+                e.body = Body::Creature(Creature::Fox);
+                e.fleece = coat | (find << 5);
+                let model = CreatureModel::of(&e).unwrap();
+                assert!(keys.insert(model));
+                let mut mesh = Vec::new();
+                model.append_with_style(&mut mesh, e.at, ornate);
+                if find == 0 {
+                    empty = mesh.len();
+                } else {
+                    assert!(mesh.len() > empty);
+                    assert!(mesh.iter().all(|v| v.pos.iter().all(|x| x.is_finite())));
+                }
+                e.body = Body::Young(Creature::Fox);
+                assert!(e.fox_find().is_none());
+                assert!(CreatureModel::of(&e) == Some(CreatureModel::Young(Creature::Fox, coat)));
+            }
+        }
+    }
+}
+
+#[test]
+fn trader_drinks_share_the_wrist_but_not_the_mesh_in_both_styles() {
+    use rustcraft_survival::life::Life;
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::WanderingTrader), 20);
+    let e = life.entities.pop().unwrap();
+    assert!(CreatureModel::loadout(&e, [0; 5])[0].is_none());
+    for ornate in [false, true] {
+        for milk in [false, true] {
+            let mut sipping = e.clone().with_mob_pose(MobSignal::Drink(12), 0., 0., false);
+            sipping.fleece = u8::from(milk);
+            let mut body = Vec::new();
+            CreatureModel::of(&sipping)
+                .unwrap()
+                .append_with_style(&mut body, e.at, ornate);
+            for joint in 136..=139 {
+                assert!(body.iter().any(|v| v.tile & 255 == joint));
+            }
+            assert!(!body.iter().any(|v| v.tile & 255 == 135));
+            let mut held = Vec::new();
+            let item = CreatureModel::loadout(&sipping, [0; 5])[0].unwrap();
+            assert!(item == CreatureModel::TraderDrink { milk });
+            item.append_with_style(&mut held, e.at, ornate);
+            assert!(!held.is_empty() && held.iter().all(|v| v.tile & 255 == 135));
+            assert_eq!(held.iter().any(|v| v.pos[0] > 0.38), milk);
+        }
+    }
+}
+
+#[test]
+fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
+    use rustcraft_survival::{
+        life::{Explorer, Life, Station},
+        workshop::Kind,
+    };
+    let mut smith = Explorer::default();
+    smith.station = Station::Workshop([0; 3], Kind::Smithing);
+    let words = [725, 726, 727, 728].map(|piece| {
+        smith.pack.grid.slots[..3].copy_from_slice(&[729, piece, 266].map(|x| Some(Stack::one(x))));
+        smith.workshop().unwrap().result.worn_appearance()
+    });
+    let mut life = Life::default();
+    for (body, patient) in [
+        (Body::Creature(Creature::Zombie), true),
+        (Body::Young(Creature::Zombie), true),
+        (Body::Young(Creature::Zombie), false),
+        (Body::Creature(Creature::Skeleton), false),
+        (Body::Creature(Creature::WitherSkeleton), false),
+    ] {
+        life.entity([0.; 3], body, 20);
+        let mut e = life.entities.pop().unwrap();
+        e.kit = Default::default();
+        let hidden = CreatureModel::dressed(&e, [0; 5], words);
+        assert!(hidden[1..].iter().all(Option::is_none));
+        let mut legacy = [0; 5];
+        if patient {
+            e.fleece = 2;
+            legacy[1..].copy_from_slice(&[725, 726, 727, 728]);
+        }
+        for i in 0..4 {
+            e.kit = e.kit.with_armor(i, ArmorMaterial::Copper);
+        }
+        let plain = CreatureModel::loadout(&e, legacy);
+        let trimmed = CreatureModel::dressed(&e, legacy, words);
+        assert!(trimmed[0] == plain[0]);
+        assert!(CreatureModel::dressed(&e, legacy, [0; 4]) == plain);
+        for (before, after) in plain[1..].iter().zip(&trimmed[1..]) {
+            assert!(before != after);
+            for ornate in [false, true] {
+                let mut base = vec![];
+                let mut decorated = vec![];
+                before.unwrap().append_with_style(&mut base, e.at, ornate);
+                after
+                    .unwrap()
+                    .append_with_style(&mut decorated, e.at, ornate);
+                assert!(!base.is_empty() && decorated.len() > base.len());
+                for (a, b) in base.iter().zip(&decorated) {
+                    assert_eq!((a.pos, a.tile, a.color), (b.pos, b.tile, b.color));
+                }
+                for v in &decorated[base.len()..] {
+                    assert!(v.pos.iter().all(|x| x.is_finite()));
+                    assert!(base.iter().any(|b| b.tile & 255 == v.tile & 255));
+                    assert!(v.color[0] > v.color[2]);
+                }
+            }
         }
     }
 }

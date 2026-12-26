@@ -143,7 +143,7 @@ fn malformed_or_orphaned_swimmers_cannot_be_loaded() {
         }
         assert!(!bad.valid_fish(), "{why}");
     }
-    for (key, n) in [("dry", 220), ("tension", 101), ("bad_field", 0)] {
+    for (key, n) in [("dry", 320), ("tension", 101), ("bad_field", 0)] {
         let mut data = to_value(&life).unwrap();
         data["swimmers"][id.to_string()][key] = n.into();
         assert!(from_value::<Life>(data).is_err(), "{key}");

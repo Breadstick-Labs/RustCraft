@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1306);
+    assert_eq!(RECIPES.len(), 1356);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -96,13 +96,28 @@ fn recipe_book_matches_player_actions() {
         (351, 43),
         (357, 1),
         (452, 1),
+        (533, 1),
+        (534, 3),
+        (535, 1),
+        (536, 1),
+        (537, 1),
+        (538, 1),
         (600, 13),
-        (334, 1), // Leather from rabbit hides.
-        (413, 3), // Rabbit stew with each mushroom.
-        (421, 3), // Name tag with each nugget.
-        (700, 1), // Shield.
-        (703, 1), // Wolf armor.
-        (721, 2), // White dye from bone meal or lily of the valley.
+        (334, 1),  // Leather from rabbit hides.
+        (385, 1),  // Fire charges from coal or charcoal.
+        (413, 3),  // Rabbit stew with each mushroom.
+        (421, 3),  // Name tag with each nugget.
+        (700, 1),  // Shield.
+        (703, 1),  // Wolf armor.
+        (721, 2),  // White dye from bone meal or lily of the valley.
+        (708, 32), // One shaped recipe and one dye recipe per harness color.
+        (723, 1),  // Four wind charges per breeze rod.
+        (724, 1),  // End crystal.
+        (725, 1),  // Copper helmet.
+        (726, 1),  // Copper chestplate.
+        (727, 1),  // Copper leggings.
+        (728, 1),  // Copper boots.
+        (729, 1),  // Tide template duplication.
     ] {
         assert_eq!(
             RECIPES.iter().filter(|r| r.output.id == id).count(),
@@ -134,7 +149,15 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 79);
+    assert_eq!(SMELTING.len(), 89);
+    for id in 725..=728 {
+        let mut outputs = SMELTING
+            .iter()
+            .filter(|(input, _)| input.stack.id == id)
+            .map(|(_, out)| *out);
+        assert_eq!(outputs.next(), Some(Stack::one(606)), "copper armor {id}");
+        assert_eq!(outputs.next(), None, "duplicate conversion for {id}");
+    }
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),
@@ -352,8 +375,9 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
         }
     }
     assert_eq!(hives, 1);
-    // The original layouts minus Tideglass and Mill Counter, plus boats, hook, barrel, five workstations, a chiseled bookshelf and a shield.
-    assert_eq!(uses, 152 - 2 + 10 + 1 + 1 + 5 + 1 + 1);
+    // The original layouts minus Tideglass and Mill Counter, plus boats, hook,
+    // barrel, five workstations, chiseled bookshelf, shield and wooden spear.
+    assert_eq!(uses, 152 - 2 + 10 + 1 + 1 + 5 + 1 + 1 + 1);
 }
 
 #[test]
@@ -394,4 +418,66 @@ fn every_pair_of_mushrooms_makes_one_plain_stew_in_a_pocket_or_crafter() {
             assert_eq!(grid.result(true), None);
         }
     }
+}
+
+#[test]
+fn wind_charges_use_one_breeze_rod_in_either_grid_and_keep_plain_stacks() {
+    use rustcraft_survival::{alchemy::BREEZE_ROD, creative};
+
+    let full = stack(723, 0, 64);
+    let mut rows = creative::search("wind_charge");
+    let (slot, stack_in_menu, title) = rows.next().unwrap();
+    assert_eq!(stack_in_menu, full);
+    assert_eq!(creative::key(slot.into()), Some("wind_charge"));
+    assert_eq!(title, "Wind Charge");
+    assert!(rows.next().is_none());
+    assert!(full.requires_block_palette() && full.valid_for_transfer());
+    for bad in [stack(723, 1, 1), stack(723, 0, 65), stack(723, 0, 0)] {
+        assert!(!bad.valid_for_transfer());
+        assert!(serde_json::from_slice::<Stack>(&serde_json::to_vec(&bad).unwrap()).is_err());
+    }
+    for (table, cell) in [(false, 4), (true, 8)] {
+        let mut grid = CraftGrid::default();
+        grid.slots[cell] = Some(Stack::one(369));
+        assert_eq!(grid.result(table), Some(stack(377, 0, 2)));
+        grid.slots[cell] = Some(stack(BREEZE_ROD, 0, 2));
+        grid.slots[0] = Some(Stack::one(289));
+        assert!(grid.result(table).is_none());
+        grid.slots[0] = None;
+        let mut inv = Inventory::default();
+        assert_eq!(grid.collect(table, &mut inv), Some(stack(723, 0, 4)));
+        assert_eq!(grid.slots[cell], Some(Stack::one(BREEZE_ROD)));
+        assert!(inv.belt.contains(&Some(stack(723, 0, 4))));
+    }
+}
+
+#[test]
+fn end_crystals_need_the_full_glass_frame_and_a_tear_below_the_eye() {
+    use rustcraft_survival::creative;
+
+    let crystal = stack(724, 0, 64);
+    let menu = creative::search("end_crystal").collect::<Vec<_>>();
+    assert_eq!(menu.len(), 1);
+    assert_eq!(menu[0].1, crystal);
+    assert_eq!(menu[0].2, "End Crystal");
+    assert_eq!(creative::key(menu[0].0.into()), Some("end_crystal"));
+    assert!(crystal.requires_block_palette() && crystal.valid_for_transfer());
+    for bad in [stack(724, 1, 1), stack(724, 0, 65), stack(724, 0, 0)] {
+        assert!(!bad.valid_for_transfer());
+        assert!(serde_json::from_slice::<Stack>(&serde_json::to_vec(&bad).unwrap()).is_err());
+    }
+    let mut grid = CraftGrid::default();
+    grid.slots.fill(Some(Stack::one(20)));
+    grid.slots[4] = Some(Stack::one(381));
+    grid.slots[1] = Some(Stack::one(370));
+    assert!(grid.result(true).is_none());
+    grid.slots.swap(1, 7);
+    assert!(grid.result(false).is_none());
+    grid.slots[8] = None;
+    assert!(grid.result(true).is_none());
+    grid.slots[8] = Some(Stack::one(20));
+    let mut inv = Inventory::default();
+    assert_eq!(grid.collect(true, &mut inv), Some(Stack::one(724)));
+    assert!(grid.slots.iter().all(Option::is_none));
+    assert!(inv.belt.contains(&Some(Stack::one(724))));
 }

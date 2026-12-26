@@ -288,6 +288,38 @@ fn mature_meat_uses_the_same_roll_when_burning_and_rabbit_feet_require_a_player(
 }
 
 #[test]
+fn mixed_voice_goats_can_pass_either_voice_after_resuming_courtship() {
+    let mut voices = Vec::new();
+    for coats in [[1, 35], [33, 3]] {
+        let (mut life, mut w) = arena();
+        let (mut actor, mut player) = farmer(Survival);
+        for (i, coat) in coats.into_iter().enumerate() {
+            let id = animal(&mut life, Goat, false, i as i32 * 3);
+            life.entities[i].fleece = coat;
+            player.feet = point(i as i32 * 3, 0);
+            player.pitch = (Goat.species().dimensions(false)[1] * 0.5 - 1.62).atan2(2.);
+            actor.pack.items.belt[0] = Some(Stack::one(296));
+            press(&mut life, &mut w, &mut actor, &player, Use);
+            assert!(actor.pack.items.belt[0].is_none());
+            assert!(life.environment.love.contains_key(&id));
+        }
+        ticks(&mut life, &mut w, point(10, 0), 25);
+        assert_eq!(life.entities.len(), 2);
+        life = reload(&life);
+        ticks(&mut life, &mut w, point(10, 0), 25);
+        life = reload(&life);
+        assert_eq!(life.entities.len(), 3);
+        let kid = &life.entities[2];
+        assert!(matches!(kid.body, Body::Young(Goat)));
+        assert_eq!(kid.health, Goat.max_hp());
+        assert_eq!(kid.fleece & !32, 0);
+        voices.push(kid.fleece);
+    }
+    voices.sort_unstable();
+    assert_eq!(voices, [0, 32]);
+}
+
+#[test]
 fn goats_observe_the_ten_block_temptation_boundary() {
     let (empty, mut w) = arena();
     for distance in [9.99, 10., 10.01] {
@@ -357,12 +389,12 @@ fn foragers_need_a_clear_path_and_crop_mutations_require_live_loaded_plants() {
             }
             // A second claimant cannot take another bite from the same plant.
             w.set(3, Y, -2, part);
-            l.forage_bite(&mut w, kind, p);
+            l.forage_bite(&mut w, kind, p, id);
             assert_eq!(drops(&l), loot);
             assert_eq!(at(&mut w, p), part);
             let pos = rustcraft_voxel::ChunkPos::at(3, -2);
             w.unload(pos);
-            l.forage_bite(&mut w, kind, p);
+            l.forage_bite(&mut w, kind, p, id);
             assert!(w.loaded(pos).is_none());
             assert_eq!(drops(&l), loot);
         }
@@ -382,6 +414,102 @@ fn an_immature_crop_and_a_different_plant_survive_replacement_before_contact() {
     ticks(&mut l, &mut w, point(-10, 0), 85);
     assert_eq!(at(&mut w, site), Block::carrots(5));
     w.set(3, Y, -2, Block::sweet_berry_bush(3));
-    l.forage_bite(&mut w, Rabbit, site);
+    l.forage_bite(&mut w, Rabbit, site, 0);
     assert_eq!(at(&mut w, site), Block::sweet_berry_bush(3));
+}
+
+#[test]
+fn panda_either_parent_can_find_bamboo_and_a_cub_keeps_two_genes() {
+    use pandas::Gene::*;
+    for right in [false, true] {
+        let (mut life, mut w) = arena();
+        let (mut a, _) = farmer(Survival);
+        for (index, genes) in [[Brown, Playful], [Weak, Aggressive]]
+            .into_iter()
+            .enumerate()
+        {
+            animal(&mut life, Panda, false, index as i32 * 3);
+            life.families
+                .newborn_panda(&mut life.entities[index], genes);
+            a.pack.items.belt[0] = Some(Stack::one(203));
+            assert!(life.pet_use(&mut a, 0, index, 203));
+        }
+        life = reload(&life);
+        let edge = if right { 10 } else { -7 };
+        let far = if right { 11 } else { -8 };
+        w.set(far, Y, -2, Block::Bamboo);
+        w.set(edge, Y + 3, -2, Block::Bamboo);
+        ticks(&mut life, &mut w, point(10, 0), 1);
+        assert!(life.brains.values().all(|b| b.plan.goal != Goal::Court));
+        w.set(edge, Y + 2, -2, Block::Bamboo);
+        ticks(&mut life, &mut w, point(10, 0), 1);
+        assert!(
+            life.brains.values().any(|b| b.plan.goal == Goal::Court),
+            "{edge}"
+        );
+        w.set(2, Y, 0, Block::Bamboo);
+        ticks(&mut life, &mut w, point(10, 0), 24);
+        let mut replay = reload(&life);
+        ticks(&mut life, &mut w, point(10, 0), 25);
+        ticks(&mut replay, &mut w, point(10, 0), 25);
+        for l in [&life, &replay] {
+            assert_eq!(l.entities.len(), 3);
+            assert!(matches!(l.entities[2].body, Body::Young(Panda)));
+            let genes = l.families.pandas[&l.entities[2].id];
+            assert!(
+                genes.iter().any(|g| matches!(g, Brown | Playful)),
+                "{genes:?}"
+            );
+            assert!(
+                genes.iter().any(|g| matches!(g, Weak | Aggressive)),
+                "{genes:?}"
+            );
+        }
+        assert_eq!(life.families.pandas, reload(&replay).families.pandas);
+    }
+}
+
+#[test]
+fn fox_last_juvenile_tick_does_not_validate_a_stale_find() {
+    for (young, age) in [(true, 23_998), (true, 23_999), (false, 0)] {
+        let (mut life, mut w) = arena();
+        let id = animal(&mut life, Fox, young, 0);
+        life.entities[0].age = age;
+        life.families.carried.insert(id, Stack::one(388));
+        life = reload(&life);
+        ticks(&mut life, &mut w, point(10, 0), 2);
+        life = reload(&life);
+        let e = life.entities.iter().find(|e| e.id == id).unwrap().clone();
+        assert!(matches!(e.body, Body::Creature(Fox)));
+        assert_eq!(life.carried(&e), (!young).then_some(Stack::one(388)));
+        life.creature_loot(&e, 0);
+        life.creature_loot(&e, 0);
+        assert_eq!(
+            life.entities
+                .iter()
+                .filter(|e| matches!(e.body,Body::Drop(s) if s==Stack::one(388)))
+                .count(),
+            usize::from(!young)
+        );
+    }
+}
+
+#[test]
+fn forest_birth_does_not_import_records_from_unallocated_ids() {
+    use pandas::Gene::*;
+    for kind in [Fox, Panda] {
+        for young in [false, true] {
+            let (mut life, _) = arena();
+            let id = life.next_id.wrapping_add(1);
+            if kind == Fox {
+                life.families.carried.insert(id, Stack::one(388));
+            } else {
+                life.families.pandas.insert(id, [Normal, Brown]);
+            }
+            life = reload(&life);
+            assert_eq!(animal(&mut life, kind, young, 0), id);
+            assert!(!life.families.carried.contains_key(&id));
+            assert!(!life.families.pandas.contains_key(&id));
+        }
+    }
 }

@@ -2,6 +2,11 @@ use super::*;
 use crate::alchemy::{Delivery, Effect, Formula, Grade, Kind};
 use Creature::*;
 
+mod breeze;
+mod crossbow;
+mod fireballs;
+mod witch;
+
 fn reload(l: &mut Life) {
     *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
 }
@@ -50,8 +55,9 @@ fn a_crossbow_needs_a_lock_load_and_hold_before_a_single_live_release() {
             }
         }
         assert_eq!(releases.len(), 2, "{kind:?}: {releases:?}");
-        assert!((start + 45..=start + 64).contains(&releases[0]));
-        assert!((46..=65).contains(&(releases[1] - releases[0])));
+        let delay = if kind == Pillager { 46 } else { 45 };
+        assert!((start + delay..=start + delay + 19).contains(&releases[0]));
+        assert!((delay + 1..=delay + 20).contains(&(releases[1] - releases[0])));
     }
 }
 
@@ -257,6 +263,62 @@ fn a_magic_shot_hits_the_first_body_only_or_stops_at_cover() {
 }
 
 #[test]
+fn a_blaze_shot_spares_only_the_fire_resistant_armor_pieces() {
+    let (mut l, mut w) = arena();
+    l.rules.difficulty = Difficulty::Normal;
+    let (mut a, mut p) = player(20, 2);
+    a.gear.armor = [668, 311, 670, 313].map(|id| Some(Stack::one(id)));
+    let id = caster(&mut l, Blaze);
+    l.resolve_actions(
+        &mut w,
+        vec![Action::Shot(
+            above(point(0, 0), 1.2),
+            [5., 0., 0.],
+            ShotKind::SmallFireball,
+            id,
+        )],
+    );
+    reload(&mut l);
+    l.tick_players(&mut w, [(&a, &p)]);
+    l.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert_eq!(a.vitals.health, 19);
+    assert!(a.vitals.fire_ticks > 0);
+    assert_eq!(a.gear.armor.map(|s| s.unwrap().damage()), [0, 1, 0, 1]);
+}
+
+#[test]
+fn a_fireball_uses_both_enchantments_while_arrows_and_lava_use_one() {
+    // The equipment first reduces the incoming hit to 8 HP. Each relevant
+    // level-IV enchantment then discounts 32% of that amount.
+    for (source, expected) in [
+        (None, 17.12_f32),
+        (Some(4), 14.56),
+        (Some(1), 14.56),
+        (Some(0), 12.),
+    ] {
+        let (mut a, _) = player(20, 2);
+        a.gear.armor = [310, 311, 312, 313].map(|id| Some(Stack::one(id)));
+        for (slot, spell) in [(0, 1), (1, 4)] {
+            let piece = a.gear.armor[slot].as_mut().unwrap();
+            let mut spells = piece.spells();
+            spells.add(spell, 4);
+            piece.enchant(spells);
+            assert!(piece.valid());
+        }
+        if let Some(source) = source {
+            a.hurt(20, source, true);
+        } else {
+            a.fireball_hit(20);
+        }
+        assert!(
+            (a.vitals.exact_health() - expected).abs() < 1e-5,
+            "{source:?}"
+        );
+        assert_eq!(a.vitals.health, expected.ceil() as u8, "{source:?}");
+    }
+}
+
+#[test]
 fn a_saved_witch_bottle_splashes_neighbors_once_and_preserves_pvp_rules() {
     let (mut l, mut w) = arena();
     l.rules.pvp = false;
@@ -299,11 +361,13 @@ fn a_breeze_returns_arrows_to_the_archer_but_does_not_enable_pvp() {
         l.tick_players(&mut w, [(&a, &p)]);
         assert_eq!(mob(&l, id).health, 20);
         assert_eq!(l.arrow_flights[&arrow].bounced, Some(id));
-        assert!(mob(&l, arrow).projectile_sample().unwrap().0[0] < -4.8);
+        assert!((mob(&l, arrow).projectile_sample().unwrap().0[0] + 2.475).abs() < 1e-4);
         reload(&mut l);
-        l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
-        l.tick_avatar(&mut w, &mut a, &mut p, false);
-        l.tick_avatar(&mut w, &mut b, &mut q, false);
+        for _ in 0..2 {
+            l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+            l.tick_avatar(&mut w, &mut a, &mut p, false);
+            l.tick_avatar(&mut w, &mut b, &mut q, false);
+        }
         assert_eq!(a.vitals.health < 20, !pvp);
         assert_eq!(b.vitals.health < 20, pvp);
     }
@@ -331,9 +395,9 @@ fn reflected_bolts_retain_their_payload_and_can_hit_the_original_creature() {
         assert_eq!(l.arrow_flights[&id].bounced, Some(breeze));
         assert_eq!(l.alchemy.payloads.contains_key(&id), potion);
         assert!(l.impacts.is_empty());
-        assert!(mob(&l, id).projectile_sample().unwrap().0[0] < -4.8);
+        assert!((mob(&l, id).projectile_sample().unwrap().0[0] + 2.475).abs() < 1e-4);
         reload(&mut l);
-        ticks(&mut l, &mut w, point(-6, 0), 1);
+        ticks(&mut l, &mut w, point(-6, 0), 2);
         assert_eq!(mob(&l, breeze).health, 20);
         assert!(!l.arrow_flights.contains_key(&id));
         assert!(!l.alchemy.payloads.contains_key(&id));

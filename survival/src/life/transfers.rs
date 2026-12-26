@@ -29,6 +29,7 @@ impl Spread {
             .chain((0..4).map(Slot::Brew))
             .chain([Slot::SmeltInput, Slot::Fuel])
             .chain([Slot::Brew(4)]) // append after the two original furnace bits
+            .chain([Slot::Offhand])
             .enumerate()
             .map(|(i, slot)| (1 << i, slot))
     }
@@ -91,9 +92,10 @@ fn capacity(slot: Slot, stack: Stack) -> Option<u8> {
     })
 }
 
-fn station_accepts(station: &Station, slot: Slot, s: Stack) -> bool {
+fn station_accepts(actor: &Explorer, slot: Slot, s: Stack) -> bool {
+    let station = &actor.station;
     match (station, slot) {
-        (Station::Workshop(_, kind), Slot::Grid(i)) => kind.accepts(i, s),
+        (Station::Workshop(_, kind), Slot::Grid(i)) => kind.accepts(i, s, actor.pack.grid.slots[0]),
         _ => station.fits_input(slot, s) && accepts(slot, s),
     }
 }
@@ -126,6 +128,9 @@ pub(super) fn on_palette(cmd: Command) -> bool {
 
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
+        // Legacy pack slots may contain a stack that could not be read
+        // back as equipment. This also guards the reverse side of a swap.
+        Slot::Offhand => stack.valid(),
         Slot::Armor(i) => stack.armor_slot() == Some(i),
         Slot::Brew(0..=2) => crate::alchemy::holder(stack),
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
@@ -234,7 +239,7 @@ impl Life {
                         && !(held.is_shulker_box() && self.shulker_slot(actor, slot))
                         && let Some(dest) = self.slot_value(actor, slot)
                         && let Some(next) = targets.placement(slot, held, dest)
-                        && station_accepts(&actor.station, slot, next)
+                        && station_accepts(actor, slot, next)
                         && next.valid_for_transfer()
                     {
                         self.set_slot(actor, slot, Some(next));
@@ -300,6 +305,12 @@ impl Life {
         match *station {
             Station::Chest(_) if personal => ender.get_mut(i as usize).map(edit),
             Station::Chest(p) => self.storage_slot(p, i).map(edit),
+            Station::Horse(id) => self
+                .horses
+                .get_mut(&id)?
+                .cargo
+                .get_mut(i as usize)
+                .map(edit),
             Station::Hopper(p) => self.hoppers.slot(p, i).map(edit),
             Station::Crafter(p, _) | Station::Dropper(p) => {
                 self.automation.get_mut(&p)?.slot(i).map(edit)
@@ -338,6 +349,7 @@ impl Life {
             (_, Slot::Belt(i)) => actor.pack.items.belt.get_mut(i as usize),
             (_, Slot::Bag(i)) => actor.pack.items.bag.get_mut(i as usize),
             (Station::Pack, Slot::Armor(i)) => actor.gear.armor.get_mut(i as usize),
+            (Station::Pack, Slot::Offhand) => Some(&mut actor.gear.offhand),
             (Station::Cartography(..) | Station::Loom(_), Slot::Grid(i @ 0..=1)) => {
                 Some(&mut actor.pack.grid.slots[i as usize])
             }
@@ -372,8 +384,8 @@ impl Life {
         };
         if source.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, to)
             || target.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, from)
-            || source.is_some_and(|s| !station_accepts(&actor.station, to, s))
-            || target.is_some_and(|s| !station_accepts(&actor.station, from, s))
+            || source.is_some_and(|s| !station_accepts(actor, to, s))
+            || target.is_some_and(|s| !station_accepts(actor, from, s))
         {
             return;
         }
@@ -504,7 +516,7 @@ impl Life {
         if !stack.valid_for_transfer()
             || (matches!(
                 actor.station,
-                Station::ChestCart(_) | Station::HopperCart(_)
+                Station::ChestCart(_) | Station::HopperCart(_) | Station::Horse(_)
             ) && !stack.valid())
         {
             return;
@@ -526,7 +538,7 @@ impl Life {
                 }
                 Station::Workshop(_, kind) => targets.extend(
                     (0..kind.inputs())
-                        .filter(|&i| kind.accepts(i, stack))
+                        .filter(|&i| kind.accepts(i, stack, actor.pack.grid.slots[0]))
                         .map(Slot::Grid),
                 ),
                 Station::Stonecutter(_) if crate::stonecutting::choices(stack).next().is_some() => {
@@ -536,6 +548,9 @@ impl Life {
                     targets.extend((0..9).map(Slot::Chest))
                 }
                 Station::Chest(_) => targets.extend((0..54).map(Slot::Chest)),
+                Station::Horse(id) if self.horses.get(&id).is_some_and(|h| !h.cargo.is_empty()) => {
+                    targets.extend((0..self.horses[&id].cargo.len() as u8).map(Slot::Chest))
+                }
                 Station::HopperCart(id) | Station::ChestCart(id)
                     if self.fleet.vehicle_chest_slots(id).is_some() =>
                 {

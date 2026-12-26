@@ -22,13 +22,17 @@ fn index(hand: Stack) -> Option<usize> {
 // Pick two distinct listings from each tier. Three of seven journeyman
 // listings are raw stone, and one of 33 expert listings is quartz.
 // Stable resident IDs preserve orders across restocks, cures and saves.
-fn choices(id: u64) -> u8 {
+pub(super) fn stone_draw(id: u64) -> u8 {
     let draw = mix(id ^ 0xa67a_9e04_e351_8f41);
     let first = draw % 7;
     let other = (draw / 7) % 6;
     let second = other + u64::from(other >= first);
-    let raw = ((1_u8 << first) | (1_u8 << second)) & 7;
-    raw | if mix(draw) % 33 < 2 { 8 } else { 0 }
+    (1 << first) | (1 << second) | if mix(draw) % 33 < 2 { 128 } else { 0 }
+}
+
+fn choices(id: u64) -> u8 {
+    let draw = stone_draw(id);
+    (draw & 7) | ((draw >> 7) << 3)
 }
 
 impl MasonOrders {
@@ -78,7 +82,7 @@ impl Profession {
 
 impl Career {
     pub(in crate::life::wildlife) fn orders(&self, id: u64) -> Option<MasonOrders> {
-        if self.experience < 70 {
+        if self.produce.is_some() || self.experience < 70 {
             return None;
         }
         let mut open = choices(id) & if self.experience < 150 { 7 } else { 15 };

@@ -1,6 +1,20 @@
 use super::*;
 use Creature::*;
 
+mod beam_limits;
+mod calls;
+mod dart;
+mod dye;
+mod helpers;
+mod impact;
+mod phase;
+mod ravage;
+mod ravager;
+mod snow;
+mod teeth;
+mod travel;
+mod wither;
+
 fn reload(l: &mut Life) {
     *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
 }
@@ -74,14 +88,18 @@ fn a_glass_wall_near_target_substitution_or_a_lost_tick_cancels_the_lock() {
         let (mut l, mut w) = arena();
         let id = add(&mut l, Guardian, 0, 0);
         let (mut a, mut p) = player(71, 6);
-        for _ in 1..90 {
+        for t in 1..90 {
+            // The final range check for this guardian is one tick before impact.
+            if reason == 3 && t == 89 {
+                p.feet = point(3, 0);
+            }
             l.tick_players(&mut w, [(&a, &p)]);
         }
         match reason {
             0 => cover(&mut w, Block::Glass),
             1 => a.owner += 1,
             2 => l.time += 1,
-            _ => p.feet = point(3, 0),
+            _ => {}
         }
         l.tick_players(&mut w, [(&a, &p)]);
         assert!(!matches!(
@@ -113,8 +131,27 @@ fn a_warden_sonic_release_bypasses_cover_guard_and_armor_only_in_range() {
             }
             if pose(&l, id) == MobSignal::Strike(0) {
                 shots.push(t);
+                if shots.len() == 2 {
+                    a.gear.absorb(
+                        crate::alchemy::Dose {
+                            effect: crate::alchemy::Effect::Resistance,
+                            ticks: 100,
+                            amplifier: 1,
+                            splash: false,
+                        },
+                        true,
+                    );
+                    let mut chest = Stack::one(311);
+                    let mut spells = chest.spells();
+                    spells.add(0, 4);
+                    chest.enchant(spells);
+                    a.gear.armor[1] = Some(chest);
+                }
                 l.tick_actor(&mut w, &mut a, p.feet, false);
-                assert_eq!(a.vitals.health, 10);
+                assert_eq!(
+                    a.vitals.exact_health(),
+                    if shots.len() == 2 { 14. } else { 10. }
+                );
                 assert_eq!(a.pack.items.belt[0], Some(Stack::one(combat::SHIELD)));
                 a.vitals = Default::default();
             }
@@ -233,7 +270,7 @@ fn a_line_of_teeth_grows_from_the_locked_floor_without_homing_or_replaying() {
     let (mut a, mut p) = player(77, 5);
     let (mut b, q) = player(78, 5);
     b.vitals.food = 15;
-    l.waves.fangs(&mut w, l.time, origin, p.feet);
+    l.waves.fangs(&w, l.time, origin, p.feet, None);
     l.waves(&[]);
     assert_eq!(l.entities.iter().filter(|e| jaws(e)).count(), 1);
     assert_eq!(l.entities.iter().find(|e| jaws(e)).unwrap().fleece, 64);
@@ -260,8 +297,8 @@ fn a_line_of_teeth_grows_from_the_locked_floor_without_homing_or_replaying() {
 }
 #[test]
 fn close_rings_have_two_origins_in_time_and_require_a_floor() {
-    let (mut l, mut w) = arena();
-    l.waves.fangs(&mut w, l.time, point(0, 0), point(2, 0));
+    let (mut l, w) = arena();
+    l.waves.fangs(&w, l.time, point(0, 0), point(2, 0), None);
     l.waves(&[]);
     assert_eq!(l.entities.len(), 5);
     l.time += 3;
@@ -274,7 +311,7 @@ fn close_rings_have_two_origins_in_time_and_require_a_floor() {
     let mut empty = Life::default();
     empty
         .waves
-        .fangs(&mut w, 0, above(point(0, 0), 3.), above(point(2, 0), 3.));
+        .fangs(&w, 0, above(point(0, 0), 3.), above(point(2, 0), 3.), None);
     assert!(empty.waves.empty());
 }
 #[test]
@@ -306,7 +343,7 @@ fn an_evoker_calls_three_limited_helpers_then_casts_teeth_without_a_second_summo
         l.entities
             .iter()
             .filter(|e| matches!(e.body, Body::Creature(Vex)))
-            .all(|e| l.brains[&e.id].wake_at.is_some())
+            .all(|e| l.brains[&e.id].summoned.is_some())
     );
 }
 #[test]
@@ -336,11 +373,28 @@ fn mirror_visibility_and_hard_blindness_precede_an_illusioners_first_arrow() {
         assert_eq!(shots, [first, first + 40]);
         assert_eq!(l.blindness(7) > 0, difficulty == Difficulty::Hard);
         assert_eq!(l.blindness(8), 0);
+        let (mut a, mut p) = (a, p);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(a.sprinting(true, 1., false), difficulty != Difficulty::Hard);
+        let aim = Aim {
+            feet: p.feet,
+            ..aim(0.)
+        };
+        a.pack.items.belt[0] = Some(Stack::one(335));
+        l.act(&mut w, &mut a, aim, false, Some(Command::Eat));
+        l.time += 31;
+        l.act(&mut w, &mut a, aim, false, None);
+        assert_eq!(l.blindness(7) > 0, difficulty == Difficulty::Hard);
+        l.time += 1;
+        l.act(&mut w, &mut a, aim, false, None);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(325)));
+        assert_eq!(l.blindness(7), 0);
+        assert!(a.sprinting(true, 1., false));
     }
 }
 #[test]
 fn pursuing_raiders_melee_and_flying_swords_obey_measured_reach() {
-    for (kind, damage, first) in [(Vindicator, 13, 20_i32), (Ravager, 12, 20), (Vex, 9, 55)] {
+    for (kind, damage, first) in [(Vindicator, 13, 20_i32), (Ravager, 12, 20), (Vex, 9, 20)] {
         let (mut l, mut w) = arena();
         l.rules.difficulty = Difficulty::Normal;
         let id = add(&mut l, kind, 0, 0);
@@ -410,14 +464,15 @@ fn a_blocked_axe_disables_only_the_owner_and_a_stunned_beast_roars_once() {
             assert!(!l.afflictions.disabled(42, l.time + 100));
             assert!(!l.afflictions.disabled(43, l.time));
         } else {
-            assert_eq!(l.brains[&id].wake_at, Some(l.time + 40));
-            for t in 1..=40 {
+            assert_eq!(l.brains[&id].ravager_recovery, Some(79));
+            a.weapon = None;
+            for t in 1..=49 {
                 if t == 23 {
                     reload(&mut l);
                 }
                 l.tick_players(&mut w, [(&a, &p)]);
                 l.tick_actor(&mut w, &mut a, p.feet, false);
-                assert_eq!(a.vitals.health, if t == 40 { 14 } else { 20 });
+                assert_eq!(a.vitals.health, if t == 49 { 14 } else { 20 });
             }
         }
     }

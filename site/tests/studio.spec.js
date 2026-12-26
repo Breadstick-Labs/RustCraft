@@ -438,15 +438,23 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(item.locator('[data-id=count]')).toHaveText(/1 of \d{4,}/)
     await filter.selectOption('Meals')
     await preview()
-    await expect(item.locator('[data-id=count]')).toHaveText('1 of 107')
+    await expect(item.locator('[data-id=count]')).toHaveText('1 of 111')
     for (const [id, count] of [
-      ['650', 1], ['720', 1], ['682', 11], ['685', 1], ['686', 1],
+      ['650', 1], ['720', 1], ['677', 5], ['682', 11], ['685', 1], ['686', 1],
       ['411', 1], ['412', 1], ['413', 1], ['423', 1], ['424', 1], ['701', 1],
     ]) {
       await search.fill(id)
       await expect(item.locator('[data-id=count]')).toHaveText(`1 of ${count}`)
       await expect(item.locator('[data-id=key]')).toHaveText(new RegExp(`^${id}:`))
     }
+    for (const strength of [0, 1, 2, 3, 4]) {
+      const key = `677:${strength}`
+      await search.fill(key)
+      await expect(item.locator('[data-id=count]')).toHaveText('1 of 1')
+      await expect(item.locator('[data-id=key]')).toHaveText(key)
+    }
+    await search.fill('677:5')
+    await expect(item.getByText('No matches')).toBeVisible()
     await search.fill('')
     await preview()
     await item.getByLabel('View', { exact: true }).selectOption('3')
@@ -619,6 +627,111 @@ at 15 lid 0 0 0 close
       await expect(items.getByLabel('Animation frame')).toHaveValue('20')
       expect(await preview() !== idle).toBe(true)
       await drink.uncheck()
+      await preview()
+    }
+  })
+
+  test('adult mount gear follows age and harness color in both looks', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    await page.getByRole('button', { name: 'Actors', exact: true }).click()
+    const actors = page.locator('#actors')
+    const label = name => actors.getByLabel(name, { exact: true })
+    const choose = async name => {
+      await actors.getByRole('searchbox').fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+    }
+    const pixels = async () => {
+      await expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
+      return actors.locator('[data-id=model]').evaluate(c => c.toDataURL())
+    }
+    const chest = label('Pack chest')
+    const harness = actors.getByRole('combobox', { name: 'Harness', exact: true })
+    const goggles = label('Lower goggles')
+    for (const look of ['classic', 'storybook']) {
+      await label('Look').selectOption(look)
+      for (const name of ['Donkey', 'Mule', 'Llama', 'TraderLlama']) {
+        await choose(name)
+        await expect(chest).toHaveCount(1)
+        await expect(harness).toHaveCount(0)
+        await label('View').selectOption('side')
+        const bare = await pixels()
+        await chest.check()
+        const packed = await pixels()
+        expect(packed).not.toBe(bare)
+        await label('Young').check()
+        await expect(chest).toBeDisabled()
+        expect(await pixels()).not.toBe(packed)
+        await label('Young').uncheck()
+        await expect(chest).toBeChecked()
+        expect(await pixels()).toBe(packed)
+      }
+      await choose('HappyGhast')
+      await expect(chest).toHaveCount(0)
+      await expect(harness.locator('option')).toHaveCount(17)
+      await expect(goggles).toBeDisabled()
+      await label('View').selectOption('front')
+      const bare = await pixels()
+      await harness.selectOption({ index: 2 })
+      const raised = await pixels()
+      expect(raised).not.toBe(bare)
+      await goggles.check()
+      const lowered = await pixels()
+      expect(lowered).not.toBe(raised)
+      await harness.selectOption({ index: 10 })
+      const dyed = await pixels()
+      expect(dyed).not.toBe(lowered)
+      await label('Ghastling').check()
+      await expect(harness).toBeDisabled()
+      await expect(goggles).toBeDisabled()
+      expect(await pixels()).not.toBe(dyed)
+      await label('Ghastling').uncheck()
+      expect(await pixels()).toBe(dyed)
+      await harness.selectOption('')
+      await expect(goggles).toBeDisabled()
+      await expect(goggles).not.toBeChecked()
+      expect(await pixels()).toBe(bare)
+    }
+  })
+
+  test('swim, offhand shell and rearing controls follow the selected actor', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    await page.getByRole('button', { name: 'Actors', exact: true }).click()
+    const actors = page.locator('#actors')
+    const motion = actors.getByLabel('Motion')
+    const choose = async name => {
+      await actors.getByRole('searchbox').fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+    }
+    const preview = () => expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
+    await choose('PolarBear')
+    await motion.selectOption('rear')
+    await preview()
+    await actors.getByLabel('Young').check()
+    await expect(motion).toHaveValue('')
+    await expect(motion.locator('[value=rear]')).toBeDisabled()
+    await preview()
+    await actors.getByLabel('Young').uncheck()
+    await expect(motion.locator('[value=rear]')).toBeEnabled()
+    const shell = actors.getByLabel('Nautilus shell')
+    await expect(shell).toHaveCount(0)
+    await choose('Drowned')
+    await actors.getByLabel('Weapon').selectOption('Trident')
+    await preview()
+    const canvas = actors.locator('[data-id=model]')
+    const bare = await canvas.evaluate(c => c.toDataURL())
+    await shell.check()
+    await preview()
+    expect(await canvas.evaluate(c => c.toDataURL())).not.toBe(bare)
+    await actors.getByLabel('Young').check()
+    await preview()
+    await expect(shell).toBeChecked()
+    for (const name of ['Squid', 'GlowSquid', 'Dolphin', 'Guardian', 'ElderGuardian', 'Nautilus', 'ZombieNautilus']) {
+      await choose(name)
+      await expect(shell).toHaveCount(0)
+      await expect(motion.locator('[value=swim]')).toHaveCount(1)
+      await motion.selectOption('swim')
       await preview()
     }
   })

@@ -19,6 +19,18 @@ fn a_split_replays_across_a_save_and_never_grows_back_into_parents() {
             back.tick(&mut world, &[]);
             let children = |l: &Life| l.entities.iter().map(|e| (e.id, e.at)).collect::<Vec<_>>();
             assert_eq!(children(&life), children(&back));
+            // A legacy medium cube can now also leave one cream. Check the
+            // payout through replay, then count and age only its offspring.
+            let cream = |life: &Life| {
+                life.entities
+                    .iter()
+                    .filter(|e| matches!(e.body, Body::Drop(s) if s == Stack::one(378)))
+                    .count()
+            };
+            assert_eq!(cream(&life), cream(&back));
+            assert!(cream(&life) <= usize::from(kind == MagmaCube));
+            life.entities
+                .retain(|e| !matches!(e.body, Body::Drop(s) if s == Stack::one(378)));
             assert!((2..=4).contains(&life.entities.len()));
             counts[life.entities.len() - 2] += 1;
             let mut ids = BTreeSet::new();
@@ -141,7 +153,9 @@ fn small_cube_drops_survive_a_full_pack_and_only_pay_once() {
             if kind == Slime {
                 BTreeSet::from([0, 1, 2])
             } else {
-                BTreeSet::from([1])
+                // Unmarked tiny magma cubes have the same size as new
+                // tiny cubes. Neither can drop cream.
+                BTreeSet::from([0])
             }
         );
     }
@@ -359,4 +373,102 @@ fn frog_meals_require_visible_small_cubes_and_one_live_adult() {
     assert_eq!(life.entities.len(), 3);
     assert!(matches!(life.entities.last().unwrap().body,Body::Drop(s) if s==Stack::one(341)));
     assert!(life.defeated.is_empty());
+}
+
+#[test]
+fn tadpoles_take_the_local_coat_on_the_day_boundary() {
+    use rustcraft_voxel::climate::Habitat::*;
+    for (biome, seed, coat) in [
+        (Swamp, 1333, 0),
+        (MangroveSwamp, 190, 1),
+        (FrozenRiver, 15, 2),
+        (LukewarmOcean, 169, 0),
+        (NetherWastes, 0, 1),
+    ] {
+        let g = if biome == NetherWastes {
+            Generator::NetherOres
+        } else {
+            Generator::Watersheds
+        };
+        let mut w = World::with_generator(seed, g);
+        let pond = point(520, 520);
+        assert_eq!(w.habitat(520, Y, 520), biome);
+        w.install(
+            rustcraft_voxel::ChunkPos::at(520, 520),
+            rustcraft_voxel::Column::empty_for(g),
+        );
+        w.set(520, Y - 1, 520, Block::Stone);
+        // The last two dry ticks also allow a carried tadpole to mature in the Nether.
+        if biome != NetherWastes {
+            w.set(520, Y, 520, Block::Water);
+        }
+        let mut l = Life::default();
+        l.rules.spawn_animals = false;
+        l.rules.spawn_monsters = false;
+        l.entity(pond, Body::Young(Frog), 3);
+        l.entities[0].age = 23_998;
+        let id = l.entities[0].id;
+        l.tick(&mut w, &[pond, pond]);
+        assert!(matches!(mob(&l, id).body, Body::Young(Frog)));
+        assert_eq!(mob(&l, id).age, 23_999);
+        let mut l = resume(&l);
+        l.tick(&mut w, &[pond, pond]);
+        let l = resume(&l);
+        let adult = mob(&l, id);
+        assert!(matches!(adult.body, Body::Creature(Frog)));
+        assert_eq!((adult.fleece, adult.health), (coat, 10), "{biome:?}");
+    }
+}
+
+#[test]
+fn frog_tongues_damage_small_cubes_before_a_single_coat_specific_meal() {
+    let (base, mut w) = arena();
+    for (coat, light) in [(0, 4224), (1, 4225), (2, 4228)] {
+        for (kind, item) in [(Slime, 341), (MagmaCube, light)] {
+            for (size, wall) in [(1, false), (2, false), (1, true)] {
+                let mut l = base.clone();
+                let frog = add(&mut l, Frog, 0, 0);
+                l.entities[0].fleece = coat;
+                let cube = add(&mut l, kind, 2, 0);
+                assert!(l.entities[1].set_cube_size(size));
+                l.entities[1].health = 25;
+                let source = Mob::snapshot(&l.entities[0], &l.environment, false, l.time).unwrap();
+                let mut brain = Brain::new(source, l.time);
+                brain.next_attack = l.time;
+                l.brains.insert(frog, brain);
+                w.set(1, Y, 0, if wall { Block::Stone } else { Block::Air });
+                l.tick(&mut w, &[point(5, 0)]);
+                let allowed = size == 1 && !wall;
+                assert_eq!(l.entities.len(), 2);
+                assert_eq!(
+                    mob(&l, cube).health,
+                    match kind {
+                        MagmaCube if allowed => 16,
+                        _ if allowed => 15,
+                        _ => 25,
+                    },
+                    "{kind:?} {size} wall={wall}"
+                );
+                if !allowed {
+                    continue;
+                }
+                let mut l = resume(&l);
+                for health in [if kind == MagmaCube { 6 } else { 5 }, 0] {
+                    l.time += 20;
+                    l.resolve_actions(&mut w, vec![Action::Eat(frog, cube)]);
+                    if health > 0 {
+                        assert_eq!(mob(&l, cube).health, health);
+                        assert_eq!(l.entities.len(), 2);
+                    }
+                }
+                l.resolve_actions(&mut w, vec![Action::Eat(frog, cube)]);
+                assert!(!l.entities.iter().any(|e| e.id == cube));
+                assert_eq!(l.entities.len(), 2);
+                assert!(
+                    matches!(l.entities.last().unwrap().body,Body::Drop(s) if s==Stack::one(item))
+                );
+                assert!(l.defeated.is_empty());
+            }
+        }
+    }
 }

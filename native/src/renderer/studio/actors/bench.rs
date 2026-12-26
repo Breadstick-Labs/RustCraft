@@ -142,6 +142,8 @@ impl Workbench {
         self.display.kit = Default::default();
         self.display.attack = None;
         self.display.gear = Default::default();
+        self.display.goggles = false;
+        self.display.chest = false;
         self.display.collar = None;
         self.display.scutes = None;
         actions::controls::refresh(&mut self.display);
@@ -296,16 +298,24 @@ impl Workbench {
                 fleece,
                 ..
             }) => {
-                let mut open = *fleece & 8 != 0;
-                let mut support = *fleece & 7;
-                ui.checkbox(&mut open, "Open");
+                let mut shell = ShulkerShell::decode(*fleece);
+                let colors = rustcraft_survival::fish::COLORS;
+                egui::ComboBox::from_label("Shell")
+                    .selected_text(shell.dye.map_or("Undyed", |n| colors[usize::from(n)]))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut shell.dye, None, "Undyed");
+                        for (i, name) in colors.iter().enumerate() {
+                            ui.selectable_value(&mut shell.dye, Some(i as u8), *name);
+                        }
+                    });
+                ui.checkbox(&mut shell.open, "Open");
                 ui.label("Attached to");
                 ui.horizontal_wrapped(|ui| {
                     for (face, name) in SUPPORTS.iter().enumerate() {
-                        ui.selectable_value(&mut support, face as u8, *name);
+                        ui.selectable_value(&mut shell.face, face as u8, *name);
                     }
                 });
-                *fleece = support | u8::from(open) << 3;
+                *fleece = shell.encode();
             }
             Actor::Mob(Mob::Creature {
                 kind,
@@ -349,8 +359,18 @@ impl Workbench {
                         self.display.collar = None;
                     }
                 }
-                if kind.horse_mount() {
+                if kind.tack_mount() {
                     horse::controls(ui, *kind, fleece, *young, &mut self.display.gear);
+                    if self.display.gear.harness().is_some() {
+                        ui.checkbox(&mut self.display.goggles, "Lower goggles");
+                    } else {
+                        self.display.goggles = false;
+                    }
+                    if !*young && kind.pack_slots() > 0 {
+                        ui.checkbox(&mut self.display.chest, "Chest");
+                    } else {
+                        self.display.chest = false;
+                    }
                 } else if *kind == Creature::Bee {
                     let mut marked = *fleece & 1 != 0;
                     ui.checkbox(&mut marked, "Nectar");
@@ -507,6 +527,8 @@ impl Workbench {
                 || d.hover != self.display.hover
                 || d.curing != self.display.curing
                 || d.gear != self.display.gear
+                || d.chest != self.display.chest
+                || d.goggles != self.display.goggles
                 || d.collar != self.display.collar
                 || d.scutes != self.display.scutes
                 || (d.fixed_angle() && d.frame != self.display.frame)
@@ -675,6 +697,8 @@ fn wool(ui: &mut Ui, fleece: &mut u8) {
         }));
         ui.colored_label(SOFT, format!("{shade} · {dye}"));
     });
+    let mut rainbow = *fleece & 32 != 0;
+    ui.checkbox(&mut rainbow, "Rainbow (jeb_)");
     let mut current = usize::from(*fleece & 15);
     ui.add_enabled_ui(!shorn, |ui| {
         ui.spacing_mut().item_spacing = vec2(4., 4.);
@@ -705,5 +729,5 @@ fn wool(ui: &mut Ui, fleece: &mut u8) {
             });
         }
     });
-    *fleece = (*fleece & 16) | current as u8;
+    *fleece = (*fleece & 16) | current as u8 | u8::from(rainbow) << 5;
 }

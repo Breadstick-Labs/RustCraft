@@ -37,15 +37,20 @@ impl Kind {
         if self == Self::Smithing { 3 } else { 2 }
     }
 
-    pub(crate) fn accepts(self, index: u8, stack: Stack) -> bool {
+    pub(crate) fn accepts(self, index: u8, stack: Stack, template: Option<Stack>) -> bool {
         let equipment = stack.id == 403 || stack.durability().is_some();
         match self {
             Self::Anvil => index == 1 || (index == 0 && (equipment || stack.id == 421)),
             Self::Grindstone => index < 2 && equipment,
             Self::Smithing => match index {
-                0 => stack.id == 662,
-                1 => upgrade(stack.id).is_some(),
-                2 => stack.id == 644,
+                0 => matches!(stack.id, 662 | crate::trim::TIDE),
+                1 => match template.map(|s| s.id) {
+                    Some(662) => upgrade(stack.id).is_some(),
+                    Some(crate::trim::TIDE) => stack.trimmable(),
+                    _ => upgrade(stack.id).is_some() || stack.trimmable(),
+                },
+                2 if template.is_some_and(|s| s.id == 662) => stack.id == 644,
+                2 => crate::trim::Trim::ingredient(stack).is_some(),
                 _ => false,
             },
         }
@@ -61,23 +66,27 @@ fn upgrade(id: u16) -> Option<u16> {
         293 => 667,
         310..=313 => id - 310 + 668,
         419 => 514,
+        529 => 530,
+        538 => 539,
         _ => return None,
     })
 }
 
 fn repairs(id: u16, material: Stack) -> bool {
     match id {
-        256..=258 | 267 | 292 | 302..=309 => material == Stack::one(265),
-        268..=271 | 290 => material.id == 5,
-        272..=275 | 291 => matches!((material.id, material.meta), (4, 0) | (167, 1) | (174, 3)),
-        276..=279 | 293 | 310..=313 => material == Stack::one(264),
-        283..=286 | 294 | 314..=317 => material == Stack::one(266),
+        256..=258 | 267 | 292 | 302..=309 | 536 => material == Stack::one(265),
+        268..=271 | 290 | 533 => material.id == 5,
+        272..=275 | 291 | 534 => {
+            matches!((material.id, material.meta), (4, 0) | (167, 1) | (174, 3))
+        }
+        276..=279 | 293 | 310..=313 | 538 => material == Stack::one(264),
+        283..=286 | 294 | 314..=317 | 537 => material == Stack::one(266),
+        535 | 722 | 725..=728 => material == Stack::one(605),
         298..=301 => material == Stack::one(334),
         crate::alchemy::SHELL => material == Stack::one(crate::alchemy::SCUTE),
-        663..=671 => material == Stack::one(644),
+        539 | 663..=671 => material == Stack::one(644),
         678 => material == Stack::one(crate::alchemy::BREEZE_ROD),
         703 => material == Stack::one(702),
-        722 => material == Stack::one(605),
         _ => false,
     }
 }
@@ -89,7 +98,7 @@ impl Stack {
     fn work_shift(self) -> u8 {
         if self.id == 703 {
             38
-        } else if matches!(self.id,298..=317 | crate::alchemy::SHELL | 668..=671) {
+        } else if matches!(self.id,298..=317 | crate::alchemy::SHELL | 668..=671 | 725..=728) {
             34
         } else {
             13
@@ -138,7 +147,7 @@ impl Explorer {
         if inputs
             .iter()
             .enumerate()
-            .any(|(i, s)| s.is_some_and(|s| !s.valid() || !kind.accepts(i as u8, s)))
+            .any(|(i, s)| s.is_some_and(|s| !s.valid() || !kind.accepts(i as u8, s, inputs[0])))
         {
             return None;
         }
@@ -149,10 +158,12 @@ impl Explorer {
         let mut result = first.or(second)?;
         match kind {
             Kind::Smithing => {
-                first?;
-                third?;
                 result = second?;
-                result.id = upgrade(result.id)?;
+                match first?.id {
+                    662 if third?.id == 644 => result.id = upgrade(result.id)?,
+                    crate::trim::TIDE => result = result.with_trim(third?)?,
+                    _ => return None,
+                }
             }
             Kind::Grindstone if result.id == 403 => {
                 if first.is_some() && second.is_some() {
@@ -178,7 +189,10 @@ impl Explorer {
                     }
                     result.damage()
                 };
-                result.meta = u64::from(damage) | result.wolf_color_bits();
+                result.meta = u64::from(damage)
+                    | result.wolf_color_bits()
+                    | result.bolt_bits()
+                    | result.trim_bits();
             }
             Kind::Anvil => {
                 let a = first?;
@@ -223,7 +237,10 @@ impl Explorer {
                         levels = levels.saturating_add(2)
                     }
                     work = work.max(b.previous_work());
-                    result.meta = u64::from(damage) | result.wolf_color_bits();
+                    result.meta = u64::from(damage)
+                        | result.wolf_color_bits()
+                        | result.bolt_bits()
+                        | result.trim_bits();
                     result.enchant(spells);
                 } else {
                     return None;

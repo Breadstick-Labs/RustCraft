@@ -71,7 +71,7 @@ fn dark_water_only_and_cold_queries_never_generate_neighboring_terrain() {
 #[test]
 fn independent_underground_groups_include_children_and_can_finish_past_the_quota() {
     for (seed, x, z, count, babies) in
-        [(11, -30, 0, 4, 1), (129, -27, -7, 5, 1), (47, 19, 21, 6, 2)]
+        [(11, -30, 0, 4, 0), (129, -27, -7, 5, 0), (47, 19, 21, 6, 2)]
     {
         let mut w = chamber(seed, x, z);
         let mut l = Life::default();
@@ -84,6 +84,11 @@ fn independent_underground_groups_include_children_and_can_finish_past_the_quota
         assert!(l.valid_fish());
         assert_eq!(l.glow_squids.len(), count, "seed {seed}");
         assert!(l.glow_squids.values().all(|v| v.wild));
+        // For the first two seeds only the leader draws a juvenile roll.
+        assert!(matches!(
+            l.entities.iter().find(|e| e.glow_squid()).unwrap().body,
+            Body::Creature(GlowSquid)
+        ));
         assert_eq!(
             l.entities
                 .iter()
@@ -174,4 +179,34 @@ fn dark_water_outside_the_underground_population_table_is_cage_only() {
         assert!(!dark_water(&mut w, site));
         assert!(!habitat(&mut w, site));
     }
+}
+
+#[test]
+fn the_first_accepted_glow_squid_is_an_adult_even_on_a_juvenile_draw() {
+    let mut w = chamber(11, -30, 0);
+    let site = [-30, 30, 0];
+    let mut l = Life::default();
+    let roll = (0u64..512)
+        .find(|n| mix(mix(n + 1) ^ 0xa9ed_6a11).is_multiple_of(20))
+        .unwrap();
+    assert!(l.gather_school(&mut w, &[HOME], site, roll));
+    assert!(matches!(l.entities[0].body, Body::Creature(GlowSquid)));
+    let loaded = w.loaded_count();
+    assert_eq!(w.light_at(site, 15), 0);
+    for x in -29..=-19 {
+        w.set(x, 30, 0, Block::Air);
+    }
+    w.set(-18, 30, 0, Block::Glowstone);
+    assert_eq!(w.light_at(site, 15), 1);
+    assert!(!dark_water(&mut w, site));
+    w.set(-18, 30, 0, Block::Stone);
+    assert!(dark_water(&mut w, site));
+    for block in [
+        Block::from_item(44, 0).unwrap().with_waterlogged(true),
+        Block::BubbleColumn,
+    ] {
+        w.set(-30, 30, 0, block);
+        assert!(!dark_water(&mut w, site));
+    }
+    assert_eq!(w.loaded_count(), loaded);
 }

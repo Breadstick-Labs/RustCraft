@@ -18,6 +18,20 @@ pub enum BannerDesign {
     EndCity,
 }
 
+struct CachedLight {
+    // Each bit identifies one neighbor present during the solve. A partial
+    // field at a streaming boundary must never answer a full terrain query.
+    neighbors: u8,
+    levels: Box<[u8]>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LightQuery {
+    Full,
+    Sky,
+    Loaded,
+}
+
 pub struct World {
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
@@ -32,7 +46,7 @@ pub struct World {
     fresh: BTreeSet<ChunkPos>,
     columns: HashMap<ChunkPos, Column>,
     prepared: HashMap<ChunkPos, Column>,
-    light_cache: HashMap<ChunkPos, Box<[u8]>>,
+    light_cache: HashMap<ChunkPos, CachedLight>,
     // Player coordinates belong to the caller. Only keep this step's
     // displacement until all local players have taken their turn.
     pub(crate) pushes: Vec<([f32; 3], [f32; 3])>,
@@ -191,8 +205,10 @@ impl World {
                     self.spawners.set(pos, key, Block::Air);
                 }
             }
+            // The column may return with different lighting before the next
+            // sample, leaving the same set of neighbors in memory.
+            self.invalidate_lighting(pos);
         }
-        self.light_cache.remove(&pos);
     }
 
     /// Gameplay reads empty space for every kind of air.
@@ -405,14 +421,22 @@ impl World {
 
     /// Sky and emitted light at a cell. Cache only the center column of each solve.
     pub fn light_at(&mut self, p: [i32; 3], sky_strength: u8) -> u8 {
-        self.sample_light(p, sky_strength, true)
-    }
-    /// The daylight detector excludes block emission, including beneath a roof.
-    pub(crate) fn sky_at(&mut self, p: [i32; 3]) -> u8 {
-        self.sample_light(p, 15, false)
+        self.sample_light(p, sky_strength, LightQuery::Full)
     }
 
-    fn sample_light(&mut self, [x, y, z]: [i32; 3], sky_strength: u8, emission: bool) -> u8 {
+    /// Light in the resident terrain only, using the same missing neighbors
+    /// as the renderer. Do not bring a column into simulation for a sensor.
+    pub fn loaded_light_at(&mut self, p: [i32; 3], sky_strength: u8) -> Option<u8> {
+        self.loaded(ChunkPos::at(p[0], p[2]))?;
+        Some(self.sample_light(p, sky_strength, LightQuery::Loaded))
+    }
+
+    /// The daylight detector excludes block emission, including beneath a roof.
+    pub(crate) fn sky_at(&mut self, p: [i32; 3]) -> u8 {
+        self.sample_light(p, 15, LightQuery::Sky)
+    }
+
+    fn sample_light(&mut self, [x, y, z]: [i32; 3], sky_strength: u8, query: LightQuery) -> u8 {
         if y >= self.max_y() {
             return sky_strength.min(15);
         }
@@ -420,7 +444,32 @@ impl World {
             return 0;
         }
         let pos = ChunkPos::at(x, z);
-        if !self.light_cache.contains_key(&pos) {
+        let ring = [
+            (-1, 0),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (1, -1),
+            (-1, 1),
+            (1, 1),
+        ]
+        .map(|(dx, dz)| ChunkPos {
+            x: pos.x + dx,
+            z: pos.z + dz,
+        });
+        let neighbors = if query == LightQuery::Loaded {
+            ring.iter().enumerate().fold(0u8, |bits, (i, p)| {
+                bits | (u8::from(self.columns.contains_key(p)) << i)
+            })
+        } else {
+            u8::MAX
+        };
+        if self
+            .light_cache
+            .get(&pos)
+            .is_none_or(|entry| entry.neighbors != neighbors)
+        {
             // Open-sky crops already have the maximum possible light. Avoid
             // a nine-column solve for each field on the same growth tick.
             if sky_strength >= 15 {
@@ -431,33 +480,31 @@ impl World {
                     return 15;
                 }
             }
-            let column = self.column(pos).clone();
-            let ring = [
-                (-1, 0),
-                (1, 0),
-                (0, -1),
-                (0, 1),
-                (-1, -1),
-                (1, -1),
-                (-1, 1),
-                (1, 1),
-            ]
-            .map(|(dx, dz)| {
-                self.column(ChunkPos {
-                    x: pos.x + dx,
-                    z: pos.z + dz,
-                })
-                .clone()
-            });
-            let field = crate::lighting::ColumnLight::build(&column, ring.each_ref().map(Some));
-            self.light_cache.insert(pos, field.center_solved());
+            if query != LightQuery::Loaded {
+                self.column(pos);
+                for neighbor in ring {
+                    self.column(neighbor);
+                }
+            }
+            let field = crate::lighting::ColumnLight::build(
+                &self.columns[&pos],
+                ring.map(|p| self.columns.get(&p)),
+            );
+            self.light_cache.insert(
+                pos,
+                CachedLight {
+                    neighbors,
+                    levels: field.center_solved(),
+                },
+            );
         }
         let packed = self.light_cache[&pos]
+            .levels
             .get(((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x))
             .copied()
             .unwrap_or(0xf0);
         let sky = (packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength));
-        if emission {
+        if query != LightQuery::Sky {
             (packed & 15).max(sky)
         } else {
             sky
@@ -506,6 +553,51 @@ mod tests {
             let mut restored = World::from_bytes(&bytes).unwrap();
             assert_eq!(restored.get(-14, -48, 3), block);
         }
+    }
+
+    #[test]
+    fn loaded_light_never_expands_the_world_or_contaminates_full_solves() {
+        let mut world = World::new(9472);
+        let center = ChunkPos::at(15, 8);
+        let east = ChunkPos::at(16, 8);
+        let site = [15, 119, 8];
+        assert_eq!(world.loaded_light_at(site, 15), None);
+        assert_eq!(world.loaded_positions().count(), 0);
+        world.install(center, Column::empty_for(world.generator()));
+        assert_eq!(world.loaded_light_at(site, 15), Some(15));
+        assert_eq!(world.loaded_light_at(site, 0), Some(0));
+        assert_eq!(world.loaded_positions().count(), 1);
+        world.install(east, Column::empty_for(world.generator()));
+        world.set(16, 119, 8, Block::Glowstone);
+        assert_eq!(world.loaded_light_at(site, 0), Some(14));
+        assert_eq!(world.loaded_positions().count(), 2);
+        world.unload(east);
+        assert_eq!(world.loaded_light_at(site, 0), Some(0));
+        assert_eq!(world.loaded_positions().count(), 1);
+        // Full sampling must regenerate the east column and replay the edit.
+        assert_eq!(world.light_at(site, 0), 14);
+        assert_eq!(world.loaded_positions().count(), 9);
+        world.unload(east);
+        assert_eq!(world.loaded_light_at(site, 0), Some(0));
+        world.install(east, Column::empty_for(world.generator()));
+        assert_eq!(world.loaded_light_at(site, 0), Some(14));
+        world.set(16, 119, 8, Block::Air);
+        assert_eq!(world.loaded_light_at(site, 0), Some(0));
+    }
+
+    #[test]
+    fn loaded_light_forgets_a_replaced_neighbor_between_samples() {
+        let mut world = World::new(9472);
+        let center = ChunkPos::at(15, 8);
+        let east = ChunkPos::at(16, 8);
+        world.install(center, Column::empty_for(world.generator()));
+        let mut lit = Column::empty_for(world.generator());
+        lit.set_signed(0, 119, 8, Block::Glowstone);
+        world.install(east, lit);
+        assert_eq!(world.loaded_light_at([15, 119, 8], 0), Some(14));
+        world.unload(east);
+        world.install(east, Column::empty_for(world.generator()));
+        assert_eq!(world.loaded_light_at([15, 119, 8], 0), Some(0));
     }
 
     #[test]

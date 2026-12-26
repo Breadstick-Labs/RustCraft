@@ -44,7 +44,7 @@ pub(super) fn divert(w: &World, [x, y, z]: Cell) -> Option<Cell> {
     best.map(|(_, rod)| rod)
 }
 
-fn catches(w: &World, p: Cell) -> bool {
+pub(crate) fn catches(w: &World, p: Cell) -> bool {
     if !w.contains_y(p[1]) || w.loaded_block(p) != Some(Block::Air) {
         return false;
     }

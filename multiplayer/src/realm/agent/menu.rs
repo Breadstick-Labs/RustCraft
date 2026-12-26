@@ -122,6 +122,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
                 for (i, item) in actor.gear.armor.iter().enumerate() {
                     slots.push((format!("armor{}", i + 1), Slot::Armor(i as u8), *item));
                 }
+                slots.push(("offhand".into(), Slot::Offhand, actor.gear.offhand));
             }
             let size = if table { 3 } else { 2 };
             for i in 0..size * size {
@@ -153,6 +154,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
             pack.grid.slots[0],
         )),
         Station::Chest(_)
+        | Station::Horse(_)
         | Station::Hopper(_)
         | Station::ChestCart(_)
         | Station::HopperCart(_)
@@ -160,7 +162,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
         | Station::Dropper(_) => {
             let name = if matches!(actor.station, Station::Crafter(..) | Station::Dropper(_)) {
                 "slot"
-            } else if matches!(actor.station, Station::Chest(_)) {
+            } else if matches!(actor.station, Station::Chest(_) | Station::Horse(_)) {
                 "chest"
             } else {
                 "hopper"

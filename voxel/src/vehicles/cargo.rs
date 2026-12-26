@@ -29,6 +29,8 @@ struct SavedFleet<T> {
     rowing: Vec<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     passengers: Vec<(u64, u64, u64)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aloft: Vec<u64>,
 }
 
 impl Serialize for Fleet {
@@ -49,12 +51,19 @@ impl Serialize for Fleet {
             .iter()
             .filter_map(|v| v.passenger.map(|(ticket, time)| (v.view.id, ticket, time)))
             .collect();
-        if !serializer.is_human_readable() && !passengers.is_empty() {
+        let aloft: Vec<_> = self
+            .crafts
+            .iter()
+            .filter(|v| v.aloft)
+            .map(|v| v.view.id)
+            .collect();
+        if !serializer.is_human_readable() && (!passengers.is_empty() || !aloft.is_empty()) {
             return Err(serde::ser::Error::custom(
-                "second seats require a world checkpoint",
+                "second seats and suspended boats require a world checkpoint",
             ));
         }
         SavedFleet {
+            aloft,
             passengers,
             next: self.next,
             crafts: &self.crafts,
@@ -74,6 +83,7 @@ impl<'de> Deserialize<'de> for Fleet {
         let SavedFleet {
             next,
             mut crafts,
+            aloft,
             passengers,
             rowing,
         } = if de.is_human_readable() {
@@ -85,15 +95,21 @@ impl<'de> Deserialize<'de> for Fleet {
                 crafts,
                 rowing: Vec::new(),
                 passengers: Vec::new(),
+                aloft: Vec::new(),
             }
         };
         let mut pending: HashSet<_> = rowing.iter().copied().collect();
         if pending.len() != rowing.len() {
             return Err(D::Error::custom("duplicate rowing seat"));
         }
+        let mut flying: HashSet<_> = aloft.iter().copied().collect();
+        if flying.len() != aloft.len() {
+            return Err(D::Error::custom("duplicate suspended boat"));
+        }
         let mut ids = HashSet::new();
         for v in &mut crafts {
             let kind = v.view.kind;
+            v.aloft = kind.boat() && flying.remove(&v.view.id);
             if v.view.id == 0
                 || v.view.id > next
                 || !ids.insert(v.view.id)
@@ -164,6 +180,9 @@ impl<'de> Deserialize<'de> for Fleet {
                 return Err(D::Error::custom("invalid passenger ticket"));
             }
             v.passenger = Some((ticket, time));
+        }
+        if !flying.is_empty() {
+            return Err(D::Error::custom("unknown suspended boat"));
         }
         if !pending.is_empty() {
             return Err(D::Error::custom("invalid rowing seat"));

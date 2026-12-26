@@ -1,6 +1,8 @@
 //! Leads live in the dimension, separate from an animal's owner or rider.
 //! A subject has at most one incoming link. Anchor changes never mint items.
 use super::*;
+mod flight;
+use flight::Position;
 use rustcraft_voxel::vehicles::VehicleKind;
 use std::collections::BTreeMap;
 
@@ -77,7 +79,12 @@ fn knot([x, y, z]: Cell) -> Point {
 
 // A loop is slightly wider than its supporting post. Use the same
 // sixteenth-block ray test as picking so the exposed edges work too.
-fn knot_hit(links: &[Link], eye: Point, direction: Point, reach: f32) -> Option<(Cell, f32)> {
+pub(super) fn knot_hit(
+    links: &[Link],
+    eye: Point,
+    direction: Point,
+    reach: f32,
+) -> Option<(Cell, f32)> {
     const BOUNDS: rustcraft_voxel::shape::Bounds = rustcraft_voxel::shape::Bounds {
         min: [5, 9, 5],
         max: [11, 17, 11],
@@ -143,11 +150,12 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         _ => return None,
     };
     let height = match kind {
+        HappyGhast => 0.,
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
         Frog if matches!(e.body, Body::Young(_)) => return None,
         Cat | Ocelot | Fox | Parrot | Allay | Axolotl | Frog | Sniffer | Dolphin | Nautilus
-        | ZombieNautilus | Armadillo | Goat => {
+        | ZombieNautilus | Armadillo | Goat | Camel | CamelHusk => {
             let height = kind.species().dimensions(matches!(e.body, Body::Young(_)))[1];
             return Some((Subject::Mob(e.id), lift(e.at, height * 0.825)));
         }
@@ -231,17 +239,16 @@ impl Life {
         }
     }
 
-    fn would_cycle(&self, mut end: Subject, owner: u64) -> bool {
+    // Each subject has just one incoming lead. The last animal in this
+    // chain is the only one in a player's hand that could close a cycle.
+    fn chain_end(&self, mut at: Subject) -> Option<Subject> {
         for _ in 0..=self.leads.len() {
-            let Some(i) = self.on_lead(end) else {
-                return false;
+            let Some(Anchor::Other(next)) = self.on_lead(at).map(|i| self.leads[i].holder) else {
+                return Some(at);
             };
-            match self.leads[i].holder {
-                Anchor::Other(next) => end = next,
-                other => return other == Anchor::Player(owner),
-            }
+            at = next;
         }
-        true
+        None
     }
 
     pub(super) fn handle_lead(
@@ -269,6 +276,20 @@ impl Life {
             .target_except(eye, aim.direction, reach.min(4.), ticket);
         let target = if let Some(index) = animal {
             let e = &self.entities[index];
+            if matches!(
+                e.body,
+                Body::Creature(
+                    Creature::ZombieNautilus | Creature::ZombieHorse | Creature::CamelHusk
+                )
+            ) {
+                // Lead gestures can finish here before reaching mount care.
+                if !attack && hand.is_none_or(|stack| stack.valid()) {
+                    self.wild_since.remove(&e.id);
+                }
+                if self.in_jockey_pair(e.id) && !self.leashable_seat(e) {
+                    return false;
+                }
+            }
             let Some((subject, _)) = neck(e) else {
                 return false;
             };
@@ -296,8 +317,62 @@ impl Life {
                 return false;
             }
             if sneak && carrying && !angry {
-                if !self.would_cycle(subject, actor.owner) {
-                    self.hand_off(owner, Anchor::Other(subject));
+                let Some(end) = self.chain_end(subject) else {
+                    return true;
+                };
+                match animal.map(|i| &self.entities[i].body) {
+                    Some(Body::Young(Creature::HappyGhast)) if held != SHEARS => return false,
+                    Some(Body::Young(Creature::HappyGhast)) => {}
+                    Some(Body::Creature(Creature::HappyGhast)) => {
+                        let positions = self.lead_positions();
+                        let Some(&there) = positions.get(&subject) else {
+                            return false;
+                        };
+                        let mut moved = false;
+                        for link in &mut self.leads {
+                            if link.holder == owner
+                                && link.subject != end
+                                && positions
+                                    .get(&link.subject)
+                                    .is_some_and(|here| here.reaches(there))
+                            {
+                                link.holder = Anchor::Other(subject);
+                                moved = true;
+                            }
+                        }
+                        if moved || held != SHEARS {
+                            return true;
+                        }
+                    }
+                    _ => {
+                        if self
+                            .on_lead(end)
+                            .is_none_or(|i| self.leads[i].holder != owner)
+                        {
+                            self.hand_off(owner, Anchor::Other(subject));
+                        }
+                        return true;
+                    }
+                }
+            }
+            // One snip removes every rope on the carrier before accounting for
+            // its harness. Each paid link is still returned exactly once.
+            if held == SHEARS
+                && animal.is_some_and(|i| {
+                    matches!(self.entities[i].body, Body::Creature(Creature::HappyGhast))
+                })
+                && self
+                    .leads
+                    .iter()
+                    .any(|link| link.holder == Anchor::Other(subject))
+            {
+                self.release_at(Anchor::Other(subject), !creative);
+                if let Some(i) = self.on_lead(subject) {
+                    self.leads[i].last = position;
+                    self.unclip(i, !creative);
+                }
+                if !creative {
+                    crate::use_tool(hand, self.time);
                 }
                 return true;
             }
@@ -361,6 +436,57 @@ impl Life {
         true
     }
 
+    /// Resolve lift before the fleet moves. Seat tickets survive a save even
+    /// when no steering input has arrived from the player this tick.
+    pub(super) fn prepare_boats(&mut self, w: &World) {
+        if self.fleet.views().next().is_none() {
+            return;
+        }
+        let lost: Vec<_> = self
+            .fleet
+            .views()
+            .filter(|v| v.kind.boat() && v.at[1] < (w.min_y() - 64) as f32)
+            .map(|v| v.id)
+            .collect();
+        for id in lost {
+            for (id, meta, count) in self.fleet.break_vehicle(id) {
+                self.discard_home(Stack { id, meta, count });
+            }
+        }
+        for link in &self.leads {
+            let (Subject::Boat(id), Some(holder)) = (link.subject, link.resident_holder()) else {
+                continue;
+            };
+            let Some(ghast) = self.entities.iter().find(|e| {
+                e.id == holder
+                    && e.health > 0
+                    && matches!(e.body, Body::Creature(Creature::HappyGhast))
+            }) else {
+                continue;
+            };
+            let goal = Position::mob(ghast);
+            self.fleet.suspend(
+                id,
+                goal.feet,
+                |at| Position::new(at, 0.32).reaches(goal),
+                |ticket| self.passengers.values().any(|&t| t == ticket),
+            );
+        }
+    }
+
+    fn lead_positions(&self) -> BTreeMap<Subject, Position> {
+        let mut positions = BTreeMap::new();
+        for e in self.entities.iter().filter(|e| e.health > 0) {
+            if let Some((who, _)) = endpoint(e) {
+                positions.insert(who, Position::mob(e));
+            }
+        }
+        for v in self.fleet.views().filter(|v| v.kind.boat()) {
+            positions.insert(Subject::Boat(v.id), Position::new(v.at, 0.32));
+        }
+        positions
+    }
+
     /// Resolve both ends from one snapshot. A holder who has disconnected
     /// can return to their saved animals. A destroyed post is different.
     pub(super) fn lead_targets(
@@ -372,15 +498,7 @@ impl Life {
         if self.leads.is_empty() {
             return targets;
         }
-        let mut positions = BTreeMap::new();
-        for e in self.entities.iter().filter(|e| e.health > 0) {
-            if let Some((who, _)) = endpoint(e) {
-                positions.insert(who, e.at);
-            }
-        }
-        for v in self.fleet.views().filter(|v| v.kind.boat()) {
-            positions.insert(Subject::Boat(v.id), v.at);
-        }
+        let positions = self.lead_positions();
 
         for i in (0..self.leads.len()).rev() {
             let link = self.leads[i];
@@ -398,7 +516,7 @@ impl Life {
                         }
                         continue;
                     };
-                    Some(player.feet)
+                    Some(Position::new(player.feet, 0.9))
                 }
                 Anchor::Other(subject) => positions.get(&subject).copied(),
                 Anchor::Fence(p) => {
@@ -407,20 +525,20 @@ impl Life {
                     if block.is_some_and(|b| !fence(b)) {
                         None
                     } else {
-                        Some(knot(p))
+                        Some(Position::new(knot(p), 0.))
                     }
                 }
             };
-            self.leads[i].last = here;
-            let Some(goal) = goal.filter(|&end| dist(here, end) <= LENGTH * LENGTH) else {
+            self.leads[i].last = here.feet;
+            let Some(goal) = goal.filter(|&end| here.reaches(end)) else {
                 self.unclip(i, true);
                 continue;
             };
             match link.subject {
                 Subject::Mob(id) => {
-                    targets.insert(id, goal);
+                    targets.insert(id, goal.feet);
                 }
-                Subject::Boat(id) => self.fleet.tow(id, goal),
+                Subject::Boat(id) => self.fleet.tow(id, goal.feet),
             }
         }
         targets
@@ -441,27 +559,64 @@ impl Life {
         let ends: BTreeMap<_, _> = entities
             .iter()
             .filter(|e| e.health > 0)
-            .filter_map(endpoint)
+            .filter_map(|e| endpoint(e).map(|(id, point)| (id, (point, e))))
             .collect();
         let others: BTreeMap<_, _> = others.into_iter().collect();
-        self.leads
-            .iter()
-            .filter_map(|l| {
-                let from = *ends.get(&l.subject)?;
-                let local = l.holder == Anchor::Player(viewer.owner);
-                let to = match l.holder {
-                    Anchor::Player(_) if local => lift(feet, 1.05),
-                    Anchor::Player(id) => lift(*others.get(&id)?, 1.05),
-                    Anchor::Other(id) => *ends.get(&id)?,
-                    Anchor::Fence(p) => knot(p),
-                };
-                (dist(from, to) <= (LENGTH + 2.) * (LENGTH + 2.)).then_some(LeadView {
+        let mut lines = Vec::new();
+        for link in &self.leads {
+            if lines.len() == Self::VIEW_LIMIT {
+                break;
+            }
+            let Some(&(from, subject)) = ends.get(&link.subject) else {
+                continue;
+            };
+            // A ghast's tether anchors at its feet, two blocks below the center.
+            let mut limit = if matches!(
+                subject.body,
+                Body::Creature(Creature::HappyGhast) | Body::Young(Creature::HappyGhast)
+            ) {
+                flight::VIEW_LENGTH
+            } else {
+                LENGTH + 2.
+            };
+            let local = link.holder == Anchor::Player(viewer.owner);
+            let to = match link.holder {
+                Anchor::Player(_) if local => lift(feet, 1.05),
+                Anchor::Player(id) => {
+                    let Some(&at) = others.get(&id) else {
+                        continue;
+                    };
+                    lift(at, 1.05)
+                }
+                Anchor::Other(id) => {
+                    let Some(&(to, holder)) = ends.get(&id) else {
+                        continue;
+                    };
+                    if matches!(holder.body, Body::Creature(Creature::HappyGhast)) {
+                        limit = flight::VIEW_LENGTH;
+                        if let Some(corners) = flight::lines(subject, to) {
+                            // The four straps are one attachment. Never crop a single corner.
+                            if lines.len() + corners.len() <= Self::VIEW_LIMIT
+                                && corners.iter().all(|l| dist(l.from, l.to) <= limit * limit)
+                            {
+                                lines.extend(corners);
+                            }
+                            continue;
+                        }
+                    }
+                    to
+                }
+                Anchor::Fence(p) => knot(p),
+            };
+            if dist(from, to) <= limit * limit {
+                lines.push(LeadView {
                     from,
                     to,
                     local,
-                    knot: matches!(l.holder, Anchor::Fence(_)),
-                })
-            })
-            .collect()
+                    knot: matches!(link.holder, Anchor::Fence(_)),
+                });
+            }
+        }
+        lines
     }
 }

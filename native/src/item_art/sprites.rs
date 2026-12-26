@@ -40,6 +40,8 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         351 if s.meta == 15 => 272,
         721 => 175,
         722 => 291,
+        344 if s.meta == 1 => 963,
+        344 if s.meta == 2 => 989,
         351 => 160 + (s.meta as u32 & 15),
         // Keep the original red bed at 99. The other quilts occupy
         // 127..=141, after the last launch item (382).
@@ -50,6 +52,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         582..=591 => 516 + u32::from(s.id - 582),
         383 => eggs::tile(s.meta),
         2256..=2266 => 192 + u32::from(s.id - 2256),
+        2267..=2269 => 682 + u32::from(s.id - 2267),
         263 if s.meta & 1 != 0 => 203,
         386 => 973,
         403 => 1009,
@@ -62,6 +65,12 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         419 => 240,
         514 => 244,
         515..=522 => 256 + u32::from(s.id - 515),
+        526..=530 => 276 + u32::from(s.id - 526),
+        531 => 281,
+        532 => 282 + u32::from(s.loaded_arrow().is_some()),
+        533..=536 => 284 + u32::from(s.id - 533),
+        537..=538 => 289 + u32::from(s.id - 537),
+        539 => 292,
         560 => 288,
         602 => 736,
         621..=643 => 918 + u32::from(s.id - 621),
@@ -90,6 +99,9 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         703 => 960,
         704 => 961,
         720 => 962,
+        705 => 274,
+        707 => 293,
+        708 if s.meta < 16 => 294 + s.meta as u32,
         524 => 1021,
         525 => 1022,
         693..=699 => 1010 + u32::from(s.id - 693),
@@ -113,6 +125,11 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         214 => 730,
         601 => 731,
         420 => 155, // First tile after the five armor swatches.
+        385 => 273,
+        723 => 275,
+        724 => 527,
+        725..=728 => 685 + u32::from(s.id - 725),
+        729 => 689,
         421 => 1023,
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -138,7 +155,12 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                 )
             };
             match def.id {
-                351 | 355 => (0..16).for_each(paint),
+                532 => {
+                    paint(0);
+                    paint(rustcraft_survival::Stack::charged_crossbow().meta);
+                }
+                344 => (0..3).for_each(paint),
+                351 | 355 | 708 => (0..16).for_each(paint),
                 215 | 217 => (0..10).for_each(paint),
                 228 | 254 => (0..4).for_each(paint),
                 323 | 324 | 600 => (0..rustcraft_voxel::wood::ALL.len() as u64).for_each(paint),
@@ -157,9 +179,10 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                 580 | 581 => rustcraft_survival::alchemy::Formula::all()
                     .for_each(|f| paint(u64::from(f.index()))),
                 263 => (0..2).for_each(paint),
-                383 => rustcraft_survival::eggs::EGGS
-                    .iter()
-                    .for_each(|egg| paint(egg.meta.into())),
+                383 => {
+                    rustcraft_survival::eggs::all().for_each(|egg| paint(egg.meta.into()));
+                    paint(rustcraft_survival::eggs::DRAGON.into());
+                }
                 _ => paint(0),
             }
         }
@@ -495,9 +518,16 @@ fn draw(c: &mut Sprite, s: Stack) {
         679..=682 | 693..=699 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
+        385 => materials::fire_charge(c),
+        723 => materials::wind_charge(c),
+        724 => materials::end_crystal(c),
+        729 => materials::tide(c),
         260 | 322 => food::apple(c, id == 322),
         411..=413 | 415 | 423 | 424 | 701 | 720 => game_meals::draw(c, id),
         261 => gear::bow(c),
+        531 => gear::trident(c),
+        532 => gear::crossbow(c, s.loaded_arrow().is_some()),
+        533..=539 => gear::spear(c, s.id),
         702 => scutes::draw(c),
         703 => scutes::armor(c, s),
         // A carved mouthpiece at the tip of a curved, ridged horn.
@@ -526,6 +556,37 @@ fn draw(c: &mut Sprite, s: Stack) {
                 [167, 132, 95],
                 [211, 180, 132],
                 [247, 224, 177],
+            ],
+        ),
+        // A jade seed suspended inside a gilded sunbird.
+        705 => c.stamp(
+            [1, 1],
+            &[
+                b"......55......",
+                b"....355542....",
+                b"...35433442...",
+                b"...42....31...",
+                b"55.42.77.31.44",
+                b"4554.7877.3432",
+                b"1434.7766.4211",
+                b".2442.66.3421.",
+                b"..1344224311..",
+                b"....254431....",
+                b"...24.33.31...",
+                b"...1.3442.1...",
+                b"....12..21....",
+                b".....1..1.....",
+            ],
+            &[
+                [44, 24, 32],
+                [109, 55, 30],
+                [170, 87, 25],
+                [224, 138, 35],
+                [254, 192, 57],
+                [255, 245, 151],
+                [13, 113, 99],
+                [30, 212, 153],
+                [195, 255, 220],
             ],
         ),
         // Banded oak, a split chevron and a raised brass boss.
@@ -608,7 +669,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         296 => harvest::wheat(c),
         297 => food::bread(c),
         662 => gear::upgrade(c),
-        298..=317 | 668..=671 => gear::armor(c, id),
+        298..=317 | 668..=671 | 725..=728 => gear::armor(c, id),
         318 => materials::flint(c),
         319 | 320 => food::pork(c, id == 320),
         321 => fittings::painting(c),
@@ -639,6 +700,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         328 | 342 | 343 | 407 => fittings::cart(c, id),
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
+        526..=530 => barding::shell(c, s),
         515..=522 | 524 | 525 => aquatic::draw(c, id),
         331 => powders::redstone(c),
         332 | 337 | 341 => materials::ball(c, id),
@@ -741,9 +803,34 @@ fn draw(c: &mut Sprite, s: Stack) {
         340 => keepsakes::book(c),
         403 => keepsakes::frost_book(c),
         386 => keepsakes::manuscript(c),
-        344 => materials::egg(c),
+        344 => materials::egg(c, s.meta),
         345 => keepsakes::compass(c),
         692 => keepsakes::lodestone_compass(c),
+        708 if s.meta < 16 => barding::harness(c, s.meta as usize),
+        707 => {
+            c.line([2., 14.], [11., 2.], 1.8, WOOD);
+            c.line([11., 2.], [12., 8.], 1., WHITE);
+            c.stamp(
+                [8, 7],
+                &[
+                    b"...00...",
+                    b"..12210.",
+                    b".1232110",
+                    b"01111220",
+                    b"0004400.",
+                    b"...54...",
+                    b"..54....",
+                ],
+                &[
+                    [9, 64, 71],
+                    [12, 141, 135],
+                    [32, 207, 178],
+                    [251, 124, 57],
+                    [105, 57, 89],
+                    [188, 115, 128],
+                ],
+            );
+        }
         643 => {
             c.line([2., 14.], [11., 2.], 1.8, WOOD);
             c.line([11., 2.], [13., 8.], 1., WHITE);
@@ -816,7 +903,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         420 => materials::lead(c),
         421 => keepsakes::name_tag(c),
         602 => aquatic::glow_ink(c),
-        2256..=2266 => keepsakes::disc(c, id),
+        2256..=2269 => keepsakes::disc(c, id),
         _ => {}
     }
 }
@@ -930,7 +1017,7 @@ fn openings_survive_automatic_edging() {
             }
         }
     }
-    for id in 2256..=2266 {
+    for id in rustcraft_survival::furnishings::Record::DISCS {
         let [x, y] = origin(Stack::one(id));
         assert_eq!(atlas[(x + 7, y + 7)][3], 0);
         assert_eq!(atlas[(x + 6, y + 7)][3], 255);
@@ -944,7 +1031,7 @@ fn unrelated_items_do_not_share_a_cutout() {
     let atlas = sheet();
     for group in [
         &[354, 355, 356, 379, 380][..],
-        &[263, 264, 318, 351, 370, 378],
+        &[263, 264, 318, 351, 370, 378, 385],
         &[289, 332, 337, 341, 344, 371, 376],
         &[289, 331, 348, 353, 377],
         &[259, 359],
@@ -966,6 +1053,61 @@ fn unrelated_items_do_not_share_a_cutout() {
                 seen.insert(mask),
                 "shared silhouette for item {id} in {group:?}"
             );
+        }
+    }
+}
+
+// Draw a stepped wave inside the existing silhouette. Do not tint the
+// background or allocate separate atlas entries for every inlay.
+pub(super) fn trimmed_armor(stack: Stack) -> Option<image::RgbaImage> {
+    let trim = stack.trim()?;
+    let [ox, oy] = origin(stack);
+    let mut image = image::imageops::crop_imm(sheet(), ox, oy, 16, 16).to_image();
+    let [_, r, g, b] = trim.color().to_be_bytes();
+    let base = [6, 7, 5, 8][usize::from(stack.armor_slot()?)];
+    for x in 2..14 {
+        let y = base + [2, 1, 0, 0, 1, 2][x as usize % 6];
+        for row in [y, y + 3] {
+            if image[(x, row)].0[3] > 0 {
+                image[(x, row)] = image::Rgba([r, g, b, 255]);
+            }
+        }
+    }
+    Some(image)
+}
+
+#[test]
+fn tide_icons_keep_the_armor_silhouette_in_each_slot() {
+    use rustcraft_survival::{
+        life::{Explorer, Station},
+        workshop::Kind,
+    };
+    let mut actor = Explorer::default();
+    actor.station = Station::Workshop([0; 3], Kind::Smithing);
+    for id in (298..=317)
+        .chain(668..=671)
+        .chain(725..=728)
+        .chain([rustcraft_survival::alchemy::SHELL])
+    {
+        let plain = Stack::one(id);
+        assert!(trimmed_armor(plain).is_none());
+        let [ox, oy] = origin(plain);
+        for material in [266, 388] {
+            actor.pack.grid.slots[..3]
+                .copy_from_slice(&[729, id, material].map(|x| Some(Stack::one(x))));
+            let gear = actor.workshop().unwrap().result;
+            let decorated = trimmed_armor(gear).unwrap();
+            let [_, r, g, b] = gear.trim().unwrap().color().to_be_bytes();
+            let mut changed = 0;
+            for (x, y, pixel) in decorated.enumerate_pixels() {
+                let base = sheet()[(ox + x, oy + y)];
+                assert_eq!(pixel[3], base[3]);
+                if *pixel != base {
+                    assert_eq!(pixel.0, [r, g, b, 255]);
+                    changed += 1;
+                }
+            }
+            assert!(changed >= 3, "{id} + {material}: {changed}");
         }
     }
 }

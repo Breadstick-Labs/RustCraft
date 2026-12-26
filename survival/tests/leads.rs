@@ -5,6 +5,11 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::{Block, World, player::Player, vehicles::VehicleKind};
 
+#[path = "leads/flight.rs"]
+mod flight;
+#[path = "leads/sling.rs"]
+mod sling;
+
 const FEET: [f32; 3] = [0.5, 109., 0.5];
 const COW: [f32; 3] = [0.5, 109., -2.5];
 

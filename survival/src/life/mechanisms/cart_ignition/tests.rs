@@ -290,7 +290,38 @@ fn crossing_a_grid_vertex_does_not_visit_the_side_cells() {
         life.launch_projectile(start, [0.; 3], 262, None);
         let arrow = life.entities.last_mut().unwrap();
         arrow.fleece = 50;
-        heat_arrow(&w, arrow, dest);
+        heat_arrow(&mut w, life.environment.weather, arrow, dest);
         assert_eq!(arrow.fleece, 49);
     }
+}
+
+#[test]
+fn flame_persists_until_exposed_to_rain_or_water() {
+    use crate::environment::{Precipitation, Weather};
+    let mut w = (1..=64)
+        .map(World::new)
+        .find(|w| Weather::Rain.local(w, 0, 0) == Some(Precipitation::Rain))
+        .unwrap();
+    let mut life = Life::default();
+    let start = [0.5, 116.5, 0.5];
+    life.launch_projectile(start, [0.; 3], 262, None);
+    let arrow = life.entities.last_mut().unwrap();
+    arrow.fleece = u8::MAX;
+    w.set(0, 116, 0, Block::Air);
+    w.set(0, 117, 0, Block::Stone);
+    for _ in 0..300 {
+        heat_arrow(&mut w, Weather::Rain, arrow, start);
+    }
+    assert_eq!(arrow.fleece, u8::MAX);
+    w.set(0, 117, 0, Block::Air);
+    heat_arrow(&mut w, Weather::Clear, arrow, start);
+    assert_eq!(arrow.fleece, u8::MAX);
+    heat_arrow(&mut w, Weather::Thunder, arrow, start);
+    assert_eq!(arrow.fleece, 0);
+    w.set(1, 116, 0, Block::Lava);
+    heat_arrow(&mut w, Weather::Rain, arrow, [1.5, 116.5, 0.5]);
+    assert_eq!(arrow.fleece, 100);
+    w.set(2, 116, 0, Block::Water);
+    heat_arrow(&mut w, Weather::Clear, arrow, [2.5, 116.5, 0.5]);
+    assert_eq!(arrow.fleece, 0);
 }

@@ -46,6 +46,7 @@ impl GoatHorn {
 
 pub(super) type HornCooldown = UseCooldown<140>;
 pub(super) type FruitCooldown = UseCooldown<20>;
+pub(super) type WindCooldown = UseCooldown<10>;
 
 /// A use delay belongs to the player and survives changing hotbar slots.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -97,6 +98,10 @@ pub enum ActionSound {
     ShieldBlock,
     ShieldBreak,
     GoatHorn(GoatHorn),
+    FlintAndSteel,
+    FireCharge,
+    Rescue,
+    Lunge,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -105,13 +110,24 @@ pub struct Gesture {
     pub bed: Option<(super::Cell, super::Cell)>,
     pub meal_tick: Option<u8>,
     pub sound: Option<(u64, ActionSound)>,
+    /// A public burst carries no information about the surviving inventory.
+    pub rescue: Option<u64>,
 }
 
 impl Gesture {
+    pub fn rescue_progress(self, now: u64) -> Option<f32> {
+        let age = now.wrapping_sub(self.rescue?);
+        (age < 40).then_some(age as f32 / 40.)
+    }
+
     /// New action heard by this observer and its linear gain before volume settings.
     /// Each reply can span several ticks or repeat the previous snapshot.
     pub fn audible(self, previous: u64, now: u64, distance: f32) -> Option<(ActionSound, f32)> {
-        let (tick, sound) = self.sound?;
+        let (tick, sound) = self
+            .rescue
+            .filter(|&at| previous < at && now.wrapping_sub(at) < rustcraft_voxel::SOUND_WINDOW)
+            .map(|at| (at, ActionSound::Rescue))
+            .or(self.sound)?;
         let range = if matches!(sound, ActionSound::GoatHorn(_)) {
             256.
         } else {
@@ -154,12 +170,16 @@ impl Interaction {
     /// Suppress the default edit sound for actions with their own cue
     /// and for silent cake servings, only on the transaction tick.
     pub fn sounded_use(&self, now: u64) -> bool {
-        matches!(self.last_sound, Some((at, ActionSound::DrawWater | ActionSound::Brush)) if at == now)
+        use ActionSound::{Brush, DrawWater, FireCharge, FlintAndSteel};
+        matches!(self.last_sound, Some((at, DrawWater | Brush | FireCharge | FlintAndSteel)) if at == now)
             || matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
     }
 
     pub fn gesture(&self, now: u64) -> Gesture {
-        let mut gesture = Gesture::default();
+        let mut gesture = Gesture {
+            rescue: self.rescue.filter(|&at| now.wrapping_sub(at) < 40),
+            ..Gesture::default()
+        };
         if let Activity::Resting { head, foot, .. } = self.activity {
             gesture.bed = Some((head, foot));
         }
@@ -200,7 +220,29 @@ mod tests {
     use rustcraft_voxel::World;
 
     #[test]
-    fn water_transfers_and_cake_suppress_the_edit_sound_once() {
+    fn rescued_player_is_heard_once_and_seen_for_two_seconds() {
+        let state = Interaction {
+            rescue: Some(100),
+            last_sound: Some((101, ActionSound::ShieldBreak)),
+            ..Default::default()
+        };
+        let g = state.gesture(102);
+        assert_eq!(g.audible(99, 102, 4.), Some((ActionSound::Rescue, 0.75)));
+        assert_eq!(
+            g.audible(100, 102, 4.),
+            Some((ActionSound::ShieldBreak, 0.75))
+        );
+        assert_eq!(g.audible(102, 102, 4.), None);
+        assert_eq!(g.audible(99, 102, 16.), None);
+        assert_eq!(g.audible(99, 110, 0.), None);
+        assert_eq!(g.rescue_progress(99), None);
+        assert_eq!(g.rescue_progress(120), Some(0.5));
+        assert_eq!(g.rescue_progress(140), None);
+        assert_eq!(state.gesture(140).rescue, None);
+    }
+
+    #[test]
+    fn successful_water_transfers_and_cake_replace_the_edit_sound_once() {
         use ActionSound::*;
         use rustcraft_voxel::Block::*;
         let mut world = World::new(47);

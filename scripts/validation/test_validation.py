@@ -321,12 +321,14 @@ class Probes(unittest.TestCase):
         self.assertEqual(by_id["324"]["fuel_ticks"], "200")
 
     def test_crafting_preserves_block_material_tags_and_legacy_hook_metadata(self):
-        for item in (242, 243, 244, 245, 246, 249, 250, 254, 403, 642, 643,
-                     *range(644, 672), *range(675, 700), 4096, 4102, 4103, 4110, 4111, 4121):
+        for item in (242, 243, 244, 245, 246, 249, 250, 254, 385, 403, *range(526, 540), 642, 643,
+                     *range(644, 672), *range(675, 700), 707, 4096, 4102, 4103, 4110, 4111, 4121):
             with self.subTest(item=item):
                 row = dict(type="shapeless", width="0", height="0", input_id_meta_count="1:0:1",
                            output_id_meta_count=f"{item}:0:1")
                 tag = 0 if item in (642, 643) else {"material": 0}
+                if 526 <= item <= 530:
+                    tag = {"horse_item": 0}
                 output = dict(id=item, meta=tag, count=1)
                 craft = dict(width=0, height=0, inputs=[[1, 0]], output=output)
                 cases = {"craft": {"0": craft}}
@@ -450,6 +452,22 @@ class Probes(unittest.TestCase):
             for bad in (dict(meta=meta), dict(meta={"material": meta ^ 1}), dict(count=count + 1)):
                 with patch.dict(stack, bad), self.assertRaisesRegex(ValueError, "output"):
                     run.validate_content(cases, [], [recipe])
+
+    def test_new_mob_recipe_outputs_require_the_exact_material_tag(self):
+        variants = [(708, color, 1) for color in range(16)]
+        variants += [(723, 0, 4), (724, 0, 1), (729, 0, 2)]
+        variants += [(armor, 0, 1) for armor in range(725, 729)]
+        # Isolate output encoding from the live recipe layouts.
+        for item, meta, count in variants:
+            with self.subTest(item=item, meta=meta):
+                recipe = dict(type="shapeless", width="", height="", input_id_meta_count="1:0:1",
+                              output_id_meta_count=f"{item}:{meta}:{count}")
+                stack = dict(id=item, meta={"material": meta}, count=count)
+                cases = {"craft": {"0": dict(inputs=[[1, 0]], width=0, height=0, output=stack)}}
+                run.validate_content(cases, [], [recipe])
+                for bad in (meta, {"material": meta ^ 1}, {"horse_item": meta}):
+                    with patch.dict(stack, meta=bad), self.assertRaisesRegex(ValueError, "output"):
+                        run.validate_content(cases, [], [recipe])
 
     def test_garden_recipes_keep_their_material_tag_and_output_count(self):
         for item, count, ingredients in ((183, 4, [3, 13, 13, 3]), (188, 3, [186, 186]), (189, 3, [187, 187])):

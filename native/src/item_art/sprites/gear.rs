@@ -4,6 +4,16 @@ use super::*;
 fn palette(kind: u16) -> [Rgb; 8] {
     // Dark to light, two trim colors and the buckle.
     match kind {
+        6 => [
+            [71, 34, 44],
+            [146, 66, 48],
+            [205, 114, 74],
+            [239, 155, 101],
+            [255, 217, 165],
+            [42, 80, 76],
+            [102, 189, 155],
+            [255, 194, 110],
+        ],
         5 => [
             [37, 29, 42],
             [58, 47, 62],
@@ -168,6 +178,25 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
         b"1232111232112321",
         b"0111111110111110",
     ];
+    // Riveted breastplate with overlapping scales and a patina edge.
+    const COPPER: [&[u8; 16]; 16] = [
+        b"3342112233432221",
+        b"4322662232437321",
+        b"3721551231322221",
+        b"2322112212111111",
+        b"1233223211566655",
+        b"1122332111322231",
+        b"3311221133321221",
+        b"4321111232111111",
+        b"2366556623566665",
+        b"1155775511432131",
+        b"4322222231321221",
+        b"3722222221322221",
+        b"3221111221122211",
+        b"6556666556111111",
+        b"5511111155112221",
+        b"1122222211123217",
+    ];
     let shell = armor_tile(rustcraft_survival::alchemy::SHELL).unwrap();
     for (y, row) in SCUTES.iter().enumerate() {
         for (x, &digit) in row.iter().enumerate() {
@@ -176,7 +205,7 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
                 image::Rgba([r, g, b, 255]);
         }
     }
-    for (kind, id) in [298, 302, 306, 310, 314, 668].into_iter().enumerate() {
+    for (kind, id) in [298, 302, 306, 310, 314, 668, 725].into_iter().enumerate() {
         let kind = kind as u16;
         let tile = armor_tile(id).unwrap();
         let ramp = palette(kind);
@@ -184,6 +213,7 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
             0 => &HIDE,
             1 => &LINKS,
             5 => &BLACKSTEEL,
+            6 => &COPPER,
             _ => &PLATE,
         };
         for (y, row) in swatch.iter().enumerate() {
@@ -197,9 +227,13 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
 }
 
 pub(super) fn armor(c: &mut Sprite, id: u16) {
-    let kind = if id >= 668 { 5 } else { (id - 298) / 4 };
+    let (kind, slot) = match id {
+        725..=728 => (6, id - 725),
+        668..=671 => (5, id - 668),
+        _ => ((id - 298) / 4, (id - 298) % 4),
+    };
     let ramp = palette(kind);
-    match (id - if kind == 5 { 668 } else { 298 }) % 4 {
+    match slot {
         0 => {
             c.stamp(
                 [2, 2],
@@ -278,6 +312,18 @@ pub(super) fn armor(c: &mut Sprite, id: u16) {
                 ],
                 &ramp,
             );
+        }
+    }
+    if kind == 6 {
+        match slot {
+            0 => c.stamp(
+                [4, 4],
+                &[b"3..43..2", b"23.32.21", b".632216.", b"..5775.."],
+                &ramp,
+            ),
+            1 => c.stamp([5, 6], &[b"3....3", b"23..32", b".2635.", b"..71.."], &ramp),
+            2 => c.stamp([3, 9], &[b"5775..5775", b"3221..3221"], &ramp),
+            _ => c.stamp([3, 7], &[b"3571..3571", b"3211..3211"], &ramp),
         }
     }
     if kind == 5 {
@@ -370,6 +416,183 @@ pub(super) fn shears(c: &mut Sprite) {
     );
 }
 
+pub(super) fn crossbow(c: &mut Sprite, loaded: bool) {
+    // Curved steel limbs, brass lock, and a split walnut stock.
+    let palette = [
+        [62, 36, 32],
+        [118, 64, 39],
+        [175, 101, 56],
+        [222, 151, 75],
+        [49, 58, 72],
+        [86, 104, 117],
+        [167, 196, 203],
+        [241, 231, 189],
+        [217, 159, 58],
+        [255, 215, 94],
+        [117, 38, 33],
+    ];
+    c.stamp(
+        [0, 0],
+        &[
+            b"................",
+            b"....56..........",
+            b"....456.........",
+            b"....4.66........",
+            b"....7..56..43...",
+            b"...._...569320..",
+            b"....7....8321...",
+            b"...._...23195...",
+            b"....7..2314.65..",
+            b"...._.8910...66.",
+            b"....72190.....65",
+            b"....317_7_7_7_44",
+            b"...320..........",
+            b"..821...........",
+            b".891............",
+            b".80.............",
+        ],
+        &palette,
+    );
+    if loaded {
+        c.stamp(
+            [4, 1],
+            &[
+                b"6..........",
+                b"5..........",
+                b".7......666",
+                b"._......67.",
+                b".7.....76..",
+                b"._....7....",
+                b".7...7.....",
+                b"._..7......",
+                b".7.7.......",
+                b".A7A.._....",
+                b".7A7_7_7_74",
+            ],
+            &palette,
+        );
+    }
+}
+
+#[test]
+fn crossbow_string_and_arrow_survive_wear_in_separate_tiles() {
+    for mut s in [Stack::one(532), Stack::charged_crossbow()] {
+        let loaded = s.loaded_arrow().is_some();
+        let [x, y] = origin(s);
+        assert_eq!(y + x / 16, 282 + u32::from(loaded));
+        s.meta += 464;
+        assert_eq!(origin(s), [x, y]);
+        assert_eq!(sheet()[(x + 14, y + 3)][3] != 0, loaded);
+        assert!(
+            rustcraft_survival::creative::search("").all(|(_, item, _)| item.id == 532
+                || !sprite_item(item.id)
+                || origin(item) != [x, y])
+        );
+    }
+}
+
+pub(super) fn spear(c: &mut Sprite, id: u16) {
+    let [shadow, face, edge] = spear_head(id);
+    c.stamp(
+        [0, 0],
+        &[
+            b"..............22",
+            b"...........22110",
+            b".........222110.",
+            b".........211100.",
+            b".........11000..",
+            b"........5600....",
+            b".......456......",
+            b"......43........",
+            b".....43.........",
+            b"....43..........",
+            b"...65...........",
+            b"..56............",
+            b".43.............",
+            b"43..............",
+            b"5...............",
+            b"................",
+        ],
+        &[
+            shadow,
+            face,
+            edge,
+            [96, 54, 30],
+            [191, 128, 71],
+            [87, 37, 28],
+            [244, 190, 113],
+        ],
+    );
+}
+
+#[test]
+fn spear_points_each_keep_their_color_and_distinct_slot_after_wear() {
+    let mut colors = std::collections::HashSet::new();
+    for id in 533..=539 {
+        let mut held = Stack::one(id);
+        let tile = origin(held);
+        held.meta = 12;
+        assert_eq!(origin(held), tile);
+        let [x, y] = tile;
+        assert!(colors.insert(sheet()[(x + 13, y + 1)]));
+        assert!(
+            rustcraft_survival::creative::search("")
+                .all(|(_, s, _)| s.id == id || !sprite_item(s.id) || origin(s) != tile)
+        );
+    }
+}
+
+pub(super) fn trident(c: &mut Sprite) {
+    // Sea-green tines, a bronze collar and a wrapped grip.
+    c.stamp(
+        [0, 0],
+        &[
+            b".........4....4.",
+            b"........43.._43.",
+            b".......32.._43..",
+            b"......32.._43..4",
+            b".....32.._43..43",
+            b".....23.342..32.",
+            b"......3251..32..",
+            b"......2532232...",
+            b"......10222.....",
+            b".....53.........",
+            b"....41..........",
+            b"...31...........",
+            b"..21............",
+            b".51.............",
+            b"16..............",
+            b"0...............",
+        ],
+        &[
+            [26, 56, 75],
+            [25, 94, 99],
+            [31, 138, 132],
+            [76, 207, 179],
+            [202, 255, 236],
+            [239, 176, 88],
+            [124, 73, 53],
+        ],
+    );
+}
+
+#[test]
+fn trident_has_a_unique_tile_and_wear_preserves_all_three_tines() {
+    let mut s = Stack::one(531);
+    let [x, y] = origin(s);
+    assert_eq!(y + x / 16, 281);
+    let stacks = rustcraft_survival::creative::search("")
+        .filter(|(_, item, _)| sprite_item(item.id) && origin(*item) == [x, y])
+        .map(|(_, item, _)| item)
+        .collect::<Vec<_>>();
+    assert_eq!(stacks, [s]);
+    s.meta = 249;
+    assert_eq!(origin(s), [x, y]);
+    for (u, v) in [(9, 0), (14, 0), (15, 3), (0, 15)] {
+        assert_ne!(sheet()[(x + u, y + v)][3], 0);
+    }
+}
+
 // The grip sits between two narrow bindings. Preserve a clear opening
 // between the recurve limbs and the string at one texel per icon pixel.
 pub(super) fn bow(c: &mut Sprite) {
@@ -441,4 +664,39 @@ pub(super) fn upgrade(c: &mut Sprite) {
             [224, 255, 231],
         ],
     );
+}
+
+#[test]
+fn copper_plate_icons_and_worn_swatch_survive_the_full_atlas() {
+    use rustcraft_survival::{ITEMS, creative};
+    for s in ITEMS
+        .iter()
+        .map(|d| Stack::one(d.id))
+        .chain(creative::search("").map(|(_, s, _)| s))
+    {
+        if sprite_item(s.id) && !(725..=728).contains(&s.id) {
+            let [x, y] = origin(s);
+            assert!(!matches!(y + x / 16, 685..=688 | 690), "{s:?}");
+        }
+    }
+    let mut reference = image::RgbaImage::new(SPRITE_SIZE[0], SPRITE_SIZE[1]);
+    fabric(&mut reference);
+    for id in 725..=728 {
+        let piece = Stack::one(id);
+        let [x, y] = origin(piece);
+        assert_eq!(y + x / 16, 685 + u32::from(id - 725));
+        assert_eq!(armor_tile(id), Some(690));
+        rasterize(&mut reference, piece);
+    }
+    for tile in (685..=688).chain([690]) {
+        let mut filled = 0;
+        for y in 0..16 {
+            for x in 0..16 {
+                let pixel = (tile % 16 * 16 + x, tile / 16 * 16 + y);
+                assert_eq!(reference[pixel], sheet()[pixel], "tile {tile}");
+                filled += usize::from(reference[pixel][3] != 0);
+            }
+        }
+        assert!(filled >= if tile == 690 { 256 } else { 60 });
+    }
 }

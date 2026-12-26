@@ -1,6 +1,7 @@
 //! Individual goals, short-term memory and reactions to other actors.
 use super::*;
 use navigation::Navigation;
+mod vex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Goal {
@@ -20,7 +21,7 @@ pub(super) enum Goal {
     Tether,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) enum Focus {
     Player(u64),
     Creature(u64),
@@ -95,6 +96,27 @@ pub(super) struct Alarm {
     pub until: u64,
 }
 
+// A single unexposed update interrupts even the final stage of a conversion.
+pub(super) fn exposure(counter: &mut Option<u16>, exposed: bool, threshold: u16) -> bool {
+    if !exposed {
+        *counter = None;
+        return false;
+    }
+    let ticks = counter.get_or_insert(0);
+    *ticks = ticks.saturating_add(1);
+    *ticks >= threshold
+}
+
+pub(super) const CROSSBOW_USES: u16 = 465;
+
+fn crossbow_wear<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    let wear = Option::<u16>::deserialize(d)?;
+    if wear.is_some_and(|n| !(1..CROSSBOW_USES).contains(&n)) {
+        return Err(serde::de::Error::custom("invalid pillager crossbow wear"));
+    }
+    Ok(wear)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life) struct Brain {
     // Air spent since this amphibian last touched water. A missing
@@ -102,12 +124,22 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pond_air: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) freeze_ticks: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) dolphin: Option<Box<dolphin::Pod>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bird: Option<Box<parrots::Bird>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) fox: Option<Box<fox::Hunt>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) fox_guard: Option<Box<fox::Defense>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) play_dead: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) drown_ticks: Option<u16>,
     pub(super) kind: Creature,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) patrol: Option<Box<patrol::March>>,
     // A Vindicator keeps this trait after a second tag changes its caption.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) johnny: bool,
@@ -120,16 +152,34 @@ pub(in crate::life) struct Brain {
     pub(super) pursuit: Option<Box<hostile::Pursuit>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) barrage: Option<Box<hostile::Barrage>>,
+    // Used shots stay with the weapon between fights. Older saves have
+    // an unused crossbow when the ordinary equipment code grants one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crossbow_wear"
+    )]
+    pub(super) crossbow_wear: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) magic: Option<Box<hostile::Magic>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) ritual: Option<Box<hostile::Ritual>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) summoned: Option<Box<vex::Summoned>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) crown: Option<Box<hostile::Crown>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) grove: Option<Box<hostile::Grove>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) herd: Option<Box<hostile::Herd>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) play: Option<jockeys::Play>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "barter::restore"
+    )]
+    pub(super) barter: Option<barter::Exchange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) flight: Option<Box<hostile::Swoop>>,
     // Contact hurts each player independently, even while following a golem.
@@ -141,6 +191,8 @@ pub(in crate::life) struct Brain {
     pub(super) stare: Option<(u64, u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bow: Option<Box<hostile::Bow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) archer_walk: Option<Box<hostile::ArcherWalk>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) attention: Option<Box<attention::Attention>>,
     // A released shaft and its brief follow-through outlive the target.
@@ -159,6 +211,12 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) last_sleep: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) sleeping_at: Option<Cell>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) last_wake: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) last_gossip: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) guard_seen: Option<u64>,
     #[serde(default)]
     pub(in crate::life) boost_until: u64,
@@ -168,12 +226,18 @@ pub(in crate::life) struct Brain {
     pub(in crate::life) ignited: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) wake_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) ravager_recovery: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) ravager_bite: Option<u8>,
     #[serde(skip)]
     pub(super) evade: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) defend: Option<(u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) rearing: Option<polar::Rearing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) panda: Option<pandas::Activity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) goat: Option<Box<goats::Run>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +247,13 @@ pub(in crate::life) struct Brain {
     pub(super) navigation: Navigation,
     #[serde(default)]
     pub(super) egg_wait: u16,
+    #[serde(
+        default,
+        skip_serializing_if = "full_air",
+        rename = "squid_dry",
+        deserialize_with = "aquatic_air"
+    )]
+    pub(super) dry_ticks: u16,
     // Turtles count down on their own beach. A pregnant frog holds zero
     // until she reaches land bordering a suitable patch of open water.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,14 +264,47 @@ pub(in crate::life) struct Brain {
     pub(super) grazing: u8,
     #[serde(default)]
     pub(super) next_growth_bonus: u64,
+    #[serde(skip)]
+    pub(super) copper: Option<Box<copper::Route>>,
+}
+
+fn full_air(dry: &u16) -> bool {
+    *dry == 0
+}
+
+fn aquatic_air<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u16, D::Error> {
+    let dry = u16::deserialize(de)?;
+    if dry >= terrain::DRY_LIMIT {
+        return Err(serde::de::Error::custom("invalid aquatic air supply"));
+    }
+    Ok(dry)
 }
 
 impl Brain {
+    pub(in crate::life) fn fox_rest(&self) -> Option<bool> {
+        if self.kind != Creature::Fox || self.plan.speed != 0. {
+            return None;
+        }
+        match self.plan.goal {
+            Goal::Shelter if self.plan.until == u64::MAX => Some(true),
+            Goal::Sit => Some(false),
+            _ => None,
+        }
+    }
+
     pub(in crate::life) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
+        if self.fox_rest().is_some() {
+            return Some((MobSignal::Rest, self.plan.destination));
+        }
         if self.kind == Creature::Bat {
             // Bat waypoints refer to the body. The shared aim projection
             // expects the feet of a standing player.
             return Some((MobSignal::Rest, above(self.plan.destination, 0.45 - 1.62)));
+        }
+        if self.kind == Creature::Fox
+            && let Some(draw) = self.fox.as_deref().and_then(fox::Hunt::pose)
+        {
+            return Some((MobSignal::Draw(draw), self.plan.destination));
         }
         if let Some(g) = &self.grove {
             return g.signal(now, self.release);
@@ -213,6 +317,13 @@ impl Brain {
         let ritual = self.ritual.as_ref().and_then(|r| r.signal(now));
         if matches!(ritual, Some((MobSignal::Draw(_), _))) {
             return ritual;
+        }
+        // The next load can start one tick after a crossbow release.
+        if self.kind == Creature::Pillager
+            && let Some(draw @ (MobSignal::Draw(_), _)) =
+                self.barrage.as_ref().and_then(|b| b.signal(now))
+        {
+            return Some(draw);
         }
         if let Some((tick, target)) = self
             .strike
@@ -282,10 +393,12 @@ impl Brain {
                 if matches!(
                     self.kind,
                     Creature::Axolotl
+                        | Creature::Rabbit
                         | Creature::Dolphin
                         | Creature::Wolf
                         | Creature::Cat
                         | Creature::Ocelot
+                        | Creature::Fox
                 ) =>
             {
                 MobSignal::Follow
@@ -374,9 +487,14 @@ impl Brain {
         std::array::from_fn(|i| self.plan.destination[i] - from[i])
     }
     pub(super) fn new(me: Mob, now: u64) -> Self {
+        // Undead start at zero exposure, one tick ahead of a reset
+        // tracker. Age can advance before the first simulated update.
+        let initial_exposure = (me.kind.zombie_family() && !me.infected).then_some(1);
         Self {
             kind: me.kind,
+            patrol: None,
             johnny: false,
+            drown_ticks: initial_exposure,
             home: me.at,
             plan: Plan::wait(Goal::Rest, me.at).until(now),
             alarm: None,
@@ -384,39 +502,54 @@ impl Brain {
             bell_refuge: None,
             night_bed: None,
             last_sleep: None,
+            sleeping_at: None,
+            last_wake: None,
+            last_gossip: None,
             guard_seen: None,
             boost_until: 0,
             boost_start: None,
             ignited: false,
             wake_at: None,
+            ravager_recovery: None,
+            ravager_bite: None,
             evade: false,
             defend: None,
             rearing: None,
+            panda: None,
             goat: None,
             protect: None,
             last_seen: None,
             strike: None,
             release: None,
             bow: None,
+            archer_walk: None,
             pursuit: None,
             barrage: None,
+            crossbow_wear: None,
             magic: None,
             ritual: None,
+            summoned: None,
             crown: None,
             grove: None,
             herd: None,
+            play: None,
+            barter: None,
             flight: None,
             cube_contacts: Vec::new(),
             pond_air: None,
+            freeze_ticks: initial_exposure,
             dolphin: None,
             bird: None,
+            fox: None,
+            fox_guard: None,
             play_dead: None,
             drink: None,
             stare: None,
             attention: None,
             next_attack: if me.kind == Creature::Goat {
                 now + 600 + mix(me.id) % 5401
-            } else if me.archer()
+            } else if me.killer_rabbit()
+                || me.archer()
                 || me.hunter()
                 || me.salvo()
                 || matches!(
@@ -428,6 +561,7 @@ impl Brain {
                         | Creature::Wolf
                         | Creature::Cat
                         | Creature::Ocelot
+                        | Creature::Fox
                         | Creature::Silverfish
                         | Creature::Slime
                         | Creature::MagmaCube
@@ -446,10 +580,12 @@ impl Brain {
             next_thought: now,
             navigation: Navigation::default(),
             egg_wait: 0,
+            dry_ticks: 0,
             nest_wait: None,
             digging: None,
             grazing: 0,
             next_growth_bonus: 0,
+            copper: None,
         }
     }
 
@@ -458,17 +594,31 @@ impl Brain {
         w: &mut World,
         e: &mut Entity,
         s: &Senses,
-        (speed, difficulty, burning): (f32, Difficulty, bool),
+        (speed, rules, burning, driver, hand): (
+            f32,
+            crate::rules::ServerRules,
+            bool,
+            Option<Plan>,
+            Weapon,
+        ),
         actions: &mut Vec<Action>,
         searches: &mut u8,
     ) {
         use Creature::*;
+        let difficulty = rules.difficulty;
         if self.kind == Bat {
             self.bat_step(w, e, s, speed);
             return;
         }
-        if e.rolled_up() {
-            if matches!(self.plan.focus, Some(Focus::Player(_))) {
+        if self.kind == Villager && self.sleeping_at.is_some() {
+            self.navigation.clear_route();
+            self.plan = Plan::wait(Goal::Rest, e.at).until(s.now + 1);
+            self.next_thought = s.now + 1;
+            return;
+        }
+        let rolled = e.rolled_up();
+        if rolled || self.kind == Ravager && self.ravager_stopped(s, actions) {
+            if rolled && matches!(self.plan.focus, Some(Focus::Player(_))) {
                 self.next_growth_bonus = s.now + 100;
             }
             self.navigation.clear_route();
@@ -476,11 +626,22 @@ impl Brain {
             self.next_thought = s.now + 1;
             // Defense stops deliberate travel, not falling or knockback.
             self.navigation.advance(w, e, s, self.plan, speed, searches);
+            if self.kind == Ravager {
+                self.stun_recoil(w, e, s.me);
+            }
             return;
         }
-        if self.alarm.is_some_and(|a| a.until <= s.now) {
+        if let Some(alarm) = self.alarm.filter(|a| a.until <= s.now) {
+            if self.kind == Creature::PolarBear
+                && self.plan.focus == Some(Focus::Player(alarm.owner))
+            {
+                self.plan.focus = None;
+            }
             self.alarm = None;
             self.next_thought = s.now;
+        }
+        if self.kind == Fox && self.fox_motion(w, e, s, actions) {
+            return;
         }
         if self.kind == Goat && self.goat_step(w, e, s, (speed, difficulty), actions, searches) {
             return;
@@ -523,8 +684,13 @@ impl Brain {
             )
             || matches!(
                 self.kind,
-                Armadillo | Wolf | Cat | Ocelot | Parrot | IronGolem | PolarBear
+                Armadillo | Wolf | Cat | Ocelot | Parrot | IronGolem | PolarBear | Panda
             )
+            || s.me.killer_rabbit()
+            || (self.kind == Fox
+                && (s.work.is_some()
+                    || self.fox_guard.is_some()
+                    || matches!(self.plan.goal, Goal::Shelter | Goal::Sit)))
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -570,35 +736,49 @@ impl Brain {
                 SnowGolem | Llama | TraderLlama => self.throw_plan(w, s, difficulty),
                 Skeleton | Stray | Bogged | Parched if e.weapon() == Weapon::Bow => {
                     self.pursuit = None;
-                    self.archery(w, s, difficulty, actions)
+                    self.archery(w, s, e.age == 1, difficulty, actions)
                 }
                 Piglin if !s.me.young && e.weapon() != Weapon::Crossbow => {
-                    self.hunt(w, s, e.weapon(), difficulty, actions)
+                    self.hunt(w, s, (e.age, hand, None), difficulty, actions)
                 }
                 Piglin | Pillager | Witch | Blaze | Ghast | Breeze => {
                     self.barrage(w, s, e.weapon(), difficulty, actions)
                 }
                 Ravager | Vex | Vindicator | PiglinBrute | Skeleton | Stray | Bogged | Parched
                 | Zombie | Husk | Frostbite | Drowned | Pigman | Enderman | Endermite | Spider
-                | CaveSpider | WitherSkeleton => self.hunt(w, s, e.weapon(), difficulty, actions),
+                | CaveSpider | WitherSkeleton => {
+                    self.hunt(w, s, (e.age, hand, None), difficulty, actions)
+                }
                 Silverfish => self.skitter(w, s),
                 Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Axolotl | Bat | Dolphin => self.plan,
-                Nautilus | ZombieNautilus => self.squid(w, s),
+                ZombieNautilus => self.squid(w, s),
+                Nautilus => s
+                    .mate
+                    .map_or_else(|| self.squid(w, s), |mate| herd::court(s.me, mate)),
                 Armadillo => self.armadillo_plan(w, s),
                 PolarBear => self.defend_cubs(w, s, burning),
-                Camel | CamelHusk | Donkey | Fox | Goat | Mule | Panda | Rabbit | SkeletonHorse
-                | Strider | ZombieHorse => self.farm_animal(w, s),
+                Panda => self.panda_plan(w, s, difficulty, actions),
+                Rabbit if s.me.killer_rabbit() => self.hunt_as_rabbit(w, s, difficulty),
+                Fox => self.fox_plan(w, s, difficulty),
+                Camel | CamelHusk | Donkey | Goat | Mule | Rabbit | SkeletonHorse | Strider
+                | ZombieHorse => self.farm_animal(w, s),
                 IronGolem => self.patrol(w, s, difficulty),
-                CopperGolem | WanderingTrader | SulfurCube => self.roam(w, s, 0.055, 12.),
+                CopperGolem => self.alarm.map_or_else(
+                    || self.roam(w, s, 0.055, 12.),
+                    |alarm| Plan::escape(s.me, alarm.origin, 0.11).until(s.now + 8),
+                ),
+                WanderingTrader => self.traveler(w, s),
+                SulfurCube => self.roam(w, s, 0.055, 12.),
                 Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
-                Evoker | Illusioner => self.ritual(w, s, e.weapon(), difficulty, actions),
+                Evoker | Illusioner => self.ritual(w, s, e.weapon(), rules, actions),
                 Wither => self.bombard(w, s, e, difficulty, actions),
                 Creaking => self.stalk(w, s, e),
                 Hoglin | Zoglin => self.herd_plan(w, s),
                 Phantom => self.swoop(w, s, e, speed, difficulty, actions),
             };
+            let mut plan = s.me.raid_approach(plan);
             // A corner can hide and reveal the same target repeatedly. Keep
             // the waypoints until the body clears it, even after the eyes do.
             let same_chase = matches!(
@@ -610,6 +790,9 @@ impl Brain {
                     || dist(plan.destination, self.plan.destination) > 9.)
             {
                 self.navigation.clear_route();
+            }
+            if self.kind == Fox {
+                self.stalk_prey(w, s, &mut plan);
             }
             self.plan = plan;
             self.next_thought = s.now + 4 + (s.draw(w) % 4);
@@ -627,43 +810,38 @@ impl Brain {
             self.navigation.recoil = None;
             return;
         }
-        if self.kind == Vex && self.wake_at.is_some_and(|when| s.now >= when) {
-            e.health = e.health.saturating_sub(1);
-            self.wake_at = Some(s.now + 20);
-        }
         if self.kind == Silverfish {
             if self.wake_at.is_some_and(|t| s.now >= t) {
                 self.wake_at = None;
-                actions.push(Action::Wake(cell(e.at)));
+                actions.push(Action::Wake(cell(e.at), s.draw(w)));
             } else if self.wake_at.is_none()
                 && self.alarm.is_none()
                 && self.plan.focus.is_none()
                 && matches!(self.plan.goal, Goal::Rest | Goal::Roam)
-                && s.draw(w).is_multiple_of(100)
+                && let Some(host) = silverfish::burrow_site(e, s.draw(w))
             {
-                actions.push(Action::Burrow(e.id, cell(e.at)));
+                actions.push(Action::Burrow(e.id, host));
             }
         }
         if self.kind == SnowGolem {
             actions.push(Action::Snow(e.at));
-        } else if self.kind == Squid
-            && s.now.is_multiple_of(20)
-            && !terrain::breathable_water(at(w, cell(e.at)))
-        {
-            e.health = e.health.saturating_sub(1);
         }
         if e.health == 0 {
             return;
         }
         // Only active adults count down. The interval survives a save and
         // sleeping outside simulation range cannot skip or stack up eggs.
-        if self.kind == Chicken && !s.me.young {
+        if self.kind == Chicken && !s.me.young && !s.jockey_chicken {
             if self.egg_wait == 0 {
                 self.egg_wait = 6_000 + (s.draw(w) % 6_001) as u16;
             }
             self.egg_wait -= 1;
             if self.egg_wait == 0 {
-                actions.push(Action::Drop(e.at, Stack::one(344)));
+                let egg = Stack {
+                    meta: u64::from(family::egg_variant(e.fleece & 15)),
+                    ..Stack::one(344)
+                };
+                actions.push(Action::Drop(e.at, egg));
             }
         } else if self.kind == Frog
             && !s.me.young
@@ -710,9 +888,19 @@ impl Brain {
         if self.thrower() {
             self.throw(w, s, actions);
         } else if self.kind != Parrot {
-            self.attack(w, s, actions);
+            self.attack(w, s, actions, false);
         }
-        self.navigation.advance(w, e, s, self.plan, speed, searches);
+        // A rider can direct movement while its mount keeps its own
+        // target, attacks, and reactions to knockback.
+        let start = e.at;
+        let walking = self.kind == Creaking && self.navigation.recoil.is_none();
+        self.navigation
+            .advance(w, e, s, driver.unwrap_or(self.plan), speed, searches);
+        if walking && self.navigation.impulse.is_none() && self.leaves_grove(start, e.at) {
+            // The floor can give way even at the limit of a chase.
+            e.at = [start[0], start[1].min(e.at[1]), start[2]];
+            self.navigation.clear_route();
+        }
     }
 
     /// Keep a chosen destination while rechecking immediate needs on a shorter clock.
@@ -739,6 +927,16 @@ impl Brain {
         Plan::go(Goal::Roam, destination, speed).until(s.now + 55 + (draw >> 24) % 90)
     }
 
+    pub(in crate::life) fn contact_origin(&self, e: &Entity, now: u64) -> Point {
+        // A Vex strikes before moving. It can already be on the far
+        // side of a shield when the player consumes this step's attack.
+        if self.kind == Creature::Vex {
+            self.navigation.vex_origin(now).unwrap_or(e.at)
+        } else {
+            e.at
+        }
+    }
+
     pub(in crate::life) fn contact(
         &mut self,
         w: &mut World,
@@ -751,27 +949,34 @@ impl Brain {
             &recovery::Recovery,
             Difficulty,
             &mut afflictions::Afflictions,
+            Option<Stack>,
         ),
-    ) {
+    ) -> (bool, Option<Point>) {
+        let (alchemy, recovery, difficulty, afflictions, mouth) = combat;
         if e.cube_size().is_some() {
-            let Some(m) = e.collision_body() else { return };
+            let Some(m) = e.collision_body() else {
+                return (false, None);
+            };
             if e.health == 0
                 || m.cube_damage() == 0
-                || combat.2 == Difficulty::Peaceful
+                || difficulty == Difficulty::Peaceful
                 || self
                     .cube_contacts
                     .iter()
                     .any(|&(id, until)| id == actor.owner && now < until)
                 || !terrain::archer_sight(w, above(e.at, m.eye_height()), above(feet, 1.62))
             {
-                return;
+                return (false, None);
             }
-            let raw = arrows::flight::scaled(m.cube_damage(), combat.2);
-            let damage = combat.1.attack(combat.0, e.id, raw);
+            let raw = f32::from(recovery.attack(alchemy, e.id, m.cube_damage()));
+            let damage = match difficulty {
+                Difficulty::Easy => raw.min(raw / 2. + 1.),
+                Difficulty::Normal => raw,
+                Difficulty::Hard => raw * 1.5,
+                Difficulty::Peaceful => 0.,
+            };
             let incoming = std::array::from_fn(|i| feet[i] - e.at[i]);
-            if !actor.guard_hit(now, incoming, damage) {
-                actor.hurt(damage, 0, true);
-            }
+            let landed = !actor.guard_hit(now, incoming, damage as u8) && actor.contact_hit(damage);
             self.cube_contacts.retain(|&(_, until)| now < until);
             self.cube_contacts.push((actor.owner, now + 10));
             self.cube_contacts.sort_unstable();
@@ -783,88 +988,133 @@ impl Brain {
             {
                 self.release = Some((now, feet));
             }
-            return;
+            return (landed, None);
         }
-        if now < self.next_attack
-            || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
-            || self.kind != Creature::Vex
-                && !clear_line(
-                    w,
-                    above(
-                        e.at,
-                        if matches!(
-                            self.kind,
-                            Creature::Silverfish
-                                | Creature::Dolphin
-                                | Creature::Wolf
-                                | Creature::IronGolem
-                                | Creature::PolarBear
-                        ) {
-                            e.gaze_height()
-                        } else {
-                            0.65
-                        },
-                    ),
-                    above(feet, 0.9),
-                )
+        let spear = self.take_player_spear(actor.owner, feet, now);
+        if spear.is_none()
+            && (now < self.next_attack
+                || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
+                || self.kind != Creature::Vex
+                    && !clear_line(
+                        w,
+                        above(
+                            e.at,
+                            if matches!(
+                                self.kind,
+                                Creature::Silverfish
+                                    | Creature::Dolphin
+                                    | Creature::Rabbit
+                                    | Creature::Wolf
+                                    | Creature::Fox
+                                    | Creature::IronGolem
+                                    | Creature::PolarBear
+                                    | Creature::Panda
+                            ) {
+                                e.gaze_height()
+                            } else {
+                                0.65
+                            },
+                        ),
+                        above(feet, 0.9),
+                    ))
         {
-            return;
+            return (false, None);
         }
-        let damage = if self.pursuit.is_some() {
-            arrows::flight::scaled(self.hit_strength(e), combat.2)
+        // A push-only contact must not gain damage from a strength
+        // effect or spend the defender's shield/armor durability.
+        if spear.is_some_and(|hit| hit.damage == 0) {
+            self.strike = Some((now, feet));
+            self.record_contact(now);
+            return (false, None);
+        }
+        let damage = if let Some(hit) = spear {
+            arrows::flight::scaled(recovery.spear_damage(e.id, hit.damage), difficulty)
+        } else if self.pursuit.is_some() {
+            arrows::flight::scaled(self.hit_strength(e, recovery), difficulty)
         } else {
             match self.kind {
-                Creature::IronGolem if combat.2 != Difficulty::Peaceful && e.fleece & 16 == 0 => {
-                    Mob::guard_power(e.id, now, combat.2)
+                Creature::IronGolem if difficulty != Difficulty::Peaceful && e.fleece & 16 == 0 => {
+                    Mob::guard_power(e.id, now, difficulty)
                 }
-                Creature::PolarBear if matches!(e.body, Body::Creature(Creature::PolarBear)) => {
-                    arrows::flight::scaled(6, combat.2)
+                Creature::Panda if difficulty != Difficulty::Peaceful => {
+                    arrows::flight::scaled(self.kind.species().hit, difficulty)
                 }
-                Creature::Blaze => arrows::flight::scaled(6, combat.2),
-                Creature::Phantom => arrows::flight::scaled(2, combat.2),
-                Creature::Silverfish => arrows::flight::scaled(1, combat.2),
-                Creature::Creaking if !e.creaking_frozen() => arrows::flight::scaled(3, combat.2),
+                Creature::PolarBear
+                    if self.plan.goal == Goal::Pursue
+                        && matches!(e.body, Body::Creature(Creature::PolarBear)) =>
+                {
+                    arrows::flight::scaled(6, difficulty)
+                }
+                Creature::Rabbit if e.killer_rabbit() && difficulty != Difficulty::Peaceful => {
+                    arrows::flight::scaled(rabbits::DAMAGE, difficulty)
+                }
+                Creature::Blaze => arrows::flight::scaled(6, difficulty),
+                Creature::Phantom => arrows::flight::scaled(2, difficulty),
+                Creature::Silverfish => arrows::flight::scaled(1, difficulty),
+                Creature::Creaking if !e.creaking_frozen() => arrows::flight::scaled(3, difficulty),
                 Creature::Hoglin | Creature::Zoglin => arrows::flight::scaled(
                     Mob::tusk_damage(matches!(e.body, Body::Young(_)), e.id, now),
-                    combat.2,
+                    difficulty,
                 ),
-                Creature::Wolf if combat.2 != Difficulty::Peaceful => {
-                    arrows::flight::scaled(4, combat.2)
+                Creature::Fox
+                    if self.plan.goal == Goal::Pursue
+                        && self.plan.until == now + 1
+                        && self.fox_guard.is_some()
+                        && difficulty != Difficulty::Peaceful =>
+                {
+                    let bite = self.kind.species().hit;
+                    let hit = mouth.map_or(bite, |item| combat::armed_hit(bite, item));
+                    arrows::flight::scaled(hit, difficulty)
+                }
+                Creature::Wolf if difficulty != Difficulty::Peaceful => {
+                    arrows::flight::scaled(4, difficulty)
                 }
                 Creature::Dolphin
                     if self.plan.goal == Goal::Pursue
                         && self.plan.until == now + 1
                         && matches!(e.body, Body::Creature(Creature::Dolphin))
-                        && combat.2 != Difficulty::Peaceful =>
+                        && difficulty != Difficulty::Peaceful =>
                 {
-                    arrows::flight::scaled(3, combat.2)
+                    arrows::flight::scaled(3, difficulty)
                 }
-                _ => return,
+                _ => return (false, None),
             }
         };
-        let health = actor.vitals.health;
-        let damage = combat.1.attack(combat.0, e.id, damage);
-        let incoming = std::array::from_fn(|i| feet[i] - e.at[i]);
+        let damage = if spear.is_some() {
+            damage
+        } else {
+            recovery.attack(alchemy, e.id, damage)
+        };
+        let origin = self.contact_origin(e, now);
+        let incoming = std::array::from_fn(|i| feet[i] - origin[i]);
+        let mut landed = false;
+        let mut launch = None;
         if !actor.guard_hit(now, incoming, damage) {
-            actor.hurt(damage, 0, true);
+            landed = actor.apply_hit(damage, 0, true);
         } else if self.kind == Creature::Vindicator
             && matches!(e.weapon(), Weapon::IronAxe | Weapon::GoldenAxe)
         {
             actor.weapon = None;
-            combat.3.disable(actor.owner, now);
-        } else if self.kind == Creature::Ravager && mix(e.id ^ now) & 1 == 0 {
-            self.wake_at = Some(now + 40);
+            afflictions.disable(actor.owner, now);
+        } else if self.kind == Creature::Ravager {
+            launch = Some(self.guarded_bite(e, feet, now));
         }
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
+        if self.kind == Creature::Panda {
+            self.finish_panda_bite(e.fleece);
+        }
         if matches!(
             self.kind,
             Creature::Phantom
                 | Creature::Silverfish
                 | Creature::Dolphin
+                | Creature::Rabbit
                 | Creature::Wolf
+                | Creature::Fox
                 | Creature::IronGolem
                 | Creature::PolarBear
+                | Creature::Panda
         ) {
             // Persist the follow-through even if the world saves on contact.
             self.release = self.strike;
@@ -877,20 +1127,20 @@ impl Brain {
             self.release = Some((now, feet));
             self.next_attack = now + 41;
         }
-        if actor.vitals.health < health
-            && let Some(dose) = self.melee_dose(e.weapon(), combat.2)
-        {
+        if landed && let Some(dose) = self.melee_dose(e, recovery, difficulty) {
             if self.kind == Creature::CaveSpider {
                 actor.poison = actor.poison.max(dose.ticks);
             } else {
                 actor.apply(dose);
             }
         }
+        (landed, launch)
     }
 }
 
 impl Life {
     pub(in crate::life) fn protect_owner(&mut self, owner: u64, target: u64, at: Point) {
+        self.warn_foxes(owner, Focus::Creature(target), at);
         self.call_pack(owner, target, at, true);
     }
 
@@ -935,17 +1185,43 @@ impl Life {
     /// The struck individual and nearby members of its own group remember the
     /// instigator. A distant pack or a second player does not inherit the fight.
     pub(in crate::life) fn alarm(&mut self, id: u64, owner: u64, origin: Point) {
+        self.alarm_at(None, id, owner, origin);
+    }
+
+    pub(in crate::life) fn alarm_at(
+        &mut self,
+        w: Option<&World>,
+        id: u64,
+        owner: u64,
+        origin: Point,
+    ) {
         let now = self.time;
         let night = self.night();
         let Some(struck) = self
             .entities
             .iter()
-            .find(|e| e.id == id)
+            .find(|e| e.id == id && (e.health > 0 || !e.zombie_family()))
             .and_then(|e| Mob::snapshot(e, &self.environment, night, now))
         else {
             return;
         };
         self.alert_wolves(owner, id, origin);
+        if struck.young
+            && struck.kind == Creature::Piglin
+            && self.entities.iter().any(|e| e.id == id && e.health > 0)
+        {
+            self.release_passenger_mob(id);
+        }
+        if matches!(struck.kind, Creature::Piglin | Creature::PiglinBrute)
+            && let Some(w) = w
+        {
+            self.warn_piglins(w, struck, owner, origin);
+            return;
+        }
+        if struck.kind == Creature::Panda {
+            self.warn_pandas(struck, Focus::Player(owner), origin);
+            return;
+        }
         if struck.kind == Creature::PolarBear {
             self.warn_bears(struck, Focus::Player(owner), origin);
             return;
@@ -956,6 +1232,10 @@ impl Life {
         }
         if struck.kind == Creature::Wolf {
             self.warn_pack(struck, Focus::Player(owner), origin);
+            return;
+        }
+        if struck.kind.zombie_family() {
+            self.warn_zombies(struck, owner, origin);
             return;
         }
         if struck.kind == Creature::Armadillo {
@@ -987,27 +1267,31 @@ impl Life {
         }
         let (range, duration) = match struck.kind {
             Creature::Pigman => (16., 600),
+            Creature::Rabbit if struck.killer_rabbit() => (0., 200),
             Creature::Hoglin if struck.young => (0., 100),
             Creature::Hoglin => (16., 200),
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
             Creature::Warden => (0., 1200),
+            // Striking a traveller ends its watch. Only the patrol challenge
+            // can bring in allies already watching that same attacker.
+            Creature::Pillager if self.brains.get(&id).is_some_and(|b| b.patrol.is_some()) => {
+                (0., 100)
+            }
             Creature::Evoker | Creature::Vex | Creature::Ravager | Creature::Vindicator => {
                 (12., 300)
             }
             Creature::Spider
             | Creature::CaveSpider
-            | Creature::Zombie
-            | Creature::Husk
-            | Creature::Frostbite
-            | Creature::Drowned
             | Creature::Endermite
+            | Creature::Witch
             | Creature::Skeleton
             | Creature::Parched
             | Creature::Bogged
             | Creature::Stray => (0., 300),
             Creature::Squid | Creature::GlowSquid => (0., 40),
             Creature::Goat => (0., 100),
+            Creature::CopperGolem => (0., 65),
             Creature::Allay | Creature::Parrot => (0., 60),
             Creature::Pig
             | Creature::Sheep
@@ -1036,7 +1320,7 @@ impl Life {
                 .entry(e.id)
                 .or_insert_with(|| Brain::new(me, now));
             if me.kind == Creature::Silverfish && e.id == id {
-                brain.wake_at.get_or_insert(now + 20);
+                brain.call_for_help(now, e.id, e.age);
             }
             brain.alarm = Some(Alarm {
                 owner,

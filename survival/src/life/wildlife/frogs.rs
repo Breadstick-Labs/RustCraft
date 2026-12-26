@@ -75,7 +75,7 @@ pub(super) fn variant(w: &World, at: Point) -> u8 {
 }
 
 pub(super) fn prey(m: &Mob) -> bool {
-    m.young && matches!(m.kind, Slime | MagmaCube)
+    m.young && m.cube_size() == Some(1)
 }
 
 impl Life {
@@ -96,6 +96,9 @@ impl Life {
         else {
             return;
         };
+        if self.entities[index].cube_size() != Some(1) {
+            return;
+        }
         let item = match self.entities[index].body {
             Body::Young(Slime) => 341,
             Body::Young(MagmaCube) => match e.fleece {
@@ -104,6 +107,19 @@ impl Life {
                 _ => 4224,
             },
             _ => return,
+        };
+        // Only a fatal blow yields a meal. Use the same armor, strength
+        // and resistance rules as every other creature attack.
+        let Some(source) = Mob::snapshot(e, &self.environment, false, self.time) else {
+            return;
+        };
+        self.creature_strike(w, prey, source);
+        let Some(index) = self
+            .entities
+            .iter()
+            .position(|e| e.id == prey && e.health == 0)
+        else {
+            return;
         };
         let cube = self.entities.remove(index);
         self.finish_loss(w, cube, 0, Some(Stack::one(item)));

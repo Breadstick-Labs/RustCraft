@@ -55,6 +55,9 @@ fn v2_checkpoint_preserves_creatures_drops_and_inventory() {
     let cp =
         Checkpoint::decode(include_bytes!("../../../tests/fixtures/inhabited-v2.rcnet")).unwrap();
     assert_eq!(cp.life.time, 23000);
+    let mut player = cp.explorers[&[4; 32]].clone();
+    assert_eq!(player.strike_damage(272, cp.life.time + 1, 0), 1);
+    assert_eq!(player.strike_damage(272, cp.life.time + 13, 0), 5);
     assert_eq!(
         cp.explorers[&[4; 32]].pack.items.belt[0],
         Some(Stack {
@@ -159,6 +162,25 @@ fn corrupt_or_unrecognized_checkpoints_do_not_open() {
     for bytes in [b"".as_slice(), &[1], &[2], &[3], &[4, 0]] {
         assert!(Checkpoint::decode(bytes).is_err());
     }
+}
+
+#[test]
+fn only_legacy_bows_get_the_old_final_use_on_restore() -> Result<()> {
+    use rustcraft_survival::Stack;
+    for tag in [0u64, 1 << 58, 1 << 19, 1 << 22, 1 << 24, 1 << 25] {
+        for wear in [383, 384, 385] {
+            let raw = tag | wear;
+            let saved = serde_json::json!({"id":261, "count":1, "meta":raw});
+            let bytes = postcard::to_allocvec(&(261u16, raw, 1u8))?;
+            let valid = wear == 383 || wear == 384 && [0, 1 << 58].contains(&tag);
+            let expected = valid.then_some(tag | 383);
+            let from_save = serde_json::from_value::<Stack>(saved).ok();
+            let from_wire = postcard::from_bytes::<Stack>(&bytes).ok();
+            assert_eq!(from_save.map(|s| s.meta), expected, "{raw}");
+            assert_eq!(from_wire, from_save, "{raw}");
+        }
+    }
+    Ok(())
 }
 
 #[test]

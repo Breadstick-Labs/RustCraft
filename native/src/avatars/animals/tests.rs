@@ -137,6 +137,45 @@ fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
 }
 
 #[test]
+fn rainbow_wool_only_tints_fleece_and_uses_one_mesh_per_shape() {
+    for body in [Body::Creature(Sheep), Body::Young(Sheep)] {
+        let mut life = Life::default();
+        life.entity([0.; 3], body, 8);
+        let e = &mut life.entities[0];
+        for shorn in [false, true] {
+            e.fleece = 14 | (u8::from(shorn) << 4);
+            e.set_rainbow_wool(None);
+            let ordinary = CreatureModel::of(e).unwrap();
+            e.set_rainbow_wool(Some(0));
+            let cycling = CreatureModel::of(e).unwrap();
+            assert!(ordinary != cycling);
+            for tick in 1..=400 {
+                e.fleece = (tick % 16) as u8 | (u8::from(shorn) << 4);
+                e.set_rainbow_wool(Some(tick));
+                assert!(CreatureModel::of(e) == Some(cycling));
+            }
+            for ornate in [false, true] {
+                let plain = mesh(ornate, ordinary);
+                assert!(plain.iter().all(|v| v.color[0] >= 0.));
+                let animated = mesh(ornate, cycling);
+                let wool = animated.iter().filter(|v| v.color[0] < 0.).count();
+                assert_eq!(wool > 0, !shorn || matches!(body, Body::Creature(_)));
+                assert!(wool < animated.len());
+                if !shorn {
+                    assert_eq!(plain.len(), animated.len());
+                    for (a, b) in plain.iter().zip(&animated) {
+                        assert_eq!((a.tile, a.pos), (b.tile, b.pos));
+                        if b.color[0] >= 0. {
+                            assert_eq!(a.color, b.color);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn shorn_sheep_hide_their_dye_until_the_fleece_returns() {
     for ornate in [false, true] {
         for size in [CreatureModel::Adult, CreatureModel::Young] {

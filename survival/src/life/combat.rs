@@ -20,25 +20,67 @@ pub fn guard_lift(pose: Option<u8>) -> f32 {
 /// The host records the first pressed tick and owns ammunition, wear and release.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WeaponUse {
+    pub offhand: bool,
     pub slot: usize,
     pub item: u16,
     pub since: u64,
 }
 
+impl WeaponUse {
+    pub(super) fn matches(self, actor: &Explorer, slot: usize) -> bool {
+        let stack = if self.offhand {
+            actor.gear.offhand
+        } else {
+            actor.pack.items.belt.get(slot).copied().flatten()
+        };
+        self.slot == slot && stack.is_some_and(|s| s.id == self.item)
+    }
+}
+
 pub fn holdable(item: u16) -> bool {
     matches!(
         crate::equipment(item).kind,
-        crate::EquipmentKind::Bow | crate::EquipmentKind::Sword | crate::EquipmentKind::Shield
+        crate::EquipmentKind::Bow
+            | crate::EquipmentKind::Crossbow
+            | crate::EquipmentKind::Sword
+            | crate::EquipmentKind::Shield
+            | crate::EquipmentKind::Trident
+            | crate::EquipmentKind::Spear
     )
 }
 
 mod attributes;
+pub mod spear;
 pub use attributes::{Attack, weapon};
 
+/// Mob attributes already include their unarmed damage. Only add the
+/// item's modifier, rounding once after Sharpness to a whole health point.
+pub(super) fn armed_hit(base: u8, item: Stack) -> u8 {
+    let bonus = weapon(item.id).map_or(0., |a| a.damage - 1.);
+    let sharpness = item.spells().level(16);
+    let enchant = if sharpness > 0 {
+        (1. + f32::from(sharpness)) * 0.5
+    } else {
+        0.
+    };
+    base.saturating_add((bonus + enchant).round() as u8)
+}
+
 impl Explorer {
+    /// Peer melee is resolved before the normal action pass. A charging
+    /// spear owns the attack even if the selected slot is empty.
+    pub fn charging_spear(&self, slot: usize) -> bool {
+        self.weapon
+            .is_some_and(|u| spear::profile(u.item).is_some() && u.matches(self, slot))
+    }
+
     pub fn movement_speed(&self, sprint: bool) -> f32 {
         self.gear.speed()
-            * if self.weapon.is_some() || self.interaction.eating() {
+            * if self
+                .weapon
+                .is_some_and(|h| spear::profile(h.item).is_none())
+                || self.interaction.eating()
+            {
                 0.2
             } else if sprint {
                 1.3
@@ -52,11 +94,23 @@ impl Explorer {
             .is_some_and(|held| crate::equipment(held.item).kind == crate::EquipmentKind::Sword)
     }
 
+    /// Commands run after the avatar tick. Reconcile a release or changed
+    /// stack before observers receive this tick's hands and animation.
+    pub fn sync_weapon(&mut self, now: u64, slot: usize) {
+        if self.weapon.is_some_and(|held| !held.matches(self, slot)) {
+            self.weapon = None;
+        }
+        self.weapon_pose = self.weapon_progress(now);
+    }
+
     pub(super) fn weapon_progress(&self, now: u64) -> Option<u8> {
         let held = self.weapon?;
         let elapsed = now.saturating_sub(held.since);
         Some(match crate::equipment(held.item).kind {
             crate::EquipmentKind::Bow => 1 + elapsed.min(20) as u8,
+            crate::EquipmentKind::Crossbow => 1 + (elapsed.min(25) * 4 / 5) as u8,
+            crate::EquipmentKind::Trident => 1 + 2 * elapsed.min(10) as u8,
+            crate::EquipmentKind::Spear => spear::profile(held.item)?.pose(elapsed, held.offhand),
             crate::EquipmentKind::Shield if elapsed < u64::from(GUARD_DELAY) => {
                 FIRST_GUARD_POSE + elapsed as u8
             }
@@ -69,21 +123,32 @@ impl Explorer {
     pub(super) fn blast_hit(
         &mut self,
         now: u64,
+        difficulty: Difficulty,
         world: &mut World,
         feet: Point,
         burst: &rustcraft_voxel::machines::Blast,
-        player: Option<&mut Player>,
+        mut launch: impl FnMut(BlastImpulse),
     ) -> u8 {
-        let (damage, strength) = burst.impact(world, feet);
+        let (damage, strength) = burst.player_impact(world, feet);
         if damage == 0 {
             return 0;
         }
         let origin = burst.origin();
-        if self.mount.is_none()
-            && let Some(body) = player
-        {
-            body.blast_impulse(origin, strength);
+        if strength > 0. && self.mount.is_none() {
+            // Blast Protection stacks across pieces and affects only this
+            // impulse. Do not clear momentum or unground a fully protected player.
+            let levels = self.gear.armor_enchantment(3);
+            let remaining = 100u16.saturating_sub(15 * u16::from(levels));
+            if remaining > 0 {
+                launch(BlastImpulse {
+                    origin,
+                    strength: strength * (f32::from(remaining) / 100.),
+                });
+            }
         }
+        // Difficulty affects only the player hit, not the crater, nearby
+        // creatures or the impulse. Scale before shield wear and immunity.
+        let damage = arrows::flight::scaled(damage, difficulty.for_mode(self.mode));
         let incoming = std::array::from_fn(|i| feet[i] - origin[i]);
         if self.guard_hit(now, incoming, damage) {
             0
@@ -141,13 +206,69 @@ impl Explorer {
 }
 
 impl Life {
-    pub(crate) fn wield(&mut self, actor: &mut Explorer, aim: Aim, cmd: Option<Command>) -> bool {
+    pub(super) fn finish_loading(&self, a: &mut Explorer) {
+        let Some(held) = a.weapon else { return };
+        if held.item != 532 || self.time.saturating_sub(held.since) < 25 {
+            return;
+        }
+        a.weapon = None;
+        if a.pack.items.belt[held.slot]
+            .is_some_and(|s| s.id == 532 && s.loaded_arrow().is_none() && s.valid())
+            && let Some(arrow) = a.ammunition(false)
+            && let Some(tool) = &mut a.pack.items.belt[held.slot]
+        {
+            tool.load_arrow(arrow);
+        }
+    }
+
+    fn discharge(&mut self, a: &mut Explorer, aim: Aim, motion: Point, arrow: Stack) {
+        if self.entities.len() >= 256 {
+            return;
+        }
+        a.weapon = None;
+        let creative = a.mode == crate::progress::Mode::Creative;
+        let slot = &mut a.pack.items.belt[aim.slot];
+        if let Some(tool) = slot {
+            tool.unload_arrow();
+        }
+        if !creative {
+            crate::use_tool(slot, self.time);
+        }
+        let mut origin = aim.feet;
+        origin[1] += a.eye_height(false) - 0.1;
+        let velocity = std::array::from_fn(|i| aim.direction[i] * 3.15 + motion[i]);
+        let id = self.launch_projectile(origin, velocity, 262, Some(a.owner));
+        self.drawn_arrows.insert(id, (true, !creative));
+        if arrow.id != 262 {
+            self.alchemy.payloads.insert(id, arrow);
+        }
+        a.journal.use_item(532);
+    }
+
+    pub(crate) fn wield(
+        &mut self,
+        actor: &mut Explorer,
+        aim: Aim,
+        cmd: Option<Command>,
+        motion: Point,
+    ) -> bool {
         let item = actor.pack.items.belt[aim.slot].map_or(0, |s| s.id);
         match cmd {
             Some(Command::Use) if holdable(item) => {
+                if let Some(arrow) = actor.pack.items.belt[aim.slot].and_then(Stack::loaded_arrow) {
+                    self.discharge(actor, aim, motion, arrow);
+                    return true;
+                }
+                if item == 531
+                    && actor.pack.items.belt[aim.slot].is_none_or(|s| !arrows::Trident::ready(s))
+                {
+                    return true;
+                }
                 // A later pickup cannot charge a draw that never started.
-                if crate::equipment(item).kind == crate::EquipmentKind::Bow
-                    && actor.mode != crate::progress::Mode::Creative
+                if matches!(
+                    crate::equipment(item).kind,
+                    crate::EquipmentKind::Bow | crate::EquipmentKind::Crossbow
+                ) && actor.mode != crate::progress::Mode::Creative
                     && actor.arrow_slot().is_none()
                 {
                     return true;
@@ -159,6 +280,7 @@ impl Life {
                     actor.guard_facing = [aim.direction[0], aim.direction[2]];
                 }
                 actor.weapon.get_or_insert(WeaponUse {
+                    offhand: false,
                     slot: aim.slot,
                     item,
                     since: self.time,
@@ -166,13 +288,28 @@ impl Life {
                 true
             }
             Some(Command::ReleaseWeapon) => {
+                if item == 532
+                    && actor
+                        .weapon
+                        .is_some_and(|h| h.slot == aim.slot && h.item == item)
+                {
+                    self.finish_loading(actor);
+                    actor.weapon = None;
+                    return true;
+                }
                 let Some(held) = actor.weapon.take() else {
                     return true;
                 };
-                if crate::equipment(held.item).kind != crate::EquipmentKind::Bow
-                    || item != held.item
-                    || self.entities.len() >= 256
-                {
+                if item != held.item || held.slot != aim.slot || self.entities.len() >= 256 {
+                    return true;
+                }
+                if item == 531 {
+                    if self.time.saturating_sub(held.since) >= 10 {
+                        self.throw_trident(actor, aim, motion);
+                    }
+                    return true;
+                }
+                if crate::equipment(held.item).kind != crate::EquipmentKind::Bow {
                     return true;
                 }
                 let ticks = self.time.saturating_sub(held.since).min(20) as f32 / 20.;
@@ -181,7 +318,11 @@ impl Life {
                     return true;
                 }
                 let creative = actor.mode == crate::progress::Mode::Creative;
-                let Some(ammo) = actor.ammunition() else {
+                let Some(weapon) = actor.pack.items.belt[aim.slot] else {
+                    return true;
+                };
+                let infinity = weapon.spells().level(crate::enchant::INFINITY) != 0;
+                let Some(ammo) = actor.ammunition(infinity) else {
                     return true;
                 };
                 if !creative {
@@ -198,7 +339,12 @@ impl Life {
                     262,
                     Some(actor.owner),
                 );
-                self.drawn_arrows.insert(id, (ticks == 1., !creative));
+                let physical = !(creative || infinity && ammo.id == 262);
+                self.drawn_arrows.insert(id, (ticks == 1., physical));
+                if weapon.spells().0 != 0 {
+                    self.arrow_flights.entry(id).or_default().bow =
+                        arrows::flight::BowShot::capture(weapon, self.entities.last_mut().unwrap());
+                }
                 if ammo.id != 262 {
                     self.alchemy.payloads.insert(id, ammo);
                 }
@@ -209,16 +355,14 @@ impl Life {
     }
 }
 
-pub(super) fn arrow_damage(velocity: Point, critical: bool, roll: u64) -> u8 {
-    let damage = (velocity.iter().map(|v| v * v).sum::<f32>().sqrt() * 2.).ceil() as u8;
-    if critical {
-        damage.saturating_add((crate::environment::mix(roll) % u64::from(damage / 2 + 2)) as u8)
-    } else {
-        damage
-    }
-}
-
 pub const HURT_TICKS: u64 = 10;
+
+// Gate arrivals may predate the destination's first tick. Storm riders
+// instead store a protected interval starting up to 50 ticks in the future.
+pub(super) fn recovering(tick: u64, last: u64, damage: u8) -> bool {
+    tick.wrapping_sub(last) < HURT_TICKS
+        || damage == u8::MAX && last.wrapping_sub(tick) <= 60 - HURT_TICKS
+}
 
 pub(super) fn creature_hit(
     recovery: &mut std::collections::BTreeMap<u64, (u64, u8)>,
@@ -240,7 +384,7 @@ pub(super) fn creature_impact(
         return (0, false);
     }
     if let Some((last, previous)) = recovery.get_mut(&id)
-        && tick.saturating_sub(*last) < HURT_TICKS
+        && recovering(tick, *last, *previous)
     {
         let extra = raw.saturating_sub(*previous);
         *previous = (*previous).max(raw);
@@ -253,8 +397,18 @@ pub(super) fn creature_impact(
 /// Entry distance along the view ray. The small selection margin keeps
 /// narrow, moving creatures selectable without hitting through walls.
 pub fn contact(eye: Point, dir: Point, feet: Point, radius: f32, height: f32) -> Option<f32> {
-    let mut near = 0f32;
-    let mut far = 4f32;
+    interval(eye, dir, feet, radius, height, 0., 4.)
+}
+
+fn interval(
+    eye: Point,
+    dir: Point,
+    feet: Point,
+    radius: f32,
+    height: f32,
+    mut near: f32,
+    mut far: f32,
+) -> Option<f32> {
     for axis in 0..3 {
         let delta = feet[axis] - eye[axis];
         let (lo, hi) = if axis == 1 {

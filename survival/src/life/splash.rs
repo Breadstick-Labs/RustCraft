@@ -2,12 +2,14 @@ use super::*;
 use crate::alchemy::SPECTRAL;
 use crate::alchemy::{Dose, Effect, active_effects, add_effect, age_effects, dose};
 use std::collections::BTreeMap;
+mod armor;
 mod cloud;
 mod coating;
 pub(super) mod conditions;
 pub(super) mod flight;
 pub(super) mod ice;
 mod luck;
+mod meals;
 mod reactions;
 mod release;
 pub(super) mod save;
@@ -18,7 +20,7 @@ use cloud::Cloud;
 use release::Spray;
 
 // A splash or wind burst puts out flames without leaving a water source.
-fn extinguished(block: Block) -> Option<Block> {
+pub(super) fn extinguished(block: Block) -> Option<Block> {
     if block.is_fire() {
         return Some(Block::Air);
     }
@@ -43,16 +45,16 @@ fn payload(s: Stack) -> bool {
 pub(super) struct PotionKill {
     pub owner: u64,
     pub victim: Entity,
-    pub reward: Option<Creature>,
+    pub counted_kind: Option<Creature>,
 }
 impl PotionKill {
     fn new(owner: u64, kind: Creature, victim: &Entity) -> Self {
-        let credited =
+        let counted =
             matches!(victim.body, Body::Creature(_)) || victim.zombie_villager().is_some();
         Self {
             owner,
             victim: victim.clone(),
-            reward: credited.then_some(kind),
+            counted_kind: counted.then_some(kind),
         }
     }
 }
@@ -71,6 +73,10 @@ pub(super) struct Alchemy {
     clouds: Vec<Cloud>,
     #[serde(skip)]
     sprays: Vec<Spray>,
+    // Flight age and any Witch owner at impact, consumed by release_bottles.
+    // Impact::owner is reserved for player IDs.
+    #[serde(skip)]
+    pub(super) bottle_hits: BTreeMap<u64, (u32, Option<u64>)>,
     #[serde(skip)]
     ice_hits: Vec<ice::Hit>,
     #[serde(skip)]
@@ -83,7 +89,17 @@ pub(super) struct Alchemy {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     powder: BTreeMap<u64, u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) powder_phase: BTreeMap<u64, u8>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     conditions: BTreeMap<u64, Condition>,
+    // Unsettled hundredths of a hit point survive even after effects expire.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    witch_damage: BTreeMap<u64, u8>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) armor_wounds: BTreeMap<u64, u64>,
+    // Only Witches care whether their latest injury came from fire.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    last_fire: BTreeMap<u64, u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     reactions: Vec<reactions::Reaction>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -99,13 +115,32 @@ pub(super) struct Alchemy {
     // Poison and Harming bypass the ordinary melee/projectile alarm.
     #[serde(skip)]
     pub(super) hurt_silverfish: std::collections::BTreeSet<u64>,
+    #[serde(skip)]
+    pub(super) player_hits: BTreeMap<u64, u64>,
 }
 #[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Condition {
+    // Heat and creature contact can happen after the potion pass. A new
+    // rescue must receive its first pulse before any of its timers age.
+    #[serde(skip)]
+    pending_pulse: bool,
     live_weakness: bool,
     resistance: u8,
     cold: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hearts: Option<Hearts>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Hearts {
+    #[serde(default)]
+    fraction: u64,
+    points: u8,
+    ticks: u16,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    apple: bool,
 }
 
 fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
@@ -130,8 +165,12 @@ pub(super) fn vitality_cap(
     }
     match e.body {
         Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
+        _ if e.weak_panda() => 10,
         _ if kind == Creature::Wolf && owners.contains_key(&e.id) => farming::TAMED_WOLF_HEALTH,
         _ if kind == Creature::Horse => mounts.get(&e.id).map_or(e.health, |h| h.traits.health),
+        _ if kind.inherits_horse_traits() => {
+            mounts.get(&e.id).map_or(kind.max_hp(), |h| h.traits.health)
+        }
         _ => kind.max_hp(),
     }
 }
@@ -155,7 +194,8 @@ impl Suspended {
         let has = |which| self.effects.iter().any(|d| d.effect == which);
         canonical == self.effects
             && self.condition.is_none_or(|c| {
-                c.resistance < 5
+                c.hearts.is_none()
+                    && c.resistance < 5
                     && c.cold < 220
                     && (!c.live_weakness || has(Effect::Weakness))
                     && (c.resistance == 0 || has(Effect::Resistance))
@@ -165,9 +205,14 @@ impl Suspended {
 }
 
 impl Alchemy {
+    pub(super) fn clear_powder(&mut self, id: u64) {
+        self.powder.remove(&id);
+        self.powder_phase.remove(&id);
+    }
+
     pub(super) fn suspend_creature(&mut self, id: u64) -> Suspended {
         self.natural_heat.remove(&id);
-        self.powder.remove(&id);
+        self.clear_powder(id);
         Suspended {
             effects: self.affected.remove(&id).unwrap_or_default(),
             condition: self.conditions.remove(&id),
@@ -207,11 +252,72 @@ impl Alchemy {
         }
     }
 
-    pub(super) fn clear_creature(&mut self, id: u64) {
+    pub(super) fn revive(&mut self, e: &Entity) {
+        self.armor_wounds.remove(&e.id);
+        // Powder exposure is environmental and survives effect removal.
+        self.affected.remove(&e.id);
+        self.conditions.remove(&e.id);
+        self.natural_heat.remove(&e.id);
+        let undead = matches!(e.body, Body::Creature(k) | Body::Young(k) if conditions::undead(k));
+        for dose in rescue::doses() {
+            if !undead || dose.effect != Effect::Regeneration {
+                self.absorb(e.id, dose, true);
+            }
+        }
+        let condition = self.conditions.entry(e.id).or_default();
+        condition.pending_pulse = !undead;
+        condition.hearts = Some(Hearts {
+            fraction: 0,
+            apple: false,
+            points: 8,
+            ticks: 100,
+        });
+    }
+
+    // A new Witch may claim an ID before periodic save cleanup runs.
+    pub(super) fn clear_witch(&mut self, id: u64) {
+        self.witch_damage.remove(&id);
+        self.last_fire.remove(&id);
+    }
+
+    pub(super) fn recent_fire(&self, id: u64, now: u64) -> bool {
+        self.last_fire
+            .get(&id)
+            .is_some_and(|&tick| Self::fire_in_window(tick, now))
+    }
+
+    fn fire_in_window(tick: u64, now: u64) -> bool {
+        now.checked_sub(tick).is_some_and(|age| age <= 40)
+    }
+
+    pub(super) fn begin_step(&mut self, now: u64) {
+        // A restored injury must predate this turn. Real hits later
+        // this turn may still influence the Witch's immediate response.
+        self.last_fire
+            .retain(|_, tick| *tick < now && Self::fire_in_window(*tick, now));
+    }
+
+    pub(super) fn record_injury(&mut self, e: &Entity, fire: Option<u64>) {
+        if matches!(e.body, Body::Creature(Creature::Witch)) {
+            if let Some(now) = fire.filter(|_| e.health > 0) {
+                self.last_fire.insert(e.id, now);
+            } else {
+                self.last_fire.remove(&e.id);
+            }
+        }
+    }
+
+    pub(super) fn milk(&mut self, id: u64) {
         self.affected.remove(&id);
         self.conditions.remove(&id);
+    }
+
+    pub(super) fn clear_creature(&mut self, id: u64) {
+        self.clear_witch(id);
+        self.armor_wounds.remove(&id);
+        self.milk(id);
         self.natural_heat.remove(&id);
-        self.powder.remove(&id);
+        self.clear_powder(id);
     }
 
     pub(super) fn absorb(&mut self, id: u64, dose: Dose, modern: bool) {
@@ -273,7 +379,7 @@ impl Alchemy {
     }
     pub(super) fn infect(&mut self, id: u64) {
         self.natural_heat.remove(&id);
-        self.powder.remove(&id);
+        self.clear_powder(id);
         if let Some(effects) = self.affected.get_mut(&id) {
             effects.retain(|d| conditions::accepts(Creature::Zombie, d.effect));
             if let Some(c) = self.conditions.get_mut(&id) {
@@ -318,7 +424,7 @@ impl Alchemy {
             if let Some((d, instant)) = incoming(*dose, *pos, feet) {
                 match d.effect {
                     Effect::Healing => actor.vitals.heal(instant),
-                    Effect::Harming => actor.vitals.hit(instant),
+                    Effect::Harming => actor.hurt(instant, 0, false),
                     _ => actor.gear.absorb(d, false),
                 }
             }
@@ -337,12 +443,113 @@ impl Alchemy {
             entities,
             owners,
             mounts,
-            &wildlife::Families::default(),
+            &mut rescue::Hands {
+                recovery: &mut wildlife::recovery::Recovery::default(),
+                families: &mut wildlife::Families::default(),
+                parcels: &mut BTreeMap::new(),
+                flowers: &mut flowers::Flowers::default(),
+            },
+            &wildlife::Horde::default(),
         )
         .into_iter()
-        .filter_map(|hit| Some((hit.owner, hit.reward?, hit.victim)))
+        .filter_map(|hit| Some((hit.owner, hit.counted_kind?, hit.victim)))
         .collect()
     }
+
+    pub(super) fn potion_wounded(&self, e: &Entity, cap: u16) -> bool {
+        e.health < cap
+            || e.health == cap
+                && (self.armor_wounds.contains_key(&e.id)
+                    || self.witch_damage.contains_key(&e.id)
+                    || self.conditions.get(&e.id).is_some_and(|c| c.resistance > 0))
+    }
+
+    pub(super) fn potion_heal(&mut self, e: &mut Entity, amount: u8, cap: u16) {
+        // Filling the visible health bar exactly leaves any fraction unpaid.
+        // Only a Witch can owe more than a point across the two counters.
+        let excess = u16::from(amount).saturating_sub(cap.saturating_sub(e.health));
+        if excess > 0 {
+            self.armor_wounds.remove(&e.id);
+            let fifths = self
+                .conditions
+                .get_mut(&e.id)
+                .map_or(0, |c| std::mem::take(&mut c.resistance));
+            let magic = self.witch_damage.remove(&e.id).unwrap_or(0);
+            let debt = 20 * u16::from(fifths) + u16::from(magic);
+            if debt > 100 * excess {
+                self.witch_damage.insert(e.id, (debt - 100 * excess) as u8);
+            }
+        }
+        if e.health < cap {
+            e.health = e.health.saturating_add(amount.into()).min(cap);
+        }
+    }
+
+    fn magic_damage(
+        &mut self,
+        e: &mut Entity,
+        amount: u8,
+        owner: Option<u64>,
+        hands: &mut rescue::Hands<'_>,
+    ) {
+        if let Some(damage) = self.magical_hit(e, amount) {
+            if let Some(owner) = owner {
+                self.player_hits.insert(e.id, owner);
+            }
+            hands.injure(e, damage, self);
+        }
+    }
+
+    // Some(0) is a fractional wound on a Witch. A fully resisted hit
+    // grants no credit and cannot release previously saved damage.
+    pub(super) fn magical_hit(&mut self, e: &Entity, amount: u8) -> Option<u16> {
+        if e.health == 0 || amount == 0 {
+            return None;
+        }
+        if !matches!(e.body, Body::Creature(Creature::Witch)) {
+            let damage = self.unarmored_damage(e, amount);
+            return (damage > 0).then_some(damage);
+        }
+
+        // Witches take 15% of the damage left after Resistance. Combine
+        // the multipliers before rounding, including small poison pulses.
+        let fifths = self
+            .active(e.id, Effect::Resistance)
+            .map_or(5, |d| 4u8.saturating_sub(d.amplifier));
+        let hit = u16::from(amount) * u16::from(fifths) * 3;
+        if hit == 0 {
+            return None;
+        }
+        // A fractional hit can replace the previous source even when
+        // the whole health counter stays unchanged.
+        self.record_injury(e, None);
+        self.infested_contact(e);
+        let total = hit + u16::from(self.witch_damage.remove(&e.id).unwrap_or(0));
+        let damage = self.spend_hearts(e.id, (total / 100) as u8);
+        let remainder = (total % 100) as u8;
+        if remainder > 0 && damage < e.health {
+            self.witch_damage.insert(e.id, remainder);
+        }
+        Some(damage)
+    }
+
+    /// Remember damaging player hits even when another source finishes
+    /// the victim later. Healing and fully resisted doses grant no credit.
+    fn potion_damage(
+        &mut self,
+        e: &mut Entity,
+        damage: u16,
+        owner: Option<u64>,
+        hands: &mut rescue::Hands<'_>,
+    ) {
+        if damage > 0
+            && let Some(owner) = owner
+        {
+            self.player_hits.insert(e.id, owner);
+        }
+        hands.injure(e, damage, self);
+    }
+
     /// Return only new, owner-attributed kills. Wildlife cleanup owns the item drops.
     pub(super) fn tick_protected(
         &mut self,
@@ -350,9 +557,11 @@ impl Alchemy {
         entities: &mut [Entity],
         owners: &BTreeMap<u64, u64>,
         mounts: &BTreeMap<u64, horses::Horse>,
-        families: &wildlife::Families,
+        hands: &mut rescue::Hands<'_>,
+        horde: &wildlife::Horde,
     ) -> Vec<PotionKill> {
         let mut kills = Vec::new();
+        self.player_hits.clear();
         self.burst.clear();
         self.hurt_silverfish.clear();
         for hit in impacts {
@@ -369,7 +578,7 @@ impl Alchemy {
         'creatures: for e in entities {
             if e.health == 0
                 || (matches!(e.body, Body::Creature(Creature::SulfurCube))
-                    && families.primer.contains_key(&e.id))
+                    && hands.families.primer.contains_key(&e.id))
             {
                 continue;
             }
@@ -377,10 +586,10 @@ impl Alchemy {
                 continue;
             };
             let before = e.health;
-            let cap = vitality_cap(e, kind, owners, mounts);
+            let cap = horde.cap(e, vitality_cap(e, kind, owners, mounts));
             let undead = conditions::undead(kind);
             if live {
-                let killer = self.live_creature(e, kind, cap, undead, families);
+                let killer = self.live_creature(e, kind, cap, undead, hands);
                 if e.health == 0 {
                     if let Some(owner) = killer {
                         kills.push(PotionKill::new(owner, kind, e));
@@ -397,18 +606,18 @@ impl Alchemy {
                     Effect::Healing | Effect::Harming => {
                         let harm = (d.effect == Effect::Harming) ^ undead;
                         if harm {
-                            if owner.is_some_and(|player| families.liked_by(e.id, player)) {
+                            if owner.is_some_and(|player| hands.families.liked_by(e.id, player)) {
                                 continue;
                             }
-                            e.health = e.health.saturating_sub(self.unarmored_damage(e, instant));
+                            self.magic_damage(e, instant, owner, hands);
                             if e.health == 0 {
                                 if let Some(owner) = owner {
                                     kills.push(PotionKill::new(owner, kind, e));
                                 }
                                 continue 'creatures;
                             }
-                        } else if e.health < cap {
-                            e.health = e.health.saturating_add(instant.into()).min(cap);
+                        } else {
+                            self.potion_heal(e, instant, cap);
                         }
                     }
                     _ if !conditions::accepts(kind, d.effect) => {}
@@ -420,7 +629,7 @@ impl Alchemy {
                 .is_some_and(|d| d.pulse(25))
                 && e.health > 1
             {
-                e.health -= self.unarmored_damage(e, 1);
+                self.magic_damage(e, 1, None, hands);
             }
             if kind == Creature::Silverfish && e.health > 0 && e.health < before {
                 self.hurt_silverfish.insert(e.id);
@@ -428,9 +637,11 @@ impl Alchemy {
             if self
                 .active(e.id, Effect::Regeneration)
                 .is_some_and(|d| d.pulse(50))
-                && e.health < cap
             {
-                e.health += 1;
+                self.potion_heal(e, 1, cap);
+            }
+            if let Some(condition) = self.conditions.get_mut(&e.id) {
+                condition.pending_pulse = false;
             }
         }
         kills
@@ -438,12 +649,25 @@ impl Alchemy {
     // Movement and heat resistance still apply on the final tick.
     pub(super) fn finish_step(&mut self, entities: &[Entity], now: u64) {
         self.affected.retain(|id, effects| {
-            age_effects(effects);
+            if !self.conditions.get(id).is_some_and(|c| c.pending_pulse) {
+                age_effects(effects);
+            }
             !effects.is_empty() && (!now.is_multiple_of(20) || entities.iter().any(|e| e.id == *id))
         });
         if now.is_multiple_of(20) {
+            self.armor_wounds
+                .retain(|id, _| entities.iter().any(|e| e.health > 0 && e.id == *id));
             self.powder
                 .retain(|id, _| entities.iter().any(|e| e.id == *id));
+            if !self.witch_damage.is_empty() || !self.last_fire.is_empty() {
+                let alive: std::collections::BTreeSet<_> = entities
+                    .iter()
+                    .filter(|e| e.health > 0 && matches!(e.body, Body::Creature(Creature::Witch)))
+                    .map(|e| e.id)
+                    .collect();
+                self.witch_damage.retain(|id, _| alive.contains(id));
+                self.last_fire.retain(|id, _| alive.contains(id));
+            }
         }
         self.natural_heat.retain(|id, _| {
             self.affected
@@ -451,9 +675,13 @@ impl Alchemy {
                 .is_some_and(|ds| ds.iter().any(|d| d.effect == Effect::Freezing))
         });
         self.conditions.retain(|id, condition| {
-            let Some(effects) = self.affected.get(id) else {
+            let effects = self.affected.get(id).map(Vec::as_slice).unwrap_or_default();
+            if effects.is_empty()
+                && !(condition.hearts.is_some_and(|h| h.apple)
+                    && entities.iter().any(|e| e.id == *id))
+            {
                 return false;
-            };
+            }
             let active = |effect| effects.iter().any(|d| d.effect == effect);
             condition.live_weakness &= active(Effect::Weakness);
             if !active(Effect::Resistance) {
@@ -462,7 +690,18 @@ impl Alchemy {
             if !active(Effect::Freezing) {
                 condition.cold = 0;
             }
-            condition.live_weakness || condition.resistance > 0 || condition.cold > 0
+            if !condition.pending_pulse
+                && let Some(hearts) = &mut condition.hearts
+            {
+                hearts.ticks -= 1;
+                if hearts.ticks == 0 {
+                    condition.hearts = None;
+                }
+            }
+            condition.live_weakness
+                || condition.resistance > 0
+                || condition.cold > 0
+                || condition.hearts.is_some()
         });
     }
 }
@@ -489,5 +728,23 @@ mod tests {
             splash.actor(&mut actor, [distance, 0., 0.], true);
             assert_eq!(actor.vitals.health, health);
         }
+        let mut actor = Explorer::default();
+        actor.gear.absorb(
+            Dose {
+                effect: Effect::Resistance,
+                ticks: 100,
+                amplifier: 1,
+                splash: false,
+            },
+            true,
+        );
+        let mut chest = Stack::one(311);
+        let mut spells = chest.spells();
+        spells.add(0, 4);
+        chest.enchant(spells);
+        actor.gear.armor[1] = Some(chest);
+        splash.actor(&mut actor, [0.; 3], true);
+        assert!((actor.vitals.exact_health() - 13.952).abs() < 1e-4);
+        assert_eq!(actor.gear.armor[1], Some(chest));
     }
 }

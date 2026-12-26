@@ -101,6 +101,8 @@ fn orders_survive_reloads_and_restock_independently_at_the_post() {
         let c = l.careers.get_mut(&id).unwrap();
         c.experience = if i == 3 { 150 } else { 70 };
         c.used = STOCK;
+        // Earlier saw customers retain their separate raw-material orders.
+        c.produce = None;
         c.traded = true;
         l.entities[0].fleece |= EXHAUSTED;
         let aim = Aim {

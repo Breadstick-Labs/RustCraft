@@ -156,7 +156,24 @@ impl Fish {
         Some((fish, health))
     }
 
+    pub(crate) fn valid_bucket(stack: Stack) -> bool {
+        if stack.is_named_pond() {
+            let display = stack.pond_display();
+            stack.pond_ticket().is_some()
+                && display.meta != 0
+                && Self::release(display, 0).is_some()
+        } else {
+            Self::release(stack, 0).is_some()
+        }
+    }
+
     pub(crate) fn bucket_detail(stack: Stack) -> Option<String> {
+        let stack = if stack.is_named_pond() {
+            stack.pond_ticket()?;
+            stack.pond_display()
+        } else {
+            stack
+        };
         if stack.meta == 0 {
             return None;
         }

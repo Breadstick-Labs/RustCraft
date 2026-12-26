@@ -263,6 +263,23 @@ fn weather_lightning_tools_and_buckets_leave_pose_and_facing_alone() {
                 assert_eq!(a.pack.items.belt[0], after);
             }
             a.pack.items.belt[0] = Some(Stack::one(tool));
+            if tool == 258 && f == 0 {
+                assert_eq!(
+                    life.act(&mut world, &mut a, AIM, false, Some(Command::Use))
+                        .changed,
+                    Some(CELL)
+                );
+                assert_eq!(world.get(15, 116, 0), Block::Water);
+                assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+                assert_eq!(life.entities.len(), 1);
+                assert!(matches!(
+                    life.entities[0].body,
+                    Body::Creature(rustcraft_survival::life::Creature::CopperGolem)
+                ));
+                assert_eq!(life.entities[0].at, [15.5, 116., 0.5]);
+                assert_eq!(life.entities[0].fleece, 0);
+                continue;
+            }
             assert_eq!(
                 life.act(&mut world, &mut a, AIM, false, Some(Command::Use))
                     .changed,

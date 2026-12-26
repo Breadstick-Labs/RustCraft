@@ -11,7 +11,6 @@ mod tests;
 
 const DARK: u8 = 100;
 const INK: u8 = 128;
-const AIR: u16 = 300;
 
 pub(super) fn size(young: bool) -> f32 {
     if young { 0.5 } else { 0.8 }
@@ -88,7 +87,10 @@ pub(in crate::life) fn load<'de, D: serde::Deserializer<'de>>(
 
 impl Swimmer {
     pub(super) fn valid(&self) -> bool {
-        self.dry < AIR && self.fall.is_finite() && self.fall >= 0. && self.health <= 10
+        self.dry < terrain::DRY_LIMIT
+            && self.fall.is_finite()
+            && self.fall >= 0.
+            && self.health <= 10
     }
 
     pub(super) fn step(&mut self, w: &mut World, e: &mut Entity, seated: bool) {
@@ -101,24 +103,21 @@ impl Swimmer {
                 e.fleece &= !INK;
             }
         }
-        let fluid = at(w, cell(e.at));
-        if terrain::breathable_water(fluid) || (seated && fluid.is_waterlogged()) {
-            self.dry = 0;
+        let me = Mob::unowned(GlowSquid, e.at, matches!(e.body, Body::Young(_)));
+        let before = e.health;
+        if terrain::breathe_water(w, me, &mut self.dry, e) {
             self.fall = 0.;
         } else {
-            self.dry = self.dry.saturating_add(1);
-            if self.dry >= AIR {
-                e.health = 0;
-                return;
+            if e.health < before {
+                e.fleece = DARK;
             }
-            if seated || fluid.is_bubble_column() {
+            if seated || e.health == 0 {
                 self.fall = 0.;
                 self.health = e.health;
                 return;
             }
             // Stranded animals cannot walk. Falling and landing are
             // independent of the air supply, including across a reload.
-            let me = Mob::unowned(GlowSquid, e.at, matches!(e.body, Body::Young(_)));
             // Recover the starting height instead of summing rounded steps
             // that can move an integral fall across a damage threshold.
             let peak = e.at[1] + self.fall;

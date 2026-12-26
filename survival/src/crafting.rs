@@ -1,6 +1,8 @@
 use crate::{Inventory, Pack, RECIPES, Slot, Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+mod harness;
 pub(crate) mod horse_dye;
 mod pottery;
 
@@ -33,7 +35,7 @@ enum Match {
     MixedPlanks,
     Charcoal,
     CampfireWood,
-    CampfireFuel,
+    CoalOrCharcoal,
     SoulFuel,
     Logs,
     PotSide,
@@ -98,9 +100,9 @@ impl Ingredient {
                 Match::Any if matches!(self.stack.id, 5 | 138) => {
                     rustcraft_voxel::wood::get(stack.meta).is_some()
                 }
-                Match::Any if matches!(self.stack.id, 346 | 722) => stack.valid(),
+                Match::Any if matches!(self.stack.id, 344 | 346 | 722) => stack.valid(),
                 Match::Any => true,
-                Match::CampfireFuel => stack.meta <= 1,
+                Match::CoalOrCharcoal => stack.meta <= 1,
                 Match::Charcoal => stack.meta < 10,
                 Match::MixedPlanks => rustcraft_voxel::wood::get(stack.meta).is_some(),
                 Match::RedSandstone { cut } => {
@@ -152,7 +154,7 @@ impl Ingredient {
             Match::Sandstone { cut: true } => {
                 "Sandstone, Cut Sandstone or Chiseled Sandstone".into()
             }
-            Match::CampfireFuel => "Coal or Charcoal".into(),
+            Match::CoalOrCharcoal => "Coal or Charcoal".into(),
             Match::CampfireWood => "Any log, stem, wood or hyphae, including stripped".into(),
             Match::SoulFuel => "Soul Sand or Soul Soil".into(),
             Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
@@ -172,7 +174,12 @@ impl Ingredient {
                 format!("{} of another color", item(self.stack.id).unwrap().name)
             }
             Match::Any if self.stack.id == 138 => "Any Wooden Slab".into(),
-            Match::Any if matches!(self.stack.id, 5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) => {
+            Match::Any
+                if matches!(
+                    self.stack.id,
+                    5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 344 | 351
+                ) =>
+            {
                 format!("Any {}", item(self.stack.id).unwrap().name)
             }
             Match::Exact if self.stack.id == 261 && self.stack.meta == 0 => {
@@ -190,7 +197,7 @@ impl Recipe {
             // A carrot on a stick consumes even a worn or enchanted rod.
             (643, 0, 346) => input.kind = Match::Any,
             (4246 | 4247, 0, 17) => input.kind = Match::CampfireWood,
-            (4246, 0, 263) => input.kind = Match::CampfireFuel,
+            (385 | 4246, 0, 263) => input.kind = Match::CoalOrCharcoal,
             (4247, 0, 88) => input.kind = Match::SoulFuel,
             (44, 1, 24) => input.kind = Match::Sandstone { cut: false },
             (140, 3, 24) => input.kind = Match::Sandstone { cut: true },
@@ -205,7 +212,7 @@ impl Recipe {
             (44, 2, 5) | (53, 0, 5) => input.kind = Match::MixedPlanks,
             _ => {}
         }
-        if meta < 0 && matches!(id, 35 | 147 | 148 | 171 | 355) && self.output.id == id {
+        if meta < 0 && matches!(id, 35 | 147 | 148 | 171 | 355 | 708) && self.output.id == id {
             // Recoloring consumes a different shade. The guide needs a
             // valid example even when the result is the default color.
             input.kind = Match::OtherColor(self.output.meta);

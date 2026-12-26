@@ -89,12 +89,15 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([7]) // baked potato
         .chain([2, 2]) // dried kelp and lime dye
         .chain([7, 7]) // cooked rabbit and mutton
-        .chain([2]); // copper hoe
+        .chain([2; 3]) // nautilus armor
+        .chain([2; 3]) // copper, iron and golden spears
+        .chain([2]) // copper hoe
+        .chain([2; 4]); // copper armor
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
-        // Horse armor and hoes cannot stack. Feed each piece as the prior one
+        // Equipment cannot stack. Feed each piece as the prior one
         // completes, without idling the furnace between inputs.
-        let single = matches!(input.stack.id, 418 | 513 | 722);
+        let single = crate::item(input.stack.id).unwrap().limit == 1;
         let batch = Stack {
             count: if single { 1 } else { 20 },
             ..input.stack
@@ -108,7 +111,12 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         if single {
             assert_eq!(
                 output,
-                Stack::one(if input.stack.id == 418 { 371 } else { 606 })
+                Stack::one(match input.stack.id {
+                    418 | 528 | 537 => 371,
+                    513 | 526 | 535 | 722 | 725..=728 => 606,
+                    527 | 536 => 452,
+                    _ => panic!("unexpected single-item recipe {input:?}"),
+                })
             );
             advance(&mut l, &mut w, 1);
             for _ in 1..20 {
@@ -341,7 +349,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 126);
+    assert_eq!(inputs.len(), 136);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -375,7 +383,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     }
                 };
                 click(&mut l, &mut w, &mut b, cmd);
-                let mergeable = old == new && !matches!(old.id, 418 | 513 | 722);
+                let mergeable = old == new && crate::item(old.id).unwrap().limit > 1;
                 let ignored = !mergeable && merge_only;
                 let topped = mergeable && route != "key";
                 let carried = if cursor {
@@ -437,10 +445,10 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                 }
             }
         }
-        // Horse armor and copper hoes cannot top up. Replacements keep
+        // Equipment cannot top up. Replacements keep
         // progress for identical inputs and within each shared recipe.
         let pairs = inputs.len().pow(2);
-        let stackable = inputs.len() - 3;
+        let stackable = inputs.len() - 13;
         let compatible = inputs.len() + 4 * 10 * 9 + 12 * 11;
         assert_eq!(
             (reset, kept, rejected),
@@ -557,6 +565,22 @@ fn only_the_first_collector_gets_the_scrap_and_its_experience() {
 }
 
 #[test]
+fn metal_nautilus_plates_return_one_nugget_in_both_furnaces() {
+    for (id, nugget) in [(526, 606), (527, 452), (528, 371)] {
+        let plate = Stack::one(id);
+        for block in [Block::Furnace, Block::BlastFurnace] {
+            let product = Stack::one(nugget);
+            assert_eq!(Furnace::result_at(block, plate), Some(product));
+            assert_eq!(value(product, 1), 2);
+            for durable in [529, 530] {
+                assert_eq!(Furnace::result_at(block, Stack::one(durable)), None);
+            }
+        }
+        assert_eq!(Furnace::result_at(Block::Smoker, plate), None);
+    }
+}
+
+#[test]
 fn specialized_partition_checks_every_smelting_key_and_variant() {
     let mut totals = [0; 3];
     for &(ingredient, product) in SMELTING {
@@ -583,7 +607,10 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     | 218
                     | 418
                     | 513
+                    | 526..=528
+                    | 535..=537
                     | 722
+                    | 725..=728
                     | 604
                     | 645
                     | 646
@@ -606,7 +633,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     (kind == expected).then_some(product),
                     "{block:?} {input:?}"
                 );
-                let time = if matches!(id, 418 | 513 | 722) {
+                let time = if matches!(id, 418 | 513 | 526..=528 | 535..=537 | 722 | 725..=728) {
                     200
                 } else {
                     100
@@ -631,7 +658,37 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
             }
         }
     }
-    assert_eq!(totals, [25, 9, 92]);
+    assert_eq!(totals, [35, 9, 92]);
+}
+
+#[test]
+fn spear_recycling_discards_wear_and_enchantments_only_for_valid_equipment() {
+    use crate::enchant::{Enchantments, LUNGE};
+    for (id, nugget) in [(535, 606), (536, 452), (537, 371)] {
+        let mut worn = Stack::one(id);
+        let limit = u64::from(crate::item(id).unwrap().wear);
+        worn.meta = limit - 1;
+        let mut ranks = Enchantments::default();
+        ranks.add(LUNGE, 1);
+        worn.enchant(ranks);
+        assert!(worn.valid());
+        assert_eq!(worn.spells().level(LUNGE), 1);
+        assert_eq!(Furnace::result_at(Block::Smoker, worn), None);
+        for block in [Block::Furnace, Block::BlastFurnace] {
+            assert_eq!(Furnace::result_at(block, worn), Some(Stack::one(nugget)));
+            for invalid in [
+                Stack {
+                    meta: limit,
+                    ..Stack::one(id)
+                },
+                Stack { count: 2, ..worn },
+                Stack::one(538),
+                Stack::one(539),
+            ] {
+                assert_eq!(Furnace::result_at(block, invalid), None);
+            }
+        }
+    }
 }
 
 #[test]
