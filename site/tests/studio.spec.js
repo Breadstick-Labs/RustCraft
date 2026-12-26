@@ -438,15 +438,23 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(item.locator('[data-id=count]')).toHaveText(/1 of \d{4,}/)
     await filter.selectOption('Meals')
     await preview()
-    await expect(item.locator('[data-id=count]')).toHaveText('1 of 107')
+    await expect(item.locator('[data-id=count]')).toHaveText('1 of 111')
     for (const [id, count] of [
-      ['650', 1], ['720', 1], ['682', 11], ['685', 1], ['686', 1],
+      ['650', 1], ['720', 1], ['677', 5], ['682', 11], ['685', 1], ['686', 1],
       ['411', 1], ['412', 1], ['413', 1], ['423', 1], ['424', 1], ['701', 1],
     ]) {
       await search.fill(id)
       await expect(item.locator('[data-id=count]')).toHaveText(`1 of ${count}`)
       await expect(item.locator('[data-id=key]')).toHaveText(new RegExp(`^${id}:`))
     }
+    for (const strength of [0, 1, 2, 3, 4]) {
+      const key = `677:${strength}`
+      await search.fill(key)
+      await expect(item.locator('[data-id=count]')).toHaveText('1 of 1')
+      await expect(item.locator('[data-id=key]')).toHaveText(key)
+    }
+    await search.fill('677:5')
+    await expect(item.getByText('No matches')).toBeVisible()
     await search.fill('')
     await preview()
     await item.getByLabel('View', { exact: true }).selectOption('3')
