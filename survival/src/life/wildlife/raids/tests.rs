@@ -4,6 +4,7 @@ use rustcraft_voxel::{ChunkPos, Column};
 mod aid;
 mod heroes;
 mod reinforcements;
+mod residency;
 mod riders;
 mod view;
 

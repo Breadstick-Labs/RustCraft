@@ -79,6 +79,19 @@ fn claims(l: &Life, w: &World) -> BTreeSet<Cell> {
 }
 
 pub(in crate::life::wildlife) fn claimed_sites(l: &Life, w: &World) -> BTreeSet<Cell> {
+    resident_sites(l, w, |p| w.loaded_block(p).is_some())
+}
+
+// A loaded site can precede its resident on restart. These sections may
+// preserve an existing raid but never admit a siege, a patrol or a new raid.
+pub(in crate::life::wildlife) fn dormant_claims(l: &Life, w: &World) -> BTreeSet<Cell> {
+    resident_sites(l, w, |p| w.loaded_block(p).is_none())
+        .into_iter()
+        .map(section)
+        .collect()
+}
+
+fn resident_sites(l: &Life, w: &World, include: impl Fn(Cell) -> bool) -> BTreeSet<Cell> {
     let mut sites = BTreeSet::new();
     let mut slices = BTreeMap::new();
     let mut beds = BTreeSet::new();
@@ -87,7 +100,7 @@ pub(in crate::life::wildlife) fn claimed_sites(l: &Life, w: &World) -> BTreeSet<
             continue;
         };
         let [x, y, z] = cell(e.at);
-        if !w.contains_y(y) || w.loaded_block([x, y, z]).is_none() {
+        if !w.contains_y(y) || !include([x, y, z]) {
             continue;
         }
         if let Some(post) = l

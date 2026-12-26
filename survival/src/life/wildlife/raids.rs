@@ -100,6 +100,9 @@ struct Raid {
     final_progress: Option<u16>,
     #[serde(default)]
     celebration: u16,
+    // Recomputed by the clock before recruitment and movement each turn.
+    #[serde(skip)]
+    waiting_for_resident: bool,
 }
 
 fn members<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<u64>, D::Error> {

@@ -12,7 +12,7 @@ mod doors;
 mod leaders;
 mod placement;
 mod siege;
-pub(super) use siege::{claimed_sites, in_village, near_village, section};
+pub(super) use siege::{claimed_sites, dormant_claims, in_village, near_village, section};
 #[cfg(test)]
 mod tests;
 

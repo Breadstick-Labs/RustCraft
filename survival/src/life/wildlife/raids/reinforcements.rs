@@ -36,6 +36,7 @@ impl Life {
             };
             let event = &mut self.raids.0[i];
             if event.outcome != Outcome::Ongoing
+                || event.waiting_for_resident
                 || !loaded(w, event.center)
                 || event.members.len() >= 256
             {
@@ -65,7 +66,7 @@ impl Raids {
             .0
             .iter()
             .find(|r| r.outcome == Outcome::Ongoing && r.members.contains(&e.id))?;
-        loaded(w, event.center).then_some(Duty {
+        (!event.waiting_for_resident && loaded(w, event.center)).then_some(Duty {
             center: event.center,
         })
     }
