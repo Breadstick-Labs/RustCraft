@@ -3,7 +3,7 @@ apiVersion: factory.breadsticklabs.com/v1
 kind: Factory
 metadata:
   name: rustcraft
-  title: RustCraft
+  title: Game development
   description: Implement, review and test changes before delivery.
 spec:
   owner: Breadstick Labs

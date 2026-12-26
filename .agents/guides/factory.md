@@ -7,8 +7,8 @@ Use this workflow for a backlog or milestone. Ask Codex for an outcome in ordina
 ## Connect once
 
 - **Private runs.** Get a reviewed Breadstick Factory agent kit from your operator. Install `client/run.mjs` and its supporting files outside the checkout. Use Node.js 24.16+ and the matching shared skill. The example uses a kit installed under `~/.local/share/breadstick-factory`. For Codex, save the shared skill as `~/.codex/skills/breadstick-factory/SKILL.md` and open a new session.
-- **Optional shared status.** In [Factory](https://factory.breadsticklabs.com/) open **Settings → Agent keys → Connect a platform → Codex**. Keep the RustCraft connection separate from other projects. Store the key in the agent's secret store. Ask the agent to call `factory_status` with `{"factoryId":"rustcraft","compact":true}` and verify the workspace and factory. Read `catalog_get` and compare it to [factory.yaml](../../factory.yaml). Only an authorized operator should publish changes.
-- The private run is authoritative. Use MCP to read the shared status. Avoid running a second set of claims there. Build and test RustCraft with its own tools. The game, CI and contributor checks work without the kit or an account.
+- **Optional connection.** In [Factory](https://factory.breadsticklabs.com/) open **Settings → Agent keys → Connect a platform → Codex**. Keep the RustCraft connection separate from other projects. Store the key in the agent's secret store. Ask the agent to call `factory_status` with `{"factoryId":"rustcraft","compact":true}` and verify the workspace and factory. Read `catalog_get` and compare it to [factory.yaml](../../factory.yaml). Only an authorized operator should publish changes.
+- Pick one place to coordinate each run. A local run can stay offline or share status. A cloud-coordinated run uses Factory for assignments and keeps private proof in the coordinator checkout. Use MCP to inspect progress. Keep all changes to either kind of private run with its original coordinator. Build and test RustCraft with its own tools. The game, CI and contributor checks work without the kit or an account.
 
 ## Prepare a run
 
@@ -40,11 +40,25 @@ rustcraft_run pass "$card" "$owner" "$proof" "$sha"
 
 Use the actual agent ID and a full 40-character commit. Repeat the claim and pass with a different read-only reviewer, then a fresh tester on that same revision. Verify the selected tests ran. For an uncovered behavior, add a deterministic scenario. Use `rustcraft_run return "$card" "$owner" "$reproducer"` to send a finding back for repair. Repeat independent review and testing. For an interruption, reconcile the work before `rustcraft_run release "$card" "$owner" "$reason"`.
 
-Assign one tester to run the [local integration suite](../../scripts/gameqa/README.md#run-game-integration-before-handoff) on the combined gameplay revision before handoff. Use `python3 scripts/gameqa/integration.py --queue "$run" "$card" "$owner"` directly. It handles its own GPU phases. Wrap separate GPU commands once with [scripts/gameqa/gpu.mjs](../../scripts/gameqa/gpu.mjs). A card lock covers only its own run.
+Assign one tester to run the [local integration suite](../../scripts/gameqa/README.md#run-game-integration-before-handoff) on the combined gameplay revision before handoff. Use `python3 scripts/gameqa/integration.py --queue "$run" "$card" "$owner"` directly. It handles its own GPU phases. Wrap separate GPU commands once with [scripts/gameqa/gpu.mjs](../../scripts/gameqa/gpu.mjs). Card locks cover runs in the same coordinator checkout. Connected runs also share locks in the target factory. Use the GPU queue across worktrees.
 
 ## Share progress when authorized
 
-Use `rustcraft_run preview-report` before `rustcraft_run report`. Check the target and every field with the operator's sharing instructions. Require a RustCraft-scoped reporting key. Keep the original request, local paths, proofs, worker identities and credentials private. Verify the receipt and read back shared status.
+Pick at most one option per run. Consult the reviewed kit's `docs/runs.md`. Pair the original checkout through **Settings → Agent keys → Pair a device** with one RustCraft-scoped reporting key. Use a local connection name selected by the operator. Keep the configuration and alias files private and backed up outside the repository.
+
+### Cloud coordination
+
+For live coordination, settle every claim and pause the run. Before sharing anything, run `rustcraft_run preview-cloud`. Confirm the destination and permission to share item numbers, stages, state, dependency edges, sign-offs and pseudonymous owners, resource locks and revision IDs. Keep task text, real commits, local paths, notes, proofs and QA on the coordinator machine.
+
+Only after approval, run `rustcraft_run connect --connection NAME` and `rustcraft_run verify-cloud`. Check the paused result against the board. Use `runs_list` and `tasks_list` to inspect the same run in Factory. After handoff, resume with the original coordinator. Its normal commands now require service confirmation for changes to assignments. On an interrupted transfer or an uncertain receipt, hold work, keep the private journal and run `rustcraft_run reconcile` followed by `rustcraft_run verify-cloud`. Never resume the old copy in parallel.
+
+### Status sharing only
+
+Use `rustcraft_run preview-report` before `rustcraft_run report`. A named connection uses `rustcraft_run report --connection NAME`. In this mode the local board owns all assignments. Check the target and every field with the operator's sharing instructions. Require a RustCraft-scoped reporting key. Keep the original request, local paths, proofs, worker identities and credentials private. Verify the receipt and read back shared status.
+
+### GitHub connections
+
+Treat CI activity as an optional observation. The shared skill can detect GitHub Actions via `node "$kit/client/sources.mjs" inspect`. Check `sources_list` before offering setup. A repository webhook sends full workflow run payloads and needs separate operator permission. See the kit's `docs/sources.md`. Use `builds_list` for delivered attempts. Verify the exact integration revision and required checks directly before delivery.
 
 A GitHub tracker is separate. Prepare public labels in card order and optional issue numbers in the kit's tracker format. Inspect `rustcraft_run preview` before an authorized `track`. Use `sync` for updates. Reconcile any interrupted creation or human edits with the existing issue before retrying. Do not infer tracker or merge permission from a request to open PRs.
 
