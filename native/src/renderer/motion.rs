@@ -308,13 +308,29 @@ impl Instance {
 
     // A zero hull index selects the creature seat. Keep the rider's own
     // scale and follow the mount's interpolation, including after recoil.
-    pub fn sit_on_mob(&mut self, mount: &Entity, previous: Option<Motion>, tick: u64) {
+    pub fn sit_on_mob(
+        &mut self,
+        rider: &Body,
+        mount: &Entity,
+        previous: Option<Motion>,
+        tick: u64,
+    ) {
+        use Creature::{Hoglin, Piglin, Pigman, Zoglin};
         let (_, sample) = Motion::sample(previous, mount.at, mount.health, tick, 0);
         self.previous = sample.previous;
         for i in 0..3 {
             self.previous[i] += self.at[i] - mount.at[i];
         }
-        self.ride = 1 << 31;
+        if matches!(rider, Body::Young(Pigman))
+            && matches!(mount.body, Body::Young(Hoglin | Zoglin | Piglin | Pigman))
+        {
+            // Nursery seats support the feet. Folding the converted soldier's
+            // legs around the hip would lift both soles off the rider below.
+            self.look[3] = 0.;
+            self.stride = 0.;
+        } else {
+            self.ride = 1 << 31;
+        }
     }
 
     // The hull supplies motion. The passenger retains its own pose.
@@ -2331,7 +2347,12 @@ fn ravager_rider_keeps_the_rear_offset_while_the_mount_steps() {
     let (previous, _) = Motion::sample(None, prior, 100, 1, 0);
     let end = [at[0], at[1] + 1.6625, at[2] - 0.0625];
     let (_, mut rider) = Motion::sample(None, end, 24, 2, 0);
-    rider.sit_on_mob(&life.entities[0], Some(previous), 2);
+    rider.sit_on_mob(
+        &Body::Creature(Creature::Pillager),
+        &life.entities[0],
+        Some(previous),
+        2,
+    );
     assert_eq!(
         rider.previous,
         [prior[0], prior[1] + 1.6625, prior[2] - 0.0625]
@@ -2382,14 +2403,13 @@ fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
                     assert_eq!(mount.id, life.entities[0].id);
                     for history in [Some(previous), None] {
                         let (_, mut instance) = Motion::sample(None, rider.at, rider.health, 2, 0);
-                        instance.sit_on_mob(mount, history, 2);
+                        instance.sit_on_mob(&rider.body, mount, history, 2);
                         let start = if history.is_some() { prior } else { at };
                         assert_eq!(instance.previous, [start[0], rider.at[1], start[2]]);
-                        assert_eq!(instance.ride, 1 << 31);
+                        assert_eq!(instance.ride, if kind == Pigman { 0 } else { 1 << 31 });
                         assert_eq!(instance.at, rider.at);
                     }
-                    // Conversion switches from hinged legs to the soldier's
-                    // seated leg joints in both looks.
+                    // Conversion switches from hinged to soldier joints.
                     let legs = if kind == Pigman { [123, 124] } else { [98, 99] };
                     for ornate in [false, true] {
                         let mut mesh = Vec::new();
@@ -2403,6 +2423,75 @@ fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn nursery_conversion_keeps_feet_and_boots_planted_in_both_looks() {
+    use crate::avatars::CreatureModel;
+    use rustcraft_survival::life::{ArmorMaterial, Creature::*, Life, Weapon};
+
+    let mut life = Life::default();
+    life.entity([4., 65., 4.], Body::Young(Zoglin), 40);
+    life.entity([4., 65.6875, 4.], Body::Young(Pigman), 20);
+    let mut rider = life.entities.pop().unwrap();
+    rider.kit = rider
+        .kit
+        .with_weapon(Weapon::GoldenSword)
+        .with_armor(3, ArmorMaterial::Gold);
+    let (mut prior, mut first) = Motion::sample(None, rider.at, rider.health, 1, 0);
+    prior.soldier(&mut first, None, &rider, 1);
+    prior.phase = 0.25;
+    rider.at[0] += 0.2;
+    let (mut motion, mut instance) =
+        Motion::sample(Some(prior), rider.at, rider.health, 2, 1 << 10);
+    motion.soldier(&mut instance, Some(&prior), &rider, 2);
+    assert!(instance.stride > instance.look[3] && instance.look[3] > 0.);
+    let before = instance;
+    let mount = &mut life.entities[0];
+    mount.at[0] = rider.at[0];
+    instance.sit_on_mob(&rider.body, mount, None, 2);
+    // In the soldier rig the two phase endpoints drive leg swing, and
+    // the seated bit folds legs 123/124 up around the hip.
+    assert_eq!((instance.look[3], instance.stride), (0., 0.));
+    assert_eq!(&instance.look[..3], &before.look[..3]);
+    assert_eq!(instance.lighting, before.lighting);
+    for hand in [false, true] {
+        let layer = instance.enchanted(hand, 2);
+        assert_eq!(layer.ride & 0x8000_ffff, 0);
+        assert_eq!(layer.position(), rider.at);
+    }
+    let layers = CreatureModel::loadout(&rider, [0; 5]);
+    for ornate in [false, true] {
+        let mut held = Vec::new();
+        layers[0]
+            .unwrap()
+            .append_with_style(&mut held, rider.at, ornate);
+        assert!(held.iter().any(|v| v.tile & 255 == 127));
+        for model in [CreatureModel::of(&rider), layers[4]] {
+            let mut mesh = Vec::new();
+            model
+                .unwrap()
+                .append_with_style(&mut mesh, rider.at, ornate);
+            for leg in [123, 124] {
+                let foot = mesh
+                    .iter()
+                    .filter(|v| v.tile & 255 == leg)
+                    .map(|v| v.pos[1])
+                    .fold(f32::INFINITY, f32::min);
+                assert!((foot - rider.at[1]).abs() < 1e-4);
+            }
+        }
+    }
+    for host in [
+        Body::Young(Chicken),
+        Body::Creature(Chicken),
+        Body::Creature(Strider),
+    ] {
+        mount.body = host;
+        let mut other = before;
+        other.sit_on_mob(&rider.body, mount, None, 2);
+        assert_eq!(other.ride, 1 << 31);
     }
 }
 
@@ -2456,7 +2545,12 @@ fn chicken_passenger_shares_the_mounts_recoil_without_a_vehicle_index() {
     for offset in [0.1875, 0.5125, 0.575] {
         let end = [at[0], at[1] + offset, at[2]];
         let (_, mut rider) = Motion::sample(None, end, 20, 2, 0);
-        rider.sit_on_mob(&life.entities[0], Some(previous), 2);
+        rider.sit_on_mob(
+            &Body::Young(Creature::Zombie),
+            &life.entities[0],
+            Some(previous),
+            2,
+        );
         assert_eq!(rider.previous, [prior[0], end[1], prior[2]]);
         assert_eq!(rider.ride, 1 << 31);
         assert_eq!(rider.at, end);

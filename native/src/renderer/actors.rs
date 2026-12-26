@@ -1495,6 +1495,7 @@ impl Actors {
         };
         if let Some(mount) = jockey_mount(entity, frame.horses, frame.entities) {
             instance.sit_on_mob(
+                &entity.body,
                 mount,
                 self.previous_motion.get(&mount.id).copied(),
                 frame.tick,
