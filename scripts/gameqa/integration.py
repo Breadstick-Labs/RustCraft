@@ -64,6 +64,7 @@ JOURNEYS = {
     "raid_event_powder_snow_uses_the_creatures_own_turns",
     "activation_arrow_waits_for_last_loaded_corner",
     "activation_loaded_pack_respects_shared_cap_at_turn_160",
+    "evoker_sheep_spells_check_protection_when_the_cast_begins",
     "egg_protection_applies_to_mobs_but_not_players_after_reload",
     "egg_protection_keeps_undead_from_seeking_the_clutch",
     "feeding_the_same_parent_twice_cannot_replace_a_second_meal",
