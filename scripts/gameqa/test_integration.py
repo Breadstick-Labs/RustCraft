@@ -67,6 +67,9 @@ class Verdicts(unittest.TestCase):
             suite.check_client(client)
         data.update(restored=5, scrolled=6, resaved=6)
         self.assertEqual(suite.check_client(client), data)
+        for invalid in (True, 1.0):
+            with self.assertRaises(ValueError):
+                suite.check_client(dict(client, observations=dict(data, initial=invalid)))
         data["restored"] = 1
         with self.assertRaises(ValueError):
             suite.check_client(client)

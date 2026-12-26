@@ -155,9 +155,12 @@ def check_catalog(profile):
 def check_client(client):
     expected = dict(seed=64, initial=1, selected=5, overlay="inventory", closed=5,
                     saved=5, restored=5, scrolled=6, resaved=6)
-    require(client["case"] == "client" and client["ok"] is True
-            and client["observations"] == expected, "incomplete client journey")
-    return client["observations"]
+    observations = client["observations"]
+    # JSON true compares equal to slot 1 in Python.
+    require(client["case"] == "client" and client["ok"] is True and observations == expected
+            and all(type(observations[k]) is type(v) for k, v in expected.items()),
+            "incomplete client journey")
+    return observations
 
 
 def check_browser(report, wanted):
