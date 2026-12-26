@@ -18,7 +18,20 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SITE = ROOT / "site"
 GPU = ROOT / ".agents/skills/software-factory/scripts/gpu.mjs"
-JOURNEYS = {"field_to_baked_potato", "cowherd_to_milk_cure"}
+JOURNEYS = {
+    "field_to_baked_potato",
+    "cowherd_to_milk_cure",
+    "food::wild_berries_regrow_after_reload",
+    "food::smoker_hoppers_return_the_bucket_and_each_serving_once",
+    "food::last_water_recaptures_a_patterned_fish_after_reload",
+    "food::meals::last_slice_then_honey_with_a_full_pack",
+    "food::meals::pocket_pies_through_release_and_restart",
+    "food::meals::golden_apple_protects_against_a_crafted_stew",
+    "food::sprint_changes_recovery_after_reload",
+    "food::rod_wear_and_ranks_across_hotbar_transfers",
+    "food::casting_to_smoked_salmon",
+    "food::copper_hoe_to_attached_gourds",
+}
 # Keep an explicit contract. A renamed, disabled or accidentally filtered test must fail.
 BROWSER = {
     "craft": "right-drag crosses slots once and crafts with the carried stack",
@@ -26,6 +39,17 @@ BROWSER = {
     "retry": "the browser prevents leaving a failed local checkpoint and retries on save",
     "meal": "hold to eat cooked chicken while starving, even on the first pointer capture",
     "cancel": "a short tap cancels eating and a held food shortcut finishes one serving",
+    "recipes": "recipe search accepts a second food query at the previous caret",
+    "touch": "a cancelled touch keeps the meal and a held Use feeds a hungry player",
+    "dispenser": "Eat bypasses a dispenser in reach while Use loads it",
+    "handoff": "a tap on Use followed by a direct hold before the next paint preserves both gestures",
+    "compost": "touching Use before Sneak composts the carrot instead of eating it",
+    "sneak": "touching Sneak before Use eats the carrot instead of composting it",
+    "trigger": "analog trigger release interrupts a serving and a fresh digital hold stops at full food",
+    "honey": "a short tap keeps honey and a full drink returns one glass bottle",
+    "milk": "a full player can finish milk and keep the empty container",
+    "berries": "lush caves keep each garden stack, litter layers and glow berry meals at hunger 12",
+    "furnace": "Shift-click starts a batch in the furnace",
     "farm": "till and grow a crop to maturity, then reload with the remaining fertilizer",
     "flock": "feed both chickens with seeds and save a new chick",
     "ledge": "trying to place a bed over a ledge explains the refusal and keeps the item",
@@ -38,6 +62,14 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def browser_specs(report):
+    # Playwright nests describe blocks (for example the touch controls).
+    for suite in report["suites"]:
+        yield from suite["specs"]
+        if "suites" in suite:
+            yield from browser_specs(suite)
+
+
 def run(folder, name, command, cwd=ROOT, env=None, *, queued=False):
     """Keep full diagnostics local. Leave queue status visible during long waits."""
     log = folder / (name + ".log")
@@ -48,8 +80,7 @@ def run(folder, name, command, cwd=ROOT, env=None, *, queued=False):
     if result.returncode:
         detail = ""
         if name == "browser" and result.stdout:
-            bad = [spec["title"] for suite in json.loads(result.stdout)["suites"]
-                   for spec in suite["specs"] if not spec["ok"]]
+            bad = [spec["title"] for spec in browser_specs(json.loads(result.stdout)) if not spec["ok"]]
             detail = ", ".join(key for key, title in BROWSER.items() if title in bad)
         if name == "world":
             detail = ", ".join(re.findall(r"^test (.+?) \.\.\. FAILED$", result.stdout, re.M))
@@ -165,7 +196,7 @@ def check_client(client):
 
 def check_browser(report, wanted):
     require(not report.get("errors"), "Playwright reported a harness error")
-    specs = [spec for suite in report["suites"] for spec in suite["specs"]]
+    specs = list(browser_specs(report))
     names = [spec["title"] for spec in specs]
     missing = [key for key in wanted if names.count(BROWSER[key]) != 1]
     require(not missing and len(names) == len(wanted), f"missing or duplicate browser cases {missing}")

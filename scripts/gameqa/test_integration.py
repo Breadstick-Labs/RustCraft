@@ -45,6 +45,17 @@ class Verdicts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(rows)
 
+    def test_touch_describe_is_part_of_the_verdict(self):
+        nested = {"specs": [case("touch")]}
+        report = {"suites": [{"specs": [], "suites": [nested]}]}
+        self.assertEqual(suite.check_browser(report, ["touch"]), ["touch"])
+        nested["specs"][0]["ok"] = False
+        with self.assertRaisesRegex(ValueError, "touch"):
+            suite.check_browser(report, ["touch"])
+        nested["specs"] = [case("touch"), case("touch")]
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            suite.check_browser(report, ["touch"])
+
     def test_require_every_world_journey(self):
         output = "".join(f"test {name} ... ok\n" for name in sorted(suite.JOURNEYS))
         self.assertEqual(suite.check_world(output), sorted(suite.JOURNEYS))

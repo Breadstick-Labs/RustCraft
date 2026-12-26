@@ -6,7 +6,13 @@ use crate::preferences::Button;
 #[derive(Default)]
 pub(in crate::game_app) struct Actions {
     pub(super) edges: Vec<(Binding, bool)>,
+    // Touch actions follow keyboard and mouse edges in their original order.
+    pub(super) touch_start: usize,
+    // Index the Use presses made while Sneak was down. A later edge in
+    // the same draw may already have changed the live movement keys.
+    sneaking_uses: Vec<usize>,
     held: u64,
+    wheel_remainder: f32,
 }
 
 impl Actions {
@@ -16,14 +22,20 @@ impl Actions {
     pub fn held(&self, a: Binding) -> bool {
         self.held & (1 << a as usize) != 0
     }
-    pub fn slot(&self) -> Option<usize> {
-        self.edges.iter().rev().find_map(|&(action, pressed)| {
-            Binding::SLOTS
-                .iter()
-                .position(|&slot| pressed && action == slot)
-        })
+    pub(super) fn use_sneak(&self, index: usize) -> bool {
+        // Touch can deliver both Use and Sneak before the same paint.
+        // The live stance belongs to movement, even if the press came first.
+        self.sneaking_uses.binary_search(&index).is_ok()
     }
-    fn edge(&mut self, a: Binding, pressed: bool) {
+
+    fn edge(&mut self, a: Binding, pressed: bool, modifier: Option<bool>) {
+        if pressed && a == Binding::Use && modifier.unwrap_or_else(|| self.held(Binding::Sneak)) {
+            self.sneaking_uses.push(self.edges.len());
+        }
+        // Clear only the partial motion that preceded a numbered selection.
+        if pressed && Binding::SLOTS.contains(&a) {
+            self.wheel_remainder = 0.;
+        }
         let bit = 1 << a as usize;
         if pressed {
             self.held |= bit;
@@ -85,13 +97,35 @@ impl PlayInput {
         }
         let mut frame = Actions {
             held: self.held,
+            wheel_remainder: self.wheel_remainder,
             ..Default::default()
+        };
+        // Modifier keys arrive as snapshots on each event. Ignore a key
+        // held across a menu until its next press, just as movement does.
+        let sneak = Button::MODIFIERS
+            .into_iter()
+            .zip(self.modifiers)
+            .find_map(|(button, down)| {
+                (prefs.button(Binding::Sneak) == Some(button)
+                    && (!down || frame.held(Binding::Sneak)))
+                .then_some(button)
+            });
+        let modifier = |m: egui::Modifiers| match sneak {
+            Some(Button::Shift) => Some(m.shift),
+            Some(Button::Ctrl) => Some(m.ctrl),
+            Some(Button::Alt) => Some(m.alt),
+            _ => None,
         };
         for event in &input.events {
             if let Some((button, pressed)) = Button::edge(event)
                 && let Some(a) = prefs.action(button)
             {
-                frame.edge(a, pressed);
+                let state = match event {
+                    egui::Event::Key { modifiers, .. }
+                    | egui::Event::PointerButton { modifiers, .. } => modifier(*modifiers),
+                    _ => None,
+                };
+                frame.edge(a, pressed, state);
             } else if let egui::Event::MouseWheel {
                 unit,
                 delta,
@@ -105,17 +139,17 @@ impl PlayInput {
                 };
                 // Accumulate trackpad motion and cap a single notch at one step.
                 if motion.is_finite() && motion != 0. {
-                    if motion.signum() != self.wheel_remainder.signum() || motion.abs() >= 1. {
-                        self.wheel_remainder = 0.;
+                    if motion.signum() != frame.wheel_remainder.signum() || motion.abs() >= 1. {
+                        frame.wheel_remainder = 0.;
                     }
-                    self.wheel_remainder += motion.clamp(-1., 1.);
-                    let step = self.wheel_remainder.trunc();
-                    self.wheel_remainder -= step;
+                    frame.wheel_remainder += motion.clamp(-1., 1.);
+                    let step = frame.wheel_remainder.trunc();
+                    frame.wheel_remainder -= step;
                     if step != 0.
                         && let Some(a) = prefs.action(Button::wheel(step))
                     {
-                        frame.edge(a, true);
-                        frame.edge(a, false);
+                        frame.edge(a, true, modifier(*modifiers));
+                        frame.edge(a, false, None);
                     }
                 }
             }
@@ -125,16 +159,16 @@ impl PlayInput {
             if std::mem::replace(last, pressed) != pressed
                 && let Some(a) = prefs.action(m)
             {
-                frame.edge(a, pressed);
+                frame.edge(a, pressed, None);
             }
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            for (action, pressed) in self.touch.drain(..) {
-                frame.edge(action, pressed);
-            }
+        frame.touch_start = frame.edges.len();
+        #[cfg(any(target_arch = "wasm32", test))]
+        for (action, pressed) in self.touch.drain(..) {
+            frame.edge(action, pressed, None);
         }
         self.held = frame.held;
+        self.wheel_remainder = frame.wheel_remainder;
         #[cfg(target_arch = "wasm32")]
         for (action, pressed) in [
             (Binding::Sneak, crate::web::touch_sneak()),
@@ -152,7 +186,7 @@ impl PlayInput {
         #[cfg(not(target_arch = "wasm32"))]
         self.physical_keys.clear();
         self.modifiers = Button::MODIFIERS.map(|b| b.down(input));
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", test))]
         self.touch.clear();
     }
 }

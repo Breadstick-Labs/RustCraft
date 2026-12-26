@@ -34,28 +34,40 @@ impl Device {
             DPadLeft,
             DPadRight,
         ];
+        let buttons = |pad: gilrs::Gamepad<'_>| {
+            let mut down = 0;
+            for (i, button) in ORDER.iter().enumerate() {
+                if pad.is_pressed(*button) {
+                    down |= 1 << i;
+                }
+            }
+            down
+        };
         let gilrs = self.0.as_mut()?;
-        let mut taps = 0;
-        let first = gilrs.gamepads().next().map(|(id, _)| id);
+        // Seed the edge detector before next_event updates the cached buttons.
+        let mut edges = Sample::default();
+        let first = gilrs.gamepads().next().map(|(id, pad)| {
+            edges.down = buttons(pad);
+            id
+        });
         while let Some(event) = gilrs.next_event() {
-            if Some(event.id) == first
-                && let EventType::ButtonPressed(button, _) = event.event
-                && let Some(i) = ORDER.iter().position(|b| *b == button)
-            {
-                taps |= 1 << i;
+            if Some(event.id) != first {
+                continue;
+            }
+            let (button, pressed) = match event.event {
+                EventType::ButtonPressed(button, _) => (button, true),
+                EventType::ButtonReleased(button, _) => (button, false),
+                _ => continue,
+            };
+            if let Some(i) = ORDER.iter().position(|b| *b == button) {
+                edges.button(1 << i, pressed);
             }
         }
         let (id, pad) = gilrs.gamepads().next()?;
-        let mut down = 0;
-        for (i, button) in ORDER.iter().enumerate() {
-            if pad.is_pressed(*button) {
-                down |= 1 << i;
-            }
-        }
         Some(Sample {
             id: id.into(),
-            down,
-            taps: if Some(id) == first { taps } else { 0 },
+            down: buttons(pad),
+            taps: if Some(id) == first { edges.taps } else { 0 },
             walk: Vec2::new(pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY)),
             look: Vec2::new(pad.value(Axis::RightStickX), -pad.value(Axis::RightStickY)),
         })

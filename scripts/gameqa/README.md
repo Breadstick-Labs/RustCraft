@@ -60,13 +60,17 @@ Exit 0 with `ok: true` means every selected check passed. On failure, use the er
 | `--only` name | Automated checks |
 | --- | --- |
 | `catalog` | Live item, recipe, fuel and state registry |
-| `world` | Both seeded Rust journeys with checkpoints. Grow, harvest, cook and eat potatoes. Breed cows and cure poison with milk. |
-| `client` | Seed 64 in Chromium. Check rendered terrain, selected hotbar slot and inventory pixels, then verify the slot through save, reload, wheel input and a second save. Select a bottle at 320×240 and verify the Drink hint, absorption timer, extra hearts and saved selection. |
+| `world` | Seeded Rust journeys with checkpoints. Farm potatoes, breed cattle, cure poison, regrow wild berries, craft pies, eat the last cake slice and drink honey with a full pack, test stew against golden apple effects, automate cooking, recapture a fish, sprint during recovery, swap worn rods and reject malformed ones, reel in salmon and grow gourds with a copper hoe. |
+| `client` | Seed 64 in Chromium. Check rendered terrain, selected hotbar slot and inventory pixels, then verify the slot through save, reload, wheel input and a second save. At 320×240 verify the Drink hint, absorption timer and extra hearts. Finish a bottle, switch to the next and check both omen timers, the achievement and exactly one saved use. |
 | `craft`, `hopper`, `retry` | Drag crafting, hopper transfer or recovery after a failed save |
 | `meal`, `cancel`, `farm`, `flock` | Eating during starvation, interrupted eating, crop growth or breeding chickens |
+| `recipes`, `furnace` | Search twice at the same caret or start a cooking batch |
+| `touch`, `dispenser`, `trigger` | Cancel a touch, eat beside a dispenser or release a controller trigger |
+| `handoff`, `compost`, `sneak` | Switch from Use to Eat within a frame or touch Use and Sneak in either order over a composter |
+| `berries`, `honey`, `milk` | Repeated servings, cancelled drink and container returns |
 | `ledge`, `wall` | Refusing an unsupported bed or placing a crafted wall across restarts |
 
-For example, `python3 scripts/gameqa/integration.py --only farm` runs one browser case. Use `--only world` for either Rust test name. A focused pass covers only the selected work. Rerun the suite on the corrected combined revision before handoff.
+For example, `python3 scripts/gameqa/integration.py --only farm` runs one browser case. Use `--only world` for the Rust tests. A focused pass covers only the selected work. Rerun the suite on the corrected combined revision before handoff.
 
 ### Extend coverage
 

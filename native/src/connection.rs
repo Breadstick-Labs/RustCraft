@@ -206,6 +206,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn queued_use_sends_the_pressed_stance_then_returns_to_live_controls() {
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        for sneak in [false, true] {
+            let mut controls = Controls::default();
+            controls.push_frame(
+                Input {
+                    command: Some(Command::Use),
+                    descend: sneak,
+                    pitch: -0.55,
+                    ..Default::default()
+                },
+                Some(false),
+                false,
+            );
+            controls.push_frame(
+                Input {
+                    descend: !sneak,
+                    pitch: 0.6,
+                    ..Default::default()
+                },
+                Some(false),
+                false,
+            );
+            let press = controls.sample(now, now).unwrap().input;
+            assert!(matches!(press.command, Some(Command::Use)));
+            assert_eq!((press.descend, press.pitch), (sneak, -0.55));
+            let next = controls.sample(now, now).unwrap().input;
+            assert!(next.command.is_none());
+            assert_eq!((next.descend, next.pitch), (!sneak, 0.6));
+        }
+    }
+
+    #[test]
+    fn a_placement_hint_cannot_override_an_explicit_action() {
+        use rustcraft_survival::life::Command;
+        for (command, uses_stance) in [
+            (None, true),
+            (Some(Command::RepeatUse), true),
+            (Some(Command::Attack), false),
+            (Some(Command::EndMeal), false),
+        ] {
+            let mut buffer = InputBuffer::default();
+            buffer.push(Input {
+                edit: Some(rustcraft_net::Edit::Place([0, 1, 2])),
+                descend: true,
+                command,
+                ..Default::default()
+            });
+            buffer.push(Input::default());
+            assert_eq!(buffer.sample().descend, uses_stance);
+        }
+    }
+
+    #[test]
     fn archaeology_brush_samples_the_current_aim_once_per_send() {
         use rustcraft_survival::life::Command;
         let mut c = Controls::default();

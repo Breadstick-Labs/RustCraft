@@ -139,6 +139,9 @@ impl<'de> Deserialize<'de> for Stack {
         {
             return Err(D::Error::custom("Invalid elixir item"));
         }
+        if stack.id == 346 && !stack.valid() {
+            return Err(D::Error::custom("Invalid fishing rod"));
+        }
         Ok(stack)
     }
 }
@@ -147,6 +150,11 @@ impl Stack {
     /// Check metadata on compound items before moving them between slots.
     /// Basic materials may arrive in bulk and split across several stacks.
     pub fn valid_for_transfer(self) -> bool {
+        // Check the wear and packed ranks even on an unworked rod.
+        // Inventory insertion can split a bulk grant into individual tools.
+        if self.id == 346 && self.work_tag() == 0 {
+            return Self { count: 1, ..self }.valid();
+        }
         (self.id != 329 || self.meta == 0)
             && (!(self.current_material() || self.work_tag() != 0) || self.valid())
     }

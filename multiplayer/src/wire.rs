@@ -61,6 +61,7 @@ pub struct InputBuffer {
     edges: std::collections::VecDeque<(u64, Input, bool)>,
     sequence: u64,
     pub(crate) applied: u64,
+    pub(crate) use_sneak: Option<bool>,
     strides: crate::movement::Strides,
     tap: Option<[i8; 2]>,
     jump: bool,
@@ -211,15 +212,29 @@ impl InputBuffer {
         }
     }
 
+    /// A client sends one stance per packet, so send the stance of the
+    /// queued Use with its aim. The next sample resumes live controls.
     pub fn sample(&mut self) -> Input {
+        let mut input = self.sample_for_tick();
+        if let Some(sneak) = self.use_sneak {
+            input.descend = sneak;
+        }
+        input
+    }
+
+    pub(crate) fn sample_for_tick(&mut self) -> Input {
+        use rustcraft_survival::life::Command;
         let input = self.preview();
-        let (sequence, pulse) = self
-            .edges
-            .pop_front()
-            .map_or((self.sequence, false), |(sequence, _, pulse)| {
-                (sequence, pulse)
-            });
+        let (sequence, edge, pulse) =
+            self.edges
+                .pop_front()
+                .unwrap_or((self.sequence, self.latest, false));
         self.applied = sequence;
+        // A queued Use owns the stance for its ray. Movement still follows
+        // the most recent controls, including a later release of Sneak.
+        self.use_sneak = (matches!(edge.command, Some(Command::Use | Command::RepeatUse))
+            || edge.command.is_none() && matches!(edge.edit, Some(Edit::Place(_))))
+        .then_some(edge.descend);
         // If all three strides were already shown, a late tap must
         // survive into the next tick instead of being silently discarded.
         if !pulse && self.strides[2].is_none() {

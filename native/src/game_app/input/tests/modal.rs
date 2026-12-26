@@ -280,7 +280,7 @@ fn rebound_press_repeat_release_and_double_forward_drive_gameplay() {
     });
     let actions = ctx.input(|i| input.actions(i, &prefs));
     assert!(actions.pressed(Binding::Perspective) && !actions.held(Binding::Perspective));
-    assert_eq!(input.hotbar(&actions, 1), None);
+    assert_eq!(input.hotbar(&actions, 1).0, None);
 }
 
 #[test]

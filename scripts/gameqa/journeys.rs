@@ -9,6 +9,8 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::{Block, World, player::Player};
 
+mod food;
+
 struct Game {
     world: World,
     life: Life,
@@ -173,8 +175,11 @@ fn field_to_baked_potato() {
         g.press(0, Command::Close);
         g.wait(checkpoint - 1);
         g.reload();
-        // Only resident furnaces cook. Restore the player's column before
-        // counting elapsed ticks, even when just one tick remains.
+        // A tick with nobody near the stove neither loads it nor spends
+        // cooking progress or fuel, even with one tick left in a recipe.
+        assert!(g.world.loaded_block(STOVE).is_none());
+        g.life.tick(&mut g.world, &[]);
+        assert!(g.world.loaded_block(STOVE).is_none());
         let [x, y, z] = STOVE;
         assert_eq!(g.world.get(x, y, z), Block::Furnace.furnace_state(true));
         assert_eq!(

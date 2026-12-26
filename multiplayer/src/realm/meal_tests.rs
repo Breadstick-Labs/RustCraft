@@ -727,3 +727,114 @@ fn two_guests_share_every_remaining_cake_size_after_restart() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn queued_carrot_use_remembers_the_modifier_on_the_press() -> Result<()> {
+    for sneaking in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.world.set(0, 116, -3, Block::Air);
+        layer.world.set(0, 116, -2, Block::Composter);
+        let a = r.explorers.get_mut(&A).unwrap();
+        a.vitals.food = 10;
+        a.pack.items.belt[0] = Some(Stack::one(585));
+        r.input(
+            &A,
+            Input {
+                pitch: -0.55,
+                descend: sneaking,
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+        // The player's latest stance can change before the action is sampled.
+        r.input(
+            &A,
+            Input {
+                pitch: 0.6,
+                descend: !sneaking,
+                ..Default::default()
+            },
+        )?;
+        r.step();
+        let f = snapshot(&r, A)?;
+        assert_eq!(r.online[&A].player.sneaking, !sneaking);
+        assert_eq!(f.interaction.eating(), sneaking);
+        assert_eq!(
+            f.explorer.pack.items.belt[0],
+            sneaking.then_some(Stack::one(585))
+        );
+        assert_eq!(f.explorer.vitals.food, 10);
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        assert_eq!(
+            layer.world.get(0, 116, -2),
+            Block::composter(u8::from(!sneaking))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_farmer_takes_carrots_only_from_the_customer_who_can_pay() -> Result<()> {
+    use rustcraft_survival::life::{Body, Creature};
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 116, -2, Block::Air);
+    layer.world.set(0, 116, -3, Block::Air);
+    layer.world.set(1, 116, -2, Block::Composter);
+    layer.life.set_world_time(2500);
+    // The villager with entity ID 2 draws the novice carrot offer.
+    layer.life.drop_stack([0.5, 116., 0.5], Stack::one(1));
+    assert_eq!(layer.life.entities.pop().unwrap().id, 1);
+    layer
+        .life
+        .entity([0.5, 116., -1.5], Body::Creature(Creature::Villager), 20);
+    let carrots = |count| Stack {
+        count,
+        ..Stack::one(585)
+    };
+    for (id, count) in [(A, 22), (B, 21)] {
+        let actor = r.explorers.get_mut(&id).unwrap();
+        actor.pack.items = Default::default();
+        actor.pack.items.belt[0] = Some(carrots(count));
+        actor.vitals.food = 12;
+    }
+    r.step();
+    let offer = |f: &super::Frame| {
+        let farmer = f.entities.iter().find(|e| e.id == 2).unwrap();
+        f.village
+            .market_offer(farmer, 0, Some(carrots(22)))
+            .unwrap()
+    };
+    let quote = offer(&snapshot(&r, A)?);
+    assert_eq!((quote.cost, quote.goods), (carrots(22), Stack::one(388)));
+    assert!(!quote.sold_out);
+    for id in [A, B] {
+        r.input(
+            &id,
+            Input {
+                command: Some(Command::Use),
+                pitch: -0.22,
+                ..Default::default()
+            },
+        )?;
+    }
+    r.step();
+    for saved in [false, true] {
+        if saved {
+            r = restart(r, dir.path())?;
+        }
+        for (id, hand) in [(A, quote.goods), (B, carrots(21))] {
+            let f = snapshot(&r, id)?;
+            assert_eq!(offer(&f), quote);
+            assert_eq!(f.explorer.pack.items.belt[0], Some(hand));
+            assert_eq!(f.explorer.pack.items.belt.iter().flatten().count(), 1);
+            assert!(f.explorer.pack.items.bag.iter().all(Option::is_none));
+            assert!(!f.interaction.eating());
+            assert_eq!(f.explorer.vitals.food, 12);
+        }
+    }
+    Ok(())
+}

@@ -151,6 +151,54 @@ fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
             .any(|peer| peer.skin.as_ref().is_some_and(|pixels| !pixels.is_empty()))
 }
 
+// A queued Use needs the stance that belonged to its press, while the
+// latest sample drives movement. Restore it without a second action.
+fn use_stance(input: Input, sneak: bool, actor: &Explorer) -> (Input, Option<Input>) {
+    if sneak == input.descend || actor.mount.is_some() || actor.flying {
+        return (input, None);
+    }
+    let live = Input {
+        command: None,
+        edit: input.edit.filter(|edit| matches!(edit, Edit::Mine(_))),
+        ..input
+    };
+    (
+        Input {
+            descend: sneak,
+            ..input
+        },
+        Some(live),
+    )
+}
+
+#[test]
+fn carrot_use_keeps_one_press_and_restores_live_motion() {
+    use rustcraft_survival::life::{Command, Ride};
+    let mut actor = Explorer::default();
+    let live = Input {
+        command: Some(Command::Use),
+        movement: [0, 1],
+        descend: true,
+        ..Default::default()
+    };
+    let (press, resume) = use_stance(live, false, &actor);
+    let mut queue = rustcraft_net::InputBuffer::default();
+    queue.push(press);
+    queue.push(resume.unwrap());
+    let first = queue.sample();
+    assert!(matches!(first.command, Some(Command::Use)));
+    assert!(!first.descend);
+    let next = queue.sample();
+    assert!(next.command.is_none() && next.descend);
+    assert_eq!(next.movement, live.movement);
+
+    actor.flying = true;
+    assert!(use_stance(live, false, &actor).1.is_none());
+    actor.flying = false;
+    actor.mount = Some(Ride::Horse(3));
+    assert!(use_stance(live, false, &actor).1.is_none());
+}
+
 impl input::FrameInput {
     // A complete down/up pair in one draw must never become held input
     // during a stall. Queue the press before the real state. Only the
@@ -212,7 +260,8 @@ impl Desktop {
     }
 
     pub(super) fn send_network_input(&mut self, frame: input::FrameInput) {
-        let (input, jump_press) = self.authoritative_input(frame, false);
+        let jump_press = frame.jump_press;
+        let (input, resume) = self.authoritative_input(frame, false);
         let Input { edit, command, .. } = input;
         if let Some(Edit::Mine(cell)) = edit {
             self.remote.pending_mine = Some((cell, Instant::now()));
@@ -231,26 +280,25 @@ impl Desktop {
                 .input(frame.tap(input).unwrap(), jump_press, false);
         }
         self.online.input(input, jump_press, self.input.brushing);
+        if let Some(live) = resume {
+            self.online.input(live, jump_press.map(|_| false), false);
+        }
     }
 
     pub(super) fn authoritative_input(
         &mut self,
         frame: input::FrameInput,
         defer_brush: bool,
-    ) -> (Input, Option<bool>) {
+    ) -> (Input, Option<Input>) {
         let input::FrameInput {
-            walk,
-            jump,
-            edit,
-            jump_press,
-            ..
+            walk, jump, edit, ..
         } = frame;
         // Between embedded ticks, preserve a fresh brush press for
         // the actual tick instead of queuing a stroke on every redraw.
-        let command = if defer_brush && self.input.brushing {
-            None
+        let (command, sneak) = if defer_brush && self.input.brushing {
+            (None, self.input.descend)
         } else {
-            self.input.next_command()
+            self.input.next_action()
         };
         // A place packet without a command is itself a fresh Use in the
         // protocol. Never turn a deferred press or a repeat into two uses.
@@ -270,7 +318,7 @@ impl Desktop {
                 input::EditIntent::Use => Edit::Place(hit.destination),
             })
         });
-        (
+        use_stance(
             Input {
                 movement: network_direction(walk),
                 jump,
@@ -291,7 +339,8 @@ impl Desktop {
                 edit,
                 command,
             },
-            jump_press,
+            sneak,
+            &self.explorer,
         )
     }
 

@@ -17,10 +17,14 @@ impl Desktop {
         // tick boundary wraps elapsed before the mesh advances.
         let mut elapsed = self.elapsed;
         let steps = ticks(&mut elapsed, dt);
-        let (controls, _) = self.authoritative_input(frame, steps == 0);
+        let (controls, resume) = self.authoritative_input(frame, steps == 0);
         self.elapsed = elapsed;
         let driver = self.embedded.as_mut().unwrap();
-        let mut samples = frame.tap(controls).into_iter().chain([controls]);
+        let mut samples = frame
+            .tap(controls)
+            .into_iter()
+            .chain([controls])
+            .chain(resume);
         if let Err(error) = samples.try_for_each(|input| driver.submit(input).map(drop)) {
             self.error = error.to_string();
             self.pause(ctx);

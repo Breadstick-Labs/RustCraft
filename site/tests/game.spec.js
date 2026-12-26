@@ -1582,6 +1582,38 @@ test.describe('touch controls', () => {
       })
       expect(accessible).toBe(true)
     }
+    // On phones with a cutout the canvas can cross both compact layout
+    // thresholds while the viewport stays the same. Leave the timer row
+    // at y=49 clear and keep Drink inside the playable area.
+    await page.setViewportSize({ width: 375, height: 336 })
+    await page.evaluate(() => {
+      const style = document.body.style
+      style.setProperty('--left', '25px')
+      style.setProperty('--right', '30px')
+      style.setProperty('--top', '8px')
+      style.setProperty('--bottom', '12px')
+    })
+    await frames(page)
+    const safe = await world.boundingBox()
+    const tools = await page.locator('#tools').boundingBox()
+    const drink = await meal.boundingBox()
+    expect([safe.width, safe.height]).toEqual([320, 316])
+    expect(tools.x).toBeGreaterThanOrEqual(safe.x)
+    expect(tools.x + tools.width).toBeLessThan(drink.x)
+    expect(drink.x + drink.width).toBeLessThanOrEqual(safe.x + safe.width)
+    for (const button of [tools, drink]) {
+      expect(button.y).toBeGreaterThanOrEqual(safe.y)
+      expect(button.height).toBeGreaterThanOrEqual(44)
+      expect(button.y + button.height).toBeLessThan(safe.y + 49)
+    }
+    await page.evaluate(() => {
+      for (const edge of ['--left', '--right', '--top', '--bottom']) document.body.style.removeProperty(edge)
+    })
+    await frames(page)
+    const normal = await meal.boundingBox()
+    expect(normal.y).toBeGreaterThan(49)
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
     await select(2)
     await expect(meal).toHaveText('Eat')
     await meal.tap()
@@ -1631,6 +1663,115 @@ test.describe('touch controls', () => {
     expect(info.life.machines.nodes.filter(([, n]) => n.id === 23).map(([, n]) => n.magazine))
       .toEqual([[[1, 0, 1]]])
   })
+
+  test('a tap on Use followed by a direct hold before the next paint preserves both gestures', async ({ page, context }) => {
+    await controlPaint(page)
+    await survivalFixture(page, info => {
+      info.explorer.pack.items.belt[0] = { id: 23, count: 1, meta: 0 }
+      info.explorer.pack.items.belt[1] = { id: 366, count: 2, meta: 0 }
+      info.explorer.vitals.food = 15
+      info.explorer.vitals.saturation = 0
+      info.player.pitch = -0.78
+    })
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
+    await page.touchscreen.tap(422, 195)
+    const use = page.locator('#touch [data-action=use]')
+    await use.tap()
+    await frames(page, 5)
+    await page.getByRole('button', { name: 'Hotbar slot 2' }).tap()
+    const eat = page.locator('#touch [data-action=consume]')
+    await expect(eat).toBeVisible()
+    await expect(eat).toHaveText('Eat')
+    const session = await context.newCDPSession(page)
+    const touch = box => session.send('Input.dispatchTouchEvent', {
+      type: box ? 'touchStart' : 'touchEnd',
+      touchPoints: box ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : [],
+    })
+    const useBox = await use.boundingBox()
+    const eatBox = await eat.boundingBox()
+    await page.evaluate(() => { window.pausePaint = true })
+    try {
+      await touch(useBox)
+      await touch()
+      await touch(eatBox)
+    } finally {
+      await page.evaluate(() => { window.pausePaint = false })
+    }
+    await expect(page.locator('#world')).toHaveAttribute('aria-description', 'Meal finished', { timeout: 45000 })
+    await touch()
+    await page.locator('#touch [data-action=pause]').tap()
+    await screen(page, 'paused')
+    await page.setViewportSize(desktop)
+    await frames(page)
+    await page.touchscreen.tap(640, 450)
+    await screen(page, 'title')
+    const { info } = await savedWorld(page)
+    expect(info.explorer.vitals.food).toBe(20)
+    expect(info.explorer.pack.items.belt[1]).toBeNull()
+    expect(info.explorer.journal.used['366']).toBe(1)
+    expect(info.life.machines.nodes.filter(([, n]) => n.id === 23).map(([, n]) => n.magazine))
+      .toEqual([[[366, 0, 1]]])
+  })
+
+  for (const sneakFirst of [false, true]) {
+    const title = sneakFirst
+      ? 'touching Sneak before Use eats the carrot instead of composting it'
+      : 'touching Use before Sneak composts the carrot instead of eating it'
+    test(title, async ({ page, context }) => {
+      await controlPaint(page)
+      await survivalFixture(page, info => {
+        info.explorer.pack.items.belt[0] = { id: 4289, count: 1, meta: 0 }
+        info.explorer.pack.items.belt[1] = { id: 585, count: 1, meta: 0 }
+        info.explorer.vitals.food = 15
+        info.explorer.vitals.saturation = 0
+        info.player.pitch = -0.78
+      })
+      const desktop = page.viewportSize()
+      await page.setViewportSize({ width: 844, height: 390 })
+      await frames(page)
+      await page.touchscreen.tap(422, 195)
+      const use = page.locator('#touch [data-action=use]')
+      await use.tap()
+      await frames(page, 5)
+      await page.getByRole('button', { name: 'Hotbar slot 2' }).tap()
+      const meal = page.locator('#touch [data-action=consume]')
+      await expect(meal).toBeVisible()
+      await expect(meal).toHaveText('Eat')
+      const session = await context.newCDPSession(page)
+      const point = ({ x, y, width, height }, id) => ({ x: x + width / 2, y: y + height / 2, id })
+      const contacts = [
+        point(await use.boundingBox(), 1),
+        point(await page.locator('#touch [data-action=sneak]').boundingBox(), 2),
+      ]
+      if (sneakFirst) contacts.reverse()
+      await page.evaluate(() => { window.pausePaint = true })
+      try {
+        for (const count of [1, 2]) {
+          await session.send('Input.dispatchTouchEvent', {
+            type: 'touchStart', touchPoints: contacts.slice(0, count),
+          })
+        }
+      } finally {
+        await page.evaluate(() => { window.pausePaint = false })
+      }
+      await frames(page, 6)
+      await expect(meal).toBeHidden({ timeout: 45000 })
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.locator('#touch [data-action=pause]').tap()
+      await screen(page, 'paused')
+      await page.setViewportSize(desktop)
+      await frames(page)
+      await page.touchscreen.tap(640, 450)
+      await screen(page, 'title')
+      const { info } = await savedWorld(page)
+      expect(info.explorer.vitals.food).toBe(sneakFirst ? 18 : 15)
+      expect(info.life.compost_roll).toBe(sneakFirst ? 0 : 1)
+      expect(info.explorer.pack.items.belt.slice(0, 2)).toEqual([null, null])
+      expect(info.explorer.journal.used['585']).toBe(1)
+    })
+  }
 
   test('a phone can build and mine, then move, look and jump together without mouse capture', async ({ page, context }) => {
     const errors = []
@@ -2512,6 +2653,36 @@ test('the browser prevents leaving a failed local checkpoint and retries on save
   expect((await savedWorld(page)).info.player.slot).toBe(7)
 })
 
+test('analog trigger release interrupts a serving and a fresh digital hold stops at full food', async ({ page }) => {
+  const { update } = await virtualGamepad(page)
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 366, count: 2, meta: 0 }
+    info.explorer.vitals.food = 15
+    info.explorer.vitals.saturation = 0
+    info.player.pitch = 0.9
+  })
+  const canvas = page.locator('#world')
+  const trigger = async value => {
+    await page.evaluate(value => { window.pad.buttons[6].value = value }, value)
+    await update({})
+  }
+  await trigger(0.3)
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Eating')
+  await trigger(0.8)
+  await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+  await trigger(0.3)
+  await expect(canvas).toHaveAttribute('aria-description', 'Hold to finish')
+  await update({ buttons: [6] })
+  await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+  await expect(canvas).toHaveAttribute('aria-description', 'Meal finished', { timeout: 45000 })
+  await update({})
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.vitals.food).toBe(20)
+  expect(info.explorer.pack.items.belt[0]?.count).toBe(1)
+  expect(info.explorer.journal.used['366']).toBe(1)
+})
+
 test('hold to eat cooked chicken while starving, even on the first pointer capture', async ({ page }) => {
   await page.addInitScript(() => {
     // Observe the original PCM buffers as they reach Web Audio. Keep playback
@@ -2556,6 +2727,43 @@ test('hold to eat cooked chicken while starving, even on the first pointer captu
   expect(info.explorer.vitals.food).toBe(6)
   expect(info.explorer.pack.items.belt[0]).toBeNull()
   expect(info.explorer.journal.used['366']).toBe(1)
+})
+
+test('recipe search accepts a second food query at the previous caret', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404) // Creative
+  await frames(page)
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  const click = async (x, y) => {
+    await page.mouse.click(x, y)
+    await frames(page, 6)
+  }
+  const input = page.locator('body > input[type=text]')
+  await click(839, 165) // Recipes
+  await click(512, 163)
+  await expect(input).toBeFocused()
+  await page.keyboard.type('Pumpkin Pie')
+  await frames(page, 8)
+  await click(553, 210) // Open the pie
+  await expect(input).not.toBeFocused()
+  await click(436, 110) // Back
+  // The browser's transparent IME input stays over the former caret.
+  // Clicking there must reach the canvas and reactivate the search.
+  const caret = await input.boundingBox()
+  expect(caret).toBeTruthy()
+  await click(caret.x + caret.width / 2, caret.y + caret.height / 2)
+  await expect(input).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('beetroot')
+  await frames(page, 8)
+  await expect(input).toBeFocused()
+  await screen(page, 'inventory')
 })
 
 test('a short tap cancels eating and a held food shortcut finishes one serving', async ({ page }) => {
