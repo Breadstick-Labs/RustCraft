@@ -594,11 +594,18 @@ impl Brain {
         w: &mut World,
         e: &mut Entity,
         s: &Senses,
-        (speed, difficulty, burning, driver, hand): (f32, Difficulty, bool, Option<Plan>, Weapon),
+        (speed, rules, burning, driver, hand): (
+            f32,
+            crate::rules::ServerRules,
+            bool,
+            Option<Plan>,
+            Weapon,
+        ),
         actions: &mut Vec<Action>,
         searches: &mut u8,
     ) {
         use Creature::*;
+        let difficulty = rules.difficulty;
         if self.kind == Bat {
             self.bat_step(w, e, s, speed);
             return;
@@ -765,7 +772,7 @@ impl Brain {
                 WanderingTrader => self.traveler(w, s),
                 SulfurCube => self.roam(w, s, 0.055, 12.),
                 Guardian | ElderGuardian | Warden => self.channel(w, s, actions),
-                Evoker | Illusioner => self.ritual(w, s, e.weapon(), difficulty, actions),
+                Evoker | Illusioner => self.ritual(w, s, e.weapon(), rules, actions),
                 Wither => self.bombard(w, s, e, difficulty, actions),
                 Creaking => self.stalk(w, s, e),
                 Hoglin | Zoglin => self.herd_plan(w, s),

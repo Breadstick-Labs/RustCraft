@@ -766,7 +766,7 @@ impl Life {
                 } else if me.kind == Creature::Pillager {
                     brain.barrage(w, &senses, e.weapon(), self.rules.difficulty, &mut actions)
                 } else if me.kind == Creature::Evoker {
-                    brain.ritual(w, &senses, e.weapon(), self.rules.difficulty, &mut actions)
+                    brain.ritual(w, &senses, e.weapon(), self.rules, &mut actions)
                 } else {
                     let ride = if hand.spear() {
                         senses.neighbors().find(|m| m.id == mount)
@@ -1097,7 +1097,7 @@ impl Life {
                     w,
                     e,
                     &senses,
-                    (speed, self.rules.difficulty, too_hot, driver, hand),
+                    (speed, self.rules, too_hot, driver, hand),
                     &mut actions,
                     &mut searches,
                 );

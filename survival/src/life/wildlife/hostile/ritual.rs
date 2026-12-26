@@ -139,9 +139,10 @@ impl Brain {
         w: &mut World,
         s: &Senses,
         weapon: Weapon,
-        difficulty: Difficulty,
+        rules: crate::rules::ServerRules,
         actions: &mut Vec<Action>,
     ) -> Plan {
+        let difficulty = rules.difficulty;
         let mut r = self.ritual.take().unwrap_or_default();
         let now = s.now;
         let me = s.me;
@@ -153,8 +154,18 @@ impl Brain {
         r.updated = now;
         let threat = r.target(w, s);
         let blue = || {
-            s.closest(16., |m| m.kind == Sheep && m.appearance & 15 == 11)
-                .map(Mark::creature)
+            // Protection blocks new casts. An admitted spell can finish on
+            // its original sheep, even if the rule changed during the windup.
+            let continuing = matches!(r.cast, Some((Rite::Dye, _)));
+            if !rules.mob_griefing && !continuing {
+                return None;
+            }
+            s.closest(16., |m| {
+                m.kind == Sheep
+                    && m.appearance & 15 == 11
+                    && (rules.mob_griefing || r.focus == Some(Focus::Creature(m.id)))
+            })
+            .map(Mark::creature)
         };
         let Some(m) = threat.or_else(|| {
             (me.kind == Evoker && now >= r.color && now >= r.ready)

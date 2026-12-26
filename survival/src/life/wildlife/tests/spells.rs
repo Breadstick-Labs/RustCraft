@@ -4,6 +4,7 @@ use Creature::*;
 mod beam_limits;
 mod calls;
 mod dart;
+mod dye;
 mod helpers;
 mod impact;
 mod phase;
