@@ -120,6 +120,7 @@ include!("mob_harvest.rs");
 include!("mob_pigs.rs");
 include!("mob_passives.rs");
 include!("mob_aquatic.rs");
+include!("mob_schools.rs");
 include!("mob_events.rs");
 include!("mob_recycling.rs");
 include!("mob_archery.rs");
