@@ -1,0 +1,219 @@
+// Run from the coordinator checkout. Only the coordinator writes a board.
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+
+const repo = 'Breadstick-Labs/RustCraft'
+const stages = ['implement', 'review', 'test', 'pr']
+const validId = s => typeof s === 'string' && /^[a-z0-9][a-z0-9_-]*$/i.test(s)
+const sha = s => typeof s === 'string' && /^[0-9a-f]{40}$/.test(s)
+const filled = s => typeof s === 'string' && s.trim().length > 0
+const positive = n => Number.isSafeInteger(n) && n > 0
+
+function requireThat(ok, message) {
+  if (!ok) throw Error(message)
+}
+
+function find(board, id) {
+  const card = board.cards.find(c => c.id === id)
+  requireThat(card, 'Unknown card ' + id)
+  return card
+}
+
+export function plan({ goal, cards }) {
+  requireThat(filled(goal) && Array.isArray(cards) && cards.length, 'Need a goal and ordered cards')
+  const seen = new Set()
+  const queue = cards.map(({ id, task, accept, locks, after = [] }) => {
+    requireThat(validId(id) && !seen.has(id) && filled(task) && filled(accept), 'Invalid or duplicate card ' + id)
+    requireThat(Array.isArray(locks) && locks.length && locks.every(filled), 'List shared resource locks on ' + id)
+    requireThat(Array.isArray(after) && after.every(parent => seen.has(parent)), 'Order parents before ' + id)
+    seen.add(id)
+    return { id, task, accept, locks, after, stage: 'implement', history: [] }
+  })
+  return { goal, cards: queue }
+}
+
+function blocked(board, card) {
+  return board.cards.filter(c => card.after.includes(c.id) && c.stage !== 'pr' ||
+    c !== card && c.owner && card.locks.some(key => c.locks.includes(key))).map(c => c.id)
+}
+
+export function move(board, action, id, actor, proof, revision) {
+  const card = find(board, id)
+  const { stage, owner } = card
+  requireThat(filled(actor), 'Supply the actor')
+  if (action === 'claim') {
+    requireThat(!owner && stage !== 'pr' && !blocked(board, card).length, 'Unavailable ' + id)
+    requireThat(stage === 'implement' || actor !== card.author, 'Use an independent reviewer or tester')
+    requireThat(stage !== 'test' || actor !== card.reviewer, 'Use a fresh tester')
+    card.owner = actor
+    return
+  }
+  requireThat(filled(proof), 'Supply evidence or a reason')
+  requireThat(owner === actor || (!owner && action === 'return'), 'Check the current owner')
+  if (action === 'pass') {
+    requireThat(!blocked(board, card).length && sha(revision), 'Check dependencies and full commit SHA')
+    if (stage === 'implement') {
+      card.sha = revision
+      card.author = actor
+    } else {
+      requireThat(revision === card.sha, 'Review and test the same revision')
+    }
+    if (stage === 'review') card.reviewer = actor
+    card.stage = stages[stages.indexOf(stage) + 1]
+  } else if (action === 'return') {
+    card.stage = 'implement'
+    board.bound = false
+    // Keep the previous manifest for reconciliation, never reuse its verdict.
+    delete board.lastPoll
+  } else {
+    requireThat(action === 'release', 'Expected claim, pass, release or return')
+  }
+  card.history.push({ at: new Date().toISOString(), stage, actor, action, proof, sha: card.sha })
+  delete card.owner
+}
+
+export function bind(board, manifest) {
+  const { base, stack, layers } = manifest
+  requireThat(sha(base) && positive(stack) && Array.isArray(layers) && layers.length, 'Invalid stack')
+  const seen = new Set(), prs = new Set(), branches = new Set()
+  for (const { pr, branch, head, ids, proof } of layers) {
+    requireThat(positive(pr) && !prs.has(pr) && filled(branch) && branch !== 'main' &&
+      !branches.has(branch) && sha(head) && filled(proof), 'Check layer identity and integration proof')
+    prs.add(pr)
+    branches.add(branch)
+    requireThat(Array.isArray(ids) && ids.length, 'Missing layer cards')
+    for (const id of ids) {
+      const card = find(board, id)
+      requireThat(!seen.has(id) && card.stage === 'pr' && card.after.every(p => seen.has(p)),
+        'Unready, duplicate or out-of-order card ' + id)
+      seen.add(id)
+    }
+  }
+  requireThat(seen.size === board.cards.length, 'Include the entire working set')
+  // A new parent needs a freshly restacked child, even if the old checks passed.
+  for (const [i, layer] of layers.entries()) {
+    const previous = board.manifest
+    const old = previous?.layers.findIndex(l => l.pr === layer.pr)
+    if (old >= 0 && previous.layers[old].head === layer.head) {
+      requireThat((previous.layers[old - 1]?.head ?? previous.base) === (layers[i - 1]?.head ?? base),
+        'Restack #' + layer.pr + ' on its new parent')
+    }
+  }
+  board.manifest = manifest
+  board.bound = true
+  delete board.lastPoll
+}
+
+function github(...args) {
+  const { status, stdout, stderr, error } = spawnSync('gh', args, { encoding: 'utf8', timeout: 30000 })
+  if (error) throw error
+  if (args[0] === 'pr' && /no checks reported/i.test(stderr)) return []
+  // gh pr checks may exit nonzero with valid pending or failed rows.
+  if (status !== 0 && !(args[0] === 'pr' && [1, 8].includes(status) && stdout.trim().startsWith('['))) {
+    throw Error(stderr.trim() || 'GitHub query failed')
+  }
+  return JSON.parse(stdout)
+}
+
+function inspect(manifest, i, gh) {
+  const { layers, base, stack } = manifest
+  const { pr, head, branch } = layers[i]
+  const pull = () => gh('api', 'repos/' + repo + '/pulls/' + pr)
+  function verify(p) {
+    requireThat(p.state === 'open' && !p.draft && p.head.repo?.full_name === repo &&
+      p.head.ref === branch && p.head.sha === head && p.base.ref === (layers[i - 1]?.branch ?? 'main') &&
+      p.base.sha === (layers[i - 1]?.head ?? base) && p.stack?.number === stack &&
+      p.stack.base?.ref === 'main' && p.stack.position === i + 1 && p.stack.size === layers.length,
+      'Stack or revision changed on #' + pr + '. Reconcile before continuing.')
+  }
+  verify(pull())
+  const checks = gh('pr', 'checks', String(pr), '-R', repo, '--json', 'name,state,bucket,link,event,workflow')
+  const current = pull()
+  verify(current)
+  const failed = checks.filter(c => ['fail', 'cancel'].includes(c.bucket))
+  if (failed.length) return { pr, state: 'failed', failed }
+  const success = name => checks.find(c => c.event === 'pull_request' && c.workflow === 'RustCraft' &&
+    c.name === name && c.state === 'SUCCESS' && c.bucket === 'pass')
+  const tip = i === layers.length - 1
+  // A site-only success from before the PR became the tip misses combined gameplay.
+  const gate = success('Gate')
+  const combined = success('Check Windows workspace') ||
+    (!current.title?.includes('[full ci]') && success('Test core gameplay and input'))
+  const green = gate && (!tip || (combined && success('Verify website and release tooling'))) &&
+    checks.every(c => ['pass', 'skipping'].includes(c.bucket))
+  return { pr, head, state: green ? 'green' : 'waiting', gate: gate?.link }
+}
+
+export function poll(board, gh = github) {
+  requireThat(board.bound, 'Bind the tested stack before watching')
+  const { layers } = board.manifest
+  const results = layers.map((_, i) => inspect(board.manifest, i, gh))
+  for (const [i, result] of results.entries()) {
+    if (result.state !== 'failed') continue
+    const reason = JSON.stringify({ ...result, head: layers[i].head })
+    for (const id of layers[i].ids) move(board, 'return', id, 'watcher', reason)
+  }
+  const state = !board.bound ? 'rework' : results.every(r => r.state === 'green') ? 'green' : 'waiting'
+  board.lastPoll = { at: new Date().toISOString(), state, results }
+  return board.lastPoll
+}
+
+async function main([run, action, ...args]) {
+  requireThat(validId(run), 'Usage: node factory.mjs RUN init|status|show|claim|pass|release|return|bind|watch')
+  const dir = '.worktrees/factory/' + run
+  const file = dir + '/board.json'
+  const stdin = () => JSON.parse(readFileSync(0, 'utf8'))
+  if (action === 'init') {
+    const board = plan(stdin())
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, JSON.stringify(board, null, 2), { flag: 'wx', mode: 0o600 })
+    return
+  }
+  requireThat(existsSync(file), 'Run init first in the coordinator checkout')
+  const board = JSON.parse(readFileSync(file, 'utf8'))
+  if (action === 'status') {
+    const cards = board.cards.map(c => ({
+      id: c.id, stage: c.stage, owner: c.owner, blockedBy: blocked(board, c), task: c.task, sha: c.sha,
+    }))
+    console.log(JSON.stringify({ ...board, cards }, null, 2))
+    return
+  }
+  if (action === 'show') {
+    console.log(JSON.stringify(find(board, args[0]), null, 2))
+    return
+  }
+  function save() {
+    const temp = file + '.' + process.pid
+    writeFileSync(temp, JSON.stringify(board, null, 2), { mode: 0o600 })
+    renameSync(temp, file)
+  }
+  if (action === 'watch') {
+    const count = Number(args[0] ?? 1)
+    requireThat(positive(count), 'Specify a positive poll count')
+    for (let i = 0; i < count; i++) {
+      const snapshot = JSON.stringify(board)
+      const verdict = poll(board)
+      requireThat(JSON.stringify(JSON.parse(readFileSync(file, 'utf8'))) === snapshot, 'Board changed. Restart watch.')
+      save()
+      console.log(JSON.stringify(verdict))
+      if (verdict.state !== 'waiting' || i === count - 1) {
+        process.exitCode = { green: 0, waiting: 2, rework: 3 }[verdict.state]
+        return
+      }
+      await sleep(Math.max(60000, board.manifest.layers.length * 4000))
+    }
+  } else {
+    if (action === 'bind') bind(board, stdin())
+    else move(board, action, ...args)
+    save()
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main(process.argv.slice(2)).catch(error => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
+}

@@ -51,6 +51,21 @@ test('PRs use the merge base and check every path, including both sides of moves
   assert.equal(pullRequest(moved, commit()).siteOnly, false)
 })
 
+test('factory tooling runs checks without releasing the game or redeploying the site', t => {
+  const before = repository(t)
+  mkdirSync('.agents/skills/software-factory/scripts', { recursive: true })
+  writeFileSync('.agents/skills/software-factory/scripts/factory.mjs', 'tool')
+  mkdirSync('site/tests')
+  writeFileSync('site/tests/software-factory.test.mjs', 'test')
+  const after = commit()
+  assert.deepEqual(pullRequest(before, after), { siteOnly: true })
+  assert.deepEqual(scope('push', { ref: 'refs/heads/main', before, after }, () => assert.fail('release lookup')),
+    { siteOnly: true })
+  assert.equal(canPublish('website', before, after), true)
+  writeFileSync('Cargo.toml', 'mixed')
+  assert.equal(pullRequest(before, commit()).siteOnly, false)
+})
+
 test('site pushes reuse a promoted native build only when all game changes shipped', t => {
   const sha = repository(t)
   const tag = 'v1.0.0'

@@ -29,6 +29,12 @@ Open a pull request against `main`. Link the issue, describe what you tested and
 
 For item art and rendering changes, use [RustCraft Studio](docs/item-studio.md) to inspect the live models, export contact sheets and compare against a local baseline.
 
+## Run a large workload with Codex
+
+From a trusted checkout, invoke the [software factory](.agents/skills/software-factory/SKILL.md) with a goal and a stopping point. For example, `$software-factory Fix the food discovery backlog. Stack PRs on main and watch until green.`
+
+The coordinator assigns independent work, queues review and testing, and sends failed checks back for fixes. It leaves the stack open unless you request a merge. To continue an interrupted run in the same checkout, use `$software-factory resume <run-id>`. The board stays local under `.worktrees/factory/`.
+
 ## Pull request checks
 
 Game PRs compile workspace tests on Linux, run focused gameplay and networking regressions, check the WebAssembly build with Clippy, and test the website. Site-only changes use website checks. Lower layers of a native GitHub stack run formatting, metadata and tooling checks. The tip covers the combined changes.

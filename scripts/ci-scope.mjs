@@ -14,10 +14,11 @@ export function dependencyKey(lock) {
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
 const maintenance = [
+  '.agents/skills/software-factory/**', 'site/tests/software-factory.test.mjs',
   '.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
   'CONTRIBUTING.md', 'SECURITY.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
 ]
-const sitePaths = ['site/', 'LICENSE', ':(exclude)site/tests/ci-scope.test.mjs']
+const sitePaths = ['site/', 'LICENSE', ...maintenance.filter(path => path.startsWith('site/')).map(path => ':(exclude)' + path)]
 const outsideSite = [':(exclude)site/**', ':(exclude)LICENSE', ...maintenance.map(path => ':(exclude)' + path)]
 
 // Diff the complete trees. A move across the site boundary must count on both sides.
