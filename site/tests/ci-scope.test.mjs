@@ -51,6 +51,44 @@ test('PRs use the merge base and check every path, including both sides of moves
   assert.equal(pullRequest(moved, commit()).siteOnly, false)
 })
 
+test('factory-only work skips the gate and publication while mixed changes retain their checks', t => {
+  const before = repository(t)
+  mkdirSync('.agents/skills/software-factory/scripts', { recursive: true })
+  writeFileSync('.agents/skills/software-factory/scripts/factory.mjs', 'tool')
+  mkdirSync('site/tests')
+  writeFileSync('site/tests/software-factory.test.mjs', 'test')
+  const tooling = commit()
+  mkdirSync('.github/workflows', { recursive: true })
+  mkdirSync('scripts')
+  writeFileSync('.github/workflows/ci.yml', 'workflow')
+  writeFileSync('scripts/ci-scope.mjs', 'detector')
+  writeFileSync('site/tests/ci-scope.test.mjs', 'tests')
+  writeFileSync('CONTRIBUTING.md', 'guide')
+  const after = commit()
+  const checks = (base, head, title = '') => suite('pull_request', {
+    pull_request: { base: { sha: base }, head: { sha: head }, title },
+  }, pullRequest(base, head))
+  for (const head of [tooling, after]) {
+    assert.equal(checks(before, head), 'factory')
+    assert.equal(checks(before, head, '[full ci]'), 'full')
+    const push = { ref: 'refs/heads/main', before, after: head }
+    const result = scope('push', push, () => assert.fail('release lookup'))
+    assert.deepEqual(result, { siteOnly: true, factory: true })
+    assert.equal(suite('push', push, result), 'factory')
+  }
+  assert.equal(checks(tooling, after), 'quick')
+  assert.equal(canPublish('website', before, after), true)
+  writeFileSync('site/index.html', 'website')
+  const site = commit()
+  assert.equal(checks(before, site), 'quick')
+  assert.equal(canPublish('website', before, site), false)
+  writeFileSync('Cargo.toml', 'mixed')
+  const game = commit()
+  assert.equal(checks(before, game), 'quick')
+  assert.equal(pullRequest(before, game).siteOnly, false)
+  assert.deepEqual(scope('push', { ref: 'refs/heads/main', before, after: game }), { siteOnly: false })
+})
+
 test('site pushes reuse a promoted native build only when all game changes shipped', t => {
   const sha = repository(t)
   const tag = 'v1.0.0'

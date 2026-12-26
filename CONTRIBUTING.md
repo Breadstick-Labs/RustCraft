@@ -29,6 +29,22 @@ Open a pull request against `main`. Link the issue, describe what you tested and
 
 For item art and rendering changes, use [RustCraft Studio](docs/item-studio.md) to inspect the live models, export contact sheets and compare against a local baseline.
 
+## Run a large workload with Codex
+
+From a trusted checkout, give the [software factory](.agents/skills/software-factory/SKILL.md) a short goal like `$software-factory Fix survival food.` or paste a full specification. Codex checks existing work, asks about missing decisions such as the target release, and saves a private brief. It maps each requirement to work cards and prepares separate instructions for implementation, review and testing.
+
+Include any decisions you already know. For example, `$software-factory Fix the food discovery backlog for the next available 1.5.x release. Track progress in a GitHub issue, stack PRs on main and watch until green.`
+
+The coordinator assigns independent work, queues review and testing, and sends failed checks back for fixes. When requested, a single GitHub issue shows each item's stage, linked PR and gate progress. The stack stays open unless you request a merge.
+
+All coordinators under one OS account share a single local dashboard. Run `node .agents/skills/software-factory/scripts/portal.mjs start` with Node 24 in each coordinator checkout to register or reconnect it. The first start prefers port 4377 and automatically finds a free port if needed. Later starts return the same homepage. Append a run ID to get a direct board link. The homepage shows progress across checkouts and lets you hide paused runs. Open a factory to inspect cards, reviews and test evidence.
+
+The dashboard listens only on loopback and can display private local details. Keep it off shared networks. Run `node .agents/skills/software-factory/scripts/portal.mjs stop` to disconnect this checkout and all its runs. The last checkout to disconnect shuts down the dashboard. Saved work stays in each coordinator checkout.
+
+Local GPU tests share a queue across worktrees and factories under one OS account. Standalone agents should check with other testers too. Run `node .agents/skills/software-factory/scripts/gpu.mjs status` to see reservations. From the repo root, for example, run `node .agents/skills/software-factory/scripts/gpu.mjs run standalone browser my-agent -- npm --prefix site run test:browser`. For manual play use `hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. The portal shows the active reservation and waiting agents. Tests launched outside the helper are invisible to the queue.
+
+To continue an interrupted run in the same checkout, use `$software-factory resume <run-id>`. Find the run ID in the tracker or run `node .agents/skills/software-factory/scripts/factory.mjs list`. Keep `.worktrees/factory/` and the worker checkouts until delivery. Private evidence and recovery files stay local.
+
 ## Pull request checks
 
 Game PRs compile workspace tests on Linux, run focused gameplay and networking regressions, check the WebAssembly build with Clippy, and test the website. Site-only changes use website checks. Lower layers of a native GitHub stack run formatting, metadata and tooling checks. The tip covers the combined changes.

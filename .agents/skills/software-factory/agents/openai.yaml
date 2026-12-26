@@ -1,0 +1,4 @@
+interface:
+  display_name: "Software Factory"
+  short_description: "Turn a goal or detailed spec into parallel work"
+  default_prompt: "Use $software-factory to turn my request into a work plan, ask about missing decisions, then execute within the agreed scope."
