@@ -1464,6 +1464,7 @@ impl Life {
             })
             .collect();
         let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
+        self.relics.pause_absent_omens(self.time, &observers);
         self.step_world(w, &positions, &observers);
         for p in &mut positions {
             *p = w.after_push(*p);

@@ -320,6 +320,7 @@ impl Stack {
             self.id,
             373 | 386 | 421 | 523
                 ..=525
+                    | 677
                     | 682
                     | 692
                     | 704
@@ -490,7 +491,7 @@ impl Stack {
                 | 249
                 | 621..=642
                 | 644..=662
-                | 675..=677
+                | 675..=676
                 | 680..=681
                 | 683..=691
                 | 693..=699
@@ -506,6 +507,7 @@ impl Stack {
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
                 4257..=4272 => self.valid_layers(),
                 4328 => self.pot_sides().is_some(),
+                677 => self.meta <= 4,
                 682 => self.meta == 0 || self.stew_effect().is_some(),
                 FIRST_EXTENDED_BLOCK.. => {
                     self.extended_block()

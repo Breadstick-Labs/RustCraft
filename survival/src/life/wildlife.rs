@@ -40,7 +40,7 @@ pub mod recovery;
 mod relic;
 pub mod schools;
 pub(super) mod sentries;
-pub(super) use relic::Relics;
+pub(super) use relic::{MovingOmen, Relics};
 mod sniffer;
 mod spawn;
 mod spawners;

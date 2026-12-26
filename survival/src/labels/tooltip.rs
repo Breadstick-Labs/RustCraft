@@ -189,7 +189,11 @@ impl Description {
                 self.line(Muted, "Ingredients:");
                 self.line(Bonus, " Netherite Ingot");
             }
-            677 => self.line(Penalty, "Bad Omen (100:00)"),
+            677 if (1..=4).contains(&s.meta) => self.line(
+                Bonus,
+                format!("Bad Omen{} (100:00)", rank(s.meta as u8 + 1)),
+            ),
+            677 => self.line(Bonus, "Bad Omen (100:00)"),
             682 if view.creative && s.stew_effect().is_some() => {
                 self.effects(s.stew_effect().into_iter())
             }

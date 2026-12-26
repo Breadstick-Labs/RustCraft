@@ -1,0 +1,173 @@
+use super::*;
+use rustcraft_voxel::Generator;
+
+#[test]
+fn fields_food_chances_and_quantities_follow_the_complete_vault_pools() {
+    const RUNS: u64 = 100_000;
+    for ominous in [false, true] {
+        let mut bottles = 0;
+        let mut honey = [0; 3];
+        let mut honey_openings = 0;
+        let mut carrots = [0; 3];
+        let mut apples = 0;
+        let mut enchanted = 0;
+        for seed in 0..RUNS {
+            let rewards = loot::payout(seed, ominous, loot::Table::Fields);
+            assert!(!rewards.is_empty() && rewards.len() <= 5);
+            assert!(rewards.iter().all(|s| s.valid()));
+            let mut has_honey = false;
+            let mut has_bottle = false;
+            for item in rewards {
+                match item.id {
+                    677 => {
+                        assert_eq!(item.count, 1);
+                        has_bottle = true;
+                    }
+                    620 => {
+                        has_honey = true;
+                        honey[item.count as usize] += 1;
+                    }
+                    584 => carrots[item.count as usize] += 1,
+                    322 => apples += 1,
+                    701 => enchanted += 1,
+                    4317 => assert!(ominous),
+                    _ => (),
+                }
+            }
+            honey_openings += u64::from(has_honey);
+            bottles += u64::from(has_bottle);
+        }
+
+        // One to three common rolls plus a 1/5 chance of an extra roll.
+        let chance = |tickets: f64| {
+            let miss = 1. - tickets;
+            1. - (1. - tickets / 5.) * (miss + miss.powi(2) + miss.powi(3)) / 3.
+        };
+        let check = |actual: u64, expected: f64| {
+            let rate = actual as f64 / RUNS as f64;
+            assert!(
+                (rate - expected).abs() < 0.005,
+                "{ominous} {rate} vs {expected}"
+            );
+        };
+        if ominous {
+            check(bottles, chance(1. / 15.));
+            assert_eq!((honey, carrots), ([0; 3], [0; 3]));
+            check(apples, 0.8 * 3. / 29.);
+            check(enchanted, 0.75 * 3. / 10.);
+        } else {
+            check(bottles, chance(2. / 25.));
+            check(honey_openings, chance(3. / 25.));
+            for size in 1..=2 {
+                check(honey[size], 2.2 * 3. / 25. / 2.);
+                check(carrots[size], 0.8 * 2. / 23. / 2.);
+            }
+            check(apples, 0.25 * 4. / 12.);
+            assert_eq!(enchanted, 0);
+        }
+    }
+}
+
+fn reward(id: u16, count: u8, meta: u64) -> Stack {
+    Stack { id, count, meta }
+}
+
+#[test]
+fn only_new_fields_payments_use_full_food_weights() {
+    for generator in [
+        Generator::Trials,
+        Generator::Watersheds,
+        Generator::Fields,
+        Generator::FieldsWilderness,
+    ] {
+        for (owner, ominous, before, after) in [
+            // The earlier carrot roll shifted the surviving bottle's level slot.
+            (
+                3,
+                false,
+                vec![reward(584, 2, 0), Stack::one(677)],
+                vec![reward(677, 1, 1)],
+            ),
+            (
+                297,
+                false,
+                vec![reward(388, 2, 0), reward(620, 2, 0)],
+                vec![reward(388, 2, 0)],
+            ),
+            (
+                647,
+                true,
+                vec![Stack::one(144), reward(677, 1, 4)],
+                vec![Stack::one(144)],
+            ),
+            // No supported draws remain. The key must still pay out.
+            (
+                811,
+                false,
+                vec![reward(584, 2, 0), reward(620, 2, 0)],
+                vec![reward(388, 4, 0)],
+            ),
+            (
+                2368,
+                true,
+                vec![Stack::one(322), reward(677, 1, 2)],
+                vec![reward(388, 4, 0)],
+            ),
+        ] {
+            let (mut l, mut w) = (Life::default(), World::with_generator(64, generator));
+            let idle = Block::vault(0, ominous, 0);
+            assert!(l.change(&mut w, P, idle));
+            step(&mut l, &mut w, &[observer(owner)]);
+            let mut a = player(owner);
+            a.pack.items.belt[0] = Some(Stack::one(if ominous { 676 } else { 675 }));
+            assert_eq!(
+                l.act(&mut w, &mut a, aim(), false, Some(Command::Use))
+                    .changed,
+                Some(P)
+            );
+            assert!(a.pack.items.belt[0].is_none());
+            let expected = match generator {
+                Generator::Fields | Generator::FieldsWilderness => after,
+                _ => before,
+            };
+            reload(&mut l, &mut w);
+            assert_eq!(l.vault_display(P, at(&mut w, P)), Some(expected[0]));
+            for _ in 0..100 {
+                step(&mut l, &mut w, &[]);
+            }
+            assert_eq!(drops(&l), expected, "{generator:?} {owner}");
+            assert_eq!(at(&mut w, P), idle);
+            assert!(l.relics.claimed(P, owner));
+        }
+    }
+}
+
+#[test]
+fn pending_levelled_rewards_keep_their_exact_tail_on_reload() {
+    for (owner, ominous, expected) in [
+        (3, false, Stack::one(677)),
+        (297, false, reward(620, 2, 0)),
+        (647, true, reward(677, 1, 4)),
+    ] {
+        let (mut l, mut w) = (
+            Life::default(),
+            World::with_generator(64, Generator::Fields),
+        );
+        let paying = Block::vault(0, ominous, 3);
+        assert!(l.change(&mut w, P, paying));
+        let pending = serde_json::json!({
+            "seed": draw(P, 64 ^ owner, 1), "index": 1, "next": 1,
+            "fields_rewards": ominous, "bottle_levels": true,
+        });
+        l.relics
+            .vaults
+            .insert(P, serde_json::from_value(pending).unwrap());
+        reload(&mut l, &mut w);
+        assert_eq!(l.vault_display(P, paying), Some(expected));
+        for _ in 0..25 {
+            step(&mut l, &mut w, &[]);
+        }
+        assert_eq!(drops(&l), [expected]);
+        assert_eq!(at(&mut w, P), Block::vault(0, ominous, 0));
+    }
+}

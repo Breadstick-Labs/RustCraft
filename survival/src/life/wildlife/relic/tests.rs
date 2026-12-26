@@ -3,7 +3,9 @@ use super::*;
 mod apples;
 mod capacity;
 mod generated;
+mod omen;
 mod payout;
+mod weights;
 
 #[test]
 fn generated_vault_previews_match_across_host_and_browser() {
@@ -292,7 +294,7 @@ fn relic_reward_provenance_and_equipment() {
         assert!(crate::creative::search("").any(|(_, s, _)| s.id == id && s.valid()));
         if id != 678 {
             let invalid = Stack {
-                meta: 1,
+                meta: if id == 677 { 5 } else { 1 },
                 ..Stack::one(id)
             };
             assert!(!invalid.valid());

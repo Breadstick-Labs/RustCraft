@@ -67,6 +67,7 @@ pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Sta
 
 #[must_use = "restore the portable homes in the destination life"]
 pub struct MovingHomes {
+    omen: wildlife::MovingOmen,
     homes: Vec<(u64, Parcel)>,
     books: Vec<(u64, village::Volume)>,
     tags: Vec<(u64, String)>,
@@ -109,6 +110,7 @@ impl Life {
         let books = self.library.take(portable());
         let tags = self.library.take_tags(portable());
         MovingHomes {
+            omen: self.relics.take_omen(actor.owner, self.time),
             tags,
             homes,
             boxes,
@@ -117,6 +119,7 @@ impl Life {
     }
 
     pub fn bring_homes(&mut self, homes: MovingHomes) {
+        self.relics.bring_omen(homes.omen, self.time);
         self.library.bring(homes.books);
         self.library.bring_tags(homes.tags);
         for (id, slots) in homes.boxes {

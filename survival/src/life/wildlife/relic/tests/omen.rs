@@ -1,0 +1,299 @@
+use super::*;
+use crate::labels::tooltip;
+use rustcraft_voxel::Generator;
+
+fn bottle(meta: u64) -> Stack {
+    Stack {
+        meta,
+        ..Stack::one(677)
+    }
+}
+
+#[test]
+fn bottle_amplifier_is_bounded_visible_and_preserved() {
+    let mut a = player(1);
+    for (meta, rank) in ["", " II", " III", " IV", " V"].into_iter().enumerate() {
+        let s = bottle(meta as u64);
+        assert!(s.valid(), "{s:?}");
+        assert_eq!(s.damage(), 0);
+        assert_eq!(a.pack.items.insert(Stack { count: 63, ..s }), None);
+        assert_eq!(a.pack.items.insert(s), None);
+        assert_eq!(a.pack.items.belt[meta], Some(Stack { count: 64, ..s }));
+        let saved = serde_json::to_vec(&s).unwrap();
+        assert_eq!(serde_json::from_slice::<Stack>(&saved).unwrap(), s);
+        let tip = tooltip::describe(s, Default::default());
+        assert_eq!(tip.lines[1].0, tooltip::Style::Bonus);
+        assert_eq!(
+            tip.plain(),
+            format!("Ominous Bottle\nBad Omen{rank} (100:00)")
+        );
+    }
+    for meta in [5, 255, u64::MAX] {
+        let s = bottle(meta);
+        assert!(!s.valid());
+        assert_eq!(a.pack.items.insert(s), Some(s));
+        assert!(serde_json::from_slice::<Stack>(&serde_json::to_vec(&s).unwrap()).is_err());
+    }
+}
+
+#[test]
+fn paid_vault_levels_survive_reload_and_match_the_ejected_item() {
+    for ominous in [false, true] {
+        let levels = if ominous { 2..=4 } else { 0..=1 };
+        let active = Block::vault(0, ominous, 1);
+        let previews: BTreeSet<_> = (0..1024)
+            .filter_map(|i| Life::vault_preview(P, active, 20 * i))
+            .filter(|s| s.id == 677)
+            .map(|s| s.meta)
+            .collect();
+        assert_eq!(previews, levels.clone().collect());
+        let mut seen = BTreeSet::new();
+        for owner in 1..=256 {
+            let Some(index) = loot::payout(draw(P, 64 ^ owner, 1), ominous, loot::Table::Fields)
+                .iter()
+                .position(|s| s.id == 677)
+            else {
+                continue;
+            };
+            let (mut l, mut w) = (
+                Life::default(),
+                World::with_generator(64, Generator::Fields),
+            );
+            assert!(l.change(&mut w, P, Block::vault(0, ominous, 0)));
+            step(&mut l, &mut w, &[observer(owner)]);
+            let mut a = player(owner);
+            a.pack.items.belt[0] = Some(Stack::one(if ominous { 676 } else { 675 }));
+            assert_eq!(
+                l.act(&mut w, &mut a, aim(), false, Some(Command::Use))
+                    .changed,
+                Some(P)
+            );
+            for _ in 0..14 + 20 * index {
+                step(&mut l, &mut w, &[]);
+            }
+            let block = at(&mut w, P);
+            let next = l.vault_display(P, block).unwrap();
+            assert_eq!(next.id, 677);
+            assert!(levels.contains(&next.meta), "{ominous} {next:?}");
+            if !seen.insert(next.meta) {
+                continue;
+            }
+            reload(&mut l, &mut w);
+            assert_eq!(l.vault_display(P, block), Some(next));
+            l.time += 19;
+            step(&mut l, &mut w, &[]);
+            assert_eq!(drops(&l)[index], next);
+            if seen.len() == levels.clone().count() {
+                break;
+            }
+        }
+        assert_eq!(seen, levels.collect());
+    }
+}
+
+fn drink(l: &mut Life, w: &mut World, a: &mut Explorer, stack: Stack) {
+    a.pack.items.belt[0] = Some(stack);
+    l.act(w, a, aim(), false, Some(Command::Use));
+    l.time += 31;
+    l.act(w, a, aim(), false, None);
+    assert_eq!(a.pack.items.belt[0], Some(stack));
+    l.time += 1;
+    l.act(w, a, aim(), false, Some(Command::EndMeal));
+}
+
+#[test]
+fn every_amplifier_converts_to_fifteen_minutes_per_level_and_expires() {
+    for meta in 0..=4 {
+        let (mut l, mut w, mut a) = (Life::default(), World::new(64), player(42));
+        assert_eq!(a.vitals.food, 20);
+        drink(&mut l, &mut w, &mut a, bottle(meta));
+        assert_eq!(a.pack.items.belt[0], None);
+        assert_eq!(a.journal.used[&677], 1);
+        assert_eq!(a.vitals.food, 20);
+        reload(&mut l, &mut w);
+        let omen = &l.relics.omens[&a.owner];
+        assert_eq!(omen.bad_level(l.time + 119_999), Some(meta + 1));
+        assert_eq!(omen.bad_level(l.time + 120_000), None);
+        let cage = Block::TrialBreezeSpawner;
+        l.change(&mut w, P, cage.trial_pose(false, 1));
+        l.time += 119_998;
+        assert_eq!(
+            step(&mut l, &mut w, &[observer(a.owner)]),
+            cage.trial_pose(true, 2)
+        );
+        reload(&mut l, &mut w);
+        let trial = &l.relics.omens[&a.owner];
+        assert_eq!(trial.bad_level(l.time), None);
+        assert_eq!(trial.trial_until, l.time + 18_000 * (meta + 1));
+        l.time = trial.trial_until - 2;
+        step(&mut l, &mut w, &[]);
+        assert!(l.relics.omens.contains_key(&a.owner));
+        step(&mut l, &mut w, &[]);
+        assert!(l.relics.omens.is_empty());
+    }
+}
+
+#[test]
+fn swapping_levels_cancels_and_creative_keeps_the_drink() {
+    let (mut l, mut w, mut a) = (Life::default(), World::new(64), player(42));
+    a.pack.items.belt[0] = Some(bottle(4));
+    l.act(&mut w, &mut a, aim(), false, Some(Command::Use));
+    a.pack.items.belt[0] = Some(bottle(2));
+    l.time += 32;
+    l.act(&mut w, &mut a, aim(), false, None);
+    assert_eq!(a.pack.items.belt[0], Some(bottle(2)));
+    assert!(l.relics.omens.is_empty());
+    a.mode = crate::progress::Mode::Creative;
+    drink(&mut l, &mut w, &mut a, bottle(3));
+    assert_eq!(a.pack.items.belt[0], Some(bottle(3)));
+    assert!(!a.journal.used.contains_key(&677));
+    assert_eq!(l.relics.omens[&a.owner].bad_level(l.time), Some(4));
+}
+
+#[test]
+fn weaker_effects_age_under_stronger_ones_and_trial_has_priority() {
+    let (mut l, mut w, mut a, mut b) = (Life::default(), World::new(64), player(1), player(2));
+    drink(&mut l, &mut w, &mut a, bottle(4));
+    let expires = l.time + 120_000;
+    drink(&mut l, &mut w, &mut a, bottle(1));
+    drink(&mut l, &mut w, &mut b, bottle(2));
+    reload(&mut l, &mut w);
+    let first = &l.relics.omens[&1];
+    assert_eq!(first.bad_level(l.time), Some(5));
+    assert_eq!(first.bad_level(expires), Some(2));
+    assert_eq!(first.bad_level(expires + 32), None);
+    let cage = Block::TrialBreezeSpawner;
+    l.change(&mut w, P, cage.trial_pose(false, 1));
+    let observers = [observer(1), observer(2)];
+    assert_eq!(step(&mut l, &mut w, &observers), cage.trial_pose(true, 2));
+    let until = l.time + 54_000;
+    assert_eq!(l.relics.omens[&1].bad_level(l.time), Some(5));
+    assert_eq!(l.relics.omens[&2].trial_until, until);
+    drink(&mut l, &mut w, &mut b, bottle(3));
+    l.change(&mut w, P, cage.trial_pose(false, 1));
+    assert_eq!(step(&mut l, &mut w, &observers), cage.trial_pose(true, 2));
+    assert_eq!(l.relics.omens[&1].bad_level(l.time), Some(5));
+    assert_eq!(l.relics.omens[&2].trial_until, until);
+    assert_eq!(l.relics.omens[&2].bad_level(l.time), Some(4));
+    drink(&mut l, &mut w, &mut b, Stack::one(335));
+    assert!(!l.relics.omens.contains_key(&2));
+    assert_eq!(l.relics.omens[&1].bad_level(l.time), Some(5));
+}
+
+#[test]
+fn omen_travel_rebases_active_and_hidden_tiers_without_loaning_them_to_peers() {
+    let (mut l, mut w, mut a, mut b) = (Life::default(), World::new(64), player(1), player(2));
+    let mut away = Life {
+        time: 700_000,
+        ..Default::default()
+    };
+    drink(&mut l, &mut w, &mut a, bottle(4));
+    drink(&mut l, &mut w, &mut a, bottle(1));
+    drink(&mut l, &mut w, &mut b, bottle(3));
+    l.time += 119_934;
+    l.depart_world(&mut w, &mut a, FEET);
+    away.bring_homes(l.take_homes(&a));
+    reload(&mut l, &mut w);
+    reload(&mut away, &mut w);
+    assert!(!l.relics.omens.contains_key(&1));
+    assert_eq!(l.relics.omens[&2].bad_level(l.time), Some(4));
+    assert!(!away.relics.omens.contains_key(&2));
+    let omen = &away.relics.omens[&1];
+    assert_eq!(omen.bad_level(away.time + 1), Some(5));
+    assert_eq!(omen.bad_level(away.time + 2), Some(2));
+    assert_eq!(omen.bad_level(away.time + 34), None);
+    let cage = Block::TrialBreezeSpawner;
+    away.change(&mut w, P, cage.trial_pose(false, 1));
+    away.time += 1;
+    assert_eq!(
+        step(&mut away, &mut w, &[observer(1)]),
+        cage.trial_pose(true, 2)
+    );
+    drink(&mut away, &mut w, &mut a, bottle(2));
+    l.bring_homes(away.take_homes(&a));
+    reload(&mut l, &mut w);
+    assert!(away.relics.omens.is_empty());
+    let returned = &l.relics.omens[&1];
+    assert_eq!(returned.trial_until, l.time + 36_000 - 32);
+    assert_eq!(returned.bad_level(l.time), Some(3));
+    assert_eq!(returned.bad_level(l.time + 120_000), None);
+}
+
+#[test]
+fn omen_travel_milk_and_death_cannot_revive_a_parked_effect() {
+    for milk in [true, false] {
+        let (mut l, mut w, mut a) = (Life::default(), World::new(64), player(42));
+        let mut away = Life::default();
+        drink(&mut l, &mut w, &mut a, bottle(3));
+        away.bring_homes(l.take_homes(&a));
+        if milk {
+            drink(&mut away, &mut w, &mut a, Stack::one(335));
+            assert_eq!(a.pack.items.belt[0], Some(Stack::one(325)));
+        } else {
+            a.vitals.health = 0;
+            away.drop_on_death(&mut a, FEET);
+        }
+        assert!(away.relics.omens.is_empty());
+        // Old checkpoints can already have a stale record in the parked layer.
+        l.relics.omens.insert(
+            a.owner,
+            Omen {
+                trial_until: l.time + 99,
+                ..Omen::default()
+            },
+        );
+        reload(&mut l, &mut w);
+        l.bring_homes(away.take_homes(&a));
+        assert!(l.relics.omens.is_empty());
+    }
+}
+
+#[test]
+fn omen_travel_offline_ticks_do_not_spend_a_saved_players_duration() {
+    let (mut l, mut w, mut a, mut b) = (Life::default(), World::new(64), player(1), player(2));
+    let avatar = Player::at_spawn(&mut w);
+    drink(&mut l, &mut w, &mut a, bottle(3));
+    drink(&mut l, &mut w, &mut b, bottle(4));
+    l.time += 119_967;
+    l.tick_players(&mut w, [(&b, &avatar)]);
+    reload(&mut l, &mut w);
+    assert_eq!(l.relics.omens[&1].bad_level(l.time), Some(4));
+    assert_eq!(l.relics.omens[&2].bad_until[4], l.time + 32);
+    l.tick_players(&mut w, [(&a, &avatar)]);
+    assert!(!l.relics.omens.contains_key(&1));
+    assert_eq!(l.relics.omens[&2].bad_until[4], l.time + 32);
+}
+
+#[test]
+fn legacy_omens_and_already_paid_bottles_keep_their_values() {
+    for trial in [false, true] {
+        let old: Omen =
+            serde_json::from_value(serde_json::json!({"until": 42, "trial": trial})).unwrap();
+        assert_eq!(old.bad_level(41), (!trial).then_some(1));
+        assert_eq!(old.bad_level(42), None);
+        assert_eq!(old.trial_until, if trial { 42 } else { 0 });
+    }
+    // The same owner 94 opening as in the apple test, paid before bottle
+    // levels existed, must still display and dispense level I.
+    for (owner, index, ominous, fields) in [
+        (1, 1, false, false),
+        (14, 1, true, false),
+        (94, 0, true, true),
+    ] {
+        let seed = draw(P, 64 ^ owner, 1);
+        let mut pending = serde_json::json!({"seed": seed, "index": index, "next": 1});
+        if fields {
+            pending["fields_rewards"] = true.into();
+        }
+        let (mut l, mut w) = (Life::default(), World::new(64));
+        let block = Block::vault(0, ominous, 3);
+        assert!(l.change(&mut w, P, block));
+        l.relics
+            .vaults
+            .insert(P, serde_json::from_value(pending).unwrap());
+        reload(&mut l, &mut w);
+        assert_eq!(l.vault_display(P, block), Some(Stack::one(677)));
+        step(&mut l, &mut w, &[]);
+        assert_eq!(drops(&l), [Stack::one(677)]);
+    }
+}

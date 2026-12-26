@@ -5,9 +5,12 @@ use rustcraft_voxel::Generator;
 fn ominous_apples_preserve_core_tickets_and_every_non_apple_prize() {
     let mut regular = 0;
     for seed in 0..12_000 {
-        assert_eq!(loot::payout(seed, false, true), loot::vault(seed, false));
+        assert_eq!(
+            loot::payout(seed, false, loot::Table::Apples),
+            loot::vault(seed, false)
+        );
         let old = loot::vault(seed, true);
-        let new = loot::payout(seed, true, true);
+        let new = loot::payout(seed, true, loot::Table::Apples);
         let other = |s: &&Stack| !matches!(s.id, 322 | 701);
         assert!(old.iter().filter(other).eq(new.iter().filter(other)));
         assert!(!new.is_empty() && new.iter().all(|s| s.valid()));
@@ -36,7 +39,7 @@ fn pending_save_without_a_table_marker_keeps_its_exact_tail() {
     let seed = draw(P, 64 ^ 133, 1);
     let old = loot::vault(seed, true);
     assert_eq!(old[0], Stack::one(322));
-    assert_ne!(old[1..], loot::payout(seed, true, true)[1..]);
+    assert_ne!(old[1..], loot::payout(seed, true, loot::Table::Apples)[1..]);
     assert!(l.change(&mut w, P, paying));
     let pending = serde_json::json!({"seed":seed, "index":1, "next":1});
     l.relics
@@ -85,7 +88,9 @@ fn paid_display_matches_ejected_items_before_and_after_rejoining() {
             if owner != 94 {
                 expected.push(Stack::one(701));
             } else {
-                assert_eq!(expected.len(), 1);
+                // The new payment keeps only the bottle and rolls level V.
+                assert_eq!(expected, [Stack::one(677)]);
+                expected[0].meta = 4;
             }
         }
         reload(&mut l, &mut w);

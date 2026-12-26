@@ -272,6 +272,12 @@ fn stocked_packs_keep_doses_and_ingredients_on_both_sides_of_a_restart() -> Resu
         meta: 1,
         ..Stack::one(263)
     });
+    for meta in 1..=4 {
+        items.push(Stack {
+            meta,
+            ..Stack::one(677)
+        });
+    }
     for meta in 1..=36 {
         items.push(Stack {
             meta,
@@ -307,5 +313,66 @@ fn stocked_packs_keep_doses_and_ingredients_on_both_sides_of_a_restart() -> Resu
         realm.join(B, "Second".into(), 2)?;
         check(&realm)?;
     }
+    Ok(())
+}
+
+#[test]
+fn omen_follows_the_drinker_across_teleport_and_checkpoint_until_milk() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let cage = Block::TrialBreezeSpawner;
+    eat(
+        &mut r,
+        Stack {
+            meta: 4,
+            ..Stack::one(677)
+        },
+    )?;
+    assert_eq!(snapshot(&r, A)?.explorer.journal.used[&677], 1);
+    let away = r.layers.get_mut(&Dimension::Nether).unwrap();
+    away.life.rules.spawn_monsters = true;
+    for x in -1..=3 {
+        for z in -1..=1 {
+            for y in 115..=119 {
+                away.world
+                    .set(x, y, z, if y == 115 { Block::Stone } else { Block::Air });
+            }
+        }
+    }
+    away.world.set(2, 116, 0, cage.trial_pose(false, 1));
+    r.explorers
+        .get_mut(&B)
+        .unwrap()
+        .journey
+        .teleported(Dimension::Nether);
+    r.teleport_to(A, B)?;
+    r.leave(&A);
+    r.step();
+    let away = r.layers.get_mut(&Dimension::Nether).unwrap();
+    assert_eq!(away.world.get(2, 116, 0), cage.trial_pose(false, 2));
+    let mut r = restart(r, dir.path())?;
+    r.step();
+    let away = r.layers.get_mut(&Dimension::Nether).unwrap();
+    assert_eq!(away.world.get(2, 116, 0), cage.trial_pose(true, 2));
+    away.life.rules.spawn_monsters = false;
+    eat(&mut r, Stack::one(335))?;
+    assert_eq!(
+        snapshot(&r, A)?.explorer.pack.items.belt[0],
+        Some(Stack::one(325))
+    );
+    assert!(!snapshot(&r, B)?.explorer.journal.used.contains_key(&677));
+
+    let home = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    home.life.rules.spawn_monsters = true;
+    home.world.set(2, 116, 0, cage.trial_pose(false, 1));
+    r.explorers
+        .get_mut(&B)
+        .unwrap()
+        .journey
+        .teleported(Dimension::Overworld);
+    r.teleport_to(A, B)?;
+    r.step();
+    let home = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(home.world.get(2, 116, 0), cage.trial_pose(false, 2));
     Ok(())
 }
