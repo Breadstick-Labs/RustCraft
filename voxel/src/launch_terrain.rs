@@ -333,9 +333,7 @@ fn forest(
     let margin = if generator.has_woodlands() { 4 } else { 3 };
     for gz in (z0 - margin).div_euclid(7)..=(z0 + 15 + margin).div_euclid(7) {
         for gx in (x0 - margin).div_euclid(7)..=(x0 + 15 + margin).div_euclid(7) {
-            let h = hash(seed ^ 27, gx, 0, gz);
-            let ax = gx * 7 + (h % 7) as i64;
-            let az = gz * 7 + ((h >> 16) % 7) as i64;
+            let (h, [ax, az]) = woodlands::anchor(seed, gx, gz);
             if generator.uplands()
                 && generator.has_millwater()
                 && crate::millwater::reshapes(ax, az)

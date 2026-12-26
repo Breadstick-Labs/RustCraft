@@ -254,19 +254,20 @@ fn saplings_reserve_headroom_before_mutating_the_ground_and_crossing_a_seam() {
 }
 
 #[test]
-fn mushrooms_obey_light_soil_and_a_local_density_limit_for_each_kind() {
+fn mushrooms_require_center_support_and_limit_local_density_for_each_kind() {
     let mut env = Environment::default();
     let mut w = World::new(46);
-    w.set(15, 109, 0, Stone);
-    assert!(!plant_supported(&mut w, ROOT, RedMushroom));
-    let mut dark = World::with_generator(46, Generator::End);
-    dark.set(15, 109, 0, Slab);
-    assert!(!plant_supported(&mut dark, ROOT, BrownMushroom));
-    dark.set(15, 109, 0, Stone);
-    dark.set(17, 110, 0, Torch);
-    assert!(plant_supported(&mut dark, ROOT, BrownMushroom));
-    dark.set(16, 110, 0, Torch);
-    assert!(!plant_supported(&mut dark, ROOT, BrownMushroom));
+    for b in [BrownMushroom, RedMushroom] {
+        for floor in [Stone, UpperSlab, UpperStoneStairs, Mud, Fence] {
+            w.set(15, 109, 0, floor);
+            assert_eq!(crop_light(&mut w, ROOT), 15);
+            assert!(plant_supported(&mut w, ROOT, b), "{floor:?}");
+        }
+        for floor in [Air, Slab, StoneStairs] {
+            w.set(15, 109, 0, floor);
+            assert!(!plant_supported(&mut w, ROOT, b), "{floor:?}");
+        }
+    }
 
     for x in 13..=17 {
         for z in -2..=2 {
@@ -281,6 +282,43 @@ fn mushrooms_obey_light_soil_and_a_local_density_limit_for_each_kind() {
     assert!(crowded(&mut w, ROOT, RedMushroom));
     assert!(!crowded(&mut w, ROOT, BrownMushroom));
     assert_eq!(env.take_changes().len(), 4);
+}
+
+#[test]
+fn mushrooms_check_light_at_spread_targets_only() {
+    for b in [BrownMushroom, RedMushroom] {
+        let mut dark = World::with_generator(46, Generator::End);
+        let mut env = Environment::default();
+        let target = [16, 110, 0];
+        dark.set(15, 109, 0, Stone);
+        dark.set(15, 110, 0, b);
+        dark.set(16, 109, 0, UpperSlab);
+        dark.set(17, 110, 0, Torch);
+        assert_eq!(crop_light(&mut dark, target), 13);
+        for t in 1..=3000 {
+            env.plant_tick(&mut dark, t, 0, ROOT);
+        }
+        assert_eq!(get(&mut dark, target), Air);
+        dark.set(17, 110, 0, Air);
+        dark.set(18, 110, 0, Torch);
+        assert_eq!(crop_light(&mut dark, target), 12);
+        for t in 3001..=6000 {
+            env.plant_tick(&mut dark, t, 0, ROOT);
+        }
+        assert_eq!(get(&mut dark, target), b);
+
+        let mut sun = World::new(46);
+        sun.set(15, 109, 0, Stone);
+        sun.set(15, 110, 0, b);
+        sun.set(16, 109, 0, Mycelium);
+        assert_eq!(crop_light(&mut sun, target), 15);
+        env.update(&mut sun, 0, ROOT, Default::default());
+        assert_eq!(get(&mut sun, ROOT), b);
+        for t in 1..=3000 {
+            env.plant_tick(&mut sun, t, 0, ROOT);
+        }
+        assert_eq!(get(&mut sun, target), b);
+    }
 }
 
 #[test]

@@ -34,6 +34,11 @@ fn garden_soil(b: Block) -> bool {
     )
 }
 
+// Untilled overworld substrates also include mud and muddy mangrove roots.
+fn overworld_soil(b: Block) -> bool {
+    (garden_soil(b) && b != Block::Farmland) || b == Block::Mud || b.root_axis().is_some()
+}
+
 pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
     let soil = add(p, DOWN);
     match b {
@@ -62,20 +67,13 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         Block::SugarCane => {
             let ground = get(w, soil);
             ground == b
-                || (matches!(
-                    ground,
-                    Block::Dirt
-                        | Block::Grass
-                        | Block::Sand
-                        | Block::RedSand
-                        | Block::Mycelium
-                        | Block::Podzol
-                        | Block::RootedDirt
-                        | Block::CoarseDirt
-                ) && SIDES.iter().any(|&d| {
-                    let b = get(w, add(soil, d));
-                    b.water_material().is_water() || b.frosted_age().is_some()
-                }))
+                || (overworld_soil(ground)
+                    || matches!(ground, Block::Sand | Block::RedSand)
+                    || ground.brush_host() == Some(Block::Sand))
+                    && SIDES.iter().any(|&d| {
+                        let b = get(w, add(soil, d));
+                        b.water_material().is_water() || b.frosted_age().is_some()
+                    })
         }
         Block::Cactus => {
             matches!(get(w, soil), Block::Sand | Block::RedSand | Block::Cactus)
@@ -132,17 +130,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 || full_support(ceiling)
                 || SIDES.iter().any(|&d| full_support(get(w, add(p, d))))
         }
-        Block::BrownMushroom | Block::RedMushroom => {
-            let floor = get(w, soil);
-            let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
-                15
-            } else {
-                0
-            };
-            floor.nylium()
-                || matches!(floor, Block::Mycelium | Block::Podzol)
-                || full_support(floor) && w.light_at(p, sky) < 13
-        }
+        Block::BrownMushroom | Block::RedMushroom => crate::placement::supports(w, soil, b, DOWN),
         b if matches!(
             b.launch_id(),
             59 | 104 | 105 | 180 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371
@@ -155,7 +143,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
     }
 }
 
-/// Stems and field crops use skylight before time and weather darken it.
+/// Field crops and mushroom spread use skylight before time and weather darken it.
 pub(super) fn crop_light(w: &mut World, p: Cell) -> u8 {
     use crate::travel::Dimension;
     let sky = if Dimension::of(w) == Dimension::Overworld {
@@ -558,8 +546,7 @@ impl Environment {
             mix(first.wrapping_add(repeat))
         };
         if matches!(b, Block::BrownMushroom | Block::RedMushroom) {
-            // Generated marshes can have sunlit mushrooms. Only a neighbor
-            // update can uproot one. Random ticks just test for spreading.
+            // Light constrains each candidate, never the parent or manual placement.
             if bits.is_multiple_of(25) && plant_supported(w, p, b) && !crowded(w, p, b) {
                 self.spread_mushroom(w, t, p, b, bits);
             }
@@ -790,6 +777,12 @@ impl Environment {
             if (w.min_y() + 1..w.max_y()).contains(&q[1])
                 && get(w, q) == Block::Air
                 && plant_supported(w, q, b)
+                && {
+                    let ground = get(w, add(q, DOWN));
+                    ground.nylium()
+                        || matches!(ground, Block::Podzol | Block::Mycelium)
+                        || crop_light(w, q) < 13
+                }
             {
                 if step == 4 {
                     self.set(w, t, q, b);

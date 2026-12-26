@@ -125,6 +125,7 @@ fn mushroom_spread_and_cane_age_survive_a_mid_cycle_restart() {
             (BrownMushroom, Mycelium),
             (RedMushroom, Mycelium),
             (SugarCane, Sand),
+            (SugarCane, Mud),
         ] {
             let mut env = Environment::default();
             let (mut w, target, tick) = if plant == SugarCane {

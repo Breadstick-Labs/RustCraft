@@ -589,6 +589,9 @@ impl Generator {
                         _ => {}
                     }
                 }
+                if self.has_fields() {
+                    crate::launch_terrain::woodlands::cocoa::place(seed, pos, &mut col);
+                }
                 col
             }
             Self::Void => void::column(pos),
@@ -621,6 +624,9 @@ impl Generator {
                 col.configure_currents(seed, pos, false);
                 if self.has_watersheds() {
                     self.scatter(seed, pos, &mut col);
+                }
+                if self.has_fields() {
+                    crate::launch_terrain::woodlands::cocoa::place(seed, pos, &mut col);
                 }
                 col
             }

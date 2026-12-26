@@ -6,6 +6,44 @@ fn rooted(b: Block) -> bool {
     matches!(b, EndStone | ChorusPlant)
 }
 
+// The red skirt may overlap occupied cells outside the central clearance.
+// Keep the replacement set narrower than the blocks a player can replace.
+fn mushroom_replaceable(b: Block) -> bool {
+    b.is_leaves()
+        || b.lichen_faces().is_some()
+        || b.litter_count().is_some()
+        || b.dry_grass()
+        || (b.meadow_half().is_some() && b.launch_id() != 4368)
+        || matches!(b.launch_id(), 8 | 9 | 31 | 250)
+        || matches!(
+            b,
+            Air | Flower
+                | Rose
+                | OpenEyeblossom
+                | ClosedEyeblossom
+                | Torchflower
+                | DeadBush
+                | Bush
+                | FireflyBush
+                | RedShrub
+                | Vines
+                | PaleMossCarpet
+                | PaleMossFringe
+                | HangingRoots
+                | WetHangingRoots
+                | Seagrass
+                | TallSeagrass
+                | TallSeagrassUpper
+                | BrownMushroom
+                | RedMushroom
+                | BrownMushroomBlock
+                | RedMushroomBlock
+                | CrimsonRoots
+                | WarpedRoots
+                | NetherSprouts
+        )
+}
+
 pub(super) fn supported(w: &mut World, p: Cell, b: Block) -> bool {
     let below = get(w, add(p, DOWN));
     if b.chorus_age().is_some() {
@@ -128,7 +166,7 @@ impl Environment {
         occupants: FarmOccupants<'_>,
     ) -> bool {
         let floor = get(w, add(p, DOWN));
-        if !(garden_soil(floor) || floor.nylium() || floor == Mud || floor.root_axis().is_some()) {
+        if !(overworld_soil(floor) || floor.nylium()) {
             return false;
         }
         let bits = roll(w.seed(), t, p);
@@ -142,11 +180,9 @@ impl Environment {
         }
         let open = |block: Block| block == Air || block.is_leaves();
         for y in 1..=height {
-            let radius = if b == BrownMushroom && y >= height - 1 {
-                3
-            } else {
-                0
-            };
+            // Brown caps need a seven-wide volume starting four cells
+            // above the small mushroom, even for exceptionally tall stems.
+            let radius = if b == BrownMushroom && y >= 4 { 3 } else { 0 };
             for x in -radius..=radius {
                 for z in -radius..=radius {
                     if !open(get(w, add(p, [x, y, z]))) {
@@ -157,7 +193,7 @@ impl Environment {
         }
         // Red caps can grow around existing walls. Check occupants before
         // committing any of the edits, including the replacement stem.
-        plan.retain(|&(d, _)| d == [0; 3] || open(get(w, add(p, d))));
+        plan.retain(|&(d, _)| d == [0; 3] || mushroom_replaceable(get(w, add(p, d))));
         for (d, _) in &mut plan {
             *d = add(p, *d);
         }
@@ -265,6 +301,48 @@ mod tests {
                 Some(((2u16 << face) - 1) as u8)
             );
         }
+    }
+
+    #[test]
+    fn wild_growth_huge_brown_needs_the_whole_upper_volume() {
+        let (mut w, mut env) = test_plot(Mud);
+        env.set(&mut w, 0, BASE, BrownMushroom);
+        w.set(16, 100, 15, Torch);
+        assert_eq!(crop_light(&mut w, BASE), 13);
+        // Tick 2 misses the growth roll. Tick 8 would grow a seven-block mushroom.
+        assert!(env.fertilize_at(&mut w, 2, BASE));
+        assert_eq!(get(&mut w, BASE), BrownMushroom);
+        w.set(18, 104, 15, Stone);
+        assert!(env.fertilize_at(&mut w, 8, BASE));
+        assert_eq!(get(&mut w, BASE), BrownMushroom);
+        w.set(18, 104, 15, Leaves);
+        w.set(18, 103, 15, Stone);
+        assert!(env.fertilize_at(&mut w, 8, BASE));
+        assert_eq!(w.get(18, 106, 15), BrownMushroomBlock);
+        assert_eq!(w.get(18, 103, 15), Stone);
+    }
+
+    #[test]
+    fn wild_growth_huge_red_caps_displace_vegetation_and_water_but_keep_walls() {
+        let (mut w, mut env) = test_plot(Dirt);
+        env.set(&mut w, 0, BASE, RedMushroom);
+        // The cap rim will occupy y=103..105, across both chunk borders.
+        w.set(17, 104, 15, Flower);
+        w.set(13, 104, 15, Stone);
+        w.set(15, 104, 17, Water);
+        w.set(15, 104, 13, BrownMushroomBlock);
+        w.set(16, 102, 17, LargeFern);
+        w.set(16, 103, 17, LargeFernUpper);
+        w.set(14, 104, 17, SugarCane);
+        assert!(env.fertilize_at(&mut w, 8, BASE));
+        assert_eq!(w.get(15, 106, 15), RedMushroomBlock);
+        assert_eq!(w.get(17, 104, 15), RedMushroomBlock);
+        assert_eq!(w.get(13, 104, 15), Stone);
+        assert_eq!(w.get(15, 104, 17), RedMushroomBlock);
+        assert_eq!(w.get(15, 104, 13), RedMushroomBlock);
+        assert_eq!(w.get(16, 103, 17), RedMushroomBlock);
+        assert_eq!(w.get(16, 102, 17), Air);
+        assert_eq!(w.get(14, 104, 17), SugarCane);
     }
 
     #[test]
