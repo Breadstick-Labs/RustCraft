@@ -186,9 +186,15 @@ fn field_to_baked_potato() {
             g.life.furnace_at(STOVE).unwrap().output,
             stack(BAKED_POTATO, 1)
         );
-        // Reload with a completed serving and fractional XP still in the furnace.
+        // Two servings bank 14/20 XP. In the four-potato case neither pair
+        // earns a whole point alone, so the first pair's credit must survive.
+        g.wait(200);
+        assert_eq!(
+            g.life.furnace_at(STOVE).unwrap().output,
+            stack(BAKED_POTATO, 2)
+        );
         g.reload();
-        g.wait(200 * u64::from(harvest - 1));
+        g.wait(200 * u64::from(harvest - 2));
         let f = g.life.furnace_at(STOVE).unwrap();
         assert_eq!((f.input, f.output), (None, stack(BAKED_POTATO, harvest)));
         g.press(0, Command::Use);
