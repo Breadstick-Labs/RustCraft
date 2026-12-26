@@ -672,6 +672,25 @@ fn a_style_change_behind_cover_cannot_seed_a_new_pursuit_with_a_hidden_location(
 }
 
 #[test]
+fn drowned_prioritize_a_player_and_daytime_refuge_over_an_exposed_egg() {
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Drowned, 10, 0);
+    assert!(l.change(&mut w, [12, Y, 0], Block::TurtleEgg));
+    let (mut a, p) = player(3, 0);
+    a.mode = crate::progress::Mode::Creative;
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(l.brains[&id].plan.goal, brain::Goal::Forage);
+    reload(&mut l);
+    a.mode = crate::progress::Mode::Survival;
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(l.brains[&id].plan.focus, Some(brain::Focus::Player(3)));
+    l.set_world_time(6_000);
+    w.set(10, Y, 0, Block::Water);
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(l.brains[&id].plan.goal, brain::Goal::Shelter);
+}
+
+#[test]
 fn daytime_drowned_acquire_a_swimmer_but_let_them_exit_to_land() {
     let (mut l, mut w) = arena();
     l.set_world_time(6000);

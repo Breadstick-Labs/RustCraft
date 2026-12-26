@@ -14,10 +14,10 @@ fn egg_on_sand(seed: u64, griefing: bool) -> Game {
 
 #[test]
 fn egg_protection_applies_to_mobs_but_not_players_after_reload() {
-    use Creature::{Cow, Husk, Pigman, Turtle, Zombie};
+    use Creature::{Cow, Drowned, Husk, Pigman, Turtle, Zombie};
     // These seeds give the first mob or owner 42 a successful step roll on tick two.
     for griefing in [true, false] {
-        for kind in [Cow, Zombie, Husk, Pigman, Turtle] {
+        for kind in [Cow, Zombie, Husk, Pigman, Drowned, Turtle] {
             let mut g = egg_on_sand(74, griefing);
             g.actor.mode = rustcraft_survival::progress::Mode::Creative;
             g.life
@@ -48,7 +48,12 @@ fn egg_protection_applies_to_mobs_but_not_players_after_reload() {
 
 #[test]
 fn egg_protection_keeps_undead_from_seeking_the_clutch() {
-    for kind in [Creature::Zombie, Creature::Husk, Creature::Pigman] {
+    for kind in [
+        Creature::Zombie,
+        Creature::Husk,
+        Creature::Pigman,
+        Creature::Drowned,
+    ] {
         let approach = |griefing, covered| {
             let mut g = egg_on_sand(141, griefing);
             g.actor.mode = rustcraft_survival::progress::Mode::Creative;

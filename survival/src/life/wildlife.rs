@@ -232,6 +232,11 @@ struct Mob {
 }
 
 impl Mob {
+    fn seeks_turtle_eggs(self) -> bool {
+        use Creature::*;
+        matches!(self.kind, Zombie | Husk | Drowned | Pigman)
+    }
+
     fn in_simulation_range(self, w: &World, players: &[Observer]) -> bool {
         active(self.at, players)
             || visible_and_loaded(w, self.at, players)
@@ -615,10 +620,7 @@ impl Life {
                 continue;
             }
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
-            let egg_seeker = matches!(
-                me.kind,
-                Creature::Zombie | Creature::Husk | Creature::Pigman
-            );
+            let egg_seeker = me.seeks_turtle_eggs();
             let work = if me.kind == Creature::Fox {
                 finds.get(&me.id).copied()
             } else if me.kind == Creature::IronGolem {

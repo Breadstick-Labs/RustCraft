@@ -417,7 +417,7 @@ impl Brain {
                 return Plan::wait(Goal::Rest, me.at).until(now + 1);
             }
             if let Some(egg) = s.work
-                && matches!(me.kind, Zombie | Husk | Pigman)
+                && me.seeks_turtle_eggs()
             {
                 return Plan::go(Goal::Forage, egg, 0.078).within(0.1);
             }
