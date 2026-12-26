@@ -60,12 +60,19 @@ impl Life {
         a.poison = 0;
         if a.mode != Mode::Creative {
             self.exchange_bottle(a, aim, Stack::one(374));
-            a.journal.use_item(620);
+            a.record_meal(620);
         }
     }
 }
 
 impl Explorer {
+    pub(super) fn record_meal(&mut self, id: u16) -> u32 {
+        if self.journal.consumed(id) {
+            self.gear.gain(100);
+        }
+        self.journal.use_item(id)
+    }
+
     /// Keep the belt and automation clients on the same whole-second readout.
     pub fn condition_label(&self) -> Option<String> {
         if self.gear.effects.is_empty() && self.poison == 0 && self.gear.absorption_ticks() == 0 {
@@ -157,7 +164,7 @@ impl Explorer {
             }
             if self.mode != Mode::Creative {
                 self.pack.items.belt[slot] = Some(Stack::one(374));
-                self.journal.use_item(id);
+                self.record_meal(id);
             }
             return;
         }
@@ -166,7 +173,7 @@ impl Explorer {
             self.poison = 0;
             self.pack.items.belt[slot] = Some(Stack::one(325));
             if self.mode != Mode::Creative {
-                self.journal.use_item(id);
+                self.record_meal(id);
             }
             return;
         }
@@ -192,7 +199,7 @@ impl Explorer {
             } else {
                 consume(&mut self.pack.items.belt[slot]);
             }
-            self.journal.use_item(id)
+            self.record_meal(id)
         };
         let risk = || {
             mix(seed

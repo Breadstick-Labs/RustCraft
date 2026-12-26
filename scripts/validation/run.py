@@ -733,6 +733,11 @@ def validate(cases):
     goals = list(rows(CATALOG / "achievements.csv"))
     # Keep the 27 recorded launch goals separate from current additions.
     goals.append(dict(goal_key="localBrewery", prerequisite_key="", map_column=4, map_row=8))
+    goals.extend([
+        dict(goal_key="consumeItem", prerequisite_key="", map_column=-3, map_row=-3),
+        dict(goal_key="plantSeed", prerequisite_key="", map_column=-3, map_row=-5),
+        dict(goal_key="balancedDiet", prerequisite_key="consumeItem", map_column=-5, map_row=-3),
+    ])
     require("goal", cases["goal"].keys(), (row["goal_key"] for row in goals))
     for row in goals:
         key = row["goal_key"]

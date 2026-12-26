@@ -95,8 +95,10 @@ impl Life {
                 until: self.time + 120000,
             },
         );
-        consume(&mut actor.pack.items.belt[aim.slot]);
-        actor.journal.use_item(677);
+        if actor.mode != crate::progress::Mode::Creative {
+            consume(&mut actor.pack.items.belt[aim.slot]);
+            actor.record_meal(677);
+        }
     }
 
     pub(in crate::life) fn use_relic(

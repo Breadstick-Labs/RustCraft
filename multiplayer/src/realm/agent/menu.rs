@@ -26,7 +26,8 @@ pub(super) fn journal(actor: &Explorer) -> Value {
             })
             .collect::<Vec<_>>()
     };
-    json!({"screen":"journal","goals":goals,"jumps":j.jumps,"deaths":j.deaths,
+    json!({"screen":"journal","goals":goals,
+           "foods_tried":j.diet_count().0,"foods_missing":j.missing_foods().collect::<Vec<_>>(),"jumps":j.jumps,"deaths":j.deaths,
         "defeated":j.kills,"minutes":format!("{:.1}", j.ticks as f64/1200.),
         "meters":format!("{:.1}",j.travel_cm as f64/100.),
         "mined":counts(&j.mined),"crafted":counts(&j.made),"used":counts(&j.used)})

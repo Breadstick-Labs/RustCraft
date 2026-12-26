@@ -99,8 +99,10 @@ fn stew_returns_one_bowl_and_preserves_only_the_eaters_timer() -> Result<()> {
     assert_eq!(a.gear.effects[0].ticks, saved[0].ticks - 1);
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(281)));
     assert_eq!(a.journal.used[&682], 1);
+    assert_eq!(a.journal.diet_count(), (1, 40));
     let b = snapshot(&r, B)?.explorer;
     assert!(b.gear.effects.is_empty());
+    assert_eq!(b.journal.diet_count(), (0, 40));
     assert!(b.pack.items.belt[0].is_none());
     Ok(())
 }

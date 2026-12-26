@@ -437,3 +437,39 @@ fn only_horizontal_movement_through_established_bushes_hurts() {
 }
 
 mod ancient_seeds;
+
+#[test]
+fn diet_and_planting_use_separate_receipts() {
+    use crate::progress::Goal;
+    for id in [
+        59, 104, 105, 115, 295, 361, 362, 372, 684, 687, 688, 585, POTATO,
+    ] {
+        let mut w = arena();
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(Stack::one(id));
+        let place = |w: &mut World, life: &mut Life, actor: &mut Explorer| {
+            life.act(w, actor, AIM, false, Some(Command::Use)).changed
+        };
+        assert_eq!(place(&mut w, &mut life, &mut actor), None);
+        assert!(!actor.journal.has(Goal::Sow));
+        w.set(
+            0,
+            111,
+            -1,
+            if matches!(id, 115 | 372) {
+                Block::SoulSand
+            } else {
+                Block::Farmland
+            },
+        );
+        assert_eq!(place(&mut w, &mut life, &mut actor), Some(P), "{id}");
+        assert_eq!(
+            actor.journal.has(Goal::Sow),
+            !matches!(id, 585 | POTATO),
+            "{id}"
+        );
+        assert_eq!(actor.journal.diet_count(), (0, 40));
+        assert!(!actor.journal.has(Goal::Eat));
+    }
+}

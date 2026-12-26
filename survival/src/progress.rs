@@ -52,11 +52,18 @@ goals! {
     HeavyHit,"overkill","Deal nine hearts in one hit",Some(Self::Table),(-4,1);
     Library,"bookcase","Craft a bookshelf",Some(Self::Table),(-3,6);
     LocalBrewery,"localBrewery","Local Brewery",None,(4,8);
+    Eat,"consumeItem","Finish a meal or drink",None,(-3,-3);
+    Sow,"plantSeed","Plant a crop from seed",None,(-3,-5);
+    Diet,"balancedDiet","A Balanced Diet",Some(Self::Eat),(-5,-3);
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Progress {
     earned: u32,
+    // Uses also count feeding animals, planting and filling composters.
+    // Old saves without consumption receipts start with an empty checklist.
+    #[serde(default)]
+    diet: u64,
     pub ticks: u64,
     pub jumps: u64,
     pub deaths: u32,
@@ -67,7 +74,39 @@ pub struct Progress {
     pub used: BTreeMap<u16, u32>,
 }
 
+// Each food has a permanent bit. Different servings of the same stew count
+// once. Append new entries only, as reordering would change saved progress.
+const DIET: [u16; 40] = [
+    199, 260, 282, 297, 319, 320, 322, 349, 350, 357, 360, 363, 364, 365, 366, 367, 375, 411, 412,
+    413, 423, 424, 515, 516, 517, 518, 584, 585, 620, 650, 656, 657, 659, 660, 661, 682, 685, 686,
+    701, 720,
+];
+
 impl Progress {
+    pub fn diet_count(&self) -> (u32, usize) {
+        (
+            (self.diet & ((1 << DIET.len()) - 1)).count_ones(),
+            DIET.len(),
+        )
+    }
+
+    pub fn missing_foods(&self) -> impl Iterator<Item = u16> + '_ {
+        DIET.iter()
+            .enumerate()
+            .filter_map(|(bit, &id)| (self.diet & (1 << bit) == 0).then_some(id))
+    }
+
+    /// Return true only on the first completion, for the experience award.
+    pub(crate) fn consumed(&mut self, id: u16) -> bool {
+        self.award(Goal::Eat);
+        let Some(index) = DIET.iter().position(|&food| food == id) else {
+            return false;
+        };
+        self.diet |= 1 << index;
+        let complete = self.missing_foods().next().is_none();
+        complete && self.award(Goal::Diet)
+    }
+
     pub fn bits(&self) -> u32 {
         self.earned
     }
@@ -151,7 +190,10 @@ mod tests {
             .skip(1);
         let n = rows.clone().count();
         assert_eq!(n, 27);
-        assert_eq!(&GOALS[n..], &[Goal::LocalBrewery]);
+        assert_eq!(
+            &GOALS[n..],
+            &[Goal::LocalBrewery, Goal::Eat, Goal::Sow, Goal::Diet]
+        );
         assert_eq!(Goal::LocalBrewery as usize, n);
         for (row, goal) in rows.zip(GOALS) {
             let c = row.split(',').collect::<Vec<_>>();

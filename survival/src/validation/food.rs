@@ -514,3 +514,56 @@ fn failed_chorus_teleport_still_costs_one_serving_and_delays_the_next() {
     assert!(!actor.interaction.eating());
     assert_eq!(actor.journal.used[&650], 1);
 }
+
+#[test]
+fn diet_counts_completed_foods_independently_of_other_uses_and_rewards_once() {
+    use crate::progress::Goal;
+    let mut actor = Explorer::default();
+    let mut w = World::new(1205);
+    let mut life = Life::default();
+    // Existing saves include all kinds of uses, including planting and trading.
+    actor.journal.used.insert(585, 5);
+    let mut old = serde_json::to_value(&actor).unwrap();
+    old["journal"].as_object_mut().unwrap().remove("diet");
+    let mut actor: Explorer = serde_json::from_value(old).unwrap();
+    assert_eq!(actor.journal.diet_count(), (0, 40));
+    let expected: Vec<_> = FOODS.iter().map(|r| r.0).chain([620, 682]).collect();
+    for (index, &id) in expected.iter().enumerate() {
+        actor.vitals.food = 0;
+        actor.vitals.saturation = 0.;
+        let meal = Stack {
+            meta: if id == 682 { 6 } else { 0 },
+            ..Stack::one(id)
+        };
+        actor.pack.items.belt[0] = Some(meal);
+        life.act(&mut w, &mut actor, AIM, false, Some(Command::Eat));
+        life.time += if id == 620 {
+            39
+        } else if id == 656 {
+            15
+        } else {
+            31
+        };
+        life.act(&mut w, &mut actor, AIM, false, None);
+        assert_eq!(actor.journal.diet_count().0 as usize, index);
+        assert!(actor.journal.missing_foods().any(|item| item == id));
+        life.time += 1;
+        life.act(&mut w, &mut actor, AIM, false, Some(Command::EndMeal));
+        assert!(actor.journal.has(Goal::Eat), "{id}");
+        assert_eq!(actor.journal.diet_count().0 as usize, index + 1, "{id}");
+        assert_eq!(actor.journal.has(Goal::Diet), index == 39);
+        assert_eq!(actor.gear.levels == 0, index != 39);
+        actor = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+    }
+    let mut reward = Explorer::default();
+    reward.gear.gain(100);
+    for _ in 0..2 {
+        actor.vitals.food = 0;
+        eat(&mut w, &mut life, &mut actor, 260);
+        assert_eq!(actor.journal.diet_count(), (40, 40));
+        assert_eq!(
+            (actor.gear.levels, actor.gear.progress),
+            (reward.gear.levels, reward.gear.progress)
+        );
+    }
+}
