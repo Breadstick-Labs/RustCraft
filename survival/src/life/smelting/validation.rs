@@ -672,6 +672,40 @@ fn specialized_recycling_accepts_wear_and_rejects_invalid_inputs() {
 }
 
 #[test]
+fn unloaded_furnaces_preserve_the_last_cooking_tick_and_earned_credit() {
+    for block in [Block::Furnace, Block::SmokerEast] {
+        let (mut l, mut w, mut a, mut b) = start_at(block, stack(365, 3), Stack::one(263));
+        let time = Furnace::cook_time(block);
+        advance(&mut l, &mut w, usize::from(time * 3 - 1));
+        let hot = l.furnace_at(SITE).unwrap();
+        assert_eq!(hot.output, Some(stack(366, 2)));
+        assert_eq!(hot.cook_ticks, time - 1);
+        let remaining = hot.burn_left;
+        w.unload(rustcraft_voxel::ChunkPos::at(SITE[0], SITE[2]));
+        l = reload(&l);
+
+        // Enough time to finish cooking and extinguish the fire if ticking.
+        advance(&mut l, &mut w, usize::from(remaining) + 1);
+        assert!(w.loaded_block(SITE).is_none());
+        let paused = l.furnace_at(SITE).unwrap();
+        assert_eq!(paused.input, Some(Stack::one(365)));
+        assert_eq!(paused.output, Some(stack(366, 2)));
+        assert_eq!((paused.cook_ticks, paused.burn_left), (time - 1, remaining));
+        assert_eq!(l.furnace_xp[&SITE], 14);
+
+        assert_eq!(at(&mut w, SITE), block.furnace_state(true));
+        advance(&mut l, &mut w, 1);
+        assert_eq!(l.furnace_xp[&SITE], 21);
+        for actor in [&mut a, &mut b] {
+            click(&mut l, &mut w, actor, Command::QuickMove(Slot::SmeltResult));
+        }
+        assert_eq!(a.pack.items.belt[0], Some(stack(366, 3)));
+        assert_eq!(b.pack.items, crate::Inventory::default());
+        assert_eq!((xp(&a), xp(&b), l.furnace_xp[&SITE]), (1, 0, 1));
+    }
+}
+
+#[test]
 fn specialized_pause_reload_credit_and_replacement() {
     for (block, input, output, count, points) in [
         (Block::BlastFurnaceWest, 4103, 647, 1, 2),

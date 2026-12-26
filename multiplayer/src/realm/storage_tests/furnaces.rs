@@ -86,10 +86,26 @@ fn remote_swap_restarts_a_hot_recipe_before_either_view_is_sent() -> Result<()> 
         frame(&game, BUILDER)?.explorer.pack.items.belt[0],
         Some(Stack::one(337))
     );
+    // Returning viewers load the neighboring column during station validation,
+    // after the first simulation step. Only resident ticks spend fuel.
+    let world = &game.layers[&Dimension::Overworld].world;
+    assert!(world.loaded_block(SITE).is_none());
+    game.step();
+    assert_eq!(
+        game.layers[&Dimension::Overworld].world.loaded_block(SITE),
+        Some(Block::Furnace.furnace_state(true))
+    );
+    for id in [READER, BUILDER] {
+        let f = frame(&game, id)?.furnace.unwrap();
+        assert_eq!((f.cook_ticks, f.burn_left), (0, hot.burn_left - 1));
+        assert_eq!(f.input, Some(Stack::one(365)));
+        assert_eq!(f.output, None);
+    }
     for _ in 0..199 {
         game.step();
     }
-    assert_eq!(frame(&game, READER)?.furnace.unwrap().output, None);
+    let last = frame(&game, READER)?.furnace.unwrap();
+    assert_eq!((last.cook_ticks, last.output), (199, None));
     game.step();
     for id in [READER, BUILDER] {
         let f = frame(&game, id)?.furnace.unwrap();

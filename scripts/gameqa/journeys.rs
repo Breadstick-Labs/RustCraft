@@ -173,6 +173,14 @@ fn field_to_baked_potato() {
         g.press(0, Command::Close);
         g.wait(checkpoint - 1);
         g.reload();
+        // Only resident furnaces cook. Restore the player's column before
+        // counting elapsed ticks, even when just one tick remains.
+        let [x, y, z] = STOVE;
+        assert_eq!(g.world.get(x, y, z), Block::Furnace.furnace_state(true));
+        assert_eq!(
+            u64::from(g.life.furnace_at(STOVE).unwrap().cook_ticks),
+            checkpoint
+        );
         g.wait(199 - checkpoint);
         let f = g.life.furnace_at(STOVE).unwrap();
         assert_eq!(
@@ -194,6 +202,7 @@ fn field_to_baked_potato() {
             stack(BAKED_POTATO, 2)
         );
         g.reload();
+        assert_eq!(g.world.get(x, y, z), Block::Furnace.furnace_state(true));
         g.wait(200 * u64::from(harvest - 2));
         let f = g.life.furnace_at(STOVE).unwrap();
         assert_eq!((f.input, f.output), (None, stack(BAKED_POTATO, harvest)));

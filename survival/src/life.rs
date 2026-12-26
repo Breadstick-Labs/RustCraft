@@ -1625,16 +1625,13 @@ impl Life {
         }
         self.nether_impacts(w);
         for (p, f) in &mut self.furnaces {
-            let burning = f.burn_left > 0;
-            let previous = f.output;
-            // check_storage has already removed any stale owners. Use the
-            // sparse override so a distant workshop won't load a column.
-            let Some(old) = w.edited_block(*p) else {
+            // Freeze fuel, cooking and credit together. A distant fire
+            // must not load its own column when the fuel would run out.
+            let Some(old) = w.loaded_block(*p) else {
                 continue;
             };
-            if matches!(old.launch_id(), 4294 | 4295) && w.loaded_block(*p).is_none() {
-                continue;
-            }
+            let burning = f.burn_left > 0;
+            let previous = f.output;
             f.tick_at(old);
             if f.output != previous
                 && let Some(product) = f.output
@@ -1644,13 +1641,8 @@ impl Life {
                 *credit = credit.saturating_add(smelting::value(product, added));
             }
             let lit = f.burn_left > 0;
-            // Resync old saves on the next loaded tick without pulling a
-            // distant workshop back into the streaming radius every second.
-            if burning != lit
-                || (self.time.is_multiple_of(20)
-                    && w.loaded(rustcraft_voxel::ChunkPos::at(p[0], p[2]))
-                        .is_some())
-            {
+            // Also resync the lit state of old saves once a second.
+            if burning != lit || self.time.is_multiple_of(20) {
                 let new = old.furnace_state(lit);
                 if old != new {
                     self.environment.set(w, self.time, *p, new);

@@ -42,7 +42,7 @@ fn every_remaining_durability_burns_for_three_hundred_ticks() {
         }
         assert_eq!(f.output, Some(Stack::one(1)));
         f.tick();
-        assert_eq!((f.burn_left, f.cook_ticks), (0, 0));
+        assert_eq!((f.burn_left, f.cook_ticks), (0, 98));
         assert_eq!(f.input.unwrap().count, 3);
     }
     assert!(!rod(64).valid());
