@@ -328,6 +328,8 @@ fn detail(
                     4290 => Some("Use a book and quill on an empty lectern. Readers share one page. Use the lectern to read or take the book."),
                     323 => Some("Place on top for a post or on a side for a wall sign. Use the face you want to edit. Done saves all lines. Use a dye on the writing to color that face."),
                     600 => Some("Strip the wood with an axe. Hang the sign under a block or on a wall. Sneak while placing under a ceiling to tie the chains together. Use either face to edit. Dye colors one side at a time."),
+                    351 if plan.output.meta == 15 => Some("Use bone meal on growing crops, or craft it into white dye. Give a mature melon or pumpkin stem room to grow fruit beside it."),
+                    721 => Some("White dye colors wool, beds and banners. Keep bone meal for the garden."),
                     351 if plan.output.meta == 0 => Some("Squid drop ink sacs. Craft a sac into black dye, then use the dye to turn colored writing black."),
                     _=>None,
                 };

@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1304);
+    assert_eq!(RECIPES.len(), 1305);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -93,7 +93,7 @@ fn recipe_book_matches_player_actions() {
         (208, 1),
         (214, 1),
         (323, 13),
-        (351, 44),
+        (351, 43),
         (357, 1),
         (452, 1),
         (600, 13),
@@ -102,6 +102,7 @@ fn recipe_book_matches_player_actions() {
         (421, 3), // Name tag with each nugget.
         (700, 1), // Shield.
         (703, 1), // Wolf armor.
+        (721, 2), // White dye from bone meal or lily of the valley.
     ] {
         assert_eq!(
             RECIPES.iter().filter(|r| r.output.id == id).count(),

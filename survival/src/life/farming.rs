@@ -1,5 +1,5 @@
 use super::*;
-use crate::environment::mix;
+use crate::{environment::mix, inventory::WHITE_DYE};
 
 mod carry;
 pub(super) use carry::POPPY;
@@ -918,7 +918,7 @@ impl Life {
         // first has already turned it into a cow during this tick.
         if matches!(
             (kind, held),
-            (Creature::Sheep, 351 | 359)
+            (Creature::Sheep, 351 | WHITE_DYE | 359)
                 | (Creature::Cow | Creature::Mooshroom, 281 | 325 | 359)
                 | (Creature::Goat, 325)
                 | (
@@ -929,6 +929,14 @@ impl Life {
                     359
                 )
         ) {
+            // Keep the press on the sheep, but fertilizer is no reason to
+            // ask the player to wait for an adult or a new coat.
+            if kind == Creature::Sheep
+                && held != 359
+                && a.pack.items.belt[slot].and_then(Stack::dye_color).is_none()
+            {
+                return true;
+            }
             let notice = if young {
                 Feedback::NeedsAdult
             } else if kind == Creature::Sheep
@@ -937,9 +945,9 @@ impl Life {
                 Feedback::NeedsGrass
             } else if kind == Creature::Cow && held != 325 {
                 Feedback::NeedsMooshroom
-            } else if held == 351
-                && a.pack.items.belt[slot]
-                    .is_some_and(|s| s.meta < 16 && e.fleece == 15 - s.meta as u8)
+            } else if a.pack.items.belt[slot]
+                .and_then(Stack::dye_color)
+                .is_some_and(|color| e.fleece == 15 - color)
             {
                 Feedback::SameDye
             } else if self.harvest_animal(a, slot, i, kind, held) {
@@ -947,7 +955,7 @@ impl Life {
                 match held {
                     325 => Feedback::Milked,
                     281 => Feedback::StewReady,
-                    351 => Feedback::Dyed,
+                    351 | WHITE_DYE => Feedback::Dyed,
                     _ => Feedback::Sheared,
                 }
             } else {
@@ -1021,9 +1029,11 @@ impl Life {
                     }
                 }
             }
-            (Sheep, 351) if tool.meta < 16 => {
-                let color = 15 - tool.meta as u8;
-                self.entities[i].fleece = color;
+            (Sheep, 351 | WHITE_DYE) => {
+                let Some(dye) = tool.dye_color() else {
+                    return false;
+                };
+                self.entities[i].fleece = 15 - dye;
                 if !creative {
                     consume(&mut a.pack.items.belt[slot]);
                 }

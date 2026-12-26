@@ -98,6 +98,8 @@ fn all_shipments_are_distinct_and_stack_safe() {
     }
     assert_eq!(prices, (6..=20).collect());
     assert_eq!(all.len(), 102);
+    assert!(all.contains(&(false, 721, 0)));
+    assert!(!all.contains(&(false, 351, 15)));
 }
 
 #[test]

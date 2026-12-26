@@ -45,6 +45,43 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn bone_meal_keeps_its_slot_and_white_dye_has_its_own_stack() {
+        for (slot, key, label, expected) in [
+            (264, "bone_meal", "Bone Meal", crate::life::BONE_MEAL),
+            (1671, "white_dye", "White Dye", Stack::dye(15).unwrap()),
+        ] {
+            for term in [key, label] {
+                let (index, stack, name) = search(term).next().unwrap();
+                assert_eq!((index, name.as_str()), (slot, label));
+                assert_eq!(
+                    stack,
+                    Stack {
+                        count: 64,
+                        ..expected
+                    }
+                );
+            }
+        }
+        assert_eq!(crate::life::BONE_MEAL.dye_color(), None);
+        for color in 0..16 {
+            assert_eq!(Stack::dye(color).unwrap().dye_color(), Some(color));
+        }
+        assert_eq!(Stack::dye(16), None);
+    }
+
+    #[test]
+    fn slices_are_distinct_from_melons() {
+        let (slot, slice, name) = search("melon slice")
+            .find(|(_, s, _)| s.id == 360)
+            .expect("the edible part has its own name");
+        assert_eq!(key(slot.into()), Some("melon_slice"));
+        assert_eq!(name, "Melon Slice");
+        assert_ne!(labels::name(Some(Stack::one(103))), name);
+        assert!(crate::life::consumable_stack(slice));
+        assert!(!crate::life::consumable(103));
+    }
+
+    #[test]
     fn palette_and_menu_use_the_exact_declared_stacks_and_order() {
         let mut by_key = BTreeMap::new();
         let mut index = 0;

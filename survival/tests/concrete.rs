@@ -61,7 +61,7 @@ fn powder_grid(color: u64) -> CraftGrid {
         grid.slots[2 * i] = Some(Stack::one(12));
         grid.slots[2 * i + 1] = Some(Stack::one(13));
     }
-    grid.slots[8] = Some(stack(351, 15 - color));
+    grid.slots[8] = Stack::dye(15 - color as u8);
     grid
 }
 
@@ -368,7 +368,7 @@ fn neither_material_accepts_a_second_dye() {
             for dye in 0..16 {
                 let mut grid = CraftGrid::default();
                 grid.slots[0] = Some(stack(id, pigment));
-                grid.slots[1] = Some(stack(351, dye));
+                grid.slots[1] = Stack::dye(dye);
                 for table in [true, false] {
                     assert!(grid.result(table).is_none());
                 }

@@ -502,7 +502,7 @@ impl Palette {
                                     let category = if self.query.trim().is_empty() {
                                         ""
                                     } else {
-                                        tabs::category(stack.id).label()
+                                        tabs::category(*stack).label()
                                     };
                                     if tooltip::item(&response, *stack, category, true) {
                                         continue;

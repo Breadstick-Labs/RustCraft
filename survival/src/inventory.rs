@@ -6,6 +6,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+pub(crate) const WHITE_DYE: u16 = 721;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Stack {
     pub id: u16,
@@ -208,7 +210,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | crate::orchard::PUMPKIN_PIE | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | FIRST_EXTENDED_BLOCK..)
             || self.frost_walker_boots() != 0
     }
 
@@ -312,6 +314,27 @@ impl Stack {
                 0
             },
             count: 1,
+        }
+    }
+
+    /// Pigments use the historical order from black (0) to white (15).
+    /// Saved stacks of 351:15 are bone meal, including old farm supplies.
+    pub const fn dye(color: u8) -> Option<Self> {
+        match color {
+            0..=14 => Some(Self {
+                meta: color as u64,
+                ..Self::one(351)
+            }),
+            15 => Some(Self::one(WHITE_DYE)),
+            _ => None,
+        }
+    }
+
+    pub fn dye_color(self) -> Option<u8> {
+        match (self.id, self.meta) {
+            (351, 0..=14) if self.valid() => Some(self.meta as u8),
+            (WHITE_DYE, 0) if self.valid() => Some(15),
+            _ => None,
         }
     }
 
@@ -502,6 +525,7 @@ impl Stack {
                 | crate::orchard::PUMPKIN_PIE
                 | 701
                 | 702
+                | WHITE_DYE
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,

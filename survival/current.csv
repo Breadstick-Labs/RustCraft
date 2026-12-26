@@ -5,6 +5,10 @@ id,launch_name,name,max_stack,fuel_ticks
 323,Sign,Sign,16,200
 324,Wooden Door,Wooden Door,64,200
 333,Boat,Boat,1,1200
+335,Milk,Milk Bucket,1,0
+338,Sugar Canes,Sugar Cane,64,0
 346,Fishing Rod,Fishing Rod,1,300
 349,Raw Fish,Raw Cod,64,0
 350,Cooked Fish,Cooked Cod,64,0
+360,Melon,Melon Slice,64,0
+382,Glistering Melon,Glistering Melon Slice,64,0

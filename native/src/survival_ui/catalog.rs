@@ -475,7 +475,10 @@ mod tests {
             let plan = &book.plans[recipe];
             let input = plan.cells[1].unwrap();
             assert_eq!(plan.side, 2);
-            assert_eq!(plan.cells[0].unwrap().stack.meta, 15 - target);
+            assert_eq!(
+                plan.cells[0].unwrap().stack,
+                Stack::dye(15 - target as u8).unwrap()
+            );
             assert_eq!(input.label(), "Wool of another color");
             assert!(input.accepts(input.stack));
             for other in &fleece {
@@ -656,7 +659,10 @@ mod tests {
                         "Wool Stairs of another color"
                     }
                 );
-                assert_eq!(dye.cells[1].unwrap().stack.meta, 15 - color);
+                assert_eq!(
+                    dye.cells[1].unwrap().stack,
+                    Stack::dye(15 - color as u8).unwrap()
+                );
                 for other in &shapes {
                     let valid = other.stack != shape.stack;
                     assert_eq!(display.accepts(other.stack), valid);

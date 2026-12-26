@@ -235,10 +235,7 @@ impl Description {
         }
         if !s.is_ominous_banner() {
             for (pattern, dye) in s.banner_layers() {
-                let pigment = super::variant_name(Stack {
-                    meta: u64::from(15 - dye),
-                    ..Stack::one(351)
-                });
+                let pigment = super::variant_name(Stack::dye(15 - dye).unwrap());
                 let motif = crate::stations::PATTERNS[usize::from(pattern - 1)];
                 self.line(Muted, format!("{motif} · {pigment}"));
             }
@@ -596,15 +593,16 @@ mod tests {
         }
         for (i, pattern) in PATTERNS.iter().enumerate() {
             for meta in 0..16 {
-                let dye = Stack {
-                    meta,
-                    ..Stack::one(351)
-                };
+                let dye = Stack::dye(meta).unwrap();
                 let banner = preview([Stack::one(4257), dye], i as u8 + 1).unwrap();
                 let label = describe(banner, NORMAL);
                 assert_eq!(
                     label.lines[1].1,
-                    format!("{pattern} · {}", super::super::variant_name(dye))
+                    if meta == 15 {
+                        format!("{pattern} · White Dye")
+                    } else {
+                        format!("{pattern} · {}", super::super::variant_name(dye))
+                    }
                 );
             }
         }

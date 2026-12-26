@@ -104,11 +104,7 @@ pub fn beam(world: &World, at: [i32; 3]) -> Vec<(i32, [u8; 3])> {
         let mut color = if b.launch_id() == 4380 {
             [255; 3]
         } else {
-            crate::crafting::horse_dye::pigment(Stack {
-                meta: u64::from(15 - b.variant()),
-                ..Stack::one(351)
-            })
-            .unwrap()
+            crate::crafting::horse_dye::pigment(15 - b.variant())
         };
         if spans.len() > 1 {
             let last = spans.last().unwrap().1;

@@ -43,22 +43,81 @@ fn resource_packing_preserves_nine_matching_units() {
 }
 
 #[test]
-fn the_legacy_bone_meal_stack_still_dyes_colored_wool() {
-    let mut grid = CraftGrid::default();
-    grid.slots[0] = Some(Stack::one(352));
+fn saved_bone_meal_and_white_dye_keep_distinct_identities() {
+    let old = serde_json::json!({"id":351,"meta":15,"count":3});
+    let meal: Stack = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(serde_json::to_value(meal).unwrap(), old);
+    assert_eq!(meal.dye_color(), None);
+    let white = Stack::dye(15).unwrap();
+    assert_eq!(white, Stack::one(721));
+    let saved = serde_json::to_value(white).unwrap();
+    assert_eq!(saved["meta"], serde_json::json!({"material":0}));
+    assert_eq!(serde_json::from_value::<Stack>(saved).unwrap(), white);
+    let mut pack = Inventory::default();
+    assert_eq!(pack.insert(meal), None);
+    assert_eq!(pack.insert(white), None);
+    assert_eq!(pack.belt[..2], [Some(meal), Some(white)]);
+    for bad in [
+        Stack { meta: 1, ..white },
+        Stack { count: 65, ..white },
+        Stack { count: 0, ..white },
+    ] {
+        assert_eq!(bad.dye_color(), None);
+        assert_eq!(pack.insert(bad), Some(bad));
+        assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
+    }
+}
+
+#[test]
+fn white_dye_conversion_cannot_supply_fertilizer_or_bone_blocks() {
+    let white = Stack::dye(15).unwrap();
     let meal = Stack {
-        id: 351,
         meta: 15,
-        count: 3,
+        ..Stack::one(351)
     };
-    assert_eq!(grid.result(false), Some(meal));
-    grid.slots[0] = Some(meal);
-    grid.slots[1] = Some(Stack {
-        id: 35,
-        meta: 1,
-        count: 1,
-    });
-    assert_eq!(grid.result(false), Some(Stack::one(35)));
+    let lily = Stack {
+        meta: 5,
+        ..Stack::one(250)
+    };
+    for table in [false, true] {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(Stack::one(352));
+        assert_eq!(grid.result(table), Some(Stack { count: 3, ..meal }));
+        for ingredient in [meal, lily] {
+            grid.slots[0] = Some(ingredient);
+            assert_eq!(
+                rustcraft_survival::life::crafter_result(&grid.slots),
+                Some(white)
+            );
+            assert_eq!(grid.collect(table, &mut Inventory::default()), Some(white));
+            assert_eq!(grid.slots, [None; 9]);
+        }
+        grid.slots[0] = Some(white);
+        assert_eq!(grid.result(table), None);
+        for source in [
+            Stack {
+                meta: 1,
+                ..Stack::one(35)
+            },
+            Stack::one(351),
+            Stack::one(512),
+            Stack::one(703),
+            Stack::one(4337),
+        ] {
+            grid.slots[1] = Some(source);
+            grid.slots[0] = Some(meal);
+            assert_eq!(grid.result(table), None);
+            grid.slots[0] = Some(white);
+            assert!(grid.result(table).is_some(), "{source:?}");
+        }
+        for invalid in [white, lily] {
+            grid.slots.fill(Some(invalid));
+            assert_eq!(grid.result(table), None);
+            grid.slots.fill(Some(meal));
+            grid.slots[4] = Some(invalid);
+            assert_eq!(grid.result(table), None);
+        }
+    }
 }
 
 #[test]

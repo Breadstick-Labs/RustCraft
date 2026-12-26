@@ -303,21 +303,21 @@ impl CraftGrid {
             .flatten()
             .any(|s| s.id == crate::life::horses::Armor::Leather as u16)
             || (self.slots.iter().flatten().any(|s| s.id == 703)
-                && self.slots.iter().flatten().any(|s| s.id == 351))
+                && self.slots.iter().flatten().any(|s| s.dye_color().is_some()))
         {
             return horse_dye::mix(&self.slots);
         }
         if let Some(&shell) = self.slots.iter().flatten().find(|s| s.is_shulker_box()) {
-            let dye = self.slots.iter().flatten().find(|s| !s.is_shulker_box())?;
-            return (self.slots.iter().flatten().count() == 2
-                && shell.valid()
-                && dye.id == 351
-                && dye.valid()
-                && dye.meta < 16)
-                .then(|| Stack {
-                    id: 4353 - dye.meta as u16,
-                    ..shell
-                });
+            let dye = self
+                .slots
+                .iter()
+                .flatten()
+                .find(|s| !s.is_shulker_box())?
+                .dye_color()?;
+            return (self.slots.iter().flatten().count() == 2 && shell.valid()).then(|| Stack {
+                id: 4353 - u16::from(dye),
+                ..shell
+            });
         }
         let mut it = self.slots.iter().flatten();
         if let (Some(&a), Some(&b), None) = (it.next(), it.next(), it.next())

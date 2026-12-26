@@ -3347,6 +3347,19 @@ mod tests {
     }
 
     #[test]
+    fn fertilizer_and_white_pigment_have_their_own_search_and_tile() {
+        let entries = items();
+        for (id, meta, name, sprite) in [(351, 15, "bone meal", 272), (721, 0, "white dye", 175)] {
+            let entry = entries
+                .iter()
+                .find(|e| (e.stack.id, e.stack.meta) == (id, meta))
+                .unwrap();
+            assert!(entry.creative && entry.matches(name), "{}", entry.name);
+            assert_eq!(entry.tiles.sprite, Some(sprite));
+        }
+    }
+
+    #[test]
     fn catalog_covers_definitions_variants_and_brewing_once() {
         let entries = items();
         let keys: BTreeSet<_> = entries.iter().map(|e| (e.stack.id, e.stack.meta)).collect();

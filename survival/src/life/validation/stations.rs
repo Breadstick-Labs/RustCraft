@@ -118,22 +118,20 @@ fn recipes_positions_tools_and_four_loom_facings() {
 fn loom_accepts_only_known_layers_and_preserves_every_dye_color() {
     let base = Stack::one(4257);
     assert_eq!(PATTERNS.len(), 32);
+    let meal = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    assert_eq!(Station::Loom(SITE).input_slot(meal), None);
+    assert_eq!(preview([base, meal], 1), None);
     for pattern in 1..=32 {
         for meta in 0..16 {
-            let result = preview(
-                [
-                    base,
-                    Stack {
-                        meta,
-                        ..Stack::one(351)
-                    },
-                ],
-                pattern,
-            )
-            .unwrap();
+            let dye = Stack::dye(meta).unwrap();
+            assert_eq!(Station::Loom(SITE).input_slot(dye), Some(Slot::Grid(1)));
+            let result = preview([base, dye], pattern).unwrap();
             assert_eq!(
                 result.banner_layers().collect::<Vec<_>>(),
-                [(pattern, 15 - meta as u8)]
+                [(pattern, 15 - meta)]
             );
             assert!(result.valid());
         }
@@ -158,10 +156,7 @@ fn six_layers_survive_carry_save_mount_and_removal() {
     let mut design = Stack::one(4261);
     let mut layers = vec![];
     for pattern in [4, 15, 7, 31, 2, 32] {
-        let dye = Stack {
-            meta: u64::from(pattern % 16),
-            ..Stack::one(351)
-        };
+        let dye = Stack::dye(pattern % 16).unwrap();
         let input = [design, dye];
         fill(&mut l, &mut w, &mut a, input);
         let cmd = finish(input, pattern, Target::Cursor);

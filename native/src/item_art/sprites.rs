@@ -35,6 +35,9 @@ const NETHERITE: Rgb = [88, 78, 94];
 
 pub(super) fn origin(s: Stack) -> [u32; 2] {
     let tile = match s.id {
+        // The four water breathing bottles end at 271. Slot 95 is the pig egg.
+        351 if s.meta == 15 => 272,
+        721 => 175,
         351 => 160 + (s.meta as u32 & 15),
         // Keep the original red bed at 99. The other quilts occupy
         // 127..=141, after the last launch item (382).
@@ -772,7 +775,9 @@ fn draw(c: &mut Sprite, s: Stack) {
         347 => keepsakes::clock(c),
         348 => powders::glowstone(c),
         349 | 350 => food::fish(c, id == 350),
+        351 if s.meta == 15 => materials::bone_meal(c),
         351 => materials::dye(c, s.meta),
+        721 => materials::dye(c, 15),
         353 => powders::sugar(c),
         354 => food::cake(c),
         355 => fittings::bed(c, s.meta),

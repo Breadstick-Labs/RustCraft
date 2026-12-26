@@ -26,6 +26,8 @@ Walk across the rows. Jumping or falling onto tilled soil can turn it back into 
 
 Plant wheat seeds, carrots, potatoes or beetroot seeds in alternating rows for faster growth. They need light level 8 to stay planted and 9 to grow naturally. A dark crop can break when a neighboring block changes. Open sky lets them grow even at night while you stay nearby.
 
+One bone makes three bone meal. Keep bone meal for growing crops or pack nine into a bone block. To color wool or mix dyes, craft one white dye from one bone meal or one lily of the valley. White dye cannot fertilize crops or make bone blocks. Older stacks that worked as fertilizer remain bone meal.
+
 Each use of bone meal advances wheat, carrots and potatoes by two to five stages, up to maturity. Beetroot has a chance to gain one stage. Ripe crops use no bone meal. Save some seeds or roots to plant the next row.
 
 Pumpkin and melon stems need light level 9 or higher to grow naturally. Bone meal advances a young stem by two to five stages, up to maturity. A mature stem needs time and an empty space beside it over dirt, grass, mycelium, podzol, farmland, moss, mud or muddy mangrove roots. Fruit growing on tilled ground packs it back into dirt. Harvest all matching fruit beside a stem so it can produce again.

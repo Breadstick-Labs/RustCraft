@@ -29,9 +29,11 @@ const TABS: [(Tab, &str, u16); 9] = [
     (Creatures, "Creatures", 52),
 ];
 
-pub(super) fn category(id: u16) -> Tab {
+pub(super) fn category(stack: Stack) -> Tab {
+    let id = stack.id;
     match id {
-        35 | 159 | 160 | 171 | 235 | 251..=253 | 351 | 355 | 4200..=4216 => Colors,
+        351 if stack.meta == 15 => Materials,
+        35 | 159 | 160 | 171 | 235 | 251..=253 | 351 | 355 | 721 | 4200..=4216 => Colors,
         52 | 329 | 383 | 417..=420 | 512..=514 => Creatures,
         6
         | 18
@@ -153,7 +155,7 @@ pub(super) fn category(id: u16) -> Tab {
 
 impl Tab {
     pub(super) fn accepts(self, stack: Stack) -> bool {
-        self == All || self == category(stack.id)
+        self == All || self == category(stack)
     }
 
     pub(super) fn label(self) -> &'static str {
@@ -208,6 +210,12 @@ impl Tab {
 
 #[test]
 fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
+    let meal = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    assert!(Materials.accepts(meal));
+    assert!(Colors.accepts(Stack::dye(15).unwrap()));
     let mut counts = [0usize; 9];
     for (index, (tab, label, icon)) in TABS.into_iter().enumerate() {
         assert_eq!(tab.label(), label);

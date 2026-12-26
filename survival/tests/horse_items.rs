@@ -6,18 +6,14 @@ use rustcraft_survival::{
     wear_tool,
 };
 
-// Decimal dye codes from the Java column, in wool order. Historical
-// item 351 uses 0 for black, 15 for white.
+// Decimal dye codes in wool order. Dye colors run from black to white.
 const COLORS: [u32; 16] = [
     16_383_998, 16_351_261, 13_061_821, 3_847_130, 16_701_501, 8_439_583, 15_961_002, 4_673_362,
     10_329_495, 1_481_884, 8_991_416, 3_949_738, 8_606_770, 6_192_150, 11_546_150, 1_908_001,
 ];
 
-fn dye(meta: u64) -> Stack {
-    Stack {
-        meta,
-        ..Stack::one(351)
-    }
+fn dye(color: u8) -> Stack {
+    Stack::dye(color).unwrap()
 }
 
 fn leather(meta: u64) -> Stack {
@@ -27,7 +23,7 @@ fn leather(meta: u64) -> Stack {
     }
 }
 
-fn pigment(meta: u64) -> u32 {
+fn pigment(meta: u8) -> u32 {
     COLORS[15 - meta as usize]
 }
 
@@ -176,7 +172,7 @@ fn mixed_slots_preserve_full_rgb_and_only_consume_on_a_complete_transfer() {
     for (i, slot) in g.slots.iter_mut().enumerate().take(8) {
         *slot = Some(Stack {
             count: 64,
-            ..dye(i as u64)
+            ..dye(i as u8)
         });
     }
     let expected = leather(blended(&(0..8).map(pigment).collect::<Vec<_>>()));
@@ -217,9 +213,23 @@ fn dyes_reject_malformed_metadata_duplicates_metals_and_unrelated_inputs() {
         leather(1),
         Stack::one(417),
         Stack::one(5),
-        dye(16),
-        dye(1 << 32),
-        dye(u64::MAX),
+        Stack {
+            meta: 15,
+            ..Stack::one(351)
+        },
+        Stack {
+            meta: 16,
+            ..Stack::one(351)
+        },
+        Stack {
+            meta: 1 << 32,
+            ..Stack::one(351)
+        },
+        Stack {
+            meta: u64::MAX,
+            ..Stack::one(351)
+        },
+        Stack { meta: 1, ..dye(15) },
         Stack { count: 0, ..dye(1) },
         Stack {
             count: 65,

@@ -606,7 +606,7 @@ fn creative_tile_and_survival_slot_paint_the_same_sword_and_search_adds_category
     };
     assert_eq!(
         inspect(&mut palette),
-        format!("{inventory}\n{}", tabs::category(272).label())
+        format!("{inventory}\n{}", tabs::category(Stack::one(272)).label())
     );
     palette.query.clear();
     assert_eq!(inspect(&mut palette), inventory);

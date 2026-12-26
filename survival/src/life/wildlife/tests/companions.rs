@@ -106,10 +106,7 @@ fn collar_dyes_roundtrip_in_views_without_equipping_host_or_letting_guests_comma
         life.environment.owner.insert(id, owner.owner);
         assert_eq!(view(&life, id).collar_dye(), Some(1));
         for meta in 0..16 {
-            let stack = Some(Stack {
-                meta,
-                ..Stack::one(351)
-            });
+            let stack = Stack::dye(meta);
             guest.pack.items.belt[0] = stack;
             let old = view(&life, id).collar_dye();
             press(&mut life, &mut w, &mut guest, Command::Use);
@@ -121,17 +118,14 @@ fn collar_dyes_roundtrip_in_views_without_equipping_host_or_letting_guests_comma
             life = reload(&life);
             let mut projected = view(&life, id);
             projected.kit = MobKit::try_from(u32::from(projected.kit)).unwrap();
-            assert_eq!(projected.collar_dye(), Some(meta as u8));
+            assert_eq!(projected.collar_dye(), Some(meta));
             assert_eq!(projected.fleece, 0xf3);
             assert!(!projected.seated());
             assert_eq!(mob(&life, id).kit, kit);
             assert_eq!(mob(&life, id).physical_damage(12), damage);
             assert_eq!(mob(&life, id).fleece, 0xe3);
         }
-        owner.pack.items.belt[0] = Some(Stack {
-            meta: 15,
-            ..Stack::one(351)
-        });
+        owner.pack.items.belt[0] = Stack::dye(15);
         press(&mut life, &mut w, &mut owner, Command::Use);
         assert!(view(&life, id).seated());
         assert!(owner.pack.items.belt[0].is_some());

@@ -308,8 +308,8 @@ impl Life {
                         let glow = ink.id == 602;
                         a.interaction.tell(Feedback::SignGlow(glow), self.time);
                         out.field_action = Some(FieldAction::Ink { glow });
-                    } else if let Some(dye) = held.filter(|s| s.id == 351 && s.valid())
-                        && self.furnishings.signs.apply_dye(h, back, dye.meta)
+                    } else if let Some(dye) = held.and_then(Stack::dye_color)
+                        && self.furnishings.signs.apply_dye(h, back, u64::from(dye))
                     {
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);

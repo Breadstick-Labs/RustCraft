@@ -13,7 +13,7 @@ def validate_ranch(cases):
         dye = int(dye)
         wear = int(mode == "Survival")
         wool = dict(id=35, count=(2, 1, 3)[dye % 3], meta=15 - dye)
-        expect(row, f"ranch_dye/{key}", item=351, dye=dye, fleece=31 - dye, wool=wool,
+        expect(row, f"ranch_dye/{key}", item=721 if dye == 15 else 351, dye=dye, fleece=31 - dye, wool=wool,
                tool=359, wear=wear, damage=236+wear, dye_uses=1, shear_uses=1)
 
     containers = cases.get("ranch_container", {})

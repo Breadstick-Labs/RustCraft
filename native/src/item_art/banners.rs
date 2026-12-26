@@ -93,10 +93,7 @@ fn every_loom_motif_uses_the_ordered_dyes_on_both_icon_faces() {
                 let stack = preview(
                     [
                         Stack::one(block(base).launch_id()),
-                        Stack {
-                            meta: u64::from(15 - dye),
-                            ..Stack::one(351)
-                        },
+                        Stack::dye(15 - dye).unwrap(),
                     ],
                     pattern,
                 )

@@ -192,14 +192,11 @@ fn shulker_dye_wash_reload_transport_and_reject_ticket_replay() {
         for meta in 0..16 {
             let mut recipe = CraftGrid::default();
             recipe.slots[0] = Some(Stack { id, ..packed });
-            recipe.slots[4] = Some(Stack {
-                meta,
-                ..Stack::one(351)
-            });
+            recipe.slots[4] = Stack::dye(meta);
             assert_eq!(
                 recipe.result(false),
                 Some(Stack {
-                    id: 4353 - meta as u16,
+                    id: 4353 - u16::from(meta),
                     ..packed
                 })
             );

@@ -171,20 +171,15 @@ impl Stack {
 }
 
 pub fn preview([banner, dye]: [Stack; 2], pattern: u8) -> Option<Stack> {
-    if !banner.is_banner()
-        || !banner.valid()
-        || !known(pattern)
-        || dye.id != 351
-        || dye.meta >= 16
-        || !dye.valid()
-    {
+    let color = dye.dye_color()?;
+    if !banner.is_banner() || !banner.valid() || !known(pattern) {
         return None;
     }
     let layers = banner.banner_layers().count();
     if layers >= 6 {
         return None;
     }
-    let layer = (u64::from(pattern) << 4) | (15 - dye.meta);
+    let layer = (u64::from(pattern) << 4) | u64::from(15 - color);
     Some(Stack {
         count: 1,
         meta: banner.meta | (layer << (layers * 10)),
@@ -200,7 +195,7 @@ impl Station {
         match (self, stack.id, stack.meta) {
             (Self::Beacon(_), _, _) if crate::channel::payment(stack) => Some(Slot::Grid(0)),
             (Self::Loom(_), 4257..=4272, _) => Some(Slot::Grid(0)),
-            (Self::Loom(_), 351, 0..=15) => Some(Slot::Grid(1)),
+            (Self::Loom(_), _, _) if stack.dye_color().is_some() => Some(Slot::Grid(1)),
             (Self::Cartography(..), 358 | 339 | 102, 0) => Some(Slot::Grid(1)),
             (Self::Cartography(..), 358, _) if stack.meta as u16 != 0 && stack.meta >> 16 <= 3 => {
                 Some(Slot::Grid(0))

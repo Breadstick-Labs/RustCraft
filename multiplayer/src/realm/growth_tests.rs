@@ -55,6 +55,26 @@ fn fertilizer_respects_the_chunk_seam_and_a_returning_visitor_gets_safe_footing(
     assert_eq!(layer.world.get(15, 116, 0), Block::SpruceSapling);
     assert_eq!(layer.world.get(15, 115, 0), Block::Grass);
     r.leave(&B);
+    // With the obstruction gone, only bone meal can start growth.
+    let pigment = Stack::dye(15).unwrap();
+    r.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(pigment);
+    r.input(&A, use_dose)?;
+    r.step();
+    assert_eq!(r.explorers[&A].pack.items.belt[0], Some(pigment));
+    assert_eq!(
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(15, 116, 0),
+        Block::SpruceSapling
+    );
+    assert!(
+        r.frame(&A, &mut Baseline::default())?
+            .field_actions
+            .is_empty()
+    );
+    r.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(dose);
     r.input(&A, use_dose)?;
     r.step();
     assert!(r.explorers[&A].pack.items.belt[0].is_none());

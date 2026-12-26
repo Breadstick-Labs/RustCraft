@@ -35,7 +35,7 @@ fn reload(world: &mut World, life: &mut Life) {
     *life = serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap();
 }
 
-const FLOWERS: [(&str, Block, u64); 13] = [
+const FLOWERS: [(&str, Block, u8); 13] = [
     ("allium", Allium, 13),
     ("azure_bluet", AzureBluet, 7),
     ("blue_orchid", BlueOrchid, 12),
@@ -82,10 +82,7 @@ fn small_flower_stacks_are_distinct_from_legacy_rose() {
         grid.slots[0] = Some(plant);
         assert_eq!(
             grid.collect(false, &mut Inventory::default()),
-            Some(Stack {
-                meta: dye,
-                ..Stack::one(351)
-            })
+            Stack::dye(dye)
         );
         assert_eq!(grid.slots, [None; 9]);
         assert_eq!(b.variant() as usize, i);

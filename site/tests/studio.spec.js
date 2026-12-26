@@ -438,9 +438,9 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(item.locator('[data-id=count]')).toHaveText(/1 of \d{4,}/)
     await filter.selectOption('Meals')
     await preview()
-    await expect(item.locator('[data-id=count]')).toHaveText('1 of 96')
+    await expect(item.locator('[data-id=count]')).toHaveText('1 of 107')
     for (const [id, count] of [
-      ['682', 2], ['685', 1], ['686', 1],
+      ['650', 1], ['720', 1], ['682', 11], ['685', 1], ['686', 1],
       ['411', 1], ['412', 1], ['413', 1], ['423', 1], ['424', 1], ['701', 1],
     ]) {
       await search.fill(id)
