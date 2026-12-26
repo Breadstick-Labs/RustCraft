@@ -31,6 +31,37 @@ fn reload(life: &mut Life, w: &mut World) {
     *life = serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap();
 }
 
+#[test]
+fn saved_chest_keeps_harness_colors_and_legacy_saddles_separate() {
+    let mut life = Life::default();
+    let saddle: Stack = serde_json::from_str(r#"{"id":329,"meta":0,"count":1}"#).unwrap();
+    let mut contents = [None; 27];
+    contents[0] = Some(saddle);
+    for meta in 0..16 {
+        contents[1 + meta as usize] = Some(Stack {
+            meta,
+            ..Stack::one(708)
+        });
+    }
+    life.environment.chests.insert(P, contents);
+    let encoded = serde_json::to_vec(&life).unwrap();
+    let loaded: Life = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(loaded.chest(P), Some(&contents));
+    for bad in [
+        Stack {
+            meta: 16,
+            ..Stack::one(708)
+        },
+        Stack {
+            count: 2,
+            ..Stack::one(708)
+        },
+    ] {
+        life.environment.chests.get_mut(&P).unwrap()[1] = Some(bad);
+        assert!(serde_json::from_slice::<Life>(&serde_json::to_vec(&life).unwrap()).is_err());
+    }
+}
+
 fn drops(life: &Life, item: u16) -> Vec<Stack> {
     life.entities
         .iter()
@@ -804,12 +835,10 @@ fn blast_leaves_one_chest_free_to_rejoin_without_losing_items() {
         &mut w,
         rustcraft_voxel::machines::Blast {
             at: P,
+            center: P.map(|n| n as f32 + 0.5),
             power: 4.,
             broken: [(P, first)].into(),
-            site_chests: Default::default(),
-            site_pots: Default::default(),
-            site_banners: Default::default(),
-            wild_nests: Default::default(),
+            ..Default::default()
         },
     );
     assert_eq!(at(&mut w, Q).chest_side(), 0);

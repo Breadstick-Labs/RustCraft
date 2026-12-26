@@ -1725,3 +1725,110 @@ slot,id,meta,key,variant_name
 1673,99,0,brown_mushroom_block,Brown Mushroom Block
 1674,100,0,red_mushroom_block,Red Mushroom Block
 1675,60,0,farmland,
+1676,344,1,blue_egg,Blue Egg
+1677,344,2,brown_egg,Brown Egg
+1678,2267,0,music_disc_wait,
+1679,385,0,fire_charge,
+1680,705,0,totem_of_undying,
+1681,526,0,copper_nautilus_armor,
+1682,527,0,iron_nautilus_armor,
+1683,528,0,golden_nautilus_armor,
+1684,529,0,diamond_nautilus_armor,
+1685,530,0,netherite_nautilus_armor,
+1686,531,0,trident,
+1687,677,1,ominous_bottle_ii,Ominous Bottle II
+1688,677,2,ominous_bottle_iii,Ominous Bottle III
+1689,677,3,ominous_bottle_iv,Ominous Bottle IV
+1690,677,4,ominous_bottle_v,Ominous Bottle V
+1691,532,0,crossbow,
+1692,533,0,wooden_spear,
+1693,534,0,stone_spear,
+1694,535,0,copper_spear,
+1695,536,0,iron_spear,
+1696,537,0,golden_spear,
+1697,538,0,diamond_spear,
+1698,539,0,netherite_spear,
+1699,707,0,warped_fungus_on_a_stick,
+1700,708,0,white_harness,White Harness
+1701,708,1,orange_harness,Orange Harness
+1702,708,2,magenta_harness,Magenta Harness
+1703,708,3,light_blue_harness,Light Blue Harness
+1704,708,4,yellow_harness,Yellow Harness
+1705,708,5,lime_harness,Lime Harness
+1706,708,6,pink_harness,Pink Harness
+1707,708,7,gray_harness,Gray Harness
+1708,708,8,light_gray_harness,Light Gray Harness
+1709,708,9,cyan_harness,Cyan Harness
+1710,708,10,purple_harness,Purple Harness
+1711,708,11,blue_harness,Blue Harness
+1712,708,12,brown_harness,Brown Harness
+1713,708,13,green_harness,Green Harness
+1714,708,14,red_harness,Red Harness
+1715,708,15,black_harness,Black Harness
+1716,383,132,armadillo_spawn_egg,
+1717,383,133,ocelot_spawn_egg,
+1718,383,134,polar_bear_spawn_egg,
+1719,383,135,rabbit_spawn_egg,
+1720,383,136,cat_spawn_egg,
+1721,383,137,parrot_spawn_egg,
+1722,383,138,goat_spawn_egg,
+1723,383,139,bat_spawn_egg,
+1724,383,140,fox_spawn_egg,
+1725,383,141,panda_spawn_egg,
+1726,723,0,wind_charge,
+1727,724,0,end_crystal,
+1728,383,142,piglin_spawn_egg,
+1729,383,143,piglin_brute_spawn_egg,
+1730,383,144,hoglin_spawn_egg,
+1731,383,145,zoglin_spawn_egg,
+1732,383,146,wither_skeleton_spawn_egg,
+1733,383,147,strider_spawn_egg,
+1734,383,148,husk_spawn_egg,
+1735,383,149,stray_spawn_egg,
+1736,383,150,bogged_spawn_egg,
+1737,383,151,parched_spawn_egg,
+1738,383,152,frostbite_spawn_egg,
+1739,383,153,drowned_spawn_egg,
+1740,383,154,phantom_spawn_egg,
+1741,383,155,pillager_spawn_egg,
+1742,383,156,vindicator_spawn_egg,
+1743,383,157,evoker_spawn_egg,
+1744,383,158,ravager_spawn_egg,
+1745,383,159,witch_spawn_egg,
+1746,383,160,vex_spawn_egg,
+1747,383,161,breeze_spawn_egg,
+1748,383,162,copper_golem_spawn_egg,
+1749,383,163,iron_golem_spawn_egg,
+1750,383,164,creaking_spawn_egg,
+1751,383,165,sulfur_cube_spawn_egg,
+1752,383,166,allay_spawn_egg,
+1753,383,167,sniffer_spawn_egg,
+1754,383,168,warden_spawn_egg,
+1755,383,169,endermite_spawn_egg,
+1756,383,170,shulker_spawn_egg,
+1757,383,171,frog_spawn_egg,
+1758,383,172,tadpole_spawn_egg,
+1759,383,173,turtle_spawn_egg,
+1760,383,174,axolotl_spawn_egg,
+1761,383,175,dolphin_spawn_egg,
+1762,383,176,nautilus_spawn_egg,
+1763,383,177,zombie_nautilus_spawn_egg,
+1764,383,178,guardian_spawn_egg,
+1765,383,179,elder_guardian_spawn_egg,
+1766,383,180,donkey_spawn_egg,
+1767,383,181,mule_spawn_egg,
+1768,383,182,llama_spawn_egg,
+1769,383,183,trader_llama_spawn_egg,
+1770,383,184,wandering_trader_spawn_egg,
+1771,383,185,camel_spawn_egg,
+1772,383,186,camel_husk_spawn_egg,
+1773,383,187,skeleton_horse_spawn_egg,
+1774,383,188,zombie_horse_spawn_egg,
+1775,383,189,happy_ghast_spawn_egg,
+1776,2268,0,music_disc_tears,
+1777,2269,0,music_disc_lava_chicken,
+1778,725,0,copper_helmet,
+1779,726,0,copper_chestplate,
+1780,727,0,copper_leggings,
+1781,728,0,copper_boots,
+1782,729,0,tide_armor_trim_smithing_template,

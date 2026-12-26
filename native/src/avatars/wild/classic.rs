@@ -187,6 +187,7 @@ fn spider(m: &mut Model, cave: bool) {
             (1, [14, 10, 4], [20, 0, 7]),
             (4, [11, 11, 10], [14, 0, 17]),
         ] {
+            let start = m.vertices.len();
             let mirror = |[x, y, z]: Grid| [x * s, y, z];
             m.bend(
                 [[4 * s, 10, root], mirror(knee), mirror(foot)],
@@ -194,6 +195,7 @@ fn spider(m: &mut Model, cave: bool) {
                 legs,
                 None,
             );
+            m.joint(start, 222 + u32::from(matches!(root, -2 | 4) == (s > 0)));
         }
     }
 }

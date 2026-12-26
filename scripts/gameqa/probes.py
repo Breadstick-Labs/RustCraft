@@ -220,7 +220,7 @@ def _mob_outcomes(cases):
         expect(cases["sight"][key], f"sight/{key}", target_behind_stone=False,
                target_after_removal=key in hunters,
                target_in_daylight=key in hunters and key not in ("Spider", "CaveSpider"),
-               lost_health_in_sun_on_land=int(key in ("Zombie", "Skeleton", "Squid", "Bogged", "Stray")))
+               lost_health_in_sun_on_land=int(key in ("Zombie", "Skeleton", "Bogged", "Stray")))
     for key, row in cases["loot"].items():
         if not isinstance(row.get("bounds"), dict) or not isinstance(row.get("items"), list):
             raise ValueError(f"loot/{key} missing drop outcomes")
@@ -238,7 +238,7 @@ def _mob_outcomes(cases):
         colors = (0, 32, 64) if kind == "Pig" else (14,) if kind == "Sheep" else (0,)
         if type(row.get("fleece")) is not int or row["fleece"] not in colors:
             raise ValueError(f"family/{key} invalid offspring color")
-    expect(cases["encounter"]["Dragon"], "encounter/Dragon", health=200, crystals=10, rewards=[[200, 20000]])
+    expect(cases["encounter"]["Dragon"], "encounter/Dragon", health=200, crystals=10, rewards=[[200, 12000]])
     expect(cases["husbandry"]["wolf"], "husbandry/wolf", tamed_health=40, guest_heal=16)
     expect(cases["husbandry"]["saddle"], "husbandry/saddle", recovered=1)
     for floor in ("Grass", "Stone"):

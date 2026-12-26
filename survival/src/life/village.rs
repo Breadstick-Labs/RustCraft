@@ -1,8 +1,9 @@
 //! Lecterns carry a single physical manuscript. Only the holder sees its
 //! private draft. Nearby readers share the lectern's current page.
 use super::*;
+use crate::inventory::POND_TICKET_LIMIT;
 use rustcraft_voxel::machines::{Instrument, Note};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const BONE_MEAL: Stack = Stack {
     id: 351,
@@ -213,12 +214,20 @@ struct Stand {
     page: u8,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct PackedPond {
+    pub(super) bucket: Stack,
+    pub(super) name: TagName,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Library {
     issued: u64,
     books: BTreeMap<u64, Volume>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tags: BTreeMap<u64, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pond: BTreeMap<u64, PackedPond>,
     #[serde(with = "crate::environment::entries")]
     stands: BTreeMap<Cell, Stand>,
 }
@@ -282,8 +291,51 @@ impl Library {
         }
     }
 
+    pub(super) fn seal_pond(&mut self, w: &World, bucket: Stack, name: TagName) -> Option<Stack> {
+        if self.issued >= (POND_TICKET_LIMIT >> 2) - 1 {
+            return None;
+        }
+        let ticket = self.issue(w)?;
+        self.pond.insert(ticket, PackedPond { bucket, name });
+        Some(bucket.with_pond_ticket(ticket))
+    }
+
+    pub(super) fn pond(&self, item: Stack) -> Option<&PackedPond> {
+        let ticket = item.pond_ticket()?;
+        self.pond
+            .get(&ticket)
+            .filter(|packed| packed.bucket.with_pond_ticket(ticket) == item)
+    }
+
+    pub(super) fn take_pond(&mut self, item: Stack) -> Option<PackedPond> {
+        self.pond(item)?;
+        self.pond.remove(&item.pond_ticket()?)
+    }
+
+    pub(super) fn move_pond(
+        &mut self,
+        items: impl Iterator<Item = Stack>,
+    ) -> Vec<(u64, PackedPond)> {
+        if self.pond.is_empty() {
+            return Vec::new();
+        }
+        items
+            .filter_map(|item| Some((item.pond_ticket()?, self.take_pond(item)?)))
+            .collect()
+    }
+
+    pub(super) fn bring_pond(&mut self, specimens: Vec<(u64, PackedPond)>) {
+        for (ticket, specimen) in specimens {
+            self.pond.entry(ticket).or_insert(specimen);
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
-        self.issued == 0 && self.tags.is_empty() && self.books.is_empty() && self.stands.is_empty()
+        self.issued == 0
+            && self.tags.is_empty()
+            && self.books.is_empty()
+            && self.stands.is_empty()
+            && self.pond.is_empty()
     }
     fn issue(&mut self, w: &World) -> Option<u64> {
         if self.issued >= (1 << 51) - 1 {
@@ -311,6 +363,8 @@ impl Library {
             self.books.remove(&s.meta);
         } else if s.id == 421 {
             self.tags.remove(&s.meta);
+        } else if s.is_named_pond() {
+            self.take_pond(s);
         }
     }
     pub(super) fn take(&mut self, items: impl Iterator<Item = Stack>) -> Vec<(u64, Volume)> {
@@ -333,6 +387,13 @@ impl Library {
     pub(super) fn valid(&self, dim: crate::travel::Dimension) -> bool {
         self.issued < 1 << 51
             && self.tags.iter().all(|(&meta, text)| valid_tag(meta, text))
+            && self.pond.iter().all(|(&ticket, p)| {
+                let bucket = p.bucket;
+                (bucket.meta >> 48 == 0 && bucket.valid_pond_bucket()
+                    || bucket.meta != 0 && crate::fish::Fish::release(bucket, 0).is_some())
+                    && (4..POND_TICKET_LIMIT).contains(&ticket)
+                    && ticket & 3 != 3
+            })
             && self.books.iter().all(|(&id, v)| {
                 id != 0
                     && book(id).valid()
@@ -354,11 +415,24 @@ impl Library {
     pub(super) fn issued(&self) -> u64 {
         self.issued
     }
-    fn ids(&self) -> impl Iterator<Item = (u64, u16)> + '_ {
+    fn parcels(&self) -> impl Iterator<Item = (u64, Stack)> + '_ {
         self.books
             .keys()
-            .map(|&id| (id, 386))
-            .chain(self.tags.keys().map(|&id| (id, 421)))
+            .map(|&id| (id, book(id)))
+            .chain(self.tags.keys().map(|&id| {
+                (
+                    id,
+                    Stack {
+                        meta: id,
+                        ..Stack::one(421)
+                    },
+                )
+            }))
+            .chain(
+                self.pond
+                    .iter()
+                    .map(|(&id, p)| (id, p.bucket.with_pond_ticket(id))),
+            )
     }
     pub(super) fn stored(&self) -> impl Iterator<Item = Stack> + '_ {
         self.stands.values().map(|s| book(s.book))
@@ -661,17 +735,36 @@ impl Life {
     }
 }
 
+fn valid_custody(
+    s: Stack,
+    dim: crate::travel::Dimension,
+    expected: &BTreeMap<u64, (crate::travel::Dimension, Stack)>,
+    held: &mut BTreeSet<u64>,
+) -> bool {
+    let ticket = if s.is_named_pond() {
+        let Some(ticket) = s.pond_ticket() else {
+            return false;
+        };
+        ticket
+    } else if matches!(s.id, 386 | 421) {
+        s.meta
+    } else {
+        return true;
+    };
+    s.valid() && (ticket == 0 || expected.get(&ticket) == Some(&(dim, s)) && held.insert(ticket))
+}
+
 impl Life {
-    /// A nonzero manuscript or engraved tag ID must occur once, in the same dimension
-    /// as its pages. Include loose items and offline travelers at load.
+    /// Each portable library record must have one physical item in the
+    /// same dimension, including loose items and offline travelers.
     pub(crate) fn valid_books<'a>(
         layers: impl IntoIterator<Item = (crate::travel::Dimension, &'a Self)>,
         players: impl IntoIterator<Item = &'a Explorer>,
     ) -> bool {
         let mut issued = BTreeMap::new();
-        let mut held = std::collections::BTreeSet::new();
+        let mut held = BTreeSet::new();
         let mut expected = BTreeMap::new();
-        let mut placements = std::collections::BTreeSet::new();
+        let mut placements = BTreeSet::new();
         for (dim, life) in layers {
             let l = &life.library;
             if !life
@@ -682,27 +775,20 @@ impl Life {
                 || issued.insert(dim, l.issued()).is_some()
                 || !l.stands.values().all(|s| placements.insert(s.ticket))
                 || !l
-                    .ids()
+                    .parcels()
                     .all(|(id, item)| expected.insert(id, (dim, item)).is_none())
-                || !life.physical_stacks().chain(l.stored()).all(|s| {
-                    !matches!(s.id, 386 | 421)
-                        || s.valid()
-                            && (s.meta == 0
-                                || expected.get(&s.meta) == Some(&(dim, s.id))
-                                    && held.insert(s.meta))
-                })
+                || !life
+                    .physical_stacks()
+                    .chain(l.stored())
+                    .all(|s| valid_custody(s, dim, &expected, &mut held))
             {
                 return false;
             }
         }
         for a in players {
-            if !apiary::possessions(a).all(|s| {
-                !matches!(s.id, 386 | 421)
-                    || s.valid()
-                        && (s.meta == 0
-                            || expected.get(&s.meta) == Some(&(a.journey.dimension, s.id))
-                                && held.insert(s.meta))
-            }) {
+            if !apiary::possessions(a)
+                .all(|s| valid_custody(s, a.journey.dimension, &expected, &mut held))
+            {
                 return false;
             }
         }

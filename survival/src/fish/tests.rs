@@ -144,6 +144,40 @@ fn forged_buckets_and_mislabeled_items_cannot_be_used() {
 }
 
 #[test]
+fn named_buckets_require_a_canonical_remembered_form_and_ticket() {
+    let plain = Fish::Salmon(Size::Large).bucket(2).unwrap();
+    let named = plain.with_pond_ticket(4);
+    assert!(named.valid() && named.valid_for_transfer());
+    assert_eq!(named.pond_display(), plain);
+    assert_eq!(
+        serde_json::from_str::<Stack>(&serde_json::to_string(&named).unwrap()).unwrap(),
+        named
+    );
+
+    for malformed in [
+        Stack::one(SALMON_BUCKET).with_pond_ticket(4),
+        plain.with_pond_ticket(3),
+        plain.with_pond_ticket(7),
+        plain.with_pond_ticket(crate::inventory::POND_TICKET_LIMIT),
+        Stack {
+            meta: named.meta | (1 << 14),
+            ..named
+        },
+        Stack { count: 2, ..named },
+    ] {
+        assert!(!malformed.valid() && !malformed.valid_for_transfer());
+        assert!(
+            serde_json::from_str::<Stack>(&serde_json::to_string(&malformed).unwrap()).is_err()
+        );
+    }
+    // Old untyped inventory buckets use the release seed as before.
+    assert_eq!(
+        Fish::release(Stack::one(SALMON_BUCKET), 16),
+        Some((Fish::Salmon(Size::Large), 3))
+    );
+}
+
+#[test]
 fn fishing_table_and_furnace_cover_only_the_edible_catch() {
     let catch = (0..100).map(catch).collect::<Vec<_>>();
     for (id, n, product) in [

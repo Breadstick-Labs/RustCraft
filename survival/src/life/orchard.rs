@@ -496,7 +496,7 @@ fn poisonous_meals_and_burning_zombies_keep_independent_rolls() {
     let e = &l.entities[0];
     let mut count = 0;
     for t in 0..12000 {
-        if let Some((_, s)) = loot::vegetable_loot(e, t, 0, &l.burning)
+        if let Some((_, s)) = loot::zombie_rare(e, t, 0, &l.burning)
             && s.id == POTATO
         {
             count += 1;
@@ -505,11 +505,11 @@ fn poisonous_meals_and_burning_zombies_keep_independent_rolls() {
                 ..*e
             };
             assert_eq!(
-                loot::vegetable_loot(&husk, t, 0, &l.burning),
+                loot::zombie_rare(&husk, t, 0, &l.burning),
                 Some((e.at, Stack::one(POTATO)))
             );
             assert_eq!(
-                loot::vegetable_loot(e, t, 0, &std::collections::BTreeMap::from([(e.id, t + 1)])),
+                loot::zombie_rare(e, t, 0, &std::collections::BTreeMap::from([(e.id, t + 1)])),
                 Some((e.at, Stack::one(BAKED_POTATO)))
             );
         }

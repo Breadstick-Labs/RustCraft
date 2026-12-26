@@ -372,7 +372,8 @@ Declare each actor before its first cue. Every actor who starts outside a seat n
 | `mob NAME Pufferfish [puff STATE]` | Choose `Calm`, `Warning` or `Full`. Change the silhouette during a shot with `recast`. |
 | `mob NAME TropicalFish preset PRESET` | For example, `mob Finn TropicalFish preset Blue_Tang`. Find the 22 names in `actors list`. |
 | `mob NAME TropicalFish pattern PATTERN base N accent N` | Use a pattern such as `Stripey` and two colors from 0 to 15 in the order shown in [Actors](item-studio.md#inspect-actors). |
-| `mob NAME Sheep [dye N] [shorn]` | Choose wool color 0–15 (default 0) and optionally remove the fleece. The same options work with `young`. |
+| `mob NAME Sheep [dye N] [shorn] [jeb_]` | Choose wool color 0–15 (default 0) and optionally remove the fleece. Add `jeb_` to cycle the visible wool through all colors every 20 seconds. The same options work with `young`. |
+| `mob NAME Shulker [SIDE] [open] [dye N]` | Attach to `floor` (default), `ceiling`, `north`, `south`, `west` or `east`. Use the wool color order from 0 to 15, or omit the dye for an undyed shell. |
 | `mob NAME Villager [biome REGION] [job ROLE]` | Set regional clothing and an adult trade, for example `mob Ellis Villager biome Taiga job Librarian`. A child takes a region only, as in `young Pip Villager biome Snowy`. |
 | `mob NAME ZombieVillager [biome REGION] [job ROLE]` | Keep the same clothing choices after infection. Use `young NAME ZombieVillager biome Taiga` for a child. |
 | `mob NAME SaddledPig` or `mob NAME ChargedCreeper` | Cast a special adult model. Each has a single form. |

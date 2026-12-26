@@ -116,6 +116,7 @@ pub enum Feedback {
     SignGlow(bool),
     AnchorSet,
     AnchorMissing,
+    ParrotLost,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.
@@ -126,6 +127,7 @@ pub struct Interaction {
     /// A hint such as Hold can replace the label before the next frame.
     /// Preserve the last audible action independently until its tick expires.
     pub last_sound: Option<(u64, super::ActionSound)>,
+    pub rescue: Option<u64>,
 }
 
 impl Interaction {
@@ -298,7 +300,8 @@ impl Life {
                     return Some(Outcome::default());
                 }
 
-                self.machines.vibrate(w, cell(aim.feet), self.time, 8, true);
+                self.machines
+                    .vibrate_from(w, cell(aim.feet), self.time, 8, Some(a.owner));
                 let before = a.vitals.food;
                 if item == 677 {
                     self.drink_omen(a, aim);
@@ -307,9 +310,7 @@ impl Life {
                 } else {
                     a.consume_meal(aim.slot, item, w.seed() ^ self.time.rotate_left(33));
                     if item == 335 {
-                        self.flowers.clear_player(a.owner);
-                        self.afflictions.clear(a.owner);
-                        self.relics.clear_omen(a.owner);
+                        self.clear_player_effects(a);
                     }
                 }
                 if a.mode == Mode::Creative {

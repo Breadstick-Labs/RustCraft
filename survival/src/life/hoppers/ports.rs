@@ -124,7 +124,7 @@ impl Life {
                 }
             }),
             Port::Jukebox(p) => {
-                if (2256..=2266).contains(&s.id)
+                if crate::furnishings::Record::DISCS.contains(&s.id)
                     && s.meta == 0
                     && let std::collections::btree_map::Entry::Vacant(v) =
                         self.furnishings.records.entry(p)

@@ -2,7 +2,10 @@
 //! armor boxes remain at full scale, including both halves of each limb.
 use super::{Peer, Vertex, append_explorer, skin_box, worn};
 use glam::{Quat, Vec3};
-use rustcraft_survival::life::horses::{Appearance, SEAT};
+use rustcraft_survival::life::{
+    Creature,
+    horses::{self, Appearance},
+};
 
 const UNIT: f32 = 1.8;
 const LINK: f32 = 6. * UNIT;
@@ -10,11 +13,22 @@ const GRIP: Vec3 = Vec3::new(7.35, 48., -5.);
 const HIP: Vec3 = Vec3::new(6.25, 0., 1.);
 
 pub(super) fn free_hand(peer: &Peer, side: f32) -> bool {
-    peer.weapon_pose.is_none() && (side < 0. || (peer.held.is_none() && peer.swing == 0))
+    peer.weapon_pose.is_none()
+        && if side < 0. {
+            peer.offhand_spear.is_none()
+        } else {
+            peer.held.is_none() && peer.swing == 0
+        }
 }
 
 fn seat(ornate: bool) -> f32 {
     if ornate { 41.05 } else { 40.5 }
+}
+
+// Reins for tall animals must rise with the seat. The rider's shoulders
+// are about 23 units above the pad and their arms reach just under 22.
+fn grip(base: f32) -> Vec3 {
+    GRIP + Vec3::Y * (base - seat(true)).max(0.)
 }
 
 fn legs(base: f32) -> [Vec3; 3] {
@@ -187,6 +201,7 @@ pub(crate) fn craft(
         gesture: peer.gesture,
         armor: peer.armor,
         held: peer.held,
+        offhand_spear: peer.offhand_spear,
         weapon_pose: peer.weapon_pose,
         swing: peer.swing,
     };
@@ -232,17 +247,38 @@ pub(crate) fn append(
     out: &mut Vec<Vertex>,
     peer: &Peer,
     layer: u32,
-    view: &Appearance,
+    (view, mount): (&Appearance, Option<Creature>),
     ornate: bool,
     moving: bool,
     tick: u64,
 ) {
-    let base = if view.tack.saddle.is_some() {
+    let kind = mount.unwrap_or(Creature::Horse);
+    let base = if kind == Creature::HappyGhast {
+        horses::seat(kind) * 32.
+    } else if kind.camel() {
+        kind.species().adult[1] * if view.tack.saddle.is_some() { 25. } else { 23. }
+    } else if kind == Creature::Strider {
+        kind.species().adult[1] * 35.
+    } else if kind.nautilus() {
+        if view.tack.saddle.is_some() {
+            horses::seat(kind) * 32.
+        } else {
+            kind.species().adult[1] * 32.
+        }
+    } else if view.tack.saddle.is_some() {
         seat(ornate)
     } else {
         37.
     };
-    let [hip, knee, sole] = legs(base);
+    let ([hip, knee, sole], hand) = if kind == Creature::HappyGhast {
+        // Sit with bent knees on the broad deck, clear of the crown straps.
+        let hip = Vec3::new(4., base + 8., 0.);
+        let foot = hip - Vec3::Z * 20.;
+        let knee = hip.lerp(foot, 0.5) + Vec3::Y * (LINK * LINK - 100.).sqrt();
+        ([hip, knee, foot], Vec3::new(9., hip.y + 7., -10.))
+    } else {
+        (legs(base), grip(base))
+    };
     let waist = Vec3::new(0., hip.y, hip.z);
     let lean = Quat::from_rotation_x(if view.airborne {
         -0.27
@@ -252,7 +288,7 @@ pub(crate) fn append(
         0.
     });
     let yaw = Quat::from_rotation_y(-peer.yaw);
-    let anchor = Vec3::from(peer.feet) - Vec3::Y * SEAT;
+    let anchor = Vec3::from(peer.feet) - Vec3::Y * horses::seat(kind);
     // Author the pose at the origin. Keep the final transform in one
     // place even for riders far from spawn and for the outer skin layer.
     let local = Peer {
@@ -265,6 +301,7 @@ pub(crate) fn append(
         armor: peer.armor,
         held: peer.held,
         pitch: peer.pitch,
+        offhand_spear: peer.offhand_spear,
         weapon_pose: peer.weapon_pose,
         swing: peer.swing,
     };
@@ -273,7 +310,7 @@ pub(crate) fn append(
     for v in &mut out[start..] {
         v.pos = (waist + lean * (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT))).to_array();
     }
-    limbs(out, peer, layer, waist, lean, [hip, knee, sole], [GRIP; 2]);
+    limbs(out, peer, layer, waist, lean, [hip, knee, sole], [hand; 2]);
     for v in &mut out[start..] {
         v.pos = (anchor + yaw * Vec3::from(v.pos) / 32.).to_array();
     }
@@ -291,6 +328,68 @@ fn both_stirrups_and_reins_are_reachable_with_full_size_limbs() {
             for (a, b) in [(hip, knee), (knee, foot), (shoulder, arm), (arm, GRIP)] {
                 assert!((a.distance(b) - LINK).abs() < 0.001);
             }
+        }
+    }
+}
+
+#[test]
+fn harness_seats_keep_boots_above_the_deck_in_both_looks() {
+    let mount = Creature::HappyGhast;
+    let view = Appearance {
+        id: 7,
+        rider: Some(0),
+        tack: Default::default(),
+        cargo_slots: 0,
+        tame: true,
+        max_health: 20,
+        charge: 0,
+        grazing: false,
+        airborne: false,
+        jockey: None,
+    };
+    let peer = Peer {
+        gesture: Default::default(),
+        name: String::new(),
+        skin: None,
+        feet: [0., 64., -1.7],
+        swing: 0,
+        sneak: false,
+        pitch: 0.15,
+        yaw: 1.2,
+        held: None,
+        offhand_spear: None,
+        weapon_pose: None,
+        armor: [306, 307, 308, 309],
+    };
+    for ornate in [false, true] {
+        for moving in [false, true] {
+            let mut mesh = Vec::new();
+            append(&mut mesh, &peer, 0, (&view, Some(mount)), ornate, moving, 0);
+            let min = mesh
+                .iter()
+                .map(|v| v.pos[1] - peer.feet[1])
+                .fold(f32::INFINITY, f32::min);
+            assert!((0.09..0.16).contains(&min), "lowest point {min}");
+        }
+    }
+}
+
+#[test]
+fn tall_mount_reins_leave_both_elbows_in_reach() {
+    for (kind, units) in [
+        (Creature::Camel, 23.),
+        (Creature::CamelHusk, 25.),
+        (Creature::Strider, 35.),
+    ] {
+        let base = kind.species().adult[1] * units;
+        let hip = legs(base)[0];
+        for offset in [0., -0.12, -0.27] {
+            let shoulder = Vec3::new(0., hip.y, hip.z)
+                + Quat::from_rotation_x(offset) * Vec3::new(10.8, 19.8, 0.);
+            let hand = grip(base);
+            let joint = elbow(shoulder, hand);
+            assert!((joint.distance(shoulder) - LINK).abs() < 0.001);
+            assert!((joint.distance(hand) - LINK).abs() < 0.001);
         }
     }
 }
@@ -347,6 +446,7 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
             pitch: 0.22,
             yaw: gaze,
             held: Some(rustcraft_survival::Stack::one(264)),
+            offhand_spear: None,
             weapon_pose: None,
             armor: [306, 307, 308, 309],
         };
@@ -381,6 +481,62 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
 }
 
 #[test]
+fn camel_rider_keeps_one_rein_while_lowering_a_left_spear() {
+    use rustcraft_survival::life::combat::spear::{DISENGAGED, OffhandSpear};
+    let view = Appearance {
+        id: 1,
+        tame: true,
+        tack: Default::default(),
+        max_health: 32,
+        cargo_slots: 0,
+        charge: 0,
+        grazing: false,
+        airborne: false,
+        rider: Some(0),
+        jockey: None,
+    };
+    let mut peer = Peer {
+        gesture: Default::default(),
+        name: String::new(),
+        skin: None,
+        feet: [2., 4., 1.],
+        swing: 0,
+        sneak: false,
+        pitch: 0.15,
+        yaw: 1.2,
+        held: None,
+        offhand_spear: None,
+        weapon_pose: None,
+        armor: [306, 307, 308, 309],
+    };
+    let mut pose = |charge| {
+        peer.offhand_spear = Some(OffhandSpear {
+            item: 536,
+            pose: Some(charge),
+        });
+        assert!(!free_hand(&peer, -1.));
+        assert!(free_hand(&peer, 1.));
+        let mut out = vec![];
+        append(
+            &mut out,
+            &peer,
+            0,
+            (&view, Some(Creature::Camel)),
+            false,
+            true,
+            12,
+        );
+        assert!(out.iter().all(|v| Vec3::from(v.pos).is_finite()));
+        out.into_iter().map(|v| v.pos).collect::<Vec<_>>()
+    };
+    let ready = pose(21);
+    let lowered = pose(DISENGAGED);
+    assert_eq!(ready.len(), lowered.len());
+    assert_ne!(ready, lowered);
+    assert_eq!(ready.last(), lowered.last());
+}
+
+#[test]
 fn cart_grade_keeps_the_neck_over_the_seat_and_both_boots_above_the_floor() {
     use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
     let view = VehicleView {
@@ -399,6 +555,7 @@ fn cart_grade_keeps_the_neck_over_the_seat_and_both_boots_above_the_floor() {
         pitch: 0.15,
         yaw: 1.2,
         held: None,
+        offhand_spear: None,
         weapon_pose: None,
         armor: [306, 307, 308, 309],
     };

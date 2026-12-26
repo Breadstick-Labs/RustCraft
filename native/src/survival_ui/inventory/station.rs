@@ -111,7 +111,11 @@ pub(super) fn horse(
     ui.horizontal(|ui| {
         for (slot, caption, ghost) in [
             (TackSlot::Saddle, "Saddle", 329),
-            (TackSlot::Armor, "Armor", 417),
+            (
+                TackSlot::Armor,
+                "Armor",
+                if kind.nautilus() { 527 } else { 417 },
+            ),
         ] {
             let (caption, ghost) = if slot == TackSlot::Armor && TackSlot::can_decorate(kind) {
                 ("Carpet", 171)
@@ -446,6 +450,7 @@ mod tests {
     #[test]
     fn stand_and_container_slots_dispatch_pointer_key_and_touch_commands() {
         use egui::{Event, Modifiers, PointerButton, Pos2, Rect};
+        use rustcraft_survival::life::{Creature, horses::TackSlot};
         for (size, touch) in [
             (egui::vec2(810., 304.), false),
             (egui::vec2(320., 568.), true),
@@ -456,10 +461,19 @@ mod tests {
                 Station::Hopper([-12, 114, 4]),
                 Station::HopperCart(7),
                 Station::ChestCart(7),
+                Station::Horse(7),
+                Station::Horse(8),
+                Station::Horse(9),
                 Station::Brew([-12, 114, 4]),
             ] {
                 let chest = matches!(station, Station::ChestCart(_));
-                if chest && size.y < 500. {
+                let mount = match station {
+                    Station::Horse(7) => Some((Creature::Donkey, 15)),
+                    Station::Horse(8) => Some((Creature::Llama, 3)),
+                    Station::Horse(9) => Some((Creature::TraderLlama, 12)),
+                    _ => None,
+                };
+                if (mount.is_some() || chest) && size.y < 500. {
                     // Short screens scroll the container rows.
                     continue;
                 }
@@ -471,7 +485,7 @@ mod tests {
                 let contents = [4, 210, 264, 265, 263]
                     .into_iter()
                     .cycle()
-                    .take(if chest { 27 } else { 5 })
+                    .take(mount.map_or(if chest { 27 } else { 5 }, |(_, n)| n))
                     .map(|id| Some(Stack::one(id)))
                     .collect::<Vec<_>>();
                 let target = |index| {
@@ -490,6 +504,7 @@ mod tests {
                 }
                 let mut state = Panel {
                     touch,
+                    tack: mount.map(|(kind, _)| (kind, Default::default())),
                     ..Default::default()
                 };
                 let screen = Rect::from_min_size(Pos2::ZERO, size);
@@ -546,7 +561,7 @@ mod tests {
                 let indices: &[u8] = if storage { &order } else { &[4, 3, 0, 1, 2] };
                 assert_eq!(
                     slots.len(),
-                    indices.len() + 36,
+                    indices.len() + 36 + usize::from(mount.is_some()),
                     "{:?} {size:?}",
                     actor.station
                 );
@@ -579,6 +594,26 @@ mod tests {
                     assert!(frame(events(true), modifiers).0.is_none());
                     frame(events(false), modifiers).0
                 };
+                if let Some((kind, n)) = mount {
+                    let gear = slots.remove(0);
+                    let expected = if kind == Creature::Donkey {
+                        TackSlot::Saddle
+                    } else {
+                        TackSlot::Armor
+                    };
+                    assert!(matches!(
+                        click(gear, PointerButton::Primary, Modifiers::NONE),
+                        Some(Command::HorseSlot { id, slot, expected: None })
+                            if Station::Horse(id) == actor.station && slot == expected
+                    ));
+                    let columns = n / 3;
+                    for row in slots[..n].chunks_exact(columns) {
+                        assert!(row.iter().all(|p| p.y == row[0].y));
+                    }
+                    assert!(
+                        slots[0].y < slots[columns].y && slots[columns].y < slots[2 * columns].y
+                    );
+                }
                 for (&pos, &i) in slots.iter().zip(indices) {
                     assert!(
                         matches!(click(pos, PointerButton::Primary, Modifiers::NONE),

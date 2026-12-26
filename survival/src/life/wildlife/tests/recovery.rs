@@ -376,7 +376,7 @@ fn egg_on_a_matching_adult_produces_a_child_of_that_origin_only() {
     assert!(matches!(child.body, Body::Young(Creature::Zombie)));
     assert_eq!(child.zombie_villager(), Some(Outfit::newcomer(look.origin)));
     assert_eq!(child.health, 20);
-    assert_eq!(l.recovery.protect(child.id, 10), 9);
+    assert_eq!(l.alchemy.physical_hit(child, 10, &mut l.recovery).0, 9);
 }
 
 #[test]

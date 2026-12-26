@@ -33,6 +33,7 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             pitch: 0.,
             yaw: 0.,
             held: None,
+            offhand_spear: None,
             weapon_pose: None,
             armor: p.armor,
         };
@@ -249,6 +250,7 @@ pub(crate) fn append_explorer(
         );
     }
     crate::held::attach(vertices, p, body, hand, crouch);
+    crate::held::attach_left(vertices, p, body, left, crouch);
     [face, hat_start..hat_end]
 }
 

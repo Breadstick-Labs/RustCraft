@@ -841,6 +841,38 @@ fn saved_air_from_detect_respects_jigsaw_alignment_and_height_limits() {
 }
 
 #[test]
+fn boss_egg_grants_are_canonical_and_never_creative_templates() {
+    let mut life = Life::default();
+    let mut w = World::new(99);
+    let player = view(P);
+    let mut actor = Explorer::default();
+    let mut grant = |actor: &mut Explorer, token: &str| {
+        life.owner_logic(&mut w, actor, &player, &format!("/give @s {token}"))
+    };
+    assert!(grant(&mut actor, "383:190").is_err());
+    actor.mode = Mode::Creative;
+    for token in [
+        "383:90",
+        "383:+190",
+        "383:0190",
+        "383:190:1",
+        "383:190 2",
+        "383:0",
+        "383:65536",
+    ] {
+        assert!(grant(&mut actor, token).is_err());
+    }
+    grant(&mut actor, "383:190").unwrap();
+    let stack = actor.pack.items.belt[0].unwrap();
+    assert_eq!((stack.id, stack.meta, stack.count), (383, 190, 1));
+    assert!(!stack.creative_copyable());
+    assert_eq!(crate::labels::name(Some(stack)), "Wither Spawn Egg");
+    life.summon_wither([0.5, 116., 0.5]);
+    assert!(life.pick_egg(0).is_none());
+    assert!(life.entities[0].charging());
+}
+
+#[test]
 fn private_creative_owner_grants_building_tools_and_exact_light_levels() {
     let mut life = Life::default();
     let mut w = World::new(99);

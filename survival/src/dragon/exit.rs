@@ -92,7 +92,7 @@ mod tests {
         for _ in 0..60 {
             let tick = d.tick(&mut world, &visitors);
             if let Some((reward, xp)) = tick.experience {
-                assert_eq!(xp, 20000);
+                assert_eq!(xp, 12_000);
                 assert_eq!(tick.changes.len(), 78);
                 rewards.push(reward);
             }

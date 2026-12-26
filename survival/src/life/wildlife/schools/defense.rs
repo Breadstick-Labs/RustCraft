@@ -10,7 +10,21 @@ fn near(me: Mob, point: Point, radius: f32, height: f32, gap: f32) -> bool {
 }
 
 fn threat(m: Mob) -> bool {
-    !m.kind.fish() && !matches!(m.kind, Creature::Squid | Creature::GlowSquid)
+    use Creature::*;
+    !m.kind.fish()
+        && !matches!(
+            m.kind,
+            Squid
+                | GlowSquid
+                | Turtle
+                | Dolphin
+                | Guardian
+                | ElderGuardian
+                | Nautilus
+                | ZombieNautilus
+                | SulfurCube
+        )
+        && !(m.kind == Frog && m.young)
 }
 
 fn dose(level: u8) -> Dose {
@@ -37,16 +51,22 @@ impl Swimmer {
             .any(|p| p.vulnerable && near(me, p.feet, 0.3, 1.8, 2.))
             || s.neighbors()
                 .any(|m| threat(m) && near(me, m.at, m.radius(), m.height(), 2.));
-        // The first sign of danger raises the spines. Full inflation
-        // takes two seconds, deflation is gradual after the threat leaves.
-        self.tension = if danger {
-            if self.tension >= 39 {
-                100
-            } else {
-                self.tension + 1
-            }
+        // Resolve the previous tick's perception before sampling a new
+        // threat. Even a brief warning takes five seconds to relax, and
+        // interrupted inflation must start its own two seconds over.
+        self.tension = match self.alarm {
+            41 => 100,
+            1.. if self.tension == 0 => 1,
+            -102 => 0,
+            -62 => 1,
+            _ => self.tension,
+        };
+        self.alarm = if danger {
+            (self.alarm.max(0) + 1).min(41)
+        } else if self.tension != 0 {
+            self.alarm.min(0) - 1
         } else {
-            self.tension.saturating_sub(1)
+            0
         };
         e.fleece = self.puff() as u8;
         me.appearance = e.fleece;
@@ -86,16 +106,13 @@ pub(in crate::life) fn touch(
     {
         return;
     }
-    // Damage in the simulation is measured in whole health points.
     let damage = match (e.fleece, difficulty) {
         (1, Difficulty::Hard) => 3,
         (1, _) => 2,
         (_, Difficulty::Hard) => 5,
         _ => 3,
     };
-    let before = actor.vitals.health;
-    actor.hurt(damage, 0, true);
-    if actor.vitals.health < before {
+    if actor.apply_hit(damage, 0, true) {
         actor.apply(dose(e.fleece));
     }
 }
@@ -120,14 +137,9 @@ impl Life {
         if damage == 0 {
             return;
         }
-        e.health = e.health.saturating_sub(
-            self.alchemy
-                .damage(e, e.physical_damage(self.recovery.protect(id, damage))),
-        );
-        if !matches!(
-            target.kind,
-            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | Spider | CaveSpider
-        ) {
+        let (damage, _) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
+        rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+        if crate::life::splash::conditions::accepts(target.kind, Effect::Poison) {
             self.alchemy.sting(id, dose(source.appearance));
         }
         // Defenders that can strike another creature retaliate, without

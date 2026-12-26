@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 mod care;
 mod collision;
 mod mounted;
+mod strider;
 pub(in crate::life) use care::load;
+pub use care::tack_in_reach;
 mod gear;
 mod genetics;
 mod herds;
@@ -17,8 +19,8 @@ pub use view::{Appearance, HorseView};
 #[cfg(test)]
 mod tests;
 
-pub use collision::SEAT;
-pub(in crate::life) use collision::{exit, room_for_passenger, room_for_rider};
+pub use collision::{SEAT, seat};
+pub(in crate::life) use collision::{clear_seat, exit, room_for_passenger, room_for_rider};
 pub use gear::{Armor, Tack, TackSlot};
 pub use genetics::{Coat, Color, Marking};
 pub(in crate::life) use genetics::{Herd, Traits};
@@ -52,6 +54,13 @@ pub(in crate::life) const FOAL_SITES: [[f32; 2]; 8] = [
 pub(in crate::life) struct Horse {
     pub(in crate::life) traits: Traits,
     pub(in crate::life) tack: Tack,
+    // No slots means no chest. Removing a saddle never removes a chest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::life) cargo: Vec<Option<Stack>>,
+    // Llamas keep a bred strength even before they carry their first chest.
+    // Wild and legacy animals use the existing stable draw until handled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) strength: Option<u8>,
     pub(in crate::life) tamer: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trap_age: Option<u16>,
@@ -64,6 +73,10 @@ pub(in crate::life) struct Horse {
     // still the single source of whole HP for death, healing and the HUD.
     wound: f32,
     seat: Option<riding::Seat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rear: Option<riding::Seat>,
+    #[serde(default, skip_serializing_if = "riding::empty")]
+    extra: [Option<riding::Seat>; 2],
     motion: riding::Motion,
     #[serde(skip)]
     controls: Controls,
@@ -77,6 +90,43 @@ pub(in crate::life) enum Feed {
 }
 
 impl Creature {
+    /// Adult animals that share saddle and body-slot handling.
+    pub fn tack_mount(self) -> bool {
+        self.tack_station() || matches!(self, Self::Strider | Self::HappyGhast)
+    }
+
+    /// A harness and a Strider saddle are put on and removed by hand.
+    pub fn tack_station(self) -> bool {
+        self.horse_mount() || self.nautilus() || self.camel()
+    }
+
+    pub(in crate::life) fn inherits_horse_traits(self) -> bool {
+        matches!(self, Self::Horse | Self::Donkey | Self::Mule) || self.llama()
+    }
+
+    pub(super) fn llama(self) -> bool {
+        matches!(self, Self::Llama | Self::TraderLlama)
+    }
+
+    /// Maximum storage capacity. A llama has one column per strength point.
+    pub fn pack_slots(self) -> u8 {
+        if matches!(self, Self::Donkey | Self::Mule) || self.llama() {
+            15
+        } else {
+            0
+        }
+    }
+
+    /// Valid sizes for a visible, attached chest. Zero always means no chest.
+    pub fn supports_pack(self, slots: u8) -> bool {
+        slots != 0
+            && (slots == self.pack_slots() || self.llama() && matches!(slots, 3 | 6 | 9 | 12))
+    }
+
+    pub fn camel(self) -> bool {
+        matches!(self, Self::Camel | Self::CamelHusk)
+    }
+
     /// Uses the horse seat and its per-entity rider projection. An unsaddled
     /// mount may carry a passenger without granting steering.
     pub fn horse_mount(self) -> bool {
@@ -121,20 +171,51 @@ pub(in crate::life) fn food(kind: Creature, item: u16) -> bool {
 }
 
 pub(super) fn temptation(kind: Creature, item: u16) -> bool {
-    meal(kind, item).is_some_and(|(_, _, _, court)| court)
+    meal(kind, item).is_some_and(|(_, _, _, court)| court || kind == Creature::ZombieHorse)
+}
+
+pub(super) fn llama_strength(horse: Option<&Horse>, seed: u64, id: u64) -> u8 {
+    horse.and_then(|h| h.strength).unwrap_or_else(|| {
+        // Keep the strength previously observed by wild wolves. Four percent
+        // of rolls draw from all five strengths, the rest from one to three.
+        let roll = mix(seed ^ id);
+        1 + ((roll >> 8) % if roll.is_multiple_of(25) { 5 } else { 3 }) as u8
+    })
+}
+
+pub(super) fn calf_strength(a: u8, b: u8, roll: u64) -> u8 {
+    let base = 1 + (mix(roll ^ 0x5473_cae2) % u64::from(a.max(b))) as u8;
+    (base + u8::from(mix(roll ^ 0xbac6_d80c) % 100 < 3)).min(5)
 }
 
 impl Horse {
-    // Extra records are materialized on first handling. An untouched animal
-    // in an existing save retains its species, HP and coat without migration.
-    fn stock(kind: Creature, id: u64) -> Self {
+    pub(super) fn with_stock_movement(health: u16) -> Self {
+        Self::new(Traits {
+            health,
+            speed: 0.175,
+            jump: 0.5,
+        })
+    }
+
+    // Animals without a birth record retain their original maximum health.
+    // Only newly spawned pack animals draw a new maximum.
+    pub(super) fn stock(kind: Creature, id: u64) -> Self {
+        if kind.camel() {
+            return Self::new(Self::CAMEL);
+        }
+        if kind == Creature::Strider {
+            return Self::new(Self::STRIDER);
+        }
+        if kind == Creature::HappyGhast {
+            return Self::new(Self::HAPPY_GHAST);
+        }
         let (speed, jump) = match kind {
             Creature::SkeletonHorse => (0.2, Traits::wild(id).jump),
             Creature::ZombieHorse => (
                 (9. + 3. * genetics::average(id ^ 0x451a_e723)) / 42.16,
                 0.5 + 0.2 * genetics::average(id ^ 0x09f7_d52a),
             ),
-            _ => (0.175, 0.5),
+            _ => return Self::with_stock_movement(kind.max_hp()),
         };
         Self::new(Traits {
             health: kind.max_hp(),
@@ -152,14 +233,48 @@ impl Horse {
             threshold: None,
             wound: 0.,
             tack: Tack::default(),
+            cargo: Vec::new(),
+            strength: None,
             seat: None,
+            rear: None,
+            extra: [None; 2],
             motion: Default::default(),
             controls: Controls::default(),
         }
     }
 
+    // These traits are outside the equine breeding range. Both camels
+    // are tame from birth, without an owner or taming roll.
+    const CAMEL: Traits = Traits {
+        health: 32,
+        speed: 0.09,
+        jump: 0.42,
+    };
+
+    // A Strider accepts a saddle without bonding to a player. It cannot jump.
+    const STRIDER: Traits = Traits {
+        health: 20,
+        speed: 0.175,
+        jump: 0.,
+    };
+
+    const HAPPY_GHAST: Traits = Traits {
+        health: 20,
+        speed: 0.05,
+        jump: 0.,
+    };
+
+    fn needs_no_training(&self) -> bool {
+        [Self::CAMEL, Self::STRIDER, Self::HAPPY_GHAST].contains(&self.traits)
+    }
+
+    fn tame(&self) -> bool {
+        self.tamer.is_some() || self.needs_no_training()
+    }
+
     pub(in crate::life) fn valid(&self, young: bool) -> bool {
-        self.traits.valid()
+        (self.traits.valid() || self.needs_no_training())
+            && self.valid_seats()
             && self.trap_age.is_none_or(|n| {
                 n <= storm::EXPIRES && !young && self.tamer.is_none() && self.seat.is_none()
             })
@@ -171,12 +286,18 @@ impl Horse {
                     && self.tack == Tack::default()
             })
             && self.tack.valid()
+            && self.strength.is_none_or(|n| (1..=5).contains(&n))
+            && (self.cargo.is_empty()
+                || (!young
+                    && self.tamer.is_some()
+                    && self.cargo.len() <= 15
+                    && self.cargo.iter().flatten().all(|s| s.valid())))
             && self.temper <= 100
             && self.threshold.is_none_or(|t| t < 100)
-            && (self.seat.is_none() || self.tamer.is_some() || self.threshold.is_some())
+            && (self.seat.is_none() || self.tame() || self.threshold.is_some())
             && (0.0..1.0).contains(&self.wound)
             && self.motion.valid()
-            && (self.tamer.is_some() || self.tack == Tack::default())
+            && (self.tame() || self.tack == Tack::default())
             && (!young || (self.tamer.is_none() && self.seat.is_none()))
     }
 
@@ -198,7 +319,7 @@ impl Horse {
         let court = fertile && !young && self.tamer.is_some() && ready && self.seat.is_none();
         let grow = growth > 0 && young && *age < crate::life::DAY as u32;
         let train = gain > 0 && self.tamer.is_none() && self.temper < temper_limit(kind);
-        if !(court || grow || train || *health < self.traits.health || self.wound > 0.) {
+        if !(court || grow || train || self.injured(*health)) {
             return Feed::Refused;
         }
         self.heal(health, heal);
@@ -209,7 +330,11 @@ impl Horse {
         if court { Feed::Court } else { Feed::Ate }
     }
 
-    fn heal(&mut self, health: &mut u16, amount: u16) {
+    pub(in crate::life::wildlife) fn injured(&self, health: u16) -> bool {
+        health < self.traits.health || self.wound > 0.
+    }
+
+    pub(in crate::life::wildlife) fn heal(&mut self, health: &mut u16, amount: u16) {
         if *health != 0 {
             if health.saturating_add(amount) > self.traits.health {
                 self.wound = 0.;
@@ -237,8 +362,30 @@ impl Horse {
     pub(in crate::life) fn can_equip(&self, young: bool, actor: Option<u64>) -> bool {
         !young
             && self.jockey.is_none()
-            && self.tamer.is_some()
+            && self.tame()
             && self.seat.is_none_or(|seat| Some(seat.owner) == actor)
+    }
+
+    fn capacity(&self, kind: Creature) -> u8 {
+        if kind.llama() {
+            self.strength.map_or(0, |n| 3 * n)
+        } else {
+            kind.pack_slots()
+        }
+    }
+
+    fn attach_chest(&mut self, kind: Creature, stack: Stack) -> bool {
+        let n = self.capacity(kind);
+        if n == 0
+            || stack.id != 54
+            || stack.meta != 0
+            || !self.cargo.is_empty()
+            || !self.can_equip(false, None)
+        {
+            return false;
+        }
+        self.cargo.resize(usize::from(n), None);
+        true
     }
 
     /// The same operation serves hand use and dispensers. The caller

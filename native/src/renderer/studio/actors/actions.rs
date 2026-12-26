@@ -176,6 +176,7 @@ fn supported(k: Creature, w: Weapon) -> bool {
     match w {
         Bow => CreatureModel::archer(k),
         Trident | FishingRod => k == Creature::Drowned,
+        FungusRod => k == Creature::Pigman,
         IceBall => k == Creature::Frostbite,
         Crossbow => k == Creature::Piglin,
         Potion | Totem => false,
@@ -222,6 +223,9 @@ pub(super) fn describe(actor: Actor, row: &mut serde_json::Value) {
     row["weapons"] = json!(choices.iter().map(|w| w.name()).collect::<Vec<_>>());
     row["materials"] = json!(MATERIALS);
     row["left"] = json!(true);
+    if k == Creature::Drowned {
+        row["shell"] = json!(true);
+    }
     if actor.archer() {
         row["shoot_weapons"] = json!(["Bow"]);
     }
@@ -252,6 +256,13 @@ impl Display {
             "This actor cannot equip {key}"
         );
         match key {
+            "shell" => {
+                ensure!(
+                    soldier(self.actor) == Some(Creature::Drowned) && !self.kit.has_shell(),
+                    "Only Drowned can hold one shell"
+                );
+                self.kit = self.kit.with_shell(true);
+            }
             "left" if !self.kit.left_handed() => self.kit = self.kit.with_left_handed(true),
             "weapon" if self.kit == self.kit_without_weapon() => {
                 let weapon = Weapon::ALL
@@ -281,7 +292,9 @@ impl Display {
 
     fn kit_without_weapon(self) -> MobKit {
         (0..4).fold(
-            MobKit::default().with_left_handed(self.kit.left_handed()),
+            MobKit::default()
+                .with_left_handed(self.kit.left_handed())
+                .with_shell(self.kit.has_shell()),
             |kit, i| kit.with_armor(i, self.kit.armor(i)),
         )
     }
@@ -338,6 +351,17 @@ mod tests {
             &format!("mob:{mob}"),
             &args.split_whitespace().map(Into::into).collect::<Vec<_>>(),
         )
+    }
+
+    #[test]
+    fn drowned_shell_and_main_hand_are_independent_studio_options() {
+        let a = parse("Drowned", "shell left throw").unwrap();
+        let b = parse("Drowned", "weapon Trident throw left shell").unwrap();
+        assert!(a.kit.has_shell() && a.kit.left_handed());
+        assert_eq!(a.kit, b.kit);
+        assert!(parse("Drowned", "weapon FishingRod shell").is_ok());
+        assert!(parse("Drowned", "shell shell").is_err());
+        assert!(parse("Zombie", "shell").is_err());
     }
 
     #[test]

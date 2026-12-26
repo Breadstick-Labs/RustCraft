@@ -27,7 +27,10 @@ impl Life {
         } else {
             actor.rail_origin = None;
         }
-        if matches!(actor.mount, Some(Ride::Pig(_))) {
+        // Lightning can leave the rider seated after the pig is gone.
+        if let Some(Ride::Pig(id)) = actor.mount
+            && self.saddles.contains_key(&id)
+        {
             let peak = actor.pig_peak.get_or_insert(feet[1]);
             *peak = peak.max(feet[1]);
             if *peak - feet[1] > 5. {
@@ -142,15 +145,16 @@ impl Life {
         }
     }
 
-    pub(super) fn tick_food(&self, actor: &mut Explorer) {
+    pub(super) fn tick_food(&mut self, actor: &mut Explorer) {
         actor.food_due = false;
         let mut rules = self.rules;
-        if actor.mode == crate::progress::Mode::Hardcore {
-            rules.difficulty = Difficulty::Hard;
-        }
+        rules.difficulty = rules.difficulty.for_mode(actor.mode);
+        let health = actor.vitals.health;
         actor
             .vitals
             .tick_food(rules, |hit| actor.gear.spend_absorption(hit));
+        actor.check_rescue(health);
+        self.finish_rescue(actor);
     }
 
     pub(super) fn finish_food_if_due(&mut self, actor: &mut Explorer, feet: Point) {
@@ -176,24 +180,51 @@ impl Life {
             feet[1] + actor.eye_height(motion.sneaking),
             feet[2],
         ];
-        let body = rustcraft_voxel::player::contact(world, feet);
+        let riding_shell = matches!(actor.mount, Some(Ride::Horse(id))
+            if self.mounted_at(id, actor.owner).is_some_and(|(kind, _)| kind.nautilus()));
+        let (body, head) = if riding_shell {
+            (
+                rustcraft_voxel::player::Contact::loaded(world, feet),
+                world.loaded_medium(eye),
+            )
+        } else {
+            (
+                rustcraft_voxel::player::contact(world, feet),
+                world.medium(eye),
+            )
+        };
         let wet = body.water || motion.wet;
-        let head_wet = world.medium(eye).is_water();
+        let head_wet = head.is_water();
         let submerged = head_wet
             && !super::at(world, cell(eye)).is_bubble_column()
             && actor
                 .gear
                 .active(crate::alchemy::Effect::WaterBreathing)
                 .is_none();
+        // The rider retains their existing air, including for a short time
+        // after leaving the seat. A claimed mount alone cannot grant relief.
+        if riding_shell
+            && (self.time.is_multiple_of(40)
+                || self
+                    .shell_breath
+                    .get(&actor.owner)
+                    .is_none_or(|t| *t <= self.time))
+        {
+            self.shell_breath
+                .insert(actor.owner, self.time.saturating_add(60));
+        }
+        let hold_air = submerged
+            && self
+                .shell_breath
+                .get(&actor.owner)
+                .is_some_and(|t| *t > self.time);
         let before_air = actor.vitals.air;
         let burning = actor.vitals.fire_ticks > 0;
         let fireproof = actor
             .gear
             .active(crate::alchemy::Effect::FireResistance)
             .is_some();
-        if fireproof {
-            actor.vitals.fire_ticks = 0;
-        } else if actor.vitals.health > 0
+        if actor.vitals.health > 0
             && actor.vitals.fire_ticks > 0
             && !wet
             && !body.lava
@@ -213,29 +244,48 @@ impl Life {
             }
         }
         let health = actor.vitals.health;
+        use crate::vitals::Burn;
         actor.vitals.tick_hazards(
-            submerged,
-            wet,
+            submerged && !hold_air,
+            if wet {
+                Burn::Quench
+            } else if fireproof {
+                Burn::Protected
+            } else {
+                Burn::Exposed
+            },
             if body.fire && !wet && !fireproof {
                 1 + u8::from(body.soul_fire)
             } else {
                 0
             },
             body.lava && !fireproof,
-            |accepted, hazard| {
-                if accepted > 0 {
+            |accepted, source| {
+                if accepted > 0. {
                     actor.gear.infested_hit(actor.owner, health);
                 }
-                actor
-                    .gear
-                    .reduce_damage(accepted, 1, matches!(hazard, Hazard::HeatContact))
+                actor.gear.reduce_damage(
+                    accepted,
+                    u8::from(!matches!(source, Hazard::Drown)),
+                    matches!(source, Hazard::Contact),
+                )
             },
         );
+        if hold_air {
+            actor.vitals.air = before_air;
+        }
+        actor.check_rescue(health);
+        self.finish_rescue(actor);
         // Active food effects participate in this tick's balance. The
         // common effect clock below still ages every dose exactly once.
         actor.tick_food_effects();
         // Contact heat still hurts underwater, but never ignites the player.
-        let protected = fireproof || actor.frost_walker().is_some();
+        let protected = fireproof
+            || actor
+                .gear
+                .active(crate::alchemy::Effect::FireResistance)
+                .is_some()
+            || actor.frost_walker().is_some();
         if !protected && !motion.sneaking && actor.mount.is_none() {
             let [x, y, z] = cell(feet);
             if feet[1] - y as f32 <= 3. / 16.
@@ -246,14 +296,13 @@ impl Life {
             }
         }
         if !protected && body.campfire_damage != 0 {
-            actor.hurt(body.campfire_damage, 1, false);
+            actor.hurt(body.campfire_damage, 1, true);
         }
         if self.flowers.tick_player_effects(
             actor,
             self.time,
             body.wither_rose,
-            self.rules.difficulty != Difficulty::Peaceful
-                || actor.mode == crate::progress::Mode::Hardcore,
+            self.rules.difficulty.for_mode(actor.mode) != Difficulty::Peaceful,
         ) {
             actor.hurt(1, 0, false);
         }
@@ -308,7 +357,12 @@ impl Life {
             && feet[1] <= world.min_y() as f32 - 64.
             && self.time.is_multiple_of(10)
         {
-            actor.vitals.hit(4);
+            // Falling out of the world spends temporary hearts but forbids rescue.
+            let accepted = actor.vitals.accept_hit(4.);
+            actor.vitals.apply_impact(crate::vitals::Impact {
+                damage: actor.gear.spend_absorption(accepted),
+                physical: false,
+            });
         }
         let support = rustcraft_voxel::player::support(world, feet);
         let soft = rustcraft_voxel::player::slime_surface(world, feet, support)
@@ -322,6 +376,9 @@ impl Life {
         let stopped = body.breaks_fall() || actor.mount.is_some() || protected_from_falls;
         actor.falling = descending && !stopped && landing.is_none();
         let peak = actor.fall_peak(feet[1], motion);
+        if motion.interrupted || actor.last_height.is_none() {
+            actor.wind_height = None;
+        }
         if let Some((y, springy)) = landing
             && actor.mount.is_none()
             && !protected_from_falls
@@ -329,7 +386,8 @@ impl Life {
             && body.sweet_berry_age.is_none()
             && (!stopped || motion.touchdown.is_some())
         {
-            let distance = (peak - y) * if springy { 0.5 } else { 1. };
+            let from = peak.min(actor.wind_height.unwrap_or(peak));
+            let distance = (from - y).max(0.) * if springy { 0.5 } else { 1. };
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
             let icicle = support.is_some_and(|b| b.icicle() == Some((false, 0)));
@@ -366,7 +424,8 @@ impl Life {
                     at[1] -= 1;
                 }
                 if !motion.sneaking && !matches!(surface.launch_id(), 35 | 171) {
-                    self.machines.vibrate(world, cell(feet), self.time, 2, true);
+                    self.machines
+                        .vibrate_from(world, cell(feet), self.time, 2, Some(actor.owner));
                 }
                 if let Some(material) = surface.garden() {
                     if damage > 0 {
@@ -389,6 +448,7 @@ impl Life {
             }
         }
         actor.last_height = Some(if stopped || landing.is_some() {
+            actor.wind_height = None;
             feet[1]
         } else {
             peak.max(feet[1])
@@ -407,6 +467,9 @@ impl Life {
         if !actor.apply_hit(damage, if projectile { 4 } else { 0 }, true) {
             return false;
         }
+        // The host's melee pass precedes the next simulation clock.
+        // Statuses must already be gone if a checkpoint falls in between.
+        self.clear_rescue_effects(actor);
         if actor.vitals.health == 0 {
             self.drop_on_death(actor, feet);
         }
@@ -415,6 +478,7 @@ impl Life {
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
         debug_assert_eq!(actor.vitals.health, 0);
+        self.shell_breath.remove(&actor.owner);
         actor.awake_ticks = 0;
         // Hits can arrive without a World borrow. Resolve the catalyst on
         // the next world step, before any pending rewards can be collected.
@@ -429,14 +493,22 @@ impl Life {
     // Draining the actual slots also makes this safe on old death-screen
     // saves with unclaimed items, without guessing at past journal counts.
     fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
+        self.flowers.rose_players.remove(&actor.owner);
         self.flowers.clear_player(actor.owner);
-        self.afflictions.remove(actor.owner);
+        self.afflictions.after_death(actor.owner);
+        actor.visible_blindness(0);
         self.relics.clear_omen(actor.owner);
         self.release_leads(actor.owner);
         for s in actor.pack.death_drops() {
             self.drop_stack(feet, s)
         }
-        for s in actor.gear.armor.iter_mut().filter_map(Option::take) {
+        for s in actor
+            .gear
+            .armor
+            .iter_mut()
+            .chain(std::iter::once(&mut actor.gear.offhand))
+            .filter_map(Option::take)
+        {
             self.drop_stack(feet, s);
         }
         self.depart(actor, feet);
@@ -895,6 +967,38 @@ fn copper_shape_landings_use_the_actual_surface_and_do_not_double_play_underwate
         }
     }
     assert_eq!(count, [16, 128, 64, 32, 8, 128, 16, 16, 512, 448, 64]);
+}
+
+#[test]
+fn drowning_uses_general_protection_without_fire_protection_or_wear() {
+    use rustcraft_voxel::{Block, Generator, player::Descent};
+    let mut world = World::with_generator(42, Generator::Tall);
+    world.set(8, -36, 8, Block::Stone);
+    for y in [-35, -34] {
+        world.set(8, y, 8, Block::Water);
+    }
+    for (spell, expected) in [(0, 18.32), (1, 18.)] {
+        let mut actor = Explorer::default();
+        let mut boots = crate::Stack::one(313);
+        let mut spells = boots.spells();
+        spells.add(spell, 4);
+        boots.enchant(spells);
+        actor.gear.armor[3] = Some(boots);
+        actor.vitals.air = -19;
+        Life::default().tick_survival(
+            &mut world,
+            &mut actor,
+            [8.5, -35., 8.5],
+            Descent::default(),
+            false,
+        );
+        assert!((actor.vitals.exact_health() - expected).abs() < 1e-5);
+        assert_eq!(actor.gear.armor[3], Some(boots));
+        assert_eq!(
+            serde_json::to_value(&actor.vitals).unwrap()["exhaustion"],
+            0.
+        );
+    }
 }
 
 #[test]

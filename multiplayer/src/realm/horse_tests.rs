@@ -40,9 +40,13 @@ fn use_slot(slot: u8) -> Input {
     }
 }
 
-// Raise a tame horse with public actions. Compress the wait for trust by
-// running the ordinary server simulation without transport delays here.
 fn yard(realm: &mut Realm) -> u64 {
+    mount_yard(realm, Creature::Horse)
+}
+
+// Raise a tame mount with public actions. Compress the wait for trust by
+// running the ordinary server simulation without transport delays here.
+fn mount_yard(realm: &mut Realm, kind: Creature) -> u64 {
     let (&key, p) = realm.online.iter_mut().next().unwrap();
     p.relocate(FEET);
     let actor = realm.explorers.get_mut(&key).unwrap();
@@ -65,17 +69,25 @@ fn yard(realm: &mut Realm) -> u64 {
         slot: 0,
         can_place: true,
     };
-    actor.pack.items.belt[0] = Some(Stack {
-        meta: 100,
-        ..Stack::one(383)
-    });
-    l.act(w, actor, aim, false, Some(Command::Use));
+    if kind == Creature::Horse {
+        actor.pack.items.belt[0] = Some(Stack {
+            meta: 100,
+            ..Stack::one(383)
+        });
+        l.act(w, actor, aim, false, Some(Command::Use));
+    } else {
+        l.entity(MOUNT, Body::Creature(kind), 30);
+    }
     let id = l.entities.last().unwrap().id;
     l.rules.spawn_animals = false;
     aim.hit = None;
     actor.pack.items.belt[0] = Some(Stack {
         count: 10,
-        ..Stack::one(322)
+        ..Stack::one(if matches!(kind, Creature::Llama | Creature::TraderLlama) {
+            296
+        } else {
+            322
+        })
     });
     for _ in 0..10 {
         l.act(w, actor, aim, false, Some(Command::Use));
@@ -110,6 +122,204 @@ fn yard(realm: &mut Realm) -> u64 {
         ..Stack::one(512)
     });
     id
+}
+
+#[test]
+fn donkey_cargo_has_one_authoritative_window_per_viewer_across_a_restart() -> Result<()> {
+    shared_cargo(Creature::Donkey)
+}
+
+#[test]
+fn llama_cargo_uses_the_same_column_count_for_both_peers_across_a_restart() -> Result<()> {
+    shared_cargo(Creature::Llama)?;
+    shared_cargo(Creature::TraderLlama)
+}
+
+fn shared_cargo(kind: Creature) -> Result<()> {
+    use super::hopper_tests::decode;
+    use rustcraft_survival::life::Station;
+    let dir = tempfile::tempdir()?;
+    let (owner, guest) = ([1; 32], [2; 32]);
+    let mut host = Realm::open(dir.path(), "79", None)?;
+    host.join(owner, "Owner".into(), 2)?;
+    let id = mount_yard(&mut host, kind);
+    host.join(guest, "Guest".into(), 2)?;
+    host.online.get_mut(&guest).unwrap().relocate(FEET);
+    host.explorers.get_mut(&guest).unwrap().reset_fall();
+    let gem = Some(Stack::one(264));
+    let items = &mut host.explorers.get_mut(&owner).unwrap().pack.items;
+    items.belt[0] = Some(Stack::one(54));
+    items.belt[1] = gem;
+    let command = |cmd| Input {
+        command: Some(cmd),
+        ..Default::default()
+    };
+    let open = Input {
+        descend: true,
+        ..use_slot(0)
+    };
+    let frame = |realm: &Realm, who: &Id| realm.frame(who, &mut Baseline::default());
+    host.input(&owner, use_slot(0))?;
+    host.step();
+    let slots = frame(&host, &owner)?.horses.animal(id).unwrap().cargo_slots;
+    if kind == Creature::Donkey {
+        assert_eq!(slots, 15);
+    } else {
+        assert!(matches!(slots, 3 | 6 | 9 | 12 | 15));
+    }
+    let last = usize::from(slots - 1);
+    for action in [
+        open,
+        command(Command::MoveStack(Slot::Belt(1), Slot::Chest(slots - 1))),
+    ] {
+        host.input(&owner, action)?;
+        host.step();
+    }
+    let mut view = frame(&host, &owner)?;
+    assert_eq!(view.explorer.station, Station::Horse(id));
+    assert_eq!(view.chest.as_ref().unwrap()[last], gem);
+    assert!(decode(&view)?.is_some());
+    let public = frame(&host, &guest)?;
+    assert!(public.chest.is_none());
+    assert_eq!(public.horses.animal(id), view.horses.animal(id));
+    assert_eq!(view.horses.animal(id).unwrap().cargo_slots, slots);
+    let mut malformed = frame(&host, &owner)?;
+    malformed.chest = None;
+    assert!(decode(&malformed)?.is_none());
+    let mut malformed = frame(&host, &owner)?;
+    malformed.chest.as_mut().unwrap()[last]
+        .as_mut()
+        .unwrap()
+        .count = 0;
+    assert!(decode(&malformed)?.is_none());
+    let mut malformed = frame(&host, &owner)?;
+    malformed.player.feet[2] += 9.;
+    assert!(decode(&malformed)?.is_none());
+    view.chest.as_mut().unwrap().pop();
+    assert!(decode(&view)?.is_none());
+    host.input(&guest, open)?;
+    host.step();
+    for key in [&owner, &guest] {
+        let visible = decode(&frame(&host, key)?)?.unwrap();
+        assert_eq!(visible.chest.as_ref().unwrap()[last], gem);
+        host.input(key, command(Command::Click(Slot::Chest(slots - 1), false)))?;
+    }
+    host.step();
+    let mut claimed = 0;
+    for key in [&owner, &guest] {
+        let visible = decode(&frame(&host, key)?)?.unwrap();
+        assert_eq!(visible.chest.as_ref().unwrap()[last], None);
+        claimed += usize::from(visible.explorer.pack.cursor == gem);
+    }
+    assert_eq!(claimed, 1);
+    host.checkpoint().write()?;
+    drop(host);
+    let mut host = Realm::open(dir.path(), "79", None)?;
+    for key in [owner, guest] {
+        host.join(key, "Returning".into(), 2)?;
+        let visible = decode(&frame(&host, &key)?)?.unwrap();
+        assert_eq!(visible.explorer.station, Station::Closed);
+        assert!(visible.explorer.pack.cursor.is_none());
+        assert!(visible.chest.is_none());
+    }
+    assert_eq!(
+        host.explorers
+            .values()
+            .flat_map(|a| a.pack.items.belt)
+            .filter(|s| *s == gem)
+            .count(),
+        1
+    );
+    host.input(&owner, open)?;
+    host.step();
+    assert_eq!(
+        frame(&host, &owner)?.chest,
+        Some(vec![None; slots as usize])
+    );
+    Ok(())
+}
+
+#[test]
+fn leaving_a_donkey_for_another_dimension_only_transfers_the_held_box() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (owner, guest) = ([1; 32], [2; 32]);
+    let mut host = Realm::open(dir.path(), "79", None)?;
+    host.join(owner, "Carrier".into(), 2)?;
+    let id = mount_yard(&mut host, Creature::Donkey);
+    host.join(guest, "Guide".into(), 2)?;
+    let gem = Some(Stack::one(264));
+    let parcel = {
+        let layer = host.layers.get_mut(&Dimension::Overworld).unwrap();
+        let (l, w) = (&mut layer.life, &mut layer.world);
+        let actor = host.explorers.get_mut(&owner).unwrap();
+        let p = [3, 116, 2];
+        let aim = Aim {
+            feet: FEET,
+            direction: [1., -0.28, 0.],
+            slot: 0,
+            can_place: true,
+            hit: Some((p, [2, 116, 2])),
+        };
+        assert!(l.change(w, p, Block::ShulkerBox));
+        actor.pack.items.belt[0] = None;
+        actor.pack.items.belt[1] = gem;
+        for command in [
+            Command::Use,
+            Command::MoveStack(Slot::Belt(1), Slot::Chest(26)),
+            Command::Close,
+        ] {
+            l.act(w, actor, aim, false, Some(command));
+        }
+        assert_eq!(l.chest(p).unwrap()[26], gem);
+        assert!(l.change(w, p, Block::Air));
+        let Body::Drop(s) = l.entities.pop().unwrap().body else {
+            panic!("expected packed box");
+        };
+        assert!(s.is_shulker_box() && s.meta != 0);
+        actor.pack.items.belt[0] = Some(Stack::one(54));
+        actor.pack.items.belt[1] = Some(s);
+        actor.pack.items.belt[2] = gem;
+        s
+    };
+    let command = |c| Input {
+        command: Some(c),
+        ..Default::default()
+    };
+    for input in [
+        use_slot(0),
+        Input {
+            descend: true,
+            ..use_slot(0)
+        },
+        command(Command::MoveStack(Slot::Belt(1), Slot::Chest(14))),
+        command(Command::MoveStack(Slot::Belt(2), Slot::Chest(13))),
+        command(Command::Click(Slot::Chest(14), false)),
+    ] {
+        host.input(&owner, input)?;
+        host.step();
+    }
+    assert_eq!(host.explorers[&owner].pack.cursor, Some(parcel));
+    host.explorers
+        .get_mut(&guest)
+        .unwrap()
+        .journey
+        .teleported(Dimension::Nether);
+    host.teleport_to(owner, guest)?;
+    host.checkpoint().write()?;
+    drop(host);
+    let host = Realm::open(dir.path(), "79", None)?;
+    let actor = &host.explorers[&owner];
+    assert_eq!(actor.journey.dimension, Dimension::Nether);
+    assert_eq!(actor.station, Station::Closed);
+    assert_eq!(actor.pack.cursor, None);
+    assert_eq!(actor.pack.items.belt[0], Some(parcel));
+    let cargo = host.layers[&Dimension::Overworld]
+        .life
+        .storage_view(&Station::Horse(id))
+        .unwrap();
+    assert_eq!(cargo[13], gem);
+    assert_eq!(cargo.iter().flatten().count(), 1);
+    Ok(())
 }
 
 // Both viewers can inspect the armor, but only one can collect the nugget.

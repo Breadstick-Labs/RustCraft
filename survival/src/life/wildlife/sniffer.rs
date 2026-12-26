@@ -16,16 +16,26 @@ pub(super) struct Digging {
 fn site(w: &mut World, me: Mob, head: Point) -> Option<Cell> {
     use Block::*;
     let p = cell(above(head, -0.01));
-    let ground = at(w, p);
+    let ground = w.loaded_block(p)?;
     if !(matches!(
         ground,
         Dirt | Grass | CoarseDirt | RootedDirt | Podzol | MossBlock | PaleMossBlock | Mud
     ) || ground.root_axis().is_some())
-        || terrain::floor_here(w, me) != Some(me.at[1])
-        || !clear_line(w, above(me.at, 0.5), above(head, 0.2))
-        || at(w, cell(head)).is_fluid()
-        || rustcraft_voxel::player::body_contact(me.at, me.radius(), me.height(), |q| at(w, q))
-            .water
+        || terrain::surface_contact_read(
+            w,
+            me.at,
+            me.radius(),
+            me.at[1] - 0.3,
+            me.at[1] + 0.001,
+            terrain::TerrainRead::Loaded,
+        )?
+        .0 != me.at[1]
+        || !terrain::loaded_line(w, above(me.at, 0.5), above(head, 0.2))
+        || w.loaded_block(cell(head))?.is_fluid()
+        || rustcraft_voxel::player::body_contact(me.at, me.radius(), me.height(), |q| {
+            w.loaded_block(q).unwrap_or(Water)
+        })
+        .water
     {
         return None;
     }
@@ -64,8 +74,16 @@ impl Brain {
             && self.alarm.is_none()
             && s.lead.is_none()
             && !s.ridden
-            && s.visible_player(w, 9., |p| p.held == TORCHFLOWER_SEEDS)
-                .is_none()
+            && !s.players.iter().any(|player| {
+                player.active
+                    && player.held == TORCHFLOWER_SEEDS
+                    && dist(s.me.at, player.feet) < 9. * 9.
+                    && terrain::loaded_line(
+                        w,
+                        above(s.me.at, s.me.eye_height()),
+                        above(player.feet, 1.),
+                    )
+            })
             && dig.origin == s.me.at
             && dist(head, s.me.at) <= 9.
             && let Some(p) = site(w, s.me, head)
@@ -133,6 +151,8 @@ mod tests {
             sunny: false,
             sitting: false,
             ridden: false,
+            jockey_chicken: false,
+            seats: &crate::life::wildlife::NO_SEATS,
             work: None,
         };
         let mut brain = Brain::new(me, s.now);
@@ -251,5 +271,27 @@ mod tests {
         b.sniff(&mut w, &s, &mut actions);
         assert_eq!(actions.len(), 1);
         assert_eq!(b.digging.as_ref().unwrap().progress, 0);
+    }
+
+    #[test]
+    fn a_cold_snout_cannot_load_or_pay_from_an_unstreamed_patch() {
+        let (mut w, mut s, brain) = pen();
+        let mut observer = super::Observer::at(HEAD);
+        observer.held = TORCHFLOWER_SEEDS;
+        let viewers = [observer];
+        w.unload(rustcraft_voxel::ChunkPos::at(16, 0));
+        assert!(w.loaded_block(SOIL).is_none());
+        let mut actions = vec![];
+        brain.clone().sniff(&mut w, &s, &mut actions);
+        assert!(w.loaded_block(SOIL).is_none());
+        assert!(actions.is_empty());
+        s.players = &viewers;
+        brain.clone().sniff(&mut w, &s, &mut actions);
+        assert!(w.loaded_block(SOIL).is_none());
+        assert!(actions.is_empty());
+        assert_eq!(at(&mut w, SOIL), Dirt);
+        s.players = &[];
+        brain.clone().sniff(&mut w, &s, &mut actions);
+        assert_eq!(actions.len(), 1);
     }
 }

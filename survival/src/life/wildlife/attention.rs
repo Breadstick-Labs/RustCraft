@@ -46,8 +46,7 @@ pub(super) fn nearest(
         .filter(|p| {
             let disguise = if !me.infected
                 && (me.kind.head_item() == Some(p.helmet)
-                    || matches!(me.kind, Creature::Piglin | Creature::PiglinBrute)
-                        && p.helmet == 4322)
+                    || me.kind == Creature::PiglinBrute && p.helmet == 4322)
             {
                 0.5
             } else {
@@ -153,7 +152,7 @@ impl Attention {
                 && self.ready[i] <= s.now
                 && let Some(p) = nearest(s, 10., |p| {
                     if i == 0 {
-                        p.held == 643
+                        p.carrot_rod
                     } else {
                         Creature::Pig.accepts_food(p.held)
                     }
@@ -189,6 +188,11 @@ impl Brain {
     pub(super) fn companion_gaze(&mut self, w: &mut World, s: &Senses, plan: Plan) {
         let a = self.attention.get_or_insert_with(Default::default);
         let eye = match plan.focus {
+            Some(Focus::Player(_))
+                if self.kind == Creature::PolarBear && plan.goal == Goal::Investigate =>
+            {
+                Some(above(plan.destination, 1.62))
+            }
             Some(Focus::Creature(id)) => s
                 .neighbors()
                 .find(|m| m.id == id)
@@ -423,6 +427,9 @@ impl Mark {
         Self::within(s, focus, REACH)
     }
     pub(super) fn within(s: &Senses, focus: Focus, range: f32) -> Option<Self> {
+        Self::present(s, focus).filter(|m| dist(s.me.at, m.feet) <= range * range)
+    }
+    fn present(s: &Senses, focus: Focus) -> Option<Self> {
         match focus {
             Focus::Player(owner) => s.player(owner).filter(|p| p.vulnerable).map(Self::player),
             Focus::Creature(id) => s
@@ -430,9 +437,13 @@ impl Mark {
                 .find(|m| m.id == id && !m.feigning())
                 .map(Self::creature),
         }
-        .filter(|m| dist(s.me.at, m.feet) <= range * range)
     }
     pub(super) fn visible(self, w: &mut World, me: Mob) -> bool {
+        if matches!(me.kind, Creature::Enderman | Creature::Endermite)
+            && matches!(self.focus, Focus::Creature(_))
+        {
+            return terrain::loaded_sight(w, above(me.at, me.eye_height()), self.eye);
+        }
         visible(w, me, self.eye)
     }
     pub(super) fn acquire_player(w: &mut World, s: &Senses) -> Option<Self> {
@@ -441,18 +452,33 @@ impl Mark {
 }
 
 impl Brain {
+    /// Both steering rods share the same inclusive duration. Leave
+    /// already running boosts, including older saves, untouched.
+    pub(in crate::life) fn start_boost(&mut self, id: u64, now: u64) -> bool {
+        if now < self.boost_until {
+            return false;
+        }
+        self.boost_start = Some(now);
+        self.boost_until = now.saturating_add(140 + crate::environment::mix(id ^ now) % 561);
+        true
+    }
+
     // Keep the original constant speed for an in-progress boost from a
     // save that contains only its end time. New boosts ease in and out.
     pub(super) fn ridden_pace(&self, now: u64) -> f32 {
         const WALK: f32 = 2.42 / 20.;
+        WALK * self.boost_factor(now)
+    }
+
+    pub(super) fn boost_factor(&self, now: u64) -> f32 {
         if now >= self.boost_until {
-            return WALK;
+            return 1.;
         }
         let Some(start) = self.boost_start.filter(|&t| t <= now) else {
-            return 0.24;
+            return 0.24 / (2.42 / 20.);
         };
         let progress = (now - start) as f32 / (self.boost_until - start) as f32;
-        WALK * (1. + 1.15 * (std::f32::consts::PI * progress).sin())
+        1. + 1.15 * (std::f32::consts::PI * progress).sin()
     }
 
     pub(super) fn steer(&mut self, s: &Senses, p: Observer) {
@@ -496,10 +522,11 @@ impl Brain {
             a.pursuit = None;
             self.last_seen = None;
         }
-        let current = a
+        let previous = a
             .pursuit
             .filter(|_| legacy || self.last_seen.is_some_and(|(_, until)| until >= now))
-            .and_then(|id| Mark::find(s, id));
+            .and_then(|id| Mark::present(s, id));
+        let current = previous.filter(|m| dist(me.at, m.feet) <= REACH * REACH);
         let target = current
             .filter(|p| matches!(p.focus, Focus::Player(_)))
             .or_else(|| Mark::acquire_player(w, s))
@@ -519,12 +546,13 @@ impl Brain {
             if primed && same { d <= 49. } else { d < 9. }
         });
         a.swelling = self.ignited || (can_start && near);
-        // Growth reflects the previous tick's decision. Stop short of
-        // a lethal release whenever the target loses eligibility.
+        // The previous decision advances the fuse before sight and
+        // distance can reverse it, even on the last tick. Require the
+        // original target to still be active, even outside pursuit range.
         if primed && !a.swelling {
             a.resume = now + 2;
         }
-        if self.ignited || (primed && same && (a.swelling || *fuse < 29)) {
+        if self.ignited || (primed && previous.is_some()) {
             *fuse = fuse.saturating_add(1);
         } else {
             *fuse = fuse.saturating_sub(1);

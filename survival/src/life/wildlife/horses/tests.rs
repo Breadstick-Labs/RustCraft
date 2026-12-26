@@ -23,6 +23,41 @@ fn save(horse: &Horse) -> Horse {
 }
 
 #[test]
+fn wild_and_inherited_llama_strength_have_distinct_capped_distributions() {
+    fn count(roll: impl Fn(u64) -> u8) -> [i32; 5] {
+        let mut n = [0; 5];
+        for i in 0..100_000 {
+            n[usize::from(roll(i) - 1)] += 1;
+        }
+        n
+    }
+    let wild = count(|id| llama_strength(None, 25, id));
+    assert!(wild[..3].iter().all(|n| (32_000..33_600).contains(n)));
+    assert!(wild[3..].iter().all(|n| (650..950).contains(n)));
+    for (stronger, expected) in [
+        (1, [97_000, 3_000, 0, 0, 0]),
+        (2, [48_500, 50_000, 1_500, 0, 0]),
+        (3, [32_333, 33_333, 33_333, 1_000, 0]),
+        (4, [24_250, 25_000, 25_000, 25_000, 750]),
+        (5, [19_400, 20_000, 20_000, 20_000, 20_600]),
+    ] {
+        let calves = count(|roll| {
+            let strength = calf_strength(1, stronger, roll);
+            assert_eq!(strength, calf_strength(stronger, 1, roll));
+            strength
+        });
+        for (got, want) in calves.into_iter().zip(expected) {
+            let tolerance = match want {
+                0 => 0,
+                1..=3000 => 210,
+                _ => 700,
+            };
+            assert!((got - want).abs() <= tolerance, "{stronger}: {calves:?}");
+        }
+    }
+}
+
+#[test]
 fn every_coat_is_reachable_and_stable_across_herds_and_births() {
     let mut found = [0; 35];
     let mut children = [0; 35];

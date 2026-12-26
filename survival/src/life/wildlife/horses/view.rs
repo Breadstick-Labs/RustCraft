@@ -2,7 +2,7 @@
 //! in this frame only. Owners, temper, genetics and future rolls stay private.
 use super::{Coat, Tack};
 use crate::life::{
-    Body, Cell, Creature, Entity, Explorer, Life, Point, Ride, cell, center, dist,
+    Body, Cell, Creature, Entity, Explorer, Jockey, Life, Point, Ride, cell,
     wildlife::{Countdown, Goal},
 };
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,11 @@ use std::collections::BTreeSet;
 pub struct HorseView {
     pub cages: Vec<Cell>,
     pub animals: Vec<Appearance>,
+    /// Non-horse pairs with both IDs visible in this frame.
+    pub jockeys: Vec<Jockey>,
+    /// Additional players in seat order, grouped by mount ID. Like Appearance::rider,
+    /// zero means the observer and positive indexes refer to peers.
+    pub rear: Vec<(u64, u8)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +24,8 @@ pub struct Appearance {
     pub id: u64,
     pub tame: bool,
     pub tack: Tack,
+    /// Other observers see the attached chest. Only an open station gets the items.
+    pub cargo_slots: u8,
     pub max_health: u16,
     pub charge: u8,
     pub grazing: bool,
@@ -29,6 +36,14 @@ pub struct Appearance {
     pub jockey: Option<u64>,
 }
 
+fn visible_mount(e: &Entity) -> Option<Creature> {
+    match e.body {
+        Body::Creature(k) | Body::Young(k) if k.horse_mount() => Some(k),
+        Body::Creature(k) if k.tack_mount() && (!k.nautilus() || e.bonded()) => Some(k),
+        _ => None,
+    }
+}
+
 impl HorseView {
     pub fn animal(&self, id: u64) -> Option<&Appearance> {
         self.animals
@@ -37,9 +52,23 @@ impl HorseView {
             .map(|i| &self.animals[i])
     }
 
+    pub fn passenger(&self, id: u64) -> Option<u8> {
+        self.passengers(id).next()
+    }
+
+    pub fn passengers(&self, id: u64) -> impl Iterator<Item = u8> + '_ {
+        let first = self.rear.partition_point(|&(mount, _)| mount < id);
+        self.rear[first..]
+            .iter()
+            .take_while(move |&&(mount, _)| mount == id)
+            .map(|&(_, peer)| peer)
+    }
+
     pub fn valid(&self, entities: &[Entity], viewer: &Explorer, peers: usize) -> bool {
         if self.cages.len() > Life::VIEW_LIMIT
             || self.animals.len() > Life::VIEW_LIMIT
+            || self.rear.len() > 3 * self.animals.len()
+            || self.rear.windows(2).any(|w| w[0].0 > w[1].0)
             || entities.len() > Life::VIEW_LIMIT
             || self.cages.windows(2).any(|p| p[0] >= p[1])
             || self.cages.iter().any(|p| !crate::life::saved_cell(p[1]))
@@ -51,10 +80,10 @@ impl HorseView {
         let mut mounted = BTreeSet::new();
         let mut horses = BTreeSet::new();
         let mut aboard = None;
+        let mut passengers = 0;
         for e in entities {
-            let kind = match e.body {
-                Body::Creature(k) | Body::Young(k) if k.horse_mount() => k,
-                _ => continue,
+            let Some(kind) = visible_mount(e) else {
+                continue;
             };
             if kind == Creature::Horse && Coat::from_code(e.fleece).is_none() {
                 return false;
@@ -67,6 +96,11 @@ impl HorseView {
             };
             let young = matches!(e.body, Body::Young(_));
             if !horses.insert(e.id)
+                || (kind == Creature::Strider
+                    && (m.charge != 0 || m.rider.is_some() && m.tack.saddle.is_none()))
+                || (kind == Creature::HappyGhast && m.rider.is_some() && m.tack.harness().is_none())
+                || ((kind.nautilus() || matches!(kind, Creature::Strider | Creature::HappyGhast))
+                    && (!m.tame || m.grazing || m.airborne || m.jockey.is_some()))
                 || m.jockey.is_some_and(|id| {
                     m.rider.is_some()
                         || !m.tame
@@ -75,9 +109,11 @@ impl HorseView {
                         || !mounted.insert(id)
                         || !super::storm::linked(e, id, entities)
                 })
-                || !(15..=30).contains(&m.max_health)
-                || (kind != Creature::Horse && m.max_health != kind.max_hp())
+                || (kind.camel() && (!m.tame || m.jockey.is_some() || m.grazing))
+                || (!kind.camel() && !(15..=30).contains(&m.max_health))
+                || (!kind.inherits_horse_traits() && m.max_health != kind.max_hp())
                 || !m.tack.fits(kind)
+                || (m.cargo_slots != 0 && (!m.tame || !kind.supports_pack(m.cargo_slots)))
                 || e.health > m.max_health
                 || m.charge > 10
                 || !m.tack.valid()
@@ -85,13 +121,37 @@ impl HorseView {
                 || young && (m.tame || m.rider.is_some())
                 || m.charge > 0 && m.tack.saddle.is_none()
                 || (kind == Creature::SkeletonHorse && !m.tame && m.rider.is_some())
-                || m.rider
-                    .is_some_and(|i| usize::from(i) > peers || !riders.insert(i))
+                || m.rider.is_some_and(|i| {
+                    usize::from(i) > peers
+                        || !riders.insert(i)
+                        // Jockey::valid checks driven mounts itself. A Strider
+                        // may carry a human while riding its own parent.
+                        || !matches!(kind, Creature::CamelHusk | Creature::Strider)
+                            && !mounted.insert(e.id)
+                })
             {
                 return false;
             }
             if m.rider == Some(0) {
                 aboard = Some(e.id);
+            }
+            let capacity = if kind == Creature::HappyGhast {
+                3
+            } else {
+                usize::from(kind.camel())
+            };
+            for (slot, index) in self.passengers(e.id).enumerate() {
+                if slot >= capacity
+                    || m.rider.is_none()
+                    || usize::from(index) > peers
+                    || !riders.insert(index)
+                {
+                    return false;
+                }
+                passengers += 1;
+                if index == 0 {
+                    aboard = Some(e.id);
+                }
             }
         }
         let mount = if let Some(Ride::Horse(id)) = viewer.mount {
@@ -99,7 +159,19 @@ impl HorseView {
         } else {
             None
         };
-        aboard == mount && horses.len() == self.animals.len()
+        aboard == mount
+            && passengers == self.rear.len()
+            && horses.len() == self.animals.len()
+            && Jockey::valid(&self.jockeys, entities, &mut mounted, |id| {
+                self.animal(id).is_some_and(|m| m.rider.is_some())
+            })
+            && self.jockeys.iter().all(|j| {
+                self.passenger(j.mount).is_none()
+                    && (!j.requires_saddle(entities)
+                        || self
+                            .animal(j.mount)
+                            .is_some_and(|m| m.tack.saddle.is_some()))
+            })
     }
 }
 
@@ -118,11 +190,18 @@ impl Life {
             hit,
         )?;
         let e = &self.entities[i];
-        matches!(
-            e.body,
-            Body::Creature(k) | Body::Young(k) if k.horse_mount()
-        )
-        .then_some(e)
+        self.mount_kind(e).map(|_| e)
+    }
+
+    // Local single-body picks see the authoritative entity, whereas a
+    // remote pick has just the bond marker from the visible copy.
+    fn mount_kind(&self, e: &Entity) -> Option<Creature> {
+        visible_mount(e).or_else(|| match e.body {
+            Body::Creature(k) if k.nautilus() && self.environment.owner.contains_key(&e.id) => {
+                Some(k)
+            }
+            _ => None,
+        })
     }
 
     pub fn horse_tack(&self, id: u64) -> Option<Tack> {
@@ -145,7 +224,7 @@ impl Life {
                         ..=[x.saturating_add(17), i32::MAX, i32::MAX],
                 )
                 .filter_map(|(&p, count)| matches!(count, Countdown::Horse { .. }).then_some(p))
-                .filter(|&p| dist(center(p), feet) < 16. * 16.)
+                .filter(|&p| super::super::spawners::in_range(p, feet))
                 .take(Self::VIEW_LIMIT),
         );
         let riders = std::iter::once(viewer)
@@ -160,34 +239,47 @@ impl Life {
             })
             .collect::<Vec<_>>();
         for e in entities.iter().take(Self::VIEW_LIMIT) {
-            let kind = match e.body {
-                Body::Creature(k) | Body::Young(k) if k.horse_mount() && e.health > 0 => k,
-                _ => continue,
+            let Some(kind) = self.mount_kind(e).filter(|_| e.health > 0) else {
+                continue;
             };
             if let Some(h) = self.horses.get(&e.id) {
+                let index = |who| {
+                    riders
+                        .iter()
+                        .find_map(|&(id, owner, n)| (id == e.id && Some(owner) == who).then_some(n))
+                };
+                let front = index(h.rider());
+                // A distant observer can see the back passenger alone at a
+                // chunk boundary. Omit that partial pair from the mount view.
+                if front.is_some() {
+                    for peer in h.riders().into_iter().skip(1).filter_map(index) {
+                        view.rear.push((e.id, peer));
+                    }
+                }
                 view.animals.push(Appearance {
                     id: e.id,
-                    tame: h.tamer.is_some(),
+                    tame: h.tame(),
                     tack: h.tack,
+                    cargo_slots: h.cargo.len() as u8,
                     max_health: h.traits.health,
                     charge: h.charged(),
-                    grazing: h.rider().is_none()
+                    grazing: kind.horse_mount()
+                        && h.rider().is_none()
                         && h.jockey.is_none()
                         && self
                             .brains
                             .get(&e.id)
                             .is_some_and(|b| b.plan.goal == Goal::Forage && b.plan.reached(e.at)),
                     airborne: h.airborne(),
-                    rider: riders.iter().find_map(|&(id, owner, n)| {
-                        (id == e.id && Some(owner) == h.rider()).then_some(n)
-                    }),
+                    rider: front,
                     jockey: h.jockey.filter(|&id| super::storm::linked(e, id, entities)),
                 });
             } else if kind != Creature::Horse {
                 view.animals.push(Appearance {
                     id: e.id,
-                    tame: false,
+                    tame: !kind.horse_mount(),
                     tack: Tack::default(),
+                    cargo_slots: 0,
                     max_health: kind.max_hp(),
                     charge: 0,
                     grazing: false,
@@ -198,6 +290,10 @@ impl Life {
             }
         }
         view.animals.sort_unstable_by_key(|m| m.id);
+        view.rear.sort_by_key(|&(id, _)| id);
+        view.jockeys = Jockey::visible(&self.jockeys, entities, |id| {
+            view.animal(id).is_some_and(|m| m.rider.is_some())
+        });
         view
     }
 }

@@ -1,22 +1,55 @@
-//! Dedicated food posts keep their offers across restocks and cures.
-//! Only their career level and sold-out slots travel to the client.
+//! Dedicated posts keep their offers across restocks and cures.
+//! Clients reconstruct the board from the career level, draw variant and sold-out slots.
 use super::*;
 use crate::Inventory;
 
 mod listings;
+mod prices;
 use listings::listings;
 #[cfg(test)]
 mod tests;
 
-// Keep the original array shape for farmer saves. Each profession has a
-// distinct array length so a counter cannot silently change its meaning.
+// Keep the original food and cleric arrays readable. New rows use a named
+// field so two jobs with the same number of offers cannot share stock.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 enum Counters {
     Farmer([u8; 14]),
     Butcher([u8; 11]),
     Fisherman([u8; 12]),
-    Cleric([u8; 2]),
+    OriginalCleric([u8; 2]),
+    Cleric {
+        cleric: [u8; 10],
+    },
+    Armorer {
+        armorer: [u8; 18],
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        expanded: bool,
+    },
+    Toolsmith {
+        toolsmith: [u8; 16],
+    },
+    Fletcher {
+        fletcher: [u8; 12],
+    },
+    Librarian {
+        librarian: [u8; 15],
+    },
+    Cartographer {
+        cartographer: [u8; 6],
+    },
+    Leatherworker {
+        leatherworker: [u8; 12],
+    },
+    Mason {
+        mason: [u8; 16],
+    },
+    Shepherd {
+        shepherd: [u8; 16],
+    },
+    Weaponsmith {
+        weaponsmith: [u8; 9],
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -29,7 +62,16 @@ impl Supply {
             Counters::Farmer(_) => Profession::Farmer,
             Counters::Butcher(_) => Profession::Butcher,
             Counters::Fisherman(_) => Profession::Fisherman,
-            Counters::Cleric(_) => Profession::Cleric,
+            Counters::Cleric { .. } | Counters::OriginalCleric(_) => Profession::Cleric,
+            Counters::Armorer { .. } => Profession::Armorer,
+            Counters::Toolsmith { .. } => Profession::Toolsmith,
+            Counters::Fletcher { .. } => Profession::Fletcher,
+            Counters::Librarian { .. } => Profession::Librarian,
+            Counters::Cartographer { .. } => Profession::Cartographer,
+            Counters::Leatherworker { .. } => Profession::Leatherworker,
+            Counters::Mason { .. } => Profession::Mason,
+            Counters::Shepherd { .. } => Profession::Shepherd,
+            Counters::Weaponsmith { .. } => Profession::Weaponsmith,
         }
     }
 
@@ -38,7 +80,17 @@ impl Supply {
             Counters::Farmer(n) => n,
             Counters::Butcher(n) => n,
             Counters::Fisherman(n) => n,
-            Counters::Cleric(n) => n,
+            Counters::OriginalCleric(n) => n,
+            Counters::Cleric { cleric } => cleric,
+            Counters::Armorer { armorer, .. } => armorer,
+            Counters::Toolsmith { toolsmith } => toolsmith,
+            Counters::Fletcher { fletcher } => fletcher,
+            Counters::Librarian { librarian } => librarian,
+            Counters::Cartographer { cartographer } => cartographer,
+            Counters::Leatherworker { leatherworker } => leatherworker,
+            Counters::Mason { mason } => mason,
+            Counters::Shepherd { shepherd } => shepherd,
+            Counters::Weaponsmith { weaponsmith } => weaponsmith,
         }
     }
 
@@ -47,7 +99,17 @@ impl Supply {
             Counters::Farmer(n) => n,
             Counters::Butcher(n) => n,
             Counters::Fisherman(n) => n,
-            Counters::Cleric(n) => n,
+            Counters::OriginalCleric(n) => n,
+            Counters::Cleric { cleric } => cleric,
+            Counters::Armorer { armorer, .. } => armorer,
+            Counters::Toolsmith { toolsmith } => toolsmith,
+            Counters::Fletcher { fletcher } => fletcher,
+            Counters::Librarian { librarian } => librarian,
+            Counters::Cartographer { cartographer } => cartographer,
+            Counters::Leatherworker { leatherworker } => leatherworker,
+            Counters::Mason { mason } => mason,
+            Counters::Shepherd { shepherd } => shepherd,
+            Counters::Weaponsmith { weaponsmith } => weaponsmith,
         }
     }
 
@@ -59,14 +121,21 @@ impl Supply {
 impl TryFrom<Counters> for Supply {
     type Error = &'static str;
     fn try_from(value: Counters) -> Result<Self, Self::Error> {
-        let supply = Self(value);
+        let supply = match value {
+            Counters::OriginalCleric(pair) => {
+                let mut cleric = [0; 10];
+                cleric[..2].copy_from_slice(&pair);
+                Self(Counters::Cleric { cleric })
+            }
+            other => Self(other),
+        };
         if supply
             .used()
             .iter()
             .zip(listings(supply.job()))
             .any(|(&n, l)| n > l.limit)
         {
-            return Err("invalid food market stock");
+            return Err("invalid market stock");
         }
         Ok(supply)
     }
@@ -77,6 +146,11 @@ pub struct MarketStock {
     pub id: u64,
     level: u8,
     sold_out: u16,
+    // Compact frames use a positional encoding. Always emit this bit.
+    #[serde(default)]
+    expanded_armorer: bool,
+    #[serde(default)]
+    prices: Option<[i8; 10]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,8 +163,8 @@ pub struct MarketOffer {
 }
 
 impl MarketOffer {
-    /// An emerald selects a sale. Cooking also draws raw fish from the
-    /// customer's own belt and bag. Apply nothing until all goods fit.
+    /// An emerald selects a sale. Draw the second stack from
+    /// the customer's belt and bag. Apply nothing until all goods fit.
     pub fn exchange(self, items: &Inventory, slot: usize) -> Option<Inventory> {
         let hand = (*items.belt.get(slot)?)?;
         if self.sold_out
@@ -106,7 +180,7 @@ impl MarketOffer {
         }
         if let Some(mut needed) = self.ingredient {
             // Prefer a stack we can finish. Otherwise a partial withdrawal
-            // from a larger stack can leave no room for the cooked fish.
+            // from a larger stack can leave no room for the result.
             if let Some(held) = result.belt.iter_mut().chain(&mut result.bag).find(|slot| {
                 slot.is_some_and(|s| s.valid() && s.matches(needed) && s.count <= needed.count)
             }) {
@@ -136,8 +210,16 @@ impl MarketOffer {
     }
 }
 
+fn sold_bit(job: Profession, choices: u32, row: usize) -> u16 {
+    if job == Profession::Armorer {
+        1 << prices::position(choices, row)
+    } else {
+        1 << row
+    }
+}
+
 impl MarketStock {
-    fn choices(self, job: Profession) -> u16 {
+    fn choices(self, job: Profession) -> u32 {
         if !(1..=5).contains(&self.level) {
             return 0;
         }
@@ -147,8 +229,12 @@ impl MarketStock {
             Profession::Farmer => (0x5280_ff96_0a42_8d77, 5u64, [0, 0, 2, 4, 6]),
             Profession::Butcher => (0x1a1e_5de0_2456_020a, 4, [0, 0, 2, 3, 4]),
             Profession::Fisherman => (0x6965_8343_f26b_f5b7, 4, [0, 0, 2, 3, 5]),
-            Profession::Cleric => return 0b11,
-            _ => return 0,
+            Profession::Librarian => return listings::lectern(self.id, self.level).into(),
+            Profession::Weaponsmith => return listings::grindstone(self.id, self.level).into(),
+            Profession::Mason | Profession::Shepherd | Profession::Cartographer => {
+                return listings::guild::draw(job, self.id, self.level);
+            }
+            _ => return listings::forge::draw(job, self.id, self.level, self.expanded_armorer),
         };
         let draw = mix(self.id ^ salt);
         let first = draw % count;
@@ -161,12 +247,38 @@ impl MarketStock {
         let excluded = draw / (count * (count - 1)) % 3;
         let apprentice = (0b111 ^ (1 << excluded)) << count;
         let unlocked = higher[usize::from(self.level - 1)];
-        novice | apprentice | (((1u16 << unlocked) - 1) << (count + 3))
+        novice | apprentice | (((1u32 << unlocked) - 1) << (count + 3))
+    }
+
+    // Send the variant only when it changes a currently visible row.
+    fn distinct_armorer_draw(self, job: Profession) -> bool {
+        job == Profession::Armorer
+            && (3..=5).contains(&self.level)
+            && listings::forge::draw(job, self.id, self.level, true)
+                != listings::forge::draw(job, self.id, self.level, false)
     }
 
     fn fits(self, job: Profession) -> bool {
+        if self.expanded_armorer && !self.distinct_armorer_draw(job) {
+            return false;
+        }
         let choices = self.choices(job);
-        self.id != 0 && choices != 0 && self.sold_out & !choices == 0
+        // Armorers have eighteen possible rows but at most ten actual
+        // offers. Send only the chosen rows in their stable promotion order.
+        let mask = if job == Profession::Armorer {
+            (1 << choices.count_ones()) - 1
+        } else {
+            choices
+        };
+        self.id != 0
+            && choices != 0
+            && u32::from(self.sold_out) & !mask == 0
+            && self.prices.is_none_or(|d| {
+                d != [0; 10]
+                    && d.iter().enumerate().all(|(n, &v)| {
+                        v == 0 || n < choices.count_ones() as usize && (-63..=65).contains(&v)
+                    })
+            })
     }
 
     pub(in crate::life::wildlife) fn well_formed(self) -> bool {
@@ -175,6 +287,15 @@ impl MarketStock {
             Profession::Fisherman,
             Profession::Butcher,
             Profession::Cleric,
+            Profession::Armorer,
+            Profession::Toolsmith,
+            Profession::Fletcher,
+            Profession::Librarian,
+            Profession::Cartographer,
+            Profession::Leatherworker,
+            Profession::Mason,
+            Profession::Shepherd,
+            Profession::Weaponsmith,
         ]
         .into_iter()
         .any(|job| self.fits(job))
@@ -192,37 +313,59 @@ impl MarketStock {
     /// Holding a requested item selects it directly. Empty slots browse
     /// requests, emerald slots browse sales. Keep the depleted listings
     /// stable when another customer takes the last item.
+    #[cfg(test)]
     pub(in crate::life::wildlife) fn quote(
         self,
         look: Outfit,
         slot: usize,
         hand: Option<Stack>,
-        grateful: bool,
+    ) -> Option<(usize, MarketOffer)> {
+        self.quote_with_hero(look, slot, hand, 0, false)
+    }
+
+    pub(in crate::life::wildlife) fn quote_with_hero(
+        self,
+        look: Outfit,
+        slot: usize,
+        hand: Option<Stack>,
+        hero: u8,
+        sneaking: bool,
     ) -> Option<(usize, MarketOffer)> {
         if slot >= 9 || !self.fits(look.profession) {
             return None;
         }
         let choices = self.choices(look.profession);
-        let mut offers = listings::offers(look, self.id, grateful, self.sold_out)
-            .filter(|(i, _)| choices & (1 << i) != 0);
+        let mut offers = listings::offers(look, self.id, self.sold_out, choices);
         let sales = hand.is_some_and(|s| s.id == EMERALD);
         offers
             .clone()
-            .find(|(_, l)| !sales && hand.is_some_and(|s| s.id == l.cost.id))
+            .find(|(_, l)| !sales && hand.is_some_and(|s| s.matches(l.cost)))
             .or_else(|| {
                 let mut matching = offers
                     .clone()
                     .filter(|(_, l)| (l.cost.id == EMERALD) == sales);
                 let len = matching.clone().count();
-                if len == 0 {
+                if (len == 0 && !sales || len == 10 && sales) && offers.clone().count() == 10 {
+                    // On the all-sale board even an empty slot previews the
+                    // same piece it will select once filled with emeralds.
+                    // Never substitute a cheaper piece for a blocked sale.
+                    offers.nth(if slot == 8 && sneaking { 9 } else { slot })
+                } else if len == 0 {
                     offers.next()
-                } else if sales && look.profession != Profession::Cleric {
+                } else if sales && look.profession == Profession::Cleric && slot >= len {
+                    // Unused old brewing stand slots still buy redstone.
+                    matching.next()
+                } else if sales {
                     // A promotion appends sales. Never wrap an earlier order
                     // onto different goods when a second customer levels us up.
                     matching.nth(slot)
                 } else {
                     matching.nth(slot % len)
                 }
+            })
+            .map(|(i, offer)| {
+                let change = self.prices.map_or(0, |d| d[prices::position(choices, i)]);
+                (i, offer.priced(change, hero))
             })
     }
 }
@@ -236,7 +379,38 @@ impl Career {
                 self.produce = None;
             } else if let Some(post) = self.site.and_then(|p| w.loaded_block(p)) {
                 self.produce = match (job, post.launch_id()) {
-                    (Profession::Cleric, 117) => Some(Supply(Counters::Cleric([0; 2]))),
+                    (Profession::Cleric, 117) => Some(Supply(Counters::Cleric { cleric: [0; 10] })),
+                    (Profession::Armorer, 4294) => {
+                        if self.produce.as_ref().is_some_and(|s| s.job() == job) {
+                            return;
+                        }
+                        Some(Supply(Counters::Armorer {
+                            armorer: [0; 18],
+                            expanded: true,
+                        }))
+                    }
+                    (Profession::Toolsmith, 4300) => {
+                        Some(Supply(Counters::Toolsmith { toolsmith: [0; 16] }))
+                    }
+                    (Profession::Fletcher, 4292) => {
+                        Some(Supply(Counters::Fletcher { fletcher: [0; 12] }))
+                    }
+                    (Profession::Librarian, 4290) => {
+                        Some(Supply(Counters::Librarian { librarian: [0; 15] }))
+                    }
+                    (Profession::Cartographer, 4291) => Some(Supply(Counters::Cartographer {
+                        cartographer: [0; 6],
+                    })),
+                    (Profession::Leatherworker, 118) => Some(Supply(Counters::Leatherworker {
+                        leatherworker: [0; 12],
+                    })),
+                    (Profession::Mason, 149) => Some(Supply(Counters::Mason { mason: [0; 16] })),
+                    (Profession::Shepherd, 4293) => {
+                        Some(Supply(Counters::Shepherd { shepherd: [0; 16] }))
+                    }
+                    (Profession::Weaponsmith, 4299) => Some(Supply(Counters::Weaponsmith {
+                        weaponsmith: [0; 9],
+                    })),
                     (Profession::Farmer, 4289) => Some(Supply(Counters::Farmer([0; 14]))),
                     (Profession::Butcher, 4295) => Some(Supply(Counters::Butcher([0; 11]))),
                     (Profession::Fisherman, 4250) => Some(Supply(Counters::Fisherman([0; 12]))),
@@ -260,18 +434,22 @@ impl Career {
             id,
             level,
             sold_out: 0,
+            expanded_armorer: false,
+            prices: None,
         };
+        stock.expanded_armorer = matches!(&supply.0, Counters::Armorer { expanded: true, .. })
+            && stock.distinct_armorer_draw(job);
+        let choices = stock.choices(job);
         for (i, (&used, listing)) in supply.used().iter().zip(listings(job)).enumerate() {
-            if used >= listing.limit {
-                stock.sold_out |= 1 << i;
+            if choices & (1 << i) != 0 && used >= listing.limit {
+                stock.sold_out |= sold_bit(job, choices, i);
             }
         }
-        stock.sold_out &= stock.choices(job);
         Some(stock)
     }
 
     pub(super) fn fill_order(&mut self, index: usize) -> bool {
-        let supply = self.produce.as_mut().expect("food market supply");
+        let supply = self.produce.as_mut().expect("market supply");
         let xp = listings(supply.job())[index].xp;
         supply.used_mut()[index] += 1;
         self.earn(xp)

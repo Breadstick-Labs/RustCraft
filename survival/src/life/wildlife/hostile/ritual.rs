@@ -37,6 +37,15 @@ pub(in crate::life::wildlife) struct Ritual {
     blind: Option<(u64, u64)>,
 }
 impl Ritual {
+    pub(in crate::life::wildlife) fn order(&self, now: u64) -> Option<Focus> {
+        self.focus
+            .filter(|_| self.updated.checked_add(1) == Some(now))
+    }
+
+    pub(in crate::life::wildlife) fn prey(m: Mob) -> bool {
+        !m.young && matches!(m.kind, IronGolem | Villager | WanderingTrader)
+    }
+
     pub(in crate::life::wildlife) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
         if self.updated != now || self.focus.is_none() {
             return None;
@@ -50,12 +59,11 @@ impl Ritual {
     fn target(&self, w: &mut World, s: &Senses) -> Option<Mark> {
         let range = if s.me.kind == Evoker { 12. } else { 16. };
         let visible = |w: &mut World, m: Mark| m.visible(w, s.me);
-        let actor = |m: Mob| !m.young && matches!(m.kind, IronGolem | Villager | WanderingTrader);
         if let Some(f) = self.focus
             && let Some(m) = Mark::within(s, f, range)
             && (matches!(f, Focus::Player(_))
                 || s.neighbors()
-                    .any(|n| f == Focus::Creature(n.id) && actor(n)))
+                    .any(|n| f == Focus::Creature(n.id) && Self::prey(n)))
             && visible(w, m)
         {
             return Some(m);
@@ -63,12 +71,13 @@ impl Ritual {
         attention::nearest(s, range, |p| p.vulnerable && visible(w, Mark::player(p)))
             .map(Mark::player)
             .or_else(|| {
-                s.closest(range, |m| actor(*m) && visible(w, Mark::creature(*m)))
+                s.closest(range, |m| Self::prey(*m) && visible(w, Mark::creature(*m)))
                     .map(Mark::creature)
             })
     }
     fn choose(
         &self,
+        w: &World,
         s: &Senses,
         target: Mark,
         difficulty: Difficulty,
@@ -78,12 +87,14 @@ impl Ritual {
             return None;
         }
         if s.me.kind == Evoker {
+            // Each nearby helper rules out one of the eight possible draws.
+            // Decide from the shared snapshot, regardless of cover.
             if s.now >= self.summon
                 && s.neighbors()
                     .filter(|m| m.kind == Vex && dist(m.at, s.me.at) <= 16. * 16.)
                     .take(8)
                     .count()
-                    < 8
+                    <= (s.draw(w) % 8) as usize
             {
                 return Some(Rite::Call);
             }
@@ -166,7 +177,7 @@ impl Brain {
             let choice = if threat.is_none() {
                 Some(Rite::Dye)
             } else {
-                r.choose(s, m, difficulty, weapon)
+                r.choose(w, s, m, difficulty, weapon)
             };
             r.cast = choice.map(|rite| (rite, now));
         }
@@ -186,13 +197,13 @@ impl Brain {
             match rite {
                 Rite::Call => {
                     r.summon = start + 340;
-                    actions.push(Action::Summon(me, m.focus));
+                    actions.push(Action::Summon(me));
                 }
                 Rite::Teeth => {
                     if r.summon > now {
                         r.ready = r.ready.min(r.summon);
                     }
-                    actions.push(Action::Fangs(me.at, m.feet));
+                    actions.push(Action::Fangs(me, m.feet));
                 }
                 Rite::Dye => {
                     r.color = start + 140;

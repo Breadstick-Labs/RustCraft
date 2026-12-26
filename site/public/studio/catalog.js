@@ -67,7 +67,9 @@ function actorControls(parent, actor) {
     tint.value = '#9f5734'
   }
   const shorn = actor.fleece && field(parent, 'Shorn')
+  const rainbow = actor.rainbow_frames && field(parent, 'Rainbow (jeb_)')
   const dye = actor.fleece && field(parent, 'Wool', actor.colors)
+  const shell = actor.shell_dyes && field(parent, 'Shell', ['Undyed', ...actor.shell_dyes])
   const preset = actor.presets && field(parent, 'Preset', [...actor.presets, 'Custom'])
   const pattern = choice('Pattern', actor.patterns)
   const base = pattern && field(parent, 'Base', actor.colors)
@@ -128,6 +130,7 @@ function actorControls(parent, actor) {
       if (!scuteTint.parentElement.hidden) args.push('tint', scuteTint.value.slice(1))
     }
     if (appearance?.value) args.push(...appearance.value.split(' '))
+    if (shell && shell.selectedIndex > 0) args.push('dye', String(shell.selectedIndex - 1))
     for (const [key, control] of Object.entries(selects)) {
       if (!control) continue
       control.disabled = !!young?.checked && (key === 'job' || key === 'armor' || key === 'carrying' || key === 'carpet' ||
@@ -149,13 +152,14 @@ function actorControls(parent, actor) {
       dye.disabled = shorn.checked
       args.push('dye', String(dye.selectedIndex))
       if (shorn.checked) args.push('shorn')
+      if (rainbow?.checked) args.push('jeb_')
     }
     if (preset) {
       for (const control of [pattern, base, accent]) control.disabled = preset.value !== 'Custom'
       if (pattern.disabled) args.push('preset', preset.value)
       else args.push('pattern', pattern.value, 'base', String(base.selectedIndex), 'accent', String(accent.selectedIndex))
     }
-    const length = actor[motion.value + '_frames'] ?? actor.frames
+    const length = rainbow?.checked ? actor.rainbow_frames : (actor[motion.value + '_frames'] ?? actor.frames)
     return { actor: actor.key, args, length }
   }
 }

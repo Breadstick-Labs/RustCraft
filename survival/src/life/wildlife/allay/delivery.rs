@@ -45,7 +45,7 @@ impl Courier {
                 || !l.pickups.available(e)
                 || !item.valid()
                 || w.loaded_block(cell(e.at)).is_none()
-                || !clear_line(w, above(me.at, EYES), above(e.at, 0.125))
+                || !terrain::loaded_line(w, above(me.at, EYES), above(e.at, 0.125))
             {
                 continue;
             }
@@ -119,20 +119,24 @@ impl Courier {
             return (away, None);
         }
         let mut destination = self.rhythm.depot();
-        if let Some((owner, sample)) = self.hand {
+        if let Some(owner) = self.hand.map(|h| h.0).or(self.remembered) {
             destination = destination.or_else(|| {
                 s.player(owner)
                     .filter(|p| dist(me.at, p.feet) < 64. * 64.)
                     .map(|p| p.eye)
             });
-            let wanted = (!waiting)
-                .then(|| self.collect(l, w, me, sample, collected))
-                .flatten();
+            let wanted = self
+                .hand
+                .filter(|_| !waiting)
+                .and_then(|(_, sample)| self.collect(l, w, me, sample, collected));
             if let Some(target) = destination
                 && self.cargo.is_some()
             {
                 let close = dist(above(me.at, EYES), target) < 9.;
-                if close && clear_line(w, above(me.at, EYES), target) {
+                if close
+                    && w.loaded_block(cell(target)).is_some()
+                    && terrain::loaded_line(w, above(me.at, EYES), target)
+                {
                     self.toss(l, me, target);
                     return (Plan::wait(Goal::Follow, target), Some(above(target, -1.62)));
                 }
@@ -226,6 +230,41 @@ fn watch(s: &Senses, w: &mut World, focus: Option<brain::Focus>) -> Option<(Poin
 }
 
 impl Life {
+    fn active_courier(&mut self, w: &World, index: usize, me: Mob, now: u64) -> Courier {
+        let id = me.id;
+        let mut courier = self.families.allays.remove(&id).unwrap_or_default();
+        let e = &mut self.entities[index];
+        if e.health < courier.last_health
+            || self
+                .brains
+                .get(&id)
+                .and_then(|b| b.alarm)
+                .is_some_and(|a| a.until == now + 59)
+        {
+            courier.panic = 60;
+        }
+        if e.age.is_multiple_of(10) {
+            e.health = e.health.saturating_add(1).min(20);
+        }
+        courier.last_health = e.health;
+        courier.rhythm.tick(self, w, me.at, courier.panic != 0);
+        courier
+    }
+
+    // Riders still heal and listen, but cannot fly, collect or deliver.
+    pub(in crate::life::wildlife) fn seated_courier(
+        &mut self,
+        w: &World,
+        index: usize,
+        me: Mob,
+        now: u64,
+    ) {
+        let mut courier = self.active_courier(w, index, me, now);
+        courier.panic = courier.panic.saturating_sub(1);
+        courier.pickup_delay = courier.pickup_delay.saturating_sub(1);
+        self.families.allays.insert(me.id, courier);
+    }
+
     pub(in crate::life::wildlife) fn courier_turn(
         &mut self,
         w: &mut World,
@@ -234,22 +273,7 @@ impl Life {
         collected: &mut BTreeSet<u64>,
     ) -> (Plan, Option<Point>) {
         let id = s.me.id;
-        let mut courier = self.families.allays.remove(&id).unwrap_or_default();
-        let e = &mut self.entities[index];
-        if e.health < courier.last_health
-            || self
-                .brains
-                .get(&id)
-                .and_then(|b| b.alarm)
-                .is_some_and(|a| a.until == s.now + 59)
-        {
-            courier.panic = 60;
-        }
-        if e.age.is_multiple_of(10) {
-            e.health = e.health.saturating_add(1).min(20);
-        }
-        courier.last_health = e.health;
-        courier.rhythm.tick(self, w, s.me.at, courier.panic != 0);
+        let mut courier = self.active_courier(w, index, s.me, s.now);
         let route = courier.route(self, w, s, collected);
         self.families.allays.insert(id, courier);
         route

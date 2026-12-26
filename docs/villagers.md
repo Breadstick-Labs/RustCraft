@@ -28,13 +28,29 @@ Each worksite supports one adult. Place the two blocks in the order shown, with 
 | Toolsmith | Crafting table on iron block | 15 coal | Stone pickaxe | 1 |
 | Weaponsmith | Furnace on cobblestone | 15 coal | Iron axe | 3 |
 
-The basic offers in a row normally share 12 exchanges across all players. In an emerald market, a cleric who starts trading in this version takes up to 16 lots of rotten flesh and sells up to 12 lots of redstone independently. Clerics you traded with before the update keep their shared stock.
+The basic offers in a row normally share 12 exchanges across all players. Clerics with a shared supply in older worlds keep it. In emerald markets, clerics with individual stock take up to 16 lots of rotten flesh and sell up to 12 lots of redstone. Reopening an existing market preserves how much of each they have left.
 
 Look for a composter, smoker or barrel to find a farmer, butcher or fisherman with individual stock for each offer in an emerald market. Hold the requested food to check a price or move an emerald between hotbar slots to browse the goods. The combined posts in the table keep their basic offers.
 
+New librarians at lecterns and weaponsmiths at grindstones also track individual offers in emerald markets. Use an empty slot to browse requests, hold the requested goods to sell them, or move emeralds between hotbar slots to see what the villager sells. Promotions add new offers after existing ones. Two villagers with the same job can offer different goods. Villagers you traded with before this update keep their original offers and stock.
+
+For an **enchanted book**, hold the quoted emeralds and carry one plain book in your hotbar or bag. Check the prompt for Frost Walker, Lure or Luck of the Sea and its level. Librarians may also sell lanterns, glass, clocks and compasses. Some experts buy a blank book and quill. Sneak while using the book to write in it instead. Books with saved pages stay in your inventory. Master librarians sell yellow and red candles.
+
+Weaponsmiths may buy coal or sell an iron axe or enchanted iron sword. Look for iron ingot, flint and diamond requests as the smith gains experience. Experts sell enchanted diamond axes and masters sell enchanted diamond swords. All buyers share three copies of each enchanted weapon per restock.
+
+At a **blast furnace**, armorers can sell iron armor, chainmail and shields. Experts carry enchanted diamond leggings and boots. Masters add helmets and chestplates. At a **smithing table**, look for stone tools, then enchanted iron tools or a diamond hoe. Master toolsmiths sell enchanted diamond pickaxes. Each enchanted piece and each diamond hoe has three purchases per restock.
+
+At a **fletching table**, a fletcher may offer arrows or turn 10 gravel and an emerald into 10 flint. Look for bows and crossbows as the fletcher advances. Some masters offer five tipped arrows for two emeralds and five plain arrows. Select the emeralds and keep the gravel or arrows in your hotbar or bag.
+
+At a **brewing stand**, clerics with individual stock add lapis lazuli and glowstone as they gain experience. Some experts sell ender pearls. Masters buy 22 nether wart for an emerald. Keep emeralds in the first hotbar slot to buy redstone.
+
 Villagers replenish at their post during two work periods each day, starting at world ticks 2,000 and 5,500. Work ends at tick 9,000. Keep the approach clear. At night residents seek shelter, and danger can interrupt their routines.
 
-You earn 3–6 experience per exchange, or 8–11 on promotion at a post with individual stock. At basic posts, a worker ready to raise a family gives the higher reward. An ordinary sale gives the worker two career points. Buying goods gives one. An apprentice needs 10 points, a journeyman 70, an expert 150 and a master 250. Promotion gives a hurt worker ten seconds of regeneration. The regular offers stay available as the worker gains experience.
+At posts with **individual stock**, check the prompt again after a restock. Filling more than half an order raises demand for that offer. A quiet shift lowers it. For example, after a new cleric takes all 16 orders of 32 rotten flesh, the next customer may need 57 per emerald. Another cleric sets their own prices. The basic exchanges in the table keep their usual rates.
+
+Regular customers can earn a personal discount. Hurting a villager can raise your prices with that villager. Killing one can also raise your prices with villagers who see it within 16 blocks. These effects fade over time. Hero of the Village and a cured villager’s gratitude still apply. For an offer with two payments, only the first one changes. For example, a fletcher may ask for more gravel while still charging one emerald.
+
+You earn 3–6 experience per exchange, or 8–11 on promotion at a post with individual stock. At basic posts, a worker ready to raise a family gives the higher reward. Each sale at a basic post gives the worker two career points and each purchase gives one. At posts with individual stock, career points depend on the offer. An apprentice needs 10 points, a journeyman 70, an expert 150 and a master 250. Promotion gives a hurt worker ten seconds of regeneration. The regular offers stay available as the worker gains experience.
 
 ## Sell stone to a mason
 

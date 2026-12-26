@@ -315,6 +315,21 @@ fn guard() -> (Life, World) {
 }
 
 #[test]
+fn sentry_preserves_shell_color_when_opening_and_reloading() {
+    let (mut l, mut w) = guard();
+    for color in 0..16 {
+        let closed = 16 + color * 12;
+        l.entities[0].fleece = closed;
+        assert!(l.entities[0].closed_shell());
+        l.tick(&mut w, &[TARGET]);
+        let loaded = reload(l);
+        assert_eq!(loaded.entities[0].fleece, closed + 6);
+        assert_eq!(loaded.entities[0].lid(), Some(above(FEET, 1.)));
+        l = loaded;
+    }
+}
+
+#[test]
 fn shell_stays_attached_and_rejects_closed_arrow_hits() {
     let (mut l, mut w) = guard();
     let mut a = Explorer::default();
@@ -431,6 +446,180 @@ fn bullets_can_be_intercepted_blocked_by_cover_or_resisted() {
             .active(crate::alchemy::Effect::Levitation)
             .is_none()
     );
+}
+
+fn terraces(w: &mut World, block: Block) {
+    for x in -10..=10 {
+        for z in -10..=10 {
+            for y in (188..=206).step_by(3) {
+                w.set(x, y, z, block);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_returning_bullet_can_leave_a_new_resident_with_only_the_old_shell_color() {
+    let (mut initial, mut w) = guard();
+    terraces(&mut w, Block::PurpurBlock);
+    let old = initial.entities[0].id;
+    let shell = ShulkerShell {
+        face: 0,
+        open: true,
+        dye: Some(11),
+    };
+    initial.entities[0].fleece = shell.encode();
+    initial.names.insert(old, "Pebble".into());
+    initial.launch_bullet(above(FEET, 0.7), Observer::at(TARGET));
+    initial.entities.last_mut().unwrap().age = 12;
+    let mut moved = 0;
+    for time in 1..=64 {
+        let mut l = initial.clone();
+        l.time = time;
+        if time % 2 == 0 {
+            l = reload(l);
+        }
+        l.shulker_bullets(&mut w, &[Observer::at(TARGET)]);
+        let parent = &l.entities[0];
+        assert_eq!((parent.id, parent.health), (old, 26));
+        assert_eq!(ShulkerShell::decode(parent.fleece).dye, shell.dye);
+        if parent.at == FEET {
+            assert_eq!(residents(&l).count(), 1);
+            continue;
+        }
+        moved += 1;
+        assert!(parent.closed_shell());
+        assert_eq!(residents(&l).count(), 2);
+        let child = residents(&l).find(|e| e.id != old).unwrap();
+        assert_eq!((child.at, child.age, child.health), (FEET, 0, 30));
+        assert!(child.closed_shell());
+        assert_eq!(ShulkerShell::decode(child.fleece).dye, shell.dye);
+        assert!(!l.names.contains_key(&child.id));
+        assert!(l.names.contains_key(&old));
+        assert_eq!(residents(&reload(l)).count(), 2);
+    }
+    assert!(moved > 32, "only {moved} relocations");
+}
+
+#[test]
+fn a_shot_clears_its_source_then_can_hit_it_on_the_way_back() {
+    let (mut l, mut w) = guard();
+    for _ in 0..20 {
+        l.tick(&mut w, &[TARGET]);
+    }
+    let shot = l.entities.last().unwrap().id;
+    let id = l.entities[0].id;
+    assert_eq!(l.sentries.launching.as_ref().unwrap().get(&shot), Some(&id));
+    let mut old = l.clone();
+    old.sentries.launching = None;
+    let mut old = reload(old);
+    old.tick(&mut w, &[TARGET]);
+    assert_eq!(old.sentries.launching, l.sentries.launching);
+    assert_eq!(old.entities[0].health, 30);
+    let mut l = reload(l);
+    for _ in 0..12 {
+        l.tick(&mut w, &[TARGET]);
+        if l.sentries.launching.as_ref().unwrap().is_empty() {
+            break;
+        }
+    }
+    assert!(l.sentries.launching.as_ref().unwrap().is_empty() && l.sentries.tracks(shot));
+    assert_eq!(l.entities[0].health, 30);
+    let mut l = reload(l);
+    for _ in 0..25 {
+        l.tick(&mut w, &[[-5.5, 198., 0.5]]);
+        if !l.sentries.tracks(shot) {
+            break;
+        }
+    }
+    assert_eq!(l.entities[0].health, 26);
+    assert!(!l.sentries.tracks(shot));
+}
+
+#[test]
+fn a_fresh_shot_can_strike_another_guards_lid_but_never_duplicates_a_fatal_hit() {
+    let (mut l, mut w) = guard();
+    l.entities[0].fleece = OPEN;
+    l.entities[0].health = 4;
+    l.spawn_creature([1.5, 198., 0.5], Creature::Shulker);
+    l.launch_bullet(above(FEET, 1.6), Observer::at(TARGET));
+    l.sentries
+        .launching
+        .get_or_insert_default()
+        .insert(l.next_id, l.entities[1].id);
+    l.shulker_bullets(&mut w, &[Observer::at(TARGET)]);
+    assert_eq!(l.entities[0].health, 0);
+    assert_eq!(residents(&l).count(), 2);
+    assert!(l.sentries.launching.as_ref().unwrap().is_empty());
+    assert!(l.sentries.targets.is_empty());
+}
+
+#[test]
+fn crowded_shells_move_but_lose_one_chance_in_five_per_live_neighbor() {
+    let (mut baseline, mut w) = guard();
+    terraces(&mut w, Block::PurpurBlock);
+    baseline.entities[0].fleece = OPEN;
+    // Touching at x=9 is outside. A dead neighbor never counts.
+    baseline.spawn_creature(base([9, 198, 0]), Creature::Shulker);
+    baseline.entity(base([1, 198, 0]), Body::Creature(Creature::Shulker), 0);
+    for neighbors in 0..=5 {
+        let mut moved = 0;
+        let mut copied = 0i32;
+        for time in 1..=384 {
+            let mut l = baseline.clone();
+            l.time = time;
+            l.shell_hit(&mut w, &[], 0, 3);
+            if l.entities[0].at != FEET {
+                moved += 1
+            }
+            if l.entities.len() > baseline.entities.len() {
+                copied += 1
+            }
+        }
+        assert!(moved > 300);
+        let expected = moved * (5 - neighbors) / 5;
+        let tolerance = if neighbors == 0 || neighbors == 5 {
+            0
+        } else {
+            32
+        };
+        assert!(
+            (copied - expected).abs() <= tolerance,
+            "{neighbors}: {copied}/{moved}"
+        );
+        // At y=9 the neighbor intersects only the old open lid's inflated volume.
+        baseline.spawn_creature(base([neighbors, 207, 0]), Creature::Shulker);
+    }
+}
+
+#[test]
+fn closed_shells_only_escape_below_half_and_never_split_or_choose_bedrock() {
+    let (baseline, mut w) = guard();
+    for (health, material) in [
+        (15, Block::PurpurBlock),
+        (14, Block::PurpurBlock),
+        (14, Block::Bedrock),
+    ] {
+        terraces(&mut w, material);
+        let columns = w.loaded_count();
+        let mut moved = 0;
+        for time in 1..=256 {
+            let mut l = baseline.clone();
+            l.entities[0].health = health;
+            l.time = time;
+            l.shell_hit(&mut w, &[], 0, 2);
+            assert_eq!(residents(&l).count(), 1);
+            if l.entities[0].at != FEET {
+                moved += 1
+            }
+        }
+        assert_eq!(w.loaded_count(), columns);
+        if health == 14 && material == Block::PurpurBlock {
+            assert!((38..=86).contains(&moved), "{moved}");
+        } else {
+            assert_eq!(moved, 0);
+        }
+    }
 }
 
 #[test]
@@ -678,4 +867,60 @@ fn a_boat_in_the_opening_prevents_attachment() {
         .launch(&mut w, VehicleKind::Boat, [1, 197, 0], [0., 0., 1.])
         .unwrap();
     assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), None);
+}
+
+#[test]
+fn an_arrow_leaves_the_reflecting_shell_even_if_the_lid_opens() {
+    for open in [false, true] {
+        let (mut l, mut w) = guard();
+        let arrow = l.throw_item([1.5, 198.5, 0.5], [-1., 0., 0.], 262, Some(99));
+        l.entities.iter_mut().find(|e| e.id == arrow).unwrap().age = 1;
+        let observer = if open { TARGET } else { [65., 198., 0.5] };
+        l.tick(&mut w, &[observer]);
+        assert_eq!(l.entities[0].closed_shell(), !open);
+        l = reload(l);
+        let mut x = 1.;
+        for tick in 0..5 {
+            let e = l.entities.iter().find(|e| e.id == arrow).unwrap();
+            assert!(
+                e.at[0] > x && matches!(e.body, Body::Thrown{velocity,..} if velocity[0]>0.),
+                "open {open}, step {tick} at {:?}",
+                e.at
+            );
+            x = e.at[0];
+            assert_eq!(l.entities[0].health, 30);
+            assert!(l.hit_arrows(&mut w, &[(99, [1.1, 198., 0.5])]).is_empty());
+            l.tick(&mut w, &[observer]);
+        }
+    }
+}
+
+#[test]
+fn a_falling_shaft_can_hit_the_shell_it_rebounded_from() {
+    for speed in [1.25, 1.56, 2.5] {
+        let (mut l, mut w) = guard();
+        let id = l.throw_item([0.5, 200.5, 0.5], [0., -1., 0.], 262, Some(99));
+        l.entities[1].body = Body::Thrown {
+            item: 262,
+            velocity: [0., -speed, 0.],
+        };
+        if speed == 1.25 {
+            l.entities[1].at[1] = 200.;
+        }
+        let mut apex = 199.;
+        for tick in 1..=11 {
+            l.tick(&mut w, &[[65., 198., 0.5]]);
+            if tick == 2 {
+                l = reload(l);
+            }
+            let height = l.entities.iter().find(|e| e.id == id).unwrap().at[1];
+            assert!(height >= 199., "speed {speed} step {tick} y={height}");
+            if speed == 1.56 && tick == 5 {
+                assert!((height - 199.15).abs() < 0.001);
+            }
+            apex = f32::max(apex, height);
+            assert_eq!(l.entities[0].health, 30);
+        }
+        assert!(apex > 199.05);
+    }
 }

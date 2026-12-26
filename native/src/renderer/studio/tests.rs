@@ -71,9 +71,11 @@ fn orchard_portraits_and_pumpkin_follow_the_real_equipment_slots() {
 
 #[test]
 fn every_equipped_piece_keeps_its_material_as_the_explorer_moves() {
-    for id in (298..=317).chain([588]).chain(668..=671) {
+    for id in (298..=317).chain([588]).chain(668..=671).chain(725..=728) {
         let mut peer = explorer(Stack::one(id), Controls::default());
-        if id >= 668 {
+        if id >= 725 {
+            assert_eq!(peer.armor[usize::from(id - 725)], id);
+        } else if id >= 668 {
             assert_eq!(peer.armor[usize::from(id - 668)], id);
         } else if id == 588 {
             assert_eq!(peer.armor, [588, 0, 0, 0]);
@@ -212,7 +214,7 @@ fn matching_armor_sets_fill_all_slots_without_altering_the_selected_stack() {
         armor_set: true,
         ..Default::default()
     };
-    for first in (298..=314).step_by(4).chain([668]) {
+    for first in (298..=314).step_by(4).chain([668, 725]) {
         for id in first..first + 4 {
             let peer = explorer(Stack::one(id), controls);
             assert_eq!(peer.armor, [first, first + 1, first + 2, first + 3]);

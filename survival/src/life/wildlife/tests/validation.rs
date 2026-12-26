@@ -8,6 +8,7 @@ use serde_json::json;
 mod clearance;
 mod direct_meals;
 mod follow;
+mod killer_bunny;
 mod ranch;
 mod water;
 mod yields;
@@ -74,12 +75,20 @@ fn has_young_body(kind: Creature) -> bool {
 // Split creatures have a separate outcome before their smaller forms drop anything.
 type DropRange = (u16, u8, u8);
 fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
+    const ZOMBIE_DROPS: &[DropRange] = &[
+        (265, 0, 1),
+        (367, 0, 2),
+        (crate::alchemy::CARROT, 0, 1),
+        (crate::orchard::POTATO, 0, 1),
+    ];
+    const ARCHER_DROPS: &[DropRange] = &[
+        (261, 0, 1),
+        (262, 0, 2),
+        (352, 0, 2),
+        (crate::alchemy::TIPPED, 0, 1),
+    ];
     let (id, hp, drops): (u16, u16, &'static [DropRange]) = match kind {
-        Zombie => (
-            54,
-            20,
-            &[(367, 0, 2), (585, 0, 1), (crate::orchard::POTATO, 0, 1)],
-        ),
+        Zombie => (54, 20, ZOMBIE_DROPS),
         Sheep => (91, 8, &[(35, 1, 1), (423, 1, 2)]),
         Cow => (92, 10, &[(334, 0, 2), (363, 1, 3)]),
         Pig => (90, 10, &[(319, 1, 3)]),
@@ -93,15 +102,19 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         Squid => (94, 10, &[(351, 0, 0), (601, 1, 3)]),
         Villager => (120, 20, &[]),
         SnowGolem => (97, 4, &[(332, 0, 15)]),
-        Skeleton => (51, 20, &[(262, 0, 2), (352, 0, 2)]),
+        Skeleton => (51, 20, &[(261, 0, 1), (262, 0, 2), (352, 0, 2)]),
         CaveSpider => (59, 12, &[(287, 0, 2), (375, 0, 1)]),
         Silverfish => (60, 8, &[]),
         Slime => (55, 16, &[]),
         Enderman => (58, 40, &[(368, 0, 1)]),
         Blaze => (61, 20, &[(369, 0, 1)]),
         Ghast => (56, 10, &[(289, 0, 2), (370, 0, 1)]),
-        Pigman => (57, 20, &[(367, 0, 1), (371, 0, 1)]),
-        MagmaCube => (62, 16, &[]),
+        Pigman => (
+            57,
+            20,
+            &[(266, 0, 1), (283, 0, 1), (367, 0, 1), (371, 0, 1)],
+        ),
+        MagmaCube => (62, 16, &[(378, 0, 1)]),
         Horse => (100, 30, &[(334, 0, 2)]),
         TropicalFish => (121, 3, &[(351, 0, 1), (515, 1, 1)]),
         Cod => (122, 3, &[(349, 1, 1), (351, 0, 1)]),
@@ -109,10 +122,10 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         Pufferfish => (124, 3, &[(351, 0, 1), (518, 1, 1)]),
         GlowSquid => (125, 10, &[(602, 1, 3)]),
         Bee => (127, 10, &[]),
-        Husk => (128, 20, &[(585, 0, 1), (crate::orchard::POTATO, 0, 1)]),
-        Stray => (129, 20, &[]),
-        Bogged => (130, 16, &[]),
-        Breeze => (131, 30, &[]),
+        Husk => (128, 20, ZOMBIE_DROPS),
+        Stray => (129, 20, ARCHER_DROPS),
+        Bogged => (130, 16, ARCHER_DROPS),
+        Breeze => (131, 30, &[(crate::alchemy::BREEZE_ROD, 1, 2)]),
         // Incubated animals have no legacy spawn ID.
         HappyGhast => return (None, 20, &[]),
         Frog => return (None, 10, &[]),
@@ -282,15 +295,38 @@ fn pursues_at_night(kind: Creature) -> bool {
     )
 }
 
+// A Silverfish can disappear into the stone floor on tick seven, before
+// either the wall opens or the spectator enters Survival. Keep the same
+// sight lines and rules while giving it no host to burrow into.
+fn sight_subject(life: &mut Life, w: &mut World, kind: Creature) -> u64 {
+    if kind == Silverfish {
+        for x in -4..=4 {
+            for z in -4..=4 {
+                w.set(x, Y - 1, z, Block::Andesite);
+            }
+        }
+    }
+    life.spawn_creature(point(0, 0), kind);
+    life.entities[0].id
+}
+
+fn targets_player(life: &Life, id: u64) -> bool {
+    assert!(
+        life.entities.iter().any(|e| e.id == id && e.health > 0),
+        "missing sight subject {id} at tick {}",
+        life.time
+    );
+    matches!(life.brains[&id].plan.focus, Some(Focus::Player(70)))
+}
+
 #[test]
 fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
     for &kind in SPECIES {
         let (mut life, mut w) = arena();
         let (actor, avatar) = player(70, 6);
-        life.spawn_creature(point(0, 0), kind);
-        let id = life.entities[0].id;
+        let id = sight_subject(&mut life, &mut w, kind);
         let mut day = reload(&life);
-        let targets = |l: &Life| matches!(l.brains[&id].plan.focus, Some(Focus::Player(70)));
+        let targets = |life: &Life| targets_player(life, id);
         let wall = |world: &mut World, material| {
             for y in Y..=Y + 6 {
                 for z in -4..=4 {
@@ -327,7 +363,7 @@ fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
         );
         assert_eq!(
             lost,
-            u16::from(matches!(kind, Zombie | Skeleton | Squid | Bogged | Stray)),
+            u16::from(matches!(kind, Zombie | Skeleton | Bogged | Stray)),
             "{kind:?} under open sky on dry land"
         );
         record(
@@ -350,9 +386,8 @@ fn attention_changes_with_the_player_and_survives_a_checkpoint() {
         let (mut life, mut w) = arena_on(World::new(7));
         let (mut actor, player) = player(70, 6);
         actor.mode = Mode::Creative;
-        life.spawn_creature(point(0, 0), kind);
-        let id = life.entities[0].id;
-        let targets = |life: &Life| matches!(life.brains[&id].plan.focus, Some(Focus::Player(70)));
+        let id = sight_subject(&mut life, &mut w, kind);
+        let targets = |life: &Life| targets_player(life, id);
         for _ in 0..8 {
             life.tick_players(&mut w, [(&actor, &player)]);
             assert!(!targets(&life), "{kind:?} pursued Creative");
@@ -443,6 +478,8 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
             };
             life.entity(point(0, 0), Body::Creature(kind), 1);
             let mut actor = Explorer::default();
+            // Even intrinsic armor must still receive a lethal hit.
+            actor.pack.items.belt[0] = Some(Stack::one(272));
             let aim = Aim {
                 feet: point(0, 2),
                 direction: if kind.fish() {
@@ -581,7 +618,7 @@ fn dragon_crystals_and_the_single_exit_reward_survive_reloading() {
         }
     }
     assert_eq!(dragon.phase, Phase::Finished);
-    assert_eq!(rewards, [(200, 20_000)]);
+    assert_eq!(rewards, [(200, 12_000)]);
     record(
         "encounter",
         "Dragon",

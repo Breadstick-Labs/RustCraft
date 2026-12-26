@@ -7,6 +7,8 @@ use attention::Mark;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Barrage {
     focus: Focus,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    helping: bool,
     updated: u64,
     seen: u64,
     feet: Point,
@@ -24,6 +26,7 @@ enum Phase {
     Burst(u8),
     Heat(i8),
     Cast(u8),
+    Recover(u8),
 }
 
 impl Barrage {
@@ -37,6 +40,7 @@ impl Barrage {
         };
         Self {
             focus: m.focus,
+            helping: false,
             updated: now,
             seen: now,
             feet: m.feet,
@@ -75,7 +79,10 @@ impl Barrage {
             }
             Load(_) => {
                 self.draw = Some(20);
-                Hold(19 + (roll % 20) as u8)
+                // A pillager becomes ready after 20..39 ticks, then checks
+                // for a clear shot on the following tick.
+                let delay = if kind == Pillager { 20 } else { 19 };
+                Hold(delay + (roll % 20) as u8)
             }
             Hold(0) if clear => {
                 fire = true;
@@ -103,10 +110,14 @@ impl Barrage {
                     Heat(next)
                 }
             }
-            Ignite(_) | Burst(_) if d < 2. => Ignite(60),
-            // Heat keeps accumulating in cover. Wait for line of sight
-            // before committing any shot, including the rest of a salvo.
-            Ignite(0) | Burst(1 | 7) if !clear => self.phase,
+            Ignite(_) | Burst(_) | Recover(_) if d < 2. => Ignite(60),
+            // A Blaze charges through cover once lit, but needs sight
+            // to light up again or to commit any shot in the salvo.
+            Ignite(60) if !clear => self.phase,
+            Ignite(0) | Burst(1 | 7) if !clear => {
+                self.draw = Some(20);
+                self.phase
+            }
             Ignite(0) => {
                 fire = true;
                 Burst(12)
@@ -119,11 +130,19 @@ impl Barrage {
             }
             Burst(1) => {
                 fire = true;
-                Ignite(159)
+                Recover(6)
             }
             Burst(n) => {
+                self.draw = Some(20);
                 fire = n == 7;
                 Burst(n.saturating_sub(1))
+            }
+            // The last shot leaves the Blaze lit for one more shot
+            // interval. The 100-tick cooldown starts on a clear check.
+            Recover(1) if clear => Ignite(159),
+            Recover(n) => {
+                self.draw = Some(20);
+                Recover(n.saturating_sub(1).max(1))
             }
             Cast(n) if kind == Breeze && (!clear || d >= 16.) => Cast(n.max(15)),
             Cast(0) if clear => {
@@ -142,6 +161,15 @@ impl Barrage {
 }
 
 impl Mob {
+    pub(in crate::life::wildlife) fn accepts_aid(self) -> bool {
+        use Creature::*;
+        !self.young
+            && matches!(
+                self.kind,
+                Pillager | Vindicator | Evoker | Illusioner | Ravager
+            )
+    }
+
     pub(in crate::life::wildlife) fn salvo(self) -> bool {
         use Creature::*;
         matches!(
@@ -152,6 +180,12 @@ impl Mob {
 }
 
 impl Brain {
+    pub(in crate::life) fn crossbow_loaded(&self) -> bool {
+        self.barrage
+            .as_ref()
+            .is_some_and(|b| matches!(b.phase, Phase::Hold(_)))
+    }
+
     pub(in crate::life::wildlife) fn quaff(
         &mut self,
         w: &mut World,
@@ -165,7 +199,7 @@ impl Brain {
                 self.drink = Some((age + 1, index));
             } else if let Some(f) = Formula::from_index(index.into()) {
                 match f.kind() {
-                    Kind::Healing => e.health = e.health.saturating_add(4).min(self.kind.max_hp()),
+                    Kind::Healing => alchemy.potion_heal(e, 4, self.kind.max_hp()),
                     Kind::WaterBreathing | Kind::FireResistance | Kind::Swiftness => {
                         for dose in f.doses(Delivery::Drink) {
                             alchemy.apply_coating(e.id, self.kind, dose);
@@ -183,9 +217,12 @@ impl Brain {
             && water(at(w, cell(above(e.at, s.me.eye_height()))))
         {
             Kind::WaterBreathing
-        } else if (roll >> 8) % 100 < 15 && burning && lacking(Effect::FireResistance) {
+        } else if (roll >> 8) % 100 < 15
+            && (burning || alchemy.recent_fire(e.id, s.now))
+            && lacking(Effect::FireResistance)
+        {
             Kind::FireResistance
-        } else if (roll >> 16).is_multiple_of(20) && e.health < self.kind.max_hp() {
+        } else if (roll >> 16).is_multiple_of(20) && alchemy.potion_wounded(e, self.kind.max_hp()) {
             Kind::Healing
         } else if roll >> 63 == 0
             && lacking(Effect::Speed)
@@ -200,7 +237,12 @@ impl Brain {
         self.drink = Some((0, base(kind).index()));
     }
 
-    fn mark(&self, w: &mut World, s: &Senses, prior: Option<&Barrage>) -> Option<Mark> {
+    fn mark(
+        &self,
+        w: &mut World,
+        s: &Senses,
+        prior: Option<&Barrage>,
+    ) -> Option<(Mark, Option<u16>)> {
         use Creature::*;
         let me = s.me;
         let range = f32::from(me.kind.species().follow_range).min(ACTIVE_RADIUS);
@@ -226,18 +268,46 @@ impl Brain {
             })
             && m.visible(w, me)
         {
-            return Some(m);
+            return Some((m, None));
+        }
+        if me.kind == Witch {
+            // A witch needs active orders. The raider receiving aid can
+            // already be nearby when the next enrollment check is due.
+            if let Some(lock) = prior.filter(|b| b.helping) {
+                me.raid?;
+                if s.now.saturating_sub(lock.seen) > 60 {
+                    return None;
+                }
+                let ally = s
+                    .neighbors()
+                    .find(|m| lock.focus == Focus::Creature(m.id))?;
+                let health = ally.aid_health?;
+                let mark = find(lock.focus)?;
+                return Some((mark, Some(health)));
+            }
+            if me.raid.is_some() {
+                if self.next_attack > s.now {
+                    return None;
+                }
+                if s.draw(w) & 1 == 0
+                    && let Some(ally) = s.closest(range, |m| {
+                        m.aid_health.is_some() && Mark::creature(*m).visible(w, me)
+                    })
+                {
+                    return Some((Mark::creature(ally), ally.aid_health));
+                }
+            }
         }
         if let Some(b) = prior
             && s.now.saturating_sub(b.seen) <= 60
             && let Some(m) = find(b.focus)
         {
-            return Some(m);
+            return Some((m, None));
         }
         if let Some(p) =
             attention::nearest(s, range, |p| eligible(p) && Mark::player(p).visible(w, me))
         {
-            return Some(Mark::player(p));
+            return Some((Mark::player(p), None));
         }
         s.closest(range, |m| {
             let hostile = match me.kind {
@@ -251,7 +321,7 @@ impl Brain {
             };
             hostile && Mark::creature(*m).visible(w, me)
         })
-        .map(Mark::creature)
+        .map(|m| (Mark::creature(m), None))
     }
 
     pub(in crate::life::wildlife) fn barrage(
@@ -265,26 +335,60 @@ impl Brain {
         use Creature::*;
         let me = s.me;
         self.pursuit = None;
-        let prior = self
-            .barrage
-            .take()
-            .filter(|b| b.updated.checked_add(1) == Some(s.now));
+        if self.kind == Pillager && weapon != Weapon::Crossbow {
+            self.crossbow_wear = None;
+        }
+        // Only a completed load can survive a stopped goal. Pause the
+        // delay without extending target memory or carrying the sight lock.
+        let consecutive = |b: &Barrage| b.updated.checked_add(1) == Some(s.now);
+        let loaded = |b: &Barrage| {
+            self.kind == Pillager && weapon == Weapon::Crossbow && matches!(b.phase, Phase::Hold(_))
+        };
+        let prior = self.barrage.take().filter(|b| consecutive(b) || loaded(b));
         if self.kind == Pillager
             && let Some(m) = s.visible_kind(w, 8., Creaking)
         {
+            self.barrage = prior.filter(|b| loaded(b));
             return Plan::escape(me, m.at, 0.22);
         }
         if self.kind == Piglin && me.young
             || matches!(self.kind, Pillager | Piglin) && weapon != Weapon::Crossbow
         {
+            if me.patrolling
+                && let Some(plan) = self.march(w, s, actions)
+            {
+                return plan;
+            }
             return self.roam(w, s, 0.07, 10.);
         }
-        let Some(mark) = self.mark(w, s, prior.as_deref()) else {
+        let Some((mark, aid)) = self.mark(w, s, prior.as_deref().filter(|b| consecutive(b))) else {
+            self.barrage = prior.filter(|b| loaded(b));
+            if me.patrolling
+                && let Some(plan) = self.march(w, s, actions)
+            {
+                return plan;
+            }
             return self.roam(w, s, 0.055, 15.);
         };
-        let mut b = prior
-            .filter(|b| b.focus == mark.focus)
-            .unwrap_or_else(|| Box::new(Barrage::new(me.kind, mark, s.now)));
+        let mut b = match prior {
+            Some(b) if b.focus == mark.focus && b.helping == aid.is_some() => b,
+            // Retaliation redirects an ongoing rescue. Keep the cast
+            // clock, but require a fresh sight line to the attacker.
+            Some(mut b) if me.kind == Witch && b.helping && aid.is_none() => {
+                let phase = b.phase;
+                *b = Barrage::new(Witch, mark, s.now);
+                b.phase = phase;
+                b
+            }
+            _ => Box::new(Barrage::new(me.kind, mark, s.now)),
+        };
+        if aid.is_some() && !b.helping {
+            b.helping = true;
+            self.next_attack = s.now.saturating_add(100);
+        }
+        if !consecutive(&b) {
+            b.visible = 0;
+        }
         b.updated = s.now;
         if mark.visible(w, me) {
             b.seen = s.now;
@@ -295,14 +399,29 @@ impl Brain {
             b.visible = 0;
         }
         let d = dist(me.at, b.feet).sqrt();
+        if me.patrolling && self.hold_ground(s, d, b.focus, actions) {
+            b.visible = 0;
+            b.draw = None;
+            let watch = Plan::wait(Goal::Pursue, b.feet).target(b.focus);
+            self.barrage = Some(b);
+            return watch;
+        }
         let roll = s.draw(w);
         let airborne = me.kind == Breeze && terrain::floor_here(w, me) != Some(me.at[1]);
         if me.kind == Breeze && b.visible > 0 && matches!(b.phase, Phase::Cast(19)) {
             self.navigation
                 .leap_toward(w, me, b.feet, if roll & 1 == 0 { 1. } else { -1. });
         }
+        // Decide movement before advancing the weapon. Hold still during
+        // the post-load delay even if the target runs out of range.
+        let approach = (d > 8. || b.visible < 5) && !matches!(b.phase, Phase::Hold(1..));
+        let speed = if matches!(b.phase, Phase::Load(0)) {
+            0.25
+        } else {
+            0.0675
+        };
         if !airborne && b.tick(self.kind, d, self.drink.is_some(), roll) {
-            let action = aimed(s, mark, difficulty, mix(roll));
+            let action = aimed(s, mark, difficulty, mix(roll), aid);
             // A large muzzle offset must not jump through a wall at close range.
             if let Action::Shot(origin, _, ShotKind::Fireball, _) = action
                 && !terrain::archer_sight(w, above(me.at, 2.5), origin)
@@ -313,6 +432,9 @@ impl Brain {
             }
             actions.push(action);
             self.release = Some((s.now, b.aim()));
+            if b.helping {
+                return Plan::wait(Goal::Rest, me.at).until(s.now.saturating_add(1));
+            }
         }
         let follow = |speed| Plan::go(Goal::Pursue, b.feet, speed);
         let plan = match me.kind {
@@ -323,9 +445,8 @@ impl Brain {
             }
             Breeze => follow(0.18).within(13.),
             Piglin if d < 5. && b.visible > 0 => Plan::escape(me, b.feet, 0.115),
-            Pillager | Piglin if d > 8. || b.visible == 0 => {
-                follow(if b.draw.is_some() { 0.09 } else { 0.2 })
-            }
+            Pillager if approach => follow(speed),
+            Piglin if d > 8. || b.visible == 0 => follow(if b.draw.is_some() { 0.09 } else { 0.2 }),
             Witch if d > 10. || b.visible == 0 => {
                 follow(if self.drink.is_some() { 0.025 } else { 0.18 })
             }
@@ -340,17 +461,12 @@ impl Brain {
 fn base(kind: Kind) -> Formula {
     Formula::find(kind, Grade::Base).expect("standard potion")
 }
-fn brew(s: &Senses, m: Mark, roll: u64) -> Stack {
-    let player = match m.focus {
-        Focus::Player(id) => s.player(id),
-        _ => None,
-    };
-    let d = dist(m.feet, s.me.at);
-    let kind = if d >= 64. && !player.is_some_and(|p| p.slow) {
+fn brew(player: Option<Observer>, distance: f32, roll: u64) -> Stack {
+    let kind = if distance >= 8. && !player.is_some_and(|p| p.slow) {
         Kind::Slowness
     } else if player.is_none_or(|p| p.health >= 8 && !p.poisoned) {
         Kind::Poison
-    } else if d < 9. && roll.is_multiple_of(4) && !player.is_some_and(|p| p.weak) {
+    } else if distance <= 3. && roll.is_multiple_of(4) && !player.is_some_and(|p| p.weak) {
         Kind::Weakness
     } else {
         Kind::Harming
@@ -358,7 +474,7 @@ fn brew(s: &Senses, m: Mark, roll: u64) -> Stack {
     base(kind).stack(Delivery::Splash)
 }
 
-fn aimed(s: &Senses, m: Mark, difficulty: Difficulty, roll: u64) -> Action {
+fn aimed(s: &Senses, m: Mark, difficulty: Difficulty, roll: u64, aid: Option<u16>) -> Action {
     use Creature::*;
     let me = s.me;
     let start = above(me.at, me.eye_height() - 0.1);
@@ -382,11 +498,33 @@ fn aimed(s: &Senses, m: Mark, difficulty: Difficulty, roll: u64) -> Action {
     let relative = |a: Point, b: Point| std::array::from_fn(|i| b[i] - a[i]);
     match me.kind {
         Witch => {
+            // Lead the player by one step. Potion choice, arc and release
+            // speed use the same horizontal distance, even on slopes.
+            let player = match m.focus {
+                Focus::Player(id) => s.player(id),
+                _ => None,
+            };
             let mut path = relative(me.at, above(m.eye, -1.1));
-            path[1] += 0.2 * path[0].hypot(path[2]);
+            if let Some(p) = player {
+                path[0] += p.motion[0];
+                path[2] += p.motion[2];
+            }
+            let distance = path[0].hypot(path[2]);
+            path[1] += 0.2 * distance;
             let line = unit(path);
-            let v = std::array::from_fn(|i| 0.75 * (line[i] + 0.138 * noise(i)));
-            Action::Potion(start, v, brew(s, m, roll), me.id)
+            let speed = if distance <= 2. { 0.45 } else { 0.75 };
+            let v = std::array::from_fn(|i| speed * (line[i] + 0.138 * noise(i)));
+            let bottle = if let Some(health) = aid {
+                base(if health <= 4 {
+                    Kind::Healing
+                } else {
+                    Kind::Regeneration
+                })
+                .stack(Delivery::Splash)
+            } else {
+                brew(player, distance, roll)
+            };
+            Action::Potion(start, v, bottle, me.id)
         }
         Ghast => {
             let eye = above(me.at, 2.5);

@@ -1,6 +1,7 @@
 //! Follow a waterline or an ice track. Check the deck and rider
 //! together so a safe launch cannot later slip under a low bridge.
 use super::*;
+mod sling;
 use crate::player::{block_shape, standing_on};
 use glam::{IVec3, Vec3};
 
@@ -94,7 +95,7 @@ impl Fleet {
         let Some(boat) = self
             .crafts
             .iter_mut()
-            .find(|b| b.view.id == id && b.view.kind.boat() && b.rider.is_none())
+            .find(|b| b.view.id == id && b.view.kind.boat() && !b.aloft && b.rider.is_none())
         else {
             return;
         };
@@ -126,6 +127,9 @@ impl Fleet {
             .crafts
             .iter()
             .find(|v| v.view.id == id && v.view.kind.boat())?;
+        if v.aloft {
+            return None;
+        }
         let boat = v.view;
         room(w, boat.at, false)?;
         if !boat.seats_clear(w, 1 + usize::from(v.rider.is_some())) {

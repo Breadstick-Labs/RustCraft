@@ -115,6 +115,49 @@ fn peers_see_heads_and_keep_the_metadata_of_equipment_and_pottery() -> Result<()
 }
 
 #[test]
+fn all_shell_colors_reach_both_observers_after_checkpoint() -> Result<()> {
+    use rustcraft_survival::life::{Body, Creature, ShulkerShell};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    let peers = [([41; 32], "Fern"), ([42; 32], "Reed")];
+    for (id, name) in peers {
+        realm.join(id, name.into(), 2)?;
+    }
+    let feet = realm.online[&peers[0].0].player.feet;
+    let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+    let mut shells = Vec::new();
+    for dye in 0..16 {
+        let mut at = feet;
+        at[0] += 2. * f32::from(dye % 4);
+        at[2] += 2. * f32::from(dye / 4);
+        life.entity(at, Body::Creature(Creature::Shulker), 30);
+        let shell = ShulkerShell {
+            face: dye % 6,
+            open: dye % 2 == 1,
+            dye: Some(dye),
+        };
+        let e = life.entities.last_mut().unwrap();
+        e.fleece = shell.encode();
+        shells.push((e.id, shell));
+    }
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    for (id, name) in peers {
+        realm.join(id, name.into(), 2)?;
+    }
+    for (id, _) in peers {
+        let frame = realm.frame(&id, &mut Baseline::default())?;
+        let copy = Frame::from_scene(frame.decode_scene()?).unwrap();
+        for (key, shell) in &shells {
+            let e = copy.entities.iter().find(|e| e.id == *key).unwrap();
+            assert_eq!(ShulkerShell::decode(e.fleece), *shell);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn sentries_hatchlings_and_falling_blocks_keep_their_identity_in_frames() -> Result<()> {
     use rustcraft_survival::{
         alchemy::{Dose, Effect},
@@ -506,5 +549,100 @@ fn bulk_bucket_gifts_report_only_the_room_in_valid_stacks() -> Result<()> {
     assert!(r.give(player, Stack { meta: 1, ..item }).is_err());
     let inv = &r.explorers[&id].pack.items;
     assert!(inv.belt.iter().chain(&inv.bag).all(|v| *v == Some(full)));
+    Ok(())
+}
+
+#[test]
+fn special_actors_keep_their_bodies_in_both_viewers_frames() -> Result<()> {
+    use rustcraft_survival::life::{
+        Body,
+        Creature::{Giant, Illusioner},
+    };
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let owner = [41; 32];
+    let guest = [42; 32];
+    realm.join(owner, "Player".into(), 2)?;
+    realm.join(guest, "Visitor".into(), 2)?;
+    let feet = realm.online[&owner].player.feet;
+    let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+    life.entity(feet, Body::Creature(Giant), 100);
+    life.entity(feet, Body::Creature(Illusioner), 32);
+
+    for peer in [owner, guest] {
+        let frame = realm.frame(&peer, &mut Baseline::default())?;
+        let visible = Frame::from_scene(frame.decode_scene()?).expect("valid observer frame");
+        for (kind, health) in [(Giant, 100), (Illusioner, 32)] {
+            let mut found = visible
+                .entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Creature(k) if k == kind));
+            assert_eq!(found.next().unwrap().health, health);
+            assert!(found.next().is_none());
+        }
+        assert!(
+            !visible
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Young(_)))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn tide_inlay_reaches_observer_after_a_checkpoint_without_exposing_wear() -> Result<()> {
+    use rustcraft_survival::{life::Station, trim::worn_piece, workshop::Kind};
+    for id in [310, 725] {
+        let root = tempfile::tempdir()?;
+        let mut realm = Realm::open(root.path(), "49", None)?;
+        let viewer = [41; 32];
+        let wearer = [42; 32];
+        realm.join(viewer, "Viewer".into(), 2)?;
+        realm.join(wearer, "Wearer".into(), 2)?;
+        let actor = realm.explorers.get_mut(&wearer).unwrap();
+        let plain = Stack {
+            meta: 58,
+            ..Stack::one(id)
+        };
+        actor.station = Station::Workshop([0; 3], Kind::Smithing);
+        actor.pack.grid.slots[..3].copy_from_slice(&[
+            Some(Stack::one(729)),
+            Some(plain),
+            Some(Stack::one(388)),
+        ]);
+        let adorned = actor.workshop().unwrap().result;
+        actor.pack.grid.slots.fill(None);
+        actor.station = Station::Closed;
+        actor.gear.armor[0] = Some(adorned);
+        realm.checkpoint().write()?;
+        drop(realm);
+        let mut realm = Realm::open(root.path(), "49", None)?;
+        realm.join(viewer, "Viewer".into(), 2)?;
+        realm.join(wearer, "Wearer".into(), 2)?;
+        assert_eq!(realm.explorers[&wearer].gear.armor[0], Some(adorned));
+        for stack in [
+            adorned,
+            Stack {
+                meta: adorned.meta - 1,
+                ..adorned
+            },
+            plain,
+        ] {
+            realm.explorers.get_mut(&wearer).unwrap().gear.armor[0] = Some(stack);
+            let frame = realm.frame(&viewer, &mut Baseline::default())?;
+            let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+            let appearance = copy.peers[0].armor[0];
+            assert_eq!(worn_piece(appearance), (id, stack.trim()));
+            assert_eq!(
+                appearance,
+                if stack == plain {
+                    id
+                } else {
+                    adorned.worn_appearance()
+                }
+            );
+        }
+    }
     Ok(())
 }

@@ -78,7 +78,7 @@ impl Description {
                 stack.armor_toughness(),
                 stack.knockback_resistance(),
             )
-        } else if let Some(tack) = Armor::from_item(stack.id) {
+        } else if let Some(tack) = Armor::of(stack.id) {
             self.section("When equipped:");
             (
                 tack.points(),
@@ -171,16 +171,33 @@ impl Description {
     }
 
     fn details(&mut self, s: Stack, view: View) {
+        if let Some(trim) = s.trim() {
+            self.line(Muted, "Upgrade:");
+            self.line(Bonus, " Tide Armor Trim");
+            self.line(Bonus, format!(" {} Material", trim.name()));
+        }
         match s.id {
             52 | 4318 => {
                 self.line(Muted, "Interact with Spawn Egg:");
                 self.line(Bonus, " Sets Mob Type");
+            }
+            532 => {
+                if let Some(arrow) = s.loaded_arrow() {
+                    self.line(Muted, format!("Projectile: {}", title(arrow)));
+                }
             }
             358 if s.meta != 0 => {
                 self.line(Muted, format!("ID #{}", s.meta as u16));
                 if let Some(dim) = s.map_dimension() {
                     self.line(Muted, format!("{dim:?}"));
                 }
+            }
+            crate::trim::TIDE => {
+                self.line(Muted, "Smithing Template");
+                self.section("Applies to:");
+                self.line(Bonus, " Armor");
+                self.line(Muted, "Ingredients:");
+                self.line(Bonus, " Ingots and crystals");
             }
             662 => {
                 self.line(Muted, "Smithing Template");
@@ -202,7 +219,7 @@ impl Description {
                     self.line(Muted, format!("Bound in the {dim:?}"));
                 }
             }
-            2256..=2266 => {
+            2256..=2269 => {
                 if let Some(track) = item(s.id).and_then(|def| def.name.strip_prefix("Music disc "))
                 {
                     self.line(Muted, track);
@@ -277,13 +294,14 @@ fn rarity(s: Stack) -> Style {
         302..=305
         | 583
         | 662
+        | crate::trim::TIDE
         | 677
         | 680
         | 681
         | 690
         | 691
         | 693..=699
-        | 2256..=2266
+        | 2256..=2269
         | 4320
         | 4322..=4324
         | 4326
@@ -307,13 +325,17 @@ fn title(s: Stack) -> String {
     if s.id == 4390 {
         return super::name(Some(Stack { count: 1, ..s }));
     }
-    if matches!(s.id, 2256..=2266) {
+    if matches!(s.id, 2256..=2269) {
         return "Music Disc".into();
+    }
+    if s.id == crate::trim::TIDE {
+        return "Tide Armor Trim".into();
     }
     if s.id == 662 {
         return "Netherite Upgrade".into();
     }
-    if s.hive_bees().is_some()
+    if s.id == 677
+        || s.hive_bees().is_some()
         || Armor::tint(s).is_some()
         || s.wolf_tint().is_some()
         || crate::fish::Fish::bucket_detail(s).is_some()
@@ -343,7 +365,11 @@ fn key(s: Stack) -> Option<&'static str> {
 /// summarize the same equipment totals without expanding the HUD.
 pub fn trade_label(s: Stack) -> String {
     let label = super::name(Some(s));
-    if let Some(attack) = weapon(s.id) {
+    if s.id == 403
+        && let Some((spell, level)) = s.spells().names().next()
+    {
+        format!("{label} · {spell}{}", rank(level))
+    } else if let Some(attack) = weapon(s.id) {
         format!("{label} ({} damage, {}/s)", attack.damage, attack.speed)
     } else if equipment(s.id).armor > 0 {
         format!("{label} (+{} armor)", equipment(s.id).armor)
@@ -379,6 +405,51 @@ mod tests {
         ITEMS,
         alchemy::{Delivery, Grade, Kind},
     };
+
+    #[test]
+    fn special_disc_tooltips_distinguish_the_two_titles() {
+        for (id, label) in [(2268, "Tears"), (2269, "Lava Chicken")] {
+            let (_, stack, _) = creative::search(&id.to_string())
+                .find(|(_, stack, _)| stack.id == id)
+                .unwrap();
+            assert_eq!(stack, Stack::one(id));
+            let tip = describe(stack, NORMAL);
+            assert_eq!(tip.lines[0].1, "Music Disc");
+            assert_eq!(tip.lines[1], (Muted, label.to_string()));
+        }
+    }
+
+    #[test]
+    fn ominous_bottle_levels_survive_inventory_and_show_the_effect() {
+        let mut inventory = crate::Inventory::default();
+        let mut labels = std::collections::BTreeSet::new();
+        for (meta, level) in ["", " II", " III", " IV", " V"].into_iter().enumerate() {
+            let (_, s, _) = creative::search("677")
+                .find(|(_, stack, _)| stack.id == 677 && stack.meta == meta as u64)
+                .unwrap();
+            assert_eq!((s.id, s.meta, s.count), (677, meta as u64, 64));
+            let single = Stack { count: 1, ..s };
+            assert!(s.valid_for_transfer());
+            assert!(labels.insert(crate::labels::name(Some(single))));
+            let tip = describe(s, NORMAL);
+            assert_eq!(tip.lines[1], (Bonus, format!("Bad Omen{level} (100:00)")));
+            assert_eq!(inventory.insert(single), None);
+            assert_eq!(inventory.insert(single), None);
+            assert_eq!(inventory.belt[meta], Some(Stack { count: 2, ..s }));
+            assert_eq!(
+                serde_json::from_slice::<Stack>(&serde_json::to_vec(&s).unwrap()).unwrap(),
+                s
+            );
+        }
+        for meta in [5, 255, 1 << 32, u64::MAX] {
+            let invalid = Stack {
+                meta,
+                ..Stack::one(677)
+            };
+            assert!(!invalid.valid_for_transfer());
+            assert_eq!(inventory.insert(invalid), Some(invalid));
+        }
+    }
 
     const NORMAL: View = View {
         creative: false,
@@ -567,6 +638,10 @@ mod tests {
 
     #[test]
     fn trades_keep_quantities_and_equipment_totals() {
+        assert_eq!(
+            trade_label(Stack::one(403)),
+            "Enchanted Book · Frost Walker I"
+        );
         assert_eq!(trade_label(Stack::one(258)), "Iron Axe (9 damage, 0.9/s)");
         assert_eq!(trade_label(Stack::one(306)), "Iron Helmet (+2 armor)");
         assert_eq!(

@@ -6,7 +6,7 @@ impl Brain {
         if me.kind != Creature::Pufferfish {
             // Choose the oldest nearby member as leader. A small separation
             // radius prevents a following group converging to a single point.
-            let limit = if me.kind == Creature::Cod { 9 } else { 7 };
+            let limit = if me.kind == Creature::Salmon { 5 } else { 8 };
             // Partition a crowded pool into schools, rather than leaving
             // every fish after the first full group leaderless. Recompute
             // from living, submerged neighbors so capture promotes a successor.
@@ -41,19 +41,13 @@ impl Brain {
 
 impl Swimmer {
     // A seated fish keeps its air supply and damage timer, but cannot flop.
-    pub(in crate::life::wildlife) fn breathe(&mut self, fluid: Block, e: &mut Entity) -> bool {
-        if terrain::breathable_water(fluid) || fluid.is_waterlogged() {
-            self.dry = 0;
-            return false;
-        }
-        self.dry += 1;
-        if self.dry >= 220 {
-            self.dry = 200;
-        }
-        if self.dry == 200 {
-            e.health = e.health.saturating_sub(2);
-        }
-        true
+    pub(in crate::life::wildlife) fn breathe(
+        &mut self,
+        w: &World,
+        me: Mob,
+        e: &mut Entity,
+    ) -> bool {
+        terrain::breathe_water(w, me, &mut self.dry, e)
     }
 
     // Return true if helpless on dry land. A flop can take a fish back
@@ -68,8 +62,7 @@ impl Swimmer {
         if s.me.kind == Creature::Pufferfish {
             self.inflate(w, e, s, actions);
         }
-        let fluid = at(w, cell(e.at));
-        if !self.breathe(fluid, e) || fluid.is_bubble_column() {
+        if self.breathe(w, s.me, e) {
             return false;
         }
         let floor = terrain::floor_here(w, s.me);

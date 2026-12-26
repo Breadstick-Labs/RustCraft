@@ -7,6 +7,10 @@ use super::{
 
 pub(super) const STATION_REACH_SQUARED: f32 = 6.0 * 6.0;
 
+pub(super) fn guarded_storage(id: u16) -> bool {
+    matches!(id, 54 | 239..=241 | 4250 | 4337..=4353)
+}
+
 impl Life {
     pub fn furnace_at(&self, position: Cell) -> Option<&Furnace> {
         self.furnaces
@@ -36,12 +40,8 @@ impl Life {
     ) {
         match actor.station {
             Station::Closed => {}
-            Station::Horse(_) => {
-                if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
-                    actor.pack.click(slot, right, false, None);
-                }
-            }
-            Station::Chest(_)
+            Station::Horse(_)
+            | Station::Chest(_)
             | Station::Hopper(_)
             | Station::ChestCart(_)
             | Station::HopperCart(_)
@@ -96,7 +96,7 @@ impl Life {
             }
             Station::Workshop(_, kind) => {
                 if matches!(slot, Slot::Belt(_) | Slot::Bag(_))
-                    || matches!(slot,Slot::Grid(i) if i<kind.inputs() && actor.pack.cursor.is_none_or(|s|kind.accepts(i,s)))
+                    || matches!(slot,Slot::Grid(i) if i<kind.inputs() && actor.pack.cursor.is_none_or(|s|kind.accepts(i,s,actor.pack.grid.slots[0])))
                 {
                     actor.pack.click(slot, right, true, None);
                 }
@@ -242,10 +242,27 @@ impl Life {
             }
             if let Some(statue) = block.copper_statue() {
                 // Waxing, scraping and buckets took priority in farm_use.
-                // Leave a fresh statue intact until a golem can take its place.
                 if statue.can_reanimate()
                     && crate::equipment(item_id).kind == crate::EquipmentKind::Axe
                 {
+                    let name = self.statue_names.get(&target).copied();
+                    let next = if statue.wet { Block::Water } else { Block::Air };
+                    if held.is_some_and(Stack::valid) && self.change(world, target, next) {
+                        let [x, y, z] = target;
+                        self.spawn_creature(
+                            [x as f32 + 0.5, y as f32, z as f32 + 0.5],
+                            super::Creature::CopperGolem,
+                        );
+                        if let Some(name) = name {
+                            self.names.insert(self.next_id, name.to_string());
+                        }
+                        if actor.mode != crate::progress::Mode::Creative {
+                            crate::use_tool(&mut actor.pack.items.belt[aim.slot], self.time);
+                        }
+                        actor.journal.use_item(item_id);
+                        out.field_action = Some(super::FieldAction::Scrape);
+                        out.changed = Some(target);
+                    }
                     return true;
                 }
                 if held.is_none() || !player.is_some_and(|p| p.sneaking) {
@@ -267,7 +284,7 @@ impl Life {
                 }
             }
             match block.launch_id() {
-                54 | 239..=241 | 4250 | 4337..=4353 => {
+                id if guarded_storage(id) => {
                     if player.is_some_and(|p| p.sneaking) && held.is_some() {
                         return false;
                     }
@@ -279,8 +296,10 @@ impl Life {
                     };
                     if accessible {
                         actor.personal = personal;
-                        self.machines.vibrate(world, target, self.time, 10, true);
+                        self.machines
+                            .vibrate_from(world, target, self.time, 10, Some(actor.owner));
                         actor.station = Station::Chest(target);
+                        self.anger_piglins(world, actor, aim.feet, player, true);
                         if at(world, target).launch_id() == 239 {
                             actor.trap = self.halves(target);
                             for p in actor.trap.into_iter().flatten() {
@@ -412,7 +431,8 @@ impl Life {
                     .insert(placed, Stack { count: 1, ..stack });
             }
             if !matches!(stack.id, 35 | 171) {
-                self.machines.vibrate(world, placed, self.time, 13, true);
+                self.machines
+                    .vibrate_from(world, placed, self.time, 13, Some(actor.owner));
             }
             consume(&mut actor.pack.items.belt[aim.slot]);
             actor.journal.use_item(stack.id);
@@ -751,7 +771,10 @@ impl Life {
                 self.change(world, top, upper);
             }
             if matches!(block.launch_id(), 91 | 4256) {
-                self.construct_golem(world, position, false);
+                // Lanterns do not store their facing. Use the placement
+                // direction while the head is still being placed.
+                let turn = Block::CopperChest.facing(direction).chest_turn();
+                self.construct_facing(world, position, false, turn);
             } else if block.launch_id() == 4325 {
                 self.construct_wither(world, position, false);
             }

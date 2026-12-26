@@ -179,7 +179,7 @@ fn nursery_ignores_creative_unseen_and_remote_players_but_defends_the_cub() {
                 w.set(2, y, 0, Block::Stone);
             }
         }
-        let (mut a, p) = player(27, range);
+        let (mut a, mut p) = player(27, range);
         if creative {
             a.mode = crate::progress::Mode::Creative;
         }
@@ -202,6 +202,13 @@ fn nursery_ignores_creative_unseen_and_remote_players_but_defends_the_cub() {
         );
         if found {
             l.entities[1].health = 0;
+            let (b, q) = player(31, 2);
+            l.entities[0].at = point(0, 0);
+            p.feet = point(20, 0);
+            l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+            assert_eq!(l.brains[&id].plan.focus, Some(brain::Focus::Player(27)));
+            l.entities[0].at = point(0, 0);
+            p.feet[0] += 0.001;
             l.tick_players(&mut w, [(&a, &p)]);
             assert_ne!(l.brains[&id].plan.goal, Goal::Pursue);
         }
@@ -379,5 +386,78 @@ fn a_charging_bear_finishes_outside_the_camera_but_inside_swipe_range() {
             }
         }
         assert!(hit, "{x} {z}");
+    }
+}
+
+#[test]
+fn nursery_checks_body_overlap_on_all_three_axes() {
+    for (x, y, z, expected) in [
+        (9.049, 0., -9.049, true),
+        (9.051, 0., 0., false),
+        (0., 0., -9.051, false),
+        (0., 5.39, 0., true),
+        (0., 5.41, 0., false),
+        (0., -4.69, 0., true),
+        (0., -4.71, 0., false),
+    ] {
+        let (mut l, mut w) = arena();
+        let id = bear(&mut l, 0, 0, false);
+        bear(&mut l, 0, 0, true);
+        let (a, p) = player(14, 6);
+        let mut found = false;
+        for _ in 0..100 {
+            l.entities[0].at = point(0, 0);
+            l.entities[1].at = [0.5 + x, Y as f32 + y, 0.5 + z];
+            l.tick_players(&mut w, [(&a, &p)]);
+            if l.brains[&id].plan.goal == Goal::Pursue {
+                found = true;
+                break;
+            }
+        }
+        assert_eq!(found, expected, "{x}/{y}/{z}");
+    }
+}
+
+#[test]
+fn a_guardian_remembers_one_intruder_without_tracking_through_stone() {
+    for duration in [10, 60, 61] {
+        let (mut l, mut w) = arena();
+        let id = bear(&mut l, 0, 0, false);
+        bear(&mut l, -2, 0, true);
+        let (a, mut p) = player(14, 6);
+        for _ in 0..100 {
+            l.entities[0].at = point(0, 0);
+            l.tick_players(&mut w, [(&a, &p)]);
+            if l.brains[&id].plan.goal == Goal::Pursue {
+                break;
+            }
+        }
+        let focus = Some(brain::Focus::Player(14));
+        assert_eq!(l.brains[&id].plan.focus, focus);
+        l.entities[1].health = 0;
+        for y in Y..Y + 4 {
+            w.set(2, y, 0, Block::Stone);
+        }
+        p.feet = point(13, 0);
+        for t in 1..=duration {
+            l.entities[0].at = point(0, 0);
+            l.tick_players(&mut w, [(&a, &p)]);
+            let plan = l.brains[&id].plan;
+            if t <= 60 {
+                assert_eq!(plan.goal, Goal::Investigate);
+                assert_eq!(plan.destination, point(6, 0));
+                assert_eq!(plan.focus, focus);
+            } else {
+                assert_eq!(plan.focus, None);
+            }
+            if t == 9 {
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            }
+        }
+        for y in Y..Y + 4 {
+            w.set(2, y, 0, Block::Air);
+        }
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(l.brains[&id].plan.goal == Goal::Pursue, duration <= 60);
     }
 }

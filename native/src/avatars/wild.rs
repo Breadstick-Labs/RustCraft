@@ -51,6 +51,16 @@ pub(super) fn draw(
         model.element(first, 160);
         return;
     }
+    if kind == Silverfish {
+        let start = model.vertices.len();
+        if ornate {
+            crawlers::silverfish(&mut model);
+        } else {
+            classic::draw(&mut model, kind, charged);
+        }
+        model.joint(start, 224);
+        return;
+    }
     if !ornate {
         return classic::draw(&mut model, kind, charged);
     }
@@ -60,7 +70,6 @@ pub(super) fn draw(
         MagmaCube => elementals::magma_cube(&mut model),
         Squid => tide::squid(&mut model),
         Spider | CaveSpider => crawlers::spider(&mut model, kind == CaveSpider),
-        Silverfish => crawlers::silverfish(&mut model),
         Creeper => crawlers::seedpod(&mut model, charged),
         _ => unreachable!("non-wild creature {kind:?}"),
     }
@@ -272,6 +281,9 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
                 );
                 assert!(
                     matches!(v.tile & 255, 255 | paint::GLOW)
+                        || (matches!(kind, Spider | CaveSpider)
+                            && matches!(v.tile & 255, 222..=223))
+                        || (kind == Silverfish && v.tile & 255 == 224)
                         || (kind == Creeper && matches!(v.tile & 255, 86..=94))
                         || (kind == Ghast && matches!(v.tile & 255, 140..=147))
                         || (matches!(kind, Blaze | Breeze) && matches!(v.tile & 255, 148..=159))

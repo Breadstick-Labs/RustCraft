@@ -10,8 +10,11 @@ fn attached(
     seats: &BTreeMap<u64, u64>,
     horses: &BTreeMap<u64, crate::life::horses::Horse>,
     leads: &[crate::life::leads::Link],
+    jockeys: &[Jockey],
 ) -> bool {
-    seats.contains_key(&e.id)
+    e.enderman_block().is_some()
+        || seats.contains_key(&e.id)
+        || jockeys.iter().any(|j| j.rider == e.id)
         || leads.iter().any(|l| l.holds(e.id))
         || (matches!(e.body, Body::Creature(Creature::Skeleton))
             && horses.values().any(|h| h.jockey == Some(e.id)))
@@ -70,10 +73,29 @@ fn chunk(p: Point) -> ChunkPos {
     ChunkPos::at(x, z)
 }
 
+const DESPAWN_RADIUS: f32 = 128.;
+
 fn nearby(q: ChunkPos, p: Point) -> bool {
     let x = q.x as f32 * 16. + 8. - p[0];
     let z = q.z as f32 * 16. + 8. - p[2];
-    x * x + z * z < 128. * 128.
+    x * x + z * z < DESPAWN_RADIUS * DESPAWN_RADIUS
+}
+
+// Sample the same chunks that count toward this player's monster cap.
+// Fixed row order keeps the draw independent of streaming order. Restrict
+// the pool to ready terrain so a short view doesn't waste its attempts.
+pub(super) fn monster_chunks(w: &World, player: Point) -> Vec<ChunkPos> {
+    let origin = chunk(player);
+    let mut chunks = Vec::new();
+    for z in origin.z - 8..=origin.z + 8 {
+        for x in origin.x - 8..=origin.x + 8 {
+            let q = ChunkPos { x, z };
+            if nearby(q, player) && ready(w, x * 16, z * 16) {
+                chunks.push(q);
+            }
+        }
+    }
+    chunks
 }
 
 pub(in crate::life::wildlife) struct Area<'a> {
@@ -118,7 +140,7 @@ impl<'a> Area<'a> {
         }
     }
 
-    pub(super) fn allows(&self, pos: Point) -> bool {
+    pub(super) fn allows(&self, pos: Point, category: Category) -> bool {
         // The world exclusion is measured from the block center. Player
         // distances are from the actual feet, including vertical separation.
         if self.home.is_some_and(|p| dist(pos, p) < 24. * 24.) {
@@ -129,7 +151,26 @@ impl<'a> Area<'a> {
             .iter()
             .map(|&p| dist(pos, p))
             .fold(f32::INFINITY, f32::min);
-        nearest > 24. * 24. && nearest <= ACTIVE_RADIUS * ACTIVE_RADIUS
+        if nearest <= 24. * 24. {
+            return false;
+        }
+        if category != Category::Monster {
+            return nearest <= ACTIVE_RADIUS * ACTIVE_RADIUS;
+        }
+        // A pack can walk across a chunk edge. Keep every member inside
+        // both the despawn sphere and a chunk covered by a player cap.
+        let q = chunk(pos);
+        nearest <= DESPAWN_RADIUS * DESPAWN_RADIUS && self.players.iter().any(|&p| nearby(q, p))
+    }
+
+    pub(super) fn allows_site(&self, site: Cell, category: Category) -> bool {
+        let mut pos = center(site);
+        if category == Category::Monster {
+            // The center helper is above the feet, which would reject a
+            // level site exactly on the 128-block boundary.
+            pos[1] = site[1] as f32;
+        }
+        self.allows(pos, category)
     }
 
     pub(in crate::life::wildlife) fn limit(&self, category: Category) -> usize {
@@ -158,12 +199,23 @@ impl<'a> Area<'a> {
             };
             if e.health == 0
                 || life.names.contains_key(&e.id)
+                || life.recovery.has_acquired(e.id)
                 || Category::of(kind) != Some(category)
+                || life.sentries.residents.contains(&e.id)
                 || life.environment.owner.contains_key(&e.id)
-                || kind == Creature::Cat && !life.wild_since.contains_key(&e.id)
+                || matches!(
+                    kind,
+                    Creature::Cat | Creature::ZombieNautilus | Creature::ZombieHorse
+                ) && !life.wild_since.contains_key(&e.id)
                 || kind == Creature::Ocelot && life.families.trust.contains_key(&e.id)
                 || life.flowers.locked(e.id)
-                || attached(e, &life.passengers, &life.horses, &life.leads)
+                || attached(
+                    e,
+                    &life.passengers,
+                    &life.horses,
+                    &life.leads,
+                    &life.jockeys,
+                )
                 || category == Category::Underground
                     && !life.glow_squids.get(&e.id).is_some_and(|s| s.wild)
                 || category == Category::Fish && !life.swimmers.get(&e.id).is_some_and(|f| f.wild())
@@ -171,7 +223,12 @@ impl<'a> Area<'a> {
                 continue;
             }
             let q = chunk(e.at);
-            if w.loaded(q).is_none() || !self.players.iter().any(|&p| nearby(q, p)) {
+            // A monster can be within despawn range even when its chunk
+            // center is outside every player's local cap. It still occupies
+            // a global slot while loaded.
+            if w.loaded(q).is_none()
+                || category != Category::Monster && !self.players.iter().any(|&p| nearby(q, p))
+            {
                 continue;
             }
             total += 1;
@@ -194,7 +251,7 @@ impl<'a> Area<'a> {
 
 // Lighting, body clearance and support can all read across chunk edges.
 // Never pull another column into the simulation for a natural attempt.
-pub(super) fn ready(w: &World, x: i32, z: i32) -> bool {
+pub(in crate::life::wildlife) fn ready(w: &World, x: i32, z: i32) -> bool {
     let q = ChunkPos::at(x, z);
     w.loaded(q).is_some()
         && (-1..=1).all(|dx| {
@@ -256,7 +313,9 @@ impl Life {
             );
             let eligible = match e.body {
                 Body::Creature(k) | Body::Young(k) => {
-                    fish || feline || Category::of(k).is_some_and(Category::can_despawn)
+                    fish || feline
+                        || self.recovery.jockey_chickens.contains(&e.id)
+                        || Category::of(k).is_some_and(Category::can_despawn)
                 }
                 Body::ChargedCreeper => true,
                 _ => false,
@@ -270,7 +329,15 @@ impl Life {
                 self.wild_since.remove(&e.id);
                 return true;
             }
-            if attached(e, &self.passengers, &self.horses, &self.leads) {
+            if self.raids.contains(e.id)
+                || attached(
+                    e,
+                    &self.passengers,
+                    &self.horses,
+                    &self.leads,
+                    &self.jockeys,
+                )
+            {
                 self.wild_since.insert(e.id, self.time);
                 return true;
             }
@@ -278,7 +345,14 @@ impl Life {
                 return true;
             }
             let since = self.wild_since.entry(e.id).or_insert(self.time);
-            let range = if fish { 64. } else { 128. };
+            // A travelling patrol is exempt from the random distance roll,
+            // but still leaves immediately beyond the hard radius.
+            if matches!(e.body, Body::Creature(Creature::Pillager))
+                && self.brains.get(&e.id).is_some_and(|b| b.patrol.is_some())
+            {
+                *since = self.time;
+            }
+            let range = if fish { 64. } else { DESPAWN_RADIUS };
             if feline && e.age <= 2400 || !distant(e, players, self.time, since, range) {
                 return true;
             }

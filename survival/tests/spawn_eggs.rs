@@ -1,6 +1,6 @@
 use rustcraft_survival::{
     Stack, creative, item, labels,
-    life::{Aim, Body, Command, Creature, Explorer, Life},
+    life::{Aim, Body, Command, Creature, Explorer, Life, Weapon},
     placement,
     progress::Mode,
 };
@@ -26,7 +26,7 @@ fn aim() -> Aim {
 #[test]
 fn eggs_and_the_empty_cage_are_available_to_creative_players() {
     let found: Vec<_> = creative::search("spawn egg").collect();
-    assert_eq!(found.len(), 29);
+    assert_eq!(found.len(), 87);
     assert_eq!(labels::name(Some(egg(127))), "Bee Spawn Egg");
     assert!(found.iter().any(|(_, stack, _)| stack.meta == 127));
     assert_eq!(item(383).unwrap().limit, 64);
@@ -99,6 +99,8 @@ fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
         assert!(held.valid());
         if species.kind.fish() || species.kind == Creature::GlowSquid {
             assert_eq!(configured(species.spawner).unwrap().kind, Creature::Squid);
+        } else if species.shared_cage() {
+            assert_eq!(configured(species.spawner).unwrap().kind, Creature::Pig);
         } else if species.kind != Creature::Horse {
             assert_eq!(configured(species.spawner).unwrap().kind, species.kind);
         }
@@ -133,6 +135,7 @@ fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
         life.act(&mut w, &mut actor, to_mob, false, Some(Command::PickBlock));
         assert_eq!(actor.pack.items.belt[0], Some(held), "{}", species.name);
         for existing in [Block::EmptySpawner, Block::Spawner] {
+            actor.pack.items.belt[0] = Some(held);
             let mut life = Life::default();
             w.set(0, 115, 0, existing);
             let out = life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
@@ -146,7 +149,7 @@ fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
                 species.meta
             );
             assert_eq!(placement::pick(species.spawner), Some(Stack::one(52)));
-            assert_eq!(actor.pack.items.belt[0], Some(held));
+            assert_eq!(actor.pack.items.belt[0], None, "{}", species.name);
         }
         w.set(0, 115, 0, Block::Stone);
     }
@@ -461,6 +464,157 @@ fn apiary_egg_chooses_an_adult_in_open_air_and_a_child_at_either_age() {
                 assert_eq!((l.entities[1].health, l.entities[1].fleece), (10, 0));
                 assert_ne!(l.entities[1].id, l.entities[0].id);
             }
+        }
+    }
+}
+
+#[test]
+fn matching_land_animal_eggs_produce_offspring_and_never_consume_a_mismatch() {
+    let mut w = World::new(64);
+    for x in -4..=4 {
+        for z in -4..=4 {
+            w.set(x, 115, z, Block::Grass);
+        }
+    }
+    for entry in EGGS.iter().filter(|e| e.shared_cage()) {
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        life.entity([0.5, 116., 0.5], Body::Creature(entry.kind), 6);
+        let target = Aim { hit: None, ..aim() };
+        actor.pack.items.belt[0] = Some(egg(90));
+        life.act(&mut w, &mut actor, target, false, Some(Command::Use));
+        // An allay accepts even an unrelated egg as a sample. Retrieve
+        // that exact stack before checking that its own egg also stays intact.
+        if entry.kind == Creature::Allay {
+            assert_eq!(actor.pack.items.belt[0], None);
+            life.act(&mut w, &mut actor, target, false, Some(Command::Use));
+        }
+        assert_eq!(actor.pack.items.belt[0], Some(egg(90)), "{}", entry.name);
+        assert_eq!(life.entities.len(), 1);
+        let matching = egg(entry.meta.into());
+        actor.pack.items.belt[0] = Some(Stack {
+            count: 2,
+            ..matching
+        });
+        life.act(&mut w, &mut actor, target, false, Some(Command::Use));
+        if entry.kind == Creature::Allay {
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(actor.pack.items.belt[0], Some(matching));
+            let v = life.village_view(target.feet, actor.owner, &life.visible(target.feet));
+            assert_eq!(v.allay_item(life.entities[0].id), Some(matching));
+            continue;
+        }
+        if !matches!(
+            entry.kind,
+            Creature::Armadillo
+                | Creature::Ocelot
+                | Creature::PolarBear
+                | Creature::Rabbit
+                | Creature::Cat
+                | Creature::Goat
+                | Creature::Fox
+                | Creature::Panda
+                | Creature::Piglin
+                | Creature::Hoglin
+                | Creature::Zoglin
+                | Creature::Strider
+                | Creature::Sniffer
+                | Creature::Donkey
+                | Creature::Mule
+                | Creature::Llama
+                | Creature::TraderLlama
+                | Creature::Camel
+                | Creature::SkeletonHorse
+                | Creature::ZombieHorse
+                | Creature::HappyGhast
+                | Creature::Turtle
+                | Creature::Dolphin
+                | Creature::Nautilus
+                | Creature::Axolotl
+        ) {
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(
+                actor.pack.items.belt[0],
+                Some(Stack {
+                    count: 2,
+                    ..matching
+                })
+            );
+            continue;
+        }
+        assert_eq!(actor.pack.items.belt[0], Some(matching), "{}", entry.name);
+        assert_eq!(life.entities.len(), 2);
+        assert!(matches!(life.entities[1].body,Body::Young(k) if k==entry.kind));
+        let child = &life.entities[1];
+        if let Some(hp) = match entry.kind {
+            Creature::Piglin => Some(16),
+            Creature::Hoglin | Creature::Zoglin => Some(40),
+            Creature::Strider => Some(20),
+            Creature::Sniffer => Some(14),
+            Creature::Turtle | Creature::Dolphin | Creature::Nautilus | Creature::Axolotl => {
+                Some(entry.kind.species().health)
+            }
+            _ => None,
+        } {
+            assert_eq!((child.health, child.weapon()), (hp, Weapon::Bare));
+        }
+    }
+}
+
+#[test]
+fn nether_egg_rolls_preserve_age_equipment_and_child_health() {
+    use Creature::*;
+    use Weapon::*;
+    let mut w = World::new(64);
+    w.set(0, 115, 0, Block::Stone);
+    for (meta, kind, hp) in [
+        (142, Piglin, 16),
+        (143, PiglinBrute, 50),
+        (144, Hoglin, 40),
+        (145, Zoglin, 40),
+        (146, WitherSkeleton, 20),
+        (147, Strider, 20),
+    ] {
+        let mut young = 0;
+        let mut arms = [0; 3];
+        for t in 0..256 {
+            let mut life = Life::default();
+            life.time = t;
+            let mut actor = Explorer::default();
+            actor.pack.items.belt[0] = Some(egg(meta));
+            life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+            assert_eq!(life.entities.len(), 1, "{kind:?} {t}");
+            assert!(actor.pack.items.belt[0].is_none());
+            let e = &life.entities[0];
+            assert_eq!(e.health, hp);
+            match e.body {
+                Body::Young(k) if k == kind => {
+                    young += 1;
+                    assert_eq!(e.weapon(), Bare);
+                }
+                Body::Creature(k) if k == kind => match k {
+                    Piglin => {
+                        arms[match e.weapon() {
+                            Crossbow => 0,
+                            GoldenSword => 1,
+                            GoldenSpear => 2,
+                            other => panic!("{other:?}"),
+                        }] += 1
+                    }
+                    PiglinBrute => assert_eq!(e.weapon(), GoldenAxe),
+                    WitherSkeleton => assert_eq!(e.weapon(), StoneSword),
+                    _ => assert_eq!(e.weapon(), Bare),
+                },
+                _ => panic!("unexpected hatch {kind:?} {t}"),
+            }
+        }
+        if matches!(kind, Piglin | Hoglin | Zoglin) {
+            assert!((32..=73).contains(&young), "{kind:?} {young}");
+        } else {
+            assert_eq!(young, 0);
+        }
+        if kind == Piglin {
+            assert!(arms.into_iter().all(|n| n > 0), "{arms:?}");
         }
     }
 }

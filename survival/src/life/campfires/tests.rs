@@ -268,6 +268,51 @@ fn campfire_heat_is_contact_damage_only() {
 }
 
 #[test]
+fn campfire_contact_uses_armor_and_only_charges_for_accepted_hits() {
+    let top = [15.5, 116. + 7. / 16., 1.5];
+    for block in [Block::Campfire, Block::SoulCampfire] {
+        let (mut w, mut l, mut a) = setup(block);
+        a.vitals.food = 17;
+        a.gear.armor = [310, 669, 312, 671].map(|id| Some(Stack::one(id)));
+        for _ in 0..10 {
+            l.tick_actor(&mut w, &mut a, top, false);
+        }
+        assert_eq!(a.vitals.health, 20);
+        assert_eq!(a.vitals.fire_ticks, 0);
+        assert_eq!(a.gear.armor.map(|s| s.unwrap().damage()), [1, 0, 1, 0]);
+        let saved = serde_json::to_value(&a.vitals).unwrap();
+        assert!((saved["exhaustion"].as_f64().unwrap() - 0.1).abs() < 1e-6);
+        l.tick_actor(&mut w, &mut a, top, false);
+        assert_eq!(a.gear.armor.map(|s| s.unwrap().damage()), [2, 0, 2, 0]);
+    }
+}
+
+#[test]
+fn lava_contact_preserves_only_fire_resistant_armor() {
+    let (mut w, mut l, mut a) = setup(Block::Campfire);
+    w.set(15, 116, 1, Block::Lava);
+    a.gear.armor = [310, 669, 312, 671].map(|id| Some(Stack::one(id)));
+    l.tick_actor(&mut w, &mut a, [15.5, 116., 1.5], false);
+    assert!(a.vitals.fire_ticks > 0);
+    assert_eq!(a.gear.armor.map(|s| s.unwrap().damage()), [1, 0, 1, 0]);
+}
+
+#[test]
+fn blocking_with_a_sword_cannot_halve_soul_campfire_heat() {
+    let (mut w, mut l, mut a) = setup(Block::SoulCampfire);
+    a.weapon = Some(crate::life::combat::WeaponUse {
+        offhand: false,
+        slot: 0,
+        item: 272,
+        since: 0,
+    });
+    a.pack.items.belt[0] = Some(Stack::one(272));
+    assert!(a.blocking());
+    l.tick_actor(&mut w, &mut a, [15.5, 116. + 7. / 16., 1.5], false);
+    assert_eq!(a.vitals.health, 18);
+}
+
+#[test]
 fn campfire_dispenser_and_nether_shots_ignite_dry_logs_only() {
     let b = Block::SoulCampfire.with_campfire_lit(false);
     let (mut w, mut l, _) = setup(b);

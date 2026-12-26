@@ -14,6 +14,12 @@ pub(super) struct Wave {
     potato_rewards: bool,
 }
 
+impl Relics {
+    pub(in crate::life::wildlife) fn trial_member(&self, id: u64) -> bool {
+        self.waves.values().any(|wave| wave.living.contains(&id))
+    }
+}
+
 /// Interval, total budget and simultaneous cap. Chamber profiles differ
 /// from egg configured trials, even if the occupants are the same.
 fn limits(cage: Block, ominous: bool, extra: usize) -> (u64, usize, usize) {
@@ -199,8 +205,7 @@ impl Life {
             }
             let mob = hatch::hatchling(self, egg, above(c, -0.5), roll);
             if self.spawn_room(w, mob) {
-                self.spawn_hatchling(w, mob, roll);
-                return Some(self.next_id);
+                return Some(self.spawn_hatchling(w, mob, roll));
             }
         }
         None

@@ -125,11 +125,13 @@ pub(in crate::life) struct Traits {
 }
 
 impl Traits {
+    pub(in crate::life::wildlife) fn wild_health(roll: u64) -> u16 {
+        15 + (mix(roll ^ 0xbc1a_9675) % 8) as u16 + (mix(roll ^ 0x6bf2_490a) % 9) as u16
+    }
+
     pub(in crate::life) fn wild(roll: u64) -> Self {
         Self {
-            health: 15
-                + (mix(roll ^ 0xbc1a_9675) % 8) as u16
-                + (mix(roll ^ 0x6bf2_490a) % 9) as u16,
+            health: Self::wild_health(roll),
             speed: 0.1125 + 0.225 * average(roll ^ 0x3566_cd34),
             jump: 0.4 + 0.6 * average(roll ^ 0x1841_217b),
         }

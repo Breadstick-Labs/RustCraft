@@ -51,6 +51,23 @@ fn launch_weakness_keeps_its_penalty_and_remaining_clock_until_replaced() {
 }
 
 #[test]
+fn spectral_arrows_require_an_accepted_hit_but_can_spend_only_temporary_hearts() {
+    for immune in [false, true] {
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        if immune {
+            a.hurt(6, 0, true);
+        } else {
+            a.gear.rescue_hearts();
+        }
+        l.hit_player_arrow(&mut a, AIM.feet, 2, Some(Stack::one(SPECTRAL)));
+        assert_eq!(a.gear.active(Effect::Glowing), (!immune).then_some(0));
+        assert_eq!(a.vitals.health, if immune { 14 } else { 20 });
+        assert_eq!(a.gear.absorption(), if immune { 0 } else { 6 });
+    }
+}
+
+#[test]
 fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits() {
     for (grade, damage, velocity) in [(Grade::Base, 2, 0.4), (Grade::Strong, 1, 0.1)] {
         let mut l = Life::default();
@@ -74,7 +91,10 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
                 (l, a) = reload(&(l, a));
             }
         }
-        assert_eq!(a.vitals.health, 20 - damage);
+        // The five independent reductions leave the base dose just above
+        // 18 HP. The HUD rounds both results up to 19.
+        assert!((a.vitals.exact_health() - f32::from(20u8 - damage)).abs() < 1e-5);
+        assert_eq!(a.vitals.health, 19);
         assert_eq!(l.entities[0].health, 10 - u16::from(damage));
         assert!((a.gear.speed() - velocity).abs() < 0.0001);
         assert!((l.alchemy.speed(id) - velocity).abs() < 0.0001);

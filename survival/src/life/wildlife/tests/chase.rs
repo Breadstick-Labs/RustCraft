@@ -2,6 +2,11 @@ use super::*;
 use crate::alchemy::Effect;
 use Creature::*;
 
+mod cadence;
+mod crowd;
+mod johnny;
+mod spears;
+
 fn reload(life: &mut Life) {
     *life = serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap();
 }
@@ -21,7 +26,7 @@ fn equip(life: &mut Life, kind: Creature, weapon: Weapon, distance: i32) -> u64 
 }
 
 #[test]
-fn pursuit_closes_distance_at_species_and_age_pace_with_one_strike_per_recovery() {
+fn pursuit_closes_distance_at_species_and_age_pace_and_recovers_after_contact() {
     for (kind, young, expected, damage) in [
         (Zombie, false, 77_i32, 3),
         (Husk, false, 77, 3),
@@ -32,7 +37,7 @@ fn pursuit_closes_distance_at_species_and_age_pace_with_one_strike_per_recovery(
         (Spider, false, 48, 2),
         (CaveSpider, false, 48, 2),
         (Skeleton, false, 77, 2),
-        (WitherSkeleton, false, 46, 6),
+        (WitherSkeleton, false, 46, 8),
     ] {
         let (mut l, mut w) = arena();
         l.rules.difficulty = Difficulty::Normal;
@@ -48,7 +53,8 @@ fn pursuit_closes_distance_at_species_and_age_pace_with_one_strike_per_recovery(
         a.vitals.food = 16;
         let mut strikes = Vec::new();
         let mut peak = 0_f32;
-        for n in 1..=expected + 25 {
+        let duration = if kind == Zombie { 35 } else { 25 };
+        for n in 1..=expected + duration {
             l.tick_players(&mut w, [(&a, &p)]);
             let before = a.vitals.health;
             l.tick_actor(&mut w, &mut a, p.feet, false);
@@ -66,6 +72,9 @@ fn pursuit_closes_distance_at_species_and_age_pace_with_one_strike_per_recovery(
                 // recovery admits only the excess over that one point.
                 let expected_damage = if kind == CaveSpider && !strikes.is_empty() {
                     damage - 1
+                } else if kind == Zombie && young && strikes.len() == 1 {
+                    // The fast approach ends while the target is still immune.
+                    0
                 } else {
                     damage
                 };
@@ -77,12 +86,18 @@ fn pursuit_closes_distance_at_species_and_age_pace_with_one_strike_per_recovery(
                 assert!(a.poison > 0);
             }
         }
-        assert_eq!(strikes.len(), 2, "{kind:?} {young} {strikes:?}");
+        let count = if kind == Zombie { 3 } else { 2 };
+        assert_eq!(strikes.len(), count, "{kind:?} {young} {strikes:?}");
         assert!(
             (strikes[0] - expected).abs() <= 4,
             "{kind:?} {young} {strikes:?}"
         );
-        assert_eq!(strikes[1] - strikes[0], 20);
+        if kind == Zombie {
+            let delay = strikes[1] - strikes[0];
+            let expected = if young { 4..=7 } else { 10..=11 };
+            assert!(expected.contains(&delay), "{young} {strikes:?}");
+        }
+        assert_eq!(strikes[count - 1] - strikes[count - 2], 20);
         if matches!(kind, Spider | CaveSpider) {
             assert!((1.0..=1.3).contains(&peak));
         }
@@ -267,7 +282,9 @@ fn spear_charges_then_hits_twice_and_repositions_without_jabbing_a_bystander() {
     let (mut l, mut w) = arena();
     let id = equip(&mut l, Zombie, Weapon::IronSpear, 10);
     let (mut a, p) = player(11, 0);
-    let (mut b, q) = player(12, -1);
+    let (mut b, mut q) = player(12, -1);
+    // The charge pierces bodies in line. Keep this bystander off its ray.
+    q.feet[2] += 1.;
     a.vitals.food = 16;
     l.rules.difficulty = Difficulty::Normal;
     let mut hits = Vec::new();
@@ -289,7 +306,8 @@ fn spear_charges_then_hits_twice_and_repositions_without_jabbing_a_bystander() {
     assert_eq!(hits.len(), 2);
     assert!((63..=69).contains(&hits[0]));
     assert_eq!(hits[1] - hits[0], 10);
-    assert_eq!(view(&l, id).mob_signal(), MobSignal::Follow);
+    // The weapon stays drawn between runs while its charge window lasts.
+    assert_eq!(view(&l, id).mob_signal(), MobSignal::Draw(20));
     assert!(dist(mob(&l, id).at, p.feet) > 4.);
 }
 
@@ -384,11 +402,11 @@ fn equipment_is_stable_and_armor_reduces_physical_damage() {
     l.rules.difficulty = Difficulty::Hard;
     let id = add(&mut l, Zombie, 0, 0);
     let e = &mut l.entities[0];
-    assert_eq!(e.physical_damage(10), 10);
+    assert_eq!(e.physical_damage(10), 9);
     for i in 0..4 {
         e.kit = e.kit.with_armor(i, ArmorMaterial::Diamond);
     }
-    assert_eq!(e.physical_damage(10), 3);
+    assert_eq!(e.physical_damage(10), 2);
     let kit = e.kit;
     reload(&mut l);
     assert_eq!(mob(&l, id).kit, kit);
@@ -399,7 +417,7 @@ fn equipment_is_stable_and_armor_reduces_physical_damage() {
         (Drowned, Weapon::FishingRod, 375),
         (Frostbite, Weapon::IceBall, 2500),
         (Pigman, Weapon::GoldenSpear, 500),
-        (Husk, Weapon::IronSpear, 1075),
+        (Husk, Weapon::IronSpear, 83),
     ] {
         let id = add(&mut l, kind, 0, 0);
         let (mut chosen, mut left, mut children) = (0, 0, 0);
@@ -411,7 +429,8 @@ fn equipment_is_stable_and_armor_reduces_physical_damage() {
             left += i32::from(e.kit.left_handed());
             children += i32::from(matches!(e.body, Body::Young(_)));
         }
-        assert!((chosen - expected).abs() < 125, "{weapon:?} {chosen}");
+        let tolerance = if kind == Husk { 35 } else { 125 };
+        assert!((chosen - expected).abs() < tolerance, "{weapon:?} {chosen}");
         assert!((400..600).contains(&left));
         assert!((400..600).contains(&children));
     }
@@ -673,6 +692,26 @@ fn daytime_drowned_acquire_a_swimmer_but_let_them_exit_to_land() {
 }
 
 #[test]
+fn wither_blades_apply_the_weapon_before_difficulty() {
+    for (difficulty, armed, bare) in [
+        (Difficulty::Easy, 15, 17),
+        (Difficulty::Normal, 12, 16),
+        (Difficulty::Hard, 8, 14),
+    ] {
+        for (weapon, remaining) in [(Weapon::Bare, bare), (Weapon::StoneSword, armed)] {
+            let (mut l, mut w) = arena();
+            l.rules.difficulty = difficulty;
+            equip(&mut l, WitherSkeleton, weapon, 1);
+            let (mut a, p) = player(7, 0);
+            l.tick_players(&mut w, [(&a, &p)]);
+            l.tick_actor(&mut w, &mut a, p.feet, false);
+            assert_eq!(a.vitals.health, remaining);
+            assert!(!l.flowers.struck_players.empty());
+        }
+    }
+}
+
+#[test]
 fn wither_blades_require_a_landed_hit_then_pulse_only_on_the_victim() {
     for blocked in [false, true] {
         let (mut l, mut w) = arena();
@@ -698,7 +737,7 @@ fn wither_blades_require_a_landed_hit_then_pulse_only_on_the_victim() {
         }
         l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
         l.tick_actor(&mut w, &mut a, p.feet, false);
-        assert_eq!(a.vitals.health, if blocked { 20 } else { 14 });
+        assert_eq!(a.vitals.health, if blocked { 20 } else { 12 });
         assert_eq!(l.flowers.struck_players.empty(), blocked);
         l.entities.clear();
         let mut pulses = vec![];
@@ -746,4 +785,633 @@ fn a_wither_skeleton_flees_a_visible_wolf_and_can_wither_a_piglin() {
     reload(&mut l);
     ticks(&mut l, &mut w, point(-18, 0), 41);
     assert!(mob(&l, prey).health < health);
+}
+
+#[test]
+fn zombie_melee_checks_body_edges_and_height_before_a_player_hit() {
+    for (young, inside, outside) in [(false, 1.42828, 1.42829), (true, 1.37328, 1.37329)] {
+        let (mut l, mut w) = arena();
+        let id = equip(&mut l, Zombie, Weapon::Bare, 3);
+        if young {
+            l.entities[0].body = Body::Young(Zombie);
+        }
+        let (a, p) = player(1, 0);
+        l.alarm(id, a.owner, p.feet);
+        l.tick_players(&mut w, [(&a, &p)]);
+        l.entities[0].at = point(0, 0);
+        let body = mob(&l, id);
+        let reaches = |dx: f32, dy: f32, dz: f32| {
+            let [x, y, z] = body.at;
+            l.brains[&id].contact_range(body, [x + dx, y + dy, z + dz], l.time)
+        };
+        for diagonal in [false, true] {
+            let z = if diagonal { -inside } else { 0. };
+            assert!(reaches(inside, 0., z), "young={young}");
+            assert!(!reaches(outside, 0., z));
+            assert!(!reaches(z, 0., -outside));
+        }
+        assert_eq!(reaches(0., 1., 0.), !young);
+        assert!(!reaches(0., 2., 0.));
+        assert!(!reaches(0., -2., 0.));
+    }
+}
+
+#[test]
+fn zombie_pack_investigates_a_surviving_hit_without_tracking_through_cover() {
+    for (kind, mode) in [Zombie, Husk, Drowned, Frostbite]
+        .into_iter()
+        .flat_map(|kind| {
+            ["quiet", "hurt", "protected", "lethal", "ignored"].map(|mode| (kind, mode))
+        })
+    {
+        let (mut l, mut w) = arena();
+        let (mut a, mut p) = player(7, 0);
+        let struck = add(&mut l, kind, 0, -2);
+        let helper = add(&mut l, kind, 0, -8);
+        if kind == Zombie {
+            l.entities[1].body = Body::Young(Zombie);
+        }
+        for x in -6..=6 {
+            for y in Y..=Y + 3 {
+                w.set(x, y, -4, Block::Stone);
+            }
+        }
+        match mode {
+            "lethal" => {
+                l.entities[0].health = 1;
+                a.pack.items.belt[0] = Some(Stack::one(272));
+            }
+            "protected" => {
+                l.alchemy.apply_coating(
+                    struck,
+                    kind,
+                    crate::alchemy::Dose {
+                        effect: Effect::Resistance,
+                        amplifier: 4,
+                        ticks: 100,
+                        splash: false,
+                    },
+                );
+            }
+            "ignored" => {
+                combat::creature_impact(&mut l.creature_recovery, struck, l.time, 5);
+            }
+            _ => {}
+        }
+        let origin = p.feet;
+        if mode != "quiet" {
+            l.act(
+                &mut w,
+                &mut a,
+                Aim {
+                    feet: origin,
+                    ..aim(0.)
+                },
+                false,
+                Some(Command::Attack),
+            );
+        }
+        if mode == "lethal" {
+            assert!(!l.entities.iter().any(|e| e.id == struck));
+        } else {
+            assert_eq!(
+                l.alchemy.potion_wounded(mob(&l, struck), 20),
+                mode == "hurt"
+            );
+        }
+        reload(&mut l);
+        p.feet = point(3, 0);
+        l.tick_players(&mut w, [(&a, &p)]);
+        let b = &l.brains[&helper];
+        assert!(b.plan.focus.is_none());
+        assert_eq!(b.alarm.is_some(), mode == "hurt", "{mode}");
+        if mode != "hurt" {
+            assert_ne!(b.plan.goal, brain::Goal::Investigate);
+            continue;
+        }
+        assert_eq!(b.plan.goal, brain::Goal::Investigate);
+        assert_eq!(b.plan.destination, origin);
+        assert!(mob(&l, helper).at[2] > point(0, -8)[2]);
+        for x in -6..=6 {
+            for y in Y..=Y + 3 {
+                w.set(x, y, -4, Block::Air);
+            }
+        }
+        reload(&mut l);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(l.brains[&helper].plan.focus, Some(brain::Focus::Player(7)));
+    }
+}
+
+#[test]
+fn zombie_pack_alerts_only_idle_neighbors_inside_the_struck_area() {
+    for (x, dy, z, hears) in [
+        (-35.299, 0., 0., true),
+        (-35.300, 0., 0., true),
+        (-35.30001, 0., 0., false),
+        (-35.301, 0., 0., false),
+        (36.299, 0., 0., true),
+        (36.300, 0., 0., true),
+        (36.30001, 0., 0., false),
+        (36.301, 0., 0., false),
+        (0., 10.999, 0., true),
+        (0., 11., 0., false),
+        (0., -11.949, 0., true),
+        (0., -11.95, 0., true),
+        (0., -11.95001, 0., false),
+        (0., -11.951, 0., false),
+        (0., 0., -35.299, true),
+        (0., 0., 36.301, false),
+    ] {
+        let (mut l, _) = arena();
+        let source = add(&mut l, Zombie, 0, 0);
+        let helper = add(&mut l, Zombie, 0, 0);
+        l.entities[1].at = [0.5 + x, Y as f32 + dy, 0.5 + z];
+        let other = add(&mut l, Skeleton, 0, 1);
+        let beyond = add(&mut l, Zombie, 39, 0);
+        let origin = point(x.signum() as i32 * 2, z.signum() as i32 * 2);
+        l.alarm(source, 1, origin);
+        let heard = |id| l.brains.get(&id).and_then(|b| b.alarm).map(|a| a.owner);
+        assert_eq!(heard(helper), hears.then_some(1), "{x} {dy} {z}");
+        assert_eq!(heard(source), Some(1));
+        assert_eq!(heard(other), None);
+        assert_eq!(heard(beyond), None);
+    }
+    for (z, dy, hears) in [
+        (-35.245, 0., true),
+        (-35.24501, 0., false),
+        (36.245, 0., true),
+        (36.24501, 0., false),
+        (0., -10.97999, true),
+        (0., -10.98, true),
+        (0., -10.98001, false),
+        (0., 10.99999, true),
+        (0., 11., false),
+    ] {
+        let (mut l, _) = arena();
+        let source = add(&mut l, Zombie, 0, 0);
+        let helper = add(&mut l, Zombie, 0, 0);
+        l.entities[1].body = Body::Young(Zombie);
+        l.entities[1].at = [0.5, Y as f32 + dy, 0.5 + z];
+        l.alarm(source, 1, point(2, 0));
+        assert_eq!(
+            l.brains.get(&helper).and_then(|b| b.alarm).is_some(),
+            hears,
+            "{z} {dy}"
+        );
+    }
+}
+
+#[test]
+fn zombie_retains_a_hidden_villager_but_yields_to_a_visible_player() {
+    let (mut l, mut w) = arena();
+    let hunter = add(&mut l, Zombie, 0, -8);
+    let village = add(&mut l, Villager, 0, 0);
+    let (a, mut p) = player(9, 36);
+    let screen = |w: &mut World, block| {
+        for x in -10..=10 {
+            for y in Y..=Y + 3 {
+                w.set(x, y, -4, block);
+            }
+        }
+    };
+    // Keep the pen active with the player outside the detection radius.
+    let pin = |l: &mut Life, x| {
+        l.entities[0].at = point(0, -8);
+        l.entities[1].at = point(x, 0);
+    };
+    screen(&mut w, Block::Stone);
+    for _ in 0..20 {
+        pin(&mut l, 0);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert!(l.brains[&hunter].pursuit.is_none());
+    }
+    screen(&mut w, Block::Air);
+    for _ in 0..60 {
+        pin(&mut l, 0);
+        l.tick_players(&mut w, [(&a, &p)]);
+    }
+    assert_eq!(
+        l.brains[&hunter].plan.focus,
+        Some(brain::Focus::Creature(village))
+    );
+    let caller = add(&mut l, Zombie, 0, -7);
+    l.alarm(caller, 9, point(0, -6));
+    assert!(l.brains[&hunter].alarm.is_none());
+    screen(&mut w, Block::Stone);
+    reload(&mut l);
+    for _ in 0..120 {
+        pin(&mut l, 2);
+        l.tick_players(&mut w, [(&a, &p)]);
+        let b = &l.brains[&hunter];
+        assert_eq!(b.plan.goal, brain::Goal::Investigate);
+        assert_eq!(b.plan.destination, point(0, 0));
+        assert!(b.plan.focus.is_none());
+    }
+    p.feet = point(8, -8);
+    for _ in 0..60 {
+        pin(&mut l, 2);
+        l.tick_players(&mut w, [(&a, &p)]);
+        if l.brains[&hunter].plan.focus == Some(brain::Focus::Player(9)) {
+            return;
+        }
+    }
+    panic!("new player never displaced ordinary quarry");
+}
+
+#[test]
+fn zombie_report_drops_missing_attackers_and_expires_behind_cover() {
+    for (kind, mode) in [Zombie, Husk, Drowned, Frostbite]
+        .into_iter()
+        .flat_map(|kind| ["dead", "gone", "range", "peace", "hidden"].map(|mode| (kind, mode)))
+    {
+        let (mut l, mut w) = arena();
+        let source = add(&mut l, kind, 0, -2);
+        let helper = add(&mut l, kind, 0, -8);
+        for x in -6..=6 {
+            for y in Y..=Y + 3 {
+                w.set(x, y, -4, Block::Stone);
+            }
+        }
+        let (mut a, mut p) = player(3, 0);
+        if mode == "dead" {
+            l.entities[0].health = 0;
+        }
+        l.alarm(source, a.owner, p.feet);
+        match mode {
+            "gone" => a.owner = 1,
+            "range" => p.feet[2] += f32::from(kind.species().follow_range) - 8. + 0.001,
+            "peace" => a.mode = crate::progress::Mode::Creative,
+            _ => {}
+        }
+        reload(&mut l);
+        for t in 1..=61 {
+            l.entities.iter_mut().find(|e| e.id == helper).unwrap().at = point(0, -8);
+            l.tick_players(&mut w, [(&a, &p)]);
+            let b = &l.brains[&helper];
+            assert_eq!(
+                b.plan.goal == brain::Goal::Investigate,
+                mode == "hidden" && t <= 60,
+                "{mode} {t}"
+            );
+            assert!(b.plan.focus.is_none());
+            if mode != "hidden" {
+                assert!(b.alarm.is_none() && b.pursuit.is_none(), "{mode}");
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn zombie_player_search_and_melee_start_have_separate_schedules() {
+    for (id, arrival, found, first_hit) in
+        [(1, 1, 1, 1), (1, 2, 3, 21), (1, 14, 47, 61), (2, 2, 34, 42)]
+    {
+        for restored in [false, true] {
+            let (mut l, mut w) = arena();
+            l.rules.difficulty = Difficulty::Normal;
+            if id == 2 {
+                add(&mut l, Cow, -15, 0);
+            }
+            assert_eq!(equip(&mut l, Zombie, Weapon::Bare, 1), id);
+            let (mut a, mut p) = player(11, 37);
+            a.vitals.food = 16;
+            let (other, distant) = player(22, -37);
+            let mut hits = Vec::new();
+            for t in 1..=first_hit + 20 {
+                if restored && matches!(t, 2 | 4 | 20 | 21 | 39 | 42 | 50 | 60 | 61) {
+                    reload(&mut l);
+                }
+                l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(1, 0);
+                if t == arrival {
+                    p.feet = point(0, 0);
+                }
+                if restored {
+                    l.tick_players(&mut w, [(&other, &distant), (&a, &p)]);
+                } else {
+                    l.tick_players(&mut w, [(&a, &p), (&other, &distant)]);
+                }
+                assert_eq!(
+                    l.brains[&id].plan.focus,
+                    (t >= found).then_some(brain::Focus::Player(11)),
+                    "{id} {arrival} {t}"
+                );
+                let before = a.vitals.health;
+                l.tick_actor(&mut w, &mut a, p.feet, false);
+                if a.vitals.health < before {
+                    assert_eq!(before - a.vitals.health, 3);
+                    hits.push(t);
+                }
+            }
+            assert_eq!(hits, [first_hit, first_hit + 20]);
+        }
+    }
+}
+
+#[test]
+fn zombie_unprompted_search_respects_concealment_and_forgets_the_last_sighting() {
+    for (sneaking, head, limit) in [(false, false, 35.), (false, true, 17.5), (true, false, 28.)] {
+        let (mut l, mut w) = arena();
+        let id = equip(&mut l, Zombie, Weapon::Bare, -17);
+        let start = point(-17, 0);
+        let (mut a, mut p) = player(11, 18);
+        p.sneaking = sneaking;
+        if head {
+            a.gear.armor[0] = Some(Stack::one(Block::ZombieHead.launch_id()));
+        }
+        p.feet[0] = start[0] + limit + 0.001;
+        let mut outside = l.clone();
+        for _ in 0..52 {
+            outside.entities[0].at = start;
+            outside.tick_players(&mut w, [(&a, &p)]);
+            assert!(outside.brains[&id].pursuit.is_none());
+        }
+        p.feet[0] = start[0] + limit;
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(l.brains[&id].plan.focus, Some(brain::Focus::Player(11)));
+        let observed = p.feet;
+        for y in Y..=Y + 3 {
+            w.set(-12, y, 0, Block::Stone);
+        }
+        p.feet[0] -= 2.;
+        for hidden in 1..=61 {
+            if hidden == 60 {
+                reload(&mut l);
+            }
+            l.entities[0].at = start;
+            l.tick_players(&mut w, [(&a, &p)]);
+            let b = &l.brains[&id];
+            assert!(b.plan.focus.is_none());
+            assert_eq!(b.pursuit.is_some(), hidden <= 60);
+            if hidden <= 60 {
+                assert_eq!(b.plan.goal, brain::Goal::Investigate);
+                assert_eq!(b.plan.destination, observed);
+            }
+        }
+    }
+}
+
+#[test]
+fn zombie_strolling_waits_for_a_start_but_keeps_active_routes_and_pack_plans() {
+    let (mut l, mut w) = arena();
+    let (mut a, p) = player(11, 9);
+    a.mode = crate::progress::Mode::Creative;
+    add(&mut l, Cow, -16, 0);
+    add(&mut l, Cow, -15, 0);
+    let id = add(&mut l, Zombie, 0, 0);
+    for t in 1..=10 {
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(l.brains[&id].plan.goal, brain::Goal::Rest, "tick {t}");
+        assert_eq!(mob(&l, id).at, point(0, 0));
+    }
+    reload(&mut l);
+    l.tick_players(&mut w, [(&a, &p)]);
+    let walk = l.brains[&id].plan;
+    assert_eq!(walk.goal, brain::Goal::Roam);
+    assert_eq!(walk.speed, 0.052);
+    reload(&mut l);
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(l.brains[&id].plan.destination, walk.destination);
+    assert_eq!(l.brains[&id].plan.until, walk.until);
+    let companion = add(&mut l, Zombie, 8, 0);
+    l.tick_players(&mut w, [(&a, &p)]);
+    for member in [id, companion] {
+        assert_eq!(l.brains[&member].plan.goal, brain::Goal::Gather);
+        assert_eq!(l.brains[&member].plan.speed, 0.065);
+    }
+}
+
+#[test]
+fn zombie_alerts_follow_the_callers_family_and_spare_busy_or_owned_helpers() {
+    let kinds = [
+        (Zombie, false),
+        (Zombie, true),
+        (Husk, false),
+        (Drowned, false),
+        (Frostbite, false),
+    ];
+    for (kind, infected) in kinds {
+        let (mut l, _) = arena();
+        let caller = add(&mut l, kind, 0, 0);
+        if infected {
+            l.entities[0].fleece = 45;
+            assert!(l.entities[0].zombie_villager().is_some());
+        }
+        let mut helpers = Vec::new();
+        for (other, patient) in kinds {
+            let id = add(&mut l, other, 0, 2);
+            if patient {
+                l.entities.last_mut().unwrap().fleece = 45;
+            }
+            let responds = match (kind, infected) {
+                (Zombie, false) => true,
+                (Zombie, true) => patient,
+                _ => other == kind,
+            };
+            helpers.push((id, responds));
+        }
+        let pigman = add(&mut l, Pigman, 1, 0);
+        let owned = add(&mut l, kind, 2, 0);
+        if infected {
+            l.entities.last_mut().unwrap().fleece = 45;
+        }
+        l.environment.owner.insert(owned, 7);
+        let busy = add(&mut l, kind, 3, 0);
+        if infected {
+            l.entities.last_mut().unwrap().fleece = 45;
+        }
+        let me = Mob::snapshot(mob(&l, busy), &l.environment, true, l.time).unwrap();
+        let mut brain = Brain::new(me, l.time);
+        brain.defend = Some((pigman, l.time + 12));
+        l.brains.insert(busy, brain);
+        l.alarm(caller, 1, point(0, -1));
+        reload(&mut l);
+        let hears = |id| {
+            l.brains
+                .get(&id)
+                .and_then(|b| b.alarm)
+                .is_some_and(|a| a.owner == 1)
+        };
+        assert!(hears(caller));
+        for (id, responds) in helpers {
+            assert_eq!(hears(id), responds, "{kind:?} {infected} {id}");
+        }
+        assert!(!hears(pigman) && !hears(owned) && !hears(busy));
+    }
+}
+
+#[test]
+fn a_drowned_helper_cannot_pursue_a_dry_player_in_daylight() {
+    for night in [false, true] {
+        let (mut l, mut w) = arena();
+        l.set_world_time(if night { 15_000 } else { 6_000 });
+        let caller = add(&mut l, Zombie, 0, -2);
+        let helper = add(&mut l, Drowned, 0, -8);
+        let (a, p) = player(9, 0);
+        l.alarm(caller, 9, p.feet);
+        assert!(l.brains[&helper].alarm.is_some());
+        reload(&mut l);
+        l.tick_players(&mut w, [(&a, &p)]);
+        let b = &l.brains[&helper];
+        assert_eq!(b.plan.focus, night.then_some(brain::Focus::Player(9)));
+        assert_eq!(b.pursuit.is_some(), night);
+    }
+}
+
+#[test]
+fn zombie_helpers_hear_a_real_arrow_impact_before_their_own_turn() {
+    for (kind, mode) in [Zombie, Husk, Drowned, Frostbite]
+        .into_iter()
+        .flat_map(|kind| {
+            ["hidden", "reveal", "absent", "creative", "lethal"].map(|mode| (kind, mode))
+        })
+    {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = Difficulty::Normal;
+        let (mut a, mut p) = player(7, 0);
+        let (mut b, q) = player(8, 6);
+        b.mode = crate::progress::Mode::Creative;
+        let shot = Aim {
+            feet: p.feet,
+            direction: [0., -0.2, -0.9797959],
+            ..aim(0.)
+        };
+        a.pack.items.belt[0] = Some(Stack::one(261));
+        a.pack.items.bag[0] = Some(Stack::one(262));
+        l.act(&mut w, &mut a, shot, false, Some(Command::Use));
+        for _ in 0..20 {
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        let caller = add(&mut l, kind, 0, -2);
+        let helper = add(&mut l, kind, 0, -8);
+        if mode == "lethal" {
+            l.entities[0].health = 1;
+        }
+        let wall = |w: &mut World, material| {
+            for x in -6..=6 {
+                for y in Y..=Y + 4 {
+                    w.set(x, y, -4, material);
+                }
+            }
+        };
+        wall(&mut w, Block::Stone);
+        let loaded = w.loaded_count();
+        let origin = above(p.feet, 1.62);
+        l.act(&mut w, &mut a, shot, false, Some(Command::ReleaseWeapon));
+        if mode == "creative" {
+            a.mode = crate::progress::Mode::Creative;
+        }
+        p.feet = point(3, 0);
+        for t in 1..=61 {
+            if t == 3 && mode == "reveal" {
+                wall(&mut w, Block::Air);
+            }
+            if matches!(t, 1 | 2 | 3 | 60 | 61) {
+                reload(&mut l);
+            }
+            l.entities.iter_mut().find(|e| e.id == helper).unwrap().at = point(0, -8);
+            if mode == "absent" {
+                l.tick_players(&mut w, [(&b, &q)]);
+            } else {
+                l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+            }
+            if t == 1 {
+                if mode == "lethal" {
+                    assert!(!l.entities.iter().any(|e| e.id == caller));
+                } else {
+                    assert!(mob(&l, caller).health < 20);
+                }
+            }
+            let h = &l.brains[&helper];
+            if t == 3 && mode == "reveal" {
+                assert_eq!(h.plan.focus, Some(brain::Focus::Player(7)));
+                assert_eq!(h.plan.destination, p.feet);
+                break;
+            }
+            assert!(h.plan.focus.is_none());
+            if !matches!(mode, "hidden" | "reveal") || t > 60 {
+                assert!(h.pursuit.is_none() && h.alarm.is_none(), "{mode} {t}");
+                break;
+            }
+            assert_eq!(h.plan.goal, brain::Goal::Investigate, "{mode} {t}");
+            assert_eq!(h.plan.destination, origin);
+            assert!(!h.contact_range(mob(&l, helper), point(0, -8), l.time));
+        }
+        assert_eq!(w.loaded_count(), loaded);
+    }
+}
+
+#[test]
+fn zombie_releases_an_infected_villager_without_waiting_for_the_identity_to_change() {
+    for (kind, difficulty) in [Zombie, Husk, Drowned, Frostbite]
+        .into_iter()
+        .flat_map(|kind| [Difficulty::Easy, Difficulty::Hard].map(|difficulty| (kind, difficulty)))
+    {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = difficulty;
+        let hunter = add(&mut l, kind, 0, 0);
+        let victim = add(&mut l, Villager, 0, -1);
+        l.entities[1].health = 1;
+        let survivor = add(&mut l, Villager, 0, -8);
+        let (a, p) = player(1, 39);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(
+            l.brains[&hunter].plan.focus,
+            Some(brain::Focus::Creature(victim))
+        );
+        if difficulty == Difficulty::Hard {
+            assert!(mob(&l, victim).zombie_villager().is_some());
+        } else {
+            assert!(!l.entities.iter().any(|e| e.id == victim));
+        }
+        reload(&mut l);
+        let mut found = false;
+        for _ in 0..60 {
+            l.entities.iter_mut().find(|e| e.id == survivor).unwrap().at = point(0, -8);
+            l.tick_players(&mut w, [(&a, &p)]);
+            let focus = l.brains[&hunter].plan.focus;
+            assert_ne!(focus, Some(brain::Focus::Creature(victim)));
+            if focus == Some(brain::Focus::Creature(survivor)) {
+                found = true;
+                break;
+            }
+        }
+        assert!(found);
+    }
+}
+
+#[test]
+fn zombie_releases_a_turtle_that_grows_up_or_reaches_water() {
+    for (kind, swims) in [Zombie, Husk, Drowned, Frostbite]
+        .into_iter()
+        .flat_map(|kind| [true, false].map(|swims| (kind, swims)))
+    {
+        let (mut l, mut w) = arena();
+        let hunter = add(&mut l, kind, 0, 0);
+        let prey = add(&mut l, Turtle, 0, -5);
+        l.entities[1].body = Body::Young(Turtle);
+        let (a, p) = player(1, 39);
+        for _ in 0..60 {
+            l.entities[1].at = point(0, -5);
+            l.tick_players(&mut w, [(&a, &p)]);
+            if l.brains[&hunter].plan.focus.is_some() {
+                break;
+            }
+        }
+        assert_eq!(
+            l.brains[&hunter].plan.focus,
+            Some(brain::Focus::Creature(prey))
+        );
+        l.entities[1].at = point(0, -1);
+        if swims {
+            w.set(0, Y, -1, Block::Water);
+        } else {
+            l.entities[1].body = Body::Creature(Turtle);
+        }
+        reload(&mut l);
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert!(l.brains[&hunter].pursuit.is_none());
+        assert_eq!(mob(&l, prey).health, 20);
+    }
 }

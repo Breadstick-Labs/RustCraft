@@ -182,12 +182,13 @@ impl Motion {
         self.confirmed = at;
         self.tick = tick;
         let mut end = confirmed;
-        // Carry ordinary jump state over only at matching elevations. A
-        // confirmed start or end of a sprint jump or slime impulse must replace prediction.
+        // Preserve ordinary jumps at matching elevations. Sprint jumps
+        // also carry Soul Speed, but require an exact launch and position
+        // match. Any new or corrected impulse overrides prediction.
         if let Some(predicted) = expected
-            && confirmed.launch_velocity().is_none()
-            && predicted.launch_velocity().is_none()
             && predicted.feet[1] == confirmed.feet[1]
+            && predicted.launch_velocity() == confirmed.launch_velocity()
+            && (confirmed.launch_velocity().is_none() || predicted.feet == confirmed.feet)
         {
             end = predicted;
             end.feet = confirmed.feet;

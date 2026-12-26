@@ -3,10 +3,62 @@
 use super::*;
 use rustcraft_survival::life::horses::Armor;
 
-pub(super) fn draw(c: &mut Sprite, stack: Stack) {
-    let Some(material) = Armor::from_item(stack.id) else {
-        return;
-    };
+/// Folded cloth, a leather suspension loop and two brass-rimmed lenses.
+pub(super) fn harness(c: &mut Sprite, color: usize) {
+    let cloth = DYES[color];
+    c.stamp(
+        [1, 1],
+        &[
+            b"...32222223...",
+            b"..31......13..",
+            b".321______12..",
+            b".21..3333..12.",
+            b"..3330110333..",
+            b".359430035943.",
+            b"23594433259442",
+            b"23144122114412",
+            b"20111033011102",
+            b".200222222002.",
+            b".787777777786.",
+            b".877766667776.",
+            b".7766....6676.",
+            b"..66......66..",
+        ],
+        &[
+            [60, 34, 28],
+            [105, 60, 33],
+            [167, 103, 53],
+            [247, 190, 89],
+            [55, 111, 132],
+            [216, 252, 244],
+            shade(cloth, 151),
+            cloth,
+            light(cloth, 84),
+            [121, 200, 213],
+        ],
+    );
+}
+
+#[test]
+fn harness_sprites_keep_each_color_and_never_cover_another_item() {
+    let mut tiles = std::collections::HashSet::new();
+    for (meta, color) in DYES.into_iter().enumerate() {
+        let stack = Stack {
+            meta: meta as u64,
+            ..Stack::one(708)
+        };
+        let [x, y] = origin(stack);
+        assert!(tiles.insert([x, y]));
+        assert_eq!(&sheet()[(x + 6, y + 11)].0[..3], &color);
+    }
+    for (_, stack, _) in rustcraft_survival::creative::search("") {
+        if sprite_item(stack.id) && stack.id != 708 {
+            assert!(!tiles.contains(&origin(stack)), "{stack:?}");
+        }
+    }
+}
+
+fn colors(material: Armor, stack: Stack) -> [Rgb; 8] {
     let (plate, cloth, trim) = match material {
         Armor::Leather => (
             Armor::tint(stack).unwrap_or([170, 90, 49]),
@@ -19,7 +71,7 @@ pub(super) fn draw(c: &mut Sprite, stack: Stack) {
         Armor::Diamond => ([62, 221, 216], [36, 110, 105], [255, 215, 95]),
         Armor::Netherite => ([74, 67, 77], [216, 121, 39], [154, 136, 145]),
     };
-    let palette = [
+    [
         shade(plate, 59),
         shade(plate, 84),
         plate,
@@ -28,7 +80,14 @@ pub(super) fn draw(c: &mut Sprite, stack: Stack) {
         trim,
         [36, 29, 39],
         shade(cloth, 72),
-    ];
+    ]
+}
+
+pub(super) fn draw(c: &mut Sprite, stack: Stack) {
+    let Some(material) = Armor::from_item(stack.id) else {
+        return;
+    };
+    let palette = colors(material, stack);
     c.stamp(
         [1, 1],
         &[
@@ -89,4 +148,54 @@ fn every_material_uses_its_own_free_tile_and_only_leather_changes_color() {
     assert_eq!(dark[(5, 10)][0], 0);
     assert_eq!(light[(5, 10)][0], 255);
     assert_eq!(dark[(7, 11)], light[(7, 11)]);
+}
+
+/// A ribbed shell plate with a curled inner ridge and a buckled chin strap.
+pub(super) fn shell(c: &mut Sprite, stack: Stack) {
+    let Some(material) = Armor::nautilus(stack.id) else {
+        return;
+    };
+    let palette = colors(material, stack);
+    c.stamp(
+        [1, 1],
+        &[
+            b"....1335331...",
+            b"..3322122221..",
+            b".352211112251.",
+            b".321035531121.",
+            b"32205222251210",
+            b"32152100121210",
+            b"52152135051510",
+            b"22152122021110",
+            b"12105211101210",
+            b".110022220151.",
+            b"..2100000147..",
+            b"...15474454...",
+            b"....745547....",
+            b".....7777.....",
+        ],
+        &palette,
+    );
+}
+
+#[test]
+fn nautilus_plates_have_dedicated_art_and_addresses() {
+    let mut looks = std::collections::HashSet::new();
+    for id in 526..=530 {
+        let stack = Stack::one(id);
+        let [x, y] = origin(stack);
+        assert_eq!(y + x / 16, 276 + u32::from(id - 526));
+        assert_eq!(
+            rustcraft_survival::creative::search("")
+                .filter(|(_, s, _)| sprite_item(s.id) && origin(*s) == [x, y])
+                .map(|(_, s, _)| s)
+                .collect::<Vec<_>>(),
+            [stack]
+        );
+        let pixels = (0..256)
+            .map(|i| sheet()[(x + i % 16, y + i / 16)].0)
+            .collect::<Vec<_>>();
+        assert!(pixels.iter().filter(|p| p[3] > 0).count() > 100);
+        assert!(looks.insert(pixels));
+    }
 }

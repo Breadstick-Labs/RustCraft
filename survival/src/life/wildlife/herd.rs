@@ -21,14 +21,24 @@ pub(super) fn court(me: Mob, mate: Point) -> Plan {
     Plan::go(Goal::Court, mate, 0.09).within(stop)
 }
 
+pub(super) fn grazing_plant(block: Block) -> bool {
+    block.dry_grass() || matches!(block, Block::GrassTuft | Block::Fern)
+}
+
 impl Brain {
     /// Count time spent actually grazing, not travel or time spent behind
-    /// an obstacle. Grass blocks stay intact. A dry tuft is consumed on completion.
-    pub(super) fn graze(&mut self, w: &mut World, e: &mut Entity, s: &Senses) -> bool {
+    /// an obstacle. Grass blocks stay intact; edible tufts are consumed.
+    pub(super) fn graze(
+        &mut self,
+        w: &mut World,
+        e: &mut Entity,
+        s: &Senses,
+        can_grow: bool,
+    ) -> bool {
         let [x, y, z] = cell(e.at);
         if self.plan.goal != Goal::Forage
             || !self.plan.reached(e.at)
-            || w.get(x, y - 1, z) != Block::Grass && !w.get(x, y, z).dry_grass()
+            || w.get(x, y - 1, z) != Block::Grass && !grazing_plant(w.get(x, y, z))
         {
             self.grazing = 0;
             return false;
@@ -38,12 +48,45 @@ impl Brain {
             return false;
         }
         self.grazing = 0;
-        if s.me.young && e.age < DAY as u32 && s.now >= self.next_growth_bonus {
+        if can_grow && e.age < DAY as u32 && s.now >= self.next_growth_bonus {
             // At most one minute of growth per minute in a pasture.
             e.age = (e.age + 1_200).min(DAY as u32);
             self.next_growth_bonus = s.now + 1_200;
         }
         true
+    }
+
+    fn follow_adult(&self, w: &mut World, s: &Senses) -> Option<Plan> {
+        let me = s.me;
+        let adult = |m: &Mob| m.kind == me.kind && !m.young;
+        let follow = |m: Mob, stop| {
+            Plan::go(Goal::Follow, m.at, 0.095)
+                .within(stop)
+                .target(Focus::Creature(m.id))
+        };
+        if me.kind == Creature::Goat {
+            // Sight queries use a strict radius. Include the outer boundary.
+            let parent = s.visible_mob(w, 16.0_f32.next_up(), adult)?;
+            return (dist(me.at, parent.at) >= 25.).then(|| follow(parent, 4.));
+        }
+        // Keep the chosen adult even if another comes closer. Only a new
+        // search needs to intersect the child's bounds expanded by 8/4/8.
+        if self.plan.goal == Goal::Follow
+            && let Some(Focus::Creature(id)) = self.plan.focus
+            && let Some(parent) = s.neighbors().find(|m| m.id == id && adult(m))
+            && (9.0..=256.0).contains(&dist(me.at, parent.at))
+        {
+            return Some(follow(parent, 2.));
+        }
+        let parent = s.closest_matching(16., Some(me.kind), |m| {
+            let reach = 8. + me.radius() + m.radius();
+            !m.young
+                && (me.at[0] - m.at[0]).abs() < reach
+                && (me.at[2] - m.at[2]).abs() < reach
+                && m.at[1] < me.at[1] + me.height() + 4.
+                && m.at[1] + m.height() > me.at[1] - 4.
+        })?;
+        (dist(me.at, parent.at) >= 9.).then(|| follow(parent, 2.))
     }
 
     pub(super) fn farm_animal(&self, w: &mut World, s: &Senses) -> Plan {
@@ -61,41 +104,67 @@ impl Brain {
             return court(me, mate);
         }
         if me.kind == Fox
-            && let Some(player) = s.visible_player(w, 16., |p| {
-                p.vulnerable
-                    && !p.quiet
-                    && !p.position_only
-                    && !s.trusted.is_some_and(|owners| owners.contains(&p.owner))
+            && let Some(predator) = s.closest(8., |&m| {
+                (m.kind == Wolf && m.owner.is_none() || m.kind == PolarBear) && fox::sees(w, me, m)
             })
+        {
+            return Plan::escape(me, predator.at, 0.14);
+        }
+        if me.kind == Fox
+            && let Some(player) = s.visible_player(w, 16., |p| fox::stranger(s, p))
         {
             return Plan::escape(me, player.feet, 0.14);
         }
+        if me.kind == Fox
+            && let Some(prey) = fox::prey(w, s)
+        {
+            return chase(prey, 0.21).until(s.now + 1);
+        }
+        let farm_young = me.young
+            && matches!(
+                me.kind,
+                Chicken | Cow | Goat | Mooshroom | Pig | Sheep | Rabbit
+            );
         if me.young
+            && !farm_young
             && let Some(parent) = s.closest(18., |m| !m.young && m.kind == me.kind)
             && dist(me.at, parent.at) > 2.25
         {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
-        if !s.ridden
-            && me.kind != Pig
-            && let Some(player) = s.visible_player(w, 10., |p| match me.kind {
+        if !s.ridden && me.kind != Pig {
+            let tempts = |p: &Observer| match me.kind {
                 kind if kind.horse_mount() => horses::temptation(kind, p.held),
                 Fox => false,
+                Strider if p.fungus_rod => true,
                 _ => me.kind.accepts_food_stack(Stack {
                     meta: p.held_meta,
                     ..Stack::one(p.held)
                 }),
-            })
-        {
-            // Normal following stops short of a one-cell portal. Aim for
-            // the middle of the touched field even at its near edge.
-            if me.kind == Frog
-                && at(w, cell(player.feet)) == Block::NetherPortal
-                && rustcraft_voxel::portals::active_at(w, cell(player.feet))
-            {
-                return Plan::go(Goal::Follow, center(cell(player.feet)), 0.085).within(0.4);
+            };
+            let player = if me.kind == ZombieHorse {
+                s.closest_player(10., tempts)
+            } else {
+                s.visible_player(w, 10., tempts)
+            };
+            if let Some(player) = player {
+                // Stop nearer when following food through a one-cell portal.
+                if me.kind == Frog
+                    && at(w, cell(player.feet)) == Block::NetherPortal
+                    && rustcraft_voxel::portals::active_at(w, cell(player.feet))
+                {
+                    return Plan::go(Goal::Follow, center(cell(player.feet)), 0.085).within(0.4);
+                }
+                return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
             }
-            return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
+        }
+        // Food takes priority over a parent. A kit is tempted too, but
+        // neither follows an adult rabbit nor regroups with the herd.
+        if farm_young
+            && me.kind != Rabbit
+            && let Some(plan) = self.follow_adult(w, s)
+        {
+            return plan;
         }
         if me.kind == Frog
             && let Some(prey) = s.visible_mob(w, 8., frogs::prey)
@@ -105,6 +174,13 @@ impl Brain {
         if me.kind == Frog && self.nest_wait.is_some() {
             return self.frog_nest(w, s);
         }
+        if me.kind == Fox
+            && let Some(at) = s.work
+        {
+            return Plan::go(Goal::Gather, at, 0.1)
+                .within(0.45)
+                .until(s.now + 10);
+        }
         if matches!(me.kind, Fox | Rabbit)
             && self.plan.until <= s.now
             && self.next_growth_bonus <= s.now
@@ -112,8 +188,14 @@ impl Brain {
         {
             return plan;
         }
+        if me.kind == Fox
+            && let Some(plan) = self.fox_den(w, s)
+        {
+            return plan;
+        }
         // Without a steering item a mounted pig can still wander.
         if !s.ridden
+            && !farm_young
             && let Some(plan) = self.group(s, if me.kind == Chicken { 4. } else { 6. })
         {
             return plan;
@@ -125,19 +207,27 @@ impl Brain {
             Cow | Mooshroom => 0.037,
             _ => 0.055,
         };
-        if !s.ridden && self.plan.until <= s.now && self.plan.goal != Goal::Forage {
+        if !s.ridden
+            && self.plan.until <= s.now
+            && self.plan.goal != Goal::Forage
+            && matches!(me.kind, Sheep | Horse | Cow | Mooshroom | Pig | Chicken)
+        {
             let [x, y, z] = cell(me.at);
-            let preferred = |w: &mut World, x, z| {
-                let below = w.get(x, y - 1, z);
-                let here = w.get(x, y, z);
+            // Foraging is speculative. Look only at streamed food and water.
+            let preferred = |w: &World, x, z| {
+                let (Some(below), Some(here)) =
+                    (w.loaded_block([x, y - 1, z]), w.loaded_block([x, y, z]))
+                else {
+                    return false;
+                };
                 match me.kind {
-                    Sheep => below == Block::Grass || here.dry_grass(),
+                    Sheep => below == Block::Grass || grazing_plant(here),
                     Horse => below == Block::Grass,
                     Cow => {
                         !here.is_fluid()
-                            && [[1, 0], [-1, 0], [0, 1], [0, -1]]
-                                .iter()
-                                .any(|[dx, dz]| water(w.get(x + dx, y - 1, z + dz)))
+                            && [[1, 0], [-1, 0], [0, 1], [0, -1]].iter().any(|[dx, dz]| {
+                                w.loaded_block([x + dx, y - 1, z + dz]).is_some_and(water)
+                            })
                     }
                     Mooshroom => {
                         below == Block::Mycelium
@@ -154,13 +244,9 @@ impl Brain {
             if let Some(place) = neighborhood(x, z, 4)
                 .filter(|&[x, z]| preferred(w, x, z))
                 .min_by_key(|&[a, b]| (x - a).pow(2) + (z - b).pow(2))
-                && let Some(point) = landing(
-                    w,
-                    me,
-                    [place[0] as f32 + 0.5, me.at[1], place[1] as f32 + 0.5],
-                    1.25,
-                    1.,
-                )
+                .map(|[a, b]| [a as f32 + 0.5, me.at[1], b as f32 + 0.5])
+                && me.loaded_strafe(w, place)
+                && let Some(point) = landing(w, me, place, 1.25, 1.)
             {
                 let pause = if me.kind == Chicken { 18 } else { 45 };
                 let walk = (dist(point, me.at).sqrt() / stride) as u64;
@@ -281,7 +367,7 @@ impl Brain {
         // Active glow squid have already hydrated their own cell. A
         // speculative turn must not generate new terrain at the rim.
         let submerged = |w: &mut World, p| {
-            if me.kind == Creature::GlowSquid || me.amphibian() {
+            if me.kind == Creature::GlowSquid || me.amphibian() || me.kind.nautilus() {
                 w.loaded_block(p).is_some_and(water)
             } else {
                 water(at(w, p))

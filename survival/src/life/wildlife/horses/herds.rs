@@ -16,9 +16,19 @@ impl Life {
         } else {
             Body::Creature(Creature::Horse)
         };
-        self.append_entity(at, body, traits.health);
-        self.entities.last_mut().unwrap().fleece = coat.code();
-        self.horses.insert(self.next_id, Horse::new(traits));
+        self.equine_arrival(at, body, coat.code(), Horse::new(traits));
+    }
+
+    pub(in crate::life::wildlife) fn equine_arrival(
+        &mut self,
+        at: Point,
+        body: Body,
+        fleece: u8,
+        animal: Horse,
+    ) {
+        self.append_entity(at, body, animal.traits.health);
+        self.entities.last_mut().unwrap().fleece = fleece;
+        self.horses.insert(self.next_id, animal);
     }
 
     pub(in crate::life::wildlife) fn wild_horse(&mut self, at: Point, young: bool, roll: u64) {

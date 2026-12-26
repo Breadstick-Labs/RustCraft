@@ -28,7 +28,7 @@ pub(super) fn wisp(m: &mut Model) {
         );
     }
     if dark {
-        let blade = arm([6, 14, 0]);
+        let blade = blade([6, 14, 0]);
         m.part(blade, [7, 9, -8], [2, 7, 3], EARTH);
         m.part(blade, [7, 12, -9], [8, 2, 3], NAVY);
         m.part(blade, [8, 19, -10], [4, 12, 2], IRON);

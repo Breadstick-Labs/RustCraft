@@ -165,7 +165,11 @@ fn views_show_only_visible_traders_and_nine_bits_of_shared_availability() {
     let mut l = stall(2);
     l.entity([0., 181., -4.], Body::Creature(WanderingTrader), 20);
     l.entity([0., 181., -3.], Body::Creature(Creature::TraderLlama), 20);
-    let mask = |id| TraderStock { id, sold_out: 0 };
+    let mask = |id| TraderStock {
+        id,
+        sold_out: 0,
+        browsing: None,
+    };
     let feet = aim(0).feet;
     assert_eq!(
         l.village_view(feet, 1, &l.entities[..1]).traders,
@@ -185,13 +189,20 @@ fn views_show_only_visible_traders_and_nine_bits_of_shared_availability() {
     fake.health = 0;
     assert!(view.trader_offer(&fake, 0).is_none());
     let mut saved = serde_json::to_value(&view).unwrap();
-    assert_eq!(
-        saved["traders"][0],
-        serde_json::json!({"id":2,"sold_out":0})
-    );
+    saved["traders"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("browsing");
+    let free: VillageView = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(free.traders, view.traders);
     saved.as_object_mut().unwrap().remove("traders");
     let old: VillageView = serde_json::from_value(saved).unwrap();
     assert!(old.valid() && old.trader_offer(e, 0).is_none());
+    for stock in &mut view.traders {
+        stock.browsing = Some(true);
+    }
+    assert!(!view.valid());
+    view.traders[1].browsing = Some(false);
     view.traders[0].sold_out = 511;
     assert!(
         view.valid()
@@ -231,4 +242,240 @@ fn old_saves_start_fresh_bad_counts_fail_and_no_market_survives_a_dead_actor() {
     l.entities[0].health = 0;
     l.retire_visitors(&w, &[]);
     assert!(l.families.markets.is_empty());
+}
+
+fn last_ticks() -> (Life, World, Explorer, Player) {
+    let mut l = stall(1);
+    l.families.visitors.insert(1, 2);
+    l.rules.spawn_animals = false;
+    l.rules.spawn_monsters = false;
+    let mut w = World::new(7);
+    for z in -3..=3 {
+        w.set(0, 180, z, Block::Stone);
+    }
+    let a = Explorer::default();
+    let mut p = Player::new(7);
+    p.feet = aim(0).feet;
+    p.pitch = 0.;
+    p.yaw = 0.;
+    (l, w, a, p)
+}
+
+#[test]
+fn an_open_offer_holds_the_last_two_ticks_without_a_purchase() {
+    let (mut l, mut w, mut a, mut p) = last_ticks();
+    purchase(&mut l, &mut w, &mut a, 0);
+    let at = l.entities[0].at;
+    for t in 0..1200 {
+        p.sneaking = t > 15;
+        p.slot = t % 9;
+        if t == 40 {
+            p.feet[2] = at[2] + 4.;
+        }
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(l.families.visitors.get(&1), Some(&2), "tick {t}");
+        assert_eq!(l.entities[0].at, at);
+        assert!(l.families.markets.is_empty());
+    }
+    p.feet[2] += 0.01;
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(l.families.visitors[&1], 1);
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert!(l.entities.iter().all(|e| e.id != 1));
+}
+
+#[test]
+fn the_counter_follows_the_customer_and_releases_on_interruption() {
+    for cause in [
+        "close",
+        "toggle",
+        "injury",
+        "turn",
+        "wall",
+        "swim",
+        "fall",
+        "disconnect",
+        "creative",
+        "save",
+    ] {
+        let (mut l, mut w, mut a, mut p) = last_ticks();
+        purchase(&mut l, &mut w, &mut a, 0);
+        let mut rival = Explorer {
+            owner: 2,
+            ..Default::default()
+        };
+        let see = |l: &Life, buyer: &Explorer| {
+            l.village_view(aim(0).feet, buyer.owner, &l.entities)
+                .traders[0]
+                .browsing
+        };
+        assert_eq!(see(&l, &a), Some(true));
+        assert_eq!(see(&l, &rival), Some(false));
+        purchase(&mut l, &mut w, &mut rival, 0);
+        let o = offer(1, 4, 0).unwrap();
+        rival.pack.items.belt[4] = Some(o.cost);
+        purchase(&mut l, &mut w, &mut rival, 4);
+        assert_eq!(rival.pack.items.belt[4], Some(o.cost));
+        assert!(l.families.markets.is_empty());
+        assert_eq!(see(&l, &a), Some(true));
+        match cause {
+            "close" => l.close(&mut a, p.feet),
+            "toggle" => purchase(&mut l, &mut w, &mut a, 0),
+            "injury" => l.entities[0].health -= 1,
+            "turn" => p.yaw = std::f32::consts::PI,
+            "wall" => {
+                w.set(0, 182, -1, Block::Stone);
+            }
+            "swim" => {
+                w.set(0, 181, -2, Block::Water);
+            }
+            "fall" => {
+                w.set(0, 180, -2, Block::Air);
+            }
+            "creative" => a.mode = Mode::Creative,
+            "save" => {
+                let saved = serde_json::to_value(&l).unwrap();
+                assert!(saved["families"].get("browsing").is_none());
+                l = serde_json::from_value(saved).unwrap();
+            }
+            "disconnect" => (),
+            _ => unreachable!(),
+        }
+        if cause == "disconnect" {
+            l.tick_players(&mut w, [(&rival, &p)]);
+        } else {
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        assert_eq!(see(&l, &rival), None, "{cause}");
+        assert_eq!(l.families.visitors[&1], 1, "{cause}");
+    }
+}
+
+#[test]
+fn the_trader_can_finish_a_night_drink_while_the_customer_browses() {
+    let (mut l, mut w, mut a, p) = last_ticks();
+    l.set_world_time(15000);
+    purchase(&mut l, &mut w, &mut a, 0);
+    for _ in 0..40 {
+        l.tick_players(&mut w, [(&a, &p)]);
+    }
+    assert_eq!(l.families.visitors[&1], 2);
+    assert!(
+        l.elixir_view(p.feet, &l.visible(p.feet), &a, std::iter::empty())
+            .creature(1)
+            .invisible
+    );
+}
+
+#[test]
+fn every_offer_matches_its_pool_currency_quantity_and_limit() {
+    // Key the expected merchandise by stable inventory names so a swapped
+    // dye, sapling, potion or flower variant cannot hide behind its item ID.
+    use crate::creative;
+    let names: BTreeMap<_, _> = (0..creative::PALETTE.len())
+        .filter_map(|i| Some((creative::key(i)?, creative::stack(i)?)))
+        .collect();
+    let mut expected = BTreeSet::new();
+    // Board section, payment, goods, available transactions, merchandise.
+    for (section, pay, take, stock, keys) in [
+        (0, 1, 1, 2, "potion_water hay_block"),
+        (0, 1, 2, 2, "water_bucket milk"),
+        (0, 1, 3, 2, "fermented_spider_eye"),
+        (0, 4, 1, 2, "baked_potato"),
+        (1, 1, 1, 6, "packed_ice"),
+        (1, 6, 1, 6, "blue_ice"),
+        (1, 1, 4, 2, "gunpowder"),
+        (1, 3, 3, 6, "podzol"),
+        (
+            1,
+            1,
+            8,
+            4,
+            "acacia_log birch_log dark_oak_log jungle_log oak_log spruce_log cherry_log mangrove_log pale_oak_log poplar_log",
+        ),
+        (1, 1, 1, 1, "iron_pickaxe"),
+        (1, 5, 1, 1, "potion_long_invisibility"),
+        (
+            2,
+            1,
+            3,
+            12,
+            "white_dye orange_dye magenta_dye light_blue_dye yellow_dye lime_dye pink_dye gray_dye light_gray_dye cyan_dye purple_dye blue_dye brown_dye green_dye red_dye black_dye shelf_mushroom",
+        ),
+        (2, 3, 1, 4, "tropical_fish_bucket pufferfish_bucket"),
+        (2, 2, 1, 5, "sea_pickle glowstone ice_crystal"),
+        (2, 4, 1, 5, "slimeball"),
+        (2, 5, 1, 5, "nautilus_shell"),
+        (
+            2,
+            1,
+            1,
+            12,
+            "fern yellow_flower poppy allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower seeds beetroot_seeds pumpkin_seeds melon_seeds wildflowers tall_dry_grass",
+        ),
+        (2, 1, 1, 8, "sugar_canes blue_orchid"),
+        (2, 1, 1, 4, "pumpkin"),
+        (2, 3, 1, 12, "kelp firefly_bush"),
+        (
+            2,
+            3,
+            1,
+            8,
+            "cactus brain_coral_block bubble_coral_block fire_coral_block horn_coral_block tube_coral_block",
+        ),
+        (2, 1, 1, 7, "lily_of_the_valley open_eyeblossom"),
+        (
+            2,
+            5,
+            1,
+            8,
+            "acacia_sapling birch_sapling dark_oak_sapling jungle_sapling oak_sapling spruce_sapling cherry_sapling pale_oak_sapling mangrove_propagule poplar_sapling",
+        ),
+        (
+            2,
+            1,
+            3,
+            4,
+            "vines pale_hanging_moss brown_mushroom red_mushroom",
+        ),
+        (2, 1, 5, 2, "lily_pad"),
+        (
+            2,
+            1,
+            2,
+            5,
+            "small_dripleaf pointed_dripstone sulfur_spike icicle rooted_dirt moss_block pale_moss_block",
+        ),
+        (2, 1, 8, 8, "sand"),
+        (2, 1, 4, 6, "red_sand"),
+        (2, 2, 1, 12, "golden_dandelion"),
+        (2, 1, 1, 5, "name_tag"),
+    ] {
+        for key in keys.split_whitespace() {
+            let s = names.get(key).unwrap_or_else(|| panic!("missing {key}"));
+            assert!(expected.insert((section, s.id, s.meta, pay, take, stock)));
+        }
+    }
+    let mut actual = BTreeSet::new();
+    for id in 1..=1024 {
+        for slot in 0..9 {
+            let o = offer(id, slot, 0).unwrap();
+            let (section, item, emeralds) = match slot {
+                0..=1 => (0, o.cost, o.goods),
+                2..=3 => (1, o.goods, o.cost),
+                _ => (2, o.goods, o.cost),
+            };
+            assert_eq!((emeralds.id, emeralds.meta), (388, 0));
+            let (meta, pay) = if item.id == 257 {
+                assert!(item.spells().names().next().is_some());
+                assert!((6..=20).contains(&o.cost.count));
+                (0, 1)
+            } else {
+                (item.meta, o.cost.count)
+            };
+            actual.insert((section, item.id, meta, pay, o.goods.count, o.stock));
+        }
+    }
+    assert_eq!(expected.len(), 102);
+    assert_eq!(actual, expected);
 }

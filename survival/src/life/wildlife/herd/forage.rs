@@ -69,7 +69,11 @@ impl Life {
         w: &mut World,
         kind: Creature,
         site: Cell,
+        id: u64,
     ) {
+        if !self.rules.mob_griefing {
+            return;
+        }
         let Some(plant) = w.loaded_block(site).filter(|&b| edible(kind, b)) else {
             return;
         };
@@ -84,8 +88,11 @@ impl Life {
             if let Some(age) = plant.sweet_berry_age() {
                 let mut harvest =
                     crate::mining::HarvestRoll::new(w.seed(), self.time, site).berries(age, 0);
-                // One berry eaten, only the remainder is collectible.
-                harvest.count -= 1;
+                // A full mouth leaves the entire harvest on the ground.
+                if !self.families.carried.contains_key(&id) {
+                    self.fox_equip(id, Stack::one(harvest.id));
+                    harvest.count -= 1;
+                }
                 if harvest.count > 0 {
                     self.drop_stack(center(site), harvest);
                 }

@@ -192,7 +192,7 @@ async fn market(currency: u16) -> Result<()> {
     host.shutdown().await
 }
 
-fn merchant_counter(realm: &mut Realm) -> u64 {
+fn merchant_counter(realm: &mut Realm, kind: Creature) -> u64 {
     let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
     for x in -3..=3 {
         for z in -4..=3 {
@@ -217,11 +217,7 @@ fn merchant_counter(realm: &mut Realm) -> u64 {
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
     life.set_world_time(2500);
-    life.entity(
-        [0.5, 116., -1.5],
-        Body::Creature(Creature::WanderingTrader),
-        20,
-    );
+    life.entity([0.5, 116., -1.5], Body::Creature(kind), 20);
     let e = life.entities.last().unwrap();
 
     let id = e.id;
@@ -249,6 +245,88 @@ fn visitors(folder: &std::path::Path) -> Config {
 }
 
 #[tokio::test]
+async fn browsing_is_exclusive_and_relative_to_each_travellers_view() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let host = open(visitors(dir.path())).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let offer = host
+        .with_realm(|realm| {
+            let id = merchant_counter(realm, Creature::WanderingTrader);
+            let life = &realm.layers[&Dimension::Overworld].life;
+            let e = life.entities.iter().find(|e| e.id == id).unwrap();
+            let view = life.village_view(e.at, 0, std::slice::from_ref(e));
+            let offer = view.trader_offer(e, 0).unwrap();
+            for id in realm.online.keys() {
+                let pack = &mut realm.explorers.get_mut(id).unwrap().pack.items;
+                *pack = Default::default();
+                pack.belt[0] = Some(offer.cost);
+            }
+            offer
+        })
+        .await;
+    let open = Input {
+        pitch: -0.22,
+        slot: 1,
+        command: Some(Command::Use),
+        ..Default::default()
+    };
+    let buy = Input { slot: 0, ..open };
+    let request = |input| Request { input, chat: None };
+    let check = |frame: &Frame, customer: Option<bool>, payment: Stack| {
+        assert_eq!(frame.village.traders[0].browsing, customer);
+        assert_eq!(frame.explorer.pack.items.belt[0], Some(payment));
+    };
+    check(&buyer.exchange(open).await?, Some(true), offer.cost);
+    check(
+        &browser::exchange(&mut visitor, request(open)).await?,
+        Some(false),
+        offer.cost,
+    );
+    check(
+        &browser::exchange(&mut visitor, request(buy)).await?,
+        Some(false),
+        offer.cost,
+    );
+    check(
+        &buyer
+            .exchange(Input {
+                command: None,
+                ..buy
+            })
+            .await?,
+        Some(true),
+        offer.cost,
+    );
+    check(&buyer.exchange(open).await?, None, offer.cost);
+    check(
+        &browser::exchange(&mut visitor, request(open)).await?,
+        Some(true),
+        offer.cost,
+    );
+    check(&buyer.exchange(buy).await?, Some(false), offer.cost);
+    check(
+        &browser::exchange(&mut visitor, request(buy)).await?,
+        Some(true),
+        offer.goods,
+    );
+    drop(visitor);
+    for _ in 0..32 {
+        let frame = buyer
+            .exchange(Input {
+                command: None,
+                ..open
+            })
+            .await?;
+        if frame.village.traders[0].browsing.is_none() {
+            check(&buyer.exchange(open).await?, Some(true), offer.cost);
+            drop(buyer);
+            return host.shutdown().await;
+        }
+    }
+    panic!("disconnected browser retained the counter")
+}
+
+#[tokio::test]
 async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let cfg = visitors(dir.path());
@@ -256,7 +334,7 @@ async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() ->
     let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
     let (id, slot, offer) = host
         .with_realm(|realm| {
-            let id = merchant_counter(realm);
+            let id = merchant_counter(realm, Creature::WanderingTrader);
             let life = &realm.layers[&Dimension::Overworld].life;
             let e = life.entities.iter().find(|e| e.id == id).unwrap();
             let view = life.village_view(e.at, 0, std::slice::from_ref(e));
@@ -361,7 +439,7 @@ async fn a_named_wanderer_survives_both_transports_and_a_restart() -> Result<()>
     let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
     let id = host
         .with_realm(|realm| {
-            let id = merchant_counter(realm);
+            let id = merchant_counter(realm, Creature::WanderingTrader);
             let block = [1, 116, 0];
             let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
             layer.world.set(block[0], block[1], block[2], Block::Anvil);
@@ -480,7 +558,7 @@ async fn allay_reference_item_can_change_hands_across_clients_and_restart() -> R
     let one = Stack { count: 1, ..wool };
     let id = host
         .with_realm(|realm| {
-            let id = merchant_counter(realm);
+            let id = merchant_counter(realm, Creature::WanderingTrader);
             let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
             for [x, y, z] in [[0, 116, -2], [-1, 117, -2], [1, 117, -2], [0, 117, -3]] {
                 layer.world.set(x, y, z, Block::Stone);
@@ -589,3 +667,420 @@ async fn allay_reference_item_can_change_hands_across_clients_and_restart() -> R
     drop((buyer, visitor));
     host.shutdown().await
 }
+
+#[tokio::test]
+async fn dedicated_posts_share_stock_and_keep_enchantments_on_both_transports() -> Result<()> {
+    for (post, item) in [(Block::Grindstone, 267), (Block::Lectern, 403)] {
+        let dir = tempfile::tempdir()?;
+        let cfg = visitors(dir.path());
+        let host = open(cfg.clone()).await?;
+        let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+        let id = host
+            .with_realm(|realm| {
+                let id = merchant_counter(realm, Creature::Villager);
+                let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+                layer.world.set(1, 116, -2, post);
+                layer.life.rules.advance_time = false;
+                for (key, user) in &realm.online {
+                    let items = &mut realm.explorers.get_mut(key).unwrap().pack.items;
+                    *items = Default::default();
+                    items.belt[0] = Some(Stack {
+                        count: 64,
+                        ..Stack::one(388)
+                    });
+                    if item == 403 && user.name == "Buyer" {
+                        items.bag[0] = Some(Stack::one(340));
+                    }
+                }
+                id
+            })
+            .await;
+        let quote = |f: &Frame| {
+            let e = f.entities.iter().find(|e| e.id == id).unwrap();
+            f.village.market_offer(e, 0, Some(Stack::one(388))).unwrap()
+        };
+        let native = buyer.exchange(Input::default()).await?;
+        let web = browser_frame(&mut visitor, false).await?;
+        let deal = quote(&native);
+        assert_eq!(deal.goods.id, item);
+        assert_ne!(deal.goods.spells().0, 0);
+        assert_eq!(deal, quote(&web));
+        let mut invalid = native.decode_scene()?;
+        invalid.frame.village.farmers[0] =
+            serde_json::from_value(serde_json::json!({"id":id,"level":1,"sold_out":4_096}))?;
+        assert!(Frame::from_scene(invalid).is_none());
+        let buy = Input {
+            command: Some(Command::Use),
+            pitch: -0.22,
+            ..Default::default()
+        };
+        let check = |frame: &Frame, n: u8, closed: bool, premium: u8| {
+            let current = quote(frame);
+            assert_eq!(current.sold_out, closed);
+            assert_eq!(current.goods, deal.goods);
+            assert_eq!(
+                current.cost,
+                Stack {
+                    count: deal.cost.count + premium,
+                    ..deal.cost
+                }
+            );
+            let items = &frame.explorer.pack.items;
+            assert_eq!(
+                items.belt[0].unwrap().count,
+                64 - n * deal.cost.count - premium
+            );
+            assert_eq!(
+                items
+                    .belt
+                    .iter()
+                    .chain(&items.bag)
+                    .flatten()
+                    .filter(|&&s| s == deal.goods)
+                    .count(),
+                usize::from(n)
+            );
+            assert!(items.bag[0].is_none());
+        };
+        check(&buyer.exchange(buy).await?, 1, false, 0);
+        let sword = item == 267;
+        // The second reader has no plain book. The two smith customers take all three swords.
+        check(
+            &browser_frame(&mut visitor, true).await?,
+            u8::from(sword),
+            false,
+            0,
+        );
+        check(&buyer.exchange(buy).await?, 1 + u8::from(sword), sword, 0);
+        check(
+            &browser_frame(&mut visitor, true).await?,
+            u8::from(sword),
+            sword,
+            0,
+        );
+        drop((buyer, visitor));
+        host.shutdown().await?;
+        let host = open(cfg).await?;
+        let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+        check(&buyer.exchange(buy).await?, 1 + u8::from(sword), sword, 0);
+        check(
+            &browser_frame(&mut visitor, true).await?,
+            u8::from(sword),
+            sword,
+            0,
+        );
+        if sword {
+            host.console("time set 5600").await?;
+            for _ in 0..30 {
+                if !quote(&buyer.exchange(Input::default()).await?).sold_out {
+                    break;
+                }
+            }
+            // Full demand on the three original swords raises just the next
+            // sword from seven to eleven. Neither customer has three buys.
+            assert_eq!(deal.cost.count, 7);
+            check(&browser_frame(&mut visitor, true).await?, 2, false, 4);
+        }
+        drop((buyer, visitor));
+        host.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn cleric_promotion_keeps_previous_stock_and_the_same_quote_for_both_customers() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let cfg = visitors(dir.path());
+    let host = open(cfg.clone()).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let id = host
+        .with_realm(|realm| {
+            let id = merchant_counter(realm, Creature::Villager);
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            layer.world.set(1, 116, -2, Block::BrewingStand);
+            layer.life.rules.advance_time = false;
+            for (key, user) in &realm.online {
+                let items = &mut realm.explorers.get_mut(key).unwrap().pack.items;
+                *items = Default::default();
+                if user.name == "Buyer" {
+                    items.belt[0] = Some(Stack {
+                        count: 32,
+                        ..Stack::one(367)
+                    });
+                } else {
+                    items.belt[..2].fill(Some(Stack::one(388)));
+                }
+            }
+            id
+        })
+        .await;
+    let quote = |f: &Frame, slot| {
+        let e = f.entities.iter().find(|e| e.id == id).unwrap();
+        f.village
+            .market_offer(e, slot, Some(Stack::one(388)))
+            .unwrap()
+    };
+    assert_eq!(
+        quote(&buyer.exchange(Input::default()).await?, 0).goods.id,
+        331
+    );
+    // Reopen the original two-counter shop, one lot of flesh from promotion.
+    host.with_realm(|realm| {
+        let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+        let mut saved = serde_json::to_value(&*life).unwrap();
+        let c = &mut saved["careers"][id.to_string()];
+        c["experience"] = 8.into();
+        c["traded"] = true.into();
+        c["produce"] = serde_json::json!([15, 12]);
+        *life = serde_json::from_value(saved).unwrap();
+    })
+    .await;
+    let web = browser_frame(&mut visitor, true).await?;
+    let old = quote(&web, 0);
+    assert!(old.sold_out);
+    assert_eq!(old.goods.id, 331);
+    assert_eq!(quote(&web, 8), old);
+    assert_eq!(
+        web.explorer.pack.items.belt[..2],
+        [Some(Stack::one(388)); 2]
+    );
+    let buy = Input {
+        command: Some(Command::Use),
+        pitch: -0.22,
+        ..Default::default()
+    };
+    let promoted = buyer.exchange(buy).await?;
+    assert_eq!(promoted.explorer.pack.items.belt[0], Some(Stack::one(388)));
+    let lapis = quote(&promoted, 1);
+    assert_eq!((lapis.goods.id, lapis.goods.meta), (351, 4));
+    assert!(!lapis.sold_out);
+    let check = |f: &Frame| {
+        assert_eq!(quote(f, 0), old);
+        assert_eq!(quote(f, 8), old);
+        assert_eq!(quote(f, 1), lapis);
+        let e = f.entities.iter().find(|e| e.id == id).unwrap();
+        assert!(
+            f.village
+                .market_offer(e, 0, Some(Stack::one(367)))
+                .unwrap()
+                .sold_out
+        );
+    };
+    check(&promoted);
+    check(&browser_frame(&mut visitor, false).await?);
+    let paid = browser::exchange(
+        &mut visitor,
+        Request {
+            input: Input { slot: 1, ..buy },
+            chat: None,
+        },
+    )
+    .await?;
+    check(&paid);
+    assert_eq!(
+        paid.explorer.pack.items.belt[..2],
+        [Some(Stack::one(388)), Some(lapis.goods)]
+    );
+    drop((buyer, visitor));
+    host.shutdown().await?;
+    let host = open(cfg).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let again = buyer.exchange(buy).await?;
+    check(&again);
+    assert_eq!(again.explorer.pack.items.belt[0], Some(Stack::one(388)));
+    let web = browser_frame(&mut visitor, true).await?;
+    check(&web);
+    assert_eq!(
+        web.explorer.pack.items.belt[..2],
+        paid.explorer.pack.items.belt[..2]
+    );
+    drop((buyer, visitor));
+    host.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn both_clients_see_the_last_enchanted_piece_leave_the_master_market() -> Result<()> {
+    for (post, item, tag, rows, index) in [
+        (Block::BlastFurnaceEast, 311, "armorer", 18, 17),
+        (Block::SmithingTable, 278, "toolsmith", 16, 15),
+        (Block::FletchingTable, 261, "fletcher", 12, 8),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let host = open(visitors(dir.path())).await?;
+        let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+        let id = host
+            .with_realm(|realm| {
+                let id = merchant_counter(realm, Creature::Villager);
+                let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+                layer.world.set(1, 116, -2, post);
+                layer.life.rules.advance_time = false;
+                id
+            })
+            .await;
+        buyer.exchange(Input::default()).await?;
+        host.with_realm(|realm| {
+            let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+            let mut saved = serde_json::to_value(&*life).unwrap();
+            let c = &mut saved["careers"][id.to_string()];
+            c["experience"] = 250.into();
+            c["traded"] = true.into();
+            let mut used = vec![0; rows];
+            used[index] = 2;
+            c["produce"] = serde_json::json!({(tag):used});
+            *life = serde_json::from_value(saved).unwrap();
+        })
+        .await;
+        let quote = |f: &Frame| {
+            let e = f.entities.iter().find(|e| e.id == id).unwrap();
+            (0..9)
+                .find_map(|s| {
+                    let q = f.village.market_offer(e, s, Some(Stack::one(388)))?;
+                    (q.goods.id == item && q.stock == 3).then_some((s, q))
+                })
+                .unwrap()
+        };
+        let (slot, deal) = quote(&buyer.exchange(Input::default()).await?);
+        assert_eq!(
+            quote(&browser_frame(&mut visitor, false).await?),
+            (slot, deal)
+        );
+        assert!(!deal.sold_out && deal.goods.spells().0 != 0);
+        host.with_realm(|realm| {
+            for key in realm.online.keys() {
+                let items = &mut realm.explorers.get_mut(key).unwrap().pack.items;
+                *items = Default::default();
+                items.belt[slot] = Some(deal.cost);
+            }
+        })
+        .await;
+        let input = Input {
+            command: Some(Command::Use),
+            pitch: -0.22,
+            slot: slot as u8,
+            ..Default::default()
+        };
+        let native = buyer.exchange(input).await?;
+        let web = browser::exchange(&mut visitor, Request { input, chat: None }).await?;
+        let mut closed = deal;
+        closed.sold_out = true;
+        assert_eq!(quote(&native), (slot, closed));
+        assert_eq!(quote(&web), (slot, closed));
+        assert!(native.explorer.pack.items.belt.contains(&Some(deal.goods)));
+        assert_eq!(web.explorer.pack.items.belt[slot], Some(deal.cost));
+        if item == 311 {
+            let mut bad = native.decode_scene()?;
+            bad.frame.village.farmers[0] =
+                serde_json::from_value(serde_json::json!({"id":id,"level":5,"sold_out":1024}))?;
+            assert!(Frame::from_scene(bad).is_none());
+        }
+        drop((buyer, visitor));
+        host.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn cartographer_unlocks_the_same_local_banners_for_two_customers() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cfg = visitors(dir.path());
+    let host = open(cfg.clone()).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    let id = host
+        .with_realm(|realm| {
+            let id = merchant_counter(realm, Creature::Villager);
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            layer.world.set(1, 116, -2, Block::CartographyTable);
+            layer.life.rules.advance_time = false;
+            for key in realm.online.keys() {
+                let items = &mut realm.explorers.get_mut(key).unwrap().pack.items;
+                *items = Default::default();
+                items.belt[0] = Some(Stack::one(345));
+                items.belt[1] = Some(Stack {
+                    count: 2,
+                    ..Stack::one(388)
+                });
+            }
+            id
+        })
+        .await;
+    buyer.exchange(Input::default()).await?;
+    host.with_realm(|realm| {
+        let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+        let mut save = serde_json::to_value(&*life).unwrap();
+        let c = &mut save["careers"][id.to_string()];
+        c["traded"] = true.into();
+        c["experience"] = 130.into();
+        c["produce"]["cartographer"] = serde_json::json!([0, 12, 0, 11, 0, 0]);
+        *life = serde_json::from_value(save).unwrap();
+    })
+    .await;
+    let sale = |f: &Frame, slot| {
+        let e = f.entities.iter().find(|e| e.id == id).unwrap();
+        f.village.market_offer(e, slot, Some(Stack::one(388)))
+    };
+    let before = browser_frame(&mut visitor, false).await?;
+    let map = sale(&before, 0).unwrap();
+    assert_eq!(map.goods, Stack::one(358));
+    assert!(map.sold_out);
+    assert!(sale(&before, 1).is_none());
+    let buy = Input {
+        command: Some(Command::Use),
+        pitch: -0.22,
+        ..Default::default()
+    };
+    let promoted = buyer.exchange(buy).await?;
+    let paid_in = &promoted.explorer.pack.items.belt;
+    assert_eq!(paid_in[0], None);
+    assert_eq!(
+        paid_in[1],
+        Some(Stack {
+            count: 3,
+            ..Stack::one(388)
+        })
+    );
+    let banners = [1, 2].map(|i| sale(&promoted, i).unwrap());
+    assert_ne!(banners[0].goods, banners[1].goods);
+    let check = |f: &Frame| {
+        let e = f.entities.iter().find(|e| e.id == id).unwrap();
+        assert!(
+            f.village
+                .market_offer(e, 0, Some(Stack::one(345)))
+                .unwrap()
+                .sold_out
+        );
+        assert_eq!(sale(f, 0), Some(map));
+        assert_eq!([1, 2].map(|i| sale(f, i).unwrap()), banners);
+    };
+    let refused = browser_frame(&mut visitor, true).await?;
+    assert_eq!(refused.explorer.pack.items.belt[0], Some(Stack::one(345)));
+    check(&refused);
+    let paid = browser::exchange(
+        &mut visitor,
+        Request {
+            input: Input { slot: 1, ..buy },
+            chat: None,
+        },
+    )
+    .await?;
+    assert!((4257..=4272).contains(&banners[0].goods.id));
+    assert_eq!(paid.explorer.pack.items.belt[1], Some(banners[0].goods));
+    drop((buyer, visitor));
+    host.shutdown().await?;
+    let host = open(cfg).await?;
+    let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
+    check(&buyer.exchange(Input::default()).await?);
+    let saved = browser_frame(&mut visitor, false).await?;
+    check(&saved);
+    assert_eq!(
+        saved.explorer.pack.items.belt,
+        paid.explorer.pack.items.belt
+    );
+    drop((buyer, visitor));
+    host.shutdown().await?;
+    Ok(())
+}
+
+mod paging;
+mod prices;

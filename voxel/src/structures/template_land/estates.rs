@@ -182,6 +182,53 @@ pub(in crate::structures) fn abandoned(
     }
 }
 
+// Placement and resident discovery must visit exactly the same rooms.
+pub(super) fn storey(
+    v: u64,
+    floor: i32,
+    jail: bool,
+    configured: bool,
+    mut stamp: impl FnMut(&str, [i32; 3], u64),
+) {
+    for (x, z) in [(-8, -8), (8, -8), (-8, 8), (8, 8)] {
+        if (floor, x, z) == (0, 8, 8) && jail {
+            continue;
+        }
+        // Split one double room into two single bays on some starts.
+        // Leave the partition and gallery wall of the secret bay intact.
+        if (floor, x, z) == (0, 8, 8) && configured && (v >> 10) % 4 == 1 {
+            stamp("woodland_mansion/1x1_a1", [8, 0, 4], 0);
+            stamp("woodland_mansion/indoors_door_1", [4, 0, 4], 0);
+            stamp("woodland_mansion/1x1_as2", [8, 0, 12], 0);
+            continue;
+        }
+        let piece = match (floor, x, z) {
+            (0, -8, -8) => "1x2_a6".to_owned(),
+            (0, 8, -8) => "1x2_a7".to_owned(),
+            (0, -8, 8) => "1x2_a4".to_owned(),
+            (0, _, _) => format!("1x2_b{}", 1 + v % 5),
+            (8, -8, -8) => format!("1x2_c{}", 1 + (v >> 4) % 4),
+            (8, 8, -8) => format!("1x2_d{}", 1 + (v >> 6) % 5),
+            (8, -8, 8) => "1x2_se1".to_owned(),
+            _ => "1x2_d2".to_owned(),
+        };
+        stamp(
+            &format!("woodland_mansion/{piece}"),
+            [x, floor, z],
+            if x < 0 { 2 } else { 0 },
+        );
+        let side = x.signum() * 4;
+        stamp(
+            &format!(
+                "woodland_mansion/indoors_door_{}",
+                if floor == 0 { 1 } else { 2 }
+            ),
+            [side, floor, z],
+            0,
+        );
+    }
+}
+
 pub(super) fn mansion(b: &mut Brush, jail: bool) {
     // Stack the 8- and 11-high room sets around a two-storey stairwell.
     // One-block partitions leave a seven-wide clear central gallery.
@@ -200,43 +247,9 @@ pub(super) fn mansion(b: &mut Brush, jail: bool) {
                 );
             }
         }
-        for (x, z) in [(-8, -8), (8, -8), (-8, 8), (8, 8)] {
-            if (floor, x, z) == (0, 8, 8) && jail {
-                continue;
-            }
-            // Split one double room into two single bays on some starts.
-            // Leave the partition and gallery wall of the secret bay intact.
-            if (floor, x, z) == (0, 8, 8) && b.configured_cages() && (v >> 10) % 4 == 1 {
-                b.stamp("woodland_mansion/1x1_a1", [8, 0, 4], 0);
-                b.stamp("woodland_mansion/indoors_door_1", [4, 0, 4], 0);
-                b.stamp("woodland_mansion/1x1_as2", [8, 0, 12], 0);
-                continue;
-            }
-            let piece = match (floor, x, z) {
-                (0, -8, -8) => "1x2_a6".to_owned(),
-                (0, 8, -8) => "1x2_a7".to_owned(),
-                (0, -8, 8) => "1x2_a4".to_owned(),
-                (0, _, _) => format!("1x2_b{}", 1 + v % 5),
-                (8, -8, -8) => format!("1x2_c{}", 1 + (v >> 4) % 4),
-                (8, 8, -8) => format!("1x2_d{}", 1 + (v >> 6) % 5),
-                (8, -8, 8) => "1x2_se1".to_owned(),
-                _ => "1x2_d2".to_owned(),
-            };
-            b.stamp(
-                &format!("woodland_mansion/{piece}"),
-                [x, floor, z],
-                if x < 0 { 2 } else { 0 },
-            );
-            let side = x.signum() * 4;
-            b.stamp(
-                &format!(
-                    "woodland_mansion/indoors_door_{}",
-                    if floor == 0 { 1 } else { 2 }
-                ),
-                [side, floor, z],
-                0,
-            );
-        }
+        storey(v, floor, jail, b.configured_cages(), |name, p, turn| {
+            b.stamp(name, p, turn)
+        });
     }
     if jail {
         // Project one ground-floor wing beyond the upper storey. Its

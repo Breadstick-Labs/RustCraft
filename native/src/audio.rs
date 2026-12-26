@@ -231,7 +231,7 @@ pub struct Audio {
     listener: water::Listener,
     masons: stonecutter::Masons,
     previous_feet: Option<[f32; 3]>,
-    previous_health: Option<u8>,
+    previous_health: Option<f32>,
     stride: f32,
     last_music: Option<Instant>,
     sequence: u32,
@@ -463,7 +463,7 @@ impl Audio {
     pub fn update(&mut self, explorer: &Explorer, sound: f32, music: f32) {
         let now = Instant::now();
         self.ambient.set(music);
-        let health = explorer.vitals.health;
+        let health = explorer.vitals.exact_health();
         if self
             .previous_health
             .replace(health)

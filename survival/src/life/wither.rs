@@ -79,6 +79,9 @@ impl Life {
 }
 impl Life {
     pub(super) fn sunder(&mut self, w: &mut World, [x, y, z]: Cell, blue: bool) {
+        if !self.rules.mob_griefing {
+            return;
+        }
         // Both the body and an empowered skull bypass ordinary resistance.
         // Use the world edit path so affected containers still shed contents.
         for dx in -1..=1 {
@@ -124,9 +127,24 @@ impl Life {
             e.health = e.health.saturating_add(5).min(Wither.max_hp());
         }
     }
-    pub(super) fn rose(&mut self, w: &mut World, point: Point) {
+
+    // Resolve after the skull blast so it cannot consume its own reward.
+    pub(super) fn rose_for(&mut self, w: &mut World, point: Point, credit: Option<(u64, u64)>) {
+        if let Some((source, hit)) = credit
+            && self.time.wrapping_sub(hit) <= 100
+            && self
+                .entities
+                .iter()
+                .any(|e| e.id == source && e.health > 0 && matches!(e.body, Body::Creature(Wither)))
+        {
+            self.rose(w, point);
+        }
+    }
+
+    fn rose(&mut self, w: &mut World, point: Point) {
         let p = cell(point);
-        if at(w, p) == Block::Air
+        if self.rules.mob_griefing
+            && at(w, p) == Block::Air
             && crate::environment::plant_supported(w, p, Block::WitherRose)
             && self.change(w, p, Block::WitherRose)
         {
@@ -292,6 +310,11 @@ mod tests {
         assert!(!l.entities[0].charging());
         assert_eq!(stars(&l), 0);
         l.entities[0].health = 1;
+        // Intrinsic armor softens the first punch below a full point.
+        assert!(l.attack(&mut w, aim, 0, &mut a, 0));
+        assert_eq!(stars(&l), 0);
+        assert_eq!(l.entities[0].health, 1);
+        l.time += 11;
         assert!(l.attack(&mut w, aim, 0, &mut a, 0));
         assert_eq!(stars(&l), 1);
         l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();

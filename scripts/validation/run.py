@@ -125,7 +125,7 @@ def validate_content(cases, items, recipes):
     for row in recipes:
         item, meta, count = map(int, row["output_id_meta_count"].split(":"))
         # Tag new stacks so older readers cannot silently discard them.
-        if item in (417, 418, 419, 512, 513, 514) or (item, meta) == (383, 100):
+        if item in (417, 418, 419, 512, 513, 514) or 526 <= item <= 530 or (item, meta) == (383, 100):
             output_meta = {"horse_item": meta}
         elif (515 <= item <= 522 or (item == 383 and 121 <= meta <= 124)
               or (item == 373 and meta in (8205, 8269, 16397, 16461))):
@@ -136,9 +136,11 @@ def validate_content(cases, items, recipes):
               or 182 <= item <= 201 or 203 <= item <= 208 or 214 <= item <= 217
               or item in (210, 211, 407, 408, 452, 600, 601, 602)
               or 218 <= item <= 229 or 603 <= item <= 606
-              or 242 <= item <= 246 or item in (249, 250, 254, 386, 403)
+              or 242 <= item <= 246 or item in (249, 250, 254, 385, 386, 403)
               or item in (411, 412, 413, 415, 421, 423, 424) or 523 <= item <= 525
-              or 644 <= item <= 671 or 675 <= item <= 704 or 720 <= item <= 722 or item >= 4096
+              or 531 <= item <= 539 or 644 <= item <= 671 or 675 <= item <= 705
+              or item in (707, 708) or 720 <= item <= 729 or item >= 4096
+              or item == 344 and meta != 0
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
@@ -259,7 +261,7 @@ def validate_travel(cases):
     require("exit", cases.get("exit", {}).keys(),
             (f"{seed}/{layout}" for seed in (0, 1, 8, 15) for layout in layouts.split()))
     for key, row in cases["exit"].items():
-        expect(row, f"exit/{key}", portal=20, floor=37, xp=20000, cells=78, repeat=False)
+        expect(row, f"exit/{key}", portal=20, floor=37, xp=12000, cells=78, repeat=False)
     require("return", cases.get("return", {}).keys(),
             (f"{n}/{died}" for n in range(10) for died in ("true", "false")))
     for key, row in cases["return"].items():

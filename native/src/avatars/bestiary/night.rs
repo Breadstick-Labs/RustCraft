@@ -2,6 +2,17 @@
 //! shoulder as the respective hand even while the body faces across a path.
 use super::*;
 
+// Keep all facets of the bar on the hand joint, including the bright
+// ridge that catches light when viewed from above.
+fn ingot(m: &mut Model, a: Joint, [x, y, z]: Grid) {
+    m.part(a, [x, y, z], [10, 3, 6], 0xf5ad24);
+    m.part(a, [x, y + 2, z], [8, 1, 4], 0xffed77);
+    m.part(a, [x, y, z - 3], [8, 2, 1], 0xffcf38);
+    if m.ornate {
+        m.part(a, [x - 2, y + 1, z - 3], [3, 1, 2], 0xfffaad);
+    }
+}
+
 fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
     let h = if m.small { 9 } else { 12 };
     let w = 7;
@@ -14,7 +25,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             // Both sleeves are built in the archer's shoulder space below.
             continue;
         }
-        if m.kind == WanderingTrader {
+        if m.kind == WanderingTrader && m.skin == 0 {
             // A single folded pair, connected to the body at the shoulders.
             m.part(BODY, [s * 10, 19, -2], [6, 8, 8], coat);
             m.part(BODY, [s * 9, 16, -6], [6, 5, 7], shade(coat, -22));
@@ -22,12 +33,19 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
         }
         // Two articulated bones meet at the elbow. Both ends of the
         // bracer stay on the forearm while the hand follows its grip.
-        if !m.small && (matches!(m.kind, Pillager | Witch) || m.kind == Piglin && m.skin == 0) {
-            let upper = if m.kind == Witch { 136 } else { 128 } + u8::from(s < 0) * 2;
+        if !m.small
+            && (matches!(m.kind, Pillager | Witch | WanderingTrader)
+                || m.kind == Piglin && m.skin == 0)
+        {
+            let upper = if matches!(m.kind, Witch | WanderingTrader) {
+                136
+            } else {
+                128
+            } + u8::from(s < 0) * 2;
             let (u, f) = (Joint(upper, [0; 3]), Joint(upper + 1, [0; 3]));
             let x = s * 11;
             m.part(u, [x, 18, 0], [8, 7, 7], coat);
-            let sleeve = if m.kind == Witch {
+            let sleeve = if matches!(m.kind, Witch | WanderingTrader) {
                 shade(coat, -22)
             } else {
                 skin
@@ -41,6 +59,26 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             continue;
         }
         let a = arm([s * 11, 21, 0]);
+        let offhand = (s < 0) == (m.skin & 8 != 0);
+        if m.kind == Piglin && offhand && m.skin & 2 != 0 {
+            // Bend the elbow and rest the ingot across the raised palm.
+            let (x, y, z) = (
+                s * 11,
+                if m.small { 17 } else { 16 },
+                if m.small { -7 } else { -9 },
+            );
+            m.part(a, [x, 20, 0], [8, 7, 7], coat);
+            m.part(a, [x, y, z / 2], [7, 5, -z + 1], skin);
+            m.part(a, [x, y, z], [7, 5, 7], skin);
+            if m.ornate {
+                m.part(a, [x, y, z + 4], [8, 6, 2], shade(coat, -40));
+            }
+            ingot(m, a, [x, y + 3, z - 1]);
+            continue;
+        }
+        if m.kind == Piglin && m.small && !offhand && m.skin & 4 != 0 {
+            ingot(m, a, [s * 11, 13, -6]);
+        }
         m.part(a, [s * 11, 21 - reach / 2, 0], [w, reach, 6], skin);
         m.part(a, [s * 11, 20, 0], [w + 1, 6, 7], coat);
         m.part(a, [s * 11, 22 - reach, -1], [7, 5, 7], skin);
@@ -58,7 +96,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
 }
 
 fn hatchet(m: &mut Model, gold: bool) {
-    let a = arm([11, 21, 0]);
+    let a = blade([11, 21, 0]);
     let c = if gold { HONEY } else { IRON };
     m.part(a, [11, 12, -4], [3, 13, 3], EARTH);
     m.part(a, [11, 17, -7], [4, 5, 9], shade(c, -23));
@@ -93,6 +131,22 @@ fn stock(m: &mut Model) {
     m.part(bolt, [11, 15, -3], [3, 1, 4], SHELL);
 }
 
+pub(super) fn drink(m: &mut Model, milk: bool) {
+    if !milk {
+        return flask(m);
+    }
+    let j = Joint(135, [0; 3]);
+    m.part(j, [11, 11, -3], [8, 5, 8], 0x707d8b);
+    m.part(j, [11, 13, -3], [10, 1, 10], 0xc8d3d7);
+    m.part(j, [11, 14, -3], [8, 1, 8], 0xfff9e8);
+    for x in [6, 16] {
+        m.part(j, [x, 12, -3], [1, 3, 2], IRON);
+    }
+    if m.ornate {
+        m.part(j, [11, 10, -7], [6, 1, 1], SHELL);
+    }
+}
+
 fn flask(m: &mut Model) {
     let j = Joint(135, [0; 3]);
     m.part(j, [11, 11, -3], [6, 3, 6], 0x9626a7);
@@ -101,6 +155,23 @@ fn flask(m: &mut Model) {
     m.part(j, [11, 15, -3], [4, 1, 4], 0xf2d6ff);
     m.part(j, [11, 16, -3], [2, 1, 2], EARTH);
     m.part(j, [12, 12, -6], [1, 2, 1], SHELL);
+}
+
+// A forked sea-green pennant with a copper chevron, fixed to the back
+// harness so it stays upright while the head turns and both arms reload.
+fn captain(m: &mut Model) {
+    let copper = 0xe49c56;
+    let cloth = 0x236360;
+    m.part(BODY, [0, 18, 6], [6, 6, 4], shade(EARTH, -22));
+    m.part(BODY, [0, 30, 9], [2, 26, 2], EARTH);
+    m.part(BODY, [0, 42, 10], [22, 2, 2], copper);
+    m.part(BODY, [0, 36, 11], [18, 10, 1], cloth);
+    m.pair(BODY, [6, 30, 11], [6, 2, 1], cloth);
+    for z in [10, 12] {
+        m.pair(BODY, [5, 38, z], [4, 2, 1], copper);
+        m.pair(BODY, [3, 36, z], [4, 2, 1], copper);
+        m.part(BODY, [0, 34, z], [4, 2, 1], copper);
+    }
 }
 
 pub(super) fn cloak(m: &mut Model) {
@@ -128,7 +199,7 @@ pub(super) fn cloak(m: &mut Model) {
         m.part(BODY, [0, 10, 0], [17, 11, 11], coat);
         m.part(BODY, [0, 5, 0], [18, 2, 12], trim);
         m.part(BODY, [0, 11, -6], [2, 10, 1], trim);
-        if m.kind == WanderingTrader {
+        if m.kind == WanderingTrader && m.skin == 0 {
             m.part(BODY, [0, 16, -7], [15, 4, 6], shade(coat, -22));
             m.part(BODY, [1, 16, -10], [6, 3, 2], skin);
         }
@@ -165,6 +236,9 @@ pub(super) fn cloak(m: &mut Model) {
         Pillager => stock(m),
         Vindicator => hatchet(m, false),
         _ => unreachable!(),
+    }
+    if matches!(m.kind, Pillager | Vindicator) && !m.small && m.skin == 1 {
+        captain(m);
     }
     if m.ornate {
         m.pair(j, [6, 24, z], [3, 1, 1], shade(skin, -22));

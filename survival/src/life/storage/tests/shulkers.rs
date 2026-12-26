@@ -274,12 +274,10 @@ fn shulker_explosion_dispenser_and_piston_reissue_only_once() {
         &mut w,
         rustcraft_voxel::machines::Blast {
             at: P,
+            center: P.map(|n| n as f32 + 0.5),
             power: 4.,
             broken: [(P, block)].into(),
-            site_chests: Default::default(),
-            site_pots: Default::default(),
-            site_banners: Default::default(),
-            wild_nests: Default::default(),
+            ..Default::default()
         },
     );
     l.reconcile_cell(&mut w, P);

@@ -4,6 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 use villagers::{Origin, Outfit, Profession};
 mod gear;
+mod reputation;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -13,7 +14,18 @@ pub use view::{Patient, TraderStock, VillageView};
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Recovery {
     patients: BTreeMap<u64, Infection>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) emerging: BTreeMap<u64, u8>,
+    // Pickup permission and enchanted or acquired stacks are independent.
+    // The kit alone cannot represent enchantments, provenance or wear.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    scavengers: BTreeMap<u64, gear::Worn>,
+    // Marked chickens keep their reward and stop laying after dismount.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(in crate::life) jockey_chickens: BTreeSet<u64>,
     grateful: BTreeMap<u64, BTreeSet<u64>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    opinions: BTreeMap<u64, BTreeMap<u64, reputation::Opinion>>,
     dizzy: BTreeMap<u64, u64>,
     pub(in crate::life) cages: BTreeSet<Cell>,
 }
@@ -22,6 +34,10 @@ pub(in crate::life) struct Recovery {
 struct Infection {
     cure: Option<Cure>,
     gear: gear::Worn,
+    // Young patients have an origin-only appearance. Remember the one
+    // profession that survives an untraded cure until the child grows up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    young_nitwit: bool,
     // Kill credit lasts only until this step's removal pass.
     #[serde(skip)]
     credited: bool,
@@ -34,23 +50,62 @@ struct Cure {
 }
 
 impl Recovery {
+    pub(super) fn transfer_gear(&mut self, id: u64, destination: &mut Self, new_id: u64) {
+        if let Some(gear) = self.scavengers.remove(&id) {
+            destination.scavengers.insert(new_id, gear);
+        }
+    }
+
     pub(super) fn admit(&mut self, id: u64) {
         self.patients.entry(id).or_default();
     }
 
     pub(in crate::life) fn is_empty(&self) -> bool {
         self.patients.is_empty()
+            && self.emerging.is_empty()
+            && self.scavengers.is_empty()
+            && self.jockey_chickens.is_empty()
             && self.grateful.is_empty()
+            && self.opinions.is_empty()
             && self.dizzy.is_empty()
             && self.cages.is_empty()
     }
 
-    pub(in crate::life) fn prune(&mut self, entities: &[Entity], now: u64) {
-        self.patients.retain(|&id, _| {
-            entities
-                .iter()
-                .any(|e| e.id == id && e.zombie_villager().is_some())
+    fn prune(
+        &mut self,
+        entities: &[Entity],
+        now: u64,
+        living: Option<&BTreeSet<u64>>,
+    ) -> Vec<Stack> {
+        let mut lost = Vec::new();
+        self.scavengers.retain(|&id, gear| {
+            let keep = match living {
+                Some(alive) => alive.contains(&id),
+                None => entities
+                    .iter()
+                    .any(|e| e.id == id && matches!(e.body, Body::Creature(_) | Body::Young(_))),
+            };
+            if !keep {
+                lost.extend(gear.acquired());
+            }
+            keep
         });
+        self.emerging.retain(|id, remaining| {
+            (1..=136).contains(remaining)
+                && entities
+                    .iter()
+                    .any(|e| e.id == *id && matches!(e.body, Body::Creature(Creature::Warden)))
+        });
+        self.patients.retain(|&id, patient| {
+            let keep = entities
+                .iter()
+                .any(|e| e.id == id && e.zombie_villager().is_some());
+            if !keep {
+                lost.extend(patient.gear.acquired());
+            }
+            keep
+        });
+        self.prune_opinions(entities, now, living);
         self.grateful.retain(|&id, _| {
             entities
                 .iter()
@@ -62,6 +117,7 @@ impl Recovery {
                     .iter()
                     .any(|e| e.id == id && e.villager().is_some())
         });
+        lost
     }
 
     pub(in crate::life) fn assign_solo_owner(&mut self, owner: u64) {
@@ -72,11 +128,22 @@ impl Recovery {
                 cure.owner = owner;
             }
         }
+        for customers in self.opinions.values_mut() {
+            if let Some(record) = customers.remove(&0) {
+                customers.entry(owner).or_insert(record);
+            }
+        }
         for owners in self.grateful.values_mut() {
             if owners.remove(&0) {
                 owners.insert(owner);
             }
         }
+    }
+
+    pub(super) fn cured(&self, id: u64) -> bool {
+        self.grateful
+            .get(&id)
+            .is_some_and(|owners| !owners.is_empty())
     }
 
     pub(super) fn grateful(&self, id: u64, owner: u64) -> bool {
@@ -109,6 +176,12 @@ pub(super) fn infected(at: Point, roll: u64) -> Mob {
     }
 }
 
+#[derive(Default)]
+pub(super) struct WeaponImpact {
+    pub(super) looting: u8,
+    pub(super) knockback: u8,
+}
+
 fn dangerous(difficulty: Difficulty, roll: u64) -> bool {
     match difficulty {
         Difficulty::Easy | Difficulty::Peaceful => false,
@@ -118,13 +191,22 @@ fn dangerous(difficulty: Difficulty, roll: u64) -> bool {
 }
 
 impl Life {
+    /// Peaceful and administrative removal can bypass death and its drops.
+    /// Retire the backing stores of any carried boxes, hives and books.
+    pub(in crate::life) fn prune_recovery(&mut self, living: Option<&BTreeSet<u64>>) {
+        for item in self.recovery.prune(&self.entities, self.time, living) {
+            self.discard_home(item);
+        }
+    }
+
     pub(super) fn infected_arrival(&mut self, w: &World, mob: Mob, roll: u64) {
         let mut look = Outfit::newcomer(Origin::at(w, mob.at));
+        let draw = mix(roll ^ 0x17da_2094);
+        let profession = Profession::ALL[(draw % Profession::ALL.len() as u64) as usize];
         let body = if mob.young {
             Body::Young(Creature::Zombie)
         } else {
-            let draw = mix(roll ^ 0x17da_2094);
-            look.profession = Profession::ALL[(draw % Profession::ALL.len() as u64) as usize];
+            look.profession = profession;
             Body::Creature(Creature::Zombie)
         };
         self.entity(mob.at, body, 20);
@@ -134,14 +216,63 @@ impl Life {
             e.id,
             Infection {
                 gear: gear::Worn::spawn(self.rules.difficulty, roll),
+                young_nitwit: mob.young && profession == Profession::Nitwit,
                 ..Default::default()
             },
         );
     }
 
+    fn warn_endermites(&mut self, w: &World, id: u64, at: Point, attacker: u64) {
+        // The call covers a one-block volume starting at the victim's
+        // feet, extended by follow range horizontally and ten vertically.
+        let species = Creature::Endermite.species();
+        let reach = f32::from(species.follow_range);
+        let [width, height, _] = species.adult;
+        for e in &self.entities {
+            if e.health == 0
+                || !matches!(e.body, Body::Creature(Creature::Endermite))
+                || w.loaded_block(cell(e.at)).is_none()
+            {
+                continue;
+            }
+            let [x, y, z] = std::array::from_fn(|i| e.at[i] - at[i]);
+            let close = |gap: f32| gap > -reach - width * 0.5 && gap < 1. + reach + width * 0.5;
+            if close(x)
+                && close(z)
+                && y > -10. - height
+                && y < 11.
+                && let Some(brain) = self.brains.get_mut(&e.id)
+                && (e.id == id || brain.quarry_report().is_none() && brain.defend.is_none())
+            {
+                brain.defend = Some((attacker, self.time.saturating_add(200)));
+            }
+        }
+    }
+
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
+        self.resolve_strike(w, id, source, &mut WeaponImpact::default());
+    }
+
+    pub(super) fn resolve_strike(
+        &mut self,
+        w: &World,
+        id: u64,
+        source: Mob,
+        impact: &mut WeaponImpact,
+    ) {
+        let mut mouth = None;
         let mut base = if source.cube_size().is_some() {
             source.cube_damage()
+        } else if source.killer_rabbit() {
+            rabbits::DAMAGE
+        } else if source.kind == Creature::Fox {
+            let bite = source.kind.species().hit;
+            if let Some(item) = self.families.fox_weapon(source.id) {
+                mouth = Some(item.spells());
+                combat::armed_hit(bite, item)
+            } else {
+                bite
+            }
         } else if source.kind == Creature::Goat {
             if source.young { 1 } else { 2 }
         } else if source.kind == Creature::IronGolem {
@@ -156,6 +287,8 @@ impl Life {
                     | Creature::Warden
                     | Creature::Dolphin
                     | Creature::PolarBear
+                    | Creature::Panda
+                    | Creature::Frog
                     | Creature::Wolf
                     | Creature::Cat
                     | Creature::Ocelot
@@ -170,9 +303,10 @@ impl Life {
             && let Some(brain) = self.brains.get(&source.id)
             && let Some(attacker) = self.entities.iter().find(|e| e.id == source.id)
         {
-            base = brain.hit_strength(attacker);
-            dose = brain.melee_dose(attacker.weapon(), self.rules.difficulty);
+            base = brain.hit_strength(attacker, &self.recovery);
+            dose = brain.melee_dose(attacker, &self.recovery, self.rules.difficulty);
         }
+        let world_time = self.world_time();
         let Some(e) = self
             .entities
             .iter_mut()
@@ -189,7 +323,16 @@ impl Life {
         if undead && e.zombie_villager().is_some() {
             return;
         }
-        let damage = self.recovery.attack(&self.alchemy, source.id, base);
+        // A kinetic thrust uses the creature's base power. Strength and
+        // Weakness only modify ordinary melee.
+        let damage = self
+            .brains
+            .get(&source.id)
+            .and_then(|b| b.creature_spear(id, self.time))
+            .map_or_else(
+                || self.recovery.attack(&self.alchemy, source.id, base),
+                |hit| self.recovery.spear_damage(source.id, hit.damage),
+            );
         if self.families.launch_cube(
             e,
             std::array::from_fn(|i| e.at[i] - source.at[i]),
@@ -198,14 +341,79 @@ impl Life {
         ) {
             return;
         }
-        let damage = self
-            .alchemy
-            .damage(e, e.physical_damage(self.recovery.protect(id, damage)));
+        let (damage, landed) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
         if Brain::axolotl_impact(&mut self.brains, w, e, self.time, damage) {
             self.alchemy.grant_regeneration(e.id, 200);
         }
-        e.health = e.health.saturating_sub(damage);
-        if damage > 0 && e.health > 0 && source.kind == Creature::Goat {
+        rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+        if landed {
+            if let Some(spells) = mouth {
+                // Rescue can consume the defender's totem and grant fire
+                // resistance on this very hit. Never shorten an existing burn.
+                let fire = spells.level(20);
+                if fire > 0
+                    && (e.health == 0 || !self.alchemy.fireproof(id))
+                    && let Body::Creature(kind) | Body::Young(kind) = e.body
+                    && !kind.fireproof()
+                {
+                    let end = self.burning.entry(id).or_default();
+                    *end = (*end).max(self.time + u64::from(fire) * 80);
+                }
+                if e.health == 0 {
+                    impact.looting = spells.level(21);
+                } else {
+                    impact.knockback = spells.level(19);
+                }
+            }
+            self.flowers.rose_mobs.remove(&id);
+            self.horde
+                .bitten(e, self.brains.get(&e.id), source, self.rules);
+        }
+        if landed && source.kind == Creature::Wolf && source.owner.is_some() {
+            self.recent_hits.struck(e, self.time);
+            if e.health == 0 {
+                self.recovery.reward(&mut self.encounter, e, self.time);
+                let drops = crate::life::loot::rewards(
+                    e,
+                    self.time,
+                    0,
+                    &self.burning,
+                    self.brains.get(&id),
+                    &self.recovery,
+                    &self.jockeys,
+                );
+                for (at, stack) in drops.into_iter().flatten() {
+                    self.drop_stack(at, stack);
+                }
+                return;
+            }
+        }
+        if e.health == 0
+            && matches!(
+                e.body,
+                Body::Creature(Creature::Creeper) | Body::ChargedCreeper
+            )
+        {
+            let point = e.at;
+            self.creeper_record(w, id, point, source.kind);
+            return;
+        }
+        // Fleeing interrupts a draw. Remember the bite so the archer can
+        // return fire once it is clear of the wolf.
+        if landed
+            && e.health > 0
+            && source.kind == Creature::Wolf
+            && e.weapon() == Weapon::Bow
+            && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
+            && me.archer()
+        {
+            let brain = self
+                .brains
+                .entry(id)
+                .or_insert_with(|| Brain::new(me, self.time));
+            brain.defend = Some((source.id, self.time + 200));
+        }
+        if landed && e.health > 0 && source.kind == Creature::Goat {
             if let Some(brain) = self.brains.get_mut(&id) {
                 brain.receive_ram(e, source);
             }
@@ -225,25 +433,31 @@ impl Life {
                 return;
             }
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && matches!(
                 e.body,
-                Body::Creature(Creature::PolarBear) | Body::Young(Creature::PolarBear)
+                Body::Creature(Creature::PolarBear | Creature::Panda)
+                    | Body::Young(Creature::PolarBear | Creature::Panda)
             )
             && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
         {
-            self.warn_bears(me, brain::Focus::Creature(source.id), source.at);
+            let attacker = brain::Focus::Creature(source.id);
+            if me.kind == Creature::Panda {
+                self.warn_pandas(me, attacker, source.at);
+            } else {
+                self.warn_bears(me, attacker, source.at);
+            }
             return;
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && source.kind == Creature::IronGolem
             && let Some(brain) = self.brains.get_mut(&id)
         {
             brain.receive_swing(e);
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && matches!(e.body, Body::Creature(Creature::IronGolem))
             && let Some(me) = Mob::snapshot(e, &self.environment, false, self.time)
@@ -251,7 +465,7 @@ impl Life {
             self.provoke_guardian(me, brain::Focus::Creature(source.id));
             return;
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && matches!(
                 e.body,
@@ -267,7 +481,7 @@ impl Life {
             return;
         }
         if source.kind == Creature::Axolotl
-            && damage > 0
+            && landed
             && e.health == 0
             && let Body::Creature(kind) | Body::Young(kind) = e.body
             && pond::passive_prey(kind, matches!(e.body, Body::Young(_)))
@@ -276,17 +490,23 @@ impl Life {
                 .hunt_pause
                 .insert(source.id, self.time.saturating_add(2400));
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && source.tusked()
             && let Some(brain) = self.brains.get_mut(&id)
         {
             brain.receive_tusk(e, source, self.time);
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && let Body::Creature(kind) | Body::Young(kind) = e.body
         {
+            if kind == Creature::Piglin
+                && source.kind != Creature::Piglin
+                && let Some(brain) = self.brains.get_mut(&id)
+            {
+                brain.interrupt_barter(matches!(e.body, Body::Young(_)), false);
+            }
             if let Some(dose) = dose {
                 self.alchemy.apply_coating(id, kind, dose);
             }
@@ -296,7 +516,7 @@ impl Life {
                 self.flowers.struck_mobs.dose(id, self.time);
             }
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && matches!(
                 e.body,
@@ -308,7 +528,7 @@ impl Life {
             self.protect_caravan(struck, brain::Focus::Creature(source.id));
             return;
         }
-        if damage > 0
+        if landed
             && e.health > 0
             && matches!(e.body, Body::Creature(Creature::Dolphin))
             && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
@@ -316,34 +536,26 @@ impl Life {
             self.warn_pod(struck, brain::Focus::Creature(source.id));
             return;
         }
-        if damage > 0 && e.health > 0 && e.bee() {
+        if landed
+            && e.health > 0
+            && source.kind != Creature::Endermite
+            && matches!(e.body, Body::Creature(Creature::Endermite))
+        {
+            let at = e.at;
+            self.warn_endermites(w, id, at, source.id);
+            return;
+        }
+        if landed && e.health > 0 && e.bee() {
             let point = e.at;
             self.alarmed_by_mob(point, source.id);
             return;
         }
-        if damage > 0 && e.health > 0 && e.glow_squid() {
+        if landed && e.health > 0 && e.glow_squid() {
             e.squirt();
             self.alarm(id, source.owner.unwrap_or(0), source.at);
             return;
         }
-        if e.health == 0 && source.kind == Creature::Wolf && source.owner.is_some() {
-            if e.zombie_villager().is_some()
-                || e.glow_squid()
-                || matches!(
-                    e.body,
-                    Body::Creature(Creature::Shulker | Creature::Wither | Creature::WitherSkeleton)
-                )
-            {
-                self.recovery.reward(&mut self.encounter, e, self.time);
-            }
-            if let Some((at, stack)) =
-                crate::life::loot::player_drop(e, self.time, 0, &self.burning)
-            {
-                self.drop_stack(at, stack);
-            }
-            return;
-        }
-        if damage > 0
+        if landed
             && e.health > 0
             && matches!(
                 e.body,
@@ -372,6 +584,9 @@ impl Life {
                 .or_insert_with(|| villagers::Career::legacy(e))
                 .suspend();
         }
+        let young_nitwit = matches!(e.body, Body::Young(_))
+            && self.recovery.cured(id)
+            && Outfit::from_code(e.fleece, false).profession == Profession::Nitwit;
         e.fleece = look.code();
         e.body = if matches!(e.body, Body::Young(_)) {
             Body::Young(Creature::Zombie)
@@ -379,13 +594,26 @@ impl Life {
             Body::Creature(Creature::Zombie)
         };
         e.health = 20;
+        self.alchemy.armor_wounds.remove(&id);
+        let local = self
+            .night_watch
+            .strength_at(cell(e.at), self.rules.difficulty, world_time);
+        self.horde
+            .convert(e, mix(w.seed() ^ self.time ^ id.rotate_left(19)), local);
+        self.recent_hits.forget(id);
         self.families.forget(id);
         self.environment.love.remove(&id);
         self.creature_recovery.remove(&id);
         self.alchemy.infect(id);
         self.brains.remove(&id);
         self.recovery.dizzy.remove(&id);
-        self.recovery.patients.insert(id, Infection::default());
+        self.recovery.patients.insert(
+            id,
+            Infection {
+                young_nitwit,
+                ..Default::default()
+            },
+        );
     }
 
     pub(in crate::life) fn try_cure(
@@ -451,11 +679,11 @@ impl Life {
                 continue;
             };
             let id = e.id;
-            let Some(cure) = self
-                .recovery
-                .patients
-                .get_mut(&id)
-                .and_then(|p| p.cure.as_mut())
+            let Some(Infection {
+                cure: Some(cure),
+                young_nitwit,
+                ..
+            }) = self.recovery.patients.get_mut(&id)
             else {
                 continue;
             };
@@ -464,25 +692,32 @@ impl Life {
             if cure.left != 0 {
                 continue;
             }
-            self.recovery
-                .grateful
-                .entry(id)
-                .or_default()
-                .insert(cure.owner);
+            let owner = cure.owner;
             self.recovery.dizzy.insert(id, self.time + 200);
             e.health = 20;
+            self.alchemy.armor_wounds.remove(&id);
             e.age = 0;
             e.body = if m.young {
+                if *young_nitwit {
+                    // Villager outfits expose only the origin until adulthood.
+                    e.fleece = Outfit {
+                        profession: Profession::Nitwit,
+                        ..look
+                    }
+                    .code();
+                }
                 Body::Young(Creature::Villager)
             } else {
                 Body::Creature(Creature::Villager)
             };
+            self.recovery.thank(id, owner, self.time);
             if look.profession.offer().is_some() && self.careers.entry(id).or_default().exhausted()
             {
                 e.fleece |= villagers::EXHAUSTED;
             }
             self.brains.remove(&id);
             self.creature_recovery.remove(&id);
+            self.recent_hits.forget(id);
             let cured = e.clone();
             self.release_gear(&cured, None);
         }

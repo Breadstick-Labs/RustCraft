@@ -136,11 +136,10 @@ impl Life {
         if damage == 0 {
             return;
         }
-        let damage = self.alchemy.damage(
-            target,
-            target.physical_damage(self.recovery.protect(id, damage)),
-        );
-        target.health = target.health.saturating_sub(damage);
+        let (damage, _) = self
+            .alchemy
+            .physical_hit(target, damage, &mut self.recovery);
+        rescue::hands!(self).injure(target, damage, &mut self.alchemy);
         use Creature::*;
         if target.health != 0
             && !matches!(

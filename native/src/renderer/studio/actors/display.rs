@@ -413,6 +413,8 @@ pub(in crate::renderer::studio) struct Display {
     pub hover: bool,
     pub curing: bool,
     pub gear: rustcraft_survival::life::horses::Tack,
+    pub chest: bool,
+    pub goggles: bool,
     pub(super) collar: Option<u8>,
     pub(super) scutes: Option<rustcraft_survival::Stack>,
     pub field: bool,
@@ -438,6 +440,8 @@ impl Display {
             hover: false,
             curing: false,
             gear: Default::default(),
+            chest: false,
+            goggles: false,
             collar: None,
             scutes: None,
             field: false,
@@ -456,7 +460,10 @@ impl Display {
         while let Some(opt) = opts.next() {
             match opt {
                 "young" if !young => young = true,
-                "left" => display.equip(opt, "")?,
+                "left" | "shell" => display.equip(opt, "")?,
+                "chest" if display.actor.can_carry_chest() && !display.chest => {
+                    display.chest = true;
+                }
                 "weapon" | "helmet" | "chest" | "legs" | "boots" => {
                     display.equip(opt, opts.next().context("missing equipment choice")?)?
                 }
@@ -473,6 +480,7 @@ impl Display {
                     });
                 }
                 "shorn" => appearance.push_str(" shorn"),
+                "jeb_" => appearance.push_str(" jeb_"),
                 "open" | "floor" | "ceiling" | "north" | "south" | "west" | "east"
                     if display.actor.name() == "Shulker" =>
                 {
@@ -499,6 +507,17 @@ impl Display {
                 {
                     display.gear.saddle = Some(rustcraft_survival::Stack::one(329));
                 }
+                "goggles" if display.actor.can_harness() && !display.goggles => {
+                    display.goggles = true
+                }
+                "harness" if display.actor.can_harness() && display.gear.armor.is_none() => {
+                    let color = opts
+                        .next()
+                        .and_then(|v| v.parse::<u8>().ok())
+                        .filter(|&v| v < 16)
+                        .context("choose a harness color from 0 to 15")?;
+                    display.gear.armor = Some(horse::harness(color));
+                }
                 "carpet" if display.actor.can_decorate() && display.gear.armor.is_none() => {
                     let color = opts
                         .next()
@@ -508,9 +527,8 @@ impl Display {
                     display.gear.armor = Some(horse::carpet(color));
                 }
                 "armor" if display.actor.wears(TackSlot::Armor) && display.gear.armor.is_none() => {
-                    display.gear.armor = Some(horse::plate(
-                        opts.next().context("choose a horse armor material")?,
-                    )?);
+                    let material = opts.next().context("choose an armor material")?;
+                    display.gear.armor = Some(horse::plate(material, display.actor.nautilus())?);
                 }
                 "scutes" if display.actor.name() == "Wolf" && display.scutes.is_none() => {
                     display.scutes = Some(scutes::parse(opts.next())?);
@@ -662,7 +680,11 @@ impl Display {
                 .meta = meta;
         }
         ensure!(
-            !young || display.gear == Default::default(),
+            !display.goggles || display.gear.harness().is_some(),
+            "Lowered goggles require a harness"
+        );
+        ensure!(
+            !young || (display.gear == Default::default() && !display.chest),
             "Young mounts cannot wear gear"
         );
         ensure!(
@@ -698,8 +720,13 @@ impl Display {
         }
     }
 
+    fn rainbow(self) -> bool {
+        matches!(self.actor, Actor::Mob(mob) if mob.rainbow())
+    }
+
     pub fn fixed_angle(self) -> bool {
-        self.shoot
+        self.rainbow()
+            || self.shoot
             || self.exercise.is_some()
             || self.attack.is_some()
             || self.walk
@@ -716,7 +743,15 @@ impl Display {
         if self.shoot
             || self.exercise.is_some()
             || self.attack.is_some()
-            || self.walk && Exercise::Watch.supports(self.actor)
+            || self.walk
+                && (Exercise::Watch.supports(self.actor)
+                    || matches!(
+                        self.actor,
+                        Actor::Mob(Mob::Creature {
+                            kind: Creature::SnowGolem,
+                            ..
+                        })
+                    ))
             || self.actor.swims()
             || self.hover
             || self.actor == Actor::Projectile(Projectile::ShulkerBullet)
@@ -727,8 +762,28 @@ impl Display {
         }
     }
 
+    // These rigs use the difference between two positions. Even on
+    // frame zero give them a full approach, so scrubbing across the
+    // loop never produces a single, stationary first sample.
+    pub(super) fn walking_approach(self) -> Option<u32> {
+        (self.walk
+            && (matches!(
+                self.actor,
+                Actor::Mob(Mob::Creature {
+                    kind: Creature::Horse
+                        | Creature::Spider
+                        | Creature::CaveSpider
+                        | Creature::Silverfish,
+                    ..
+                })
+            ) || actions::soldier(self.actor).is_some()))
+        .then_some(20 + self.frame % 20)
+    }
+
     pub(super) fn frames(self) -> u32 {
-        if let Some(attack) = self.attack {
+        if self.rainbow() {
+            400
+        } else if let Some(attack) = self.attack {
             attack.period(self.actor)
         } else if self.exercise == Some(Exercise::Feign) {
             220
@@ -880,6 +935,9 @@ impl Display {
     }
 
     pub(super) fn companion(self, entity: &mut rustcraft_survival::life::Entity) {
+        if self.actor.nautilus() && self.gear != Default::default() {
+            entity.fleece |= 16;
+        }
         if self.exercise == Some(Exercise::Sit) {
             Exercise::Sit.pose(self.frame, entity);
         }
@@ -911,7 +969,9 @@ impl Display {
             fish.patterns.push((life.entities[0].id, t.pattern));
         }
         if let Some(entity) = life.entities.first_mut() {
-            entity.kit = self.kit;
+            if !self.rainbow() {
+                entity.kit = self.kit;
+            }
             self.companion(entity);
             if let Some(piece) = self.scutes {
                 crate::avatars::CreatureModel::wolf_armor(piece, entity.seated())
@@ -930,18 +990,20 @@ impl Display {
                 layer.append_with_style(&mut mesh, entity.at, ornate);
             }
             if let Body::Creature(kind) | Body::Young(kind) = entity.body
-                && kind.horse_mount()
+                && kind.tack_mount()
+                && (!kind.nautilus() || entity.bonded())
             {
                 let look = rustcraft_survival::life::horses::Appearance {
                     id: entity.id,
-                    tame: self.gear != Default::default(),
+                    tame: self.chest || self.gear != Default::default() || !kind.horse_mount(),
                     tack: self.gear,
+                    cargo_slots: if self.chest { kind.pack_slots() } else { 0 },
                     max_health: kind.species().health,
                     charge: 0,
                     grazing: false,
                     airborne: false,
                     jockey: None,
-                    rider: None,
+                    rider: self.goggles.then_some(0),
                 };
                 for layer in crate::avatars::CreatureModel::tack(kind, &look) {
                     layer.append_with_style(&mut mesh, entity.at, ornate);
@@ -1038,6 +1100,9 @@ impl Display {
             (Vec3::new(0., 1.86, -0.16), 2.23)
         } else if self.exercise == Some(Exercise::Offer) {
             (Vec3::new(0., 1.35, -0.40), 1.81)
+        } else if self.exercise == Some(Exercise::Flight) && self.actor.name() == "Parrot" {
+            // Wings animate outside the folded mesh; hold room for the entire flight.
+            (Vec3::Y * 0.55, 0.75)
         } else if self.exercise == Some(Exercise::Breach) {
             (Vec3::Y * 1.49, 2.39)
         } else if self.exercise == Some(Exercise::Leap) {
@@ -1169,8 +1234,8 @@ impl Display {
                 }
         } else if matches!(self.exercise, Some(Exercise::Hop | Exercise::Dance)) {
             self.frame % FRAMES
-        } else if horse_walk || self.walk && actions::soldier(self.actor).is_some() {
-            20 + self.frame % 20
+        } else if let Some(approach) = self.walking_approach() {
+            approach
         } else if rehearsal {
             10 + self.frame % 10
         } else if self.walk {

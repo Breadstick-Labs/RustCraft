@@ -2,7 +2,7 @@ use super::*;
 
 const RADIUS: i32 = 8;
 
-pub(super) fn bed(w: &World, head: Cell) -> bool {
+pub(in crate::life::wildlife) fn bed(w: &World, head: Cell) -> bool {
     let Some(block) = w.loaded_block(head) else {
         return false;
     };

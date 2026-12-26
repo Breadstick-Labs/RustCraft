@@ -25,7 +25,15 @@ fn read_fuel<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Stack>, D
 impl Furnace {
     /// Match the whole stack. Nether stems share their item ID with logs
     /// but do not make charcoal.
-    fn recipe(stack: Stack) -> Option<&'static (Ingredient, Stack)> {
+    fn recipe(mut stack: Stack) -> Option<&'static (Ingredient, Stack)> {
+        // Wear and enchantments never change the equipment's metal. Check
+        // the actual stack before looking up the undamaged recipe.
+        if matches!(stack.id, 535..=537 | 725..=728) {
+            if !stack.valid() {
+                return None;
+            }
+            stack.meta = 0;
+        }
         SMELTING.iter().find(|(input, _)| input.accepts(stack))
     }
 
@@ -45,6 +53,7 @@ impl Furnace {
                     256..=258 | 267 | 292 | 302..=309 | 417 => 452,
                     283..=286 | 294 | 314..=317 => 371,
                     722 => 606,
+                    535..=537 | 725..=728 => return Self::result_for(stack),
                     _ if stack.meta != 0
                         && !matches!((stack.id, stack.meta), (218, 1) | (162, 5)) =>
                     {
@@ -54,7 +63,8 @@ impl Furnace {
                         return Self::result_for(stack).filter(|s| {
                             matches!(
                                 (s.id, s.meta),
-                                (263..=266 | 331 | 371 | 388 | 560 | 605 | 606 | 647, 0) | (351, 4)
+                                (263..=266 | 331 | 371 | 388 | 452 | 560 | 605 | 606 | 647, 0)
+                                    | (351, 4)
                             )
                         });
                     }

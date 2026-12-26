@@ -133,3 +133,46 @@ fn goats_lower_the_whole_skull_and_keep_their_horns_during_the_jump() -> Result<
     }
     Ok(())
 }
+
+#[test]
+fn young_goat_horn_variants_survive_studio_leaps_and_charges() -> Result<()> {
+    for (horns, variant) in ["Both", "Left", "Right", "Hornless"]
+        .into_iter()
+        .enumerate()
+    {
+        for exercise in ["ram", "leap"] {
+            let d = preview(
+                "mob:Goat",
+                &format!("young variant {variant} voice Screaming {exercise}"),
+            )?;
+            let mut e = d.actor.at_origin(13, 0).0.entities.remove(0);
+            for frame in [0, 25, 36, 45, 55, 79, 0] {
+                d.exercise.unwrap().pose(frame, &mut e);
+                let model = CreatureModel::of(&e).unwrap();
+                assert!(model == CreatureModel::Young(Creature::Goat, horns as u8));
+                assert_eq!(e.fleece & !24, 32 | horns as u8);
+                assert_eq!(e.goat_airborne(), exercise == "leap" && frame == 55);
+                assert_eq!(
+                    e.mob_signal() == MobSignal::Draw(20),
+                    exercise == "ram" && frame == 36
+                );
+                for ornate in [false, true] {
+                    let mut mesh = vec![];
+                    model.append_with_style(&mut mesh, [0.; 3], ornate);
+                    // Only a horn extends above the kid's crown, on the head hinge.
+                    for (side, single) in [(-1., 1), (1., 2)] {
+                        let horn = mesh.iter().any(|v| {
+                            v.tile & 255 == 217 && v.pos[0] * side > 0. && v.pos[1] > 39. / 64.
+                        });
+                        assert_eq!(
+                            horn,
+                            horns == 0 || horns == single,
+                            "{variant} {exercise} {frame} side={side} ornate={ornate}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

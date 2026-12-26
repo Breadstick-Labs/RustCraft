@@ -109,16 +109,22 @@ impl Brain {
     }
 }
 
-fn audible(at: Point, source: Point, radius: f32, height: f32) -> bool {
-    // Intersect the speaker's bounds with the bird's expanded box.
-    (at[0] - source[0]).abs() < 20.25 + radius
-        && (at[2] - source[2]).abs() < 20.25 + radius
-        && at[1] - 20. < source[1] + height
-        && at[1] + 20.9 > source[1]
-}
-
 impl Life {
-    fn imitation(&self, at: Point, mobs: &[(usize, Mob)], random: u64) -> Option<u8> {
+    fn imitation(
+        &self,
+        at: Point,
+        [radius, height]: [f32; 2],
+        mobs: &[(usize, Mob)],
+        random: u64,
+    ) -> Option<u8> {
+        // A perched bird listens from the carrier's box. The twenty-block
+        // expansion intersects the speaker's body through intervening walls.
+        let audible = |source: Point, width: f32, tall: f32| {
+            (at[0] - source[0]).abs() < 20. + radius + width
+                && (at[2] - source[2]).abs() < 20. + radius + width
+                && at[1] - 20. < source[1] + tall
+                && at[1] + height + 20. > source[1]
+        };
         let mut selected = None;
         let mut count = 0;
         let mut consider = |call: ParrotCall| {
@@ -130,7 +136,7 @@ impl Life {
             }
         };
         for &(_, mob) in mobs {
-            if mob.kind == Creature::Parrot || !audible(at, mob.at, mob.radius(), mob.height()) {
+            if mob.kind == Creature::Parrot || !audible(mob.at, mob.radius(), mob.height()) {
                 continue;
             }
             consider(if mob.infected {
@@ -141,7 +147,7 @@ impl Life {
         }
         if let Some(dragon) = &self.encounter.dragon
             && dragon.health != 0
-            && audible(at, dragon.position, 8., 8.)
+            && audible(dragon.position, 8., 8.)
         {
             consider(ParrotCall::EnderDragon);
         }
@@ -156,7 +162,7 @@ impl Life {
         // Most turns do no speaker search, even in crowds.
         let echo = random
             .is_multiple_of(800)
-            .then(|| self.imitation(me.at, s.others, random))
+            .then(|| self.imitation(me.at, [me.radius(), me.height()], s.others, random))
             .flatten();
         let brain = self
             .brains

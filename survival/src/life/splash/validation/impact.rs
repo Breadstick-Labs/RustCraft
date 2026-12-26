@@ -36,8 +36,7 @@ fn appearance_substitutions_keep_their_status_and_validate_before_rendering() {
     assert!(!scene.valid(&entities, 0, life.time));
 }
 
-#[test]
-fn other_players_intercept_a_throw_during_its_release_window() {
+fn intercept(x: f32) -> (Point, u16, u16) {
     let mut life = Life::default();
     let mut w = arena();
     let mut owner = Explorer {
@@ -50,7 +49,7 @@ fn other_players_intercept_a_throw_during_its_release_window() {
     };
     let mut a = Player::new(1438);
     let mut b = Player::new(1438);
-    a.relocate(AIM.feet);
+    a.relocate([x, AIM.feet[1], AIM.feet[2]]);
     b.relocate([1.5, 112., 0.5]);
     let flask = Formula::find(Kind::Swiftness, Grade::Base)
         .unwrap()
@@ -67,12 +66,24 @@ fn other_players_intercept_a_throw_during_its_release_window() {
     assert!((life.impacts[0].at[0] - 1.2).abs() < 0.001);
     life.alchemy.live_actor(&mut ally, b.feet, true);
     life.alchemy.live_actor(&mut owner, a.feet, true);
-    assert_eq!(ally.gear.effects[0].ticks, 3600);
-    assert_eq!(owner.gear.effects[0].ticks, 3240);
+    (
+        life.impacts[0].at,
+        ally.gear.effects[0].ticks,
+        owner.gear.effects[0].ticks,
+    )
+}
+
+#[test]
+fn other_players_intercept_a_throw_during_its_release_window() {
+    // The bottle has a 0.125 radius. Check both a stationary thrower and
+    // a step back that leaves 0.4 blocks between the two surfaces.
+    let (at, direct, nearby) = intercept(0.375);
+    assert_eq!((direct, nearby), (3600, 3240));
+    assert_eq!(intercept(0.5), (at, 3600, 3353));
     record(
         "elixir_impact",
         "peer",
-        json!({"at":life.impacts[0].at,"direct":ally.gear.effects[0].ticks,"nearby":owner.gear.effects[0].ticks}),
+        json!({"at":at,"direct":direct,"nearby":nearby}),
     );
 }
 

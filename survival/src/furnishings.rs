@@ -48,6 +48,19 @@ pub struct Record {
 }
 
 impl Record {
+    pub const TEARS: u16 = 2268;
+    pub const LAVA_CHICKEN: u16 = 2269;
+    pub const DISCS: std::ops::RangeInclusive<u16> = 2256..=Self::LAVA_CHICKEN;
+    pub(crate) const CREEPER_DISCS: std::ops::RangeInclusive<u16> = 2256..=2267;
+
+    pub(crate) fn signal(self) -> u8 {
+        match self.disc {
+            Self::TEARS => 10,
+            Self::LAVA_CHICKEN => 9,
+            id => id.saturating_sub(2255).min(15) as u8,
+        }
+    }
+
     /// Use the existing arrangement length for both notes and the tray lock.
     pub(crate) fn playing(self, now: u64) -> bool {
         now.saturating_sub(self.started) < 2400 + u64::from(self.disc.saturating_sub(2256)) * 140

@@ -3,9 +3,10 @@
 //! and Classic uses the same pixel grid as the player, except the watcher
 //! and trial variants.
 mod archer;
+mod cargo;
 mod classic;
 mod combat;
-pub(super) use combat::{grip, guard};
+pub(super) use combat::{grip, guard, shell};
 mod equipment;
 pub(super) use equipment::equipment;
 mod foundry;
@@ -126,11 +127,17 @@ pub(super) fn draw(
             kind == Creature::Pigman,
         );
     }
+    if let Some(block) = kind.held_block(appearance) {
+        cargo::carry(&mut model, start, block);
+    }
     for v in &mut vertices[start..] {
         v.pos = (Vec3::from(at) + Vec3::from(v.pos) * scale).to_array();
         if infected {
             v.pos[1] = v.pos[1].max(at[1]);
         }
+    }
+    if young && kind == Creature::Pigman && appearance & 4 != 0 {
+        combat::ingot(vertices, at, appearance & 8 != 0, ornate);
     }
 }
 
@@ -179,6 +186,30 @@ impl Model<'_> {
             [r, g, b].map(|c| f32::from(c) / 255.),
         );
         self
+    }
+
+    /// Inlay is authored on the player grid. Keep the same line weight
+    /// and joint when moving it to this rig's twice-finer grid.
+    fn inlay(
+        &mut self,
+        style: rustcraft_survival::trim::Trim,
+        center: Grid,
+        half: Grid,
+        finish: super::worn::Finish,
+        tag: u32,
+    ) {
+        let start = self.mark();
+        super::worn::inlay(
+            self.vertices,
+            style,
+            center.map(|v| f32::from(v) * 0.5),
+            half.map(|v| f32::from(v) * 0.5),
+            finish,
+        );
+        for v in &mut self.vertices[start..] {
+            v.pos = v.pos.map(|x| x * 2.);
+        }
+        self.joint(start, tag);
     }
 
     fn art(&mut self, face: Face, pattern: Design) -> &mut Self {

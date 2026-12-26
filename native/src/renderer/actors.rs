@@ -34,7 +34,9 @@ use crate::{
     terrain::Vertex,
 };
 use rustcraft_net::MAX_PEERS;
-use rustcraft_survival::life::{Body, Collection, Creature, DEATH_TICKS, Entity, MobSignal};
+use rustcraft_survival::life::{
+    Body, Collection, Creature, DEATH_TICKS, Entity, MobSignal, horses::HorseView,
+};
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -45,6 +47,40 @@ pub(super) const MAX_ACTORS: usize = 512;
 // A body can wear four separate armor layers and carry one item.
 const INSTANCE_LIMIT: usize = MAX_ACTORS * 6 + spawners::LIMIT;
 pub(super) const MAX_OFFSETS: usize = MAX_ACTORS + MAX_PEERS + 1;
+
+// A nursery stack keeps its existing seats when the calf converts, even
+// when the rider and mount change species on different ticks.
+pub(super) fn jockey_mount<'a>(
+    rider: &Entity,
+    horses: Option<&HorseView>,
+    entities: &'a [Entity],
+) -> Option<&'a Entity> {
+    if rider.health == 0 {
+        return None;
+    }
+    let pair = horses?.jockeys.iter().find(|j| j.rider == rider.id)?;
+    entities.iter().find(|e| {
+        e.id == pair.mount
+            && matches!(
+                e.body,
+                Body::Young(
+                    Creature::Chicken
+                        | Creature::Hoglin
+                        | Creature::Zoglin
+                        | Creature::Piglin
+                        | Creature::Pigman
+                ) | Body::Creature(
+                    Creature::Chicken
+                        | Creature::Ravager
+                        | Creature::Spider
+                        | Creature::ZombieNautilus
+                        | Creature::Strider
+                        | Creature::ZombieHorse
+                        | Creature::CamelHusk
+                )
+            )
+    })
+}
 
 // Offset copies in the rotating item's local space. They share one motion
 // sample, light probe, shadow and authoritative entity, even at count 64.
@@ -121,6 +157,28 @@ fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f3
     let index = offsets.len() as u32;
     for v in vertices {
         v.set_motion(index);
+    }
+}
+
+// The cookie causes a brief green pulse before the ordinary death cloud.
+fn parrot_poison(vertices: &mut Vec<Vertex>, feet: [f32; 3], age: u8, yaw: f32) {
+    let t = f32::from(age) / 7.;
+    for i in 0..6 {
+        let angle = i as f32 * 2.4 + t;
+        let size = 0.039 * (1. - t);
+        let radius = 0.26 + t * 0.17;
+        avatars::cuboid(
+            vertices,
+            feet,
+            yaw,
+            [
+                radius * angle.cos(),
+                0.2 + (i % 3) as f32 * 0.18 + t * 0.35,
+                radius * angle.sin(),
+            ],
+            [size, size, 0.01],
+            [0.41, 0.78, 0.15],
+        );
     }
 }
 
@@ -627,7 +685,7 @@ impl Actors {
             columns.illuminate_at(&mut vertices[start..], center);
         }
         self.fireflies.update(&frame, columns);
-        spawners::relics(&mut vertices, &frame);
+        spawners::relics(&mut vertices, &frame, self.ornate);
         self.channels(&mut vertices, &frame, device, queue);
         motes::append(&mut vertices, &frame, &self.fireflies);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
@@ -738,9 +796,11 @@ impl Actors {
             }
             let start = vertices.len();
             let passenger = if local { 0 } else { (i + 1) as u8 };
-            let horse = frame
-                .horses
-                .and_then(|h| h.animals.iter().find(|m| m.rider == Some(passenger)));
+            let horse = frame.horses.and_then(|h| {
+                h.animals.iter().find(|m| {
+                    m.rider == Some(passenger) || h.passengers(m.id).any(|p| p == passenger)
+                })
+            });
             let seat = self.rides.seat(peer.feet).filter(|_| {
                 (!local || frame.local_craft) && horse.is_none() && peer.gesture.bed.is_none()
             });
@@ -769,7 +829,7 @@ impl Actors {
                     vertices,
                     peer,
                     layer,
-                    view,
+                    (view, self.motion.get(&view.id).and_then(Motion::mount_kind)),
                     self.ornate,
                     moving,
                     frame.tick,
@@ -803,6 +863,9 @@ impl Actors {
             }
             gait.meal.append(vertices, peer, frame.tick, seat.is_some());
             columns.illuminate(&mut vertices[start..], peer.feet);
+            if let Some(progress) = peer.gesture.rescue_progress(frame.tick) {
+                glow::rescue(vertices, peer.feet, progress);
+            }
             let offset = if let Some((ride, _)) = seat {
                 ride.offset(local)
             } else if local {
@@ -888,6 +951,11 @@ impl Actors {
                 continue;
             }
             self.append_entity(vertices, device, columns, frame, entity, true);
+            if let Some(age) = entity.parrot_poison_age() {
+                let first = vertices.len();
+                parrot_poison(vertices, entity.at, age, frame.view_yaw);
+                columns.illuminate(&mut vertices[first..], entity.at);
+            }
             if let MobSignal::Defeat(n) = entity.mob_signal() {
                 self.death_clouds.insert(
                     entity.id,
@@ -947,17 +1015,35 @@ impl Actors {
                 .elixirs
                 .is_some_and(|v| v.creature(entity.id).invisible)
             {
-                if matches!(entity.body, Body::Creature(Creature::Allay))
-                    && entity.health > 0
-                    && entity.fleece & 1 != 0
-                    && let Some(stack) = frame.village.and_then(|v| v.allay_item(entity.id))
+                let held = frame.village.and_then(|view| match entity.body {
+                    Body::Creature(Creature::Allay) if entity.fleece & 1 != 0 => {
+                        view.allay_item(entity.id)
+                    }
+                    // Natural adult finds already have a model on the head joint.
+                    Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
+                        if entity.fox_find().is_none() =>
+                    {
+                        view.fox_item(entity.id)
+                    }
+                    _ => None,
+                });
+                if entity.health > 0
+                    && let Some(stack) = held
                     && let Some(motion) = self.motion.get(&entity.id)
                 {
                     let last = self
                         .previous_motion
                         .get(&entity.id)
                         .filter(|m| m.at == previous);
-                    let offset = motion.carry(vertices, stack, entity.id, last);
+                    let offset = match entity.body {
+                        Body::Creature(Creature::Fox) => {
+                            motion.carry_in_jaws(vertices, stack, false, last)
+                        }
+                        Body::Young(Creature::Fox) => {
+                            motion.carry_in_jaws(vertices, stack, true, last)
+                        }
+                        _ => motion.carry(vertices, stack, entity.id, last),
+                    };
                     hand = Some((offset, vertices.len()));
                 }
                 reaction_details(vertices, entity);
@@ -1179,6 +1265,18 @@ impl Actors {
         } else {
             instance.react(entity);
             if matches!(
+                key,
+                CreatureModel::Adult(
+                    Creature::Spider | Creature::CaveSpider | Creature::Silverfish,
+                    _
+                ) | CreatureModel::Young(
+                    Creature::Spider | Creature::CaveSpider | Creature::Silverfish,
+                    _
+                )
+            ) {
+                motion.crawl(&mut instance);
+            }
+            if matches!(
                 entity.body,
                 Body::Creature(Creature::Evoker | Creature::Illusioner)
             ) {
@@ -1201,7 +1299,13 @@ impl Actors {
                         | Creature::Breeze,
                     _
                 ) | CreatureModel::Young(
-                    Creature::Pig | Creature::Creeper | Creature::Slime | Creature::MagmaCube,
+                    Creature::Pig
+                        | Creature::Creeper
+                        | Creature::Slime
+                        | Creature::MagmaCube
+                        | Creature::Blaze
+                        | Creature::Ghast
+                        | Creature::SnowGolem,
                     _
                 ) | CreatureModel::Adult(Creature::Wolf, _)
                     | CreatureModel::Young(Creature::Wolf, _)
@@ -1250,11 +1354,21 @@ impl Actors {
                 }
             }
         }
+        // The brow and its harness share a hover joint. Set the phase
+        // before copying this instance to the equipment layer.
+        if matches!(
+            entity.body,
+            Body::Creature(Creature::HappyGhast) | Body::Young(Creature::HappyGhast)
+        ) {
+            instance.pulse(frame.tick, entity.id, false);
+        }
         // Full horse gait and the other equines' hinged joints share only
         // the rider anchor. Neither may overwrite the death pose.
         if entity.health > 0
             && let CreatureModel::Adult(kind, _) | CreatureModel::Young(kind, _) = key
-            && kind.horse_mount()
+            && kind.tack_mount()
+            && (!kind.nautilus() || entity.bonded())
+            && !matches!(entity.body, Body::Young(Creature::HappyGhast))
         {
             let look = frame.horses.and_then(|h| h.animal(entity.id));
             let rider_yaw = look.and_then(|h| h.rider).and_then(|index| match index {
@@ -1265,9 +1379,26 @@ impl Actors {
             if kind == Creature::Horse {
                 motion.horse(&mut instance, previous, look, rider_yaw, self.horse_blend);
             } else {
-                let steer = rider_yaw.filter(|_| look.is_some_and(|h| h.tack.saddle.is_some()));
-                motion.mount_anchor(&mut instance, previous, steer, self.horse_blend);
+                let steer = if (kind.camel() || kind == Creature::HappyGhast)
+                    && look.is_some_and(|h| h.rider.is_some())
+                {
+                    // Multiple seats must follow the authority's axis even
+                    // when the passenger looks around or a turn is obstructed.
+                    let front = look.and_then(|h| h.rider).and_then(|index| match index {
+                        0 => frame.peers.iter().find(|peer| peer.name.is_empty()),
+                        n => frame.peers.get(usize::from(n - 1)),
+                    });
+                    front
+                        .map(|p| (p.feet[0] - entity.at[0]).atan2(entity.at[2] - p.feet[2]))
+                        .or(rider_yaw)
+                } else {
+                    rider_yaw.filter(|_| {
+                        look.is_some_and(|h| h.tack.saddle.is_some() || h.tack.harness().is_some())
+                    })
+                };
+                motion.mount_anchor(kind, &mut instance, previous, steer, self.horse_blend);
                 if let CreatureModel::Adult(_, ref mut code) = key
+                    && kind != Creature::HappyGhast
                     && look.is_some_and(|h| h.tame)
                 {
                     *code |= 16;
@@ -1317,7 +1448,6 @@ impl Actors {
             }
             CreatureModel::Adult(Creature::HappyGhast, _)
             | CreatureModel::Young(Creature::HappyGhast, _) => {
-                instance.pulse(frame.tick, entity.id, false);
                 if matches!(entity.body, Body::Young(_)) {
                     instance.lighting |= 1 << 10;
                     0.42
@@ -1362,7 +1492,13 @@ impl Actors {
                 .and_then(|binding| self.rides.assigned(binding)),
             None => seat,
         };
-        if let Some((ride, index)) = seat {
+        if let Some(mount) = jockey_mount(entity, frame.horses, frame.entities) {
+            instance.sit_on_mob(
+                mount,
+                self.previous_motion.get(&mount.id).copied(),
+                frame.tick,
+            );
+        } else if let Some((ride, index)) = seat {
             instance.sit(
                 ride.slot,
                 ride.visual_translation(),
@@ -1379,7 +1515,9 @@ impl Actors {
         }
         self.motion.insert(entity.id, motion);
         let mut legacy = [0; 5];
+        let mut sheen = 0;
         if let Some(view) = frame.village {
+            (legacy[0], sheen) = view.equipment_for(entity.id);
             if entity.zombie_villager().is_some()
                 && let Some(p) = view.patient(entity.id)
             {
@@ -1389,15 +1527,16 @@ impl Actors {
                     );
                 }
                 legacy = p.gear;
-                if legacy[0] != 0 {
-                    instance.patient_tool();
-                }
             } else if entity.villager().is_some() && view.dizzy.contains(&entity.id) {
                 instance
                     .turn(((frame.tick % 40) as f32 * std::f32::consts::TAU / 40.).sin() * 0.16);
             }
         }
-        let gear = CreatureModel::loadout(entity, legacy);
+        if legacy[0] != 0 && !rustcraft_survival::life::Weapon::patient_hand(legacy[0]).spear() {
+            instance.patient_tool();
+        }
+        let trims = frame.village.map_or([0; 4], |v| v.trims_for(entity.id));
+        let gear = CreatureModel::dressed(entity, legacy, trims);
         if let Some(outfit) = entity.zombie_villager()
             && gear[1].is_some()
         {
@@ -1431,8 +1570,21 @@ impl Actors {
             }
             return instance.previous;
         }
-        for layer in gear.into_iter().flatten() {
-            self.herd(device, layer).instances.push(instance);
+        // Bows and some raider weapons are part of the base rig. The
+        // shader restricts their sheen to the weapon, including at rest.
+        let embedded = gear[0].is_none() && sheen & 1 != 0;
+        for (slot, layer) in gear.into_iter().enumerate() {
+            if let Some(layer) = layer {
+                let piece = if sheen & (1 << slot) != 0 {
+                    instance.enchanted(slot == 0, frame.tick)
+                } else {
+                    instance
+                };
+                self.herd(device, layer).instances.push(piece);
+            }
+        }
+        if embedded {
+            instance = instance.enchanted(true, frame.tick);
         }
         if status.glowing {
             self.contours.creature(key, instance);
@@ -1660,4 +1812,23 @@ fn chorus_burst_survives_teleport_but_never_moves_to_another_player() {
     assert!(gait.meal.finished.is_some());
     gait.sample("Visitor", [5.; 3], 1.);
     assert!(gait.meal.finished.is_none());
+}
+
+#[test]
+fn parrot_poison_rises_and_fades_before_the_death_cloud() {
+    let pulse = |age| {
+        let mut v = vec![];
+        parrot_poison(&mut v, [0.; 3], age, 0.);
+        assert_eq!(v.len(), 6 * 36);
+        assert!(
+            v.iter()
+                .all(|p| p.color[1] > p.color[0] && p.color[1] > p.color[2])
+        );
+        let ys = v[..36].iter().map(|p| p.pos[1]);
+        let low = ys.clone().fold(f32::INFINITY, f32::min);
+        (low, ys.fold(f32::NEG_INFINITY, f32::max) - low)
+    };
+    let (first, full) = pulse(0);
+    let (last, faded) = pulse(6);
+    assert!(last > first && faded < full * 0.2);
 }

@@ -218,7 +218,7 @@ impl Life {
         }
     }
 
-    pub(in crate::life::wildlife) fn release_jockey(&mut self, dead: u64) {
+    pub(in crate::life) fn release_jockey(&mut self, dead: u64) {
         for (&mount, horse) in &mut self.horses {
             let Some(rider) = horse.jockey else {
                 continue;
@@ -277,6 +277,7 @@ impl Life {
                 self.creature_recovery.remove(&dead);
             }
         }
+        self.sync_passenger_mobs(&mut seats);
         seats
     }
 }

@@ -24,6 +24,9 @@ pub(super) fn room_to_fly(s: &Senses<'_>, to: Point, flown: &[Point]) -> bool {
 pub(super) struct Courier {
     hand: Option<(u64, Stack)>,
     cargo: Option<Stack>,
+    // Spending the sample saves the Allay without revoking its bond.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    remembered: Option<u64>,
     #[serde(default)]
     pickup_delay: u8,
     #[serde(default)]
@@ -38,6 +41,9 @@ pub(super) struct Courier {
 
 impl Courier {
     pub(super) fn assign_solo(&mut self, owner: u64) {
+        if self.remembered == Some(0) {
+            self.remembered = Some(owner);
+        }
         if let Some((liked, _)) = &mut self.hand
             && *liked == 0
         {
@@ -55,12 +61,15 @@ impl Courier {
             && self.last_health <= 20
             && self.rhythm.valid()
             && self.idle <= 60
+            && (self.remembered.is_none() || self.hand.is_none())
             && self.hand.is_none_or(|(_, s)| s.count == 1 && s.valid())
             && self.cargo.is_none_or(|s| {
                 s.valid()
-                    && self
+                    && (self
                         .hand
                         .is_some_and(|(_, h)| delivery::matches_sample(h, s))
+                        || (self.remembered.is_some() || self.hand.is_some())
+                            && s == Stack::one(rescue::TOTEM))
             })
     }
 }
@@ -69,8 +78,23 @@ impl Families {
     pub(in crate::life) fn liked_by(&self, id: u64, player: u64) -> bool {
         self.allays
             .get(&id)
-            .and_then(|c| c.hand)
-            .is_some_and(|(owner, _)| owner == player)
+            .and_then(|c| c.hand.map(|h| h.0).or(c.remembered))
+            == Some(player)
+    }
+
+    pub(in crate::life) fn spend_sample(&mut self, id: u64) -> bool {
+        let Some(c) = self.allays.get_mut(&id) else {
+            return false;
+        };
+        let Some((owner, item)) = c.hand else {
+            return false;
+        };
+        if item != Stack::one(rescue::TOTEM) {
+            return false;
+        }
+        c.hand = None;
+        c.remembered = Some(owner);
+        true
     }
 }
 
@@ -99,7 +123,9 @@ impl Life {
             {
                 consume(&mut a.pack.items.belt[slot]);
             }
-            self.families.allays.entry(id).or_default().hand = Some((a.owner, sample));
+            let courier = self.families.allays.entry(id).or_default();
+            courier.remembered = None;
+            courier.hand = Some((a.owner, sample));
             self.wild_since.remove(&id);
             a.journal.use_item(item.id);
             true

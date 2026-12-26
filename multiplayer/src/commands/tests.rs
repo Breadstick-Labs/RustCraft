@@ -81,6 +81,24 @@ fn solo_chat_never_needs_an_authority_edit_or_a_server() {
 }
 
 #[test]
+fn boss_egg_gift_needs_private_creative_ownership_and_an_exact_id() {
+    let line = "/give @s 383:190";
+    let forwarded = solo(line, Role::CreativeOwner, |edit| {
+        let OwnerEdit::Creative(command) = edit else {
+            panic!()
+        };
+        Ok(command.into())
+    });
+    assert_eq!(forwarded.unwrap(), line);
+    for role in [Role::Solo, Role::SoloCheats] {
+        assert!(solo(line, role, |_| unreachable!()).is_err());
+    }
+    for other in ["/give @s 383:0190", "/give @s 383:190 2", "/give @s 383:1"] {
+        assert!(solo(other, Role::CreativeOwner, |_| unreachable!()).is_err());
+    }
+}
+
+#[test]
 fn completion_replaces_a_whole_word_at_a_unicode_caret_and_filters_duplicates() {
     let names = ["水辺", "TwIn", "Twin", "Another player"].map(String::from);
     for (line, caret, choice, completed) in [
@@ -242,5 +260,39 @@ fn offline_cheats_recheck_the_world_switch_before_mutating() {
         assert_eq!(result.is_ok(), allowed);
         assert_eq!(clock, if allowed { 13000 } else { before });
         assert!(solo("/cheats on", role, |_| unreachable!()).is_err());
+    }
+}
+
+#[test]
+fn the_rabbit_summon_and_its_completions_need_an_in_world_editor() {
+    for role in [
+        Role::CreativeOwner,
+        Role::Operator,
+        Role::Console,
+        Role::Solo,
+        Role::SoloCheats,
+        Role::AdminOnly,
+        Role::Guest,
+        Role::SharedOwner,
+        Role::Agent,
+    ] {
+        let allowed = matches!(role, Role::CreativeOwner | Role::Operator);
+        assert_eq!(
+            parse("logic summon rabbit killer", role).is_ok(),
+            allowed,
+            "{role:?}"
+        );
+        for (text, word) in [
+            ("/logic s", "summon"),
+            ("/logic summon ", "rabbit"),
+            ("/logic summon rabbit ", "killer"),
+        ] {
+            let choices = suggest(text, text.len(), role, &[]).choices;
+            assert_eq!(
+                choices.iter().any(|s| s == word),
+                allowed,
+                "{text} {role:?}"
+            );
+        }
     }
 }

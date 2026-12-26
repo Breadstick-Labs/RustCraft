@@ -93,7 +93,8 @@ fn only_the_current_keepers_instant_harm_is_ignored_for_splash_and_cloud() {
                     &mut l.entities,
                     &l.environment.owner,
                     &l.horses,
-                    &l.families,
+                    &mut rescue::hands!(l),
+                    &l.horde,
                 );
             }
             let hp = l.entities[0].health;
@@ -106,6 +107,80 @@ fn only_the_current_keepers_instant_harm_is_ignored_for_splash_and_cloud() {
             }
         }
     }
+}
+
+#[test]
+fn fatal_potions_consume_only_the_sample_before_awarding_any_kill() {
+    let (mut l, mut w, id) = pen();
+    let charm = Stack::one(rescue::TOTEM);
+    give(&mut l, charm);
+    l.families.allays.get_mut(&id).unwrap().cargo = Some(charm);
+    l.entities[0].health = 1;
+    let flask = Formula::find(Kind::Harming, Grade::Strong)
+        .unwrap()
+        .stack(Delivery::Splash);
+    for (i, owner) in [7, 8, 7, 8].into_iter().enumerate() {
+        l.cast_bottle(NEST, [0., 1., 0.], flask, Some(owner), [0.; 3]);
+        l.impacts.push(Impact {
+            projectile: l.next_id,
+            item: 373,
+            at: NEST,
+            owner: Some(owner),
+        });
+        l.release_bottles(&mut w);
+        l.impacts.clear();
+        let kills = l.alchemy.tick_protected(
+            &[],
+            &mut l.entities,
+            &l.environment.owner,
+            &l.horses,
+            &mut rescue::hands!(l),
+            &l.horde,
+        );
+        assert_eq!(kills.len(), usize::from(i == 3));
+        assert_eq!(l.entities[0].health == 0, i == 3);
+        assert_eq!(l.allay_sample(id), (i == 0).then_some(charm));
+        assert_eq!(l.families.allays[&id].cargo, Some(charm));
+        l = save(&l);
+    }
+}
+
+#[test]
+fn a_previously_dead_courier_cannot_spend_a_sample_or_escape_void_loss() {
+    let (mut l, mut w, id) = pen();
+    let charm = Stack::one(rescue::TOTEM);
+    give(&mut l, charm);
+    l.entities[0].health = 0;
+    l.environment.anvil_impacts.push((cell(NEST), 20));
+    l.strike_anvils();
+    assert_eq!(l.entities[0].health, 0);
+    assert_eq!(l.allay_sample(id), Some(charm));
+    l.entities[0].at[1] = w.min_y() as f32 - 65.;
+    visit(&mut l, &mut w, 7, HOME);
+    assert!(!l.entities.iter().any(|e| e.id == id));
+    assert_eq!(l.physical_stacks().count(), 0);
+}
+
+#[test]
+fn anvil_impact_restores_valid_hearts_but_rejects_forged_amounts_and_timers() {
+    let (mut l, mut w, id) = pen();
+    give(&mut l, Stack::one(rescue::TOTEM));
+    l.entities[0].health = 1;
+    l.environment.anvil_impacts.push((cell(NEST), 20));
+    l.strike_anvils();
+    assert_eq!(l.entities[0].health, 1);
+    assert_eq!(l.allay_sample(id), None);
+    let data = serde_json::to_value(&l).unwrap();
+    let key = id.to_string();
+    for (field, value) in [("points", 0), ("points", 9), ("ticks", 0), ("ticks", 101)] {
+        let mut bad = data.clone();
+        bad["alchemy"][1]["conditions"][&key]["hearts"][field] = value.into();
+        assert!(serde_json::from_value::<Life>(bad).is_err());
+    }
+    let mut l = save(&l);
+    l.environment.anvil_impacts.clear();
+    visit(&mut l, &mut w, 7, HOME);
+    assert!(l.families.liked_by(id, 7));
 }
 
 #[test]

@@ -38,8 +38,12 @@ pub struct Encounter {
     sequence: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     battle: Option<Battle>,
-    #[serde(skip)]
-    blasts: Vec<Point>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "load_summons"
+    )]
+    pub(crate) summons: Vec<Dragon>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -48,31 +52,120 @@ pub struct View {
     pub eyes: Vec<Point>,
     pub filled: Vec<Cell>,
     pub rewards: Vec<Point>,
+    #[serde(default)]
+    pub raid: Option<RaidView>,
+    #[serde(default, deserialize_with = "load_summons")]
+    pub summons: Vec<Dragon>,
+}
+
+/// The entire u16 range represents an empty to full meter. A win
+/// always has an empty meter and carries no additional data.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum RaidView {
+    Ongoing(u16),
+    TwoLeft(u16),
+    OneLeft(u16),
+    Victory,
+    Defeat(u16),
+}
+
+impl RaidView {
+    pub fn fraction(self) -> f32 {
+        let fill = match self {
+            Self::Ongoing(n) | Self::TwoLeft(n) | Self::OneLeft(n) | Self::Defeat(n) => n,
+            Self::Victory => 0,
+        };
+        f32::from(fill) / f32::from(u16::MAX)
+    }
 }
 
 fn distance(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
 
+const SUMMON_LIMIT: usize = 16;
+
+fn load_summons<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Dragon>, D::Error> {
+    let v = Vec::<Dragon>::deserialize(de)?;
+    if v.len() > SUMMON_LIMIT
+        || v.iter().any(|d| {
+            d.crystals != 0
+                || d.health > 200
+                || d.position.iter().any(|v| !v.is_finite())
+                || !matches!(
+                    (d.phase, d.health),
+                    (Phase::Flying, 1..=200) | (Phase::Dying(0..=199), 0)
+                )
+        })
+    {
+        return Err(serde::de::Error::custom("invalid summoned dragon"));
+    }
+    Ok(v)
+}
+
 impl Encounter {
+    pub(crate) fn dragons(&self) -> impl Iterator<Item = &Dragon> {
+        self.dragon.iter().chain(&self.summons)
+    }
+
+    pub(crate) fn strike_dragon(
+        &mut self,
+        seed: u64,
+        point: Point,
+        damage: u16,
+        arrow: bool,
+    ) -> bool {
+        // Only the island boss can land. A summoned dragon can hover
+        // at the same coordinates, even in another dimension.
+        self.dragon.as_mut().is_some_and(|d| {
+            let n = if arrow && d.perched() { 0 } else { damage };
+            d.hit_at(seed, point, n)
+        }) || self
+            .summons
+            .iter_mut()
+            .any(|d| d.hit_at(seed, point, damage))
+    }
+
+    pub(crate) fn summon(&mut self, seed: u64, pos: Point) -> bool {
+        if self.summons.len() >= SUMMON_LIMIT {
+            return false;
+        }
+        self.summons.push(Dragon::summoned(seed, pos));
+        true
+    }
+
+    fn tick_summons(&mut self, players: &[Point], time: u64) {
+        self.summons.retain_mut(|d| {
+            if !players.iter().any(|&p| distance(p, d.position) < 96. * 96.) || d.hover() {
+                return true;
+            }
+            // A non-island dragon never owns the exit, trophy or first-clear bonus.
+            self.rewards.push(Reward {
+                at: d.position,
+                xp: 500,
+                expires: Some(time.saturating_add(6000)),
+                victim: None,
+            });
+            false
+        });
+    }
+
     pub(crate) fn filled_frame(&self, p: Cell) -> bool {
         self.portal.as_ref().is_some_and(|portal| portal.filled(p))
     }
 
-    pub(crate) fn creature_xp(kind: Creature, time: u64) -> u32 {
+    pub(crate) fn creature_xp(kind: Creature, seed: u64) -> u32 {
+        use Creature::*;
         match kind {
-            Creature::Villager
-            | Creature::SnowGolem
-            | Creature::IronGolem
-            | Creature::CopperGolem
-            | Creature::Creaking
-            | Creature::Allay
-            | Creature::Bat => 0,
-            Creature::SulfurCube => 1 + (crate::environment::mix(time) & 1) as u32,
-            Creature::Blaze => 10,
-            Creature::Wither => 50,
-            k if k.monster() => 5,
-            _ => 1 + (crate::environment::mix(time) % 3) as u32,
+            Villager | WanderingTrader | SnowGolem | IronGolem | CopperGolem | Creaking | Allay
+            | Bat => 0,
+            SulfurCube => 1 + (crate::environment::mix(seed) & 1) as u32,
+            Endermite | Vex => 3,
+            Blaze | Breeze | ElderGuardian | Evoker | Guardian => 10,
+            PiglinBrute | Ravager => 20,
+            Wither => 50,
+            k if k.monster() && !matches!(k, CamelHusk | ZombieHorse | ZombieNautilus) => 5,
+            _ => 1 + (crate::environment::mix(seed) % 3) as u32,
         }
     }
 
@@ -103,6 +196,13 @@ impl Encounter {
         let close = |p: Point| distance(p, feet) < 96.0_f32.powi(2);
         View {
             dragon: self.dragon.clone(),
+            summons: self
+                .summons
+                .iter()
+                .filter(|d| close(d.position))
+                .cloned()
+                .collect(),
+            raid: None,
             eyes: self
                 .eyes
                 .iter()
@@ -150,6 +250,7 @@ impl Life {
             self.exhale(None);
             return;
         }
+        self.encounter.tick_summons(players, self.time);
         if let Some(portal) = &mut self.encounter.portal {
             portal.reconcile(w);
         } else if w.generator().structures() {
@@ -161,17 +262,13 @@ impl Life {
                 .dragon
                 .get_or_insert_with(|| Dragon::new(w.seed()));
             let shattered = dragon.take_shattered();
-            self.encounter.blasts = Dragon::crystal_positions(w.seed())
-                .into_iter()
-                .enumerate()
-                .filter_map(|(i, p)| (shattered & (1 << i) != 0).then_some(p))
-                .collect();
-            let observers = if matches!(dragon.phase, crate::dragon::Phase::Dying(_)) {
+            let observers = if dragon.phase != Phase::Flying {
                 players
             } else {
                 targets
             };
             let outcome = dragon.tick(w, observers);
+            let victory = dragon.victories();
             if dragon.phase != Phase::Flying
                 || self.rules.difficulty == crate::Difficulty::Peaceful
                 || targets.is_empty()
@@ -197,17 +294,22 @@ impl Life {
                     Attack::Breath(p) => self.exhale(p),
                 }
             }
+            if shattered != 0 {
+                for (i, p) in Dragon::crystal_positions(w.seed()).into_iter().enumerate() {
+                    if shattered & (1 << i) != 0 {
+                        self.crystal_blast(w, p);
+                    }
+                }
+            }
+            for burst in outcome.bursts {
+                self.ritual_blast(w, burst);
+            }
             for cell in outcome.changes {
                 self.reconcile_cell(w, cell);
                 self.environment.mark(cell);
             }
             if let Some((at, xp)) = outcome.experience {
-                if let Some(sites) = rustcraft_voxel::structures::gateway_sites(w) {
-                    for p in sites {
-                        self.change(w, p, Block::EndGateway);
-                    }
-                    self.gateway_birth = Some(self.time);
-                }
+                self.open_gateway(w, victory, players);
                 for i in 0..20 {
                     let angle = i as f32 * std::f32::consts::TAU / 20.;
                     self.encounter.rewards.push(Reward {
@@ -251,12 +353,6 @@ impl Life {
         }
     }
     pub(crate) fn encounter_actor(&mut self, actor: &mut Explorer, feet: Point) {
-        for &blast in &self.encounter.blasts {
-            let d = distance(blast, feet).sqrt();
-            if d < 6. {
-                actor.hurt(((6. - d) * 4.) as u8, 3, true);
-            }
-        }
         if actor.vitals.health == 0 {
             return;
         }
@@ -313,6 +409,10 @@ impl Life {
             return true;
         }
         match cmd {
+            Some(Command::Use) if item == 724 && w.generator().is_end() => {
+                self.place_end_crystal(w, actor, aim);
+                true
+            }
             Some(Command::Use) if item == 381 && w.generator().is_overworld() => {
                 if let Some((p, _)) = aim.hit
                     && w.get(p[0], p[1], p[2]) == Block::EndPortalFrame
@@ -347,8 +447,9 @@ impl Life {
                 crate::inventory::take_one(&mut actor.pack.items.belt[aim.slot]);
                 true
             }
-            Some(Command::Attack) if self.encounter.dragon.is_some() => {
-                let dragon = self.encounter.dragon.as_mut().unwrap();
+            Some(Command::Attack)
+                if self.encounter.dragon.is_some() || !self.encounter.summons.is_empty() =>
+            {
                 let damage = u16::from(actor.contact_damage(
                     item,
                     self.time,
@@ -362,7 +463,7 @@ impl Life {
                     if w.get(x, y, z).is_solid() {
                         break;
                     }
-                    if dragon.hit_at(w.seed(), p, damage) {
+                    if self.encounter.strike_dragon(w.seed(), p, damage, false) {
                         actor.record_attack(self.time);
                         if actor.mode != crate::progress::Mode::Creative {
                             crate::wear_on_hit(&mut actor.pack.items.belt[aim.slot], self.time);
@@ -406,6 +507,47 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 2, 7].map(Collected::Experience)
         );
+    }
+
+    #[test]
+    fn a_saved_crystal_break_bursts_once_beyond_the_old_contact_range() {
+        use crate::Difficulty;
+        for (difficulty, health) in [
+            (Difficulty::Peaceful, 20),
+            (Difficulty::Easy, 12),
+            (Difficulty::Normal, 6),
+            (Difficulty::Hard, 0),
+        ] {
+            let mut life = Life::default();
+            life.rules.difficulty = difficulty;
+            let mut world = World::with_generator(64, Generator::End);
+            let mut dragon = Dragon::new(64);
+            let [x, y, z] = Dragon::crystal_positions(64)[0].map(|v| v.floor() as i32);
+            let feet = [x as f32 + 0.5, y as f32 + 0.5, z as f32 + 9.5];
+            for dz in 0..=9 {
+                for dy in 0..=2 {
+                    world.set(x, y + dy, z + dz, Block::Air);
+                }
+            }
+            assert!(dragon.shatter(0));
+            assert!(!dragon.shatter(0));
+            life.encounter.dragon = Some(dragon);
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            life.tick(&mut world, &[feet]);
+            assert_eq!(life.blasts().len(), 1);
+            let blast = &life.blasts()[0];
+            assert_eq!(blast.at, [x, y, z]);
+            assert_eq!(blast.origin(), Dragon::crystal_positions(64)[0]);
+            assert_eq!(blast.power, 6.);
+            assert_eq!(blast.damage(&mut world, feet), 14);
+            assert_eq!(world.get(x, y, z), Block::Air);
+            let mut actor = Explorer::default();
+            life.tick_actor(&mut world, &mut actor, feet, false);
+            assert_eq!(actor.vitals.health, health, "{difficulty:?}");
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            life.tick(&mut world, &[feet]);
+            assert!(life.blasts().is_empty());
+        }
     }
 
     #[test]
@@ -480,7 +622,7 @@ mod tests {
         let mut world = World::new(64);
         let feet = [0., 110., 0.];
         actor.mode = Mode::Creative;
-        life.encounter.blasts.push(feet);
+        life.crystal_blast(&mut world, feet);
         life.encounter.drop_experience(7, feet, life.time);
         for _ in 0..2 {
             life.tick_actor(&mut world, &mut actor, feet, false);
@@ -843,7 +985,7 @@ mod tests {
         );
         assert_eq!(
             life.encounter.rewards.iter().map(|r| r.xp).sum::<u32>(),
-            20_000
+            12_000
         );
         let locations: Vec<_> = life.encounter.rewards.iter().map(|r| r.at).collect();
         life.encounter_actor(&mut a, locations[0]);
@@ -914,5 +1056,70 @@ mod tests {
                 assert_eq!(player.feet, [1153.5, 65., 0.5]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod summoned_tests {
+    use super::*;
+
+    #[test]
+    fn summoned_dragon_hits_save_and_death_never_complete_the_island_fight() {
+        let mut e = Encounter {
+            dragon: Some(Dragon::new(57)),
+            ..Encounter::default()
+        };
+        let p = [122., 115., 50.];
+        assert!(e.summon(57, p));
+        assert!(!e.strike_dragon(57, [0., 1., 0.], 3, false));
+        let head = e.summons[0].head();
+        assert!(e.strike_dragon(57, head, 12, true));
+        assert_eq!(e.summons[0].health, 188);
+        for _ in 0..10 {
+            e.tick_summons(&[p], 30);
+        }
+        let head = e.summons[0].head();
+        assert!(e.strike_dragon(57, head, 188, false));
+        for _ in 0..199 {
+            e.tick_summons(&[p], 100);
+        }
+        assert!(e.rewards.is_empty());
+        let mut e: Encounter = serde_json::from_slice(&serde_json::to_vec(&e).unwrap()).unwrap();
+        e.tick_summons(&[[512., 100., 3.]], 380);
+        assert!(e.rewards.is_empty());
+        e.tick_summons(&[p], 400);
+        e.tick_summons(&[p], 401);
+        assert!(e.summons.is_empty());
+        assert_eq!(e.rewards.len(), 1);
+        assert_eq!(e.rewards[0].xp, 500);
+        let original = e.dragon.unwrap();
+        assert_eq!(
+            (original.health, original.phase, original.crystals),
+            (200, Phase::Flying, 1023)
+        );
+    }
+
+    #[test]
+    fn summoned_dragon_limits_and_legacy_saves() {
+        let mut e = Encounter::default();
+        let old = serde_json::to_value(&e).unwrap();
+        assert!(old.get("summons").is_none());
+        assert!(
+            serde_json::from_value::<Encounter>(old)
+                .unwrap()
+                .summons
+                .is_empty()
+        );
+        let p = [1., 98., 1.];
+        for i in 0..SUMMON_LIMIT {
+            assert!(e.summon(i as u64, p));
+        }
+        assert!(!e.summon(33, p));
+        assert!(e.view([98., 98., 1.]).summons.is_empty());
+        let mut invalid = serde_json::to_value(e.view(p)).unwrap();
+        invalid["summons"][0]["crystals"] = 1.into();
+        assert!(serde_json::from_value::<View>(invalid).is_err());
+        e.summons.push(Dragon::summoned(15, p));
+        assert!(serde_json::from_value::<Encounter>(serde_json::to_value(e).unwrap()).is_err());
     }
 }

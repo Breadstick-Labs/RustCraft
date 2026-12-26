@@ -306,3 +306,26 @@ fn player_places_against_each_heart_axis_and_mines_all_resin_at_once() {
         )));
     }
 }
+
+#[test]
+fn a_heart_waits_for_the_last_support_without_sending_resin_across_a_missing_seam() {
+    let mut w = World::new(43);
+    let mut e = Environment::default();
+    let timber = PaleOakLog.attached([1, 0, 0]).unwrap();
+    w.set(15, 116, 0, Block::creaking_heart(0, 0, true));
+    w.set(14, 116, 0, timber);
+    w.set(16, 116, 0, timber);
+    let far = rustcraft_voxel::ChunkPos::at(16, 0);
+    w.unload(far);
+    e.tick_heart(&mut w, 2, 13000, P);
+    assert!(w.loaded(far).is_none());
+    assert_eq!(get(&mut w, P).heart(), Some((0, 0, true)));
+    w.column(far);
+    e.tick_heart(&mut w, 3, 13000, P);
+    assert_eq!(get(&mut w, P).heart(), Some((0, 2, true)));
+    w.unload(far);
+    e.heart_links.insert(P);
+    e.tick_heart(&mut w, 4, 13000, P);
+    assert!((2..=3).contains(&e.linked_creaking_hit(&mut w, 5, 13000, P)));
+    assert!(w.loaded(far).is_none());
+}

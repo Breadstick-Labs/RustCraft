@@ -34,19 +34,32 @@ fn spawned_neighbors_choose_independent_routes_and_replay_exactly_after_reload()
 
 #[test]
 fn legacy_world_builds_brains_lazily_and_remembers_no_discarded_mobs() {
-    let (mut life, mut w) = arena();
-    let id = add(&mut life, Zombie, 0, 0);
-    let mut data = serde_json::to_value(&life).unwrap();
-    data.as_object_mut().unwrap().remove("brains");
-    let mut legacy: Life = serde_json::from_value(data).unwrap();
-    ticks(&mut legacy, &mut w, point(100, 0), 20);
-    assert_eq!(mob(&legacy, id).at, point(0, 0));
-    assert!(legacy.brains.is_empty());
-    ticks(&mut legacy, &mut w, point(8, 0), 20);
-    assert!(mob(&legacy, id).at[0] > 1.);
-    legacy.rules.difficulty = Difficulty::Peaceful;
-    ticks(&mut legacy, &mut w, point(8, 0), 20);
-    assert!(legacy.entities.is_empty() && legacy.brains.is_empty());
+    // Under seed 7 the first active window misses every search at
+    // ticks 21–40, but a window starting on tick 47 acquires immediately.
+    for (start, sees_player) in [(0, false), (26, true)] {
+        let (mut life, mut w) = arena();
+        life.time = start;
+        let id = add(&mut life, Zombie, 0, 0);
+        let mut data = serde_json::to_value(&life).unwrap();
+        data.as_object_mut().unwrap().remove("brains");
+        let mut legacy: Life = serde_json::from_value(data).unwrap();
+        ticks(&mut legacy, &mut w, point(100, 0), 20);
+        assert_eq!(mob(&legacy, id).at, point(0, 0));
+        assert!(legacy.brains.is_empty());
+        ticks(&mut legacy, &mut w, point(8, 0), 20);
+        assert_eq!(
+            legacy.brains[&id].plan.focus,
+            sees_player.then_some(brain::Focus::Player(0))
+        );
+        if sees_player {
+            assert!(mob(&legacy, id).at[0] > 1.);
+        } else {
+            assert_eq!(mob(&legacy, id).at, point(0, 0));
+        }
+        legacy.rules.difficulty = Difficulty::Peaceful;
+        ticks(&mut legacy, &mut w, point(8, 0), 20);
+        assert!(legacy.entities.is_empty() && legacy.brains.is_empty());
+    }
 }
 
 #[test]
@@ -241,7 +254,15 @@ fn detour_budget_is_shared_by_a_crowd_waiting_at_the_same_wall() {
         add(&mut life, Zombie, 0, 0);
     }
     let target = point(6, 0);
+    // The wall must interrupt all 48 routes, including those whose
+    // autonomous search would otherwise start after it is already up.
+    life.alarm(life.entities[0].id, 0, target);
     ticks(&mut life, &mut w, target, 5);
+    assert!(
+        life.entities
+            .iter()
+            .all(|e| life.brains[&e.id].plan.focus == Some(brain::Focus::Player(0)))
+    );
     for y in Y..Y + 2 {
         w.set(2, y, 0, Block::Stone);
     }

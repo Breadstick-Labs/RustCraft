@@ -13,17 +13,11 @@ pub(super) struct Pack {
     pub(super) roll: u64,
 }
 
-fn fortress(w: &World, [x, y, z]: Cell) -> bool {
-    // Legacy terrain has no structure bounding boxes. Require an intact
-    // section of the brick floor, not a single placed brick.
-    w.generator().is_nether()
-        && w.loaded_block([x, y - 1, z]) == Some(Block::NetherBricks)
-        && (-2..=2)
-            .flat_map(|dx| (-2..=2).map(move |dz| [x + dx, y - 1, z + dz]))
-            .filter(|&p| w.loaded_block(p) == Some(Block::NetherBricks))
-            .take(5)
-            .count()
-            == 5
+fn fortress(w: &World, site @ [x, y, z]: Cell) -> bool {
+    w.generator().has_fortresses()
+        && w.loaded_block([x, y - 1, z]).is_some_and(|support| {
+            rustcraft_voxel::realms::in_nether_fortress(w.generator(), w.seed(), site, support)
+        })
 }
 
 fn density_allows(life: &Life, w: &World, region: Habitat, kind: Creature, pos: Point) -> bool {
@@ -49,7 +43,16 @@ fn density_allows(life: &Life, w: &World, region: Habitat, kind: Creature, pos: 
     true
 }
 
-fn soil(kind: Creature, support: Block, y: i32, region: Habitat) -> bool {
+fn farm_animal(kind: Creature) -> bool {
+    matches!(kind, Pig | Chicken | Cow | Mooshroom | Sheep)
+}
+
+pub(in crate::life::wildlife) fn soil(
+    kind: Creature,
+    support: Block,
+    y: i32,
+    region: Habitat,
+) -> bool {
     match kind {
         Mooshroom => support == Block::Mycelium,
         Frog => matches!(
@@ -101,7 +104,11 @@ fn soil(kind: Creature, support: Block, y: i32, region: Habitat) -> bool {
 
 // The water and lava cases have no dry, full block at the foot of
 // the body. The caller still checks the entire volume and prior members.
-fn open_water(w: &mut World, [x, y, z]: Cell, kind: Creature) -> bool {
+pub(in crate::life::wildlife) fn open_water(
+    w: &mut World,
+    [x, y, z]: Cell,
+    kind: Creature,
+) -> bool {
     let submerged = |h| {
         w.loaded_block([x, h, z])
             .is_some_and(terrain::breathable_water)
@@ -119,9 +126,13 @@ fn open_water(w: &mut World, [x, y, z]: Cell, kind: Creature) -> bool {
         }
         Nautilus => {
             (38..=58).contains(&y)
-                && submerged(y - 1)
-                && submerged(y)
-                && w.loaded_block([x, y + 1, z]) == Some(Block::Water)
+                // Both lower cells need water fluid. Only the upper cell
+                // requires an actual water block, including flowing water.
+                && [y - 1, y].into_iter().all(|h| {
+                    w.loaded_block([x, h, z])
+                        .is_some_and(|b| b.water_material().is_water())
+                })
+                && submerged(y + 1)
         }
         _ => Life::water_column(w, [x, y, z], kind),
     }
@@ -139,33 +150,26 @@ impl Life {
         if !(w.min_y() + 1..w.max_y() - 1).contains(&y) {
             return None;
         }
-        let floor = w.get(x, y - 1, z);
         let feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+        if kind == Guardian {
+            return (self.may_spawn(kind) && monument::water(w, site, draw)).then_some(feet);
+        }
+        let floor = w.get(x, y - 1, z);
         let sky = (self.daylight() * 15.).round() as u8;
         match Category::of(kind)? {
             Category::Ambient => {
                 if !self.rules.spawn_animals
-                    || draw & 1 != 0
-                    || !matches!(
-                        floor,
-                        Block::Stone
-                            | Block::Granite
-                            | Block::Andesite
-                            | Block::Diorite
-                            | Block::Tuff
-                            | Block::Deepslate
-                            | Block::DeepslateX
-                            | Block::DeepslateZ
-                    )
+                    || !bat::admitted(w, site, floor, sky, draw)
                     || !bat::covered(w, site)
-                    || w.light_at(site, sky) > ((draw >> 8) & 3) as u8
                 {
                     return None;
                 }
             }
             Category::Underground => return None, // Separate dark-water schools.
             Category::Monster => {
-                if !self.monster_site(w, kind, site, draw) {
+                if kind == ZombieHorse && floor != Block::Grass
+                    || !self.monster_site(w, kind, site, draw)
+                {
                     return None;
                 }
                 if kind == Drowned {
@@ -184,6 +188,12 @@ impl Life {
                     || if kind == Ocelot {
                         draw.is_multiple_of(3)
                     } else {
+                        // These spawn checks use raw skylight, even after sunset.
+                        let sky = if farm_animal(kind) || matches!(kind, Camel | Frog | Turtle) {
+                            15
+                        } else {
+                            sky
+                        };
                         w.light_at(site, sky) < 9
                     }
                 {
@@ -212,15 +222,20 @@ impl Life {
         kind: Creature,
         draw: u64,
     ) {
-        self.spawn_with_fleece(pos, kind, draw);
-        self.equip_raider(draw, kind);
         let [x, y, z] = cell(pos);
-        regional::paint(
-            self.entities.last_mut().unwrap(),
-            kind,
-            w.habitat(x, y, z),
-            draw,
-        );
+        let region = w.habitat(x, y, z);
+        self.spawn_with_fleece(pos, kind, draw, region);
+        self.equip_raider(draw, kind);
+        let resident = self.entities.last_mut().unwrap();
+        // Like Piglins, each Hoglin rolls its own age after admission.
+        // A herd's first accepted member can also be a calf.
+        if kind == Hoglin && mix(draw ^ 0x706c_6179) % 10000 < 2000 {
+            resident.body = Body::Young(Hoglin);
+        }
+        regional::paint(resident, kind, region, draw);
+        if kind == Pillager && mix(draw ^ 0x5ca7_0a11) % 100 < 6 {
+            resident.lead_patrol();
+        }
         if matches!(kind, Ocelot | Cat) || Category::of(kind).is_some_and(Category::can_despawn) {
             self.wild_since.insert(self.next_id, self.time);
         }
@@ -228,8 +243,13 @@ impl Life {
 
     fn monster_site(&self, w: &mut World, kind: Creature, p: Cell, roll: u64) -> bool {
         let [x, y, z] = p;
-        if !self.rules.allows_monsters() {
+        if !self.rules.allows_monsters() && !(kind == ZombieHorse && self.rules.spawn_monsters) {
             return false;
+        }
+        if kind == Pillager {
+            // Outpost packs ignore daylight. The group selector already
+            // restricted this single-member entry to the tower's volume.
+            return self.may_spawn(kind) && w.light_at(p, 0) <= 8;
         }
         if w.generator().is_end() {
             return kind == Enderman && w.light_at(p, 0) == 0;
@@ -298,6 +318,11 @@ fn cluster_limit(kind: Creature) -> usize {
 }
 
 impl Pack {
+    fn outpost(w: &World, site: Cell, category: Category) -> bool {
+        category == Category::Monster
+            && rustcraft_voxel::structures::in_pillager_outpost(w.generator(), w.seed(), site)
+    }
+
     fn region(w: &World, site: Cell, category: Category) -> Option<Habitat> {
         let [x, y, z] = site;
         let mut region = w.habitat(x, y, z);
@@ -324,7 +349,13 @@ impl Pack {
 
     pub(super) fn choose(w: &World, site: Cell, category: Category, roll: u64) -> Option<Self> {
         let region = Self::region(w, site, category)?;
-        let group = habitat::select(region, category, fortress(w, site), roll)?;
+        let group = if monument::overrides(w, site, category) {
+            (category == Category::Monster).then_some(habitat::MONUMENT)?
+        } else if Self::outpost(w, site, category) {
+            habitat::OUTPOST
+        } else {
+            habitat::select(region, category, fortress(w, site), roll)?
+        };
         let site = schedule::crown(w, site, group.kind)
             .filter(|&p| Self::region(w, p, category) == Some(region))
             .unwrap_or(site);
@@ -342,14 +373,29 @@ impl Pack {
 
     pub(super) fn place_members(self, life: &mut Life, w: &mut World, area: &Area) -> bool {
         let kind = self.group.kind;
+        // Peaceful still permits riderless zombie horses. Filter the table
+        // here so enabling this turn cannot admit other monster-table draws.
+        if self.category == Category::Monster
+            && !life.rules.allows_monsters()
+            && kind != ZombieHorse
+        {
+            return false;
+        }
+        // Ocelots share the monster table but use animal placement rules.
+        let category = Category::of(kind).unwrap_or(self.category);
         let herd = horses::Herd::new(self.roll);
+        // Only the common reef variants arrive as matching schools.
+        let solitary = kind == TropicalFish && self.roll.is_multiple_of(10);
         let count = if kind == Horse {
             usize::from(herd.size)
+        } else if solitary {
+            1
         } else {
             self.group.count(mix(self.roll))
         };
         let [x, y, z] = self.site;
         let mut seats = Vec::with_capacity(count);
+        let mut llama_coat = None;
         let mut draw = self.roll;
         // A failed first monster or bat does not end a pack. Continue
         // the horizontal walk at the selected Y, counting failed attempts
@@ -411,41 +457,53 @@ impl Pack {
                 };
                 p
             };
+            // Regular packs cannot cross into a structure override.
+            // Every Guardian checks the monument bounds with its water.
             if n != 0
-                && Self::region(w, site, self.category).is_none_or(|region| {
-                    !habitat::allows(region, self.category, fortress(w, site), self.group)
-                })
+                && kind != Guardian
+                && (monument::overrides(w, site, self.category)
+                    || Self::outpost(w, site, self.category)
+                    || Self::region(w, site, self.category).is_none_or(|region| {
+                        !habitat::allows(region, self.category, fortress(w, site), self.group)
+                    }))
             {
                 continue;
             }
-            if !area.allows(center(site)) {
+            if !area.allows_site(site, category) {
                 continue;
             }
             let Some(pos) = life.natural_position(kind, w, site, draw) else {
                 continue;
             };
-            if !area.allows(pos) {
+            if !area.allows(pos, category) {
                 continue;
             }
             let region = w.habitat(sx, site[1], sz);
             if !density_allows(life, w, region, kind, pos) {
                 continue;
             }
-            // Reserve the exact body that admit_natural will materialize.
-            // The same draw drives both decisions.
-            // The first accepted animal leads, even when the first placement
-            // failed. Ocelot and polar bear followers are always young.
-            // A dolphin pod may include a calf on each subsequent arrival.
+            // Only accepted members count toward the group. Roll age
+            // independently of coat and voice after the adult leader.
             let young = !seats.is_empty()
-                && (matches!(kind, Ocelot | PolarBear)
-                    || kind == Dolphin && mix(draw ^ 0xfee1).is_multiple_of(10));
+                && match kind {
+                    Ocelot | PolarBear => true,
+                    Axolotl => seats.len() >= 2,
+                    Squid => mix(draw ^ 0xa9ed_6a11).is_multiple_of(20),
+                    Dolphin => mix(draw ^ 0xfee1).is_multiple_of(10),
+                    Donkey => mix(draw ^ 0xfa49).is_multiple_of(5),
+                    _ if kind == Llama || farm_animal(kind) => {
+                        mix(draw ^ 0xfa49).is_multiple_of(20)
+                    }
+                    _ => false,
+                };
             let mut mob = if matches!(kind, Slime | MagmaCube) {
                 life.wild_cube(kind, pos, draw)
             } else {
-                Mob::unowned(kind, pos, young)
+                // Water animals check clearance before receiving their age.
+                Mob::unowned(kind, pos, young && !matches!(kind, Squid | Dolphin))
             };
             let variant = match kind {
-                TropicalFish if self.roll.is_multiple_of(10) => draw - draw % 10,
+                TropicalFish if solitary => draw - draw % 10,
                 TropicalFish => self.roll,
                 _ => draw,
             };
@@ -465,6 +523,9 @@ impl Pack {
             {
                 continue;
             }
+            if kind == ZombieHorse {
+                return life.admit_horseman(w, pos, draw);
+            }
             if matches!(kind, Horse | Turtle) {
                 seats.push(pos);
                 if seats.len() < count {
@@ -477,10 +538,38 @@ impl Pack {
             } else if self.group.infected {
                 life.spawn_hatchling(w, recovery::infected(pos, draw), draw);
             } else {
+                // Each axolotl picks independently from the same two common
+                // coat draws. The two slots may match, even for both adults.
+                let draw = if kind == Axolotl {
+                    let palette = mix(self.roll ^ 0xa401);
+                    let slot = draw >> 63;
+                    (draw & !3) | ((palette >> (2 * slot)) & 3)
+                } else {
+                    draw
+                };
                 life.admit_natural(w, pos, kind, draw);
-                if young {
-                    life.entities.last_mut().unwrap().body = Body::Young(kind);
+                let member = life.entities.last_mut().unwrap();
+                if kind == Llama {
+                    // Only the leader's coat is shared. The other attributes
+                    // and any voice bits still belong to each individual.
+                    let coat = *llama_coat.get_or_insert(member.fleece & 3);
+                    member.fleece = (member.fleece & !3) | coat;
                 }
+                if young {
+                    member.body = Body::Young(kind);
+                }
+            }
+            if kind == Strider {
+                life.try_strider_jockey(w, draw);
+            } else if category == Category::Monster {
+                if kind == Spider {
+                    life.try_spider_jockey(w, draw);
+                } else if kind == Drowned {
+                    life.try_nautilus_jockey(w, draw);
+                } else if kind == Husk {
+                    life.try_camel_jockey(w, draw);
+                }
+                life.try_chicken_jockey(w, draw);
             }
             seats.push(pos);
             if seats.len() == limit {
@@ -488,7 +577,8 @@ impl Pack {
             }
         }
         if matches!(kind, Horse | Turtle) {
-            if seats.len() < 2 || kind == Horse && seats.len() < count {
+            // A narrow beach can still keep its first accepted adult.
+            if kind == Horse && (seats.len() < 2 || seats.len() < count) {
                 return false;
             }
             for (i, pos) in seats.iter().copied().enumerate() {
@@ -497,7 +587,7 @@ impl Pack {
                     let (coat, young) = herd.member(roll);
                     life.horse_arrival(pos, young, coat, horses::Traits::wild(roll));
                 } else {
-                    let body = if roll.is_multiple_of(20) {
+                    let body = if i != 0 && roll.is_multiple_of(20) {
                         Body::Young(kind)
                     } else {
                         Body::Creature(kind)

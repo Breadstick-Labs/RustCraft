@@ -194,8 +194,17 @@ fn a_real_hit_to_the_owner_recruits_a_standing_pet_only() {
     let attacker = add(&mut l, Zombie, 1, 0);
     l.tick_players(&mut w, [(&owner, &p)]);
     assert!(!view(&l, id).wolf_angry());
-    l.brains.get_mut(&attacker).unwrap().next_attack = l.time + 1;
+    // Start with an engaged attacker. A player strike here would alert
+    // the wolves before their owner ever takes damage.
+    let brain = l.brains.get_mut(&attacker).unwrap();
+    brain.alarm = Some(brain::Alarm {
+        owner: owner.owner,
+        origin: p.feet,
+        until: l.time + 60,
+    });
+    brain.next_attack = l.time + 1;
     l.tick_players(&mut w, [(&owner, &p)]);
+    assert!(!view(&l, id).wolf_angry());
     l.tick_actor(&mut w, &mut owner, p.feet, false);
     assert!(owner.vitals.health < 20);
     let mut l = reload(&l);
@@ -505,7 +514,7 @@ fn a_cold_pet_panics_only_on_frost_damage() {
     l.environment.owner.insert(id, owner.owner);
     l.environment.sitting.insert(id);
     w.set(0, Y, 0, Block::PowderSnow);
-    for _ in 0..179 {
+    for _ in 0..159 {
         l.tick_players(&mut w, [(&owner, &p)]);
         assert_eq!(mob(&l, id).health, 20);
         assert!(view(&l, id).seated());

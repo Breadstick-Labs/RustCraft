@@ -3,8 +3,6 @@ use crate::alchemy::{BREATH, Delivery, Formula, Kind};
 use cloud::{Target, allowed};
 use rustcraft_voxel::machines::PressureBody;
 
-/// A direct hit lands inside the body's bounds. For splash attenuation
-/// clamp to the nearest surface first, including the vertical interval.
 #[derive(Clone, Copy)]
 struct BodyBox {
     target: Target,
@@ -14,7 +12,21 @@ struct BodyBox {
 }
 
 impl BodyBox {
-    fn fraction(&self, at: Point) -> f32 {
+    fn splash_fraction(&self, at: Point, margin: f32) -> f32 {
+        // The bottle is a quarter block across and high. Select bodies
+        // around its impact box before applying the flight margin.
+        let [x, y, z] = self.feet;
+        let dx = (x - at[0]).abs() - self.radius - 0.125;
+        let dz = (z - at[2]).abs() - self.radius - 0.125;
+        let dy = (y - at[1] - 0.25).max(at[1] - y - self.height);
+        if dx >= 4. || dz >= 4. || dy >= 2. {
+            return 0.;
+        }
+        let gap = [dx, dy, dz].map(|d| (d - margin).max(0.));
+        (1. - dist(gap, [0.; 3]).sqrt() / 4.).max(0.)
+    }
+
+    fn water_fraction(&self, at: Point) -> f32 {
         let [x, y, z] = self.feet;
         let nearest = [
             at[0].clamp(x - self.radius, x + self.radius),
@@ -33,6 +45,8 @@ pub(super) struct Spray {
     pub(super) at: Point,
     pub(super) formula: Formula,
     pub(super) owner: Option<u64>,
+    pub(super) witch: Option<u64>,
+    pub(super) margin: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -52,15 +66,30 @@ impl Treatment {
 impl Alchemy {
     fn incoming(&mut self, body: BodyBox, pvp: bool, mut apply: impl FnMut(Treatment)) -> bool {
         let mut water = false;
-        for &Spray { at, formula, owner } in &self.sprays {
-            let scale = body.fraction(at);
+        for &Spray {
+            at,
+            formula,
+            owner,
+            witch,
+            margin,
+        } in &self.sprays
+        {
+            if formula.kind() == Kind::Water {
+                water |= body.water_fraction(at) > 0.;
+                continue;
+            }
+            let scale = body.splash_fraction(at, margin);
             if scale <= 0. {
                 continue;
             }
-            if formula.kind() == Kind::Water {
-                water = true;
-            }
             for mut dose in formula.doses(Delivery::Splash) {
+                // A witch can poison or slow itself, but not inflict
+                // instant damage on itself. Player IDs are independent.
+                if dose.effect == Effect::Harming
+                    && witch.map(Target::Creature) == Some(body.target)
+                {
+                    continue;
+                }
                 if !allowed(dose.effect, owner, body.target, pvp) {
                     continue;
                 }
@@ -125,7 +154,7 @@ impl Alchemy {
         kind: Creature,
         cap: u16,
         undead: bool,
-        families: &wildlife::Families,
+        hands: &mut rescue::Hands<'_>,
     ) -> Option<u64> {
         let PressureBody::Creature { radius, height } = e.pressure_body() else {
             return None;
@@ -140,7 +169,7 @@ impl Alchemy {
         let mut killed_by = None;
         let mut doused_by = None;
         for s in &self.sprays {
-            if s.formula.kind() == Kind::Water && body.fraction(s.at) > 0. {
+            if s.formula.kind() == Kind::Water && body.water_fraction(s.at) > 0. {
                 doused_by = s.owner;
             }
         }
@@ -157,16 +186,16 @@ impl Alchemy {
                     if harm {
                         if hit
                             .owner
-                            .is_some_and(|player| families.liked_by(e.id, player))
+                            .is_some_and(|player| hands.families.liked_by(e.id, player))
                         {
                             continue;
                         }
-                        e.health = e.health.saturating_sub(self.unarmored_damage(e, delta));
+                        self.magic_damage(e, delta, hit.owner, hands);
                         if e.health == 0 {
                             killed_by = hit.owner;
                         }
-                    } else if e.health < cap {
-                        e.health = e.health.saturating_add(delta.into()).min(cap);
+                    } else {
+                        self.potion_heal(e, delta, cap);
                     }
                 }
                 _ if conditions::accepts(kind, hit.dose.effect) => effects.push(hit.dose),
@@ -180,7 +209,8 @@ impl Alchemy {
                 Creature::Enderman | Creature::SnowGolem | Creature::Blaze
             )
         {
-            e.health -= self.damage(e, 1);
+            let damage = self.damage(e, 1);
+            self.potion_damage(e, damage, doused_by, hands);
             if e.health == 0 {
                 killed_by = doused_by;
             }
@@ -205,6 +235,10 @@ impl Life {
             if hit.item != 373 {
                 continue;
             }
+            let (age, witch) = state
+                .bottle_hits
+                .remove(&hit.projectile)
+                .unwrap_or_default();
             let Some(source) = state.payloads.remove(&hit.projectile) else {
                 continue;
             };
@@ -228,6 +262,8 @@ impl Life {
                 at: hit.at,
                 formula,
                 owner: hit.owner,
+                witch,
+                margin: age.saturating_sub(1).min(6) as f32 * 0.05,
             });
         }
         if !soaked.is_empty() {
@@ -242,7 +278,7 @@ impl Life {
                     if state
                         .sprays
                         .iter()
-                        .any(|s| s.formula.kind() == Kind::Water && body.fraction(s.at) > 0.)
+                        .any(|s| s.formula.kind() == Kind::Water && body.water_fraction(s.at) > 0.)
                     {
                         self.burning.remove(&e.id);
                         if let Some(brain) = self.brains.get_mut(&e.id) {

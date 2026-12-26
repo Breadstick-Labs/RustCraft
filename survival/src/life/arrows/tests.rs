@@ -1,8 +1,29 @@
 use super::*;
 
+mod bow;
+mod crossbow;
+mod tridents;
+
 const FEET: Point = [0.5, 112., 0.5];
 const START: Point = [0.5, 113.75, 0.5];
 const SPEED: Point = [3., -0.5, 0.];
+
+#[test]
+fn a_new_arrow_does_not_inherit_future_bonuses_from_a_save() {
+    let (mut w, l) = range();
+    let mut saved = serde_json::to_value(l).unwrap();
+    saved["arrow_flights"] = serde_json::json!({
+        "1": {"bow": 5, "deflected": null, "pending": null, "source": null}
+    });
+    let mut l: Life = serde_json::from_value(saved).unwrap();
+    l.rules.pvp = true;
+    let id = l.launch_projectile(START, [1.25, 0., 0.], 262, Some(11));
+    assert_eq!(id, 1);
+    assert_eq!(
+        l.hit_arrows(&mut w, &[(12, [1.5, 112., 0.5])]),
+        [(12, 3, None)]
+    );
+}
 
 fn range() -> (World, Life) {
     let mut w = World::new(77);
@@ -69,6 +90,9 @@ fn embedded_pose_is_persistent_inert_and_collected_once() {
     life = serde_json::from_value(old).unwrap();
     let id = shoot(&mut w, &mut life, true);
     assert!(life.entities.iter().all(|e| e.id != id));
+    let mut bad = serde_json::to_value(&life).unwrap();
+    bad["lodged_arrows"][0]["arrow"]["kit"] = (1 << 19).into();
+    assert!(serde_json::from_value::<Life>(bad).is_err());
     let pickup = [1.6, 112., 0.5];
     let mut player = Explorer::default();
     life.tick_actor(&mut w, &mut player, pickup, false);

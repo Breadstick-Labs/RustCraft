@@ -292,6 +292,8 @@ impl Slot {
         let mut world = World::with_generator(seed, generator);
         let mut explorer = rustcraft_survival::life::Explorer::default();
         explorer.mode = mode;
+        let mut life = rustcraft_survival::life::Life::default();
+        life.rules.difficulty = life.rules.difficulty.for_mode(mode);
         let slot = Self {
             parked: Default::default(),
             path,
@@ -303,7 +305,7 @@ impl Slot {
                 sharing: None,
                 checkpoint: None,
                 other_life: Default::default(),
-                life: Default::default(),
+                life,
                 explorer,
                 name,
                 player: Player::at_spawn(&mut world),
@@ -433,10 +435,14 @@ impl Slot {
             && travel.dest != Dimension::End
             && rustcraft_voxel::portals::active_field(world, feet.map(|v| v.floor() as i32))
                 .is_some()
-            && let Some(frogs) =
-                life.take_gate_frogs(self.parked.get_mut(&old).unwrap(), actor, travel)
         {
-            next_life.bring_gate_frogs(frogs, feet);
+            let source = self.parked.get_mut(&old).unwrap();
+            if let Some(frogs) = life.take_gate_frogs(source, actor, travel) {
+                next_life.bring_gate_frogs(frogs, feet);
+            }
+            if let Some(group) = life.gate_guests(source, actor, travel) {
+                group.arrive(life, &mut next_life, world, feet, &[feet]);
+            }
         }
         self.info
             .other_life
@@ -790,6 +796,10 @@ mod modes {
             false,
         )?;
         assert_eq!(world.generator(), rustcraft_voxel::Generator::WILDERNESS);
+        assert_eq!(
+            slot.info.life.rules.difficulty,
+            rustcraft_survival::Difficulty::Hard
+        );
         slot.info.explorer.journal.award(Goal::Pack);
         slot.save(&world)?;
         slot.mark_fallen()?;

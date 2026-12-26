@@ -6,7 +6,7 @@ use rustcraft_voxel::climate::Biome;
 
 mod homes;
 mod watch;
-pub(super) use homes::child;
+pub(super) use homes::{bed, child};
 mod work;
 
 pub(in crate::life) use work::Career;

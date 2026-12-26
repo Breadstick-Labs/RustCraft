@@ -94,10 +94,10 @@ impl Life {
         self.spawn_creature(at, WanderingTrader);
         let trader = self.next_id;
         self.families.visitors.insert(trader, 48_000);
-        for n in 3..=4 {
+        for n in 3_u64..=4 {
             if let Some(place) = self.visitor_site(w, players, cell(at), TraderLlama, mix(draw ^ n))
             {
-                self.spawn_creature(place, TraderLlama);
+                self.spawn_with_roll(place, TraderLlama, mix(draw ^ n.rotate_left(23)));
                 let llama = self.next_id;
                 self.families.visitors.insert(llama, 47_999);
                 self.leads.push(leads::Link::escort(llama, trader, place));
@@ -260,9 +260,22 @@ fn fresh_watersheds_host_a_full_caravan_without_growing_the_active_area() {
         let [x, _, z] = cell(l.entities[0].at);
         assert!((-48..48).contains(&x) && (-48..48).contains(&z));
         for llama in &l.entities[1..] {
+            let h = &l.horses[&llama.id];
+            assert_eq!(h.traits.health, llama.health);
+            assert!((15..=30).contains(&llama.health));
+            assert!(h.tamer.is_none());
             let [a, _, b] = cell(llama.at);
             assert!((-4..4).contains(&(a - x)) && (-4..4).contains(&(b - z)));
         }
+        let mut loaded: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert!(loaded.valid_horses());
+        assert_eq!(loaded.horses.len(), 2);
+        for timer in loaded.families.visitors.values_mut() {
+            *timer = 1;
+        }
+        loaded.retire_visitors(&w, &[Observer::at(l.entities[0].at)]);
+        assert!(loaded.entities.is_empty() && loaded.horses.is_empty());
+        assert_eq!(w.loaded_count(), 16);
     }
 }
 

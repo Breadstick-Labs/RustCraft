@@ -36,6 +36,8 @@ fn merchant(job: Profession, index: usize) -> u64 {
                 id,
                 level: 5,
                 sold_out: 0,
+                expanded_armorer: false,
+                prices: None,
             }
             .choices(job)
                 & (1 << index)
@@ -270,6 +272,8 @@ fn order_selection_uses_two_random_listings_then_the_correct_late_tiers() {
                     id,
                     level: 1 + i as u8,
                     sold_out: 0,
+                    expanded_armorer: false,
+                    prices: None,
                 };
                 let open = stock.choices(job);
                 assert_eq!(open.count_ones(), *count);
@@ -291,6 +295,8 @@ fn boat_variants_and_cooking_discounts_keep_their_own_costs() {
         id: merchant(Fisherman, 2),
         level: 5,
         sold_out: 0,
+        expanded_armorer: false,
+        prices: None,
     };
     for (origin, boat) in [
         (Origin::Plains, 333),
@@ -306,10 +312,12 @@ fn boat_variants_and_cooking_discounts_keep_their_own_costs() {
             profession: Fisherman,
         };
         let hand = Stack::one(boat);
-        let (i, order) = stock.quote(look, 0, Some(hand), false).unwrap();
+        let (i, order) = stock.quote(look, 0, Some(hand)).unwrap();
         assert_eq!((i, order.cost), (11, hand));
         let discounted = (0..9)
-            .filter_map(|slot| stock.quote(look, slot, Some(Stack::one(EMERALD)), true))
+            .filter_map(|slot| {
+                stock.quote_with_hero(look, slot, Some(Stack::one(EMERALD)), 1, false)
+            })
             .find(|(_, q)| q.goods.id == 350)
             .unwrap()
             .1;
@@ -332,16 +340,18 @@ fn each_unlocked_sale_keeps_its_slot_at_every_level() {
                     id,
                     level,
                     sold_out: 0,
+                    expanded_armorer: false,
+                    prices: None,
                 };
                 let after = MarketStock {
                     level: level + 1,
                     ..before
                 };
                 for slot in 0..9 {
-                    if let Some((index, offer)) = before.quote(look, slot, hand, false)
+                    if let Some((index, offer)) = before.quote(look, slot, hand)
                         && offer.cost.id == EMERALD
                     {
-                        assert_eq!(after.quote(look, slot, hand, false), Some((index, offer)));
+                        assert_eq!(after.quote(look, slot, hand), Some((index, offer)));
                     }
                 }
             }

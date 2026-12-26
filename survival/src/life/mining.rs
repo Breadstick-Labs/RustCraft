@@ -68,7 +68,8 @@ impl Life {
         }
         self.torches.remove(&position);
         if !matches!(material.launch_id(), 35 | 171) {
-            self.machines.vibrate(world, position, self.time, 12, true);
+            self.machines
+                .vibrate_from(world, position, self.time, 12, Some(harvest.0.owner));
         }
         // A loaded or generated pair can be missing its machine registration.
         if let Some((other, expected)) = material.door_partner(position)
@@ -243,6 +244,19 @@ impl Life {
             (actor, spells.level(33) > 0),
         ) {
             return;
+        }
+        if super::interactions::guarded_storage(block)
+            || matches!(
+                mined_block,
+                Block::GoldBlock
+                    | Block::RawGoldBlock
+                    | Block::GildedBlackstone
+                    | Block::GoldOre
+                    | Block::NetherGoldOre
+                    | Block::DeepslateGoldOre
+            )
+        {
+            self.anger_piglins(world, actor, aim.feet, player, false);
         }
         if mined_block == Block::Ice {
             out.field_action = Some(super::FieldAction::BreakIce(position));

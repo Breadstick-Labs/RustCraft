@@ -86,11 +86,21 @@ fn cleric_keeps_food_trade_after_redstone_sells_out() {
     }
     assert_eq!(customer(&mut g, emerald), emerald);
     g.reload();
+    // The regular earned a discount on the twelve purchases. A new
+    // visitor still pays full price, but both draw from one stock.
+    let regular = g.actor.owner;
+    g.actor.owner = regular + 1;
     assert_eq!(customer(&mut g, stack(367, 31)), stack(367, 31));
-    for _ in 0..16 {
-        assert_eq!(customer(&mut g, stack(367, 32)), emerald);
+    assert_eq!(customer(&mut g, stack(367, 32)), emerald);
+    g.actor.owner = regular;
+    assert_eq!(customer(&mut g, stack(367, 30)), stack(367, 30));
+    for _ in 1..16 {
+        assert_eq!(customer(&mut g, stack(367, 31)), emerald);
     }
     g.reload();
+    assert_eq!(customer(&mut g, stack(367, 31)), stack(367, 31));
+    assert_eq!(customer(&mut g, emerald), emerald);
+    g.actor.owner = regular + 1;
     assert_eq!(customer(&mut g, stack(367, 32)), stack(367, 32));
     assert_eq!(customer(&mut g, emerald), emerald);
 }

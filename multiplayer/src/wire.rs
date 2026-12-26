@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 30;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 31;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -296,6 +296,7 @@ pub struct Peer {
     pub gesture: rustcraft_survival::life::Gesture,
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
+    pub offhand_spear: Option<rustcraft_survival::life::combat::spear::OffhandSpear>,
     /// Ticks remaining in the six-tick hand animation.
     pub swing: u8,
     pub weapon_pose: Option<u8>,
@@ -309,6 +310,7 @@ pub struct Peer {
 }
 impl Peer {
     pub fn valid(&self) -> bool {
+        use rustcraft_survival::life::combat::{LAST_GUARD_POSE, spear};
         !self.name.is_empty()
             && self.swing <= 6
             && self.gesture.bed.is_none_or(|(head, foot)| {
@@ -326,9 +328,14 @@ impl Peer {
                 .gesture
                 .meal_tick
                 .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
-            && self
-                .weapon_pose
-                .is_none_or(|pose| pose <= rustcraft_survival::life::combat::LAST_GUARD_POSE)
+            && self.weapon_pose.is_none_or(|pose| {
+                pose <= LAST_GUARD_POSE
+                    || (pose <= spear::EXPIRED
+                        && self.held.is_some_and(|s| spear::profile(s.id).is_some()))
+            })
+            && self.offhand_spear.is_none_or(|left| {
+                left.valid() && (left.pose.is_none() || self.weapon_pose.is_none())
+            })
             && self.pitch.is_finite()
             && self.yaw.is_finite()
             && self.feet.iter().all(|n| n.is_finite())
@@ -433,12 +440,25 @@ impl Frame {
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !frame.village.valid()
+            || !frame.village.equipment_matches(&frame.entities)
             || !frame.village.names.iter().all(|(id, _)| {
                 frame
                     .entities
                     .iter()
                     .take(Life::VIEW_LIMIT)
                     .any(|e| e.id == *id && e.can_be_named())
+            })
+            || !frame.village.fox_items.iter().all(|(id, item)| {
+                frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                    e.id == *id
+                        && e.health > 0
+                        && matches!(
+                            e.body,
+                            Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
+                        )
+                        && e.fox_find()
+                            .is_none_or(|code| *item == rustcraft_survival::Stack::one(code))
+                })
             })
             || !frame.village.allay_items.iter().all(|(id, _)| {
                 frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
@@ -449,6 +469,12 @@ impl Frame {
                 })
             })
             || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
+                if !e.valid_egg_color() || !e.valid_gold_pose() || !e.valid_enderman_hand() {
+                    return true;
+                }
+                if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
+                    return e.fleece != 0 && !e.trader_milk();
+                }
                 matches!(e.body, Body::Creature(Creature::Allay))
                     && e.health > 0
                     && (e.fleece & !15 != 0
@@ -489,7 +515,9 @@ impl Frame {
             return None;
         }
         frame.explorer.gear.visible_frost(frame.elixirs.frost);
+        frame.explorer.visible_blindness(frame.elixirs.blindness);
         frame.player.reconcile_launch(frame.elixirs.launch);
+        Life::refresh_deck(&mut frame.player, &frame.entities);
         frame.validate_station()?;
         if !frame
             .explorer
@@ -543,6 +571,31 @@ impl Frame {
                     .any(|(i, s)| s.is_some() && mask & (1 << i) != 0))
         {
             return None;
+        }
+        if let Station::Horse(id) = self.explorer.station {
+            use rustcraft_survival::life::{Body, Ride, horses};
+            let gear = self.horses.animal(id)?;
+            let mount = self.entities.iter().find(|e| {
+                e.id == id
+                    && e.health > 0
+                    && matches!(e.body, Body::Creature(k) if k.tack_station())
+            })?;
+            if id == 0
+                || !gear.tame
+                || gear.jockey.is_some()
+                || !matches!(
+                    (gear.rider, self.explorer.mount),
+                    (None, None) | (Some(0), Some(Ride::Horse(_)))
+                )
+                || !horses::tack_in_reach(self.player.feet, mount.at)
+                || if gear.cargo_slots == 0 {
+                    self.chest.is_some()
+                } else {
+                    !valid_slots(usize::from(gear.cargo_slots))
+                }
+            {
+                return None;
+            }
         }
         if let Station::HopperCart(id) | Station::ChestCart(id) = self.explorer.station {
             use rustcraft_survival::life::Body;

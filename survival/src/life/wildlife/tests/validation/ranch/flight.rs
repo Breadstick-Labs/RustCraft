@@ -1,5 +1,7 @@
 use super::*;
 
+mod sulfur;
+
 fn equip(l: &mut Life, x: i32, item: u16) -> u64 {
     let id = add(l, SulfurCube, x, -2);
     let i = l.entities.len() - 1;
@@ -233,6 +235,44 @@ fn flames_magma_and_redstone_trigger_an_armed_body_but_an_inert_body_can_burn() 
 }
 
 #[test]
+fn carried_magma_resolves_a_fatal_hit_before_dropping_the_parcel() {
+    let (mut life, mut world) = arena();
+    equip(&mut life, 0, 4230);
+    let id = add(&mut life, CopperGolem, 0, -2);
+    life.entities
+        .iter_mut()
+        .find(|e| e.id == id)
+        .unwrap()
+        .health = 1;
+    let parcel = Stack::one(crate::life::rescue::TOTEM);
+    life.copper_cargo.insert(id, parcel);
+    life.time = 109;
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    life.tick(&mut world, &[point(0, 6)]);
+    assert_eq!(mob(&life, id).health, 1);
+    assert_eq!(life.copper_golem_cargo(id), None);
+    assert!(!life.physical_stacks().any(|s| s == parcel));
+    assert!(life.alchemy.fireproof(id));
+    // Contact occurs after this step's potion pass. The next pass must
+    // still see the first regeneration pulse, including after reload.
+    for reload in [false, true] {
+        let mut next = if reload {
+            serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap()
+        } else {
+            life.clone()
+        };
+        for tick in 1..=26 {
+            next.tick(&mut world, &[point(0, 6)]);
+            assert_eq!(
+                mob(&next, id).health,
+                if tick < 26 { 2 } else { 3 },
+                "{reload} {tick}"
+            );
+        }
+    }
+}
+
+#[test]
 fn cold_and_hot_items_contact_water_and_bodies_but_do_not_imply_free_movement() {
     let (mut l, mut w) = arena();
     let id = equip(&mut l, 0, 4230);
@@ -242,6 +282,14 @@ fn cold_and_hot_items_contact_water_and_bodies_but_do_not_imply_free_movement() 
     let (mut a, _) = farmer(Survival);
     l.tick_actor(&mut w, &mut a, point(0, -2), false);
     assert_eq!(a.vitals.health, 19);
+    let (mut protected, _) = farmer(Survival);
+    let mut boots = Stack::one(313);
+    boots.enchant(Stack::one(403).spells());
+    protected.gear.armor[3] = Some(boots);
+    assert!(protected.frost_walker().is_some());
+    l.tick_actor(&mut w, &mut protected, point(0, -2), false);
+    assert_eq!(protected.vitals.health, 20);
+    assert_eq!(protected.gear.armor[3], Some(boots));
     l.time = 9;
     l.tick(&mut w, &[point(0, 6)]);
     assert_eq!(mob(&l, cow).health, 19);

@@ -91,16 +91,18 @@ fn fishing_table_offers_and_anvil_cover_all_rod_ranks() {
 fn eligible(item: u16) -> &'static [u8] {
     match item {
         crate::alchemy::SHELL => &[0, 1, 3, 4, 5, 6],
-        668 => &[0, 1, 3, 4, 5, 6],
-        669 | 670 => &[0, 1, 3, 4],
+        668 | 725 => &[0, 1, 3, 4, 5, 6],
+        669 | 670 | 726 | 727 => &[0, 1, 3, 4],
         346 => &[34],
-        671 => &[0, 1, 2, 3, 4],
+        671 | 728 => &[0, 1, 2, 3, 4],
         298..=317 => match (item - 298) % 4 {
             0 => &[0, 1, 3, 4, 5, 6],
             3 => &[0, 1, 2, 3, 4],
             _ => &[0, 1, 3, 4],
         },
         267 | 268 | 272 | 276 | 283 | 663 => &[16, 17, 18, 19, 20, 21],
+        // Lunge is checked separately from the 17 original table ranks.
+        533..=539 => &[16, 17, 18, 19, 20, 21, 34],
         256..=258 | 269..=271 | 273..=275 | 277..=279 | 284..=286 | 290..=294 | 664..=667 | 722 => {
             &[32, 33, 34, 35]
         }
@@ -201,5 +203,60 @@ fn hoes_support_tool_enchantments_at_each_material_quality() {
     for id in [290, 291, 292, 293, 294, 667, 722] {
         let spells = (0..100).find_map(|seed| roll(id, 20, seed));
         assert!(spells.is_some(), "missing hoe {id}");
+    }
+}
+
+#[test]
+fn mixed_books_and_weapons_keep_distinct_ranks() {
+    use super::{
+        Enchantments, FLAME, FROST_WALKER, INFINITY, LUCK_OF_THE_SEA, LUNGE, LURE, POWER, PUNCH,
+    };
+
+    // A food-release book has no weapon tag. Its Luck and Lure ranks
+    // occupy the same in-memory positions later used by Lunge and Power.
+    let book = Enchantments::from_book(0x12f).unwrap();
+    assert_eq!(book.0, (2 << 51) | (3 << 54) | (3 << 57));
+    assert_eq!(book.book_data(), Some(0x12f));
+    let mut rod = Stack::one(346);
+    rod.enchant(book.book_for(rod));
+    assert_eq!(rod.spells().level(LUCK_OF_THE_SEA), 3);
+    assert_eq!(rod.spells().level(LURE), 3);
+    assert_eq!(rod.spells().level(FROST_WALKER), 0);
+    assert_eq!(book.grinding_power(), 20 + 33 + 33);
+
+    let mut spear = Enchantments::default();
+    spear.add(LUNGE, 3);
+    let mut bow = Enchantments::default();
+    for (id, level) in [(POWER, 3), (PUNCH, 2), (FLAME, 1), (INFINITY, 1)] {
+        bow.add(id, level);
+    }
+    assert!(spear.merge(bow).is_none() && bow.merge(spear).is_none());
+    for (item, ranks, meta) in [(533, spear, 3 << 19), (261, bow, 115 << 19)] {
+        for fishing in [book, rod.spells()] {
+            assert!(ranks.merge(fishing).is_none() && fishing.merge(ranks).is_none());
+            let mut target = Stack::one(item);
+            target.enchant(fishing);
+            assert_eq!(target, Stack::one(item));
+            assert_eq!(book.book_for(target), Enchantments::default());
+        }
+        for id in [FROST_WALKER, LUCK_OF_THE_SEA, LURE] {
+            assert_eq!(ranks.level(id), 0);
+        }
+        assert!(ranks.book_data().is_none());
+        let mut weapon = Stack::one(item);
+        weapon.enchant(ranks);
+        assert_eq!(weapon.meta, meta);
+        assert!(weapon.valid_for_transfer());
+        let json = serde_json::to_vec(&weapon).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Stack>(&json).unwrap().spells(),
+            ranks
+        );
+        let raw = serde_json::to_vec(&ranks).unwrap();
+        assert_eq!(serde_json::from_slice::<Enchantments>(&raw).unwrap(), ranks);
+    }
+    for id in [LUNGE, POWER, PUNCH, FLAME, INFINITY] {
+        assert_eq!(book.level(id), 0);
+        assert_eq!(rod.spells().level(id), 0);
     }
 }

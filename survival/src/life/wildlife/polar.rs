@@ -17,6 +17,18 @@ fn nearby(a: Point, b: Point, horizontal: f32, vertical: f32) -> bool {
         && (a[1] - b[1]).abs() <= vertical
 }
 
+// The cub only needs to overlap the adult's expanded body. Testing the
+// two feet instead loses a strip of a little over a block on each side.
+fn in_nursery(adult: Point, cub: Point) -> bool {
+    let [width, height, _] = PolarBear.species().dimensions(false);
+    let [small_width, small_height, _] = PolarBear.species().dimensions(true);
+    let reach = 8. + (width + small_width) * 0.5;
+    (adult[0] - cub[0]).abs() < reach
+        && (adult[2] - cub[2]).abs() < reach
+        && cub[1] - adult[1] < 4. + height
+        && adult[1] - cub[1] < 4. + small_height
+}
+
 impl Life {
     pub(super) fn warn_bears(&mut self, struck: Mob, focus: Focus, from: Point) {
         if !self
@@ -30,7 +42,7 @@ impl Life {
             || self.entities.iter().any(|e| {
                 e.health > 0
                     && matches!(e.body, Body::Young(PolarBear))
-                    && nearby(struck.at, e.at, 8., 4.)
+                    && in_nursery(struck.at, e.at)
             });
         for e in &self.entities {
             if e.health == 0
@@ -136,14 +148,36 @@ impl Brain {
             }
             return self.roam(w, s, 0.075, 10.);
         }
-        let retained = self.plan.focus.filter(|_| self.plan.goal == Goal::Pursue);
+        let retained = self
+            .plan
+            .focus
+            .filter(|_| matches!(self.plan.goal, Goal::Pursue | Goal::Investigate));
         let mut target = provoker
             .and_then(|f| Mark::within(s, f, 20.))
             .filter(|m| m.visible(w, me));
+        // Only starting the chase needs a nearby cub. Keep the same player
+        // at full follow range, and search the last visible position for
+        // three seconds if cover intervenes.
         if target.is_none()
-            && (matches!(retained, Some(Focus::Player(_))) || s.draw(w).is_multiple_of(10))
+            && let Some(f @ Focus::Player(_)) = retained
+            && let Some(mark) = Mark::within(s, f, 20.)
+        {
+            if terrain::loaded_sight(w, above(me.at, me.eye_height()), mark.eye) {
+                target = Some(mark);
+            } else if self
+                .last_seen
+                .is_some_and(|(_, t)| now.checked_sub(t).is_some_and(|age| age <= 60))
+            {
+                self.rear(now, false);
+                return Plan::go(Goal::Investigate, self.plan.destination, self.plan.speed)
+                    .target(f)
+                    .until(now + 1);
+            }
+        }
+        if target.is_none()
+            && s.draw(w).is_multiple_of(10)
             && s.neighbors()
-                .any(|m| m.kind == PolarBear && m.young && nearby(me.at, m.at, 8., 4.))
+                .any(|m| m.kind == PolarBear && m.young && in_nursery(me.at, m.at))
         {
             target = attention::nearest(s, 10., |p| p.vulnerable && Mark::player(p).visible(w, me))
                 .map(Mark::player);

@@ -1,6 +1,7 @@
 pub mod channel;
 mod crafting;
 pub mod creative;
+mod crossbow;
 pub mod dragon;
 pub mod eggs;
 pub mod encounter;
@@ -21,6 +22,7 @@ pub mod progress;
 pub mod rules;
 pub mod stations;
 pub mod stonecutting;
+pub mod trim;
 pub mod workshop;
 pub(crate) use equipment::use_tool;
 pub use equipment::{

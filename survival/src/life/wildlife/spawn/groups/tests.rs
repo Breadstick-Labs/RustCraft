@@ -31,6 +31,21 @@ fn clay_pool_accepts_a_wild_axolotl_without_a_second_layer_of_water() {
             .iter()
             .any(|e| matches!(e.body, Body::Creature(Axolotl)) && e.fleece < 4)
     );
+    for depth in [1, 2, 4, 5] {
+        for h in 1..=5 {
+            w.set(
+                x,
+                y - h,
+                z,
+                if h == depth {
+                    Block::Clay
+                } else {
+                    Block::Water
+                },
+            );
+        }
+        assert_eq!(open_water(&mut w, site, Axolotl), depth == 1);
+    }
     w.set(x, y - 1, z, Block::Dirt);
     assert!(!open_water(&mut w, site, Axolotl));
     w.set(x, y - 1, z, Block::Clay);
@@ -55,6 +70,91 @@ fn nautilus_needs_deep_water_while_a_drowned_can_surface() {
     assert!(!open_water(&mut w, [1, 58, 1], Nautilus));
     w.set(1, 57, 1, Block::Sand);
     assert!(!open_water(&mut w, [1, 58, 1], Drowned));
+}
+
+#[test]
+fn nautilus_groups_are_solitary_adults_in_all_oceans() {
+    for (region, draws, expected) in [
+        (WarmOcean, 17, 5),
+        (LukewarmOcean, 17, 5),
+        (DeepLukewarmOcean, 15, 5),
+        (Ocean, 7, 5),
+        (DeepOcean, 7, 5),
+        (ColdOcean, 5, 2),
+        (DeepColdOcean, 5, 2),
+        (FrozenOcean, 3, 2),
+        (DeepFrozenOcean, 3, 2),
+        (River, 2, 0),
+        (FrozenRiver, 2, 0),
+    ] {
+        let mut hits = 0;
+        for draw in 0..draws {
+            let group = habitat::select(region, Category::Squid, false, draw).unwrap();
+            if group.kind == Nautilus {
+                assert_eq!((group.min, group.max), (1, 1));
+                hits += 1;
+            }
+        }
+        assert_eq!(hits, expected, "{region:?}");
+    }
+
+    for (seed, x, z, region) in [
+        (64, 894, -3649, WarmOcean),
+        (3_905_553, -11136, -12048, DeepFrozenOcean),
+    ] {
+        let mut w = World::with_generator(seed, Generator::Watersheds);
+        for y in 36..=60 {
+            w.set(x, y, z, Block::Water);
+        }
+        assert_eq!(w.habitat(x, 57, z), region);
+        for y in [37, 38, 58, 59] {
+            for draw in [0, 1, 9, 107] {
+                let mut life = Life::default();
+                let valid = (38..=58).contains(&y);
+                assert_eq!(
+                    life.try_group(&mut w, [x, y, z], Nautilus, draw),
+                    valid,
+                    "{region:?} y={y}"
+                );
+                let life: Life =
+                    serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+                assert_eq!(life.entities.len(), usize::from(valid));
+                if let Some(e) = life.entities.first() {
+                    assert!(matches!(e.body, Body::Creature(Nautilus)));
+                    assert_eq!(e.health, 15);
+                    assert!(life.wild_since.contains_key(&e.id));
+                    assert!(!life.environment.owner.contains_key(&e.id));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nautilus_group_rechecks_fluid_and_clearance_at_each_layer() {
+    let mut w = World::with_generator(64, Generator::Watersheds);
+    let site @ [x, y, z] = [894, 57, -3649];
+    for (offset, block, allowed) in [
+        (1, Block::WaterFlow7, true),
+        (1, Block::WetSlab, false),
+        (1, Block::BubbleColumn, false),
+        (0, Block::BubbleColumn, true),
+        (0, Block::WetSlab, false),
+        (0, Block::Air, false),
+        (-1, Block::WetSlab, true),
+        (-1, Block::BubbleColumn, true),
+        (-1, Block::Stone, false),
+    ] {
+        for h in y - 1..=y + 1 {
+            w.set(x, h, z, Block::Water);
+        }
+        w.set(x, y + offset, z, block);
+        assert_eq!(
+            Life::default().try_group(&mut w, site, Nautilus, 12),
+            allowed,
+            "{offset} {block:?}"
+        );
+    }
 }
 
 #[test]
@@ -83,7 +183,7 @@ fn substrates_and_altitude_are_specific_to_each_species() {
 fn voice_choices_are_independent_of_climate_and_breeding_only_variants_stay_rare() {
     for kind in [Cow, Pig, Chicken, Frog, Wolf, Goat, Axolotl, Rabbit, Parrot] {
         let mut life = Life::default();
-        life.spawn_with_fleece([0.; 3], kind, 0);
+        life.spawn_with_fleece([0.; 3], kind, 0, Plains);
         let e = &mut life.entities[0];
         let mut voices = std::collections::BTreeSet::new();
         for draw in 0..500 {
@@ -118,6 +218,7 @@ fn natural_loadout_rolls_once_and_survives_a_checkpoint() {
         life.admit_natural(&w, [seed as f32 * 3., 52., 0.], Drowned, seed);
     }
     assert!(life.entities.iter().any(|e| e.weapon() == Weapon::Trident));
+    assert!(life.entities.iter().any(Entity::carries_shell));
     assert!(
         life.entities
             .iter()
@@ -248,5 +349,341 @@ fn polar_bears_reach_open_sea_ice_only_in_daylight_and_a_second_member_is_a_cub(
     for region in [SnowyPlains, IceSpikes] {
         assert!(!soil(PolarBear, Block::Ice, 63, region));
         assert!(soil(PolarBear, Block::Grass, 63, region));
+    }
+}
+
+mod farm;
+
+fn cave_pool() -> (World, Cell) {
+    let mut w = World::with_generator(3_905_553, Generator::Watersheds);
+    let site @ [x, y, z] = [-102, 15, 826];
+    let q = ChunkPos::at(x, z);
+    for a in -2..=2 {
+        for b in -2..=2 {
+            w.install(
+                ChunkPos {
+                    x: q.x + a,
+                    z: q.z + b,
+                },
+                rustcraft_voxel::Column::empty_for(w.generator()),
+            );
+        }
+    }
+    for i in x - 5..=x + 5 {
+        for j in z - 5..=z + 5 {
+            w.set(i, y - 1, j, Block::Clay);
+            w.set(i, y, j, Block::Water);
+        }
+    }
+    (w, site)
+}
+
+#[test]
+fn tropical_packs_share_one_named_variant_while_random_colors_arrive_alone() {
+    let (mut w, site @ [x, y, z]) = cave_pool();
+    for i in x - 5..=x + 5 {
+        for j in z - 5..=z + 5 {
+            w.set(i, y - 1, j, Block::Water);
+            w.set(i, y + 1, j, Block::Water);
+        }
+    }
+    let eye = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+    let loaded = w.loaded_count();
+    for roll in 0..80 {
+        let mut life = Life::default();
+        assert!(life.try_group(&mut w, site, TropicalFish, roll));
+        let life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert!(life.valid_fish());
+        let visible = life.visible(eye);
+        let view = life.fish_view(eye, &visible);
+        assert!(view.valid(&visible));
+        let variant = if roll % 10 == 0 {
+            assert_eq!(visible.len(), 1, "random roll {roll}");
+            let draw = mix(roll + 1);
+            draw - draw % 10
+        } else {
+            assert!(
+                visible.len() > 1 && visible.len() <= 8,
+                "school roll {roll}"
+            );
+            roll
+        };
+        let expected = Fish::draw(TropicalFish, variant).unwrap();
+        assert!(visible.iter().all(|e| view.animal(e) == Some(expected)));
+    }
+    assert_eq!(w.loaded_count(), loaded);
+}
+
+#[test]
+fn a_wild_axolotl_pack_shares_two_common_coat_draws_and_grows_the_later_members() {
+    let (mut w, site) = cave_pool();
+    let mut coats = [false; 4];
+    let mut young = 0;
+    let loaded = w.loaded_count();
+    for roll in 0..64 {
+        let mut l = Life::default();
+        assert!(l.try_group(&mut w, site, Axolotl, roll));
+        let l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        let mut palette = std::collections::BTreeSet::new();
+        for (i, e) in l.entities.iter().enumerate() {
+            assert_eq!(e.health, Axolotl.max_hp());
+            assert_eq!(e.age, 0);
+            assert_eq!(matches!(e.body, Body::Young(Axolotl)), i >= 2, "slot {i}");
+            young += usize::from(i >= 2);
+            assert!(e.fleece < 4);
+            palette.insert(e.fleece);
+            coats[e.fleece as usize] = true;
+        }
+        assert!(palette.len() <= 2);
+    }
+    assert!(young > 0);
+    assert_eq!(coats, [true; 4]);
+    assert_eq!(w.loaded_count(), loaded);
+}
+
+#[test]
+fn natural_squid_have_an_adult_leader_and_can_rear_a_juvenile() {
+    let mut w = World::with_generator(64, Generator::Watersheds);
+    let site @ [x, _, z] = [894, 57, -3649];
+    let mut rivers = World::with_generator(3_905_553, Generator::Watersheds);
+    for (world, x, z, region) in [(&mut w, x, z, WarmOcean), (&mut rivers, -320, -4096, River)] {
+        assert_eq!(world.habitat(x, 57, z), region);
+        for y in 48..=65 {
+            world.set(x, y, z, Block::Water);
+        }
+        for y in [49, 50, 63, 64] {
+            let mut l = Life::default();
+            assert_eq!(
+                l.try_group(world, [x, y, z], Squid, 1),
+                (50..=63).contains(&y),
+                "{region:?} y={y}"
+            );
+        }
+    }
+    let mut found = None;
+    for draw in 0..128 {
+        let mut l = Life::default();
+        assert!(l.try_group(&mut w, site, Squid, draw));
+        assert!(matches!(l.entities[0].body, Body::Creature(Squid)));
+        if let Some(i) = l
+            .entities
+            .iter()
+            .position(|e| matches!(e.body, Body::Young(Squid)))
+        {
+            found = Some((l, i, draw));
+            break;
+        }
+    }
+    let (mut l, i, draw) = found.expect("a juvenile following an adult");
+    let e = &mut l.entities[i];
+    let id = e.id;
+    let pos = e.at;
+    assert_eq!(e.health, 10);
+    assert_eq!(e.collision_body().unwrap().height(), 0.5);
+    assert!(l.wild_since.contains_key(&id));
+    e.age = 23999;
+    // An occupied upper half leaves only juvenile clearance. The spawn
+    // check happens before the new member takes on its age.
+    let mut occupied = Life::default();
+    occupied.entity([pos[0], pos[1] + 0.65, pos[2]], Body::Creature(Squid), 10);
+    assert!(occupied.spawn_room(&mut w, Mob::unowned(Squid, pos, true)));
+    assert!(!occupied.spawn_room(&mut w, Mob::unowned(Squid, pos, false)));
+    assert!(occupied.try_group(&mut w, site, Squid, draw));
+    assert!(occupied.entities.iter().all(|e| e.at != pos));
+    let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    l.rules.spawn_animals = false;
+    l.rules.spawn_monsters = false;
+    let mut locked = l.clone();
+    locked.flowers.restore_lock(id);
+    for (life, young, size) in [(&mut l, false, 0.8), (&mut locked, true, 0.5)] {
+        life.alarm(id, 0, [pos[0] + 2., pos[1], pos[2]]);
+        life.tick(&mut w, &[pos]);
+        let e = life.entities.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(matches!(e.body, Body::Young(Squid)), young);
+        assert_eq!(e.health, 10);
+        let mut drops = Life::default();
+        drops.creature_loot(e, 3);
+        assert_eq!(
+            drops
+                .entities
+                .iter()
+                .any(|drop| matches!(drop.body, Body::Drop(s) if s.id == 601)),
+            !young
+        );
+        for eye in [pos, [pos[0] + 3., pos[1], pos[2]]] {
+            let visible = life.visible(eye);
+            let view = visible.iter().find(|v| v.id == id).unwrap();
+            assert_eq!(view.collision_body().unwrap().height(), size);
+            assert_eq!(view.ink_age(), Some(1));
+        }
+    }
+}
+
+#[test]
+fn conversion_candidates_include_both_ages_in_their_natural_habitats() {
+    for (seed, habitat, kind, rolls) in [
+        (6, Desert, Husk, [381, 401]),
+        (14, SnowyPlains, Frostbite, [517, 4192]),
+        (20, River, Drowned, [517, 1753]),
+    ] {
+        let mut w = World::with_generator(seed, Generator::Watersheds);
+        let site @ [x, y, z] = [520, 116, 520];
+        let q = ChunkPos::at(x, z);
+        for i in -1..=1 {
+            for j in -1..=1 {
+                w.install(
+                    ChunkPos {
+                        x: q.x + i,
+                        z: q.z + j,
+                    },
+                    rustcraft_voxel::Column::empty_for(w.generator()),
+                );
+            }
+        }
+        assert_eq!(w.habitat(x, y, z), habitat);
+        if kind == Drowned {
+            for h in y - 1..=y + 1 {
+                w.set(x, h, z, Block::Water);
+            }
+        } else {
+            w.set(x, y - 1, z, Block::Stone);
+        }
+        let players = [center([x + 32, y, z])];
+        let area = Area::new(&w, &players);
+        for (roll, young) in rolls.into_iter().zip([false, true]) {
+            let pack = Pack::choose(&w, site, Category::Monster, roll).unwrap();
+            assert_eq!(pack.group.kind, kind);
+            let mut l = Life::default();
+            l.set_world_time(18000);
+            assert!(pack.place(&mut l, &mut w, &area));
+            let saved: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            let e = &saved.entities[0];
+            assert!(matches!(e.body,Body::Creature(k)|Body::Young(k) if k == kind));
+            assert_eq!(matches!(e.body, Body::Young(_)), young, "{kind:?}");
+            assert!(e.zombie_villager().is_none());
+            assert_eq!(e.kit, l.entities[0].kit);
+            assert_eq!(saved.wild_since.get(&e.id), Some(&l.time));
+            // Only this one cell was suitable, even if the pack walks.
+            w.set(x, y, z, Block::Stone);
+            let mut blocked = Life::default();
+            blocked.set_world_time(18000);
+            assert!(!pack.place(&mut blocked, &mut w, &area));
+            assert!(blocked.entities.is_empty());
+            w.set(
+                x,
+                y,
+                z,
+                if kind == Drowned {
+                    Block::Water
+                } else {
+                    Block::Air
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn fortress_table_accepts_repaired_pieces_and_only_bricks_between_them() {
+    for generator in [
+        Generator::Nether,
+        Generator::NetherOresWilderness,
+        Generator::RegionalNether,
+    ] {
+        let mut w = World::with_generator(136, generator);
+        let [x, y, z] = generator.spawn(w.seed());
+        let admitted = |w: &World, p| {
+            Pack::choose(w, p, Category::Monster, 15)
+                .is_some_and(|p| p.group.kind == WitherSkeleton)
+        };
+        for (dx, dz) in [(0, 0), (8, 8), (-3, -43), (43, -3), (44, 5)] {
+            w.set(x + dx, y - 1, z + dz, Block::Stone);
+            assert!(
+                admitted(&w, [x + dx, y, z + dz]),
+                "{generator:?} ({dx},{dz})"
+            );
+        }
+        for (dx, dz) in [(9, 9), (-43, 43), (44, -43)] {
+            w.set(x + dx, y - 1, z + dz, Block::Stone);
+            assert!(!admitted(&w, [x + dx, y, z + dz]));
+            w.set(x + dx, y - 1, z + dz, Block::NetherBricks);
+            assert!(admitted(&w, [x + dx, y, z + dz]));
+        }
+        let draws = (0..28)
+            .filter_map(|r| Pack::choose(&w, [x, y, z], Category::Monster, r))
+            .filter(|p| p.group.kind == WitherSkeleton)
+            .collect::<Vec<_>>();
+        assert_eq!(draws.len(), 8);
+        assert!(draws.iter().all(|p| p.group.count(p.roll) == 5));
+    }
+}
+
+#[test]
+fn fortress_table_excludes_fake_floors_beyond_the_perimeter_above_and_underneath() {
+    let [x, y, z] = Generator::Nether.spawn(136);
+    for (generator, sites) in [
+        (
+            Generator::RegionalNether,
+            vec![
+                [x - 44, y, z],
+                [x + 45, y, z],
+                [x, y, z - 44],
+                [x, y, z + 44],
+                [x, 60, z],
+                [x, 69, z],
+            ],
+        ),
+        (Generator::RegionalNetherWilderness, vec![[x, y, z]]),
+        (Generator::Watersheds, vec![[x, y, z]]),
+    ] {
+        let mut w = World::with_generator(136, generator);
+        for p @ [a, b, c] in sites {
+            for (dx, dz) in [(0, 0), (-1, 0), (0, -1), (0, 1), (1, 0)] {
+                w.set(a + dx, b - 1, c + dz, Block::NetherBricks);
+            }
+            let before = w.loaded_count();
+            assert!(!fortress(&w, p), "{generator:?} {p:?}");
+            assert_eq!(before, w.loaded_count());
+        }
+    }
+}
+
+#[test]
+fn fortress_admission_requires_darkness_and_a_tall_body_clearance() {
+    let terrain = Generator::RegionalNether;
+    let mut w = World::with_generator(136, terrain);
+    let [x, y, z] = terrain.spawn(w.seed());
+    let site = [x, y, z + 21];
+    assert_eq!(w.get(x, y - 1, z + 21), Block::NetherBricks);
+    assert_eq!(w.get(x + 39, y, z), Block::BlazeSpawner);
+    assert_eq!(cluster_limit(WitherSkeleton), 4);
+    for (distance, ceiling, expected) in [(8, 3, true), (7, 3, false), (8, 2, false)] {
+        let mut l = Life::default();
+        for d in [7, 8] {
+            w.set(
+                x,
+                y,
+                z + 21 + d,
+                if distance == d {
+                    Block::Glowstone
+                } else {
+                    Block::Air
+                },
+            );
+        }
+        w.set(
+            x,
+            y + 2,
+            z + 21,
+            if ceiling == 2 {
+                Block::Stone
+            } else {
+                Block::Air
+            },
+        );
+        w.set(x, y + 3, z + 21, Block::Stone);
+        assert_eq!(w.light_at(site, 0), (15 - distance) as u8);
+        l.try_member(&mut w, site, WitherSkeleton, 15);
+        assert_eq!(l.entities.len(), usize::from(expected));
     }
 }

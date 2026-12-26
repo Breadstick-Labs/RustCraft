@@ -10,9 +10,43 @@ pub const PHYSICS_HZ: f32 = 60.;
 pub struct Effort {
     pub sprint: bool,
     stride: Stride,
+    soul_step: Option<super::Cell>,
 }
 
 impl Life {
+    /// Refresh the temporary support surface from authoritative or visible bodies.
+    /// The surface cannot outlive the next frame, teleport, or save.
+    pub fn refresh_deck(player: &mut Player, entities: &[super::Entity]) {
+        use super::{Body, Creature, horses};
+        let [x, y, z] = player.feet;
+        let height = horses::seat(Creature::HappyGhast);
+        let deck = entities
+            .iter()
+            .filter_map(|e| {
+                if e.health == 0 || !matches!(e.body, Body::Creature(Creature::HappyGhast)) {
+                    return None;
+                }
+                let [cx, cy, cz] = e.at;
+                let top = cy + height;
+                let dx = (cx - x).abs();
+                let dz = (cz - z).abs();
+                // Allow an approach during the next tick. The actual collision
+                // tests the player's footprint at each vertical step.
+                if !(0.0..=8.).contains(&(y - top)) || dx > 4.5 || dz > 4.5 {
+                    return None;
+                }
+                Some(([cx, top, cz], dx.max(dz), e.id))
+            })
+            .min_by(|(a, da, ia), (b, db, ib)| {
+                (*da > 2.29)
+                    .cmp(&(*db > 2.29))
+                    .then_with(|| b[1].total_cmp(&a[1]))
+                    .then_with(|| da.total_cmp(db))
+                    .then_with(|| ia.cmp(ib))
+            });
+        player.set_platform(deck.map(|(at, _, _)| at), 2.);
+    }
+
     // Guard contacts and avatar snapshots can precede the next hand
     // command. Interrupt an existing draw the moment the driver takes the
     // oars, even if no ReleaseWeapon has arrived.
@@ -85,6 +119,11 @@ impl Explorer {
             || self.gear.active(Effect::Levitation).is_some()
     }
 
+    /// Refresh movement eligibility from Life or the owner's current frame.
+    pub fn visible_blindness(&mut self, ticks: u16) {
+        self.spell_blind = ticks > 0;
+    }
+
     /// The local camera and the authoritative controller use the same eligibility.
     pub fn sprinting(&self, requested: bool, forward: f32, descend: bool) -> bool {
         if self
@@ -92,6 +131,9 @@ impl Explorer {
             .active(crate::alchemy::Effect::Blindness)
             .is_some()
         {
+            return false;
+        }
+        if self.spell_blind {
             return false;
         }
         if self.mode == Mode::Creative && self.flying {
@@ -153,7 +195,15 @@ impl Explorer {
         {
             speed *= 9.8 / (2.8 * 1.3);
         }
+        let soul_speed = self.gear.armor[3].map_or(0, |s| {
+            if s.soul_speed_boots() > 0 && s.valid() {
+                s.soul_speed_boots()
+            } else {
+                0
+            }
+        });
         let control = rustcraft_voxel::player::Motion {
+            soul_speed,
             speed,
             sprint,
             jump_speed: (8.3 + 2. * f32::from(self.gear.jump_level()))
@@ -163,8 +213,18 @@ impl Explorer {
             weaving: self.gear.active(Effect::Weaving).is_some(),
             leather_boots: self.gear.armor[3].is_some_and(|s| s.id == 301 && s.valid()),
         };
+        let from = player.feet;
         let stride = player.step_with_motion(w, direction.into(), jump, DT, control);
-        Effort { sprint, stride }
+        let soul_step = (soul_speed > 0
+            && player.grounded()
+            && super::cell(player.feet) != super::cell(from)
+            && rustcraft_voxel::player::soul_surface(w, player.feet))
+        .then(|| super::cell(player.feet));
+        Effort {
+            sprint,
+            stride,
+            soul_step,
+        }
     }
 }
 
@@ -177,6 +237,24 @@ impl Effort {
         }
         if actor.mode == Mode::Creative {
             return;
+        }
+        if let Some([x, y, z]) = self.soul_step
+            && let Some(boots) = actor.gear.armor[3]
+            && boots.soul_speed_boots() > 0
+        {
+            // Roll once per crossed block, never during client prediction.
+            // Armor ignores Unbreaking for 60% of durability events.
+            use crate::environment::mix;
+            let point = ((x as u64) << 32) | u64::from(z as u32);
+            let draw = mix(point
+                ^ actor.owner.rotate_left(13)
+                ^ mix(actor.journal.ticks ^ (y as u64).rotate_left(47)));
+            if draw.is_multiple_of(25)
+                && (mix(draw ^ 0x50e1) % 5 < 3
+                    || mix(draw ^ 0x7a69).is_multiple_of(1 + u64::from(boots.spells().level(34))))
+            {
+                crate::wear_tool(&mut actor.gear.armor[3], 1);
+            }
         }
         let mut cost = self.stride.swim * 0.01;
         if self.sprint {
@@ -214,6 +292,34 @@ mod tests {
         }
         life.time += 1;
         life.tick_avatar(world, actor, player, false);
+    }
+
+    #[test]
+    fn a_living_adult_ghast_holds_still_for_walkers_without_a_harness() {
+        use crate::life::{Body, Creature::HappyGhast};
+        let (mut world, mut player) = platform();
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let actor = Explorer::default();
+        player.relocate([8.5, 119., 8.5]);
+        let base = [8.5, 115., 8.5];
+        life.entity(base, Body::Young(HappyGhast), 10);
+        life.entity(base, Body::Creature(HappyGhast), 20);
+        life.entities[1].health = 0;
+        Life::refresh_deck(&mut player, &life.entities);
+        actor.move_player(&mut world, &mut player, [0.; 2], false, false, false);
+        assert!(player.feet[1] < 119.);
+        life.entities.clear();
+        life.entity(base, Body::Creature(HappyGhast), 20);
+        player.relocate([8.5, 119., 8.5]);
+        for _ in 0..180 {
+            Life::refresh_deck(&mut player, &life.entities);
+            actor.move_player(&mut world, &mut player, [0.; 2], false, false, false);
+            life.tick_players(&mut world, [(&actor, &player)]);
+            assert_eq!(life.entities[0].at, base);
+            assert_eq!(player.feet[1], 119.);
+        }
     }
 
     #[test]
