@@ -245,7 +245,7 @@ impl<S> Simulation<S> {
                         || (p.input.jump || wake) && actor.interaction.resting());
                 layer
                     .life
-                    .tick_avatar(&mut layer.world, actor, &mut p.player, moving);
+                    .tick_avatar_for_action(&mut layer.world, actor, &mut p.player, moving);
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &actor.aiming_player(&p.player),

@@ -329,6 +329,25 @@ fn omen_follows_the_drinker_across_teleport_and_checkpoint_until_milk() -> Resul
         },
     )?;
     assert_eq!(snapshot(&r, A)?.explorer.journal.used[&677], 1);
+    let check = |r: &mut Realm, expected: Option<&str>| -> Result<()> {
+        for (id, timer) in [(A, expected), (B, None)] {
+            let host = r.frame(&id, &mut super::Baseline::default())?;
+            let frame = super::Frame::from_scene(host.decode_scene()?).expect("valid scene");
+            assert_eq!(
+                frame.elixirs.timers().collect::<Vec<_>>(),
+                timer.into_iter().collect::<Vec<_>>()
+            );
+            let text = r.agent_view(&id, &crate::agent::Action::default())?;
+            assert_eq!(text["conditions"].as_str(), timer);
+        }
+        Ok(())
+    };
+    check(&mut r, Some("Bad Omen V 100:00"))?;
+    let mut bad = r
+        .frame(&A, &mut super::Baseline::default())?
+        .decode_scene()?;
+    bad.frame.elixirs.bad_omen = Some((6, 120_000));
+    assert!(super::Frame::from_scene(bad).is_none());
     let away = r.layers.get_mut(&Dimension::Nether).unwrap();
     away.life.rules.spawn_monsters = true;
     for x in -1..=3 {
@@ -346,16 +365,20 @@ fn omen_follows_the_drinker_across_teleport_and_checkpoint_until_milk() -> Resul
         .journey
         .teleported(Dimension::Nether);
     r.teleport_to(A, B)?;
+    check(&mut r, Some("Bad Omen V 100:00"))?;
     r.leave(&A);
     r.step();
     let away = r.layers.get_mut(&Dimension::Nether).unwrap();
     assert_eq!(away.world.get(2, 116, 0), cage.trial_pose(false, 2));
     let mut r = restart(r, dir.path())?;
+    check(&mut r, Some("Bad Omen V 100:00"))?;
     r.step();
     let away = r.layers.get_mut(&Dimension::Nether).unwrap();
     assert_eq!(away.world.get(2, 116, 0), cage.trial_pose(true, 2));
     away.life.rules.spawn_monsters = false;
+    check(&mut r, Some("Trial Omen 75:00"))?;
     eat(&mut r, Stack::one(335))?;
+    check(&mut r, None)?;
     assert_eq!(
         snapshot(&r, A)?.explorer.pack.items.belt[0],
         Some(Stack::one(325))
@@ -374,5 +397,84 @@ fn omen_follows_the_drinker_across_teleport_and_checkpoint_until_milk() -> Resul
     r.step();
     let home = r.layers.get_mut(&Dimension::Overworld).unwrap();
     assert_eq!(home.world.get(2, 116, 0), cage.trial_pose(false, 2));
+    check(&mut r, None)?;
+    Ok(())
+}
+
+#[test]
+fn the_host_settles_exhaustion_from_the_serving_before_checkpointing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let actor = r.explorers.get_mut(&A).unwrap();
+    actor.pack.items.belt[0] = Some(Stack::one(297));
+    actor.vitals.food = 10;
+    actor.vitals.saturation = 0.;
+    tick(&mut r, Some(Command::Eat))?;
+    for _ in 1..32 {
+        tick(&mut r, None)?;
+    }
+    assert!(snapshot(&r, A)?.interaction.eating());
+    r.explorers.get_mut(&A).unwrap().vitals.exhaust(4.1);
+    tick(&mut r, Some(Command::EndMeal))?;
+    let check = |r: &Realm| -> Result<()> {
+        let f = snapshot(r, A)?;
+        assert_eq!(
+            (f.explorer.vitals.food, f.explorer.vitals.saturation),
+            (15, 5.)
+        );
+        assert_eq!(f.explorer.journal.used[&297], 1);
+        assert!(f.explorer.pack.items.belt[0].is_none());
+        assert!(!f.interaction.eating());
+        let peer = snapshot(r, B)?;
+        assert_eq!(peer.explorer.vitals.food, 20);
+        assert!(!peer.explorer.journal.used.contains_key(&297));
+        Ok(())
+    };
+    check(&r)?;
+    let mut r = restart(r, dir.path())?;
+    tick(&mut r, Some(Command::EndMeal))?;
+    check(&r)
+}
+
+#[test]
+fn a_peaceful_refill_during_a_hold_finishes_only_the_serving_in_progress() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    r.configure(crate::host::RuleOptions {
+        difficulty: Some(rustcraft_survival::Difficulty::Peaceful),
+        natural_regeneration: Some(true),
+        ..Default::default()
+    });
+    let bread = Stack {
+        count: 2,
+        ..Stack::one(297)
+    };
+    let actor = r.explorers.get_mut(&A).unwrap();
+    actor.pack.items.belt[0] = Some(bread);
+    actor.vitals.food = 19;
+    actor.vitals.saturation = 0.;
+    tick(&mut r, Some(Command::Eat))?;
+    for _ in 1..32 {
+        tick(&mut r, None)?;
+    }
+    let held = snapshot(&r, A)?;
+    assert!(held.interaction.eating());
+    assert_eq!(held.explorer.pack.items.belt[0], Some(bread));
+    assert_eq!(
+        (held.explorer.vitals.food, held.explorer.vitals.saturation),
+        (20, 1.)
+    );
+    tick(&mut r, None)?;
+    let done = snapshot(&r, A)?;
+    assert!(!done.interaction.eating());
+    assert_eq!(
+        (done.explorer.vitals.food, done.explorer.vitals.saturation),
+        (20, 7.)
+    );
+    assert_eq!(done.explorer.pack.items.belt[0], Some(Stack::one(297)));
+    assert_eq!(done.explorer.journal.used[&297], 1);
+    tick(&mut r, Some(Command::Eat))?;
+    assert!(!snapshot(&r, A)?.interaction.eating());
+    assert!(!snapshot(&r, B)?.explorer.journal.used.contains_key(&297));
     Ok(())
 }

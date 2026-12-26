@@ -144,6 +144,20 @@ impl Relics {
         self.vaults.remove(&p);
     }
 
+    // Only expose the active tier. An expired entry can still be present
+    // between world steps, and a weaker bottle may have outlasted it.
+    pub(in crate::life) fn omen_timers(&self, owner: u64, now: u64) -> (Option<(u8, u32)>, u32) {
+        let Some(omen) = self.omens.get(&owner) else {
+            return (None, 0);
+        };
+        let bad = omen.bad_level(now).map(|level| {
+            let ticks = omen.bad_until[level as usize - 1] - now;
+            (level as u8, ticks.min(120_000) as u32)
+        });
+        let trial = omen.trial_until.saturating_sub(now).min(90_000) as u32;
+        (bad, trial)
+    }
+
     pub(in crate::life) fn clear_omen(&mut self, owner: u64) {
         self.omens.remove(&owner);
     }

@@ -241,6 +241,9 @@ pub struct Explorer {
     // private to the simulation and never restored from a checkpoint.
     #[serde(skip)]
     serving: Option<(usize, Stack)>,
+    // Only between a host contact step and its matching action.
+    #[serde(skip)]
+    food_due: bool,
     #[serde(
         default,
         with = "rustcraft_voxel::player::checkpoint",
@@ -1752,6 +1755,26 @@ impl Life {
             }
         }
     }
+    /// For a host that immediately calls act_from or operator_action,
+    /// including on idle input. A finishing serving precedes this tick's
+    /// food balance, but never precedes contact damage or hand validation.
+    pub fn tick_avatar_for_action(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        player: &mut Player,
+        moving: bool,
+    ) {
+        a.food_due = a.mode != crate::progress::Mode::Creative
+            && a.vitals.health > 0
+            && a.station == Station::Closed
+            && a.journey.ending != crate::encounter::Ending::Reading
+            && matches!(a.interaction.activity, Activity::Eating { started, slot, item }
+                if usize::from(slot) == player.slot
+                    && self.time.wrapping_sub(started) >= meal_ticks(item));
+        self.tick_avatar(w, a, player, moving);
+    }
+
     /// Host and solo controllers can touch a surface and jump away again
     /// between actor ticks. Consume their substeps exactly once.
     pub fn tick_avatar(
@@ -2007,12 +2030,6 @@ impl Life {
         }) {
             a.hurt(5, 0, true);
             a.vitals.fire_ticks = a.vitals.fire_ticks.max(60);
-        }
-        if a.poison > 0 {
-            a.poison -= 1;
-            if a.poison.is_multiple_of(25) && a.vitals.health > 1 {
-                a.vitals.hit(1);
-            }
         }
         let descending = previous.is_some_and(|old| feet[1] < old[1] - 0.001);
         let thorns = self.tick_survival(w, a, feet, motion, descending);
@@ -2570,6 +2587,11 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        // An interruption cannot spend items or change stations before
+        // a lethal starvation pulse. The valid serving settles in place.
+        if mining || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse)) {
+            self.finish_food_if_due(a, aim.feet);
+        }
         // Direct act()/act_from() callers skip the actor-tick guard; recheck
         // the hand so a selection that moved off the rod cannot keep or
         // regain a cast, while a rod-for-rod swap keeps the same cast.
@@ -2579,9 +2601,11 @@ impl Life {
         {
             a.mount = None;
             a.last_height = None;
-            self.track_relocation(a, aim.feet, Some(exit));
+            self.finish_food_if_due(a, aim.feet);
+            let teleport = (a.vitals.health > 0).then_some(exit);
+            self.track_relocation(a, aim.feet, teleport);
             return Outcome {
-                teleport: Some(exit),
+                teleport,
                 ..Default::default()
             };
         }
@@ -2595,6 +2619,8 @@ impl Life {
         };
         let view = player.map(|p| a.aiming_player(p));
         let mut result = self.resolve_action(w, a, aim, mining, cmd, view.as_ref());
+        // A rejected serving (for example, a stack swap) still owes the tick.
+        self.finish_food_if_due(a, aim.feet);
         // A toss or transfer during the action can empty the selected slot;
         // reel in within the same tick so no stale frame keeps the line.
         self.reel_in_if_not_holding_rod(a, aim.slot);

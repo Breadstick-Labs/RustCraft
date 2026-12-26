@@ -112,6 +112,13 @@ fn every_amplifier_converts_to_fifteen_minutes_per_level_and_expires() {
         assert_eq!(a.vitals.food, 20);
         reload(&mut l, &mut w);
         let omen = &l.relics.omens[&a.owner];
+        let view = l.viewer_effects(&a);
+        let rank = ["", " II", " III", " IV", " V"][meta as usize];
+        assert_eq!(view.bad_omen, Some((meta as u8 + 1, 120_000)));
+        assert_eq!(
+            view.timers().collect::<Vec<_>>(),
+            [format!("Bad Omen{rank} 100:00")]
+        );
         assert_eq!(omen.bad_level(l.time + 119_999), Some(meta + 1));
         assert_eq!(omen.bad_level(l.time + 120_000), None);
         let cage = Block::TrialBreezeSpawner;
@@ -125,11 +132,21 @@ fn every_amplifier_converts_to_fifteen_minutes_per_level_and_expires() {
         let trial = &l.relics.omens[&a.owner];
         assert_eq!(trial.bad_level(l.time), None);
         assert_eq!(trial.trial_until, l.time + 18_000 * (meta + 1));
+        let view = l.viewer_effects(&a);
+        assert_eq!(
+            view.timers().collect::<Vec<_>>(),
+            [format!("Trial Omen {}:00", 15 * (meta + 1))]
+        );
         l.time = trial.trial_until - 2;
         step(&mut l, &mut w, &[]);
         assert!(l.relics.omens.contains_key(&a.owner));
+        assert_eq!(
+            l.viewer_effects(&a).timers().collect::<Vec<_>>(),
+            ["Trial Omen 0:01"]
+        );
         step(&mut l, &mut w, &[]);
         assert!(l.relics.omens.is_empty());
+        assert_eq!(l.viewer_effects(&a).timers().count(), 0);
     }
 }
 
@@ -148,6 +165,7 @@ fn swapping_levels_cancels_and_creative_keeps_the_drink() {
     assert_eq!(a.pack.items.belt[0], Some(bottle(3)));
     assert!(!a.journal.used.contains_key(&677));
     assert_eq!(l.relics.omens[&a.owner].bad_level(l.time), Some(4));
+    assert_eq!(l.viewer_effects(&a).bad_omen, Some((4, 120_000)));
 }
 
 #[test]
@@ -175,7 +193,16 @@ fn weaker_effects_age_under_stronger_ones_and_trial_has_priority() {
     assert_eq!(l.relics.omens[&1].bad_level(l.time), Some(5));
     assert_eq!(l.relics.omens[&2].trial_until, until);
     assert_eq!(l.relics.omens[&2].bad_level(l.time), Some(4));
+    let view = l.elixir_view(FEET, &[], &b, [&a]);
+    assert_eq!(
+        view.timers().collect::<Vec<_>>(),
+        ["Bad Omen IV 100:00", "Trial Omen 44:59"]
+    );
+    assert_eq!(view.trial_omen, 54_000 - 33);
+    assert!(view.valid(&[], 1, l.time));
+    assert_eq!(l.elixir_view(FEET, &[], &a, [&b]).trial_omen, 0);
     drink(&mut l, &mut w, &mut b, Stack::one(335));
+    assert_eq!(l.viewer_effects(&b).timers().count(), 0);
     assert!(!l.relics.omens.contains_key(&2));
     assert_eq!(l.relics.omens[&1].bad_level(l.time), Some(5));
 }
@@ -199,6 +226,8 @@ fn omen_travel_rebases_active_and_hidden_tiers_without_loaning_them_to_peers() {
     assert_eq!(l.relics.omens[&2].bad_level(l.time), Some(4));
     assert!(!away.relics.omens.contains_key(&2));
     let omen = &away.relics.omens[&1];
+    assert_eq!(l.viewer_effects(&a).timers().count(), 0);
+    assert_eq!(away.viewer_effects(&a).bad_omen, Some((5, 2)));
     assert_eq!(omen.bad_level(away.time + 1), Some(5));
     assert_eq!(omen.bad_level(away.time + 2), Some(2));
     assert_eq!(omen.bad_level(away.time + 34), None);
@@ -234,6 +263,7 @@ fn omen_travel_milk_and_death_cannot_revive_a_parked_effect() {
             away.drop_on_death(&mut a, FEET);
         }
         assert!(away.relics.omens.is_empty());
+        assert_eq!(away.viewer_effects(&a).timers().count(), 0);
         // Old checkpoints can already have a stale record in the parked layer.
         l.relics.omens.insert(
             a.owner,
@@ -259,7 +289,9 @@ fn omen_travel_offline_ticks_do_not_spend_a_saved_players_duration() {
     reload(&mut l, &mut w);
     assert_eq!(l.relics.omens[&1].bad_level(l.time), Some(4));
     assert_eq!(l.relics.omens[&2].bad_until[4], l.time + 32);
+    assert_eq!(l.viewer_effects(&a).bad_omen, Some((4, 1)));
     l.tick_players(&mut w, [(&a, &avatar)]);
+    assert!(l.viewer_effects(&a).bad_omen.is_none());
     assert!(!l.relics.omens.contains_key(&1));
     assert_eq!(l.relics.omens[&2].bad_until[4], l.time + 32);
 }
@@ -295,5 +327,48 @@ fn legacy_omens_and_already_paid_bottles_keep_their_values() {
         assert_eq!(l.vault_display(P, block), Some(Stack::one(677)));
         step(&mut l, &mut w, &[]);
         assert_eq!(drops(&l), [Stack::one(677)]);
+    }
+}
+
+#[test]
+fn omen_timers_expose_only_the_active_level_and_reject_invalid_frames() {
+    let (mut life, mut world, mut a, peer) =
+        (Life::default(), World::new(64), player(1), player(2));
+    drink(&mut life, &mut world, &mut a, bottle(3));
+    let end = life.time + 120_000;
+    drink(&mut life, &mut world, &mut a, bottle(0));
+    for (tick, label) in [
+        (end - 21, "Bad Omen IV 0:02"),
+        (end - 20, "Bad Omen IV 0:01"),
+        (end - 1, "Bad Omen IV 0:01"),
+        (end, "Bad Omen 0:02"),
+        (end + 31, "Bad Omen 0:01"),
+    ] {
+        life.time = tick;
+        let view = life.elixir_view(FEET, &[], &a, [&peer]);
+        assert_eq!(view.timers().collect::<Vec<_>>(), [label]);
+        assert_eq!(life.elixir_view(FEET, &[], &peer, [&a]).timers().count(), 0);
+        assert!(view.valid(&[], 1, tick));
+    }
+    // No spawner tick has collected the expired host record yet.
+    life.time = end + 32;
+    let mut view = life.viewer_effects(&a);
+    assert_eq!(view.timers().count(), 0);
+    let mut legacy = serde_json::to_value(&view).unwrap();
+    for field in ["bad_omen", "trial_omen"] {
+        legacy.as_object_mut().unwrap().remove(field);
+    }
+    let old: ElixirView = serde_json::from_value(legacy).unwrap();
+    assert_eq!(old.timers().count(), 0);
+    for (bad, trial) in [
+        (Some((0, 1)), 0),
+        (Some((6, 1)), 0),
+        (Some((5, 0)), 0),
+        (Some((1, 120_001)), 0),
+        (None, 90_001),
+    ] {
+        view.bad_omen = bad;
+        view.trial_omen = trial;
+        assert!(!view.valid(&[], 0, life.time));
     }
 }

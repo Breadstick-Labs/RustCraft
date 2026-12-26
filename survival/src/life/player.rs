@@ -2,6 +2,7 @@
 use super::{
     Body, Command, Difficulty, Explorer, Life, Outcome, Point, Ride, Vitals, World, cell, dist,
 };
+use crate::vitals::Hazard;
 use rustcraft_voxel::machines::ResourceSound;
 
 impl Life {
@@ -141,6 +142,26 @@ impl Life {
         }
     }
 
+    pub(super) fn tick_food(&self, actor: &mut Explorer) {
+        actor.food_due = false;
+        let mut rules = self.rules;
+        if actor.mode == crate::progress::Mode::Hardcore {
+            rules.difficulty = Difficulty::Hard;
+        }
+        actor
+            .vitals
+            .tick_food(rules, |hit| actor.gear.spend_absorption(hit));
+    }
+
+    pub(super) fn finish_food_if_due(&mut self, actor: &mut Explorer, feet: Point) {
+        if actor.food_due {
+            self.tick_food(actor);
+            if actor.vitals.health == 0 {
+                self.drop_on_death(actor, feet);
+            }
+        }
+    }
+
     /// Returns whether the body touched a thorny bush during this tick.
     pub(super) fn tick_survival(
         &mut self,
@@ -192,12 +213,7 @@ impl Life {
             }
         }
         let health = actor.vitals.health;
-        let mut rules = self.rules;
-        if actor.mode == crate::progress::Mode::Hardcore {
-            rules.difficulty = Difficulty::Hard;
-        }
-        actor.vitals.tick_with_heat(
-            rules,
+        actor.vitals.tick_hazards(
             submerged,
             wet,
             if body.fire && !wet && !fireproof {
@@ -206,13 +222,18 @@ impl Life {
                 0
             },
             body.lava && !fireproof,
-            |accepted, contact| {
+            |accepted, hazard| {
                 if accepted > 0 {
                     actor.gear.infested_hit(actor.owner, health);
                 }
-                actor.gear.reduce_damage(accepted, 1, contact)
+                actor
+                    .gear
+                    .reduce_damage(accepted, 1, matches!(hazard, Hazard::HeatContact))
             },
         );
+        // Active food effects participate in this tick's balance. The
+        // common effect clock below still ages every dose exactly once.
+        actor.tick_food_effects();
         // Contact heat still hurts underwater, but never ignites the player.
         let protected = fireproof || actor.frost_walker().is_some();
         if !protected && !motion.sneaking && actor.mount.is_none() {
@@ -261,6 +282,14 @@ impl Life {
             body.lava || body.fire || burning,
             body.powder_snow.is_some(),
         );
+        // Regeneration and the expiry of golden hearts precede starvation
+        // whether idle or finishing a serving in the following action.
+        if !actor.food_due {
+            self.tick_food(actor);
+        }
+        if actor.vitals.health == 0 {
+            return false;
+        }
         actor.gear.shell(head_wet);
         if world.sulfur_gas(feet, 0.3, 1.8) {
             actor.apply(crate::alchemy::SULFUR_GAS);
@@ -524,6 +553,7 @@ impl Explorer {
     }
 
     fn reset_life(&mut self) {
+        self.food_due = false;
         self.chart.clear();
         self.gear = Default::default();
         self.poison = 0;

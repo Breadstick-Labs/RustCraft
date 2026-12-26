@@ -49,9 +49,41 @@ pub struct ElixirView {
     pub splashes: Vec<(u64, Point, Stack)>,
     pub creatures: Vec<(u64, Status)>,
     pub peers: Vec<Status>,
+    /// Active Bad Omen level (I–V) and remaining ticks, for this viewer only.
+    #[serde(default)]
+    pub bad_omen: Option<(u8, u32)>,
+    /// Trial Omen can coexist with another bottle. Both exceed u16 ticks.
+    #[serde(default)]
+    pub trial_omen: u32,
 }
 
 impl ElixirView {
+    /// World effects supplement the belt's personal food and potion labels.
+    /// Round up so a live effect never shows 0:00 on its last tick.
+    pub fn timers(&self) -> impl Iterator<Item = String> {
+        let (level, bad) = self.bad_omen.unwrap_or_default();
+        let name = match level {
+            2 => "Bad Omen II",
+            3 => "Bad Omen III",
+            4 => "Bad Omen IV",
+            5 => "Bad Omen V",
+            _ => "Bad Omen",
+        };
+        [
+            ("Blindness", u32::from(self.blindness)),
+            ("Darkness", u32::from(self.darkness)),
+            ("Mining fatigue III", u32::from(self.mining_fatigue)),
+            (name, bad),
+            ("Trial Omen", self.trial_omen),
+        ]
+        .into_iter()
+        .filter(|&(_, ticks)| ticks > 0)
+        .map(|(label, ticks)| {
+            let seconds = ticks.div_ceil(20);
+            format!("{label} {}:{:02}", seconds / 60, seconds % 60)
+        })
+    }
+
     pub fn projectile(&self, id: u64) -> Option<Stack> {
         self.shots
             .binary_search_by_key(&id, |s| s.0)
@@ -71,6 +103,10 @@ impl ElixirView {
             || self.darkness > 260
             || self.blindness > 400
             || self.mining_fatigue > 6000
+            || self
+                .bad_omen
+                .is_some_and(|bad| !matches!(bad, (1..=5, 1..=120_000)))
+            || self.trial_omen > 90_000
             || self
                 .launch
                 .is_some_and(|[x, y, z]| !(x.abs() <= 20. && y.abs() <= 35. && z.abs() <= 20.))
@@ -144,6 +180,20 @@ impl Life {
         self.blindness(viewer.owner).max(meal)
     }
 
+    /// The same owner-only projection drives local play and host snapshots.
+    pub fn viewer_effects(&self, viewer: &Explorer) -> ElixirView {
+        let (bad_omen, trial_omen) = self.relics.omen_timers(viewer.owner, self.time);
+        ElixirView {
+            frost: viewer.gear.frost(),
+            darkness: self.darkness(viewer.owner),
+            blindness: self.viewer_blindness(viewer),
+            mining_fatigue: self.mining_fatigue(viewer.owner),
+            bad_omen,
+            trial_omen,
+            ..Default::default()
+        }
+    }
+
     pub fn elixir_view<'a>(
         &self,
         feet: Point,
@@ -151,13 +201,7 @@ impl Life {
         viewer: &Explorer,
         peers: impl IntoIterator<Item = &'a Explorer>,
     ) -> ElixirView {
-        let mut view = ElixirView {
-            frost: viewer.gear.frost(),
-            darkness: self.darkness(viewer.owner),
-            blindness: self.viewer_blindness(viewer),
-            mining_fatigue: self.mining_fatigue(viewer.owner),
-            ..Default::default()
-        };
+        let mut view = self.viewer_effects(viewer);
         view.peers
             .extend(peers.into_iter().map(|a| Status::read(&a.gear.effects)));
         let state = &self.alchemy;

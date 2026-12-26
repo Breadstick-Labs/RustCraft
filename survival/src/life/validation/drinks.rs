@@ -209,3 +209,119 @@ fn a_held_pair_of_honey_bottles_at_full_hunger_returns_both_containers() {
         assert!(life.entities.is_empty());
     }
 }
+
+#[test]
+fn food_status_shows_active_potencies_and_ages_hidden_potions() {
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    a.vitals.food = 12;
+    for stack in [
+        Stack {
+            meta: 8260,
+            ..Stack::one(373)
+        },
+        Stack::one(crate::fish::PUFFER),
+        Stack::one(322),
+    ] {
+        a.pack.items.belt[0] = Some(stack);
+        a.consume_meal(0, stack.id, 0);
+    }
+    a = reload(&a);
+    assert_eq!(
+        a.condition_label().as_deref(),
+        Some("Poison II 60s · Hunger III 15s · Nausea 15s · Regen II 5s · Absorption 120s")
+    );
+    // Keep the golden hearts unspent while the stronger poison wears off.
+    a.mode = Mode::Creative;
+    for _ in 0..1200 {
+        life.tick_effects(&mut a, AIM.feet);
+    }
+    assert_eq!(
+        a.condition_label().as_deref(),
+        Some("Poison 30s · Absorption 60s")
+    );
+    a.poison = 900;
+    a.apply(dose(8228).unwrap());
+    assert_eq!(
+        a.condition_label().as_deref(),
+        Some("Poison II 23s · Absorption 60s")
+    );
+    a.pack.items.belt[0] = Some(Stack::one(620));
+    life.drink_honey(&mut a, AIM);
+    assert_eq!(a.condition_label().as_deref(), Some("Absorption 60s"));
+}
+
+#[test]
+fn spider_poison_uses_one_clock_with_food_and_potion_doses() {
+    let mut w = World::with_generator(441, Generator::Void);
+    for (ticks, amplifier, expected) in [
+        (900, 0, &[1, 26, 51, 76, 101, 126][..]),
+        (100, 0, &[16, 41, 66, 91, 116]),
+        (12, 1, &[1, 16, 41, 66, 91, 116]),
+        (30, 1, &[7, 19, 41, 66, 91, 116]),
+    ] {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.vitals.food = 12;
+        a.poison = 140;
+        a.gear.effects.push(Dose {
+            effect: Effect::Poison,
+            ticks,
+            amplifier,
+            splash: false,
+        });
+        let mut pulses = Vec::new();
+        for t in 1..=140 {
+            if t == 11 {
+                a = reload(&a);
+            }
+            let before = a.vitals.health;
+            life.time += 1;
+            life.tick_actor(&mut w, &mut a, AIM.feet, false);
+            if a.vitals.health != before {
+                assert_eq!(a.vitals.health, before - 1);
+                pulses.push(t);
+            }
+        }
+        assert_eq!(pulses, expected, "{ticks} ticks at amplifier {amplifier}");
+        assert_eq!(a.poison, 0);
+        assert_eq!(
+            a.gear.effects.first().map(|d| d.ticks),
+            (ticks > 140).then(|| ticks - 140)
+        );
+    }
+}
+
+#[test]
+fn spider_poison_respects_golden_hearts_resistance_and_the_health_floor() {
+    let mut w = World::with_generator(441, Generator::Void);
+    for (health, resistance, expected, hearts) in
+        [(20, false, 19, 0), (20, true, 20, 0), (1, false, 1, 4)]
+    {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.vitals.food = 12;
+        a.vitals.health = health;
+        a.poison = 140;
+        a.gear.golden_hearts(false);
+        if resistance {
+            a.gear.effects.push(Dose {
+                effect: Effect::Resistance,
+                ticks: 140,
+                amplifier: 0,
+                splash: false,
+            });
+        }
+        for t in 1..=140 {
+            life.time += 1;
+            life.tick_actor(&mut w, &mut a, AIM.feet, false);
+            if t == 16 && health > 1 && !resistance {
+                assert_eq!(a.gear.absorption(), 3);
+                assert_eq!(a.vitals.health, 20);
+            }
+        }
+        assert_eq!(a.vitals.health, expected);
+        assert_eq!(a.gear.absorption(), hearts);
+        assert_eq!(a.poison, 0);
+    }
+}

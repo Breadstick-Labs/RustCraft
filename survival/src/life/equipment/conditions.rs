@@ -173,7 +173,7 @@ impl Gear {
         }
     }
 
-    pub(super) fn spend_absorption(&mut self, damage: u8) -> u8 {
+    pub(in crate::life) fn spend_absorption(&mut self, damage: u8) -> u8 {
         let Some(a) = &mut self.absorption else {
             return damage;
         };
@@ -326,6 +326,39 @@ mod absorption_tests {
         assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (16, 2400));
         assert!(a.condition_label().unwrap().contains("Absorption IV 120s"));
         a
+    }
+
+    #[test]
+    fn starvation_spends_absorption_before_health_and_bypasses_resistance() {
+        for (difficulty, floor) in [
+            (Difficulty::Normal, 1),
+            (Difficulty::Peaceful, 10),
+            (Difficulty::Easy, 10),
+            (Difficulty::Hard, 0),
+        ] {
+            let mut a = fortified();
+            a.vitals.food = 0;
+            a.vitals.saturation = 0.;
+            let (mut world, mut life) = (World::new(64), Life::default());
+            life.rules.difficulty = difficulty;
+            life.rules.natural_regeneration = false;
+            for tick in 1..=37 * 80 {
+                life.time += 1;
+                life.tick_actor(&mut world, &mut a, [8.5, 116., 10.5], false);
+                let pulses = (tick / 80) as u8;
+                let shield = 16u8.saturating_sub(pulses);
+                let health = 20u8.saturating_sub(pulses.saturating_sub(16)).max(floor);
+                assert_eq!(
+                    (a.gear.absorption(), a.vitals.health),
+                    (shield, health),
+                    "{difficulty:?} tick {tick}"
+                );
+                if tick == 79 {
+                    a = from_value(to_value(&a).unwrap()).unwrap();
+                }
+            }
+            assert_eq!(a.journal.deaths, u32::from(floor == 0));
+        }
     }
 
     #[test]

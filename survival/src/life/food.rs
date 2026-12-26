@@ -78,40 +78,48 @@ impl Explorer {
         if self.gear.effects.is_empty() && self.poison == 0 && self.gear.absorption_ticks() == 0 {
             return None;
         }
-        let mut poison = self.poison;
-        let mut hunger = 0;
-        let mut regen = 0;
-        let mut nausea = 0;
-        let mut breathing = 0;
+        let mut poison = (0, self.poison);
+        let mut hunger = (0, 0);
+        let mut regen = (0, 0);
+        let mut nausea = (0, 0);
+        let mut breathing = (0, 0);
         for dose in crate::alchemy::active_effects(&self.gear.effects) {
+            let status = (dose.amplifier, dose.ticks);
             match dose.effect {
-                Effect::Poison => poison = poison.max(dose.ticks),
-                Effect::Hunger => hunger = dose.ticks,
-                Effect::Nausea => nausea = dose.ticks,
-                Effect::WaterBreathing => breathing = dose.ticks,
-                Effect::Regeneration => regen = dose.ticks,
+                // A longer level-I sting must not extend a stronger timer.
+                Effect::Poison => poison = poison.max(status),
+                Effect::Hunger => hunger = status,
+                Effect::Nausea => nausea = status,
+                Effect::WaterBreathing => breathing = status,
+                Effect::Regeneration => regen = status,
                 _ => (),
             }
         }
         let mut text = String::new();
-        for (name, ticks) in [
-            ("Poison", poison),
-            ("Hunger", hunger),
-            ("Nausea", nausea),
-            ("Water Breathing", breathing),
-            ("Regen", regen),
-            (self.gear.absorption_label(), self.gear.absorption_ticks()),
-        ] {
-            if ticks > 0 {
-                use std::fmt::Write;
-                if !text.is_empty() {
-                    text.push_str(" · ");
-                }
-                write!(&mut text, "{name} {}s", ticks.div_ceil(20)).unwrap();
-            }
-        }
-        for dose in crate::alchemy::active_effects(&self.gear.effects) {
+        let mut append = |name: &str, (amplifier, ticks): (u8, u16)| {
             use std::fmt::Write;
+            if ticks == 0 {
+                return;
+            }
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            let rank = ["", " II", " III", " IV", " V", " VI"]
+                .get(usize::from(amplifier))
+                .copied()
+                .unwrap_or_default();
+            write!(&mut text, "{name}{rank} {}s", ticks.div_ceil(20)).unwrap();
+        };
+        append("Poison", poison);
+        append("Hunger", hunger);
+        append("Nausea", nausea);
+        append("Water Breathing", breathing);
+        append("Regen", regen);
+        append(
+            self.gear.absorption_label(),
+            (0, self.gear.absorption_ticks()),
+        );
+        for dose in crate::alchemy::active_effects(&self.gear.effects) {
             let name = match dose.effect {
                 Effect::Speed => "Speed",
                 Effect::Slowness => "Slowness",
@@ -138,14 +146,7 @@ impl Explorer {
                 Effect::Saturation => "Saturation",
                 _ => continue,
             };
-            if !text.is_empty() {
-                text.push_str(" · ");
-            }
-            let rank = ["", " II", " III", " IV", " V", " VI"]
-                .get(usize::from(dose.amplifier))
-                .copied()
-                .unwrap_or_default();
-            write!(&mut text, "{name}{rank} {}s", dose.ticks.div_ceil(20)).unwrap();
+            append(name, (dose.amplifier, dose.ticks));
         }
         (!text.is_empty()).then_some(text)
     }

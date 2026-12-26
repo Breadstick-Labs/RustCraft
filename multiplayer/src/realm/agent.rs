@@ -316,12 +316,19 @@ impl Realm {
             result["dimension"] = json!(format!("{dim:?}"));
             result["slot"] = json!(player.slot + 1);
             result["belt"] = json!(actor.pack.items.belt.map(menu::label));
+            let mut conditions = actor.condition_label().unwrap_or_default();
+            for timer in layer.life.viewer_effects(actor).timers() {
+                if !conditions.is_empty() {
+                    conditions.push_str(" · ");
+                }
+                conditions.push_str(&timer);
+            }
+            if !conditions.is_empty() {
+                result["conditions"] = json!(conditions);
+            }
             if actor.mode != Mode::Creative {
                 result["health"] = json!(actor.vitals.health);
                 result["food"] = json!(actor.vitals.food);
-                if let Some(text) = actor.condition_label() {
-                    result["conditions"] = json!(text);
-                }
                 result["level"] = json!(actor.gear.levels);
                 result["armor"] = json!(actor.gear.armor.iter().flatten().count());
                 if actor.vitals.air < 300 {

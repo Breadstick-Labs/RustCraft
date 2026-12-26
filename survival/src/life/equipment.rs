@@ -343,6 +343,18 @@ impl Explorer {
             _ => self.gear.absorb(d, true),
         }
     }
+
+    pub(super) fn tick_food_effects(&mut self) {
+        if self.vitals.health == 0 || self.mode == crate::progress::Mode::Creative {
+            return;
+        }
+        if let Some(level) = self.gear.active(Effect::Hunger) {
+            self.vitals.exhaust(0.005 * (1. + f32::from(level)));
+        }
+        if let Some(level) = self.gear.active(Effect::Saturation) {
+            self.vitals.eat_meal(level.saturating_add(1), 1., true);
+        }
+    }
 }
 fn shelves(w: &mut World, [x, y, z]: Cell) -> u8 {
     let mut count = 0;
@@ -377,6 +389,7 @@ impl Life {
         &mut self.brewing[index].1
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
+        a.tick_food_effects();
         self.tick_body_effects(a, feet, false, false);
     }
     pub(super) fn tick_body_effects(
@@ -410,22 +423,26 @@ impl Life {
             if damage > 0 {
                 a.hurt(damage, 0, false);
             }
-            let mut poisoned = false;
+            // Cave spider bites have a separate saved timer. Only the
+            // strongest, longest active poison can pulse before both age.
+            let mut poison = Dose {
+                effect: Effect::Poison,
+                ticks: a.poison,
+                amplifier: 0,
+                splash: false,
+            };
             for d in active_effects(&a.gear.effects) {
                 match d.effect {
-                    Effect::Hunger => a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier))),
-                    Effect::Saturation => {
-                        a.vitals.eat_meal(d.amplifier.saturating_add(1), 1., true);
-                    }
                     Effect::Regeneration if d.pulse(50) => a.vitals.heal(1),
-                    Effect::Poison if d.pulse(25) && a.vitals.health > 1 => poisoned = true,
+                    Effect::Poison if d.amplifier > 0 || d.ticks > poison.ticks => poison = *d,
                     _ => {}
                 }
             }
-            if poisoned {
+            if poison.ticks > 0 && poison.pulse(25) && a.vitals.health > 1 {
                 a.hurt(1, 0, false);
             }
         }
+        a.poison = a.poison.saturating_sub(1);
         let fireproof = a.gear.active(Effect::FireResistance).is_some();
         a.gear.age();
         if !creative && !fireproof {

@@ -305,7 +305,13 @@ impl Life {
                     a.pack.items.belt[aim.slot] = hand;
                 }
                 let gain = a.vitals.food.saturating_sub(before);
+                // The receipt describes the serving alone. The next hold
+                // must also see any Peaceful refill and exhaustion payment.
+                if a.food_due {
+                    self.tick_food(a);
+                }
                 if !released
+                    && a.vitals.health > 0
                     && a.mode != Mode::Creative
                     && (a.vitals.food < 20 || can_eat_full(item))
                     && a.pack.items.belt[aim.slot].is_some_and(|s| s.id == item)
