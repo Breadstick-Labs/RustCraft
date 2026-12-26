@@ -10,7 +10,7 @@ use rustcraft_voxel::World;
 use serde_json::json;
 
 // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-const FOODS: [(u16, u8, u16); 37] = [
+const FOODS: [(u16, u8, u16); 38] = [
     (199, 2, 4),
     (260, 4, 24),
     (282, 6, 72),
@@ -39,6 +39,7 @@ const FOODS: [(u16, u8, u16); 37] = [
     (518, 1, 2),
     (584, 6, 144),
     (585, 3, 36),
+    (650, 4, 24),
     (656, 1, 6),
     (657, 2, 4),
     (659, 1, 6),
@@ -73,7 +74,7 @@ fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) -> u64 {
     let ticks = life.time - start;
     assert_eq!(
         ticks,
-        if before < 20 || matches!(id, 322 | 335 | 701) {
+        if before < 20 || actor.mode == Mode::Creative || matches!(id, 322 | 335 | 650 | 701) {
             if id == 656 { 16 } else { 32 }
         } else {
             0
@@ -100,7 +101,7 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
         let mut full = Explorer::default();
         eat(&mut world, &mut life, &mut full, id);
         let ate_full = full.pack.items.belt[0].is_none();
-        assert_eq!(ate_full, matches!(id, 322 | 701), "{name}");
+        assert_eq!(ate_full, matches!(id, 322 | 650 | 701), "{name}");
         assert_eq!(full.vitals.food, 20);
         assert!(full.vitals.saturation <= 20.);
         if !ate_full {
@@ -403,4 +404,113 @@ fn pumpkin_pie_from_a_pocket_grid_keeps_ingredients_and_servings_distinct() {
     assert!(serde_json::from_slice::<Stack>(&bytes).is_err());
     assert!(!invalid.valid());
     assert!(!invalid.valid_for_transfer());
+}
+
+#[test]
+fn creative_servings_keep_the_stack_and_apply_effects_even_when_full() {
+    let mut world = World::new(201);
+    let mut life = Life::default();
+    for (id, absorption, effect) in [
+        (322, 4, Effect::Regeneration),
+        (701, 16, Effect::Regeneration),
+        (375, 0, Effect::Poison),
+    ] {
+        let mut actor = Explorer::default();
+        actor.mode = Mode::Creative;
+        assert_eq!(eat(&mut world, &mut life, &mut actor, id), 32);
+        assert_eq!(actor.gear.absorption(), absorption);
+        assert!(actor.gear.active(effect).is_some());
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(id)));
+        assert!(!actor.journal.used.contains_key(&id));
+    }
+}
+
+#[test]
+fn chorus_fruit_moves_only_on_completion_and_cools_down_across_slots_and_reload() {
+    use rustcraft_voxel::{Block, Generator};
+    let mut world = World::with_generator(228, Generator::End);
+    for x in -8..=8 {
+        for z in -8..=8 {
+            for y in 105..=114 {
+                world.set(x, y, z, Block::Stone);
+            }
+        }
+    }
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let fruit = Some(Stack::one(650));
+    actor.pack.items.belt[..2].fill(fruit);
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Eat));
+    assert!(actor.interaction.eating());
+    life.time += 31;
+    let cancel = life.act(&mut world, &mut actor, AIM, false, Some(Command::EndMeal));
+    assert_eq!(cancel.teleport, None);
+    assert_eq!(actor.pack.items.belt[0], fruit);
+    assert!(
+        serde_json::to_value(&actor)
+            .unwrap()
+            .get("fruit_cooldown")
+            .is_none()
+    );
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Eat));
+    for _ in 1..32 {
+        life.time += 1;
+        assert!(
+            life.act(&mut world, &mut actor, AIM, false, None)
+                .teleport
+                .is_none()
+        );
+    }
+    life.time += 1;
+    let point = life
+        .act(&mut world, &mut actor, AIM, false, None)
+        .teleport
+        .unwrap();
+    assert_eq!(point[1], 115.);
+    assert_ne!(point, AIM.feet);
+    assert!((point[0] - 0.5).abs() <= 8. && (point[2] - 0.5).abs() <= 8.);
+    assert_eq!(actor.pack.items.belt[0], None);
+    let mut saved = serde_json::to_value(&actor).unwrap();
+    assert_eq!(saved["fruit_cooldown"], 20);
+    actor = serde_json::from_value(saved.clone()).unwrap();
+    saved["fruit_cooldown"] = 21.into();
+    assert!(serde_json::from_value::<Explorer>(saved).is_err());
+    let other = Aim {
+        slot: 1,
+        feet: point,
+        ..AIM
+    };
+    for tick in 1..=20 {
+        life.time += 1;
+        life.tick_actor(&mut world, &mut actor, point, false);
+        life.act(&mut world, &mut actor, other, false, Some(Command::Eat));
+        assert_eq!(actor.interaction.eating(), tick == 20);
+        assert_eq!(actor.pack.items.belt[1], fruit);
+    }
+}
+
+#[test]
+fn failed_chorus_teleport_still_costs_one_serving_and_delays_the_next() {
+    let mut world = World::with_generator(37, rustcraft_voxel::Generator::Void);
+    let mut actor = Explorer::default();
+    actor.vitals.food = 3;
+    actor.pack.items.belt[0] = Some(Stack {
+        count: 2,
+        ..Stack::one(650)
+    });
+    let aim = Aim {
+        feet: [400.5, 6., 400.5],
+        ..AIM
+    };
+    let mut life = Life::default();
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Eat));
+    life.time += 32;
+    let outcome = life.act(&mut world, &mut actor, aim, false, None);
+    assert_eq!(outcome.teleport, None);
+    assert!(!actor.interaction.eating());
+    assert_eq!(actor.vitals.food, 7);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(650)));
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+    assert!(!actor.interaction.eating());
+    assert_eq!(actor.journal.used[&650], 1);
 }

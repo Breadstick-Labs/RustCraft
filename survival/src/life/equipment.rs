@@ -414,6 +414,9 @@ impl Life {
             for d in active_effects(&a.gear.effects) {
                 match d.effect {
                     Effect::Hunger => a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier))),
+                    Effect::Saturation => {
+                        a.vitals.eat_meal(d.amplifier.saturating_add(1), 1., true);
+                    }
                     Effect::Regeneration if d.pulse(50) => a.vitals.heal(1),
                     Effect::Poison if d.pulse(25) && a.vitals.health > 1 => poisoned = true,
                     _ => {}

@@ -128,6 +128,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (584, 6),
         (585, 3),
         (620, 6),
+        (650, 4),
         (656, 1),
         (657, 2),
         (659, 1),

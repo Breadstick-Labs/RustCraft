@@ -1,6 +1,8 @@
 //! Long interactions use the authoritative 20 Hz clock. A render frame,
 //! packet or repeated button event must never count as a simulation tick.
-use super::{Aim, Cell, Command, DAY, Explorer, Life, Stack, World, cell, center, dist, food};
+use super::{
+    Aim, Cell, Command, DAY, Explorer, Life, Outcome, Stack, World, cell, center, dist, food,
+};
 use crate::progress::Mode;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +22,10 @@ pub const fn meal_ticks(item: u16) -> u64 {
 // between sounds, including the final bite and the finish.
 pub(super) fn bite_interval(duration: u64) -> u64 {
     (duration / 4).max(rustcraft_voxel::SOUND_WINDOW)
+}
+
+pub const fn can_eat_full(id: u16) -> bool {
+    matches!(id, 322 | 335 | 373 | 620 | 650 | 677 | 682 | 701)
 }
 
 pub fn consumable(id: u16) -> bool {
@@ -151,7 +157,10 @@ impl Explorer {
             return;
         };
         let item = stack.id;
-        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620 | 677 | 682 | 701) {
+        if item == 650 && !self.fruit_cooldown.ready() {
+            return;
+        }
+        if self.mode != Mode::Creative && self.vitals.food >= 20 && !can_eat_full(item) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
@@ -176,7 +185,7 @@ impl Life {
         }
     }
 
-    // Return true when this action used the click. Inventory and ordinary
+    // Return an outcome when this action used the click. Inventory and ordinary
     // movement can interrupt an activity without losing the new input.
     pub(super) fn advance_activity(
         &mut self,
@@ -186,19 +195,19 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
         active: bool,
-    ) -> bool {
+    ) -> Option<Outcome> {
         let serving = a.serving.take();
         let action = a.interaction.activity;
         if action == Activity::Idle {
             // Releasing Use after tuning with food can arrive one tick
             // after a primary press. Keep the ongoing mining stroke.
-            return !mining && matches!(cmd, Some(Command::EndMeal));
+            return (!mining && matches!(cmd, Some(Command::EndMeal))).then(Outcome::default);
         }
         let cmd = cmd.filter(|c| !matches!(c, Command::RepeatUse));
         if !active {
             self.leave_bed(w, a);
             a.interaction.activity = Activity::Idle;
-            return false;
+            return None;
         }
         match action {
             Activity::Idle => unreachable!(),
@@ -218,7 +227,7 @@ impl Life {
                     || mining
                     || !matches!(cmd, None | Some(Command::EndMeal))
                 {
-                    return false;
+                    return None;
                 }
                 let released = matches!(cmd, Some(Command::EndMeal));
                 let elapsed = self.time.wrapping_sub(started);
@@ -245,7 +254,7 @@ impl Life {
                             a.interaction.last_sound = Some(cue);
                         }
                     }
-                    return true;
+                    return Some(Outcome::default());
                 }
 
                 self.machines.vibrate(w, cell(aim.feet), self.time, 8, true);
@@ -267,6 +276,7 @@ impl Life {
                 }
                 let gain = a.vitals.food.saturating_sub(before);
                 if !released
+                    && item != 650
                     && a.mode != Mode::Creative
                     && (a.vitals.food < 20 || item == 620)
                     && a.pack.items.belt[aim.slot].is_some_and(|s| s.id == item)
@@ -282,7 +292,15 @@ impl Life {
                     },
                     self.time,
                 );
-                true
+                let teleport = if item == 650 {
+                    self.finish_chorus(w, a, aim.feet)
+                } else {
+                    None
+                };
+                Some(Outcome {
+                    teleport,
+                    ..Outcome::default()
+                })
             }
             Activity::Resting {
                 started,
@@ -303,7 +321,8 @@ impl Life {
                 {
                     self.leave_bed(w, a);
                     a.interaction.tell(Feedback::Interrupted, self.time);
-                    return mining || matches!(cmd, Some(Command::Use | Command::Attack));
+                    return (mining || matches!(cmd, Some(Command::Use | Command::Attack)))
+                        .then(Outcome::default);
                 }
                 // Compare damage with the previous tick, including after healing.
                 a.interaction.activity = Activity::Resting {
@@ -314,9 +333,12 @@ impl Life {
                     day,
                 };
                 if self.occupied.is_none() && self.time.wrapping_sub(started) >= REST_TICKS {
-                    self.finish_sleep_tick(w, std::iter::once(a));
+                    self.finish_sleep_tick(w, std::iter::once(&mut *a));
                 }
-                true
+                Some(Outcome {
+                    teleport: a.take_wake_position(),
+                    ..Outcome::default()
+                })
             }
         }
     }

@@ -60,6 +60,9 @@ fn tone(effect: Effect) -> [u8; 3] {
         ConduitPower => return [29, 194, 209],
         Levitation => return [206, 255, 255],
         DolphinsGrace => return [136, 163, 190],
+        Blindness => return [31, 31, 35],
+        Wither => return [115, 97, 86],
+        Saturation => return [248, 36, 35],
     })
 }
 

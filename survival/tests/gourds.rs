@@ -50,10 +50,18 @@ fn gourds_distinguish_state_direction_from_portable_stacks() {
         harvest(4256, 258, false, true).unwrap().ticks
             < harvest(4256, 0, false, true).unwrap().ticks
     );
-    let mut grid = CraftGrid::default();
-    grid.slots[0] = Some(carved);
-    grid.slots[3] = Some(Stack::one(50));
-    assert_eq!(grid.result(true), Some(Stack::one(91)));
+}
+
+#[test]
+fn jack_o_lantern_requires_carving_in_either_grid() {
+    for table in [false, true] {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(Stack::one(86));
+        grid.slots[3] = Some(Stack::one(50));
+        assert_eq!(grid.result(table), None);
+        grid.slots[0] = Some(Stack::one(4256));
+        assert_eq!(grid.result(table), Some(Stack::one(91)));
+    }
 }
 
 #[test]

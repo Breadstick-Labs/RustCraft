@@ -115,7 +115,7 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if item in (199, 411, 412, 413, 423, 424, 620, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720):
+            if item in (199, 411, 412, 413, 423, 424, 620, 650, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720):
                 meta = dict(material=meta)
             elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)

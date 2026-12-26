@@ -482,7 +482,7 @@ impl Stack {
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
                 4257..=4272 => self.valid_layers(),
                 4328 => self.pot_sides().is_some(),
-                682 => self.meta <= 5,
+                682 => self.meta == 0 || self.stew_effect().is_some(),
                 FIRST_EXTENDED_BLOCK.. => {
                     self.extended_block()
                         && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()

@@ -22,13 +22,14 @@ pub use brewing::{BrewingView, StandSound};
 mod campfires;
 mod cargo;
 mod channels;
+mod chorus;
 mod collection;
 pub use collection::{Collected, Collection};
 mod gesture;
 mod rest;
 pub use activity::{
-    Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable, consumable_stack,
-    meal_ticks,
+    Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, can_eat_full, consumable,
+    consumable_stack, meal_ticks,
 };
 pub use gesture::{ActionSound, Gesture, GoatHorn};
 pub mod combat;
@@ -246,6 +247,12 @@ pub struct Explorer {
         skip_serializing_if = "gesture::HornCooldown::ready"
     )]
     horn_cooldown: gesture::HornCooldown,
+    #[serde(
+        default,
+        with = "rustcraft_voxel::player::checkpoint",
+        skip_serializing_if = "gesture::FruitCooldown::ready"
+    )]
+    fruit_cooldown: gesture::FruitCooldown,
     #[serde(skip)]
     placing: Option<(usize, u16, u64)>,
     #[serde(default)]
@@ -1777,6 +1784,7 @@ impl Life {
         motion: Descent,
         player: Option<&mut Player>,
     ) {
+        a.fruit_cooldown.tick();
         if a.vitals.health == 0 || a.interaction.resting() {
             a.awake_ticks = 0;
         } else {
@@ -2711,17 +2719,14 @@ impl Life {
         {
             a.weapon = None;
         }
-        if self.advance_activity(w, a, aim, mining, cmd, active) {
+        if let Some(outcome) = self.advance_activity(w, a, aim, mining, cmd, active) {
             // A finished drink can be fatal. Settle after the bottle
             // changes hands and before the next checkpoint or frame.
             if a.vitals.health == 0 {
                 self.drop_on_death(a, aim.feet);
             }
             a.reset_mining();
-            return Outcome {
-                teleport: a.take_wake_position(),
-                ..Default::default()
-            };
+            return outcome;
         }
         if active
             && matches!(cmd, Some(Command::Dismount))

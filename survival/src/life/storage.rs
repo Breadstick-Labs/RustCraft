@@ -48,6 +48,27 @@ fn add_city_sculk(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slo
     }
 }
 
+// Only the supply chest uses this pool. Project its stew tickets onto
+// empty slots without rerolling other items in previously generated hulls.
+fn add_ship_stew(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slots: &mut Chest) {
+    use rustcraft_voxel::{ChunkPos, structures::sites_in};
+    if !sites_in(generator, seed, ChunkPos::at(p[0], p[2]))
+        .iter()
+        .any(|s| s.shipwreck_supply() == Some(p))
+    {
+        return;
+    }
+    let mut r = mix(site_seed(seed, p) ^ 682);
+    for _ in 0..3 + r % 8 {
+        r = mix(r.wrapping_add(1));
+        if r % 84 < 10
+            && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
+        {
+            *slot = Some(Stack::loot_stew(r / 84));
+        }
+    }
+}
+
 // An independent stream keeps every pre-existing prize and slot stable.
 fn name_tags(seed: u64, p: Cell, source: ChestSource) -> usize {
     let mut r = mix(site_seed(seed, p) ^ 421);
@@ -253,6 +274,11 @@ impl Life {
                 && source == Some(ChestSource::Landmark(Kind::AncientCity))
             {
                 add_city_sculk(generator, seed, p, &mut slots);
+            }
+            if generator.has_furnished_overworld()
+                && source == Some(ChestSource::Landmark(Kind::Shipwreck))
+            {
+                add_ship_stew(generator, seed, p, &mut slots);
             }
             // Bastions expose one generic chest source. Roll crying obsidian
             // independently so an anchor is craftable without rerolling loot.

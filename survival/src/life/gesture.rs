@@ -44,14 +44,15 @@ impl GoatHorn {
     }
 }
 
-/// Shared by all horns carried by one player, including after changing slots.
+pub(super) type HornCooldown = UseCooldown<140>;
+pub(super) type FruitCooldown = UseCooldown<20>;
+
+/// A use delay belongs to the player and survives changing hotbar slots.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(try_from = "u8")]
-pub(super) struct HornCooldown(u8);
+pub(super) struct UseCooldown<const TICKS: u8>(u8);
 
-impl HornCooldown {
-    const TICKS: u8 = 7 * 20;
-
+impl<const TICKS: u8> UseCooldown<TICKS> {
     pub(super) fn ready(&self) -> bool {
         self.0 == 0
     }
@@ -64,18 +65,18 @@ impl HornCooldown {
         if !self.ready() {
             return false;
         }
-        self.0 = Self::TICKS;
+        self.0 = TICKS;
         true
     }
 }
 
-impl TryFrom<u8> for HornCooldown {
+impl<const TICKS: u8> TryFrom<u8> for UseCooldown<TICKS> {
     type Error = &'static str;
 
     fn try_from(ticks: u8) -> Result<Self, Self::Error> {
-        (ticks <= Self::TICKS)
+        (ticks <= TICKS)
             .then_some(Self(ticks))
-            .ok_or("Invalid horn cooldown")
+            .ok_or("Invalid item cooldown")
     }
 }
 

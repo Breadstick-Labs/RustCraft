@@ -252,7 +252,7 @@ pub(super) fn is_drink(id: u16) -> bool {
 }
 
 fn too_full(id: u16, food: u8) -> bool {
-    food >= 20 && !matches!(id, 322 | 682 | 701) && !is_drink(id)
+    food >= 20 && !rustcraft_survival::life::can_eat_full(id)
 }
 
 fn meal_prompt(id: u16, touch: bool, shortcut: Option<&str>, use_hint: &str) -> String {
@@ -361,7 +361,11 @@ impl Desktop {
                 current_notice(
                     *n,
                     self.explorer.pack.items.belt[self.player.slot],
-                    self.explorer.vitals.food,
+                    if self.explorer.mode == Mode::Creative {
+                        0
+                    } else {
+                        self.explorer.vitals.food
+                    },
                 )
             })
     }
@@ -663,7 +667,7 @@ impl Desktop {
             && let Some(id) = held
         {
             if stack.is_some_and(consumable_stack) {
-                if too_full(id, food) {
+                if self.explorer.mode != Mode::Creative && too_full(id, food) {
                     "Food full · 20/20".to_owned()
                 } else {
                     hint(id)

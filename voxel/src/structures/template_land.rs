@@ -261,8 +261,7 @@ pub(super) fn portal(b: &mut Brush) {
     b.focus(0, 0, 0);
 }
 
-fn wreck(b: &mut Brush) {
-    let v = b.variant();
+fn wreck_piece(v: u64) -> String {
     let hull = ["rightsideup", "sideways", "upsidedown"];
     let section = ["full", "fronthalf", "backhalf"];
     let i = (v % 10) as usize;
@@ -272,7 +271,33 @@ fn wreck(b: &mut Brush) {
         format!("{}_{}", hull[i / 3], section[i % 3])
     };
     let wear = if (v / 10) & 1 == 0 { "" } else { "_degraded" };
-    b.stamp(&format!("shipwreck/{kind}{wear}"), [0, -4, 0], 0);
+    format!("shipwreck/{kind}{wear}")
+}
+
+impl Site {
+    /// The supply marker sits directly above a real chest. Partial hulls
+    /// can omit it while retaining a map or treasure chest.
+    pub fn shipwreck_supply(self) -> Option<[i32; 3]> {
+        if self.kind != Shipwreck || !self.generator.has_furnished_overworld() {
+            return None;
+        }
+        let variant = self.variant.rotate_right(2);
+        let piece = templates::get(&wreck_piece(variant))?;
+        let [w, _, d] = piece.size();
+        let mut chest = None;
+        piece.source(variant, |[x, y, z], _, marker| {
+            if marker == "supply_chest" {
+                let local = [x - w / 2, y - 4 - 1, z - d / 2];
+                let pos = Brush::turn_point(local, self.variant);
+                chest = Some(std::array::from_fn(|i| self.origin[i] + pos[i]));
+            }
+        });
+        chest
+    }
+}
+
+fn wreck(b: &mut Brush) {
+    b.stamp(&wreck_piece(b.variant()), [0, -4, 0], 0);
     b.interior(0, 0, 0);
     b.focus(0, 0, 2);
 }

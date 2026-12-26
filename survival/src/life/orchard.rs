@@ -40,7 +40,7 @@ fn drops(l: &Life, id: u16) -> u8 {
 }
 
 #[test]
-fn portable_produce_and_recipes_preserve_dye() {
+fn portable_produce_and_recipes_distinguish_beans_from_dye() {
     for id in SWEET_BERRIES..=POISONOUS_POTATO {
         let s = Stack::one(id);
         assert!(s.valid());
@@ -75,16 +75,15 @@ fn portable_produce_and_recipes_preserve_dye() {
     assert_eq!(grid.result(true), dye);
     grid.slots[0] = Some(Stack::one(296));
     grid.slots[2] = grid.slots[0];
-    for filling in [beans, dye] {
-        grid.slots[1] = filling;
-        assert_eq!(
-            grid.result(true),
-            Some(Stack {
-                count: 8,
-                ..Stack::one(357)
-            })
-        );
-    }
+    assert_eq!(
+        grid.result(true),
+        Some(Stack {
+            count: 8,
+            ..Stack::one(357)
+        })
+    );
+    grid.slots[1] = dye;
+    assert_eq!(grid.result(true), None);
     assert_eq!(
         Furnace::result_for(Stack::one(POTATO)),
         Some(Stack::one(BAKED_POTATO))

@@ -132,10 +132,13 @@ impl Description {
                 ConduitPower => "Conduit Power",
                 Levitation => "Levitation",
                 DolphinsGrace => "Dolphin's Grace",
+                Blindness => "Blindness",
+                Wither => "Wither",
+                Saturation => "Saturation",
             };
             let tone = match dose.effect {
                 Slowness | Harming | Weakness | Poison | Hunger | Nausea | Freezing
-                | Levitation => Penalty,
+                | Levitation | Blindness | Wither => Penalty,
                 _ => Bonus,
             };
             let level = dose.amplifier + 1;
@@ -143,7 +146,7 @@ impl Description {
             if level > 1 {
                 text.push_str(rank(level));
             }
-            if dose.ticks > 1 {
+            if dose.ticks > 1 && dose.effect != Saturation {
                 let sec = dose.ticks / 20;
                 text.push_str(&format!(" ({}:{:02})", sec / 60, sec % 60));
             }
@@ -508,24 +511,23 @@ mod tests {
 
     #[test]
     fn inspection_respects_hidden_details() {
-        for meta in 1..=5 {
+        for meta in 1..=36 {
             let stew = Stack {
                 meta,
                 ..Stack::one(682)
             };
             assert_eq!(describe(stew, NORMAL).plain(), "Suspicious Stew");
-            assert!(
-                describe(
-                    stew,
-                    View {
-                        creative: true,
-                        ..NORMAL
-                    }
-                )
-                .lines
-                .len()
-                    > 1
+            let creative = describe(
+                stew,
+                View {
+                    creative: true,
+                    ..NORMAL
+                },
             );
+            assert!(creative.lines.len() > 1);
+            if matches!(meta, 12 | 34..=36) {
+                assert_eq!(creative.plain(), "Suspicious Stew\nSaturation");
+            }
             assert_eq!(
                 describe(stew, ADVANCED),
                 describe(Stack::one(682), ADVANCED)

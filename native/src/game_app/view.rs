@@ -1002,7 +1002,7 @@ impl Desktop {
             let id = self.explorer.owner;
             (
                 self.life.darkness(id),
-                self.life.blindness(id),
+                self.life.viewer_blindness(&self.explorer),
                 self.life.mining_fatigue(id),
             )
         };

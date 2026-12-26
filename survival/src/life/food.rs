@@ -1,31 +1,11 @@
+mod stew;
+
 use super::{Aim, Explorer, Life, Stack, consume};
 use crate::{
     alchemy::{Dose, Effect},
     environment::mix,
     progress::Mode,
 };
-
-impl Stack {
-    pub(crate) fn stew_effect(self) -> Option<Dose> {
-        if self.id != 682 {
-            return None;
-        }
-        let (effect, ticks) = match self.meta {
-            1 => (Effect::JumpBoost, 160),
-            2 => (Effect::NightVision, 160),
-            3 => (Effect::Poison, 300),
-            4 => (Effect::Weakness, 140),
-            5 => (Effect::NightVision, 100),
-            _ => return None,
-        };
-        Some(Dose {
-            effect,
-            ticks,
-            amplifier: 0,
-            splash: false,
-        })
-    }
-}
 
 /// Hunger points and saturation modifier. Wolves share the meat values.
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
@@ -35,7 +15,7 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         656 | crate::orchard::POTATO => (1, 0.3),
         crate::orchard::BAKED_POTATO => (5, 0.6),
         crate::orchard::POISONOUS_POTATO => (2, 0.3),
-        260 => (4, 0.3),
+        260 | 650 => (4, 0.3),
         crate::alchemy::CARROT => (3, 0.6),
         crate::alchemy::GOLDEN_CARROT => (6, 1.2),
         crate::orchard::BEETROOT => (1, 0.6),
@@ -147,6 +127,8 @@ impl Explorer {
                 Effect::ConduitPower => "Conduit Power",
                 Effect::Levitation => "Levitation",
                 Effect::DolphinsGrace => "Dolphin's Grace",
+                Effect::Wither => "Wither",
+                Effect::Saturation => "Saturation",
                 _ => continue,
             };
             if !text.is_empty() {
@@ -191,25 +173,27 @@ impl Explorer {
         let Some((points, modifier)) = nutrition(id) else {
             return;
         };
-        if !self
-            .vitals
-            .eat_meal(points, modifier, matches!(id, 322 | 682 | 701))
-        {
+        if !self.vitals.eat_meal(
+            points,
+            modifier,
+            self.mode == Mode::Creative || super::can_eat_full(id),
+        ) {
             return;
         }
         if let Some(dose) = self.pack.items.belt[slot].and_then(Stack::stew_effect) {
             self.apply(dose);
         }
-        if matches!(id, 282 | 413 | 682 | crate::orchard::BEETROOT_SOUP) {
-            self.pack.items.belt[slot] = Some(Stack::one(281));
+        // Retain Creative servings and apply effects without recording a Survival use.
+        let count = if self.mode == Mode::Creative {
+            0
         } else {
-            consume(&mut self.pack.items.belt[slot]);
-        }
-        if self.mode == Mode::Creative {
-            return;
-        }
-        // Include the saved meal count to keep the sequence stable across saves.
-        let count = self.journal.use_item(id);
+            if matches!(id, 282 | 413 | 682 | crate::orchard::BEETROOT_SOUP) {
+                self.pack.items.belt[slot] = Some(Stack::one(281));
+            } else {
+                consume(&mut self.pack.items.belt[slot]);
+            }
+            self.journal.use_item(id)
+        };
         let risk = || {
             mix(seed
                 ^ self.owner.rotate_left(19)

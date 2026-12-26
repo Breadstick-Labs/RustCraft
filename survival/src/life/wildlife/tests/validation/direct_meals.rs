@@ -35,9 +35,9 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 96);
+    assert_eq!(result.len(), 97);
     for id in [
-        411, 412, 413, 423, 424, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720,
+        411, 412, 413, 423, 424, 650, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720,
     ] {
         assert!(result.contains(&Stack::one(id)));
     }
@@ -138,10 +138,12 @@ fn check_target(
                     (tick == release).then_some(Command::EndMeal)
                 };
                 let outcome = life.act(world, &mut actor, aim, false, command);
-                assert!(
-                    outcome.changed.is_none() && outcome.teleport.is_none(),
-                    "{name} {key} at {tick}"
-                );
+                assert!(outcome.changed.is_none(), "{name} {key} at {tick}");
+                if let Some(point) = outcome.teleport {
+                    assert_eq!((serving.id, tick), (650, duration), "{name} {key}");
+                    assert!((point[0] - aim.feet[0]).abs() <= 8.);
+                    assert!((point[2] - aim.feet[2]).abs() <= 8.);
+                }
                 assert_eq!(
                     actor.interaction.eating(),
                     tick < release,

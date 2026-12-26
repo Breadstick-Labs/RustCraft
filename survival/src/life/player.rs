@@ -171,8 +171,8 @@ impl Life {
         if !protected && body.campfire_damage != 0 {
             actor.hurt(body.campfire_damage, 1, false);
         }
-        if self.flowers.tick_player(
-            actor.owner,
+        if self.flowers.tick_player_effects(
+            actor,
             self.time,
             body.wither_rose,
             self.rules.difficulty != Difficulty::Peaceful

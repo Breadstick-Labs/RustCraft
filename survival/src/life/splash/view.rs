@@ -136,6 +136,14 @@ impl ElixirView {
 }
 
 impl Life {
+    /// A shorter meal must not hide or extend a spell on the same viewer.
+    pub fn viewer_blindness(&self, viewer: &Explorer) -> u16 {
+        let meal = active_effects(&viewer.gear.effects)
+            .find(|d| d.effect == Effect::Blindness)
+            .map_or(0, |d| d.ticks);
+        self.blindness(viewer.owner).max(meal)
+    }
+
     pub fn elixir_view<'a>(
         &self,
         feet: Point,
@@ -146,7 +154,7 @@ impl Life {
         let mut view = ElixirView {
             frost: viewer.gear.frost(),
             darkness: self.darkness(viewer.owner),
-            blindness: self.blindness(viewer.owner),
+            blindness: self.viewer_blindness(viewer),
             mining_fatigue: self.mining_fatigue(viewer.owner),
             ..Default::default()
         };

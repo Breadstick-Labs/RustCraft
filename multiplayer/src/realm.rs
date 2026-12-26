@@ -57,6 +57,8 @@ mod inscription_tests;
 #[cfg(test)]
 mod lead_tests;
 #[cfg(test)]
+mod meal_tests;
+#[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
 mod note_tests;
