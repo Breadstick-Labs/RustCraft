@@ -389,3 +389,77 @@ fn egg_protection_applies_to_the_trap_horse_after_activation() {
         assert_eq!(g.world.get(8, 116, 6), expected);
     }
 }
+
+#[test]
+fn egg_protection_waits_for_the_diving_mount_to_land() {
+    // Seed 3 wins the fall roll on tick three only. Seed 6 wins on ticks
+    // three and four. Neither wins a standing step on either tick.
+    for kind in [
+        Creature::Nautilus,
+        Creature::ZombieNautilus,
+        Creature::Strider,
+    ] {
+        let strider = kind == Creature::Strider;
+        let forward = if strider { 0.5 } else { 0. };
+        for (seed, griefing) in [(3, true), (6, true), (6, false)] {
+            for clearance in [-0.005, 0., 0.005, 0.015] {
+                let mut g = egg_on_sand(seed, !griefing);
+                assert!(
+                    g.life
+                        .change(&mut g.world, [8, 116, 6], Block::TurtleEgg2Quartet)
+                );
+                let shell = 116.4375;
+                // Reverse two Strider descent steps individually so the zero
+                // clearance case lands exactly on the shell after f32 rounding.
+                let start = if strider {
+                    shell + 0.24 + 0.24 + clearance
+                } else {
+                    shell + (0.0784 + clearance)
+                };
+                g.life.entity([8.5, start, 6.5], Body::Creature(kind), 10);
+                if !strider {
+                    use_egg_mount(&mut g, stack(518, 1));
+                }
+                use_egg_mount(&mut g, stack(329, 1));
+                let seat = use_egg_mount(&mut g, None).unwrap();
+                g.player.relocate(seat);
+                let ride = g.actor.mount.unwrap();
+                if strider {
+                    g.actor.pack.items.belt[0] = stack(707, 1);
+                }
+                egg_mount_step(&mut g, forward, 0.);
+                assert_eq!(
+                    g.life.entities[0].at[1],
+                    if strider { start - 0.24 } else { start }
+                );
+                g.life.rules.mob_griefing = griefing;
+                g.reload();
+                assert_eq!(g.world.get(8, 116, 6), Block::TurtleEgg2Quartet);
+                for tick in [3, 4] {
+                    egg_mount_step(&mut g, forward, 0.);
+                    g.reload();
+                    assert_eq!(g.life.time, tick);
+                    assert_eq!(g.actor.mount, Some(ride));
+                    assert!(g.life.valid_horses());
+                    let landed = clearance <= 0. || tick == 4;
+                    let y = g.life.entities[0].at[1];
+                    if landed {
+                        assert_eq!(y, shell);
+                    } else {
+                        assert!(y > shell && (y - shell - clearance).abs() < 0.00001);
+                    }
+                    let expected = if griefing && landed && (clearance <= 0. || seed == 6) {
+                        Block::TurtleEgg2Trio
+                    } else {
+                        Block::TurtleEgg2Quartet
+                    };
+                    assert_eq!(
+                        g.world.get(8, 116, 6),
+                        expected,
+                        "{kind:?} at {y} on t{tick} seed {seed} griefing={griefing}"
+                    );
+                }
+            }
+        }
+    }
+}

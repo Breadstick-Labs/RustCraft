@@ -858,7 +858,9 @@ impl Life {
             // Driven mounts skip the ordinary step below. Roll once at the
             // mount's final position, after any rider-clearance rollback.
             let mut mounted_step = |w: &mut World, at: Point| {
-                if self.rules.mob_griefing {
+                // Sweeps stop exactly at the shell. A descending mount can
+                // still be airborne inside the ordinary step tolerance.
+                if self.rules.mob_griefing && at[1] == at[1].floor() + 7. / 16. {
                     self.environment
                         .trample(w, now, at, at[1] < me.at[1], me.id);
                 }
