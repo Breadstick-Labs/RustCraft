@@ -192,12 +192,12 @@ impl Life {
             }
         }
         let health = actor.vitals.health;
+        let mut rules = self.rules;
+        if actor.mode == crate::progress::Mode::Hardcore {
+            rules.difficulty = Difficulty::Hard;
+        }
         actor.vitals.tick_with_heat(
-            if actor.mode == crate::progress::Mode::Hardcore {
-                Difficulty::Hard
-            } else {
-                self.rules.difficulty
-            },
+            rules,
             submerged,
             wet,
             if body.fire && !wet && !fireproof {
@@ -440,6 +440,7 @@ impl Life {
         let mut result = Outcome::default();
         self.clear_abandoned_beds(world);
         self.leave_bed(world, actor);
+        actor.serving = None;
         actor.interaction = Default::default();
         if !matches!(command, Some(Command::Respawn))
             || actor.mode == crate::progress::Mode::Hardcore

@@ -3,6 +3,7 @@ mod arrival;
 mod candle_cakes;
 mod candles;
 mod cart_focus;
+mod drinks;
 mod exit;
 mod gravity;
 mod height;

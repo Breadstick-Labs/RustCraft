@@ -162,7 +162,7 @@ impl<S> Simulation<S> {
                 if self.tick.saturating_sub(inbox.input_at) > 5 {
                     p.input = p.input.released();
                     strides = Default::default();
-                    if self.explorers[&id].interaction.eating() {
+                    if self.explorers[&id].holding_meal() {
                         p.input.command = Some(Command::EndMeal);
                     }
                 }

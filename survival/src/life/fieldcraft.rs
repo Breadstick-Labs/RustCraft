@@ -236,14 +236,14 @@ impl Life {
                         self.open_sign(a, h, back);
                     }
                 } else if let Some(remaining) = at(w, h).cake_slices() {
-                    // A sneaking builder uses the face without taking a serving.
-                    if player.is_some_and(|p| p.sneaking)
-                        && held.and_then(crate::placement::block).is_some()
-                    {
-                        return None;
-                    }
                     let cake = at(w, h);
                     let candle = cake.cake_candle();
+                    let ignition = candle.filter(|_| id == 259);
+                    // Secondary use gives the held item priority. Flint and
+                    // steel acts on the wick itself, even while sneaking.
+                    if player.is_some_and(|p| p.sneaking) && held.is_some() && ignition.is_none() {
+                        return None;
+                    }
                     if cake == Block::Cake
                         && let Some(next) = Block::candle_cake(id, false)
                     {
@@ -265,11 +265,10 @@ impl Life {
                                 consume(&mut a.pack.items.belt[aim.slot]);
                             }
                             a.journal.use_item(id);
+                            self.machines.vibrate(w, h, self.time, 11, true);
                             out.changed = Some(h);
                         }
-                    } else if let Some((wax, lit)) = candle
-                        && id == 259
-                    {
+                    } else if let Some((wax, lit)) = ignition {
                         if !lit
                             && held.is_some_and(Stack::valid)
                             && self.change(w, h, Block::candle_cake(wax, true).unwrap())
@@ -278,6 +277,7 @@ impl Life {
                                 crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                             }
                             a.journal.use_item(id);
+                            self.machines.vibrate(w, h, self.time, 11, true);
                             out.changed = Some(h);
                         }
                     } else if let Some((wax, true)) = candle
@@ -285,15 +285,22 @@ impl Life {
                         && targets_candle(w, h, aim, player)
                     {
                         if self.change(w, h, Block::candle_cake(wax, false).unwrap()) {
+                            self.machines.vibrate(w, h, self.time, 11, true);
                             out.changed = Some(h);
                         }
-                    } else if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                    } else if !free && a.vitals.food >= 20 {
+                        // Declining a serving still allows the item in hand to be used.
+                        return None;
+                    } else if self.change(w, h, Block::cake(remaining - 1)) {
                         if let Some((wax, _)) = candle {
                             self.drop_stack(center(h), Stack::one(wax));
                         }
                         let before = a.vitals.food;
-                        a.vitals.eat(2, 0.1);
-                        self.machines.vibrate(w, h, self.time, 11, true);
+                        a.vitals.eat_meal(2, 0.1, free);
+                        self.machines.vibrate(w, h, self.time, 8, true);
+                        if remaining == 1 {
+                            self.machines.vibrate(w, h, self.time, 12, true);
+                        }
                         a.interaction
                             .tell(Feedback::Ate(354, a.vitals.food - before), self.time);
                         out.changed = Some(h);

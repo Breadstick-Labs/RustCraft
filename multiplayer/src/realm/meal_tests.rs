@@ -79,6 +79,86 @@ fn chorus_moves_one_player_once_and_cannot_restart_its_use_on_reconnect() -> Res
 }
 
 #[test]
+fn swimming_with_bread_moves_and_finishes_one_meal() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let world = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    for x in -2..=2 {
+        for z in -8..=2 {
+            world.set(x, 115, z, Block::Stone);
+            for y in 116..=119 {
+                world.set(x, y, z, Block::Water);
+            }
+        }
+    }
+    let actor = r.explorers.get_mut(&A).unwrap();
+    actor.pack.items.belt[0] = Some(Stack::one(297));
+    actor.vitals.food = 10;
+    for t in 0..=32 {
+        let input = Input {
+            command: match t {
+                0 => Some(Command::Eat),
+                32 => Some(Command::EndMeal),
+                _ => None,
+            },
+            movement: [0, 1],
+            ..Default::default()
+        };
+        r.input(&A, input)?;
+        r.step();
+        assert_eq!(r.explorers[&A].interaction.eating(), t < 32);
+    }
+    let f = snapshot(&r, A)?;
+    assert!(f.player.feet[2] < 0.5);
+    assert!(f.explorer.vitals.air < 300);
+    assert_eq!(f.explorer.vitals.food, 15);
+    assert!(f.explorer.pack.items.belt[0].is_none());
+    assert_eq!(f.explorer.journal.used[&297], 1);
+    assert!(!snapshot(&r, B)?.explorer.journal.used.contains_key(&297));
+    Ok(())
+}
+
+#[test]
+fn stale_input_and_agent_release_both_end_an_idle_chorus_hold() -> Result<()> {
+    for agent_release in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        r.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(Stack {
+            count: 2,
+            ..Stack::one(650)
+        });
+        tick(&mut r, Some(Command::Eat))?;
+        for _ in 0..32 {
+            tick(&mut r, None)?;
+        }
+        assert!(r.explorers[&A].holding_meal());
+        assert!(!snapshot(&r, A)?.interaction.eating());
+        if agent_release {
+            let action = crate::agent::Action {
+                action: crate::agent::Verb::Use,
+                ticks: Some(33),
+                ..Default::default()
+            };
+            assert!(r.agent_input(&A, &action, action.ticks())?);
+            r.step();
+        } else {
+            // Resume sending controls before the cooldown ends.
+            for _ in 0..6 {
+                r.step();
+            }
+        }
+        assert!(!r.explorers[&A].holding_meal());
+        for _ in 0..52 {
+            tick(&mut r, None)?;
+        }
+        let actor = snapshot(&r, A)?.explorer;
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(650)));
+        assert_eq!(actor.journal.used[&650], 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn stew_returns_one_bowl_and_preserves_only_the_eaters_timer() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut r = setup(dir.path())?;
@@ -126,5 +206,55 @@ fn stronger_apple_expires_first_after_checkpoint() -> Result<()> {
         r.step();
     }
     assert_eq!(snapshot(&r, A)?.explorer.gear.absorption(), 0);
+    Ok(())
+}
+
+#[test]
+fn disabling_natural_recovery_survives_restart_without_suppressing_starvation() -> Result<()> {
+    use rustcraft_survival::Difficulty;
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let rules = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().life.rules;
+    *rules = serde_json::from_str(
+        r#"{"natural_regeneration":false,"spawn_animals":false,"spawn_monsters":false}"#,
+    )?;
+    for (id, food) in [(A, 20), (B, 0)] {
+        let v = &mut r.explorers.get_mut(&id).unwrap().vitals;
+        v.health = 12;
+        v.food = food;
+        v.saturation = if id == A { 5. } else { 0. };
+    }
+    for _ in 0..8 {
+        r.step();
+    }
+    let mut r = restart(r, dir.path())?;
+    for _ in 8..80 {
+        r.step();
+    }
+    let fed = snapshot(&r, A)?.explorer.vitals;
+    assert_eq!((fed.health, fed.saturation), (12, 5.));
+    assert_eq!(snapshot(&r, B)?.explorer.vitals.health, 11);
+
+    r.configure(crate::host::RuleOptions {
+        difficulty: Some(Difficulty::Peaceful),
+        ..Default::default()
+    });
+    for _ in 0..20 {
+        r.step();
+    }
+    let hungry = snapshot(&r, B)?.explorer.vitals;
+    assert_eq!((hungry.health, hungry.food, hungry.saturation), (11, 0, 0.));
+    r.configure(crate::host::RuleOptions {
+        natural_regeneration: Some(true),
+        ..Default::default()
+    });
+    for _ in 0..20 {
+        r.step();
+    }
+    let restored = snapshot(&r, B)?.explorer.vitals;
+    assert_eq!(
+        (restored.health, restored.food, restored.saturation),
+        (12, 2, 1.)
+    );
     Ok(())
 }

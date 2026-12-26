@@ -330,7 +330,7 @@ fn dragon_fireball_creates_collectable_breath_and_preserves_surplus_glass() {
 fn splash_uses_nearest_body_surface_and_clips_short_effects_without_changing_their_grade() {
     let mut state = Alchemy::default();
     let f = Formula::find(Kind::Slowness, Grade::Strong).unwrap();
-    for (distance, ticks) in [(0., 432), (2., 216), (3.8, 22), (3.82, 0), (4., 0)] {
+    for (distance, ticks) in [(0., 400), (2., 200), (3.78, 22), (3.8, 0), (4., 0)] {
         let mut a = Explorer {
             owner: 5,
             ..Default::default()

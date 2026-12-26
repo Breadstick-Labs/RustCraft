@@ -188,3 +188,32 @@ fn unregistered_or_oversized_metadata_is_never_a_valid_drink_or_throw() {
         assert!(life.entities.is_empty());
     }
 }
+
+#[test]
+fn drinking_slowness_iv_changes_speed_for_exactly_twenty_seconds() {
+    use crate::alchemy::{Delivery, Grade, Kind};
+    let mut w = World::new(76);
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let formula = Formula::find(Kind::Slowness, Grade::Strong).unwrap();
+    actor.pack.items.belt[0] = Some(formula.stack(Delivery::Drink));
+    life.act(&mut w, &mut actor, AIM, false, Some(Command::Use));
+    for _ in 0..32 {
+        assert_eq!(actor.gear.speed(), 1.);
+        life.time += 1;
+        life.act(&mut w, &mut actor, AIM, false, None);
+    }
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(374)));
+    for remaining in (1..=400).rev() {
+        if remaining == 200 {
+            actor = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+        }
+        assert_eq!(actor.gear.active(Effect::Slowness), Some(3));
+        assert_eq!(actor.gear.effects[0].ticks, remaining);
+        assert!((actor.gear.speed() - 0.4).abs() < 1e-6);
+        life.time += 1;
+        life.tick_actor(&mut w, &mut actor, AIM.feet, false);
+    }
+    assert_eq!(actor.gear.active(Effect::Slowness), None);
+    assert_eq!(actor.gear.speed(), 1.);
+}

@@ -230,7 +230,7 @@ impl Realm {
             if a.action != Verb::Use {
                 return Ok(false);
             }
-            cmd = if actor.interaction.eating() {
+            cmd = if actor.holding_meal() {
                 Some(Command::EndMeal)
             } else if held.is_some_and(|s| combat::holdable(s.id)) {
                 Some(Command::ReleaseWeapon)

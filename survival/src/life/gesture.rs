@@ -134,6 +134,7 @@ impl Feedback {
     pub(super) fn sound(self) -> Option<ActionSound> {
         use Feedback::*;
         match self {
+            Ate(354, _) => None,
             Ate(_, _) => Some(ActionSound::Finish),
             Drank | FinishedBottle => Some(ActionSound::Gulp),
             Fed | Healed | Grew | Taming => Some(ActionSound::Feed),
@@ -150,8 +151,8 @@ impl Feedback {
 }
 
 impl Interaction {
-    /// These Use actions can edit a block, but their own sound replaces
-    /// the usual placement or break cue only on the transaction tick.
+    /// Suppress the default edit sound for actions with their own cue
+    /// and for silent cake servings, only on the transaction tick.
     pub fn sounded_use(&self, now: u64) -> bool {
         matches!(self.last_sound, Some((at, ActionSound::DrawWater | ActionSound::Brush)) if at == now)
             || matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
@@ -199,7 +200,7 @@ mod tests {
     use rustcraft_voxel::World;
 
     #[test]
-    fn successful_water_transfers_and_cake_replace_the_edit_sound_once() {
+    fn water_transfers_and_cake_suppress_the_edit_sound_once() {
         use ActionSound::*;
         use rustcraft_voxel::Block::*;
         let mut world = World::new(47);
@@ -223,8 +224,8 @@ mod tests {
             (Cauldron, 326, Some(PourWater)),
             (CauldronOne, 373, Some(PourWater)),
             (CauldronFull, 373, None),
-            (Cake, 4, Some(Finish)),
-            (CakeOne, 4, Some(Finish)),
+            (Cake, 4, None),
+            (CakeOne, 4, None),
             (Stone, 4, None),
         ] {
             let mut life = Life {
@@ -242,7 +243,10 @@ mod tests {
                 expected.map(|sound| (71, sound)),
                 "{block:?} held {item}"
             );
-            assert_eq!(a.interaction.sounded_use(71), expected.is_some());
+            assert_eq!(
+                a.interaction.sounded_use(71),
+                expected.is_some() || block.cake_slices().is_some()
+            );
             assert!(!a.interaction.sounded_use(72));
             assert_eq!(
                 a.interaction.gesture(78).sound,

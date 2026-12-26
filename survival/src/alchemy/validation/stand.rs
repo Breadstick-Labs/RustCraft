@@ -1,6 +1,6 @@
 //! Two players at the same live station. Address-based clicks may be
 //! sequential within a single tick, while the recipe settles only once.
-use super::{AQUATIC, bottle, launch, live, mix, record};
+use super::{bottle, bottle_recipes, live, record};
 use crate::{
     Slot, Stack,
     alchemy::{Formula, LINGERING, flask},
@@ -68,7 +68,8 @@ fn reload<T: serde::Serialize + serde::de::DeserializeOwned>(s: &T) -> T {
 #[test]
 fn late_compatible_swaps_share_a_batch_but_a_real_gap_cancels_it() {
     let mut w = World::new(146);
-    for &(input, reagent, output) in launch::BREWS.iter().chain(AQUATIC) {
+    let recipes = bottle_recipes();
+    for &(input, reagent, output) in &recipes {
         let mut base = Life::default();
         let mut viewers = viewers(&mut base, &mut w);
         let stand = &mut base.brewing[0].1;
@@ -80,11 +81,11 @@ fn late_compatible_swaps_share_a_batch_but_a_real_gap_cancels_it() {
         }
         assert_eq!(stand.remaining, 1);
         sync(&mut base, &mut w, &mut viewers);
-        let replacement = launch::BREWS
+        let (replacement, _, second) = recipes
             .iter()
-            .find(|&&(m, id, _)| id == reagent && m != input)
-            .map_or(input, |r| r.0);
-        let second = mix(replacement, reagent).unwrap();
+            .copied()
+            .find(|&(m, id, _)| id == reagent && m != input)
+            .unwrap_or((input, reagent, output));
         let other = if reagent == 348 { 331 } else { 348 };
         for op in [
             "extra",

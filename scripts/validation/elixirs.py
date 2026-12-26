@@ -27,7 +27,7 @@ FORMULAS = (
     ("Speed", 1800, 1, 8226, 0),
     ("Slowness", 1800, 0, 8202, 0),
     ("Slowness", 4800, 0, 8266, 0),
-    ("Slowness", 432, 3, None, 0),
+    ("Slowness", 400, 3, None, 0),
     ("WaterBreathing", 3600, 0, 8205, 0),
     ("WaterBreathing", 9600, 0, 8269, 0),
     ("Healing", 1, 0, 8197, 0),
@@ -99,7 +99,7 @@ def conversions(code, form):
     elif form == "Splash":
         yield 583, identity(code, "Lingering")
     if code == 0:
-        for reagent in (1, 30, 181, 331, 353, 370, 375, 377, 378, 382, 586, 591):
+        for reagent in (1, 30, 181, 331, 353, 370, 375, 377, 378, 382, 586, 590, 591):
             yield reagent, identity(2, form)
         for reagent, result in [(372, 1), (348, 3), (376, 35)]:
             yield reagent, identity(result, form)
@@ -149,12 +149,9 @@ def validate_formulas(cases):
             labels.add(label)
         for reagent, result in conversions(code, form):
             transitions[key(item, meta, reagent)] = list(result)
-    # Original recipes have priority. In particular 8192 and 64 both mean
-    # Mundane, but gunpowder on the old alias always returned splash water.
-    for pair, row in cases["brew"].items():
-        transitions["373/" + pair] = [373, row["output"]]
-    if len(transitions) != 384 or transitions["373/8192/289"] != [373, 16384]:
-        raise ValueError("historical stand transitions changed")
+    # A saved Mundane alias and its canonical bottle brew the same splash.
+    if len(transitions) != 334 or transitions["373/8192/289"] != [373, 20482]:
+        raise ValueError("live stand transitions changed")
     for name, row in coverage(cases, "elixir_brew", transitions.keys()).items():
         expect(row, "elixir_brew/" + name, result=transitions[name], ticks=400, charges=19,
                returned=[374, 0] if name.endswith("/583") else None)

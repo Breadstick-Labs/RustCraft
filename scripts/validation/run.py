@@ -744,14 +744,15 @@ def validate(cases):
         expect(cases["goal"][key], f"goal/{key}", parent=row["prerequisite_key"] or None,
                cell=[int(row["map_column"]), int(row["map_row"])], saved=True)
 
-    require("brew", cases["brew"].keys(),
-            (f"{bottle}/{ingredient}" for bottle, facts in cases["bottle"].items()
-             for ingredient in facts["ingredients"]))
-    if len(cases["bottle"]) != 73 or len(cases["brew"]) != 161:
-        raise ValueError("unexpected bottle or brewing transition count")
+    if len(cases["bottle"]) != 73 or sum(len(b["ingredients"]) for b in cases["bottle"].values()) != 161:
+        raise ValueError("unexpected historical bottle or transition count")
+    flasks = {k.removeprefix("373/"): row["result"][1] for k, row in cases["elixir_brew"].items()
+              if k.startswith("373/") and row["result"][0] == 373}
+    require("brew", cases["brew"].keys(), flasks.keys())
     for key, facts in cases["brew"].items():
-        if str(facts["output"]) not in cases["bottle"]:
-            raise ValueError(f"brew/{key} leads to an untested bottle")
+        # A turtle shell occupies the entire slot by itself.
+        expect(facts, f"brew/{key}", output=flasks[key], ticks=400,
+               remaining=int(facts["ingredient"] != 588), interrupted=0)
         if key != f"{facts['input']}/{facts['ingredient']}":
             raise ValueError(f"brew/{key} does not describe its input pair")
 

@@ -1,6 +1,5 @@
-//! Extra ingredients act on the same formula regardless of delivery.
-//! The old stand also accepted preparations that cannot be started with
-//! newer ingredients. Keep those exact transformations for old inventories.
+//! Saved bottle aliases use the same recipes and yield the same results
+//! as their canonical formulas.
 use super::formula::*;
 use crate::Stack;
 
@@ -12,9 +11,10 @@ fn modify(formula: Formula, ingredient: u16) -> Option<Formula> {
     let (target, quality) = match (kind, ingredient) {
         (Water, 372) => (Awkward, Base),
         (Water, 348) => (Thick, Base),
-        (Water, 1 | 30 | 181 | 331 | 353 | 370 | 375 | 377 | 378 | 382 | FOOT | BREEZE_ROD) => {
-            (Mundane, Base)
-        }
+        (
+            Water,
+            1 | 30 | 181 | 331 | 353 | 370 | 375 | 377 | 378 | 382 | FOOT | ICE_BALL | BREEZE_ROD,
+        ) => (Mundane, Base),
         (Water, 376) => (Weakness, Base),
         (Awkward, GOLDEN_CARROT) => (NightVision, Base),
         (Awkward, FOOT) => (Leaping, Base),
@@ -49,20 +49,8 @@ pub fn brew(source: Stack, ingredient: u16) -> Option<Stack> {
         return None;
     }
     let (formula, form) = Formula::read(source)?;
-    if source.id == 373
-        && let Some(meta) = super::mix(source.meta as u16, ingredient)
-    {
-        return Some(Stack {
-            meta: meta.into(),
-            ..source
-        });
-    }
-    modern(formula, form, ingredient)
-}
-
-fn modern(formula: Formula, form: Delivery, ingredient: u16) -> Option<Stack> {
     use Delivery::*;
-    // The Java 26.3 recipe list has no container conversions for Luck,
+    // There are no container conversions for Luck,
     // even when the player already has a bottle from Creative.
     if matches!(formula.kind(), Kind::Uncraftable | Kind::Luck) {
         return None;

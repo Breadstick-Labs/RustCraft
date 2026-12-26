@@ -567,3 +567,31 @@ fn diet_counts_completed_foods_independently_of_other_uses_and_rewards_once() {
         );
     }
 }
+
+#[test]
+fn becoming_full_during_a_bite_finishes_one_meal_without_starting_another() {
+    let mut world = World::new(49);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    actor.vitals.food = 19;
+    actor.vitals.saturation = 0.;
+    actor.pack.items.belt[0] = Some(Stack {
+        count: 2,
+        ..Stack::one(297)
+    });
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+    assert!(actor.interaction.eating());
+    for tick in 1..=32 {
+        life.time = tick;
+        if tick == 20 {
+            // A Peaceful hunger pulse arrives before the bite is complete.
+            actor.vitals.food = 20;
+        }
+        life.act(&mut world, &mut actor, AIM, false, None);
+    }
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(297)));
+    assert_eq!((actor.vitals.food, actor.vitals.saturation), (20, 6.));
+    assert!(!actor.interaction.eating());
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+    assert!(!actor.interaction.eating());
+}

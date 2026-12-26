@@ -171,8 +171,8 @@ impl Explorer {
         if id == 335 {
             self.gear.clear_effects();
             self.poison = 0;
-            self.pack.items.belt[slot] = Some(Stack::one(325));
             if self.mode != Mode::Creative {
+                self.pack.items.belt[slot] = Some(Stack::one(325));
                 self.record_meal(id);
             }
             return;
@@ -180,11 +180,9 @@ impl Explorer {
         let Some((points, modifier)) = nutrition(id) else {
             return;
         };
-        if !self.vitals.eat_meal(
-            points,
-            modifier,
-            self.mode == Mode::Creative || super::can_eat_full(id),
-        ) {
+        // Hunger gates the start of the action. A Peaceful refill in the
+        // middle of a bite still lets that serving finish and add saturation.
+        if !self.vitals.eat_meal(points, modifier, true) {
             return;
         }
         if let Some(dose) = self.pack.items.belt[slot].and_then(Stack::stew_effect) {

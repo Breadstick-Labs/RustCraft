@@ -88,13 +88,29 @@ impl<'de> Deserialize<'de> for BrewingStand {
                 false,
             )
         };
-        let stand = Self {
+        let mut stand = Self {
             bottles: contents.bottles,
             ingredient: contents.ingredient,
             remaining: contents.remaining,
             active_ingredient: contents.active_ingredient,
             fuel,
         };
+        // Old saves may have paid for a recipe the live stand no longer accepts.
+        // Cancel just that timer and leave the bottles, ingredient and fuel intact.
+        if human
+            && (1..=BREW_TICKS).contains(&stand.remaining)
+            && let Some(id) = stand.active_ingredient
+            && stand.ingredient.is_some_and(|s| s.id == id)
+            && stand.brewable_bottles() == 0
+            && stand.bottles.iter().flatten().any(|s| {
+                crate::alchemy::bottle_meta(*s)
+                    .and_then(|m| crate::alchemy::mix(m, id))
+                    .is_some()
+            })
+        {
+            stand.remaining = 0;
+            stand.active_ingredient = None;
+        }
         if !stand.valid() || (human && stand.guarded() && !tagged) {
             return Err(D::Error::custom("invalid brewing stand inventory or timer"));
         }

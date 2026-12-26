@@ -265,7 +265,10 @@ impl Vitals {
         lava: bool,
     ) {
         self.tick_with_heat(
-            difficulty,
+            crate::rules::ServerRules {
+                difficulty,
+                ..Default::default()
+            },
             submerged,
             wet,
             u8::from(fire),
@@ -275,13 +278,14 @@ impl Vitals {
     }
     pub(crate) fn tick_with_heat(
         &mut self,
-        difficulty: Difficulty,
+        rules: crate::rules::ServerRules,
         submerged: bool,
         wet: bool,
         fire: u8,
         lava: bool,
         mut reduce: impl FnMut(u8, bool) -> u8,
     ) {
+        let difficulty = rules.difficulty;
         if self.health == 0 {
             return;
         }
@@ -320,7 +324,7 @@ impl Vitals {
         }
         // Peaceful recovery runs alongside food-based regeneration.
         self.peaceful_ticks = (self.peaceful_ticks + 1) % 20;
-        if difficulty == Difficulty::Peaceful {
+        if rules.natural_regeneration && difficulty == Difficulty::Peaceful {
             if self.peaceful_ticks.is_multiple_of(10) && self.food < 20 {
                 self.food += 1;
             }
@@ -341,7 +345,7 @@ impl Vitals {
                 self.food = self.food.saturating_sub(1)
             }
         }
-        if self.food >= 18 && self.exact_health() < 20. {
+        if rules.natural_regeneration && self.food >= 18 && self.exact_health() < 20. {
             let fast = self.food == 20 && self.saturation > 0.0;
             // Eating can switch to the fast interval mid-count.
             self.food_timer = self.food_timer.saturating_add(1);

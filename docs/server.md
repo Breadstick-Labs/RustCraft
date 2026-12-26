@@ -90,6 +90,7 @@ RUSTCRAFT_PVP=false
 | `RUSTCRAFT_IMPORT` | Path to an existing terrain file inside the container. On first creation it supplies the seed and generator. |
 | `RUSTCRAFT_DIFFICULTY` | `peaceful`, `easy`, `normal` or `hard`. Defaults to the saved rule, or normal on a new world. |
 | `RUSTCRAFT_SLEEP_PERCENTAGE` | Defaults to `100`. Set `--sleep-percentage 50` for at least half the living players in the Overworld, rounded up. Zero still needs one sleeper. Values above 100 disable the skip. Sleep takes 101 ticks per qualifying player. Each bed holds one person. |
+| `RUSTCRAFT_NATURAL_REGENERATION` | Defaults to `true`. Use `--natural-regeneration false` to disable food-based healing and Peaceful recovery of health, food and saturation. Meals, status effects, exhaustion and starvation still apply. |
 | `RUSTCRAFT_ADVANCE_TIME` | `true` by default. Start with `--advance-time false` or set this to `false` to fix the sun at the saved hour. Rest still sets a return point. Animals, furnaces, effects and other simulation timers keep running. Omit the setting to keep the saved rule. |
 | `RUSTCRAFT_SPAWN_ANIMALS`, `RUSTCRAFT_SPAWN_MONSTERS`, `RUSTCRAFT_PVP` | `true` or `false`. Omitted values keep the saved rules. All three start enabled on new worlds. |
 | `RUSTCRAFT_ACCESS` | `private` generates or reuses the invite unless you supply one. `public` allows anyone with network access to join without an invite. |

@@ -240,7 +240,7 @@ pub struct Explorer {
     // Capture the specific stack on press. Like the held button, it is
     // private to the simulation and never restored from a checkpoint.
     #[serde(skip)]
-    serving: Option<Stack>,
+    serving: Option<(usize, Stack)>,
     #[serde(
         default,
         with = "rustcraft_voxel::player::checkpoint",
@@ -1399,6 +1399,7 @@ impl Life {
         {
             rest.abandoned = true;
         }
+        actor.serving = None;
         actor.interaction = Interaction::default();
         actor.wake_position = None;
         actor.placing = None;

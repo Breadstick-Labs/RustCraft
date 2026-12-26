@@ -18,7 +18,7 @@ index,key,kind,grade,ticks,amplifier,drink_aliases,splash_aliases
 16,strong_swiftness,Swiftness,Strong,1800,1,,
 17,slowness,Slowness,Base,1800,0,8234,16426|24586|24618
 18,long_slowness,Slowness,Long,4800,0,,24650
-19,strong_slowness,Slowness,Strong,432,3,,
+19,strong_slowness,Slowness,Strong,400,3,,
 20,water_breathing,WaterBreathing,Base,3600,0,,
 21,long_water_breathing,WaterBreathing,Long,9600,0,,
 22,healing,Healing,Base,1,0,8261,16453
