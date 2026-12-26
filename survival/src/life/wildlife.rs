@@ -460,7 +460,7 @@ impl Life {
         self.shoulder_calls(&mobs);
         self.armadillo_steps(w, players, &mut mobs);
         let groups = nearby::groups(&mobs);
-        self.assign_work(w, &mobs);
+        self.assign_work(w, &mobs, players);
         self.hear_bells(w, &mobs);
         self.village_watch(w, &mobs, players);
         self.scavenge(w, &mobs);

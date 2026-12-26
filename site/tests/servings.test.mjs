@@ -151,10 +151,19 @@ test('browser replay checks both parents with every listed feed and six meats fo
   delete cases.farm_pair['Sheep/124/Survival/gate']
   assert.throws(() => feedPairs(cases), /Incomplete farm/)
   cases.farm_pair['Sheep/124/Survival/gate'] = hand(124)
+  for (const [kind, id] of [['Pig', 659], ['Pig', 685], ['Chicken', 684], ['Chicken', 687], ['Chicken', 688]]) {
+    const key = kind + '/' + id
+    cases.family[key] = { food: id, servings: 2, health: 4, cooldown_ticks: 6000 }
+    const pair = hand(id)
+    cases.farm_pair[key + '/Survival/lane'] = pair
+    assert.throws(() => feedPairs(cases), assert.AssertionError)
+    pair.hand.meta = { material: 0 }
+    assert.deepEqual(feedPairs(cases).find(row => row.id === id).meta, pair.hand.meta)
+  }
   cases.family['Pig/585'] = { food: 585, servings: 2, health: 10, cooldown_ticks: 6000 }
   const carrot = { id: 585, count: 1, meta: { elixir_item: 0 } }
   cases.farm_pair['Pig/585/Survival/gate'] = { hand: carrot }
-  assert.deepEqual(feedPairs(cases).find(r => r.kind === 'Pig').meta, carrot.meta)
+  assert.deepEqual(feedPairs(cases).find(r => r.kind === 'Pig' && r.id === 585).meta, carrot.meta)
   for (const bad of [0, { elixir_item: 1 }, { aquatic_item: 0 }]) {
     cases.farm_pair['Pig/585/Survival/gate'].hand = { ...carrot, meta: bad }
     assert.throws(() => feedPairs(cases), /Pig.585/)

@@ -461,6 +461,17 @@ impl Life {
         }
     }
 
+    pub(super) fn empty_composter(&mut self, w: &mut World, p: Cell) -> bool {
+        if at(w, p).compost_level() != Some(8) || !self.change(w, p, Block::Composter) {
+            return false;
+        }
+        self.drop_stack(
+            [p[0] as f32 + 0.5, p[1] as f32 + 1.01, p[2] as f32 + 0.5],
+            BONE_MEAL,
+        );
+        true
+    }
+
     pub(super) fn fill_compost(&mut self, w: &mut World, p: Cell, s: Stack) -> bool {
         let Some(level @ 0..=6) = at(w, p).compost_level() else {
             return false;
@@ -501,11 +512,7 @@ impl Life {
                 ring(&mut self.notes, self.time, p);
             }
             4289 if b.compost_level() == Some(8) => {
-                if self.change(w, p, Block::Composter) {
-                    self.drop_stack(
-                        [p[0] as f32 + 0.5, p[1] as f32 + 1.01, p[2] as f32 + 0.5],
-                        BONE_MEAL,
-                    );
+                if self.empty_composter(w, p) {
                     out.changed = Some(p);
                 }
             }

@@ -7,7 +7,7 @@ export function feedPairs(cases) {
   for (const [name, trial] of Object.entries(cases.farm_pair)) {
     const [kind, token, mode] = name.split('/')
     const id = Number(token)
-    const meta = id === 585 ? { elixir_item: 0 } : 0
+    const meta = id === 585 ? { elixir_item: 0 } : [659, 684, 685, 687, 688].includes(id) ? { material: 0 } : 0
     assert.deepEqual(trial.hand, { id, meta, count: mode === 'Creative' ? 3 : 1 }, name)
     testedPairs.set(kind + '/' + token, trial.hand.meta)
   }

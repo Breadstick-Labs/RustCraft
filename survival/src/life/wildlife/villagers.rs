@@ -10,7 +10,7 @@ pub(super) use homes::child;
 mod work;
 
 pub(in crate::life) use work::Career;
-pub use work::{MasonOrders, Offer};
+pub use work::{FarmerStock, MasonOrders, Offer};
 
 // The order is the save and snapshot numbering. Append new identifiers only
 // after checking the available appearance bits and historical assignments.

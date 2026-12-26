@@ -450,6 +450,11 @@ impl Frame {
             })
             || !frame
                 .village
+                .farmers
+                .iter()
+                .all(|s| s.valid(&frame.entities))
+            || !frame
+                .village
                 .orders
                 .windows(2)
                 .all(|pair| pair[0].id < pair[1].id)

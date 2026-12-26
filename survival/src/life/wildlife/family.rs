@@ -241,7 +241,7 @@ impl Life {
         self.families
             .feeders
             .retain(|id, _| env.love.contains_key(id));
-        if env.love.len() < 2 {
+        if env.love.len() < 2 && !self.careers.values().any(villagers::Career::willing) {
             self.families.pairs.clear();
             return result;
         }
@@ -258,7 +258,12 @@ impl Life {
                                 .get(&m.id)
                                 .is_some_and(|b| b.nest_wait.is_some()))
                         && !m.feigning()
-                        && env.love.contains_key(&m.id)
+                        && (env.love.contains_key(&m.id)
+                            || (m.kind == Villager
+                                && self
+                                    .careers
+                                    .get(&m.id)
+                                    .is_some_and(villagers::Career::willing)))
                         && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
                         && !self.saddles.get(&m.id).is_some_and(|seat| {
                             seat.is_some_and(|(_, last)| self.time.saturating_sub(last) <= 5)
@@ -570,12 +575,36 @@ impl Life {
                 None
             };
             let fleece = if kind == Creature::Villager {
-                // Recheck capacity on a one-second cadence in a full village.
-                if !self.time.is_multiple_of(20) || !self.spare_bed(w, at) {
+                // A pair fed directly can still wait for a bed. A completed
+                // attempt using stored food spends both meals even if full.
+                if !self.time.is_multiple_of(20) {
                     self.families.pairs.insert(id, (other, ticks));
                     continue;
                 }
-                villagers::child(w, at, a, b, self.time)
+                let housed = self.spare_bed(w, at);
+                let parents = [id, other];
+                if !housed
+                    && parents
+                        .iter()
+                        .all(|p| self.environment.love.contains_key(p))
+                {
+                    self.families.pairs.insert(id, (other, ticks));
+                    continue;
+                }
+                let outfit = villagers::child(w, at, a, b, self.time);
+                if !self.pay_villager_meals(parents) {
+                    continue;
+                }
+                if !housed {
+                    // A mixed attempt also spends the meal fed by hand.
+                    // Discard the feeder credit without granting a birth.
+                    for parent in parents {
+                        self.environment.love.remove(&parent);
+                        self.families.feeders.remove(&parent);
+                    }
+                    continue;
+                }
+                outfit
             } else {
                 let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
                 family_coat(kind, a.fleece, b.fleece, roll)
