@@ -1354,11 +1354,12 @@ impl Actors {
                 }
             }
         }
-        // The brow and its harness share a hover joint. Set the phase
-        // before copying this instance to the equipment layer.
+        // Ordinary squid strokes and the ghast's hover share the unlit
+        // clock. Copy the phase to the harness with its instance.
         if matches!(
             entity.body,
-            Body::Creature(Creature::HappyGhast) | Body::Young(Creature::HappyGhast)
+            Body::Creature(Creature::HappyGhast | Creature::Squid)
+                | Body::Young(Creature::HappyGhast | Creature::Squid)
         ) {
             instance.pulse(frame.tick, entity.id, false);
         }

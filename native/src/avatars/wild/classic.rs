@@ -138,13 +138,18 @@ fn squid(m: &mut Model) {
     // The visible arm span is nearly as long as the mantle. Leave a
     // channel between the arms so they separate cleanly in silhouette.
     for s in [-1, 1] {
-        for (x, z, dx, y, dz) in [
+        for (i, (x, z, dx, y, dz)) in [
             (2, -4, 2, 1, -5),
             (4, -1, 6, 3, -2),
             (4, 1, 5, 2, 2),
             (2, 4, 2, 1, 6),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let arm = m.vertices.len();
             m.taper([s * x, 16, z], [s * dx, y, dz], [2.1, 1.9], [39, 65, 93]);
+            m.joint(arm, 225 + 4 * u32::from(s > 0) + i as u32);
         }
     }
 }

@@ -1056,6 +1056,17 @@ fn glow_creature(
     return projected_rim(creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing, look, ride), copy);
 }
 
+// Rotate one arm in the vertical plane through its socket and the
+// center of the mantle. Keep every segment attached through the stroke.
+fn squid_arm(pos: vec3f, socket: vec3f, radial: vec2f, opening: f32) -> vec3f {
+    let height = pos.y - socket.y;
+    let reach = dot(pos.xz - socket.xz, radial);
+    let shift = reach * (cos(opening) - 1.) - height * sin(opening);
+    return vec3(pos.x + radial.x * shift,
+                socket.y + height * cos(opening) + reach * sin(opening),
+                pos.z + radial.y * shift);
+}
+
 fn creature_surface(
     vertex: u32,
     pos: vec3<f32>,
@@ -1437,6 +1448,23 @@ fn creature_surface(
             local.x += select(-0.02, 0.02, joint == 61u) * lift;
             local.y -= lift * 0.06;
         }
+    } else if joint >= 225u && joint <= 240u {
+        // Each style has four mirrored pairs. Storybook's bent arms
+        // already fan out at rest, so they need a smaller sweep.
+        let arm = joint - 225u;
+        let ornate = arm >= 8u;
+        let pair = arm & 3u;
+        var sockets = array<vec2f, 8>(
+            vec2(2., -4.), vec2(4., -1.), vec2(4., 1.), vec2(2., 4.),
+            vec2(3., -4.), vec2(5., -1.), vec2(5., 3.), vec2(2., 5.));
+        let side = select(-1., 1., (arm & 4u) != 0u);
+        let base = sockets[pair + select(0u, 4u, ornate)] * vec2(side, 1.);
+        let unit = size / select(34., 32., ornate);
+        let socket = vec3(base.x, select(16., 12., ornate), base.y) * unit;
+        let phase = stride + (camera.range_data.y - 1.) * 0.15707963;
+        let wave = sin(phase + 0.11 * f32(pair));
+        let opening = select(0.19 + 0.25 * wave, 0.04 + 0.10 * wave, ornate);
+        local = squid_arm(pos, socket, normalize(base), opening);
     } else if mantle {
         // The eight arms rotate around their own sockets. All pieces of
         // one arm share the same transform, including the luminous tip.
@@ -1451,12 +1479,7 @@ fn creature_surface(
                 select(8., 3., lateral) * select(-1., 1., pair >= 2u));
             let radial = socket * 0.11704115;
             let opening = 0.26 + 0.42 * sin(phase + 0.11 * f32(pair));
-            let height = pos.y - unit;
-            let reach = dot(pos.xz - socket * unit, radial);
-            let shift = reach * (cos(opening) - 1.) - height * sin(opening);
-            local = vec3(pos.x + radial.x * shift,
-                         unit + height * cos(opening) + reach * sin(opening),
-                         pos.z + radial.y * shift);
+            local = squid_arm(pos, vec3(socket.x, 1., socket.y) * unit, radial, opening);
         }
         local.y += 0.012 * cos(phase);
     } else if joint < 28u {
