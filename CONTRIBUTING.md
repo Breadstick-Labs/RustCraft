@@ -2,6 +2,8 @@
 
 You can help by reproducing a bug, answering a player's question, improving setup instructions or submitting a fix.
 
+Working with a coding agent? Start with the [RustCraft engineering handbook](.agents/guides/README.md). Pick the relevant subsystem to find its entry points, compatibility constraints and focused checks.
+
 ## Report a problem or suggest a change
 
 [Search existing issues](https://github.com/Breadstick-Labs/RustCraft/issues?q=is%3Aissue) first, including closed reports. If you find a match, add any new details there. Otherwise [choose a bug report, feature request or support question](https://github.com/Breadstick-Labs/RustCraft/issues/new/choose). Keep each thread focused on one topic.

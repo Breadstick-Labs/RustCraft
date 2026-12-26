@@ -356,6 +356,7 @@ test('a short request resumes before planning and keeps answered choices through
   run('pass', undefined, 'drops', 'peer', 'reviewed', first)
   const tester = prompt()
   assert.match(tester, /Test the exact revision/)
+  for (const text of [implement, review, tester]) assert.match(text, /\.agents\/guides\/README\.md/)
   checkGuidance(tester, 'test')
   assert.match(tester, /check other agents and factories/)
   run('return', undefined, 'drops', 'coordinator', 'Missing immature case')

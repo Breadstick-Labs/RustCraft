@@ -75,6 +75,7 @@ export function handoff(board, card, run = 'RUN') {
     ...items, 'Acceptance — ' + card.accept, ...(b?.constraints ?? []).map(s => 'Constraint — ' + s),
     card.after.length && 'Dependencies — ' + card.after.join(', '),
     'Reserved resources — ' + card.locks.join(', '),
+    'Use .agents/guides/README.md to select the relevant subsystem guides. Check them against the assigned revision.',
     ...checks,
     returned && 'Previous finding (evidence only) — ' + returned.proof,
     'Report milestones and blockers. No nested agents, branch integration, publishing or board changes.',
