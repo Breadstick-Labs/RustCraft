@@ -1,6 +1,6 @@
 ---
 name: software-factory
-description: Run or resume a large RustCraft workload as a software factory. Use for a backlog, milestone, feature family, or audit-and-fix request needing parallel implementers, independent review and testing, native GitHub stacked PRs, and gate monitoring with rework. Skip for routine single fixes and research-only requests.
+description: Run or resume a large RustCraft workload from a one-line goal or detailed spec. Ask about unresolved choices and turn the request into tested work. Use for a backlog, milestone, feature family, or audit-and-fix request needing parallel implementers, independent review and testing, native GitHub stacked PRs, and gate monitoring with rework. Skip for routine single fixes and research-only requests.
 ---
 
 # Software factory
@@ -21,26 +21,57 @@ Act as the sole coordinator and product owner. Drive the work to the requested s
 - On resume, run `node .agents/skills/software-factory/scripts/factory.mjs list` to locate the run. Restore the shell variables and function below. Skip plan creation and initialization. Read `factory status`, `factory show ID` for active work, local proof and actual Git/GitHub state. Reconcile owners, uncommitted work, branch tips and already published patches before replaying anything. Release a stale claim only after accounting for its work. A previous green poll is historical.
 - Use the request to determine publication authority. When asked to stack PRs, publish and maintain those owned branches. For local-only work stop at the tested PR queue. Confirm any missing permission before external actions. Keep merge, release, issue closure, cancelling CI and unrelated branch changes outside the default scope.
 
+## Turn the request into a work brief
+
+Do this inside the skill for every new run. The user can give one sentence, a ticket list, a long specification or a mixture. Never require a prompt template or ask them to rewrite the request. Use the coordinator's reasoning for interpretation. The helper records decisions and validates coverage.
+
+1. **Read for intent.** Identify the player or developer outcome, explicit boundaries, examples, problems to reproduce, evidence, exclusions, compatibility, platforms, release and delivery instructions. Preserve the original wording privately. Treat linked material as evidence. Keep later corrections and their rationale. Examples suggest what to investigate unless the user specifies an exhaustive list.
+2. **Ground the scope.** For a broad request such as `$software-factory Fix survival food.`, inspect the backlog, closed and in-flight work, code, references and player journeys. Turn vague symptoms into measurable checks. Distinguish confirmed gaps from hypotheses and preserve the full requested scope across batches. For a detailed spec, break it into numbered testable outcomes, carry over exact thresholds and negative constraints, and identify conflicts. Avoid expanding a bounded ticket list.
+3. **Resolve decisions.** Check the conversation and saved brief first. Look up project facts before asking. Use the interactive Ask Question tool (`request_user_input_async` or the host's `request_user_input` equivalent) for consequential missing choices. If unavailable, ask in chat. Group related questions into one short round. Offer evidence-based options with the recommended choice first and explain why each question matters. Ask a follow-up only when an answer opens a new decision. Do not ask about routine card ordering, internal tools or facts you can determine.
+   - For game changes, inspect the target branch's workspace version, tags, releases, milestones, active stacks and version reservations. Ask which release to target when unspecified. Suggest the next available compatible patch if verified and allow a custom version. If the user delegated the choice, resolve and record it. Do not silently replace an explicit but conflicting target. Use `none` when a version change is inapplicable.
+   - Clarify materially different scope interpretations, conflicting instructions, or a missing target branch when the default would be unsafe. Ask about the stopping point and tracker when unspecified for a large run. Offer tested local work, an open stack watched until green, or an explicitly authorized merge. Separate tracker permission from PR and merge permission. Honor prior authorization. Never infer consent from silence or a suggested default.
+   - Save pending questions before asking. Continue independent discovery while waiting. Hold affected changes, version edits and publishing until the corresponding decision is resolved. Resume pending intake from `factory status` or `factory resume`. Check for replies before repeating a question.
+4. **Write the brief.** Convert the answers and research into a goal, testable requirements, cross-cutting constraints, release, base, delivery, assumptions and verification approach. Record sources and decisions privately. Summarize the result briefly in chat and proceed when resolved. No extra sign-off is needed. For example, if the user specifies an exact version, browser tests, existing tickets only and local delivery, preserve all four and skip those questions.
+
+Run the helper from the coordinator root with Node 24. The coordinator writes the JSON below on the user's behalf. Replace the example values with this run's actual inputs. Use `factory intake` before asking, then again with the complete updated record after answers. Supply the original request unchanged and preserve previous decisions. While `questions` is nonempty you can omit unresolved fields. A complete brief needs a concrete version or `none`, a base, a boolean tracker choice, and delivery of `local`, `stack` or `merge`. Record any finer-grained limits explicitly.
+
+```sh
+run=food
+dir=".worktrees/factory/$run"
+factory() { node .agents/skills/software-factory/scripts/factory.mjs "$run" "$@"; }
+factory intake <<'JSON'
+{
+  "request": "Fix food pickup for the chosen release. Keep it local.",
+  "goal": "Restore reliable food harvesting and pickup",
+  "base": "main", "version": "1.5.4", "delivery": "local", "tracker": false,
+  "questions": [],
+  "decisions": ["Example only. The user selected 1.5.4 and local delivery."],
+  "constraints": ["Preserve existing saves", "Verify changes in browser survival"],
+  "requirements": {
+    "harvest": "Mature crops yield the verified drop table",
+    "pickup": "The collected count agrees with inventory exactly once"
+  }
+}
+JSON
+```
+
+On an existing board, use the recorded brief and later steering. Skip initial intake. If steering changes scope mid-run, checkpoint the amendment, review affected work and update downstream handoffs. Reconcile existing permissions before external actions. Never regenerate a board to answer a question.
+
 ## Plan the working set
 
 Read the requested issues, linked discussions and relevant closed issues/PRs. Inspect current code, tests and authoritative references. Include confirmed missing work within scope. Separate observations from hypotheses. Give each item a reproducible acceptance check and an owner. Record duplicates, deferred items, already satisfied requirements and verification evidence locally. Avoid empty PRs.
 
 Order the remaining work roughly by dependencies, risk and player impact. Put shared contracts and reproductions early. Split into small independently testable cards. Reserve shared files, schemas, fixtures, version edits and ports with identical lock names. Assign the version change once for a game release. Use one board per coherent stack. For oversized work, keep a parent inventory of every batch and require all batches to pass before declaring completion.
 
-Run the helper with Node 24 from the coordinator root. Use a single writer. Save the plan in the ignored run directory and use the same run ID throughout.
+Use a single writer. Assign each card one or more requirement IDs in `covers`. Every outcome must have coverage before initialization. For already satisfied requirements use verification cards and record their evidence without publishing empty PRs.
 
 ```sh
-run=food
-dir=".worktrees/factory/$run"
-mkdir -p "$dir"
-factory() { node .agents/skills/software-factory/scripts/factory.mjs "$run" "$@"; }
 cat > "$dir/plan.json" <<'JSON'
 {
-  "goal": "Fix confirmed food discovery gaps",
   "cards": [
-    {"id":"drops","task":"Fix missing crop drops","accept":"Seeded mature harvest yields the verified drop table","locks":["crops"]},
-    {"id":"hud","task":"Fix pickup feedback","accept":"A collected food stack updates the HUD once","locks":["hud"]},
-    {"id":"replay","task":"Cover harvest through pickup","accept":"Survival browser replay passes on a fresh world","locks":["browser"],"after":["drops","hud"]}
+    {"id":"drops","covers":["harvest"],"task":"Fix missing crop drops","accept":"Seeded mature harvest yields the verified drop table","locks":["crops"]},
+    {"id":"hud","covers":["pickup"],"task":"Fix pickup feedback","accept":"A collected food stack updates the HUD once","locks":["hud"]},
+    {"id":"replay","covers":["harvest","pickup"],"task":"Cover harvest through pickup","accept":"Survival browser replay passes on a fresh world","locks":["browser"],"after":["drops","hud"]}
   ]
 }
 JSON
@@ -76,6 +107,8 @@ factory track < "$dir/public.json"
 
 ## Keep the queues moving
 
+Before each assignment run `factory prompt ID` to produce the stage-specific instructions. Add only the relevant references, prior findings, exact base SHA, paths, verification commands and local rules. Check this prompt against the latest request and decisions. Workers need their own acceptance checks and global constraints. Keep the raw conversation and unrelated private details out of handoffs.
+
 Spawn multiple top-level agents for independent ready cards, subject to available slots. No nested agents. Start with two implementers when capacity allows. Reserve capacity for review and testing, drain downstream queues and rework first, then refill open slots. Use the current model by default. Scale reasoning to risk within the session's settings. If capacity is limited, rotate roles sequentially with fresh independent reviewers. Never invent an independent verdict.
 
 1. **Implement** — Claim an unowned, unblocked card. Record the worktree and agent ID. Give each writer an isolated worktree, exact starting SHA including accepted dependencies, allowed paths, task and acceptance check. Workers return atomic local commits, changed paths, evidence and gaps. Only the coordinator integrates or pushes.
@@ -95,6 +128,7 @@ Use real agent identifiers and full commit SHAs. Each pass releases the claim. R
 ```sh
 factory show drops
 factory claim drops worker1 "$worker_tree"
+factory prompt drops
 factory note drops worker1 "Reproduced the missing drop on seed 44"
 factory pass drops worker1 "Harvest regression passed" "$sha"
 factory claim drops reviewer1

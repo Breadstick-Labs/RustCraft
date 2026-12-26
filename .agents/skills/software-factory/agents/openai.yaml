@@ -1,4 +1,4 @@
 interface:
   display_name: "Software Factory"
-  short_description: "Run parallel work queues and watch GitHub stacks"
-  default_prompt: "Use $software-factory to plan and implement my workload, track progress in a GitHub issue, publish a native GitHub stack on main, and watch through green gates."
+  short_description: "Turn a goal or detailed spec into parallel work"
+  default_prompt: "Use $software-factory to turn my request into a work plan, ask about missing decisions, then execute within the agreed scope."

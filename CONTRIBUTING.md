@@ -31,7 +31,9 @@ For item art and rendering changes, use [RustCraft Studio](docs/item-studio.md) 
 
 ## Run a large workload with Codex
 
-From a trusted checkout, invoke the [software factory](.agents/skills/software-factory/SKILL.md) with a goal and a stopping point. For example, `$software-factory Fix the food discovery backlog. Track progress in a GitHub issue, stack PRs on main and watch until green.`
+From a trusted checkout, give the [software factory](.agents/skills/software-factory/SKILL.md) a short goal like `$software-factory Fix survival food.` or paste a full specification. Codex checks existing work, asks about missing decisions such as the target release, and saves a private brief. It maps each requirement to work cards and prepares separate instructions for implementation, review and testing.
+
+Include any decisions you already know. For example, `$software-factory Fix the food discovery backlog for the next available 1.5.x release. Track progress in a GitHub issue, stack PRs on main and watch until green.`
 
 The coordinator assigns independent work, queues review and testing, and sends failed checks back for fixes. When requested, a single GitHub issue shows each item's stage, linked PR and gate progress. The stack stays open unless you request a merge.
 

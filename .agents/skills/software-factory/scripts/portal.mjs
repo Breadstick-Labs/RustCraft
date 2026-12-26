@@ -62,13 +62,21 @@ function snapshot(requested) {
       const { ready, syncPending, cards } = summary(board)
       includeReports(run, board.cards)
       return { runs, run, recovery: file === 'recovery.json', board: {
-        goal: board.goal, paused: board.paused, next: board.next, updatedAt: board.updatedAt,
+        goal: board.goal, version: board.brief?.version, paused: board.paused, next: board.next, updatedAt: board.updatedAt,
         ready, syncPending, issue: board.tracking?.number, bound: board.bound,
         stack: board.manifest?.stack, layers: board.manifest?.layers, poll: board.lastPoll,
         cards: board.cards.map((c, i) => ({ ...c, blockedBy: cards[i].blockedBy, issue: board.tracking?.rows[i]?.issue })),
       } }
     } catch { /* A checkpoint may be in the process of recovery. */ }
   }
+  // Display the phase without exposing raw requests, answers or permissions.
+  try {
+    const path = resolve(root, run, 'intake.json')
+    if (lstatSync(path).isFile()) {
+      const { goal, questions, version, updatedAt } = JSON.parse(readFileSync(path, 'utf8'))
+      return { runs, run, board: { goal, version, updatedAt, cards: [], ready: [], questions: questions.length } }
+    }
+  } catch { /* No intake yet. */ }
   return { runs, run }
 }
 

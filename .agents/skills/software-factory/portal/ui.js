@@ -121,13 +121,15 @@ function render() {
     options.map(r => '<option>' + escapeText(r) + '</option>').join('') + '<option value="!demo">Sample run</option>'
   el('runs').value = demo ? '!demo' : run || ''
   const warning = demo ? 'Sample data · Switch runs to follow real work.' : recovery ? 'Showing the recovery copy. Check the coordinator board.' :
+    data.questions ? 'Waiting for your input in the factory chat.' :
     data.syncPending ? 'GitHub tracker update pending. Local progress is current.' : ''
   el('notice').textContent = warning
   el('notice').hidden = !warning
   el('phase').textContent = demo ? 'Sample run' : data.paused ? 'Paused' : data.bound ?
     (data.poll?.state === 'green' ? 'Checks passed' : 'Watching gates') : data.stack ? 'Repairing stack' :
+    data.questions ? 'Awaiting input' : data.questions === 0 ? 'Planning' :
     !total ? 'Standby' : tested === total ? 'Ready to stack' : 'In progress'
-  el('identity').textContent = demo ? 'food' : run || ''
+  el('identity').textContent = demo ? 'food' : [run, data.version !== 'none' && data.version].filter(Boolean).join(' · ')
   el('goal').textContent = data.goal
   el('progressText').innerHTML = total ? '<b>' + tested + ' of ' + total + '</b> cards through local testing · ' +
     Math.round(100 * tested / total) + '%' : 'This page updates automatically when the coordinator starts a run.'

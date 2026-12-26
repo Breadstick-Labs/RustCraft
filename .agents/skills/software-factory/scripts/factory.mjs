@@ -1,4 +1,5 @@
 // Run from the coordinator checkout. Only the coordinator writes a board.
+import { intake, applyBrief, handoff } from './intake.mjs'
 import { dashboard, pending, prepare, sync, tracker } from './progress.mjs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -25,12 +26,12 @@ function find(board, id) {
 export function plan({ goal, cards }) {
   requireThat(filled(goal) && Array.isArray(cards) && cards.length, 'Need a goal and ordered cards')
   const seen = new Set()
-  const queue = cards.map(({ id, task, accept, locks, after = [] }) => {
+  const queue = cards.map(({ id, task, accept, locks, after = [], covers }) => {
     requireThat(validId(id) && !seen.has(id) && filled(task) && filled(accept), 'Invalid or duplicate card ' + id)
     requireThat(Array.isArray(locks) && locks.length && locks.every(filled), 'List shared resource locks on ' + id)
     requireThat(Array.isArray(after) && after.every(parent => seen.has(parent)), 'Order parents before ' + id)
     seen.add(id)
-    return { id, task, accept, locks, after, stage: 'implement', history: [] }
+    return { id, task, accept, locks, after, covers, stage: 'implement', history: [] }
   })
   return { goal, cards: queue }
 }
@@ -204,6 +205,12 @@ async function main([run, action, ...args]) {
   if (run === 'list' && !action) {
     for (const id of existsSync(root) ? readdirSync(root).filter(validId) : []) {
       try {
+        const dir = root + '/' + id
+        if (existsSync(dir + '/intake.json') && !existsSync(dir + '/board.json') && !existsSync(dir + '/recovery.json')) {
+          const draft = JSON.parse(readFileSync(dir + '/intake.json', 'utf8'))
+          console.log(id, draft.updatedAt, draft.questions.length ? 'waiting for answers' : 'planning', draft.goal)
+          continue
+        }
         const b = JSON.parse(readFileSync(root + '/' + id + '/board.json', 'utf8'))
         console.log(id, b.updatedAt, b.paused ? 'paused' : b.lastPoll?.state ?? 'active',
           b.tracking?.number ? '#' + b.tracking.number : '', b.next ?? b.goal)
@@ -217,14 +224,33 @@ async function main([run, action, ...args]) {
   const dir = root + '/' + run
   const file = dir + '/board.json'
   const copy = dir + '/recovery.json'
+  const draft = dir + '/intake.json'
+  const readBrief = () => JSON.parse(readFileSync(draft, 'utf8'))
   const stdin = () => JSON.parse(readFileSync(0, 'utf8'))
   function write(path, board) {
     const temp = path + '.' + process.pid
     writeFileSync(temp, JSON.stringify(board, null, 2), { mode: 0o600, flush: true })
     renameSync(temp, path)
   }
+  if (action === 'intake') {
+    requireThat(!existsSync(file) && !existsSync(copy), 'Existing run. Resume and reconcile instead.')
+    const previous = existsSync(draft) ? readBrief() : undefined
+    const brief = intake(stdin(), previous)
+    mkdirSync(dir, { recursive: true })
+    write(draft, brief)
+    console.log(brief.questions.length ? 'Waiting for answers' : 'Ready to plan')
+    return
+  }
+  if (['status', 'resume'].includes(action) && !existsSync(file) && !existsSync(copy) && existsSync(draft)) {
+    const brief = readBrief()
+    console.log(JSON.stringify({ phase: brief.questions.length ? 'intake' : 'planning', brief }, null, 2))
+    return
+  }
   if (action === 'init') {
-    const board = { ...plan(stdin()), updatedAt: new Date().toISOString() }
+    const brief = existsSync(draft) ? intake(readBrief()) : undefined
+    const input = stdin()
+    const board = { ...plan({ ...input, goal: brief?.goal ?? input.goal }), updatedAt: new Date().toISOString() }
+    if (brief) applyBrief(board, brief)
     mkdirSync(dir, { recursive: true })
     requireThat(existsSync(file) || !existsSync(copy), 'Recovery copy exists. Use resume.')
     writeFileSync(file, JSON.stringify(board, null, 2), { flag: 'wx', mode: 0o600, flush: true })
@@ -271,6 +297,10 @@ async function main([run, action, ...args]) {
       checkpoint(Boolean(paused || board.bound))
     }
     console.log(JSON.stringify(summary(board), null, 2))
+    return
+  }
+  if (action === 'prompt') {
+    console.log(handoff(board, find(board, args[0])))
     return
   }
   if (action === 'show') {

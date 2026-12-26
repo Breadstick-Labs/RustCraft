@@ -298,3 +298,63 @@ test('the local portal follows checkpoints and assignee reports without publishi
   writeFileSync(join(dir, '.worktrees/factory/fixture/board.json'), '{')
   assert.equal((await (await state()).json()).recovery, true)
 })
+
+test('a short request resumes before planning and keeps answered choices through worker handoffs', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rustcraft-intake-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const script = fileURLToPath(new URL('../../.agents/skills/software-factory/scripts/factory.mjs', import.meta.url))
+  const run = (action, data, ...args) => execFileSync(process.execPath, [script, 'food', action, ...args], {
+    cwd, encoding: 'utf8', input: JSON.stringify(data), stdio: 'pipe',
+  })
+  const draft = { request: 'Fix food', goal: 'Restore harvests', questions: ['Which release?'] }
+  const plan = { cards: [{ ...card('drops'), covers: ['harvest'] }] }
+  run('intake', draft)
+  assert.deepEqual(JSON.parse(run('resume')).brief.questions, draft.questions)
+  assert.throws(() => run('init', plan), /pending questions/)
+  const answers = { ...draft, questions: [], decisions: ['Release selected by the user'],
+    base: 'main', version: '1.5.4', delivery: 'local', tracker: false,
+    constraints: ['Keep saves compatible'], requirements: { harvest: 'Check the seeded harvest' } }
+  assert.throws(() => run('intake', { ...answers, request: 'Changed' }), /original request/)
+  assert.throws(() => run('intake', { ...answers, version: undefined }), /release version/)
+  run('intake', answers)
+  assert.equal(JSON.parse(run('resume')).phase, 'planning')
+  run('init', plan)
+  const prompt = () => run('prompt', undefined, 'drops')
+  assert.match(prompt(), /Check the seeded harvest/)
+  assert.match(prompt(), /Keep saves compatible/)
+  assert.match(prompt(), /Release 1\.5\.4/)
+  assert.doesNotMatch(prompt(), /Release selected by the user/)
+  run('claim', undefined, 'drops', 'worker')
+  run('pass', undefined, 'drops', 'worker', 'tested', first)
+  assert.match(prompt(), /Review the exact revision/)
+  assert.match(prompt(), new RegExp(first))
+  run('claim', undefined, 'drops', 'peer')
+  run('pass', undefined, 'drops', 'peer', 'reviewed', first)
+  assert.match(prompt(), /Test the exact revision/)
+  run('return', undefined, 'drops', 'coordinator', 'Missing immature case')
+  assert.match(prompt(), /Missing immature case/)
+  const { brief } = JSON.parse(run('resume'))
+  assert.deepEqual(brief.decisions, answers.decisions)
+  assert.equal(brief.request, draft.request)
+  assert.equal(brief.tracker, false)
+})
+
+test('detailed specifications retain exact constraints and require complete card coverage', async () => {
+  const { intake, applyBrief, handoff } = await import('../../.agents/skills/software-factory/scripts/intake.mjs')
+  const request = 'Change only the site. Keep offline support. Show 25 items per page. Test search in Chromium.'
+  const brief = intake({ request, goal: 'Improve search', base: 'main', version: 'none', delivery: 'stack', tracker: true,
+    constraints: ['Keep offline support', 'Only site files'], requirements: {
+      count: 'Exactly 25 items per page', browser: 'Test search in Chromium',
+    } })
+  const board = plan({ ...input, cards: [{ ...card('page'), covers: ['count'] }] })
+  assert.throws(() => applyBrief(board, brief), /Uncovered requirements: browser/)
+  board.cards.push({ ...card('search'), covers: ['invented'] })
+  assert.throws(() => applyBrief(board, brief), /known requirements/)
+  board.cards[1].covers = ['browser']
+  applyBrief(board, brief)
+  assert.equal(board.brief.request, request)
+  const prompt = handoff(board, board.cards[0])
+  assert.match(prompt, /Exactly 25 items per page/)
+  assert.match(prompt, /Only site files/)
+  assert.doesNotMatch(prompt, /Chromium/)
+})
