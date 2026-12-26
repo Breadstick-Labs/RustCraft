@@ -31,6 +31,11 @@ impl Block {
                 self,
                 Self::Dirt
                     | Self::Grass
+                    | Self::Podzol
+                    | Self::CoarseDirt
+                    | Self::RootedDirt
+                    | Self::MossBlock
+                    | Self::PaleMossBlock
                     | Self::Gravel
                     | Self::Sand
                     | Self::RedSand

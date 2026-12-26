@@ -107,6 +107,8 @@ impl Life {
                         furnace.input_changed(before);
                     }
                     moved
+                } else if s.id == 325 {
+                    insert(&mut furnace.fuel, s, 1)
                 } else {
                     s.fuel_ticks() > 0 && insert(&mut furnace.fuel, s, capacity)
                 }
@@ -199,7 +201,9 @@ impl Life {
                 // Machine extraction does not redeem the player's banked XP.
                 let furnace = self.forge(p);
                 transfer(&mut furnace.output, slots)
-                    || (furnace.fuel.is_some_and(|s| s.id == 325 && s.meta == 0)
+                    || (furnace
+                        .fuel
+                        .is_some_and(|s| matches!(s.id, 325 | 326) && s.meta == 0)
                         && transfer(&mut furnace.fuel, slots))
             }
             Port::Stand(p) => self.edit_wells(w, p, |stand| {

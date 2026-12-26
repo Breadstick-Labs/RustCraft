@@ -113,8 +113,23 @@ class Elixirs(unittest.TestCase):
             self.assertEqual(list(elixirs.conversions(4, form)), [])
             self.assertEqual(list(elixirs.conversions(37, form)), [])
 
+    def test_mundane_and_potent_ingredients_respect_the_input_and_delivery(self):
+        for form in ("Drink", "Splash", "Lingering"):
+            water = dict(elixirs.conversions(0, form))
+            awkward = dict(elixirs.conversions(1, form))
+            self.assertEqual(water[590], elixirs.identity(2, form))
+            self.assertEqual(awkward[590], elixirs.identity(47, form))
+            self.assertEqual(water[376], elixirs.identity(35, form))
+            for code in (1, 2, 3, 11, 16):
+                self.assertNotIn(376, dict(elixirs.conversions(code, form)))
+            self.assertNotIn(331, dict(elixirs.conversions(16, form)))
+            self.assertNotIn(348, dict(elixirs.conversions(15, form)))
+
     def test_live_profiles_keep_both_effects_and_truncate_partial_ticks(self):
         for form, ticks in [("Drink", 400), ("Splash", 400), ("Lingering", 100), ("Tipped", 50)]:
+            self.assertEqual(elixirs.profile(19, form), [
+                dict(effect="Slowness", ticks=ticks, amplifier=3, splash=form == "Splash"),
+            ])
             self.assertEqual(elixirs.profile(40, form), [
                 dict(effect="Slowness", ticks=ticks, amplifier=5, splash=form == "Splash"),
                 dict(effect="Resistance", ticks=ticks, amplifier=3, splash=form == "Splash"),

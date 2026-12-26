@@ -737,3 +737,107 @@ fn one_cart_blast_breaks_nearby_freight_and_releases_its_contents_once() {
         assert_eq!(amount, u32::from(id != 407), "{id}");
     }
 }
+
+fn boat_meal(rear: bool) -> (World, Life, Explorer, u64, Aim) {
+    let mut w = World::with_generator(61, Generator::End);
+    for x in -2..=2 {
+        for z in -2..=2 {
+            w.set(x, 115, z, Block::Water);
+        }
+    }
+    let mut l = Life::default();
+    let id = l
+        .fleet
+        .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., -1.])
+        .unwrap();
+    let (driver, pos) = l.fleet.board_boat(&mut w, id, 0).unwrap();
+    let (ticket, feet) = if rear {
+        l.fleet.board_boat(&mut w, id, 0).unwrap()
+    } else {
+        (driver, pos)
+    };
+    let a = Explorer {
+        mount: Some(Ride::Craft(ticket)),
+        ..Explorer::default()
+    };
+    (w, l, a, driver, Aim { feet, ..AIM })
+}
+
+#[test]
+fn rowing_cannot_start_a_held_chorus_fruit_after_cooldown() {
+    let (mut w, mut l, mut a, driver, aim) = boat_meal(false);
+    a.pack.items.belt[0] = Some(Stack::one(650));
+    assert!(a.fruit_cooldown.start());
+    l.act(&mut w, &mut a, aim, false, Some(Command::Eat));
+    assert!(a.holding_meal());
+    assert!(!a.interaction.eating());
+    for _ in 0..20 {
+        l.fleet.control_boat(driver, [0., 1.], l.time);
+        l.time += 1;
+        a.fruit_cooldown.tick();
+        l.act(&mut w, &mut a, aim, false, None);
+    }
+    assert!(a.fruit_cooldown.ready());
+    assert!(!a.holding_meal());
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(650)));
+}
+
+#[test]
+fn rowing_allows_the_current_bite_but_only_free_hands_start_the_next() {
+    for (rear, axes) in [
+        (false, [0., 1.]),
+        (false, [1., 0.]),
+        (false, [0.; 2]),
+        (true, [0., 1.]),
+    ] {
+        let (mut w, mut l, mut a, driver, aim) = boat_meal(rear);
+        a.pack.items.belt[0] = Some(Stack {
+            count: 2,
+            ..Stack::one(322)
+        });
+        l.act(&mut w, &mut a, aim, false, Some(Command::Eat));
+        assert!(a.interaction.eating());
+        // The actor was already using the apple before the first paddle.
+        l.time = meal_ticks(322) - 1;
+        l.fleet.control_boat(driver, axes, l.time);
+        l.act(&mut w, &mut a, aim, false, None);
+        assert!(a.interaction.eating());
+        l.time += 1;
+        l.fleet.control_boat(driver, axes, l.time);
+        l.act(&mut w, &mut a, aim, false, None);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(322)));
+        assert_eq!(a.journal.used[&322], 1);
+        let free = rear || axes == [0.; 2];
+        assert_eq!(a.holding_meal(), free);
+        l.time += meal_ticks(322);
+        l.fleet.control_boat(driver, axes, l.time);
+        l.act(&mut w, &mut a, aim, false, None);
+        assert_eq!(a.pack.items.belt[0].is_none(), free);
+        assert_eq!(a.journal.used[&322], if free { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn cart_ejection_cannot_lose_a_meal_release() {
+    let (mut w, mut l, id, _) = setup(VehicleKind::Cart, Block::Air);
+    let ticket = l.fleet.board_cart(&mut w, id, 0).unwrap();
+    let feet = l.fleet.rider_position(ticket).unwrap();
+    let mut a = Explorer {
+        mount: Some(Ride::Craft(ticket)),
+        ..Explorer::default()
+    };
+    a.pack.items.belt[0] = Some(Stack::one(322));
+    let aim = Aim { feet, ..AIM };
+    l.act(&mut w, &mut a, aim, false, Some(Command::Eat));
+    assert!(a.interaction.eating());
+    l.time += meal_ticks(322) - 1;
+    w.set(8, 116, 8, Block::ActiveActivatorRail);
+    l.fleet.activators(&w, &[feet]);
+    l.act(&mut w, &mut a, aim, false, Some(Command::EndMeal));
+    assert!(a.mount.is_none());
+    assert!(!a.holding_meal());
+    l.time += 1;
+    l.act(&mut w, &mut a, aim, false, None);
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(322)));
+    assert_eq!(a.journal.used.get(&322), None);
+}

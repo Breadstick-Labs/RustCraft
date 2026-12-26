@@ -9,6 +9,9 @@ pub(super) struct Wave {
     next: u64,
     cooldown: u64,
     reward: u64,
+    // Existing payouts with a saved seed must finish using the original pool.
+    #[serde(default)]
+    potato_rewards: bool,
 }
 
 /// Interval, total budget and simultaneous cap. Chamber profiles differ
@@ -35,6 +38,36 @@ fn limits(cage: Block, ominous: bool, extra: usize) -> (u64, usize, usize) {
     }
 }
 
+impl Relics {
+    // An existing Trial Omen takes priority across the whole group. Otherwise
+    // only the last eligible player converts Bad Omen, including hidden tiers.
+    fn trigger_omen(&mut self, players: &[u64], now: u64) -> bool {
+        let mut candidate = None;
+        for owner in players {
+            let Some(omen) = self.omens.get(owner) else {
+                continue;
+            };
+            if now < omen.trial_until {
+                return true;
+            }
+            if let Some(level) = omen.bad_level(now) {
+                candidate = Some((*owner, level));
+            }
+        }
+        let Some((owner, level)) = candidate else {
+            return false;
+        };
+        self.omens.insert(
+            owner,
+            Omen {
+                trial_until: now.saturating_add(18_000 * level),
+                ..Omen::default()
+            },
+        );
+        true
+    }
+}
+
 impl Life {
     pub(super) fn tick_trial(
         &mut self,
@@ -54,16 +87,14 @@ impl Life {
             return;
         }
         if matches!(phase, 1 | 2 | 5) && self.rules.allows_monsters() {
-            for o in observers.iter().filter(|o| o.vulnerable) {
+            let visible = observers.iter().filter(|o| o.vulnerable).filter_map(|o| {
                 let from = above(o.feet, 0.9);
-                if dist(from, middle(p)) >= 196. || !terrain::sees_device(w, from, middle(p)) {
-                    continue;
-                }
-                if !ominous && let Some(omen) = self.relics.omens.get_mut(&o.owner) {
-                    if !omen.trial {
-                        omen.trial = true;
-                        omen.until = self.time + 18000;
-                    }
+                (dist(from, middle(p)) < 196. && terrain::sees_device(w, from, middle(p)))
+                    .then_some(o.owner)
+            });
+            if !ominous && !self.relics.omens.is_empty() {
+                let visible: Vec<_> = visible.collect();
+                if self.relics.trigger_omen(&visible, self.time) {
                     ominous = true;
                     self.entities.retain(|e| !wave.living.contains(&e.id));
                     wave.living.clear();
@@ -72,8 +103,10 @@ impl Life {
                     phase = 1;
                 }
                 if phase != 5 {
-                    wave.players.insert(o.owner);
+                    wave.players.extend(visible);
                 }
+            } else if phase != 5 {
+                wave.players.extend(visible);
             }
         }
         if phase == 1 && wave.players.is_empty() {
@@ -105,6 +138,7 @@ impl Life {
                     wave.next = self.time + 40;
                     wave.cooldown = self.time + 36000;
                     wave.reward = draw(p, w.seed(), self.time);
+                    wave.potato_rewards = true;
                 } else if due && concurrent < cap {
                     // A blocked attempt waits the full interval. Reopening
                     // one space must not trigger a per-tick search.
@@ -123,8 +157,12 @@ impl Life {
             }
             4 if self.time >= wave.next => {
                 if let Some(owner) = wave.players.pop_first() {
-                    let reward =
-                        loot::trial(wave.reward, ominous && cage != Block::EmptySpawner, owner);
+                    let reward = loot::trial(
+                        wave.reward,
+                        ominous && cage != Block::EmptySpawner,
+                        owner,
+                        wave.potato_rewards,
+                    );
                     self.drop_stack(above(middle(p), 0.7), reward);
                 }
                 if wave.players.is_empty() {

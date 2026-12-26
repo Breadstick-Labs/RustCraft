@@ -770,6 +770,49 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
 }
 
 #[test]
+fn creative_mushroom_caps_and_farmland_keep_their_pick_and_silk_drops_distinct() {
+    use crate::creative;
+    use Block::{BrownMushroomBlock, Farmland, RedMushroomBlock};
+
+    let mut world = World::new(41);
+    for (block, key, label) in [
+        (
+            BrownMushroomBlock,
+            "brown_mushroom_block",
+            "Brown Mushroom Block",
+        ),
+        (RedMushroomBlock, "red_mushroom_block", "Red Mushroom Block"),
+        (Farmland, "farmland", "Farmland"),
+    ] {
+        let id = block.launch_id();
+        let one = Stack::one(id);
+        let full = Stack { count: 64, ..one };
+        for query in [key, label, &id.to_string()] {
+            let mut hits = creative::search(query).filter(|(_, s, _)| s.id == id);
+            let (slot, stack, title) = hits.next().expect(key);
+            assert_eq!(creative::key(slot.into()), Some(key));
+            assert_eq!(title, label);
+            assert_eq!(stack, full);
+            assert!(hits.next().is_none(), "{query}");
+        }
+        let saved = serde_json::to_value(full).unwrap();
+        let restored: Stack = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored, full);
+        assert_eq!(placement::block(restored), Some(block));
+        assert_eq!(placement::pick(block), Some(one));
+
+        let silk = enchanted(tool(id), 33, 1);
+        let (_, drops) = break_block(&mut world, block, silk, 2, Block::Stone);
+        let expected = if block == Farmland {
+            Stack::one(3)
+        } else {
+            one
+        };
+        assert_eq!(drops, [expected], "{key}");
+    }
+}
+
+#[test]
 fn supported_ice_leaves_water_only_where_it_can_persist() {
     use rustcraft_voxel::Generator;
     for generator in [

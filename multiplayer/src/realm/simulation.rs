@@ -157,12 +157,12 @@ impl<S> Simulation<S> {
                 } else {
                     Default::default()
                 };
-                p.input = inbox.pending.sample();
+                p.input = inbox.pending.sample_for_tick();
                 // Expire held controls, but keep simulating gravity between requests.
                 if self.tick.saturating_sub(inbox.input_at) > 5 {
                     p.input = p.input.released();
                     strides = Default::default();
-                    if self.explorers[&id].interaction.eating() {
+                    if self.explorers[&id].holding_meal() {
                         p.input.command = Some(Command::EndMeal);
                     }
                 }
@@ -245,10 +245,18 @@ impl<S> Simulation<S> {
                         || (p.input.jump || wake) && actor.interaction.resting());
                 layer
                     .life
-                    .tick_avatar(&mut layer.world, actor, &mut p.player, moving);
+                    .tick_avatar_for_action(&mut layer.world, actor, &mut p.player, moving);
+                let mut view = p.player;
+                if let Some(sneak) = inbox.pending.use_sneak
+                    && actor.station == Station::Closed
+                    && actor.mount.is_none()
+                    && !actor.flying
+                {
+                    view.sneaking = sneak;
+                }
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
-                    &actor.aiming_player(&p.player),
+                    &actor.aiming_player(&view),
                     actor.pack.items.belt[p.player.slot],
                 );
                 let hit = target.map(|t| t.hit);
@@ -293,11 +301,11 @@ impl<S> Simulation<S> {
                 let outcome = if p.logic_access {
                     layer
                         .life
-                        .operator_action(&mut layer.world, actor, aim, mine, cmd, &p.player)
+                        .operator_action(&mut layer.world, actor, aim, mine, cmd, &view)
                 } else {
                     layer
                         .life
-                        .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player))
+                        .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&view))
                 };
                 if cmd.is_some() || edit.is_some() || outcome.changed.is_some() {
                     action(ActionResult {

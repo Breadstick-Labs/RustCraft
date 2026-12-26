@@ -9,12 +9,10 @@ const PIGMENTS: [u32; 16] = [
     0xF38BAA, 0x80C71F, 0xFED83D, 0x3AB3DA, 0xC74EBD, 0xF9801D, 0xF9FFFE,
 ];
 
-pub(crate) fn pigment(dye: Stack) -> Option<[u8; 3]> {
-    if dye.id != 351 || !dye.valid() {
-        return None;
-    }
-    let [_, r, g, b] = PIGMENTS.get(usize::try_from(dye.meta).ok()?)?.to_be_bytes();
-    Some([r, g, b])
+/// RGB for a dye color in 0..=15, including stained glass in a beacon beam.
+pub(crate) fn pigment(color: u8) -> [u8; 3] {
+    let [_, r, g, b] = PIGMENTS[usize::from(color)].to_be_bytes();
+    [r, g, b]
 }
 
 pub(super) fn mix(slots: &[Option<Stack>; 9]) -> Option<Stack> {
@@ -25,7 +23,7 @@ pub(super) fn mix(slots: &[Option<Stack>; 9]) -> Option<Stack> {
         if (stack.id == Armor::Leather as u16 || stack.id == 703) && leather.is_none() {
             leather = Some(stack);
         } else {
-            *colors.get_mut(count)? = pigment(stack)?;
+            *colors.get_mut(count)? = pigment(stack.dye_color()?);
             count += 1;
         }
     }

@@ -75,13 +75,13 @@ fn exactly_one_dye_can_change_any_other_bed_in_either_grid() {
             for (a, b) in [(0, 4), (4, 0), (8, 3), (3, 8)] {
                 let mut grid = CraftGrid::default();
                 grid.slots[a] = Some(bed(from));
-                grid.slots[b] = Some(one(351, 15 - to));
+                grid.slots[b] = Stack::dye(15 - to as u8);
                 let expected = (from != to).then(|| bed(to));
                 check(grid.clone(), true, expected);
                 if a < 5 && b < 5 {
                     check(grid.clone(), false, expected);
                 }
-                grid.slots[1] = Some(one(351, to));
+                grid.slots[1] = Stack::dye(to as u8);
                 check(grid, true, None);
             }
         }
@@ -96,7 +96,7 @@ fn invalid_inputs_leave_the_grid_untouched() {
         check(grid, true, None);
     }
     for (base, dye) in [
-        (one(355, 16), one(351, 15)),
+        (one(355, 16), Stack::dye(15).unwrap()),
         (bed(0), one(351, 16)),
         (bed(0), one(352, 0)),
         (bed(0), bed(14)),

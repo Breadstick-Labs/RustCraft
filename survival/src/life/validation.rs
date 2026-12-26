@@ -3,11 +3,14 @@ mod arrival;
 mod candle_cakes;
 mod candles;
 mod cart_focus;
+mod completion;
+mod drinks;
 mod exit;
 mod gravity;
 mod height;
 mod liquids;
 mod maps;
+mod metabolism;
 mod notes;
 mod passage;
 mod pressure;
@@ -174,13 +177,15 @@ fn every_fatal_route_settles_once_before_a_checkpoint() {
                 "starvation" => {
                     actor.vitals.health = 1;
                     actor.vitals.food = 0;
-                    // A regeneration pulse would be due on the fatal tick.
+                    // The next regeneration pulse is one tick too late.
                     for _ in 0..79 {
                         actor
                             .vitals
                             .tick(Difficulty::Hard, false, false, false, false);
                     }
-                    actor.apply(dose(8193).unwrap());
+                    let mut healing = dose(8193).unwrap();
+                    healing.ticks = 51;
+                    actor.apply(healing);
                     life.tick_actor(&mut w, &mut actor, AIM.feet, false);
                 }
                 _ => unreachable!(),
@@ -318,13 +323,14 @@ fn overlapping_effects_run_one_clock_per_dose_and_one_pulse_per_effect() {
     a = reload(&a);
     life.tick_effects(&mut a, AIM.feet);
     assert_eq!(a.vitals.health, 9);
-    assert_eq!(a.condition_label().as_deref(), Some("Regen 2s"));
+    assert_eq!(a.condition_label().as_deref(), Some("Regen II 2s"));
     for _ in 1..25 {
         life.tick_effects(&mut a, AIM.feet);
     }
     assert_eq!(a.gear.active(Effect::Regeneration), Some(0));
     assert_eq!(a.gear.effects.len(), 1);
     assert_eq!(a.gear.effects[0].ticks, 75);
+    assert_eq!(a.condition_label().as_deref(), Some("Regen 4s"));
     a.apply(short);
     a.pack.items.belt[0] = Some(Stack::one(335));
     a.consume_meal(0, 335, 0);

@@ -469,10 +469,29 @@ fn portal_rolls_never_apply_to_unrelated_sources_or_existing_saves() {
         let portal = Some(ChestSource::Landmark(Kind::RuinedPortal));
         let mut life = Life::default();
         life.prepare_chest(seed, Generator::CopperVeins, SITE, portal);
-        for g in [Generator::Trials, Generator::CURRENT] {
+        for g in [Generator::Trials, Generator::Watersheds, Generator::CURRENT] {
             let mut other = Life::default();
             other.prepare_chest(seed, g, SITE, portal);
-            assert_eq!(other.chest(SITE), life.chest(SITE));
+            if g == Generator::Fields {
+                // Fields adds apples and brewing ingredients only to empty
+                // slots. Every older prize, including the portal roll, stays put.
+                let legacy = life.chest(SITE).unwrap();
+                let current = other.chest(SITE).unwrap();
+                for (i, (old, new)) in legacy.iter().zip(current).enumerate() {
+                    if old.is_none()
+                        && let Some(s) = new
+                        && matches!(
+                            (s.id, s.count, s.meta),
+                            (322 | 701, 1, 0) | (382 | crate::alchemy::GOLDEN_CARROT, 4..=12, 0)
+                        )
+                    {
+                        continue;
+                    }
+                    assert_eq!(old, new, "portal seed {seed} slot {i}");
+                }
+            } else {
+                assert_eq!(other.chest(SITE), life.chest(SITE));
+            }
         }
         let below = Some(ChestSource::Landmark(Kind::NetherRuinedPortal));
         let mut old = Life::default();

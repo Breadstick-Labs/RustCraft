@@ -673,8 +673,13 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
-                if matches!(block.launch_id(), 4367..=4371) {
-                    if let Some(age) = block.crop_age() {
+                if matches!(block.launch_id(), 59 | 104 | 105 | 180 | 4367..=4371) {
+                    // Studio has no saved counters. Bare stems show the full-height model.
+                    let age = match block {
+                        Block::PumpkinStem | Block::MelonStem => Some(7),
+                        _ => block.crop_age(),
+                    };
+                    if let Some(age) = age {
                         caption.push_str(&format!("  Age {age}"));
                         search.push_str(&format!(" age {age}"));
                     }
@@ -2127,6 +2132,45 @@ mod tests {
     }
 
     #[test]
+    fn straight_stems_share_the_stem_material_and_pick_their_seeds() {
+        let entries = items();
+        let rows = states(&entries);
+        for (stem, seed) in [(Block::PumpkinStem, 361), (Block::MelonStem, 362)] {
+            for age in 0..=7 {
+                let row = &rows[stem.stem_at(age).state_id() as usize];
+                assert_eq!(row.item, rows[stem.state_id() as usize].item);
+                assert_eq!(
+                    entries[row.item.unwrap()].stack,
+                    Stack::one(stem.launch_id())
+                );
+                assert_eq!(
+                    rustcraft_survival::placement::pick(row.block),
+                    Some(Stack::one(seed))
+                );
+                assert!(row.caption.contains(&format!("Age {age}")));
+                assert!(row.matches(&format!("stem age {age}"), &entries));
+            }
+        }
+    }
+
+    #[test]
+    fn field_crop_ages_are_visible_and_searchable() {
+        let entries = items();
+        let rows = states(&entries);
+        for age in 0..=7 {
+            for (block, name) in [
+                (Block::wheat(age), "wheat"),
+                (Block::carrots(age), "carrots"),
+                (Block::potatoes(age), "potatoes"),
+            ] {
+                let row = &rows[block.state_id() as usize];
+                assert!(row.caption.contains(&format!("Age {age}")));
+                assert!(row.matches(&format!("{name} age {age}"), &entries));
+            }
+        }
+    }
+
+    #[test]
     fn wild_growth_poses_are_searchable_and_link_to_four_stacks() {
         let entries = items();
         let rows = states(&entries);
@@ -3300,6 +3344,19 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 4);
+    }
+
+    #[test]
+    fn fertilizer_and_white_pigment_have_their_own_search_and_tile() {
+        let entries = items();
+        for (id, meta, name, sprite) in [(351, 15, "bone meal", 272), (721, 0, "white dye", 175)] {
+            let entry = entries
+                .iter()
+                .find(|e| (e.stack.id, e.stack.meta) == (id, meta))
+                .unwrap();
+            assert!(entry.creative && entry.matches(name), "{}", entry.name);
+            assert_eq!(entry.tiles.sprite, Some(sprite));
+        }
     }
 
     #[test]

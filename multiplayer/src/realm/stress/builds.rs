@@ -167,7 +167,20 @@ impl Build {
                         w.set(a, Y + 1, z + 1, Block::Farmland);
                         let stem = [a, Y + 2, z + 1];
                         assert!(life.environment.plant(w, life.time, stem, Block::MelonStem));
-                        assert!(life.environment.fertilize(w, stem));
+                        for _ in 0..4 {
+                            assert!(life.environment.fertilize(w, stem));
+                            if w.get(a, Y + 2, z + 1).young_stem_age().is_none() {
+                                break;
+                            }
+                        }
+                        assert_eq!(
+                            w.get(a, Y + 2, z + 1),
+                            if load == Block::Melon {
+                                Block::AttachedMelonStem
+                            } else {
+                                Block::MelonStem
+                            }
+                        );
                     } else {
                         w.set(a, Y, z - 2, Block::Stone);
                         w.set(a, Y, z - 3, Block::Air);

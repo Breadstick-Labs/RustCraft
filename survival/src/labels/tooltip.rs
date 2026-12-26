@@ -132,10 +132,13 @@ impl Description {
                 ConduitPower => "Conduit Power",
                 Levitation => "Levitation",
                 DolphinsGrace => "Dolphin's Grace",
+                Blindness => "Blindness",
+                Wither => "Wither",
+                Saturation => "Saturation",
             };
             let tone = match dose.effect {
                 Slowness | Harming | Weakness | Poison | Hunger | Nausea | Freezing
-                | Levitation => Penalty,
+                | Levitation | Blindness | Wither => Penalty,
                 _ => Bonus,
             };
             let level = dose.amplifier + 1;
@@ -143,7 +146,7 @@ impl Description {
             if level > 1 {
                 text.push_str(rank(level));
             }
-            if dose.ticks > 1 {
+            if dose.ticks > 1 && dose.effect != Saturation {
                 let sec = dose.ticks / 20;
                 text.push_str(&format!(" ({}:{:02})", sec / 60, sec % 60));
             }
@@ -186,7 +189,11 @@ impl Description {
                 self.line(Muted, "Ingredients:");
                 self.line(Bonus, " Netherite Ingot");
             }
-            677 => self.line(Penalty, "Bad Omen (100:00)"),
+            677 => {
+                if let Some(rank) = omen_rank(s.meta) {
+                    self.line(Bonus, format!("Bad Omen{rank} (100:00)"));
+                }
+            }
             682 if view.creative && s.stew_effect().is_some() => {
                 self.effects(s.stew_effect().into_iter())
             }
@@ -228,10 +235,7 @@ impl Description {
         }
         if !s.is_ominous_banner() {
             for (pattern, dye) in s.banner_layers() {
-                let pigment = super::variant_name(Stack {
-                    meta: u64::from(15 - dye),
-                    ..Stack::one(351)
-                });
+                let pigment = super::variant_name(Stack::dye(15 - dye).unwrap());
                 let motif = crate::stations::PATTERNS[usize::from(pattern - 1)];
                 self.line(Muted, format!("{motif} · {pigment}"));
             }
@@ -256,6 +260,14 @@ impl Description {
 
 fn rank(level: u8) -> &'static str {
     ["", " I", " II", " III", " IV", " V", " VI", " VII"][usize::from(level)]
+}
+
+pub(super) fn omen_rank(amplifier: u64) -> Option<&'static str> {
+    match amplifier {
+        0 => Some(""),
+        1..=4 => Some(rank(amplifier as u8 + 1)),
+        _ => None,
+    }
 }
 
 fn rarity(s: Stack) -> Style {
@@ -508,24 +520,23 @@ mod tests {
 
     #[test]
     fn inspection_respects_hidden_details() {
-        for meta in 1..=5 {
+        for meta in 1..=36 {
             let stew = Stack {
                 meta,
                 ..Stack::one(682)
             };
             assert_eq!(describe(stew, NORMAL).plain(), "Suspicious Stew");
-            assert!(
-                describe(
-                    stew,
-                    View {
-                        creative: true,
-                        ..NORMAL
-                    }
-                )
-                .lines
-                .len()
-                    > 1
+            let creative = describe(
+                stew,
+                View {
+                    creative: true,
+                    ..NORMAL
+                },
             );
+            assert!(creative.lines.len() > 1);
+            if matches!(meta, 12 | 34..=36) {
+                assert_eq!(creative.plain(), "Suspicious Stew\nSaturation");
+            }
             assert_eq!(
                 describe(stew, ADVANCED),
                 describe(Stack::one(682), ADVANCED)
@@ -590,15 +601,16 @@ mod tests {
         }
         for (i, pattern) in PATTERNS.iter().enumerate() {
             for meta in 0..16 {
-                let dye = Stack {
-                    meta,
-                    ..Stack::one(351)
-                };
+                let dye = Stack::dye(meta).unwrap();
                 let banner = preview([Stack::one(4257), dye], i as u8 + 1).unwrap();
                 let label = describe(banner, NORMAL);
                 assert_eq!(
                     label.lines[1].1,
-                    format!("{pattern} · {}", super::super::variant_name(dye))
+                    if meta == 15 {
+                        format!("{pattern} · White Dye")
+                    } else {
+                        format!("{pattern} · {}", super::super::variant_name(dye))
+                    }
                 );
             }
         }

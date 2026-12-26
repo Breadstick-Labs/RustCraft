@@ -122,6 +122,7 @@ pub struct RuleOptions {
     pub spawn_animals: Option<bool>,
     pub spawn_monsters: Option<bool>,
     pub pvp: Option<bool>,
+    pub natural_regeneration: Option<bool>,
     pub advance_time: Option<bool>,
     pub sleep_percentage: Option<u8>,
 }
@@ -135,6 +136,9 @@ impl RuleOptions {
         }
         if let Some(v) = self.spawn_monsters {
             rules.spawn_monsters = v;
+        }
+        if let Some(v) = self.natural_regeneration {
+            rules.natural_regeneration = v;
         }
         if let Some(v) = self.advance_time {
             rules.advance_time = v;

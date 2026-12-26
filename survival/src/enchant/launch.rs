@@ -107,6 +107,11 @@ pub(super) const EQUIPMENT: &[(u16, u8, u64)] = &[
     (284, 22, TOOL),
     (285, 22, TOOL),
     (286, 22, TOOL),
+    (290, 15, TOOL),
+    (291, 5, TOOL),
+    (292, 14, TOOL),
+    (293, 10, TOOL),
+    (294, 22, TOOL),
     (298, 15, HELMET),
     (299, 15, ARMOR),
     (300, 15, ARMOR),
@@ -137,4 +142,5 @@ pub(super) const EQUIPMENT: &[(u16, u8, u64)] = &[
     (669, 15, ARMOR),
     (670, 15, ARMOR),
     (671, 15, BOOTS),
+    (722, 13, TOOL),
 ];

@@ -28,12 +28,104 @@ struct Vault {
     next: u64,
     seed: u64,
     index: usize,
+    // Bind the reward table when the player pays. Older saves can already
+    // be halfway through a payout and must keep the same order and length.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fields_rewards: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    bottle_levels: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    weighted_rewards: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+impl Vault {
+    fn current(&self, ominous: bool) -> Option<Stack> {
+        let table = if self.weighted_rewards {
+            loot::Table::Fields
+        } else if self.fields_rewards {
+            loot::Table::Apples
+        } else {
+            loot::Table::Legacy
+        };
+        let items = loot::payout(self.seed, ominous, table);
+        let stack = *items.get(self.index)?;
+        Some(if self.bottle_levels {
+            loot::level_bottle(stack, self.seed, self.index, ominous)
+        } else {
+            stack
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(from = "SavedOmen")]
 struct Omen {
-    trial: bool,
-    until: u64,
+    // Weaker, longer effects can resurface when the strongest wears off.
+    bad_until: [u64; 5],
+    trial_until: u64,
+}
+
+pub(in crate::life) struct MovingOmen {
+    owner: u64,
+    departed: u64,
+    effect: Option<Omen>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedOmen {
+    Current {
+        bad_until: [u64; 5],
+        trial_until: u64,
+    },
+    Legacy {
+        trial: bool,
+        until: u64,
+    },
+}
+
+impl From<SavedOmen> for Omen {
+    fn from(saved: SavedOmen) -> Self {
+        match saved {
+            SavedOmen::Current {
+                bad_until,
+                trial_until,
+            } => Self {
+                bad_until,
+                trial_until,
+            },
+            SavedOmen::Legacy { trial: true, until } => Self {
+                trial_until: until,
+                ..Self::default()
+            },
+            SavedOmen::Legacy {
+                trial: false,
+                until,
+            } => Self {
+                bad_until: [until, 0, 0, 0, 0],
+                ..Self::default()
+            },
+        }
+    }
+}
+
+impl Omen {
+    fn rebase(&mut self, from: u64, to: u64) {
+        for end in self.bad_until.iter_mut().chain([&mut self.trial_until]) {
+            *end = if *end > from {
+                to.saturating_add(*end - from)
+            } else {
+                0
+            };
+        }
+    }
+
+    fn bad_level(&self, now: u64) -> Option<u64> {
+        self.bad_until
+            .iter()
+            .rposition(|&end| now < end)
+            .map(|index| index as u64 + 1)
+    }
 }
 
 impl Relics {
@@ -52,8 +144,56 @@ impl Relics {
         self.vaults.remove(&p);
     }
 
+    // Only expose the active tier. An expired entry can still be present
+    // between world steps, and a weaker bottle may have outlasted it.
+    pub(in crate::life) fn omen_timers(&self, owner: u64, now: u64) -> (Option<(u8, u32)>, u32) {
+        let Some(omen) = self.omens.get(&owner) else {
+            return (None, 0);
+        };
+        let bad = omen.bad_level(now).map(|level| {
+            let ticks = omen.bad_until[level as usize - 1] - now;
+            (level as u8, ticks.min(120_000) as u32)
+        });
+        let trial = omen.trial_until.saturating_sub(now).min(90_000) as u32;
+        (bad, trial)
+    }
+
     pub(in crate::life) fn clear_omen(&mut self, owner: u64) {
         self.omens.remove(&owner);
+    }
+
+    pub(in crate::life) fn take_omen(&mut self, owner: u64, departed: u64) -> MovingOmen {
+        MovingOmen {
+            owner,
+            departed,
+            effect: self.omens.remove(&owner),
+        }
+    }
+
+    pub(in crate::life) fn bring_omen(&mut self, moving: MovingOmen, now: u64) {
+        // A parked layer in a legacy checkpoint can still have an old copy,
+        // even when milk or death cleared the effect in the active layer.
+        self.clear_omen(moving.owner);
+        if let Some(mut effect) = moving.effect {
+            effect.rebase(moving.departed, now);
+            if effect.trial_until > now || effect.bad_level(now).is_some() {
+                self.omens.insert(moving.owner, effect);
+            }
+        }
+    }
+
+    // The chamber needs absolute deadlines. Only the owner's online ticks
+    // spend them, even when peers keep this dimension running after a reload.
+    pub(in crate::life) fn pause_absent_omens(&mut self, now: u64, observers: &[Observer]) {
+        if self.omens.is_empty() {
+            return;
+        }
+        let online: BTreeSet<_> = observers.iter().map(|o| o.owner).collect();
+        for (owner, omen) in &mut self.omens {
+            if !online.contains(owner) {
+                omen.rebase(now, now.wrapping_add(1));
+            }
+        }
     }
 
     pub(super) fn custom_egg(&self, p: Cell) -> Option<Egg> {
@@ -88,15 +228,16 @@ impl Life {
     }
 
     pub(in crate::life) fn drink_omen(&mut self, actor: &mut Explorer, aim: Aim) {
-        self.relics.omens.insert(
-            actor.owner,
-            Omen {
-                trial: false,
-                until: self.time + 120000,
-            },
-        );
-        consume(&mut actor.pack.items.belt[aim.slot]);
-        actor.journal.use_item(677);
+        let Some(stack) = actor.pack.items.belt[aim.slot].filter(|s| s.id == 677 && s.valid())
+        else {
+            return;
+        };
+        let omen = self.relics.omens.entry(actor.owner).or_default();
+        omen.bad_until[stack.meta as usize] = self.time.saturating_add(120_000);
+        if actor.mode != crate::progress::Mode::Creative {
+            consume(&mut actor.pack.items.belt[aim.slot]);
+            actor.record_meal(677);
+        }
     }
 
     pub(in crate::life) fn use_relic(
@@ -141,6 +282,9 @@ impl Life {
                     seed: draw(p, w.seed() ^ actor.owner, self.time),
                     index: 0,
                     next: self.time + 14,
+                    fields_rewards: ominous && w.generator().has_fields(),
+                    bottle_levels: true,
+                    weighted_rewards: w.generator().has_fields(),
                 },
             );
         } else if let Some((_, ominous, 0 | 1)) = block.trial_state()
@@ -166,7 +310,9 @@ impl Life {
         observers: &[Observer],
         active: &mut BTreeMap<Cell, Block>,
     ) {
-        self.relics.omens.retain(|_, o| self.time < o.until);
+        self.relics
+            .omens
+            .retain(|_, o| self.time < o.trial_until || o.bad_level(self.time).is_some());
         // Keep loaded encounters running even if the last player leaves.
         // Never force terrain to load for a distant reward or cooldown.
         for &p in self.relics.waves.keys().chain(self.relics.vaults.keys()) {
@@ -193,7 +339,8 @@ impl Life {
         };
         let seed = draw(p, 0x5641554c54, time / 20);
         let items = loot::vault(seed, ominous);
-        Some(items[(mix(seed) % items.len() as u64) as usize])
+        let index = (mix(seed) % items.len() as u64) as usize;
+        Some(loot::level_bottle(items[index], seed, index, ominous))
     }
 
     /// Idle previews use a separate stream, never the next opening's rolls.
@@ -205,10 +352,7 @@ impl Life {
         if state == 0 {
             return None;
         }
-        let opening = self.relics.vaults.get(&p)?;
-        loot::vault(opening.seed, ominous)
-            .get(opening.index)
-            .copied()
+        self.relics.vaults.get(&p)?.current(ominous)
     }
 
     fn tick_vault(
@@ -245,7 +389,7 @@ impl Life {
         opening.next = self.time + 20;
         if state == 2 {
             self.set_relic(w, p, Block::vault(face, ominous, 3));
-        } else if let Some(&stack) = loot::vault(opening.seed, ominous).get(opening.index) {
+        } else if let Some(stack) = opening.current(ominous) {
             opening.index += 1;
             self.drop_stack(above(middle(p), 0.7), stack);
         } else {

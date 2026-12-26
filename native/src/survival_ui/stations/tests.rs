@@ -271,10 +271,7 @@ fn six_weaves_cycle_through_the_belt_then_reopen_without_losing_the_design() {
     actor.pack.items.belt[0] = Some(Stack::one(4257));
     for pattern in [1, 2, 3, 4, 5, 32] {
         let source = actor.pack.items.belt[0].unwrap();
-        let dye = Stack {
-            meta: u64::from(pattern % 16),
-            ..Stack::one(351)
-        };
+        let dye = Stack::dye(pattern % 16).unwrap();
         actor.pack.items.belt[1] = Some(dye);
         for i in 0..2 {
             act(&mut actor, Command::QuickMove(Slot::Belt(i)));

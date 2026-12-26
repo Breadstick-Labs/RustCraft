@@ -147,7 +147,7 @@ fn the_live_stand_brews_every_reachable_variant_and_resumes_each_recipe() {
             def.id
         );
     }
-    assert_eq!(edges.len(), 384);
+    assert_eq!(edges.len(), 334);
     let mut reached = BTreeSet::from([(373, 0)]);
     loop {
         let before = reached.len();
@@ -160,18 +160,16 @@ fn the_live_stand_brews_every_reachable_variant_and_resumes_each_recipe() {
             break;
         }
     }
-    assert_eq!(reached.len(), 161);
+    assert_eq!(reached.len(), 141);
     for stack in stacks() {
         let (formula, form) = Formula::read(stack).unwrap();
         assert_eq!(
             reached.contains(&key(stack)),
-            form != Tipped && !matches!(formula.kind(), Kind::Uncraftable | Kind::Luck)
+            stack == formula.stack(form)
+                && form != Tipped
+                && !matches!(formula.kind(), Kind::Uncraftable | Kind::Luck)
         );
     }
-    for &(a, i, b) in launch::BREWS.iter().chain(AQUATIC) {
-        assert_eq!(brew(bottle(a).unwrap(), i), bottle(b));
-    }
-    assert_eq!(brew(bottle(8192).unwrap(), 289), bottle(16384));
     assert_eq!(brew(bottle(64).unwrap(), 289), bottle(20482));
 }
 
@@ -251,4 +249,60 @@ fn arrow_recipes_keep_every_grade_and_require_the_right_center() {
             json!({"made":arrow,"input":f.stack(Lingering)}),
         );
     }
+}
+
+#[test]
+fn old_metadata_cannot_override_the_live_formula_or_start_a_retired_recipe() {
+    for form in [Drink, Splash, Lingering] {
+        let flask = |kind| Formula::find(kind, Grade::Base).unwrap().stack(form);
+        assert_eq!(
+            brew(flask(Kind::Water), ICE_BALL),
+            Some(flask(Kind::Mundane))
+        );
+        assert_eq!(brew(flask(Kind::Water), 376), Some(flask(Kind::Weakness)));
+        assert_eq!(brew(flask(Kind::Awkward), 376), None);
+    }
+    for stack in stacks() {
+        let (formula, form) = Formula::read(stack).unwrap();
+        let canonical = formula.stack(form);
+        if canonical != stack {
+            for def in ITEMS {
+                assert_eq!(brew(stack, def.id), brew(canonical, def.id));
+            }
+        }
+    }
+    assert_eq!(brew(bottle(8192).unwrap(), 289), bottle(20482));
+    assert_eq!(brew(bottle(0).unwrap(), 353), bottle(64));
+
+    let mut retired = 0;
+    for &(meta, ingredient, _) in launch::BREWS.iter().chain(AQUATIC) {
+        let input = bottle(meta).unwrap();
+        if brew(input, ingredient).is_some() {
+            continue;
+        }
+        retired += 1;
+        let old = BrewingStand {
+            bottles: [Some(input), None, None],
+            ingredient: Some(Stack::one(ingredient)),
+            fuel: BrewFuel {
+                powder: None,
+                charges: 19,
+            },
+            remaining: 1,
+            active_ingredient: Some(ingredient),
+        };
+        let mut saved = serde_json::to_value(&old).unwrap();
+        let mut restored: BrewingStand = serde_json::from_value(saved.clone()).unwrap();
+        let idle = BrewingStand {
+            remaining: 0,
+            active_ingredient: None,
+            ..old
+        };
+        assert_eq!(restored, idle);
+        restored.tick();
+        assert_eq!(restored, idle);
+        saved["brewing_stand"]["remaining"] = json!(401);
+        assert!(serde_json::from_value::<BrewingStand>(saved).is_err());
+    }
+    assert_eq!(retired, 53);
 }

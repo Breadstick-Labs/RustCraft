@@ -53,6 +53,12 @@ fn wheat_meal_matches_carrot_rolls_and_requires_supported_unripe_plants() {
     };
     let mut seen = [false; 4];
     w.set(15, 109, 0, Block::Farmland);
+    w.set(15, 110, 0, Block::Wheat0);
+    actor.pack.items.belt[0] = Stack::dye(15);
+    let out = life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+    assert_eq!(out.changed, None);
+    assert_eq!(w.get(15, 110, 0), Block::Wheat0);
+    assert_eq!(actor.pack.items.belt[0], Stack::dye(15));
     for t in 0..32 {
         life.time = t;
         for age in [0, 3, 6] {

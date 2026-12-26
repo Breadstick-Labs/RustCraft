@@ -31,10 +31,15 @@ mod resources;
 mod scrap;
 mod scutes;
 
+const COPPER_HOE: Rgb = [226, 120, 67];
 const NETHERITE: Rgb = [88, 78, 94];
 
 pub(super) fn origin(s: Stack) -> [u32; 2] {
     let tile = match s.id {
+        // The four water breathing bottles end at 271. Slot 95 is the pig egg.
+        351 if s.meta == 15 => 272,
+        721 => 175,
+        722 => 291,
         351 => 160 + (s.meta as u32 & 15),
         // Keep the original red bed at 99. The other quilts occupy
         // 127..=141, after the last launch item (382).
@@ -84,6 +89,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         702 => 959,
         703 => 960,
         704 => 961,
+        720 => 962,
         524 => 1021,
         525 => 1022,
         693..=699 => 1010 + u32::from(s.id - 693),
@@ -302,6 +308,7 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
         268..=271 | 290 => WOOD,
         272..=275 | 291 => [138, 148, 143],
         663..=667 => NETHERITE,
+        722 => COPPER_HOE,
         276..=279 | 293 => DIAMOND,
         283..=286 | 294 => GOLD,
         _ => STEEL,
@@ -311,7 +318,7 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
         257 | 270 | 274 | 278 | 285 | 664 => Pick,
         258 | 271 | 275 | 279 | 286 | 666 => Axe,
         267 | 268 | 272 | 276 | 283 | 663 => Sword,
-        290..=294 | 667 => Hoe,
+        290..=294 | 667 | 722 => Hoe,
         _ => return None,
     };
     Some((shape, material))
@@ -326,6 +333,12 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
     );
     // Cool reflected edges on metal and gems, a broad matte highlight on stone.
     let [deep, low, lit, bright] = match rgb {
+        COPPER_HOE => [
+            [117, 50, 34],
+            [159, 69, 42],
+            [253, 165, 90],
+            [255, 220, 152],
+        ],
         NETHERITE => [[38, 31, 43], [60, 49, 67], [150, 132, 150], [233, 208, 198]],
         WOOD => [[81, 42, 30], [111, 63, 34], [192, 134, 74], [233, 184, 112]],
         STEEL => [
@@ -483,7 +496,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),
-        411..=413 | 415 | 423 | 424 | 701 => game_meals::draw(c, id),
+        411..=413 | 415 | 423 | 424 | 701 | 720 => game_meals::draw(c, id),
         261 => gear::bow(c),
         702 => scutes::draw(c),
         703 => scutes::armor(c, s),
@@ -771,7 +784,9 @@ fn draw(c: &mut Sprite, s: Stack) {
         347 => keepsakes::clock(c),
         348 => powders::glowstone(c),
         349 | 350 => food::fish(c, id == 350),
+        351 if s.meta == 15 => materials::bone_meal(c),
         351 => materials::dye(c, s.meta),
+        721 => materials::dye(c, 15),
         353 => powders::sugar(c),
         354 => food::cake(c),
         355 => fittings::bed(c, s.meta),

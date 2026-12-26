@@ -1,5 +1,5 @@
 use super::*;
-use crate::furnishings::{Picture, Record, near, within};
+use crate::furnishings::{FishingLine, Picture, Record, RodCast, near, within};
 use rustcraft_voxel::machines::{Instrument, Note};
 
 // The cake and candle share a cell, even when both are targeted from above.
@@ -13,6 +13,78 @@ fn targets_candle(
     let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
     rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
         .is_some_and(|t| eye[1] + t * aim.direction[1] > cell[1] as f32 + 0.5)
+}
+
+impl FishingLine {
+    /// Check the line limit from the angler's feet, including the endpoint.
+    pub fn reachable(feet: Point, float: Point) -> bool {
+        dist(feet, float) <= 32. * 32.
+    }
+
+    pub(crate) fn landing(w: &mut World, eye: Point, aim: Point) -> Option<Point> {
+        // Bound both segment searches before converting coordinates to cells.
+        if !eye.iter().all(|v| v.abs() < 16_000_000.) || !aim.iter().all(|v| v.abs() <= 1.) {
+            return None;
+        }
+        let mut p = eye;
+        let mut velocity = aim.map(|d| d * 0.85);
+        for step in 0..39 {
+            let end = std::array::from_fn(|i| p[i] + velocity[i]);
+            let impact = arrows::contact(w, p, velocity);
+            let limit = impact.as_ref().map_or(f32::INFINITY, |hit| hit.fraction);
+            // A submerged cast travels one unobstructed step out of the hand.
+            let immersed = step == 0 && w.medium(eye).is_water();
+            if !immersed && let Some(q) = Self::first_water(w, p, end, velocity, limit) {
+                return Self::surface(w, q);
+            }
+            if impact.is_some() {
+                return None;
+            }
+            p = end;
+            velocity[1] -= 0.055;
+        }
+        None
+    }
+
+    // A single segment can cross a shallow pool and reach stone. Test the
+    // same water triangles as picking, including the water in aquatic plants.
+    fn first_water(
+        w: &mut World,
+        p: Point,
+        end: Point,
+        velocity: Point,
+        mut limit: f32,
+    ) -> Option<Point> {
+        use rustcraft_voxel::water;
+        let a = cell(p);
+        let b = cell(end);
+        let [xs, ys, zs] = std::array::from_fn(|i| a[i].min(b[i])..=a[i].max(b[i]));
+        let mut first = None;
+        for y in ys {
+            for x in xs.clone() {
+                for z in zs.clone() {
+                    if !Self::can_float(w.get(x, y, z)) {
+                        continue;
+                    }
+                    let pos = [x, y, z];
+                    let heights = water::corners(pos, |c| at(w, c));
+                    let origin: Point = std::array::from_fn(|i| p[i] - pos[i] as f32);
+                    if let Some((t, _)) =
+                        water::intersection(heights, origin.into(), velocity.into(), 1.)
+                        && t < limit
+                    {
+                        limit = t;
+                        // Keep a hit on a shared face in its actual wet cell.
+                        first = Some(std::array::from_fn(|i| {
+                            let low = pos[i] as f32;
+                            (p[i] + velocity[i] * t).clamp(low, (low + 1.).next_down())
+                        }));
+                    }
+                }
+            }
+        }
+        first
+    }
 }
 
 impl Explorer {
@@ -138,10 +210,10 @@ impl Life {
                 }
             }
             Command::Use if id == 346 => {
-                if let Some(line) = self.furnishings.lines.remove(&a.owner) {
+                if let Some(line) = self.furnishings.lines.get(&a.owner).copied() {
                     if line.biting(self.time)
                         && line.in_water(w)
-                        && dist(line.float, aim.feet) < 32. * 32.
+                        && FishingLine::reachable(aim.feet, line.float)
                     {
                         let roll = crate::environment::mix(
                             w.seed()
@@ -157,18 +229,30 @@ impl Life {
                             crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                         }
                     }
+                    self.stop_fishing(a.owner);
                 } else {
-                    let eye = [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]];
-                    if self.furnishings.cast(
+                    let eye = player.map_or_else(
+                        || [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]],
+                        |p| p.eye().to_array(),
+                    );
+                    let spells = held?.spells();
+                    let rod = RodCast {
+                        time: self.time,
+                        lure: spells.level(crate::enchant::LURE),
+                        luck: spells.level(crate::enchant::LUCK_OF_THE_SEA),
+                    };
+                    if let Some(start) = self.furnishings.cast_rod(
                         w,
                         a.owner,
-                        eye,
+                        (aim.feet, eye),
                         aim.direction,
-                        self.time,
+                        rod,
                         self.environment.weather,
                     ) {
-                        self.alchemy
-                            .observe_line(w, a.owner, self.furnishings.lines[&a.owner]);
+                        if rod.lure != 0 || rod.luck != 0 {
+                            self.alchemy.rods.insert(a.owner, rod);
+                        }
+                        self.alchemy.approaches.insert(a.owner, start);
                         a.journal.use_item(id);
                     }
                 }
@@ -224,8 +308,8 @@ impl Life {
                         let glow = ink.id == 602;
                         a.interaction.tell(Feedback::SignGlow(glow), self.time);
                         out.field_action = Some(FieldAction::Ink { glow });
-                    } else if let Some(dye) = held.filter(|s| s.id == 351 && s.valid())
-                        && self.furnishings.signs.apply_dye(h, back, dye.meta)
+                    } else if let Some(dye) = held.and_then(Stack::dye_color)
+                        && self.furnishings.signs.apply_dye(h, back, u64::from(dye))
                     {
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
@@ -236,14 +320,14 @@ impl Life {
                         self.open_sign(a, h, back);
                     }
                 } else if let Some(remaining) = at(w, h).cake_slices() {
-                    // A sneaking builder uses the face without taking a serving.
-                    if player.is_some_and(|p| p.sneaking)
-                        && held.and_then(crate::placement::block).is_some()
-                    {
-                        return None;
-                    }
                     let cake = at(w, h);
                     let candle = cake.cake_candle();
+                    let ignition = candle.filter(|_| id == 259);
+                    // Secondary use gives the held item priority. Flint and
+                    // steel acts on the wick itself, even while sneaking.
+                    if player.is_some_and(|p| p.sneaking) && held.is_some() && ignition.is_none() {
+                        return None;
+                    }
                     if cake == Block::Cake
                         && let Some(next) = Block::candle_cake(id, false)
                     {
@@ -265,11 +349,10 @@ impl Life {
                                 consume(&mut a.pack.items.belt[aim.slot]);
                             }
                             a.journal.use_item(id);
+                            self.machines.vibrate(w, h, self.time, 11, true);
                             out.changed = Some(h);
                         }
-                    } else if let Some((wax, lit)) = candle
-                        && id == 259
-                    {
+                    } else if let Some((wax, lit)) = ignition {
                         if !lit
                             && held.is_some_and(Stack::valid)
                             && self.change(w, h, Block::candle_cake(wax, true).unwrap())
@@ -278,6 +361,7 @@ impl Life {
                                 crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                             }
                             a.journal.use_item(id);
+                            self.machines.vibrate(w, h, self.time, 11, true);
                             out.changed = Some(h);
                         }
                     } else if let Some((wax, true)) = candle
@@ -285,15 +369,22 @@ impl Life {
                         && targets_candle(w, h, aim, player)
                     {
                         if self.change(w, h, Block::candle_cake(wax, false).unwrap()) {
+                            self.machines.vibrate(w, h, self.time, 11, true);
                             out.changed = Some(h);
                         }
-                    } else if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                    } else if !free && a.vitals.food >= 20 {
+                        // Declining a serving still allows the item in hand to be used.
+                        return None;
+                    } else if self.change(w, h, Block::cake(remaining - 1)) {
                         if let Some((wax, _)) = candle {
                             self.drop_stack(center(h), Stack::one(wax));
                         }
                         let before = a.vitals.food;
-                        a.vitals.eat(2, 0.1);
-                        self.machines.vibrate(w, h, self.time, 11, true);
+                        a.vitals.eat_meal(2, 0.1, free);
+                        self.machines.vibrate(w, h, self.time, 8, true);
+                        if remaining == 1 {
+                            self.machines.vibrate(w, h, self.time, 12, true);
+                        }
                         a.interaction
                             .tell(Feedback::Ate(354, a.vitals.food - before), self.time);
                         out.changed = Some(h);
@@ -337,8 +428,13 @@ impl Life {
         Some(out)
     }
     pub(super) fn tick_furnishings(&mut self, w: &mut World, players: &[Point]) {
-        self.furnishings
-            .tick(w, self.time, self.environment.weather);
+        self.furnishings.tick_rods(
+            w,
+            self.time,
+            self.environment.weather,
+            &self.alchemy.rods,
+            &mut self.alchemy.approaches,
+        );
         let check_supports = self.time.is_multiple_of(20);
         if players.is_empty()
             || (self.furnishings.records.is_empty()

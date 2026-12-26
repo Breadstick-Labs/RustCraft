@@ -63,3 +63,4 @@ id,kind,tier,speed,block_cost,hit_cost,use_cost,armor
 679,Brush,0,1,0,0,1,0
 700,Shield,0,1,0,0,0,0
 703,WolfArmor,0,1,0,0,0,0
+722,Hoe,2,5,1,1,1,0

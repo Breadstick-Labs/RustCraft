@@ -134,6 +134,9 @@ struct Options {
     spawn_monsters: Option<bool>,
     #[arg(long, env = "RUSTCRAFT_PVP", action=clap::ArgAction::Set)]
     pvp: Option<bool>,
+    /// Allow food-based healing and Peaceful recovery.
+    #[arg(long, env = "RUSTCRAFT_NATURAL_REGENERATION", action=clap::ArgAction::Set)]
+    natural_regeneration: Option<bool>,
     /// Let the sun move and allow sleeping to advance the world clock.
     #[arg(long, env = "RUSTCRAFT_ADVANCE_TIME", action=clap::ArgAction::Set)]
     advance_time: Option<bool>,
@@ -274,7 +277,7 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         source("capacity"),
     );
     println!(
-        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({}) advance_time={} ({}) sleep_percentage={} ({})",
+        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({}) natural_regeneration={} ({}) advance_time={} ({}) sleep_percentage={} ({})",
         rules.difficulty,
         rule("difficulty"),
         rules.spawn_animals,
@@ -283,6 +286,8 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         rule("spawn_monsters"),
         rules.pvp,
         rule("pvp"),
+        rules.natural_regeneration,
+        rule("natural_regeneration"),
         rules.advance_time,
         rule("advance_time"),
         rules.sleep_percentage,
@@ -327,6 +332,7 @@ async fn main() -> Result<()> {
         spawn_animals: o.spawn_animals,
         spawn_monsters: o.spawn_monsters,
         pvp: o.pvp,
+        natural_regeneration: o.natural_regeneration,
         advance_time: o.advance_time,
         sleep_percentage: o.sleep_percentage,
     };

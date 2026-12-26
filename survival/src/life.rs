@@ -22,13 +22,14 @@ pub use brewing::{BrewingView, StandSound};
 mod campfires;
 mod cargo;
 mod channels;
+mod chorus;
 mod collection;
 pub use collection::{Collected, Collection};
 mod gesture;
 mod rest;
 pub use activity::{
-    Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable, consumable_stack,
-    meal_ticks,
+    Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, can_eat_full, consumable,
+    consumable_stack, meal_ticks,
 };
 pub use gesture::{ActionSound, Gesture, GoatHorn};
 pub mod combat;
@@ -239,13 +240,22 @@ pub struct Explorer {
     // Capture the specific stack on press. Like the held button, it is
     // private to the simulation and never restored from a checkpoint.
     #[serde(skip)]
-    serving: Option<Stack>,
+    serving: Option<(usize, Stack)>,
+    // Only between a host contact step and its matching action.
+    #[serde(skip)]
+    food_due: bool,
     #[serde(
         default,
         with = "rustcraft_voxel::player::checkpoint",
         skip_serializing_if = "gesture::HornCooldown::ready"
     )]
     horn_cooldown: gesture::HornCooldown,
+    #[serde(
+        default,
+        with = "rustcraft_voxel::player::checkpoint",
+        skip_serializing_if = "gesture::FruitCooldown::ready"
+    )]
+    fruit_cooldown: gesture::FruitCooldown,
     #[serde(skip)]
     placing: Option<(usize, u16, u64)>,
     #[serde(default)]
@@ -548,6 +558,10 @@ pub struct Life {
     // Active bodies in this dimension, refreshed before growth and after pushes.
     #[serde(skip)]
     growth_players: Vec<Point>,
+    // Map each observed player to a body. A dead observer can regain a
+    // body on this tick without displacing someone at the old position.
+    #[serde(skip)]
+    growth_slots: Vec<(u64, Option<usize>)>,
     #[serde(default)]
     pub mill: Option<mill::Mill>,
     #[serde(default)]
@@ -1360,7 +1374,7 @@ impl Life {
         self.release_shoulders(actor.owner, feet);
         actor.chart.clear();
         actor.chart_key = None;
-        self.furnishings.lines.remove(&actor.owner);
+        self.stop_fishing(actor.owner);
         actor.weapon = None;
         if let Some(id) = actor.mount.take() {
             self.release_ride(id, actor.owner);
@@ -1388,6 +1402,7 @@ impl Life {
         {
             rest.abandoned = true;
         }
+        actor.serving = None;
         actor.interaction = Interaction::default();
         actor.wake_position = None;
         actor.placing = None;
@@ -1452,6 +1467,7 @@ impl Life {
             })
             .collect();
         let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
+        self.relics.pause_absent_omens(self.time, &observers);
         self.step_world(w, &positions, &observers);
         for p in &mut positions {
             *p = w.after_push(*p);
@@ -1506,8 +1522,16 @@ impl Life {
             self.encounter_tick(w, players, vulnerable);
         }
         self.growth_players.clear();
-        self.growth_players
-            .extend(observers.iter().filter(|o| o.active).map(|o| o.feet));
+        self.growth_slots.clear();
+        for o in observers {
+            if !o.position_only {
+                self.growth_slots
+                    .push((o.owner, o.active.then_some(self.growth_players.len())));
+            }
+            if o.active {
+                self.growth_players.push(o.feet);
+            }
+        }
         self.prepare_hearts();
         self.families.flash = None;
         let mut trap = None;
@@ -1572,12 +1596,35 @@ impl Life {
         self.tick_furnishings(w, players);
         self.tick_campfires(w);
         self.tick_hoppers(w, players);
-        self.alchemy.closed_water.retain(|id, cast| {
+        let current = |id: &u64, cast: u64| {
             self.furnishings
                 .lines
                 .get(id)
-                .is_some_and(|line| line.cast == *cast)
+                .is_some_and(|line| line.cast == cast)
+        };
+        // A missed bite starts a new wait on the same cast. Forget any
+        // obstruction from the previous approach, even for an absent owner.
+        let idle = &mut self.alchemy.approaches;
+        idle.retain(|id, start| {
+            self.time < *start
+                && self
+                    .furnishings
+                    .lines
+                    .get(id)
+                    .is_some_and(|line| line.cast < *start && *start <= line.nibble)
         });
+        self.alchemy
+            .closed_water
+            .retain(|id, cast| current(id, *cast) && !idle.contains_key(id));
+        self.alchemy.rods.retain(|id, rod| current(id, rod.time));
+        // A cast keeps advancing across a disconnect or hot restart.
+        // Check it here even if its owner gets no actor tick. The owner
+        // also checks for changes made later in this turn.
+        for (&owner, &line) in &self.furnishings.lines {
+            if !self.alchemy.approaches.contains_key(&owner) {
+                self.alchemy.observe_line(w, owner, line);
+            }
+        }
         self.tick_stands(w);
         self.tick_homes(w, players);
         if self.rules.difficulty == Difficulty::Peaceful {
@@ -1606,16 +1653,13 @@ impl Life {
         }
         self.nether_impacts(w);
         for (p, f) in &mut self.furnaces {
-            let burning = f.burn_left > 0;
-            let previous = f.output;
-            // check_storage has already removed any stale owners. Use the
-            // sparse override so a distant workshop won't load a column.
-            let Some(old) = w.edited_block(*p) else {
+            // Freeze fuel, cooking and credit together. A distant fire
+            // must not load its own column when the fuel would run out.
+            let Some(old) = w.loaded_block(*p) else {
                 continue;
             };
-            if matches!(old.launch_id(), 4294 | 4295) && w.loaded_block(*p).is_none() {
-                continue;
-            }
+            let burning = f.burn_left > 0;
+            let previous = f.output;
             f.tick_at(old);
             if f.output != previous
                 && let Some(product) = f.output
@@ -1625,13 +1669,8 @@ impl Life {
                 *credit = credit.saturating_add(smelting::value(product, added));
             }
             let lit = f.burn_left > 0;
-            // Resync old saves on the next loaded tick without pulling a
-            // distant workshop back into the streaming radius every second.
-            if burning != lit
-                || (self.time.is_multiple_of(20)
-                    && w.loaded(rustcraft_voxel::ChunkPos::at(p[0], p[2]))
-                        .is_some())
-            {
+            // Also resync the lit state of old saves once a second.
+            if burning != lit || self.time.is_multiple_of(20) {
                 let new = old.furnace_state(lit);
                 if old != new {
                     self.environment.set(w, self.time, *p, new);
@@ -1716,6 +1755,26 @@ impl Life {
             }
         }
     }
+    /// For a host that immediately calls act_from or operator_action,
+    /// including on idle input. A finishing serving precedes this tick's
+    /// food balance, but never precedes contact damage or hand validation.
+    pub fn tick_avatar_for_action(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        player: &mut Player,
+        moving: bool,
+    ) {
+        a.food_due = a.mode != crate::progress::Mode::Creative
+            && a.vitals.health > 0
+            && a.station == Station::Closed
+            && a.journey.ending != crate::encounter::Ending::Reading
+            && matches!(a.interaction.activity, Activity::Eating { started, slot, item }
+                if usize::from(slot) == player.slot
+                    && self.time.wrapping_sub(started) >= meal_ticks(item));
+        self.tick_avatar(w, a, player, moving);
+    }
+
     /// Host and solo controllers can touch a surface and jump away again
     /// between actor ticks. Consume their substeps exactly once.
     pub fn tick_avatar(
@@ -1726,6 +1785,7 @@ impl Life {
         moving: bool,
     ) {
         a.horn_cooldown.tick();
+        let before = player.feet;
         if moving
             && a.mount.is_none()
             && !a.flying
@@ -1744,6 +1804,9 @@ impl Life {
             a.reset_fall();
             player.recover_ejection(w);
         }
+        if before != player.feet {
+            self.track_relocation(a, before, Some(player.feet));
+        }
         // A selection that no longer holds the rod ends its cast here,
         // before drops can land a fresh rod in the empty slot this tick.
         self.reel_in_if_not_holding_rod(a, player.slot);
@@ -1759,7 +1822,12 @@ impl Life {
         }
         self.ice_damage(w, a, player.feet, Some(player));
         let descent = player.take_descent();
+        let impact = a.field_impact(player.feet, descent);
         self.tick_motion(w, a, player.feet, moving, descent, Some(player));
+        // Resolve fall damage and sounds against the original 15/16 surface.
+        if let Some((soil, distance)) = impact {
+            self.trample_field(w, a, player, soil, distance);
+        }
     }
 
     /// Position-only callers have no intermediate motion to report.
@@ -1777,6 +1845,7 @@ impl Life {
         motion: Descent,
         player: Option<&mut Player>,
     ) {
+        a.fruit_cooldown.tick();
         if a.vitals.health == 0 || a.interaction.resting() {
             a.awake_ticks = 0;
         } else {
@@ -1790,9 +1859,15 @@ impl Life {
         self.occupy_oars(a);
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
-            if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
-                self.furnishings.lines.remove(&a.owner);
-            } else {
+            if !crate::furnishings::FishingLine::reachable(feet, line.float) || a.vitals.health == 0
+            {
+                self.stop_fishing(a.owner);
+            } else if self
+                .alchemy
+                .approaches
+                .get(&a.owner)
+                .is_none_or(|&start| self.time >= start)
+            {
                 self.alchemy.observe_line(w, a.owner, *line);
             }
         }
@@ -1852,7 +1927,11 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
-            a.last_height = None;
+            // A walking builder can still trample soil without taking damage.
+            a.last_height = player.as_deref().and_then(|p| {
+                (!p.grounded() && motion.touchdown.is_none() && a.can_trample())
+                    .then(|| a.fall_peak(feet[1], motion))
+            });
             a.pending_fall = 0;
             a.falling = false;
             self.alchemy.live_actor(a, feet, self.rules.pvp);
@@ -1951,12 +2030,6 @@ impl Life {
         }) {
             a.hurt(5, 0, true);
             a.vitals.fire_ticks = a.vitals.fire_ticks.max(60);
-        }
-        if a.poison > 0 {
-            a.poison -= 1;
-            if a.poison.is_multiple_of(25) && a.vitals.health > 1 {
-                a.vitals.hit(1);
-            }
         }
         let descending = previous.is_some_and(|old| feet[1] < old[1] - 0.001);
         let thorns = self.tick_survival(w, a, feet, motion, descending);
@@ -2514,6 +2587,13 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        // An interruption cannot spend items or change stations before
+        // a lethal starvation pulse. The valid serving settles in place.
+        if mining || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse)) {
+            // Book and mounted actions can return before advance_activity.
+            a.interrupt_meal();
+            self.finish_food_if_due(a, aim.feet);
+        }
         // Direct act()/act_from() callers skip the actor-tick guard; recheck
         // the hand so a selection that moved off the rod cannot keep or
         // regain a cast, while a rod-for-rod swap keeps the same cast.
@@ -2521,10 +2601,14 @@ impl Life {
         if let Some(Ride::Craft(ticket)) = a.mount
             && let Some(exit) = self.fleet.eject_cart(w, ticket)
         {
+            a.interrupt_meal();
             a.mount = None;
             a.last_height = None;
+            self.finish_food_if_due(a, aim.feet);
+            let teleport = (a.vitals.health > 0).then_some(exit);
+            self.track_relocation(a, aim.feet, teleport);
             return Outcome {
-                teleport: Some(exit),
+                teleport,
                 ..Default::default()
             };
         }
@@ -2538,6 +2622,8 @@ impl Life {
         };
         let view = player.map(|p| a.aiming_player(p));
         let mut result = self.resolve_action(w, a, aim, mining, cmd, view.as_ref());
+        // A rejected serving (for example, a stack swap) still owes the tick.
+        self.finish_food_if_due(a, aim.feet);
         // A toss or transfer during the action can empty the selected slot;
         // reel in within the same tick so no stale frame keeps the line.
         self.reel_in_if_not_holding_rod(a, aim.slot);
@@ -2579,7 +2665,33 @@ impl Life {
         // A driver may take the helm from a mob, leave or destroy
         // the hull between the fleet tick and the first rendered frame.
         self.sync_passengers();
+        self.track_relocation(a, aim.feet, result.teleport);
         result
+    }
+
+    // A later actor can trample or grow a block under the new arrival.
+    fn track_relocation(&mut self, a: &Explorer, from: Point, to: Option<Point>) {
+        let Some(to) = to else { return };
+        if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
+            return;
+        }
+        if let Some((_, slot)) = self
+            .growth_slots
+            .iter_mut()
+            .find(|(owner, _)| *owner == a.owner)
+        {
+            if let Some(i) = *slot {
+                self.growth_players[i] = to;
+            } else {
+                *slot = Some(self.growth_players.len());
+                self.growth_players.push(to);
+            }
+        } else if self.growth_slots.is_empty()
+            && let Some(feet) = self.growth_players.iter_mut().find(|p| **p == from)
+        {
+            // A position-only simulation has no player IDs.
+            *feet = to;
+        }
     }
 
     /// Remove this angler's cast line when the selected slot is not holding
@@ -2593,8 +2705,15 @@ impl Life {
         }
         let held = a.pack.items.belt.get(slot).copied().flatten();
         if held.is_none_or(|s| s.id != 346) {
-            self.furnishings.lines.remove(&a.owner);
+            self.stop_fishing(a.owner);
         }
+    }
+
+    fn stop_fishing(&mut self, owner: u64) {
+        self.furnishings.lines.remove(&owner);
+        self.alchemy.rods.remove(&owner);
+        self.alchemy.closed_water.remove(&owner);
+        self.alchemy.approaches.remove(&owner);
     }
 
     fn resolve_action(
@@ -2619,6 +2738,7 @@ impl Life {
             return Outcome::default();
         }
         if aim.slot >= a.pack.items.belt.len() {
+            a.interrupt_meal();
             a.reset_mining();
             return Outcome::default();
         }
@@ -2711,17 +2831,14 @@ impl Life {
         {
             a.weapon = None;
         }
-        if self.advance_activity(w, a, aim, mining, cmd, active) {
+        if let Some(outcome) = self.advance_activity(w, a, aim, mining, cmd, active) {
             // A finished drink can be fatal. Settle after the bottle
             // changes hands and before the next checkpoint or frame.
             if a.vitals.health == 0 {
                 self.drop_on_death(a, aim.feet);
             }
             a.reset_mining();
-            return Outcome {
-                teleport: a.take_wake_position(),
-                ..Default::default()
-            };
+            return outcome;
         }
         if active
             && matches!(cmd, Some(Command::Dismount))
@@ -2983,7 +3100,7 @@ impl Life {
             return self.take_workshop(w, a, aim.feet, offer, target);
         }
         if let Some(cmd) = cmd
-            && self.transfer_action(w, a, cmd)
+            && self.transfer_action(w, a, aim.feet, cmd)
         {
             self.refresh_chart(w, a);
             return Outcome::default();

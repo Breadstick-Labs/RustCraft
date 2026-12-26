@@ -46,7 +46,7 @@ fn dye_ring(source: u16, output: u16) {
         let mut grid = CraftGrid {
             slots: [Some(Stack::one(source)); 9],
         };
-        grid.slots[4] = Some(stack(351, 15 - meta));
+        grid.slots[4] = Stack::dye(15 - meta as u8);
         let mut pack = Inventory::default();
         assert_eq!(grid.collect(false, &mut pack), None);
         let eight = Some(Stack {
@@ -59,14 +59,14 @@ fn dye_ring(source: u16, output: u16) {
 
         for other in 0..16 {
             grid.slots.fill(Some(stack(output, other)));
-            grid.slots[4] = Some(stack(351, 15 - meta));
+            grid.slots[4] = Stack::dye(15 - meta as u8);
             let before = grid.slots;
             assert_eq!(grid.collect(true, &mut pack), None);
             assert_eq!(grid.slots, before);
         }
         for corner in [0, 1, 2, 3, 5, 6, 7, 8] {
             grid.slots.fill(Some(Stack::one(source)));
-            grid.slots[corner] = Some(stack(351, 15 - meta));
+            grid.slots[corner] = Stack::dye(15 - meta as u8);
             assert_eq!(grid.result(true), None);
         }
     }
@@ -253,7 +253,7 @@ fn matching_wool_weaves_three_and_one_dye_only_recolors_a_different_carpet() {
             assert_eq!(grid.result(false), expected);
             assert_eq!(grid.collect(false, &mut pack), expected);
             grid.slots[0] = Some(stack(171, other));
-            grid.slots[1] = Some(stack(351, 15 - color));
+            grid.slots[1] = Stack::dye(15 - color as u8);
             let dyed = (color != other).then_some(carpet);
             assert_eq!(grid.result(false), dyed);
             grid.slots.swap(0, 1);
@@ -271,11 +271,11 @@ fn matching_wool_weaves_three_and_one_dye_only_recolors_a_different_carpet() {
         grid.slots[3] = grid.slots[0];
         assert_eq!(grid.result(true), None);
         grid.slots.fill(Some(carpet));
-        grid.slots[4] = Some(stack(351, color));
+        grid.slots[4] = Stack::dye(color as u8);
         assert_eq!(grid.result(true), None);
         grid.slots = [None; 9];
         grid.slots[0] = Some(stack(171, 16));
-        grid.slots[1] = Some(stack(351, color));
+        grid.slots[1] = Stack::dye(color as u8);
         assert_eq!(grid.result(true), None);
     }
 }

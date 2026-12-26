@@ -44,14 +44,15 @@ impl GoatHorn {
     }
 }
 
-/// Shared by all horns carried by one player, including after changing slots.
+pub(super) type HornCooldown = UseCooldown<140>;
+pub(super) type FruitCooldown = UseCooldown<20>;
+
+/// A use delay belongs to the player and survives changing hotbar slots.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(try_from = "u8")]
-pub(super) struct HornCooldown(u8);
+pub(super) struct UseCooldown<const TICKS: u8>(u8);
 
-impl HornCooldown {
-    const TICKS: u8 = 7 * 20;
-
+impl<const TICKS: u8> UseCooldown<TICKS> {
     pub(super) fn ready(&self) -> bool {
         self.0 == 0
     }
@@ -64,18 +65,18 @@ impl HornCooldown {
         if !self.ready() {
             return false;
         }
-        self.0 = Self::TICKS;
+        self.0 = TICKS;
         true
     }
 }
 
-impl TryFrom<u8> for HornCooldown {
+impl<const TICKS: u8> TryFrom<u8> for UseCooldown<TICKS> {
     type Error = &'static str;
 
     fn try_from(ticks: u8) -> Result<Self, Self::Error> {
-        (ticks <= Self::TICKS)
+        (ticks <= TICKS)
             .then_some(Self(ticks))
-            .ok_or("Invalid horn cooldown")
+            .ok_or("Invalid item cooldown")
     }
 }
 
@@ -133,6 +134,7 @@ impl Feedback {
     pub(super) fn sound(self) -> Option<ActionSound> {
         use Feedback::*;
         match self {
+            Ate(354, _) => None,
             Ate(_, _) => Some(ActionSound::Finish),
             Drank | FinishedBottle => Some(ActionSound::Gulp),
             Fed | Healed | Grew | Taming => Some(ActionSound::Feed),
@@ -149,8 +151,8 @@ impl Feedback {
 }
 
 impl Interaction {
-    /// These Use actions can edit a block, but their own sound replaces
-    /// the usual placement or break cue only on the transaction tick.
+    /// Suppress the default edit sound for actions with their own cue
+    /// and for silent cake servings, only on the transaction tick.
     pub fn sounded_use(&self, now: u64) -> bool {
         matches!(self.last_sound, Some((at, ActionSound::DrawWater | ActionSound::Brush)) if at == now)
             || matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
@@ -198,7 +200,7 @@ mod tests {
     use rustcraft_voxel::World;
 
     #[test]
-    fn successful_water_transfers_and_cake_replace_the_edit_sound_once() {
+    fn water_transfers_and_cake_suppress_the_edit_sound_once() {
         use ActionSound::*;
         use rustcraft_voxel::Block::*;
         let mut world = World::new(47);
@@ -222,8 +224,8 @@ mod tests {
             (Cauldron, 326, Some(PourWater)),
             (CauldronOne, 373, Some(PourWater)),
             (CauldronFull, 373, None),
-            (Cake, 4, Some(Finish)),
-            (CakeOne, 4, Some(Finish)),
+            (Cake, 4, None),
+            (CakeOne, 4, None),
             (Stone, 4, None),
         ] {
             let mut life = Life {
@@ -241,7 +243,10 @@ mod tests {
                 expected.map(|sound| (71, sound)),
                 "{block:?} held {item}"
             );
-            assert_eq!(a.interaction.sounded_use(71), expected.is_some());
+            assert_eq!(
+                a.interaction.sounded_use(71),
+                expected.is_some() || block.cake_slices().is_some()
+            );
             assert!(!a.interaction.sounded_use(72));
             assert_eq!(
                 a.interaction.gesture(78).sound,
@@ -252,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn creative_glass_only_sounds_if_a_new_bottle_fits() {
+    fn creative_glass_records_each_fill_but_keeps_at_most_one_sample() {
         let mut world = World::new(47);
         world.set(0, 116, -2, rustcraft_voxel::Block::Water);
         for full in [false, true] {
@@ -281,7 +286,28 @@ mod tests {
                     false,
                     Some(Command::Use),
                 );
-                assert_eq!(actor.interaction.sounded_use(tick), !full && tick == 1);
+                // The water interaction succeeds even if the Creative
+                // inventory already holds a sample or has no free slot.
+                assert!(actor.interaction.sounded_use(tick));
+                assert_eq!(
+                    actor.journal.used.get(&374).copied().map(u64::from),
+                    Some(tick)
+                );
+                assert_eq!(actor.pack.items.belt[0], Some(Stack::one(374)));
+                assert_eq!(
+                    actor
+                        .pack
+                        .items
+                        .belt
+                        .iter()
+                        .chain(&actor.pack.items.bag)
+                        .flatten()
+                        .filter(|s| s.id == 373)
+                        .map(|s| usize::from(s.count))
+                        .sum::<usize>(),
+                    usize::from(!full)
+                );
+                assert!(life.entities.is_empty());
             }
         }
     }

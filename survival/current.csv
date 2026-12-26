@@ -1,10 +1,25 @@
 id,launch_name,name,max_stack,fuel_ticks
+32,Dead Bush,Dead Bush,64,100
 35,Wool,Wool,64,100
 67,Stone Stairs,Cobblestone Stairs,64,0
+99,Huge brown mushroom block,Huge brown mushroom block,64,0
+100,Huge red mushroom block,Huge red mushroom block,64,0
 112,Nether Brick,Nether Bricks,64,0
+261,Bow,Bow,1,300
+268,Wooden Sword,Wooden Sword,1,200
+269,Wooden Shovel,Wooden Shovel,1,200
+270,Wooden Pickaxe,Wooden Pickaxe,1,200
+271,Wooden Axe,Wooden Axe,1,200
+281,Bowl,Bowl,64,100
+290,Wooden Hoe,Wooden Hoe,1,200
 323,Sign,Sign,16,200
 324,Wooden Door,Wooden Door,64,200
+325,Bucket,Bucket,16,0
 333,Boat,Boat,1,1200
+335,Milk,Milk Bucket,1,0
+338,Sugar Canes,Sugar Cane,64,0
 346,Fishing Rod,Fishing Rod,1,300
 349,Raw Fish,Raw Cod,64,0
 350,Cooked Fish,Cooked Cod,64,0
+360,Melon,Melon Slice,64,0
+382,Glistering Melon,Glistering Melon Slice,64,0

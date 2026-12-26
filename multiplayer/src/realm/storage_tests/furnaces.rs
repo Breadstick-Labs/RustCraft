@@ -27,6 +27,10 @@ fn begin(game: &mut Realm, input: Stack) -> Result<()> {
 }
 
 fn begin_at(game: &mut Realm, block: Block, input: Stack) -> Result<()> {
+    begin_with_fuel(game, block, input, stack(263, 2))
+}
+
+fn begin_with_fuel(game: &mut Realm, block: Block, input: Stack, fuel: Stack) -> Result<()> {
     station(game, block)?;
     game.online
         .get_mut(&BUILDER)
@@ -39,7 +43,7 @@ fn begin_at(game: &mut Realm, block: Block, input: Stack) -> Result<()> {
     game.step();
     for (id, slot, s) in [
         (READER, Slot::SmeltInput, input),
-        (BUILDER, Slot::Fuel, stack(263, 2)),
+        (BUILDER, Slot::Fuel, fuel),
     ] {
         assert!(matches!(
             frame(game, id)?.explorer.station,
@@ -86,10 +90,26 @@ fn remote_swap_restarts_a_hot_recipe_before_either_view_is_sent() -> Result<()> 
         frame(&game, BUILDER)?.explorer.pack.items.belt[0],
         Some(Stack::one(337))
     );
+    // Returning viewers load the neighboring column during station validation,
+    // after the first simulation step. Only resident ticks spend fuel.
+    let world = &game.layers[&Dimension::Overworld].world;
+    assert!(world.loaded_block(SITE).is_none());
+    game.step();
+    assert_eq!(
+        game.layers[&Dimension::Overworld].world.loaded_block(SITE),
+        Some(Block::Furnace.furnace_state(true))
+    );
+    for id in [READER, BUILDER] {
+        let f = frame(&game, id)?.furnace.unwrap();
+        assert_eq!((f.cook_ticks, f.burn_left), (0, hot.burn_left - 1));
+        assert_eq!(f.input, Some(Stack::one(365)));
+        assert_eq!(f.output, None);
+    }
     for _ in 0..199 {
         game.step();
     }
-    assert_eq!(frame(&game, READER)?.furnace.unwrap().output, None);
+    let last = frame(&game, READER)?.furnace.unwrap();
+    assert_eq!((last.cook_ticks, last.output), (199, None));
     game.step();
     for id in [READER, BUILDER] {
         let f = frame(&game, id)?.furnace.unwrap();
@@ -190,6 +210,86 @@ fn specialized_furnaces_share_progress_and_resume_the_same_recipe_after_restart(
         send(&mut game, READER, Command::QuickMove(Slot::SmeltResult))?;
         game.step();
         assert!(frame(&game, READER)?.furnace.unwrap().output.is_none());
+    }
+    Ok(())
+}
+
+fn check_chicken(
+    game: &Realm,
+    face: Block,
+    cook: u16,
+    burn: u16,
+    sticks: u8,
+    done: bool,
+) -> Result<()> {
+    let world = &game.layers[&Dimension::Overworld].world;
+    assert_eq!(world.loaded_block(SITE), Some(face));
+    let pos = ChunkPos::at(SITE[0], SITE[2]);
+    for who in [READER, BUILDER] {
+        let msg = game.frame(&who, &mut Baseline::default())?;
+        let view = Frame::from_scene(msg.decode_scene()?).expect("valid furnace scene");
+        let oven = view.furnace.expect("open furnace");
+        assert_eq!((oven.cook_ticks, oven.burn_left), (cook, burn));
+        assert_eq!(oven.fuel, (sticks > 0).then(|| stack(280, sticks)));
+        assert_eq!(oven.input, (!done).then_some(Stack::one(365)));
+        assert_eq!(oven.output, done.then_some(Stack::one(366)));
+
+        let patch = view
+            .patches
+            .iter()
+            .find(|p| (p.x, p.z) == (pos.x, pos.z))
+            .expect("station patch");
+        let cells: Vec<_> = patch
+            .cells
+            .iter()
+            .map(|&(index, state)| (index, Block::from_state_id(state).expect("valid state")))
+            .collect();
+        let mut remote = World::with_generator(41, view.generator);
+        assert!(remote.apply_edits(pos, &cells));
+        let seen = remote.edited_block(SITE).expect("station in client patch");
+        assert_eq!(seen, face, "viewer {}", who[0]);
+        assert_eq!(seen.emission(), if burn == 0 { 0 } else { 13 });
+    }
+    Ok(())
+}
+
+#[test]
+fn lit_furnace_faces_keep_the_last_cooking_tick_and_cool_for_both_players() -> Result<()> {
+    for (cold, hot) in [
+        (Block::FurnaceNorth, Block::LitFurnaceNorth),
+        (Block::FurnaceEast, Block::LitFurnaceEast),
+        (Block::FurnaceWest, Block::LitFurnaceWest),
+        (Block::Furnace, Block::LitFurnace),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let mut game = Realm::open(dir.path(), "41", None)?;
+        // Two sticks provide exactly one ordinary cook, with no spare fuel.
+        begin_with_fuel(&mut game, cold, Stack::one(365), stack(280, 2))?;
+        check_chicken(&game, cold, 0, 0, 2, false)?;
+        game.step();
+        check_chicken(&game, hot, 1, 100, 1, false)?;
+        for _ in 1..199 {
+            game.step();
+        }
+        check_chicken(&game, hot, 199, 2, 0, false)?;
+        let mut game = restart(game, dir.path())?;
+        assert!(
+            game.layers[&Dimension::Overworld]
+                .world
+                .loaded_block(SITE)
+                .is_none()
+        );
+        // Rejoining loads the station after the first simulation tick.
+        game.step();
+        check_chicken(&game, hot, 199, 2, 0, false)?;
+        game.step();
+        check_chicken(&game, hot, 0, 1, 0, true)?;
+        game.step();
+        check_chicken(&game, cold, 0, 0, 0, true)?;
+        for face in [cold, hot] {
+            let mined = rustcraft_survival::harvest(face.launch_id(), 257, false, true).unwrap();
+            assert_eq!(mined.drop, Some(Stack::one(61)));
+        }
     }
     Ok(())
 }

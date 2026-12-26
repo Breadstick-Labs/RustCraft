@@ -16,6 +16,12 @@ pub enum Slot {
     Armor(u8),
 }
 
+impl Slot {
+    pub(crate) fn single_item(self, stack: Stack) -> bool {
+        matches!(self, Self::Brew(0..=2) | Self::Armor(_)) || self == Self::Fuel && stack.id == 325
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Pack {
     pub items: Inventory,
@@ -53,7 +59,10 @@ impl Pack {
                 self.grid.slots.get_mut(i as usize)
             }
             Slot::CraftResult => return self.grid.collect(table, &mut self.items).is_some(),
-            Slot::Fuel => furnace.map(|f| &mut f.fuel),
+            Slot::Fuel => {
+                let Some(f) = furnace else { return false };
+                return Self::deposit(slot, &mut self.cursor, &mut f.fuel, secondary);
+            }
             Slot::SmeltInput => {
                 let Some(f) = furnace else { return false };
                 let previous = f.input;
@@ -72,6 +81,27 @@ impl Pack {
         let Some(dest) = dest else { return false };
         Self::transfer(&mut self.cursor, dest, secondary)
     }
+    /// Deposit at most one item in an equipment, bottle or furnace bucket slot.
+    /// A partial hand cannot take a different stack back onto the cursor.
+    pub(crate) fn deposit(
+        slot: Slot,
+        source: &mut Option<Stack>,
+        target: &mut Option<Stack>,
+        secondary: bool,
+    ) -> bool {
+        if let Some(hand) = source
+            && slot.single_item(*hand)
+        {
+            if target.is_some_and(|other| hand.matches(other) || hand.count > 1) {
+                return false;
+            }
+            if hand.count > 1 {
+                return Self::transfer(source, target, true);
+            }
+        }
+        Self::transfer(source, target, secondary)
+    }
+
     pub fn transfer(cursor: &mut Option<Stack>, dest: &mut Option<Stack>, secondary: bool) -> bool {
         if cursor
             .iter()

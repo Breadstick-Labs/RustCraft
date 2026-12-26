@@ -376,14 +376,15 @@ impl eframe::App for Desktop {
                     0.8 // egui's normal desktop and menu threshold
                 };
             });
-            let mut touch = Vec::new();
-            crate::web::touch_input(input, &mut touch, |pressed| {
-                if self.menu == Menu::Play {
+            self.input.touch.clear();
+            crate::web::touch_input(input, |action, pressed| {
+                if action != crate::preferences::Binding::Eat {
+                    self.input.touch.push((action, pressed));
+                } else if self.menu == Menu::Play {
                     self.input
                         .touch_meal(&self.explorer, self.player.slot, pressed);
                 }
             });
-            self.input.touch = touch;
         }
     }
 
@@ -472,7 +473,12 @@ impl eframe::App for Desktop {
         self.debug_hud(ctx, dt);
         #[cfg(target_arch = "wasm32")]
         crate::web::touch_meal(if self.menu == Menu::Play && crate::web::mobile_layout() {
-            input::PlayInput::touch_meal_label(&self.explorer, self.player.slot)
+            activity::touch_meal(
+                &self.life,
+                &self.explorer,
+                &self.player,
+                self.online.playing,
+            )
         } else {
             ""
         });

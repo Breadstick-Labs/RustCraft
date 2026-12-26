@@ -250,12 +250,7 @@ impl World {
             return None;
         }
         match (self.generator, pose.color) {
-            (
-                crate::Generator::CopperVeins
-                | crate::Generator::Trials
-                | crate::Generator::Watersheds,
-                0,
-            ) => Some(BannerDesign::Outpost),
+            (g, 0) if g.has_furnished_overworld() => Some(BannerDesign::Outpost),
             (crate::Generator::FurnishedEnd | crate::Generator::RegionalEnd, 2) => {
                 Some(BannerDesign::EndCity)
             }

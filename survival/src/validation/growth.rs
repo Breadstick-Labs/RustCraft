@@ -19,8 +19,8 @@ fn planting_needs_a_clear_supported_destination_below_the_build_limit() {
         let mut world = World::with_generator(47, generator);
         for (seed, soil, crop) in [
             (295, Farmland, Wheat0),
-            (361, Farmland, PumpkinStem),
-            (362, Farmland, MelonStem),
+            (361, Farmland, PumpkinStem0),
+            (362, Farmland, MelonStem0),
             (372, SoulSand, NetherWart),
         ] {
             for item in [seed, crop.launch_id()] {

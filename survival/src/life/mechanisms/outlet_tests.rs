@@ -132,3 +132,186 @@ fn dispenser_hatches_only_the_selected_species_in_front_and_consumes_one_egg() {
     }
     assert_eq!(life.entities.len(), 1);
 }
+
+const DEVICE: Cell = [15, 110, 16];
+const TARGET: Cell = [15, 110, 15];
+const SWITCH: Cell = [15, 111, 16];
+
+fn pulse_containers(target: Block, loads: &[(u16, u8)]) -> (Life, Block) {
+    let mut world = World::new(915);
+    let mut life = Life::default();
+    for (p, b) in [(DEVICE, Block::Dispenser), (SWITCH, Block::Lever)] {
+        world.set(p[0], p[1], p[2], b);
+        life.machines.edit(&mut world, p, [0., 0., -1.], [0, -1, 0]);
+    }
+    world.set(TARGET[0], TARGET[1], TARGET[2], target);
+    let mut actor = Explorer::default();
+    let aim = Aim {
+        feet: [15.5, 110., 18.5],
+        direction: [0., 0., -1.],
+        hit: Some((DEVICE, [15, 110, 17])),
+        slot: 0,
+        can_place: false,
+    };
+    for &(id, count) in loads {
+        actor.pack.items.belt[0] = Some(Stack {
+            count,
+            ..Stack::one(id)
+        });
+        for left in (0..count).rev() {
+            assert!(life.load_device(&mut world, &mut actor, aim));
+            assert_eq!(actor.pack.items.belt[0].map_or(0, |s| s.count), left);
+        }
+    }
+    assert!(life.machines.interact(&mut world, SWITCH, 0));
+    // Save with a pulse pending, then again with the lever still on.
+    for tick in 1..=10 {
+        life.time += 1;
+        life.step_machines(&mut world, &[]);
+        if matches!(tick, 2 | 6) {
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        }
+    }
+    (life, at(&mut world, TARGET))
+}
+
+#[test]
+fn bucket_pulse_pays_one_and_returns_the_container_within_stack_limits() {
+    for (target, filled) in [
+        (Block::Water, 326),
+        (Block::Lava, 327),
+        (Block::PowderSnow, 652),
+    ] {
+        let (life, face) = pulse_containers(target, &[(325, 16)]);
+        assert_eq!(face, Block::Air);
+        assert_eq!(
+            life.machines.dispenser_stacks(DEVICE).collect::<Vec<_>>(),
+            [(325, 0, 15), (filled, 0, 1)]
+        );
+        assert!(life.entities.is_empty());
+    }
+
+    for count in [15, 16] {
+        let (life, face) = pulse_containers(Block::Air, &[(326, 1), (325, count)]);
+        assert_eq!(face, Block::Water);
+        let mut expected = vec![(325, 0, 16)];
+        if count == 16 {
+            expected.push((325, 0, 1));
+        }
+        assert_eq!(
+            life.machines.dispenser_stacks(DEVICE).collect::<Vec<_>>(),
+            expected
+        );
+        assert!(life.entities.is_empty());
+    }
+}
+
+#[test]
+fn bucket_pulse_ejects_one_accessible_result_when_all_slots_stay_occupied() {
+    for (target, face, id, outlet) in [
+        (Block::Water, Block::Air, 326, TARGET),
+        (Block::WetOakFence, Block::Fence, 326, SWITCH),
+        (Block::Stone, Block::Stone, 325, SWITCH),
+        (Block::Air, Block::Air, 325, TARGET),
+    ] {
+        let (life, after) = pulse_containers(target, &[(325, 16); 9]);
+        assert_eq!(after, face);
+        let mut expected = [(325, 0, 16); 9];
+        expected[0].2 -= 1;
+        assert_eq!(
+            life.machines.dispenser_stacks(DEVICE).collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(life.entities.len(), 1);
+        assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(id)));
+        assert_eq!(life.entities[0].at, center(outlet), "{target:?}");
+    }
+}
+
+#[test]
+fn bottle_pulse_reads_the_fluid_without_draining_or_replacing_it() {
+    for target in [
+        Block::Water,
+        Block::FlowingWater,
+        Block::WaterFlow7,
+        Block::FallingWater,
+        Block::BubbleColumn,
+        Block::BubbleColumnDown,
+        Block::Kelp,
+        Block::WetOakFence,
+    ] {
+        let (life, face) = pulse_containers(target, &[(374, 2)]);
+        assert_eq!(face, target);
+        assert_eq!(
+            life.machines.dispenser_stacks(DEVICE).collect::<Vec<_>>(),
+            [(374, 0, 1), (373, 0, 1)],
+            "{target:?}"
+        );
+        assert!(life.entities.is_empty());
+    }
+
+    // One paid glass frees a slot even if every other slot is occupied.
+    let mut loads = [(373, 1); 9];
+    loads[0] = (374, 1);
+    let (life, face) = pulse_containers(Block::Water, &loads);
+    assert_eq!(face, Block::Water);
+    assert_eq!(
+        life.machines.dispenser_stacks(DEVICE).collect::<Vec<_>>(),
+        [(373, 0, 1); 9]
+    );
+    assert!(life.entities.is_empty());
+}
+
+#[test]
+fn bottle_pulse_spills_exactly_one_result_with_no_free_slot() {
+    for (target, face, id, outlet) in [
+        (Block::Water, Block::Water, 373, TARGET),
+        (Block::WetOakFence, Block::WetOakFence, 373, SWITCH),
+        (Block::Beehive5, Block::Beehive, 620, SWITCH),
+        (Block::Stone, Block::Stone, 374, SWITCH),
+        (Block::Air, Block::Air, 374, TARGET),
+    ] {
+        let (life, after) = pulse_containers(target, &[(374, 64); 9]);
+        assert_eq!(after, face);
+        let mut expected = [(374, 0, 64); 9];
+        expected[0].2 -= 1;
+        assert_eq!(
+            life.machines.dispenser_stacks(DEVICE).collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(life.entities.len(), 1);
+        assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(id)));
+        assert_eq!(life.entities[0].at, center(outlet), "{target:?}");
+    }
+}
+
+#[test]
+fn bottle_pulse_ejects_unchanged_glass_when_neither_water_nor_honey_is_available() {
+    for target in [Block::CauldronFull, Block::Lava, Block::BeeNest4] {
+        let (life, face) = pulse_containers(target, &[(374, 1)]);
+        assert_eq!(face, target);
+        assert_eq!(life.machines.dispenser_stacks(DEVICE).count(), 0);
+        assert_eq!(life.entities.len(), 1);
+        assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(374)));
+    }
+}
+
+#[test]
+fn a_full_dispenser_can_spill_to_the_only_open_side() {
+    let mut w = World::new(915);
+    for p in [
+        [7, 116, 8],
+        [9, 116, 8],
+        [8, 116, 7],
+        [8, 116, 8],
+        [8, 115, 8],
+        [8, 117, 8],
+    ] {
+        w.set(p[0], p[1], p[2], Block::Stone);
+    }
+    w.set(8, 116, 9, Block::Air);
+    assert_eq!(
+        container_outlet(&mut w, [7, 116, 8], [-1, 0, 0]),
+        center([8, 116, 9])
+    );
+}

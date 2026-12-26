@@ -43,6 +43,26 @@ pub(super) fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Poin
     }
 }
 
+// A filled container can overflow a full magazine. A waterlogged
+// fence or a hive may still obstruct the output after the action.
+fn container_outlet(w: &mut World, target: Cell, direction: Cell) -> Point {
+    let dispenser: Cell = std::array::from_fn(|i| target[i] - direction[i]);
+    let eject = [
+        target,
+        [dispenser[0], dispenser[1] + 1, dispenser[2]],
+        std::array::from_fn(|i| dispenser[i] - direction[i]),
+        [dispenser[0] - 1, dispenser[1], dispenser[2]],
+        [dispenser[0] + 1, dispenser[1], dispenser[2]],
+        [dispenser[0], dispenser[1], dispenser[2] - 1],
+        [dispenser[0], dispenser[1], dispenser[2] + 1],
+        [dispenser[0], dispenser[1] - 1, dispenser[2]],
+    ]
+    .into_iter()
+    .find(|q| w.contains_y(q[1]) && !at(w, *q).is_solid())
+    .unwrap_or(dispenser);
+    center(eject)
+}
+
 // Keep both the swept arrow test and the final hit on the same bounds.
 // The rider's projectile starts close enough to hit its own mount.
 #[derive(Clone, Copy)]
@@ -510,24 +530,16 @@ impl Life {
                     } else {
                         self.use_bucket(w, at, id)
                     };
-                    if let Some(result) = result {
+                    let output = if let Some(result) = result {
                         let limit = crate::item(result).map_or(1, |d| d.limit);
-                        if !self.machines.load_dispenser(w, dispenser, result, 0, limit) {
-                            self.drop_stack(center(at), Stack::one(result));
+                        if self.machines.load_dispenser(w, dispenser, result, 0, limit) {
+                            continue;
                         }
+                        Stack::one(result)
                     } else {
-                        // A blocked nozzle must leave the failed bucket
-                        // somewhere the player can actually pick it up.
-                        let eject = [
-                            at,
-                            [dispenser[0], dispenser[1] + 1, dispenser[2]],
-                            std::array::from_fn(|i| dispenser[i] - direction[i]),
-                        ]
-                        .into_iter()
-                        .find(|q| w.contains_y(q[1]) && !super::at(w, *q).is_solid())
-                        .unwrap_or(dispenser);
-                        self.drop_stack(center(eject), bucket);
-                    }
+                        bucket
+                    };
+                    self.drop_stack(container_outlet(w, at, direction), output);
                 }
                 Effect::Dispense {
                     at,
@@ -699,18 +711,27 @@ impl Life {
                         }
                         continue;
                     }
-                    if stack == Stack::one(374)
-                        && direction != [0; 3]
-                        && self.take_honey(w, at, None).is_some()
-                    {
+                    if stack == Stack::one(374) && direction != [0; 3] {
+                        // A dispenser samples the fluid, including flowing or
+                        // waterlogged cells. Filling glass never drains water.
+                        let id = if self.take_honey(w, at, None).is_some() {
+                            620
+                        } else if super::at(w, at).water_material().is_water() {
+                            373
+                        } else {
+                            374
+                        };
                         let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
-                        let honey = Stack::one(620);
-                        let limit = crate::item(honey.id).unwrap().limit;
-                        if !self
-                            .machines
-                            .load_dispenser(w, dispenser, honey.id, 0, limit)
+                        if id == 374
+                            || !self.machines.load_dispenser(
+                                w,
+                                dispenser,
+                                id,
+                                0,
+                                crate::item(id).unwrap().limit,
+                            )
                         {
-                            self.drop_stack(loose_outlet(w, at, direction), honey);
+                            self.drop_stack(container_outlet(w, at, direction), Stack::one(id));
                         }
                         continue;
                     }

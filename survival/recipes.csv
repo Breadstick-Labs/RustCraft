@@ -1,4 +1,6 @@
 reference_row,type,width,height,output_id_meta_count,output_name,input_id_meta_count,input_names
+C043,shaped,3,3,322:0:1,Golden Apple,266:0:1 | 266:0:1 | 266:0:1 / 266:0:1 | 260:0:1 | 266:0:1 / 266:0:1 | 266:0:1 | 266:0:1,Gold Ingot | Gold Ingot | Gold Ingot / Gold Ingot | Apple | Gold Ingot / Gold Ingot | Gold Ingot | Gold Ingot
+C143,shaped,3,3,382:0:1,Glistering Melon,371:0:1 | 371:0:1 | 371:0:1 / 371:0:1 | 360:0:1 | 371:0:1 / 371:0:1 | 371:0:1 | 371:0:1,Gold Nugget | Gold Nugget | Gold Nugget / Gold Nugget | Melon | Gold Nugget / Gold Nugget | Gold Nugget | Gold Nugget
 C137,shaped,1,1,5:0:4,Oak Planks,17:0:1,Oak Log
 M003,shaped,1,1,5:1:4,Spruce Planks,17:1:1,Spruce Log
 M004,shaped,1,1,5:2:4,Birch Planks,17:2:1,Birch Log
@@ -19,7 +21,7 @@ B012,shaped,3,2,355:11:1,Blue Bed,35:11:1 | 35:11:1 | 35:11:1 / 5:-1:1 | 5:-1:1 
 B013,shaped,3,2,355:12:1,Brown Bed,35:12:1 | 35:12:1 | 35:12:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Brown Wool | Brown Wool | Brown Wool / Planks | Planks | Planks
 B014,shaped,3,2,355:13:1,Green Bed,35:13:1 | 35:13:1 | 35:13:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Green Wool | Green Wool | Green Wool / Planks | Planks | Planks
 B016,shaped,3,2,355:15:1,Black Bed,35:15:1 | 35:15:1 | 35:15:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Black Wool | Black Wool | Black Wool / Planks | Planks | Planks
-B017,shapeless,,,355:14:1,White Bed,355:-1:1 + 351:15:1,Other Bed + White Dye
+B017,shapeless,,,355:14:1,White Bed,355:-1:1 + 721:0:1,Other Bed + White Dye
 B018,shapeless,,,355:1:1,Orange Bed,355:-1:1 + 351:14:1,Other Bed + Orange Dye
 B019,shapeless,,,355:2:1,Magenta Bed,355:-1:1 + 351:13:1,Other Bed + Magenta Dye
 B020,shapeless,,,355:3:1,Light Blue Bed,355:-1:1 + 351:12:1,Other Bed + Light Blue Dye
@@ -35,7 +37,7 @@ B029,shapeless,,,355:12:1,Brown Bed,355:-1:1 + 351:3:1,Other Bed + Brown Dye
 B030,shapeless,,,355:13:1,Green Bed,355:-1:1 + 351:2:1,Other Bed + Green Dye
 B031,shapeless,,,355:0:1,Red Bed,355:-1:1 + 351:1:1,Other Bed + Red Dye
 B032,shapeless,,,355:15:1,Black Bed,355:-1:1 + 351:0:1,Other Bed + Black Dye
-CP001,shapeless,,,252:0:8,White Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:15:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + White Dye
+CP001,shapeless,,,252:0:8,White Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 721:0:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + White Dye
 CP002,shapeless,,,252:1:8,Orange Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:14:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Orange Dye
 CP003,shapeless,,,252:2:8,Magenta Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:13:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Magenta Dye
 CP004,shapeless,,,252:3:8,Light Blue Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:12:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Light Blue Dye
@@ -52,7 +54,7 @@ CP014,shapeless,,,252:13:8,Green Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0
 CP015,shapeless,,,252:14:8,Red Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:1:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Red Dye
 CP016,shapeless,,,252:15:8,Black Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:0:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Black Dye
 FT001,furnace,,,172:0:1,Terracotta,82:0:1,Clay Block
-TC001,shaped,3,3,159:0:8,White Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:15:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | White Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC001,shaped,3,3,159:0:8,White Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 721:0:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | White Dye | Terracotta / Terracotta | Terracotta | Terracotta
 TC002,shaped,3,3,159:1:8,Orange Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:14:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Orange Dye | Terracotta / Terracotta | Terracotta | Terracotta
 TC003,shaped,3,3,159:2:8,Magenta Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:13:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Magenta Dye | Terracotta / Terracotta | Terracotta | Terracotta
 TC004,shaped,3,3,159:3:8,Light Blue Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:12:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Light Blue Dye | Terracotta / Terracotta | Terracotta | Terracotta
@@ -84,7 +86,7 @@ FG013,furnace,,,235:12:1,Brown Glazed Terracotta,159:12:1,Brown Terracotta
 FG014,furnace,,,235:13:1,Green Glazed Terracotta,159:13:1,Green Terracotta
 FG015,furnace,,,235:14:1,Red Glazed Terracotta,159:14:1,Red Terracotta
 FG016,furnace,,,235:15:1,Black Glazed Terracotta,159:15:1,Black Terracotta
-SG001,shaped,3,3,253:0:8,White Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:15:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | White Dye | Glass / Glass | Glass | Glass
+SG001,shaped,3,3,253:0:8,White Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 721:0:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | White Dye | Glass / Glass | Glass | Glass
 SG002,shaped,3,3,253:1:8,Orange Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:14:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Orange Dye | Glass / Glass | Glass | Glass
 SG003,shaped,3,3,253:2:8,Magenta Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:13:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Magenta Dye | Glass / Glass | Glass | Glass
 SG004,shaped,3,3,253:3:8,Light Blue Stained Glass,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 351:12:1 | 20:0:1 / 20:0:1 | 20:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Light Blue Dye | Glass / Glass | Glass | Glass
@@ -116,7 +118,7 @@ SP013,shaped,3,2,160:12:16,Brown Stained Glass Pane,253:12:1 | 253:12:1 | 253:12
 SP014,shaped,3,2,160:13:16,Green Stained Glass Pane,253:13:1 | 253:13:1 | 253:13:1 / 253:13:1 | 253:13:1 | 253:13:1,Green Stained Glass | Green Stained Glass | Green Stained Glass / Green Stained Glass | Green Stained Glass | Green Stained Glass
 SP015,shaped,3,2,160:14:16,Red Stained Glass Pane,253:14:1 | 253:14:1 | 253:14:1 / 253:14:1 | 253:14:1 | 253:14:1,Red Stained Glass | Red Stained Glass | Red Stained Glass / Red Stained Glass | Red Stained Glass | Red Stained Glass
 SP016,shaped,3,2,160:15:16,Black Stained Glass Pane,253:15:1 | 253:15:1 | 253:15:1 / 253:15:1 | 253:15:1 | 253:15:1,Black Stained Glass | Black Stained Glass | Black Stained Glass / Black Stained Glass | Black Stained Glass | Black Stained Glass
-DP001,shaped,3,3,160:0:8,White Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:15:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | White Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+DP001,shaped,3,3,160:0:8,White Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 721:0:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | White Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
 DP002,shaped,3,3,160:1:8,Orange Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:14:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Orange Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
 DP003,shaped,3,3,160:2:8,Magenta Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:13:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Magenta Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
 DP004,shaped,3,3,160:3:8,Light Blue Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:12:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Light Blue Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
@@ -148,7 +150,7 @@ WC013,shaped,2,1,171:12:3,Brown Carpet,35:12:1 | 35:12:1,Brown Wool | Brown Wool
 WC014,shaped,2,1,171:13:3,Green Carpet,35:13:1 | 35:13:1,Green Wool | Green Wool
 WC015,shaped,2,1,171:14:3,Red Carpet,35:14:1 | 35:14:1,Red Wool | Red Wool
 WC016,shaped,2,1,171:15:3,Black Carpet,35:15:1 | 35:15:1,Black Wool | Black Wool
-DC001,shapeless,,,171:0:1,White Carpet,171:-1:1 + 351:15:1,Other Carpet + White Dye
+DC001,shapeless,,,171:0:1,White Carpet,171:-1:1 + 721:0:1,Other Carpet + White Dye
 DC002,shapeless,,,171:1:1,Orange Carpet,171:-1:1 + 351:14:1,Other Carpet + Orange Dye
 DC003,shapeless,,,171:2:1,Magenta Carpet,171:-1:1 + 351:13:1,Other Carpet + Magenta Dye
 DC004,shapeless,,,171:3:1,Light Blue Carpet,171:-1:1 + 351:12:1,Other Carpet + Light Blue Dye
@@ -245,7 +247,7 @@ CS113,shaped,3,3,146:13:4,Green Concrete Stairs,251:13:1 | - | - / 251:13:1 | 25
 CS114,shaped,3,3,146:14:4,Red Concrete Stairs,251:14:1 | - | - / 251:14:1 | 251:14:1 | - / 251:14:1 | 251:14:1 | 251:14:1,Red Concrete | _ | _ / Red Concrete | Red Concrete | _ / Red Concrete | Red Concrete | Red Concrete
 CS115,shaped,3,3,146:15:4,Black Concrete Stairs,251:15:1 | - | - / 251:15:1 | 251:15:1 | - / 251:15:1 | 251:15:1 | 251:15:1,Black Concrete | _ | _ / Black Concrete | Black Concrete | _ / Black Concrete | Black Concrete | Black Concrete
 CS200,shaped,3,1,147:0:6,White Wool Slab,35:0:1 | 35:0:1 | 35:0:1,White Wool | White Wool | White Wool
-WD000,shapeless,,,147:0:1,White Wool Slab,147:-1:1 + 351:15:1,Other Wool Slab + White Dye
+WD000,shapeless,,,147:0:1,White Wool Slab,147:-1:1 + 721:0:1,Other Wool Slab + White Dye
 CS201,shaped,3,1,147:1:6,Orange Wool Slab,35:1:1 | 35:1:1 | 35:1:1,Orange Wool | Orange Wool | Orange Wool
 WD001,shapeless,,,147:1:1,Orange Wool Slab,147:-1:1 + 351:14:1,Other Wool Slab + Orange Dye
 CS202,shaped,3,1,147:2:6,Magenta Wool Slab,35:2:1 | 35:2:1 | 35:2:1,Magenta Wool | Magenta Wool | Magenta Wool
@@ -277,7 +279,7 @@ WD014,shapeless,,,147:14:1,Red Wool Slab,147:-1:1 + 351:1:1,Other Wool Slab + Re
 CS215,shaped,3,1,147:15:6,Black Wool Slab,35:15:1 | 35:15:1 | 35:15:1,Black Wool | Black Wool | Black Wool
 WD015,shapeless,,,147:15:1,Black Wool Slab,147:-1:1 + 351:0:1,Other Wool Slab + Black Dye
 CS300,shaped,3,3,148:0:4,White Wool Stairs,35:0:1 | - | - / 35:0:1 | 35:0:1 | - / 35:0:1 | 35:0:1 | 35:0:1,White Wool | _ | _ / White Wool | White Wool | _ / White Wool | White Wool | White Wool
-WD100,shapeless,,,148:0:1,White Wool Stairs,148:-1:1 + 351:15:1,Other Wool Stairs + White Dye
+WD100,shapeless,,,148:0:1,White Wool Stairs,148:-1:1 + 721:0:1,Other Wool Stairs + White Dye
 CS301,shaped,3,3,148:1:4,Orange Wool Stairs,35:1:1 | - | - / 35:1:1 | 35:1:1 | - / 35:1:1 | 35:1:1 | 35:1:1,Orange Wool | _ | _ / Orange Wool | Orange Wool | _ / Orange Wool | Orange Wool | Orange Wool
 WD101,shapeless,,,148:1:1,Orange Wool Stairs,148:-1:1 + 351:14:1,Other Wool Stairs + Orange Dye
 CS302,shaped,3,3,148:2:4,Magenta Wool Stairs,35:2:1 | - | - / 35:2:1 | 35:2:1 | - / 35:2:1 | 35:2:1 | 35:2:1,Magenta Wool | _ | _ / Magenta Wool | Magenta Wool | _ / Magenta Wool | Magenta Wool | Magenta Wool
@@ -323,7 +325,7 @@ C156,shapeless,,,35:4:1,Yellow Wool,351:11:1 + 35:-1:1,Yellow Dye + Other Wool
 C157,shapeless,,,35:3:1,Light Blue Wool,351:12:1 + 35:-1:1,Light Blue Dye + Other Wool
 C158,shapeless,,,35:2:1,Magenta Wool,351:13:1 + 35:-1:1,Magenta Dye + Other Wool
 C159,shapeless,,,35:1:1,Orange Wool,351:14:1 + 35:-1:1,Orange Dye + Other Wool
-C160,shapeless,,,35:0:1,White Wool,351:15:1 + 35:-1:1,White Dye + Other Wool
+C160,shapeless,,,35:0:1,White Wool,721:0:1 + 35:-1:1,White Dye + Other Wool
 HA01,shaped,3,3,512:0:1,Leather Horse Armor,334:0:1 | - | 334:0:1 / 334:0:1 | 334:0:1 | 334:0:1 / 334:0:1 | - | 334:0:1,Leather | _ | Leather / Leather | Leather | Leather / Leather | _ | Leather
 HA02,shaped,3,2,329:0:1,Saddle,- | 334:0:1 | - / 334:0:1 | 265:0:1 | 334:0:1,_ | Leather | _ / Leather | Iron Ingot | Leather
 HA03,furnace,,,371:0:1,Gold Nugget,418:0:1,Golden Horse Armor
@@ -862,7 +864,15 @@ SF001,shapeless,,,351:7:1,Light Gray Dye,250:1:1,Azure Bluet
 SF002,shapeless,,,351:12:1,Light Blue Dye,250:2:1,Blue Orchid
 SF003,shapeless,,,351:4:1,Blue Dye,250:3:1,Cornflower
 SF004,shapeless,,,351:11:1,Yellow Dye,250:4:1,Golden Dandelion
-SF005,shapeless,,,351:15:1,White Dye,250:5:1,Lily of the Valley
+C138,shapeless,,,351:13:4,Magenta Dye,351:4:1 + 351:1:1 + 351:1:1 + 721:0:1,Blue Dye + Red Dye + Red Dye + White Dye
+C141,shapeless,,,351:7:3,Light Gray Dye,351:0:1 + 721:0:1 + 721:0:1,Black Dye + White Dye + White Dye
+C161,shapeless,,,351:9:2,Pink Dye,351:1:1 + 721:0:1,Red Dye + White Dye
+C163,shapeless,,,351:10:2,Lime Dye,351:2:1 + 721:0:1,Green Dye + White Dye
+C164,shapeless,,,351:8:2,Gray Dye,351:0:1 + 721:0:1,Black Dye + White Dye
+C165,shapeless,,,351:7:2,Light Gray Dye,351:8:1 + 721:0:1,Gray Dye + White Dye
+C166,shapeless,,,351:12:2,Light Blue Dye,351:4:1 + 721:0:1,Blue Dye + White Dye
+DYE001,shapeless,,,721:0:1,White Dye,351:15:1,Bone Meal
+SF005,shapeless,,,721:0:1,White Dye,250:5:1,Lily of the Valley
 SF006,shapeless,,,351:14:1,Orange Dye,250:6:1,Orange Tulip
 SF007,shapeless,,,351:7:1,Light Gray Dye,250:7:1,Oxeye Daisy
 SF008,shapeless,,,351:9:1,Pink Dye,250:8:1,Pink Tulip
@@ -983,7 +993,7 @@ MEADOW007,shapeless,,,351:1:2,Red Dye,4194:0:1,Rose Bush
 MEADOW009,shapeless,,,351:11:2,Yellow Dye,4196:0:1,Sunflower
 MEADOW012,shapeless,,,351:11:1,Yellow Dye,4199:0:1,Wildflowers
 CANDLE001,shaped,1,2,4200:0:1,Candle,287:0:1 / 603:0:1,String / Honeycomb
-CANDLE002,shapeless,,,4201:0:1,White Candle,4200:0:1 + 351:15:1,Candle + White Dye
+CANDLE002,shapeless,,,4201:0:1,White Candle,4200:0:1 + 721:0:1,Candle + White Dye
 CANDLE003,shapeless,,,4202:0:1,Orange Candle,4200:0:1 + 351:14:1,Candle + Orange Dye
 CANDLE004,shapeless,,,4203:0:1,Magenta Candle,4200:0:1 + 351:13:1,Candle + Magenta Dye
 CANDLE005,shapeless,,,4204:0:1,Light Blue Candle,4200:0:1 + 351:12:1,Candle + Light Blue Dye
@@ -1020,9 +1030,10 @@ SUL014,shaped,2,2,4135:0:1,Sulfur,4249:0:1 | 4249:0:1 / 4249:0:1 | 4249:0:1,Sulf
 BARREL001,shaped,3,3,4250:0:1,Barrel,5:-1:1 | 138:-1:1 | 5:-1:1 / 5:-1:1 | - | 5:-1:1 / 5:-1:1 | 138:-1:1 | 5:-1:1,Planks | Wooden Slab | Planks / Planks | _ | Planks / Planks | Wooden Slab | Planks
 DRIP001,shaped,2,2,4251:0:1,Dripstone Block,4252:0:1 | 4252:0:1 / 4252:0:1 | 4252:0:1,Pointed Dripstone | Pointed Dripstone / Pointed Dripstone | Pointed Dripstone
 ORCHARD001,shapeless,,,351:3:1,Brown Dye,658:0:1,Cocoa Beans
-ORCHARD002,shaped,3,1,357:0:8,Cookie,296:0:1 | 658:0:1 | 296:0:1,Wheat | Cocoa Beans | Wheat
+C107,shaped,3,1,357:0:8,Cookie,296:0:1 | 658:0:1 | 296:0:1,Wheat | Cocoa Beans | Wheat
+SHF004,shapeless,,,282:0:1,Mushroom Stew,39:0:1 + 39:0:1 + 281:0:1,Brown Mushroom + Brown Mushroom + Bowl
 ORCHARD003,furnace,,,660:0:1,Baked Potato,659:0:1,Potato
-GOURD001,shaped,1,2,91:0:1,Jack 'o' Lantern,4256:0:1 / 50:0:1,Carved Pumpkin / Torch
+C120,shaped,1,2,91:0:1,Jack 'o' Lantern,4256:0:1 / 50:0:1,Carved Pumpkin / Torch
 BANNER001,shaped,3,3,4257:0:1,White Banner,35:0:1 | 35:0:1 | 35:0:1 / 35:0:1 | 35:0:1 | 35:0:1 / - | 280:0:1 | -,White Wool | White Wool | White Wool / White Wool | White Wool | White Wool / - | Stick | -
 BANNER002,shaped,3,3,4258:0:1,Orange Banner,35:1:1 | 35:1:1 | 35:1:1 / 35:1:1 | 35:1:1 | 35:1:1 / - | 280:0:1 | -,Orange Wool | Orange Wool | Orange Wool / Orange Wool | Orange Wool | Orange Wool / - | Stick | -
 BANNER003,shaped,3,3,4259:0:1,Magenta Banner,35:2:1 | 35:2:1 | 35:2:1 / 35:2:1 | 35:2:1 | 35:2:1 / - | 280:0:1 | -,Magenta Wool | Magenta Wool | Magenta Wool / Magenta Wool | Magenta Wool | Magenta Wool / - | Stick | -
@@ -1112,6 +1123,102 @@ CROP007,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 4370:0
 CROP008,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Red Mushroom + Bowl + Torchflower
 CROP009,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Shelf Mushroom + Bowl + Torchflower
 CROP010,shapeless,,,682:5:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Torchflower
+STEW001,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 37:0:1,Brown Mushroom + Brown Mushroom + Bowl + Dandelion
+STEW002,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 37:0:1,Brown Mushroom + Red Mushroom + Bowl + Dandelion
+STEW003,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 37:0:1,Brown Mushroom + Shelf Mushroom + Bowl + Dandelion
+STEW004,shapeless,,,682:12:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 37:0:1,Red Mushroom + Red Mushroom + Bowl + Dandelion
+STEW005,shapeless,,,682:12:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 37:0:1,Red Mushroom + Shelf Mushroom + Bowl + Dandelion
+STEW006,shapeless,,,682:12:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 37:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Dandelion
+STEW007,shapeless,,,682:7:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:0:1,Brown Mushroom + Brown Mushroom + Bowl + Allium
+STEW008,shapeless,,,682:7:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:0:1,Brown Mushroom + Red Mushroom + Bowl + Allium
+STEW009,shapeless,,,682:7:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:0:1,Brown Mushroom + Shelf Mushroom + Bowl + Allium
+STEW010,shapeless,,,682:7:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:0:1,Red Mushroom + Red Mushroom + Bowl + Allium
+STEW011,shapeless,,,682:7:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:0:1,Red Mushroom + Shelf Mushroom + Bowl + Allium
+STEW012,shapeless,,,682:7:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Allium
+STEW013,shapeless,,,682:6:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:1:1,Brown Mushroom + Brown Mushroom + Bowl + Azure Bluet
+STEW014,shapeless,,,682:6:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:1:1,Brown Mushroom + Red Mushroom + Bowl + Azure Bluet
+STEW015,shapeless,,,682:6:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:1:1,Brown Mushroom + Shelf Mushroom + Bowl + Azure Bluet
+STEW016,shapeless,,,682:6:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:1:1,Red Mushroom + Red Mushroom + Bowl + Azure Bluet
+STEW017,shapeless,,,682:6:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:1:1,Red Mushroom + Shelf Mushroom + Bowl + Azure Bluet
+STEW018,shapeless,,,682:6:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:1:1,Shelf Mushroom + Shelf Mushroom + Bowl + Azure Bluet
+STEW019,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:2:1,Brown Mushroom + Brown Mushroom + Bowl + Blue Orchid
+STEW020,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:2:1,Brown Mushroom + Red Mushroom + Bowl + Blue Orchid
+STEW021,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:2:1,Brown Mushroom + Shelf Mushroom + Bowl + Blue Orchid
+STEW022,shapeless,,,682:12:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:2:1,Red Mushroom + Red Mushroom + Bowl + Blue Orchid
+STEW023,shapeless,,,682:12:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:2:1,Red Mushroom + Shelf Mushroom + Bowl + Blue Orchid
+STEW024,shapeless,,,682:12:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:2:1,Shelf Mushroom + Shelf Mushroom + Bowl + Blue Orchid
+STEW025,shapeless,,,682:8:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:3:1,Brown Mushroom + Brown Mushroom + Bowl + Cornflower
+STEW026,shapeless,,,682:8:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:3:1,Brown Mushroom + Red Mushroom + Bowl + Cornflower
+STEW027,shapeless,,,682:8:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:3:1,Brown Mushroom + Shelf Mushroom + Bowl + Cornflower
+STEW028,shapeless,,,682:8:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:3:1,Red Mushroom + Red Mushroom + Bowl + Cornflower
+STEW029,shapeless,,,682:8:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:3:1,Red Mushroom + Shelf Mushroom + Bowl + Cornflower
+STEW030,shapeless,,,682:8:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:3:1,Shelf Mushroom + Shelf Mushroom + Bowl + Cornflower
+STEW031,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:4:1,Brown Mushroom + Brown Mushroom + Bowl + Golden Dandelion
+STEW032,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:4:1,Brown Mushroom + Red Mushroom + Bowl + Golden Dandelion
+STEW033,shapeless,,,682:12:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:4:1,Brown Mushroom + Shelf Mushroom + Bowl + Golden Dandelion
+STEW034,shapeless,,,682:12:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:4:1,Red Mushroom + Red Mushroom + Bowl + Golden Dandelion
+STEW035,shapeless,,,682:12:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:4:1,Red Mushroom + Shelf Mushroom + Bowl + Golden Dandelion
+STEW036,shapeless,,,682:12:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:4:1,Shelf Mushroom + Shelf Mushroom + Bowl + Golden Dandelion
+STEW037,shapeless,,,682:10:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:5:1,Brown Mushroom + Brown Mushroom + Bowl + Lily of the Valley
+STEW038,shapeless,,,682:10:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:5:1,Brown Mushroom + Red Mushroom + Bowl + Lily of the Valley
+STEW039,shapeless,,,682:10:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:5:1,Brown Mushroom + Shelf Mushroom + Bowl + Lily of the Valley
+STEW040,shapeless,,,682:10:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:5:1,Red Mushroom + Red Mushroom + Bowl + Lily of the Valley
+STEW041,shapeless,,,682:10:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:5:1,Red Mushroom + Shelf Mushroom + Bowl + Lily of the Valley
+STEW042,shapeless,,,682:10:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:5:1,Shelf Mushroom + Shelf Mushroom + Bowl + Lily of the Valley
+STEW043,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:6:1,Brown Mushroom + Brown Mushroom + Bowl + Orange Tulip
+STEW044,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:6:1,Brown Mushroom + Red Mushroom + Bowl + Orange Tulip
+STEW045,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:6:1,Brown Mushroom + Shelf Mushroom + Bowl + Orange Tulip
+STEW046,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:6:1,Red Mushroom + Red Mushroom + Bowl + Orange Tulip
+STEW047,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:6:1,Red Mushroom + Shelf Mushroom + Bowl + Orange Tulip
+STEW048,shapeless,,,682:4:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:6:1,Shelf Mushroom + Shelf Mushroom + Bowl + Orange Tulip
+STEW049,shapeless,,,682:11:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:7:1,Brown Mushroom + Brown Mushroom + Bowl + Oxeye Daisy
+STEW050,shapeless,,,682:11:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:7:1,Brown Mushroom + Red Mushroom + Bowl + Oxeye Daisy
+STEW051,shapeless,,,682:11:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:7:1,Brown Mushroom + Shelf Mushroom + Bowl + Oxeye Daisy
+STEW052,shapeless,,,682:11:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:7:1,Red Mushroom + Red Mushroom + Bowl + Oxeye Daisy
+STEW053,shapeless,,,682:11:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:7:1,Red Mushroom + Shelf Mushroom + Bowl + Oxeye Daisy
+STEW054,shapeless,,,682:11:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:7:1,Shelf Mushroom + Shelf Mushroom + Bowl + Oxeye Daisy
+STEW055,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:8:1,Brown Mushroom + Brown Mushroom + Bowl + Pink Tulip
+STEW056,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:8:1,Brown Mushroom + Red Mushroom + Bowl + Pink Tulip
+STEW057,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:8:1,Brown Mushroom + Shelf Mushroom + Bowl + Pink Tulip
+STEW058,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:8:1,Red Mushroom + Red Mushroom + Bowl + Pink Tulip
+STEW059,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:8:1,Red Mushroom + Shelf Mushroom + Bowl + Pink Tulip
+STEW060,shapeless,,,682:4:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:8:1,Shelf Mushroom + Shelf Mushroom + Bowl + Pink Tulip
+STEW061,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:9:1,Brown Mushroom + Brown Mushroom + Bowl + Poppy
+STEW062,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:9:1,Brown Mushroom + Red Mushroom + Bowl + Poppy
+STEW063,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:9:1,Brown Mushroom + Shelf Mushroom + Bowl + Poppy
+STEW064,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:9:1,Red Mushroom + Red Mushroom + Bowl + Poppy
+STEW065,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:9:1,Red Mushroom + Shelf Mushroom + Bowl + Poppy
+STEW066,shapeless,,,682:5:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:9:1,Shelf Mushroom + Shelf Mushroom + Bowl + Poppy
+STEW067,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:10:1,Brown Mushroom + Brown Mushroom + Bowl + Red Tulip
+STEW068,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:10:1,Brown Mushroom + Red Mushroom + Bowl + Red Tulip
+STEW069,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:10:1,Brown Mushroom + Shelf Mushroom + Bowl + Red Tulip
+STEW070,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:10:1,Red Mushroom + Red Mushroom + Bowl + Red Tulip
+STEW071,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:10:1,Red Mushroom + Shelf Mushroom + Bowl + Red Tulip
+STEW072,shapeless,,,682:4:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:10:1,Shelf Mushroom + Shelf Mushroom + Bowl + Red Tulip
+STEW073,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:11:1,Brown Mushroom + Brown Mushroom + Bowl + White Tulip
+STEW074,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:11:1,Brown Mushroom + Red Mushroom + Bowl + White Tulip
+STEW075,shapeless,,,682:4:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:11:1,Brown Mushroom + Shelf Mushroom + Bowl + White Tulip
+STEW076,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:11:1,Red Mushroom + Red Mushroom + Bowl + White Tulip
+STEW077,shapeless,,,682:4:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:11:1,Red Mushroom + Shelf Mushroom + Bowl + White Tulip
+STEW078,shapeless,,,682:4:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:11:1,Shelf Mushroom + Shelf Mushroom + Bowl + White Tulip
+STEW079,shapeless,,,682:13:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 250:12:1,Brown Mushroom + Brown Mushroom + Bowl + Wither Rose
+STEW080,shapeless,,,682:13:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 250:12:1,Brown Mushroom + Red Mushroom + Bowl + Wither Rose
+STEW081,shapeless,,,682:13:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 250:12:1,Brown Mushroom + Shelf Mushroom + Bowl + Wither Rose
+STEW082,shapeless,,,682:13:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 250:12:1,Red Mushroom + Red Mushroom + Bowl + Wither Rose
+STEW083,shapeless,,,682:13:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 250:12:1,Red Mushroom + Shelf Mushroom + Bowl + Wither Rose
+STEW084,shapeless,,,682:13:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 250:12:1,Shelf Mushroom + Shelf Mushroom + Bowl + Wither Rose
+STEW085,shapeless,,,682:9:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 4305:0:1,Brown Mushroom + Brown Mushroom + Bowl + Closed Eyeblossom
+STEW086,shapeless,,,682:9:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 4305:0:1,Brown Mushroom + Red Mushroom + Bowl + Closed Eyeblossom
+STEW087,shapeless,,,682:9:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 4305:0:1,Brown Mushroom + Shelf Mushroom + Bowl + Closed Eyeblossom
+STEW088,shapeless,,,682:9:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 4305:0:1,Red Mushroom + Red Mushroom + Bowl + Closed Eyeblossom
+STEW089,shapeless,,,682:9:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 4305:0:1,Red Mushroom + Shelf Mushroom + Bowl + Closed Eyeblossom
+STEW090,shapeless,,,682:9:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 4305:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Closed Eyeblossom
+STEW091,shapeless,,,682:6:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 4306:0:1,Brown Mushroom + Brown Mushroom + Bowl + Open Eyeblossom
+STEW092,shapeless,,,682:6:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 4306:0:1,Brown Mushroom + Red Mushroom + Bowl + Open Eyeblossom
+STEW093,shapeless,,,682:6:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 4306:0:1,Brown Mushroom + Shelf Mushroom + Bowl + Open Eyeblossom
+STEW094,shapeless,,,682:6:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 4306:0:1,Red Mushroom + Red Mushroom + Bowl + Open Eyeblossom
+STEW095,shapeless,,,682:6:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 4306:0:1,Red Mushroom + Shelf Mushroom + Bowl + Open Eyeblossom
+STEW096,shapeless,,,682:6:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 4306:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Open Eyeblossom
 NEST001,shaped,3,3,4373:0:1,Dried Ghast,370:0:1 | 370:0:1 | 370:0:1 / 370:0:1 | 88:0:1 | 370:0:1 / 370:0:1 | 370:0:1 | 370:0:1,Ghast Tear | Ghast Tear | Ghast Tear / Ghast Tear | Soul Sand | Ghast Tear / Ghast Tear | Ghast Tear | Ghast Tear
 AUTO001,shaped,3,3,4377:0:1,Dropper,4:0:1 | 4:0:1 | 4:0:1 / 4:0:1 | - | 4:0:1 / 4:0:1 | 331:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Cobblestone | - | Cobblestone / Cobblestone | Redstone Dust | Cobblestone
 AUTO002,shaped,3,3,4378:0:1,Crafter,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | 58:0:1 | 265:0:1 / 331:0:1 | 4377:0:1 | 331:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Crafting Table | Iron Ingot / Redstone Dust | Dropper | Redstone Dust
@@ -1131,3 +1238,7 @@ TAG001,shaped,2,2,421:0:1,Name Tag,- | 452:0:1 / 339:0:1 | -,_ | Iron Nugget / P
 TAG002,shaped,2,2,421:0:1,Name Tag,- | 371:0:1 / 339:0:1 | -,_ | Gold Nugget / Paper | _
 TAG003,shaped,2,2,421:0:1,Name Tag,- | 606:0:1 / 339:0:1 | -,_ | Copper Nugget / Paper | _
 WOLF001,shaped,3,3,703:0:1,Wolf Armor,702:0:1 | - | - / 702:0:1 | 702:0:1 | 702:0:1 / 702:0:1 | - | 702:0:1,Armadillo Scute | _ | _ / Armadillo Scute | Armadillo Scute | Armadillo Scute / Armadillo Scute | _ | Armadillo Scute
+MEAL001,shapeless,,,720:0:1,Pumpkin Pie,86:0:1 + 353:0:1 + 344:0:1,Pumpkin + Sugar + Egg
+SHF005,shapeless,,,282:0:1,Mushroom Stew,40:0:1 + 40:0:1 + 281:0:1,Red Mushroom + Red Mushroom + Bowl
+FARMHOE1,shaped,2,3,722:0:1,Copper Hoe,605:0:1 | 605:0:1 / - | 280:0:1 / - | 280:0:1,Copper Ingot | Copper Ingot / _ | Stick / _ | Stick
+FARMHOE2,furnace,,,606:0:1,Copper Nugget,722:-1:1,Copper Hoe

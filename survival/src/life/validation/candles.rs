@@ -124,14 +124,11 @@ fn candles_require_string_over_honeycomb_and_only_undyed_wax_takes_dye() {
     );
     assert!(g.slots.iter().all(Option::is_none));
     for meta in 0..=15 {
-        g.slots[0] = Some(Stack {
-            meta,
-            ..Stack::one(351)
-        });
+        g.slots[0] = Stack::dye(meta);
         g.slots[4] = Some(Stack::one(4201));
         assert_eq!(g.result(true), None);
         g.slots[4] = Some(Stack::one(4200));
-        let id = 4216 - meta as u16;
+        let id = 4216 - u16::from(meta);
         assert_eq!(
             g.collect(false, &mut Inventory::default()),
             Some(Stack::one(id))

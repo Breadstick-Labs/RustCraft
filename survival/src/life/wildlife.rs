@@ -40,7 +40,7 @@ pub mod recovery;
 mod relic;
 pub mod schools;
 pub(super) mod sentries;
-pub(super) use relic::Relics;
+pub(super) use relic::{MovingOmen, Relics};
 mod sniffer;
 mod spawn;
 mod spawners;
@@ -460,7 +460,7 @@ impl Life {
         self.shoulder_calls(&mobs);
         self.armadillo_steps(w, players, &mut mobs);
         let groups = nearby::groups(&mobs);
-        self.assign_work(w, &mobs);
+        self.assign_work(w, &mobs, players);
         self.hear_bells(w, &mobs);
         self.village_watch(w, &mobs, players);
         self.scavenge(w, &mobs);

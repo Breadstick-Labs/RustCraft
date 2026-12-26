@@ -49,7 +49,7 @@ fn use_bed(r: &mut Realm, id: Id) -> Result<()> {
         },
     )
 }
-fn snapshot(r: &Realm, id: Id) -> Result<Frame> {
+pub(super) fn snapshot(r: &Realm, id: Id) -> Result<Frame> {
     let f = r.frame(&id, &mut Baseline::default())?;
     Ok(postcard::from_bytes(&postcard::to_allocvec(&f)?)?)
 }

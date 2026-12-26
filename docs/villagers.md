@@ -28,9 +28,13 @@ Each worksite supports one adult. Place the two blocks in the order shown, with 
 | Toolsmith | Crafting table on iron block | 15 coal | Stone pickaxe | 1 |
 | Weaponsmith | Furnace on cobblestone | 15 coal | Iron axe | 3 |
 
-Regular offers in each row share one stock of 12 exchanges, including purchases by other players. Villagers replenish at their post during two work periods each day, starting at world ticks 2,000 and 5,500. Work ends at tick 9,000. Keep the approach clear. At night residents seek shelter, and danger can interrupt their routines.
+The basic offers in a row normally share 12 exchanges across all players. In an emerald market, a cleric who starts trading in this version takes up to 16 lots of rotten flesh and sells up to 12 lots of redstone independently. Clerics you traded with before the update keep their shared stock.
 
-You earn 3–6 experience per exchange, or 8–11 when the worker is ready to raise a family. An ordinary sale gives the worker two career points. Buying goods gives one. An apprentice needs 10 points, a journeyman 70, an expert 150 and a master 250. Promotion gives a hurt worker ten seconds of regeneration. The regular offers stay available as the worker gains experience.
+Look for a composter, smoker or barrel to find a farmer, butcher or fisherman with individual stock for each offer in an emerald market. Hold the requested food to check a price or move an emerald between hotbar slots to browse the goods. The combined posts in the table keep their basic offers.
+
+Villagers replenish at their post during two work periods each day, starting at world ticks 2,000 and 5,500. Work ends at tick 9,000. Keep the approach clear. At night residents seek shelter, and danger can interrupt their routines.
+
+You earn 3–6 experience per exchange, or 8–11 on promotion at a post with individual stock. At basic posts, a worker ready to raise a family gives the higher reward. An ordinary sale gives the worker two career points. Buying goods gives one. An apprentice needs 10 points, a journeyman 70, an expert 150 and a master 250. Promotion gives a hurt worker ten seconds of regeneration. The regular offers stay available as the worker gains experience.
 
 ## Sell stone to a mason
 

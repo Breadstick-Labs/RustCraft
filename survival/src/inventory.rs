@@ -1,10 +1,12 @@
 use crate::{
-    enchant::FROST_WALKER,
+    enchant::{FROST_WALKER, LUCK_OF_THE_SEA, LURE},
     item,
     life::horses::{Armor, TackSlot},
     placement::FIRST_EXTENDED_BLOCK,
 };
 use serde::{Deserialize, Serialize};
+
+pub(crate) const WHITE_DYE: u16 = 721;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Stack {
@@ -137,6 +139,9 @@ impl<'de> Deserialize<'de> for Stack {
         {
             return Err(D::Error::custom("Invalid elixir item"));
         }
+        if stack.id == 346 && !stack.valid() {
+            return Err(D::Error::custom("Invalid fishing rod"));
+        }
         Ok(stack)
     }
 }
@@ -145,6 +150,11 @@ impl Stack {
     /// Check metadata on compound items before moving them between slots.
     /// Basic materials may arrive in bulk and split across several stacks.
     pub fn valid_for_transfer(self) -> bool {
+        // Check the wear and packed ranks even on an unworked rod.
+        // Inventory insertion can split a bulk grant into individual tools.
+        if self.id == 346 && self.work_tag() == 0 {
+            return Self { count: 1, ..self }.valid();
+        }
         (self.id != 329 || self.meta == 0)
             && (!(self.current_material() || self.work_tag() != 0) || self.valid())
     }
@@ -208,7 +218,9 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | 722 | FIRST_EXTENDED_BLOCK..)
+            // Legacy cart identity lists omit single empty buckets.
+            || self.id == 325 && (self.count != 1 || self.meta != 0)
             || self.frost_walker_boots() != 0
     }
 
@@ -315,11 +327,33 @@ impl Stack {
         }
     }
 
+    /// Pigments use the historical order from black (0) to white (15).
+    /// Saved stacks of 351:15 are bone meal, including old farm supplies.
+    pub const fn dye(color: u8) -> Option<Self> {
+        match color {
+            0..=14 => Some(Self {
+                meta: color as u64,
+                ..Self::one(351)
+            }),
+            15 => Some(Self::one(WHITE_DYE)),
+            _ => None,
+        }
+    }
+
+    pub fn dye_color(self) -> Option<u8> {
+        match (self.id, self.meta) {
+            (351, 0..=14) if self.valid() => Some(self.meta as u8),
+            (WHITE_DYE, 0) if self.valid() => Some(15),
+            _ => None,
+        }
+    }
+
     fn data_item(self) -> bool {
         matches!(
             self.id,
             373 | 386 | 421 | 523
                 ..=525
+                    | 677
                     | 682
                     | 692
                     | 704
@@ -367,16 +401,31 @@ impl Stack {
         Some([r, g, b])
     }
 
+    // A rod breaks at 64. All seven upper wear bits were zero on valid
+    // rods, leaving room for two ranks and a tag distinct from wear 64.
+    fn fishing_ranks(self) -> u8 {
+        if self.id == 346 && (self.meta >> 10) & 7 == 5 {
+            ((self.meta >> 6) & 15) as u8
+        } else {
+            0
+        }
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
         if matches!(self.id, 358 | 703) || self.data_item() {
             return Default::default();
         }
         let mut spells = crate::enchant::Enchantments::default();
         if self.id == 403 {
-            spells.add(FROST_WALKER, 1 + (self.meta & 1) as u8);
+            spells = crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag())
+                .unwrap_or_default();
         } else {
             spells.0 = (self.meta ^ self.work_tag()) >> 13;
             spells.add(FROST_WALKER, self.frost_walker_boots());
+            if let ranks @ 1.. = self.fishing_ranks() {
+                spells.add(LUCK_OF_THE_SEA, ranks & 3);
+                spells.add(LURE, ranks >> 2);
+            }
         }
         spells
     }
@@ -384,7 +433,9 @@ impl Stack {
         if self.id == 403 || self.data_item() {
             return 0;
         }
-        let mask = if self.frost_walker_boots() == 0 {
+        let mask = if self.fishing_ranks() != 0 {
+            63
+        } else if self.frost_walker_boots() == 0 {
             8191
         } else {
             1023
@@ -397,16 +448,21 @@ impl Stack {
         }
         let rank = spells.level(FROST_WALKER);
         if self.id == 403 {
-            if matches!(rank, 1 | 2) {
-                self.meta = self.work_tag() | u64::from(rank - 1);
+            if let Some(data) = spells.book_data() {
+                self.meta = self.work_tag() | data;
             }
             return;
         }
-        // Shifting the original 51 spell bits into place discards the in-memory
-        // Frost Walker rank. Only boots store that rank in their wear tag.
+        // Shifting the original 51 spell bits into place discards extended
+        // ranks. Store them only on the appropriate item.
         self.meta = self.work_tag() | u64::from(self.damage()) | (spells.0 << 13);
         if matches!(rank, 1 | 2) && self.armor_slot() == Some(3) {
             self.meta |= u64::from(4 + rank) << 10;
+        } else if self.id == 346 {
+            let ranks = spells.level(LUCK_OF_THE_SEA).min(3) | (spells.level(LURE).min(3) << 2);
+            if ranks != 0 {
+                self.meta |= 5 << 10 | u64::from(ranks) << 6;
+            }
         }
     }
 
@@ -446,7 +502,9 @@ impl Stack {
                 329 => self == Self::one(329),
                 704 => self.meta < 8,
                 703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
-                403 => self.meta ^ self.work_tag() <= 1,
+                403 => {
+                    crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag()).is_some()
+                }
                 523 => self.sulfur_cube().is_some(),
                 524 | 525 => self.valid_pond_bucket(),
                 692 => self.meta == 0 || self.lodestone_binding().is_some(),
@@ -466,22 +524,26 @@ impl Stack {
                 | 249
                 | 621..=642
                 | 644..=662
-                | 675..=677
+                | 675..=676
                 | 680..=681
                 | 683..=691
                 | 693..=699
+                | 325
                 | 411..=413
                 | 415
                 | 423
                 | 424
+                | crate::orchard::PUMPKIN_PIE
                 | 701
                 | 702
+                | WHITE_DYE
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
                 4257..=4272 => self.valid_layers(),
                 4328 => self.pot_sides().is_some(),
-                682 => self.meta <= 5,
+                677 => self.meta <= 4,
+                682 => self.meta == 0 || self.stew_effect().is_some(),
                 FIRST_EXTENDED_BLOCK.. => {
                     self.extended_block()
                         && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()

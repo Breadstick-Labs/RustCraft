@@ -132,12 +132,39 @@ impl Life {
         {
             return;
         }
-        self.drop_stack(point, Stack::one(Block::WitherRose.launch_id()));
+        let flower = crate::placement::pick(Block::WitherRose).expect("wither rose item");
+        self.drop_stack(point, flower);
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn blocked_rose_drops_the_same_flower_that_grows_on_grass() {
+        let mut life = Life::default();
+        let mut world = World::new(913);
+        let p = [0, 115, 0];
+        let point = [0.5, 115., 0.5];
+        world.set(0, 114, 0, Block::Grass);
+        world.set(0, 115, 0, Block::Air);
+        life.rose(&mut world, point);
+        assert_eq!(at(&mut world, p), Block::WitherRose);
+        assert!(life.entities.is_empty());
+        // The second flower cannot replace the first. A default stack
+        // for the shared flower ID would craft the wrong stew.
+        life.rose(&mut world, point);
+        assert_eq!(life.entities.len(), 1);
+        let Body::Drop(stack) = life.entities[0].body else {
+            panic!("missing flower drop");
+        };
+        assert_eq!(stack.count, 1);
+        assert_eq!(crate::placement::block(stack), Some(Block::WitherRose));
+        assert_eq!(
+            Stack::stew_from_flower(stack),
+            Stack::stew_with(crate::alchemy::Effect::Wither, 140)
+        );
+    }
+
     fn frame(w: &mut World, up: usize, sign: i32, across: usize) -> [Cell; 3] {
         let point = |h: i32, dx: i32| {
             let mut p = [0, 115, 0];

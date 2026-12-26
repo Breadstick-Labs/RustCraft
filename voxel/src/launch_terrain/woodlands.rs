@@ -4,6 +4,24 @@ use super::{Biome, Block, Column, SEA_LEVEL, WIDTH, field, hash};
 use crate::climate::Habitat;
 use crate::{climate::Surface, trees::Tree};
 
+pub(crate) mod cocoa;
+
+/// Replay a seven-cell forest grid square without advancing any other draws.
+pub(super) fn anchor(seed: u64, gx: i64, gz: i64) -> (u64, [i64; 2]) {
+    let h = hash(seed ^ 27, gx, 0, gz);
+    let ax = gx * 7 + (h % 7) as i64;
+    let az = gz * 7 + ((h >> 16) % 7) as i64;
+    (h, [ax, az])
+}
+
+fn giant_jungle(h: u64) -> bool {
+    (h >> 35).is_multiple_of(4)
+}
+
+fn jungle_bush(h: u64) -> bool {
+    h & 2 == 0
+}
+
 fn relief(seed: u64, x: i64, z: i64, tall: bool) -> Surface {
     let mut s = crate::uplands::surface(seed, x, z);
     // Expand the high country beyond the original spawn clearing, grading
@@ -77,7 +95,7 @@ pub(super) fn stand(
             (SpruceSapling, 2, false)
         }
         DappledForest => (PoplarSapling, 2, false),
-        Jungle => (JungleSapling, 1, (h >> 35).is_multiple_of(4)),
+        Jungle => (JungleSapling, 1, giant_jungle(h)),
         MangroveSwamp => (MangrovePropagule, 2, false),
         _ => return false,
     };
@@ -125,7 +143,7 @@ pub(super) fn stand(
     let pine = large_conifer && habitat == Some(Habitat::OldGrowthPineTaiga);
     if large_conifer {
         tree.height += ((h >> 29) % 8) as i32 + if pine { 3 } else { 0 };
-    } else if habitat.is_some() && sapling == JungleSapling && !wide && h & 2 == 0 {
+    } else if habitat.is_some() && sapling == JungleSapling && !wide && jungle_bush(h) {
         tree.height = 2;
     }
     if stem + tree.height >= column.max_y() {

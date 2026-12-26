@@ -1,6 +1,7 @@
 use super::*;
 
-pub(super) fn village(b: &mut Brush, kind: Kind, biome: Biome) {
+pub(super) fn village(b: &mut Brush, site: Site, biome: Biome) {
+    let kind = site.kind;
     let v = b.variant();
     let abandoned = kind == AbandonedVillage;
     let path = if abandoned { MossyCobblestone } else { Gravel };
@@ -91,23 +92,33 @@ pub(super) fn village(b: &mut Brush, kind: Kind, biome: Biome) {
         _ => ("large_farm_1", 1, 0),
     };
     let name = format!("village/{style}/houses/{style}_{farm}");
-    let center = [7, y, 17];
-    b.stamp(&name, center, turn);
-    if b.trials() && matches!(kind, Village | DesertVillage) {
-        // The plains wheat rules try carrots (30%) and potatoes (20%)
-        // before beetroots (10%). Apply just the marginal beetroot chance
-        // to source wheat, leaving other crop types and ages untouched.
-        let chance = if kind == DesertVillage { 200 } else { 56 };
-        let piece = templates::get(&name).unwrap();
-        let [w, _, d] = piece.size();
-        piece.source(v, |[x, y, z], state, _| {
-            if state.split('[').next() == Some("rustcraft:wheat")
-                && crate::climate::hash(v, x.into(), y.into(), z.into()) % 1000 < chance
-            {
-                let [dx, dy, dz] = Brush::turn_point([x - w / 2, y, z - d / 2], turn);
-                b.set(center[0] + dx, center[1] + dy, center[2] + dz, Beetroots);
-            }
-        });
+    b.stamp_with(&name, [7, y, 17], turn, |[x, y, z], block, state| {
+        if !site.generator.has_trials() || state.split('[').next() != Some("rustcraft:wheat") {
+            return block;
+        }
+        let roll = crate::climate::hash(v, x.into(), y.into(), z.into()) % 1000;
+        if site.generator.has_fields() {
+            farm_crop(style, roll, block)
+        } else if matches!((kind, roll), (Village, 0..56) | (DesertVillage, 0..200)) {
+            // Generators 46 and 47 replace only occupied farms' beetroot cells.
+            Beetroots
+        } else {
+            block
+        }
+    });
+}
+
+// Each rule applies only to the wheat left by previous rules. For example,
+// plains potatoes get 20% of 70%, then beetroot gets 10% of 56%. Use one
+// roll and retain the existing beetroot slots. Unchanged wheat keeps its age.
+fn farm_crop(style: &str, roll: u64, wheat: crate::Block) -> crate::Block {
+    match (style, roll) {
+        ("plains", 0..56) | ("desert", 0..200) => Beetroots,
+        ("plains", 56..356) | ("snowy", 0..100) => Carrots,
+        ("plains", 356..496) | ("snowy", 100..820) | ("taiga", 300..440) => Potatoes,
+        ("desert", 200..280) | ("savanna", 0..100) => MelonStem0,
+        ("taiga", 0..300) => PumpkinStem0,
+        _ => wheat,
     }
 }
 
@@ -294,3 +305,6 @@ fn trials_village_beetroots_replace_only_source_wheat_across_columns() {
         assert_eq!(crops, count, "{kind:?}");
     }
 }
+
+#[cfg(test)]
+mod farms;

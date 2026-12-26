@@ -1,10 +1,6 @@
 //! Current overworld layouts. Every piece is positioned in the same local
 //! coordinate system as the site reservation, before the final quarter turn.
-use super::{
-    Brush,
-    Kind::{self, *},
-    Site,
-};
+use super::{Brush, Kind::*, Site};
 use crate::{
     Block::*,
     climate::{Biome, Habitat, SEA_LEVEL},
@@ -20,7 +16,7 @@ pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
     let [x, y, z] = site.origin;
     let biome = || site.generator.base_surface(seed, x.into(), z.into()).biome;
     match site.kind {
-        k if k.village() => estates::village(b, k, biome()),
+        k if k.village() => estates::village(b, site, biome()),
         WoodlandMansion => estates::mansion(b, site.has_jail()),
         AbandonedCamp => {
             let habitat = site
@@ -52,7 +48,7 @@ pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
         }
         RuinedPortal => portal(b),
         Shipwreck => wreck(b),
-        WarmOceanRuins | ColdOceanRuins => ruins(b, site.kind, SEA_LEVEL - y),
+        WarmOceanRuins | ColdOceanRuins => ruins(b, site),
         AncientCity => depths::city(b),
         TrialChambers => depths::trial(b),
         TrailRuins => depths::trail(b),
@@ -103,15 +99,14 @@ pub struct AllayHome {
 
 impl Site {
     fn has_jail(self) -> bool {
-        self.generator == crate::Generator::Watersheds
-            && (self.variant.rotate_right(2) >> 10) % 4 == 2
+        self.generator.has_watershed_structures() && (self.variant.rotate_right(2) >> 10) % 4 == 2
     }
 
     /// Lowest corner of the two-by-two pocket inside an occupied iron cage.
     /// Use both diagonally opposite cells so this corner remains the minimum
     /// in world coordinates through the cage and outpost turns.
     pub fn iron_prisoner(self) -> Option<[i32; 3]> {
-        if self.generator != crate::Generator::Watersheds
+        if !self.generator.has_watershed_structures()
             || self.kind != PillagerOutpost
             || outpost_cage(self.variant.rotate_right(2)) != "cage1"
         {
@@ -262,8 +257,7 @@ pub(super) fn portal(b: &mut Brush) {
     b.focus(0, 0, 0);
 }
 
-fn wreck(b: &mut Brush) {
-    let v = b.variant();
+fn wreck_piece(v: u64) -> String {
     let hull = ["rightsideup", "sideways", "upsidedown"];
     let section = ["full", "fronthalf", "backhalf"];
     let i = (v % 10) as usize;
@@ -273,14 +267,61 @@ fn wreck(b: &mut Brush) {
         format!("{}_{}", hull[i / 3], section[i % 3])
     };
     let wear = if (v / 10) & 1 == 0 { "" } else { "_degraded" };
-    b.stamp(&format!("shipwreck/{kind}{wear}"), [0, -4, 0], 0);
+    format!("shipwreck/{kind}{wear}")
+}
+
+impl Site {
+    /// Deep sites can stamp one large building in place of two small ones.
+    /// Use the same depth and piece selection when opening their chests.
+    pub fn is_large_ocean_ruin(self) -> bool {
+        let heights = match self.kind {
+            WarmOceanRuins => [9, 6, 6, 7],
+            ColdOceanRuins => [6, 8, 12, 4],
+            _ => return false,
+        };
+        let v = self.variant.rotate_right(2);
+        (v >> 10) % 10 < 3 && SEA_LEVEL - self.origin[1] > heights[(v % 4) as usize]
+    }
+
+    /// The supply marker sits directly above a real chest. Partial hulls
+    /// can omit it while retaining a map or treasure chest.
+    pub fn shipwreck_supply(self) -> Option<[i32; 3]> {
+        self.shipwreck_marker("supply_chest")
+    }
+
+    /// A map chest can survive even if the other holds are missing.
+    pub fn shipwreck_map(self) -> Option<[i32; 3]> {
+        self.shipwreck_marker("map_chest")
+    }
+
+    fn shipwreck_marker(self, name: &str) -> Option<[i32; 3]> {
+        if self.kind != Shipwreck || !self.generator.has_furnished_overworld() {
+            return None;
+        }
+        let variant = self.variant.rotate_right(2);
+        let piece = templates::get(&wreck_piece(variant))?;
+        let [w, _, d] = piece.size();
+        let mut chest = None;
+        piece.source(variant, |[x, y, z], _, marker| {
+            if marker == name {
+                let local = [x - w / 2, y - 4 - 1, z - d / 2];
+                let pos = Brush::turn_point(local, self.variant);
+                chest = Some(std::array::from_fn(|i| self.origin[i] + pos[i]));
+            }
+        });
+        chest
+    }
+}
+
+fn wreck(b: &mut Brush) {
+    b.stamp(&wreck_piece(b.variant()), [0, -4, 0], 0);
     b.interior(0, 0, 0);
     b.focus(0, 0, 2);
 }
 
-fn ruins(b: &mut Brush, kind: Kind, depth: i32) {
+fn ruins(b: &mut Brush, site: Site) {
     let v = b.variant();
-    let warm = kind == WarmOceanRuins;
+    let warm = site.kind == WarmOceanRuins;
     let material = if warm {
         "warm"
     } else {
@@ -288,8 +329,7 @@ fn ruins(b: &mut Brush, kind: Kind, depth: i32) {
     };
     let i = (v % 4) as usize;
     let large = if warm { [4, 5, 6, 7] } else { [1, 2, 3, 8] };
-    let height = if warm { [9, 6, 6, 7] } else { [6, 8, 12, 4] };
-    let big = (v >> 10) % 10 < 3 && depth > height[i];
+    let big = site.is_large_ocean_ruin();
     if big {
         b.stamp(
             &format!("underwater_ruin/big_{material}_{}", large[i]),

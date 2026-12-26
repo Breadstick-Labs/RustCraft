@@ -116,6 +116,38 @@ impl Flowers {
         self.struck_players.clear(id);
     }
 
+    /// A Wither I strike and stew share a single pulse schedule. Keep
+    /// the longer dose and let both clocks age under stronger skull hits.
+    pub(super) fn tick_player_effects(
+        &mut self,
+        actor: &Explorer,
+        time: u64,
+        touching: bool,
+        enabled: bool,
+    ) -> bool {
+        let id = actor.owner;
+        let mut meal_hit = false;
+        if let Some(meal) = actor
+            .gear
+            .effects
+            .iter()
+            .find(|d| d.ticks > 0 && d.effect == crate::alchemy::Effect::Wither)
+        {
+            let stronger = self.skull_players.0.get(&id).is_some_and(|&end| end > time);
+            // Absolute expiry excludes the last tick. The meal count includes this one.
+            let longer = self
+                .struck_players
+                .0
+                .get(&id)
+                .is_some_and(|&end| end.saturating_sub(time) >= u64::from(meal.ticks));
+            if !enabled || !longer {
+                self.struck_players.clear(id);
+                meal_hit = (!enabled || !stronger) && meal.pulse(40);
+            }
+        }
+        self.tick_player(id, time, touching, enabled) || meal_hit
+    }
+
     pub(super) fn tick_player(
         &mut self,
         id: u64,

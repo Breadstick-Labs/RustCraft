@@ -392,8 +392,56 @@ pub(super) fn brick(c: &mut Sprite) {
     );
 }
 
+// Rough ivory flakes and scattered grains. Pigments sit on a tray.
+pub(super) fn bone_meal(c: &mut Sprite) {
+    c.stamp(
+        [1, 2],
+        &[
+            b".......11.....",
+            b"....1.1441....",
+            b"...1411331..1.",
+            b"...13322431...",
+            b".1.12341221...",
+            b"..1433124431..",
+            b"..13244132431.",
+            b".143213343221.",
+            b"13324423231221",
+            b"12233321332211",
+            b".11122221111..",
+            b".....111...1..",
+        ],
+        &[
+            [70, 60, 57],
+            [95, 83, 74],
+            [169, 155, 134],
+            [226, 211, 183],
+            [255, 250, 228],
+        ],
+    );
+}
+
+#[test]
+fn fertilizer_and_white_dye_have_distinct_tiles_and_silhouettes() {
+    let meal = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    let dye = Stack::dye(15).unwrap();
+    assert_ne!(origin(meal), origin(dye));
+    let [x, y] = origin(meal);
+    assert!((0..256).any(|i| sheet()[(x + i % 16, y + i / 16)].0 == [255, 250, 228, 255]));
+    let mask = |s| {
+        let [x, y] = origin(s);
+        std::array::from_fn::<_, 256, _>(|i| {
+            sheet()[(x + i as u32 % 16, y + i as u32 / 16)][3] != 0
+        })
+    };
+    assert_ne!(mask(meal), mask(dye));
+    assert!(mask(meal).iter().filter(|pixel| **pixel).count() > 60);
+}
+
 // A shallow wooden dish under loose pigment. Each column gives the first
-// filled row, ordered by stack metadata from black through white.
+// filled row, ordered by dye index from black through white.
 pub(super) fn dye(c: &mut Sprite, meta: u64) {
     const PROFILES: [[usize; 12]; 16] = [
         [10, 9, 8, 7, 7, 6, 6, 5, 4, 3, 4, 8],
@@ -496,10 +544,7 @@ pub(super) fn dye(c: &mut Sprite, meta: u64) {
 fn dyes_are_distinct_even_without_color() {
     let mut marks = std::collections::HashSet::new();
     for meta in 0..16 {
-        let [x, y] = origin(Stack {
-            meta,
-            ..Stack::one(351)
-        });
+        let [x, y] = origin(Stack::dye(meta).unwrap());
         let mark = std::array::from_fn::<_, 9, _>(|i| {
             let u = x + 6 + i as u32 % 3;
             let v = y + 8 + i as u32 / 3;
@@ -817,10 +862,7 @@ fn lead_keeps_a_clear_loop_above_one_long_free_end() {
 fn dye_heaps_have_distinct_profiles_on_a_shallow_tray() {
     let mut profiles = std::collections::HashSet::new();
     for meta in 0..16 {
-        let [x, y] = origin(Stack {
-            meta,
-            ..Stack::one(351)
-        });
+        let [x, y] = origin(Stack::dye(meta).unwrap());
         let rim = |u| sheet()[(x + u, y + 12)].0;
         assert!(rim(2)[3] > 0 && rim(13)[3] > 0);
         let profile = std::array::from_fn::<_, 12, _>(|i| {

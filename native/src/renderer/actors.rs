@@ -334,6 +334,7 @@ fn heart_faces_the_camera_and_floats_clear_of_the_head() {
 
 #[derive(Default)]
 struct Gait {
+    meal: crate::held::crumbs::Observed,
     gaze: rides::Gaze,
     look: avatars::look::Look,
     name: String,
@@ -347,6 +348,7 @@ impl Gait {
         // Peer slots can change owners when players enter or leave view.
         if self.name != name || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4. {
             if self.name != name {
+                self.meal = Default::default();
                 self.gaze = Default::default();
             }
             name.clone_into(&mut self.name);
@@ -433,6 +435,10 @@ pub(super) struct Actors {
 }
 
 impl super::TerrainGpu {
+    pub(crate) fn viewer_meal(&mut self, serving: Option<crate::held::crumbs::Serving>) {
+        self.actors.gait[MAX_PEERS].meal.finished = serving;
+    }
+
     pub(crate) fn nearby_carts(
         &self,
     ) -> (&[(rustcraft_voxel::vehicles::VehicleView, glam::Vec3)], f32) {
@@ -727,6 +733,9 @@ impl Actors {
             let gait = &mut self.gait[if local { MAX_PEERS } else { i }];
             let moving = (peer.feet[0] - gait.feet[0]).hypot(peer.feet[2] - gait.feet[2]) > 0.001;
             let (last, stride) = gait.sample(&peer.name, peer.feet, blend);
+            if !local {
+                gait.meal.update(peer, frame.tick);
+            }
             let start = vertices.len();
             let passenger = if local { 0 } else { (i + 1) as u8 };
             let horse = frame
@@ -792,6 +801,7 @@ impl Actors {
                 self.contours.player(vertices, start, status);
                 continue;
             }
+            gait.meal.append(vertices, peer, frame.tick, seat.is_some());
             columns.illuminate(&mut vertices[start..], peer.feet);
             let offset = if let Some((ride, _)) = seat {
                 ride.offset(local)
@@ -855,11 +865,13 @@ impl Actors {
             .count();
         // First person omits the local mesh. A later F5 starts at current aim.
         if remote == frame.peers.len() {
+            self.gait[MAX_PEERS].meal = Default::default();
             self.gait[MAX_PEERS].look = Default::default();
             self.gait[MAX_PEERS].gaze = Default::default();
         }
         for gait in &mut self.gait[remote..MAX_PEERS] {
             gait.name.clear();
+            gait.meal = Default::default();
         }
     }
 
@@ -1631,4 +1643,21 @@ fn peer_translation_resets_on_slot_reuse_and_teleport() {
     assert!((early[0] - 8.1).abs() < 0.00001);
     assert_eq!(gait.sample("Visitor", start, 0.1), (start, 0.));
     assert_eq!(gait.sample("Visitor", [0.; 3], 0.1), ([0.; 3], 0.));
+}
+
+#[test]
+fn chorus_burst_survives_teleport_but_never_moves_to_another_player() {
+    use rustcraft_survival::life::{ActionSound, Feedback, Interaction};
+    let mut gait = Gait::default();
+    gait.sample("Guest", [0.; 3], 1.);
+    let meal = Interaction {
+        notice: Some((Feedback::Ate(650, 0), 33)),
+        last_sound: Some((33, ActionSound::Finish)),
+        ..Default::default()
+    };
+    gait.meal.finished = crate::held::crumbs::Serving::owner(meal, 33);
+    gait.sample("Guest", [5.; 3], 1.);
+    assert!(gait.meal.finished.is_some());
+    gait.sample("Visitor", [5.; 3], 1.);
+    assert!(gait.meal.finished.is_none());
 }

@@ -5,10 +5,21 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Furnace {
     pub input: Option<Stack>,
+    #[serde(deserialize_with = "read_fuel")]
     pub fuel: Option<Stack>,
     pub output: Option<Stack>,
     pub burn_left: u16,
     pub cook_ticks: u16,
+}
+
+fn read_fuel<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Stack>, D::Error> {
+    let fuel = Option::<Stack>::deserialize(de)?;
+    if fuel.is_some_and(|s| s.id == 325 && s.count != 1) {
+        return Err(serde::de::Error::custom(
+            "only one bucket fits in a furnace",
+        ));
+    }
+    Ok(fuel)
 }
 
 impl Furnace {
@@ -33,6 +44,7 @@ impl Furnace {
                 let nugget = match stack.id {
                     256..=258 | 267 | 292 | 302..=309 | 417 => 452,
                     283..=286 | 294 | 314..=317 => 371,
+                    722 => 606,
                     _ if stack.meta != 0
                         && !matches!((stack.id, stack.meta), (218, 1) | (162, 5)) =>
                     {
@@ -74,6 +86,21 @@ impl Furnace {
         }
     }
 
+    /// Equipment takes the full ten seconds to recycle even in a blast
+    /// furnace. Burn rate still depends on the station, independent of input.
+    pub fn recipe_ticks(&self, block: Block) -> u16 {
+        if block.launch_id() == 4294
+            && self
+                .input
+                .and_then(|s| Self::result_at(block, s))
+                .is_some_and(|s| matches!(s.id, 371 | 452 | 606))
+        {
+            200
+        } else {
+            Self::cook_time(block)
+        }
+    }
+
     /// Progress belongs to the recipe. Swapping emerald ore grades
     /// changes the recipe even though both produce the same gem.
     pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
@@ -107,21 +134,31 @@ impl Furnace {
     }
 
     pub fn tick_at(&mut self, block: Block) {
-        let cook_time = Self::cook_time(block);
+        let cook_time = self.recipe_ticks(block);
         self.burn_left = self.burn_left.saturating_sub(1);
+        // Without heat or a possible ignition, residual progress cools
+        // even if there is no room for another finished item.
+        if self.burn_left == 0 && (self.fuel.is_none() || self.input.is_none()) {
+            self.cook_ticks = self.cook_ticks.saturating_sub(2).min(cook_time);
+            return;
+        }
         let Some(product) = self.product_at(block) else {
             self.cook_ticks = 0;
             return;
         };
         if self.burn_left == 0 {
-            let duration = self.fuel.map_or(0, Stack::fuel_ticks) / (200 / cook_time);
+            let duration = self.fuel.map_or(0, Stack::fuel_ticks) / (200 / Self::cook_time(block));
             if duration == 0 {
-                self.cook_ticks = if cook_time == 100 {
-                    self.cook_ticks.saturating_sub(2)
-                } else {
-                    0
-                };
+                // A bucket left after burning lava fails to ignite.
+                self.cook_ticks = 0;
                 return;
+            }
+            if self.cook_ticks > 0 && self.cook_ticks < cook_time {
+                // Reignition restores the fraction already cooked. The
+                // single-precision round trip can advance it by one tick.
+                let total = f32::from(cook_time);
+                let fraction = f32::from(self.cook_ticks) / total;
+                self.cook_ticks = (fraction * total).ceil() as u16;
             }
             if take_one(&mut self.fuel).is_some_and(|s| s.id == 327) {
                 self.fuel = Some(Stack::one(325));
@@ -144,5 +181,81 @@ impl Furnace {
             }
             self.cook_ticks = 0;
         }
+    }
+}
+
+#[test]
+fn cooling_requires_an_empty_fuel_slot() {
+    for block in [Block::Furnace, Block::SmokerWest] {
+        for fuel in [Some(Stack::one(325)), Some(Stack::one(326)), None] {
+            let mut station = Furnace {
+                input: Some(Stack::one(365)),
+                fuel,
+                burn_left: 1,
+                cook_ticks: 40,
+                ..Default::default()
+            };
+            station.tick_at(block);
+            assert_eq!(
+                station.cook_ticks,
+                if fuel.is_none() { 38 } else { 0 },
+                "{block:?}, {fuel:?}"
+            );
+            assert_eq!(station.fuel, fuel);
+            assert_eq!(station.burn_left, 0);
+            assert_eq!(station.input, Some(Stack::one(365)));
+        }
+    }
+}
+
+#[test]
+fn reignition_rounds_the_cooled_fraction_before_cooking_another_tick() {
+    for (block, hot, cold, expected) in [
+        (Block::Furnace, 100, 20, 62),
+        (Block::SmokerWest, 50, 10, 32),
+        (Block::Furnace, 100, 25, 51),
+        (Block::SmokerWest, 50, 15, 21),
+    ] {
+        let mut station = Furnace {
+            input: Some(Stack::one(365)),
+            fuel: Some(Stack::one(280)),
+            ..Default::default()
+        };
+        for _ in 0..hot + cold {
+            station.tick_at(block);
+        }
+        assert_eq!(station.cook_ticks, hot - 2 * cold);
+        station.fuel = Some(Stack::one(263));
+        station.tick_at(block);
+        assert_eq!(station.cook_ticks, expected);
+        for _ in expected..Furnace::cook_time(block) - 1 {
+            station.tick_at(block);
+        }
+        assert_eq!(station.output, None);
+        station.tick_at(block);
+        assert_eq!(station.output, Some(Stack::one(366)));
+        assert_eq!(station.input, None);
+    }
+}
+
+#[test]
+fn an_unlit_station_cools_before_checking_for_output_room() {
+    for block in [Block::Furnace, Block::SmokerWest] {
+        let mut station = Furnace {
+            input: Some(Stack::one(365)),
+            output: Some(Stack {
+                count: 64,
+                ..Stack::one(366)
+            }),
+            cook_ticks: 40,
+            ..Default::default()
+        };
+        station.tick_at(block);
+        assert_eq!(station.cook_ticks, 38);
+        station.fuel = Some(Stack::one(263));
+        station.tick_at(block);
+        assert_eq!(station.cook_ticks, 0);
+        assert_eq!(station.fuel, Some(Stack::one(263)));
+        assert_eq!(station.input, Some(Stack::one(365)));
     }
 }

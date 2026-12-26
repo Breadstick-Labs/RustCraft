@@ -146,6 +146,8 @@ class Probes(unittest.TestCase):
             (656, "Bite", "Finish", None, 1, 16, (9,)),
             (335, "Sip", "Gulp", 325, 0, 32, (9, 17, 25)),
             (620, "Sip", "Gulp", 374, 6, 40, (11, 21, 31)),
+            (677, "Sip", "Gulp", None, 0, 32, (9, 17, 25)),
+            (682, "Bite", "Finish", 281, 6, 32, (9, 17, 25)),
         ):
             sounds = []
             for tick in range(1, duration + 2):

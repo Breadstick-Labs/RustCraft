@@ -172,7 +172,7 @@ fn interact_hint(
             (None, Slot::Armor(i)) => ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize],
             (None, Slot::CraftResult) => "",
             (None, Slot::SmeltInput) => "Add an item to smelt",
-            (None, Slot::Fuel) => "Add fuel",
+            (None, Slot::Fuel) => "Add fuel or one empty bucket",
             (None, Slot::SmeltResult) => "Smelting result",
             (_, Slot::Brew(i @ 0..=4)) => [
                 "Left bottle",
@@ -502,7 +502,7 @@ impl Palette {
                                     let category = if self.query.trim().is_empty() {
                                         ""
                                     } else {
-                                        tabs::category(stack.id).label()
+                                        tabs::category(*stack).label()
                                     };
                                     if tooltip::item(&response, *stack, category, true) {
                                         continue;

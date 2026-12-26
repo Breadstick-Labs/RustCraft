@@ -1297,7 +1297,14 @@ fn foliage_at(
         return;
     }
     let mut y = [0., 1.];
-    if let Some(age) = block.beetroot_age() {
+    if matches!(block.launch_id(), 104 | 105) {
+        let age = block.young_stem_age().unwrap_or(7);
+        y = [-1. / 16., f32::from(2 + 2 * age) / 16.];
+        if age < 7 {
+            tile |= VARIANT_TINT;
+            color = [0.1 + f32::from(age) * 0.08, 0.52, 0.08];
+        }
+    } else if let Some(age) = block.beetroot_age() {
         y = [-1. / 16., f32::from(2 + 2 * age) / 16.];
     } else if let Some(age) = block.torchflower_age() {
         y = [-1. / 16., f32::from(6 + 4 * age) / 16.];
@@ -1853,19 +1860,62 @@ mod tests {
     use rustcraft_voxel::{Generator, World};
 
     #[test]
-    fn the_eight_wheat_heights_meet_the_soil_and_match_the_pick_box() {
+    fn wheat_and_stem_heights_meet_the_soil_and_match_the_pick_box() {
         for age in 0..=7 {
-            let crop = Block::wheat(age);
-            let mut vertices = vec![];
-            foliage(&mut vertices, ChunkPos::at(0, 0), [0, 110, 0], crop, 0xf0);
-            let top = rustcraft_voxel::shape::at(crop, [Block::Air; 4], false).parts()[0].max[1];
-            let heights = vertices.iter().map(|v| v.height).collect::<Vec<_>>();
-            assert_eq!(*heights.iter().min().unwrap(), 111 * 256 - 16);
-            assert_eq!(
-                *heights.iter().max().unwrap(),
-                111 * 256 + u16::from(top) * 16
-            );
-            assert_eq!(vertices[0].material & 512 != 0, age < 7);
+            for crop in [
+                Block::wheat(age),
+                Block::PumpkinStem.stem_at(age),
+                Block::MelonStem.stem_at(age),
+            ] {
+                let mut vertices = vec![];
+                foliage(&mut vertices, ChunkPos::at(0, 0), [0, 110, 0], crop, 0xf0);
+                let top =
+                    rustcraft_voxel::shape::at(crop, [Block::Air; 4], false).parts()[0].max[1];
+                let heights = vertices.iter().map(|v| v.height).collect::<Vec<_>>();
+                assert_eq!(*heights.iter().min().unwrap(), 111 * 256 - 16);
+                assert_eq!(
+                    *heights.iter().max().unwrap(),
+                    111 * 256 + u16::from(top) * 16
+                );
+                assert_eq!(vertices[0].material & 512 != 0, age < 7);
+            }
+        }
+    }
+
+    #[test]
+    fn straight_stem_textures_span_from_the_soil_to_the_current_tip() {
+        let shader = include_str!("voxel.wgsl");
+        let sheets = crate::textures::Look::ALL.map(|look| look.terrain());
+        for stem in [Block::PumpkinStem, Block::MelonStem] {
+            let tile = tile_index(face_tile(stem, 0));
+            assert!(shader.contains(&format!("tile == {tile}u")));
+            for age in 0..=7 {
+                let crop = stem.stem_at(age);
+                assert_eq!(tile_index(face_tile(crop, 0)), tile);
+                let mut vertices = vec![];
+                foliage(&mut vertices, ChunkPos::at(0, 0), [0, -10, 0], crop, 0xf0);
+                // Decode the vertical endpoints used by terrain_corner in either winding.
+                let mut rows = vertices
+                    .iter()
+                    .map(|v| match v.height & 255 {
+                        240 => 16,
+                        y => (256 - y) % 256 / 16,
+                    })
+                    .collect::<Vec<_>>();
+                rows.sort_unstable();
+                assert_eq!(&rows[..8], &[14 - 2 * u16::from(age); 8]);
+                assert_eq!(&rows[8..], &[16; 8]);
+                for sheet in &sheets {
+                    let painted = |row: u32| {
+                        (0..16u32)
+                            .any(|x| sheet[(tile % 16 * 16 + x, tile / 16 * 16 + row)][3] != 0)
+                    };
+                    assert!(painted(15));
+                    if age == 7 {
+                        assert!(!painted(0));
+                    }
+                }
+            }
         }
     }
 

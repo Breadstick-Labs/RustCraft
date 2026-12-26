@@ -147,9 +147,20 @@ def _catalog(cases, live):
 def _food(cases):
     require("food groups", cases.keys(),
             ["registry", "food", "meal_effect", "meal_cue", "cancel_meal", "starvation"])
-    meals = ("199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 "
-             "412 413 423 424 515 516 517 518 584 585 656 657 659 660 661 685 686 701").split()
-    require("food", cases["food"].keys(), meals)
+    _meal_outcomes(cases)
+    validation.validate_meal_cues(cases)
+    require("cancel_meal", cases["cancel_meal"].keys(), "release slot inventory pause reload death stack".split())
+    for key, facts in cases["cancel_meal"].items():
+        expect(facts, f"cancel_meal/{key}", item=366, released_at=31, food_gain=0, used=0)
+    floors = {"Peaceful": 20, "Easy": 10, "Normal": 1, "Hard": 0}
+    require("starvation", cases["starvation"].keys(), floors.keys())
+    for key, floor in floors.items():
+        expect(cases["starvation"][key], f"starvation/{key}", item=366, floor=floor,
+               first_damage=None if key == "Peaceful" else 80, after_meal=20, remaining=2)
+
+
+def _meal_outcomes(cases):
+    require("food", cases["food"].keys(), validation.FOOD_IDS.split())
     items = {row["id"]: row.get("reference_name") or row["name"] for row in _items()}
     for key, facts in cases["food"].items():
         if (type(facts.get("food_gain")) is not int or not 1 <= facts["food_gain"] <= 10
@@ -157,8 +168,8 @@ def _food(cases):
                 or not 0 <= facts["saturation_tenths"] <= (10 + facts["food_gain"]) * 10):
             raise ValueError(f"food/{key} invalid hunger or saturation gain")
         expect(facts, f"food/{key}", name=items[key], ticks=16 if key == "656" else 32,
-               ate_full=key in ("322", "701"), container=281 if key in ("282", "413", "686") else None)
-    effects = {"322": ("Regeneration", 600), "365": ("Hunger", 600),
+               ate_full=key in ("322", "650", "701"), container=281 if key in ("282", "413", "686") else None)
+    effects = {"322": ("Regeneration", 100), "365": ("Hunger", 600),
                "367": ("Hunger", 600), "375": ("Poison", 100)}
     require("meal_effect", cases["meal_effect"].keys(), effects.keys())
     for key, (effect, ticks) in effects.items():
@@ -169,15 +180,6 @@ def _food(cases):
         expect(risk, f"meal_effect/{key}", samples=2048)
         if type(risk.get("affected")) is not int or abs(risk["affected"] * 100 // 2048 - percent) > 4:
             raise ValueError(f"meal_effect/{key} unexpected number of affected actors")
-    validation.validate_meal_cues(cases)
-    require("cancel_meal", cases["cancel_meal"].keys(), "release slot inventory pause reload death stack".split())
-    for key, facts in cases["cancel_meal"].items():
-        expect(facts, f"cancel_meal/{key}", item=366, released_at=31, food_gain=0, used=0)
-    floors = {"Peaceful": 20, "Easy": 10, "Normal": 1, "Hard": 0}
-    require("starvation", cases["starvation"].keys(), floors.keys())
-    for key, floor in floors.items():
-        expect(cases["starvation"][key], f"starvation/{key}", item=366, floor=floor,
-               first_damage=None if key == "Peaceful" else 80, after_meal=20, remaining=2)
 
 
 def _mobs(cases):

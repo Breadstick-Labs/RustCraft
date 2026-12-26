@@ -32,21 +32,14 @@ pub fn hud_top(ctx: &egui::Context, normal: f32, right_width: Option<f32>) -> f3
     }
 }
 
-pub fn touch_input(
-    input: &mut egui::RawInput,
-    actions: &mut Vec<(Binding, bool)>,
-    mut meal: impl FnMut(bool),
-) {
+pub fn touch_input(input: &mut egui::RawInput, mut push: impl FnMut(Binding, bool)) {
     while let Some(event) = touch_event() {
         let Some((edge, action)) = event.split_at_checked(1) else {
             continue;
         };
         let pressed = edge == "+";
         let binding = match action {
-            "consume" => {
-                meal(pressed);
-                continue;
-            }
+            "consume" => Binding::Eat,
             "pause" => {
                 input.events.push(Event::Key {
                     key: Key::Escape,
@@ -74,6 +67,6 @@ pub fn touch_input(
                 _ => continue,
             },
         };
-        actions.push((binding, pressed));
+        push(binding, pressed);
     }
 }

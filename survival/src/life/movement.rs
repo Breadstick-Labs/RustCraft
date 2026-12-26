@@ -87,6 +87,13 @@ impl Explorer {
 
     /// The local camera and the authoritative controller use the same eligibility.
     pub fn sprinting(&self, requested: bool, forward: f32, descend: bool) -> bool {
+        if self
+            .gear
+            .active(crate::alchemy::Effect::Blindness)
+            .is_some()
+        {
+            return false;
+        }
         if self.mode == Mode::Creative && self.flying {
             requested
                 && forward > 0.

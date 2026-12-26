@@ -77,6 +77,7 @@ fn repairs(id: u16, material: Stack) -> bool {
         663..=671 => material == Stack::one(644),
         678 => material == Stack::one(crate::alchemy::BREEZE_ROD),
         703 => material == Stack::one(702),
+        722 => material == Stack::one(605),
         _ => false,
     }
 }
@@ -186,8 +187,8 @@ impl Explorer {
                 let mut work = a.previous_work();
                 let penalty = |n| (1u8 << n) - 1;
                 levels = penalty(work);
-                if b.id == 403 && (a.id == 403 || a.armor_slot() == Some(3)) {
-                    let (spells, cost) = a.spells().merge(b.spells())?;
+                if b.id == 403 {
+                    let (spells, cost) = a.spells().merge(b.spells().book_for(a))?;
                     if spells == a.spells() {
                         return None;
                     }

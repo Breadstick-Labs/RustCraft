@@ -17,6 +17,10 @@ pub struct VillageView {
     pub allay_items: Vec<(u64, Stack)>,
     #[serde(default)]
     pub wolf_armor: Vec<(u64, Stack)>,
+    #[serde(default)]
+    // Historical field name and wire layout. The resident's appearance
+    // identifies the profession for all three dedicated food posts.
+    pub farmers: Vec<villagers::MarketStock>,
 }
 
 /// One bit per hotbar slot. Offers themselves are reconstructed locally.
@@ -63,6 +67,22 @@ impl VillageView {
         trader::offer(e.id, slot, self.traders[i].sold_out)
     }
 
+    pub fn market_offer(
+        &self,
+        e: &Entity,
+        slot: usize,
+        hand: Option<Stack>,
+    ) -> Option<villagers::MarketOffer> {
+        let i = self.farmers.binary_search_by_key(&e.id, |t| t.id).ok()?;
+        let stock = self.farmers[i];
+        if !stock.valid(std::slice::from_ref(e)) {
+            return None;
+        }
+        stock
+            .quote(e.villager()?, slot, hand, self.grateful.contains(&e.id))
+            .map(|(_, q)| q)
+    }
+
     pub fn orders_for(&self, id: u64) -> Option<villagers::MasonOrders> {
         self.orders.iter().find(|o| o.id == id).copied()
     }
@@ -78,6 +98,7 @@ impl VillageView {
             self.grateful.len(),
             self.dizzy.len(),
             self.orders.len(),
+            self.farmers.len(),
             self.traders.len(),
             self.names.len(),
             self.allay_items.len(),
@@ -100,6 +121,8 @@ impl VillageView {
                 .all(|(id, s)| *id != 0 && s.id == 703 && s.valid())
             && self.wolf_armor.windows(2).all(|p| p[0].0 < p[1].0)
             && self.names.windows(2).all(|p| p[0].0 < p[1].0)
+            && self.farmers.iter().all(|s| s.well_formed())
+            && self.farmers.windows(2).all(|p| p[0].id < p[1].id)
             && self.traders.iter().all(|o| o.id != 0 && o.sold_out < 512)
             && self.traders.windows(2).all(|p| p[0].id < p[1].id)
             && self.patients.iter().all(|p| {
@@ -166,6 +189,15 @@ impl Life {
                 {
                     view.orders.push(orders);
                 }
+                if e.health > 0
+                    && matches!(e.body, Body::Creature(Creature::Villager))
+                    && let Some(stock) = self
+                        .careers
+                        .get(&e.id)
+                        .and_then(|c| c.market_stock(e.id, look.profession))
+                {
+                    view.farmers.push(stock);
+                }
                 if self.recovery.grateful(e.id, owner) {
                     view.grateful.push(e.id);
                 }
@@ -182,6 +214,7 @@ impl Life {
         view.names.sort_unstable_by_key(|p| p.0);
         view.allay_items.sort_unstable_by_key(|p| p.0);
         view.wolf_armor.sort_unstable_by_key(|p| p.0);
+        view.farmers.sort_unstable_by_key(|s| s.id);
         view.orders.sort_unstable_by_key(|o| o.id);
         view.traders.sort_unstable_by_key(|t| t.id);
         view

@@ -70,7 +70,10 @@ pub(super) fn quote(id: u64, slot: usize) -> TraderOffer {
 
 fn common(choice: usize) -> TraderOffer {
     match choice {
-        0..=15 => sell(351, choice as u64, 3, 1, 12),
+        0..=15 => {
+            let dye = Stack::dye(choice as u8).unwrap();
+            sell(dye.id, dye.meta, 3, 1, 12)
+        }
         16..=25 => sell(6, (choice - 16) as u64, 1, 5, 8),
         26..=30 => sell(216, (choice - 26) as u64, 1, 3, 8),
         31..=42 => {

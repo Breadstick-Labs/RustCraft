@@ -3,12 +3,97 @@ use crate::{ITEMS, Stack, validation::record};
 use serde_json::json;
 use std::collections::BTreeSet;
 
+#[test]
+fn fishing_rod_ranks_coexist_with_legacy_wear_work_and_unbreaking() {
+    use super::{Enchantments, LUCK_OF_THE_SEA, LURE};
+    let mut saved = BTreeSet::new();
+    for damage in 0..64 {
+        for bits in 0..64u8 {
+            let mut spells = Enchantments::default();
+            spells.add(34, bits >> 4);
+            spells.add(LURE, (bits >> 2) & 3);
+            spells.add(LUCK_OF_THE_SEA, bits & 3);
+            for work in [0, 15 << 13] {
+                let mut rod = Stack {
+                    meta: work | damage,
+                    ..Stack::one(346)
+                };
+                rod.enchant(spells);
+                assert!(saved.insert(rod.meta));
+                assert!(rod.valid() && rod.valid_for_transfer());
+                assert_eq!(rod.damage(), damage as u16);
+                assert_eq!(rod.work_tag(), work);
+                assert_eq!(rod.spells(), spells);
+                if bits & 15 == 0 {
+                    assert_eq!(rod.meta, work | damage | (spells.0 << 13));
+                }
+                let restored: Stack =
+                    serde_json::from_slice(&serde_json::to_vec(&rod).unwrap()).unwrap();
+                assert_eq!(restored, rod);
+                let mut hand = Some(restored);
+                crate::wear_tool(&mut hand, 1);
+                if damage == 63 {
+                    assert_eq!(hand, None);
+                } else {
+                    assert_eq!(hand.unwrap().spells(), spells);
+                    assert_eq!(hand.unwrap().damage(), damage as u16 + 1);
+                }
+                rod.enchant(Enchantments::default());
+                assert_eq!(rod.meta, work | damage);
+            }
+        }
+    }
+    for meta in [64, 5 << 10, 8191] {
+        assert!(
+            !Stack {
+                meta,
+                ..Stack::one(346)
+            }
+            .valid()
+        );
+    }
+}
+
+#[test]
+fn fishing_table_offers_and_anvil_cover_all_rod_ranks() {
+    use super::{LUCK_OF_THE_SEA, LURE};
+    let mut actor = crate::life::Explorer::default();
+    actor.gear.offers = [8, 19, 30];
+    let mut seen = BTreeSet::new();
+    for nonce in 0..512 {
+        actor.gear.nonce = nonce;
+        for i in 0..3 {
+            let rod = actor
+                .gear
+                .enchant_preview(i, Some(Stack::one(346)))
+                .unwrap();
+            assert!(actor.gear.enchant_preview(i, Some(rod)).is_none());
+            let ranks = rod.spells();
+            for (name, level) in ranks.names() {
+                assert!(matches!(name, "Lure" | "Luck of the Sea" | "Unbreaking"));
+                seen.insert((name, level));
+            }
+            let (combined, _) = ranks.merge(ranks).unwrap();
+            for id in [LURE, LUCK_OF_THE_SEA, 34] {
+                let rank = ranks.level(id);
+                assert_eq!(
+                    combined.level(id),
+                    if rank == 0 { 0 } else { (rank + 1).min(3) }
+                );
+            }
+            assert!(ranks.grinding_power() > 0);
+        }
+    }
+    assert_eq!(seen.len(), 9);
+}
+
 // Independent of the mask and the weighted tables under test.
 fn eligible(item: u16) -> &'static [u8] {
     match item {
         crate::alchemy::SHELL => &[0, 1, 3, 4, 5, 6],
         668 => &[0, 1, 3, 4, 5, 6],
         669 | 670 => &[0, 1, 3, 4],
+        346 => &[34],
         671 => &[0, 1, 2, 3, 4],
         298..=317 => match (item - 298) % 4 {
             0 => &[0, 1, 3, 4, 5, 6],
@@ -16,7 +101,9 @@ fn eligible(item: u16) -> &'static [u8] {
             _ => &[0, 1, 3, 4],
         },
         267 | 268 | 272 | 276 | 283 | 663 => &[16, 17, 18, 19, 20, 21],
-        256..=258 | 269..=271 | 273..=275 | 277..=279 | 284..=286 | 664..=667 => &[32, 33, 34, 35],
+        256..=258 | 269..=271 | 273..=275 | 277..=279 | 284..=286 | 290..=294 | 664..=667 | 722 => {
+            &[32, 33, 34, 35]
+        }
         _ => &[],
     }
 }
@@ -77,5 +164,42 @@ fn table_offers_cover_each_rank_and_only_fit_eligible_equipment() {
             id,
             json!({"name":name, "ranks":ranks[i],"equipment":items[i]}),
         );
+    }
+}
+
+#[test]
+fn fishing_treasure_books_roll_supported_level_thirty_ranks() {
+    use super::{FROST_WALKER, LUCK_OF_THE_SEA, LURE, fishing_book};
+    let mut counts = [0; 3];
+    let mut mixed = 0;
+    for seed in 0..4096 {
+        let spells = fishing_book(seed);
+        assert_eq!(
+            super::Enchantments::from_book(spells.book_data().unwrap()),
+            Some(spells)
+        );
+        assert!(matches!(spells.level(FROST_WALKER), 0 | 2));
+        assert!(matches!(spells.level(LUCK_OF_THE_SEA), 0 | 2 | 3));
+        assert!(matches!(spells.level(LURE), 0 | 2 | 3));
+        for (i, id) in [FROST_WALKER, LUCK_OF_THE_SEA, LURE]
+            .into_iter()
+            .enumerate()
+        {
+            counts[i] += usize::from(spells.level(id) != 0);
+        }
+        mixed += usize::from(spells.names().count() > 1);
+    }
+    assert!(
+        counts.into_iter().all(|hits| (2400..2700).contains(&hits)),
+        "{counts:?}"
+    );
+    assert!((2400..2850).contains(&mixed), "{mixed}");
+}
+
+#[test]
+fn hoes_support_tool_enchantments_at_each_material_quality() {
+    for id in [290, 291, 292, 293, 294, 667, 722] {
+        let spells = (0..100).find_map(|seed| roll(id, 20, seed));
+        assert!(spells.is_some(), "missing hoe {id}");
     }
 }

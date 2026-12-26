@@ -18,15 +18,81 @@ fn apiary_food_is_exact() {
         (194, 0, true),
         (196, 0, true),
         (296, 0, false),
+        (687, 0, false), // Pitcher pod
+        (688, 0, false), // Torchflower seeds
+        (4199, 0, true),
+        (4305, 0, false),
+        (4306, 0, true),
+        (4369, 0, true),
+        (4370, 0, true),
     ] {
-        assert_eq!(
-            food(Stack {
-                meta,
-                ..Stack::one(id)
-            }),
-            expected,
-            "{id}:{meta}"
-        );
+        let stack = Stack {
+            meta,
+            ..Stack::one(id)
+        };
+        assert_eq!(food(stack), expected, "{id}:{meta}");
+        if expected {
+            assert!(!food(Stack {
+                meta: meta | (1 << 32),
+                ..stack
+            }));
+            assert!(!food(Stack { count: 0, ..stack }));
+            assert!(!food(Stack { count: 65, ..stack }));
+        }
+    }
+}
+
+#[test]
+fn apiary_hand_feeding_separates_growth_from_harmful_flowers() {
+    let mut p = Player::new(21);
+    p.feet = NEAR;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    let aim = Aim {
+        feet: NEAR,
+        direction: p.forward().to_array(),
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    let mut w = World::new(39);
+    for (id, meta) in [
+        (4369, 0),
+        (4370, 0),
+        (4199, 0),
+        (250, 9),
+        (250, 12),
+        (4306, 0),
+    ] {
+        let item = Stack { id, meta, count: 2 };
+        let wither = (id, meta) == (250, 12);
+        let nourishing = !wither && id != 4306;
+        for body in [Body::Young(Creature::Bee), Body::Creature(Creature::Bee)] {
+            let mut l = Life::default();
+            l.rules.difficulty = Difficulty::Normal;
+            l.entity([NEAR[0], NEAR[1] + 1.5, NEAR[2] - 2.], body, 10);
+            let bee = l.entities[0].id;
+            let mut a = Explorer::default();
+            a.pack.items.belt[0] = Some(item);
+            assert!(Observer::new(&a, &p).bee_lure);
+            assert_eq!(
+                l.feeding_target_stack(&mut w, &p, None, item),
+                Some(Creature::Bee)
+            );
+            l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+            assert_eq!(a.pack.items.belt[0], Some(Stack { count: 1, ..item }));
+            let young = matches!(body, Body::Young(_));
+            assert_eq!(
+                l.entities[0].age,
+                if young && nourishing { 2400 } else { 0 }
+            );
+            assert_eq!(l.environment.love.contains_key(&bee), !young && nourishing);
+            assert_eq!(l.flowers.fed_bees.get(&bee).copied(), wither.then_some(40));
+            assert_eq!(
+                l.alchemy.active(bee, Effect::Poison).map(|dose| dose.ticks),
+                (id == 4306).then_some(25)
+            );
+        }
     }
 }
 

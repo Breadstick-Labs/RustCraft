@@ -133,7 +133,10 @@ impl Life {
             return false;
         }
         if owner != a.owner {
-            if matches!(held, 0 | 351 | 352) || (kind == Wolf && matches!(held, 359 | 702 | 703)) {
+            if matches!(held, 0 | 352)
+                || hand.and_then(Stack::dye_color).is_some()
+                || (kind == Wolf && matches!(held, 359 | 702 | 703))
+            {
                 a.interaction.tell(Feedback::NotOwner, self.time);
                 return true;
             }
@@ -144,17 +147,13 @@ impl Life {
             if !terrain::floor_here(w, bird).is_some_and(|y| (e.at[1] - y).abs() < 0.001) {
                 return false;
             }
-        } else if let Some(Stack {
-            id: 351,
-            meta: dye @ 0..=15,
-            ..
-        }) = hand
-            && self.families.collars.get(&id).copied().unwrap_or(1) != dye as u8
+        } else if let Some(dye) = hand.and_then(Stack::dye_color)
+            && self.families.collars.get(&id).copied().unwrap_or(1) != dye
         {
             if dye == 1 {
                 self.families.collars.remove(&id);
             } else {
-                self.families.collars.insert(id, dye as u8);
+                self.families.collars.insert(id, dye);
             }
             consume(&mut a.pack.items.belt[slot]);
             a.journal.use_item(held);

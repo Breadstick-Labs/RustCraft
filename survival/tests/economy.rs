@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1207);
+    assert_eq!(RECIPES.len(), 1306);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -93,8 +93,8 @@ fn recipe_book_matches_player_actions() {
         (208, 1),
         (214, 1),
         (323, 13),
-        (351, 44),
-        (357, 2), // Original dye metadata and the distinct cocoa bean item.
+        (351, 43),
+        (357, 1),
         (452, 1),
         (600, 13),
         (334, 1), // Leather from rabbit hides.
@@ -102,6 +102,7 @@ fn recipe_book_matches_player_actions() {
         (421, 3), // Name tag with each nugget.
         (700, 1), // Shield.
         (703, 1), // Wolf armor.
+        (721, 2), // White dye from bone meal or lily of the valley.
     ] {
         assert_eq!(
             RECIPES.iter().filter(|r| r.output.id == id).count(),
@@ -133,7 +134,7 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 78);
+    assert_eq!(SMELTING.len(), 79);
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),
@@ -353,4 +354,44 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
     assert_eq!(hives, 1);
     // The original layouts minus Tideglass and Mill Counter, plus boats, hook, barrel, five workstations, a chiseled bookshelf and a shield.
     assert_eq!(uses, 152 - 2 + 10 + 1 + 1 + 5 + 1 + 1);
+}
+
+#[test]
+fn cookies_require_beans_and_reject_the_dye_made_from_them() {
+    let mut grid = CraftGrid::default();
+    let beans = Stack::one(658);
+    let dye = stack(351, 3, 1);
+    grid.slots[4] = Some(beans);
+    assert_eq!(grid.result(false), Some(dye));
+    grid.slots[3] = Some(Stack::one(296));
+    grid.slots[5] = Some(Stack::one(296));
+    let cookies = Some(stack(357, 0, 8));
+    assert_eq!(grid.result(true), cookies);
+    assert_eq!(
+        rustcraft_survival::life::crafter_result(&grid.slots),
+        cookies
+    );
+    grid.slots[4] = Some(dye);
+    assert_eq!(grid.result(true), None);
+    assert_eq!(rustcraft_survival::life::crafter_result(&grid.slots), None);
+}
+
+#[test]
+fn every_pair_of_mushrooms_makes_one_plain_stew_in_a_pocket_or_crafter() {
+    for first in [39, 40, 4304] {
+        for second in [39, 40, 4304] {
+            let mut grid = CraftGrid::default();
+            grid.slots[0] = Some(Stack::one(first));
+            grid.slots[3] = Some(Stack::one(281));
+            grid.slots[4] = Some(Stack::one(second));
+            let result = Some(Stack::one(282));
+            assert_eq!(grid.result(false), result, "{first} + {second}");
+            assert_eq!(
+                rustcraft_survival::life::crafter_result(&grid.slots),
+                result
+            );
+            grid.slots[0] = None;
+            assert_eq!(grid.result(true), None);
+        }
+    }
 }

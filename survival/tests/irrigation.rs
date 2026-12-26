@@ -995,7 +995,13 @@ fn flooding_breaks_stems_and_preserves_the_fruit_beside_the_row() {
         w.set(x, 109, 0, Block::Farmland);
         w.set(x, 110, -1, fruit);
         assert!(life.environment.plant(&mut w, 0, [x, 110, 0], stem));
-        assert!(life.environment.fertilize(&mut w, [x, 110, 0]));
+        for _ in 0..4 {
+            assert!(life.environment.fertilize(&mut w, [x, 110, 0]));
+            if w.get(x, 110, 0) == stem.attached_stem(0) {
+                break;
+            }
+        }
+        assert_eq!(w.get(x, 110, 0), stem.attached_stem(0));
     }
     life.change(&mut w, [12, 110, 0], Block::Water);
     advance(&mut life, &mut w, 190);

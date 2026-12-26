@@ -263,6 +263,9 @@ fn furnace_transactions_bind_progress_to_the_live_input_across_reload() {
         );
         reload(&mut l, &mut w);
         l.tick(&mut w, &[]);
+        assert_eq!(l.furnace_at(P).unwrap().cook_ticks, 0);
+        assert!(at(&mut w, P).is_furnace());
+        l.tick(&mut w, &[]);
         let f = l.furnace_at(P).unwrap();
         assert_eq!(f.cook_ticks, 1);
         assert_eq!(f.output, None);
@@ -910,6 +913,7 @@ fn covered_barrels_stay_separate_after_reload_and_spill_once_during_use() {
 }
 mod automation;
 mod shulkers;
+mod stew;
 
 #[test]
 fn ancient_city_sculk_is_first_touch_only_and_survives_an_unopened_blast() {

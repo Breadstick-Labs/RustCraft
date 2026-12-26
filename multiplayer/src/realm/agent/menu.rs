@@ -26,7 +26,8 @@ pub(super) fn journal(actor: &Explorer) -> Value {
             })
             .collect::<Vec<_>>()
     };
-    json!({"screen":"journal","goals":goals,"jumps":j.jumps,"deaths":j.deaths,
+    json!({"screen":"journal","goals":goals,
+           "foods_tried":j.diet_count().0,"foods_missing":j.missing_foods().collect::<Vec<_>>(),"jumps":j.jumps,"deaths":j.deaths,
         "defeated":j.kills,"minutes":format!("{:.1}", j.ticks as f64/1200.),
         "meters":format!("{:.1}",j.travel_cm as f64/100.),
         "mined":counts(&j.mined),"crafted":counts(&j.made),"used":counts(&j.used)})
@@ -359,7 +360,7 @@ pub(super) fn panel(
                 .edited_block(p)
                 .unwrap_or(rustcraft_voxel::Block::Furnace);
             if let Some(f) = life.furnace_at(p) {
-                let time = rustcraft_survival::Furnace::cook_time(block);
+                let time = f.recipe_ticks(block);
                 result["smelting_percent"] = json!(u32::from(f.cook_ticks) * 100 / u32::from(time));
             }
             match block.launch_id() {
@@ -382,6 +383,21 @@ pub(super) fn panel(
     }
     result["slots"] = Value::Object(items);
     result
+}
+
+#[test]
+fn ominous_bottle_labels_keep_strength_and_stack_size_separate() {
+    for (meta, rank) in ["", " II", " III", " IV", " V"].into_iter().enumerate() {
+        let s = Stack {
+            meta: meta as u64,
+            ..Stack::one(677)
+        };
+        assert_eq!(label(Some(s)).unwrap(), format!("Ominous Bottle{rank}"));
+        assert_eq!(
+            label(Some(Stack { count: 2, ..s })).unwrap(),
+            format!("Ominous Bottle{rank} ×2")
+        );
+    }
 }
 
 #[test]

@@ -169,3 +169,58 @@ fn a_short_stick_click_dismounts_once_even_with_sneak_unbound() {
         assert!(controls.next_command().is_none());
     }
 }
+
+#[test]
+fn a_native_trigger_repress_ends_the_previous_meal_before_reusing() {
+    let prefs = Preferences::default();
+    let mut state = State::default();
+    let ctx = egui::Context::default();
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(366));
+    let mut controls = input::PlayInput::default();
+    let mut poll = |down, taps| {
+        let sample = Sample {
+            down,
+            taps,
+            ..Default::default()
+        };
+        let frame = state.sample(Some(sample), &prefs.controller, false, true);
+        controls.pad = state.play(frame, &prefs.controller);
+        ctx.begin_pass(Default::default());
+        ctx.input(|i| controls.sample(i, &prefs, &mut actor, 0));
+        let _ = ctx.end_pass();
+        (controls.next_command(), controls.next_command())
+    };
+    assert!(matches!(poll(LT, LT), (Some(Command::Use), None)));
+    assert!(matches!(poll(LT, 0), (None, None)));
+    // Native poll saw another press between two samples with LT down.
+    assert!(matches!(
+        poll(LT, LT),
+        (Some(Command::EndMeal), Some(Command::Use))
+    ));
+    assert!(matches!(poll(0, 0), (Some(Command::EndMeal), None)));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn native_button_repeats_do_not_restart_use_after_remapping() {
+    let settings: Settings =
+        serde_json::from_str(r#"{"bindings":[6,1,2,3,4,5,0,7,8,9,10,11,12,13,14,15]}"#).unwrap();
+    let mut state = State::default();
+    let mut sample = Sample::default();
+    let mut poll = |events: &[(u16, bool)]| {
+        sample.taps = 0;
+        for &(bit, pressed) in events {
+            sample.button(bit, pressed);
+        }
+        let frame = state.sample(Some(sample), &settings, false, true);
+        let frame = state.play(frame, &settings);
+        (frame.pressed, frame.down, frame.released)
+    };
+    assert_eq!(poll(&[(A, true)]), (LT, LT, 0));
+    assert_eq!(poll(&[(A, true), (RT, false), (A, true)]), (0, LT, 0));
+    assert_eq!(poll(&[(A, false), (A, true)]), (LT, LT, 0));
+    assert_eq!(poll(&[(A, true), (A, false)]), (0, 0, LT));
+    assert_eq!(poll(&[(A, false)]), (0, 0, 0));
+    assert_eq!(poll(&[(A, true), (A, false)]), (LT, 0, LT));
+}

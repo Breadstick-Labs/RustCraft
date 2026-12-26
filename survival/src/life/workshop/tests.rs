@@ -1,4 +1,5 @@
 use super::*;
+mod books;
 mod tags;
 
 const SITE: Cell = [8, 116, 8];
@@ -598,4 +599,77 @@ fn frost_walker_uses_the_ground_plane_and_stops_while_riding_or_flying() {
     assert_eq!(w.get(12, 115, 8), Block::Water);
     assert_eq!(w.get(10, 115, 8), Block::Water);
     assert_eq!(w.get(9, 116, 8), Block::Water);
+}
+
+#[test]
+fn copper_hoe_crafting_repair_and_recycling_keep_wear_and_material_separate() {
+    use crate::{CraftGrid, Furnace, creative};
+    let mut grid = CraftGrid::default();
+    let mut hoe = Stack::one(722);
+    assert_eq!(
+        creative::search("copper_hoe")
+            .map(|(_, s, _)| s)
+            .collect::<Vec<_>>(),
+        [hoe]
+    );
+    assert_eq!(crate::item(722).unwrap().wear, 190);
+    for stick in [0, 1] {
+        grid.slots = [None; 9];
+        for index in [0, 1] {
+            grid.slots[index] = Some(Stack::one(605));
+        }
+        for index in [3, 6] {
+            grid.slots[index + stick] = Some(Stack::one(280));
+        }
+        assert_eq!(grid.result(false), None);
+        assert_eq!(grid.result(true), Some(hoe));
+        grid.slots[0] = Some(Stack::one(606));
+        assert_eq!(grid.result(true), None);
+    }
+
+    hoe.meta = 189;
+    assert!(hoe.valid());
+    assert!(!Stack { meta: 190, ..hoe }.valid());
+    let spells = (0..100)
+        .find_map(|seed| crate::enchant::roll(722, 20, seed))
+        .unwrap();
+    hoe.enchant(spells);
+    let saved: Stack = serde_json::from_str(&serde_json::to_string(&hoe).unwrap()).unwrap();
+    assert_eq!(saved.damage(), 189);
+    assert_eq!(saved.spells(), spells);
+    let (_, _, actor) = open(Block::Anvil, &[saved, Stack::one(605)]);
+    let repaired = actor.workshop().unwrap().result;
+    assert_eq!(repaired.damage(), 142);
+    assert_eq!(repaired.spells(), spells);
+    let (_, _, actor) = open(Block::Anvil, &[saved, Stack::one(606)]);
+    assert!(actor.workshop().is_none());
+    for station in [Block::Furnace, Block::BlastFurnace] {
+        assert_eq!(Furnace::result_at(station, saved), Some(Stack::one(606)));
+        assert_eq!(
+            Furnace::result_at(station, Stack { meta: 190, ..hoe }),
+            None
+        );
+    }
+    assert_eq!(Furnace::result_at(Block::Smoker, saved), None);
+}
+
+#[test]
+fn spent_copper_hoes_cannot_be_transferred_or_restored_as_legacy_gear() {
+    for (meta, count) in [(190, 1), (0, 2), (0, 0)] {
+        let s = Stack {
+            id: 722,
+            meta,
+            count,
+        };
+        let json = serde_json::json!({"id":722,"meta":meta,"count":count});
+        assert!(!s.valid_for_transfer());
+        assert!(serde_json::from_value::<Stack>(json).is_err());
+    }
+    let stack = Stack {
+        meta: 189,
+        ..Stack::one(722)
+    };
+    let saved = serde_json::to_value(stack).unwrap();
+    assert_eq!(saved["meta"]["material"], 189);
+    assert_eq!(serde_json::from_value::<Stack>(saved).unwrap(), stack);
 }

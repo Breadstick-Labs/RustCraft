@@ -81,6 +81,18 @@ impl Brush<'_> {
     /// Place the lower center of a piece at a local offset. Orient its
     /// states once for the composed turn, independently of chunk clipping.
     pub(super) fn stamp(&mut self, name: &str, center: [i32; 3], turn: u64) {
+        self.stamp_with(name, center, turn, |_, block, _| block);
+    }
+
+    /// A processor sees the original piece coordinates, independent of
+    /// rotation and of which column requested this part of the structure.
+    pub(super) fn stamp_with(
+        &mut self,
+        name: &str,
+        center: [i32; 3],
+        turn: u64,
+        process: impl Fn([i32; 3], Block, &str) -> Block,
+    ) {
         let piece =
             crate::templates::get(name).unwrap_or_else(|| panic!("missing template {name}"));
         let [w, h, d] = piece.size();
@@ -120,7 +132,8 @@ impl Brush<'_> {
             materials,
             self.variant(),
             (self.turn + turn) % 4,
-            |p, mut block, state| {
+            |p, block, state| {
+                let mut block = process(p, block, state);
                 let [x, y, z] = point(p);
                 if let Some((host, replacement, cells)) = &brushable
                     && block == *host
@@ -172,7 +185,8 @@ impl Brush<'_> {
                             (
                                 crate::Generator::CopperVeins
                                     | crate::Generator::Trials
-                                    | crate::Generator::Watersheds,
+                                    | crate::Generator::Watersheds
+                                    | crate::Generator::Fields,
                                 Kind::PillagerOutpost,
                                 4257
                             ) | (

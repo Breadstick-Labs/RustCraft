@@ -19,7 +19,7 @@ fn dye_replaces_exactly_one_other_wool_color_in_either_grid() {
                     let mut grid = CraftGrid::default();
                     let mut inv = Inventory::default();
                     let item = if table { 8 } else { 1 };
-                    grid.slots[0] = Some(stack(351, 15 - to));
+                    grid.slots[0] = Stack::dye(15 - to as u8);
                     grid.slots[item] = Some(Stack {
                         count: 2,
                         ..stack(id, from)

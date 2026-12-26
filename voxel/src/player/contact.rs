@@ -6,10 +6,43 @@ use serde::{Deserialize, Serialize};
 const EPS: f32 = 0.0001;
 
 pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32, Block)> {
+    find_floor(world, p, reach, false).map(|(top, b, _)| (top, b))
+}
+
+/// Keep the supporting cell even when only the edge of a foot overlaps it.
+/// The field and a dirt path can have the same top under one player.
+pub(super) fn landing_support(
+    world: &mut World,
+    feet: [f32; 3],
+) -> (Option<Block>, Option<[i32; 2]>) {
+    let p = Vec3::from(feet);
+    let field_height = (p.y - p.y.floor() - 15. / 16.).abs() <= EPS;
+    let Some((_, block, cell)) = find_floor(world, p, 0., field_height) else {
+        return (None, None);
+    };
+    (
+        Some(block),
+        (block == Block::Farmland).then_some([cell.x, cell.z]),
+    )
+}
+
+fn find_floor(
+    world: &mut World,
+    p: Vec3,
+    reach: f32,
+    nearest: bool,
+) -> Option<(f32, Block, IVec3)> {
     let (lo, hi) = bounds(p);
     let low = p - Vec3::new(HALF - EPS, reach + EPS, HALF - EPS);
     let high = p + Vec3::new(HALF - EPS, EPS, HALF - EPS);
     let mut best = None;
+    let mut consider = |top: f32, block: Block, cell: IVec3| {
+        if best.is_none_or(|(previous, _, other)| {
+            top > previous || (nearest && top == previous && closer(p, cell, other))
+        }) {
+            best = Some((top, block, cell));
+        }
+    };
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in (low.y - 1.5).ceil() as i32..=high.y.floor() as i32 {
@@ -17,34 +50,37 @@ pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32
                 if b == Block::Air {
                     continue;
                 }
+                let cell = IVec3::new(x, y, z);
                 if let Some((_, bottom, _)) = b.scaffolding() {
                     for top in [Some(y as f32 + 1.), bottom.then_some(y as f32 + 0.125)]
                         .into_iter()
                         .flatten()
                     {
-                        if (low.y..=high.y).contains(&top)
-                            && best.is_none_or(|(previous, _)| top > previous)
-                        {
-                            best = Some((top, b));
+                        if (low.y..=high.y).contains(&top) {
+                            consider(top, b, cell);
                         }
                     }
                     continue;
                 }
-                let cell = IVec3::new(x, y, z);
                 let origin = cell.as_vec3();
                 for part in block_shape(world, cell, b, true).parts() {
                     let top = y as f32 + f32::from(part.max[1]) / 16.;
-                    if top <= high.y
-                        && part.overlaps(low - origin, high - origin)
-                        && best.is_none_or(|(previous, _)| top > previous)
-                    {
-                        best = Some((top, b));
+                    if top <= high.y && part.overlaps(low - origin, high - origin) {
+                        consider(top, b, cell);
                     }
                 }
             }
         }
     }
     best
+}
+
+// Compare block centers. On an exact tie take the greater Y, then Z, then X.
+fn closer(p: Vec3, cell: IVec3, other: IVec3) -> bool {
+    let distance = |c: IVec3| (p.as_dvec3() - c.as_dvec3() - 0.5).length_squared();
+    let a = distance(cell);
+    let b = distance(other);
+    a < b || (a == b && [cell.y, cell.z, cell.x] > [other.y, other.z, other.x])
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -274,6 +310,9 @@ pub struct Descent {
     pub peak: Option<f32>,
     pub interrupted: bool,
     pub touchdown: Option<(f32, bool)>,
+    /// The first landing can precede a walk onto a different plot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_landing: Option<[i32; 2]>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub honey_landing: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

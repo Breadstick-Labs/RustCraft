@@ -13,7 +13,7 @@ def validate_ranch(cases):
         dye = int(dye)
         wear = int(mode == "Survival")
         wool = dict(id=35, count=(2, 1, 3)[dye % 3], meta=15 - dye)
-        expect(row, f"ranch_dye/{key}", item=351, dye=dye, fleece=31 - dye, wool=wool,
+        expect(row, f"ranch_dye/{key}", item=721 if dye == 15 else 351, dye=dye, fleece=31 - dye, wool=wool,
                tool=359, wear=wear, damage=236+wear, dye_uses=1, shear_uses=1)
 
     containers = cases.get("ranch_container", {})
@@ -115,7 +115,7 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if item in (199, 411, 412, 413, 423, 424, 620, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701):
+            if item in (199, 411, 412, 413, 423, 424, 620, 650, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720):
                 meta = dict(material=meta)
             elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)

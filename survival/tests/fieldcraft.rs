@@ -46,6 +46,7 @@ fn reel_only_during_a_bite_then_cook_the_catch() {
     l.act(&mut w, &mut e, a, false, Some(Command::Use));
     assert_eq!(drops(&l, 349), 0);
     assert_eq!(e.journal.used.get(&346), Some(&1));
+    l.tick(&mut w, &[]);
     l.act(&mut w, &mut e, a, false, Some(Command::Use));
     let bite = l.furnishings.lines[&e.owner].nibble;
     while l.time < bite {

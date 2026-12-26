@@ -138,6 +138,10 @@ pub fn name(stack: Option<Stack>) -> String {
             373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) {
             variant_name(s)
+        } else if s.id == 677 {
+            // Single-line labels have no separate effect tooltip.
+            tooltip::omen_rank(s.meta)
+                .map_or_else(|| "?".to_owned(), |rank| format!("{base}{rank}"))
         } else if let Some(dimension) = s.map_dimension() {
             format!("{base} · {dimension:?} #{}", s.meta as u16)
         } else if s.id == 403 {

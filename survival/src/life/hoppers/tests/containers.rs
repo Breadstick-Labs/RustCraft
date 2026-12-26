@@ -395,3 +395,29 @@ fn wood_shelf_ports_move_one_item_left_to_right() {
         [stack(4, 1), None, None]
     );
 }
+
+#[test]
+fn empty_bucket_enters_from_the_side_once_and_drains_after_drying_a_sponge() {
+    let (mut l, mut w) = scene();
+    let side = offset(UP, [1, 0, 0]);
+    put(&mut l, &mut w, UP, Block::Furnace);
+    put(&mut l, &mut w, side, Block::HopperWest);
+    slots(&mut l, P).fill(stack(1, 64));
+    slots(&mut l, side)[0] = stack(325, 16);
+    step(&mut l, &mut w, 9);
+    assert_eq!(l.forge(UP).fuel, stack(325, 1));
+    assert_eq!(slots(&mut l, side)[0], stack(325, 15));
+    slots(&mut l, side)[0] = None;
+    let furnace = l.forge(UP);
+    furnace.input = stack(4232, 1);
+    furnace.burn_left = 2;
+    furnace.cook_ticks = 199;
+    furnace.tick();
+    assert_eq!(furnace.fuel, stack(326, 1));
+    reload(&mut l, &mut w);
+    assert_eq!(at(&mut w, P), Block::Hopper);
+    slots(&mut l, P)[..2].fill(None);
+    step(&mut l, &mut w, 9);
+    assert_eq!(&slots(&mut l, P)[..2], &[stack(19, 1), stack(326, 1)]);
+    assert_eq!(l.forge(UP).fuel, None);
+}

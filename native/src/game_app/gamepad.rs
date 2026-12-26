@@ -34,10 +34,22 @@ pub const RIGHT: u16 = 1 << 15;
 struct Sample {
     id: usize,
     down: u16,
-    // Native presses that may already have ended between renders.
+    // Native rising edges, including taps that ended between renders.
     taps: u16,
     walk: Vec2,
     look: Vec2,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Sample {
+    fn button(&mut self, bit: u16, pressed: bool) {
+        if pressed {
+            self.taps |= bit & !self.down;
+            self.down |= bit;
+        } else {
+            self.down &= !bit;
+        }
+    }
 }
 
 fn radial(v: Vec2, deadzone: f32) -> Vec2 {

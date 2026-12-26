@@ -29,9 +29,11 @@ const TABS: [(Tab, &str, u16); 9] = [
     (Creatures, "Creatures", 52),
 ];
 
-pub(super) fn category(id: u16) -> Tab {
+pub(super) fn category(stack: Stack) -> Tab {
+    let id = stack.id;
     match id {
-        35 | 159 | 160 | 171 | 235 | 251..=253 | 351 | 355 | 4200..=4216 => Colors,
+        351 if stack.meta == 15 => Materials,
+        35 | 159 | 160 | 171 | 235 | 251..=253 | 351 | 355 | 721 | 4200..=4216 => Colors,
         52 | 329 | 383 | 417..=420 | 512..=514 => Creatures,
         6
         | 18
@@ -107,29 +109,15 @@ pub(super) fn category(id: u16) -> Tab {
         | 4291..=4293
         | 4377
         | 4378 => Devices,
-        260
-        | 282
-        | 297
-        | 319
-        | 320
-        | 322
-        | 335
-        | 349
-        | 350
-        | 354
-        | 357
-        | 360
-        | 363..=367
-        | 584
-        | 585
-        | 657
-        | 659..=661 => Food,
+        354 => Food,
+        _ if rustcraft_survival::life::consumable(id) => Food,
         256..=259
         | 261
         | 262
         | 267..=279
         | 283..=286
         | 290..=294
+        | 722
         | 298..=317
         | 325..=327
         | 652
@@ -153,7 +141,7 @@ pub(super) fn category(id: u16) -> Tab {
 
 impl Tab {
     pub(super) fn accepts(self, stack: Stack) -> bool {
-        self == All || self == category(stack.id)
+        self == All || self == category(stack)
     }
 
     pub(super) fn label(self) -> &'static str {
@@ -208,6 +196,12 @@ impl Tab {
 
 #[test]
 fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
+    let meal = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    assert!(Materials.accepts(meal));
+    assert!(Colors.accepts(Stack::dye(15).unwrap()));
     let mut counts = [0usize; 9];
     for (index, (tab, label, icon)) in TABS.into_iter().enumerate() {
         assert_eq!(tab.label(), label);
@@ -246,6 +240,14 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
     assert!(Build.accepts(Stack::one(4096)));
     assert!(!Build.accepts(Stack::one(263)));
     assert!((4296..=4300).all(|id| Build.accepts(Stack::one(id))));
+    for (_, stack, _) in rustcraft_survival::creative::search("") {
+        assert_eq!(
+            Food.accepts(stack),
+            stack.id == 354 || rustcraft_survival::life::consumable(stack.id),
+            "{stack:?}"
+        );
+    }
+    assert!(Gear.accepts(Stack::one(373)));
     assert!(Materials.accepts(Stack::one(662)));
     assert!((663..=671).all(|id| Gear.accepts(Stack::one(id))));
 }

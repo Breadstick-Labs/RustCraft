@@ -59,9 +59,8 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
             // Change away from a different initial color even on white.
             l.entities[0].fleece = if color == 0 { 14 } else { 0 };
             let dye = Stack {
-                id: 351,
-                meta,
                 count: 2,
+                ..Stack::dye(meta as u8).unwrap()
             };
             a.pack.items.belt[0] = Some(dye);
             for cmd in [Use, RepeatUse, Use] {
@@ -74,7 +73,7 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
                         ..dye
                     })
                 );
-                assert_eq!(a.journal.used[&351], 1);
+                assert_eq!(a.journal.used[&dye.id], 1);
             }
             l = reload(&l);
             a.pack.items.belt[0] = Some(Stack {
@@ -87,18 +86,14 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
             press(&mut l, &mut w, &mut a, &p, Use);
             let tool = a.pack.items.belt[0].unwrap();
             assert_eq!(tool.damage(), if mode == Survival { 237 } else { 236 });
-            a.pack.items.belt[0] = Some(Stack {
-                meta: 15 - meta,
-                ..dye
-            });
+            let opposite = Stack {
+                count: 2,
+                ..Stack::dye(15 - meta as u8).unwrap()
+            };
+            assert!(opposite.valid() && opposite != dye);
+            a.pack.items.belt[0] = Some(opposite);
             press(&mut l, &mut w, &mut a, &p, Use);
-            assert_eq!(
-                a.pack.items.belt[0],
-                Some(Stack {
-                    meta: 15 - meta,
-                    ..dye
-                })
-            );
+            assert_eq!(a.pack.items.belt[0], Some(opposite));
             let wool = drops(&l);
             // First animal, ticks 0, 1 and 2 exercise all three quantities.
             assert_eq!(
@@ -109,7 +104,7 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
                     count: [2, 1, 3][tick as usize]
                 }]
             );
-            assert_eq!(a.journal.used[&351], 1);
+            assert_eq!(a.journal.used[&dye.id], 1);
             assert_eq!(a.journal.used[&359], 1);
             assert!(l.environment.shorn.contains(&sheep));
             assert_eq!(mob(&l, sheep).fleece, color | 16);
@@ -118,9 +113,9 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
                 "ranch_dye",
                 format!("{mode:?}/{meta}"),
                 json!({
-                    "item":351,"dye":meta,"fleece":mob(&l,sheep).fleece,"wool":wool[0],
+                    "item":dye.id,"dye":meta,"fleece":mob(&l,sheep).fleece,"wool":wool[0],
                     "tool":tool.id,"damage":tool.damage(),"wear":tool.damage()-236,
-                    "dye_uses":a.journal.used[&351],"shear_uses":a.journal.used[&359]
+                    "dye_uses":a.journal.used[&dye.id],"shear_uses":a.journal.used[&359]
                 }),
             );
         }
@@ -268,12 +263,15 @@ fn a_rejected_harvest_cannot_open_a_gate_or_stock_a_device_behind_the_animal() {
     let (empty, mut w) = arena();
     for (body, id, meta) in [
         (Body::Young(Sheep), 351, 1),
+        (Body::Young(Sheep), 351, 15),
         (Body::Young(Sheep), 359, 0),
         (Body::Young(Cow), 325, 0),
         (Body::Young(Mooshroom), 281, 0),
         (Body::Young(Mooshroom), 325, 0),
         (Body::Young(Mooshroom), 359, 0),
+        (Body::Creature(Sheep), 351, 15),
         (Body::Creature(Sheep), 351, 257),
+        (Body::Creature(Sheep), 721, 1),
         (Body::Creature(Cow), 359, 0),
         (Body::Creature(Cow), 281, 0),
     ] {
@@ -291,6 +289,9 @@ fn a_rejected_harvest_cannot_open_a_gate_or_stock_a_device_behind_the_animal() {
             });
             a.pack.items.belt[0] = tool;
             press(&mut l, &mut w, &mut a, &p, Use);
+            if id == 351 && meta == 15 {
+                assert!(a.interaction.notice.is_none());
+            }
             assert_eq!(a.pack.items.belt[0], tool, "{body:?}, {id}");
             assert!(a.journal.used.is_empty());
             assert_eq!(l.entities.len(), 1);

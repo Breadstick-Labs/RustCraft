@@ -21,11 +21,7 @@ fn one_dye_replaces_a_different_fleece_in_any_grid_order() {
                 } {
                     let mut grid = CraftGrid::default();
                     grid.slots[source] = Some(wool(from, 2));
-                    grid.slots[dye] = Some(Stack {
-                        id: 351,
-                        meta: 15 - to,
-                        count: 1,
-                    });
+                    grid.slots[dye] = Stack::dye(15 - to as u8);
                     let before = grid.slots;
                     let expected = (from != to).then_some(wool(to, 1));
                     assert_eq!(grid.result(table), expected, "from {from} to {to}");

@@ -262,11 +262,12 @@ fn dispenser_pulse_releases_one_live_fish_or_returns_the_untouched_bucket() {
 }
 
 #[test]
-fn the_live_rod_awards_a_single_fish_and_experience_only_during_a_bite() {
+fn the_live_rod_awards_one_drop_and_experience_for_fish_and_junk() {
     use crate::furnishings::FishingLine;
     let (mut life, mut world) = tank(true);
     let mut actor = Explorer::default();
     let mut catch = BTreeSet::new();
+    let mut junk = false;
     for time in 100..500 {
         life.time = time;
         life.entities.clear();
@@ -285,15 +286,78 @@ fn the_live_rod_awards_a_single_fish_and_experience_only_during_a_bite() {
         let Body::Drop(item) = life.entities[0].body else {
             panic!("catch expected")
         };
-        catch.insert(item.id);
+        if matches!(item.id, 349 | 515 | 516 | 518) {
+            catch.insert(item.id);
+        } else {
+            // The tank is one source block deep, so treasure is excluded.
+            assert!(matches!(
+                item.id,
+                111 | 203 | 280 | 281 | 287 | 301 | 334 | 346 | 352 | 367 | 373 | 601 | 642
+            ));
+            assert_eq!(item.spells().level(34), 0);
+            junk = true;
+        }
         assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
         assert_eq!(
             life.encounter.view(FEET).rewards.len(),
             (time - 99) as usize
         );
-        if catch.len() == 4 {
+        if catch.len() == 4 && junk {
             break;
         }
     }
+    assert!(junk);
     assert_eq!(catch, BTreeSet::from([349, 515, 516, 518]));
+}
+
+#[test]
+fn a_creative_catch_keeps_the_water_and_stores_each_fish_separately() {
+    let (mut life, mut world) = tank(false);
+    let mut actor = Explorer {
+        mode: crate::progress::Mode::Creative,
+        ..Default::default()
+    };
+    actor.pack.items.belt[0] = Some(Stack::one(326));
+    for n in 1..=2 {
+        life.fish_arrival(AT, reef(), 2, false);
+        world.set(0, 116, 0, Block::Water);
+        use_hand(&mut life, &mut world, &mut actor);
+        assert!(life.entities.is_empty() && life.valid_fish());
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(326)));
+        let items = &actor.pack.items;
+        assert_eq!(
+            items
+                .belt
+                .iter()
+                .chain(&items.bag)
+                .filter(|s| **s == reef().bucket(2))
+                .count(),
+            n
+        );
+    }
+}
+
+#[test]
+fn a_creative_catch_in_a_full_pack_leaves_no_loose_bucket() {
+    let (mut life, mut world) = tank(false);
+    let mut actor = Explorer {
+        mode: crate::progress::Mode::Creative,
+        ..Default::default()
+    };
+    actor.pack.items.belt.fill(Some(Stack::one(4)));
+    actor.pack.items.bag.fill(Some(Stack::one(4)));
+    actor.pack.items.belt[0] = Some(Stack::one(326));
+    life.fish_arrival(AT, reef(), 2, false);
+    world.set(0, 116, 0, Block::Water);
+    use_hand(&mut life, &mut world, &mut actor);
+    assert!(life.entities.is_empty() && life.valid_fish());
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(326)));
+    assert!(
+        actor
+            .pack
+            .items
+            .bag
+            .iter()
+            .all(|s| *s == Some(Stack::one(4)))
+    );
 }

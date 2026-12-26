@@ -49,7 +49,7 @@ impl Life {
         if !matches!(e.body, Body::Creature(SulfurCube))
             || e.health == 0
             || self.families.primer.contains_key(&e.id)
-            || actor.pack.items.belt[slot] != Some(Stack::one(325))
+            || !actor.pack.items.belt[slot].is_some_and(Stack::valid)
         {
             return true;
         }
@@ -62,7 +62,7 @@ impl Life {
             meta: payload | u64::from(8u16.saturating_sub(e.health)) << 17,
             ..Stack::one(523)
         };
-        let id = e.id;
+        let (id, at) = (e.id, e.at);
         self.wild_since.remove(&id);
         self.families.eject(id);
         self.families.pickup_delay.remove(&id);
@@ -74,13 +74,7 @@ impl Life {
         self.creature_recovery.remove(&id);
         self.alchemy.clear_creature(id);
         self.entities.remove(index);
-        if actor.mode == crate::progress::Mode::Creative {
-            // Capture always removes the resident. In Creative each
-            // capture adds an independent bucket only if it fits.
-            actor.pack.items.insert(bucket);
-        } else {
-            actor.pack.items.belt[slot] = Some(bucket);
-        }
+        self.fill_container(actor, slot, at, bucket);
         actor.journal.use_item(325);
         true
     }

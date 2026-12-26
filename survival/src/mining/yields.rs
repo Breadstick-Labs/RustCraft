@@ -243,7 +243,10 @@ impl HarvestRoll {
                 if !roll.is_multiple_of(8) {
                     return None;
                 }
-                stack.count += (mix(roll) % (1 + 2 * fortune)) as u8;
+                // Only the single-block grasses get a Fortune bonus.
+                if block == 31 {
+                    stack.count += (mix(roll) % (1 + 2 * fortune)) as u8;
+                }
             }
             32 if stack.id == 280 => stack.count = (roll % 3) as u8,
             59 if age == 7 => stack.count += Self::successes(roll, 3 + rank, 4, 7),
@@ -257,14 +260,14 @@ impl HarvestRoll {
                 stack.count =
                     (stack.count + (roll % 2) as u8 + (mix(roll) % (1 + fortune)) as u8).min(5);
             }
-            89 | 103 => {
-                let (spread, cap) = if block == 89 { (3, 4) } else { (5, 9) };
-                stack.count = (stack.count + (roll % (spread + fortune)) as u8).min(cap);
-            }
+            89 => stack.count = (stack.count + (roll % (3 + fortune)) as u8).min(4),
+            // The remainder selects the base yield. Use the quotient for
+            // an independent Fortune draw, then cap the combined harvest.
+            103 => stack.count = (3 + roll % 5 + roll / 5 % (fortune + 1)).min(9) as u8,
             99 | 100 => stack.count = (roll % 9).saturating_sub(6) as u8,
             4273 | 4274 => stack.count = Self::successes(roll, 3, 8, 15),
             104 | 105 => stack.count = Self::successes(roll, 3, age + 1, 15),
-            115 if age == 7 => stack.count = 2 + (roll % (3 + fortune)) as u8,
+            115 if age == 7 => stack.count = (2 + roll % 3 + roll / 3 % (fortune + 1)) as u8,
             _ => {}
         }
         (stack.count > 0).then_some(stack)
@@ -334,19 +337,17 @@ mod tests {
         ] {
             let base = harvest_state(b, 0, false, true).unwrap().drop;
             for rank in 0..=3 {
-                let mut outcomes = [0; 8];
+                let mut hits = 0;
                 for plant in 0..8192 {
                     let roll = HarvestRoll { ordinary: 1, plant };
                     let drop = roll.product(b, 0, spells(35, rank), base);
                     assert_eq!(drop.is_some(), plant % 8 == 0);
                     if let Some(s) = drop {
-                        assert_eq!(s.id, 295);
-                        outcomes[usize::from(s.count)] += 1;
+                        assert_eq!(s, Stack::one(295));
+                        hits += 1;
                     }
                 }
-                for (i, count) in outcomes.into_iter().enumerate() {
-                    assert_eq!(count > 0, (1..=1 + 2 * usize::from(rank)).contains(&i));
-                }
+                assert_eq!(hits, 1024);
             }
         }
     }
@@ -633,9 +634,9 @@ mod tests {
             (Block::Glowstone, 7, 2, &[1, 1, 4][..]),
             // 2–3 crystals plus an independent 0–3 bonus, capped at five.
             (Block::SeaLantern, 7, 2, &[1, 2, 2, 3]),
-            (Block::Melon, 7, 3, &[1, 1, 1, 1, 1, 1, 2]),
+            (Block::Melon, 7, 3, &[1, 2, 3, 4, 4, 3, 3]),
             (Block::NetherWart, 6, 1, &[1]),
-            (Block::NetherWart, 7, 2, &[1, 1, 1, 1, 1, 1]),
+            (Block::NetherWart, 7, 2, &[1, 2, 3, 3, 2, 1]),
             (Block::TallGrass, 7, 0, &[49, 1, 1, 1, 1, 1, 1, 1]),
             (Block::DeadBush, 7, 0, &[1, 1, 1]),
             (Block::BrownMushroomBlock, 7, 0, &[7, 1, 1]),

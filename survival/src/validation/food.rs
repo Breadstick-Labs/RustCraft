@@ -10,17 +10,17 @@ use rustcraft_voxel::World;
 use serde_json::json;
 
 // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-const FOODS: [(u16, u8, u16); 36] = [
+const FOODS: [(u16, u8, u16); 38] = [
     (199, 2, 4),
     (260, 4, 24),
     (282, 6, 72),
     (297, 5, 60),
-    (319, 3, 6),
+    (319, 3, 18),
     (320, 8, 128),
-    (322, 10, 200),
+    (322, 4, 96),
     (349, 2, 4),
     (350, 5, 60),
-    (357, 1, 2),
+    (357, 2, 4),
     (360, 2, 12),
     (363, 3, 18),
     (364, 8, 128),
@@ -39,6 +39,7 @@ const FOODS: [(u16, u8, u16); 36] = [
     (518, 1, 2),
     (584, 6, 144),
     (585, 3, 36),
+    (650, 4, 24),
     (656, 1, 6),
     (657, 2, 4),
     (659, 1, 6),
@@ -47,6 +48,7 @@ const FOODS: [(u16, u8, u16); 36] = [
     (685, 1, 12),
     (686, 6, 72),
     (701, 4, 96),
+    (720, 8, 48),
 ];
 
 const AIM: Aim = Aim {
@@ -72,7 +74,7 @@ fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) -> u64 {
     let ticks = life.time - start;
     assert_eq!(
         ticks,
-        if before < 20 || matches!(id, 322 | 335 | 701) {
+        if before < 20 || actor.mode == Mode::Creative || matches!(id, 322 | 335 | 650 | 701) {
             if id == 656 { 16 } else { 32 }
         } else {
             0
@@ -99,7 +101,7 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
         let mut full = Explorer::default();
         eat(&mut world, &mut life, &mut full, id);
         let ate_full = full.pack.items.belt[0].is_none();
-        assert_eq!(ate_full, matches!(id, 322 | 701), "{name}");
+        assert_eq!(ate_full, matches!(id, 322 | 650 | 701), "{name}");
         assert_eq!(full.vitals.food, 20);
         assert!(full.vitals.saturation <= 20.);
         if !ate_full {
@@ -124,13 +126,20 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
 fn scarce_food_and_risky_ingredients_work_from_the_hotbar() {
     let mut world = World::new(718);
     let mut life = Life::default();
-    for (id, effect, ticks) in [(322, Effect::Regeneration, 600), (375, Effect::Poison, 100)] {
+    for (id, effect, ticks) in [(322, Effect::Regeneration, 100), (375, Effect::Poison, 100)] {
         let mut actor = Explorer::default();
         actor.vitals.food = 12;
         actor.vitals.health = 10;
         eat(&mut world, &mut life, &mut actor, id);
         let dose = actor.gear.effects.first().expect("missing food effect");
         assert_eq!((dose.effect, dose.ticks), (effect, ticks));
+        assert_eq!(dose.amplifier, u8::from(id == 322));
+        if id == 322 {
+            assert_eq!(
+                (actor.gear.absorption(), actor.gear.absorption_ticks()),
+                (4, 2400)
+            );
+        }
         let actual_ticks = dose.ticks;
         let mut saved: Explorer =
             serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
@@ -141,7 +150,7 @@ fn scarce_food_and_risky_ingredients_work_from_the_hotbar() {
             life.tick_actor(&mut world, &mut actor, AIM.feet, false);
             assert_eq!(actor.gear.active(effect).is_some(), t < ticks);
         }
-        assert_eq!(actor.vitals.health, if id == 322 { 20 } else { 6 });
+        assert_eq!(actor.vitals.health, if id == 322 { 14 } else { 6 });
         record(
             "meal_effect",
             id,
@@ -216,15 +225,15 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
     let meals = FOODS
         .into_iter()
         .map(|(id, points, _)| (id, points, if id == 656 { 16 } else { 32 }))
-        .chain([(335, 0, 32), (620, 6, 40)]);
+        .chain([(335, 0, 32), (620, 6, 40), (677, 0, 32), (682, 6, 32)]);
     for (id, points, duration) in meals {
-        let (chew, finish) = if matches!(id, 335 | 620) {
+        let (chew, finish) = if matches!(id, 335 | 620 | 677) {
             (Sip, Gulp)
         } else {
             (Bite, Finish)
         };
         let container = match id {
-            282 | 413 | 686 => Some(281),
+            282 | 413 | 682 | 686 => Some(281),
             335 => Some(325),
             620 => Some(374),
             _ => None,
@@ -328,4 +337,261 @@ fn animal_products_reject_corrupt_ingredients_and_full_bowls_do_not_stack() {
             assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
         }
     }
+}
+
+#[test]
+fn golden_fruit_requires_a_full_ring_of_the_right_metal() {
+    use crate::alchemy::{CARROT, GOLDEN_CARROT};
+    for (fruit, metal, result) in [
+        (260, 266, 322),
+        (360, 371, 382),
+        (CARROT, 371, GOLDEN_CARROT),
+    ] {
+        let mut pack = crate::Pack::default();
+        pack.grid.slots = [Some(Stack::one(metal)); 9];
+        pack.grid.slots[4] = Some(Stack::one(fruit));
+        assert_eq!(pack.grid.result(false), None);
+        assert_eq!(pack.grid.result(true), Some(Stack::one(result)));
+        pack.grid.slots[8] = None;
+        assert_eq!(pack.grid.result(true), None);
+        let wrong = if metal == 266 { 371 } else { 266 };
+        pack.grid.slots[8] = Some(Stack::one(wrong));
+        assert_eq!(pack.take_result(true, None), None);
+        assert_eq!(pack.grid.slots[4], Some(Stack::one(fruit)));
+        assert_eq!(pack.grid.slots[8], Some(Stack::one(wrong)));
+        pack.grid.slots[8] = Some(Stack::one(metal));
+        assert_eq!(pack.take_result(true, None), Some(Stack::one(result)));
+        assert!(pack.grid.slots.iter().all(Option::is_none));
+    }
+    let mut pack = crate::Pack::default();
+    pack.grid.slots = [Some(Stack::one(41)); 9];
+    pack.grid.slots[4] = Some(Stack::one(260));
+    assert_eq!(pack.grid.result(true), None);
+    pack.grid.slots = [None; 9];
+    pack.grid.slots[0] = Some(Stack::one(360));
+    pack.grid.slots[1] = Some(Stack::one(371));
+    assert_eq!(pack.grid.result(true), None);
+}
+
+#[test]
+fn cookie_restores_two_points_and_a_small_saturation_reserve() {
+    let mut actor = Explorer::default();
+    actor.vitals.food = 0;
+    actor.vitals.saturation = 0.;
+    eat(&mut World::new(441), &mut Life::default(), &mut actor, 357);
+    assert_eq!(actor.vitals.food, 2);
+    assert!((actor.vitals.saturation - 0.4).abs() < 1e-5);
+}
+
+#[test]
+fn pumpkin_pie_from_a_pocket_grid_keeps_ingredients_and_servings_distinct() {
+    let mut pack = crate::Pack::default();
+    for (cell, id) in [(0, 353), (3, 344), (4, 86)] {
+        pack.grid.slots[cell] = Some(Stack::one(id));
+    }
+    let pie = Stack::one(720);
+    assert_eq!(pack.take_result(false, None), Some(pie));
+    assert!(pack.grid.slots.iter().all(Option::is_none));
+    let saved: crate::Pack = serde_json::from_slice(&serde_json::to_vec(&pack).unwrap()).unwrap();
+    assert_eq!(saved.cursor, Some(pie));
+    for id in [86, 353, 344, 103, 382, 296] {
+        assert!(!crate::life::consumable(id));
+    }
+    assert!(Stack { count: 64, ..pie }.valid());
+    assert!(!Stack { count: 65, ..pie }.valid());
+    let invalid = Stack { meta: 1, ..pie };
+    let bytes = serde_json::to_vec(&invalid).unwrap();
+    assert!(serde_json::from_slice::<Stack>(&bytes).is_err());
+    assert!(!invalid.valid());
+    assert!(!invalid.valid_for_transfer());
+}
+
+#[test]
+fn creative_servings_keep_the_stack_and_apply_effects_even_when_full() {
+    let mut world = World::new(201);
+    let mut life = Life::default();
+    for (id, absorption, effect) in [
+        (322, 4, Effect::Regeneration),
+        (701, 16, Effect::Regeneration),
+        (375, 0, Effect::Poison),
+    ] {
+        let mut actor = Explorer::default();
+        actor.mode = Mode::Creative;
+        assert_eq!(eat(&mut world, &mut life, &mut actor, id), 32);
+        assert_eq!(actor.gear.absorption(), absorption);
+        assert!(actor.gear.active(effect).is_some());
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(id)));
+        assert!(!actor.journal.used.contains_key(&id));
+    }
+}
+
+#[test]
+fn chorus_fruit_moves_only_on_completion_and_cools_down_across_slots_and_reload() {
+    use rustcraft_voxel::{Block, Generator};
+    let mut world = World::with_generator(228, Generator::End);
+    for x in -8..=8 {
+        for z in -8..=8 {
+            for y in 105..=114 {
+                world.set(x, y, z, Block::Stone);
+            }
+        }
+    }
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let fruit = Some(Stack::one(650));
+    actor.pack.items.belt[..2].fill(fruit);
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Eat));
+    assert!(actor.interaction.eating());
+    life.time += 31;
+    let cancel = life.act(&mut world, &mut actor, AIM, false, Some(Command::EndMeal));
+    assert_eq!(cancel.teleport, None);
+    assert_eq!(actor.pack.items.belt[0], fruit);
+    assert!(
+        serde_json::to_value(&actor)
+            .unwrap()
+            .get("fruit_cooldown")
+            .is_none()
+    );
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Eat));
+    for _ in 1..32 {
+        life.time += 1;
+        assert!(
+            life.act(&mut world, &mut actor, AIM, false, None)
+                .teleport
+                .is_none()
+        );
+    }
+    life.time += 1;
+    let point = life
+        .act(&mut world, &mut actor, AIM, false, None)
+        .teleport
+        .unwrap();
+    assert_eq!(point[1], 115.);
+    assert_ne!(point, AIM.feet);
+    assert!((point[0] - 0.5).abs() <= 8. && (point[2] - 0.5).abs() <= 8.);
+    assert_eq!(actor.pack.items.belt[0], None);
+    let mut saved = serde_json::to_value(&actor).unwrap();
+    assert_eq!(saved["fruit_cooldown"], 20);
+    actor = serde_json::from_value(saved.clone()).unwrap();
+    saved["fruit_cooldown"] = 21.into();
+    assert!(serde_json::from_value::<Explorer>(saved).is_err());
+    let other = Aim {
+        slot: 1,
+        feet: point,
+        ..AIM
+    };
+    for tick in 1..=20 {
+        life.time += 1;
+        life.tick_actor(&mut world, &mut actor, point, false);
+        life.act(&mut world, &mut actor, other, false, Some(Command::Eat));
+        assert_eq!(actor.interaction.eating(), tick == 20);
+        assert_eq!(actor.pack.items.belt[1], fruit);
+    }
+}
+
+#[test]
+fn failed_chorus_teleport_still_costs_one_serving_and_delays_the_next() {
+    let mut world = World::with_generator(37, rustcraft_voxel::Generator::Void);
+    let mut actor = Explorer::default();
+    actor.vitals.food = 3;
+    actor.pack.items.belt[0] = Some(Stack {
+        count: 2,
+        ..Stack::one(650)
+    });
+    let aim = Aim {
+        feet: [400.5, 6., 400.5],
+        ..AIM
+    };
+    let mut life = Life::default();
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Eat));
+    life.time += 32;
+    let outcome = life.act(&mut world, &mut actor, aim, false, None);
+    assert_eq!(outcome.teleport, None);
+    assert!(!actor.interaction.eating());
+    assert_eq!(actor.vitals.food, 7);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(650)));
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+    assert!(!actor.interaction.eating());
+    assert_eq!(actor.journal.used[&650], 1);
+}
+
+#[test]
+fn diet_counts_completed_foods_independently_of_other_uses_and_rewards_once() {
+    use crate::progress::Goal;
+    let mut actor = Explorer::default();
+    let mut w = World::new(1205);
+    let mut life = Life::default();
+    // Existing saves include all kinds of uses, including planting and trading.
+    actor.journal.used.insert(585, 5);
+    let mut old = serde_json::to_value(&actor).unwrap();
+    old["journal"].as_object_mut().unwrap().remove("diet");
+    let mut actor: Explorer = serde_json::from_value(old).unwrap();
+    assert_eq!(actor.journal.diet_count(), (0, 40));
+    let expected: Vec<_> = FOODS.iter().map(|r| r.0).chain([620, 682]).collect();
+    for (index, &id) in expected.iter().enumerate() {
+        actor.vitals.food = 0;
+        actor.vitals.saturation = 0.;
+        let meal = Stack {
+            meta: if id == 682 { 6 } else { 0 },
+            ..Stack::one(id)
+        };
+        actor.pack.items.belt[0] = Some(meal);
+        life.act(&mut w, &mut actor, AIM, false, Some(Command::Eat));
+        life.time += if id == 620 {
+            39
+        } else if id == 656 {
+            15
+        } else {
+            31
+        };
+        life.act(&mut w, &mut actor, AIM, false, None);
+        assert_eq!(actor.journal.diet_count().0 as usize, index);
+        assert!(actor.journal.missing_foods().any(|item| item == id));
+        life.time += 1;
+        life.act(&mut w, &mut actor, AIM, false, Some(Command::EndMeal));
+        assert!(actor.journal.has(Goal::Eat), "{id}");
+        assert_eq!(actor.journal.diet_count().0 as usize, index + 1, "{id}");
+        assert_eq!(actor.journal.has(Goal::Diet), index == 39);
+        assert_eq!(actor.gear.levels == 0, index != 39);
+        actor = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+    }
+    let mut reward = Explorer::default();
+    reward.gear.gain(100);
+    for _ in 0..2 {
+        actor.vitals.food = 0;
+        eat(&mut w, &mut life, &mut actor, 260);
+        assert_eq!(actor.journal.diet_count(), (40, 40));
+        assert_eq!(
+            (actor.gear.levels, actor.gear.progress),
+            (reward.gear.levels, reward.gear.progress)
+        );
+    }
+}
+
+#[test]
+fn becoming_full_during_a_bite_finishes_one_meal_without_starting_another() {
+    let mut world = World::new(49);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    actor.vitals.food = 19;
+    actor.vitals.saturation = 0.;
+    actor.pack.items.belt[0] = Some(Stack {
+        count: 2,
+        ..Stack::one(297)
+    });
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+    assert!(actor.interaction.eating());
+    for tick in 1..=32 {
+        life.time = tick;
+        if tick == 20 {
+            // A Peaceful hunger pulse arrives before the bite is complete.
+            actor.vitals.food = 20;
+        }
+        life.act(&mut world, &mut actor, AIM, false, None);
+    }
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(297)));
+    assert_eq!((actor.vitals.food, actor.vitals.saturation), (20, 6.));
+    assert!(!actor.interaction.eating());
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+    assert!(!actor.interaction.eating());
 }

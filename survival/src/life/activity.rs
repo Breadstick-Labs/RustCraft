@@ -1,6 +1,8 @@
 //! Long interactions use the authoritative 20 Hz clock. A render frame,
 //! packet or repeated button event must never count as a simulation tick.
-use super::{Aim, Cell, Command, DAY, Explorer, Life, Stack, World, cell, center, dist, food};
+use super::{
+    Aim, Cell, Command, DAY, Explorer, Life, Outcome, Stack, World, cell, center, dist, food,
+};
 use crate::progress::Mode;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +22,10 @@ pub const fn meal_ticks(item: u16) -> u64 {
 // between sounds, including the final bite and the finish.
 pub(super) fn bite_interval(duration: u64) -> u64 {
     (duration / 4).max(rustcraft_voxel::SOUND_WINDOW)
+}
+
+pub const fn can_eat_full(id: u16) -> bool {
+    matches!(id, 322 | 335 | 373 | 620 | 650 | 677 | 682 | 701)
 }
 
 pub fn consumable(id: u16) -> bool {
@@ -146,17 +152,41 @@ impl Interaction {
 }
 
 impl Explorer {
+    /// On the host, an idle hand can still need a release during the fruit cooldown.
+    pub fn holding_meal(&self) -> bool {
+        self.interaction.eating()
+            || (self.interaction.activity == Activity::Idle
+                && self.serving.is_some_and(|(_, s)| s.id == 650))
+    }
+
+    /// Clear both a serving in progress and any pending held retry.
+    /// Call this for actions resolved before the ordinary action pass.
+    pub fn interrupt_meal(&mut self) {
+        self.serving = None;
+        if self.interaction.eating() {
+            self.interaction.activity = Activity::Idle;
+        }
+    }
+
     pub(super) fn start_meal(&mut self, slot: usize, now: u64) {
         let Some(stack) = self.pack.items.belt[slot].filter(|s| consumable_stack(*s)) else {
             return;
         };
         let item = stack.id;
-        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620 | 677 | 682 | 701) {
+        if item == 650 && !self.fruit_cooldown.ready() {
+            // A fresh press during cooldown still needs a release edge.
+            if self.mode != Mode::Creative {
+                self.serving = Some((slot, stack));
+                self.interaction.tell(Feedback::Hold, now);
+            }
+            return;
+        }
+        if self.mode != Mode::Creative && self.vitals.food >= 20 && !can_eat_full(item) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
         self.interaction.notice = None;
-        self.serving = Some(stack);
+        self.serving = Some((slot, stack));
         self.interaction.activity = Activity::Eating {
             started: now,
             slot: slot as u8,
@@ -176,7 +206,7 @@ impl Life {
         }
     }
 
-    // Return true when this action used the click. Inventory and ordinary
+    // Return an outcome when this action used the click. Inventory and ordinary
     // movement can interrupt an activity without losing the new input.
     pub(super) fn advance_activity(
         &mut self,
@@ -186,19 +216,39 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
         active: bool,
-    ) -> bool {
+    ) -> Option<Outcome> {
+        // Paddling allows the current serving to finish. Every retry,
+        // including a delayed chorus fruit, needs free hands again.
+        let can_repeat = a.holding_meal() && a.craft_ticket().is_none_or(|t| !self.fleet.rowing(t));
         let serving = a.serving.take();
         let action = a.interaction.activity;
         if action == Activity::Idle {
+            // A held chorus fruit waits without showing an eating pose. A release,
+            // hand change, interruption or checkpoint drops this private hold.
+            if active
+                && !mining
+                && cmd.is_none()
+                && can_repeat
+                && let Some((slot, fruit)) = serving
+                && slot == aim.slot
+                && a.pack.items.belt[slot].is_some_and(|s| s.valid() && fruit.matches(s))
+            {
+                if a.fruit_cooldown.ready() {
+                    a.start_meal(slot, self.time);
+                } else {
+                    a.serving = serving;
+                }
+                return Some(Outcome::default());
+            }
             // Releasing Use after tuning with food can arrive one tick
             // after a primary press. Keep the ongoing mining stroke.
-            return !mining && matches!(cmd, Some(Command::EndMeal));
+            return (!mining && matches!(cmd, Some(Command::EndMeal))).then(Outcome::default);
         }
         let cmd = cmd.filter(|c| !matches!(c, Command::RepeatUse));
         if !active {
             self.leave_bed(w, a);
             a.interaction.activity = Activity::Idle;
-            return false;
+            return None;
         }
         match action {
             Activity::Idle => unreachable!(),
@@ -213,12 +263,12 @@ impl Life {
                     || hand.is_none_or(|s| {
                         s.id != item
                             || !s.valid()
-                            || !serving.is_some_and(|started| started.matches(s))
+                            || !serving.is_some_and(|(_, started)| started.matches(s))
                     })
                     || mining
                     || !matches!(cmd, None | Some(Command::EndMeal))
                 {
-                    return false;
+                    return None;
                 }
                 let released = matches!(cmd, Some(Command::EndMeal));
                 let elapsed = self.time.wrapping_sub(started);
@@ -245,7 +295,7 @@ impl Life {
                             a.interaction.last_sound = Some(cue);
                         }
                     }
-                    return true;
+                    return Some(Outcome::default());
                 }
 
                 self.machines.vibrate(w, cell(aim.feet), self.time, 8, true);
@@ -266,12 +316,23 @@ impl Life {
                     a.pack.items.belt[aim.slot] = hand;
                 }
                 let gain = a.vitals.food.saturating_sub(before);
+                // The receipt describes the serving alone. The next hold
+                // must also see any Peaceful refill and exhaustion payment.
+                if a.food_due {
+                    self.tick_food(a);
+                }
                 if !released
+                    && can_repeat
+                    && a.vitals.health > 0
                     && a.mode != Mode::Creative
-                    && (a.vitals.food < 20 || item == 620)
+                    && (a.vitals.food < 20 || can_eat_full(item))
                     && a.pack.items.belt[aim.slot].is_some_and(|s| s.id == item)
                 {
-                    a.start_meal(aim.slot, self.time);
+                    if item == 650 {
+                        a.serving = serving;
+                    } else {
+                        a.start_meal(aim.slot, self.time);
+                    }
                 }
                 // Announce the serving after a held button has queued the next one.
                 a.interaction.tell(
@@ -282,7 +343,15 @@ impl Life {
                     },
                     self.time,
                 );
-                true
+                let teleport = if item == 650 {
+                    self.finish_chorus(w, a, aim.feet)
+                } else {
+                    None
+                };
+                Some(Outcome {
+                    teleport,
+                    ..Outcome::default()
+                })
             }
             Activity::Resting {
                 started,
@@ -303,7 +372,8 @@ impl Life {
                 {
                     self.leave_bed(w, a);
                     a.interaction.tell(Feedback::Interrupted, self.time);
-                    return mining || matches!(cmd, Some(Command::Use | Command::Attack));
+                    return (mining || matches!(cmd, Some(Command::Use | Command::Attack)))
+                        .then(Outcome::default);
                 }
                 // Compare damage with the previous tick, including after healing.
                 a.interaction.activity = Activity::Resting {
@@ -314,10 +384,147 @@ impl Life {
                     day,
                 };
                 if self.occupied.is_none() && self.time.wrapping_sub(started) >= REST_TICKS {
-                    self.finish_sleep_tick(w, std::iter::once(a));
+                    self.finish_sleep_tick(w, std::iter::once(&mut *a));
                 }
-                true
+                Some(Outcome {
+                    teleport: a.take_wake_position(),
+                    ..Outcome::default()
+                })
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod held_meals {
+    use super::*;
+    use crate::alchemy::Effect;
+    use rustcraft_voxel::Generator;
+
+    const AIM: Aim = Aim {
+        feet: [0.5, 115., 0.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+
+    #[test]
+    fn holding_a_stack_at_full_hunger_obeys_the_same_rule_as_a_fresh_press() {
+        let mut world = World::with_generator(31, Generator::Void);
+        for mode in [Mode::Survival, Mode::Hardcore] {
+            for id in [260, 322, 620, 701] {
+                let mut life = Life::default();
+                let mut actor = Explorer {
+                    mode,
+                    ..Explorer::default()
+                };
+                actor.vitals.food = 19;
+                actor.pack.items.belt[0] = Some(Stack {
+                    count: 2,
+                    ..Stack::one(id)
+                });
+                life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+                life.time += meal_ticks(id);
+                life.act(&mut world, &mut actor, AIM, false, None);
+                assert_eq!(actor.vitals.food, 20);
+                assert_eq!(actor.journal.used[&id], 1);
+                assert_eq!(actor.pack.items.belt[0], Some(Stack::one(id)));
+                assert_eq!(actor.interaction.eating(), id != 260, "{mode:?} {id}");
+                life.time += meal_ticks(id);
+                life.act(&mut world, &mut actor, AIM, false, Some(Command::EndMeal));
+                assert!(!actor.interaction.eating());
+                assert_eq!(actor.journal.used[&id], if id == 260 { 1 } else { 2 });
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_player_can_finish_one_stew_without_starting_a_bowl() {
+        let mut world = World::with_generator(32, Generator::Void);
+        let mut actor = Explorer::default();
+        let mut life = Life::default();
+        actor.pack.items.belt[0] = Stack::stew_with(Effect::Blindness, 220);
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Eat));
+        life.time += meal_ticks(682);
+        life.act(&mut world, &mut actor, AIM, false, None);
+        assert_eq!(actor.vitals.food, 20);
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(281)));
+        assert!(actor.gear.active(Effect::Blindness).is_some());
+        assert!(!actor.interaction.eating());
+        assert_eq!(actor.journal.used[&682], 1);
+    }
+
+    #[test]
+    fn only_a_continuous_hold_can_restart_chorus_after_its_delay() {
+        let mut world = World::with_generator(33, Generator::Void);
+        for interruption in [
+            "none",
+            "birth",
+            "release",
+            "switch",
+            "mine",
+            "reload",
+            "cancel",
+            "new press",
+        ] {
+            let mut actor = Explorer::default();
+            let mut life = Life::default();
+            actor.pack.items.belt[..2].fill(Some(Stack {
+                count: 2,
+                ..Stack::one(650)
+            }));
+            life.act(&mut world, &mut actor, AIM, false, Some(Command::Eat));
+            life.time += meal_ticks(650);
+            life.act(&mut world, &mut actor, AIM, false, None);
+            assert!(!actor.interaction.eating());
+            assert!(actor.holding_meal());
+            let held = matches!(interruption, "none" | "birth" | "new press");
+            for tick in 1..=20 {
+                life.time += 1;
+                life.tick_actor(&mut world, &mut actor, AIM.feet, false);
+                let mut aim = AIM;
+                let mut mining = false;
+                let mut cmd = None;
+                if tick == 19 {
+                    match interruption {
+                        "birth" => actor.interaction.tell(Feedback::Born, life.time),
+                        "release" => cmd = Some(Command::EndMeal),
+                        "switch" => aim.slot = 1,
+                        "mine" => mining = true,
+                        "reload" | "new press" => {
+                            actor = serde_json::from_value(serde_json::to_value(&actor).unwrap())
+                                .unwrap();
+                            if interruption == "new press" {
+                                cmd = Some(Command::Eat);
+                            }
+                        }
+                        "cancel" => cmd = Some(Command::CancelWeapon),
+                        _ => {}
+                    }
+                }
+                life.act(&mut world, &mut actor, aim, mining, cmd);
+                assert_eq!(
+                    actor.holding_meal(),
+                    tick < 19 || held,
+                    "{interruption}, {tick}"
+                );
+                let resumed = tick == 20 && held;
+                assert_eq!(
+                    actor.interaction.eating(),
+                    resumed,
+                    "{interruption}, {tick}"
+                );
+                assert_eq!(
+                    actor.interaction.gesture(life.time).meal_tick,
+                    resumed.then_some(0)
+                );
+                assert_eq!(actor.journal.used[&650], 1);
+            }
+            life.time += meal_ticks(650);
+            life.act(&mut world, &mut actor, AIM, false, Some(Command::EndMeal));
+            assert_eq!(actor.journal.used[&650], if held { 2 } else { 1 });
+            assert_eq!(actor.pack.items.belt[1].unwrap().count, 2);
         }
     }
 }

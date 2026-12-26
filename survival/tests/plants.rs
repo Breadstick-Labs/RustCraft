@@ -56,6 +56,110 @@ fn reload(w: &mut World, life: &mut Life) {
 }
 
 #[test]
+fn mushrooms_ignore_bright_light_and_drop_once_on_support_loss() {
+    use Block::*;
+    for (id, b) in [(39, BrownMushroom), (40, RedMushroom)] {
+        for floor in [Stone, UpperSlab, UpperStoneStairs, Mud, Fence] {
+            let (mut w, mut life, mut actor) = garden();
+            let soil = [15, 109, 0];
+            actor.pack.items.belt[0] = Some(Stack::one(id));
+            w.set(16, 110, 0, Torch);
+            w.set(15, 109, 0, Slab);
+            assert_eq!(use_on(&mut w, &mut life, &mut actor, soil), None);
+            assert_eq!(actor.pack.items.belt[0], Some(Stack::one(id)));
+            w.set(15, 109, 0, floor);
+            assert_eq!(w.light_at(BASE, 0), 13);
+            assert_eq!(
+                use_on(&mut w, &mut life, &mut actor, soil),
+                Some(BASE),
+                "{b:?} on {floor:?}"
+            );
+            assert!(actor.pack.items.belt[0].is_none());
+            life.tick(&mut w, &[NEAR]);
+            assert_eq!(w.get(15, 110, 0), b);
+            life.change(&mut w, soil, Slab);
+            reload(&mut w, &mut life);
+            for _ in 0..3 {
+                life.tick(&mut w, &[NEAR]);
+            }
+            assert_eq!(w.get(15, 110, 0), Air);
+            assert_eq!(drops(&life, id), [Stack::one(id)]);
+        }
+    }
+}
+
+#[test]
+fn cane_accepts_overworld_soils_and_sands_and_rechecks_the_ditch_across_a_seam() {
+    use Block::*;
+    let soils = [
+        Dirt,
+        Grass,
+        RootedDirt,
+        CoarseDirt,
+        Podzol,
+        Mycelium,
+        Sand,
+        RedSand,
+        Mud,
+        MuddyMangroveRoots,
+        MuddyMangroveRootsX,
+        MuddyMangroveRootsZ,
+        MossBlock,
+        PaleMossBlock,
+        SuspiciousSand,
+        SuspiciousSand3,
+        DesertWellSand,
+        WarmRuinSand,
+    ];
+    let wet = [
+        Water,
+        FlowingWater,
+        RedStainedGlassPaneWaterlogged,
+        FrostedIce,
+    ];
+    for (i, ground) in soils.into_iter().enumerate() {
+        let (mut w, mut life, mut actor) = garden();
+        let soil = [15, 109, 0];
+        w.set(15, 109, 0, ground);
+        actor.pack.items.belt[0] = Some(Stack::one(338));
+        w.set(16, 109, 0, Ice);
+        assert_eq!(use_on(&mut w, &mut life, &mut actor, soil), None);
+        w.set(16, 109, 0, wet[i % wet.len()]);
+        assert_eq!(
+            use_on(&mut w, &mut life, &mut actor, soil),
+            Some(BASE),
+            "{ground:?}"
+        );
+        assert!(actor.pack.items.belt[0].is_none());
+        life.tick(&mut w, &[NEAR]);
+        assert_eq!(w.get(15, 110, 0), SugarCane);
+        life.change(&mut w, [16, 109, 0], Stone);
+        reload(&mut w, &mut life);
+        for _ in 0..3 {
+            life.tick(&mut w, &[NEAR]);
+        }
+        assert_eq!(w.get(15, 110, 0), Air);
+        assert_eq!(w.get(15, 109, 0), ground);
+        assert_eq!(drops(&life, 338), [Stack::one(338)]);
+    }
+    let (mut w, mut life, mut actor) = garden();
+    actor.pack.items.belt[0] = Some(Stack::one(338));
+    w.set(16, 109, 0, Water);
+    for ground in [
+        Farmland,
+        DirtPath,
+        Stone,
+        Gravel,
+        SuspiciousGravel,
+        MangroveRoots,
+    ] {
+        w.set(15, 109, 0, ground);
+        assert_eq!(use_on(&mut w, &mut life, &mut actor, [15, 109, 0]), None);
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(338)));
+    }
+}
+
+#[test]
 fn cane_needs_side_water_and_collapses_once_when_the_last_supply_is_removed() {
     for mode in [Mode::Survival, Mode::Creative] {
         let (mut w, mut life, mut actor) = garden();
@@ -381,7 +485,7 @@ fn a_pad_targets_the_top_of_a_source_or_ice_and_releases_only_one_item() {
 #[test]
 fn hoes_cannot_till_from_below_or_above_the_build_limit() {
     let (mut w, mut life, mut a) = garden();
-    for id in 290..=294 {
+    for id in (290..=294).chain([667, 722]) {
         a.pack.items.belt[0] = Some(Stack::one(id));
         for (y, dy, allowed) in [
             (109, -1, false),
@@ -411,11 +515,11 @@ fn hoes_cannot_till_from_below_or_above_the_build_limit() {
 
 #[test]
 fn fertilizer_only_costs_a_dose_when_a_supported_plant_advances() {
-    for (id, soil) in [
-        (295, Block::Farmland),
-        (361, Block::Farmland),
-        (362, Block::Farmland),
-        (372, Block::SoulSand),
+    for (id, soil, mature) in [
+        (295, Block::Farmland, Some(Block::Wheat)),
+        (361, Block::Farmland, Some(Block::PumpkinStem)),
+        (362, Block::Farmland, Some(Block::MelonStem)),
+        (372, Block::SoulSand, None),
     ] {
         let (mut w, mut life, mut a) = garden();
         w.set(15, 109, 0, soil);
@@ -438,17 +542,17 @@ fn fertilizer_only_costs_a_dose_when_a_supported_plant_advances() {
             assert_eq!(a.pack.items.belt[0], (!accepts).then_some(meal));
             reload(w, life);
         };
-        if id == 295 {
+        if let Some(mature) = mature {
             for n in 1..=4 {
                 dose(&mut w, &mut life, &mut a, true);
-                if w.get(15, 110, 0) == Block::Wheat {
+                if w.get(15, 110, 0) == mature {
                     assert!(n >= 2);
                     break;
                 }
             }
-            assert_eq!(w.get(15, 110, 0), Block::Wheat);
+            assert_eq!(w.get(15, 110, 0), mature);
         } else {
-            dose(&mut w, &mut life, &mut a, id != 372);
+            dose(&mut w, &mut life, &mut a, false);
         }
         dose(&mut w, &mut life, &mut a, false);
     }

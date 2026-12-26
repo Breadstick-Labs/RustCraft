@@ -1,3 +1,5 @@
+mod stew;
+
 use super::{Aim, Explorer, Life, Stack, consume};
 use crate::{
     alchemy::{Dose, Effect},
@@ -5,53 +7,29 @@ use crate::{
     progress::Mode,
 };
 
-impl Stack {
-    pub(crate) fn stew_effect(self) -> Option<Dose> {
-        if self.id != 682 {
-            return None;
-        }
-        let (effect, ticks) = match self.meta {
-            1 => (Effect::JumpBoost, 160),
-            2 => (Effect::NightVision, 160),
-            3 => (Effect::Poison, 300),
-            4 => (Effect::Weakness, 140),
-            5 => (Effect::NightVision, 100),
-            _ => return None,
-        };
-        Some(Dose {
-            effect,
-            ticks,
-            amplifier: 0,
-            splash: false,
-        })
-    }
-}
-
 /// Hunger points and saturation modifier. Wolves share the meat values.
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
     Some(match id {
-        199 | crate::orchard::SWEET_BERRIES => (2, 0.1),
+        199 | 357 | crate::orchard::SWEET_BERRIES => (2, 0.1),
         620 => (6, 0.1),
         656 | crate::orchard::POTATO => (1, 0.3),
         crate::orchard::BAKED_POTATO => (5, 0.6),
         crate::orchard::POISONOUS_POTATO => (2, 0.3),
-        260 => (4, 0.3),
+        260 | 650 => (4, 0.3),
         crate::alchemy::CARROT => (3, 0.6),
         crate::alchemy::GOLDEN_CARROT => (6, 1.2),
         crate::orchard::BEETROOT => (1, 0.6),
         282 | 366 | 682 | crate::orchard::BEETROOT_SOUP => (6, 0.6),
         297 | 350 | 412 => (5, 0.6),
         413 => (10, 0.6),
+        crate::orchard::PUMPKIN_PIE => (8, 0.3),
         424 => (6, 0.8),
-        701 => (4, 1.2),
-        319 => (3, 0.1),
+        322 | 701 => (4, 1.2),
         320 | 364 => (8, 0.8),
-        322 => (10, 1.2),
         349 | crate::fish::RAW_SALMON => (2, 0.1),
         crate::fish::COOKED_SALMON => (6, 0.8),
         crate::fish::PUFFER | crate::fish::REEF => (1, 0.1),
-        357 => (1, 0.1),
-        363 | 411 => (3, 0.3),
+        319 | 363 | 411 => (3, 0.3),
         360 | 365 | 423 => (2, 0.3),
         367 => (4, 0.1),
         375 => (2, 0.8),
@@ -82,51 +60,66 @@ impl Life {
         a.poison = 0;
         if a.mode != Mode::Creative {
             self.exchange_bottle(a, aim, Stack::one(374));
-            a.journal.use_item(620);
+            a.record_meal(620);
         }
     }
 }
 
 impl Explorer {
+    pub(super) fn record_meal(&mut self, id: u16) -> u32 {
+        if self.journal.consumed(id) {
+            self.gear.gain(100);
+        }
+        self.journal.use_item(id)
+    }
+
     /// Keep the belt and automation clients on the same whole-second readout.
     pub fn condition_label(&self) -> Option<String> {
         if self.gear.effects.is_empty() && self.poison == 0 && self.gear.absorption_ticks() == 0 {
             return None;
         }
-        let mut poison = self.poison;
-        let mut hunger = 0;
-        let mut regen = 0;
-        let mut nausea = 0;
-        let mut breathing = 0;
+        let mut poison = (0, self.poison);
+        let mut hunger = (0, 0);
+        let mut regen = (0, 0);
+        let mut nausea = (0, 0);
+        let mut breathing = (0, 0);
         for dose in crate::alchemy::active_effects(&self.gear.effects) {
+            let status = (dose.amplifier, dose.ticks);
             match dose.effect {
-                Effect::Poison => poison = poison.max(dose.ticks),
-                Effect::Hunger => hunger = dose.ticks,
-                Effect::Nausea => nausea = dose.ticks,
-                Effect::WaterBreathing => breathing = dose.ticks,
-                Effect::Regeneration => regen = dose.ticks,
+                // A longer level-I sting must not extend a stronger timer.
+                Effect::Poison => poison = poison.max(status),
+                Effect::Hunger => hunger = status,
+                Effect::Nausea => nausea = status,
+                Effect::WaterBreathing => breathing = status,
+                Effect::Regeneration => regen = status,
                 _ => (),
             }
         }
         let mut text = String::new();
-        for (name, ticks) in [
-            ("Poison", poison),
-            ("Hunger", hunger),
-            ("Nausea", nausea),
-            ("Water Breathing", breathing),
-            ("Regen", regen),
-            ("Absorption IV", self.gear.absorption_ticks()),
-        ] {
-            if ticks > 0 {
-                use std::fmt::Write;
-                if !text.is_empty() {
-                    text.push_str(" · ");
-                }
-                write!(&mut text, "{name} {}s", ticks.div_ceil(20)).unwrap();
-            }
-        }
-        for dose in crate::alchemy::active_effects(&self.gear.effects) {
+        let mut append = |name: &str, (amplifier, ticks): (u8, u16)| {
             use std::fmt::Write;
+            if ticks == 0 {
+                return;
+            }
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            let rank = ["", " II", " III", " IV", " V", " VI"]
+                .get(usize::from(amplifier))
+                .copied()
+                .unwrap_or_default();
+            write!(&mut text, "{name}{rank} {}s", ticks.div_ceil(20)).unwrap();
+        };
+        append("Poison", poison);
+        append("Hunger", hunger);
+        append("Nausea", nausea);
+        append("Water Breathing", breathing);
+        append("Regen", regen);
+        append(
+            self.gear.absorption_label(),
+            (0, self.gear.absorption_ticks()),
+        );
+        for dose in crate::alchemy::active_effects(&self.gear.effects) {
             let name = match dose.effect {
                 Effect::Speed => "Speed",
                 Effect::Slowness => "Slowness",
@@ -149,16 +142,11 @@ impl Explorer {
                 Effect::ConduitPower => "Conduit Power",
                 Effect::Levitation => "Levitation",
                 Effect::DolphinsGrace => "Dolphin's Grace",
+                Effect::Wither => "Wither",
+                Effect::Saturation => "Saturation",
                 _ => continue,
             };
-            if !text.is_empty() {
-                text.push_str(" · ");
-            }
-            let rank = ["", " II", " III", " IV", " V", " VI"]
-                .get(usize::from(dose.amplifier))
-                .copied()
-                .unwrap_or_default();
-            write!(&mut text, "{name}{rank} {}s", dose.ticks.div_ceil(20)).unwrap();
+            append(name, (dose.amplifier, dose.ticks));
         }
         (!text.is_empty()).then_some(text)
     }
@@ -177,41 +165,41 @@ impl Explorer {
             }
             if self.mode != Mode::Creative {
                 self.pack.items.belt[slot] = Some(Stack::one(374));
-                self.journal.use_item(id);
+                self.record_meal(id);
             }
             return;
         }
         if id == 335 {
             self.gear.clear_effects();
             self.poison = 0;
-            self.pack.items.belt[slot] = Some(Stack::one(325));
             if self.mode != Mode::Creative {
-                self.journal.use_item(id);
+                self.pack.items.belt[slot] = Some(Stack::one(325));
+                self.record_meal(id);
             }
             return;
         }
         let Some((points, modifier)) = nutrition(id) else {
             return;
         };
-        if !self
-            .vitals
-            .eat_meal(points, modifier, matches!(id, 322 | 682 | 701))
-        {
+        // Hunger gates the start of the action. A Peaceful refill in the
+        // middle of a bite still lets that serving finish and add saturation.
+        if !self.vitals.eat_meal(points, modifier, true) {
             return;
         }
         if let Some(dose) = self.pack.items.belt[slot].and_then(Stack::stew_effect) {
             self.apply(dose);
         }
-        if matches!(id, 282 | 413 | 682 | crate::orchard::BEETROOT_SOUP) {
-            self.pack.items.belt[slot] = Some(Stack::one(281));
+        // Retain Creative servings and apply effects without recording a Survival use.
+        let count = if self.mode == Mode::Creative {
+            0
         } else {
-            consume(&mut self.pack.items.belt[slot]);
-        }
-        if self.mode == Mode::Creative {
-            return;
-        }
-        // Include the saved meal count to keep the sequence stable across saves.
-        let count = self.journal.use_item(id);
+            if matches!(id, 282 | 413 | 682 | crate::orchard::BEETROOT_SOUP) {
+                self.pack.items.belt[slot] = Some(Stack::one(281));
+            } else {
+                consume(&mut self.pack.items.belt[slot]);
+            }
+            self.record_meal(id)
+        };
         let risk = || {
             mix(seed
                 ^ self.owner.rotate_left(19)
@@ -220,10 +208,19 @@ impl Explorer {
                 % 10
         };
         let (effect, ticks) = match id {
-            322 => (Effect::Regeneration, 600),
-            701 => {
+            322 | 701 => {
+                let enchanted = id == 701;
+                self.gear.golden_hearts(enchanted);
+                self.apply(Dose {
+                    effect: Effect::Regeneration,
+                    ticks: if enchanted { 400 } else { 100 },
+                    amplifier: 1,
+                    splash: false,
+                });
+                if !enchanted {
+                    return;
+                }
                 for (effect, ticks, amplifier) in [
-                    (Effect::Regeneration, 400, 1),
                     (Effect::Resistance, 6000, 0),
                     (Effect::FireResistance, 6000, 0),
                 ] {
@@ -234,7 +231,6 @@ impl Explorer {
                         splash: false,
                     });
                 }
-                self.gear.golden_hearts();
                 return;
             }
             375 => (Effect::Poison, 100),

@@ -263,7 +263,7 @@ slot,id,meta,key,variant_name
 261,351,12,light_blue_dye,Light blue Dye
 262,351,13,magenta_dye,Magenta Dye
 263,351,14,orange_dye,Orange Dye
-264,351,15,white_dye,White Dye
+264,351,15,bone_meal,Bone Meal
 265,123,0,tideglass,
 266,124,0,sunreed,
 267,125,0,mill_counter,
@@ -1719,3 +1719,9 @@ slot,id,meta,key,variant_name
 1667,704,6,yearn_goat_horn,Goat Horn (Yearn)
 1668,704,7,dream_goat_horn,Goat Horn (Dream)
 1669,407,0,tnt_minecart,
+1670,720,0,pumpkin_pie,
+1671,721,0,white_dye,
+1672,722,0,copper_hoe,
+1673,99,0,brown_mushroom_block,Brown Mushroom Block
+1674,100,0,red_mushroom_block,Red Mushroom Block
+1675,60,0,farmland,

@@ -67,6 +67,37 @@ class Profiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cooked coverage"):
             probes._mob_outcomes(mobs)
 
+    def test_meal_outcomes_cover_chorus_pie_and_golden_apple_duration(self):
+        names = {row["id"]: row.get("reference_name") or row["name"] for row in probes._items()}
+        meals = {
+            key: dict(name=names[key], ticks=16 if key == "656" else 32, food_gain=1,
+                      saturation_tenths=0, ate_full=key in ("322", "650", "701"),
+                      container=281 if key in ("282", "413", "686") else None)
+            for key in probes.validation.FOOD_IDS.split()
+        }
+        meals["650"].update(food_gain=4, saturation_tenths=24)
+        meals["720"].update(food_gain=8, saturation_tenths=48)
+        effects = {
+            key: dict(name=names[key], effect=effect, ticks=ticks, milk_cleared=True)
+            for key, effect, ticks in (("322", "Regeneration", 100), ("365", "Hunger", 600),
+                                       ("367", "Hunger", 600), ("375", "Poison", 100))
+        }
+        effects["365"].update(samples=2048, affected=614)
+        effects["367"].update(samples=2048, affected=1638)
+        cases = dict(food=meals, meal_effect=effects)
+        probes._meal_outcomes(cases)
+        for key in ("650", "720"):
+            missing = meals.pop(key)
+            with self.assertRaisesRegex(ValueError, "food coverage"):
+                probes._meal_outcomes(cases)
+            meals[key] = missing
+            with patch.dict(missing, ate_full=not missing["ate_full"]):
+                with self.assertRaisesRegex(ValueError, "ate_full"):
+                    probes._meal_outcomes(cases)
+        effects["322"]["ticks"] = 600
+        with self.assertRaisesRegex(ValueError, "meal_effect/322/ticks"):
+            probes._meal_outcomes(cases)
+
     def test_mob_outcomes_cannot_be_missing_or_consistently_invalid(self):
         meals = {"Cod": 350, "Salmon": 517, "Chicken": 366, "Pig": 320, "Cow": 364, "Mooshroom": 364}
         cases = {

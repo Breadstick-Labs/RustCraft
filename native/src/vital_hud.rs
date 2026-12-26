@@ -111,6 +111,9 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
         ui.painter()
             .galley(area.center() - text.size() * 0.5, text, color);
     }
+    if actor.mode == rustcraft_survival::progress::Mode::Creative {
+        return;
+    }
     let armor = actor.gear.armor.iter().flatten().count();
     let extra = actor.vitals.air < 300 || armor > 0;
     let bonus = actor.gear.absorption();
@@ -207,4 +210,58 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
         "Health {}/20{shield} · Food {}/20 · Level {}",
         actor.vitals.health, actor.vitals.food, actor.gear.levels
     ));
+}
+
+#[test]
+fn food_status_wraps_in_creative_without_showing_vitals() {
+    use rustcraft_survival::alchemy::{Dose, Effect};
+    let mut actor = Explorer::default();
+    actor.mode = rustcraft_survival::progress::Mode::Creative;
+    for (effect, amplifier, ticks) in [
+        (Effect::Poison, 1, 1200),
+        (Effect::Hunger, 2, 300),
+        (Effect::Nausea, 0, 300),
+        (Effect::Regeneration, 1, 100),
+    ] {
+        actor.gear.effects.push(Dose {
+            effect,
+            amplifier,
+            ticks,
+            splash: false,
+        });
+    }
+    let ctx = egui::Context::default();
+    crate::game_app::theme::configure_theme(&ctx);
+    let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(320., 240.));
+    let out = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(area),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                // CentralPanel already spans the whole window. Constrain
+                // the actual belt child, as in the in-game overlay.
+                ui.allocate_ui(egui::vec2(216., 120.), |ui| {
+                    assert_eq!(ui.available_width(), 216.);
+                    draw(ui, &actor);
+                });
+            });
+        },
+    );
+    let mut found = false;
+    for shape in &out.shapes {
+        assert!(!matches!(shape.shape, egui::Shape::Path(_)));
+        if let egui::Shape::Text(t) = &shape.shape {
+            assert_eq!(
+                t.galley.text(),
+                "Poison II 60s · Hunger III 15s · Nausea 15s · Regen II 5s"
+            );
+            assert!(t.galley.rows.len() > 1, "{:?}", t.galley.size());
+            assert!(t.galley.size().x <= 216.);
+            assert!(shape.clip_rect.contains_rect(t.visual_bounding_rect()));
+            found = true;
+        }
+    }
+    assert!(found);
 }

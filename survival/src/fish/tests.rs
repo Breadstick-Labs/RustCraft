@@ -188,3 +188,185 @@ fn pufferfish_brewing_has_four_forms_and_the_same_duration_in_both_orders() {
     assert_eq!(seen, BTreeSet::from([8205, 8269, 16397, 16461]));
     assert_eq!(alchemy::mix(0, PUFFER), None);
 }
+
+#[test]
+fn a_crafted_rod_lands_a_meal_on_ocean_river_and_inland_banks() {
+    use crate::{
+        CraftGrid,
+        life::{Aim, Command, Explorer, Life},
+    };
+    use rustcraft_voxel::{Block, Generator, World, climate::Biome};
+
+    // Use the same controlled bank and cast at three known climate samples.
+    // The inland pond has just one layer of water. It still permits fish.
+    for (biome, x, z) in [
+        (Biome::Ocean, -16, 0),
+        (Biome::River, 40, 32),
+        (Biome::Plains, 0, 0),
+    ] {
+        let mut w = World::with_generator(79, Generator::Woodlands);
+        assert_eq!(w.surface(x, z).biome, biome);
+        for i in x - 3..=x + 2 {
+            for k in z - 2..=z + 2 {
+                for y in 113..=120 {
+                    let block = match y {
+                        116.. => Block::Air,
+                        115 if i > x - 3 => Block::Water,
+                        114 if i > x - 3 && biome != Biome::Plains => Block::Water,
+                        _ => Block::Stone,
+                    };
+                    w.set(i, y, k, block);
+                }
+            }
+        }
+        let mut life = Life::default();
+        life.rules.spawn_monsters = false;
+        life.rules.spawn_animals = false;
+        let mut a = Explorer::default();
+        a.vitals.food = 12;
+        a.vitals.saturation = 0.;
+        let mut grid = CraftGrid::default();
+        for i in [2, 4, 6] {
+            grid.slots[i] = Some(Stack::one(280));
+        }
+        for i in [5, 8] {
+            grid.slots[i] = Some(Stack::one(287));
+        }
+        assert!(grid.result(false).is_none());
+        assert_eq!(grid.collect(true, &mut a.pack.items), Some(Stack::one(346)));
+        assert!(grid.slots.iter().all(Option::is_none));
+
+        let aim = Aim {
+            feet: [x as f32 - 2.5, 116., z as f32 + 0.5],
+            // Aim into the sampled biome at the waterline.
+            direction: [15. / 17., -8. / 17., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        let line = life.furnishings.lines[&a.owner];
+        assert_eq!(line.float.map(|v| v.floor() as i32), [x, 115, z]);
+        while life.time < line.nibble {
+            life.tick(&mut w, &[]);
+            life.tick_actor(&mut w, &mut a, aim.feet, false);
+        }
+        life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+        assert!(life.furnishings.lines.is_empty());
+        for _ in 0..10 {
+            life.tick(&mut w, &[]);
+            life.tick_actor(&mut w, &mut a, aim.feet, false);
+        }
+        assert_eq!(a.pack.items.belt[1], Some(Stack::one(349)));
+        let hand = Aim { slot: 1, ..aim };
+        life.act(&mut w, &mut a, hand, false, Some(Command::Use));
+        for _ in 0..32 {
+            life.tick(&mut w, &[]);
+            life.tick_actor(&mut w, &mut a, aim.feet, false);
+            life.act(&mut w, &mut a, hand, false, None);
+        }
+        assert!(a.pack.items.belt[1].is_none());
+        assert_eq!((a.vitals.food, a.vitals.saturation), (14, 0.4));
+        crate::validation::record(
+            "fishing_meal",
+            format!("{biome:?}"),
+            serde_json::json!({"wait": line.nibble-line.cast, "ticks": life.time, "food":a.vitals.food, "saturation":a.vitals.saturation}),
+        );
+    }
+}
+
+fn fishing_bank() -> (
+    rustcraft_voxel::World,
+    crate::life::Life,
+    crate::life::Explorer,
+    crate::life::Aim,
+) {
+    use crate::life::{Aim, Explorer, Life};
+    use rustcraft_voxel::{Block, World};
+    let mut w = World::new(17);
+    for x in 0..=12 {
+        for z in -1..=1 {
+            w.set(x, 115, z, Block::Water);
+            for y in 116..=120 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(346));
+    let aim = Aim {
+        feet: [0.95, 116., 0.5],
+        direction: [1., 0., 0.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    (w, Life::default(), a, aim)
+}
+
+#[test]
+fn fishing_cast_uses_the_players_crouching_eye() {
+    use rustcraft_voxel::player::Player;
+    let (mut w, mut life, mut a, aim) = fishing_bank();
+    let mut player = Player::new(17);
+    player.feet = aim.feet;
+    for (sneak, x) in [(false, 8), (true, 7)] {
+        player.sneaking = sneak;
+        life.act_from(
+            &mut w,
+            &mut a,
+            aim,
+            false,
+            Some(crate::life::Command::Use),
+            Some(&player),
+        );
+        let line = life.furnishings.lines.remove(&a.owner).unwrap();
+        assert_eq!(line.hand, player.eye().to_array());
+        assert_eq!(line.float[0].floor() as i32, x);
+    }
+}
+
+#[test]
+fn fishing_distance_uses_the_same_origin_for_waiting_and_reeling() {
+    use crate::life::Command;
+    for (offset, keep) in [(31.98, true), (32., true), (32.01, false)] {
+        let (mut w, mut life, mut a, mut aim) = fishing_bank();
+        life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        let line = life.furnishings.lines[&a.owner];
+        life.time = line.nibble;
+        aim.feet = line.float;
+        aim.feet[0] -= offset;
+        if offset < 32. {
+            aim.feet[1] = 116.;
+        }
+        life.tick_actor(&mut w, &mut a, aim.feet, false);
+        assert_eq!(
+            life.furnishings.lines.contains_key(&a.owner),
+            keep,
+            "{offset}"
+        );
+        if keep {
+            life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+            assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+        }
+    }
+}
+
+#[test]
+fn fishing_cast_cannot_start_beyond_the_lines_reach() {
+    use crate::life::Command;
+    use rustcraft_voxel::Block;
+    let (mut w, mut life, mut a, mut aim) = fishing_bank();
+    aim.feet = [0.5, 116., 0.5];
+    aim.direction = [0., -1., 0.];
+    for y in 83..=115 {
+        w.set(0, y, 0, Block::Air);
+    }
+    w.set(0, 82, 0, Block::Water);
+    life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+    assert!(!life.furnishings.lines.contains_key(&a.owner));
+    w.set(0, 84, 0, Block::Water);
+    life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+    assert!(life.furnishings.lines.contains_key(&a.owner));
+}

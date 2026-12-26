@@ -71,6 +71,9 @@ impl Desktop {
                     let accessible = g.parent().is_none_or(|p| j.has(p));
                     let label = if done {
                         format!("Completed · {}", g.title())
+                    } else if g == Goal::Diet {
+                        let (eaten, total) = j.diet_count();
+                        format!("{} · {eaten}/{total}", g.title())
                     } else {
                         g.title().into()
                     };
@@ -83,6 +86,17 @@ impl Desktop {
                     };
                     let achievement = ui.colored_label(color, label);
                     super::tooltip::show(&achievement, || {
+                        if g == Goal::Diet {
+                            if done {
+                                return "All foods tried · 100 XP".into();
+                            }
+                            let names = j
+                                .missing_foods()
+                                .filter_map(rustcraft_survival::item)
+                                .map(|i| i.name)
+                                .collect::<Vec<_>>();
+                            return format!("Still to try · {}", names.join(", "));
+                        }
                         g.parent()
                             .map_or("Starting achievement", Goal::title)
                             .to_owned()

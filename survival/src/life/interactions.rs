@@ -384,7 +384,8 @@ impl Life {
         {
             return false;
         }
-        if stack.requires_block_palette() && !stack.valid() {
+        // A damaged save can contain an empty stack, even for legacy block IDs.
+        if stack.count == 0 || stack.requires_block_palette() && !stack.valid() {
             return false;
         }
         // Old saves can hold the standing and wall block IDs directly.
@@ -415,6 +416,14 @@ impl Life {
             }
             consume(&mut actor.pack.items.belt[aim.slot]);
             actor.journal.use_item(stack.id);
+            if actor.mode != crate::progress::Mode::Creative
+                && matches!(
+                    at(world, placed).launch_id(),
+                    59 | 104 | 105 | 115 | 4367 | 4368 | 4371
+                )
+            {
+                actor.journal.award(crate::progress::Goal::Sow);
+            }
             // A held repeat can succeed before the first message expires.
             if matches!(
                 actor.interaction.notice,

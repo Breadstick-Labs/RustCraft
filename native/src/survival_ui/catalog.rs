@@ -1,6 +1,13 @@
 //! Read-only views of the shared crafting and furnace registries.
 use rustcraft_survival::{Ingredient, RECIPES, Recipe, SMELTING, Stack, creative, labels};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Section {
+    All,
+    Food,
+    Cooking,
+}
+
 pub(super) struct Plan {
     pub output: Stack,
     pub cells: [Option<Ingredient>; 9],
@@ -47,8 +54,17 @@ impl Plan {
         self.cells.iter().flatten().any(|i| i.stack.id == 51)
     }
 
+    pub fn cooking(&self) -> bool {
+        self.side == 1
+            && self.cells[0].is_some_and(|i| {
+                rustcraft_survival::Furnace::result_at(rustcraft_voxel::Block::Smoker, i.stack)
+                    == Some(self.output)
+            })
+    }
+
     pub fn station(&self) -> &'static str {
         match self.side {
+            1 if self.cooking() => "Furnace or smoker",
             1 => "Furnace",
             2 => "Inventory · 2×2",
             _ => "Crafting table · 3×3",
@@ -71,6 +87,7 @@ impl Plan {
 pub(super) struct Entry {
     pub stack: Stack,
     pub label: String,
+    pub flower: Option<String>,
     pub recipes: Vec<usize>,
     pub uses: Vec<usize>,
 }
@@ -111,6 +128,7 @@ impl Catalog {
             let mut entry = Entry {
                 stack,
                 label: labels::name(Some(stack)),
+                flower: None,
                 recipes: vec![],
                 uses: vec![],
             };
@@ -122,7 +140,35 @@ impl Catalog {
                     entry.uses.push(index);
                 }
             }
-            items.push(entry);
+            // Open dried kelp on the cooking page, ahead of unpacking a block.
+            if let Some(page) = entry.recipes.iter().position(|&i| plans[i].cooking()) {
+                entry.recipes.swap(0, page);
+            }
+            if id != 682 {
+                items.push(entry);
+                continue;
+            }
+            // Distinct flowers can yield identical servings. Group the mushroom
+            // combinations by flower without advertising the hidden effect.
+            let mut flowers = std::collections::BTreeMap::<String, Vec<usize>>::new();
+            for index in entry.recipes {
+                let flower = plans[index]
+                    .cells
+                    .iter()
+                    .flatten()
+                    .find(|i| Stack::stew_from_flower(i.stack) == Some(stack))
+                    .expect("suspicious stew recipe needs a matching flower");
+                flowers.entry(flower.label()).or_default().push(index);
+            }
+            for (flower, recipes) in flowers {
+                items.push(Entry {
+                    stack,
+                    label: entry.label.clone(),
+                    flower: Some(flower),
+                    recipes,
+                    uses: entry.uses.clone(),
+                });
+            }
         }
         // Put first-day recipes within reach without knowing their names.
         let basics = [5, 280, 58, 50, 270, 54, 61, 355];
@@ -134,9 +180,69 @@ impl Catalog {
                     .position(|&id| id == e.stack.id)
                     .unwrap_or(basics.len()),
                 e.label.to_lowercase(),
+                e.flower.clone(),
             )
         });
         Self { plans, items }
+    }
+
+    pub fn results(&self, query: &str, section: Section) -> Vec<usize> {
+        let query = query.trim().to_lowercase().replace('_', " ");
+        // Keep the item and ingredient names shown in the pack. Also accept
+        // the recipe names, including on the stew's source-flower caption.
+        let matches_name = |label: &str| {
+            let name = label.to_lowercase();
+            name.contains(&query)
+                || match name.as_str() {
+                    "yellow flower" => "dandelion".contains(&query),
+                    "dandelion" => "yellow flower".contains(&query),
+                    "steak" => "cooked beef".contains(&query),
+                    _ => false,
+                }
+        };
+        self.items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, e)| {
+                let id = e.stack.id;
+                let food = super::tabs::Tab::Food.accepts(e.stack);
+                let included = match section {
+                    Section::All => true,
+                    Section::Food => food,
+                    Section::Cooking => e.recipes.first().is_some_and(|&i| self.plans[i].cooking()),
+                };
+                if !included {
+                    return None;
+                }
+                (query.is_empty()
+                    || food && query == "food"
+                    || matches_name(&e.label)
+                    || e.flower.as_deref().is_some_and(matches_name)
+                    || id.to_string() == query)
+                    .then_some(index)
+            })
+            .collect()
+    }
+
+    // A Uses diagram's output links back to the exact recipe, including
+    // the chosen flower and mushroom pair. Inputs still open their first page.
+    pub fn target(&self, stack: Stack, source: Option<usize>) -> Option<(usize, usize)> {
+        let source = source.filter(|&i| {
+            Stack {
+                count: 1,
+                ..self.plans[i].output
+            } == stack
+        });
+        self.items.iter().enumerate().find_map(|(item, entry)| {
+            if entry.stack != stack {
+                return None;
+            }
+            let page = match source {
+                Some(i) => entry.recipes.iter().position(|&recipe| recipe == i)?,
+                None => 0,
+            };
+            Some((item, page))
+        })
     }
 }
 
@@ -144,6 +250,128 @@ impl Catalog {
 mod tests {
     use super::*;
     use rustcraft_survival::{CraftGrid, Furnace};
+
+    #[test]
+    fn food_guide_covers_the_diet_cake_and_drinks_but_cooking_lists_only_real_plans() {
+        use rustcraft_survival::{life::Life, progress::Progress};
+        use std::collections::BTreeSet;
+        let guide = Catalog::new();
+        let food = guide.results("", Section::Food);
+        assert_eq!(food, guide.results(" FOOD ", Section::All));
+        assert_eq!(
+            food.iter()
+                .map(|&i| guide.items[i].stack.id)
+                .collect::<BTreeSet<_>>(),
+            Progress::default()
+                .missing_foods()
+                .chain([335, 354, 677])
+                .collect()
+        );
+        let pie = guide.results("720", Section::Food);
+        assert_eq!(pie.len(), 1);
+        assert_eq!(guide.items[pie[0]].label, "Pumpkin Pie");
+        let cooking = guide.results("", Section::Cooking);
+        assert_eq!(cooking.len(), 9);
+        for item in cooking {
+            assert!(food.contains(&item));
+            let entry = &guide.items[item];
+            let plan = &guide.plans[entry.recipes[0]];
+            assert_eq!(plan.station(), "Furnace or smoker");
+            let raw = plan.cells[0].unwrap().stack;
+            assert!(Life::valid_campfire_view(&vec![(
+                [0, 70, 0],
+                [Some(raw), None, None, None]
+            )]));
+            assert_eq!(Furnace::result_for(raw), Some(entry.stack));
+        }
+    }
+
+    #[test]
+    fn stew_search_matches_every_source_flower_including_both_dandelions() {
+        let guide = Catalog::new();
+        let sources = [
+            ("dandelion", 37, 0),
+            ("golden_dandelion", 250, 4),
+            ("allium", 250, 0),
+            ("azure_bluet", 250, 1),
+            ("blue_orchid", 250, 2),
+            ("closed_eyeblossom", 4305, 0),
+            ("cornflower", 250, 3),
+            ("lily_of_the_valley", 250, 5),
+            ("open_eyeblossom", 4306, 0),
+            ("orange_tulip", 250, 6),
+            ("oxeye_daisy", 250, 7),
+            ("pink_tulip", 250, 8),
+            ("poppy", 250, 9),
+            ("red_tulip", 250, 10),
+            ("torchflower", 4370, 0),
+            ("white_tulip", 250, 11),
+            ("wither_rose", 250, 12),
+        ];
+        for (term, id, meta) in sources {
+            let flower = Stack { id, meta, count: 1 };
+            for query in [term.replace('_', " "), term.to_owned()] {
+                let results = guide.results(&query, Section::Food);
+                assert_eq!(results.len(), if id == 37 { 2 } else { 1 }, "{query}");
+                assert!(
+                    results.iter().any(|&item| {
+                        let entry = &guide.items[item];
+                        entry.stack.id == 682
+                            && entry.recipes.iter().all(|&i| {
+                                guide.plans[i]
+                                    .cells
+                                    .iter()
+                                    .flatten()
+                                    .any(|input| input.stack == flower)
+                            })
+                    }),
+                    "{query}"
+                );
+            }
+        }
+        let ordinary = guide.results("Yellow flower", Section::Food);
+        let golden = guide.results("Golden Dandelion", Section::Food);
+        assert_eq!((ordinary.len(), golden.len()), (1, 1));
+        assert_ne!(ordinary, golden);
+        let matches = guide.results(" DANDELION ", Section::Food);
+        assert!(matches.contains(&ordinary[0]) && matches.contains(&golden[0]));
+        assert!(
+            guide
+                .results("dandelion", Section::All)
+                .iter()
+                .any(|&i| guide.items[i].stack.id == 37)
+        );
+    }
+
+    #[test]
+    fn cooking_search_finds_steak_by_recipe_name() {
+        let guide = Catalog::new();
+        let steak = guide.results("steak", Section::Cooking);
+        assert_eq!(steak.len(), 1);
+        assert_eq!(guide.items[steak[0]].stack.id, 364);
+        assert_eq!(guide.results("cooked beef", Section::Cooking), steak);
+        assert_eq!(guide.results("cooked_beef", Section::Cooking), steak);
+    }
+
+    #[test]
+    fn stew_search_and_uses_keep_the_flower_and_mushroom_pair_without_naming_effects() {
+        let guide = Catalog::new();
+        let stews = guide.results("682", Section::Food);
+        assert_eq!(stews.len(), 17);
+        for item in stews {
+            let entry = &guide.items[item];
+            assert_eq!(entry.label, "Suspicious Stew");
+            let flower = entry.flower.as_deref().unwrap();
+            assert!(guide.results(flower, Section::Food).contains(&item));
+            assert_eq!(entry.recipes.len(), 6);
+            for (page, &index) in entry.recipes.iter().enumerate() {
+                let plan = &guide.plans[index];
+                assert!(plan.cells.iter().flatten().any(|i| i.label() == flower
+                    && Stack::stew_from_flower(i.stack) == Some(entry.stack)));
+                assert_eq!(guide.target(entry.stack, Some(index)), Some((item, page)));
+            }
+        }
+    }
 
     #[test]
     fn guide_keeps_the_outpost_banner_distinct_from_every_plain_dye() {
@@ -475,7 +703,10 @@ mod tests {
             let plan = &book.plans[recipe];
             let input = plan.cells[1].unwrap();
             assert_eq!(plan.side, 2);
-            assert_eq!(plan.cells[0].unwrap().stack.meta, 15 - target);
+            assert_eq!(
+                plan.cells[0].unwrap().stack,
+                Stack::dye(15 - target as u8).unwrap()
+            );
             assert_eq!(input.label(), "Wool of another color");
             assert!(input.accepts(input.stack));
             for other in &fleece {
@@ -656,7 +887,10 @@ mod tests {
                         "Wool Stairs of another color"
                     }
                 );
-                assert_eq!(dye.cells[1].unwrap().stack.meta, 15 - color);
+                assert_eq!(
+                    dye.cells[1].unwrap().stack,
+                    Stack::dye(15 - color as u8).unwrap()
+                );
                 for other in &shapes {
                     let valid = other.stack != shape.stack;
                     assert_eq!(display.accepts(other.stack), valid);

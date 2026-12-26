@@ -104,11 +104,11 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (297, 5),
         (319, 3),
         (320, 8),
-        (322, 10),
+        (322, 4),
         (335, 0),
         (349, 2),
         (350, 5),
-        (357, 1),
+        (357, 2),
         (360, 2),
         (363, 3),
         (364, 8),
@@ -128,6 +128,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (584, 6),
         (585, 3),
         (620, 6),
+        (650, 4),
         (656, 1),
         (657, 2),
         (659, 1),
@@ -138,6 +139,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (685, 1),
         (686, 6),
         (701, 4),
+        (720, 8),
     ];
     let registered: Vec<_> = ITEMS
         .iter()
@@ -146,7 +148,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         .collect();
     assert_eq!(registered, foods.map(|(id, _)| id));
     for (id, points) in foods {
-        for action in ["mouse", "keyboard", "touch"] {
+        for action in ["mouse", "keyboard", "touch", "gamepad"] {
             let mut s = Session::with_stack(id, 1);
             let edge = |s: &mut Session, pressed| match action {
                 "touch" => {
@@ -159,11 +161,22 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                     s.input.touch_meal(&s.explorer, 0, pressed);
                     s.frame(vec![]);
                 }
+                "gamepad" => {
+                    s.input.pad = gamepad::Frame {
+                        pressed: if pressed { gamepad::LT } else { 0 },
+                        down: if pressed { gamepad::LT } else { 0 },
+                        released: if pressed { 0 } else { gamepad::LT },
+                        ..Default::default()
+                    };
+                    s.frame(vec![]);
+                    s.input.pad.pressed = 0;
+                    s.input.pad.released = 0;
+                }
                 "keyboard" => s.frame(vec![f_key(pressed)]),
                 _ => s.frame(vec![secondary(pressed)]),
             };
             // Direct controls must bypass a station even if Use would take the food.
-            if action != "mouse" {
+            if matches!(action, "keyboard" | "touch") {
                 s.world.set(0, 116, -2, Block::Dispenser);
                 assert_eq!(
                     s.player.target(&mut s.world).unwrap().cell.to_array(),
@@ -228,7 +241,7 @@ fn cancellation_and_a_fresh_direct_hold_between_frames_preserve_only_the_new_ges
         s.ctx.begin_pass(Default::default());
         s.ctx.input(|input| {
             let a = s.input.actions(input, &Preferences::default());
-            s.input.pointer_edit(&a, &s.explorer, 0, true);
+            s.input.pointer_edit(&a, &s.explorer, 0, true, 0);
         });
         let _ = s.ctx.end_pass();
         s.tick();
@@ -276,6 +289,224 @@ fn a_release_pause_or_slot_switch_on_the_last_incomplete_tick_keeps_the_meal() {
         assert!(!s.explorer.interaction.eating());
         assert!(!s.explorer.journal.used.contains_key(&366));
         assert_eq!(s.explorer.pack.items.belt[..2], [Some(Stack::one(366)); 2]);
+    }
+}
+
+#[test]
+fn a_meal_release_queued_before_blur_or_controller_handoff_reaches_the_host() {
+    for handoff in [false, true] {
+        let mut s = Session::with_stack(260, 1);
+        s.frame(vec![secondary(true)]);
+        s.tick();
+        s.frame(vec![secondary(false)]);
+        if handoff {
+            s.ctx.input(|i| s.input.handoff(i));
+        } else {
+            s.frame(vec![egui::Event::WindowFocused(false)]);
+        }
+        for _ in 0..=MEAL_TICKS {
+            s.tick();
+        }
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(260)));
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.explorer.vitals.food, 0);
+    }
+}
+
+#[test]
+fn a_touch_tap_then_a_direct_hold_keep_their_order_and_release_independently() {
+    let mut s = Session::with_stack(366, 2);
+    s.input
+        .touch
+        .extend([(Binding::Use, true), (Binding::Use, false)]);
+    s.input.touch_meal(&s.explorer, 0, true);
+    s.frame(vec![]);
+    assert!(matches!(s.input.next_command(), Some(Command::Use)));
+    assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
+    assert!(matches!(s.input.next_command(), Some(Command::Eat)));
+    assert!(s.input.next_command().is_none());
+
+    // A physical key can take over a touchscreen hold without a second start.
+    s.frame(vec![f_key(true)]);
+    s.input.touch_meal(&s.explorer, 0, false);
+    s.frame(vec![]);
+    assert!(s.input.next_command().is_none());
+    s.frame(vec![f_key(false)]);
+    assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
+    assert!(s.input.next_command().is_none());
+
+    // The same applies to the two independent sources of generic Use.
+    s.input.touch.push((Binding::Use, true));
+    s.frame(vec![]);
+    assert!(matches!(s.input.next_command(), Some(Command::Use)));
+    s.frame(vec![secondary(true)]);
+    s.input.touch.push((Binding::Use, false));
+    s.frame(vec![]);
+    assert!(s.input.next_command().is_none());
+    s.frame(vec![secondary(false)]);
+    assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
+    assert!(s.input.next_command().is_none());
+}
+
+#[test]
+fn a_rebound_use_before_a_slot_change_does_not_hide_the_fresh_meal_after_it() {
+    let prefs = serde_json::from_str(r#"{"bindings":{"use":"K","slot_2":"Y"}}"#).unwrap();
+    let key = |key, pressed| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0., -1.),
+        modifiers: Default::default(),
+    };
+    for switch in [key(Key::Y, true), wheel] {
+        let mut s = Session::with_stack(585, 1);
+        s.explorer.pack.items.belt[1] = Some(Stack::one(335));
+        s.ctx.begin_pass(egui::RawInput {
+            events: vec![key(Key::K, true), switch, key(Key::K, false), f_key(true)],
+            ..Default::default()
+        });
+        let result = s
+            .ctx
+            .input(|i| s.input.sample(i, &prefs, &mut s.explorer, 0));
+        let _ = s.ctx.end_pass();
+        assert_eq!(result.slot, Some(1));
+        assert!(matches!(s.input.next_command(), Some(Command::Eat)));
+        assert!(s.input.next_command().is_none());
+        s.player.slot = 1;
+        // Reselecting the slot occupied by the drink must not end its hold.
+        s.frame(vec![key(Key::Num2, true)]);
+        assert!(s.input.next_command().is_none());
+        s.frame(vec![f_key(false)]);
+        assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
+        assert!(s.input.next_command().is_none());
+    }
+}
+
+#[test]
+fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
+    let mut s = Session::with_stack(650, 2);
+    s.frame(vec![f_key(true)]);
+    for _ in 0..=MEAL_TICKS {
+        s.tick();
+    }
+    assert!(!s.explorer.interaction.eating());
+    assert_eq!(s.explorer.journal.used[&650], 1);
+    for key in [Key::Num2, Key::Num1] {
+        s.frame(vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }]);
+    }
+    assert_eq!(s.player.slot, 0);
+    assert!(matches!(s.input.command, Some(Command::EndMeal)));
+    for _ in 0..=20 + MEAL_TICKS {
+        s.tick();
+    }
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(650)));
+    assert_eq!(s.explorer.journal.used[&650], 1);
+}
+
+#[test]
+fn changing_aim_during_one_hold_cannot_turn_a_harvest_into_a_meal_or_back() {
+    for harvest in [false, true] {
+        let mut s = Session::with_stack(585, 1);
+        let ripe = Block::sweet_berry_bush(3);
+        s.world.set(0, 115, -2, Block::Dirt);
+        s.world.set(0, 116, -2, ripe);
+        s.player.pitch = if harvest { -0.55 } else { 0.8 };
+        s.frame(vec![secondary(true)]);
+        s.tick();
+        assert_eq!(s.explorer.interaction.eating(), !harvest);
+        assert_eq!(
+            s.world.get(0, 116, -2),
+            if harvest {
+                Block::sweet_berry_bush(1)
+            } else {
+                ripe
+            }
+        );
+        s.player.pitch = if harvest { 0.8 } else { -0.55 };
+        for _ in 1..MEAL_TICKS {
+            s.frame(vec![]);
+            s.tick();
+        }
+        s.frame(vec![secondary(false)]);
+        s.tick();
+        assert_eq!(s.explorer.vitals.food, if harvest { 0 } else { 3 });
+        assert_eq!(
+            s.explorer.pack.items.belt[0],
+            harvest.then_some(Stack::one(585))
+        );
+        if !harvest {
+            assert_eq!(s.world.get(0, 116, -2), ripe);
+        }
+    }
+}
+
+#[test]
+fn a_carrot_goes_to_the_composter_or_the_player_exactly_once() {
+    for direct in [false, true] {
+        let mut s = Session::with_stack(585, 2);
+        s.world.set(0, 116, -2, Block::Composter);
+        let press = if direct { f_key(true) } else { secondary(true) };
+        s.frame(vec![press]);
+        for _ in 0..MEAL_TICKS {
+            s.tick();
+        }
+        let release = if direct {
+            f_key(false)
+        } else {
+            secondary(false)
+        };
+        s.frame(vec![release]);
+        s.tick();
+        assert_eq!(s.world.get(0, 116, -2), Block::composter(u8::from(!direct)));
+        assert_eq!(s.explorer.vitals.food, if direct { 3 } else { 0 });
+        assert_eq!(s.explorer.journal.used[&585], 1);
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(585)));
+        assert!(!s.explorer.interaction.eating());
+    }
+}
+
+#[test]
+fn a_carrot_press_cannot_transfer_to_a_newly_selected_block_or_bow() {
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0., -1.),
+        modifiers: Default::default(),
+    };
+    for next in [4, 261] {
+        for (slot, events) in [
+            (1, vec![secondary(true), key(Key::Num2)]),
+            (2, vec![key(Key::Num2), secondary(true), key(Key::Num3)]),
+            (2, vec![wheel.clone(), secondary(true), wheel.clone()]),
+        ] {
+            let mut s = Session::with_stack(1, 1);
+            s.explorer.pack.items.belt[slot - 1] = Some(Stack::one(585));
+            s.explorer.pack.items.belt[slot] = Some(Stack::one(next));
+            s.frame(events);
+            assert_eq!(s.player.slot, slot);
+            assert!(s.input.next_command().is_none());
+            s.frame(vec![secondary(false)]);
+            assert!(s.input.next_command().is_none());
+            s.frame(vec![secondary(true)]);
+            assert!(matches!(s.input.next_command(), Some(Command::Use)));
+        }
     }
 }
 
@@ -584,7 +815,7 @@ fn cancelled_touch_use_with_food_cannot_wake_a_sleeper() {
         });
         s.ctx.input(|input| {
             let a = s.input.actions(input, &Preferences::default());
-            s.input.pointer_edit(&a, &s.explorer, 0, true);
+            s.input.pointer_edit(&a, &s.explorer, 0, true, 0);
         });
         let _ = s.ctx.end_pass();
         s.tick();
@@ -609,7 +840,7 @@ fn a_move_or_jump_tap_between_samples_wakes_a_sleeper_once() {
         let mut s = asleep_with_food();
         // The harmless release from entering bed with a meal must not eat the tap.
         if key == Key::Space {
-            s.input.use_edges.push_back(Command::EndMeal);
+            s.input.use_edges.push_back((Command::EndMeal, None));
         }
         s.ctx.begin_pass(egui::RawInput {
             events: [true, false]
@@ -775,6 +1006,199 @@ fn archaeology_brush_follows_ticks_underfoot_and_cancels_on_release() {
             s.input.next_command(),
             Some(Command::CancelWeapon)
         ));
+        assert!(s.input.next_command().is_none());
+    }
+}
+
+#[test]
+fn a_food_press_must_follow_the_slot_change_to_use_a_different_meal() {
+    for press in [f_key(true), secondary(true)] {
+        for switch_first in [false, true] {
+            let mut s = Session::with_stack(260, 1);
+            s.explorer.pack.items.belt[1] = Some(Stack::one(366));
+            s.player.pitch = 0.6;
+            let switch = egui::Event::Key {
+                key: Key::Num2,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            let mut events = vec![press.clone(), switch];
+            if switch_first {
+                events.reverse();
+            }
+            s.frame(events);
+            assert_eq!(s.player.slot, 1);
+            for _ in 0..=MEAL_TICKS {
+                s.tick();
+            }
+            assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(260)));
+            assert_eq!(
+                s.explorer.pack.items.belt[1],
+                (!switch_first).then_some(Stack::one(366))
+            );
+            assert_eq!(s.explorer.vitals.food, if switch_first { 6 } else { 0 });
+            assert_eq!(s.explorer.journal.used.contains_key(&366), switch_first);
+        }
+    }
+}
+
+#[test]
+fn one_frame_can_contain_both_halves_of_a_meal_slot_round_trip() {
+    let switch = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0., -1.),
+        modifiers: egui::Modifiers::NONE,
+    };
+    for first in [switch(Key::Num2), wheel.clone()] {
+        let mut s = Session::with_stack(366, 1);
+        s.frame(vec![f_key(true)]);
+        for _ in 0..MEAL_TICKS - 1 {
+            s.tick();
+        }
+        s.frame(vec![first, switch(Key::Num1)]);
+        assert_eq!(s.player.slot, 0);
+        for _ in 0..5 {
+            s.tick();
+        }
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(366)));
+        assert_eq!(s.explorer.vitals.food, 0);
+        assert!(!s.explorer.interaction.eating());
+        assert!(!s.explorer.journal.used.contains_key(&366));
+    }
+
+    // The press belongs to slot 2, even if a number key selects slot 1
+    // before the input is sampled.
+    for after in [false, true] {
+        let mut s = Session::with_stack(366, 1);
+        let mut events = vec![wheel.clone(), f_key(true), switch(Key::Num1)];
+        if after {
+            events.swap(1, 2);
+        }
+        s.frame(events);
+        assert_eq!(s.player.slot, 0);
+        for _ in 0..=MEAL_TICKS {
+            s.tick();
+        }
+        assert_eq!(s.explorer.vitals.food, if after { 6 } else { 0 });
+        assert_eq!(s.explorer.pack.items.belt[0].is_none(), after);
+        assert_eq!(s.explorer.journal.used.contains_key(&366), after);
+    }
+}
+
+fn carrot_frame(
+    s: &mut Session,
+    prefs: &Preferences,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+) {
+    s.ctx.begin_pass(egui::RawInput {
+        events,
+        modifiers,
+        ..Default::default()
+    });
+    let _ = s
+        .ctx
+        .input(|i| s.input.sample(i, prefs, &mut s.explorer, 0));
+    let _ = s.ctx.end_pass();
+}
+
+#[test]
+fn carrot_use_keeps_the_click_modifier_when_shift_changes_in_the_same_draw() {
+    for at_press in [false, true] {
+        let mut s = Session::with_stack(585, 1);
+        let shift = |held| egui::Modifiers {
+            shift: held,
+            ..Default::default()
+        };
+        let mut click = secondary(true);
+        if let egui::Event::PointerButton { modifiers, .. } = &mut click {
+            *modifiers = shift(at_press);
+        }
+        carrot_frame(
+            &mut s,
+            &Preferences::default(),
+            vec![click],
+            shift(!at_press),
+        );
+        let (command, sneak) = s.input.next_action();
+        assert!(matches!(command, Some(Command::Use)));
+        assert_eq!(sneak, at_press);
+        assert_eq!(s.input.descend, !at_press);
+        assert!(s.input.next_command().is_none());
+    }
+}
+
+#[test]
+fn carrot_use_keeps_each_rebound_sneak_state_through_a_queued_release() {
+    let prefs = serde_json::from_str(r#"{"bindings":{"sneak":"Z"}}"#).unwrap();
+    let sneak = |pressed| egui::Event::Key {
+        key: Key::Z,
+        physical_key: Some(Key::Z),
+        pressed,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    for initial in [false, true] {
+        let mut s = Session::with_stack(585, 2);
+        if initial {
+            carrot_frame(&mut s, &prefs, vec![sneak(true)], egui::Modifiers::NONE);
+        }
+        carrot_frame(
+            &mut s,
+            &prefs,
+            vec![
+                secondary(true),
+                secondary(false),
+                sneak(!initial),
+                secondary(true),
+            ],
+            egui::Modifiers::NONE,
+        );
+        let (press, first) = s.input.next_action();
+        assert!(matches!(press, Some(Command::Use)));
+        assert_eq!(first, initial);
+        assert_eq!(s.input.descend, !initial);
+        // A new draw reverts the live stance before the second Use drains.
+        carrot_frame(&mut s, &prefs, vec![sneak(initial)], egui::Modifiers::NONE);
+        let (release, live) = s.input.next_action();
+        assert!(matches!(release, Some(Command::EndMeal)));
+        assert_eq!(live, initial);
+        let (press, second) = s.input.next_action();
+        assert!(matches!(press, Some(Command::Use)));
+        assert_eq!(second, !initial);
+        assert_eq!(s.input.descend, initial);
+        assert!(s.input.next_command().is_none());
+    }
+}
+
+#[test]
+fn touch_use_keeps_the_stance_at_the_press() {
+    for sneak_first in [false, true] {
+        let mut s = Session::with_stack(585, 1);
+        let mut touches = [(Binding::Use, true), (Binding::Sneak, true)];
+        if sneak_first {
+            touches.reverse();
+        }
+        s.input.touch.extend(touches);
+        carrot_frame(
+            &mut s,
+            &Preferences::default(),
+            vec![],
+            egui::Modifiers::NONE,
+        );
+        let (press, sneak) = s.input.next_action();
+        assert!(matches!(press, Some(Command::Use)));
+        assert_eq!(sneak, sneak_first);
+        assert!(s.input.descend);
         assert!(s.input.next_command().is_none());
     }
 }

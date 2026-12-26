@@ -65,6 +65,36 @@ pub enum Tilt {
 }
 
 impl Block {
+    /// Generated stems have no planting event to initialize an age counter.
+    /// Their first seven stages live in terrain. At maturity they rejoin
+    /// the original stem used by harvested and player-planted crops.
+    pub const fn stem_at(self, age: u8) -> Self {
+        assert!(age <= 7);
+        let (young, mature) = match self.launch_id() {
+            104 => (Self::PumpkinStem0, Self::PumpkinStem),
+            105 => (Self::MelonStem0, Self::MelonStem),
+            _ => panic!("expected a straight stem"),
+        };
+        if age == 7 {
+            mature
+        } else {
+            Self::ALL[young as usize + age as usize]
+        }
+    }
+
+    /// An unposed stem defers to its saved counter, defaulting to mature.
+    pub const fn young_stem_age(self) -> Option<u8> {
+        if matches!(self, Self::PumpkinStem | Self::MelonStem) {
+            return None;
+        }
+        let first = match self.launch_id() {
+            104 => Self::PumpkinStem0,
+            105 => Self::MelonStem0,
+            _ => return None,
+        };
+        Some((self.state_id() - first.state_id()) as u8)
+    }
+
     pub const fn is_leaves(self) -> bool {
         matches!(self.launch_id(), 18 | 193 | 194)
     }
@@ -246,5 +276,24 @@ impl Block {
             Self::BigDripleafEast,
             turn % 4 + 4 * tilt as u8 + 20 * wet as u8,
         )
+    }
+}
+
+#[test]
+fn young_stems_append_age_states_without_new_items() {
+    use Block::*;
+    assert_eq!(PumpkinStem0.state_id(), 11_765);
+    assert_eq!(MelonStem6.state_id(), 11_778);
+    for stem in [PumpkinStem, MelonStem] {
+        for age in 0..=7 {
+            let b = stem.stem_at(age);
+            assert_eq!(b.crop_age(), (age < 7).then_some(age));
+            assert_eq!(b.stem_at(7), stem);
+            assert_eq!(b.launch_id(), stem.launch_id());
+            assert_eq!(b.variant(), 0);
+            assert!(!b.is_solid());
+            assert!(b.ticks_as_plant());
+            assert_eq!(Block::from_state_id(b.state_id()), Some(b));
+        }
     }
 }

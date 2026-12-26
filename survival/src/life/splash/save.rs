@@ -27,6 +27,8 @@ impl Alchemy {
             || !self.conditions.is_empty()
             || !self.reactions.is_empty()
             || !self.closed_water.is_empty()
+            || !self.approaches.is_empty()
+            || !self.rods.is_empty()
     }
 }
 
@@ -57,7 +59,7 @@ pub(in crate::life) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<A
             Ok(state)
         }
     }
-    let result = if de.is_human_readable() {
+    let mut result = if de.is_human_readable() {
         de.deserialize_any(Read)?
     } else {
         Alchemy::deserialize(de)?
@@ -72,10 +74,16 @@ pub(in crate::life) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<A
             .any(|(id, c)| c.cold >= 220 || c.resistance >= 5 || !result.affected.contains_key(id))
         // Zero clears the record. The damage pulse at 180 resets it to 140.
         || result.powder.values().any(|ticks| !(1..180).contains(ticks))
+        || result.rods.values().any(|r| !(1..=3).contains(&r.lure.max(r.luck)))
         || !result.valid_reactions()
         || result.clouds.iter().any(|c| !c.valid())
     {
         return Err(D::Error::custom("invalid projectile contents"));
     }
+    // A recorded obstruction wins over a conflicting idle deadline.
+    // A real retry already cleared the previous latch on its first tick.
+    result
+        .approaches
+        .retain(|id, _| !result.closed_water.contains_key(id));
     Ok(result)
 }

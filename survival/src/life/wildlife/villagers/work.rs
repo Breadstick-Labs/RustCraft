@@ -2,15 +2,19 @@ use super::*;
 use crate::progress::Mode;
 use std::collections::BTreeMap;
 
+mod farming;
+mod market;
 mod orders;
+pub use market::{MarketOffer, MarketStock};
 pub use orders::MasonOrders;
 
 const GOLD: u16 = 371;
 const EMERALD: u16 = 388;
 const BREAD: u16 = 297;
 const STOCK: u8 = 12;
+const PROMOTIONS: [u8; 4] = [10, 70, 150, 250];
 
-/// Each post buys a local resource for one unit of local currency and sells a
+/// A basic post buys a local resource for one unit of local currency and sells a
 /// profession-specific stack. Both exchanges draw from the same supply.
 #[derive(Debug, Clone, Copy)]
 pub struct Offer {
@@ -19,7 +23,7 @@ pub struct Offer {
     pub sells: Stack,
 }
 
-fn stack(id: u16, count: u8) -> Stack {
+const fn stack(id: u16, count: u8) -> Stack {
     Stack {
         count,
         ..Stack::one(id)
@@ -153,8 +157,12 @@ pub(in crate::life) struct Career {
     last_supply: Option<u64>,
     #[serde(default)]
     experience: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    produce: Option<market::Supply>,
     #[serde(default, skip_serializing_if = "empty_orders")]
     filled: [u8; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    farm: Option<Box<farming::Farm>>,
 }
 
 fn empty_orders(filled: &[u8; 4]) -> bool {
@@ -173,6 +181,9 @@ impl Career {
     }
     pub(in crate::life::wildlife) fn suspend(&mut self) {
         self.site = None;
+        if let Some(farm) = &mut self.farm {
+            farm.destination = None;
+        }
     }
     pub(in crate::life::wildlife) fn exhausted(&self) -> bool {
         self.used >= STOCK
@@ -181,16 +192,18 @@ impl Career {
     // Ordinary sales award two points and purchases one. More demanding
     // stone and quartz orders confer journeyman and expert credit.
     fn advance(&mut self, payment: u16) -> bool {
+        self.earn(match payment {
+            GOLD | EMERALD => 1,
+            161 => 20,
+            560 => 30,
+            _ => 2,
+        })
+    }
+
+    fn earn(&mut self, xp: u8) -> bool {
         let before = self.experience;
-        self.experience = before
-            .saturating_add(match payment {
-                GOLD | EMERALD => 1,
-                161 => 20,
-                560 => 30,
-                _ => 2,
-            })
-            .min(250);
-        [10, 70, 150, 250]
+        self.experience = before.saturating_add(xp).min(250);
+        PROMOTIONS
             .into_iter()
             .any(|threshold| before < threshold && self.experience >= threshold)
     }
@@ -246,7 +259,12 @@ fn still_workshop(w: &mut World, site: Cell, job: Profession, supply: Option<Poi
 }
 
 impl Life {
-    pub(in crate::life::wildlife) fn assign_work(&mut self, w: &mut World, mobs: &[(usize, Mob)]) {
+    pub(in crate::life::wildlife) fn assign_work(
+        &mut self,
+        w: &mut World,
+        mobs: &[(usize, Mob)],
+        players: &[Observer],
+    ) {
         let mut workers = Vec::new();
         let miller = self.mill.as_ref().and_then(|m| m.trader);
         for &(index, m) in mobs {
@@ -277,7 +295,7 @@ impl Life {
             .filter_map(|(&id, c)| Some((c.site?, id)))
             .collect();
         let now = self.world_time();
-        for (index, m) in workers {
+        for &(index, m) in &workers {
             let e = &mut self.entities[index];
             let mut look = e.villager().unwrap();
             if look.profession == Profession::Nitwit {
@@ -331,6 +349,7 @@ impl Life {
                     look.profession = job;
                 }
             }
+            career.update_market(w, look.profession);
             let mut cleric = None;
             if let Some(period) = supply
                 && let Some(site) = career.site
@@ -338,6 +357,9 @@ impl Life {
             {
                 career.used = 0;
                 career.filled = [0; 4];
+                if let Some(supply) = &mut career.produce {
+                    supply.restock();
+                }
                 career.last_supply = Some(period);
                 cleric = (look.profession == Profession::Cleric).then_some(site);
             }
@@ -345,9 +367,27 @@ impl Life {
             if let Some(site) = cleric {
                 self.stand_sound(site, crate::life::StandSound::Cleric);
             }
-            if career.site.is_some() || career.traded {
+            if look.profession == Profession::Farmer
+                && shift(now).is_some()
+                && let Some(site) = career.site
+                && w.loaded_block(site)
+                    .is_some_and(|b| b.compost_level().is_some())
+            {
+                let farm = career.farm.get_or_insert_with(Default::default);
+                farm.work(self, w, m, site, players);
+            } else if let Some(farm) = &mut career.farm {
+                farm.destination = None;
+            }
+            if career.site.is_some()
+                || career.traded
+                || career.farm.as_ref().is_some_and(|farm| farm.has_items())
+            {
                 self.careers.insert(m.id, career);
             }
+        }
+        // All residents now have their updated professions.
+        for (index, m) in workers {
+            self.villager_meals(w, mobs, players, index, m);
         }
     }
 
@@ -355,7 +395,12 @@ impl Life {
         if m.kind != Creature::Villager || m.young || shift(self.world_time()).is_none() {
             return None;
         }
-        let [x, _, z] = center(self.careers.get(&m.id)?.site?);
+        let career = self.careers.get(&m.id)?;
+        let site = career.site?;
+        if let Some(plot) = career.farm.as_ref().and_then(|farm| farm.destination) {
+            return Some(plot);
+        }
+        let [x, _, z] = center(site);
         let dx = m.at[0] - x;
         let dz = m.at[2] - z;
         let span = dx.hypot(dz);
@@ -473,51 +518,73 @@ impl Life {
             return true;
         };
         let emeralds = a.journey.emerald_market(w.generator());
-        let Some((cost, goods)) = look
-            .profession
-            .offer_with_orders(
-                Some(hand),
-                career.orders(id),
-                emeralds,
-                e.sold_out() || career.exhausted(),
-            )
-            .and_then(|o| {
-                o.quote(self.recovery.grateful(id, a.owner))
-                    .exchange(hand, emeralds)
-            })
-        else {
+        let grateful = self.recovery.grateful(id, a.owner);
+        let quote = if emeralds && let Some(stock) = career.market_stock(id, look.profession) {
+            stock
+                .quote(look, aim.slot, Some(hand), grateful)
+                .map(|(i, offer)| (offer, Some(i)))
+        } else {
+            look.profession
+                .offer_with_orders(
+                    Some(hand),
+                    career.orders(id),
+                    emeralds,
+                    e.sold_out() || career.exhausted(),
+                )
+                .and_then(|o| o.quote(grateful).exchange(hand, emeralds))
+                .map(|(cost, goods)| {
+                    (
+                        MarketOffer {
+                            cost,
+                            goods,
+                            ingredient: None,
+                            stock: STOCK,
+                            sold_out: false,
+                        },
+                        None,
+                    )
+                })
+        };
+        let Some((offer, listing)) = quote else {
             return true;
         };
         if !career.traded && career.site.and_then(|site| workshop(w, site)) != Some(look.profession)
         {
             return true;
         }
-        // The payment may free a slot. Never lose an item, spill the
-        // purchased stack, or lock a profession on a failed insertion.
-        let mut inventory = a.pack.items.clone();
-        for _ in 0..cost.count {
-            consume(&mut inventory.belt[aim.slot]);
-        }
-        if inventory.insert(goods).is_some() {
+        let Some(inventory) = offer.exchange(&a.pack.items, aim.slot) else {
             return true;
-        }
+        };
         a.pack.items = inventory;
+        let cost = offer.cost;
         a.journal.use_item(cost.id);
-        career.traded = true;
-        career.record(cost);
-        if career.used == STOCK {
-            self.entities[index].fleece |= EXHAUSTED;
+        if let Some(ingredient) = offer.ingredient {
+            a.journal.use_item(ingredient.id);
         }
-        if career.advance(cost.id) {
+        career.traded = true;
+        let promoted = if let Some(i) = listing {
+            career.fill_order(i)
+        } else {
+            career.record(cost);
+            if career.used == STOCK {
+                self.entities[index].fleece |= EXHAUSTED;
+            }
+            career.advance(cost.id)
+        };
+        if promoted {
             self.alchemy.grant_regeneration(id, 200);
         }
-        // An adult that is still willing to breed drops five extra points.
-        let willing = self
-            .environment
-            .love
-            .get(&id)
-            .is_some_and(|&until| until > self.time);
-        let xp = if willing { 8 } else { 3 } + (mix(id ^ self.time.rotate_left(17)) % 4) as u32;
+        // Food market listings reward promotion. Existing posts keep the
+        // historical bonus for recently fed residents.
+        let bonus = if listing.is_some() {
+            promoted
+        } else {
+            self.environment
+                .love
+                .get(&id)
+                .is_some_and(|&until| until > self.time)
+        };
+        let xp = if bonus { 8 } else { 3 } + (mix(id ^ self.time.rotate_left(17)) % 4) as u32;
         self.encounter.drop_experience(xp, pos, self.time);
         true
     }
@@ -603,6 +670,17 @@ mod tests {
             life.tick(&mut w, &[guest]);
             let id = life.entities[0].id;
             assert_eq!(life.careers[&id].site, Some(site));
+            let sold_out = |life: &Life| {
+                let worker = &life.entities[0];
+                if post == BrewingStand {
+                    life.village_view(guest, 0, &life.entities)
+                        .market_offer(worker, 0, Some(Stack::one(EMERALD)))
+                        .unwrap()
+                        .sold_out
+                } else {
+                    worker.sold_out()
+                }
+            };
             let mut customer = Explorer::default();
             let aim = Aim {
                 feet: guest,
@@ -615,7 +693,7 @@ mod tests {
                 customer.pack.items.belt[0] = Some(Stack::one(EMERALD));
                 assert!(life.villager_use(&mut w, &mut customer, aim, 0, None));
             }
-            assert!(life.entities[0].sold_out());
+            assert!(sold_out(&life));
             life.change(&mut w, site, top);
             life.change(&mut w, [16, 116, 0], base);
             life.take_changes();
@@ -631,11 +709,7 @@ mod tests {
                 serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
             let previous = life.time;
             life.tick(&mut restored, &[guest]);
-            assert_eq!(
-                life.entities[0].sold_out(),
-                !intact,
-                "{post:?} to {top:?} on {base:?}"
-            );
+            assert_eq!(sold_out(&life), !intact, "{post:?} to {top:?} on {base:?}");
             assert_eq!(life.careers[&id].site, intact.then_some(site));
             assert!(restored.loaded_block(site).is_none());
             let gain = life.brewing_view(&customer, guest).gain(

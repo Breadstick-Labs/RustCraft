@@ -138,7 +138,7 @@ def validate_content(cases, items, recipes):
               or 218 <= item <= 229 or 603 <= item <= 606
               or 242 <= item <= 246 or item in (249, 250, 254, 386, 403)
               or item in (411, 412, 413, 415, 421, 423, 424) or 523 <= item <= 525
-              or 644 <= item <= 671 or 675 <= item <= 704 or item >= 4096
+              or 644 <= item <= 671 or 675 <= item <= 704 or 720 <= item <= 722 or item >= 4096
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
@@ -399,13 +399,13 @@ def validate_meal_cues(cases):
     # release suppresses the cue due on that tick.
     rows = cases.get("meal_cue", {})
     durations = {k: 16 if k == "656" else 32 for k in cases["food"]}
-    durations.update({"335": 32, "620": 40})
+    durations.update({"335": 32, "620": 40, "677": 32, "682": 32})
     require("meal_cue", rows.keys(),
             (f"{item}/{release}" for item, hold in durations.items() for release in range(1, hold + 2)))
     for key, row in rows.items():
         item, released = key.split("/")
         tick = int(released)
-        drink = item in {"335", "620"}
+        drink = item in {"335", "620", "677"}
         duration = durations[item]
         finished = tick >= duration
         interval = max(8, duration // 4)
@@ -417,12 +417,21 @@ def validate_meal_cues(cases):
             container, gain = 325, 0
         elif item == "620":
             container, gain = 374, 6
+        elif item == "677":
+            container, gain = None, 0
+        elif item == "682":
+            container, gain = 281, 6
         else:
             serving = cases["food"][item]
             container, gain = serving["container"], serving["food_gain"]
         expect(row, f"meal_cue/{key}", item=int(item), sounds=sounds, active=min(tick, duration),
                cutoffs=[16] * len(sounds), replays=36, food_gain=gain if finished else 0,
                in_hand=container if finished else int(item), completed=finished)
+
+
+# Both the focused food probe and full registry require every ordinary stack.
+FOOD_IDS = ("199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 "
+            "412 413 423 424 515 516 517 518 584 585 650 656 657 659 660 661 685 686 701 720")
 
 
 def validate_samples(cases):
@@ -439,7 +448,7 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 412 413 423 424 515 516 517 518 584 585 656 657 659 660 661 685 686 701",
+        "food": FOOD_IDS,
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",
@@ -733,20 +742,26 @@ def validate(cases):
     goals = list(rows(CATALOG / "achievements.csv"))
     # Keep the 27 recorded launch goals separate from current additions.
     goals.append(dict(goal_key="localBrewery", prerequisite_key="", map_column=4, map_row=8))
+    goals.extend([
+        dict(goal_key="consumeItem", prerequisite_key="", map_column=-3, map_row=-3),
+        dict(goal_key="plantSeed", prerequisite_key="", map_column=-3, map_row=-5),
+        dict(goal_key="balancedDiet", prerequisite_key="consumeItem", map_column=-5, map_row=-3),
+    ])
     require("goal", cases["goal"].keys(), (row["goal_key"] for row in goals))
     for row in goals:
         key = row["goal_key"]
         expect(cases["goal"][key], f"goal/{key}", parent=row["prerequisite_key"] or None,
                cell=[int(row["map_column"]), int(row["map_row"])], saved=True)
 
-    require("brew", cases["brew"].keys(),
-            (f"{bottle}/{ingredient}" for bottle, facts in cases["bottle"].items()
-             for ingredient in facts["ingredients"]))
-    if len(cases["bottle"]) != 73 or len(cases["brew"]) != 161:
-        raise ValueError("unexpected bottle or brewing transition count")
+    if len(cases["bottle"]) != 73 or sum(len(b["ingredients"]) for b in cases["bottle"].values()) != 161:
+        raise ValueError("unexpected historical bottle or transition count")
+    flasks = {k.removeprefix("373/"): row["result"][1] for k, row in cases["elixir_brew"].items()
+              if k.startswith("373/") and row["result"][0] == 373}
+    require("brew", cases["brew"].keys(), flasks.keys())
     for key, facts in cases["brew"].items():
-        if str(facts["output"]) not in cases["bottle"]:
-            raise ValueError(f"brew/{key} leads to an untested bottle")
+        # A turtle shell occupies the entire slot by itself.
+        expect(facts, f"brew/{key}", output=flasks[key], ticks=400,
+               remaining=int(facts["ingredient"] != 588), interrupted=0)
         if key != f"{facts['input']}/{facts['ingredient']}":
             raise ValueError(f"brew/{key} does not describe its input pair")
 

@@ -12,7 +12,7 @@ class AnimalCare(TestCase):
             for dye, color in enumerate(reversed(range(16))):
                 wool = dict(id=35, meta=color, count=[2, 1, 3][dye % 3])
                 cases["ranch_dye"][f"{mode}/{dye}"] = dict(
-                    item=351, dye=dye, wool=wool, fleece=color+16, damage=236+cost,
+                    item=721 if dye == 15 else 351, dye=dye, wool=wool, fleece=color+16, damage=236+cost,
                     tool=359, wear=cost, dye_uses=1, shear_uses=1)
             for animal, item, count, output in [
                 ("Cow", 325, 1, 335), ("Goat", 325, 1, 335), ("Mooshroom", 325, 1, 335),

@@ -18,11 +18,25 @@ The shore and desert coordinates work with structures on or off. If you created 
 
 ## Plant a field
 
-Till bare grass or dirt from above or from the side. Aim at the top face or a wall beside the empty planting space. Wheat, pumpkin and melon need farmland. A dry, empty plot eventually turns back to dirt. A planted plot stays tilled through a dry spell.
+To craft a copper hoe, put two copper ingots side by side across the top of a crafting table. Place two sticks in a column below either ingot. The hoe lasts for 190 uses. Repair it at an anvil with a copper ingot, or smelt the worn hoe into one copper nugget.
 
-Wheat needs light level 8 or higher to plant and 9 or higher to grow naturally. Each use of bone meal advances wheat by two to five stages, up to maturity. Ripe wheat uses no bone meal.
+Use a hoe on bare grass, dirt or a dirt path from above or from the side. Coarse dirt and rooted dirt take two passes. Aim at the top face of the tilled soil or a wall beside the empty planting space.
 
-Give each pumpkin or melon stem good light and leave space beside it over dirt, grass, mycelium or farmland. Harvest the fruit to let that stem produce again. Fruit growing on tilled ground packs it back into dirt. Bone meal ripens a stem in one use. A ripe stem still needs time and room for its fruit.
+Keep water within four blocks along both axes, at soil level or one block higher. Flowing water and waterlogged slabs work, and rain waters exposed plots. Give the soil time to absorb the water. A planted plot stays tilled through a dry spell. A dry, empty plot eventually turns back to dirt.
+
+Walk across the rows. Jumping or falling onto tilled soil can turn it back into dirt and break the crop.
+
+Look for village fields in newly created worlds. Some grow carrots or potatoes. Harvest a ripe plant and put one root straight back into the soil. Bake spare potatoes in a furnace or smoker, or on a lit campfire. Keep a carrot to start a field at home.
+
+Plant wheat seeds, carrots, potatoes or beetroot seeds in alternating rows for faster growth. They need light level 8 to stay planted and 9 to grow naturally. A dark crop can break when a neighboring block changes. Open sky lets them grow even at night while you stay nearby.
+
+Compost spare seeds and plants. When the composter fills, wait for it to finish and use it again to collect bone meal. One bone makes three bone meal. Keep bone meal for growing crops or pack nine into a bone block. To color wool or mix dyes, craft one white dye from one bone meal or one lily of the valley. White dye cannot fertilize crops or make bone blocks. Older stacks that worked as fertilizer remain bone meal.
+
+Each use of bone meal advances wheat, carrots and potatoes by two to five stages, up to maturity. Beetroot has a chance to gain one stage. Ripe crops use no bone meal. Save some seeds or roots to plant the next row.
+
+Pumpkin and melon stems need light level 9 or higher to grow naturally. Bone meal advances a young stem by two to five stages, up to maturity. A mature stem needs time and an empty space beside it over dirt, grass, mycelium, podzol, farmland, moss, mud or muddy mangrove roots. Fruit growing on tilled ground packs it back into dirt. In a crowded field, clear a planting space directly north, south, east or west of the stem. A diagonal gap alone won't work. Harvest all matching fruit beside a stem so it can produce again.
+
+For **pumpkin pie**, turn one sugar cane into sugar. Gather an egg from an adult chicken. Combine the sugar, egg and one whole uncarved pumpkin in any order in your pack. Save a second pumpkin for seeds.
 
 Nether wart needs soul sand and grows even in darkness in any dimension. Bone meal has no effect. Stay nearby while the plants grow. A harvest takes about 34 minutes on average and the wait varies by plant.
 
@@ -78,11 +92,13 @@ To grow coral in a warm ocean, find a stone block with a water source directly a
 
 ## Fish from the bank
 
-Use a fishing rod to cast into water. When the float dips, use the rod again to reel in. Rain reaching the float shortens the wait. Glass keeps the rain off, and heavy shade slows the catch.
+At a crafting table, place three sticks diagonally from bottom left to top right. Put two string below the top stick. Use the rod to cast into water. The float can land among seagrass. Aim past the edge of the bank. Under a clear sky, allow 5–30 seconds for a fish to notice the hook and another 1–4 seconds for it to approach. When the float dips, use the rod again within 1–2 seconds to reel in. Leave it in the water after a missed bite for another chance. Rain reaching the float shortens the wait. Glass keeps the rain off, and heavy shade slows the catch.
 
-Switching directly between rods keeps the line out. Dropping the rod, selecting another kind of item or switching to an empty slot ends your cast. Other players keep their lines. With **Luck** active, one possible catch is ten ink sacs. Craft them into black dye or use one to remove the glow from a sign.
+Enchant a rod at the enchanting table or fish for enchanted rods and books. At an anvil, put the rod first and a book with Lure or Luck of the Sea second. A mixed book gives the rod only the fishing enchantments. **Lure** cuts five seconds per level from the initial wait. **Luck of the Sea** combines with **Luck** to reduce junk and favor treasure. Treasure needs a clear five-by-five area centered on the float, with two layers of still water and two clear layers above. **Unbreaking** helps the rod last longer.
 
-A rod with one use left burns as long as a fresh one: 300 ticks (15 seconds). Feed two rods to a furnace in succession to smelt three blocks of cobblestone into stone.
+Switching directly between rods keeps the line out and the bonuses from the cast. The rod you use to reel in takes the wear. Dropping the rod, selecting another kind of item or switching to an empty slot ends your cast. Other players keep their lines. One possible catch is ten ink sacs. Craft them into black dye or use one to remove the glow from a sign.
+
+A rod with one use left burns for 300 ticks (15 seconds), just as long as a fresh one. Feed two rods to a furnace in succession to smelt three blocks of cobblestone into stone.
 
 ## Find a lush cave
 

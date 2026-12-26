@@ -44,7 +44,7 @@ pub(super) fn draw(
             if !interactive {
                 super::beacon::status(ui, actor);
             }
-            if actor.mode != Mode::Creative {
+            if !interactive || actor.mode != Mode::Creative {
                 crate::vital_hud::draw(ui, actor);
             }
             ui.add_space(2. * rim);

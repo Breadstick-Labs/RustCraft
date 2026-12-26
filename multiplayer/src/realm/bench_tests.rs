@@ -419,3 +419,91 @@ fn falling_archaeology_blocks_keep_their_identity_for_both_players() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn fishing_books_and_the_paid_rod_stay_with_their_owners_after_restart() -> Result<()> {
+    use rustcraft_survival::{Inventory, stonecutting::Target};
+
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path(), Mode::Survival)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.change(&mut layer.world, SITE, Block::Anvil);
+    let book = Stack {
+        meta: 0x10f,
+        ..Stack::one(403)
+    };
+    assert_eq!(book.spells().level(enchant::LUCK_OF_THE_SEA), 3);
+    assert_eq!(book.spells().level(enchant::LURE), 3);
+    let rod = Stack {
+        meta: 23,
+        ..Stack::one(346)
+    };
+    let bow = Stack::one(261);
+    for (id, target) in [(A, rod), (B, bow)] {
+        let a = r.explorers.get_mut(&id).unwrap();
+        a.gear.levels = 20;
+        a.pack.items.belt[1] = Some(target);
+        a.pack.items.belt[2] = Some(book);
+        for cmd in [
+            Command::Use,
+            Command::QuickMove(Slot::Belt(1)),
+            Command::QuickMove(Slot::Belt(2)),
+        ] {
+            send(&mut r, id, cmd, 0.)?;
+        }
+    }
+    for _ in 0..3 {
+        r.step();
+    }
+
+    let quote = menu(&r, A)?.workshop().unwrap();
+    assert_eq!(quote.levels, 12);
+    assert_eq!(quote.result.damage(), 23);
+    assert_eq!(quote.result.spells(), book.spells());
+    let take = quote.command(Target::Inventory);
+    // Same site and donor, but the second guest's bow cannot accept either rank.
+    send(&mut r, B, take, 0.)?;
+    r.step();
+    let b = menu(&r, B)?;
+    assert!(b.workshop().is_none());
+    assert_eq!(b.gear.levels, 20);
+    assert_eq!(&b.pack.grid.slots[..2], &[Some(bow), Some(book)]);
+    assert_eq!(b.pack.items, Inventory::default());
+    send(&mut r, B, Command::Close, 0.)?;
+    send(&mut r, A, take, 0.)?;
+    r.step();
+    send(&mut r, A, Command::Close, 0.)?;
+    r.step();
+
+    // Include all single ranks. A level-30 treasure roll alone cannot cover I.
+    let singles = [257, 258, 259, 260, 264, 268].map(|meta| {
+        Some(Stack {
+            meta,
+            ..Stack::one(403)
+        })
+    });
+    r.explorers.get_mut(&B).unwrap().pack.items.bag[..6].copy_from_slice(&singles);
+    let check = |r: &Realm| -> Result<()> {
+        let a = menu(r, A)?;
+        let b = menu(r, B)?;
+        assert_eq!((a.gear.levels, b.gear.levels), (8, 20));
+        let mut first = Inventory::default();
+        first.belt[0] = Some(quote.result);
+        let mut second = Inventory::default();
+        second.belt[..2].copy_from_slice(&[Some(bow), Some(book)]);
+        second.bag[..6].copy_from_slice(&singles);
+        assert_eq!(a.pack.items, first);
+        assert_eq!(b.pack.items, second);
+        for p in [a, b] {
+            assert_eq!(p.pack.grid.slots, [None; 9]);
+            assert_eq!(p.pack.cursor, None);
+        }
+        Ok(())
+    };
+    check(&r)?;
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    join(&mut r)?;
+    check(&r)
+}

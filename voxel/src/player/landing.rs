@@ -64,16 +64,30 @@ impl Player {
     /// swimmers in place. Try a nearby floor before a water surface and
     /// never dig an exit or cross a wall to reach a more distant column.
     pub fn recover_ejection(&mut self, world: &mut World) -> bool {
-        if !blocked(world, self.feet.into()) {
+        let Some(p) = Self::ejection_landing(self.feet, world) else {
+            return false;
+        };
+        if p == self.feet {
             return false;
         }
-        self.recover_occupied_seat(world)
+        self.relocate(p);
+        true
+    }
+
+    /// Keep the existing position when clear. A caller that still owns
+    /// the seat can defer a dismount if no standing position is safe.
+    pub fn ejection_landing(feet: [f32; 3], world: &mut World) -> Option<[f32; 3]> {
+        if blocked(world, feet.into()) {
+            Self::vehicle_landing(feet, world, true)
+        } else {
+            Some(feet)
+        }
     }
 
     /// An old save can put an unmounted visitor inside an occupied
     /// cart with no side exit. Try the floor under the seat as well.
     pub fn recover_occupied_seat(&mut self, world: &mut World) -> bool {
-        let Some(p) = self.vehicle_landing(world, true) else {
+        let Some(p) = Self::vehicle_landing(self.feet, world, true) else {
             return false;
         };
         self.relocate(p);
@@ -83,24 +97,23 @@ impl Player {
     /// An unmounted visitor at someone else's seat needs a separate
     /// column, even in open water with no solid obstruction.
     pub fn landing_beside_vehicle(&self, world: &mut World) -> Option<[f32; 3]> {
-        self.vehicle_landing(world, false)
+        Self::vehicle_landing(self.feet, world, false)
     }
 
-    fn vehicle_landing(&self, world: &mut World, allow_origin: bool) -> Option<[f32; 3]> {
-        let [x, y, z] = self.feet.map(|v| v.floor() as i32);
+    fn vehicle_landing(feet: [f32; 3], world: &mut World, allow_origin: bool) -> Option<[f32; 3]> {
+        let [x, y, z] = feet.map(|v| v.floor() as i32);
         // Two passengers in one column usually have different nearest sides.
         let mut sides = SIDES;
         let distance = |[dx, dz]: [i32; 2]| {
-            ((x + dx) as f32 + 0.5 - self.feet[0]).powi(2)
-                + ((z + dz) as f32 + 0.5 - self.feet[2]).powi(2)
+            ((x + dx) as f32 + 0.5 - feet[0]).powi(2) + ((z + dz) as f32 + 0.5 - feet[2]).powi(2)
         };
         sides.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
         for h in [y - 1, y, y - 2] {
             for [dx, dz] in allow_origin.then_some([0, 0]).into_iter().chain(sides) {
                 let [u, v] = [x + dx, z + dz];
                 if let Some(p) = standing_on(world, [u, h, v])
-                    && (p[1] - self.feet[1]).abs() <= 1.
-                    && (dx != 0 || dz != 0 || p[1] <= self.feet[1])
+                    && (p[1] - feet[1]).abs() <= 1.
+                    && (dx != 0 || dz != 0 || p[1] <= feet[1])
                     && (h..=(p[1] + HEIGHT).floor() as i32).all(|level| {
                         let block = world.get(u, level, v);
                         !block.campfire_lit()
@@ -146,10 +159,7 @@ impl Player {
                 }
                 let mut p = [u as f32 + 0.5, h as f32, v as f32 + 0.5];
                 p[1] = world.water_surface(p);
-                if (p[1] - self.feet[1]).abs() <= 1.
-                    && !blocked(world, p.into())
-                    && !exposed(world, p)
-                {
+                if (p[1] - feet[1]).abs() <= 1. && !blocked(world, p.into()) && !exposed(world, p) {
                     return Some(p);
                 }
             }

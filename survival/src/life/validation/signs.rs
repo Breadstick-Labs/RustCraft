@@ -197,15 +197,15 @@ fn color_changes_cover_all_four_rows_of_only_the_target_side() {
                         mode,
                         ..Default::default()
                     };
+                    let pigment = Stack::dye(dye).unwrap();
                     a.pack.items.belt[0] = Some(Stack {
-                        id: 351,
-                        meta: u64::from(dye),
                         count: 2,
+                        ..pigment
                     });
                     l.time += 1;
                     l.act(&mut w, &mut a, aim, false, Some(Command::Use));
                     assert_eq!(a.station, Station::Closed);
-                    assert_eq!(a.journal.used[&351], 1);
+                    assert_eq!(a.journal.used[&pigment.id], 1);
                     let hand = a.pack.items.belt[0].unwrap().count;
                     assert_eq!(hand, if mode == Mode::Creative { 2 } else { 1 });
                     let gesture = a.interaction.gesture(l.time);
@@ -235,7 +235,7 @@ fn color_changes_cover_all_four_rows_of_only_the_target_side() {
                     l.time += 1;
                     l.act(&mut w, &mut a, aim, false, Some(Command::Use));
                     assert_eq!(a.pack.items.belt[0].unwrap().count, hand);
-                    assert_eq!(a.journal.used[&351], 1);
+                    assert_eq!(a.journal.used[&pigment.id], 1);
                     assert_eq!(
                         a.interaction
                             .gesture(l.time)
@@ -246,7 +246,7 @@ fn color_changes_cover_all_four_rows_of_only_the_target_side() {
                         "sign_dye",
                         format!("{mode:?}/{mount:?}/{back}/{dye}"),
                         json!({
-                            "dyes":sides,"hand":hand,"uses":a.journal.used[&351],
+                            "dyes":sides,"hand":hand,"uses":a.journal.used[&pigment.id],
                             "wet":block.is_waterlogged(),"rows":saved.furnishings.signs.face(&SIGN,back)
                         }),
                     );

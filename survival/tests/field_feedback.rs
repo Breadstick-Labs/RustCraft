@@ -60,7 +60,7 @@ fn field_feedback_ice_reports_the_mined_material_only_on_completion() {
 }
 
 #[test]
-fn field_feedback_till_and_fertilize_once_even_for_metadata_only_stems() {
+fn field_feedback_till_and_fertilize_once_per_successful_action() {
     for crop in [Block::PumpkinStem, Block::MelonStem, Block::Wheat0] {
         let mut world = World::new(49);
         let mut life = Life::default();
@@ -86,7 +86,12 @@ fn field_feedback_till_and_fertilize_once_even_for_metadata_only_stems() {
             hit: Some((plant, [0, 118, -2])),
             ..AIM
         };
-        let mut meals = if crop == Block::Wheat0 { 5 } else { 2 };
+        let mature = if crop == Block::Wheat0 {
+            Block::Wheat
+        } else {
+            crop
+        };
+        let mut meals = 5;
         actor.pack.items.belt[0] = Some(Stack {
             meta: 15,
             count: meals,
@@ -99,18 +104,12 @@ fn field_feedback_till_and_fertilize_once_even_for_metadata_only_stems() {
             );
             meals -= 1;
             assert_eq!(actor.pack.items.belt[0].unwrap().count, meals);
-            if crop != Block::Wheat0 || world.get(0, 117, -2) == Block::Wheat {
+            if world.get(0, 117, -2) == mature {
                 break;
             }
         }
-        assert_eq!(
-            world.get(0, 117, -2),
-            if crop == Block::Wheat0 {
-                Block::Wheat
-            } else {
-                crop
-            }
-        );
+        assert_eq!(world.get(0, 117, -2), mature);
+        assert!((1..=3).contains(&meals));
         assert_eq!(use_on(&mut life, &mut world, &mut actor, aim), None);
         assert_eq!(actor.pack.items.belt[0].unwrap().count, meals);
     }

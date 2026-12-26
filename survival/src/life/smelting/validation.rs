@@ -88,12 +88,13 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([2, 2, 3]) // popped chorus fruit, resin brick, dry sponge
         .chain([7]) // baked potato
         .chain([2, 2]) // dried kelp and lime dye
-        .chain([7, 7]); // cooked rabbit and mutton
+        .chain([7, 7]) // cooked rabbit and mutton
+        .chain([2]); // copper hoe
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
-        // Horse armor cannot stack. Feed each piece as the prior one
+        // Horse armor and hoes cannot stack. Feed each piece as the prior one
         // completes, without idling the furnace between inputs.
-        let single = matches!(input.stack.id, 418 | 513);
+        let single = matches!(input.stack.id, 418 | 513 | 722);
         let batch = Stack {
             count: if single { 1 } else { 20 },
             ..input.stack
@@ -340,7 +341,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 125);
+    assert_eq!(inputs.len(), 126);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -374,7 +375,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     }
                 };
                 click(&mut l, &mut w, &mut b, cmd);
-                let mergeable = old == new && !matches!(old.id, 418 | 513);
+                let mergeable = old == new && !matches!(old.id, 418 | 513 | 722);
                 let ignored = !mergeable && merge_only;
                 let topped = mergeable && route != "key";
                 let carried = if cursor {
@@ -436,10 +437,10 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                 }
             }
         }
-        // Two kinds of horse armor cannot top up. Replacements keep
+        // Horse armor and copper hoes cannot top up. Replacements keep
         // progress for identical inputs and within each shared recipe.
         let pairs = inputs.len().pow(2);
-        let stackable = inputs.len() - 2;
+        let stackable = inputs.len() - 3;
         let compatible = inputs.len() + 4 * 10 * 9 + 12 * 11;
         assert_eq!(
             (reset, kept, rejected),
@@ -582,6 +583,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     | 218
                     | 418
                     | 513
+                    | 722
                     | 604
                     | 645
                     | 646
@@ -604,7 +606,12 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     (kind == expected).then_some(product),
                     "{block:?} {input:?}"
                 );
-                for _ in 0..99 {
+                let time = if matches!(id, 418 | 513 | 722) {
+                    200
+                } else {
+                    100
+                };
+                for _ in 1..time {
                     f.tick_at(block);
                 }
                 assert_eq!(f.output, None);
@@ -612,7 +619,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                 if kind == expected {
                     assert_eq!(
                         (f.input, f.fuel, f.output, f.burn_left),
-                        (None, None, Some(product), 701)
+                        (None, None, Some(product), 801 - time)
                     );
                     assert!(value(product, 1) > 0);
                 } else {
@@ -624,7 +631,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
             }
         }
     }
-    assert_eq!(totals, [24, 9, 92]);
+    assert_eq!(totals, [25, 9, 92]);
 }
 
 #[test]
@@ -668,6 +675,40 @@ fn specialized_recycling_accepts_wear_and_rejects_invalid_inputs() {
         for block in [Block::BlastFurnace, Block::Smoker] {
             assert_eq!(Furnace::result_at(block, input), None);
         }
+    }
+}
+
+#[test]
+fn unloaded_furnaces_preserve_the_last_cooking_tick_and_earned_credit() {
+    for block in [Block::Furnace, Block::SmokerEast] {
+        let (mut l, mut w, mut a, mut b) = start_at(block, stack(365, 3), Stack::one(263));
+        let time = Furnace::cook_time(block);
+        advance(&mut l, &mut w, usize::from(time * 3 - 1));
+        let hot = l.furnace_at(SITE).unwrap();
+        assert_eq!(hot.output, Some(stack(366, 2)));
+        assert_eq!(hot.cook_ticks, time - 1);
+        let remaining = hot.burn_left;
+        w.unload(rustcraft_voxel::ChunkPos::at(SITE[0], SITE[2]));
+        l = reload(&l);
+
+        // Enough time to finish cooking and extinguish the fire if ticking.
+        advance(&mut l, &mut w, usize::from(remaining) + 1);
+        assert!(w.loaded_block(SITE).is_none());
+        let paused = l.furnace_at(SITE).unwrap();
+        assert_eq!(paused.input, Some(Stack::one(365)));
+        assert_eq!(paused.output, Some(stack(366, 2)));
+        assert_eq!((paused.cook_ticks, paused.burn_left), (time - 1, remaining));
+        assert_eq!(l.furnace_xp[&SITE], 14);
+
+        assert_eq!(at(&mut w, SITE), block.furnace_state(true));
+        advance(&mut l, &mut w, 1);
+        assert_eq!(l.furnace_xp[&SITE], 21);
+        for actor in [&mut a, &mut b] {
+            click(&mut l, &mut w, actor, Command::QuickMove(Slot::SmeltResult));
+        }
+        assert_eq!(a.pack.items.belt[0], Some(stack(366, 3)));
+        assert_eq!(b.pack.items, crate::Inventory::default());
+        assert_eq!((xp(&a), xp(&b), l.furnace_xp[&SITE]), (1, 0, 1));
     }
 }
 
@@ -836,5 +877,147 @@ fn specialized_quick_move_routes_inputs_and_break_spills_each_slot_once() {
         );
         assert!(matches!(b.station, Station::Closed));
         assert_eq!(xp(&b), 0);
+    }
+}
+
+#[test]
+fn empty_bucket_is_one_vessel_in_a_hot_furnace_and_never_a_fuel() {
+    let (mut l, mut w, mut a, mut b) = start(stack(4232, 1), stack(263, 1));
+    advance(&mut l, &mut w, 1);
+    assert_eq!(l.forge(SITE).fuel, None);
+    let buckets = stack(325, 16);
+    a.pack.items.belt[0] = Some(buckets);
+    click(&mut l, &mut w, &mut a, Command::QuickMove(Slot::Belt(0)));
+    assert_eq!(a.pack.items.bag[0], Some(buckets));
+    click(&mut l, &mut w, &mut a, Command::Click(Slot::Bag(0), false));
+    let mut sweep = Spread::default();
+    assert!(sweep.visit(Slot::Fuel, buckets, None));
+    assert_eq!(
+        Spread::CREATIVE_FILL.placement(Slot::Fuel, buckets, None),
+        Some(Stack::one(325))
+    );
+    click(&mut l, &mut w, &mut a, Command::Click(Slot::Fuel, false));
+    b.pack.cursor = Some(buckets);
+    click(&mut l, &mut w, &mut b, Command::Spread(sweep));
+    click(&mut l, &mut w, &mut b, Command::Click(Slot::Fuel, true));
+    assert_eq!(b.pack.cursor, Some(buckets));
+    assert_eq!(a.pack.cursor, Some(stack(325, 15)));
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+    let mut l = reload(&l);
+    advance(&mut l, &mut w, 199);
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(326)));
+    assert_eq!(l.forge(SITE).output, Some(Stack::one(19)));
+    click(&mut l, &mut w, &mut a, Command::Click(Slot::Fuel, false));
+    assert_eq!(a.pack.cursor, Some(stack(325, 15)));
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(326)));
+}
+
+#[test]
+fn empty_bucket_transfer_caps_only_the_fuel_slot_and_preserves_old_singles() {
+    let (mut l, mut w, mut a, _) = start(stack(4232, 1), stack(263, 1));
+    advance(&mut l, &mut w, 1);
+    let buckets = stack(325, 16);
+    a.pack.items.belt[0] = Some(buckets);
+    click(&mut l, &mut w, &mut a, Command::SwapBelt(Slot::Fuel, 0));
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+    assert_eq!(a.pack.items.belt[0], Some(stack(325, 15)));
+    click(&mut l, &mut w, &mut a, Command::QuickMove(Slot::Fuel));
+    assert_eq!(a.pack.items.belt[0], Some(buckets));
+    assert_eq!(l.forge(SITE).fuel, None);
+    click(
+        &mut l,
+        &mut w,
+        &mut a,
+        Command::MoveStack(Slot::Belt(0), Slot::Fuel),
+    );
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+    assert_eq!(a.pack.items.belt[0], Some(stack(325, 15)));
+    click(
+        &mut l,
+        &mut w,
+        &mut a,
+        Command::MoveStack(Slot::Fuel, Slot::Belt(0)),
+    );
+    assert_eq!(a.pack.items.belt[0], Some(buckets));
+    assert_eq!(l.forge(SITE).fuel, None);
+    for count in [1, 2, 16] {
+        let s = stack(325, count);
+        assert_eq!(reload(&s), s);
+    }
+    for s in [
+        stack(325, 0),
+        stack(325, 17),
+        Stack {
+            meta: 1,
+            ..Stack::one(325)
+        },
+    ] {
+        assert!(!s.valid_for_transfer());
+    }
+    l.forge(SITE).fuel = Some(buckets);
+    let saved = serde_json::to_vec(&l).unwrap();
+    assert!(serde_json::from_slice::<Life>(&saved).is_err());
+}
+
+#[test]
+fn hotbar_bucket_swap_credits_only_the_fuel_that_reaches_the_pack() {
+    use crate::progress::Goal;
+    for available in [0, 3, 16] {
+        let logs = stack(17, 16);
+        let (mut l, mut w, mut a, _) = start(stack(4232, 1), logs);
+        a.journal.award(Goal::Pack);
+        a.pack.items.belt.fill(Some(stack(1, 64)));
+        a.pack.items.bag.fill(Some(stack(1, 64)));
+        if available != 0 {
+            a.pack.items.bag[0] = Some(stack(17, 64 - available));
+        }
+        a.pack.items.belt[0] = Some(stack(325, 16));
+        for _ in 0..2 {
+            click(&mut l, &mut w, &mut a, Command::SwapBelt(Slot::Fuel, 0));
+            assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+            assert_eq!(a.pack.items.belt[0], Some(stack(325, 15)));
+            assert_eq!(
+                a.pack.items.bag[0],
+                Some(stack(if available == 0 { 1 } else { 17 }, 64))
+            );
+            let dropped = l
+                .entities
+                .iter()
+                .map(|e| match &e.body {
+                    Body::Drop(s) if s.id == 17 => u16::from(s.count),
+                    _ => 0,
+                })
+                .sum::<u16>();
+            assert_eq!(dropped, u16::from(16 - available));
+            assert_eq!(a.journal.has(Goal::Wood), available > 0);
+        }
+    }
+}
+
+#[test]
+fn recycling_preserves_wear_through_restart_and_burns_blast_fuel_at_double_rate() {
+    for (id, nugget) in [(722, 606), (292, 452), (294, 371)] {
+        let input = Stack {
+            meta: u64::from(crate::item(id).unwrap().wear - 1),
+            ..Stack::one(id)
+        };
+        let mut f = Furnace {
+            input: Some(input),
+            fuel: Some(Stack::one(263)),
+            ..Default::default()
+        };
+        for _ in 0..199 {
+            f.tick_at(Block::BlastFurnace);
+        }
+        let mut f: Furnace = reload(&f);
+        assert_eq!(
+            (f.input, f.cook_ticks, f.output, f.burn_left),
+            (Some(input), 199, None, 602)
+        );
+        f.tick_at(Block::LitBlastFurnaceEast);
+        assert_eq!(
+            (f.input, f.cook_ticks, f.output, f.burn_left),
+            (None, 0, Some(Stack::one(nugget)), 601)
+        );
     }
 }

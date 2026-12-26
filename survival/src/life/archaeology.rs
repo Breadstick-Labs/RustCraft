@@ -72,12 +72,11 @@ pub fn brush_loot(seed: u64, [x, y, z]: Cell, block: Block) -> Option<Stack> {
         return Some(Stack::one(tickets[ticket]));
     }
     let id = [680, 680, 681, 681, 336, 388, 280, 682][(roll & 7) as usize];
-    let mut stack = Stack::one(id);
-    if id == 682 {
-        // Keep the dose on the serving so trading or saving never rerolls it.
-        stack.meta = (roll >> 3) % 4 + 1;
-    }
-    Some(stack)
+    Some(if id == 682 {
+        Stack::loot_stew(roll >> 3)
+    } else {
+        Stack::one(id)
+    })
 }
 
 impl Life {

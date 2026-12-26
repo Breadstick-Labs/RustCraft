@@ -8,6 +8,12 @@ pub enum Difficulty {
     Hard,
 }
 
+pub(crate) enum Hazard {
+    Drowning,
+    HeatContact,
+    Burning,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct Vitals {
@@ -264,23 +270,22 @@ impl Vitals {
         fire: bool,
         lava: bool,
     ) {
-        self.tick_with_heat(
-            difficulty,
-            submerged,
-            wet,
-            u8::from(fire),
-            lava,
-            |damage, _| damage,
+        self.tick_hazards(submerged, wet, u8::from(fire), lava, |damage, _| damage);
+        self.tick_food(
+            crate::rules::ServerRules {
+                difficulty,
+                ..Default::default()
+            },
+            |damage| damage,
         );
     }
-    pub(crate) fn tick_with_heat(
+    pub(crate) fn tick_hazards(
         &mut self,
-        difficulty: Difficulty,
         submerged: bool,
         wet: bool,
         fire: u8,
         lava: bool,
-        mut reduce: impl FnMut(u8, bool) -> u8,
+        mut reduce: impl FnMut(u8, Hazard) -> u8,
     ) {
         if self.health == 0 {
             return;
@@ -291,7 +296,7 @@ impl Vitals {
             if self.air <= -20 {
                 self.air = 0;
                 let d = self.accept_hit(2, false);
-                self.lose_health(reduce(d, false));
+                self.lose_health(reduce(d, Hazard::Drowning));
             }
         } else {
             self.air = 300
@@ -312,20 +317,39 @@ impl Vitals {
         } else {
             0
         };
-        let accepted = self.accept_hit(heat, fire > 0 || lava);
-        self.lose_health(reduce(accepted, fire > 0 || lava));
+        let contact = fire > 0 || lava;
+        let accepted = self.accept_hit(heat, contact);
+        let hazard = if contact {
+            Hazard::HeatContact
+        } else {
+            Hazard::Burning
+        };
+        self.lose_health(reduce(accepted, hazard));
+    }
+
+    pub(crate) fn tick_food(
+        &mut self,
+        rules: crate::rules::ServerRules,
+        spend_absorption: impl FnOnce(u8) -> u8,
+    ) {
         // A lethal contact wins even when natural recovery is due on this tick.
         if self.health == 0 {
             return;
         }
+        let difficulty = rules.difficulty;
         // Peaceful recovery runs alongside food-based regeneration.
         self.peaceful_ticks = (self.peaceful_ticks + 1) % 20;
-        if difficulty == Difficulty::Peaceful {
+        if rules.natural_regeneration && difficulty == Difficulty::Peaceful {
             if self.peaceful_ticks.is_multiple_of(10) && self.food < 20 {
                 self.food += 1;
             }
             if self.peaceful_ticks == 0 {
                 self.heal(1);
+                // Peaceful grants a whole point even at full health. The
+                // threshold is checked before the pulse, unlike eating.
+                if self.saturation < 20. {
+                    self.saturation += 1.;
+                }
             }
         }
         if self.exhaustion > 4.0 {
@@ -336,7 +360,7 @@ impl Vitals {
                 self.food = self.food.saturating_sub(1)
             }
         }
-        if self.food >= 18 && self.exact_health() < 20. {
+        if rules.natural_regeneration && self.food >= 18 && self.exact_health() < 20. {
             let fast = self.food == 20 && self.saturation > 0.0;
             // Eating can switch to the fast interval mid-count.
             self.food_timer = self.food_timer.saturating_add(1);
@@ -348,16 +372,20 @@ impl Vitals {
                 self.food_timer = 0;
             }
         } else if self.food == 0 {
-            self.food_timer += 1;
-            if self.food_timer == 80 {
+            self.food_timer = self.food_timer.saturating_add(1);
+            if self.food_timer >= 80 {
                 let floor = match difficulty {
                     Difficulty::Hard => 0,
                     Difficulty::Normal => 1,
-                    Difficulty::Easy => 10,
-                    Difficulty::Peaceful => 20,
+                    // A difficulty change can leave the bar empty, especially
+                    // with natural recovery disabled.
+                    Difficulty::Easy | Difficulty::Peaceful => 10,
                 };
                 if self.health > floor {
-                    self.hit(1)
+                    // Starvation bypasses armor and Resistance, but still
+                    // spends golden hearts before ordinary health.
+                    let accepted = self.accept_hit(1, false);
+                    self.lose_health(spend_absorption(accepted));
                 }
                 self.food_timer = 0;
             }
@@ -475,6 +503,96 @@ mod tests {
             serde_json::from_value(serde_json::to_value(v).unwrap()).unwrap();
         advance(&mut restored, 1);
         assert_eq!(restored.health, 20);
+    }
+
+    #[test]
+    fn peaceful_starvation_survives_a_rule_change_with_an_empty_food_bar() {
+        let mut v = Vitals {
+            health: 12,
+            food: 0,
+            saturation: 0.,
+            ..Vitals::default()
+        };
+        advance(&mut v, 79);
+        let mut v: Vitals = serde_json::from_slice(&serde_json::to_vec(&v).unwrap()).unwrap();
+        let rules = crate::rules::ServerRules {
+            difficulty: Difficulty::Peaceful,
+            natural_regeneration: false,
+            ..Default::default()
+        };
+        let tick = |v: &mut Vitals| {
+            v.tick_hazards(false, false, 0, false, |d, _| d);
+            v.tick_food(rules, |d| d);
+        };
+        tick(&mut v);
+        assert_eq!((v.health, v.food, v.saturation), (11, 0, 0.));
+        for _ in 0..79 {
+            tick(&mut v);
+        }
+        assert_eq!(v.health, 11);
+        tick(&mut v);
+        assert_eq!(v.health, 10);
+        for _ in 0..80 {
+            tick(&mut v);
+        }
+        assert_eq!((v.health, v.food, v.exhaustion), (10, 0, 0.));
+        for _ in 0..20 {
+            v.tick(Difficulty::Peaceful, false, false, false, false);
+        }
+        assert_eq!((v.health, v.food, v.saturation), (11, 2, 1.));
+    }
+
+    #[test]
+    fn peaceful_refills_saturation_once_per_second_even_at_full_health() {
+        let mut v = Vitals {
+            food: 18,
+            saturation: 0.,
+            ..Vitals::default()
+        };
+        let tick = |v: &mut Vitals| v.tick(Difficulty::Peaceful, false, false, false, false);
+        for _ in 0..19 {
+            tick(&mut v);
+        }
+        assert_eq!((v.food, v.saturation), (19, 0.));
+        let mut v: Vitals = serde_json::from_slice(&serde_json::to_vec(&v).unwrap()).unwrap();
+        tick(&mut v);
+        assert_eq!((v.food, v.saturation, v.exhaustion), (20, 1., 0.));
+        for _ in 0..400 {
+            tick(&mut v);
+        }
+        assert_eq!(v.saturation, 20.);
+        v.saturation = 19.5;
+        for _ in 0..40 {
+            tick(&mut v);
+        }
+        assert_eq!(v.saturation, 20.5);
+        v.saturation = 0.;
+        advance(&mut v, 40);
+        assert_eq!(v.saturation, 0.);
+    }
+
+    #[test]
+    fn peaceful_recovery_precedes_exhaustion_and_saturated_healing() {
+        let mut v = Vitals {
+            health: 15,
+            saturation: 0.,
+            peaceful_ticks: 19,
+            food_timer: 19,
+            ..Vitals::default()
+        };
+        let mut tired = v.clone();
+        tired.exhaust(5.);
+        for player in [&mut v, &mut tired] {
+            player.tick(Difficulty::Peaceful, false, false, false, false);
+        }
+        assert_eq!(
+            (v.exact_health(), v.saturation, v.exhaustion),
+            (16. + 1. / 6., 1., 1.)
+        );
+        assert_eq!(
+            (tired.exact_health(), tired.saturation, tired.exhaustion),
+            (16., 0., 1.)
+        );
     }
 
     #[test]

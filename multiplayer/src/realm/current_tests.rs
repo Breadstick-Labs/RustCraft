@@ -96,7 +96,16 @@ fn peers_see_heads_and_keep_the_metadata_of_equipment_and_pottery() -> Result<()
         let frame = realm.frame(&viewer, &mut Baseline::default())?;
         assert_eq!(frame.peers[0].armor[0], head);
     }
-    for stack in [boots, book, warm, cold] {
+    let mut fishing_book = Stack::one(403);
+    let spells = rustcraft_survival::enchant::roll(346, 30, 48).unwrap();
+    fishing_book.enchant(spells);
+    assert_eq!(fishing_book.spells(), spells);
+    assert_eq!(spells.level(rustcraft_survival::enchant::LURE), 3);
+    assert_eq!(
+        spells.level(rustcraft_survival::enchant::LUCK_OF_THE_SEA),
+        3
+    );
+    for stack in [boots, book, fishing_book, warm, cold] {
         realm.explorers.get_mut(&wearer).unwrap().pack.items.belt[slot] = Some(stack);
         let frame = realm.frame(&viewer, &mut Baseline::default())?;
         let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
@@ -466,5 +475,36 @@ fn logic_game_test_operator_permissions_and_persistent_result() -> Result<()> {
     assert_eq!(block(&mut r), Block::TestPassed);
     ops.run(None, "deop Maker", 200)?;
     assert!(ops.run(Some(id), "/test reset", 250).is_err());
+    Ok(())
+}
+
+#[test]
+fn bulk_bucket_gifts_report_only_the_room_in_valid_stacks() -> Result<()> {
+    use crate::operators::{Action, Operators};
+    let dir = tempfile::tempdir()?;
+    let mut ops = Operators::open(dir.path(), Default::default())?;
+    let mut r = Realm::open(dir.path(), "99", None)?;
+    let id = [8; 32];
+    ops.joined(id, "Maker".into());
+    r.join(id, "Maker".into(), 3)?;
+    let (Action::Give(player, item), _) = ops.run(None, "give Maker 325 64", 0)? else {
+        panic!()
+    };
+    let full = Stack {
+        count: 16,
+        ..Stack::one(325)
+    };
+    assert_eq!(r.give(player, item)?, "Gave 64 of item 325");
+    let inv = &mut r.explorers.get_mut(&id).unwrap().pack.items;
+    assert_eq!(&inv.belt[..4], &[Some(full); 4]);
+    inv.belt.fill(Some(full));
+    inv.bag.fill(Some(full));
+    inv.belt[4] = None;
+    inv.bag[2] = Some(Stack { count: 15, ..full });
+    assert_eq!(r.give(player, item)?, "Gave 17 of item 325");
+    assert_eq!(r.give(player, item)?, "Gave 0 of item 325");
+    assert!(r.give(player, Stack { meta: 1, ..item }).is_err());
+    let inv = &r.explorers[&id].pack.items;
+    assert!(inv.belt.iter().chain(&inv.bag).all(|v| *v == Some(full)));
     Ok(())
 }

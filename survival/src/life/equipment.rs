@@ -343,6 +343,18 @@ impl Explorer {
             _ => self.gear.absorb(d, true),
         }
     }
+
+    pub(super) fn tick_food_effects(&mut self) {
+        if self.vitals.health == 0 || self.mode == crate::progress::Mode::Creative {
+            return;
+        }
+        if let Some(level) = self.gear.active(Effect::Hunger) {
+            self.vitals.exhaust(0.005 * (1. + f32::from(level)));
+        }
+        if let Some(level) = self.gear.active(Effect::Saturation) {
+            self.vitals.eat_meal(level.saturating_add(1), 1., true);
+        }
+    }
 }
 fn shelves(w: &mut World, [x, y, z]: Cell) -> u8 {
     let mut count = 0;
@@ -377,6 +389,7 @@ impl Life {
         &mut self.brewing[index].1
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
+        a.tick_food_effects();
         self.tick_body_effects(a, feet, false, false);
     }
     pub(super) fn tick_body_effects(
@@ -410,19 +423,26 @@ impl Life {
             if damage > 0 {
                 a.hurt(damage, 0, false);
             }
-            let mut poisoned = false;
+            // Cave spider bites have a separate saved timer. Only the
+            // strongest, longest active poison can pulse before both age.
+            let mut poison = Dose {
+                effect: Effect::Poison,
+                ticks: a.poison,
+                amplifier: 0,
+                splash: false,
+            };
             for d in active_effects(&a.gear.effects) {
                 match d.effect {
-                    Effect::Hunger => a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier))),
                     Effect::Regeneration if d.pulse(50) => a.vitals.heal(1),
-                    Effect::Poison if d.pulse(25) && a.vitals.health > 1 => poisoned = true,
+                    Effect::Poison if d.amplifier > 0 || d.ticks > poison.ticks => poison = *d,
                     _ => {}
                 }
             }
-            if poisoned {
+            if poison.ticks > 0 && poison.pulse(25) && a.vitals.health > 1 {
                 a.hurt(1, 0, false);
             }
         }
+        a.poison = a.poison.saturating_sub(1);
         let fireproof = a.gear.active(Effect::FireResistance).is_some();
         a.gear.age();
         if !creative && !fireproof {
@@ -493,7 +513,7 @@ impl Life {
                     .is_none_or(|s| super::transfers::accepts(Slot::Armor(i), s))
             {
                 let old = *dest;
-                super::transfers::deposit(Slot::Armor(i), &mut a.pack.cursor, dest, right);
+                crate::Pack::deposit(Slot::Armor(i), &mut a.pack.cursor, dest, right);
                 if old != *dest {
                     self.machines.vibrate(
                         w,
@@ -517,7 +537,7 @@ impl Life {
                         return true;
                     }
                     if let Some(target) = b.slot(index)
-                        && super::transfers::deposit(s, &mut a.pack.cursor, target, right)
+                        && crate::Pack::deposit(s, &mut a.pack.cursor, target, right)
                     {
                         a.brew_edited(b);
                     }
@@ -566,7 +586,7 @@ impl Life {
             && matches!(stack.id, 4320..=4326)
             && stack.armor_slot() == Some(0)
         {
-            return super::transfers::deposit(
+            return crate::Pack::deposit(
                 Slot::Armor(0),
                 &mut a.pack.items.belt[slot],
                 &mut a.gear.armor[0],
@@ -630,7 +650,7 @@ impl Life {
             {
                 if let Some((next, item)) = action.exchange
                     && hand.valid()
-                    && (item != 652 || hand == Stack::one(325))
+                    && (!matches!(hand.id, 326 | 327 | 374) || hand.meta == 0)
                     && self.change(w, h, next)
                 {
                     a.journal.use_item(hand.id);
@@ -651,23 +671,7 @@ impl Life {
                         });
                         return true;
                     }
-                    if item == 652 {
-                        a.take_powder(slot);
-                        return true;
-                    }
-                    let washed = hand.wash_banner();
-                    if washed.is_none() && !matches!(hand.id, 327 | 652) && item != 327 {
-                        a.interaction.tell(
-                            if matches!(item, 326 | 373) {
-                                Feedback::DrewWater
-                            } else {
-                                Feedback::PouredWater
-                            },
-                            self.time,
-                        );
-                    }
-                    if washed.is_some() || a.mode != crate::progress::Mode::Creative {
-                        let result = washed.unwrap_or_else(|| Stack::one(item));
+                    if let Some(result) = hand.wash_banner() {
                         if hand.count == 1 {
                             a.pack.items.belt[slot] = Some(result);
                         } else {
@@ -675,6 +679,17 @@ impl Life {
                             if let Some(extra) = a.pack.items.insert(result) {
                                 self.drop_stack(aim.feet, extra);
                             }
+                        }
+                    } else {
+                        self.fill_container(a, slot, aim.feet, Stack::one(item));
+                        match (hand.id, item) {
+                            (325, 326) | (374, 373) => {
+                                a.interaction.tell(Feedback::DrewWater, self.time);
+                            }
+                            (326, 325) | (373, 374) => {
+                                a.interaction.tell(Feedback::PouredWater, self.time);
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -734,34 +749,10 @@ impl Life {
                     return true;
                 }
                 (Some(374), source) if source.water_material() == Block::Water => {
-                    let items = &mut a.pack.items;
-                    let water = Stack::one(373);
                     if let Some(glass) = held.filter(|s| s.valid() && s.meta == 0) {
-                        if a.mode == crate::progress::Mode::Creative {
-                            // Keep the glass selected. Do not overwrite the
-                            // filled bottle on restoration or flood a full bag.
-                            if !items
-                                .belt
-                                .iter()
-                                .chain(&items.bag)
-                                .any(|s| *s == Some(water))
-                                && items.insert(water).is_none()
-                            {
-                                a.journal.use_item(glass.id);
-                                a.interaction.tell(Feedback::DrewWater, self.time);
-                            }
-                        } else {
-                            if glass.count == 1 {
-                                items.belt[slot] = Some(water);
-                            } else {
-                                consume(&mut items.belt[slot]);
-                                if let Some(s) = items.insert(water) {
-                                    self.drop_stack(aim.feet, s);
-                                }
-                            }
-                            a.journal.use_item(glass.id);
-                            a.interaction.tell(Feedback::DrewWater, self.time);
-                        }
+                        self.fill_container(a, slot, aim.feet, Stack::one(373));
+                        a.journal.use_item(glass.id);
+                        a.interaction.tell(Feedback::DrewWater, self.time);
                     }
                     return true;
                 }

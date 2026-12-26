@@ -88,6 +88,12 @@ pub(super) struct Alchemy {
     reactions: Vec<reactions::Reaction>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::life) closed_water: BTreeMap<u64, u64>,
+    // Only idle lines need this deadline. Older casts keep their existing
+    // water history until the next missed bite starts a new wait.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) approaches: BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) rods: BTreeMap<u64, crate::furnishings::RodCast>,
     #[serde(skip)]
     burst: Vec<(Point, Dose, Option<u64>)>,
     // Poison and Harming bypass the ordinary melee/projectile alarm.

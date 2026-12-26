@@ -61,6 +61,9 @@ pub(super) fn melee(
         let slot = player.player.slot;
         let feet = online[&target].player.feet;
         let input = &mut online.get_mut(&source).unwrap().input;
+        // A peer intercepts the mine or attack before act_from can
+        // cancel the serving, including on the final bite.
+        actors.get_mut(&source).unwrap().interrupt_meal();
         input.edit = None;
         if !attack {
             continue;

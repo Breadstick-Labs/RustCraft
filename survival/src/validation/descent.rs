@@ -422,3 +422,270 @@ fn hay_bale_touchdown_survives_a_save_and_jump_before_the_actor_tick() {
     life.tick_avatar(&mut w, &mut actor, &mut p, false);
     assert_eq!(actor.vitals.health, 19);
 }
+
+#[test]
+fn trampling_a_wet_field_lifts_the_player_and_releases_one_harvest() {
+    use crate::life::Body;
+    let surface = Y as f32 + 15. / 16.;
+    for (crop, item) in [(Wheat, 296), (Beetroots3, crate::orchard::BEETROOT)] {
+        let (mut w, mut player, mut life, mut actor) = rig(surface + 4.);
+        let soil = [X, Y, 0];
+        w.set(X, Y, 0, Farmland);
+        w.set(X, Y + 1, 0, crop);
+        w.set(X + 1, Y, 0, Water);
+        w.set(X + 1, Y + 1, 0, Glowstone);
+        life.environment.plant_tick(&mut w, 0, 0, soil);
+        for t in 1..=40 {
+            player.step(&mut w, Default::default(), false, 0.05);
+            life.tick_players(&mut w, [(&actor, &player)]);
+            life.tick_avatar(&mut w, &mut actor, &mut player, false);
+            if t == 3 {
+                restore(&mut w, &mut player, &mut life, &mut actor);
+            }
+            if player.grounded() {
+                break;
+            }
+        }
+        assert_eq!(w.get(X, Y, 0), Dirt);
+        assert_eq!(player.feet, [15.5, Y as f32 + 1., 0.5]);
+        assert!(!player.obstructed_by_edit(&w));
+        assert_eq!(actor.vitals.health, 19);
+        restore(&mut w, &mut player, &mut life, &mut actor);
+        for _ in 0..2 {
+            life.tick_players(&mut w, [(&actor, &player)]);
+            life.tick_avatar(&mut w, &mut actor, &mut player, false);
+            assert_eq!(w.get(X, Y + 1, 0), Air);
+            let produce: u8 = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) if s.id == item => Some(s.count),
+                    _ => None,
+                })
+                .sum();
+            assert_eq!(produce, 1);
+            assert_eq!(actor.vitals.health, 19);
+        }
+    }
+}
+
+#[test]
+fn field_trampling_uses_fall_distance_once_per_landing() {
+    let surface = Y as f32 + 15. / 16.;
+    let (mut w, mut player, mut life, mut actor) = rig(surface);
+    for (distance, expected) in [(0., 0..=0), (0.5, 0..=0), (1., 96..=160), (1.5, 256..=256)] {
+        let mut trampled = 0;
+        for attempt in 0..256 {
+            actor.reset_fall();
+            player.relocate([15.5, surface + distance, 0.5]);
+            w.set(X, Y, 0, Farmland);
+            for t in 1..=24 {
+                player.step(&mut w, Default::default(), false, 0.05);
+                life.time = attempt * 32 + t;
+                life.tick_avatar(&mut w, &mut actor, &mut player, false);
+                if player.grounded() {
+                    break;
+                }
+            }
+            assert!(player.grounded());
+            let result = w.get(X, Y, 0);
+            trampled += i32::from(result == Dirt);
+            life.time += 1;
+            life.tick_avatar(&mut w, &mut actor, &mut player, false);
+            assert_eq!(w.get(X, Y, 0), result);
+        }
+        assert!(expected.contains(&trampled), "{distance} -> {trampled}");
+    }
+}
+
+#[test]
+fn held_jump_does_not_skip_trampling_between_actor_ticks() {
+    let (mut w, mut p, mut life, mut actor) = rig(99.);
+    w.set(X, Y, 0, Farmland);
+    for step in 1..=60 {
+        p.step(&mut w, Default::default(), true, 1. / 60.);
+        if step % 3 == 0 {
+            life.time += 1;
+            life.tick_avatar(&mut w, &mut actor, &mut p, false);
+        }
+    }
+    assert_eq!(w.get(X, Y, 0), Dirt);
+    assert!(!p.grounded());
+    assert!(p.feet[1] > Y as f32 + 1.);
+    assert_eq!(actor.vitals.health, 13);
+}
+
+#[test]
+fn trampling_cannot_bury_a_second_player() {
+    let surface = Y as f32 + 15. / 16.;
+    let (mut w, mut p, mut life, mut actor) = rig(surface + 2.);
+    let mut other = Explorer::default();
+    other.owner = actor.owner + 1;
+    let mut nearby = p;
+    nearby.relocate([15.5, surface, 0.5]);
+    w.set(X, Y, 0, Farmland);
+    w.set(X, Y + 1, 0, Wheat);
+    for _ in 0..24 {
+        p.step(&mut w, Default::default(), false, 0.05);
+        life.tick_players(&mut w, [(&actor, &p), (&other, &nearby)]);
+        life.tick_avatar(&mut w, &mut actor, &mut p, false);
+        if p.grounded() {
+            break;
+        }
+    }
+    assert!(p.grounded());
+    assert_eq!(w.get(X, Y, 0), Farmland);
+    assert_eq!(w.get(X, Y + 1, 0), Wheat);
+    assert!(!nearby.obstructed_by_edit(&w));
+}
+
+#[test]
+fn creative_players_can_trample_only_on_foot() {
+    let surface = Y as f32 + 15. / 16.;
+    for flying in [false, true] {
+        let (mut w, mut p, mut life, mut actor) = rig(surface + 4.);
+        actor.mode = crate::progress::Mode::Creative;
+        actor.flying = flying;
+        w.set(X, Y, 0, Farmland);
+        for _ in 0..24 {
+            p.step(&mut w, Default::default(), false, 0.05);
+            life.time += 1;
+            life.tick_avatar(&mut w, &mut actor, &mut p, false);
+            if p.grounded() {
+                break;
+            }
+        }
+        assert!(p.grounded());
+        assert_eq!(w.get(X, Y, 0), if flying { Farmland } else { Dirt });
+        assert_eq!(actor.vitals.health, 20);
+    }
+}
+
+#[test]
+fn jumping_from_a_row_can_trample_it_on_landing() {
+    let surface = Y as f32 + 15. / 16.;
+    let (mut w, mut p, mut life, mut actor) = rig(surface);
+    w.set(X, Y, 0, Farmland);
+    p.step(&mut w, Default::default(), false, 0.05);
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert!(p.grounded());
+    assert_eq!(w.get(X, Y, 0), Farmland);
+    for _ in 0..24 {
+        for step in 0..30 {
+            p.step(&mut w, Default::default(), step == 0, 0.05);
+            life.time += 1;
+            life.tick_avatar(&mut w, &mut actor, &mut p, false);
+            if p.grounded() {
+                assert_ne!(step, 0);
+                break;
+            }
+            assert_eq!(w.get(X, Y, 0), Farmland);
+        }
+        assert!(p.grounded());
+        if w.get(X, Y, 0) == Dirt {
+            break;
+        }
+    }
+    assert_eq!(w.get(X, Y, 0), Dirt);
+    assert_eq!(actor.vitals.health, 20);
+}
+
+#[derive(Clone, Copy)]
+enum Arrival {
+    Respawn,
+    Ejection,
+    Fruit,
+}
+
+#[test]
+fn trampling_checks_the_other_players_new_landing_in_either_turn_order() {
+    check_arrival(Arrival::Fruit);
+}
+
+#[test]
+fn trampling_checks_a_respawn_beside_a_bed_in_either_turn_order() {
+    check_arrival(Arrival::Respawn);
+}
+
+#[test]
+fn trampling_checks_an_ejected_passenger_in_either_turn_order() {
+    check_arrival(Arrival::Ejection);
+}
+
+fn check_arrival(arrival: Arrival) {
+    use crate::{
+        Stack,
+        life::{Aim, Command},
+    };
+    for arrive_first in [true, false] {
+        let mut w = World::with_generator(23, Generator::Void);
+        let mut life = Life::default();
+        let mut visitor = Explorer::default();
+        let mut jumper = Explorer::default();
+        visitor.owner = 42;
+        jumper.owner = 43;
+        w.set(100, 114, 100, Stone);
+        w.set(108, 114, 94, Farmland);
+        let mut a = Player::new(23);
+        a.relocate([100.5, 115., 100.5]);
+        let mut b = Player::new(23);
+        b.relocate([108.5, 116.9375, 94.5]);
+        let action = match arrival {
+            Arrival::Respawn => {
+                w.set(107, 114, 94, Stone);
+                w.set(107, 115, 94, Bed);
+                visitor.bed = Some([107, 115, 94]);
+                visitor.vitals.health = 0;
+                Some(Command::Respawn)
+            }
+            Arrival::Ejection => {
+                // A vanished cart leaves the seated rider under a low roof.
+                a.relocate([107.5, 115.5, 94.5]);
+                w.set(107, 117, 94, Stone);
+                visitor.mount = Some(crate::life::Ride::Craft(1));
+                None
+            }
+            Arrival::Fruit => {
+                visitor.pack.items.belt[0] = Some(Stack::one(650));
+                Some(Command::EndMeal)
+            }
+        };
+        let aim = Aim {
+            feet: a.feet,
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        if matches!(arrival, Arrival::Fruit) {
+            life.act(&mut w, &mut visitor, aim, false, Some(Command::Eat));
+        }
+        for _ in 0..30 {
+            b.step(&mut w, Default::default(), false, 0.05);
+            if b.grounded() {
+                break;
+            }
+        }
+        assert!(b.grounded());
+        life.time = 31;
+        life.tick_players(&mut w, [(&visitor, &a), (&jumper, &b)]);
+        if !arrive_first {
+            life.tick_avatar(&mut w, &mut jumper, &mut b, false);
+        }
+        life.tick_avatar(&mut w, &mut visitor, &mut a, false);
+        if let Some(cmd) = action {
+            let outcome = life.act_from(&mut w, &mut visitor, aim, false, Some(cmd), Some(&a));
+            a.relocate(outcome.teleport.unwrap());
+        }
+        assert_eq!([a.feet[0], a.feet[2]], [108.5, 94.5]);
+        if arrive_first {
+            life.tick_avatar(&mut w, &mut jumper, &mut b, false);
+        }
+        assert!(!a.obstructed_by_edit(&w), "{:?}", a.feet);
+        assert!(!b.obstructed_by_edit(&w));
+        assert_eq!(
+            w.get(108, 114, 94),
+            if arrive_first { Farmland } else { Dirt }
+        );
+    }
+}

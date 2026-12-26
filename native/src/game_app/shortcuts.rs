@@ -62,6 +62,11 @@ impl Desktop {
         }
     }
 
+    pub(super) fn brief_message(&self) -> Option<&str> {
+        let (start, msg) = self.feedback.as_ref()?;
+        (start.elapsed().as_secs() < 4 && !self.hide_hud).then_some(msg)
+    }
+
     pub(super) fn brief_messages(&mut self, ctx: &egui::Context) {
         if self.menu == Menu::Play {
             // Opening a station can itself earn an achievement. Wait until
@@ -72,21 +77,47 @@ impl Desktop {
             }
             self.check_goals();
         }
-        if let Some((start, msg)) = &self.feedback
-            && start.elapsed().as_secs() < 4
-            && !self.hide_hud
-        {
+        if let Some(msg) = self.brief_message() {
             let top = 12.;
             #[cfg(target_arch = "wasm32")]
             let top = crate::web::hud_top(ctx, top, Some(310.));
+            // Timed effects occupy the upper right. On short touch screens
+            // leave both thumbs free and show the award above the sight.
+            let anchor = (egui::Align2::LEFT_TOP, [12., top]);
+            let width = ctx.screen_rect().width() * 0.46;
+            let (msg, margin, font) = (msg, 8, egui::TextStyle::Body.resolve(&ctx.style()));
+            #[cfg(target_arch = "wasm32")]
+            let (anchor, width, msg, margin, font) = if let Some(gap) = super::view::touch_gap(ctx)
+            {
+                let zoom = ctx.zoom_factor();
+                let h = ctx.screen_rect().height();
+                // The first meal can add a row of hearts and move its
+                // receipt above the sight. Leave space for both notices.
+                let short = h * zoom <= 320.5;
+                let anchor = if short {
+                    (egui::Align2::CENTER_TOP, [0., 62. / zoom])
+                } else {
+                    (egui::Align2::CENTER_BOTTOM, [0., -h * 0.5 - 16. / zoom])
+                };
+                (
+                    anchor,
+                    (gap - 6. / zoom).min(width),
+                    msg.strip_prefix("Achievement unlocked · ").unwrap_or(msg),
+                    if short { 2 } else { 3 },
+                    egui::FontId::proportional(if short { 9. / zoom } else { 10. / zoom }),
+                )
+            } else {
+                (anchor, width, msg, margin, font)
+            };
             egui::Area::new("player_feedback".into())
-                .anchor(egui::Align2::RIGHT_TOP, [-12., top])
+                .anchor(anchor.0, anchor.1)
                 .show(ctx, |ui| {
                     egui::Frame::new()
                         .fill(Color32::from_black_alpha(215))
-                        .inner_margin(8)
+                        .inner_margin(margin)
                         .show(ui, |ui| {
-                            ui.label(msg);
+                            ui.set_max_width(width);
+                            ui.label(egui::RichText::new(msg).font(font));
                         });
                 });
         }

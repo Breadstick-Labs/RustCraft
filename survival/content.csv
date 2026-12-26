@@ -187,7 +187,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 250,Allium,allium,allium,64,0,0
 4096,Block of Coal,coal_block,coal_block,64,0,16000
 4097,Bone Block,bone_block,bone_block,64,0,0
-4098,Dried Kelp Block,dried_kelp_block,dried_kelp_block,64,0,4000
+4098,Dried Kelp Block,dried_kelp_block,dried_kelp_block,64,0,4001
 4099,Hay Bale,hay_block,hay_block,64,0,0
 4100,Block of Netherite,netherite_block,netherite_block,64,0,0
 4101,Block of Raw Gold,raw_gold_block,raw_gold_block,64,0,0
@@ -539,3 +539,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 702,Armadillo Scute,,armadillo_scute,64,0,0
 703,Wolf Armor,,wolf_armor,1,64,0
 704,Goat Horn,,goat_horn,1,0,0
+720,Pumpkin Pie,,pumpkin_pie,64,0,0
+721,White Dye,,white_dye,64,0,0
+722,Copper Hoe,,copper_hoe,1,190,0

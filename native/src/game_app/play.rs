@@ -180,7 +180,7 @@ impl Desktop {
         if let Some(slot) = frame.slot {
             self.player.slot = slot;
         }
-        if self.open_book(ctx, actions.pressed(Binding::Use)) {
+        if self.open_book(ctx, frame.use_press) {
             self.book_frame(ctx, dt, None);
             return;
         }

@@ -1,8 +1,11 @@
 use super::*;
 
+mod apples;
 mod capacity;
 mod generated;
+mod omen;
 mod payout;
+mod weights;
 
 #[test]
 fn generated_vault_previews_match_across_host_and_browser() {
@@ -261,8 +264,8 @@ fn relic_reward_provenance_and_equipment() {
             assert!((2..=5).contains(&items.len()));
             assert!(items.iter().all(|s| s.valid()));
             cores += items.iter().filter(|s| s.id == 4317).count();
-            let a = loot::trial(seed, ominous, 1);
-            let b = loot::trial(seed, ominous, 2);
+            let a = loot::trial(seed, ominous, 1, true);
+            let b = loot::trial(seed, ominous, 2, true);
             assert!(a.valid() && b.valid());
             let key = if ominous { 676 } else { 675 };
             assert_eq!(a.id == key, b.id == key);
@@ -291,7 +294,7 @@ fn relic_reward_provenance_and_equipment() {
         assert!(crate::creative::search("").any(|(_, s, _)| s.id == id && s.valid()));
         if id != 678 {
             let invalid = Stack {
-                meta: 1,
+                meta: if id == 677 { 5 } else { 1 },
                 ..Stack::one(id)
             };
             assert!(!invalid.valid());

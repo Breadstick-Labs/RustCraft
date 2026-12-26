@@ -117,21 +117,21 @@ class LocalWeather(TestCase):
                 ("desert", "bluffs", "plains", "peaks"), ("Clear", "Rain", "Thunder"),
                 ("Air", "Glass", "Stone", "Leaves", "Ice"), ("true", "false")):
             exposed = sky in ("Rain", "Thunder") and site == "plains"
-            wait = {"Air": 115 if exposed else 143, "Glass": 143}.get(roof, 286)
+            wait = {"Air": 140 if exposed else 174, "Glass": 174}.get(roof, 348)
             second = roof
             if change == "true":
                 second = "Air" if roof != "Air" else "Stone"
-            clear = {143: 75, 115: 150, 286: 383}[wait]
+            window, clear = {174: (34, 249), 140: (30, 424), 348: (22, 649)}[wait]
             retry = {"Air": (clear * 4 + 4) // 5 if exposed else clear, "Glass": clear}.get(second, 2 * clear)
-            rows[f"{site}/{sky}/{roof}/{change}"] = dict(open=143, wait=wait, next=second,
-                retry_open=clear, retry=retry, active=list(range(18)),
-                wait_percent=round(100 * wait / 143), retry_percent=round(100 * retry / clear))
+            rows[f"{site}/{sky}/{roof}/{change}"] = dict(open=174, wait=wait, next=second,
+                retry_open=clear, retry=retry, active=list(range(window)),
+                wait_percent=round(100 * wait / 174), retry_percent=round(100 * retry / clear))
         cases = dict(fishing_wait=rows)
         climates.validate_fishing(cases)
-        for case, field, bad in [("plains/Rain/Glass/false", "wait", 115),
-                                 ("desert/Thunder/Air/false", "retry", 60),
-                                 ("plains/Clear/Air/true", "retry", 75),
-                                 ("peaks/Rain/Stone/true", "wait", 143),
-                                 ("plains/Rain/Air/true", "active", list(range(19)))]:
+        for case, field, bad in [("plains/Rain/Glass/false", "wait", 140),
+                                 ("desert/Thunder/Air/false", "retry", 200),
+                                 ("plains/Clear/Air/true", "retry", 249),
+                                 ("peaks/Rain/Stone/true", "wait", 174),
+                                 ("plains/Rain/Air/true", "active", list(range(29)))]:
             with patch.dict(rows[case], {field: bad}), self.assertRaisesRegex(ValueError, field):
                 climates.validate_fishing(cases)
