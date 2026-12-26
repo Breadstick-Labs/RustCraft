@@ -57,16 +57,12 @@ impl Desktop {
         {
             return false;
         }
-        if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = self.explorer.mount
-            && if self.online.playing {
-                self.life
-                    .entities
-                    .iter()
-                    .any(|e| e.rowing_at(self.player.feet))
-            } else {
-                self.life.fleet.rowing(ticket)
-            }
-        {
+        if super::activity::rowing(
+            &self.life,
+            &self.explorer,
+            self.player.feet,
+            self.online.playing,
+        ) {
             return false;
         }
         let slot = self.player.slot;

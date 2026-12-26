@@ -620,6 +620,10 @@ impl Desktop {
             .expect("GPU initialized");
         gpu.gateway_beams(self.life.gateway_beams(&self.world));
         gpu.network_motion(self.online.playing);
+        gpu.viewer_meal(crate::held::crumbs::Serving::owner(
+            self.displayed_interaction(),
+            self.life.time,
+        ));
         gpu.update_actors(
             &self.renderer.device,
             &self.renderer.queue,
@@ -985,7 +989,10 @@ impl Desktop {
                 (self.prefs.view_bobbing && matches!(self.menu, Menu::Play))
                     .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
             );
-            if let Activity::Eating { item, started, .. } = self.displayed_interaction().activity {
+            let action = self.displayed_interaction();
+            let serving = crate::held::crumbs::Serving::owner(action, self.life.time);
+            let hand = hand.finished(serving, |at, ticks| self.action_fraction(at, ticks));
+            if let Activity::Eating { item, started, .. } = action.activity {
                 hand.eating(item, self.action_fraction(started, meal_ticks(item)))
             } else {
                 hand
@@ -1073,7 +1080,7 @@ impl Desktop {
                 #[cfg(not(target_arch = "wasm32"))]
                 let (top, pad) = (36., None);
                 #[cfg(target_arch = "wasm32")]
-                let (top, pad) = (crate::web::hud_top(ctx, 36., Some(164.)), timer_pad());
+                let (top, pad) = (crate::web::hud_top(ctx, 36., Some(164.)), action_pad());
                 effect_timers(&painter, area, top, timers, pad);
             }
         }
@@ -1101,10 +1108,10 @@ impl Desktop {
     }
 }
 
-// #touch and the canvas share safe-area insets. The top center of the
-// action grid (CSS pixels) leaves the right column free for Eat or Drink.
+// #touch and the canvas share safe-area insets. The stick mirrors this
+// action grid in CSS pixels. Eat or Drink sits above its right column.
 #[cfg(target_arch = "wasm32")]
-fn timer_pad() -> Option<egui::Pos2> {
+pub(super) fn action_pad() -> Option<egui::Rect> {
     use wasm_bindgen::JsCast;
     let actions = web_sys::window()?
         .document()?
@@ -1113,11 +1120,29 @@ fn timer_pad() -> Option<egui::Pos2> {
         .ok()?;
     let width = actions.offset_width();
     (width > 0).then(|| {
-        egui::pos2(
-            actions.offset_left() as f32 + width as f32 * 0.5,
-            actions.offset_top() as f32,
+        egui::Rect::from_min_size(
+            egui::pos2(actions.offset_left() as f32, actions.offset_top() as f32),
+            egui::Vec2::splat(width as f32),
         )
     })
+}
+
+// Width in egui points for short notices above and below the sight.
+// On taller devices the notices can sit entirely above the controls.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn touch_gap(ctx: &egui::Context) -> Option<f32> {
+    let zoom = ctx.zoom_factor();
+    let pad = action_pad()?;
+    let screen = ctx.screen_rect().size() * zoom;
+    if screen.y > 420. && screen.y * 0.66 + 32. < pad.top() {
+        return None;
+    }
+    let room = if screen.y * 0.5 + 48. < pad.top() {
+        screen.x - 32.
+    } else {
+        2. * pad.left() - screen.x - 10.
+    };
+    Some(room.max(52.) / zoom)
 }
 
 fn effect_timers(
@@ -1125,7 +1150,7 @@ fn effect_timers(
     area: egui::Rect,
     inset: f32,
     timers: Vec<String>,
-    pad: Option<egui::Pos2>,
+    pad: Option<egui::Rect>,
 ) {
     let zoom = painter.ctx().zoom_factor();
     let mut top = area.right_top() + egui::vec2(-12., inset);
@@ -1133,26 +1158,56 @@ fn effect_timers(
         .min(area.height() / 20.)
         .clamp(11., 14.);
     let mut padding = egui::vec2(6., 3.);
+    let color = egui::Color32::from_rgb(230, 234, 239);
+    let mut bounds = egui::Rect::NOTHING;
     // A full stack can run behind the action buttons. Reserve the 44px
     // consume button and its 8px gap even during a change of held item.
     let bottom = inset + timers.len() as f32 * (1.3 * size + 8.);
-    let band = pad.filter(|pad| bottom * zoom + 56. > pad.y);
-    if let Some(pad) = band {
-        // On short screens wrap above the stick, just below the toolbar.
-        top = area.left_top() + egui::vec2(6., 57.) / zoom;
-        size = if pad.y < 110. { 9. } else { 11. } / zoom;
-        padding = egui::vec2(2., 0.5) / zoom;
-    }
+    let short = area.height() * zoom <= 320.5;
+    let band = pad
+        .filter(|pad| short || bottom * zoom + 56. > pad.top())
+        .map(|pad| {
+            // On short screens game.css puts Eat/Drink beside the toolbar.
+            // Use the strip below that row, clear of both the pads and
+            // the mirrored prompt for a trade or another serving.
+            let left = 5.;
+            let right = if short {
+                area.width() * zoom - left
+            } else {
+                pad.center().x
+            };
+            top = area.left_top() + egui::vec2(left, if short { 49. } else { 56. }) / zoom;
+            size = if short { 9. } else { 11. } / zoom;
+            padding = egui::vec2(2., 0.25) / zoom;
+            if short {
+                // At minimum height even the second row would cover the
+                // stick. Fit the actual text including the level and time.
+                let available = right - left - 7. * timers.len().saturating_sub(1) as f32 - 2.;
+                while size * zoom > 6. {
+                    let font = egui::FontId::proportional(size);
+                    let width = timers
+                        .iter()
+                        .map(|text| {
+                            painter
+                                .layout_no_wrap(text.clone(), font.clone(), color)
+                                .size()
+                                .x
+                        })
+                        .sum::<f32>();
+                    if width * zoom <= available {
+                        break;
+                    }
+                    size -= 0.5 / zoom;
+                }
+            }
+            (top.x, area.left() + right / zoom)
+        });
     for text in timers {
-        let galley = painter.layout_no_wrap(
-            text,
-            egui::FontId::proportional(size),
-            egui::Color32::from_rgb(230, 234, 239),
-        );
-        let at = if let Some(pad) = band {
-            if top.x + galley.size().x + padding.x > area.left() + pad.x / zoom {
-                top.x = area.left() + 6. / zoom;
-                top.y += galley.size().y + 2. / zoom;
+        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(size), color);
+        let at = if let Some((left, right)) = band {
+            if top.x > left && top.x + galley.size().x + padding.x > right {
+                top.x = left;
+                top.y += galley.size().y + 0.75 / zoom;
             }
             let at = top;
             top.x += galley.size().x + 7. / zoom;
@@ -1162,14 +1217,127 @@ fn effect_timers(
             top.y += galley.size().y + 8.;
             at
         };
-        let rect = egui::Rect::from_min_size(at, galley.size());
-        painter.rect_filled(
-            rect.expand2(padding),
-            2.,
-            egui::Color32::from_black_alpha(178),
-        );
+        let rect = egui::Rect::from_min_size(at, galley.size()).expand2(padding);
+        bounds = bounds.union(rect);
+        painter.rect_filled(rect, 2., egui::Color32::from_black_alpha(178));
         painter.galley(at, galley, egui::Color32::WHITE);
     }
+    // These panels are painted on the background, outside egui's Area
+    // tracking. Reserve their bounds for this pass only.
+    let ctx = painter.ctx();
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp("effect_timers".into(), (pass, bounds)));
+}
+
+pub(super) fn timer_bounds(ctx: &egui::Context) -> Option<egui::Rect> {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<(u64, egui::Rect)>("effect_timers".into()))
+        .filter(|(drawn, _)| *drawn == pass)
+        .map(|(_, bounds)| bounds)
+}
+
+#[test]
+fn target_name_avoids_timers_only_while_they_are_visible() {
+    let effects = ElixirView {
+        bad_omen: Some((4, 120_000)),
+        trial_omen: 90_000,
+        ..Default::default()
+    };
+    for (h, left, top, span) in [
+        (321.0_f32, 222., 129., 92.),
+        (481., 222., 289., 92.),
+        (568., 191.2, 344.08, 116.),
+    ] {
+        let zoom = (320_f32 / 364.).min(h / 376.);
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320., h) / zoom);
+        let pad = egui::Rect::from_min_size(egui::pos2(left, top), egui::Vec2::splat(span));
+        let ctx = egui::Context::default();
+        super::theme::configure_theme(&ctx);
+        ctx.options_mut(|options| options.zoom_factor = zoom);
+        for active in [true, false] {
+            let mut label = None;
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(area),
+                    ..Default::default()
+                },
+                |ctx| {
+                    if active {
+                        effect_timers(
+                            &ctx.layer_painter(egui::LayerId::background()),
+                            area,
+                            62. / zoom,
+                            effects.timers().collect(),
+                            Some(pad),
+                        );
+                    }
+                    label = super::hud::target_rect(
+                        ctx,
+                        62. / zoom,
+                        46. / zoom,
+                        None,
+                        None,
+                        false,
+                        Some(pad),
+                    );
+                },
+            );
+            let label = label.expect("room for Stone above the sight");
+            assert!(label.bottom() < area.center().y);
+            let mut panels = 0;
+            for s in out.shapes {
+                if let egui::Shape::Rect(panel) = s.shape {
+                    panels += 1;
+                    assert!(
+                        !panel.rect.intersects(label),
+                        "{h}: {:?} {label:?}",
+                        panel.rect
+                    );
+                }
+            }
+            assert_eq!(panels, if active { 2 } else { 0 });
+            if !active {
+                assert!((label.top() * zoom - 62.).abs() < 0.1);
+            }
+        }
+    }
+}
+#[test]
+fn target_name_keeps_wheat_clear_of_touch_buttons() {
+    // At 375 × 321 the first choice for the label is taken by timers.
+    // Both alternate positions cross the action buttons and thumbstick.
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375., 321.));
+    let pad = egui::Rect::from_min_size(egui::pos2(246., 113.), egui::Vec2::splat(116.));
+    let ctx = egui::Context::default();
+    super::theme::configure_theme(&ctx);
+    let _ = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(area),
+            ..Default::default()
+        },
+        |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            let width = painter
+                .layout_no_wrap(
+                    "Growing wheat".into(),
+                    egui::FontId::proportional(16.),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x;
+            let label = |w| super::hud::target_rect(ctx, 62., w, None, None, false, Some(pad));
+            assert!(label(width).is_some());
+            effect_timers(
+                &painter,
+                area,
+                62.,
+                vec!["Bad Omen IV 100:00".into(), "Trial Omen 75:00".into()],
+                Some(pad),
+            );
+            assert_eq!(label(width), None);
+            assert!(label(46.).is_some());
+        },
+    );
 }
 
 #[test]
@@ -1243,10 +1411,11 @@ fn omen_timers_clear_touch_stick_actions_and_drink() {
     };
     // CSS pixels from game.css, including the short landscape override.
     for (w, h, edge, side, base) in [
-        (320.0_f32, 240.0_f32, 12., 50., 48.),
-        (320., 256., 12., 50., 48.),
-        (320., 321., 12.8, 54., 92.),
-        (568., 320., 12.8, 50., 48.),
+        (320.0_f32, 240.0_f32, 6., 44., 86.),
+        (320., 256., 6., 44., 100.),
+        (320., 321., 6., 44., 100.),
+        (320., 320., 6., 44., 100.),
+        (568., 320., 6., 44., 100.),
         (320., 568., 12.8, 54., 107.92),
     ] {
         let zoom = (w / 364.).min(h / 376.).clamp(0.65, 1.);
@@ -1259,13 +1428,15 @@ fn omen_timers_clear_touch_stick_actions_and_drink() {
         } else {
             36.
         };
-        let span = side * 2. + 8.;
+        let span = side * 2. + if side == 44. { 4. } else { 8. };
         let pad = h - base - span;
+        let toolbar = if h <= 320. { 2. } else { 9. };
+        let consume = if h <= 320. { toolbar } else { pad - 52. };
         let obstacles = [
-            css(w / 2. - 127., 9., 254., 44.),
+            css(w / 2. - 127., toolbar, 254., 44.),
             css(edge, pad, span, span),
             css(w - edge - span, pad, span, span),
-            css(w - edge - side, pad - 52., side, 44.),
+            css(w - edge - side, consume, side, 44.),
             egui::Rect::from_center_size(area.center(), egui::vec2(24., 24.)),
         ];
         for effects in [&one, &pair, &all] {
@@ -1283,7 +1454,7 @@ fn omen_timers_clear_touch_stick_actions_and_drink() {
                         area,
                         top,
                         effects.timers().collect(),
-                        Some(egui::pos2(w - edge - span / 2., pad)),
+                        Some(obstacles[2] * zoom),
                     );
                 },
             );
@@ -1303,6 +1474,14 @@ fn omen_timers_clear_touch_stick_actions_and_drink() {
                     _ => continue,
                 };
                 assert!(area.contains_rect(bounds), "{w}×{h} {bounds:?}");
+                if pad < 96. {
+                    // Even the tallest fishing quote can move above the sight
+                    // to clear absorption hearts. Keep that entire gap free.
+                    assert!(
+                        bounds.bottom() * zoom < 62.,
+                        "{w}×{h} {bounds:?} {labels:?}"
+                    );
+                }
                 for obstacle in obstacles {
                     assert!(
                         !bounds.intersects(obstacle),

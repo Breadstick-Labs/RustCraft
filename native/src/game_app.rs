@@ -472,7 +472,12 @@ impl eframe::App for Desktop {
         self.debug_hud(ctx, dt);
         #[cfg(target_arch = "wasm32")]
         crate::web::touch_meal(if self.menu == Menu::Play && crate::web::mobile_layout() {
-            input::PlayInput::touch_meal_label(&self.explorer, self.player.slot)
+            activity::touch_meal(
+                &self.life,
+                &self.explorer,
+                &self.player,
+                self.online.playing,
+            )
         } else {
             ""
         });

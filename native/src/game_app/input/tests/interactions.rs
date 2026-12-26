@@ -148,7 +148,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         .collect();
     assert_eq!(registered, foods.map(|(id, _)| id));
     for (id, points) in foods {
-        for action in ["mouse", "keyboard", "touch"] {
+        for action in ["mouse", "keyboard", "touch", "gamepad"] {
             let mut s = Session::with_stack(id, 1);
             let edge = |s: &mut Session, pressed| match action {
                 "touch" => {
@@ -161,11 +161,22 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                     s.input.touch_meal(&s.explorer, 0, pressed);
                     s.frame(vec![]);
                 }
+                "gamepad" => {
+                    s.input.pad = gamepad::Frame {
+                        pressed: if pressed { gamepad::LT } else { 0 },
+                        down: if pressed { gamepad::LT } else { 0 },
+                        released: if pressed { 0 } else { gamepad::LT },
+                        ..Default::default()
+                    };
+                    s.frame(vec![]);
+                    s.input.pad.pressed = 0;
+                    s.input.pad.released = 0;
+                }
                 "keyboard" => s.frame(vec![f_key(pressed)]),
                 _ => s.frame(vec![secondary(pressed)]),
             };
             // Direct controls must bypass a station even if Use would take the food.
-            if action != "mouse" {
+            if matches!(action, "keyboard" | "touch") {
                 s.world.set(0, 116, -2, Block::Dispenser);
                 assert_eq!(
                     s.player.target(&mut s.world).unwrap().cell.to_array(),
@@ -278,6 +289,79 @@ fn a_release_pause_or_slot_switch_on_the_last_incomplete_tick_keeps_the_meal() {
         assert!(!s.explorer.interaction.eating());
         assert!(!s.explorer.journal.used.contains_key(&366));
         assert_eq!(s.explorer.pack.items.belt[..2], [Some(Stack::one(366)); 2]);
+    }
+}
+
+#[test]
+fn a_meal_release_queued_before_blur_or_controller_handoff_reaches_the_host() {
+    for handoff in [false, true] {
+        let mut s = Session::with_stack(260, 1);
+        s.frame(vec![secondary(true)]);
+        s.tick();
+        s.frame(vec![secondary(false)]);
+        if handoff {
+            s.ctx.input(|i| s.input.handoff(i));
+        } else {
+            s.frame(vec![egui::Event::WindowFocused(false)]);
+        }
+        for _ in 0..=MEAL_TICKS {
+            s.tick();
+        }
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(260)));
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.explorer.vitals.food, 0);
+    }
+}
+
+#[test]
+fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
+    let mut s = Session::with_stack(650, 2);
+    s.frame(vec![f_key(true)]);
+    for _ in 0..=MEAL_TICKS {
+        s.tick();
+    }
+    assert!(!s.explorer.interaction.eating());
+    assert_eq!(s.explorer.journal.used[&650], 1);
+    for key in [Key::Num2, Key::Num1] {
+        s.frame(vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }]);
+    }
+    assert_eq!(s.player.slot, 0);
+    assert!(matches!(s.input.command, Some(Command::EndMeal)));
+    for _ in 0..=20 + MEAL_TICKS {
+        s.tick();
+    }
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(650)));
+    assert_eq!(s.explorer.journal.used[&650], 1);
+}
+
+#[test]
+fn a_carrot_goes_to_the_composter_or_the_player_exactly_once() {
+    for direct in [false, true] {
+        let mut s = Session::with_stack(585, 2);
+        s.world.set(0, 116, -2, Block::Composter);
+        let press = if direct { f_key(true) } else { secondary(true) };
+        s.frame(vec![press]);
+        for _ in 0..MEAL_TICKS {
+            s.tick();
+        }
+        let release = if direct {
+            f_key(false)
+        } else {
+            secondary(false)
+        };
+        s.frame(vec![release]);
+        s.tick();
+        assert_eq!(s.world.get(0, 116, -2), Block::composter(u8::from(!direct)));
+        assert_eq!(s.explorer.vitals.food, if direct { 3 } else { 0 });
+        assert_eq!(s.explorer.journal.used[&585], 1);
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(585)));
+        assert!(!s.explorer.interaction.eating());
     }
 }
 

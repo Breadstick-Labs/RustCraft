@@ -386,6 +386,21 @@ pub(super) fn panel(
 }
 
 #[test]
+fn ominous_bottle_labels_keep_strength_and_stack_size_separate() {
+    for (meta, rank) in ["", " II", " III", " IV", " V"].into_iter().enumerate() {
+        let s = Stack {
+            meta: meta as u64,
+            ..Stack::one(677)
+        };
+        assert_eq!(label(Some(s)).unwrap(), format!("Ominous Bottle{rank}"));
+        assert_eq!(
+            label(Some(Stack { count: 2, ..s })).unwrap(),
+            format!("Ominous Bottle{rank} ×2")
+        );
+    }
+}
+
+#[test]
 fn damaged_labels_keep_the_final_point_visible() {
     let mut pick = Stack::one(278);
     assert_eq!(label(Some(Stack::one(4))), Some("Cobblestone".into()));

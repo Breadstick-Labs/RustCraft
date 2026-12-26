@@ -267,18 +267,18 @@ impl Desktop {
                 self.explorer.books.tags.clear();
             }
         }
-        self.held_feedback(&paint, area, target, block);
+        let feedback = self.held_feedback(&paint, area, target, block);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
                 .filter(|held| matches!(held.id, 259 | 318) && block == Block::Tnt);
             let name = self.aimed_name();
             if let Some(name) = name {
-                target_label(&paint, None, name.to_owned(), clue, false);
+                target_label(&paint, None, name.to_owned(), clue, feedback, false);
             } else if block == Block::EndGateway {
-                target_label(&paint, None, "End Gateway".into(), clue, false);
+                target_label(&paint, None, "End Gateway".into(), clue, feedback, false);
             } else if let Some((stack, name)) = material(block) {
-                target_label(&paint, Some(stack), name, clue, tool.is_some());
+                target_label(&paint, Some(stack), name, clue, feedback, tool.is_some());
             }
             if name.is_none()
                 && let Some(held) = tool
@@ -573,29 +573,38 @@ fn label_rect(
         .find(|r| area.contains_rect(*r) && !occupied(r.expand(3. / zoom)))
 }
 
-fn target_label(
-    paint: &egui::Painter,
-    icon: Option<Stack>,
-    name: String,
+pub(super) fn target_rect(
+    ctx: &egui::Context,
+    top: f32,
+    width: f32,
     clue: Option<egui::Rect>,
+    feedback: Option<egui::Rect>,
     prompt: bool,
-) {
-    let ctx = paint.ctx();
+    pad: Option<egui::Rect>,
+) -> Option<egui::Rect> {
     let area = ctx.screen_rect();
     let zoom = ctx.zoom_factor();
-    let top = 14.;
-    #[cfg(target_arch = "wasm32")]
-    let top = crate::web::hud_top(ctx, top, None);
-    let font = egui::FontId::proportional(16. / zoom);
-    let cream = Color32::from_rgb(255, 241, 216);
-    let text = paint.layout_no_wrap(name, font, cream);
-    let Some(rect) = ctx.memory(|memory| {
-        label_rect(area, top, zoom, text.size().x, prompt, |r| {
-            clue.is_some_and(|clue| r.intersects(clue))
+    // Touch buttons are DOM elements. Since the label is centered,
+    // avoiding the right pad also clears its mirror, the thumbstick.
+    let actions = pad.map(|p| egui::Rect::from_min_max(p.min / zoom, p.max / zoom));
+    let drink = actions.filter(|_| area.height() * zoom > 320.5).map(|p| {
+        egui::Rect::from_min_max(
+            egui::pos2(p.center().x, p.top() - 52. / zoom),
+            p.right_top(),
+        )
+    });
+    let timers = super::view::timer_bounds(ctx);
+    ctx.memory(|memory| {
+        label_rect(area, top, zoom, width, prompt, |r| {
+            [clue, feedback, timers, actions, drink]
+                .into_iter()
+                .flatten()
+                .any(|panel| r.intersects(panel))
                 || [
                     "end-dragon-health",
                     "placed sign text",
                     "player_feedback",
+                    "survival_belt",
                     "frame-times",
                     "navigation-instrument",
                 ]
@@ -606,7 +615,30 @@ fn target_label(
                         && memory.area_rect(layer.id).is_some_and(|a| a.intersects(r))
                 })
         })
-    }) else {
+    })
+}
+
+fn target_label(
+    paint: &egui::Painter,
+    icon: Option<Stack>,
+    name: String,
+    clue: Option<egui::Rect>,
+    feedback: Option<egui::Rect>,
+    prompt: bool,
+) {
+    let ctx = paint.ctx();
+    let zoom = ctx.zoom_factor();
+    let top = 14.;
+    #[cfg(target_arch = "wasm32")]
+    let top = crate::web::hud_top(ctx, top, None);
+    let font = egui::FontId::proportional(16. / zoom);
+    let cream = Color32::from_rgb(255, 241, 216);
+    let text = paint.layout_no_wrap(name, font, cream);
+    #[cfg(target_arch = "wasm32")]
+    let pad = super::view::action_pad();
+    #[cfg(not(target_arch = "wasm32"))]
+    let pad = None;
+    let Some(rect) = target_rect(ctx, top, text.size().x, clue, feedback, prompt, pad) else {
         return;
     };
     paint.rect_filled(rect, 3., Color32::from_rgba_unmultiplied(22, 24, 32, 220));
@@ -749,6 +781,13 @@ fn material_label_clears_clues_and_prompts_on_a_landscape_phone() {
     let occupied = |r| clue.intersects(r);
     let below = label_rect(area, top, 1., 144., false, occupied).unwrap();
     assert!(below.top() > area.center().y + 12.);
+    // A compact meal receipt can occupy the only remaining position.
+    let receipt = egui::Rect::from_center_size(egui::pos2(350., 184.), egui::vec2(96., 28.));
+    assert!(
+        label_rect(area, top, 1., 144., false, |r| occupied(r)
+            || receipt.intersects(r))
+        .is_none()
+    );
     assert!(label_rect(area, top, 1., 144., true, occupied).is_none());
     let portrait = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(390., 700.));
     let above = label_rect(portrait, top, 1., 144., true, occupied).unwrap();

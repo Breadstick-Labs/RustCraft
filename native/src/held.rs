@@ -1,5 +1,6 @@
 //! Grip-relative models shared by the first-person camera, articulated
 //! explorers and the inventory preview. Dimensions are in source texels.
+pub(crate) mod crumbs;
 mod model;
 #[cfg(test)]
 mod stonecutter;
@@ -128,10 +129,13 @@ impl Equip {
         } else {
             self.lift = (self.lift + dt * 8.).min(1.);
         }
+        let equipped = self.visible.map(key) == stack.map(key);
         Hand {
             stack: self.visible,
+            equipped,
             meal: None,
-            pose: pose.filter(|_| self.visible.map(key) == stack.map(key)),
+            burst: None,
+            pose: pose.filter(|_| equipped),
             swing,
             sway: sway + self.follow(look, dt),
             aspect,
@@ -143,7 +147,9 @@ impl Equip {
 #[derive(Clone, Copy)]
 pub struct Hand {
     stack: Option<Stack>,
+    equipped: bool,
     meal: Option<f32>,
+    burst: Option<crumbs::Burst>,
     pose: Option<u8>,
     swing: f32,
     sway: Vec2,
@@ -209,9 +215,10 @@ impl Pose {
 
     fn eat(&mut self, progress: f32) -> f32 {
         let (weight, bite) = bite_motion(progress);
+        // Tilt the painted face toward the camera during the lift.
         let mouth = Self::new(
-            [4.5, -12.8 + 0.85 * bite, -18.5 + 0.6 * bite],
-            [0.67 - 0.08 * bite, -0.08, -0.34],
+            [4.5, -9.12 + 0.58 * bite, -20.7 + 0.55 * bite],
+            [0.42 - 0.10 * bite, -0.08, 0.24],
             self.size,
         );
         self.wrist = self.wrist.lerp(mouth.wrist, weight);
@@ -264,8 +271,22 @@ impl Pose {
 }
 
 impl Hand {
+    pub(crate) fn finished(
+        mut self,
+        serving: Option<crumbs::Serving>,
+        elapsed: impl FnOnce(u64, u64) -> f32,
+    ) -> Self {
+        self.burst = serving.map(|s| s.burst(elapsed));
+        self
+    }
+
     pub fn eating(mut self, item: u16, progress: f32) -> Self {
-        if self.stack.is_some_and(|s| s.id == item) {
+        // The previous bottle can still be lowering when a new drink starts.
+        if self.equipped
+            && self
+                .stack
+                .is_some_and(|s| s.id == item && rustcraft_survival::life::consumable_stack(s))
+        {
             self.meal = Some(progress);
         }
         self
@@ -279,20 +300,20 @@ impl Hand {
             .is_some_and(|s| matches!(s.id,417..=419|512..=514) || (s.id == 383 && s.meta == 100));
         // Grip the base of the produce, leaving the cluster and the split
         // baked skin readable above the lower edge on narrow screens.
-        let produce = self
-            .stack
-            .is_some_and(|s| matches!(s.id, 657..=661 | 685 | 86 | 4256));
+        let produce = self.stack.is_some_and(|s| {
+            matches!(s.id, 86 | 103 | 373 | 658 | 4256)
+                || rustcraft_survival::life::consumable(s.id)
+        });
         if let Some(stack) = self.stack.filter(|_| produce) {
-            if matches!(stack.id, 86 | 4256) {
+            if matches!(stack.id, 86 | 103 | 4256) {
                 pose = Pose::new([15.4, -6.25, -24.], [0.01, -0.48, -0.03], 0.665);
             } else {
-                pose.wrist.x = 17.;
-                pose.wrist.y = match stack.id {
-                    657 => -8.,
-                    658 => -6.5,
-                    _ => -8.5,
+                pose.wrist.x = 17.65;
+                (pose.wrist.y, pose.size) = match stack.id {
+                    658 => (-6.5, 0.96),
+                    659..=661 => (-8.8, 0.84),
+                    _ => (-9.65, 0.84),
                 };
-                pose.size = 0.96;
             }
         }
         if tack {
@@ -482,6 +503,14 @@ impl Hand {
             pose.rotation,
             pose.size,
         );
+        if let (Some(stack), Some(t)) = (self.stack, self.meal) {
+            // Lift the fragments just in front of the top edge of the food.
+            let origin = pose.wrist + Vec3::new(-3.6, 5.6, 3.1) * pose.size;
+            crumbs::append(out, stack, t, origin, Quat::IDENTITY, pose.size);
+        }
+        if let Some(burst) = self.burst {
+            burst.camera(out, self.aspect);
+        }
     }
 }
 
@@ -603,6 +632,12 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         orientation,
         scale * size,
     );
+    if let Some(tick) = p.gesture.meal_tick {
+        let t = f32::from(tick) / rustcraft_survival::life::MEAL_TICKS as f32;
+        let mouth = Vec3::new(0.7, 24.8 - crouch, -8.);
+        let origin = Vec3::from(p.feet) + body * mouth * scale;
+        crumbs::append(out, stack, t, origin, body, 0.72 * scale);
+    }
 }
 
 #[cfg(test)]
@@ -1224,7 +1259,7 @@ mod tests {
 
     #[test]
     fn orchard_harvests_stay_in_the_palm_across_screen_sizes() {
-        for id in [86, 657, 658, 659, 660, 661, 4256] {
+        for id in [86, 103, 657, 658, 659, 660, 661, 4256] {
             for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
                 let mesh = model(Some(Stack::one(id)), 0., aspect);
                 let (lo, hi) = projected_extents(&mesh, aspect);
@@ -1497,6 +1532,58 @@ mod tests {
                     lo.y < 0.9 && lo.x < 1. && hi.max_element() >= 1.,
                     "{stack:?} at {aspect}: {lo:?}..{hi:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn switching_to_water_does_not_tilt_the_outgoing_splash_bottle() {
+        let splash = Stack {
+            meta: 0x4000,
+            ..Stack::one(373)
+        };
+        let mut equip = Equip::default();
+        let visible = equip.view(Some(splash), None, 0., Vec2::ZERO, 1., None);
+        assert!(visible.eating(373, 0.5).meal.is_none());
+        let water = Some(Stack::one(373));
+        let lowering = equip.view(water, None, 0., Vec2::ZERO, 1., None);
+        assert_eq!(lowering.stack, Some(splash));
+        assert!(lowering.eating(373, 0.5).meal.is_none());
+        let raised = Equip::default().view(water, None, 0., Vec2::ZERO, 1., None);
+        assert_eq!(raised.eating(373, 0.5).meal, Some(0.5));
+    }
+
+    #[test]
+    fn servings_show_the_painted_face_above_the_lower_edge_even_mid_bite() {
+        for id in meals() {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let hand =
+                    Equip::default().view(Some(Stack::one(id)), None, 0., Vec2::ZERO, aspect, None);
+                let duration = rustcraft_survival::life::meal_ticks(id);
+                for tick in 0..=duration {
+                    let progress = tick as f32 / duration as f32;
+                    let hand = hand.eating(id, progress);
+                    let pose = hand.transform();
+                    let mut mesh = vec![];
+                    // Crumbs can reach above the serving. Only measure the food.
+                    model::append(
+                        &mut mesh,
+                        hand.stack,
+                        None,
+                        bite_motion(progress).0 >= 0.5,
+                        pose.wrist,
+                        pose.rotation,
+                        pose.size,
+                    );
+                    let (lo, hi) = projected_extents(&mesh, aspect);
+                    let visible = (1. - lo.y) / (hi.y - lo.y);
+                    // Keep the grip on the bottom edge while showing most of
+                    // the serving, even when the wrist turns toward the mouth.
+                    assert!(
+                        hi.x <= 0.995 && visible >= 0.65 && hi.y >= 1.,
+                        "{id} at {aspect:.2}, tick {tick}, visible {visible:.3}, {lo:.3?}..{hi:.3?}"
+                    );
+                }
             }
         }
     }

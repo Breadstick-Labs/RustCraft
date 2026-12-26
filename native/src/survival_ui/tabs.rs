@@ -109,23 +109,8 @@ pub(super) fn category(stack: Stack) -> Tab {
         | 4291..=4293
         | 4377
         | 4378 => Devices,
-        260
-        | 282
-        | 297
-        | 319
-        | 320
-        | 322
-        | 335
-        | 349
-        | 350
-        | 354
-        | 357
-        | 360
-        | 363..=367
-        | 584
-        | 585
-        | 657
-        | 659..=661 => Food,
+        354 => Food,
+        _ if rustcraft_survival::life::consumable(id) => Food,
         256..=259
         | 261
         | 262
@@ -254,6 +239,14 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
     assert!(Build.accepts(Stack::one(4096)));
     assert!(!Build.accepts(Stack::one(263)));
     assert!((4296..=4300).all(|id| Build.accepts(Stack::one(id))));
+    for (_, stack, _) in rustcraft_survival::creative::search("") {
+        assert_eq!(
+            Food.accepts(stack),
+            stack.id == 354 || rustcraft_survival::life::consumable(stack.id),
+            "{stack:?}"
+        );
+    }
+    assert!(Gear.accepts(Stack::one(373)));
     assert!(Materials.accepts(Stack::one(662)));
     assert!((663..=671).all(|id| Gear.accepts(Stack::one(id))));
 }

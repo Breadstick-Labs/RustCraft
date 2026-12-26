@@ -43,6 +43,13 @@ pub(super) fn projectile(
     }
 }
 
+impl Stack {
+    /// The action prompt follows the same variant and validity checks as Use.
+    pub fn compostable(self) -> bool {
+        chance(self).is_some()
+    }
+}
+
 fn chance(s: Stack) -> Option<u64> {
     if !s.valid() {
         return None;

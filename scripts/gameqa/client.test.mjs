@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkFrame } from './client.mjs'
+import { checkFrame, checkDrink } from './client.mjs'
 
 // Synthetic RGB strips exercise the verdicts without launching a browser.
 function terrain() {
@@ -99,4 +99,40 @@ test('only the fifth belt slot may be highlighted below the bag', () => {
   highlight(partial, 620, 488)
   rect(partial, 620, 488, 40, 2, [0, 0, 0])
   assert.throws(() => checkFrame(partial, 'inventory'), /inventory/)
+})
+
+// Strips of cream text on the two dark panels. A prompt drawn below
+// the sight can leave both hearts visible while covering just the timer.
+test('the Drink hint and absorption timer must both be visible', () => {
+  const rgb = Buffer.alloc(320 * 240 * 3)
+  const stripe = (x, y, w, color) => {
+    const start = (320 * y + x) * 3
+    rgb.fill(Buffer.from(color), start, start + w * 3)
+  }
+  const cream = [246, 237, 207]
+  const black = [0, 0, 0]
+  for (const y of [168, 169, 170, 171]) stripe(6, y, 23, [255, 202, 69])
+  for (const y of [88, 101]) stripe(114, y, 70, cream)
+  stripe(128, 155, 64, cream)
+  assert.equal(checkDrink(rgb), 'absorption')
+  for (const x of [8, 104]) stripe(x, 54, 52, [225, 231, 240])
+  for (const y of [68, 69]) stripe(118, y, 84, [225, 231, 240])
+  assert.equal(checkDrink(rgb, true), 'first drink')
+  for (const y of [88, 101]) {
+    stripe(114, y, 70, black)
+    assert.throws(() => checkDrink(rgb, true), /hint/)
+    assert.throws(() => checkDrink(rgb), /hint/)
+    stripe(114, y, 70, cream)
+  }
+  stripe(104, 54, 52, black)
+  assert.throws(() => checkDrink(rgb, true), /omen/)
+  stripe(104, 54, 52, [225, 231, 240])
+  for (const y of [68, 69]) stripe(118, y, 84, black)
+  assert.throws(() => checkDrink(rgb, true), /achievement/)
+  stripe(128, 155, 64, black)
+  assert.throws(() => checkDrink(rgb), /timer/)
+  stripe(128, 155, 64, cream)
+  for (const y of [168, 169, 170, 171]) stripe(18, y, 11, black)
+  assert.throws(() => checkDrink(rgb), /heart/)
+  assert.throws(() => checkDrink(Buffer.alloc(0)), /RGB/)
 })

@@ -1,6 +1,6 @@
 //! Local recipe browser. No inventory or gameplay commands are produced here.
 use super::{
-    catalog::{Catalog, Entry, Plan},
+    catalog::{Catalog, Entry, Plan, Section},
     *,
 };
 use egui::{Button, FontId, Rect, RichText, ScrollArea, Sense, Ui, Vec2, vec2};
@@ -15,6 +15,7 @@ struct Page {
 
 pub(super) struct Guide {
     catalog: Catalog,
+    section: Section,
     query: String,
     results: Vec<usize>,
     history: Vec<Page>,
@@ -23,10 +24,19 @@ pub(super) struct Guide {
 
 impl Guide {
     pub fn new() -> Self {
+        Self::for_section(Section::All)
+    }
+
+    pub fn cooking() -> Self {
+        Self::for_section(Section::Cooking)
+    }
+
+    fn for_section(section: Section) -> Self {
         let catalog = Catalog::new();
-        let results = (0..catalog.items.len()).collect();
+        let results = catalog.results("", section);
         Self {
             catalog,
+            section,
             query: String::new(),
             results,
             history: vec![],
@@ -34,21 +44,7 @@ impl Guide {
         }
     }
 
-    fn filter(&mut self) {
-        let query = self.query.trim().to_lowercase();
-        self.results = self
-            .catalog
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(index, e)| {
-                (e.label.to_lowercase().contains(&query) || e.stack.id.to_string() == query)
-                    .then_some(index)
-            })
-            .collect();
-    }
-
-    fn open(&mut self, item: usize) {
+    fn open(&mut self, item: usize, index: usize) {
         if self.history.last().is_some_and(|page| page.item == item) {
             return;
         }
@@ -56,7 +52,7 @@ impl Guide {
         self.history.push(Page {
             item,
             uses: entry.recipes.is_empty(),
-            index: 0,
+            index,
         });
     }
 
@@ -118,11 +114,15 @@ impl Guide {
                         if let Some(page) = self.history.last_mut() {
                             let entry = &self.catalog.items[page.item];
                             let link = detail(ui, entry, page, &self.catalog, actor);
+                            let source = if page.uses {
+                                entry.uses.get(page.index).copied()
+                            } else {
+                                None
+                            };
                             if let Some(stack) = link
-                                && let Some(index) =
-                                    self.catalog.items.iter().position(|e| e.stack == stack)
+                                && let Some((item, index)) = self.catalog.target(stack, source)
                             {
-                                self.open(index);
+                                self.open(item, index);
                             }
                         } else {
                             self.browse(ui);
@@ -135,27 +135,53 @@ impl Guide {
     fn browse(&mut self, ui: &mut Ui) {
         let mut changed = false;
         ui.horizontal(|ui| {
+            // Leave room for the longer Cooking label without shifting Clear
+            // or clipping the search hint on the narrowest panels.
+            let filter_width = 80.;
+            let clear_width = 52.;
+            ui.spacing_mut().button_padding.x = 4.;
+            let margin = egui::Margin::symmetric(4, 7);
+            let buttons = filter_width + clear_width + 2. * ui.spacing().item_spacing.x;
+            let narrow = ui.available_width() < 340.;
             let search = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
-                    .hint_text("Find an item or ID")
-                    .desired_width(ui.available_width() - 82.)
-                    .margin(egui::Margin::symmetric(8, 7)),
+                    .hint_text(if narrow {
+                        "Search"
+                    } else {
+                        "Find an item or ID"
+                    })
+                    .desired_width(ui.available_width() - buttons - margin.sum().x)
+                    .margin(margin),
             );
             self.typing = search.has_focus();
             changed = search.changed();
+            let active = self.section != Section::All;
+            let label = if self.section == Section::Cooking {
+                "Cooking"
+            } else {
+                "Food"
+            };
+            if ui
+                .add_sized([filter_width, 34.], Button::new(label).selected(active))
+                .clicked()
+            {
+                self.section = if active { Section::All } else { Section::Food };
+                changed = true;
+            }
             if ui
                 .add_enabled(
-                    !self.query.is_empty(),
-                    Button::new("Clear").min_size(vec2(58., 34.)),
+                    !self.query.is_empty() || active,
+                    Button::new("Clear").min_size(vec2(clear_width, 34.)),
                 )
                 .clicked()
             {
                 self.query.clear();
+                self.section = Section::All;
                 changed = true;
             }
         });
         if changed {
-            self.filter();
+            self.results = self.catalog.results(&self.query, self.section);
         }
         if self.results.is_empty() {
             ui.label("No items found. Try a shorter name.");
@@ -172,7 +198,9 @@ impl Guide {
             for row in rows {
                 let i = self.results[row];
                 let entry = &self.catalog.items[i];
-                let caption = if let Some(&index) = entry.recipes.first() {
+                let caption = if let Some(flower) = &entry.flower {
+                    flower.as_str()
+                } else if let Some(&index) = entry.recipes.first() {
                     self.catalog.plans[index].station()
                 } else if !entry.uses.is_empty() {
                     "Ingredient"
@@ -190,7 +218,7 @@ impl Guide {
             }
         });
         if let Some(index) = selected {
-            self.open(index);
+            self.open(index, 0);
         }
     }
 }
@@ -316,7 +344,9 @@ fn detail(
             if plan.shapeless {
                 ui.colored_label(crate::game_app::HINT, "Any arrangement");
             }
-            if plan.side == 1 {
+            if plan.cooking() {
+                ui.colored_label(crate::game_app::HINT, "Add fuel to a furnace (10s) or smoker (5s). Or place food on a lit campfire (30s, no fuel).");
+            } else if plan.side == 1 {
                 ui.colored_label(crate::game_app::HINT, "Add fuel such as coal.");
             }
             if let Some(stack) = diagram(ui, plan, page.uses) {
@@ -330,6 +360,7 @@ fn detail(
                     600 => Some("Strip the wood with an axe. Hang the sign under a block or on a wall. Sneak while placing under a ceiling to tie the chains together. Use either face to edit. Dye colors one side at a time."),
                     351 if plan.output.meta == 15 => Some("Use bone meal on growing crops, or craft it into white dye. Give a mature melon or pumpkin stem room to grow fruit beside it."),
                     721 => Some("White dye colors wool, beds and banners. Keep bone meal for the garden."),
+                    682 => Some("Use two mushrooms of any kind and a bowl. The flower changes the effect."),
                     351 if plan.output.meta == 0 => Some("Squid drop ink sacs. Craft a sac into black dye, then use the dye to turn colored writing black."),
                     _=>None,
                 };
@@ -414,4 +445,148 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
     tile(cell(offset), Some(plan.output), 9, uses);
     inventory::craft_arrow(ui, origin + offset + vec2(-18., side * 0.5), side);
     link
+}
+
+#[cfg(test)]
+fn guide_label(out: &egui::FullOutput, screen: Rect, label: &str) -> Rect {
+    out.shapes
+        .iter()
+        .find_map(|shape| {
+            if let egui::Shape::Text(t) = &shape.shape
+                && t.galley.text() == label
+            {
+                let rect = Rect::from_min_size(t.pos, t.galley.size());
+                let clip = shape.clip_rect.intersect(screen);
+                assert!(clip.expand(1.).contains_rect(rect), "{label}");
+                return Some(rect);
+            }
+            None
+        })
+        .unwrap_or_else(|| panic!("missing {label}"))
+}
+
+#[test]
+fn compact_food_filters_keep_the_search_hint_visible_and_clear_stationary() {
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(260., 300.));
+    let ctx = egui::Context::default();
+    crate::game_app::theme::configure_theme(&ctx);
+    crate::item_art::install(&ctx, &crate::textures::original());
+    let actor = Explorer::default();
+    let mut previous = None;
+    for (section, label) in [(Section::Cooking, "Cooking"), (Section::Food, "Food")] {
+        let mut guide = Guide::for_section(section);
+        let mut frame = || {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| assert!(!guide.show(ctx, &actor)),
+            )
+        };
+        for _ in 0..3 {
+            let _ = frame();
+        }
+        let out = frame();
+        let bounds = |label| guide_label(&out, screen, label);
+        let clear = bounds("Clear");
+        let filter = bounds(label);
+        assert!(bounds("Search").right() < filter.left());
+        assert!(filter.right() < clear.left());
+        if let Some(prior) = previous {
+            assert_eq!(prior, clear);
+        }
+        previous = Some(clear);
+    }
+}
+
+#[test]
+fn cooking_guide_clicks_return_to_the_station_before_closing_it() {
+    use egui::{Event, Pos2};
+    for (block, size, tap) in [
+        (Block::Furnace, vec2(960., 720.), false),
+        (Block::LitSmokerWest, vec2(320., 568.), true),
+    ] {
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let ctx = egui::Context::default();
+        crate::item_art::install(&ctx, &crate::textures::original());
+        let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+        let mut actor = Explorer::default();
+        actor.station = Station::Furnace([0, 70, 0]);
+        let furnace = Furnace::default();
+        let mut palette = Palette::default();
+        let frame = |palette: &mut Palette, events| {
+            let mut cmd = None;
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    cmd = hud(
+                        ctx,
+                        &actor,
+                        &mut 0,
+                        palette,
+                        &wardrobe,
+                        Some((block, &furnace)),
+                        None,
+                    );
+                },
+            );
+            (cmd, out)
+        };
+        let click = |palette: &mut Palette, label: &str| {
+            for _ in 0..3 {
+                assert!(frame(palette, vec![]).0.is_none());
+            }
+            let (_, out) = frame(palette, vec![]);
+            let pos = guide_label(&out, screen, label).center();
+            let events = |pressed| {
+                let mut events = vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        pressed,
+                        button: egui::PointerButton::Primary,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ];
+                if tap {
+                    events.push(Event::Touch {
+                        device_id: egui::TouchDeviceId(1),
+                        id: egui::TouchId(1),
+                        phase: if pressed {
+                            egui::TouchPhase::Start
+                        } else {
+                            egui::TouchPhase::End
+                        },
+                        pos,
+                        force: None,
+                    });
+                }
+                events
+            };
+            assert!(frame(palette, events(true)).0.is_none());
+            frame(palette, events(false)).0
+        };
+        assert!(click(&mut palette, "Recipes").is_none());
+        assert_eq!(palette.guide_depth(), Some(0));
+        assert_eq!(palette.panel.guide.as_ref().unwrap().results.len(), 9);
+        assert!(click(&mut palette, "Baked Potato").is_none());
+        assert_eq!(palette.guide_depth(), Some(1));
+        assert!(click(&mut palette, "Back").is_none());
+        assert_eq!(palette.guide_depth(), Some(0));
+        assert!(click(&mut palette, "Cooking").is_none());
+        let total = palette.panel.guide.as_ref().unwrap().results.len();
+        assert!(click(&mut palette, "Food").is_none());
+        let foods = palette.panel.guide.as_ref().unwrap().results.len();
+        assert!(foods >= 40 && foods < total);
+        assert!(click(&mut palette, "Clear").is_none());
+        assert_eq!(palette.panel.guide.as_ref().unwrap().results.len(), total);
+        assert!(click(&mut palette, "Done").is_none());
+        assert_eq!(palette.guide_depth(), None);
+        assert!(matches!(click(&mut palette, "Done"), Some(Command::Close)));
+    }
 }

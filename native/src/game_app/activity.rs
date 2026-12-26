@@ -1,5 +1,7 @@
 //! Animate the local hand and the transition between rest and waking.
 //! The simulation chooses the checkpoint, wake position and time of day.
+mod fishing;
+
 use super::{
     Desktop, Menu,
     play::{PHYSICS_HZ, STEPS_PER_TICK},
@@ -8,13 +10,92 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
 use rustcraft_survival::{
     Stack, item,
     life::{
-        Activity, Feedback, Interaction, REST_TICKS, Station, consumable, consumable_stack,
-        meal_ticks,
+        Activity, Explorer, Feedback, Interaction, Life, Point, REST_TICKS, Ride, Station,
+        consumable_stack, meal_ticks,
     },
     progress::Mode,
 };
 
-fn feedback_position(area: Rect, riding: bool) -> Pos2 {
+// The active driver has no free hand. Peers see seat and paddle
+// state in the entity snapshot instead of a locally simulated fleet.
+pub(super) fn rowing(life: &Life, actor: &Explorer, feet: Point, online: bool) -> bool {
+    let Some(Ride::Craft(ticket)) = actor.mount else {
+        return false;
+    };
+    if online {
+        life.entities.iter().any(|e| e.rowing_at(feet))
+    } else {
+        life.fleet.rowing(ticket)
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn touch_meal(
+    life: &Life,
+    actor: &Explorer,
+    player: &rustcraft_voxel::player::Player,
+    online: bool,
+) -> &'static str {
+    if rowing(life, actor, player.feet, online) {
+        return "";
+    }
+    super::input::PlayInput::touch_meal_label(actor, player.slot)
+}
+
+fn feedback_layout(
+    paint: &egui::Painter,
+    area: Rect,
+    label: String,
+    compact: Option<f32>,
+    meter: bool,
+    award: bool,
+) -> (std::sync::Arc<egui::Galley>, egui::Vec2) {
+    let zoom = paint.ctx().zoom_factor();
+    let tight = award && area.height() * zoom < 272.;
+    let (width, font, mut padding) = if let Some(gap) = compact {
+        let font = if tight { 8.5 } else { 10. };
+        (gap - 10. / zoom, font / zoom, egui::vec2(8., 9.) / zoom)
+    } else {
+        (
+            (area.width() - 48.).max(120.),
+            if area.width() < 420. { 12. } else { 14. },
+            egui::vec2(20., 14.),
+        )
+    };
+    let text = paint.layout(
+        label,
+        FontId::proportional(font),
+        Color32::from_rgb(251, 242, 221),
+        width,
+    );
+    // Receipts and trade quotes do not need the progress track's bottom margin.
+    if compact.is_some() && !meter && text.rows.len() > 1 {
+        padding.y = if tight { 2. / zoom } else { 4. / zoom };
+    }
+    let size = text.size() + padding;
+    (text, size)
+}
+
+fn feedback_position(
+    area: Rect,
+    riding: bool,
+    compact_height: Option<f32>,
+    belt_top: Option<f32>,
+) -> Pos2 {
+    // On touch screens even the mounted panel must clear the top toolbar.
+    if let Some(height) = compact_height {
+        // Armor, air, absorption and timed effects can raise the belt into
+        // a multi-line quote. Mirror the prompt across the sight in that case.
+        let offset = 12. + height * 0.5;
+        let below = area.center().y + offset;
+        let above = area.center().y - offset;
+        let y = if belt_top.is_some_and(|top| below + height * 0.5 >= top) {
+            above
+        } else {
+            below
+        };
+        return Pos2::new(area.center().x, y);
+    }
     // Guard the rider silhouette and the landing area in external cameras.
     let y = if riding {
         area.top() + (area.height() * 0.24).clamp(66., 130.)
@@ -86,14 +167,21 @@ fn visitor_prompt(
 
 fn village_prompt(
     e: &rustcraft_survival::life::Entity,
-    items: &rustcraft_survival::Inventory,
+    (items, slot): (&rustcraft_survival::Inventory, usize),
     mode: Mode,
     press: &str,
     village: &rustcraft_survival::life::recovery::VillageView,
     emeralds: bool,
-    slot: usize,
+    compact: bool,
 ) -> String {
-    use rustcraft_survival::{labels::tooltip::trade_label as label, life::Body};
+    use rustcraft_survival::{labels, life::Body};
+    let label = |s| {
+        if compact {
+            labels::name(Some(s))
+        } else {
+            labels::tooltip::trade_label(s)
+        }
+    };
     let hand = items.belt.get(slot).copied().flatten();
     if let Some(look) = e.zombie_villager() {
         let name = if matches!(e.body, Body::Young(_)) {
@@ -145,6 +233,18 @@ fn village_prompt(
         } else {
             q.goods
         });
+        // The narrow strip between the touch pads only holds a few lines.
+        // Give the complete quote priority over the title and browsing tips.
+        if compact {
+            let action = if q.sold_out {
+                "Sold out"
+            } else if q.exchange(items, slot).is_some() {
+                press
+            } else {
+                "Blocked"
+            };
+            return format!("{action} · {give} → {get}");
+        }
         if q.sold_out {
             return format!("{title} · {give} for {get} sold out · Restocks at work");
         }
@@ -177,6 +277,9 @@ fn village_prompt(
         return format!("{title} · Hold {give} for {get} · {hint}");
     }
     if emeralds && village.farmers.iter().any(|stock| stock.id == e.id) {
+        if compact {
+            return "No sale · Try an earlier slot".into();
+        }
         return format!("{title} · No sale here · Move emeralds to an earlier slot");
     }
     let Some(offer) =
@@ -187,6 +290,9 @@ fn village_prompt(
     };
     let offer = offer.quote(grateful);
     if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s, emeralds)) {
+        if compact {
+            return format!("{press} · {} → {}", label(cost), label(goods));
+        }
         return format!(
             "{title} · {press} to trade {} for {}",
             label(cost),
@@ -197,6 +303,16 @@ fn village_prompt(
         return format!("{title} · Buys {} for 1 emerald", label(offer.buys));
     }
     let coin = if emeralds { "emerald" } else { "gold nugget" };
+    if compact {
+        // Legacy workbenches can use either currency. Both numbers refer
+        // to the same coin, so name it once above the two exchange rates.
+        return format!(
+            "{coin} · {} → 1 · {} → {}",
+            label(offer.buys),
+            offer.price,
+            label(offer.sells)
+        );
+    }
     format!(
         "{title} · Buys {} for 1 {coin} · Sells {} for {} {coin}{}",
         label(offer.buys),
@@ -320,6 +436,56 @@ fn meal_prompt(id: u16, touch: bool, shortcut: Option<&str>, use_hint: &str) -> 
     };
     let verb = if drink { "drink" } else { "eat" };
     format!("{hold} to {verb}")
+}
+
+fn bottle_prompt(action: &str, stack: Stack) -> String {
+    let bottle = rustcraft_survival::labels::name(Some(Stack { count: 1, ..stack }));
+    format!("{action} · {bottle}")
+}
+
+fn held_meal_prompt(
+    stack: Stack,
+    touch: bool,
+    shortcut: Option<&str>,
+    press: Option<&str>,
+) -> String {
+    let prompt = if !touch && shortcut.is_none() && press.is_none() {
+        "Assign an Eat key".to_owned()
+    } else {
+        meal_prompt(stack.id, touch, shortcut, press.unwrap_or_default())
+    };
+    if stack.id == 677 {
+        bottle_prompt(&prompt, stack)
+    } else {
+        prompt
+    }
+}
+
+fn farm_prompt(
+    block: rustcraft_voxel::Block,
+    stack: Option<Stack>,
+    sneaking: bool,
+    press: &str,
+) -> Option<String> {
+    use rustcraft_voxel::Block;
+    if block == Block::Farmland
+        && stack
+            .and_then(rustcraft_survival::placement::block)
+            .is_some_and(|crop| {
+                crop.crop_age().is_some() || matches!(crop, Block::PumpkinStem | Block::MelonStem)
+            })
+    {
+        return Some(format!("{press} on top to plant"));
+    }
+    if sneaking && stack.is_some() {
+        return None;
+    }
+    match block.compost_level()? {
+        8 => Some(format!("{press} to collect bone meal")),
+        _ if !stack.is_some_and(Stack::compostable) => None,
+        7 => Some("Composting…".into()),
+        _ => Some(format!("{press} to compost")),
+    }
 }
 
 fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food: u8) -> bool {
@@ -549,32 +715,50 @@ impl Desktop {
         area: Rect,
         target: Option<[i32; 3]>,
         block: rustcraft_voxel::Block,
-    ) {
+    ) -> Option<Rect> {
         if !matches!(self.explorer.station, Station::Closed) || self.explorer.vitals.health == 0 {
-            return;
+            return None;
         }
         let activity = self.displayed_interaction();
         let stack = self.explorer.pack.items.belt[self.player.slot];
-        let held = stack.map(|s| s.id);
         let food = self.explorer.vitals.food;
         let touch = crate::survival_ui::touch();
-        let press = self.prefs.use_hint(touch);
+        let gamepad = !touch && super::pad_ui::navigation(paint.ctx()).active;
+        let press = if gamepad {
+            self.prefs.controller.use_button()
+        } else {
+            self.prefs.use_hint(touch)
+        };
         let shortcut = self
             .prefs
             .button(crate::preferences::Binding::Eat)
+            .filter(|_| !gamepad)
             .map(crate::preferences::Button::name);
         let craft = matches!(
             self.explorer.mount,
             Some(rustcraft_survival::life::Ride::Craft(_))
         );
-        let hint = |id| meal_prompt(id, touch, shortcut, press);
-        let alternative = |main: String, id| {
-            if (touch || shortcut.is_some()) && stack.is_some_and(consumable_stack) {
-                format!("{main} · {}", meal_prompt(id, touch, shortcut, press))
+        let hold = if gamepad {
+            Some(press)
+        } else {
+            self.prefs.held_use_hint()
+        };
+        let hint = |s| held_meal_prompt(s, touch, shortcut, hold);
+        let creative = self.explorer.mode == Mode::Creative;
+        let alternative = |main: String| {
+            if (touch || shortcut.is_some())
+                && let Some(s) = stack.filter(|s| consumable_stack(*s))
+                && (creative || !too_full(s.id, food))
+            {
+                format!("{main} · {}", hint(s))
             } else {
                 main
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        let compact: Option<f32> = None;
+        #[cfg(target_arch = "wasm32")]
+        let compact = super::view::touch_gap(paint.ctx());
         let mut meter = None;
         let notice = self.visible_notice();
         let label = if let Activity::Eating {
@@ -582,15 +766,32 @@ impl Desktop {
         } = activity.activity
         {
             meter = Some(self.action_fraction(started, meal_ticks(id)));
-            if id == 373 {
-                format!("Drinking · {}", rustcraft_survival::labels::name(stack))
+            if let Some(s) = stack.filter(|s| matches!(s.id, 373 | 677)) {
+                bottle_prompt("Drinking", s)
             } else {
                 let action = if is_drink(id) { "Drinking" } else { "Eating" };
                 format!("{action} · {}", item(id).map_or("Meal", |d| d.name))
             }
+        } else if self.menu == Menu::Play
+            && !self.chat.open
+            && !self.input.opening_inventory()
+            && let Some(hint) = fishing::reel_hint(
+                &self.life,
+                &mut self.world,
+                self.online.playing.then_some(&self.furnishings),
+                &self.explorer,
+                &self.player,
+                press,
+            )
+        {
+            hint
         } else if let Some(note) = notice.filter(|n| *n != Feedback::Hold) {
             use Feedback::*;
             match note {
+                Ate(id, gain) if touch => format!(
+                    "{} +{gain} · Food {food}/20",
+                    item(id).map_or("Meal", |d| d.name)
+                ),
                 Ate(id, gain) => format!(
                     "{}   +{gain}   ·   Food {food}/20",
                     item(id).map_or("Meal", |d| d.name)
@@ -598,6 +799,15 @@ impl Desktop {
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
+        } else if rowing(
+            &self.life,
+            &self.explorer,
+            self.player.feet,
+            self.online.playing,
+        ) {
+            // The driver can still see the last action's receipt. Their
+            // hands become available for a new action when they coast.
+            return None;
         } else if let Some(s) = stack.filter(|s| s.id == 421) {
             if let Some(text) = self.explorer.books.tag_name(s) {
                 format!("{press} to name a mob · {text}")
@@ -636,11 +846,6 @@ impl Desktop {
                 );
                 &local
             };
-            let action = if !touch && super::pad_ui::navigation(paint.ctx()).active {
-                self.prefs.controller.use_button()
-            } else {
-                press
-            };
             use rustcraft_survival::life::{Body, Creature};
             if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
                 visitor_prompt(
@@ -648,17 +853,17 @@ impl Desktop {
                     self.player.slot,
                     stack,
                     self.explorer.mode,
-                    action,
+                    press,
                 )
             } else {
                 village_prompt(
                     e,
-                    &self.explorer.pack.items,
+                    (&self.explorer.pack.items, self.player.slot),
                     self.explorer.mode,
-                    action,
+                    press,
                     view,
                     self.explorer.journey.emerald_market(self.world.generator()),
-                    self.player.slot,
+                    compact.is_some_and(|gap| gap * paint.ctx().zoom_factor() < 240.),
                 )
             }
         } else if (self.explorer.mount.is_none() || craft)
@@ -670,7 +875,6 @@ impl Desktop {
             }
         {
             use rustcraft_survival::life::Creature::*;
-            let id = food_stack.id;
             let name = match kind {
                 Bee => "bee",
                 Chicken => "chicken",
@@ -682,26 +886,18 @@ impl Desktop {
                 Wolf => "wolf",
                 _ => "animal",
             };
-            let feed = format!("{press} to feed {name}");
-            if consumable(id) && food < 20 {
-                alternative(feed, id)
-            } else {
-                feed
-            }
+            alternative(format!("{press} to feed {name}"))
+        } else if let Some(hint) = farm_prompt(block, stack, self.player.sneaking, press) {
+            alternative(hint)
         } else if !(self.player.sneaking && stack.is_some())
             && let Some(kind) = rustcraft_survival::workshop::Kind::from_id(block.launch_id())
         {
-            let action = if super::pad_ui::navigation(paint.ctx()).active {
-                self.prefs.controller.use_button()
-            } else {
-                press
-            };
-            format!("{action} to open {}", kind.title())
+            alternative(format!("{press} to open {}", kind.title()))
         } else if let Some(hand) = stack
             && let Some(hint) =
                 rustcraft_survival::life::equipment::cauldron_hint(block, hand, press)
         {
-            alternative(hint, hand.id)
+            alternative(hint)
         } else if craft && !stack.is_some_and(consumable_stack) {
             let leave = if touch {
                 "Down"
@@ -711,16 +907,17 @@ impl Desktop {
                 self.prefs.hint(crate::preferences::Binding::Sneak)
             };
             format!("{leave} to dismount")
-        } else if (self.explorer.mode != Mode::Creative || notice == Some(Feedback::Hold))
-            && let Some(id) = held
-        {
-            if stack.is_some_and(consumable_stack) {
-                if self.explorer.mode != Mode::Creative && too_full(id, food) {
+        } else {
+            let s = stack?;
+            let id = s.id;
+            if consumable_stack(s) {
+                if !creative && too_full(id, food) {
                     "Food full · 20/20".to_owned()
                 } else {
-                    hint(id)
+                    hint(s)
                 }
-            } else if self.explorer.mount.is_none()
+            } else if !creative
+                && self.explorer.mount.is_none()
                 && matches!(id, 296 | 295 | 361 | 362 | 684 | 687 | 688 | 124)
             {
                 let animal = match id {
@@ -730,25 +927,28 @@ impl Desktop {
                 };
                 format!("Aim at {animal} to feed them")
             } else {
-                return;
+                return None;
             }
-        } else {
-            return;
         };
         let mounted = craft
             || matches!(
                 self.explorer.mount,
                 Some(rustcraft_survival::life::Ride::Horse(_))
             );
-        let center = feedback_position(area, mounted);
-        let font = FontId::proportional(if area.width() < 420. { 12. } else { 14. });
-        let text = paint.layout(
+        let (text, size) = feedback_layout(
+            paint,
+            area,
             label,
-            font,
-            Color32::from_rgb(251, 242, 221),
-            (area.width() - 48.).max(120.),
+            compact,
+            meter.is_some(),
+            self.brief_message().is_some(),
         );
-        let size = text.size() + egui::vec2(20., 14.);
+        let belt_top = compact.and_then(|_| {
+            paint
+                .ctx()
+                .memory(|m| m.area_rect("survival_belt").map(|r| r.top()))
+        });
+        let center = feedback_position(area, mounted, compact.map(|_| size.y), belt_top);
         #[cfg(target_arch = "wasm32")]
         let center = if mounted && let Some(hint) = capture_hint(paint.ctx().zoom_factor()) {
             let y = clear_hint(area, Rect::from_center_size(center, size), hint);
@@ -771,6 +971,7 @@ impl Desktop {
                 Color32::from_rgb(253, 182, 82),
             );
         }
+        compact.map(|_| rect)
     }
 }
 
@@ -790,7 +991,7 @@ mod tests {
     ) -> String {
         let mut items = rustcraft_survival::Inventory::default();
         items.belt[slot] = hand;
-        village_prompt(e, &items, mode, press, view, emeralds, slot)
+        village_prompt(e, (&items, slot), mode, press, view, emeralds, false)
     }
 
     #[test]
@@ -824,7 +1025,15 @@ mod tests {
             })
             .unwrap();
         let show = |items: &rustcraft_survival::Inventory| {
-            village_prompt(e, items, Mode::Survival, "Tap Use", &view, true, slot)
+            village_prompt(
+                e,
+                (items, slot),
+                Mode::Survival,
+                "Tap Use",
+                &view,
+                true,
+                false,
+            )
         };
         let mut items = rustcraft_survival::Inventory::default();
         items.belt[slot] = pay;
@@ -836,6 +1045,151 @@ mod tests {
         });
         let ready = show(&items);
         assert!(ready.contains("Tap Use to trade Emerald + ") && ready.contains("Cooked Cod"));
+        let touch = |inventory: &rustcraft_survival::Inventory| {
+            village_prompt(
+                e,
+                (inventory, slot),
+                Mode::Survival,
+                "Tap Use",
+                &view,
+                true,
+                true,
+            )
+        };
+        let quote = touch(&items);
+        assert!(
+            quote.contains("Tap Use") && quote.contains("Emerald + Raw Cod ×6 → Cooked Cod ×6"),
+            "{quote}"
+        );
+        items.bag[0] = None;
+        let missing = touch(&items);
+        assert!(!missing.contains("Tap Use") && missing.contains("Raw Cod ×6"));
+
+        // Promotion adds the longer salmon listing. Exercise both sides
+        // of the exchange, then browse past the last sale.
+        e.id = 7;
+        view.farmers = vec![
+            serde_json::from_value(serde_json::json!({"id":7,"level":2,"sold_out":0})).unwrap(),
+        ];
+        let browse = |slot, count| {
+            let mut pack = rustcraft_survival::Inventory::default();
+            pack.belt[slot] = pay;
+            if count > 0 {
+                pack.bag[0] = Some(Stack {
+                    count,
+                    ..Stack::one(rustcraft_survival::fish::RAW_SALMON)
+                });
+            }
+            village_prompt(
+                e,
+                (&pack, slot),
+                Mode::Survival,
+                "Tap Use",
+                &view,
+                true,
+                true,
+            )
+        };
+        let short = browse(2, 0);
+        let salmon = browse(2, 6);
+        let end = browse(8, 0);
+        for price in [&short, &salmon] {
+            assert!(
+                price.contains("Emerald + Raw Salmon ×6 → Cooked Salmon ×6"),
+                "{price}"
+            );
+        }
+        assert!(!short.contains("Tap Use") && salmon.contains("Tap Use"));
+        assert!(end.contains("earlier slot") && !end.contains("Tap Use"));
+        let legacy = |emeralds| {
+            village_prompt(
+                e,
+                (&items, slot),
+                Mode::Survival,
+                "Tap Use",
+                &VillageView::default(),
+                emeralds,
+                true,
+            )
+        };
+        let nuggets = legacy(false);
+        let emerald = legacy(true);
+        assert!(
+            nuggets.contains("gold nugget · String ×20 → 1 · 1 → Cooked Cod ×6"),
+            "{nuggets}"
+        );
+        assert!(
+            emerald.contains("Tap Use · Emerald → Cooked Cod ×6"),
+            "{emerald}"
+        );
+        let ctx = egui::Context::default();
+        super::super::theme::configure_theme(&ctx);
+        let zoom = 0.65;
+        ctx.set_zoom_factor(zoom);
+        let _ = ctx.run(Default::default(), |ctx| {
+            let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(320., 240.) / zoom);
+            for label in [&quote, &missing, &short, &salmon, &end, &nuggets, &emerald] {
+                let (text, size) = feedback_layout(
+                    &ctx.debug_painter(),
+                    area,
+                    label.clone(),
+                    Some(114. / zoom),
+                    false,
+                    false,
+                );
+                let center = feedback_position(area, false, Some(size.y), Some(175. / zoom));
+                let rect = Rect::from_center_size(center, size) * zoom;
+                assert!(rect.left() > 98. && rect.right() < 222.);
+                assert!(
+                    rect.top() > 127. && rect.bottom() < 175.,
+                    "{rect:?} {}",
+                    text.text()
+                );
+                // At minimum height reserve a separate row for the first meal
+                // award. A new player can earn it before reading a quote.
+                let (_, tight) = feedback_layout(
+                    &ctx.debug_painter(),
+                    area,
+                    label.clone(),
+                    Some(114. / zoom),
+                    false,
+                    true,
+                );
+                let center = feedback_position(area, false, Some(tight.y), Some(130. / zoom));
+                let panel = Rect::from_center_size(center, tight) * zoom;
+                assert!(
+                    panel.top() > 76. && panel.bottom() < 113.,
+                    "{panel:?} {label}"
+                );
+                // A golden apple adds a timer and another row of hearts.
+                for height in [240., 256.] {
+                    let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(320., height) / zoom);
+                    let top = height - 96.;
+                    let center = feedback_position(area, false, Some(size.y), Some(top / zoom));
+                    let panel = Rect::from_center_size(center, size) * zoom;
+                    assert!(
+                        panel.top() > 62. && panel.bottom() < top,
+                        "{panel:?} {}",
+                        text.text()
+                    );
+                    assert!(panel.bottom() < height / 2. - 7. || panel.top() > height / 2. + 7.);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn compact_meal_notices_clear_the_sight_and_controls_for_passengers_too() {
+        // A two-line bottle prompt at 320 × 240, using the minimum UI zoom.
+        let zoom = 0.65;
+        let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(320., 240.) / zoom);
+        let size = egui::vec2(110., 34.) / zoom;
+        for riding in [false, true] {
+            let center = feedback_position(area, riding, Some(size.y), None);
+            let panel = Rect::from_center_size(center, size) * zoom;
+            assert!(panel.top() > 127. && panel.bottom() < 163., "{panel:?}");
+            assert!(panel.left() > 98. && panel.right() < 222.);
+        }
     }
 
     #[test]
@@ -848,10 +1202,10 @@ mod tests {
             (2560., 1440.),
         ] {
             let area = Rect::from_min_size(egui::pos2(40., 30.), egui::vec2(w, h));
-            let center = feedback_position(area, true);
+            let center = feedback_position(area, true, None, None);
             assert!(center.y - 16. >= area.top() + 46.);
             assert!(center.y + 24. < area.center().y);
-            assert!(feedback_position(area, false).y > area.center().y);
+            assert!(feedback_position(area, false, None, None).y > area.center().y);
             let height = if w < 420. { 49. } else { 31. };
             let panel = Rect::from_center_size(center, egui::vec2(360., height));
             let top = (h * 0.12).max(76.);
@@ -1219,6 +1573,41 @@ mod tests {
     }
 
     #[test]
+    fn seed_and_carrot_prompts_follow_the_target_and_actual_composter_rules() {
+        use rustcraft_voxel::Block;
+        for id in [295, 361, 362, 585, 659, 684, 687, 688] {
+            let stack = Some(Stack::one(id));
+            for use_hint in ["Right-click", "Tap Use", "LT"] {
+                let hint = |b| farm_prompt(b, stack, false, use_hint);
+                assert_eq!(
+                    hint(Block::Farmland),
+                    Some(format!("{use_hint} on top to plant")),
+                    "{id}"
+                );
+                assert_eq!(
+                    hint(Block::composter(6)),
+                    Some(format!("{use_hint} to compost"))
+                );
+                assert_eq!(hint(Block::composter(7)).as_deref(), Some("Composting…"));
+                assert_eq!(
+                    hint(Block::composter(8)),
+                    Some(format!("{use_hint} to collect bone meal"))
+                );
+                assert_eq!(hint(Block::Stone), None);
+                assert_eq!(farm_prompt(Block::Composter, stack, true, use_hint), None);
+            }
+        }
+        assert_eq!(
+            farm_prompt(Block::Composter, Some(Stack::one(661)), false, "LT"),
+            None
+        );
+        assert_eq!(
+            farm_prompt(Block::composter(8), None, true, "LT").as_deref(),
+            Some("LT to collect bone meal")
+        );
+    }
+
+    #[test]
     fn a_target_never_prompts_a_player_to_deposit_their_meal() {
         assert_eq!(
             meal_prompt(366, false, Some("F"), "Right-click"),
@@ -1247,6 +1636,42 @@ mod tests {
             assert!(!current_notice(Feedback::Full, held, 20));
             assert_eq!(meal_prompt(id, true, None, "Right-click"), prompt);
         }
+    }
+
+    #[test]
+    fn ominous_bottle_prompts_show_the_selected_strength_for_one_serving() {
+        for (meta, rank) in ["", " II", " III", " IV", " V"].into_iter().enumerate() {
+            let stack = Stack {
+                id: 677,
+                meta: meta as u64,
+                count: 64,
+            };
+            let name = format!("Ominous Bottle{rank}");
+            assert_eq!(
+                held_meal_prompt(stack, false, None, None),
+                format!("Assign an Eat key · {name}")
+            );
+            assert_eq!(
+                held_meal_prompt(stack, true, None, None),
+                format!("Hold Drink · {name}")
+            );
+            assert_eq!(
+                held_meal_prompt(stack, false, Some("F"), None),
+                format!("Hold F to drink · {name}")
+            );
+            assert_eq!(
+                held_meal_prompt(stack, false, None, Some("LT")),
+                format!("Aim away · Hold LT to drink · {name}")
+            );
+            assert_eq!(
+                bottle_prompt("Drinking", stack),
+                format!("Drinking · {name}")
+            );
+        }
+        assert_eq!(
+            held_meal_prompt(Stack::one(335), true, None, None),
+            "Hold Drink"
+        );
     }
 
     #[test]

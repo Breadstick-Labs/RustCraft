@@ -1,5 +1,5 @@
 use super::*;
-use crate::labels::tooltip;
+use crate::labels::{self, tooltip};
 use rustcraft_voxel::Generator;
 
 fn bottle(meta: u64) -> Stack {
@@ -21,6 +21,11 @@ fn bottle_amplifier_is_bounded_visible_and_preserved() {
         assert_eq!(a.pack.items.belt[meta], Some(Stack { count: 64, ..s }));
         let saved = serde_json::to_vec(&s).unwrap();
         assert_eq!(serde_json::from_slice::<Stack>(&saved).unwrap(), s);
+        let name = format!("Ominous Bottle{rank}");
+        assert_eq!(labels::name(Some(s)), name);
+        let lot = a.pack.items.belt[meta].unwrap();
+        assert_eq!(labels::name(Some(lot)), format!("{name} ×64"));
+        assert_eq!(tooltip::trade_label(lot), format!("{name} ×64"));
         let tip = tooltip::describe(s, Default::default());
         assert_eq!(tip.lines[1].0, tooltip::Style::Bonus);
         assert_eq!(
@@ -28,9 +33,14 @@ fn bottle_amplifier_is_bounded_visible_and_preserved() {
             format!("Ominous Bottle\nBad Omen{rank} (100:00)")
         );
     }
-    for meta in [5, 255, u64::MAX] {
+    for meta in [5, 255, 257, u64::MAX] {
         let s = bottle(meta);
         assert!(!s.valid());
+        assert_eq!(labels::name(Some(s)), "?");
+        assert_eq!(
+            tooltip::describe(s, Default::default()).plain(),
+            "Ominous Bottle"
+        );
         assert_eq!(a.pack.items.insert(s), Some(s));
         assert!(serde_json::from_slice::<Stack>(&serde_json::to_vec(&s).unwrap()).is_err());
     }
@@ -99,6 +109,23 @@ fn drink(l: &mut Life, w: &mut World, a: &mut Explorer, stack: Stack) {
     assert_eq!(a.pack.items.belt[0], Some(stack));
     l.time += 1;
     l.act(w, a, aim(), false, Some(Command::EndMeal));
+}
+
+#[test]
+fn ominous_bottle_labels_match_each_effect_until_milk() {
+    let (mut l, mut w, mut a) = (Life::default(), World::new(64), player(42));
+    for (meta, rank) in ["", " II", " III", " IV", " V"].into_iter().enumerate() {
+        let s = bottle(meta as u64);
+        assert_eq!(labels::name(Some(s)), format!("Ominous Bottle{rank}"));
+        drink(&mut l, &mut w, &mut a, s);
+        assert_eq!(
+            l.viewer_effects(&a).timers().collect::<Vec<_>>(),
+            [format!("Bad Omen{rank} 100:00")]
+        );
+        drink(&mut l, &mut w, &mut a, Stack::one(335));
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(325)));
+        assert!(l.viewer_effects(&a).timers().next().is_none());
+    }
 }
 
 #[test]

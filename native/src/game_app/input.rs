@@ -101,12 +101,18 @@ impl PlayInput {
         }
     }
 
-    pub fn handoff(&mut self, input: &egui::InputState) {
-        let cancel = self.weapon_pressed || self.meal_buttons != 0;
-        self.suspend(input);
-        if cancel {
+    fn interrupt_gesture(&mut self) {
+        if self.weapon_pressed || self.meal_buttons != 0 {
             self.command = Some(Command::CancelWeapon);
+        } else if matches!(self.use_edges.front(), Some(Command::EndMeal)) {
+            // A release can arrive a draw before a blur or a device change.
+            self.command = Some(Command::EndMeal);
         }
+    }
+
+    pub fn handoff(&mut self, input: &egui::InputState) {
+        self.interrupt_gesture();
+        self.suspend(input);
     }
 
     fn reset_pointer(&mut self) {
@@ -236,9 +242,8 @@ impl PlayInput {
         // An inventory request may wait several draws for a survival tick.
         let interrupted = lost_focus(input);
         if locked(explorer) || interrupted || self.opening_inventory() {
-            if interrupted && (self.weapon_pressed || self.meal_buttons != 0) {
-                // Even a brief blur can swallow a release between renders.
-                self.command = Some(Command::CancelWeapon);
+            if interrupted {
+                self.interrupt_gesture();
             }
             self.suspend(input);
             return FrameInput::default();
@@ -326,13 +331,18 @@ impl PlayInput {
         let selection = self.hotbar(actions, slot);
         let selected = selection.unwrap_or(slot);
         if selected != slot {
+            // The server can still own a held meal during a cooldown or while
+            // an acknowledgement is in flight. Even a quick round trip must end it.
+            let end_meal = explorer.interaction.eating()
+                || self.meal_buttons != 0
+                || matches!(self.use_edges.front(), Some(Command::EndMeal));
             #[cfg(any(target_arch = "wasm32", test))]
             self.touch_meals.clear();
             self.use_edges.clear();
             self.meal_buttons = 0;
             self.repeat_placement = false;
             self.brushing = false;
-            if explorer.interaction.eating() && self.command.is_none() {
+            if end_meal && self.command.is_none() {
                 self.command = Some(Command::EndMeal);
             }
             // A previous frame may have queued Use between simulation ticks.

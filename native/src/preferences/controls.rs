@@ -354,6 +354,11 @@ impl Preferences {
     pub fn hint(&self, a: Binding) -> &'static str {
         self.button(a).map_or("Unbound", Button::name)
     }
+    pub fn held_use_hint(&self) -> Option<&'static str> {
+        self.button(Binding::Use)
+            .filter(|button| Binding::Eat.accepts(*button))
+            .map(Button::name)
+    }
     pub fn use_hint(&self, touch: bool) -> &'static str {
         if touch {
             "Tap Use"
@@ -606,6 +611,21 @@ impl Preferences {
 mod tests {
     use super::*;
     use Binding::*;
+
+    #[test]
+    fn wheel_use_can_interact_but_cannot_replace_an_unbound_eat_key() {
+        let mut prefs = Preferences::default();
+        prefs.assign(Eat, None);
+        assert_eq!(prefs.held_use_hint(), Some("Right-click"));
+        for button in [Some(WheelUp), Some(WheelDown), None] {
+            prefs.bindings.0[Use as usize] = button;
+            assert_eq!(prefs.held_use_hint(), None);
+            assert_eq!(
+                prefs.use_hint(false),
+                button.map_or("Bind Use", Button::name)
+            );
+        }
+    }
 
     #[test]
     fn eating_requires_a_control_that_can_be_held() {

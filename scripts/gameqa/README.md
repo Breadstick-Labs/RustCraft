@@ -61,7 +61,7 @@ Exit 0 with `ok: true` means every selected check passed. On failure, use the er
 | --- | --- |
 | `catalog` | Live item, recipe, fuel and state registry |
 | `world` | Both seeded Rust journeys with checkpoints. Grow, harvest, cook and eat potatoes. Breed cows and cure poison with milk. |
-| `client` | Seed 64 in Chromium. Check rendered terrain, selected hotbar slot and inventory pixels, then verify the slot through save, reload, wheel input and a second save. |
+| `client` | Seed 64 in Chromium. Check rendered terrain, selected hotbar slot and inventory pixels, then verify the slot through save, reload, wheel input and a second save. Select a bottle at 320×240 and verify the Drink hint, absorption timer, extra hearts and saved selection. |
 | `craft`, `hopper`, `retry` | Drag crafting, hopper transfer or recovery after a failed save |
 | `meal`, `cancel`, `farm`, `flock` | Eating during starvation, interrupted eating, crop growth or breeding chickens |
 | `ledge`, `wall` | Refusing an unsupported bed or placing a crafted wall across restarts |
@@ -70,7 +70,7 @@ For example, `python3 scripts/gameqa/integration.py --only farm` runs one browse
 
 ### Extend coverage
 
-These checks sample specific Survival paths and one rendered desktop layout. They do not establish multiplayer, touch, other display layouts or artistic intent. A green run needs no manual playthrough or image review. Reserve human input for intentional design choices.
+These checks sample specific Survival paths and rendered desktop and compact touch layouts. They do not establish multiplayer, other display layouts or artistic intent. A green run needs no manual playthrough or image review. Reserve human input for intentional design choices.
 
 - In [journeys.rs](journeys.rs), drive real commands through `Game` ticks. Assert exact outcomes before and after a checkpoint and register the test name in `JOURNEYS` in [integration.py](integration.py).
 - For browser input or rendering, extend `exercise` and `checkFrame` in [client.mjs](client.mjs). Assert visible results and saved state where relevant. Update `check_client` for new observations and add a failing fixture in [client.test.mjs](client.test.mjs) or [test_integration.py](test_integration.py). To include an existing [Playwright scenario](../../site/tests/game.spec.js), map a short key to its exact title in `BROWSER`.

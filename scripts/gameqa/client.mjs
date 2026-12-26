@@ -85,8 +85,58 @@ export function checkFrame(rgb, expected) {
   return slots[0]
 }
 
-async function savedSlot(page) {
-  const { terrain, mode, slot } = await page.evaluate(async () => {
+// A golden apple adds a row of hearts and a timer above the belt. On
+// short touch screens the two-line Drink hint must move above the sight.
+export function checkDrink(rgb, after = false) {
+  if (rgb.length !== 320 * 240 * 3) throw Error('Expected a 320×240 RGB frame')
+  const count = (x, y, w, h, match) => {
+    let hits = 0
+    for (let row = y; row < y + h; row++) {
+      for (let i = (row * 320 + x) * 3, end = i + 3 * w; i < end; i += 3) {
+        if (match(rgb[i], rgb[i + 1], rgb[i + 2])) hits++
+      }
+    }
+    return hits
+  }
+  const ink = (r, g, b) => r > 170 && g > 160 && b > 132 && r > b && r - b < 60
+  const dark = (r, g, b) => Math.max(r, g, b) < 95
+  const gold = (r, g, b) => r > 220 && g > 150 && g < 230 && b < 100
+  for (const x of [6, 18]) {
+    if (count(x, 164, 11, 12, gold) < 25) throw Error('Missing absorption heart')
+  }
+  for (const x of [128, 160]) {
+    if (count(x, 148, 32, 14, ink) < 15 || count(x, 148, 32, 14, dark) < 210) {
+      throw Error('Obscured absorption timer')
+    }
+  }
+  if (after) {
+    // The timer strip, achievement and renewed action hint must be
+    // independently legible. A single visible label cannot satisfy all three.
+    const light = (r, g, b) => r > 136 && g > 145 && b > 150 && Math.abs(r - b) < 45
+    for (const x of [8, 104]) {
+      if (count(x, 49, 52, 12, light) < 20 || count(x, 49, 52, 12, dark) < 180) {
+        throw Error('Missing omen timer')
+      }
+    }
+    for (const x of [118, 160]) {
+      if (count(x, 63, 42, 13, light) < 14 || count(x, 63, 42, 13, dark) < 190) {
+        throw Error('Hidden first drink achievement')
+      }
+    }
+  }
+  // The renewed hint uses a narrower panel while sharing space with the award.
+  const [left, width, height] = after ? [114, 90, 12] : [108, 100, 13]
+  for (const y of after ? [88, 100] : [82, 95]) {
+    if (count(left, y, width, height, ink) < 18 || count(left, y, width, height, dark) < 650) {
+      throw Error('Missing Drink hint above sight')
+    }
+  }
+  return after ? 'first drink' : 'absorption'
+}
+
+
+async function savedSlot(page, afterDrink) {
+  const { terrain, mode, slot } = await page.evaluate(async checkBottle => {
     const request = op => new Promise((resolve, reject) => {
       op.onsuccess = () => resolve(op.result)
       op.onerror = () => reject(op.error)
@@ -96,11 +146,16 @@ async function savedSlot(page) {
       const rows = await request(db.transaction('worlds').objectStore('worlds').getAll())
       if (rows.length !== 1) throw Error('Expected exactly one saved world')
       const { terrain, info } = JSON.parse(rows[0].data)
+      if (checkBottle) {
+        const belt = info.explorer.pack.items.belt
+        if (belt[1] !== null || belt[2]?.id !== 677 || belt[2].count !== 1 || belt[2].meta?.material !== 4 ||
+            info.explorer.journal.used['677'] !== 1) throw Error('Expected exactly one drink')
+      }
       return { terrain: terrain.slice(0, 32), mode: info.explorer.mode, slot: info.player.slot }
     } finally {
       db.close()
     }
-  })
+  }, afterDrink)
   // voxel/src/save.rs stores the seed after the magic, format and generator.
   const header = Buffer.from(terrain, 'base64')
   if (mode !== 'Survival' || header.readUInt16LE(8) !== 3 || header.readBigUInt64LE(12) !== BigInt(seed)) {
@@ -129,12 +184,12 @@ async function exercise(page, url, sharp) {
       throw Error(stage + ': ' + error.message)
     }
   }
-  async function save(expected) {
+  async function save(expected, afterDrink = false) {
     await page.keyboard.press('Escape')
     await screen('paused')
     await page.mouse.click(640, 450)
     await screen('title')
-    const slot = await savedSlot(page)
+    const slot = await savedSlot(page, afterDrink)
     if (slot !== expected) throw Error('Expected saved slot ' + expected + ', found ' + slot)
     return slot
   }
@@ -166,7 +221,77 @@ async function exercise(page, url, sharp) {
   await page.mouse.wheel(0, 120)
   const scrolled = await rendered('scrolled', 6)
   const resaved = await save(6)
-  return { seed, initial, selected, overlay, closed, saved, restored, scrolled, resaved }
+  // Keep the real seed, terrain and checkpoint. Select a different slot on
+  // touch while a golden apple's timer and extra row of hearts are visible.
+  await page.evaluate(async () => {
+    const request = op => new Promise((resolve, reject) => {
+      op.onsuccess = () => resolve(op.result)
+      op.onerror = () => reject(op.error)
+    })
+    const db = await request(indexedDB.open('rustcraft'))
+    try {
+      const tx = db.transaction('worlds', 'readwrite')
+      const store = tx.objectStore('worlds')
+      const [row] = await request(store.getAll())
+      // Preserve exact Rust time, ID and RNG fields when editing the save.
+      const world = JSON.parse(row.data, (_, v, context) =>
+        Number.isInteger(v) && !Number.isSafeInteger(v) && /^-?\d+$/.test(context.source)
+          ? JSON.rawJSON(context.source) : v)
+      const { explorer, player } = world.info
+      player.pitch = 0.9
+      // Separate slots stop repeat-use after the first drink. Keep a second
+      // action prompt visible while the first achievement is on screen.
+      explorer.pack.items.belt[1] = { id: 677, count: 1, meta: { material: 4 } }
+      explorer.pack.items.belt[2] = { id: 677, count: 1, meta: { material: 4 } }
+      explorer.gear.absorption = { points: 4, ticks: 0, regular_ticks: 2000 }
+      const life = world.info.life
+      life.relics ??= { waves: [], eggs: [], claims: [], vaults: [] }
+      life.relics.omens = { [explorer.owner]: { bad_until: [0, 0, 0, 0, life.time + 119960], trial_until: life.time + 89960 } }
+      store.put({ ...row, data: JSON.stringify(world) })
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve
+        tx.onabort = () => reject(tx.error)
+      })
+    } finally {
+      db.close()
+    }
+  })
+  await page.reload()
+  await screen('title')
+  await page.mouse.click(640, 356)
+  await screen('load')
+  await page.mouse.click(552, 354)
+  await screen('solo')
+  await page.setViewportSize({ width: 844, height: 390 })
+  await settle()
+  await page.touchscreen.tap(422, 195)
+  await page.setViewportSize({ width: 320, height: 240 })
+  await settle()
+  const use = page.locator('#touch [data-action=consume]')
+  if (await use.isVisible()) throw Error('Unexpected action on empty slot')
+  await page.getByRole('button', { name: 'Hotbar slot 2' }).tap()
+  await settle()
+  if (!await use.isVisible() || await use.textContent() !== 'Drink') throw Error('Missing Drink action')
+  const compact = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer()
+  const timer = checkDrink(compact)
+  const session = await page.context().newCDPSession(page)
+  const box = await use.boundingBox()
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  })
+  await page.locator('#world[aria-description="Drink finished"]').waitFor()
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.getByRole('button', { name: 'Hotbar slot 3' }).tap()
+  await page.locator('#world:not([aria-description])').waitFor()
+  await settle()
+  if (!await use.isVisible() || await use.textContent() !== 'Drink') throw Error('Missing second Drink action')
+  const after = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer()
+  const award = checkDrink(after, true)
+  await page.setViewportSize(viewport)
+  await settle()
+  const drink = await save(3, true)
+
+  return { timer, award, drink, seed, initial, selected, overlay, closed, saved, restored, scrolled, resaved }
 }
 
 async function run(args) {
@@ -192,7 +317,7 @@ async function run(args) {
   })
   let timer
   try {
-    const page = await browser.newPage({ viewport, deviceScaleFactor: 1 })
+    const page = await browser.newPage({ viewport, deviceScaleFactor: 1, hasTouch: true })
     page.setDefaultTimeout(30000)
     const failure = new Promise((_, reject) => {
       timer = setTimeout(() => reject(Error('Client timed out')), linux ? 300000 : 120000)

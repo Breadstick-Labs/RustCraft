@@ -310,6 +310,9 @@ pub(super) fn panel(
                 ui.set_width(side(ctx) * 9. + 24.);
                 let pack = matches!(actor.station, Station::Pack);
                 let table = matches!(actor.station, Station::Table(_));
+                let cooking = matches!(actor.station, Station::Furnace(_))
+                    && furnace
+                        .is_some_and(|(block, _)| matches!(block.launch_id(), 61 | 62 | 4295));
                 ui.horizontal(|ui| {
                     if pack && let Some(mode) = tap.as_deref_mut() {
                         // Reuse the title row to leave every slot in reach on a short screen.
@@ -319,7 +322,9 @@ pub(super) fn panel(
                             mode.controls(ui, actor.pack.cursor.is_some());
                         });
                     } else {
-                        if (pack || table) && ui.available_width() < 350. {
+                        if cooking && ui.available_width() < 350. {
+                            ui.label(egui::RichText::new(title).size(15.).strong());
+                        } else if (pack || table) && ui.available_width() < 350. {
                             ui.label(
                                 egui::RichText::new(if pack { "Pack" } else { "Table" }).size(18.),
                             );
@@ -369,7 +374,9 @@ pub(super) fn panel(
                         if done.clicked() {
                             actions.cmd = Some(Command::Close);
                         }
-                        if (table || pack && !panel.touch) && recipes(ui) {
+                        if cooking && recipes(ui) {
+                            panel.guide = Some(guide::Guide::cooking());
+                        } else if (table || pack && !panel.touch) && recipes(ui) {
                             panel.guide = Some(guide::Guide::new());
                         }
                     });

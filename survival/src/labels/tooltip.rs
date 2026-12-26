@@ -189,11 +189,11 @@ impl Description {
                 self.line(Muted, "Ingredients:");
                 self.line(Bonus, " Netherite Ingot");
             }
-            677 if (1..=4).contains(&s.meta) => self.line(
-                Bonus,
-                format!("Bad Omen{} (100:00)", rank(s.meta as u8 + 1)),
-            ),
-            677 => self.line(Bonus, "Bad Omen (100:00)"),
+            677 => {
+                if let Some(rank) = omen_rank(s.meta) {
+                    self.line(Bonus, format!("Bad Omen{rank} (100:00)"));
+                }
+            }
             682 if view.creative && s.stew_effect().is_some() => {
                 self.effects(s.stew_effect().into_iter())
             }
@@ -260,6 +260,14 @@ impl Description {
 
 fn rank(level: u8) -> &'static str {
     ["", " I", " II", " III", " IV", " V", " VI", " VII"][usize::from(level)]
+}
+
+pub(super) fn omen_rank(amplifier: u64) -> Option<&'static str> {
+    match amplifier {
+        0 => Some(""),
+        1..=4 => Some(rank(amplifier as u8 + 1)),
+        _ => None,
+    }
 }
 
 fn rarity(s: Stack) -> Style {
