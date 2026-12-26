@@ -286,6 +286,15 @@ impl Site {
     /// The supply marker sits directly above a real chest. Partial hulls
     /// can omit it while retaining a map or treasure chest.
     pub fn shipwreck_supply(self) -> Option<[i32; 3]> {
+        self.shipwreck_marker("supply_chest")
+    }
+
+    /// A map chest can survive even if the other holds are missing.
+    pub fn shipwreck_map(self) -> Option<[i32; 3]> {
+        self.shipwreck_marker("map_chest")
+    }
+
+    fn shipwreck_marker(self, name: &str) -> Option<[i32; 3]> {
         if self.kind != Shipwreck || !self.generator.has_furnished_overworld() {
             return None;
         }
@@ -294,7 +303,7 @@ impl Site {
         let [w, _, d] = piece.size();
         let mut chest = None;
         piece.source(variant, |[x, y, z], _, marker| {
-            if marker == "supply_chest" {
+            if marker == name {
                 let local = [x - w / 2, y - 4 - 1, z - d / 2];
                 let pos = Brush::turn_point(local, self.variant);
                 chest = Some(std::array::from_fn(|i| self.origin[i] + pos[i]));

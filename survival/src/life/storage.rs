@@ -109,7 +109,17 @@ fn name_tags(seed: u64, p: Cell, source: ChestSource) -> usize {
         .count()
 }
 
+#[cfg(test)]
 fn initial_contents(seed: u64, p: Cell, source: ChestSource) -> Chest {
+    roll_contents(seed, p, source, rustcraft_voxel::Generator::Watersheds)
+}
+
+fn roll_contents(
+    seed: u64,
+    p: Cell,
+    source: ChestSource,
+    generator: rustcraft_voxel::Generator,
+) -> Chest {
     let mut chest = [None; 27];
     use rustcraft_voxel::structures::Kind::*;
     let loot: &[(u16, u8)] = match source {
@@ -169,6 +179,13 @@ fn initial_contents(seed: u64, p: Cell, source: ChestSource) -> Chest {
     for _ in 0..(2 + r % 4) {
         r = mix(r.wrapping_add(1));
         let (id, max) = loot[(r % loot.len() as u64) as usize];
+        // Strongholds generate library chests. Replace generic provisions
+        // on the same roll so both the position and quantity stay paired.
+        let (id, min, range) = match (generator, source, id) {
+            (rustcraft_voxel::Generator::Fields, ChestSource::Stronghold, 297) => (340, 1, 3),
+            (rustcraft_voxel::Generator::Fields, ChestSource::Stronghold, 260) => (339, 2, 6),
+            _ => (id, 1, max),
+        };
         let mut slot = (r.rotate_left(31) % 27) as usize;
         while chest[slot].is_some() {
             slot = (slot + 1) % 27;
@@ -176,7 +193,7 @@ fn initial_contents(seed: u64, p: Cell, source: ChestSource) -> Chest {
         chest[slot] = Some(Stack {
             id,
             meta: if id == 351 { 4 } else { 0 },
-            count: 1 + ((r >> 32) % u64::from(max)) as u8,
+            count: min + ((r >> 32) % u64::from(range)) as u8,
         });
     }
     if matches!(source, ChestSource::Landmark(BastionRemnant))
@@ -287,7 +304,8 @@ impl Life {
         // Previously opened inventories, including emptied ones, are final.
         self.environment.chests.entry(p).or_insert_with(|| {
             use rustcraft_voxel::structures::Kind;
-            let mut slots = source.map_or([None; 27], |kind| initial_contents(seed, p, kind));
+            let mut slots =
+                source.map_or([None; 27], |kind| roll_contents(seed, p, kind, generator));
             if generator.has_furnished_overworld()
                 && source == Some(ChestSource::Landmark(Kind::BuriedTreasure))
                 && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
@@ -354,6 +372,12 @@ impl Life {
                         *slot = Some(GoatHorn::ALL[roll as usize & 3].stack());
                     }
                 }
+            }
+            // Fields and Watersheds share this destination generator.
+            if generator == rustcraft_voxel::Generator::RegionalEnd
+                && source == Some(ChestSource::Landmark(Kind::EndCity))
+            {
+                provisions::end_city(&mut slots, seed, p);
             }
             if generator == rustcraft_voxel::Generator::Fields
                 && let Some(kind) = source

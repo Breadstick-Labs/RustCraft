@@ -473,15 +473,22 @@ fn portal_rolls_never_apply_to_unrelated_sources_or_existing_saves() {
             let mut other = Life::default();
             other.prepare_chest(seed, g, SITE, portal);
             if g == Generator::Fields {
-                // Only single enchanted apples can fill previously empty slots.
-                // Every older prize, including the portal roll, keeps its slot.
-                let mut slots = *other.chest(SITE).unwrap();
-                for slot in &mut slots {
-                    if *slot == Some(Stack::one(701)) {
-                        *slot = None;
+                // Fields adds apples and brewing ingredients only to empty
+                // slots. Every older prize, including the portal roll, stays put.
+                let legacy = life.chest(SITE).unwrap();
+                let current = other.chest(SITE).unwrap();
+                for (i, (old, new)) in legacy.iter().zip(current).enumerate() {
+                    if old.is_none()
+                        && let Some(s) = new
+                        && matches!(
+                            (s.id, s.count, s.meta),
+                            (322 | 701, 1, 0) | (382 | crate::alchemy::GOLDEN_CARROT, 4..=12, 0)
+                        )
+                    {
+                        continue;
                     }
+                    assert_eq!(old, new, "portal seed {seed} slot {i}");
                 }
-                assert_eq!(Some(&slots), life.chest(SITE));
             } else {
                 assert_eq!(other.chest(SITE), life.chest(SITE));
             }
