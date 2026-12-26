@@ -329,7 +329,7 @@ jobs:
     name: Verify website and release tooling
     needs: changes
     # A site-only push runs these checks against the real tag in website.
-    if: needs.changes.outputs.tag == '' && needs.changes.outputs.suite != 'layer'
+    if: needs.changes.outputs.tag == '' && needs.changes.outputs.suite != 'layer' && needs.changes.outputs.suite != 'factory'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -462,7 +462,9 @@ jobs:
 
   gate:
     name: Gate
-    if: always() && github.event_name == 'pull_request'
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.suite != 'factory')
     needs: [changes, smoke, workspace, registry, native, server, site, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
