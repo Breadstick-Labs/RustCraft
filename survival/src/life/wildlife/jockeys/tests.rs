@@ -551,3 +551,43 @@ mod piglets;
 mod rewards;
 mod spiders;
 mod striders;
+
+#[test]
+fn a_chick_on_a_pursuit_can_step_over_eggs_only_with_rider_clearance() {
+    for ceiling in [false, true] {
+        for eggs in [1, 4] {
+            let mut w = pen();
+            let (mut life, link) = pair(&mut w, Some(true));
+            life.rules.mob_griefing = false;
+            let clutch = Block::turtle_egg(eggs, 1);
+            assert!(life.change(&mut w, [6, 109, 8], clutch));
+            if ceiling {
+                w.set(6, 110, 8, Block::UpperSlab);
+            }
+            let mut climbed = false;
+            for tick in 0..85 {
+                if tick == 24 {
+                    life = load(&life);
+                    life.entities.reverse();
+                }
+                life.tick(&mut w, &[[6.5, 109., 13.5]]);
+                assert!(link.linked(&life.entities));
+                for id in [link.mount, link.rider] {
+                    let m = unique(&life.entities, id)
+                        .unwrap()
+                        .collision_body()
+                        .unwrap();
+                    assert!(
+                        terrain::fits(&mut w, m, m.at),
+                        "id={id} tick={tick} at={:?}",
+                        m.at
+                    );
+                }
+                climbed |= at(&life, link.mount)[1] == 109.4375;
+            }
+            assert_eq!(w.get(6, 109, 8), clutch);
+            assert_eq!(climbed, !ceiling, "eggs={eggs}");
+            assert_eq!(at(&life, link.mount)[2] > 9., !ceiling);
+        }
+    }
+}

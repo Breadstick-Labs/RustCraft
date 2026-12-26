@@ -779,6 +779,33 @@ impl Life {
     }
 }
 
+/// A low passenger can reach the rim of a clutch just before the narrower
+/// chick does. Step up together without extending the horizontal stride.
+pub(super) fn chick_step(w: &mut World, chick: Mob, rider: Mob, mut next: Point) -> Point {
+    use terrain::TerrainRead::Loaded;
+    let top = chick.at[1].floor() + 7. / 16.;
+    if chick.at[1] > top
+        || next[1] > top
+        || !terrain::surface_contact_read(w, next, rider.radius(), top, top, Loaded)
+            .is_some_and(|(_, b)| b.turtle_eggs().is_some())
+    {
+        return next;
+    }
+    let mut raised = chick;
+    raised.at[1] = top;
+    next[1] = top;
+    let seated = Mob {
+        at: seat(raised, rider),
+        ..rider
+    };
+    let end = seat(Mob { at: next, ..chick }, rider);
+    if raised.slide_with(w, next, true, Loaded) && seated.slide_with(w, end, true, Loaded) {
+        next
+    } else {
+        chick.at
+    }
+}
+
 pub(super) fn room_for_rider(w: &mut World, mount: Mob, rider: Mob, rear: bool) -> bool {
     let at = seat_at(mount, rider, rear);
     if mount.kind == Ravager {

@@ -883,33 +883,27 @@ impl Life {
                     .copied()
                     .unwrap_or_else(|| Plan::wait(Goal::Rest, me.at));
                 brain.follow_rider(w, e, &senses, plan, speed, &mut searches);
-                if self
-                    .jockeys
-                    .iter()
-                    .filter(|j| j.mount == me.id)
-                    .enumerate()
-                    .any(|(index, j)| {
-                        mobs.iter()
-                            .find(|(_, m)| m.id == j.rider)
-                            .is_some_and(|(_, rider)| {
-                                let moved = Mob { at: e.at, ..me };
-                                !jockeys::room_for_rider(w, moved, *rider, index > 0)
-                                    || rider.kind == Creature::Strider
-                                        && self.horses.get(&rider.id).is_some_and(|h| {
-                                            !h.strider_passage(
-                                                w,
-                                                rider.at,
-                                                jockeys::seat(moved, *rider),
-                                            )
-                                        })
+                for (index, j) in self.jockeys.iter().filter(|j| j.mount == me.id).enumerate() {
+                    let Some(&(_, rider)) = mobs.iter().find(|(_, m)| m.id == j.rider) else {
+                        continue;
+                    };
+                    if me.kind == Creature::Chicken && me.young {
+                        e.at = jockeys::chick_step(w, me, rider, e.at);
+                    }
+                    let moved = Mob { at: e.at, ..me };
+                    if !jockeys::room_for_rider(w, moved, rider, index > 0)
+                        || rider.kind == Creature::Strider
+                            && self.horses.get(&rider.id).is_some_and(|h| {
+                                !h.strider_passage(w, rider.at, jockeys::seat(moved, rider))
                             })
-                    })
-                {
-                    e.at = me.at;
-                    brain.navigation.clear_route();
+                    {
+                        e.at = me.at;
+                        brain.navigation.clear_route();
+                        break;
+                    }
                 }
-                if plan.goal == Goal::Forage {
-                    // Only the mount touches the egg. Use its final position and step roll.
+                if self.rules.mob_griefing {
+                    // Only the mount touches the egg, even while idling or pursuing a player.
                     self.environment
                         .trample(w, now, e.at, e.at[1] < me.at[1], e.id);
                 }
