@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { bind, move, plan, poll } from '../../.agents/skills/software-factory/scripts/factory.mjs'
+import { bind, move, plan, poll, verifyStack } from '../../.agents/skills/software-factory/scripts/factory.mjs'
 import { dashboard, pending, prepare, sync, tracker } from '../../.agents/skills/software-factory/scripts/progress.mjs'
 
 const first = 'a'.repeat(40), second = 'b'.repeat(40), base = 'c'.repeat(40)
@@ -70,6 +70,32 @@ test('binding requires the complete accepted set in dependency order', () => {
   assert.throws(() => bind(plan(input), stack), /Unready/)
   assert.throws(() => bind(ready(), { ...stack, layers: stack.layers.slice(0, 1) }), /entire/)
   assert.throws(() => bind(ready(), { ...stack, layers: [...stack.layers].reverse() }), /out-of-order/)
+})
+
+test('native stack verification checks remote publication even after a successful CLI exit', () => {
+  const branches = [{ name: 'bottom' }, { name: 'tip' }]
+  const ancestry = []
+  let remoteTip = second
+  function command(tool, args) {
+    if (tool === 'gh') {
+      assert.deepEqual(args, ['stack', 'view', '--json'])
+      return JSON.stringify({ trunk: 'main', branches })
+    }
+    if (args[0] === 'ls-remote') {
+      return base + '\trefs/heads/main\n' + first + '\trefs/heads/bottom\n' + remoteTip + '\trefs/heads/tip'
+    }
+    if (args[0] === 'rev-parse') return args.at(-1) === 'refs/heads/bottom' ? first : second
+    assert.deepEqual(args.slice(0, 2), ['merge-base', '--is-ancestor'])
+    ancestry.push(args.slice(2))
+    return ''
+  }
+  const verify = () => verifyStack(stack, '.', 'origin', command)
+  verify()
+  assert.deepEqual(ancestry, [[base, first], [first, second]])
+  remoteTip = 'd'.repeat(40)
+  assert.throws(verify, /heads must match for tip/)
+  branches[0].needsRebase = true
+  assert.throws(verify, /rebase status/)
 })
 
 test('the tip must exercise combined changes and every PR needs its own successful gate', () => {

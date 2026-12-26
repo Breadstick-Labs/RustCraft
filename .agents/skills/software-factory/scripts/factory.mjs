@@ -1,6 +1,6 @@
 // Run from the coordinator checkout. Only the coordinator writes a board.
 import { dashboard, pending, prepare, sync, tracker } from './progress.mjs'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
@@ -108,6 +108,27 @@ export function bind(board, manifest) {
   board.manifest = manifest
   board.bound = true
   delete board.lastPoll
+}
+
+// A sync can finish with a push warning. Verify the actual refs before watching.
+export function verifyStack({ base, layers }, cwd, remote = 'origin', command = execFileSync) {
+  const run = (tool, ...args) => command(tool, args, { cwd, encoding: 'utf8', timeout: 60000 }).trim()
+  const { trunk, branches } = JSON.parse(run('gh', 'stack', 'view', '--json'))
+  requireThat(trunk === 'main' && branches.length === layers.length, 'Check the native stack trunk and size')
+  const tips = run('git', 'ls-remote', '--heads', '--', remote)
+  const refs = new Map(tips.split('\n').map(line => line.split('\t').reverse()))
+  requireThat(refs.get('refs/heads/main') === base, 'Remote main moved. Reconcile the stack.')
+  let parent = base
+  for (const [i, { branch, head }] of layers.entries()) {
+    const actual = branches[i]
+    const ref = 'refs/heads/' + branch
+    requireThat(actual.name === branch && !actual.needsRebase && !actual.isMerged && !actual.isQueued,
+      'Check native stack order and rebase status for ' + branch)
+    requireThat(refs.get(ref) === head && run('git', 'rev-parse', '--verify', ref) === head,
+      'Local, remote and tested heads must match for ' + branch)
+    run('git', 'merge-base', '--is-ancestor', parent, head)
+    parent = head
+  }
 }
 
 function github(...args) {
@@ -284,8 +305,10 @@ async function main([run, action, ...args]) {
       await sleep(Math.max(60000, board.manifest.layers.length * 4000))
     }
   } else {
-    if (action === 'bind') bind(board, stdin())
-    else if (action === 'pause' || action === 'checkpoint') {
+    if (action === 'bind') {
+      bind(board, stdin())
+      verifyStack(board.manifest, args[0] ?? process.cwd(), args[1])
+    } else if (action === 'pause' || action === 'checkpoint') {
       requireThat(filled(args[0]), 'Record the next action')
       board.next = args[0]
       board.paused = action === 'pause'
