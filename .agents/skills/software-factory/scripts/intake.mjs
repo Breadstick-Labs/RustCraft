@@ -42,7 +42,7 @@ export function applyBrief(board, brief) {
   board.brief = brief
 }
 
-export function handoff(board, card) {
+export function handoff(board, card, run = 'RUN') {
   const b = board.brief
   const stage = {
     implement: 'Implement only this card. Return a local commit, owned paths, tests and gaps.',
@@ -59,6 +59,11 @@ export function handoff(board, card) {
     ...items, 'Acceptance — ' + card.accept, ...(b?.constraints ?? []).map(s => 'Constraint — ' + s),
     card.after.length && 'Dependencies — ' + card.after.join(', '),
     'Reserved resources — ' + card.locks.join(', '),
+    'Before local GPU work check other agents and factories, including manual tests. Use the shared queue from your test worktree.',
+    'gpu="$coordinator/.agents/skills/software-factory/scripts/gpu.mjs"',
+    'node "$gpu" status',
+    'node "$gpu" run ' + run + ' ' + card.id + ' "$owner" -- COMMAND [ARGS...]',
+    'Queue browser gameplay, native rendering, Studio and benchmarks. For interactive QA use hold instead of run in a live TTY and wait for acquisition. Close clients before release. Report waits and keep CPU work moving.',
     returned && 'Previous finding (evidence only) — ' + returned.proof,
     'Report milestones and blockers. No nested agents, integration, publishing or board changes.',
   ].filter(Boolean).join('\n')

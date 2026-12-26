@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { gpuStatus } from './gpu.mjs'
 import { summary } from './factory.mjs'
 
 const script = fileURLToPath(import.meta.url)
@@ -99,7 +100,10 @@ export function server() {
       if (pathname === '/health') return res.end(identity + ':' + process.pid)
       if (pathname === '/state') {
         if (req.headers['x-factory'] !== 'local') return res.writeHead(403).end()
-        const body = JSON.stringify(snapshot(searchParams.get('run')))
+        const state = snapshot(searchParams.get('run'))
+        try { state.gpu = gpuStatus() }
+        catch { state.gpu = null }
+        const body = JSON.stringify(state)
         const tag = '"' + hash(body) + '"'
         if (req.headers['if-none-match'] === tag) return res.writeHead(304).end()
         return res.writeHead(200, { 'Content-Type': 'application/json', ETag: tag }).end(body)

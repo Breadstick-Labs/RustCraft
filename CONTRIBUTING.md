@@ -39,6 +39,8 @@ The coordinator assigns independent work, queues review and testing, and sends f
 
 The coordinator starts a local dashboard before planning and shares its URL. To reopen it from the same checkout, run `node .agents/skills/software-factory/scripts/portal.mjs start` with Node 24. Pick a run or try the sample. Open a card to inspect dependencies, agent updates, reviews and test evidence. The portal listens only on loopback and updates while open. It can display private local details. Keep it off shared networks. Run `node .agents/skills/software-factory/scripts/portal.mjs stop` to shut it down.
 
+Local GPU tests share a queue across worktrees and factories under one OS account. Standalone agents should check with other testers too. Run `node .agents/skills/software-factory/scripts/gpu.mjs status` to see reservations. From the repo root, for example, run `node .agents/skills/software-factory/scripts/gpu.mjs run standalone browser my-agent -- npm --prefix site run test:browser`. For manual play use `hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. The portal shows the active reservation and waiting agents. Tests launched outside the helper are invisible to the queue.
+
 To continue an interrupted run in the same checkout, use `$software-factory resume <run-id>`. Find the run ID in the tracker or run `node .agents/skills/software-factory/scripts/factory.mjs list`. Keep `.worktrees/factory/` and the worker checkouts until delivery. Private evidence and recovery files stay local.
 
 ## Pull request checks

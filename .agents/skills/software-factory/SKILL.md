@@ -105,6 +105,23 @@ factory track < "$dir/public.json"
 - On restart run `factory resume` after checking the recorded scope. This also recovers a missing or malformed board from `recovery.json`. Inspect the next action, claimed cards under `reconcile`, their worktrees and their last receipts. Recheck the remote before continuing with `ready` cards. Rerun the watcher on a bound stack. Never infer local commits or proof from the issue alone. If both copies are missing, reconstruct only verified work from the plan, worktrees, issues and remote commits and revalidate uncertain cards.
 - If `syncPending` is true or a sync failed, keep local work moving and run `factory sync` after resolving the cause. Check the issue at handoff. If initial creation was interrupted, locate the issue by title and run ID and run `factory sync ISSUE_NUMBER`. Only use `factory sync create` after verifying no issue was created. The helper refuses to replace an unrelated or manually changed body. Preserve human edits and reconcile before retrying.
 
+## Coordinate local GPU testing across factories
+
+At startup, on resume and before any GPU test, check the shared queue and any existing handoff with other active agents and factory coordinators. Include older runs and interactive sessions outside this skill. Coordinate directly with known active agents about unregistered work and agree on a handoff before starting. If a known user is still running tests outside the queue, wait for release. Never interrupt someone else's process. A card lock only protects its own board.
+
+Give every role the coordinator checkout path, run, card and owner IDs. Use this same helper from the **test worktree** for all local browser game or Studio tests, native GPU tests, WGPU/Metal captures and performance runs, including coordinator checks, retries and mixed suites. The queue works across independent checkouts under the same OS account. Remote GitHub runners are separate.
+
+```sh
+gpu="$coordinator/.agents/skills/software-factory/scripts/gpu.mjs"
+node "$gpu" status
+# Example from the worker's site directory
+node "$gpu" run "$run" "$card" "$owner" -- npm run test:browser
+```
+
+- Wrap the outer foreground command once. It waits in arrival order, announces acquisition, runs the test and returns its exit status. For manual gameplay run `node "$gpu" hold "$run" "$card" "$owner"` in a persistent interactive terminal. Wait for acquisition before opening clients. Close the test clients and press Enter to release. Keep each turn to a focused group of checks and rejoin for retries when others are waiting.
+- Announce waits, acquisition and release to the coordinator. The portal shows reservations for all runs. Continue CPU-only work while queued. Keep compiles, downloads and unrelated checks outside the reservation where possible. Avoid competing load during performance measurements.
+- On pause or interruption, cancel only your pending requests, close your own test clients, and reconcile live reservations before rejoining. Dead processes clear automatically. A queue error or unknown owner requires investigation. Never bypass the queue, manually delete it or infer that an unregistered test is idle from an empty list.
+
 ## Keep the queues moving
 
 Before each assignment run `factory prompt ID` to produce the stage-specific instructions. Add only the relevant references, prior findings, exact base SHA, paths, verification commands and local rules. Check this prompt against the latest request and decisions. Workers need their own acceptance checks and global constraints. Keep the raw conversation and unrelated private details out of handoffs.

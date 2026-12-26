@@ -300,7 +300,7 @@ async function main([run, action, ...args]) {
     return
   }
   if (action === 'prompt') {
-    console.log(handoff(board, find(board, args[0])))
+    console.log(handoff(board, find(board, args[0]), run))
     return
   }
   if (action === 'show') {

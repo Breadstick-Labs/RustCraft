@@ -109,6 +109,13 @@ function details() {
 
 function render() {
   const { board, run, runs, recovery } = current
+  const gpu = current.gpu
+  const slot = job => escapeText(job.run + ' / ' + job.card + ' · ' + job.owner)
+  const gpuPanel = el('gpu')
+  gpuPanel.hidden = demo
+  gpuPanel.innerHTML = '<strong>Local GPU</strong>' + (gpu == null ? 'Queue unavailable' :
+    !gpu.length ? 'No reservations' : (gpu[0].started ? 'In use by ' : 'Starting ') + slot(gpu[0]) +
+      (gpu.length > 1 ? '<span>Waiting (' + (gpu.length - 1) + ')</span> ' + gpu.slice(1).map(slot).join(' → ') : ''))
   const previous = data
   data = demo ? example : board || { goal: run ? 'Preparing the work plan' : 'Ready for a run', cards: [], ready: [] }
   const working = data.cards.filter(c => c.owner).length

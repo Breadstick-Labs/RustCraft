@@ -80,6 +80,9 @@ time{font:12px/1.65 var(--mono);white-space:nowrap;color:var(--dim)}
 .event small,.gate small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gate{align-items:center}
 .gate b{font:12px var(--mono)}
+#gpu{margin:-6px 0 22px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--base);font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+#gpu strong{color:var(--mint);margin-right:12px}
+#gpu span{color:var(--amber);margin-left:12px}
 #handoff{color:#cadce4;margin-top:18px;overflow-wrap:anywhere}
 footer{padding:15px 0 30px}
 dialog{background:#121c25;color:inherit;border:1px solid #344554;border-radius:16px;width:min(580px,95vw);padding:0;max-height:90vh}
