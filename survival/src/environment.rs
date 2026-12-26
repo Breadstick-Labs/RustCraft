@@ -726,6 +726,17 @@ impl Environment {
             .unwrap_or(7)
             .min(7)
     }
+
+    // Older saves store planted stem ages separately. All other crops
+    // with eight stages, including newly sown stems, carry their own age.
+    fn growing_age(&self, p: Cell, block: Block) -> Option<u8> {
+        match block {
+            Block::PumpkinStem | Block::MelonStem => self.crops.get(&p).copied(),
+            _ => block.crop_age(),
+        }
+        .filter(|&age| age < 7)
+    }
+
     pub fn plant(&mut self, w: &mut World, t: u64, p: Cell, crop: Block) -> bool {
         if !matches!(
             crop,
@@ -744,6 +755,9 @@ impl Environment {
             || !plant_supported(w, p, crop)
         {
             return false;
+        }
+        if matches!(crop, Block::PumpkinStem | Block::MelonStem) {
+            return self.set(w, t, p, crop.stem_at(0));
         }
         if crop.crop_age().is_some() {
             let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
@@ -836,17 +850,9 @@ impl Environment {
             }
             return self.advance_short_crop(w, t, p, b);
         }
-        if let Some(age @ 0..=6) = b.crop_age() {
+        if let Some(age) = self.growing_age(p, b) {
             let grow = 2 + (plants::roll(w.seed(), t ^ u64::from(age), p) % 4) as u8;
-            return self.ripen(w, p, (age + grow).min(7));
-        }
-        if matches!(b, Block::PumpkinStem | Block::MelonStem)
-            && let Some(stage) = self.crops.get_mut(&p)
-            && *stage < 7
-        {
-            *stage = 7;
-            self.repair_stem(w, t, p, b);
-            return true;
+            return self.ripen(w, t, p, (age + grow).min(7));
         }
         false
     }
@@ -1159,7 +1165,10 @@ impl Environment {
         if !matches!(block.launch_id(), 6 | 60 | 81 | 83) {
             self.growth.remove(&p);
         }
-        if !matches!(block.launch_id(), 104 | 105 | 115) {
+        if !matches!(
+            block,
+            Block::PumpkinStem | Block::MelonStem | Block::NetherWart
+        ) {
             self.crops.remove(&p);
         }
         let down = add(p, [0, -1, 0]);

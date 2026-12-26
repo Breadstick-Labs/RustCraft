@@ -64,7 +64,7 @@ pub(super) fn place(
             // Gardens precede the landmark painter. Avoid growing
             // plants or pooling water on a room's approach
             // before the reservations block the later cave passes.
-            if generator == Generator::Watersheds {
+            if generator.has_watershed_structures() {
                 let sites = nearby.get_or_insert_with(|| {
                     let pos = crate::ChunkPos {
                         x: (x0 / WIDTH as i64) as i32,

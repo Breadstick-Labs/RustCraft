@@ -284,7 +284,7 @@ impl Life {
                     });
                 }
             }
-            if generator == rustcraft_voxel::Generator::Watersheds
+            if generator.has_watershed_structures()
                 && let Some(kind) = source
             {
                 for slot in slots

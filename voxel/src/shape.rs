@@ -816,6 +816,10 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add(min, max);
         }
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
+        104 | 105 => shape.add(
+            [7, 0, 7],
+            [9, 2 + 2 * block.young_stem_age().unwrap_or(7), 9],
+        ),
         180 | 4255 => shape.add([0, 0, 0], [16, block.crop_age().unwrap() + 2, 16]),
         4367 => shape.add([0, 0, 0], [16, 2 + 2 * block.beetroot_age().unwrap(), 16]),
         4368 => match block {
@@ -1225,5 +1229,23 @@ fn blocking_sunlight_does_not_imply_redstone_conduction() {
         assert!(at(block, [Air; 4], true).full());
         assert_eq!(crate::lighting::opacity(block), 15);
         assert_eq!(conducts_redstone(block), conducts);
+    }
+}
+
+#[test]
+fn straight_stems_can_be_picked_at_each_height_without_blocking_movement() {
+    for stem in [Block::PumpkinStem, Block::MelonStem] {
+        for age in 0..=7 {
+            let crop = stem.stem_at(age);
+            let picked = at(crop, [Block::Air; 4], false);
+            assert_eq!(
+                picked.parts(),
+                &[Bounds {
+                    min: [7, 0, 7],
+                    max: [9, 2 + age * 2, 9]
+                }]
+            );
+            assert!(at(crop, [Block::Air; 4], true).parts().is_empty());
+        }
     }
 }

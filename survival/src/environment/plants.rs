@@ -697,18 +697,9 @@ impl Environment {
                 if b.launch_id() == 4368 || !mix(bits).is_multiple_of(3) {
                     self.advance_short_crop(w, t, p, b);
                 }
-            } else if let Some(age) = b.crop_age() {
-                if age < 7 {
-                    self.ripen(w, p, age + 1);
-                }
-            } else if let Some(stage) = self.crops.get_mut(&p)
-                && *stage < 7
-            {
-                *stage += 1;
-                if *stage == 7 {
-                    self.repair_stem(w, t, p, b);
-                }
-            } else {
+            } else if let Some(age) = self.growing_age(p, b) {
+                self.ripen(w, t, p, age + 1);
+            } else if matches!(b, Block::PumpkinStem | Block::MelonStem) {
                 self.grow_fruit(w, t, p, b, mix(bits), occupants);
             }
         }
@@ -749,18 +740,8 @@ impl Environment {
         if matches!(b.launch_id(), 4367 | 4371) {
             return self.advance_short_crop(w, t, p, b);
         }
-        if let Some(age @ 0..=6) = b.crop_age() {
-            return self.ripen(w, p, age + 1);
-        }
-        if matches!(b, Block::PumpkinStem | Block::MelonStem)
-            && let Some(stage) = self.crops.get_mut(&p)
-            && *stage < 7
-        {
-            *stage += 1;
-            if *stage == 7 {
-                self.repair_stem(w, t, p, b);
-            }
-            return true;
+        if let Some(age) = self.growing_age(p, b) {
+            return self.ripen(w, t, p, age + 1);
         }
         b.launch_id() == 199
             && !b.berries()
@@ -844,15 +825,25 @@ impl Environment {
 
     // An age change needs a new mesh and a replication patch. Leave the
     // water and gravity queues alone until the crop is actually removed.
-    pub(super) fn ripen(&mut self, w: &mut World, p: Cell, age: u8) -> bool {
-        let stage = match get(w, p).launch_id() {
+    pub(super) fn ripen(&mut self, w: &mut World, t: u64, p: Cell, age: u8) -> bool {
+        let current = get(w, p);
+        let stage = match current.launch_id() {
+            104 | 105 => current.stem_at(age),
             180 => Block::carrots(age),
             4255 => Block::potatoes(age),
             59 => Block::wheat(age),
             _ => return false,
         };
-        if w.set(p[0], p[1], p[2], stage) {
+        // An old counter can reach seven without changing the terrain ID.
+        // Retire it before checking neighboring fruit for attachment.
+        if w.set(p[0], p[1], p[2], stage) || current == stage && self.crop_age(p, current) < age {
+            if matches!(current, Block::MelonStem | Block::PumpkinStem) {
+                self.crops.remove(&p);
+            }
             self.mark(p);
+            if matches!(stage, Block::MelonStem | Block::PumpkinStem) {
+                self.repair_stem(w, t, p, stage);
+            }
             return true;
         }
         false

@@ -87,12 +87,14 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         (51, Generator::RegionalNetherWilderness),
         (52, Generator::RegionalEnd),
         (53, Generator::RegionalEndWilderness),
+        (54, Generator::Fields),
+        (55, Generator::FieldsWilderness),
     ] {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Watersheds);
-    assert_eq!(Generator::WILDERNESS, Generator::WatershedsWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Fields);
+    assert_eq!(Generator::WILDERNESS, Generator::FieldsWilderness);
     for home in [
         Generator::Quarry,
         Generator::QuarryWilderness,

@@ -86,8 +86,12 @@ fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::ReefsWilderness as u16, 25);
     assert_eq!(Generator::Apiaries as u16, 26);
     assert_eq!(Generator::ApiariesWilderness as u16, 27);
-    assert_eq!(Generator::CURRENT, Generator::Watersheds);
-    assert_eq!(Generator::WILDERNESS, Generator::WatershedsWilderness);
+    assert_eq!(Generator::Watersheds as u16, 47);
+    assert_eq!(Generator::WatershedsWilderness as u16, 48);
+    assert_eq!(Generator::Fields as u16, 54);
+    assert_eq!(Generator::FieldsWilderness as u16, 55);
+    assert_eq!(Generator::CURRENT, Generator::Fields);
+    assert_eq!(Generator::WILDERNESS, Generator::FieldsWilderness);
     for g in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -105,6 +109,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
         Generator::CopperVeins,
         Generator::Trials,
         Generator::CopperVeinsWilderness,
+        Generator::Watersheds,
+        Generator::WatershedsWilderness,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {
@@ -126,6 +132,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Watersheds
                     | Generator::CopperVeinsWilderness
                     | Generator::WatershedsWilderness
+                    | Generator::Fields
+                    | Generator::FieldsWilderness
             )
         );
         assert_eq!(
@@ -147,6 +155,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Watersheds
                     | Generator::CopperVeinsWilderness
                     | Generator::WatershedsWilderness
+                    | Generator::Fields
+                    | Generator::FieldsWilderness
             )
         );
         assert_eq!(
@@ -170,6 +180,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Watersheds
                     | Generator::CopperVeinsWilderness
                     | Generator::WatershedsWilderness
+                    | Generator::Fields
+                    | Generator::FieldsWilderness
             )
         );
         assert_eq!(
@@ -195,6 +207,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Watersheds
                     | Generator::CopperVeinsWilderness
                     | Generator::WatershedsWilderness
+                    | Generator::Fields
+                    | Generator::FieldsWilderness
             )
         );
         assert_eq!(Generator::from_version(g as u16), Some(g));
@@ -212,6 +226,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::CopperVeins
                     | Generator::Trials
                     | Generator::Watersheds
+                    | Generator::Fields
             )
         );
         assert_eq!(g.has_mason_houses(), g.structures());

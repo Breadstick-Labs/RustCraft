@@ -1,5 +1,5 @@
-//! Ground cover on the finished woodland floor. This runs outside landmark
-//! reservations, so a door, foundation or spring never splits a tall plant.
+//! Ground cover on the finished woodland floor. Only single-block fruit
+//! can grow over a buried landmark. Surface reservations stay clear.
 use crate::climate::{Habitat, SEA_LEVEL, field, hash, watershed};
 use crate::{Block, Column};
 use Block::*;
@@ -21,6 +21,7 @@ pub(super) fn plant(
     col: &mut Column,
     [x, z]: [usize; 2],
     reserve: i64,
+    roof: Option<i32>,
 ) {
     let draw = hash(seed ^ 0x53d7, wx, 0, wz);
     if !draw.is_multiple_of(5) {
@@ -29,6 +30,9 @@ pub(super) fn plant(
     let region = watershed(seed, wx, wz);
     let h = region.habitat;
     let floor = region.surface.height;
+    if roof.is_some_and(|top| floor <= top) {
+        return;
+    }
     let y = floor + 1;
     let soil = col.get_signed(x, floor, z);
     if !matches!(soil, Grass | CoarseDirt | Podzol | Mud | Dirt) {
@@ -42,7 +46,11 @@ pub(super) fn plant(
     let rare = field(seed ^ 0xc0b5, wx, wz, 24);
     let berries = if h == SnowyTaiga { 870 } else { 660 };
     let roll = draw >> 17;
-    if h == DappledForest && roll.is_multiple_of(12) && wx.abs().max(wz.abs()) > reserve + 5 {
+    if roof.is_none()
+        && h == DappledForest
+        && roll.is_multiple_of(12)
+        && wx.abs().max(wz.abs()) > reserve + 5
+    {
         // Reject a whole trunk if it would hang over a drop, cross a
         // reservation or intersect another plant. The local footprint
         // also guarantees a neighboring column never sees half a log.
@@ -117,6 +125,9 @@ pub(super) fn plant(
         }
         _ => return,
     };
+    if roof.is_some() && !matches!(plant, Melon | Pumpkin | SweetBerryBush3) {
+        return;
+    }
     if let Some(([_, top, _], upper)) = plant.meadow_partner([0, y, 0]) {
         if !col.contains_y(top) || col.get_signed(x, top, z) != Air {
             return;

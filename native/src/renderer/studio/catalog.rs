@@ -673,7 +673,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
-                if matches!(block.launch_id(), 4367..=4371) {
+                if matches!(block.launch_id(), 104 | 105 | 4367..=4371) {
                     if let Some(age) = block.crop_age() {
                         caption.push_str(&format!("  Age {age}"));
                         search.push_str(&format!(" age {age}"));
@@ -2122,6 +2122,28 @@ mod tests {
                     assert!(row.caption.ends_with(&format!("{side} {heat}")));
                     assert!(row.matches(&format!("facing {side} {heat}").to_lowercase(), &entries));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn young_stems_share_the_stem_material_and_pick_their_seeds() {
+        let entries = items();
+        let rows = states(&entries);
+        for (stem, seed) in [(Block::PumpkinStem, 361), (Block::MelonStem, 362)] {
+            for age in 0..=6 {
+                let row = &rows[stem.stem_at(age).state_id() as usize];
+                assert_eq!(row.item, rows[stem.state_id() as usize].item);
+                assert_eq!(
+                    entries[row.item.unwrap()].stack,
+                    Stack::one(stem.launch_id())
+                );
+                assert_eq!(
+                    rustcraft_survival::placement::pick(row.block),
+                    Some(Stack::one(seed))
+                );
+                assert!(row.caption.contains(&format!("Age {age}")));
+                assert!(row.matches(&format!("stem age {age}"), &entries));
             }
         }
     }

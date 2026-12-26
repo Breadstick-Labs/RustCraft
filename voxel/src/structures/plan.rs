@@ -222,7 +222,7 @@ pub fn captive_groups(
 ) -> (Vec<super::AllayHome>, Vec<[i32; 3]>) {
     let mut homes = Vec::new();
     let mut cages = Vec::new();
-    if g != Generator::Watersheds
+    if !g.has_watershed_structures()
         || center
             .iter()
             .any(|n| n.unsigned_abs() > i32::MAX as u32 - 1024)

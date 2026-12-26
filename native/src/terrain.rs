@@ -1297,7 +1297,14 @@ fn foliage_at(
         return;
     }
     let mut y = [0., 1.];
-    if let Some(age) = block.beetroot_age() {
+    if matches!(block.launch_id(), 104 | 105) {
+        let age = block.young_stem_age().unwrap_or(7);
+        y = [-1. / 16., f32::from(2 + 2 * age) / 16.];
+        if age < 7 {
+            tile |= VARIANT_TINT;
+            color = [0.1 + f32::from(age) * 0.08, 0.52, 0.08];
+        }
+    } else if let Some(age) = block.beetroot_age() {
         y = [-1. / 16., f32::from(2 + 2 * age) / 16.];
     } else if let Some(age) = block.torchflower_age() {
         y = [-1. / 16., f32::from(6 + 4 * age) / 16.];
@@ -1853,19 +1860,25 @@ mod tests {
     use rustcraft_voxel::{Generator, World};
 
     #[test]
-    fn the_eight_wheat_heights_meet_the_soil_and_match_the_pick_box() {
+    fn wheat_and_stem_heights_meet_the_soil_and_match_the_pick_box() {
         for age in 0..=7 {
-            let crop = Block::wheat(age);
-            let mut vertices = vec![];
-            foliage(&mut vertices, ChunkPos::at(0, 0), [0, 110, 0], crop, 0xf0);
-            let top = rustcraft_voxel::shape::at(crop, [Block::Air; 4], false).parts()[0].max[1];
-            let heights = vertices.iter().map(|v| v.height).collect::<Vec<_>>();
-            assert_eq!(*heights.iter().min().unwrap(), 111 * 256 - 16);
-            assert_eq!(
-                *heights.iter().max().unwrap(),
-                111 * 256 + u16::from(top) * 16
-            );
-            assert_eq!(vertices[0].material & 512 != 0, age < 7);
+            for crop in [
+                Block::wheat(age),
+                Block::PumpkinStem.stem_at(age),
+                Block::MelonStem.stem_at(age),
+            ] {
+                let mut vertices = vec![];
+                foliage(&mut vertices, ChunkPos::at(0, 0), [0, 110, 0], crop, 0xf0);
+                let top =
+                    rustcraft_voxel::shape::at(crop, [Block::Air; 4], false).parts()[0].max[1];
+                let heights = vertices.iter().map(|v| v.height).collect::<Vec<_>>();
+                assert_eq!(*heights.iter().min().unwrap(), 111 * 256 - 16);
+                assert_eq!(
+                    *heights.iter().max().unwrap(),
+                    111 * 256 + u16::from(top) * 16
+                );
+                assert_eq!(vertices[0].material & 512 != 0, age < 7);
+            }
         }
     }
 

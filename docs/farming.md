@@ -22,7 +22,7 @@ Till bare grass or dirt from above or from the side. Aim at the top face or a wa
 
 Wheat needs light level 8 or higher to plant and 9 or higher to grow naturally. Each use of bone meal advances wheat by two to five stages, up to maturity. Ripe wheat uses no bone meal.
 
-Give each pumpkin or melon stem good light and leave space beside it over dirt, grass, mycelium or farmland. Harvest the fruit to let that stem produce again. Fruit growing on tilled ground packs it back into dirt. Bone meal ripens a stem in one use. A ripe stem still needs time and room for its fruit.
+Pumpkin and melon stems need light level 9 or higher to grow naturally. Bone meal advances a young stem by two to five stages, up to maturity. A mature stem needs time and an empty space beside it over dirt, grass, mycelium, podzol, farmland, moss, mud or muddy mangrove roots. Fruit growing on tilled ground packs it back into dirt. Harvest all matching fruit beside a stem so it can produce again.
 
 Nether wart needs soul sand and grows even in darkness in any dimension. Bone meal has no effect. Stay nearby while the plants grow. A harvest takes about 34 minutes on average and the wait varies by plant.
 

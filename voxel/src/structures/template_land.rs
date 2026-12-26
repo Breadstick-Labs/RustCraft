@@ -20,7 +20,7 @@ pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
     let [x, y, z] = site.origin;
     let biome = || site.generator.base_surface(seed, x.into(), z.into()).biome;
     match site.kind {
-        k if k.village() => estates::village(b, k, biome()),
+        k if k.village() => estates::village(b, site, biome()),
         WoodlandMansion => estates::mansion(b, site.has_jail()),
         AbandonedCamp => {
             let habitat = site
@@ -103,15 +103,14 @@ pub struct AllayHome {
 
 impl Site {
     fn has_jail(self) -> bool {
-        self.generator == crate::Generator::Watersheds
-            && (self.variant.rotate_right(2) >> 10) % 4 == 2
+        self.generator.has_watershed_structures() && (self.variant.rotate_right(2) >> 10) % 4 == 2
     }
 
     /// Lowest corner of the two-by-two pocket inside an occupied iron cage.
     /// Use both diagonally opposite cells so this corner remains the minimum
     /// in world coordinates through the cage and outpost turns.
     pub fn iron_prisoner(self) -> Option<[i32; 3]> {
-        if self.generator != crate::Generator::Watersheds
+        if !self.generator.has_watershed_structures()
             || self.kind != PillagerOutpost
             || outpost_cage(self.variant.rotate_right(2)) != "cage1"
         {

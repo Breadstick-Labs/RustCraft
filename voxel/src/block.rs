@@ -3284,6 +3284,12 @@ with_boards! {{
         WetDetectorRailUpSouth, WetDetectorRailUpNorth, WetActiveDetectorRailNorthSouth,
         WetActiveDetectorRailEastWest, WetActiveDetectorRailUpEast, WetActiveDetectorRailUpWest,
         WetActiveDetectorRailUpSouth, WetActiveDetectorRailUpNorth
+    ],
+    PumpkinStem0 = PumpkinStem => [
+        PumpkinStem1, PumpkinStem2, PumpkinStem3, PumpkinStem4, PumpkinStem5, PumpkinStem6
+    ],
+    MelonStem0 = MelonStem => [
+        MelonStem1, MelonStem2, MelonStem3, MelonStem4, MelonStem5, MelonStem6
     ];
 }
 
@@ -4036,6 +4042,7 @@ impl Block {
     }
     pub const fn crop_age(self) -> Option<u8> {
         match self.launch_id() {
+            104 | 105 => self.young_stem_age(),
             180 => self.carrot_age(),
             4255 => self.potato_age(),
             4367 => self.beetroot_age(),
@@ -4140,6 +4147,8 @@ impl Block {
                     | 72
                     | 75
                     | 76
+                    | 104
+                    | 105
                     | 158
                     | 178
                     | 179
@@ -4184,8 +4193,6 @@ impl Block {
                     | Self::EndGateway
                     | Self::Vines
                     | Self::SnowLayer
-                    | Self::PumpkinStem
-                    | Self::MelonStem
                     | Self::NetherWart
                     | Self::Lever
                     | Self::StoneButton

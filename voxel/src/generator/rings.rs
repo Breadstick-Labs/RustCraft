@@ -97,7 +97,7 @@ impl Generator {
             .into_iter()
             .take(if legacy { 3 } else { 0 });
         let rings = RINGS.into_iter().enumerate().filter(move |&(j, _)| {
-            self == Self::Watersheds
+            self.has_watershed_structures()
                 && area.is_none_or(|([x, z], margin)| {
                     // Do not sample the climate for every portal while
                     // generating a single chunk. Include the radial jitter,

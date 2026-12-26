@@ -107,6 +107,16 @@ fn an_old_wart_counter_cannot_duplicate_its_yield_under_a_flood_and_support_loss
     }
 }
 
+fn mature_stem(w: &mut World, env: &mut Environment) {
+    for _ in 0..4 {
+        if get(w, ROOT).young_stem_age().is_none() {
+            break;
+        }
+        assert!(env.fertilize(w, ROOT));
+    }
+    assert_eq!(env.crop_age(ROOT, get(w, ROOT)), 7);
+}
+
 #[test]
 fn stems_respond_to_irrigation_light_and_any_matching_adjacent_fruit() {
     for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
@@ -119,20 +129,33 @@ fn stems_respond_to_irrigation_light_and_any_matching_adjacent_fruit() {
         assert_eq!(crop_chance(&mut w, &env, ROOT), 7);
         w.set(16, 110, 1, stem);
         assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
+        let other = if stem == PumpkinStem {
+            MelonStem
+        } else {
+            PumpkinStem
+        };
+        w.set(16, 110, 1, other.stem_at(3));
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 7);
         w.set(16, 110, 1, Air);
+        w.set(16, 110, 0, stem.stem_at(5));
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 7);
+        w.set(15, 110, 1, stem.stem_at(2));
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
+        w.set(15, 110, 1, Air);
+        w.set(16, 110, 0, Air);
         w.set(21, 110, 0, Torch);
         assert_eq!(w.light_at(ROOT, 0), 8);
         for t in 1..=100 {
             env.plant_tick(&mut w, t, 0, ROOT);
         }
-        assert_eq!(env.crop_age(ROOT, stem), 0);
+        assert_eq!(get(&mut w, ROOT), stem.stem_at(0));
         w.set(20, 110, 0, Torch);
         assert_eq!(w.light_at(ROOT, 0), 9);
         w.set(16, 109, 0, Stone);
         let mut next = 0;
         for t in 101..=300 {
             env.plant_tick(&mut w, t, 0, ROOT);
-            let age = env.crop_age(ROOT, stem);
+            let age = env.crop_age(ROOT, get(&mut w, ROOT));
             assert!(age == next || age == next + 1);
             next = age;
         }
@@ -283,7 +306,7 @@ fn solid_growth_waits_for_a_vacant_body_volume_across_reload() {
         let dest = if matches!(plant, PumpkinStem | MelonStem) {
             w.set(16, 109, 0, Dirt);
             assert!(env.plant(&mut w, 0, ROOT, plant));
-            assert!(env.fertilize(&mut w, ROOT));
+            mature_stem(&mut w, &mut env);
             [16, 110, 0]
         } else {
             w.set(15, 110, 0, plant);
@@ -563,9 +586,9 @@ fn gourds_attach_across_seams_and_recover_at_full_age_only_after_the_last_fruit(
             w.set(15, 109, 0, Farmland);
             assert!(env.plant(&mut w, 0, ROOT, stem));
             env.set(&mut w, 1, dest, fruit);
-            assert_eq!(get(&mut w, ROOT), stem);
+            assert_eq!(get(&mut w, ROOT), stem.stem_at(0));
             env.set(&mut w, 2, dest, wrong);
-            assert!(env.fertilize(&mut w, ROOT));
+            mature_stem(&mut w, &mut env);
             assert_eq!(get(&mut w, ROOT), stem);
             env.take_changes();
             env.set(&mut w, 3, dest, fruit);
@@ -586,13 +609,6 @@ fn gourds_attach_across_seams_and_recover_at_full_age_only_after_the_last_fruit(
             env.set(&mut w, 7, other, Air);
             assert_eq!(get(&mut w, ROOT), stem);
             assert_eq!(env.crop_age(ROOT, stem), 7);
-            for soil in [Mud, MuddyMangroveRootsX] {
-                w.set(16, 109, 0, soil);
-                env.grow_fruit(&mut w, 8, ROOT, stem, 0, Default::default());
-                assert_eq!(get(&mut w, [16, 110, 0]), fruit);
-                assert_eq!(get(&mut w, ROOT), stem.attached_stem(1));
-                env.set(&mut w, 9, [16, 110, 0], Air);
-            }
             env.set(&mut w, 10, dest, fruit);
             env.set(&mut w, 11, [15, 109, 0], Stone);
             env.update(&mut w, 12, ROOT, Default::default());
@@ -613,8 +629,8 @@ fn gourds_competing_fruit_choose_east_west_north_south_at_maturity() {
         for d in SIDES {
             env.set(&mut w, 1, add(ROOT, d), fruit);
         }
-        assert_eq!(get(&mut w, ROOT), stem);
-        assert!(env.fertilize(&mut w, ROOT));
+        assert_eq!(get(&mut w, ROOT), stem.stem_at(0));
+        mature_stem(&mut w, &mut env);
         for (turn, d) in [
             (1, [1, 0, 0]),
             (3, [-1, 0, 0]),
@@ -625,5 +641,259 @@ fn gourds_competing_fruit_choose_east_west_north_south_at_maturity() {
             env.set(&mut w, 2, add(ROOT, d), Air);
         }
         assert_eq!(get(&mut w, ROOT), stem);
+    }
+}
+
+#[test]
+fn generated_village_stems_start_unripe_and_keep_growth_through_reload() {
+    use rustcraft_voxel::structures::{Kind, preview};
+    for (kind, stem) in [
+        (Kind::SavannaVillage, MelonStem),
+        (Kind::TaigaVillage, PumpkinStem),
+    ] {
+        let farm = preview(kind);
+        let [x, y, z] = farm.origin;
+        let ([a, b, c], plant) = farm
+            .blocks
+            .into_iter()
+            .find(|(_, b)| b.launch_id() == stem.launch_id())
+            .unwrap();
+        let p = [x + a, y + b, z + c];
+        let mut w = World::with_generator(farm.seed, Generator::Fields);
+        let mut env = Environment::default();
+        assert_eq!(get(&mut w, p), plant);
+        assert_eq!(env.crop_age(p, plant), 0);
+        assert!(env.pollinate(&mut w, 1, p));
+        assert_eq!(env.crop_age(p, get(&mut w, p)), 1);
+        reload(&mut w, &mut env);
+        assert_eq!(env.crop_age(p, get(&mut w, p)), 1);
+        for time in 2..=256 {
+            env.plant_tick(&mut w, time, 6000, p);
+            if env.crop_age(p, get(&mut w, p)) == 7 {
+                break;
+            }
+        }
+        let mature = get(&mut w, p);
+        assert!(mature == stem || (0..4).any(|turn| mature == stem.attached_stem(turn)));
+        assert_eq!(env.crop_age(p, mature), 7);
+    }
+}
+
+#[test]
+fn fertilized_young_stems_attach_at_maturity_and_survive_harvest() {
+    for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        let east = add(ROOT, [1, 0, 0]);
+        w.set(15, 109, 0, Farmland);
+        env.set(&mut w, 1, ROOT, stem.stem_at(0));
+        env.set(&mut w, 2, east, fruit);
+        assert!(env.fertilize(&mut w, ROOT));
+        assert!(matches!(get(&mut w, ROOT).young_stem_age(), Some(2..=5)));
+        env.set(&mut w, 3, ROOT, stem.stem_at(6));
+        env.take_changes();
+        assert!(env.fertilize(&mut w, ROOT));
+        assert!(env.take_changes().contains(&ROOT));
+        assert_eq!(get(&mut w, ROOT), stem.attached_stem(1));
+        env.set(&mut w, 4, east, Air);
+        reload(&mut w, &mut env);
+        assert_eq!(get(&mut w, ROOT), stem);
+        assert_eq!(env.crop_age(ROOT, stem), 7);
+    }
+}
+
+#[test]
+fn planted_stems_show_every_age_and_bone_meal_only_advances_the_stem() {
+    for stem in [PumpkinStem, MelonStem] {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Farmland);
+        for [dx, _, dz] in SIDES {
+            w.set(15 + dx, 109, dz, Dirt);
+        }
+        let mut boosts = BTreeSet::new();
+        for t in 0..32 {
+            assert!(env.plant(&mut w, t, ROOT, stem));
+            env.take_changes();
+            assert!(env.fertilize_at(&mut w, t, ROOT));
+            let age = env.crop_age(ROOT, get(&mut w, ROOT));
+            assert!((2..=5).contains(&age), "{stem:?} grew to {age} in one dose");
+            assert_eq!(get(&mut w, ROOT), stem.stem_at(age));
+            assert!(env.take_changes().contains(&ROOT));
+            boosts.insert(age);
+            env.set(&mut w, t, ROOT, Air);
+        }
+        assert_eq!(boosts, BTreeSet::from([2, 3, 4, 5]));
+        assert!(env.plant(&mut w, 32, ROOT, stem));
+        for age in 0..=7 {
+            assert_eq!(get(&mut w, ROOT), stem.stem_at(age));
+            assert!(env.crops.is_empty());
+            if age == 3 {
+                reload(&mut w, &mut env);
+            }
+            if age < 6 {
+                assert!(env.pollinate(&mut w, 33 + u64::from(age), ROOT));
+            } else if age == 6 {
+                assert!(env.fertilize(&mut w, ROOT));
+            }
+        }
+        assert!(!env.fertilize(&mut w, ROOT));
+        assert!(!env.pollinate(&mut w, 40, ROOT));
+        for d in SIDES {
+            assert_eq!(get(&mut w, add(ROOT, d)), Air);
+        }
+    }
+}
+
+#[test]
+fn legacy_stem_counters_resume_at_the_saved_age_and_retire_on_growth() {
+    for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Farmland);
+        let east = add(ROOT, [1, 0, 0]);
+        for age in 0..=6 {
+            w.set(15, 110, 0, stem);
+            env.crops.insert(ROOT, age);
+            reload(&mut w, &mut env);
+            assert_eq!(env.crop_age(ROOT, get(&mut w, ROOT)), age);
+            env.set(&mut w, 1, east, fruit);
+            assert_eq!(get(&mut w, ROOT), stem);
+            env.take_changes();
+            assert!(env.pollinate(&mut w, 2, ROOT));
+            assert!(env.take_changes().contains(&ROOT));
+            assert!(env.crops.is_empty());
+            let next = if age == 6 {
+                stem.attached_stem(1)
+            } else {
+                stem.stem_at(age + 1)
+            };
+            assert_eq!(get(&mut w, ROOT), next);
+            env.set(&mut w, 3, east, Air);
+            assert_eq!(get(&mut w, ROOT), stem.stem_at(age + 1));
+        }
+        env.crops.insert(ROOT, 7);
+        reload(&mut w, &mut env);
+        assert!(!env.fertilize(&mut w, ROOT));
+        assert!(!env.pollinate(&mut w, 4, ROOT));
+        env.crops.insert(ROOT, 0);
+        assert!(env.fertilize(&mut w, ROOT));
+        assert!(matches!(get(&mut w, ROOT).young_stem_age(), Some(2..=5)));
+        assert!(env.crops.is_empty());
+    }
+}
+
+#[test]
+fn stem_random_ticks_reach_fruit_once_per_field_across_a_reload() {
+    let near = [15.5, 110., 3.5];
+    for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
+        let run = |players: &[Point], resume| {
+            let mut w = World::with_generator(76, Generator::End);
+            let mut env = Environment::default();
+            for x in 14..=16 {
+                for z in -1..=1 {
+                    w.set(x, 109, z, Farmland);
+                }
+            }
+            w.set(18, 109, 3, Water);
+            w.set(20, 110, 0, Torch);
+            assert!(env.plant(&mut w, 0, ROOT, stem));
+            assert_eq!(crop_chance(&mut w, &env, ROOT), 3);
+            let mut prior = stem.stem_at(0);
+            let mut changes = Vec::new();
+            for t in 1..=9407 {
+                if resume && t == 4000 {
+                    reload(&mut w, &mut env);
+                }
+                env.tick_plants(&mut w, t, 0, players);
+                if let Some(block) = w.loaded_block(ROOT)
+                    && block != prior
+                {
+                    changes.push((t, block));
+                    prior = block;
+                }
+            }
+            (changes, get(&mut w, [15, 110, 1]))
+        };
+        let (stages, harvest) = run(&[near], false);
+        assert_eq!(harvest, fruit);
+        assert_eq!(stages.len(), 8);
+        for (age, &(_, block)) in (1..=7).zip(&stages) {
+            assert_eq!(block, stem.stem_at(age));
+        }
+        assert_eq!(stages[7], (9407, stem.attached_stem(2)));
+        assert_eq!(run(&[near, near], true), (stages, fruit));
+        assert_eq!(run(&[[136., 110., 8.]], false), (Vec::new(), Air));
+    }
+}
+
+#[test]
+fn stem_fruit_needs_air_above_valid_soil_on_the_selected_side() {
+    for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Farmland);
+        w.set(15, 110, 0, stem);
+        w.set(14, 109, 0, Dirt);
+        let east = [16, 110, 0];
+        for (soil, blocker) in [
+            (Stone, Air),
+            (Sand, Air),
+            (DirtPath, Air),
+            (Air, Air),
+            (Dirt, Water),
+            (Grass, Torch),
+        ] {
+            w.set(16, 109, 0, soil);
+            w.set(16, 110, 0, blocker);
+            env.grow_fruit(&mut w, 0, ROOT, stem, 0, Default::default());
+            assert_eq!(get(&mut w, east), blocker);
+            assert_eq!(get(&mut w, [14, 110, 0]), Air);
+            assert_eq!(get(&mut w, ROOT), stem);
+        }
+        w.set(16, 110, 0, Air);
+        for soil in [
+            Dirt,
+            CoarseDirt,
+            RootedDirt,
+            Mud,
+            MuddyMangroveRoots,
+            MuddyMangroveRootsX,
+            MuddyMangroveRootsZ,
+            MossBlock,
+            PaleMossBlock,
+            Grass,
+            Podzol,
+            Mycelium,
+            Farmland,
+        ] {
+            w.set(16, 109, 0, soil);
+            env.grow_fruit(&mut w, 1, ROOT, stem, 0, Default::default());
+            assert_eq!(get(&mut w, east), fruit, "{soil:?}");
+            assert_eq!(get(&mut w, ROOT), stem.attached_stem(1));
+            env.set(&mut w, 2, east, Air);
+            assert_eq!(get(&mut w, ROOT), stem);
+        }
+    }
+}
+
+#[test]
+fn stems_losing_farmland_keep_the_legacy_seed_roll_for_each_age() {
+    for stem in [PumpkinStem, MelonStem] {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        let mut legacy = Environment::default();
+        for age in 0..=7 {
+            legacy.crops.insert(ROOT, age);
+            for t in 0..32 {
+                w.set(15, 110, 0, stem.stem_at(age));
+                legacy.harvest(w.seed(), t, ROOT, stem);
+                env.update(&mut w, t, ROOT, Default::default());
+                assert_eq!(get(&mut w, ROOT), Air);
+                assert_eq!(env.detached, legacy.detached, "{stem:?} at {age}");
+                env.detached.clear();
+                legacy.detached.clear();
+            }
+        }
     }
 }
