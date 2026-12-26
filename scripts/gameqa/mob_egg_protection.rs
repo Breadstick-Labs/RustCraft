@@ -202,3 +202,190 @@ fn egg_protection_rolls_once_for_the_mount_without_foraging() {
         }
     }
 }
+
+fn use_egg_mount(g: &mut Game, item: Option<Stack>) -> Option<[f32; 3]> {
+    g.actor.pack.items.belt[0] = item;
+    g.player.feet = [8.5, 116., 9.5];
+    g.player.pitch = -0.25;
+    let aim = Aim {
+        feet: g.player.feet,
+        slot: 0,
+        direction: g.player.forward().into(),
+        hit: None,
+        can_place: false,
+    };
+    g.life
+        .act(&mut g.world, &mut g.actor, aim, false, Some(Command::Use))
+        .teleport
+}
+
+fn egg_mount_step(g: &mut Game, forward: f32, pitch: f32) {
+    g.player.pitch = pitch;
+    g.actor.select_hand(0);
+    g.life
+        .control_mount(&g.actor, &g.player, Some(([0., forward], false)), false);
+    g.life.tick_players(&mut g.world, [(&g.actor, &g.player)]);
+    g.life
+        .tick_avatar(&mut g.world, &mut g.actor, &mut g.player, false);
+}
+
+#[test]
+fn egg_protection_follows_the_driven_mount_after_reload() {
+    use Creature::{CamelHusk, HappyGhast, Horse, Nautilus, Parched, Strider};
+    use rustcraft_survival::life::{Jockey, Weapon};
+
+    // On tick two, 66 selects the player, 73 the passenger and 74 the mount.
+    for kind in [Horse, CamelHusk, Strider, Nautilus, HappyGhast] {
+        for (seed, griefing) in [(66, true), (73, true), (74, false), (74, true)] {
+            for moving in [false, true] {
+                let mut g = egg_on_sand(seed, !griefing);
+                assert!(
+                    g.life
+                        .change(&mut g.world, [8, 116, 6], Block::TurtleEgg2Quartet)
+                );
+                g.life
+                    .entity([8.5, 116.4375, 6.5], Body::Creature(kind), 10);
+                if kind == Horse {
+                    let mut data = serde_json::to_value(&g.life).unwrap();
+                    data["horses"]["1"]["tamer"] = g.actor.owner.into();
+                    g.life = serde_json::from_value(data).unwrap();
+                } else if kind == CamelHusk {
+                    g.life
+                        .entity([8.5, 117.7375, 7.], Body::Creature(Parched), 10);
+                    g.life.entities[1].kit = g.life.entities[1].kit.with_weapon(Weapon::Bow);
+                    let mut data = serde_json::to_value(&g.life).unwrap();
+                    data["jockeys"] = serde_json::json!([Jockey { mount: 1, rider: 2 }]);
+                    g.life = serde_json::from_value(data).unwrap();
+                } else if kind == Nautilus {
+                    use_egg_mount(&mut g, stack(518, 1));
+                    g.inventory(&[None]);
+                }
+                let tack = if kind == HappyGhast { 708 } else { 329 };
+                use_egg_mount(&mut g, stack(tack, 1));
+                g.inventory(&[None]);
+                let seat = use_egg_mount(&mut g, None).unwrap();
+                g.player.relocate(seat);
+                let ride = g.actor.mount.unwrap();
+                if moving && kind == Strider {
+                    g.actor.pack.items.belt[0] = stack(707, 1);
+                }
+                g.life.rules.mob_griefing = griefing;
+                g.reload();
+                assert_eq!(g.life.rules.mob_griefing, griefing);
+                assert_eq!(g.world.get(8, 116, 6), Block::TurtleEgg2Quartet);
+                // Floating at the exact height of a clutch is not a landing.
+                let pitch = if kind == HappyGhast { -0.5 } else { 0. };
+                egg_mount_step(&mut g, if moving { 0.5 } else { 0. }, pitch);
+                g.reload();
+                assert_eq!(g.actor.mount, Some(ride));
+                assert!(g.life.valid_horses());
+                assert_eq!(g.life.jockey_on(1), (kind == CamelHusk).then_some(2));
+                let at = g.life.entities[0].at;
+                assert_eq!(at[1], 116.4375);
+                if moving {
+                    assert!((6.0..6.5).contains(&at[2]), "{kind:?} {at:?}");
+                } else if kind != Strider {
+                    assert_eq!(at[2], 6.5, "{kind:?}");
+                }
+                let contact = kind != HappyGhast || moving;
+                let expected = if griefing && contact && seed == 74 {
+                    Block::TurtleEgg2Trio
+                } else {
+                    Block::TurtleEgg2Quartet
+                };
+                assert_eq!(
+                    g.world.get(8, 116, 6),
+                    expected,
+                    "{kind:?} {moving} {seed} {griefing}"
+                );
+            }
+        }
+    }
+
+    // Ground the flyer while eggs are protected. The third tick selects the
+    // mount: only a supported, still-grounded hover should retain contact.
+    for (descend, lift, remove) in [
+        (true, false, false),
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+    ] {
+        let mut g = egg_on_sand(74 ^ 2u64.rotate_left(27) ^ 3u64.rotate_left(27), false);
+        g.life
+            .entity([8.5, 116.4375, 6.5], Body::Creature(HappyGhast), 10);
+        use_egg_mount(&mut g, stack(708, 1));
+        let seat = use_egg_mount(&mut g, None).unwrap();
+        g.player.relocate(seat);
+        egg_mount_step(&mut g, 0.5, if descend { -0.5 } else { 0. });
+        g.reload();
+        assert_eq!(g.world.get(8, 116, 6), Block::TurtleEgg);
+        if remove {
+            assert!(g.life.change(&mut g.world, [8, 116, 6], Block::Air));
+        }
+        g.life.rules.mob_griefing = true;
+        egg_mount_step(&mut g, if lift { 0.5 } else { 0. }, 0.5);
+        g.reload();
+        assert_eq!(g.life.entities[0].at[1] > 116.4375, lift);
+        let broken = descend && !lift && !remove;
+        let expected = if broken || remove {
+            Block::Air
+        } else {
+            Block::TurtleEgg
+        };
+        assert_eq!(g.world.get(8, 116, 6), expected);
+        if remove {
+            let saved = serde_json::to_value(&g.life).unwrap();
+            assert!(
+                saved["horses"]["1"]["motion"]["flight"]
+                    .get("on_eggs")
+                    .is_none()
+            );
+        }
+    }
+}
+
+#[test]
+fn egg_protection_applies_to_the_trap_horse_after_activation() {
+    for (seed, griefing) in [(73, true), (74, false), (74, true)] {
+        // Offset the successful step to tick three, after the trap springs.
+        let mut g = egg_on_sand(
+            seed ^ 2u64.rotate_left(27) ^ 3u64.rotate_left(27),
+            !griefing,
+        );
+        assert!(
+            g.life
+                .change(&mut g.world, [8, 116, 6], Block::TurtleEgg2Quartet)
+        );
+        g.life.entity(
+            [8.5, 116.4375, 6.5],
+            Body::Creature(Creature::SkeletonHorse),
+            15,
+        );
+        use_egg_mount(&mut g, stack(329, 1));
+        let mut data = serde_json::to_value(&g.life).unwrap();
+        data["horses"]["1"]["trap_age"] = 0.into();
+        g.life = serde_json::from_value(data).unwrap();
+        g.player.feet = [8.5, 116., 11.5];
+        g.wait(1);
+        g.life.rules.mob_griefing = griefing;
+        g.reload();
+        assert_eq!(g.world.get(8, 116, 6), Block::TurtleEgg2Quartet);
+        g.wait(1);
+        g.reload();
+        let shown = g.life.visible(g.player.feet);
+        let view = g
+            .life
+            .horse_view(g.player.feet, &shown, &g.actor, std::iter::empty());
+        assert!(view.valid(&shown, &g.actor, 0));
+        assert_eq!(
+            view.animals.iter().find(|s| s.id == 1).unwrap().jockey,
+            Some(2)
+        );
+        let expected = if griefing && seed == 74 {
+            Block::TurtleEgg2Trio
+        } else {
+            Block::TurtleEgg2Quartet
+        };
+        assert_eq!(g.world.get(8, 116, 6), expected);
+    }
+}

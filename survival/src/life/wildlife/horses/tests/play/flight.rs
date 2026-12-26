@@ -225,12 +225,15 @@ fn a_turn_stops_without_loading_an_absent_corner_of_the_deck() {
     // Isolate the movement sweep from world simulation around the player.
     let mut at = PLACE;
     let horse = l.horses.get_mut(&id).unwrap();
-    assert!(horse.drive_flight(
-        &mut w,
-        &mut at,
-        l.time + 1,
-        &[crate::life::wildlife::Observer::new(&visitors[0], &driver)],
-    ));
+    assert_eq!(
+        horse.drive_flight(
+            &mut w,
+            &mut at,
+            l.time + 1,
+            &[crate::life::wildlife::Observer::new(&visitors[0], &driver)],
+        ),
+        Some(false)
+    );
     close(at, PLACE);
     close(l.follow_horse(id, visitors[0].owner).unwrap(), start);
     assert!(w.loaded(corner).is_none());

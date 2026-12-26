@@ -855,6 +855,14 @@ impl Life {
                     continue;
                 }
             }
+            // Driven mounts skip the ordinary step below. Roll once at the
+            // mount's final position, after any rider-clearance rollback.
+            let mut mounted_step = |w: &mut World, at: Point| {
+                if self.rules.mob_griefing {
+                    self.environment
+                        .trample(w, now, at, at[1] < me.at[1], me.id);
+                }
+            };
             if senses.ridden {
                 // A driven mount can bypass autonomous movement entirely.
                 brain.navigation.recoil = None;
@@ -902,20 +910,22 @@ impl Life {
                         break;
                     }
                 }
-                if self.rules.mob_griefing {
-                    // Only the mount touches the egg, even while idling or pursuing a player.
-                    self.environment
-                        .trample(w, now, e.at, e.at[1] < me.at[1], e.id);
-                }
+                mounted_step(w, e.at);
                 continue;
             }
             if me.kind == Creature::HappyGhast
                 && !me.young
-                && match self.horses.get_mut(&me.id) {
+                && let Some(on_eggs) = match self.horses.get_mut(&me.id) {
                     Some(h) => h.drive_flight(w, &mut e.at, now, players),
-                    None => players.iter().any(|p| horses::Horse::above_deck(p, e.at)),
+                    None => players
+                        .iter()
+                        .any(|p| horses::Horse::above_deck(p, e.at))
+                        .then_some(false),
                 }
             {
+                if on_eggs {
+                    mounted_step(w, e.at);
+                }
                 if e.at[1] < w.min_y() as f32 - 64. {
                     e.health = 0;
                 }
@@ -925,12 +935,14 @@ impl Life {
                 && let Some(h) = self.horses.get_mut(&me.id)
                 && h.drive_strider(w, e, &senses, brain, speed)
             {
+                mounted_step(w, e.at);
                 continue;
             }
             if me.kind.nautilus()
                 && let Some(h) = self.horses.get_mut(&me.id)
                 && let Some(step) = h.drive_swim(me, w, &mut e.at, now, speed)
             {
+                mounted_step(w, e.at);
                 if e.at[1] < w.min_y() as f32 - 64. {
                     e.health = 0;
                 } else if let Some(owner) = h.rider() {
@@ -955,6 +967,7 @@ impl Life {
                         e.at = me.at;
                         brain.navigation.clear_route();
                     }
+                    mounted_step(w, e.at);
                     continue;
                 }
                 let [rider, passenger, ..] = h.riders();
@@ -989,6 +1002,7 @@ impl Life {
                     {
                         h.tow(w, &mut e.at, anchor);
                     }
+                    mounted_step(w, e.at);
                     let damage = if terrain.sweet_berry_age().is_some() {
                         u8::from(thorns(e))
                     } else {

@@ -18,9 +18,19 @@ pub(super) struct Flight {
     // until their occupants can safely move to the front.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     occupied: Option<u8>,
+    // A level hover at exactly shell height can also be airborne.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    on_eggs: bool,
 }
 
 impl Flight {
+    fn check_eggs(&mut self, w: &World, at: Point) -> bool {
+        let p = crate::life::cell(at);
+        self.on_eggs &= at[1] == p[1] as f32 + 7. / 16.
+            && w.loaded_block(p).and_then(Block::turtle_eggs).is_some();
+        self.on_eggs
+    }
+
     fn position(&self, passenger: usize) -> usize {
         self.occupied
             .and_then(|mask| (0..4).filter(|i| mask & (1 << i) != 0).nth(passenger))
@@ -48,6 +58,9 @@ impl Horse {
         self.pause_flight();
         let remaining = self.seats().into_iter().flatten().count();
         let f = self.motion.flight.get_or_insert_default();
+        if remaining == 0 {
+            f.on_eggs = false;
+        }
         let before = f.occupied.unwrap_or((1 << (remaining + 1)) - 1);
         let after = before & !(1 << f.position(index));
         f.occupied = (after != (1 << remaining) - 1).then_some(after);
@@ -116,13 +129,15 @@ impl Horse {
             && (HEIGHT - 0.00001..HEIGHT + 2.).contains(&(p.feet[1] - at[1]))
     }
 
+    /// None delegates to autonomous movement. Otherwise report egg contact
+    /// from the last downward collision while the clutch still supports us.
     pub(in crate::life::wildlife) fn drive_flight(
         &mut self,
         w: &mut World,
         at: &mut Point,
         now: u64,
         players: &[Observer],
-    ) -> bool {
+    ) -> Option<bool> {
         for seat in self.seats().into_iter().flatten() {
             if now.saturating_sub(seat.last) > 5 {
                 self.dismount(seat.owner);
@@ -141,11 +156,9 @@ impl Horse {
         {
             f.pause -= 1;
             self.controls = Controls::default();
-            return true;
+            return Some(f.check_eggs(w, *at));
         }
-        let Some(driver) = self.seat else {
-            return false;
-        };
+        let driver = self.seat?;
         if now.saturating_sub(driver.last) > 1 {
             self.controls = Controls::default();
         }
@@ -184,10 +197,14 @@ impl Horse {
             if requested == 0. {
                 continue;
             }
-            let d = collision::sweep_in(w, *at, DECK, axis, requested, Loaded).unwrap_or(0.);
+            let step = collision::sweep_in(w, *at, DECK, axis, requested, Loaded);
+            if axis == 1 {
+                f.on_eggs = requested < 0. && step.is_some_and(|d| d != requested);
+            }
+            let d = step.unwrap_or(0.);
             at[axis] += d;
             f.velocity[axis] = if d == requested { d * drag } else { 0. };
         }
-        true
+        Some(f.check_eggs(w, *at))
     }
 }
