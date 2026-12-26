@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn swim_control_matches_adult_preview_support() {
+    let catalog = listing();
+    let mut swimmers = HashSet::new();
+    for row in catalog["mobs"].as_array().unwrap() {
+        let key = row["key"].as_str().unwrap();
+        let swims = row["swim"] == true;
+        assert_eq!(swims, preview(key, "swim").is_ok(), "{key}");
+        if swims {
+            swimmers.insert(key);
+        }
+    }
+    for key in ["mob:Cod", "mob:Squid", "mob:GlowSquid", "mob:Guardian"] {
+        assert!(swimmers.contains(key), "{key}");
+    }
+    assert!(!swimmers.contains("mob:Frog"));
+    assert!(preview("mob:Frog", "young swim").is_ok());
+}
+
 const GALLERY: [Creature; 9] = [
     Creature::Blaze,
     Creature::CaveSpider,

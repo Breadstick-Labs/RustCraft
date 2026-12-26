@@ -865,6 +865,9 @@ pub(super) fn listing() -> serde_json::Value {
                 })
             ));
             row["walk"] = json!(actor.walks());
+            if actor.swims() {
+                row["swim"] = json!(true);
+            }
             for exercise in display::Exercise::ALL {
                 if exercise.supports(actor) {
                     row[exercise.key()] = json!(true);
@@ -918,7 +921,6 @@ pub(super) fn listing() -> serde_json::Value {
                     json!(["nectar", "angry", "nectar angry", "spent", "nectar spent"]);
             }
             if actor.glow_squid() {
-                row["swim"] = json!(true);
                 row["appearances"] = json!(["dim", "ink"]);
             }
             if actor.name() == "Horse" {
