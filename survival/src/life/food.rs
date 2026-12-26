@@ -30,7 +30,7 @@ impl Stack {
 /// Hunger points and saturation modifier. Wolves share the meat values.
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
     Some(match id {
-        199 | crate::orchard::SWEET_BERRIES => (2, 0.1),
+        199 | 357 | crate::orchard::SWEET_BERRIES => (2, 0.1),
         620 => (6, 0.1),
         656 | crate::orchard::POTATO => (1, 0.3),
         crate::orchard::BAKED_POTATO => (5, 0.6),
@@ -43,15 +43,12 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         297 | 350 | 412 => (5, 0.6),
         413 => (10, 0.6),
         424 => (6, 0.8),
-        701 => (4, 1.2),
-        319 => (3, 0.1),
+        322 | 701 => (4, 1.2),
         320 | 364 => (8, 0.8),
-        322 => (10, 1.2),
         349 | crate::fish::RAW_SALMON => (2, 0.1),
         crate::fish::COOKED_SALMON => (6, 0.8),
         crate::fish::PUFFER | crate::fish::REEF => (1, 0.1),
-        357 => (1, 0.1),
-        363 | 411 => (3, 0.3),
+        319 | 363 | 411 => (3, 0.3),
         360 | 365 | 423 => (2, 0.3),
         367 => (4, 0.1),
         375 => (2, 0.8),
@@ -115,7 +112,7 @@ impl Explorer {
             ("Nausea", nausea),
             ("Water Breathing", breathing),
             ("Regen", regen),
-            ("Absorption IV", self.gear.absorption_ticks()),
+            (self.gear.absorption_label(), self.gear.absorption_ticks()),
         ] {
             if ticks > 0 {
                 use std::fmt::Write;
@@ -220,10 +217,19 @@ impl Explorer {
                 % 10
         };
         let (effect, ticks) = match id {
-            322 => (Effect::Regeneration, 600),
-            701 => {
+            322 | 701 => {
+                let enchanted = id == 701;
+                self.gear.golden_hearts(enchanted);
+                self.apply(Dose {
+                    effect: Effect::Regeneration,
+                    ticks: if enchanted { 400 } else { 100 },
+                    amplifier: 1,
+                    splash: false,
+                });
+                if !enchanted {
+                    return;
+                }
                 for (effect, ticks, amplifier) in [
-                    (Effect::Regeneration, 400, 1),
                     (Effect::Resistance, 6000, 0),
                     (Effect::FireResistance, 6000, 0),
                 ] {
@@ -234,7 +240,6 @@ impl Explorer {
                         splash: false,
                     });
                 }
-                self.gear.golden_hearts();
                 return;
             }
             375 => (Effect::Poison, 100),

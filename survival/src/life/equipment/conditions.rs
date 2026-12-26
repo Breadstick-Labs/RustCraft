@@ -98,37 +98,57 @@ pub(in crate::life) fn resist(damage: u8, amplifier: u8, credit: &mut u8) -> u8 
     (incoming / 5) as u8
 }
 
-// Track spent health separately from the timer so a reload cannot refill it.
+// Legacy saves store [points, ticks] for enchanted apples, including spent
+// hearts. A later ordinary apple ages underneath the stronger effect.
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(try_from = "(u8, u16)", into = "(u8, u16)")]
+#[serde(try_from = "SavedAbsorption")]
 pub(super) struct Absorption {
     points: u8,
     ticks: u16,
+    regular_ticks: u16,
 }
 
-impl TryFrom<(u8, u16)> for Absorption {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedAbsorption {
+    points: u8,
+    ticks: u16,
+    #[serde(default)]
+    regular_ticks: u16,
+}
+
+impl TryFrom<SavedAbsorption> for Absorption {
     type Error = &'static str;
 
-    fn try_from((points, ticks): (u8, u16)) -> Result<Self, Self::Error> {
-        if points > 16 || !(1..=2400).contains(&ticks) {
+    fn try_from(saved: SavedAbsorption) -> Result<Self, Self::Error> {
+        let SavedAbsorption {
+            points,
+            ticks,
+            regular_ticks,
+        } = saved;
+        let cap = if ticks > 0 { 16 } else { 4 };
+        if points > cap || !(1..=2400).contains(&ticks.max(regular_ticks)) {
             return Err("invalid absorption");
         }
-        Ok(Self { points, ticks })
-    }
-}
-
-impl From<Absorption> for (u8, u16) {
-    fn from(value: Absorption) -> Self {
-        (value.points, value.ticks)
+        Ok(Self {
+            points,
+            ticks,
+            regular_ticks,
+        })
     }
 }
 
 impl Gear {
-    pub(in crate::life) fn golden_hearts(&mut self) {
-        self.absorption = Some(Absorption {
-            points: 16,
-            ticks: 2400,
-        });
+    pub(in crate::life) fn golden_hearts(&mut self, enchanted: bool) {
+        let a = self.absorption.get_or_insert_default();
+        if enchanted {
+            a.points = 16;
+            a.ticks = 2400;
+            a.regular_ticks = 0;
+        } else {
+            a.points = a.points.max(4);
+            a.regular_ticks = 2400;
+        }
     }
 
     pub fn absorption(&self) -> u8 {
@@ -136,7 +156,21 @@ impl Gear {
     }
 
     pub fn absorption_ticks(&self) -> u16 {
-        self.absorption.map_or(0, |a| a.ticks)
+        self.absorption.map_or(0, |a| {
+            if a.ticks > 0 {
+                a.ticks
+            } else {
+                a.regular_ticks
+            }
+        })
+    }
+
+    pub(in crate::life) fn absorption_label(&self) -> &'static str {
+        if self.absorption.is_some_and(|a| a.ticks > 0) {
+            "Absorption IV"
+        } else {
+            "Absorption"
+        }
     }
 
     pub(super) fn spend_absorption(&mut self, damage: u8) -> u8 {
@@ -150,8 +184,12 @@ impl Gear {
 
     pub(super) fn age(&mut self) {
         if let Some(a) = &mut self.absorption {
-            a.ticks -= 1;
+            a.ticks = a.ticks.saturating_sub(1);
+            a.regular_ticks = a.regular_ticks.saturating_sub(1);
             if a.ticks == 0 {
+                a.points = a.points.min(4);
+            }
+            if a.points == 0 || (a.ticks == 0 && a.regular_ticks == 0) {
                 self.absorption = None;
             }
         }
@@ -301,12 +339,42 @@ mod absorption_tests {
         a.gear = from_value(to_value(&a.gear).unwrap()).unwrap();
         assert_eq!(a.gear.absorption(), 0);
         assert_eq!(a.gear.spend_absorption(1), 1);
-        a.gear.golden_hearts();
+        a.gear.golden_hearts(true);
         assert_eq!(a.gear.absorption(), 16);
         a.pack.items.belt[0] = Some(Stack::one(335));
         a.consume_meal(0, 335, 64);
         assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (0, 0));
         assert!(a.condition_label().is_none());
+    }
+
+    #[test]
+    fn overlapping_apples_preserve_spent_hearts_and_count_down_both_ranks() {
+        let mut a = fortified();
+        let mut saved = to_value(&a.gear).unwrap();
+        saved["absorption"] = json!([2, 9]);
+        a.gear = from_value(saved.clone()).unwrap();
+        assert_eq!(a.gear.absorption(), 2);
+        assert!(a.condition_label().unwrap().contains("Absorption IV 1s"));
+
+        a.pack.items.belt[0] = Some(Stack::one(322));
+        a.consume_meal(0, 322, 64);
+        assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (4, 9));
+        a.gear.spend_absorption(1);
+        a.gear = from_value(to_value(&a.gear).unwrap()).unwrap();
+        for _ in 0..9 {
+            a.gear.age();
+        }
+        assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (3, 2391));
+        assert!(a.condition_label().unwrap().contains("Absorption 120s"));
+        a.gear.golden_hearts(false);
+        assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (4, 2400));
+        a.gear.spend_absorption(4);
+        a.gear.age();
+        assert_eq!(a.gear.absorption_ticks(), 0);
+        for invalid in [[5, 0, 10], [1, 0, 2401], [0, 0, 0]] {
+            saved["absorption"] = json!(invalid);
+            assert!(from_value::<Gear>(saved.clone()).is_err());
+        }
     }
 
     #[test]

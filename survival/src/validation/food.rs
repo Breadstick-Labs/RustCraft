@@ -15,12 +15,12 @@ const FOODS: [(u16, u8, u16); 36] = [
     (260, 4, 24),
     (282, 6, 72),
     (297, 5, 60),
-    (319, 3, 6),
+    (319, 3, 18),
     (320, 8, 128),
-    (322, 10, 200),
+    (322, 4, 96),
     (349, 2, 4),
     (350, 5, 60),
-    (357, 1, 2),
+    (357, 2, 4),
     (360, 2, 12),
     (363, 3, 18),
     (364, 8, 128),
@@ -124,13 +124,20 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
 fn scarce_food_and_risky_ingredients_work_from_the_hotbar() {
     let mut world = World::new(718);
     let mut life = Life::default();
-    for (id, effect, ticks) in [(322, Effect::Regeneration, 600), (375, Effect::Poison, 100)] {
+    for (id, effect, ticks) in [(322, Effect::Regeneration, 100), (375, Effect::Poison, 100)] {
         let mut actor = Explorer::default();
         actor.vitals.food = 12;
         actor.vitals.health = 10;
         eat(&mut world, &mut life, &mut actor, id);
         let dose = actor.gear.effects.first().expect("missing food effect");
         assert_eq!((dose.effect, dose.ticks), (effect, ticks));
+        assert_eq!(dose.amplifier, u8::from(id == 322));
+        if id == 322 {
+            assert_eq!(
+                (actor.gear.absorption(), actor.gear.absorption_ticks()),
+                (4, 2400)
+            );
+        }
         let actual_ticks = dose.ticks;
         let mut saved: Explorer =
             serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
@@ -141,7 +148,7 @@ fn scarce_food_and_risky_ingredients_work_from_the_hotbar() {
             life.tick_actor(&mut world, &mut actor, AIM.feet, false);
             assert_eq!(actor.gear.active(effect).is_some(), t < ticks);
         }
-        assert_eq!(actor.vitals.health, if id == 322 { 20 } else { 6 });
+        assert_eq!(actor.vitals.health, if id == 322 { 14 } else { 6 });
         record(
             "meal_effect",
             id,
@@ -328,4 +335,48 @@ fn animal_products_reject_corrupt_ingredients_and_full_bowls_do_not_stack() {
             assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
         }
     }
+}
+
+#[test]
+fn golden_fruit_requires_a_full_ring_of_the_right_metal() {
+    use crate::alchemy::{CARROT, GOLDEN_CARROT};
+    for (fruit, metal, result) in [
+        (260, 266, 322),
+        (360, 371, 382),
+        (CARROT, 371, GOLDEN_CARROT),
+    ] {
+        let mut pack = crate::Pack::default();
+        pack.grid.slots = [Some(Stack::one(metal)); 9];
+        pack.grid.slots[4] = Some(Stack::one(fruit));
+        assert_eq!(pack.grid.result(false), None);
+        assert_eq!(pack.grid.result(true), Some(Stack::one(result)));
+        pack.grid.slots[8] = None;
+        assert_eq!(pack.grid.result(true), None);
+        let wrong = if metal == 266 { 371 } else { 266 };
+        pack.grid.slots[8] = Some(Stack::one(wrong));
+        assert_eq!(pack.take_result(true, None), None);
+        assert_eq!(pack.grid.slots[4], Some(Stack::one(fruit)));
+        assert_eq!(pack.grid.slots[8], Some(Stack::one(wrong)));
+        pack.grid.slots[8] = Some(Stack::one(metal));
+        assert_eq!(pack.take_result(true, None), Some(Stack::one(result)));
+        assert!(pack.grid.slots.iter().all(Option::is_none));
+    }
+    let mut pack = crate::Pack::default();
+    pack.grid.slots = [Some(Stack::one(41)); 9];
+    pack.grid.slots[4] = Some(Stack::one(260));
+    assert_eq!(pack.grid.result(true), None);
+    pack.grid.slots = [None; 9];
+    pack.grid.slots[0] = Some(Stack::one(360));
+    pack.grid.slots[1] = Some(Stack::one(371));
+    assert_eq!(pack.grid.result(true), None);
+}
+
+#[test]
+fn cookie_restores_two_points_and_a_small_saturation_reserve() {
+    let mut actor = Explorer::default();
+    actor.vitals.food = 0;
+    actor.vitals.saturation = 0.;
+    eat(&mut World::new(441), &mut Life::default(), &mut actor, 357);
+    assert_eq!(actor.vitals.food, 2);
+    assert!((actor.vitals.saturation - 0.4).abs() < 1e-5);
 }

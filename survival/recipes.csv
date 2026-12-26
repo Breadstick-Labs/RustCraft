@@ -1,4 +1,6 @@
 reference_row,type,width,height,output_id_meta_count,output_name,input_id_meta_count,input_names
+C043,shaped,3,3,322:0:1,Golden Apple,266:0:1 | 266:0:1 | 266:0:1 / 266:0:1 | 260:0:1 | 266:0:1 / 266:0:1 | 266:0:1 | 266:0:1,Gold Ingot | Gold Ingot | Gold Ingot / Gold Ingot | Apple | Gold Ingot / Gold Ingot | Gold Ingot | Gold Ingot
+C143,shaped,3,3,382:0:1,Glistering Melon,371:0:1 | 371:0:1 | 371:0:1 / 371:0:1 | 360:0:1 | 371:0:1 / 371:0:1 | 371:0:1 | 371:0:1,Gold Nugget | Gold Nugget | Gold Nugget / Gold Nugget | Melon | Gold Nugget / Gold Nugget | Gold Nugget | Gold Nugget
 C137,shaped,1,1,5:0:4,Oak Planks,17:0:1,Oak Log
 M003,shaped,1,1,5:1:4,Spruce Planks,17:1:1,Spruce Log
 M004,shaped,1,1,5:2:4,Birch Planks,17:2:1,Birch Log

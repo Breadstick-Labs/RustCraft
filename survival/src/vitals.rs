@@ -326,6 +326,11 @@ impl Vitals {
             }
             if self.peaceful_ticks == 0 {
                 self.heal(1);
+                // Peaceful grants a whole point even at full health. The
+                // threshold is checked before the pulse, unlike eating.
+                if self.saturation < 20. {
+                    self.saturation += 1.;
+                }
             }
         }
         if self.exhaustion > 4.0 {
@@ -475,6 +480,59 @@ mod tests {
             serde_json::from_value(serde_json::to_value(v).unwrap()).unwrap();
         advance(&mut restored, 1);
         assert_eq!(restored.health, 20);
+    }
+
+    #[test]
+    fn peaceful_refills_saturation_once_per_second_even_at_full_health() {
+        let mut v = Vitals {
+            food: 18,
+            saturation: 0.,
+            ..Vitals::default()
+        };
+        let tick = |v: &mut Vitals| v.tick(Difficulty::Peaceful, false, false, false, false);
+        for _ in 0..19 {
+            tick(&mut v);
+        }
+        assert_eq!((v.food, v.saturation), (19, 0.));
+        let mut v: Vitals = serde_json::from_slice(&serde_json::to_vec(&v).unwrap()).unwrap();
+        tick(&mut v);
+        assert_eq!((v.food, v.saturation, v.exhaustion), (20, 1., 0.));
+        for _ in 0..400 {
+            tick(&mut v);
+        }
+        assert_eq!(v.saturation, 20.);
+        v.saturation = 19.5;
+        for _ in 0..40 {
+            tick(&mut v);
+        }
+        assert_eq!(v.saturation, 20.5);
+        v.saturation = 0.;
+        advance(&mut v, 40);
+        assert_eq!(v.saturation, 0.);
+    }
+
+    #[test]
+    fn peaceful_recovery_precedes_exhaustion_and_saturated_healing() {
+        let mut v = Vitals {
+            health: 15,
+            saturation: 0.,
+            peaceful_ticks: 19,
+            food_timer: 19,
+            ..Vitals::default()
+        };
+        let mut tired = v.clone();
+        tired.exhaust(5.);
+        for player in [&mut v, &mut tired] {
+            player.tick(Difficulty::Peaceful, false, false, false, false);
+        }
+        assert_eq!(
+            (v.exact_health(), v.saturation, v.exhaustion),
+            (16. + 1. / 6., 1., 1.)
+        );
+        assert_eq!(
+            (tired.exact_health(), tired.saturation, tired.exhaustion),
+            (16., 0., 1.)
+        );
     }
 
     #[test]
