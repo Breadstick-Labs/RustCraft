@@ -5,14 +5,14 @@ description: Run or resume a large RustCraft workload as a software factory. Use
 
 # Software factory
 
-Act as the sole coordinator and product owner. Drive the work to the requested stopping point in this session. A typical invocation is `$software-factory Fix the food discovery backlog. Stack on main and watch until green.` A later session can use `$software-factory resume food` with the actual run ID.
+Act as the sole coordinator and product owner. Drive the work to the requested stopping point in this session. A typical invocation is `$software-factory Fix the food discovery backlog. Track progress in a GitHub issue, stack on main and watch until green.` A later session can use `$software-factory resume food` with the actual run ID.
 
 ## Start or recover
 
 - Read the local project instructions, applicable runbook and Git rules, CONTRIBUTING.md, CI workflow and scope script. Respect existing owners and paused work. Pass the applicable rules and local kit location to each worker. Keep private material, internal evidence and run files out of commits, builds, issues and PRs.
 - Check the remote, current branch, worktrees, working changes, active PRs/stacks, `gh auth status` and `gh stack --help`. Fetch the requested base. Default to Breadstick-Labs/RustCraft main for this workflow. If a different target is required, preserve it and adapt the gate checks explicitly. The bundled watcher verifies native main stacks only.
 - Use the original coordinator checkout for the board. Pick a short unique run ID, report it and check `.worktrees/factory/` for an existing run before starting. Keep the original request, scope, publication and merge permissions, base SHA, evidence, worktree map and next action there. Never initialize over another run.
-- On resume, restore the shell variables and function below, skip plan creation and initialization, then read `status`, `show ID` for active work, local proof and actual Git/GitHub state. Reconcile owners, uncommitted work, branch tips and already published patches before replaying anything. Release a stale claim only after accounting for its work. A previous green poll is historical.
+- On resume, run `node .agents/skills/software-factory/scripts/factory.mjs list` to locate the run. Restore the shell variables and function below. Skip plan creation and initialization. Read `factory status`, `factory show ID` for active work, local proof and actual Git/GitHub state. Reconcile owners, uncommitted work, branch tips and already published patches before replaying anything. Release a stale claim only after accounting for its work. A previous green poll is historical.
 - Use the request to determine publication authority. When asked to stack PRs, publish and maintain those owned branches. For local-only work stop at the tested PR queue. Confirm any missing permission before external actions. Keep merge, release, issue closure, cancelling CI and unrelated branch changes outside the default scope.
 
 ## Plan the working set
@@ -42,6 +42,32 @@ factory init < "$dir/plan.json"
 factory status
 ```
 
+## Make progress visible and resumable
+
+For runs authorized to track progress on GitHub, create one dedicated issue immediately after planning, before dispatching workers. Include the tracker link in the first update, every PR description and the final report. Keep discussion in comments. The helper maintains the issue body in place and never closes it. Keep local-only runs offline. A request to push PRs alone does not grant permission to create a tracking issue.
+
+Prepare a separate public file in plan order. Use a public run ID, short safe labels and optional verified existing issue numbers. Review the preview for confidential information and unintended links. Publish only a reviewed file. For a large program link the batch trackers in the authorized parent issue.
+
+```sh
+cat > "$dir/public.json" <<'JSON'
+{
+  "title": "Food discovery progress",
+  "items": [
+    {"id":"drops","name":"Crop drops"},
+    {"id":"hud","name":"Pickup feedback"},
+    {"id":"replay","name":"Harvest and pickup replay"}
+  ]
+}
+JSON
+factory preview < "$dir/public.json"
+factory track < "$dir/public.json"
+```
+
+- Add an integer `issue` field to a public item to link its ticket. Queue changes, stack binding, changed check results, pauses and resumes update the same issue. The tracker distinguishes local acceptance from green PRs. Link PRs back with plain references. Do not expose private handoffs or evidence.
+- Record a private `factory checkpoint "next action, base SHA, integration worktree and pending push"` at wave boundaries and before external operations. On an intentional stop, run `factory pause "exact next step"`. Report the run ID, tracker URL, and resume command. Every mutation saves the board and a recovery copy locally before GitHub synchronization.
+- On restart run `factory resume` after checking the recorded scope. This also recovers a missing or malformed board from `recovery.json`. Inspect the next action, claimed cards under `reconcile`, their worktrees and their last receipts. Recheck the remote before continuing with `ready` cards. Rerun the watcher on a bound stack. Never infer local commits or proof from the issue alone. If both copies are missing, reconstruct only verified work from the plan, worktrees, issues and remote commits and revalidate uncertain cards.
+- If `syncPending` is true or a sync failed, keep local work moving and run `factory sync` after resolving the cause. Check the issue at handoff. If initial creation was interrupted, locate the issue by title and run ID and run `factory sync ISSUE_NUMBER`. Only use `factory sync create` after verifying no issue was created. The helper refuses to replace an unrelated or manually changed body. Preserve human edits and reconcile before retrying.
+
 ## Keep the queues moving
 
 Spawn multiple top-level agents for independent ready cards, subject to available slots. No nested agents. Start with two implementers when capacity allows. Reserve capacity for review and testing, drain downstream queues and rework first, then refill open slots. Use the current model by default. Scale reasoning to risk within the session's settings. If capacity is limited, rotate roles sequentially with fresh independent reviewers. Never invent an independent verdict.
@@ -56,7 +82,7 @@ Use real agent identifiers and full commit SHAs. Each pass releases the claim. R
 
 ```sh
 factory show drops
-factory claim drops worker1
+factory claim drops worker1 "$worker_tree"
 factory pass drops worker1 "Harvest regression passed" "$sha"
 factory claim drops reviewer1
 factory pass drops reviewer1 "Reviewed diff and loot table" "$sha"

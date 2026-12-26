@@ -1,6 +1,7 @@
 // Run from the coordinator checkout. Only the coordinator writes a board.
+import { dashboard, pending, prepare, sync, tracker } from './progress.mjs'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
@@ -48,6 +49,8 @@ export function move(board, action, id, actor, proof, revision) {
     requireThat(stage === 'implement' || actor !== card.author, 'Use an independent reviewer or tester')
     requireThat(stage !== 'test' || actor !== card.reviewer, 'Use a fresh tester')
     card.owner = actor
+    card.claimedAt = new Date().toISOString()
+    if (proof) card.workspace = proof
     return
   }
   requireThat(filled(proof), 'Supply evidence or a reason')
@@ -72,6 +75,7 @@ export function move(board, action, id, actor, proof, revision) {
   }
   card.history.push({ at: new Date().toISOString(), stage, actor, action, proof, sha: card.sha })
   delete card.owner
+  delete card.claimedAt
 }
 
 export function bind(board, manifest) {
@@ -160,43 +164,118 @@ export function poll(board, gh = github) {
   return board.lastPoll
 }
 
+function summary(board) {
+  const cards = board.cards.map(c => ({
+    id: c.id, stage: c.stage, owner: c.owner, claimedAt: c.claimedAt, workspace: c.workspace,
+    blockedBy: blocked(board, c), task: c.task, sha: c.sha, last: c.history.at(-1),
+  }))
+  const ready = cards.filter(c => !c.owner && c.stage !== 'pr' && !c.blockedBy.length)
+  return { ...board, cards, ready: ready.map(c => c.id), reconcile: cards.filter(c => c.owner).map(c => c.id),
+    syncPending: pending(board) }
+}
+
 async function main([run, action, ...args]) {
-  requireThat(validId(run), 'Usage: node factory.mjs RUN init|status|show|claim|pass|release|return|bind|watch')
-  const dir = '.worktrees/factory/' + run
-  const file = dir + '/board.json'
-  const stdin = () => JSON.parse(readFileSync(0, 'utf8'))
-  if (action === 'init') {
-    const board = plan(stdin())
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(file, JSON.stringify(board, null, 2), { flag: 'wx', mode: 0o600 })
+  const root = '.worktrees/factory'
+  if (run === 'list' && !action) {
+    for (const id of existsSync(root) ? readdirSync(root).filter(validId) : []) {
+      try {
+        const b = JSON.parse(readFileSync(root + '/' + id + '/board.json', 'utf8'))
+        console.log(id, b.updatedAt, b.paused ? 'paused' : b.lastPoll?.state ?? 'active',
+          b.tracking?.number ? '#' + b.tracking.number : '', b.next ?? b.goal)
+      } catch {
+        console.log(id, 'Check board and recovery copy')
+      }
+    }
     return
   }
-  requireThat(existsSync(file), 'Run init first in the coordinator checkout')
-  const board = JSON.parse(readFileSync(file, 'utf8'))
-  if (action === 'status') {
-    const cards = board.cards.map(c => ({
-      id: c.id, stage: c.stage, owner: c.owner, blockedBy: blocked(board, c), task: c.task, sha: c.sha,
-    }))
-    console.log(JSON.stringify({ ...board, cards }, null, 2))
+  requireThat(validId(run), 'Supply a run ID')
+  const dir = root + '/' + run
+  const file = dir + '/board.json'
+  const copy = dir + '/recovery.json'
+  const stdin = () => JSON.parse(readFileSync(0, 'utf8'))
+  function write(path, board) {
+    const temp = path + '.' + process.pid
+    writeFileSync(temp, JSON.stringify(board, null, 2), { mode: 0o600, flush: true })
+    renameSync(temp, path)
+  }
+  if (action === 'init') {
+    const board = { ...plan(stdin()), updatedAt: new Date().toISOString() }
+    mkdirSync(dir, { recursive: true })
+    requireThat(existsSync(file) || !existsSync(copy), 'Recovery copy exists. Use resume.')
+    writeFileSync(file, JSON.stringify(board, null, 2), { flag: 'wx', mode: 0o600, flush: true })
+    write(copy, board)
+    return
+  }
+  let board
+  try {
+    board = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    requireThat(action === 'resume' && existsSync(copy) && (error.code === 'ENOENT' || error instanceof SyntaxError),
+      'Cannot read board. Check the run ID and checkout, then use resume for recovery.')
+    board = JSON.parse(readFileSync(copy, 'utf8'))
+    console.error('Recovered from recovery.json. Reconcile local and remote changes before dispatch.')
+    write(file, board)
+  }
+  function save() {
+    write(file, board)
+    write(copy, board)
+  }
+  function publish(mode = 'update') {
+    if (!board.tracking || (mode === 'update' && !pending(board))) return
+    try {
+      prepare(board)
+      save()
+      sync(board, mode)
+      save()
+      console.error('https://github.com/' + repo + '/issues/' + board.tracking.number)
+    } catch (error) {
+      console.error('Local checkpoint saved. GitHub sync pending. ' + error.message)
+      return false
+    }
+  }
+  function checkpoint(changed = true) {
+    if (changed) board.updatedAt = new Date().toISOString()
+    save()
+    publish()
+  }
+  if (action === 'status' || action === 'resume') {
+    if (action === 'resume') {
+      const paused = board.paused
+      board.paused = false
+      if (board.bound) delete board.lastPoll
+      checkpoint(Boolean(paused || board.bound))
+    }
+    console.log(JSON.stringify(summary(board), null, 2))
     return
   }
   if (action === 'show') {
     console.log(JSON.stringify(find(board, args[0]), null, 2))
     return
   }
-  function save() {
-    const temp = file + '.' + process.pid
-    writeFileSync(temp, JSON.stringify(board, null, 2), { mode: 0o600 })
-    renameSync(temp, file)
+  if (action === 'preview' || action === 'track') {
+    requireThat(!board.tracking, 'Already configured. Use sync.')
+    board.updatedAt ??= new Date().toISOString()
+    board.tracking = tracker(run, board, stdin())
+    console.log(board.tracking.title + '\n\n' + dashboard(board))
+    if (action === 'track' && publish('create') === false) process.exitCode = 1
+    return
   }
+  if (action === 'sync') {
+    requireThat(board.tracking, 'No tracker configured')
+    requireThat(!args.length || positive(Number(args[0])) || args[0] === 'create', 'Use sync [ISSUE_NUMBER|create]')
+    if (publish(args[0] ?? 'verify') === false) process.exitCode = 1
+    return
+  }
+  requireThat(!board.paused, 'Paused. Reconcile the board and resume first.')
   if (action === 'watch') {
     const count = Number(args[0] ?? 1)
     requireThat(positive(count), 'Specify a positive poll count')
     for (let i = 0; i < count; i++) {
       const snapshot = JSON.stringify(board)
+      const before = JSON.stringify(board.lastPoll?.results)
       const verdict = poll(board)
       requireThat(JSON.stringify(JSON.parse(readFileSync(file, 'utf8'))) === snapshot, 'Board changed. Restart watch.')
-      save()
+      checkpoint(before !== JSON.stringify(verdict.results))
       console.log(JSON.stringify(verdict))
       if (verdict.state !== 'waiting' || i === count - 1) {
         process.exitCode = { green: 0, waiting: 2, rework: 3 }[verdict.state]
@@ -206,8 +285,12 @@ async function main([run, action, ...args]) {
     }
   } else {
     if (action === 'bind') bind(board, stdin())
-    else move(board, action, ...args)
-    save()
+    else if (action === 'pause' || action === 'checkpoint') {
+      requireThat(filled(args[0]), 'Record the next action')
+      board.next = args[0]
+      board.paused = action === 'pause'
+    } else move(board, action, ...args)
+    checkpoint(action !== 'checkpoint')
   }
 }
 

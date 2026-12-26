@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { bind, move, plan, poll } from '../../.agents/skills/software-factory/scripts/factory.mjs'
+import { dashboard, pending, prepare, sync, tracker } from '../../.agents/skills/software-factory/scripts/progress.mjs'
 
 const first = 'a'.repeat(40), second = 'b'.repeat(40), base = 'c'.repeat(40)
 const card = (id, after = [], locks = [id]) => ({ id, task: id, accept: 'verified', locks, after })
@@ -126,9 +127,104 @@ test('a new process can recover ownership and return tester findings without ove
     run('pass', 'a', actor, 'proof', first)
   }
   assert.throws(() => run('claim', 'a', 'reviewer'), /fresh tester/)
-  run('claim', 'a', 'tester')
+  run('claim', 'a', 'tester', 'private-worktree')
   assert.throws(() => run('init'), /EEXIST/)
   assert.equal(JSON.parse(run('status')).cards[0].owner, 'tester')
+  run('pause', 'reconcile test run')
+  assert.throws(() => run('return', 'a', 'tester', 'too soon'), /Paused/)
+  const path = join(cwd, '.worktrees/factory/fixture/board.json')
+  writeFileSync(path, '{')
+  const restored = JSON.parse(run('resume'))
+  assert.deepEqual(restored.reconcile, ['a'])
+  assert.equal(restored.next, 'reconcile test run')
+  assert.equal(restored.cards[0].workspace, 'private-worktree')
+  assert.equal(restored.cards[0].sha, first)
+  rmSync(path)
+  assert.throws(() => run('init'), /Recovery copy/)
+  assert.equal(JSON.parse(run('resume')).cards[0].owner, 'tester')
   run('return', 'a', 'tester', 'failed replay')
   assert.equal(JSON.parse(run('show', 'a')).stage, 'implement')
+  assert.deepEqual(JSON.parse(run('status')).ready, ['a'])
+})
+
+function tracked(board = plan(input)) {
+  board.updatedAt = '2026-01-01T00:00:00Z'
+  board.tracking = tracker('fixture', board, {
+    title: 'Public progress',
+    items: [{ id: 'a', name: 'Crops', issue: 17 }, { id: 'b', name: 'Replay' }],
+  })
+  return board
+}
+
+test('the dashboard shows tickets, stack gates and rework while keeping local evidence private', () => {
+  const board = tracked(ready())
+  poll(board, remote())
+  assert.match(dashboard(board), /2\/2 PRs green/)
+  assert.match(dashboard(board), /#17 Crops \| Checks passed \| #21/)
+  poll(board, remote([{ ...gate, bucket: 'fail', link: 'private-reproducer' }]))
+  move(board, 'claim', 'a', 'secret-owner', '/secret/path')
+  board.next = 'private-handoff'
+  const body = dashboard(board)
+  assert.match(body, /1\/2 through local testing/)
+  assert.match(body, /Rework in progress/)
+  assert.doesNotMatch(body, /secret|private|proof|exercise a stack|PRs green/)
+  board.paused = true
+  assert.match(dashboard(board), /Paused/)
+})
+
+test('a lost create response recovers one tracker and refuses to overwrite a manual edit', () => {
+  const board = tracked()
+  let issue
+  const calls = []
+  function api(method, path, data) {
+    calls.push(method)
+    if (method === 'POST') {
+      issue = { ...data, number: 98, state: 'open' }
+      throw Error('connection reset')
+    }
+    assert.match(path, /issues\/98$/)
+    if (method === 'PATCH') Object.assign(issue, data)
+    return issue
+  }
+  prepare(board)
+  assert.throws(() => sync(board, 'create', api), /connection reset/)
+  const resumed = structuredClone(board)
+  assert.throws(() => sync(resumed, 'update', api), /Locate/)
+  move(resumed, 'claim', 'a', 'worker')
+  prepare(resumed)
+  sync(resumed, '98', api)
+  assert.equal(resumed.tracking.number, 98)
+  assert.equal(pending(resumed), false)
+  assert.match(issue.body, /Implementation in progress/)
+  sync(resumed, 'update', api)
+  assert.deepEqual(calls, ['POST', 'GET', 'PATCH'])
+  move(resumed, 'pass', 'a', 'worker', 'proof', first)
+  assert.equal(pending(resumed), true)
+  issue.body = 'Keep this\n' + issue.body
+  assert.throws(() => sync(resumed, 'update', api), /edited externally/)
+  issue.body = 'unrelated'
+  assert.throws(() => sync(resumed, 'update', api), /this run/)
+  assert.equal(calls.at(-1), 'GET')
+})
+
+test('a timed-out PATCH can be reconciled after more local progress without duplicating the issue', () => {
+  const board = tracked()
+  let issue
+  const api = (method, path, data) => {
+    if (method === 'POST') issue = { ...data, state: 'open', number: 50 }
+    if (method === 'PATCH') {
+      Object.assign(issue, data)
+      if (issue.body.includes('Implementation in progress')) throw Error('timeout')
+    }
+    return issue
+  }
+  sync(board, 'create', api)
+  move(board, 'claim', 'a', 'worker')
+  prepare(board)
+  assert.throws(() => sync(board, 'update', api), /timeout/)
+  move(board, 'pass', 'a', 'worker', 'proof', first)
+  prepare(board)
+  sync(board, 'update', api)
+  assert.equal(pending(board), false)
+  assert.match(issue.body, /Review/)
 })
