@@ -675,3 +675,38 @@ fn worn_trim_and_sheen_roundtrip_in_each_ordinary_and_patient_slot() {
         }
     }
 }
+
+#[test]
+fn retiring_a_carrier_keeps_acquisitions_and_rejects_orphaned_records() {
+    let (mut w, mut l, m) = fixture(Zombie);
+    let observer = |distance| Observer::at([P[0] + distance, P[1], P[2]]);
+    let check = |life: &Life| {
+        Life::check_custody(
+            [(crate::travel::Dimension::Overworld, life)].into_iter(),
+            std::iter::empty(),
+        )
+    };
+    l.time = 7;
+    l.retire_wildlife(&w, &[observer(128.)]);
+    assert!(l.recovery.scavengers.contains_key(&m.id));
+    check(&l).unwrap();
+    let mut malformed = reload(&l);
+    malformed.entities.clear();
+    assert_eq!(
+        check(&malformed).unwrap_err().to_string(),
+        "Invalid mob equipment record"
+    );
+    let mut acquired = reload(&l);
+    assert!(offer(&mut w, &mut acquired, m, Stack::one(267)));
+    // An older save can still contain a stale distance clock after pickup.
+    acquired.wild_since.insert(m.id, 1);
+    acquired.retire_wildlife(&w, &[observer(128.01)]);
+    assert_eq!(acquired.entities.len(), 1);
+    assert!(!acquired.wild_since.contains_key(&m.id));
+    assert_eq!(acquired.recovery.worn_hand(m.id), Some(Stack::one(267)));
+    check(&acquired).unwrap();
+    l.retire_wildlife(&w, &[observer(128.01)]);
+    assert!(l.entities.is_empty());
+    assert!(!l.recovery.scavengers.contains_key(&m.id));
+    check(&reload(&l)).unwrap();
+}

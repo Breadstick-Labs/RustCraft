@@ -1240,7 +1240,7 @@ impl Life {
         // split forms take their first turn on the next tick.
         let mut fallen = Vec::new();
         let mut spilled = Vec::new();
-        let mut lost = Vec::new();
+        let mut vanished = Vec::new();
         self.entities.retain(|e| {
             if !self.horde.empty() {
                 self.horde.observe(e, &self.brains, self.rules);
@@ -1271,21 +1271,7 @@ impl Life {
                 self.apiary.flight.remove(&e.id);
             }
             if e.health == 0 && e.at[1] < w.min_y() as f32 - 64. {
-                if let Some(horse) = self.horses.remove(&e.id) {
-                    lost.extend(horse.cargo.into_iter().flatten());
-                }
-                self.alchemy.wolf_armor.remove(&e.id);
-                self.swimmers.remove(&e.id);
-                self.glow_squids.remove(&e.id);
-                if let Some(c) = self.families.allays.remove(&e.id) {
-                    lost.extend(c.items());
-                }
-                self.copper_weather.remove(&e.id);
-                lost.extend(self.copper_cargo.remove(&e.id));
-                if self.families.fox_chew.contains_key(&e.id) {
-                    lost.extend(self.families.eject(e.id));
-                }
-                self.recovery.lose_gear(e.id, &mut lost);
+                vanished.push(e.id);
             }
             if e.health == 0
                 && e.at[1] >= w.min_y() as f32 - 64.
@@ -1312,9 +1298,7 @@ impl Life {
             }
             e.health > 0
         });
-        for item in lost {
-            self.discard_home(item);
-        }
+        self.discard_mob_cargo(vanished);
         for (at, stack) in spilled {
             self.drop_stack(at, stack);
         }
@@ -1920,6 +1904,33 @@ impl Life {
             self.pickups.group(&mut self.entities, &drops);
         }
         mobs
+    }
+
+    // Disappearance without a kill has no drop pass. Retire each carrier's
+    // custody records before this tick can be saved, including nested contents.
+    fn discard_mob_cargo(&mut self, ids: Vec<u64>) {
+        let mut lost = Vec::new();
+        for id in ids {
+            self.apiary.flight.remove(&id);
+            if let Some(horse) = self.horses.remove(&id) {
+                lost.extend(horse.cargo.into_iter().flatten());
+            }
+            self.alchemy.wolf_armor.remove(&id);
+            self.swimmers.remove(&id);
+            self.glow_squids.remove(&id);
+            if let Some(c) = self.families.allays.remove(&id) {
+                lost.extend(c.items());
+            }
+            self.copper_weather.remove(&id);
+            lost.extend(self.copper_cargo.remove(&id));
+            if self.families.fox_chew.contains_key(&id) {
+                lost.extend(self.families.eject(id));
+            }
+            self.recovery.lose_gear(id, &mut lost);
+        }
+        for item in lost {
+            self.discard_home(item);
+        }
     }
 
     fn prune_memories(&mut self) {

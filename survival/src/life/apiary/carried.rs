@@ -276,7 +276,7 @@ impl Life {
     /// Check all dimensions together at the save boundary. Looking only
     /// at one would mistake an offline traveller's home for an orphan.
     pub fn check_custody<'a>(
-        layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
+        mut layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
         players: impl Iterator<Item = &'a Explorer> + Clone,
     ) -> std::io::Result<()> {
         if !layers
@@ -306,7 +306,11 @@ impl Life {
         if !Self::valid_books(layers.clone(), players.clone()) {
             return Err(std::io::Error::other("Invalid book custody"));
         }
-        if !Self::valid_apiaries(layers, players) {
+        if !Self::valid_apiaries(layers.clone(), players) {
+            // Only repeat individual checks on the error path.
+            if layers.any(|(_, life)| !life.valid_patients() || !life.valid_scavengers()) {
+                return Err(std::io::Error::other("Invalid mob equipment record"));
+            }
             return Err(std::io::Error::other(
                 "Invalid bee home custody or shulker box inventory",
             ));

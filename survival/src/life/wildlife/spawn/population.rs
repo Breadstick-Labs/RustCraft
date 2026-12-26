@@ -298,6 +298,7 @@ impl Life {
         {
             return;
         }
+        let mut retired = Vec::new();
         self.entities.retain(|e| {
             if e.glow_squid() || e.health == 0 || self.names.contains_key(&e.id) {
                 return true;
@@ -325,6 +326,7 @@ impl Life {
                 || self.flowers.locked(e.id)
                 || self.environment.owner.contains_key(&e.id)
                 || e.zombie_villager().is_some()
+                || self.recovery.has_acquired(e.id)
             {
                 self.wild_since.remove(&e.id);
                 return true;
@@ -357,9 +359,10 @@ impl Life {
                 return true;
             }
             self.wild_since.remove(&e.id);
-            self.swimmers.remove(&e.id);
+            retired.push(e.id);
             self.brains.remove(&e.id);
             false
         });
+        self.discard_mob_cargo(retired);
     }
 }

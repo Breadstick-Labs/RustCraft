@@ -102,7 +102,17 @@ impl Life {
                 let visible: Vec<_> = visible.collect();
                 if self.relics.trigger_omen(&visible, self.time) {
                     ominous = true;
-                    self.entities.retain(|e| !wave.living.contains(&e.id));
+                    let mut retired = Vec::new();
+                    self.entities.retain(|e| {
+                        if !wave.living.contains(&e.id) {
+                            return true;
+                        }
+                        self.brains.remove(&e.id);
+                        self.wild_since.remove(&e.id);
+                        retired.push(e.id);
+                        false
+                    });
+                    self.discard_mob_cargo(retired);
                     wave.living.clear();
                     wave.spawned = 0;
                     wave.cooldown = 0;
