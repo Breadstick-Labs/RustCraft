@@ -89,6 +89,32 @@ test('factory-only work skips the gate and publication while mixed changes retai
   assert.deepEqual(scope('push', { ref: 'refs/heads/main', before, after: game }), { siteOnly: false })
 })
 
+test('local game QA is maintenance on ordinary PRs and main pushes', t => {
+  const before = repository(t)
+  mkdirSync('scripts/gameqa/tests', { recursive: true })
+  writeFileSync('scripts/gameqa/tests/check.mjs', 'test')
+  const qa = commit()
+  mkdirSync('.agents/skills/software-factory', { recursive: true })
+  writeFileSync('.agents/skills/software-factory/SKILL.md', 'instructions')
+  writeFileSync('CONTRIBUTING.md', 'guide')
+  const tooling = commit()
+  for (const after of [qa, tooling]) {
+    const pr = { pull_request: { base: { sha: before }, head: { sha: after } } }
+    const result = scope('pull_request', pr)
+    assert.deepEqual(result, { siteOnly: true })
+    assert.equal(suite('pull_request', pr, result), 'site')
+    const push = { ref: 'refs/heads/main', before, after }
+    assert.deepEqual(scope('push', push, () => assert.fail('release lookup')), result)
+    assert.equal(suite('push', push, result), 'site')
+    assert.equal(canPublish('website', before, after), true)
+  }
+  writeFileSync('scripts/gameqa-other.mjs', 'game')
+  const after = commit()
+  assert.equal(pullRequest(before, after).siteOnly, false)
+  assert.deepEqual(scope('push', { ref: 'refs/heads/main', before, after }), { siteOnly: false })
+  assert.equal(canPublish('game', before, after), false)
+})
+
 test('site pushes reuse a promoted native build only when all game changes shipped', t => {
   const sha = repository(t)
   const tag = 'v1.0.0'
@@ -188,6 +214,80 @@ test('only confirmed lower layers use intermediate checks, even with a site-only
   assert.deepEqual(check(1, 3, { head: { sha: base } }), { siteOnly: false })
   assert.deepEqual(check(1, 3, { base: { sha: head } }), { siteOnly: false })
   assert.deepEqual(check(1, 3, { stack: null }), { siteOnly: true })
+})
+
+test('only a verified combined tooling stack skips the version check and still runs quick CI', t => {
+  const main = repository(t)
+  mkdirSync('scripts/gameqa', { recursive: true })
+  writeFileSync('scripts/gameqa/run.mjs', 'local QA')
+  writeFileSync('scripts/ci-scope.mjs', 'detector')
+  mkdirSync('site/tests')
+  writeFileSync('site/tests/ci-scope.test.mjs', 'test')
+  const lower = commit()
+  mkdirSync('.agents/skills/software-factory', { recursive: true })
+  writeFileSync('.agents/skills/software-factory/SKILL.md', 'instructions')
+  writeFileSync('site/tests/software-factory.test.mjs', 'test')
+  writeFileSync('CONTRIBUTING.md', 'guide')
+  const tip = commit()
+  const stack = { number: 5, base: { ref: 'main', sha: null }, position: 2, size: 2 }
+  const request = { number: 7, base: { ref: 'lower', sha: lower }, head: { sha: tip } }
+  const check = (overrides = {}) => scope('pull_request', { pull_request: request }, path => {
+    assert.equal(path, 'pulls/7')
+    return { ...request, stack, ...overrides }
+  })
+  const guarded = { siteOnly: false }
+  assert.deepEqual(check(), guarded) // missing origin/main
+  git('update-ref', 'refs/remotes/origin/main', main)
+  const result = check()
+  assert.equal(result.siteOnly, true)
+  assert.deepEqual(check({ stack: { ...stack, base: { ref: 'main' } } }), result)
+  assert.deepEqual(check({ stack: { ...stack, base: { ref: 'main', sha: main } } }), result)
+  const checks = title => suite('pull_request', { pull_request: { ...request, title } }, result)
+  assert.equal(checks('QA'), 'quick')
+  assert.equal(checks('QA [full ci]'), 'full')
+  assert.deepEqual(check({ base: { sha: main } }), guarded)
+  assert.deepEqual(check({ head: { sha: lower } }), guarded)
+  assert.deepEqual(check({ stack: null }), guarded)
+  assert.deepEqual(check({ stack: { ...stack, base: { ref: 'other' } } }), guarded)
+  assert.deepEqual(check({ stack: { ...stack, base: { ref: 'main', sha: lower } } }), guarded)
+  assert.deepEqual(check({ stack: { ...stack, position: '2' } }), guarded)
+  git('checkout', '-q', '--detach', main)
+  writeFileSync('CONTRIBUTING.md', 'separate branch')
+  const diverged = commit()
+  const other = { ...request, base: { sha: diverged } }
+  assert.deepEqual(scope('pull_request', { pull_request: other }, () => ({ ...other, stack })), guarded)
+  git('update-ref', 'refs/remotes/origin/main', diverged)
+  assert.deepEqual(check(), guarded)
+})
+
+test('a QA tip cannot hide game, website or workflow changes in a lower layer', t => {
+  const main = repository(t)
+  git('update-ref', 'refs/remotes/origin/main', main)
+  for (const path of ['Cargo.toml', 'site/index.html', '.github/workflows/ci.yml']) {
+    git('checkout', '-q', '--detach', main)
+    mkdirSync('.github/workflows', { recursive: true })
+    writeFileSync(path, 'lower layer')
+    const base = commit()
+    mkdirSync('scripts/gameqa', { recursive: true })
+    writeFileSync('scripts/gameqa/run.mjs', 'local QA')
+    const head = commit()
+    const pr = { number: 8, base: { sha: base }, head: { sha: head } }
+    const payload = { pull_request: pr }
+    const result = scope('pull_request', payload, () => ({
+      ...pr, stack: { base: { ref: 'main' }, position: 2, size: 2 },
+    }))
+    assert.deepEqual(result, { siteOnly: false })
+    assert.equal(suite('pull_request', payload, result), 'quick')
+    if (path === 'Cargo.toml') {
+      // The API can identify a non-main base even when the event omits its ref.
+      const unconfirmed = { ...pr, base: { sha: base, ref: 'lower' }, stack: null }
+      assert.deepEqual(scope('pull_request', payload, () => unconfirmed), { siteOnly: false })
+      const push = { ref: 'refs/heads/main', before: main, after: head }
+      const pushed = scope('push', push)
+      assert.deepEqual(pushed, { siteOnly: false })
+      assert.equal(suite('push', push, pushed), 'full')
+    }
+  }
 })
 
 test('PR gates keep expensive verification on main and allow an explicit full run', t => {
