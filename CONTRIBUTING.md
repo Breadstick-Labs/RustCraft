@@ -40,26 +40,22 @@ Use the JSON verdict. On failure, rerun the named case with `python3 scripts/gam
 Local browser gameplay, native rendering, Studio captures and benchmarks share a GPU queue across worktrees and factories under one OS account. Check with active testers about unregistered runs and wait for release. Run `integration.py` directly so it can build on the CPU and queue only its GPU work. For separate GPU checks use the queue helper, as in this hotbar test after [browser setup](docs/delivery.md#check-a-release-locally).
 
 ```sh
-gpu=.agents/skills/software-factory/scripts/gpu.mjs
+gpu=scripts/gameqa/gpu.mjs
 node "$gpu" status
 node "$gpu" run standalone browser my-agent -- npm --prefix site run test:browser -- game.spec.js --grep 'browser wheel notches'
 ```
 
-For interactive design work run `node "$gpu" hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. The dashboard shows active reservations and waiting agents. Tests launched outside the helper are invisible to the queue.
+For interactive design work run `node "$gpu" hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. Run `node "$gpu" status` to see active reservations and waiting agents. Tests launched outside the helper are invisible to the queue.
 
 ## Run a large workload with Codex
 
-From a trusted checkout, give the [software factory](.agents/skills/software-factory/SKILL.md) a short goal like `$software-factory Fix survival food.` or paste a full specification. Codex checks existing work, asks about missing decisions such as the target release, and saves a private brief. It maps each requirement to work cards and prepares separate instructions for implementation, review and testing.
+For a backlog or milestone, use [Breadstick Factory](https://factory.breadsticklabs.com/) with the [RustCraft workflow](factory.yaml). You can work on ordinary patches without a Factory account.
 
-Include any decisions you already know. For example, `$software-factory Fix the food discovery backlog for the next available 1.5.x release. Track progress in a GitHub issue, stack PRs on main and watch until green.`
+1. Install the shared skill and the agent kit outside the repository. In Factory, open **Settings → Agent keys → Connect a platform → Codex** for setup. The [coordinator guide](.agents/guides/factory.md) covers local runs and optional status reporting.
+2. From this checkout, start a new Codex session. Try `$breadstick-factory Plan and fix the crop pickup backlog in RustCraft. Keep everything local and stop after independent testing.`
+3. Answer questions about scope, release or delivery. The coordinator assigns work, records the exact reviewed and tested commits, and gives you a run ID. To continue, say `$breadstick-factory Resume RustCraft run RUN_ID.`
 
-The coordinator assigns independent work, queues review and testing, and sends failed checks back for fixes. When requested, a single GitHub issue shows each item's stage, linked PR and gate progress. The stack stays open unless you request a merge.
-
-All coordinators under one OS account share a single local dashboard. Run `node .agents/skills/software-factory/scripts/portal.mjs start` with Node 24 in each coordinator checkout to register or reconnect it. The first start prefers port 4377 and automatically finds a free port if needed. Later starts return the same homepage. Append a run ID to get a direct board link. The homepage shows progress across checkouts and lets you hide paused runs. Open a factory to inspect cards, reviews and test evidence.
-
-The dashboard listens only on loopback and can display private local details. Keep it off shared networks. Run `node .agents/skills/software-factory/scripts/portal.mjs stop` to disconnect this checkout and all its runs. The last checkout to disconnect shuts down the dashboard. Saved work stays in each coordinator checkout.
-
-To continue an interrupted run in the same checkout, use `$software-factory resume <run-id>`. Find the run ID in the tracker or run `node .agents/skills/software-factory/scripts/factory.mjs list`. Keep `.worktrees/factory/` and the worker checkouts until delivery. Private evidence and recovery files stay local.
+Use a RustCraft-scoped connection to share approved status summaries. Keep briefs, worktree details, test evidence and keys private. GitHub issue tracking, publishing PRs and merging each need their own authorization.
 
 ## Pull request checks
 

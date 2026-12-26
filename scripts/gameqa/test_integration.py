@@ -1,9 +1,13 @@
 """Offline integration verdicts. Real gameplay is only run by integration.py."""
 
+from contextlib import nullcontext
 from copy import deepcopy
+import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +24,26 @@ def case(key):
 
 
 class Verdicts(unittest.TestCase):
+    def test_browser_uses_the_checkout_gpu_helper_once(self):
+        gpu = Path(__file__).resolve().with_name("gpu.mjs")
+        self.assertTrue(gpu.is_file())
+        args = SimpleNamespace(only="farm", queue=["run1", "card1", "tester"])
+        report = json.dumps({"suites": [{"specs": [case("farm")]}]})
+        for ticket in ("", "42"):
+            with (
+                self.subTest(ticket=ticket),
+                patch.dict(os.environ, {"RUSTCRAFT_GPU_TICKET": ticket}),
+                patch.object(suite, "build_browser"),
+                patch.object(suite, "serve", return_value=nullcontext("test")),
+                patch.object(suite, "run", return_value=report) as run,
+            ):
+                self.assertEqual(suite.browser(Path(), Path(), args), {"browser": ["farm"]})
+                run.assert_called_once()
+                command = run.call_args.args[2]
+                prefix = [] if ticket else ["node", gpu, "run", *args.queue, "--"]
+                expected = [*prefix, "node", "node_modules/@playwright/test/cli.js"]
+                self.assertEqual(command[:len(expected)], expected)
+
     def test_browser_exact_success_only(self):
         wanted = ["farm", "meal"]
         specs = [case(key) for key in reversed(wanted)]

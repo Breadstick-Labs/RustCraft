@@ -10,10 +10,10 @@
 
 ## Run one comparable native route
 
-Use a stable checkout, a physical GPU, the same display and power settings and an unobscured window. Check other testers for unregistered work. Build outside the reservation. The following example assumes a POSIX shell and standalone work. Factory workers use their assigned queue IDs and coordinator helper.
+Use a stable checkout, a physical GPU, the same display and power settings and an unobscured window. Check other testers for unregistered work. Build outside the reservation. The following example assumes a POSIX shell and standalone work. Factory workers use their assigned queue IDs.
 
 ```sh
-gpu=.agents/skills/software-factory/scripts/gpu.mjs
+gpu=scripts/gameqa/gpu.mjs
 node "$gpu" status
 RUSTCRAFT_BUILD_SHA="$(git rev-parse HEAD)" cargo build --release --locked -p rustcraft-native --bin rustcraft-native
 mkdir -p target

@@ -329,7 +329,7 @@ jobs:
     name: Verify website and release tooling
     needs: changes
     # A site-only push runs these checks against the real tag in website.
-    if: needs.changes.outputs.tag == '' && needs.changes.outputs.suite != 'layer' && needs.changes.outputs.suite != 'factory'
+    if: needs.changes.outputs.tag == '' && needs.changes.outputs.suite != 'layer'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -384,6 +384,9 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native --bin rustcraft-studio --features item-studio -- -D warnings
           node --check native/src/web/platform.js
           node --check native/src/web/touch.js
+      - name: Check the GPU queue with isolated CPU-only fixtures
+        working-directory: .
+        run: node --test scripts/gameqa/gpu.test.mjs
       - run: npm run check
       - run: npm run test:browser:ci
         if: needs.changes.outputs.suite != 'full'
@@ -462,9 +465,7 @@ jobs:
 
   gate:
     name: Gate
-    if: >-
-      always() && github.event_name == 'pull_request' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.suite != 'factory')
+    if: always() && github.event_name == 'pull_request'
     needs: [changes, smoke, workspace, registry, native, server, site, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 2

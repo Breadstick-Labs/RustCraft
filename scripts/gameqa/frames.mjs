@@ -1,4 +1,4 @@
-// Small, opt-in Studio previews. Only capture needs the software-factory GPU queue.
+// Small, opt-in Studio previews. Only capture needs the shared GPU queue.
 import { spawnSync } from 'node:child_process'
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -201,7 +201,7 @@ export async function runFrames([command, ...args], run = spawnSync) {
     throw Error('Use frames.mjs capture or compare with required paths. See --help.')
   }
   if (command === 'capture') {
-    if (!/^\d+$/.test(process.env.RUSTCRAFT_GPU_TICKET)) throw Error('Capture requires the software-factory GPU queue')
+    if (!/^\d+$/.test(process.env.RUSTCRAFT_GPU_TICKET)) throw Error('Capture requires the shared GPU queue')
     if (!['classic', 'storybook'].includes(look)) throw Error('Choose classic or storybook')
     const cases = values.case ?? [...presets.keys()]
     values.specs = cases.map(s => checkCase(presets.get(s) ?? s.trim().replace(/\s+/g, ' ')))

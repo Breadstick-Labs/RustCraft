@@ -295,7 +295,7 @@ async function exercise(page, url, sharp) {
 }
 
 async function run(args) {
-  if (!/^\d+$/.test(process.env.RUSTCRAFT_GPU_TICKET)) throw Error('Client requires the software-factory GPU queue')
+  if (!/^\d+$/.test(process.env.RUSTCRAFT_GPU_TICKET)) throw Error('Client requires the shared GPU queue')
   if (args.length !== 1) throw Error('Usage: node scripts/gameqa/client.mjs URL')
   const url = new URL(args[0])
   if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
