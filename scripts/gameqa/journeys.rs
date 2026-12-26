@@ -16,6 +16,7 @@ include!("mob_combat.rs");
 include!("mob_potions.rs");
 include!("mob_bow.rs");
 include!("mob_activation.rs");
+include!("mob_raid_residency.rs");
 include!("mob_retirement.rs");
 include!("mob_sheep_spell.rs");
 include!("mob_egg_protection.rs");

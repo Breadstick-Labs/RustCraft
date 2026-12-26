@@ -64,6 +64,7 @@ JOURNEYS = {
     "raid_event_powder_snow_uses_the_creatures_own_turns",
     "activation_arrow_waits_for_last_loaded_corner",
     "activation_loaded_pack_respects_shared_cap_at_turn_160",
+    "raid_keeps_the_village_until_the_bed_is_broken",
     "retiring_a_wild_scavenger_allows_an_immediate_save",
     "changing_trial_omen_retires_only_the_old_wave_before_saving",
     "evoker_sheep_spells_check_protection_when_the_cast_begins",
