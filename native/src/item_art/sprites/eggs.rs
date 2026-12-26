@@ -611,7 +611,7 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
             .enumerate()
         {
             let y = i + 1;
-            for x in 8 - w..8 + w {
+            for (x, pixel) in c.pixels[y].iter_mut().enumerate().take(8 + w).skip(8 - w) {
                 let edge = x.min(15 - x);
                 let color = match (edge, y) {
                     (4..=6, 7) | (5..=6, 8) => [213, 100, 252],
@@ -622,7 +622,7 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
                     _ if x > 8 || y >= 12 => [29, 22, 39],
                     _ => [60, 50, 76],
                 };
-                c.pixels[y][x] = Some(color);
+                *pixel = Some(color);
             }
         }
         return;

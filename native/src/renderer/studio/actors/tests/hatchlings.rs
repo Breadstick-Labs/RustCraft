@@ -67,7 +67,7 @@ fn harness_colors_use_one_hover_joint_and_lower_the_goggles_only_on_adults() -> 
                 for x in [-23., 23.] {
                     for z in [-32.5, 32.5] {
                         assert!(
-                            v.chunks_exact(3).any(|face| {
+                            v.as_chunks::<3>().0.iter().any(|face| {
                                 face.iter().all(|p| {
                                     p.pos[2] * 16. == z && (p.pos[0] * 16. - x).abs() <= 3.5
                                 }) && face.iter().any(|p| p.pos[1] * 16. <= 58.)
