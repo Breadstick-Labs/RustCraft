@@ -39,7 +39,7 @@ impl Listener {
         let (Cue::Wildlife(voice) | Cue::Positioned(voice, _)) = tone.cue else {
             panic!("unexpected cue")
         };
-        assert!(matches!(view[0].body, Body::Creature(k) if k == voice.kind));
+        assert!(matches!(view[0].body, Body::Creature(k) | Body::Young(k) if k == voice.kind));
         let samples = crate::audio::render(tone);
         assert!(samples.iter().all(|s| s.is_finite()));
         assert!(samples.iter().any(|s| s.abs() > 0.0001));
@@ -217,5 +217,59 @@ fn pufferfish_calls_follow_danger_and_recovery_without_replaying_a_muted_stage()
             }
             life.tick_players(&mut world, [(&actor, &player)]);
         }
+    }
+}
+
+#[test]
+fn the_pillow_silences_a_call_without_losing_the_resident() {
+    for body in [Body::Creature(Villager), Body::Young(Villager)] {
+        let (mut world, mut life, _, player) = yard(7, Villager);
+        life.rules.advance_time = false;
+        life.set_world_time(15000);
+        life.time = 99;
+        life.entities[0].body = body;
+        life.entities[0].at[2] = 5.5;
+        life.entities[0].health = 20;
+        world.set(8, 116, 6, Block::BedHeadNorth);
+        world.set(8, 116, 7, Block::BedFootNorth);
+        life.tick(&mut world, &[player.feet]);
+        let mut sleeper = life.visible(player.feet).pop().unwrap();
+        assert!(sleeper.villager_sleeping());
+        let mut nearby = Listener::new();
+        // The first call for this resident falls at tick 256. The same
+        // listener history follows a wake just before the scheduled call.
+        let mut awake = Listener::new();
+        for _ in 100..255 {
+            assert_eq!(nearby.hear(&life, &player, 1.), None);
+            assert_eq!(awake.hear(&life, &player, 1.), None);
+            life.tick(&mut world, &[player.feet]);
+        }
+        let mut day = life.clone();
+        day.set_world_time(5000);
+        day.tick(&mut world, &[player.feet]);
+        life.tick(&mut world, &[player.feet]);
+        assert!(!day.visible(player.feet)[0].villager_sleeping());
+        assert_eq!(awake.hear(&day, &player, 1.), Some(Sound::Idle));
+        assert_eq!(nearby.hear(&life, &player, 1.), None);
+        assert!(life.visible(player.feet)[0].villager_sleeping());
+        nearby.audio.reset_wildlife();
+        assert_eq!(nearby.hear(&life, &player, 1.), None);
+
+        // Sparse snapshots can report damage before the next wake update.
+        sleeper.at = [0.; 3];
+        let mut scene = Nearby::default();
+        assert!(listen(&mut scene, &sleeper, 0).is_none());
+        sleeper.health -= 1;
+        assert_eq!(listen(&mut scene, &sleeper, 1).unwrap().sound, Sound::Hurt);
+        sleeper.health = 0;
+        assert_eq!(listen(&mut scene, &sleeper, 8).unwrap().sound, Sound::Lost);
+        assert!(
+            scene
+                .sample(&[], 9, [0.; 3], 1., &VillageView::default())
+                .is_none()
+        );
+        assert!(scene.residents.is_empty());
+        sleeper.health = 20;
+        assert!(listen(&mut scene, &sleeper, 10).is_none());
     }
 }

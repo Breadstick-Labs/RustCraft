@@ -320,6 +320,7 @@ const NO_HEADING: u32 = 64;
 
 // The timer is otherwise unused on Rest and Affection. Preserve the
 // separate "watching" state and the full signed pitch of a seated pet.
+const VILLAGER_ASLEEP: u32 = 26;
 const FOX_ASLEEP: u32 = 27;
 const FOX_SITTING: u32 = 28;
 const SEATED: u32 = 29;
@@ -558,6 +559,12 @@ impl Entity {
             n @ 9..=24 => Some(PandaPose::Rolling(n - 9)),
             _ => None,
         }
+    }
+
+    /// Only the visible copy carries the sleep pose. Using the bed can
+    /// wake a villager without moving them off the pillow.
+    pub fn villager_sleeping(&self) -> bool {
+        self.health > 0 && self.age & !ON_FIRE == TAG | VILLAGER_ASLEEP && self.villager().is_some()
     }
 
     fn fox_rest(&self, pose: u32) -> bool {
@@ -893,6 +900,17 @@ impl Life {
             e.fleece = 0;
         }
         let brain = self.brains.get(&e.id);
+        if e.health > 0 && e.villager().is_some() {
+            if brain.is_some_and(|b| b.sleeping_at_pillow(e.at)) {
+                e.set_pose(MobSignal::Rest, None, burning);
+                e.age |= VILLAGER_ASLEEP;
+                return;
+            }
+            // An old age counter might itself match the reserved view code.
+            if e.villager_sleeping() {
+                e.set_pose(MobSignal::Rest, None, burning);
+            }
+        }
         if e.health > 0
             && defeated_until.is_none()
             && matches!(
@@ -1103,6 +1121,39 @@ impl Entity {
 mod tests {
     use super::*;
     use std::f32::consts::{FRAC_PI_2, TAU};
+
+    #[test]
+    fn sleeping_is_not_a_saved_age_or_a_pet_pose() {
+        for body in [
+            Body::Creature(Creature::Villager),
+            Body::Young(Creature::Villager),
+        ] {
+            let mut life = Life::default();
+            life.entity([0.; 3], body, 20);
+            for bits in [0, ON_FIRE] {
+                let timer = TAG | VILLAGER_ASLEEP | bits;
+                life.entities[0].age = timer;
+                let mut e = life.entities[0].clone();
+                assert!(e.villager_sleeping());
+                assert_eq!(e.on_fire(), bits != 0);
+                assert_eq!(e.mob_signal(), MobSignal::Rest);
+                assert_eq!(e.aim_yaw(), None);
+                assert_eq!(e.aim_pitch(), None);
+                assert!(!e.seated() && !e.fox_sleeping());
+                let mut awake = e.clone();
+                life.signal_view(&mut awake, None);
+                assert!(!awake.villager_sleeping());
+                assert_eq!(life.entities[0].age, timer);
+                e.body = Body::Creature(Creature::Fox);
+                assert!(!e.villager_sleeping() && !e.fox_sleeping());
+                e.body = body;
+                e.health = 0;
+                assert!(!e.villager_sleeping());
+                life.signal_view(&mut e, Some(DEATH_TICKS.into()));
+                assert_eq!(e.mob_signal(), MobSignal::Defeat(0));
+            }
+        }
+    }
 
     #[test]
     fn companion_poses_keep_old_clocks_coats_voices_and_headings() {

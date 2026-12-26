@@ -62,6 +62,7 @@ fn both_visitors_see_the_same_sleepers_and_guard_after_restarts() -> Result<()> 
                 .filter(|e| matches!(e.body, Body::Creature(Villager)))
                 .collect::<Vec<_>>();
             assert_eq!(people.len(), 5);
+            assert!(people.iter().all(|e| e.villager_sleeping() == (step < 2)));
             if step < 2 {
                 for e in people {
                     assert_eq!(e.at, [e.id as f32 - 2.5, 116.6875, -2.5]);

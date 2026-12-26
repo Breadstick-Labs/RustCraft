@@ -50,6 +50,44 @@ fn village_guards(g: &Game) -> Vec<u64> {
 }
 
 #[test]
+fn village_guard_waking_without_leaving_the_bed() {
+    let pillow = [8.5, 116.6875, 6.5];
+    for body in [
+        Body::Creature(Creature::Villager),
+        Body::Young(Creature::Villager),
+    ] {
+        let mut g = village_guard_square(&[], 0);
+        g.world.set(8, 116, 6, Block::BedHeadNorth);
+        g.world.set(8, 116, 7, Block::BedFootNorth);
+        g.life.entity([8.5, 116., 5.5], body, 20);
+        let sleeping = |g: &Game| {
+            let view = g.life.visible(g.player.feet);
+            assert_eq!(view.len(), 1);
+            assert_eq!(view[0].id, g.life.entities[0].id);
+            assert!(!g.life.entities[0].villager_sleeping());
+            view[0].villager_sleeping()
+        };
+        g.life.time = 198;
+        g.wait(1);
+        assert!(!sleeping(&g));
+        g.wait(1);
+        assert_eq!(g.life.entities[0].at, pillow);
+        assert!(sleeping(&g));
+        village_reload_square(&mut g);
+        assert!(sleeping(&g));
+        g.player.relocate([8.5, 116., 8.5]);
+        g.player.pitch = -0.58;
+        g.press(0, Command::Use);
+        assert!(!g.actor.interaction.resting());
+        assert_eq!(g.life.entities[0].at, pillow);
+        assert!(!sleeping(&g));
+        village_reload_square(&mut g);
+        assert_eq!(g.life.entities[0].at, pillow);
+        assert!(!sleeping(&g));
+    }
+}
+
+#[test]
 fn village_guard_sleep_and_alarm() {
     let mut g = village_guard_square(&[8], 1);
     village_reload_square(&mut g);

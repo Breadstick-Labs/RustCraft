@@ -11,6 +11,10 @@ fn close(a: Point, b: Point, size: f32) -> bool {
 }
 
 impl Brain {
+    pub(in crate::life) fn sleeping_at_pillow(&self, at: Point) -> bool {
+        self.kind == Villager && self.sleeping_at.is_some_and(|head| at == pillow(head))
+    }
+
     fn can_call(&self, now: u64) -> bool {
         self.last_sleep
             .is_some_and(|tick| tick <= now && now - tick < NIGHT)

@@ -142,7 +142,8 @@ pub(super) struct Instance {
     facing: [f32; 2],
     // Previous relative yaw, previous/current pitch and previous pull.
     look: [f32; 4],
-    // One-based hull index. Bit 31 selects the shorter village rig.
+    // One-based hull index. Bit 30 pins a sleeper to the mattress.
+    // Bit 31 selects the shorter riding rig.
     // Combat and attention already use every high bit of lighting.
     ride: u32,
 }
@@ -255,6 +256,33 @@ impl Instance {
             _ => return,
         };
         self.lighting |= mode << 14 | u32::from(n) << 17;
+    }
+
+    // Match the sleeping player's rotation. Lighting and glint remain
+    // independent. The host chose the bed, the client only needs its turn.
+    pub fn rest_on_bed(&mut self, e: &Entity, world: &rustcraft_voxel::World) -> bool {
+        if !e.villager_sleeping() {
+            return false;
+        }
+        let head = e.at.map(|v| v.floor() as i32);
+        let Some(bed) = world.loaded_block(head) else {
+            return false;
+        };
+        self.facing = if bed == rustcraft_voxel::Block::Bed {
+            [0., -1.]
+        } else if bed.is_bed_head()
+            && !bed.is_straw_bed()
+            && let Some(turn) = bed.bed_turn()
+        {
+            // Local +Z now points from the feet to the head.
+            [[0., -1.], [-1., 0.], [0., 1.], [1., 0.]][turn]
+        } else {
+            return false;
+        };
+        self.previous = self.at;
+        self.stride = 0.;
+        self.ride |= 1 << 30;
+        true
     }
 
     /// Mark an armor mesh or the weapon joints on a shared body. The low
@@ -1682,6 +1710,62 @@ fn observation_stops_the_stride_but_leaves_the_crown_free_to_turn() {
             assert!(m.gaze.unwrap().yaw > 0.);
         }
         prior = Some(m);
+    }
+}
+
+#[test]
+fn sleepers_face_up_with_their_heads_on_the_pillow_in_both_sizes() {
+    use rustcraft_survival::life::{Creature::Villager, Life};
+    use rustcraft_voxel::{Block, World};
+    for body in [Body::Creature(Villager), Body::Young(Villager)] {
+        for bed in [
+            Block::BedHeadNorth,
+            Block::BedHeadWest,
+            Block::WhiteBedHeadSouth,
+            Block::BedHeadEast,
+            Block::Bed,
+        ] {
+            let mut world = World::new(7);
+            let mut life = Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            life.rules.advance_time = false;
+            life.time = 99;
+            life.set_world_time(15000);
+            let head = [8, 116, 6];
+            let (foot, block) = bed.bed_partner(head).unwrap_or((head, bed));
+            for [x, y, z] in [head, foot, [7, 116, 5]] {
+                world.set(x, y - 1, z, Block::Stone);
+            }
+            world.set(8, 116, 6, bed);
+            world.set(foot[0], foot[1], foot[2], block);
+            let at = [7.5, 116., 5.5];
+            life.entity(at, body, 20);
+            let listener = [8.5, 116., 11.5];
+            life.tick(&mut world, &[listener]);
+            let sleeper = life.visible(listener).pop().unwrap();
+            assert!(sleeper.villager_sleeping(), "{body:?}, {bed:?}");
+            let (_, initial) = Motion::sample(None, sleeper.at, 20, 100, 511);
+            let mut i = initial;
+            i.previous = at;
+            assert!(i.rest_on_bed(&sleeper, &world));
+            assert_eq!(i.previous, sleeper.at);
+            assert_eq!(i.ride, 1 << 30);
+            assert_eq!(i.lighting, 511);
+            let heading = if foot == head {
+                [0., -1.]
+            } else {
+                [(foot[0] - head[0]) as f32, (head[2] - foot[2]) as f32]
+            };
+            assert_eq!(i.facing, heading);
+            let mut fresh = initial;
+            assert!(!fresh.rest_on_bed(&sleeper, &World::new(7)));
+            life.set_world_time(5000);
+            life.tick(&mut world, &[listener]);
+            let awake = life.visible(listener).pop().unwrap();
+            assert!(!fresh.rest_on_bed(&awake, &world));
+            assert_eq!(fresh.ride, 0);
+        }
     }
 }
 

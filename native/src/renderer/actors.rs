@@ -1507,7 +1507,8 @@ impl Actors {
                 (ride.view, index),
                 entity,
             );
-        } else if !status.invisible
+        } else if !instance.rest_on_bed(entity, frame.world)
+            && !status.invisible
             && entity.parrot_shoulder().is_none()
             && !matches!(key, CreatureModel::Adult(Creature::Shulker, _))
         {
@@ -1528,7 +1529,10 @@ impl Actors {
                     );
                 }
                 legacy = p.gear;
-            } else if entity.villager().is_some() && view.dizzy.contains(&entity.id) {
+            } else if entity.villager().is_some()
+                && !entity.villager_sleeping()
+                && view.dizzy.contains(&entity.id)
+            {
                 instance
                     .turn(((frame.tick % 40) as f32 * std::f32::consts::TAU / 40.).sin() * 0.16);
             }

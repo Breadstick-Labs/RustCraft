@@ -1117,6 +1117,11 @@ fn creature_surface(
         center = at;
         local = (pos - previous) * stride;
         if joint == 73u || (joint >= 134u && joint <= 135u) { local = vec3(0.); }
+    } else if (ride & 0x40000000u) != 0u {
+        // Match the player on a bed. The host's anchor sits 1/8 block
+        // above the mattress. Rotate the whole mesh face up at the pillow.
+        let scale = select(1., 0.5, (lighting & 1024u) != 0u);
+        local = vec3(pos.x, 0.2875 * scale - 0.125 - pos.z, pos.y - 1.5 * scale);
     } else if cube {
         // The host moves the feet. Deform around their plane, opening
         // the hot seam under the cap of an airborne magma cube.

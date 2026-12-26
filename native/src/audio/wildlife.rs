@@ -550,6 +550,7 @@ impl Nearby {
                     || e.goat_airborne()
                     || e.goat_crouching()
                     || e.playing_dead()
+                    || e.villager_sleeping()
                     || kind == Armadillo && e.fleece & 3 != 0)
                     && matches!(sound, Sound::Idle | Sound::Motion))
             });

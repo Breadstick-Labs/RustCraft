@@ -154,6 +154,7 @@ JOURNEYS = {
     "village_prices_distinguish_the_victim_from_a_witness_behind_stone",
     "village_prices_credit_a_saved_arrow_to_the_archer",
     "village_guard_sleep_and_alarm",
+    "village_guard_waking_without_leaving_the_bed",
     "village_guard_conversation_needs_a_clear_path",
     "village_guard_generated_beds",
     "boss_eggs_require_a_grant_and_keep_the_summoning_ritual_separate",
