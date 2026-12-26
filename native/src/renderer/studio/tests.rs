@@ -112,6 +112,7 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
         ..rest
     };
     let mut seen = Vec::new();
+    let mut strengths = Vec::new();
     let mut original_drinks = 0;
     let mut thrown = [0; 2];
     for entry in catalog::items() {
@@ -132,6 +133,9 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
             continue;
         }
         assert_eq!(tick, Some((MEAL_TICKS / 2) as u8));
+        if stack.id == 677 {
+            strengths.push(stack.meta);
+        }
         seen.push(stack.id);
         let draw = |controls: Controls| {
             let mut vertices = Vec::new();
@@ -169,7 +173,9 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     }
     // The plain stew and the ten distinct flower effects appear once each.
     assert_eq!(seen.iter().filter(|&&id| id == 682).count(), 11);
-    assert_eq!(seen.len(), 107);
+    strengths.sort_unstable();
+    assert_eq!(strengths, [0, 1, 2, 3, 4]);
+    assert_eq!(seen.len(), 111);
 }
 
 #[test]
