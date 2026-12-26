@@ -1,18 +1,16 @@
-// One loopback-only, read-only dashboard per coordinator checkout.
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { resolve } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { basename, dirname, resolve } from 'node:path'
+import { connect, host, serve } from './hub.mjs'
 import { fileURLToPath } from 'node:url'
 import { gpuStatus } from './gpu.mjs'
 import { summary } from './factory.mjs'
 
 const script = fileURLToPath(import.meta.url)
-const host = '127.0.0.1'
 const root = resolve('.worktrees/factory')
-const identity = hash(root)
+const valid = run => typeof run === 'string' && /^[a-z0-9][a-z0-9_-]*$/i.test(run)
+const sourceId = root => hash(root).slice(0, 12)
 const files = { '/': 'index.html', '/ui.js': 'ui.js', '/style.css': 'style.css', '/scene.js': 'scene.js' }
 const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css' }
 
@@ -22,7 +20,7 @@ function hash(text) {
 
 // Workers append observations without competing for the coordinator's board.
 function report(run, id, actor, proof) {
-  if (![run, id].every(v => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]*$/i.test(v)) ||
+  if (![run, id].every(valid) ||
       !actor || !proof?.trim() || proof.length > 500) throw Error('Use report RUN CARD OWNER "short progress note"')
   const board = JSON.parse(readFileSync(resolve(root, run, 'board.json'), 'utf8'))
   const card = board.cards.find(c => c.id === id)
@@ -31,7 +29,7 @@ function report(run, id, actor, proof) {
   appendFileSync(resolve(root, run, 'reports.ndjson'), JSON.stringify(event) + '\n', { mode: 0o600 })
 }
 
-function includeReports(run, cards) {
+function includeReports(root, run, cards) {
   const path = resolve(root, run, 'reports.ndjson')
   try {
     if (!lstatSync(path).isFile()) return
@@ -46,42 +44,87 @@ function includeReports(run, cards) {
   } catch { /* Reports are optional. */ }
 }
 
-function snapshot(requested) {
-  let runs = []
-  try {
-    if (!lstatSync('.worktrees').isDirectory() || !lstatSync(root).isDirectory()) throw Error()
-    runs = readdirSync(root, { withFileTypes: true }).filter(entry =>
-      entry.isDirectory() && /^[a-z0-9][a-z0-9_-]*$/i.test(entry.name)).map(entry => entry.name).sort()
-  } catch { /* No factory run yet. */ }
-  const run = requested || runs.at(-1)
-  if (!runs.includes(run)) return { runs, run }
-  for (const file of ['board.json', 'recovery.json']) {
+function checkpoint(root, run) {
+  for (const file of ['board.json', 'recovery.json', 'intake.json']) {
     try {
       const path = resolve(root, run, file)
       if (!lstatSync(path).isFile()) continue
       const board = JSON.parse(readFileSync(path, 'utf8'))
-      const { ready, syncPending, cards } = summary(board)
-      includeReports(run, board.cards)
-      return { runs, run, recovery: file === 'recovery.json', board: {
-        goal: board.goal, version: board.brief?.version, paused: board.paused, next: board.next, updatedAt: board.updatedAt,
-        ready, syncPending, issue: board.tracking?.number, bound: board.bound,
-        stack: board.manifest?.stack, layers: board.manifest?.layers, poll: board.lastPoll,
-        cards: board.cards.map((c, i) => ({ ...c, blockedBy: cards[i].blockedBy, issue: board.tracking?.rows[i]?.issue })),
-      } }
-    } catch { /* A checkpoint may be in the process of recovery. */ }
+      if (file === 'intake.json') {
+        const { goal, questions, version, updatedAt } = board
+        return { goal, version, updatedAt, cards: [], questions: questions.length }
+      }
+      if (Array.isArray(board.cards) && board.cards.every(c => Array.isArray(c?.history))) return { ...board, recovery: file === 'recovery.json' }
+    } catch { /* Recover from an interrupted write or wait for the next poll. */ }
   }
-  // Display the phase without exposing raw requests, answers or permissions.
-  try {
-    const path = resolve(root, run, 'intake.json')
-    if (lstatSync(path).isFile()) {
-      const { goal, questions, version, updatedAt } = JSON.parse(readFileSync(path, 'utf8'))
-      return { runs, run, board: { goal, version, updatedAt, cards: [], ready: [], questions: questions.length } }
-    }
-  } catch { /* No intake yet. */ }
-  return { runs, run }
+  return { cards: [] }
 }
 
-export function server() {
+function snapshot(sources, requested, source) {
+  const roots = new Map()
+  for (const { root, run } of sources) {
+    if (!roots.has(root)) roots.set(root, new Set())
+    if (valid(run)) roots.get(root).add(run)
+  }
+  const factories = []
+  let selected
+  for (const [root, names] of roots) {
+    const checkout = dirname(dirname(root))
+    try {
+      if (!lstatSync(checkout, { throwIfNoEntry: false })?.isDirectory()) continue
+      if (!lstatSync(dirname(root)).isDirectory() || !lstatSync(root).isDirectory()) continue
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (entry.isDirectory() && valid(entry.name)) names.add(entry.name)
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') continue
+    }
+    for (const run of [...names].sort()) {
+      const id = sourceId(root)
+      let board
+      try {
+        if (!lstatSync(resolve(root, run)).isDirectory()) continue
+        board = checkpoint(root, run)
+      } catch (error) {
+        if (error.code !== 'ENOENT') continue
+        board = { cards: [] }
+      }
+      const { goal, paused, bound, updatedAt, questions, cards, recovery } = board
+      const version = board.brief?.version ?? board.version
+      const stack = board.manifest?.stack
+      const poll = board.lastPoll
+      const info = { source: id, checkout: basename(checkout), run, goal, paused, updatedAt, questions, version,
+        stack, bound, recovery, gate: poll?.state, total: cards.length,
+        tested: cards.filter(c => c.stage === 'pr').length, assigned: cards.filter(c => c.owner).length,
+        rework: cards.filter(c => c.stage === 'implement' && c.history.some(h => h.action === 'return')).length }
+      factories.push(info)
+      if (run === requested && (!source || source === id)) selected = { root, board, info }
+    }
+  }
+  const matches = factories.filter(f => f.run === requested)
+  const state = { factories, run: requested, source, runs: factories.map(f => f.run) }
+  if (matches.length > 1 && !source) return { ...state, ambiguous: true }
+  if (!selected) return state
+  const { board, info } = selected
+  state.source = info.source
+  state.recovery = info.recovery
+  if (info.questions !== undefined) state.board = { ...board, ready: [] }
+  else if (board.cards.length) {
+    const { ready, syncPending, cards } = summary(board)
+    includeReports(selected.root, requested, board.cards)
+    state.board = {
+      goal: info.goal, version: info.version, paused: board.paused, next: board.next, updatedAt: board.updatedAt,
+      ready, syncPending, issue: board.tracking?.number, bound: board.bound,
+      stack: info.stack, layers: board.manifest?.layers, poll: board.lastPoll,
+      cards: board.cards.map((c, i) => ({ ...c, blockedBy: cards[i].blockedBy, issue: board.tracking?.rows[i]?.issue })),
+    }
+  }
+  return state
+}
+
+export function server(sources = () => [{ root }], identity = hash(root)) {
+  // Keep serving other runs even if the first coordinator removes its worktree.
+  const assets = new Map(Object.values(files).map(file => [file, readFileSync(new URL('../portal/' + file, import.meta.url))]))
   return createServer((req, res) => {
     const address = host + ':' + res.socket.localPort
     const origin = 'http://' + address
@@ -97,10 +140,10 @@ export function server() {
     }
     try {
       const { pathname, searchParams } = new URL(req.url, origin)
-      if (pathname === '/health') return res.end(identity + ':' + process.pid)
+      if (pathname === '/health') return res.end(identity)
       if (pathname === '/state') {
         if (req.headers['x-factory'] !== 'local') return res.writeHead(403).end()
-        const state = snapshot(searchParams.get('run'))
+        const state = snapshot(sources(), searchParams.get('run'), searchParams.get('source'))
         try { state.gpu = gpuStatus() }
         catch { state.gpu = null }
         const body = JSON.stringify(state)
@@ -110,7 +153,7 @@ export function server() {
       }
       if (!Object.hasOwn(files, pathname)) return res.writeHead(404).end()
       const file = files[pathname]
-      const data = readFileSync(new URL('../portal/' + file, import.meta.url))
+      const data = assets.get(file)
       res.writeHead(200, { 'Content-Type': mime[file.split('.').pop()] + '; charset=utf-8' }).end(data)
     } catch { res.writeHead(500).end() }
   })
@@ -118,48 +161,10 @@ export function server() {
 
 async function launch([action = 'start', run, ...args]) {
   if (action === 'report') return report(run, ...args)
-  const port = Number(process.env.FACTORY_PORT || 4377)
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Invalid FACTORY_PORT')
-  const marker = resolve(root, '.portal-' + port)
-  if (action === 'serve') {
-    mkdirSync(root, { recursive: true })
-    return server().listen(port, host, () => {
-      writeFileSync(marker, String(process.pid), { mode: 0o600 })
-      setInterval(() => {
-        try {
-          if (readFileSync(marker, 'utf8') === String(process.pid)) return
-        } catch { /* Stop when the coordinator removes the marker. */ }
-        process.exit(0)
-      }, 500)
-    })
-  }
-  if (!['start', 'stop'].includes(action)) throw Error('Use start [run] or stop')
-  const url = 'http://' + host + ':' + port
-  const probe = async () => {
-    try {
-      const response = await fetch(url + '/health', { signal: AbortSignal.timeout(1000), redirect: 'error' })
-      return await response.text()
-    } catch (error) {
-      if (error.cause?.code === 'ECONNREFUSED') return ''
-      throw error
-    }
-  }
-  let result = await probe()
-  if (!result && action === 'start') {
-    const child = spawn(process.execPath, [script, 'serve'], { detached: true, stdio: 'ignore' })
-    child.unref()
-    for (let i = 0; !result && i < 40; i++) {
-      await sleep(100)
-      result = await probe()
-    }
-  }
-  if (!result && action === 'stop') return
-  if (!result.startsWith(identity + ':')) throw Error('No matching portal. Select another FACTORY_PORT.')
-  if (action === 'stop') {
-    if (result !== identity + ':' + readFileSync(marker, 'utf8')) throw Error('Portal marker mismatch')
-    unlinkSync(marker)
-    await sleep(600)
-  } else console.log(url + '/' + (run ? '?run=' + encodeURIComponent(run) : ''))
+  if (action === 'serve') return serve(server, run, ...args)
+  if (!['start', 'stop'].includes(action) || (run && !valid(run))) throw Error('Use start [run] or stop')
+  const url = await connect(root, run, action === 'stop')
+  if (url) console.log(url + (run ? '?run=' + run + '&source=' + sourceId(root) : ''))
 }
 
 if (process.argv[1] === script) launch(process.argv.slice(2)).catch(error => {

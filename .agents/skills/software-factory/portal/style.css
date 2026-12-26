@@ -26,6 +26,7 @@ a:hover{text-decoration:underline}
 canvas{position:absolute;z-index:-2;top:0;right:0;height:100%;width:68%;image-rendering:pixelated}
 .hero:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#11202b 33%,#11202bf2 39%,transparent 69%)}
 .intro{padding:28px 32px;width:60%}
+.kicker{flex-wrap:wrap;overflow-wrap:anywhere}
 .kicker,.mini,dt,.dialogTop,#identity,.tag{font:600 11px/1.5 var(--mono);text-transform:uppercase;letter-spacing:1.1px;color:var(--dim)}
 #phase{color:var(--mint)}
 #identity{letter-spacing:.5px}
@@ -96,6 +97,21 @@ dialog::backdrop{background:#02070ccd;backdrop-filter:blur(3px)}
 dt{margin-top:14px}
 dd{margin:3px 0 0}
 .record{border-left:2px solid #405b68;margin-bottom:14px;padding-left:14px}
+#overview .subhead{justify-content:space-between;margin-bottom:12px}
+#overview label{color:var(--dim);font-size:13px;cursor:pointer}
+#overview input{accent-color:var(--mint);vertical-align:middle}
+#factories{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(335px,100%),1fr));gap:16px;margin-bottom:24px}
+#factories .panel{display:flex;flex-direction:column;gap:14px;min-width:0;color:var(--fg);overflow-wrap:anywhere;transition:background .2s,border-color .2s}
+#factories a:hover{background:#15222c;border-color:#548276;text-decoration:none}
+#factories h3{font-size:18px;line-height:1.3;letter-spacing:-.3px;margin-bottom:auto}
+#factories progress{width:100%;max-width:none}
+#factories small{color:var(--dim);font-size:12px}
+#factories .line{justify-content:space-between;flex-wrap:wrap;gap:6px}
+#factories .tag{letter-spacing:.5px;--tone:var(--dim)}
+#factories .tag.good{--tone:var(--mint)}
+#factories .tag.warn{--tone:var(--amber)}
+#factories .tag.good:before{content:"●";margin-right:6px}
+#factories .empty{grid-column:1/-1}
 .still *{animation:none!important;transition:none!important}
 @media(max-width:940px){
  #lanes{grid-template-columns:repeat(2,minmax(0,1fr))}

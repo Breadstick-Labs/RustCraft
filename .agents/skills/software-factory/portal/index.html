@@ -14,7 +14,7 @@
     <path fill="#a5f3ce" d="M1 10 17 1l16 9-16 9Z"/><path fill="#52ca9c" d="M1 10v18l16 9V19Z"/><path fill="#257867" d="M33 10v18l-16 9V19Z"/>
     <path fill="#102c2b" d="M6 17v5l6 3v-5zm16 3v5l6-3v-5Z"/>
   </svg>
-  <strong>RustCraft</strong><span class="slash">/</span><span class="product">Software factory</span>
+  <strong>RustCraft</strong><span class="slash">/</span><a class="product" href="/">All factories</a>
   <div class="right"><span id="live" role="status">Connecting</span>
     <select aria-label="Factory run" id="runs"></select>
   </div>
@@ -27,12 +27,17 @@
       <div class="kicker"><span id="phase">Starting</span><span id="identity"></span></div>
       <h1 id="goal">Software factory</h1>
       <div id="progressText"></div>
-      <progress id="progress" max="100" value="0"></progress>
+      <progress id="progress" aria-label="Cards through local testing" max="100" value="0"></progress>
     </div>
     <button id="motion" aria-label="Pause animation" title="Pause animation">Ⅱ</button>
   </section>
   <div id="metrics"></div>
   <div id="gpu" role="status" hidden></div>
+  <section id="overview" hidden>
+    <div class="subhead"><h2>Factory runs</h2><label><input type="checkbox" id="hidePaused"> Hide paused</label></div>
+    <div id="factories"></div>
+  </section>
+  <div id="work" hidden>
   <div class="subhead">
     <h2>Work queues</h2>
     <div class="filters">
@@ -49,6 +54,7 @@
     <section class="panel"><div class="panelHead"><h2>GitHub stack</h2><span id="tracker"></span></div><div id="gates"></div></section>
   </div>
   <div id="handoff"></div>
+  </div>
   <footer>Local only · Read-only portal <span id="updated"></span></footer>
 </main>
 <dialog id="detail" aria-labelledby="detailTitle"><div class="dialogTop"><span>Card details</span><button aria-label="Close details" id="close">×</button></div><div id="content"></div></dialog>

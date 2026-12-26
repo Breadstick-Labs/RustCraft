@@ -15,7 +15,8 @@ const date = value => value ? new Date(value).toLocaleString() : '—'
 const time = value => new Date(value).toLocaleTimeString([], { hour12: false })
 const empty = text => '<div class="empty">' + text + '</div>'
 const parameters = new URLSearchParams(location.search)
-let selected = parameters.get('run') || ''
+const selected = parameters.get('run') || ''
+let source = parameters.get('source') || ''
 let demo = parameters.has('demo')
 let current, data, focused, tag, changed = new Set()
 
@@ -107,8 +108,70 @@ function details() {
     '</dl><h3>History & evidence</h3>' + (records || empty('Awaiting assignment'))
 }
 
+function metrics(counts) {
+  el('metrics').innerHTML = counts.map(([title, n], i) => '<div class="metric"><span>' + title +
+    '</span><strong>' + n + '</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + symbols[i] + '"/></svg></div>').join('')
+}
+
+const route = f => '?run=' + encodeURIComponent(f.run) + '&source=' + encodeURIComponent(f.source)
+function title(f) {
+  const others = current.factories.filter(other => other.run === f.run && other.source !== f.source)
+  if (!others.length) return f.run
+  const suffix = others.some(o => o.checkout === f.checkout) ? ' / ' + f.source.slice(0, 6) : ''
+  return f.run + ' · ' + f.checkout + suffix
+}
+
+function phase(f) {
+  if (f.recovery) return 'Recovery copy'
+  if (f.paused) return 'Paused'
+  if (f.questions) return 'Awaiting input'
+  if (f.questions === 0) return 'Planning'
+  if (f.rework) return 'Rework'
+  if (f.bound) return f.gate === 'green' ? 'Checks passed' : 'Watching gates'
+  if (f.stack) return 'Repairing stack'
+  if (!f.total) return 'Standby'
+  return f.total === f.tested ? 'Ready to stack' : 'In progress'
+}
+
+function overview() {
+  const all = current.factories
+  const visible = all.filter(f => !el('hidePaused').checked || !f.paused)
+    .sort((a, b) => Number(!!a.paused) - Number(!!b.paused) || (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+  const sum = key => visible.reduce((total, f) => total + f[key], 0)
+  const tested = sum('tested'), total = sum('total')
+  el('phase').textContent = 'All factories'
+  el('identity').textContent = 'Local dashboard'
+  el('goal').textContent = visible.length ? visible.length + ' factory ' + (visible.length === 1 ? 'run' : 'runs') : 'Software factory'
+  el('progressText').textContent = total ? tested + ' of ' + total + ' cards through local testing' :
+    all.length && !visible.length ? 'All runs are paused' : all.length ? 'Waiting for work plans' : 'New runs will appear here automatically.'
+  el('progress').value = total ? 100 * tested / total : 0
+  metrics([['Total cards', total], ['Assigned', sum('assigned')], ['Rework', sum('rework')],
+    ['Checks passed', visible.filter(f => f.bound && f.gate === 'green').length]])
+  el('factories').innerHTML = visible.map(f => {
+    const name = title(f)
+    const tone = f.paused ? '' : f.questions || f.rework || f.recovery ? 'warn' : 'good'
+    return '<a class="panel" href="' + escapeText(route(f)) + '"><div class="line"><span class="mini">' +
+      escapeText(name) + '</span><span class="tag ' + tone + '">' + phase(f) + '</span></div>' +
+      '<h3>' + escapeText(f.goal || 'Preparing the work plan') + '</h3><div>' +
+      '<div class="line"><span>' + f.tested + ' / ' + f.total + ' tested</span><small>' + f.assigned + ' assigned' +
+      (f.rework ? ' · ' + f.rework + ' rework' : '') + '</small></div><progress aria-label="Cards tested" max="' +
+      (f.total || 1) + '" value="' + f.tested + '"></progress></div><small class="line"><span>' +
+      escapeText([f.checkout, f.version !== 'none' && f.version].filter(Boolean).join(' · ')) + '</span>' +
+      '<time>' + date(f.updatedAt) + '</time></small></a>'
+  }).join('') || empty(all.length ? 'All runs are paused' : 'No factories yet · <a href="?demo=1">Explore a sample run</a>')
+  el('updated').textContent = visible.length + ' of ' + all.length + ' runs shown'
+}
+
 function render() {
-  const { board, run, runs, recovery } = current
+  const { board, run, factories, recovery } = current
+  const chosen = factories.find(f => f.run === run && f.source === current.source)
+  const home = !demo && !chosen
+  el('overview').hidden = !home
+  el('work').hidden = home
+  el('runs').innerHTML = '<option value="/">All factories</option>' +
+    factories.map(f => '<option value="' + escapeText(route(f)) + '">' + escapeText(title(f)) + '</option>').join('') +
+    '<option value="?demo=1">Sample run</option>'
+  el('runs').value = demo ? '?demo=1' : home ? '/' : route(chosen)
   const gpu = current.gpu
   const slot = job => escapeText(job.run + ' / ' + job.card + ' · ' + job.owner)
   const gpuPanel = el('gpu')
@@ -116,6 +179,12 @@ function render() {
   gpuPanel.innerHTML = '<strong>Local GPU</strong>' + (gpu == null ? 'Queue unavailable' :
     !gpu.length ? 'No reservations' : (gpu[0].started ? 'In use by ' : 'Starting ') + slot(gpu[0]) +
       (gpu.length > 1 ? '<span>Waiting (' + (gpu.length - 1) + ')</span> ' + gpu.slice(1).map(slot).join(' → ') : ''))
+  if (home) {
+    el('detail').close()
+    el('notice').hidden = !run
+    el('notice').textContent = current.ambiguous ? 'Multiple checkouts use this name. Choose a run below.' : 'This run is unavailable.'
+    return overview()
+  }
   const previous = data
   data = demo ? example : board || { goal: run ? 'Preparing the work plan' : 'Ready for a run', cards: [], ready: [] }
   const working = data.cards.filter(c => c.owner).length
@@ -123,10 +192,6 @@ function render() {
   const total = data.cards.length
   const gates = data.bound ? data.poll?.results ?? [] : []
   const green = gates.filter(g => g.state === 'green').length
-  const options = [...new Set([run, ...runs].filter(Boolean))]
-  el('runs').innerHTML = (!run ? '<option value="">Waiting for run</option>' : '') +
-    options.map(r => '<option>' + escapeText(r) + '</option>').join('') + '<option value="!demo">Sample run</option>'
-  el('runs').value = demo ? '!demo' : run || ''
   const warning = demo ? 'Sample data · Switch runs to follow real work.' : recovery ? 'Showing the recovery copy. Check the coordinator board.' :
     data.questions ? 'Waiting for your input in the factory chat.' :
     data.syncPending ? 'GitHub tracker update pending. Local progress is current.' : ''
@@ -136,7 +201,7 @@ function render() {
     (data.poll?.state === 'green' ? 'Checks passed' : 'Watching gates') : data.stack ? 'Repairing stack' :
     data.questions ? 'Awaiting input' : data.questions === 0 ? 'Planning' :
     !total ? 'Standby' : tested === total ? 'Ready to stack' : 'In progress'
-  el('identity').textContent = demo ? 'food' : [run, data.version !== 'none' && data.version].filter(Boolean).join(' · ')
+  el('identity').textContent = demo ? 'food' : [title(chosen), data.version !== 'none' && data.version].filter(Boolean).join(' · ')
   el('goal').textContent = data.goal
   el('progressText').innerHTML = total ? '<b>' + tested + ' of ' + total + '</b> cards through local testing · ' +
     Math.round(100 * tested / total) + '%' : 'This page updates automatically when the coordinator starts a run.'
@@ -144,8 +209,7 @@ function render() {
   el('progress').setAttribute('aria-label', 'Cards through local testing')
   const counts = [['Total cards', total], ['Assigned', working], ['Rework', data.cards.filter(c => label(c) === 'Rework').length],
     ['PRs green', data.bound ? green + ' / ' + data.layers.length : '—']]
-  el('metrics').innerHTML = counts.map(([title, n], i) => '<div class="metric"><span>' + title +
-    '</span><strong>' + n + '</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + symbols[i] + '"/></svg></div>').join('')
+  metrics(counts)
   if (previous) {
     const old = new Map(previous.cards.map(c => [c.id, JSON.stringify(c)]))
     changed = new Set(data.cards.filter(c => old.get(c.id) !== JSON.stringify(c)).map(c => c.id))
@@ -183,21 +247,19 @@ document.addEventListener('click', e => {
 el('close').onclick = () => el('detail').close()
 el('detail').onclick = e => { if (e.target === el('detail')) el('detail').close() }
 el('search').oninput = el('filter').onchange = drawCards
-el('runs').onchange = () => {
-  const value = el('runs').value
-  location.search = value === '!demo' ? '?demo=1' : value ? '?run=' + encodeURIComponent(value) : ''
-}
+el('runs').onchange = () => location.assign(el('runs').value)
+el('hidePaused').onchange = overview
 
 async function update() {
   const live = el('live')
   try {
     const headers = { 'X-Factory': 'local' }
     if (tag) headers['If-None-Match'] = tag
-    const response = await fetch('/state?run=' + encodeURIComponent(selected), { headers, signal: AbortSignal.timeout(4000) })
+    const response = await fetch('/state?run=' + encodeURIComponent(selected) + '&source=' + encodeURIComponent(source), { headers, signal: AbortSignal.timeout(4000) })
     if (response.status !== 304) {
       if (!response.ok) throw Error()
       current = await response.json()
-      if (!selected && current.run) selected = current.run
+      if (selected && current.source) source = current.source
       render()
       tag = response.headers.get('etag')
     }
