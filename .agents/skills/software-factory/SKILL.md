@@ -15,6 +15,8 @@ Act as the sole coordinator and product owner. Drive the work to the requested s
 
 ## Start or recover
 
+Use the [engineering handbook](../../guides/README.md) to identify affected subsystems and their tests. Include the relevant guide paths in each assignment. Verify advice against the worker's revision, especially on older branches.
+
 - Read the local project instructions, applicable runbook and Git rules, CONTRIBUTING.md, CI workflow and scope script. Respect existing owners and paused work. Pass the applicable rules and local kit location to each worker. Keep private material, internal evidence and run files out of commits, builds, issues and PRs.
 - Check the remote, current branch, worktrees, working changes, active PRs/stacks, `gh auth status` and `gh stack --help`. Fetch the requested base. Default to Breadstick-Labs/RustCraft main for this workflow. If a different target is required, preserve it and adapt the gate checks explicitly. The bundled watcher verifies native main stacks only.
 - Use the original coordinator checkout for the board. Pick a short unique run ID, report it and check `.worktrees/factory/` for an existing run before starting. Keep the original request, scope, publication and merge permissions, base SHA, evidence, worktree map and next action there. Never initialize over another run.

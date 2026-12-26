@@ -89,6 +89,25 @@ test('factory-only work skips the gate and publication while mixed changes retai
   assert.deepEqual(scope('push', { ref: 'refs/heads/main', before, after: game }), { siteOnly: false })
 })
 
+test('handbook Markdown is maintenance and cannot mask game changes or scripts', t => {
+  const before = repository(t)
+  mkdirSync('.agents/guides', { recursive: true })
+  writeFileSync('.agents/guides/engine.md', 'guide')
+  const guide = commit()
+  const push = after => scope('push', { ref: 'refs/heads/main', before, after }, () => assert.fail('release lookup'))
+  assert.deepEqual(pullRequest(before, guide), { siteOnly: true })
+  assert.deepEqual(push(guide), { siteOnly: true })
+  assert.equal(canPublish('website', before, guide), true)
+  for (const path of ['Cargo.toml', '.agents/guides/engine.mjs']) {
+    git('checkout', '-q', '--detach', guide)
+    writeFileSync(path, 'code')
+    const mixed = commit()
+    assert.deepEqual(pullRequest(before, mixed), { siteOnly: false })
+    assert.deepEqual(push(mixed), { siteOnly: false })
+    assert.equal(canPublish('game', before, mixed), false)
+  }
+})
+
 test('local game QA is maintenance on ordinary PRs and main pushes', t => {
   const before = repository(t)
   mkdirSync('scripts/gameqa/tests', { recursive: true })
@@ -225,6 +244,8 @@ test('only a verified combined tooling stack skips the version check and still r
   writeFileSync('site/tests/ci-scope.test.mjs', 'test')
   const lower = commit()
   mkdirSync('.agents/skills/software-factory', { recursive: true })
+  mkdirSync('.agents/guides')
+  writeFileSync('.agents/guides/testing.md', 'guide')
   writeFileSync('.agents/skills/software-factory/SKILL.md', 'instructions')
   writeFileSync('site/tests/software-factory.test.mjs', 'test')
   writeFileSync('CONTRIBUTING.md', 'guide')

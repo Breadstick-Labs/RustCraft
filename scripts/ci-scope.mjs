@@ -14,7 +14,7 @@ export function dependencyKey(lock) {
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
 const factory = ['.agents/skills/software-factory/**', 'site/tests/software-factory.test.mjs']
-const support = ['CONTRIBUTING.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs']
+const support = ['CONTRIBUTING.md', '.agents/guides/*.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs']
 const factoryPaths = [...factory, ...support, '.github/workflows/ci.yml']
 const outsideFactory = factoryPaths.map(path => ':(exclude)' + path)
 const gameQA = 'scripts/gameqa/**'
