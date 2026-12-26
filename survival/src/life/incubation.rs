@@ -50,6 +50,14 @@ pub(super) fn turtle_nest(w: &World, middle: Point) -> Option<Point> {
     best
 }
 
+pub(super) fn exposed_turtle_egg(w: &World, [x, y, z]: Cell) -> bool {
+    w.loaded_block([x, y, z])
+        .and_then(Block::turtle_eggs)
+        .is_some()
+        && w.loaded_block([x, y + 1, z]) == Some(Block::Air)
+        && w.loaded_block([x, y + 2, z]) == Some(Block::Air)
+}
+
 impl Environment {
     /// Restrict searches to the known clocks in the 47 x 7 x 47 box.
     /// Eggs with a blocked approach above them are not bait.
@@ -61,13 +69,7 @@ impl Environment {
             .range(lo..=hi)
             .filter_map(|(&p, _)| {
                 let [i, j, k] = p;
-                if j.abs_diff(y) > 3 || k.abs_diff(z) > 23 {
-                    return None;
-                }
-                w.loaded_block(p)?.turtle_eggs()?;
-                if w.loaded_block([i, j + 1, k]) != Some(Block::Air)
-                    || w.loaded_block([i, j + 2, k]) != Some(Block::Air)
-                {
+                if j.abs_diff(y) > 3 || k.abs_diff(z) > 23 || !exposed_turtle_egg(w, p) {
                     return None;
                 }
                 Some([i as f32 + 0.5, j as f32 + 7. / 16., k as f32 + 0.5])

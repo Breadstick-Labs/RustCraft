@@ -233,8 +233,7 @@ struct Mob {
 
 impl Mob {
     fn seeks_turtle_eggs(self) -> bool {
-        use Creature::*;
-        matches!(self.kind, Zombie | Husk | Drowned | Pigman)
+        self.kind.zombie_family() || self.kind == Creature::Pigman
     }
 
     fn in_simulation_range(self, w: &World, players: &[Observer]) -> bool {
@@ -874,6 +873,13 @@ impl Life {
             {
                 let plan = steering
                     .get(&me.id)
+                    // Only egg seekers forage from a jockey seat. Recheck the previous
+                    // tick's order before moving, even if the rider has yet to think.
+                    .filter(|plan| {
+                        plan.goal != Goal::Forage
+                            || self.rules.mob_griefing
+                                && incubation::exposed_turtle_egg(w, cell(plan.destination))
+                    })
                     .copied()
                     .unwrap_or_else(|| Plan::wait(Goal::Rest, me.at));
                 brain.follow_rider(w, e, &senses, plan, speed, &mut searches);
@@ -901,6 +907,11 @@ impl Life {
                 {
                     e.at = me.at;
                     brain.navigation.clear_route();
+                }
+                if plan.goal == Goal::Forage {
+                    // Only the mount touches the egg. Use its final position and step roll.
+                    self.environment
+                        .trample(w, now, e.at, e.at[1] < me.at[1], e.id);
                 }
                 continue;
             }

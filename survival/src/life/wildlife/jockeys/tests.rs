@@ -137,6 +137,48 @@ fn rider_steers_chicken_in_both_iteration_orders_and_returns_to_pursuit_after_lo
 }
 
 #[test]
+fn only_the_mount_steps_on_the_clutch_and_a_saved_plan_respects_new_protection() {
+    let observer = Explorer {
+        mode: crate::progress::Mode::Creative,
+        ..Default::default()
+    };
+    let site = [6, 109, 11];
+    for (allow, covered) in [(true, false), (false, false), (true, true)] {
+        let mut w = pen();
+        let (mut l, j) = pair(&mut w, None);
+        let mut player = Player::in_world(&w);
+        player.feet = SITE;
+        assert!(l.change(&mut w, site, Block::turtle_egg(2, 0)));
+        for _ in 0..20 {
+            l.tick_players(&mut w, [(&observer, &player)]);
+        }
+        let before = at(&l, j.mount);
+        assert!(before[2] > SITE[2] + 1.);
+        l.rules.mob_griefing = allow;
+        if covered {
+            w.set(6, 111, 11, Block::Stone);
+        }
+        l = load(&l);
+        l.entities.reverse();
+        l.tick_players(&mut w, [(&observer, &player)]);
+        if !allow || covered {
+            assert_eq!(at(&l, j.mount), before);
+        }
+        // Seed 25 gives the hen (ID 2) a successful step on tick 96, the
+        // passenger (ID 1) has no successful step until tick 256.
+        while l.time < 95 {
+            l.tick_players(&mut w, [(&observer, &player)]);
+        }
+        assert_eq!(w.loaded_block(site), Some(Block::turtle_egg(2, 0)));
+        l = load(&l);
+        l.tick_players(&mut w, [(&observer, &player)]);
+        assert!(j.linked(&l.entities));
+        let count = if allow && !covered { 1 } else { 2 };
+        assert_eq!(w.loaded_block(site), Some(Block::turtle_egg(count, 0)));
+    }
+}
+
+#[test]
 fn detach_on_each_death_uses_the_original_ids_and_preserves_rewards() {
     let mut w = pen();
     for hen in [true, false] {
