@@ -29,11 +29,13 @@ Open a pull request against `main`. Link the issue, describe what you tested and
 
 ## Check game changes
 
-Contributors and standalone agents should start with the smallest deterministic check that exercises the change. For gameplay, run `python3 scripts/gameqa/qa.py check PROFILE` with `catalog`, `food` or `mobs`. For rendering, compare fixed [RustCraft Studio](docs/item-studio.md) previews or existing catalog exports against a local baseline. See the [local game QA guide](scripts/gameqa/README.md) for setup, coverage and reruns.
+While developing, contributors and standalone agents should use the smallest deterministic check that exercises the change. Run `python3 scripts/gameqa/qa.py check PROFILE` with `catalog`, `food` or `mobs`. For rendering, compare fixed [RustCraft Studio](docs/item-studio.md) previews or existing catalog exports against a local baseline. Add or update an automated scenario for any changed behavior that lacks coverage, including UI and input.
 
-Skip manual playthroughs and screenshot sweeps for behavior the checks covered and passed. Use focused automated client tests for uncovered UI or input. Limit human review to specific remaining questions, such as whether a changed item is recognizable. Keep required project checks and CI in place.
+Before handoff, run `python3 scripts/gameqa/integration.py` **once per combined gameplay change or branch**. This expensive local suite builds the game and checks simulation, browser input, rendered output and saved state automatically. Skip per-edit runs and keep the suite out of CI. Preserve the required project checks above. See the [local game QA guide](scripts/gameqa/README.md) for setup and coverage.
 
-Local browser gameplay, native rendering, Studio captures and benchmarks share a GPU queue across worktrees and factories under one OS account. Check with active testers about unregistered runs and wait for release. After [browser setup](docs/delivery.md#check-a-release-locally), run this hotbar scrolling test from the repo root.
+Use the JSON verdict. On failure, rerun the named case with `python3 scripts/gameqa/integration.py --only NAME`. A passing run needs no manual playthrough or image review. Reserve human input for intentional design choices.
+
+Local browser gameplay, native rendering, Studio captures and benchmarks share a GPU queue across worktrees and factories under one OS account. Check with active testers about unregistered runs and wait for release. Run `integration.py` directly so it can build on the CPU and queue only its GPU work. For separate GPU checks use the queue helper, as in this hotbar test after [browser setup](docs/delivery.md#check-a-release-locally).
 
 ```sh
 gpu=.agents/skills/software-factory/scripts/gpu.mjs
@@ -41,7 +43,7 @@ node "$gpu" status
 node "$gpu" run standalone browser my-agent -- npm --prefix site run test:browser -- game.spec.js --grep 'browser wheel notches'
 ```
 
-For manual play run `node "$gpu" hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. The dashboard shows active reservations and waiting agents. Tests launched outside the helper are invisible to the queue.
+For interactive design work run `node "$gpu" hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. The dashboard shows active reservations and waiting agents. Tests launched outside the helper are invisible to the queue.
 
 ## Run a large workload with Codex
 

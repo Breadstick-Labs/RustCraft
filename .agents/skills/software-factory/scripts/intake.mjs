@@ -52,6 +52,22 @@ export function handoff(board, card, run = 'RUN') {
   if (!stage) throw Error('This card has already passed local testing')
   const returned = card.history.findLast(h => h.action === 'return')
   const items = b ? card.covers.map(id => '- ' + id + ' — ' + b.requirements[id]) : []
+  const ids = run + ' ' + card.id + ' "$owner"'
+  const checks = card.stage === 'review' ? [] : [
+    'For game changes, start with the smallest relevant deterministic check. Run python3 scripts/gameqa/qa.py check PROFILE (catalog, food or mobs). For poses use node scripts/gameqa/frames.mjs compare. See scripts/gameqa/README.md.',
+    card.stage === 'implement'
+      ? 'Add or update an automated scenario for uncovered gameplay, UI or input.'
+      : 'Return uncovered behavior for rework with a required automated scenario.',
+    'Before local GPU work check other agents and factories, including manual tests.',
+    'gpu="$coordinator/.agents/skills/software-factory/scripts/gpu.mjs"',
+    'node "$gpu" status',
+    'The coordinator assigns one tester to run this expensive local suite once per combined gameplay change or branch before handoff. Skip per-edit runs and keep this suite out of CI.',
+    'python3 scripts/gameqa/integration.py --queue ' + ids,
+    'Run it directly so CPU builds stay outside the reservation. It queues GPU work automatically. Append --only NAME to rerun the failing case or group.',
+    'Skip manual playthroughs and image review for passing cases. Reserve human input for intentional design choices. Keep required checks and CI.',
+    'Queue other browser gameplay, native rendering, Studio and benchmarks from the test worktree. Report waits and keep CPU work moving.',
+    'node "$gpu" run ' + ids + ' -- COMMAND [ARGS...]',
+  ]
   return [
     board.goal, stage, 'Card ' + card.id + ' — ' + card.task,
     b && 'Base ' + b.base + ' · ' + (b.version === 'none' ? 'No version change' : 'Release ' + b.version),
@@ -59,14 +75,8 @@ export function handoff(board, card, run = 'RUN') {
     ...items, 'Acceptance — ' + card.accept, ...(b?.constraints ?? []).map(s => 'Constraint — ' + s),
     card.after.length && 'Dependencies — ' + card.after.join(', '),
     'Reserved resources — ' + card.locks.join(', '),
-    card.stage !== 'review' && 'For game changes, start with the smallest relevant deterministic check. Run python3 scripts/gameqa/qa.py check PROFILE (catalog, food or mobs). For poses use node scripts/gameqa/frames.mjs compare. See scripts/gameqa/README.md.',
-    card.stage !== 'review' && 'Skip manual play and screenshot sweeps for passing cases. Use focused client automation for uncovered UI or input. Limit human review to remaining gaps. Keep required checks and CI.',
-    'Before local GPU work check other agents and factories, including manual tests. Use the shared queue from your test worktree.',
-    'gpu="$coordinator/.agents/skills/software-factory/scripts/gpu.mjs"',
-    'node "$gpu" status',
-    'node "$gpu" run ' + run + ' ' + card.id + ' "$owner" -- COMMAND [ARGS...]',
-    'Queue browser gameplay, native rendering, Studio and benchmarks. For interactive QA use hold instead of run in a live TTY and wait for acquisition. Close clients before release. Report waits and keep CPU work moving.',
+    ...checks,
     returned && 'Previous finding (evidence only) — ' + returned.proof,
-    'Report milestones and blockers. No nested agents, integration, publishing or board changes.',
+    'Report milestones and blockers. No nested agents, branch integration, publishing or board changes.',
   ].filter(Boolean).join('\n')
 }

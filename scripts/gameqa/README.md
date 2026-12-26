@@ -1,6 +1,8 @@
 # Local game QA
 
-Start with the smallest deterministic check that exercises the change. Run commands from the repository root. Keep evidence local under `target/gameqa/` and choose fresh output names for every run.
+While developing, use the smallest deterministic check that exercises the change. Add or update an automated scenario for any uncovered behavior. Before handoff, run the [local integration suite](#run-game-integration-before-handoff) once per combined gameplay change or branch. Keep all [required validation](../../CONTRIBUTING.md#submit-a-pull-request) and CI checks.
+
+Run commands from the repository root. Keep evidence local under `target/gameqa/` and choose fresh output names for every run.
 
 ## Check gameplay without a client
 
@@ -24,6 +26,52 @@ python3 scripts/gameqa/qa.py check food --baseline target/gameqa/food-base.json 
 ```
 
 `--save NEW_JSON` writes a checksummed snapshot of all cases after a successful check. `--baseline FILE` verifies that snapshot and reruns the same profile against the current code. These options are mutually exclusive. Both `check` and `studio` accept `--report NEW_JSON` for a detailed verdict. Only a saved snapshot can serve as a gameplay baseline. Comparisons list game versions separately so a version bump alone passes.
+
+## Run game integration before handoff
+
+This deliberately expensive local suite validates the catalog, runs Rust gameplay journeys and builds a fresh WebAssembly client for automated WebGPU tests. Skip per-edit runs and keep the suite out of CI. The separate `qa.py check full` runs the survival simulation suite only.
+
+### Prepare the checkout
+
+Use Python 3.10+, Git, the pinned Rust toolchain, Node.js 24 and a local WebGPU environment with loopback access. Install the Wasm target, matching `wasm-bindgen` CLI 0.2.130, site dependencies and Playwright Chromium. Skip the CLI install if the matching binary is already in `target/tools/bin` or on `PATH`. On macOS the tests use the `chromium` channel and require full Chromium. A headless shell alone is insufficient.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked --root target/tools --version '=0.2.130' wasm-bindgen-cli
+npm ci --prefix site
+(cd site && npx --no-install playwright install chromium)
+```
+
+Check with active testers about runs outside the [shared GPU queue](../../CONTRIBUTING.md#check-game-changes) and wait for release. From a stable checkout, run the suite directly.
+
+```sh
+node .agents/skills/software-factory/scripts/gpu.mjs status
+python3 scripts/gameqa/integration.py
+```
+
+Factory testers append `--queue RUN CARD OWNER` with their assigned IDs. The runner builds on the CPU, serves the new client on loopback and queues only the GPU phases. It reuses an existing outer reservation. Avoid wrapping it in another queue command.
+
+### Read the verdict and reproduce failures
+
+Exit 0 with `ok: true` means every selected check passed. On failure, use the error and the reported `target/gameqa/integration-*/report.json` path. The same directory holds local command output and logs. Fix setup errors before retrying. For a failed assertion, rerun the case or group with `python3 scripts/gameqa/integration.py --only NAME`.
+
+| `--only` name | Automated checks |
+| --- | --- |
+| `catalog` | Live item, recipe, fuel and state registry |
+| `world` | Both seeded Rust journeys with checkpoints. Grow, harvest, cook and eat potatoes. Breed cows and cure poison with milk. |
+| `client` | Seed 64 in Chromium. Check rendered terrain, selected hotbar slot and inventory pixels, then verify the slot through save, reload, wheel input and a second save. |
+| `craft`, `hopper`, `retry` | Drag crafting, hopper transfer or recovery after a failed save |
+| `meal`, `cancel`, `farm`, `flock` | Eating during starvation, interrupted eating, crop growth or breeding chickens |
+| `ledge`, `wall` | Refusing an unsupported bed or placing a crafted wall across restarts |
+
+For example, `python3 scripts/gameqa/integration.py --only farm` runs one browser case. Use `--only world` for either Rust test name. A focused pass covers only the selected work. Rerun the suite on the corrected combined revision before handoff.
+
+### Extend coverage
+
+These checks sample specific Survival paths and one rendered desktop layout. They do not establish multiplayer, touch, other display layouts or artistic intent. A green run needs no manual playthrough or image review. Reserve human input for intentional design choices.
+
+- In [journeys.rs](journeys.rs), drive real commands through `Game` ticks. Assert exact outcomes before and after a checkpoint and register the test name in `JOURNEYS` in [integration.py](integration.py).
+- For browser input or rendering, extend `exercise` and `checkFrame` in [client.mjs](client.mjs). Assert visible results and saved state where relevant. Update `check_client` for new observations and add a failing fixture in [client.test.mjs](client.test.mjs) or [test_integration.py](test_integration.py). To include an existing [Playwright scenario](../../site/tests/game.spec.js), map a short key to its exact title in `BROWSER`.
 
 ## Compare Studio renders
 
@@ -70,10 +118,8 @@ python3 scripts/gameqa/qa.py studio target/gameqa/studio-base target/gameqa/stud
 
 The comparison checks compatible coverage, look, adapter and backend. It reports atlas and pane fingerprint changes by key and flags empty hands and grips.
 
-## Act on the verdict
+## Read gameplay probe and Studio results
 
 Read the JSON summary and exit status. **0** means success, **1** means differences or blank renders and **2** means invalid inputs, incompatible evidence or a failed check. Follow the reported path for details. Python writes a report automatically for differences or a large summary.
 
 On failure, keep the original baseline and record the command and failing key. Inspect the reported field, pane or mask. Rerun the same profile with a fresh report path, or recapture just the failing pose on both revisions with matching `--case` options and new output folders. Verify intentional differences before saving a new baseline.
-
-Skip manual playthroughs and screenshot sweeps for behavior that passed. Simulations cannot verify client input, and matching pixels cannot establish visual quality. Use [focused client automation](../../CONTRIBUTING.md#check-game-changes) for uncovered UI or input and targeted human review for remaining gaps. Keep all [required validation](../../CONTRIBUTING.md#submit-a-pull-request) and CI checks.
