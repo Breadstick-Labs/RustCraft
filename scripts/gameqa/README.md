@@ -33,11 +33,13 @@ This deliberately expensive local suite validates the catalog, runs Rust gamepla
 
 ### Prepare the checkout
 
-Use Python 3.10+, Git, the pinned Rust toolchain, Node.js 24 and a local WebGPU environment with loopback access. Install the Wasm target, matching `wasm-bindgen` CLI 0.2.130, site dependencies and Playwright Chromium. Skip the CLI install if the matching binary is already in `target/tools/bin` or on `PATH`. On macOS the tests use the `chromium` channel and require full Chromium. A headless shell alone is insufficient.
+Use Python 3.10+, Git, the pinned Rust toolchain, Node.js 24 and a local WebGPU environment with loopback access. Install the Wasm target, site dependencies and Playwright Chromium. On macOS the tests use the `chromium` channel and require full Chromium. A headless shell alone is insufficient.
+
+The runner looks for `wasm-bindgen` in `${CARGO_TARGET_DIR:-target}/tools/bin` first, then on `PATH`. Skip the CLI install if the first binary it finds is version 0.2.130.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install --locked --root target/tools --version '=0.2.130' wasm-bindgen-cli
+cargo install --locked --root "${CARGO_TARGET_DIR:-target}/tools" --version '=0.2.130' wasm-bindgen-cli
 npm ci --prefix site
 (cd site && npx --no-install playwright install chromium)
 ```
