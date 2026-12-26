@@ -35,6 +35,8 @@ From a trusted checkout, invoke the [software factory](.agents/skills/software-f
 
 The coordinator assigns independent work, queues review and testing, and sends failed checks back for fixes. When requested, a single GitHub issue shows each item's stage, linked PR and gate progress. The stack stays open unless you request a merge.
 
+The coordinator starts a local dashboard before planning and shares its URL. To reopen it from the same checkout, run `node .agents/skills/software-factory/scripts/portal.mjs start` with Node 24. Pick a run or try the sample. Open a card to inspect dependencies, agent updates, reviews and test evidence. The portal listens only on loopback and updates while open. It can display private local details. Keep it off shared networks. Run `node .agents/skills/software-factory/scripts/portal.mjs stop` to shut it down.
+
 To continue an interrupted run in the same checkout, use `$software-factory resume <run-id>`. Find the run ID in the tracker or run `node .agents/skills/software-factory/scripts/factory.mjs list`. Keep `.worktrees/factory/` and the worker checkouts until delivery. Private evidence and recovery files stay local.
 
 ## Pull request checks

@@ -7,6 +7,12 @@ description: Run or resume a large RustCraft workload as a software factory. Use
 
 Act as the sole coordinator and product owner. Drive the work to the requested stopping point in this session. A typical invocation is `$software-factory Fix the food discovery backlog. Track progress in a GitHub issue, stack on main and watch until green.` A later session can use `$software-factory resume food` with the actual run ID.
 
+## Start the local portal first
+
+1. Read the local project instructions and applicable runbooks. Identify the original coordinator checkout and run ID. Use `node .agents/skills/software-factory/scripts/factory.mjs list` to find interrupted runs.
+2. Before planning, dispatch or resume, run `node .agents/skills/software-factory/scripts/portal.mjs start RUN_ID` from that checkout with Node 24. Replace RUN_ID with the actual ID. Send the returned local link immediately. Reuse this portal across sessions and runs. It stays up independently of the coordinator. If the port is taken, choose another with `FACTORY_PORT` and retain it for stop and restart. Keep it on loopback. Never expose, deploy or tunnel it.
+3. Confirm the page opens and follows the selected run. It shows standby until initialization. The sample view is illustrative only. If the portal fails, report the gap, preserve checkpoints and retry while continuing the run. Leave the portal up unless asked to stop it with `node .agents/skills/software-factory/scripts/portal.mjs stop`. The portal displays evidence. The coordinator still runs the watcher.
+
 ## Start or recover
 
 - Read the local project instructions, applicable runbook and Git rules, CONTRIBUTING.md, CI workflow and scope script. Respect existing owners and paused work. Pass the applicable rules and local kit location to each worker. Keep private material, internal evidence and run files out of commits, builds, issues and PRs.
@@ -78,11 +84,18 @@ Spawn multiple top-level agents for independent ready cards, subject to availabl
 4. **Rework** — Return any unresolved finding to implementation with a reproducer and expected result. Repeat independent review and testing after every change. After two identical failures, investigate the baseline, dependencies, fixtures and environment with a fresh owner. Keep unrelated cards moving. Never weaken expectations to get a pass.
 5. **PR** — Only accepted cards enter the PR queue. Reconcile dependencies and review the combined diff. Keep integrated revisions, proof and rollback points. If the combined behavior changes, return affected cards and rerun the cycle. Finish when every acceptance check has evidence and no actionable findings remain.
 
+Make worker progress visible through the board. Give each agent its card ID, exact claimed owner ID, run ID and coordinator root. Have agents send concrete milestones and blockers during long tasks with the command below from the coordinator root. It appends only to the private activity feed. Keep the board under a single coordinator. When an agent lacks access, have the coordinator relay its update with `factory note ID OWNER "short progress note"` while the claim is active. Include worktrees in claims. Record every handoff immediately. Notes appear in the portal and remain local. Keep secrets and sensitive output out of all notes and receipts.
+
+```sh
+(cd "$coordinator" && node .agents/skills/software-factory/scripts/portal.mjs report "$run" "$card" "$owner" "Seeded regression passes, testing browser pickup")
+```
+
 Use real agent identifiers and full commit SHAs. Each pass releases the claim. Record detailed evidence separately and supply a short proof or path. Only the coordinator runs these commands.
 
 ```sh
 factory show drops
 factory claim drops worker1 "$worker_tree"
+factory note drops worker1 "Reproduced the missing drop on seed 44"
 factory pass drops worker1 "Harvest regression passed" "$sha"
 factory claim drops reviewer1
 factory pass drops reviewer1 "Reviewed diff and loot table" "$sha"

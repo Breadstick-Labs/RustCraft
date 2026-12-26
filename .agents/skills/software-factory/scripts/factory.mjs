@@ -55,6 +55,10 @@ export function move(board, action, id, actor, proof, revision) {
   }
   requireThat(filled(proof), 'Supply evidence or a reason')
   requireThat(owner === actor || (!owner && action === 'return'), 'Check the current owner')
+  if (action === 'note') {
+    card.history.push({ at: new Date().toISOString(), stage, actor, action, proof })
+    return
+  }
   if (action === 'pass') {
     requireThat(!blocked(board, card).length && sha(revision), 'Check dependencies and full commit SHA')
     if (stage === 'implement') {
@@ -73,7 +77,7 @@ export function move(board, action, id, actor, proof, revision) {
   } else {
     requireThat(action === 'release', 'Expected claim, pass, release or return')
   }
-  card.history.push({ at: new Date().toISOString(), stage, actor, action, proof, sha: card.sha })
+  card.history.push({ at: new Date().toISOString(), stage, actor, action, proof, sha: card.sha, claimedAt: card.claimedAt })
   delete card.owner
   delete card.claimedAt
 }
@@ -185,7 +189,7 @@ export function poll(board, gh = github) {
   return board.lastPoll
 }
 
-function summary(board) {
+export function summary(board) {
   const cards = board.cards.map(c => ({
     id: c.id, stage: c.stage, owner: c.owner, claimedAt: c.claimedAt, workspace: c.workspace,
     blockedBy: blocked(board, c), task: c.task, sha: c.sha, last: c.history.at(-1),
@@ -313,7 +317,7 @@ async function main([run, action, ...args]) {
       board.next = args[0]
       board.paused = action === 'pause'
     } else move(board, action, ...args)
-    checkpoint(action !== 'checkpoint')
+    checkpoint(!['checkpoint', 'note'].includes(action))
   }
 }
 
