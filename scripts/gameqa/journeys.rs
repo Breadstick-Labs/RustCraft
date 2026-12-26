@@ -48,6 +48,7 @@ include!("mob_special_actors.rs");
 include!("mob_trader_drink.rs");
 include!("mob_fang_magic.rs");
 include!("mob_crossovers.rs");
+include!("mob_courser.rs");
 include!("mob_mounted_loot.rs");
 include!("mob_dragon_eggs.rs");
 include!("mob_village_prices.rs");
