@@ -10,6 +10,7 @@ use rustcraft_survival::{
 use rustcraft_voxel::{Block, World, player::Player};
 
 mod food;
+mod harvest;
 
 struct Game {
     world: World,

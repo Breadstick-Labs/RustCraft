@@ -9,6 +9,9 @@ pub(super) struct Wave {
     next: u64,
     cooldown: u64,
     reward: u64,
+    // Existing payouts with a saved seed must finish using the original pool.
+    #[serde(default)]
+    potato_rewards: bool,
 }
 
 /// Interval, total budget and simultaneous cap. Chamber profiles differ
@@ -135,6 +138,7 @@ impl Life {
                     wave.next = self.time + 40;
                     wave.cooldown = self.time + 36000;
                     wave.reward = draw(p, w.seed(), self.time);
+                    wave.potato_rewards = true;
                 } else if due && concurrent < cap {
                     // A blocked attempt waits the full interval. Reopening
                     // one space must not trigger a per-tick search.
@@ -153,8 +157,12 @@ impl Life {
             }
             4 if self.time >= wave.next => {
                 if let Some(owner) = wave.players.pop_first() {
-                    let reward =
-                        loot::trial(wave.reward, ominous && cage != Block::EmptySpawner, owner);
+                    let reward = loot::trial(
+                        wave.reward,
+                        ominous && cage != Block::EmptySpawner,
+                        owner,
+                        wave.potato_rewards,
+                    );
                     self.drop_stack(above(middle(p), 0.7), reward);
                 }
                 if wave.players.is_empty() {

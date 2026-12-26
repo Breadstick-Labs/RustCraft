@@ -121,8 +121,45 @@ fn white_dye_conversion_cannot_supply_fertilizer_or_bone_blocks() {
 }
 
 #[test]
+fn cooking_fuels_and_retrieval_of_legacy_mushroom_stacks() {
+    use rustcraft_survival::{Pack, Slot};
+    for (id, ticks) in [
+        (32, 100),
+        (261, 300),
+        (268, 200),
+        (269, 200),
+        (270, 200),
+        (271, 200),
+        (281, 100),
+        (290, 200),
+        (282, 0),
+    ] {
+        assert_eq!(Stack::one(id).fuel_ticks(), ticks, "{id}");
+    }
+    for id in [99, 100] {
+        let old = Stack {
+            count: 2,
+            ..Stack::one(id)
+        };
+        let saved = Furnace {
+            input: Some(Stack::one(645)),
+            fuel: Some(old),
+            ..Default::default()
+        };
+        let mut furnace: Furnace =
+            serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap();
+        furnace.tick();
+        assert_eq!((furnace.burn_left, furnace.cook_ticks), (0, 0));
+        let mut pack = Pack::default();
+        assert!(pack.click(Slot::Fuel, false, false, Some(&mut furnace)));
+        assert_eq!(pack.cursor, Some(old));
+        assert_eq!(furnace.fuel, None);
+    }
+}
+
+#[test]
 fn one_dried_kelp_block_smelts_twenty_raw_metals_but_not_their_blocks() {
-    assert_eq!(Stack::one(4098).fuel_ticks(), 4000);
+    assert_eq!(Stack::one(4098).fuel_ticks(), 4001);
     for (raw, block, ingot) in [(645, 4101, 266), (646, 4102, 265)] {
         let mut furnace = Furnace {
             input: Some(Stack::one(block)),
@@ -153,7 +190,10 @@ fn one_dried_kelp_block_smelts_twenty_raw_metals_but_not_their_blocks() {
                 ..Stack::one(ingot)
             })
         );
+        assert_eq!((furnace.burn_left, furnace.cook_ticks), (1, 1));
+        furnace.tick();
         assert_eq!((furnace.burn_left, furnace.cook_ticks), (0, 0));
+        assert_eq!(furnace.input, Some(Stack::one(raw)));
     }
 }
 
@@ -191,7 +231,7 @@ fn resource_stacks_have_canonical_keys_and_reject_malformed_data() {
         assert!(results.next().is_none());
         assert_eq!(actual, stack);
         assert_eq!(label, def.name);
-        assert_eq!(stack.fuel_ticks(), if id == 4098 { 4000 } else { 0 });
+        assert_eq!(stack.fuel_ticks(), if id == 4098 { 4001 } else { 0 });
         assert_eq!(creative::stack(slot as usize), Some(stack));
         let data = serde_json::to_value(stack).unwrap();
         assert_eq!(data["meta"], serde_json::json!({"material":0}));

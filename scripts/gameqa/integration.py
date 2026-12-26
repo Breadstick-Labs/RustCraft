@@ -31,6 +31,11 @@ JOURNEYS = {
     "food::rod_wear_and_ranks_across_hotbar_transfers",
     "food::casting_to_smoked_salmon",
     "food::copper_hoe_to_attached_gourds",
+    "harvest::trial_meal_survives_restart_without_duplicate_payout",
+    "harvest::cleric_keeps_food_trade_after_redstone_sells_out",
+    "harvest::fortune_distinguishes_mature_harvests_from_seed_drops",
+    "harvest::bamboo_beds_and_berry_soils_survive_reload",
+    "harvest::bowl_fuel_needs_a_pair_to_smoke_one_potato",
 }
 # Keep an explicit contract. A renamed, disabled or accidentally filtered test must fail.
 BROWSER = {

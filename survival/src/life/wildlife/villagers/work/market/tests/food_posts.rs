@@ -235,6 +235,7 @@ fn legacy_posts_and_traded_basic_careers_keep_the_original_prices() {
     for (job, post, pair) in [
         (Butcher, Block::SmokerWest, Block::Furnace),
         (Fisherman, Block::BarrelDown, Block::Chest),
+        (Profession::Cleric, Block::BrewingStand, Block::Air),
     ] {
         let (mut world, mut life) = food_stall(7, 70, post, job);
         let c = life.careers.get_mut(&7).unwrap();
@@ -346,4 +347,43 @@ fn each_unlocked_sale_keeps_its_slot_at_every_level() {
             }
         }
     }
+}
+
+#[test]
+fn brewing_stand_quotes_keep_two_shared_limits_across_reload() {
+    let (mut w, mut life) = food_stall(7, 0, Block::BrewingStand, Profession::Cleric);
+    let pay = Stack::one(EMERALD);
+    let meat = stack(367, 32);
+    for slot in 0..9 {
+        let q = quote(&life, slot, Some(pay));
+        assert_eq!((q.cost, q.goods, q.stock), (pay, stack(331, 2), 12));
+        let q = quote(&life, slot, Some(meat));
+        assert_eq!((q.cost, q.goods, q.stock), (meat, pay, 16));
+    }
+    for n in 0..=16 {
+        let mut a = Explorer {
+            owner: n + 1,
+            ..Explorer::default()
+        };
+        assert_eq!(quote(&life, 8, Some(meat)).sold_out, n == 16);
+        assert_eq!(
+            trade(&mut w, &mut life, &mut a, 0, meat),
+            Some(if n < 16 { pay } else { meat })
+        );
+    }
+    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(life.careers[&7].experience, 32);
+    assert!(quote(&life, 0, Some(meat)).sold_out);
+    let mut a = Explorer::default();
+    a.pack.items.belt.fill(Some(Stack::one(1)));
+    assert_eq!(
+        trade(&mut w, &mut life, &mut a, 8, pay),
+        Some(stack(331, 2))
+    );
+    life.set_world_time(5600);
+    for _ in 0..21 {
+        life.entities[0].at = [0.5, 116., 0.5];
+        life.tick(&mut w, &[AIM.feet]);
+    }
+    assert!(!quote(&life, 0, Some(meat)).sold_out);
 }

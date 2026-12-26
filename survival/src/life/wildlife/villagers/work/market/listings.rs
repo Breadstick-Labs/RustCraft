@@ -40,6 +40,9 @@ const fn cook(raw: u16, cooked: u16, xp: u8) -> Listing {
     }
 }
 
+// Both existing brewing stand trades stay available from the first shift.
+const CLERIC: [Listing; 2] = [buy(367, 32, 16, 2), sell(331, 2, 1, 12, 1)];
+
 const FARMER: [Listing; 14] = [
     buy(296, 20, 16, 2),
     buy(POTATO, 26, 16, 2),
@@ -101,6 +104,7 @@ const FISHERMAN: [Listing; 12] = [
 pub(super) fn listings(job: Profession) -> &'static [Listing] {
     match job {
         Profession::Farmer => &FARMER,
+        Profession::Cleric => &CLERIC,
         Profession::Butcher => &BUTCHER,
         Profession::Fisherman => &FISHERMAN,
         _ => &[],

@@ -10,25 +10,39 @@ fn stack(id: u16, meta: u64, min: u8, max: u8, seed: u64) -> Stack {
     }
 }
 
-pub(super) fn trial(seed: u64, ominous: bool, player: u64) -> Stack {
+pub(super) fn trial(seed: u64, ominous: bool, player: u64, potato_rewards: bool) -> Stack {
     if seed % 10 < if ominous { 3 } else { 5 } {
         return Stack::one(if ominous { 676 } else { 675 });
     }
     let roll = mix(seed ^ mix(player));
-    if ominous {
-        match roll % 7 {
-            0..=2 => stack(364, 0, 1, 2, roll),
-            3..=4 => stack(584, 0, 1, 2, roll),
-            5 => stack(373, 8193, 1, 1, roll),
-            _ => stack(373, 8201, 1, 1, roll),
-        }
+    consumable(roll, ominous, potato_rewards)
+}
+
+fn consumable(roll: u64, ominous: bool, potato_rewards: bool) -> Stack {
+    use crate::orchard::BAKED_POTATO;
+
+    // Keep the two potion tickets last in both versions of each pool.
+    let total = if potato_rewards {
+        10
+    } else if ominous {
+        7
     } else {
-        match roll % 8 {
-            0..=2 => stack(297, 0, 1, 3, roll),
-            3..=5 => Stack::one(366),
-            6 => stack(373, 8193, 1, 1, roll),
-            _ => stack(373, 8194, 1, 1, roll),
-        }
+        8
+    };
+    let ticket = roll % total;
+    if ticket == total - 2 {
+        return stack(373, 8193, 1, 1, roll);
+    }
+    if ticket == total - 1 {
+        return stack(373, if ominous { 8201 } else { 8194 }, 1, 1, roll);
+    }
+    match (ominous, ticket) {
+        (true, 0..=2) => stack(364, 0, 1, 2, roll),
+        (true, 3..=4) => stack(584, 0, 1, 2, roll),
+        (true, _) => stack(BAKED_POTATO, 0, 2, 4, roll),
+        (false, 0..=2) => stack(297, 0, 1, 3, roll),
+        (false, 3..=5) => Stack::one(366),
+        (false, _) => stack(BAKED_POTATO, 0, 1, 3, roll),
     }
 }
 
@@ -160,5 +174,28 @@ fn common_food_tickets_keep_the_full_denominators() {
             }
         }
         assert_eq!(counts, [known * honey, known * bottles]);
+    }
+}
+
+#[test]
+fn trial_consumables_keep_ten_tickets_and_vary_potato_counts() {
+    use crate::orchard::BAKED_POTATO;
+    for ominous in [false, true] {
+        let ids = if ominous {
+            [364, 364, 364, 584, 584, 660, 660, 660, 373, 373]
+        } else {
+            [297, 297, 297, 366, 366, 366, 660, 660, 373, 373]
+        };
+        let mut counts = std::collections::BTreeSet::new();
+        for roll in 0..100 {
+            let item = consumable(roll, ominous, true);
+            assert!(item.valid());
+            assert_eq!(item.id, ids[roll as usize % 10]);
+            if item.id == BAKED_POTATO {
+                counts.insert(item.count);
+            }
+        }
+        let min = if ominous { 2 } else { 1 };
+        assert_eq!(counts, (min..=min + 2).collect());
     }
 }

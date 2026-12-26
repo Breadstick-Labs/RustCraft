@@ -56,9 +56,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         }
         _ if b.sweet_berry_age().is_some() => {
             let ground = get(w, soil);
-            (garden_soil(ground) && ground != Block::PaleMossBlock)
-                || ground == Block::Mud
-                || ground.root_axis().is_some()
+            garden_soil(ground) || ground == Block::Mud || ground.root_axis().is_some()
         }
         _ if b.cocoa_age().is_some() => {
             let anchor = get(w, add(p, b.support().unwrap()));

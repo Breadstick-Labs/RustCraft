@@ -670,6 +670,17 @@ mod tests {
             life.tick(&mut w, &[guest]);
             let id = life.entities[0].id;
             assert_eq!(life.careers[&id].site, Some(site));
+            let sold_out = |life: &Life| {
+                let worker = &life.entities[0];
+                if post == BrewingStand {
+                    life.village_view(guest, 0, &life.entities)
+                        .market_offer(worker, 0, Some(Stack::one(EMERALD)))
+                        .unwrap()
+                        .sold_out
+                } else {
+                    worker.sold_out()
+                }
+            };
             let mut customer = Explorer::default();
             let aim = Aim {
                 feet: guest,
@@ -682,7 +693,7 @@ mod tests {
                 customer.pack.items.belt[0] = Some(Stack::one(EMERALD));
                 assert!(life.villager_use(&mut w, &mut customer, aim, 0, None));
             }
-            assert!(life.entities[0].sold_out());
+            assert!(sold_out(&life));
             life.change(&mut w, site, top);
             life.change(&mut w, [16, 116, 0], base);
             life.take_changes();
@@ -698,11 +709,7 @@ mod tests {
                 serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
             let previous = life.time;
             life.tick(&mut restored, &[guest]);
-            assert_eq!(
-                life.entities[0].sold_out(),
-                !intact,
-                "{post:?} to {top:?} on {base:?}"
-            );
+            assert_eq!(sold_out(&life), !intact, "{post:?} to {top:?} on {base:?}");
             assert_eq!(life.careers[&id].site, intact.then_some(site));
             assert!(restored.loaded_block(site).is_none());
             let gain = life.brewing_view(&customer, guest).gain(

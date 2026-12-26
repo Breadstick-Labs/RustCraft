@@ -171,3 +171,38 @@ fn pending_levelled_rewards_keep_their_exact_tail_on_reload() {
         assert_eq!(at(&mut w, P), Block::vault(0, ominous, 0));
     }
 }
+
+#[test]
+fn saved_trial_prizes_finish_with_the_pool_that_rolled_them() {
+    use crate::orchard::BAKED_POTATO;
+    for ominous in [false, true] {
+        for phase in [3, 4] {
+            for current in [false, true] {
+                let (mut l, mut w) = (Life::default(), World::new(64));
+                let cage = Block::TrialBreezeSpawner;
+                assert!(l.change(&mut w, P, cage.trial_pose(ominous, phase)));
+                let mut pending = serde_json::json!({
+                    "players":[42], "living":[], "spawned":2, "next":1,
+                    "cooldown":36000,"reward":27
+                });
+                if current {
+                    pending["potato_rewards"] = true.into();
+                }
+                l.relics
+                    .waves
+                    .insert(P, serde_json::from_value(pending).unwrap());
+                reload(&mut l, &mut w);
+                for _ in 0..64 {
+                    step(&mut l, &mut w, &[]);
+                }
+                let expected = if current {
+                    reward(BAKED_POTATO, if ominous { 3 } else { 2 }, 0)
+                } else {
+                    Stack::one(if ominous { 364 } else { 366 })
+                };
+                assert_eq!(drops(&l), [expected]);
+                assert_eq!(at(&mut w, P), cage.trial_pose(ominous, 5));
+            }
+        }
+    }
+}

@@ -60,7 +60,7 @@ Exit 0 with `ok: true` means every selected check passed. On failure, use the er
 | `--only` name | Automated checks |
 | --- | --- |
 | `catalog` | Live item, recipe, fuel and state registry |
-| `world` | Seeded Rust journeys with checkpoints. Farm potatoes, breed cattle, cure poison, regrow wild berries, craft pies, eat the last cake slice and drink honey with a full pack, test stew against golden apple effects, automate cooking, recapture a fish, sprint during recovery, swap worn rods and reject malformed ones, reel in salmon and grow gourds with a copper hoe. |
+| `world` | Seeded Rust journeys with checkpoints. Farm potatoes, breed cattle, cure poison, regrow wild berries, craft pies, eat the last cake slice and drink honey with a full pack, test stew against golden apple effects, automate cooking, recapture a fish, sprint during recovery, swap worn rods and reject malformed ones, reel in salmon, grow gourds with a copper hoe and reload a completed trial before its meal drops. Sell rotten flesh after the cleric runs out of redstone. Check Fortune III harvests, bamboo and berry planting surfaces, and the fuel cost of smoking a potato with bowls or a wooden hoe. |
 | `client` | Seed 64 in Chromium. Check rendered terrain, selected hotbar slot and inventory pixels, then verify the slot through save, reload, wheel input and a second save. At 320×240 verify the Drink hint, absorption timer and extra hearts. Finish a bottle, switch to the next and check both omen timers, the achievement and exactly one saved use. |
 | `craft`, `hopper`, `retry` | Drag crafting, hopper transfer or recovery after a failed save |
 | `meal`, `cancel`, `farm`, `flock` | Eating during starvation, interrupted eating, crop growth or breeding chickens |

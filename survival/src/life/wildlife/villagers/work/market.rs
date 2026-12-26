@@ -16,6 +16,7 @@ enum Counters {
     Farmer([u8; 14]),
     Butcher([u8; 11]),
     Fisherman([u8; 12]),
+    Cleric([u8; 2]),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -28,6 +29,7 @@ impl Supply {
             Counters::Farmer(_) => Profession::Farmer,
             Counters::Butcher(_) => Profession::Butcher,
             Counters::Fisherman(_) => Profession::Fisherman,
+            Counters::Cleric(_) => Profession::Cleric,
         }
     }
 
@@ -36,6 +38,7 @@ impl Supply {
             Counters::Farmer(n) => n,
             Counters::Butcher(n) => n,
             Counters::Fisherman(n) => n,
+            Counters::Cleric(n) => n,
         }
     }
 
@@ -44,6 +47,7 @@ impl Supply {
             Counters::Farmer(n) => n,
             Counters::Butcher(n) => n,
             Counters::Fisherman(n) => n,
+            Counters::Cleric(n) => n,
         }
     }
 
@@ -143,6 +147,7 @@ impl MarketStock {
             Profession::Farmer => (0x5280_ff96_0a42_8d77, 5u64, [0, 0, 2, 4, 6]),
             Profession::Butcher => (0x1a1e_5de0_2456_020a, 4, [0, 0, 2, 3, 4]),
             Profession::Fisherman => (0x6965_8343_f26b_f5b7, 4, [0, 0, 2, 3, 5]),
+            Profession::Cleric => return 0b11,
             _ => return 0,
         };
         let draw = mix(self.id ^ salt);
@@ -169,6 +174,7 @@ impl MarketStock {
             Profession::Farmer,
             Profession::Fisherman,
             Profession::Butcher,
+            Profession::Cleric,
         ]
         .into_iter()
         .any(|job| self.fits(job))
@@ -210,7 +216,7 @@ impl MarketStock {
                 let len = matching.clone().count();
                 if len == 0 {
                     offers.next()
-                } else if sales {
+                } else if sales && look.profession != Profession::Cleric {
                     // A promotion appends sales. Never wrap an earlier order
                     // onto different goods when a second customer levels us up.
                     matching.nth(slot)
@@ -230,6 +236,7 @@ impl Career {
                 self.produce = None;
             } else if let Some(post) = self.site.and_then(|p| w.loaded_block(p)) {
                 self.produce = match (job, post.launch_id()) {
+                    (Profession::Cleric, 117) => Some(Supply(Counters::Cleric([0; 2]))),
                     (Profession::Farmer, 4289) => Some(Supply(Counters::Farmer([0; 14]))),
                     (Profession::Butcher, 4295) => Some(Supply(Counters::Butcher([0; 11]))),
                     (Profession::Fisherman, 4250) => Some(Supply(Counters::Fisherman([0; 12]))),

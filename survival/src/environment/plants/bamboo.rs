@@ -183,6 +183,11 @@ mod tests {
         for (i, soil) in [
             Grass,
             Dirt,
+            Podzol,
+            CoarseDirt,
+            RootedDirt,
+            MossBlock,
+            PaleMossBlock,
             Gravel,
             Sand,
             RedSand,
