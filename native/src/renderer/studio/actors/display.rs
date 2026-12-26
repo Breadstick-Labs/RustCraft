@@ -1218,6 +1218,9 @@ impl Display {
         let horse_walk = self.walk && self.actor.name() == "Horse";
         let rehearsal = self.attack.is_some()
             || self.exercise.is_some()
+            // The dolphin's tail and body pitch depend on forward speed.
+            // Replay the approach even for a direct scrub to frame zero.
+            || self.swim && self.actor.name() == "Dolphin"
             || self.walk && Exercise::Watch.supports(self.actor);
         let initial = life.entities.first().cloned();
         let burst = self.blast_age();

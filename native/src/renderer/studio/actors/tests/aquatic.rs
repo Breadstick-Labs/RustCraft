@@ -272,6 +272,32 @@ fn axolotl_defensive_roll_holds_for_ten_seconds_and_releases_the_same_coat() -> 
 }
 
 #[test]
+#[ignore = "needs a WGPU adapter"]
+fn swimming_dolphins_pitch_in_opposite_directions_and_repeat_after_scrubbing() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for age in ["", "young"] {
+            let mut show = preview("mob:Dolphin", &format!("side swim {age}"))?;
+            // Same fin position on each half of the stroke. Only a moving
+            // dolphin pitches its body and fluke in opposite directions.
+            for (rise, fall) in [(3, 13), (1, 15)] {
+                show.frame = rise;
+                let before = show.image(&mut stage)?;
+                show.frame = fall;
+                assert!(before != show.image(&mut stage)?, "{look:?} {age} {rise}");
+                show.frame = rise + 20;
+                assert!(before == show.image(&mut stage)?, "loop {look:?} {age}");
+                show.frame = rise;
+                assert!(before == show.image(&mut stage)?, "scrub {look:?} {age}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn adults_and_calves_break_the_surface_but_only_adults_ram() -> Result<()> {
     use rustcraft_survival::life::MobSignal;
     for age in ["", "young"] {
