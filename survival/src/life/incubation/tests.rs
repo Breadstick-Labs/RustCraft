@@ -431,6 +431,32 @@ fn pigman_seeks_exposed_eggs_and_ignores_covered_or_distant_clutches() {
 }
 
 #[test]
+fn a_saved_egg_route_stops_when_mob_griefing_is_disabled() {
+    let approach = |allowed| {
+        let (mut w, mut l) = arena();
+        l.change(&mut w, SITE, TurtleEgg);
+        l.entity([3.5, 112., -0.5], Body::Creature(Creature::Pigman), 20);
+        for _ in 0..10 {
+            l.tick(&mut w, &[OBSERVER]);
+        }
+        let before = l.entities[0].at;
+        assert!(before[0] < 3.);
+        l.rules.mob_griefing = allowed;
+        reload(&mut w, &mut l);
+        l.tick(&mut w, &[OBSERVER]);
+        let after = l.entities[0].at;
+        for _ in 0..500 {
+            l.tick(&mut w, &[OBSERVER]);
+        }
+        (after, at(&mut w, SITE))
+    };
+    let (continuing, broken) = approach(true);
+    let (stopped, saved) = approach(false);
+    assert_ne!(continuing, stopped);
+    assert_eq!((broken, saved), (Air, TurtleEgg));
+}
+
+#[test]
 fn piston_moves_cracked_sniffer_but_breaks_the_other_eggs_without_drops() {
     for b in [SnifferEgg2, TurtleEgg2Quartet, Frogspawn] {
         let (mut w, mut l) = arena();

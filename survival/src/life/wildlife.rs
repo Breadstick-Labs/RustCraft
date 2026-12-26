@@ -615,6 +615,10 @@ impl Life {
                 continue;
             }
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
+            let egg_seeker = matches!(
+                me.kind,
+                Creature::Zombie | Creature::Husk | Creature::Pigman
+            );
             let work = if me.kind == Creature::Fox {
                 finds.get(&me.id).copied()
             } else if me.kind == Creature::IronGolem {
@@ -623,11 +627,11 @@ impl Life {
                         .find(|(_, m)| m.id == id)
                         .map(|(_, m)| above(m.at, m.eye_height() - 1.62))
                 })
-            } else if matches!(
-                me.kind,
-                Creature::Zombie | Creature::Husk | Creature::Pigman
-            ) {
-                self.environment.turtle_bait(w, me.at)
+            } else if egg_seeker {
+                self.rules
+                    .mob_griefing
+                    .then(|| self.environment.turtle_bait(w, me.at))
+                    .flatten()
             } else {
                 self.mill
                     .as_ref()
@@ -699,6 +703,10 @@ impl Life {
             if brain.kind != me.kind {
                 // A shorn mooshroom or a lightning-struck pig keeps its identity.
                 *brain = Brain::new(me, now);
+            }
+            // Roaming would otherwise continue a saved route to a now-protected clutch.
+            if egg_seeker && work.is_none() && brain.plan.goal == Goal::Forage {
+                brain.plan.until = now;
             }
             if me.kind == Creature::Fox && !self.rules.pvp {
                 brain.stop_fox_pvp();
@@ -1150,7 +1158,7 @@ impl Life {
                     e.at = me.at;
                 }
             }
-            if me.kind != Creature::Turtle {
+            if self.rules.mob_griefing && me.kind != Creature::Turtle {
                 self.environment
                     .trample(w, now, e.at, e.at[1] < me.at[1], e.id);
             }
