@@ -360,7 +360,7 @@ pub(super) fn panel(
                 .edited_block(p)
                 .unwrap_or(rustcraft_voxel::Block::Furnace);
             if let Some(f) = life.furnace_at(p) {
-                let time = rustcraft_survival::Furnace::cook_time(block);
+                let time = f.recipe_ticks(block);
                 result["smelting_percent"] = json!(u32::from(f.cook_ticks) * 100 / u32::from(time));
             }
             match block.launch_id() {

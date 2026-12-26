@@ -485,7 +485,7 @@ fn a_pad_targets_the_top_of_a_source_or_ice_and_releases_only_one_item() {
 #[test]
 fn hoes_cannot_till_from_below_or_above_the_build_limit() {
     let (mut w, mut life, mut a) = garden();
-    for id in 290..=294 {
+    for id in (290..=294).chain([667, 722]) {
         a.pack.items.belt[0] = Some(Stack::one(id));
         for (y, dy, allowed) in [
             (109, -1, false),

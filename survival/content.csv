@@ -541,3 +541,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 704,Goat Horn,,goat_horn,1,0,0
 720,Pumpkin Pie,,pumpkin_pie,64,0,0
 721,White Dye,,white_dye,64,0,0
+722,Copper Hoe,,copper_hoe,1,190,0

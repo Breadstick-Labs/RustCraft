@@ -101,7 +101,9 @@ fn eligible(item: u16) -> &'static [u8] {
             _ => &[0, 1, 3, 4],
         },
         267 | 268 | 272 | 276 | 283 | 663 => &[16, 17, 18, 19, 20, 21],
-        256..=258 | 269..=271 | 273..=275 | 277..=279 | 284..=286 | 664..=667 => &[32, 33, 34, 35],
+        256..=258 | 269..=271 | 273..=275 | 277..=279 | 284..=286 | 290..=294 | 664..=667 | 722 => {
+            &[32, 33, 34, 35]
+        }
         _ => &[],
     }
 }
@@ -192,4 +194,12 @@ fn fishing_treasure_books_roll_supported_level_thirty_ranks() {
         "{counts:?}"
     );
     assert!((2400..2850).contains(&mixed), "{mixed}");
+}
+
+#[test]
+fn hoes_support_tool_enchantments_at_each_material_quality() {
+    for id in [290, 291, 292, 293, 294, 667, 722] {
+        let spells = (0..100).find_map(|seed| roll(id, 20, seed));
+        assert!(spells.is_some(), "missing hoe {id}");
+    }
 }

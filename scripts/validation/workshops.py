@@ -13,6 +13,7 @@ def validate_furnace_credit(cases):
     batches.update({"411:0": 7, "423:0": 7})
     batches["418:0"] = 2
     batches["513:0"] = 2
+    batches["722"] = 2
     batches.update(dict.fromkeys(("218:0", "218:1", "604:0"), 14))
     batches["516:0"] = 7
     batches.update({"659:0": 7, "4279:0": 2, "4281:0": 2})
@@ -44,10 +45,10 @@ def validate_furnace_credit(cases):
     for key, row in cases["smelt_swap"].items():
         merge = key in ("quick", "spread", "right")
         # Charcoal accepts ten species in four groups. Twelve ordinary
-        # leaves share one litter recipe. Only armor cannot stack.
+        # leaves share one litter recipe. Armor and hoes cannot stack.
         inputs = len(batches) + 4 * 9 + 11
         pairs = inputs * inputs
-        kept = inputs - 2 if merge else inputs + 4 * 10 * 9 + 12 * 11
+        kept = inputs - 3 if merge else inputs + 4 * 10 * 9 + 12 * 11
         expect(row, f"smelt_swap/{key}", pairs=pairs, prior_ticks=199,
                rejected=pairs - kept if merge else 0, kept=kept,
                reset=0 if merge else pairs - kept)

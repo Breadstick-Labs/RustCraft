@@ -88,12 +88,13 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([2, 2, 3]) // popped chorus fruit, resin brick, dry sponge
         .chain([7]) // baked potato
         .chain([2, 2]) // dried kelp and lime dye
-        .chain([7, 7]); // cooked rabbit and mutton
+        .chain([7, 7]) // cooked rabbit and mutton
+        .chain([2]); // copper hoe
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
-        // Horse armor cannot stack. Feed each piece as the prior one
+        // Horse armor and hoes cannot stack. Feed each piece as the prior one
         // completes, without idling the furnace between inputs.
-        let single = matches!(input.stack.id, 418 | 513);
+        let single = matches!(input.stack.id, 418 | 513 | 722);
         let batch = Stack {
             count: if single { 1 } else { 20 },
             ..input.stack
@@ -340,7 +341,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 125);
+    assert_eq!(inputs.len(), 126);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -374,7 +375,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     }
                 };
                 click(&mut l, &mut w, &mut b, cmd);
-                let mergeable = old == new && !matches!(old.id, 418 | 513);
+                let mergeable = old == new && !matches!(old.id, 418 | 513 | 722);
                 let ignored = !mergeable && merge_only;
                 let topped = mergeable && route != "key";
                 let carried = if cursor {
@@ -436,10 +437,10 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                 }
             }
         }
-        // Two kinds of horse armor cannot top up. Replacements keep
+        // Horse armor and copper hoes cannot top up. Replacements keep
         // progress for identical inputs and within each shared recipe.
         let pairs = inputs.len().pow(2);
-        let stackable = inputs.len() - 2;
+        let stackable = inputs.len() - 3;
         let compatible = inputs.len() + 4 * 10 * 9 + 12 * 11;
         assert_eq!(
             (reset, kept, rejected),
@@ -582,6 +583,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     | 218
                     | 418
                     | 513
+                    | 722
                     | 604
                     | 645
                     | 646
@@ -604,7 +606,12 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     (kind == expected).then_some(product),
                     "{block:?} {input:?}"
                 );
-                for _ in 0..99 {
+                let time = if matches!(id, 418 | 513 | 722) {
+                    200
+                } else {
+                    100
+                };
+                for _ in 1..time {
                     f.tick_at(block);
                 }
                 assert_eq!(f.output, None);
@@ -612,7 +619,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                 if kind == expected {
                     assert_eq!(
                         (f.input, f.fuel, f.output, f.burn_left),
-                        (None, None, Some(product), 701)
+                        (None, None, Some(product), 801 - time)
                     );
                     assert!(value(product, 1) > 0);
                 } else {
@@ -624,7 +631,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
             }
         }
     }
-    assert_eq!(totals, [24, 9, 92]);
+    assert_eq!(totals, [25, 9, 92]);
 }
 
 #[test]
@@ -984,5 +991,33 @@ fn hotbar_bucket_swap_credits_only_the_fuel_that_reaches_the_pack() {
             assert_eq!(dropped, u16::from(16 - available));
             assert_eq!(a.journal.has(Goal::Wood), available > 0);
         }
+    }
+}
+
+#[test]
+fn recycling_preserves_wear_through_restart_and_burns_blast_fuel_at_double_rate() {
+    for (id, nugget) in [(722, 606), (292, 452), (294, 371)] {
+        let input = Stack {
+            meta: u64::from(crate::item(id).unwrap().wear - 1),
+            ..Stack::one(id)
+        };
+        let mut f = Furnace {
+            input: Some(input),
+            fuel: Some(Stack::one(263)),
+            ..Default::default()
+        };
+        for _ in 0..199 {
+            f.tick_at(Block::BlastFurnace);
+        }
+        let mut f: Furnace = reload(&f);
+        assert_eq!(
+            (f.input, f.cook_ticks, f.output, f.burn_left),
+            (Some(input), 199, None, 602)
+        );
+        f.tick_at(Block::LitBlastFurnaceEast);
+        assert_eq!(
+            (f.input, f.cook_ticks, f.output, f.burn_left),
+            (None, 0, Some(Stack::one(nugget)), 601)
+        );
     }
 }

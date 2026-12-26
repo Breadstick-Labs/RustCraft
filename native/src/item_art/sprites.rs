@@ -31,6 +31,7 @@ mod resources;
 mod scrap;
 mod scutes;
 
+const COPPER_HOE: Rgb = [226, 120, 67];
 const NETHERITE: Rgb = [88, 78, 94];
 
 pub(super) fn origin(s: Stack) -> [u32; 2] {
@@ -38,6 +39,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         // The four water breathing bottles end at 271. Slot 95 is the pig egg.
         351 if s.meta == 15 => 272,
         721 => 175,
+        722 => 291,
         351 => 160 + (s.meta as u32 & 15),
         // Keep the original red bed at 99. The other quilts occupy
         // 127..=141, after the last launch item (382).
@@ -306,6 +308,7 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
         268..=271 | 290 => WOOD,
         272..=275 | 291 => [138, 148, 143],
         663..=667 => NETHERITE,
+        722 => COPPER_HOE,
         276..=279 | 293 => DIAMOND,
         283..=286 | 294 => GOLD,
         _ => STEEL,
@@ -315,7 +318,7 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
         257 | 270 | 274 | 278 | 285 | 664 => Pick,
         258 | 271 | 275 | 279 | 286 | 666 => Axe,
         267 | 268 | 272 | 276 | 283 | 663 => Sword,
-        290..=294 | 667 => Hoe,
+        290..=294 | 667 | 722 => Hoe,
         _ => return None,
     };
     Some((shape, material))
@@ -330,6 +333,12 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
     );
     // Cool reflected edges on metal and gems, a broad matte highlight on stone.
     let [deep, low, lit, bright] = match rgb {
+        COPPER_HOE => [
+            [117, 50, 34],
+            [159, 69, 42],
+            [253, 165, 90],
+            [255, 220, 152],
+        ],
         NETHERITE => [[38, 31, 43], [60, 49, 67], [150, 132, 150], [233, 208, 198]],
         WOOD => [[81, 42, 30], [111, 63, 34], [192, 134, 74], [233, 184, 112]],
         STEEL => [

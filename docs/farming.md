@@ -18,6 +18,8 @@ The shore and desert coordinates work with structures on or off. If you created 
 
 ## Plant a field
 
+To craft a copper hoe, put two copper ingots side by side across the top of a crafting table. Place two sticks in a column below either ingot. The hoe lasts for 190 uses. Repair it at an anvil with a copper ingot, or smelt the worn hoe into one copper nugget.
+
 Use a hoe on bare grass, dirt or a dirt path from above or from the side. Coarse dirt and rooted dirt take two passes. Aim at the top face of the tilled soil or a wall beside the empty planting space.
 
 Keep water within four blocks along both axes, at soil level or one block higher. Flowing water and waterlogged slabs work, and rain waters exposed plots. Give the soil time to absorb the water. A planted plot stays tilled through a dry spell. A dry, empty plot eventually turns back to dirt.

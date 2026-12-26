@@ -98,7 +98,7 @@ impl Ingredient {
                 Match::Any if matches!(self.stack.id, 5 | 138) => {
                     rustcraft_voxel::wood::get(stack.meta).is_some()
                 }
-                Match::Any if self.stack.id == 346 => stack.valid(),
+                Match::Any if matches!(self.stack.id, 346 | 722) => stack.valid(),
                 Match::Any => true,
                 Match::CampfireFuel => stack.meta <= 1,
                 Match::Charcoal => stack.meta < 10,

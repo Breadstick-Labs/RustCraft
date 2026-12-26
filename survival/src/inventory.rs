@@ -210,7 +210,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | 722 | FIRST_EXTENDED_BLOCK..)
             // Legacy cart identity lists omit single empty buckets.
             || self.id == 325 && (self.count != 1 || self.meta != 0)
             || self.frost_walker_boots() != 0

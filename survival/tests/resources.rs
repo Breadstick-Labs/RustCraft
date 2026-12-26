@@ -292,11 +292,14 @@ fn resource_tool_tiers_control_harvest_and_hoes_accelerate_both_bundles() {
     for (id, tool, ticks, yields) in [
         (4097, 0, 201, false),
         (4097, 270, 30, true),
+        (4097, 722, 201, false),
         (4098, 0, 15, true),
         (4098, 290, 8, true),
+        (4098, 722, 3, true),
         (4098, 293, 2, true),
         (4099, 278, 15, true),
         (4099, 291, 4, true),
+        (4099, 722, 3, true),
         (4099, 292, 3, true),
         (4100, 257, 834, false),
         (4100, 278, 188, true),
@@ -330,5 +333,35 @@ fn resource_tool_tiers_control_harvest_and_hoes_accelerate_both_bundles() {
             });
             assert!(drops.eq(expected), "{b:?} {tool}");
         }
+    }
+}
+
+#[test]
+fn copper_hoe_uses_stone_tier_and_five_speed_only_for_hoe_blocks() {
+    use rustcraft_survival::{EquipmentKind, equipment};
+    let tool = equipment(722);
+    assert_eq!(
+        (tool.kind, tool.tier, tool.speed),
+        (EquipmentKind::Hoe, 2, 5)
+    );
+    assert_eq!(tool.tier, equipment(291).tier);
+    for (block, ticks) in [
+        (18, 2),
+        (19, 4),
+        (186, 1),
+        (193, 2),
+        (4173, 2),
+        (4232, 4),
+        (4287, 3),
+        (4329, 9),
+        (4331, 18),
+    ] {
+        let result = harvest(block, 722, false, true).unwrap();
+        assert_eq!(result.ticks, ticks, "{block}");
+    }
+    for block in [1, 3, 15, 56] {
+        let hand = harvest(block, 0, false, true).unwrap();
+        let hoe = harvest(block, 722, false, true).unwrap();
+        assert_eq!((hoe.ticks, hoe.drop), (hand.ticks, hand.drop), "{block}");
     }
 }

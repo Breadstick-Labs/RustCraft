@@ -138,7 +138,7 @@ def validate_content(cases, items, recipes):
               or 218 <= item <= 229 or 603 <= item <= 606
               or 242 <= item <= 246 or item in (249, 250, 254, 386, 403)
               or item in (411, 412, 413, 415, 421, 423, 424) or 523 <= item <= 525
-              or 644 <= item <= 671 or 675 <= item <= 704 or item >= 4096
+              or 644 <= item <= 671 or 675 <= item <= 704 or 720 <= item <= 722 or item >= 4096
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)

@@ -44,6 +44,7 @@ impl Furnace {
                 let nugget = match stack.id {
                     256..=258 | 267 | 292 | 302..=309 | 417 => 452,
                     283..=286 | 294 | 314..=317 => 371,
+                    722 => 606,
                     _ if stack.meta != 0
                         && !matches!((stack.id, stack.meta), (218, 1) | (162, 5)) =>
                     {
@@ -85,6 +86,21 @@ impl Furnace {
         }
     }
 
+    /// Equipment takes the full ten seconds to recycle even in a blast
+    /// furnace. Burn rate still depends on the station, independent of input.
+    pub fn recipe_ticks(&self, block: Block) -> u16 {
+        if block.launch_id() == 4294
+            && self
+                .input
+                .and_then(|s| Self::result_at(block, s))
+                .is_some_and(|s| matches!(s.id, 371 | 452 | 606))
+        {
+            200
+        } else {
+            Self::cook_time(block)
+        }
+    }
+
     /// Progress belongs to the recipe. Swapping emerald ore grades
     /// changes the recipe even though both produce the same gem.
     pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
@@ -118,7 +134,7 @@ impl Furnace {
     }
 
     pub fn tick_at(&mut self, block: Block) {
-        let cook_time = Self::cook_time(block);
+        let cook_time = self.recipe_ticks(block);
         self.burn_left = self.burn_left.saturating_sub(1);
         // Without heat or a possible ignition, residual progress cools
         // even if there is no room for another finished item.
@@ -131,7 +147,7 @@ impl Furnace {
             return;
         };
         if self.burn_left == 0 {
-            let duration = self.fuel.map_or(0, Stack::fuel_ticks) / (200 / cook_time);
+            let duration = self.fuel.map_or(0, Stack::fuel_ticks) / (200 / Self::cook_time(block));
             if duration == 0 {
                 // A bucket left after burning lava fails to ignite.
                 self.cook_ticks = 0;

@@ -82,7 +82,7 @@ fn furnace_status(block: Block, f: &Furnace) -> &'static str {
 }
 
 fn cook_progress(block: Block, f: &Furnace) -> f32 {
-    f32::from(f.cook_ticks) / f32::from(Furnace::cook_time(block))
+    f32::from(f.cook_ticks) / f32::from(f.recipe_ticks(block))
 }
 
 pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace) {
@@ -163,9 +163,35 @@ mod tests {
 
     #[test]
     fn kilns_use_the_open_stations_recipes_and_duration() {
-        for (block, wrong, input, label) in [
-            (Block::LitBlastFurnaceEast, Block::Smoker, 256, "Blasting"),
-            (Block::LitSmokerWest, Block::BlastFurnace, 365, "Smoking"),
+        for (block, wrong, input, label, progress) in [
+            (
+                Block::LitBlastFurnaceEast,
+                Block::Smoker,
+                256,
+                "Blasting",
+                0.25,
+            ),
+            (
+                Block::LitBlastFurnaceEast,
+                Block::Smoker,
+                722,
+                "Blasting",
+                0.25,
+            ),
+            (
+                Block::LitBlastFurnaceEast,
+                Block::Smoker,
+                604,
+                "Blasting",
+                0.5,
+            ),
+            (
+                Block::LitSmokerWest,
+                Block::BlastFurnace,
+                365,
+                "Smoking",
+                0.5,
+            ),
         ] {
             let mut f = Furnace {
                 input: Some(Stack::one(input)),
@@ -178,7 +204,7 @@ mod tests {
                 f.tick_at(block);
             }
             assert_eq!(furnace_status(block, &f), label);
-            assert_eq!(cook_progress(block, &f), 0.5);
+            assert_eq!(cook_progress(block, &f), progress);
             assert_eq!(cook_progress(Block::Furnace, &f), 0.25);
             f.output = Some(Stack::one(1));
             assert_eq!(furnace_status(block, &f), "Take result");
