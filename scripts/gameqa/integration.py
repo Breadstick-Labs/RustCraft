@@ -64,6 +64,8 @@ JOURNEYS = {
     "raid_event_powder_snow_uses_the_creatures_own_turns",
     "activation_arrow_waits_for_last_loaded_corner",
     "activation_loaded_pack_respects_shared_cap_at_turn_160",
+    "egg_protection_applies_to_mobs_but_not_players_after_reload",
+    "egg_protection_keeps_undead_from_seeking_the_clutch",
     "feeding_the_same_parent_twice_cannot_replace_a_second_meal",
     "a_seated_cat_can_be_courted_but_a_seated_wolf_cannot",
     "a_fox_kit_trusts_its_feeders_without_becoming_a_pet",

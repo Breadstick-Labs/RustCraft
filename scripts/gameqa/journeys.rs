@@ -16,6 +16,7 @@ include!("mob_combat.rs");
 include!("mob_potions.rs");
 include!("mob_bow.rs");
 include!("mob_activation.rs");
+include!("mob_egg_protection.rs");
 include!("mob_families.rs");
 include!("mob_nursery_split.rs");
 include!("mob_grazing.rs");
