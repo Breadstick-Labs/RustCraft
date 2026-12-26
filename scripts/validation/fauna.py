@@ -4,6 +4,21 @@ from itertools import product
 from checks import expect, require
 
 
+def validate_cures(cases):
+    rows = cases.get("villager_cure", {})
+    regions = "Plains Desert Jungle Savanna Snowy Swamp Taiga"
+    forms = ("Child Unemployed Nitwit Armorer Butcher Cartographer Cleric Farmer Fisherman "
+             "Fletcher Leatherworker Librarian Mason Shepherd Toolsmith Weaponsmith")
+    require("villager_cure", rows.keys(),
+            (f"{region}/{form}" for region, form in product(regions.split(), forms.split())))
+    for key, row in rows.items():
+        region, form = key.split("/")
+        child = form == "Child"
+        identity = [region, "Unemployed" if child else form]
+        expect(row, f"villager_cure/{key}", infected=identity, recovered=identity,
+               young=[child, child], eggs=[27, 120], health=20, credited=True)
+
+
 def validate_water(cases):
     rows = cases.get("poultry_water", {})
     birds = ("Chicken", "Chick")

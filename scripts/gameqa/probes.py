@@ -40,7 +40,10 @@ _TESTS = {
         "shorn_sheep_need_a_complete_graze_and_keep_their_dye",
         "a_wounded_tame_wolf_accepts_visitors_food_but_obeys_only_its_owner",
         "saddles_are_recovered_once_when_a_pig_is_lost",
-    )),
+    )) + (
+        "life::wildlife::tests::recovery::validation::"
+        "recovery_discriminates_age_and_job_for_every_origin_and_body_before_and_after_cure",
+    ),
 }
 PROFILES = (*_TESTS, "full")
 
@@ -184,8 +187,9 @@ def _meal_outcomes(cases):
 
 def _mobs(cases):
     require("mob groups", cases.keys(), ["registry", "mob", "loot", "sight", "health",
-                                        "family", "cooked", "encounter", "husbandry"])
+                                        "family", "cooked", "encounter", "husbandry", "villager_cure"])
     require("husbandry", cases["husbandry"].keys(), "wolf saddle sheep/Grass sheep/Stone".split())
+    validation.fauna.validate_cures(cases)
     validation.validate_families(cases["family"])
     validation.validate_species(cases, validation.rows(validation.CATALOG / "world-registry.csv"))
     _mob_outcomes(cases)

@@ -167,7 +167,7 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
     (Some(id), hp, drops)
 }
 
-fn reload(life: &Life) -> Life {
+pub(super) fn reload(life: &Life) -> Life {
     serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap()
 }
 
