@@ -189,3 +189,190 @@ fn school_overflow_pair_regroups_when_a_place_opens() {
         }
     }
 }
+
+#[test]
+fn school_pufferfish_relaxes_and_stings_again_after_restart() {
+    use rustcraft_survival::{
+        Difficulty,
+        fish::{Fish, Puff},
+        progress::Mode,
+    };
+
+    for (difficulty, mode, full, warning) in [
+        (Difficulty::Normal, Mode::Survival, 3, 2),
+        (Difficulty::Hard, Mode::Survival, 5, 3),
+        (Difficulty::Peaceful, Mode::Survival, 0, 0),
+        (Difficulty::Normal, Mode::Creative, 0, 0),
+    ] {
+        let mut g = Game::new(831);
+        g.life.rules.difficulty = difficulty;
+        for (x, z) in [(7, 6), (9, 6), (8, 5), (8, 7)] {
+            g.world.set(x, 116, z, Block::Stone);
+        }
+        g.world.set(8, 116, 6, Block::Water);
+        g.actor.pack.items.belt[0] = Fish::Pufferfish(Puff::Calm).bucket(3);
+        g.player.feet = [8.5, 117., 6.5];
+        g.player.pitch = -1.56;
+        g.press(0, Command::Use);
+        g.inventory(&[stack(325, 1)]);
+        let puff = |g: &Game| {
+            let [e] = g.life.entities.as_slice() else {
+                panic!("expected one pufferfish")
+            };
+            assert_eq!(e.at.map(|p| p.floor() as i32), [8, 116, 6]);
+            g.life.fish_at(e).unwrap()
+        };
+        let poison = |g: &Game| {
+            g.actor
+                .gear
+                .effects
+                .iter()
+                .find(|d| d.effect == Effect::Poison)
+                .map(|d| {
+                    assert_eq!(d.amplifier, 0);
+                    d.ticks
+                })
+        };
+
+        // Close enough to inflate, but outside the reach of the spines.
+        g.player.feet = [8.5, 116., 8.5];
+        g.wait(42);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Full));
+        assert_eq!((g.actor.vitals.health, poison(&g)), (20, None));
+
+        // Even the Creative control encounters an already inflated fish.
+        g.actor.mode = mode;
+        g.reload();
+        g.player.feet[2] = 6.5;
+        assert_eq!(g.world.get(8, 116, 6), Block::Water);
+        g.wait(1);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Full));
+        assert_eq!(g.actor.vitals.health, 20 - full);
+        assert_eq!(poison(&g), (full > 0).then_some(120));
+        g.reload();
+        g.wait(1);
+        assert_eq!(g.actor.vitals.health, 20 - full);
+        assert_eq!(poison(&g), (full > 0).then_some(119));
+        if mode == Mode::Creative {
+            continue;
+        }
+
+        g.player.feet[2] = 12.5;
+        g.wait(62);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Full));
+        g.reload();
+        g.wait(1);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Warning));
+        g.wait(39);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Warning));
+        g.reload();
+        g.wait(1);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Calm));
+        g.wait(16); // Let any remaining poison expire before the next approach.
+        assert_eq!(poison(&g), None);
+        let health = g.actor.vitals.health;
+        assert_eq!(health < 20 - full, full > 0);
+        g.player.feet[2] = 6.5;
+        g.wait(1);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Calm));
+        assert_eq!((g.actor.vitals.health, poison(&g)), (health, None));
+        g.reload();
+        g.wait(1);
+        assert_eq!(puff(&g), Fish::Pufferfish(Puff::Warning));
+        assert_eq!(g.actor.vitals.health, health - warning);
+        assert_eq!(poison(&g), (warning > 0).then_some(60));
+    }
+}
+
+#[test]
+fn school_salmon_bucket_requires_room_for_its_saved_size() {
+    use rustcraft_survival::fish::{Fish, Size};
+
+    for size in Size::ALL {
+        for (wall, neighbor, fits) in [
+            (false, false, true),
+            (true, false, size != Size::Large),
+            (false, true, size == Size::Small),
+        ] {
+            let mut g = school_pool(116);
+            // The wall leaves half a block to the east. The swimming
+            // neighbor leaves room for only the smallest Salmon.
+            if wall {
+                g.world.set(9, 116, 6, Block::Stone);
+            }
+            if neighbor {
+                g.life
+                    .entity([8.94, 116., 6.5], Body::Creature(Creature::Pufferfish), 3);
+            }
+            let bucket = Fish::Salmon(size).bucket(2).unwrap();
+            g.actor.pack.items.belt[0] = Some(bucket);
+            g.player.pitch = -0.64;
+            g.reload();
+            g.press(0, Command::Use);
+            g.inventory(&[if fits { stack(325, 1) } else { Some(bucket) }]);
+            assert_eq!(
+                g.life.entities.len(),
+                usize::from(neighbor) + usize::from(fits)
+            );
+            let released = g
+                .life
+                .entities
+                .iter()
+                .find(|e| matches!(e.body, Body::Creature(Creature::Salmon)));
+            assert_eq!(released.is_some(), fits);
+            if let Some(e) = released {
+                assert_eq!(g.life.fish_at(e), Some(Fish::Salmon(size)));
+                assert_eq!((e.at, e.health), ([8.5, 116., 6.5], 2));
+            }
+        }
+    }
+}
+
+#[test]
+fn school_tropical_fish_arrive_as_a_matching_group_or_a_single_variant() {
+    use rustcraft_survival::fish::{Fish, Pattern, Tropical};
+    use rustcraft_voxel::Generator;
+
+    // Two natural spawn turns at the same Warm Ocean reef.
+    for (turn, count, pattern, base, detail) in [
+        (300, 8, Pattern::Snooper, 7, 14),
+        (780, 1, Pattern::Brinely, 6, 8),
+    ] {
+        let expected = Tropical::new(pattern, base, detail).unwrap();
+        assert_eq!(expected.name().is_some(), count > 1);
+        for enabled in [false, true] {
+            let mut g = Game::new(79);
+            g.world = World::with_generator(79, Generator::Reefs);
+            g.player.feet = [120.5, 64., 8.5];
+            g.life.rules.spawn_animals = enabled;
+            g.life.time = turn - 1;
+            let sample = |g: &mut Game| {
+                g.world.get(120, 63, 8);
+                for dx in -1..=1 {
+                    for dz in -1..=1 {
+                        g.world.get(152 + 16 * dx, 57, 8 + 16 * dz);
+                    }
+                }
+                g.wait(1);
+                let seen = g.life.visible(g.player.feet);
+                let view = g.life.fish_view(g.player.feet, &seen);
+                assert!(view.valid(&seen));
+                let mut ids = Vec::new();
+                for e in &g.life.entities {
+                    if matches!(e.body, Body::Creature(Creature::TropicalFish)) {
+                        assert_eq!(g.life.fish_at(e), Some(Fish::Tropical(expected)));
+                        let copy = seen.iter().find(|copy| copy.id == e.id).unwrap();
+                        assert_eq!(view.animal(copy), Some(Fish::Tropical(expected)));
+                        ids.push(e.id);
+                    }
+                }
+                assert_eq!(ids.len(), if enabled { count } else { 0 });
+                ids.sort_unstable();
+                ids
+            };
+            let arrived = sample(&mut g);
+            g.reload();
+            assert_eq!(sample(&mut g), arrived);
+        }
+    }
+}
