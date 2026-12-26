@@ -208,12 +208,9 @@ pub fn height([a, b, c, d]: [f32; 4], x: f32, z: f32) -> f32 {
 
 /// A ray entering a wet cell can hit a side, pass above the water
 /// entirely, or cross one of the two sloping triangles inside the cell.
-pub(crate) fn intersection(
-    h: [f32; 4],
-    origin: Vec3,
-    dir: Vec3,
-    range: f32,
-) -> Option<(f32, usize)> {
+/// Pass the origin relative to the cell and the unscaled direction.
+/// Returns the first ray parameter through range and the axis of entry.
+pub fn intersection(h: [f32; 4], origin: Vec3, dir: Vec3, range: f32) -> Option<(f32, usize)> {
     let entry = crate::shape::Bounds::FULL.intersection(origin, dir, range)?;
     let start = origin + entry.0 * dir;
     if start.y <= height(h, start.x, start.z) {

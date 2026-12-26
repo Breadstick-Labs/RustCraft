@@ -27,6 +27,7 @@ impl Alchemy {
             || !self.conditions.is_empty()
             || !self.reactions.is_empty()
             || !self.closed_water.is_empty()
+            || !self.approaches.is_empty()
             || !self.rods.is_empty()
     }
 }
@@ -58,7 +59,7 @@ pub(in crate::life) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<A
             Ok(state)
         }
     }
-    let result = if de.is_human_readable() {
+    let mut result = if de.is_human_readable() {
         de.deserialize_any(Read)?
     } else {
         Alchemy::deserialize(de)?
@@ -79,5 +80,10 @@ pub(in crate::life) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<A
     {
         return Err(D::Error::custom("invalid projectile contents"));
     }
+    // A recorded obstruction wins over a conflicting idle deadline.
+    // A real retry already cleared the previous latch on its first tick.
+    result
+        .approaches
+        .retain(|id, _| !result.closed_water.contains_key(id));
     Ok(result)
 }

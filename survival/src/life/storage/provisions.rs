@@ -98,6 +98,25 @@ fn camp(slots: &mut Chest, roll: u64, block: rustcraft_voxel::Block) {
     }
 }
 
+// One draw from the ruin's equipment and map pool. A rod carries one
+// random compatible enchantment, independent of enchanting-table power.
+fn ruin(slots: &mut Chest, roll: u64, large: bool) {
+    use crate::enchant::{Enchantments, LUCK_OF_THE_SEA, LURE};
+
+    let (weight, tickets) = if large { (23, 8..13) } else { (12, 2..7) };
+    if tickets.contains(&(roll % weight))
+        && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
+    {
+        let choice = (mix(roll) % 9) as u8;
+        let spell = [34, LUCK_OF_THE_SEA, LURE][usize::from(choice / 3)];
+        let mut spells = Enchantments::default();
+        spells.add(spell, 1 + choice % 3);
+        let mut rod = Stack::one(346);
+        rod.enchant(spells);
+        *slot = Some(rod);
+    }
+}
+
 pub(super) fn add(seed: u64, p: Cell, source: ChestSource, slots: &mut Chest) {
     use ChestSource::*;
     use Kind::*;
@@ -122,6 +141,16 @@ pub(super) fn add(seed: u64, p: Cell, source: ChestSource, slots: &mut Chest) {
                 _ => (CARROT, 3, 5),
             })
         }),
+        Landmark(kind @ (ColdOceanRuins | WarmOceanRuins)) => {
+            let sites = sites_in(Generator::Fields, seed, ChunkPos::at(p[0], p[2]));
+            if let Some(ruins) = sites.iter().find(|s| {
+                s.kind == kind
+                    && p[0].abs_diff(s.origin[0]).max(p[2].abs_diff(s.origin[2]))
+                        <= s.radius() as u32
+            }) {
+                ruin(slots, mix(site ^ 346), ruins.is_large_ocean_ruin());
+            }
+        }
         Landmark(BuriedTreasure) => draw(slots, roll, (2, 2), 2, |t| {
             Some((
                 if t == 0 {

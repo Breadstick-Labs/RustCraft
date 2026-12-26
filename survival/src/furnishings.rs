@@ -62,9 +62,34 @@ pub struct FishingLine {
     pub nibble: u64,
 }
 impl FishingLine {
+    // Aquatic plants keep their source water. A waterlogged collision
+    // box, such as a slab, cannot support a free bobber.
+    pub(crate) fn can_float(block: Block) -> bool {
+        block.is_water()
+            || (block.is_waterlogged()
+                && rustcraft_voxel::shape::at(block, [Block::Air; 4], true)
+                    .parts()
+                    .is_empty())
+    }
+
+    // Both a new cast and an existing float rise through connected free
+    // water. Keep falling water in its own cell and limit the line's reach.
+    pub(crate) fn surface(w: &mut World, mut point: Point) -> Option<Point> {
+        let [x, mut y, z] = point.map(|n| n.floor() as i32);
+        for _ in 0..32 {
+            if !Self::can_float(w.get(x, y + 1, z)) {
+                point[1] = w.water_surface(point).min(y as f32 + 0.99);
+                return Some(point);
+            }
+            y += 1;
+            point[1] = y as f32;
+        }
+        None
+    }
+
     pub fn in_water(self, w: &mut World) -> bool {
         let [x, y, z] = self.float.map(|n| n.floor() as i32);
-        w.get(x, y, z).is_water()
+        Self::can_float(w.get(x, y, z))
     }
     // Both players and saved casts already know these two timestamps.
     // Derive a stable duration without another network field.
@@ -92,19 +117,24 @@ pub(crate) struct RodCast {
     pub luck: u8,
 }
 
+struct Bite {
+    approach: u64,
+    nibble: u64,
+}
+
 // Sample the float's column when a wait starts. Keep saved deadlines.
-fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather, lure: u8) -> u64 {
+fn schedule(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather, lure: u8) -> Bite {
     let seed = w.seed() ^ t.rotate_left(23) ^ owner.rotate_left(13);
     let mut mixed = crate::environment::mix(seed);
     let reduction = u64::from(lure.min(3)) * 100;
-    // Negative waits retry on the next tick. Resolve these up front
+    // Only positive waits count down. Resolve retries up front
     // so a checkpoint keeps one deadline even for an enchanted cast.
     let mut retries = 0;
-    while 100 + mixed % 501 < reduction && retries < 32 {
+    while 100 + mixed % 501 <= reduction && retries < 32 {
         retries += 1;
         mixed = crate::environment::mix(seed.wrapping_add(retries));
     }
-    let wait = (100 + mixed % 501).saturating_sub(reduction);
+    let wait = (100 + mixed % 501).saturating_sub(reduction).max(1);
     let approach = 20 + (mixed >> 32) % 61;
     let [x, y, z] = float.map(|n| n.floor() as i32);
     let first = y.saturating_add(1);
@@ -113,7 +143,12 @@ fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather, lure
     // sky light slows fishing even if local weather is clear.
     let shade = crate::environment::upper_blocks(w, [x, first, z]).any(|(_, b)| opacity(b) > 0);
     let rate = 4 + u64::from(rain) - 2 * u64::from(shade);
-    retries + ((wait + approach) * 4).div_ceil(rate)
+    // The last idle tick starts the approach. Open water is first
+    // checked on the following tick, before advancing that approach.
+    Bite {
+        approach: t + retries + (wait * 4).div_ceil(rate) + 1,
+        nibble: t + retries + ((wait + approach) * 4).div_ceil(rate),
+    }
 }
 pub(crate) fn near<T>(map: &BTreeMap<Cell, T>, feet: Point) -> impl Iterator<Item = (&Cell, &T)> {
     within(map, feet, 32)
@@ -268,7 +303,7 @@ impl Furnishings {
     }
 
     pub fn view(&self, feet: Point) -> Self {
-        self.visible(feet, None)
+        self.visible(feet, None, None)
     }
     /// A dense room can have more signs than fit in a scene. Keep the
     /// edited board and its attachment inside the same bounded selection.
@@ -277,7 +312,7 @@ impl Furnishings {
             crate::life::Station::Sign(p) => Some(p),
             _ => None,
         };
-        self.visible(feet, editing)
+        self.visible(feet, editing, Some(actor.owner))
     }
     /// Merge nearby natural designs into the view, never into saved furniture.
     /// Inspect only loaded columns intersecting the same radius as player mounts.
@@ -292,7 +327,10 @@ impl Furnishings {
         view
     }
 
-    fn visible(&self, feet: Point, editing: Option<Cell>) -> Self {
+    fn visible(&self, feet: Point, editing: Option<Cell>, owner: Option<u64>) -> Self {
+        // Prefer the viewer's own bobber within the same distance and scene limits.
+        let own_line = owner.and_then(|id| self.lines.get_key_value(&id));
+        let peers = self.lines.iter().filter(|(id, _)| Some(**id) != owner);
         let signs = self.signs.view(feet, editing);
         let attachments = signs
             .keys()
@@ -306,9 +344,9 @@ impl Furnishings {
             paintings: nearby(&self.paintings, feet, None),
             attachments,
             records: nearby(&self.records, feet, None),
-            lines: self
-                .lines
-                .iter()
+            lines: own_line
+                .into_iter()
+                .chain(peers)
                 .filter(|(_, l)| l.float.iter().zip(feet).all(|(a, b)| (*a - b).abs() <= 32.))
                 .take(32)
                 .map(|(id, line)| (*id, *line))
@@ -327,7 +365,7 @@ impl Furnishings {
         self.cast_rod(
             w,
             owner,
-            eye,
+            (eye, eye),
             aim,
             RodCast {
                 time: t,
@@ -335,45 +373,35 @@ impl Furnishings {
             },
             weather,
         )
+        .is_some()
     }
     pub(crate) fn cast_rod(
         &mut self,
         w: &mut World,
         owner: u64,
-        eye: Point,
+        (feet, eye): (Point, Point),
         aim: Point,
         rod: RodCast,
         weather: Weather,
-    ) -> bool {
-        let mut p = eye;
-        let mut velocity = aim.map(|d| d * 0.85);
-        for _ in 0..40 {
-            let [x, y, z] = p.map(|n| n.floor() as i32);
-            let block = w.get(x, y, z);
-            if block.is_water() {
-                let surface = w.water_surface(p);
-                let float = [p[0], surface.min(y as f32 + 0.99), p[2]];
-                self.lines.insert(
-                    owner,
-                    FishingLine {
-                        hand: eye,
-                        float,
-                        cast: rod.time,
-                        nibble: rod.time + delay(w, float, rod.time, owner, weather, rod.lure),
-                    },
-                );
-                return true;
-            }
-            if block.is_solid() {
-                return false;
-            }
-            p = std::array::from_fn(|i| p[i] + velocity[i]);
-            velocity[1] -= 0.055;
+    ) -> Option<u64> {
+        let float = FishingLine::landing(w, eye, aim)?;
+        if !FishingLine::reachable(feet, float) {
+            return None;
         }
-        false
+        let bite = schedule(w, float, rod.time, owner, weather, rod.lure);
+        self.lines.insert(
+            owner,
+            FishingLine {
+                hand: eye,
+                float,
+                cast: rod.time,
+                nibble: bite.nibble,
+            },
+        );
+        Some(bite.approach)
     }
     pub fn tick(&mut self, w: &mut World, t: u64, weather: Weather) {
-        self.tick_rods(w, t, weather, &BTreeMap::new());
+        self.tick_rods(w, t, weather, &BTreeMap::new(), &mut BTreeMap::new());
     }
     pub(crate) fn tick_rods(
         &mut self,
@@ -381,17 +409,24 @@ impl Furnishings {
         t: u64,
         weather: Weather,
         rods: &BTreeMap<u64, RodCast>,
+        approaches: &mut BTreeMap<u64, u64>,
     ) {
         self.lines.retain(|owner, line| {
             if t.saturating_sub(line.cast) > 3000 || !line.in_water(w) {
                 return false;
             }
+            let Some(surface) = FishingLine::surface(w, line.float) else {
+                return false;
+            };
+            line.float = surface;
             if t >= line.nibble && !line.biting(t) {
                 let lure = rods
                     .get(owner)
                     .filter(|rod| rod.time == line.cast)
                     .map_or(0, |rod| rod.lure);
-                line.nibble = t + delay(w, line.float, t, *owner, weather, lure);
+                let bite = schedule(w, line.float, t, *owner, weather, lure);
+                line.nibble = bite.nibble;
+                approaches.insert(*owner, bite.approach);
             }
             true
         });
@@ -460,7 +495,7 @@ mod tests {
         let mut windows = std::collections::BTreeSet::new();
         let mut total = 0;
         for cast in 1..=4096 {
-            let ticks = delay(&mut w, point, cast, 0, Weather::Clear, 0);
+            let ticks = schedule(&mut w, point, cast, 0, Weather::Clear, 0).nibble - cast;
             assert!((120..=680).contains(&ticks));
             total += ticks;
             let line = FishingLine {
@@ -480,9 +515,200 @@ mod tests {
         assert!((390..=410).contains(&(total / 4096)));
         for (lure, expected) in [(1, 300), (2, 250), (3, 200)] {
             let sum: u64 = (1..=4096)
-                .map(|cast| delay(&mut w, point, cast, 0, Weather::Clear, lure))
+                .map(|cast| schedule(&mut w, point, cast, 0, Weather::Clear, lure).nibble - cast)
                 .sum();
             assert!((sum / 4096).abs_diff(expected) <= 10);
+        }
+    }
+
+    fn shallow_bank(side: i32, water: Block) -> World {
+        let mut w = World::with_generator(79, rustcraft_voxel::Generator::Void);
+        w.set(0, 79, 0, Block::Stone);
+        for x in 8..=9 {
+            w.set(x * side, 78, 0, Block::Stone);
+            w.set(x * side, 79, 0, water);
+        }
+        w
+    }
+
+    fn cast_from_bank(f: &mut Furnishings, w: &mut World, side: i32) -> bool {
+        f.cast(
+            w,
+            7,
+            [0.5, 81.62, 0.5],
+            [side as f32, 0., 0.],
+            10,
+            Weather::Clear,
+        )
+    }
+
+    #[test]
+    fn fishing_view_keeps_the_owners_bite_in_a_crowded_scene() {
+        let feet = [0.5, 80., 0.5];
+        let mut f = Furnishings::default();
+        for id in 1..=33 {
+            f.lines.insert(
+                id,
+                FishingLine {
+                    hand: feet,
+                    float: [8.5, 79.9, 0.5],
+                    cast: 1,
+                    nibble: 100 + id,
+                },
+            );
+        }
+        let mut actor = crate::life::Explorer::default();
+        actor.owner = 33;
+        let scene = f.view_for(feet, &actor);
+        assert_eq!(scene.lines.len(), 32);
+        assert!(scene.lines[&33].biting(133));
+        assert!(scene.lines.contains_key(&1));
+        assert!(!scene.lines.contains_key(&32));
+        // Keep the full budget for peers when the owner is already in
+        // the first 32, has no line or has moved out of sight.
+        for id in [1, 34] {
+            actor.owner = id;
+            let scene = f.view_for(feet, &actor);
+            assert!(scene.lines.keys().copied().eq(1..=32));
+        }
+        actor.owner = 33;
+        f.lines.get_mut(&33).unwrap().float[0] = 33.;
+        assert!(f.view_for(feet, &actor).lines.keys().copied().eq(1..=32));
+        assert_eq!(f.lines.len(), 33);
+    }
+
+    #[test]
+    fn fishing_float_tracks_flow_changes_without_restarting_the_bite() {
+        let mut w = shallow_bank(1, Block::Water);
+        let mut f = Furnishings::default();
+        assert!(cast_from_bank(&mut f, &mut w, 1));
+        let line = f.lines[&7];
+        let [x, y, z] = line.float;
+        assert_eq!(y, 79. + rustcraft_voxel::water::SOURCE_HEIGHT);
+        for (tick, water, level) in [
+            (line.nibble - 1, Block::WaterFlow7, 79. + 28. / 256.),
+            (line.nibble, Block::FallingWater, 79.99),
+            (line.nibble + 1, Block::Water, y),
+        ] {
+            for i in 7..=9 {
+                for k in -1..=1 {
+                    w.set(i, 79, k, water);
+                }
+            }
+            f.tick(&mut w, tick, Weather::Clear);
+            let now = f.lines[&7];
+            assert_eq!(now.float, [x, level, z]);
+            assert_eq!((now.cast, now.nibble), (line.cast, line.nibble));
+            assert_eq!(now.biting(tick), tick >= line.nibble);
+        }
+    }
+
+    #[test]
+    fn fishing_cast_crosses_a_shallow_pool_before_striking_the_bottom() {
+        let mut w = World::with_generator(79, rustcraft_voxel::Generator::Void);
+        // Late in a level cast from a high bank, one step descends from
+        // y=70.07 to y=68.915, crossing the entire depth of this pool.
+        for x in 18..=19 {
+            w.set(x, 68, 0, Block::Stone);
+            w.set(x, 69, 0, Block::Water);
+        }
+        let mut f = Furnishings::default();
+        assert!(cast_from_bank(&mut f, &mut w, 1));
+        assert!(f.lines[&7].in_water(&mut w));
+        assert_eq!(f.lines[&7].float[1].floor(), 69.);
+    }
+
+    #[test]
+    fn fishing_cast_finds_the_first_wet_bank_before_the_next_cell() {
+        for side in [-1, 1] {
+            for next in [Block::Water, Block::Stone] {
+                let mut w = shallow_bank(side, next);
+                w.set(7 * side, 78, 0, Block::Stone);
+                w.set(7 * side, 79, 0, Block::Seagrass);
+                let mut f = Furnishings::default();
+                assert!(cast_from_bank(&mut f, &mut w, side));
+                let line = f.lines[&7];
+                assert_eq!(line.float.map(|v| v.floor() as i32), [7 * side, 79, 0]);
+                assert!(line.in_water(&mut w));
+            }
+
+            // The same arc clears a thin stream and hits the far bank.
+            let mut w = shallow_bank(side, Block::Stone);
+            w.set(7 * side, 79, 0, Block::WaterFlow7);
+            assert!(!cast_from_bank(&mut Furnishings::default(), &mut w, side));
+        }
+    }
+
+    #[test]
+    fn fishing_cast_stops_just_short_of_the_far_column_at_the_waterline() {
+        let mut w = World::with_generator(79, rustcraft_voxel::Generator::Void);
+        for x in -2..=2 {
+            w.set(x, 115, 0, Block::Water);
+        }
+        let p = FishingLine::landing(&mut w, [-2.5, 117.62, 0.5], [0.85, -0.52, 0.]).unwrap();
+        // The fourth step ends at x=0.39 but already cut the water just west of x=0.
+        assert!((-0.05..-0.047).contains(&p[0]), "{p:?}");
+        assert_eq!(p[1], 115. + rustcraft_voxel::water::SOURCE_HEIGHT);
+    }
+
+    #[test]
+    fn fishing_cast_moves_out_from_a_submerged_eye_and_rises_only_in_open_water() {
+        let mut w = World::with_generator(79, rustcraft_voxel::Generator::Void);
+        for x in 0..=1 {
+            for y in 80..=83 {
+                w.set(x, y, 0, Block::Water);
+            }
+        }
+        let mut f = Furnishings::default();
+        for (roof, y) in [(Block::Water, 83), (Block::Stone, 81)] {
+            w.set(1, 82, 0, roof);
+            assert!(cast_from_bank(&mut f, &mut w, 1));
+            let line = f.lines[&7];
+            assert_eq!(line.float.map(|v| v.floor() as i32), [1, y, 0]);
+            assert!(line.in_water(&mut w));
+        }
+    }
+
+    #[test]
+    fn fishing_cast_lands_in_shallow_aquatic_plants() {
+        for block in [Block::Seagrass, Block::Kelp] {
+            let mut w = shallow_bank(1, block);
+            let mut f = Furnishings::default();
+            assert!(cast_from_bank(&mut f, &mut w, 1), "{block:?}");
+            let line = f.lines[&7];
+            assert_eq!(line.float.map(|n| n.floor() as i32), [8, 79, 0]);
+            f.tick(&mut w, line.nibble, Weather::Clear);
+            assert!(f.lines[&7].biting(line.nibble));
+        }
+    }
+
+    #[test]
+    fn fishing_cast_survives_aquatic_growth_but_not_a_solid_replacement() {
+        let mut w = shallow_bank(1, Block::Water);
+        let mut f = Furnishings::default();
+        assert!(cast_from_bank(&mut f, &mut w, 1));
+        let line = f.lines[&7];
+        w.set(8, 79, 0, Block::Seagrass);
+        assert!(line.in_water(&mut w));
+        f.tick(&mut w, line.nibble, Weather::Clear);
+        assert_eq!(f.lines[&7].nibble, line.nibble);
+        w.set(8, 79, 0, Block::Slab.with_waterlogged(true));
+        f.tick(&mut w, line.nibble + 1, Weather::Clear);
+        assert!(f.lines.is_empty());
+    }
+
+    #[test]
+    fn fishing_cast_checks_between_steps_on_both_sides_of_the_bank() {
+        for side in [-1, 1] {
+            let mut w = shallow_bank(side, Block::Water);
+            let mut f = Furnishings::default();
+            // The step falls from 80.08 to 79.64. It crosses the upper half
+            // of the bank on the way into the next column of water.
+            w.set(7 * side, 79, 0, Block::Stone);
+            assert!(!cast_from_bank(&mut f, &mut w, side), "{side}");
+            assert!(f.lines.is_empty());
+            w.set(7 * side, 79, 0, Block::Slab);
+            assert!(cast_from_bank(&mut f, &mut w, side), "{side}");
         }
     }
 

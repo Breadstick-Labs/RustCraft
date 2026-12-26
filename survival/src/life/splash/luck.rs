@@ -38,14 +38,7 @@ fn open_water(w: &mut World, point: Point) -> bool {
                 let b = w.get(i, j, k);
                 let above = match b {
                     Block::Air | Block::LilyPad => true,
-                    Block::Water => false,
-                    _ if b.is_waterlogged()
-                        && rustcraft_voxel::shape::at(b, [Block::Air; 4], true)
-                            .parts()
-                            .is_empty() =>
-                    {
-                        false
-                    }
+                    _ if b.water_material().is_water_source() && FishingLine::can_float(b) => false,
                     _ => return false,
                 };
                 if (j <= y && above) || (surface && !above) || air.is_some_and(|a| a != above) {
@@ -193,6 +186,36 @@ mod validation {
             if !open {
                 assert_eq!(totals[2], 0);
             }
+        }
+    }
+
+    #[test]
+    fn fishing_bubble_columns_keep_treasure_eligible_but_streams_and_slabs_do_not() {
+        let mut w = pool();
+        let a = Explorer::default();
+        let line = FishingLine {
+            hand: [0.5, 111., 0.5],
+            float: FLOAT,
+            cast: 31,
+            nibble: 443,
+        };
+        let roll = (0..2000)
+            .find(|&n| treasure(draw(n, 0, true, false)))
+            .unwrap();
+        for (block, eligible) in [
+            (Block::BubbleColumn, true),
+            (Block::BubbleColumnDown, true),
+            (Block::Seagrass, true),
+            (Block::FlowingWater, false),
+            (Block::Slab.with_waterlogged(true), false),
+        ] {
+            let mut alchemy = Alchemy::default();
+            w.set(2, 109, -2, block);
+            alchemy.observe_line(&mut w, a.owner, line);
+            // Removing a genuine obstruction cannot restore a lost prize.
+            w.set(2, 109, -2, Block::Water);
+            let prize = alchemy.retrieve(&mut w, &a, line, roll);
+            assert_eq!(treasure(prize), eligible, "{block:?}");
         }
     }
 
@@ -441,6 +464,215 @@ mod validation {
             }
         }
     }
+    #[test]
+    fn fishing_zero_lure_wait_rerolls_on_the_next_tick() {
+        use crate::enchant::{Enchantments, LURE};
+        let mut w = pool();
+        let aim = Aim {
+            feet: [0.5, 111., 0.5],
+            direction: [0., -1., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        // First waits are 100, 200 and 300 ticks respectively. Each
+        // exactly cancels Lure, costing one tick before the next roll.
+        for (rank, cast, wait, approach) in
+            [(1, 598, 458, 45), (2, 1745, 138, 65), (3, 3859, 76, 69)]
+        {
+            let mut actor = Explorer {
+                owner: 77,
+                ..Default::default()
+            };
+            let mut rod = Stack::one(346);
+            let mut spells = Enchantments::default();
+            spells.add(LURE, rank);
+            rod.enchant(spells);
+            actor.pack.items.belt[0] = Some(rod);
+            let mut life = Life {
+                time: cast,
+                ..Default::default()
+            };
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            assert_eq!(
+                life.furnishings.lines[&77].nibble,
+                cast + 1 + wait + approach
+            );
+        }
+    }
+
+    #[test]
+    fn raising_a_pool_checks_the_new_surface_through_reload() {
+        let aim = Aim {
+            feet: [0.5, 111., 0.5],
+            direction: [0., -1., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        for (roof, remove, expected) in [(false, false, 403), (true, false, 349), (true, true, 349)]
+        {
+            let mut w = pool();
+            let mut actor = Explorer {
+                owner: 77,
+                ..Default::default()
+            };
+            actor.pack.items.belt[0] = Some(Stack::one(346));
+            let mut life = Life {
+                time: 812,
+                ..Default::default()
+            };
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            for x in -2..=2 {
+                for z in -2..=2 {
+                    w.set(x, 111, z, Block::Water);
+                }
+            }
+            if roof {
+                w.set(2, 113, -2, Block::Stone);
+            }
+            life.time = 1073;
+            life.tick(&mut w, &[]);
+            life.tick_actor(&mut w, &mut actor, aim.feet, false);
+            if remove {
+                w.set(2, 113, -2, Block::Air);
+            }
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            let line = life.furnishings.lines[&77];
+            assert_eq!((line.cast, line.nibble), (812, 1126));
+            life.time = 1126;
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            let drop = life.entities.iter().find_map(|e| match e.body {
+                Body::Drop(s) => Some(s.id),
+                _ => None,
+            });
+            assert_eq!(drop, Some(expected), "roof {roof}, removed {remove}");
+            assert_eq!(line.float[1].floor(), 111.);
+        }
+    }
+
+    #[test]
+    fn an_absent_anglers_line_still_checks_open_water_across_reload() {
+        let aim = Aim {
+            feet: [0.5, 111., 0.5],
+            direction: [0., -1., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        for (tick, catch) in [(1073, 403), (1074, 349), (1100, 349), (1126, 349)] {
+            let mut w = pool();
+            let mut actor = Explorer {
+                owner: 77,
+                ..Default::default()
+            };
+            actor.pack.items.belt[0] = Some(Stack::one(346));
+            let mut life = Life {
+                time: 812,
+                ..Default::default()
+            };
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            assert_eq!(life.furnishings.lines[&77].nibble, 1126);
+            life.close(&mut actor, aim.feet);
+            life.time = tick - 1;
+            w.set(2, 109, -2, Block::Stone);
+            life.tick(&mut w, &[]);
+            w.set(2, 109, -2, Block::Water);
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            life.time = life.furnishings.lines[&77].nibble;
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            let item = life
+                .entities
+                .iter()
+                .find_map(|e| match e.body {
+                    Body::Drop(s) => Some(s),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(item.id, catch, "absent at {tick}");
+            assert!(life.furnishings.lines.is_empty() && life.alchemy.closed_water.is_empty());
+        }
+    }
+
+    #[test]
+    fn fishing_treasure_checks_approach_and_bite_across_reload_and_retry() {
+        let aim = Aim {
+            feet: [0.5, 111., 0.5],
+            direction: [0., -1., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        // Seed 73 and this owner roll a book then a name tag on the
+        // same cast. Clear conditions give waits of 261 and 179 ticks.
+        for (miss, obstruction, prize) in [
+            (false, 812, Some(403)),
+            (false, 1073, Some(403)),
+            (false, 1074, None),
+            (false, 1126, None),
+            (true, 1342, Some(421)),
+            (true, 1343, None),
+            (true, 1419, None),
+        ] {
+            let mut w = pool();
+            let mut actor = Explorer {
+                owner: 77,
+                ..Default::default()
+            };
+            actor.pack.items.belt[0] = Some(Stack::one(346));
+            let mut life = Life {
+                time: 812,
+                ..Default::default()
+            };
+            if obstruction == 812 {
+                w.set(2, 109, -2, Block::FlowingWater);
+            }
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            assert_eq!(life.furnishings.lines[&77].nibble, 1126);
+            if miss {
+                // Lose eligibility during the first bite, then miss it.
+                life.time = 1126;
+                w.set(2, 109, -2, Block::FlowingWater);
+                life.tick_actor(&mut w, &mut actor, aim.feet, false);
+                w.set(2, 109, -2, Block::Water);
+                assert_eq!(life.alchemy.closed_water.get(&77), Some(&812));
+                life.time = 1162;
+                life.tick(&mut w, &[]);
+                assert_eq!(life.furnishings.lines[&77].nibble, 1419);
+            }
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            life.time = obstruction;
+            w.set(2, 109, -2, Block::FlowingWater);
+            life.tick_actor(&mut w, &mut actor, aim.feet, false);
+            w.set(2, 109, -2, Block::Water);
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            if obstruction == 1074 {
+                // An inconsistent save cannot grant a fresh idle interval
+                // after this approach already failed its water check.
+                life.alchemy.approaches.insert(77, 1126);
+                life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+                life.tick(&mut w, &[]);
+                assert_eq!(life.alchemy.closed_water.get(&77), Some(&812));
+            }
+            life.time = life.furnishings.lines[&77].nibble;
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            let item = life
+                .entities
+                .iter()
+                .find_map(|e| match e.body {
+                    Body::Drop(s) => Some(s),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(
+                treasure(item).then_some(item.id),
+                prize,
+                "tick {obstruction}"
+            );
+            assert!(life.furnishings.lines.is_empty() && life.alchemy.closed_water.is_empty());
+        }
+    }
+
     #[test]
     fn fishing_bonuses_survive_misses_and_reload_only_until_the_line_ends() {
         use crate::enchant::{Enchantments, LUCK_OF_THE_SEA, LURE};

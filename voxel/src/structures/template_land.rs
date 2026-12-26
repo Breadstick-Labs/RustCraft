@@ -1,10 +1,6 @@
 //! Current overworld layouts. Every piece is positioned in the same local
 //! coordinate system as the site reservation, before the final quarter turn.
-use super::{
-    Brush,
-    Kind::{self, *},
-    Site,
-};
+use super::{Brush, Kind::*, Site};
 use crate::{
     Block::*,
     climate::{Biome, Habitat, SEA_LEVEL},
@@ -52,7 +48,7 @@ pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
         }
         RuinedPortal => portal(b),
         Shipwreck => wreck(b),
-        WarmOceanRuins | ColdOceanRuins => ruins(b, site.kind, SEA_LEVEL - y),
+        WarmOceanRuins | ColdOceanRuins => ruins(b, site),
         AncientCity => depths::city(b),
         TrialChambers => depths::trial(b),
         TrailRuins => depths::trail(b),
@@ -275,6 +271,18 @@ fn wreck_piece(v: u64) -> String {
 }
 
 impl Site {
+    /// Deep sites can stamp one large building in place of two small ones.
+    /// Use the same depth and piece selection when opening their chests.
+    pub fn is_large_ocean_ruin(self) -> bool {
+        let heights = match self.kind {
+            WarmOceanRuins => [9, 6, 6, 7],
+            ColdOceanRuins => [6, 8, 12, 4],
+            _ => return false,
+        };
+        let v = self.variant.rotate_right(2);
+        (v >> 10) % 10 < 3 && SEA_LEVEL - self.origin[1] > heights[(v % 4) as usize]
+    }
+
     /// The supply marker sits directly above a real chest. Partial hulls
     /// can omit it while retaining a map or treasure chest.
     pub fn shipwreck_supply(self) -> Option<[i32; 3]> {
@@ -302,9 +310,9 @@ fn wreck(b: &mut Brush) {
     b.focus(0, 0, 2);
 }
 
-fn ruins(b: &mut Brush, kind: Kind, depth: i32) {
+fn ruins(b: &mut Brush, site: Site) {
     let v = b.variant();
-    let warm = kind == WarmOceanRuins;
+    let warm = site.kind == WarmOceanRuins;
     let material = if warm {
         "warm"
     } else {
@@ -312,8 +320,7 @@ fn ruins(b: &mut Brush, kind: Kind, depth: i32) {
     };
     let i = (v % 4) as usize;
     let large = if warm { [4, 5, 6, 7] } else { [1, 2, 3, 8] };
-    let height = if warm { [9, 6, 6, 7] } else { [6, 8, 12, 4] };
-    let big = (v >> 10) % 10 < 3 && depth > height[i];
+    let big = site.is_large_ocean_ruin();
     if big {
         b.stamp(
             &format!("underwater_ruin/big_{material}_{}", large[i]),

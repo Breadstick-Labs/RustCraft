@@ -1598,10 +1598,29 @@ impl Life {
                 .get(id)
                 .is_some_and(|line| line.cast == cast)
         };
+        // A missed bite starts a new wait on the same cast. Forget any
+        // obstruction from the previous approach, even for an absent owner.
+        let idle = &mut self.alchemy.approaches;
+        idle.retain(|id, start| {
+            self.time < *start
+                && self
+                    .furnishings
+                    .lines
+                    .get(id)
+                    .is_some_and(|line| line.cast < *start && *start <= line.nibble)
+        });
         self.alchemy
             .closed_water
-            .retain(|id, cast| current(id, *cast));
+            .retain(|id, cast| current(id, *cast) && !idle.contains_key(id));
         self.alchemy.rods.retain(|id, rod| current(id, rod.time));
+        // A cast keeps advancing across a disconnect or hot restart.
+        // Check it here even if its owner gets no actor tick. The owner
+        // also checks for changes made later in this turn.
+        for (&owner, &line) in &self.furnishings.lines {
+            if !self.alchemy.approaches.contains_key(&owner) {
+                self.alchemy.observe_line(w, owner, line);
+            }
+        }
         self.tick_stands(w);
         self.tick_homes(w, players);
         if self.rules.difficulty == Difficulty::Peaceful {
@@ -1816,9 +1835,15 @@ impl Life {
         self.occupy_oars(a);
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
-            if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
+            if !crate::furnishings::FishingLine::reachable(feet, line.float) || a.vitals.health == 0
+            {
                 self.stop_fishing(a.owner);
-            } else {
+            } else if self
+                .alchemy
+                .approaches
+                .get(&a.owner)
+                .is_none_or(|&start| self.time >= start)
+            {
                 self.alchemy.observe_line(w, a.owner, *line);
             }
         }
@@ -2658,6 +2683,7 @@ impl Life {
         self.furnishings.lines.remove(&owner);
         self.alchemy.rods.remove(&owner);
         self.alchemy.closed_water.remove(&owner);
+        self.alchemy.approaches.remove(&owner);
     }
 
     fn resolve_action(

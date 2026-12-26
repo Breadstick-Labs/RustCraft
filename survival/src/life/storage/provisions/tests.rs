@@ -373,3 +373,100 @@ fn city_center_prefers_slot_thirteen_and_cannot_restock_an_empty_store() {
         assert_eq!(restored.chest(p), Some(&[None; 27]));
     }
 }
+
+#[test]
+fn ocean_ruin_rods_follow_the_stamped_size_and_only_the_first_open() {
+    use crate::enchant::{LUCK_OF_THE_SEA, LURE};
+    use Kind::{ColdOceanRuins, WarmOceanRuins};
+
+    // Each fixture's ticket would change from hit to miss or vice versa
+    // if the two small buildings used the same pool as a single large one.
+    for (seed, p, kind, prize) in [
+        (
+            "-4705501540433903690",
+            [79, 47, 87],
+            ColdOceanRuins,
+            Some((LURE, 1)),
+        ),
+        (
+            "-8809209574234707042",
+            [71, 39, 51],
+            WarmOceanRuins,
+            Some((34, 1)),
+        ),
+        (
+            "-5536087496935070105",
+            [132, 47, -178],
+            ColdOceanRuins,
+            Some((34, 2)),
+        ),
+        (
+            "-8900736866070830078",
+            [88, 50, 341],
+            WarmOceanRuins,
+            Some((LUCK_OF_THE_SEA, 2)),
+        ),
+        ("-7791491794030490838", [38, 50, -210], ColdOceanRuins, None),
+    ] {
+        let seed = seed_from_text(seed);
+        let mut w = World::with_generator(seed, Generator::Fields);
+        let source = Some(ChestSource::Landmark(kind));
+        assert_eq!(w.chest_source(p), source);
+        let mut old = Life::default();
+        old.prepare_chest(seed, Generator::Watersheds, p, source);
+        let baseline = *old.chest(p).unwrap();
+        let mut life = Life::default();
+        if kind == WarmOceanRuins {
+            // Both warm chests start buried. A blocked lid cannot roll stock.
+            assert!(!life.open_storage(&mut w, p));
+            assert!(life.chest(p).is_none());
+            let [x, y, z] = p;
+            w.set(x, y + 1, z, Block::Air);
+        }
+        assert!(life.open_storage(&mut w, p));
+        let original = *life.chest(p).unwrap();
+        let mut taken = original;
+        if let Some((spell, level)) = prize {
+            let rod = taken
+                .iter_mut()
+                .find(|slot| slot.is_some_and(|s| s.id == 346))
+                .and_then(Option::take)
+                .expect("missing ruin rod");
+            assert!(rod.valid());
+            assert_eq!((rod.count, rod.damage()), (1, 0));
+            assert_eq!(rod.spells().names().count(), 1);
+            assert_eq!(rod.spells().level(spell), level);
+        }
+        assert_eq!(taken, baseline);
+        for slots in [original, taken] {
+            life.environment.chests.insert(p, slots);
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            assert!(life.open_storage(&mut w, p));
+            assert_eq!(life.chest(p), Some(&slots));
+        }
+    }
+}
+
+#[test]
+fn ocean_ruin_rods_use_five_tickets_per_pool_and_one_supported_enchantment() {
+    // 276 covers both the 12-ticket and 23-ticket tables an integral number of times.
+    for (large, rolls) in [(false, 23), (true, 12)] {
+        let mut spells = std::collections::BTreeSet::new();
+        let mut hits = 0;
+        for roll in 0..276 {
+            let mut slots = [Some(Stack::one(265)); 27];
+            slots[26] = None;
+            ruin(&mut slots, roll, large);
+            if let Some(rod) = slots[26] {
+                assert!(rod.valid());
+                assert_eq!((rod.id, rod.count, rod.damage()), (346, 1, 0));
+                assert_eq!(rod.spells().names().count(), 1);
+                spells.insert(rod.spells().names().next().unwrap());
+                hits += 1;
+            }
+            assert_eq!(&slots[..26], &[Some(Stack::one(265)); 26]);
+        }
+        assert_eq!(hits, 5 * rolls);
+        assert_eq!(spells.len(), 9);
+    }
+}
