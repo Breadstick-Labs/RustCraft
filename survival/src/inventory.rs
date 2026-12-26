@@ -208,7 +208,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | crate::orchard::PUMPKIN_PIE | FIRST_EXTENDED_BLOCK..)
             || self.frost_walker_boots() != 0
     }
 
@@ -474,6 +474,7 @@ impl Stack {
                 | 415
                 | 423
                 | 424
+                | crate::orchard::PUMPKIN_PIE
                 | 701
                 | 702
                 | 620

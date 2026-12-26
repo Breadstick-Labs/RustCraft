@@ -112,7 +112,7 @@ fn chance(s: Stack) -> Option<u64> {
         // Golden dandelions (variant 4) cannot be composted.
         | (250, 0..=3 | 5..=12) => 65,
         (99 | 100 | 192 | 297 | 357 | crate::orchard::BAKED_POTATO | 4099 | 4369 | 4370, 0) | (157, 2 | 3) => 85,
-        (354, 0) => 100,
+        (354 | crate::orchard::PUMPKIN_PIE, 0) => 100,
         _ => return None,
     })
 }

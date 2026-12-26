@@ -253,6 +253,7 @@ fn compost_waits_a_second_consumes_failures_and_yields_once() {
         (296, Some(65)),
         (297, Some(85)),
         (354, Some(100)),
+        (720, Some(100)),
         (280, None),
     ] {
         assert_eq!(chance(Stack::one(id)), rate);

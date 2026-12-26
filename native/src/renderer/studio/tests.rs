@@ -160,13 +160,13 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     assert!(seen.contains(&620));
     assert!(seen.contains(&656));
     for id in [
-        411, 412, 413, 423, 424, 657, 659, 660, 661, 677, 682, 685, 686, 701,
+        411, 412, 413, 423, 424, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720,
     ] {
         assert!(seen.contains(&id));
     }
     // The base stew and the torchflower recipe both appear in the catalog.
     assert_eq!(seen.iter().filter(|&&id| id == 682).count(), 2);
-    assert_eq!(seen.len(), 96);
+    assert_eq!(seen.len(), 97);
 }
 
 #[test]

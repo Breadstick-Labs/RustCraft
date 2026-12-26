@@ -35,9 +35,9 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 95);
+    assert_eq!(result.len(), 96);
     for id in [
-        411, 412, 413, 423, 424, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701,
+        411, 412, 413, 423, 424, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720,
     ] {
         assert!(result.contains(&Stack::one(id)));
     }

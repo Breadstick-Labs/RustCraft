@@ -7,5 +7,6 @@ pub const POISONOUS_POTATO: u16 = 661;
 pub const BEETROOT_SEEDS: u16 = 684;
 pub const BEETROOT: u16 = 685;
 pub const BEETROOT_SOUP: u16 = 686;
+pub const PUMPKIN_PIE: u16 = 720;
 pub const PITCHER_POD: u16 = 687;
 pub const TORCHFLOWER_SEEDS: u16 = 688;

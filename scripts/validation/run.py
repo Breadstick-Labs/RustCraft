@@ -439,7 +439,7 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 412 413 423 424 515 516 517 518 584 585 656 657 659 660 661 685 686 701",
+        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 412 413 423 424 515 516 517 518 584 585 656 657 659 660 661 685 686 701 720",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",

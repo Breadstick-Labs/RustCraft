@@ -138,6 +138,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (685, 1),
         (686, 6),
         (701, 4),
+        (720, 8),
     ];
     let registered: Vec<_> = ITEMS
         .iter()

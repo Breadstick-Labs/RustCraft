@@ -42,6 +42,7 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         282 | 366 | 682 | crate::orchard::BEETROOT_SOUP => (6, 0.6),
         297 | 350 | 412 => (5, 0.6),
         413 => (10, 0.6),
+        crate::orchard::PUMPKIN_PIE => (8, 0.3),
         424 => (6, 0.8),
         322 | 701 => (4, 1.2),
         320 | 364 => (8, 0.8),

@@ -10,7 +10,7 @@ use rustcraft_voxel::World;
 use serde_json::json;
 
 // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-const FOODS: [(u16, u8, u16); 36] = [
+const FOODS: [(u16, u8, u16); 37] = [
     (199, 2, 4),
     (260, 4, 24),
     (282, 6, 72),
@@ -47,6 +47,7 @@ const FOODS: [(u16, u8, u16); 36] = [
     (685, 1, 12),
     (686, 6, 72),
     (701, 4, 96),
+    (720, 8, 48),
 ];
 
 const AIM: Aim = Aim {
@@ -379,4 +380,27 @@ fn cookie_restores_two_points_and_a_small_saturation_reserve() {
     eat(&mut World::new(441), &mut Life::default(), &mut actor, 357);
     assert_eq!(actor.vitals.food, 2);
     assert!((actor.vitals.saturation - 0.4).abs() < 1e-5);
+}
+
+#[test]
+fn pumpkin_pie_from_a_pocket_grid_keeps_ingredients_and_servings_distinct() {
+    let mut pack = crate::Pack::default();
+    for (cell, id) in [(0, 353), (3, 344), (4, 86)] {
+        pack.grid.slots[cell] = Some(Stack::one(id));
+    }
+    let pie = Stack::one(720);
+    assert_eq!(pack.take_result(false, None), Some(pie));
+    assert!(pack.grid.slots.iter().all(Option::is_none));
+    let saved: crate::Pack = serde_json::from_slice(&serde_json::to_vec(&pack).unwrap()).unwrap();
+    assert_eq!(saved.cursor, Some(pie));
+    for id in [86, 353, 344, 103, 382, 296] {
+        assert!(!crate::life::consumable(id));
+    }
+    assert!(Stack { count: 64, ..pie }.valid());
+    assert!(!Stack { count: 65, ..pie }.valid());
+    let invalid = Stack { meta: 1, ..pie };
+    let bytes = serde_json::to_vec(&invalid).unwrap();
+    assert!(serde_json::from_slice::<Stack>(&bytes).is_err());
+    assert!(!invalid.valid());
+    assert!(!invalid.valid_for_transfer());
 }
