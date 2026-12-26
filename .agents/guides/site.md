@@ -44,12 +44,12 @@ Keep the two engines separate. A player visit should make no requests to `/studi
 
 Build the site before testing. Install full Chromium for macOS WebGPU. [Playwright](../../site/playwright.config.js) starts local Wrangler on port 8793 with a test D1 database when `RUSTCRAFT_TEST_URL` is unset. Keep one worker for clipboard tests.
 
-Check for GPU work outside the queue and wait for it to finish. For factory work, use the coordinator's GPU helper and assigned run, card and owner IDs in place of the standalone example.
+Check for GPU work outside the queue and wait for it to finish. For factory work, use the assigned run, card and owner IDs in place of the standalone example.
 
 ```sh
 unset RUSTCRAFT_TEST_URL
 (cd site && npx --no-install playwright install chromium)
-gpu=.agents/skills/software-factory/scripts/gpu.mjs
+gpu=scripts/gameqa/gpu.mjs
 node "$gpu" status
 node "$gpu" run standalone site my-agent -- npm --prefix site run test:browser -- website.spec.js --grep 'all downloads are from one native release'
 ```

@@ -17,6 +17,7 @@ Start with the row that matches the requested change. Read the linked code on yo
 | Untrusted inputs, keys, reports, release trust | [Security](security.md) | Rejection behavior and [private disclosure](../../SECURITY.md) |
 | Browser packaging, Worker, downloads | [Website](site.md) | The actual files staged in the built site |
 | Regressions, local automation, visual checks | [Testing](testing.md) | One reproducible case and its machine verdict |
+| A coordinated backlog, review queue or interrupted run | [Breadstick Factory](factory.md) | Current claims, exact revisions and the agreed delivery point |
 | PRs, branches, CI routing, releases | [Delivery](delivery.md) | The exact revision and checks that ran |
 
 ## Start a session

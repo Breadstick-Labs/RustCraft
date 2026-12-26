@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://factory.breadsticklabs.com/schemas/factory.v1.json
+apiVersion: factory.breadsticklabs.com/v1
+kind: Factory
+metadata:
+  name: rustcraft
+  title: RustCraft
+  description: Implement, review and test changes before delivery.
+spec:
+  owner: Breadstick Labs
+  mode: learn
+  roles:
+    - {id: developer, label: Developer}
+    - {id: reviewer, label: Independent reviewer}
+    - {id: tester, label: Independent tester}
+    - {id: coordinator, label: Coordinator}
+  entry: [implement]
+  coordination:
+    readyAt: [pr]
+  stages:
+    - id: implement
+      label: Implement
+      role: developer
+      description: Work in an isolated checkout. Record the full commit and focused checks.
+      recordRevision: true
+    - id: review
+      label: Review
+      role: reviewer
+      description: Inspect the exact diff against the acceptance criteria and record findings.
+      matchRevision: implement
+      independentOf: [implement]
+    - id: test
+      label: Test
+      role: tester
+      description: Verify the reviewed commit independently. Record commands, results and gaps.
+      matchRevision: implement
+      independentOf: [implement, review]
+    - id: pr
+      label: Locally accepted
+      role: coordinator
+      description: Ready for integration. Publishing, CI and merging require separate checks.
+      complete: true
+  transitions:
+    - {from: implement, to: review}
+    - {from: review, to: test}
+    - {from: test, to: pr}
+    - {from: review, to: implement, label: Changes requested, reset: true}
+    - {from: test, to: implement, label: Test failed, reset: true}
+    - {from: pr, to: implement, label: Reopen, reset: true}

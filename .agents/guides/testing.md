@@ -24,7 +24,7 @@ For wider simulation coverage, use `python3 scripts/gameqa/qa.py check full`. Fo
 Follow [integration setup](../../scripts/gameqa/README.md#prepare-the-checkout) first. Check with active testers about GPU work outside the shared queue. Run the expensive local suite **once on the combined gameplay revision before handoff**. Keep it out of CI and routine edit loops. Documentation-only changes can use link, command and tooling checks.
 
 ```sh
-node .agents/skills/software-factory/scripts/gpu.mjs status
+node scripts/gameqa/gpu.mjs status
 python3 scripts/gameqa/integration.py
 ```
 

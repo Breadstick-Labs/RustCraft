@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -51,14 +51,38 @@ test('PRs use the merge base and check every path, including both sides of moves
   assert.equal(pullRequest(moved, commit()).siteOnly, false)
 })
 
-test('factory-only work skips the gate and publication while mixed changes retain their checks', t => {
-  const before = repository(t)
+test('the stack profile names the release workflow and active check jobs', () => {
+  const profile = JSON.parse(readFileSync(new URL('../../.factory/github.json', import.meta.url)))
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').split(/\r?\n/)
+  assert.equal(profile.repository, 'Breadstick-Labs/RustCraft')
+  assert.equal(profile.trunk, 'main')
+  assert.equal(profile.revision, 'git-sha1')
+  assert.ok(workflow.includes('name: ' + profile.workflow))
+  assert.equal(profile.gate, 'Gate')
+  assert.deepEqual(profile.tip, [['Verify website and release tooling'], ['Check Windows workspace', 'Test core gameplay and input']])
+  assert.deepEqual(profile.whenTitleContains['[full ci]'], ['Check Windows workspace'])
+  for (const job of [profile.gate, ...profile.tip.flat()]) {
+    assert.ok(workflow.includes('    name: ' + job), 'Update the delivery profile for ' + job)
+  }
+})
+
+test('replacing the local coordinator and editing the catalog retain CI without publishing', t => {
+  repository(t)
   mkdirSync('.agents/skills/software-factory/scripts', { recursive: true })
   writeFileSync('.agents/skills/software-factory/scripts/factory.mjs', 'tool')
   mkdirSync('site/tests')
   writeFileSync('site/tests/software-factory.test.mjs', 'test')
+  const before = commit()
+  git('rm', '-qr', '.agents/skills/software-factory', 'site/tests/software-factory.test.mjs')
+  mkdirSync('.factory')
+  writeFileSync('factory.yaml', 'catalog')
+  writeFileSync('.factory/github.json', 'profile')
+  writeFileSync('.factory/.gitignore', '/runs/')
   const tooling = commit()
+  writeFileSync('factory.yaml', 'edited catalog')
+  const catalog = commit()
   mkdirSync('.github/workflows', { recursive: true })
+  mkdirSync('site/tests', { recursive: true })
   mkdirSync('scripts')
   writeFileSync('.github/workflows/ci.yml', 'workflow')
   writeFileSync('scripts/ci-scope.mjs', 'detector')
@@ -68,15 +92,14 @@ test('factory-only work skips the gate and publication while mixed changes retai
   const checks = (base, head, title = '') => suite('pull_request', {
     pull_request: { base: { sha: base }, head: { sha: head }, title },
   }, pullRequest(base, head))
-  for (const head of [tooling, after]) {
-    assert.equal(checks(before, head), 'factory')
-    assert.equal(checks(before, head, '[full ci]'), 'full')
-    const push = { ref: 'refs/heads/main', before, after: head }
+  for (const [base, head, suiteName] of [[before, tooling, 'site'], [tooling, catalog, 'site'], [before, after, 'quick']]) {
+    assert.equal(checks(base, head), suiteName)
+    assert.equal(checks(base, head, '[full ci]'), 'full')
+    const push = { ref: 'refs/heads/main', before: base, after: head }
     const result = scope('push', push, () => assert.fail('release lookup'))
-    assert.deepEqual(result, { siteOnly: true, factory: true })
-    assert.equal(suite('push', push, result), 'factory')
+    assert.deepEqual(result, { siteOnly: true })
+    assert.equal(suite('push', push, result), 'site')
   }
-  assert.equal(checks(tooling, after), 'quick')
   assert.equal(canPublish('website', before, after), true)
   writeFileSync('site/index.html', 'website')
   const site = commit()
@@ -87,6 +110,9 @@ test('factory-only work skips the gate and publication while mixed changes retai
   assert.equal(checks(before, game), 'quick')
   assert.equal(pullRequest(before, game).siteOnly, false)
   assert.deepEqual(scope('push', { ref: 'refs/heads/main', before, after: game }), { siteOnly: false })
+  git('checkout', '-q', '--detach', catalog)
+  writeFileSync('.factory/unreviewed.mjs', 'code')
+  assert.equal(pullRequest(before, commit()).siteOnly, false)
 })
 
 test('handbook Markdown is maintenance and cannot mask game changes or scripts', t => {
@@ -113,8 +139,7 @@ test('local game QA is maintenance on ordinary PRs and main pushes', t => {
   mkdirSync('scripts/gameqa/tests', { recursive: true })
   writeFileSync('scripts/gameqa/tests/check.mjs', 'test')
   const qa = commit()
-  mkdirSync('.agents/skills/software-factory', { recursive: true })
-  writeFileSync('.agents/skills/software-factory/SKILL.md', 'instructions')
+  writeFileSync('factory.yaml', 'catalog')
   writeFileSync('CONTRIBUTING.md', 'guide')
   const tooling = commit()
   for (const after of [qa, tooling]) {
@@ -243,11 +268,11 @@ test('only a verified combined tooling stack skips the version check and still r
   mkdirSync('site/tests')
   writeFileSync('site/tests/ci-scope.test.mjs', 'test')
   const lower = commit()
-  mkdirSync('.agents/skills/software-factory', { recursive: true })
-  mkdirSync('.agents/guides')
+  mkdirSync('.agents/guides', { recursive: true })
   writeFileSync('.agents/guides/testing.md', 'guide')
-  writeFileSync('.agents/skills/software-factory/SKILL.md', 'instructions')
-  writeFileSync('site/tests/software-factory.test.mjs', 'test')
+  writeFileSync('factory.yaml', 'catalog')
+  mkdirSync('.factory')
+  writeFileSync('.factory/github.json', 'profile')
   writeFileSync('CONTRIBUTING.md', 'guide')
   const tip = commit()
   const stack = { number: 5, base: { ref: 'main', sha: null }, position: 2, size: 2 }

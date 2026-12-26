@@ -1,0 +1,14 @@
+{
+  "repository": "Breadstick-Labs/RustCraft",
+  "trunk": "main",
+  "workflow": "RustCraft",
+  "gate": "Gate",
+  "tip": [
+    ["Verify website and release tooling"],
+    ["Check Windows workspace", "Test core gameplay and input"]
+  ],
+  "whenTitleContains": {
+    "[full ci]": ["Check Windows workspace"]
+  },
+  "revision": "git-sha1"
+}

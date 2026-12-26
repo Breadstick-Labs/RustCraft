@@ -17,7 +17,7 @@ import threading
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SITE = ROOT / "site"
-GPU = ROOT / ".agents/skills/software-factory/scripts/gpu.mjs"
+GPU = HERE / "gpu.mjs"
 JOURNEYS = {
     "field_to_baked_potato",
     "cowherd_to_milk_cure",

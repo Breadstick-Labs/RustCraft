@@ -47,7 +47,7 @@ npm ci --prefix site
 Check with active testers about runs outside the [shared GPU queue](../../CONTRIBUTING.md#check-game-changes) and wait for release. From a stable checkout, run the suite directly.
 
 ```sh
-node .agents/skills/software-factory/scripts/gpu.mjs status
+node scripts/gameqa/gpu.mjs status
 python3 scripts/gameqa/integration.py
 ```
 
@@ -91,12 +91,12 @@ cargo build --locked --profile desktop -p rustcraft-native --features item-studi
 
 Use the same machine, GPU, driver, backend and look for both sides. Record both revisions and the render environment. Frame manifests record the platform, architecture and backend override only.
 
-Check with active testers about work outside the [shared GPU queue](../../CONTRIBUTING.md#check-game-changes) and wait for release. Queue each capture or export once. The examples use a sibling baseline checkout and standalone IDs. Factory workers use the coordinator's queue script and assigned run, card and owner IDs.
+Check with active testers about work outside the [shared GPU queue](../../CONTRIBUTING.md#check-game-changes) and wait for release. Queue each capture or export once. The examples use a sibling baseline checkout and standalone IDs. Factory workers use the assigned run, card and owner IDs.
 
 ```sh
 before=../rustcraft-base/target/desktop/rustcraft-studio
 after=target/desktop/rustcraft-studio
-gpu=.agents/skills/software-factory/scripts/gpu.mjs
+gpu=scripts/gameqa/gpu.mjs
 node "$gpu" status
 ```
 

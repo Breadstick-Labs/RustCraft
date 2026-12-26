@@ -13,15 +13,14 @@ export function dependencyKey(lock) {
 
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
-const factory = ['.agents/skills/software-factory/**', 'site/tests/software-factory.test.mjs']
+const factory = ['factory.yaml', '.factory/github.json', '.factory/.gitignore']
+// Diffs from earlier releases include the deletion of the retired coordinator.
+const retired = ['.agents/skills/software-factory/**', 'site/tests/software-factory.test.mjs']
 const support = ['CONTRIBUTING.md', '.agents/guides/*.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs']
-const factoryPaths = [...factory, ...support, '.github/workflows/ci.yml']
-const outsideFactory = factoryPaths.map(path => ':(exclude)' + path)
-const gameQA = 'scripts/gameqa/**'
-const tooling = [...factory, gameQA]
+const tooling = [...factory, ...retired, 'scripts/gameqa/**']
 const outsideTooling = [...tooling, ...support].map(path => ':(exclude)' + path)
 const maintenance = [
-  ...factoryPaths, gameQA,
+  ...tooling, ...support, '.github/workflows/ci.yml',
   '.github/workflows/codeql.yml', '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md', 'SECURITY.md',
 ]
 const sitePaths = ['site/', 'LICENSE', ...maintenance.filter(path => path.startsWith('site/')).map(path => ':(exclude)' + path)]
@@ -37,8 +36,6 @@ function changed(range, ...paths) {
 function scopeOfDiff(range) {
   if (changed(range, ...outsideSite)) return 'game'
   if (changed(range, ...sitePaths)) return 'site'
-  // Require a factory change. Workflow or scope edits on their own still exercise CI.
-  if (changed(range, ...factory) && !changed(range, ...outsideFactory)) return 'factory'
   return changed(range, ...maintenance) ? 'maintenance' : 'game'
 }
 
@@ -91,11 +88,9 @@ function reusableTag(before, api) {
 
 // Keep release eligibility independent of how much a PR needs to test.
 export function suite(event, payload, result) {
-  if (event === 'push' && result.factory) return 'factory'
   if (event !== 'pull_request') return result.siteOnly ? 'site' : 'full'
   if (result.intermediate) return 'layer'
   if (payload.pull_request.title?.includes('[full ci]')) return 'full'
-  if (result.factory) return 'factory'
   if (result.stackTip || !result.siteOnly) return 'quick'
   const { base, head } = payload.pull_request
   // Exercise the PR gate itself on workflow changes without publishing a game.
@@ -124,7 +119,6 @@ export function scope(event, payload, api) {
     // An unconfirmed branch above main could still have game changes below it.
     if (payload.pull_request.stack || (base.ref && base.ref !== 'main')) return { siteOnly: false }
     const kind = scopeOfDiff(base.sha + '...' + head.sha)
-    if (kind === 'factory') return { siteOnly: true, factory: true }
     return { siteOnly: kind !== 'game' }
   }
   if (event === 'workflow_dispatch' && payload.ref === 'refs/heads/main') {
@@ -133,7 +127,6 @@ export function scope(event, payload, api) {
   }
   if (event === 'push' && payload.ref === 'refs/heads/main' && !payload.forced && !payload.created) {
     const kind = scopeOfDiff(payload.before + '..' + payload.after)
-    if (kind === 'factory') return { siteOnly: true, factory: true }
     // The workflow runs verification without publishing when site_only has no tag.
     if (kind === 'maintenance') return { siteOnly: true }
     if (kind !== 'site') return { siteOnly: false }

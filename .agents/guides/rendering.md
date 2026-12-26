@@ -43,7 +43,7 @@ The Node fixtures exercise the [pixel checks](../../scripts/gameqa/client.mjs) w
 For an opt-in browser reproduction, complete [integration setup](../../scripts/gameqa/README.md#prepare-the-checkout) and coordinate with active testers. The runner queues itself. Factory testers append `--queue RUN CARD OWNER` with assigned IDs.
 
 ```sh
-node .agents/skills/software-factory/scripts/gpu.mjs status
+node scripts/gameqa/gpu.mjs status
 python3 scripts/gameqa/integration.py --only client
 ```
 
