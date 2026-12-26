@@ -105,20 +105,34 @@ factory track < "$dir/public.json"
 - On restart run `factory resume` after checking the recorded scope. This also recovers a missing or malformed board from `recovery.json`. Inspect the next action, claimed cards under `reconcile`, their worktrees and their last receipts. Recheck the remote before continuing with `ready` cards. Rerun the watcher on a bound stack. Never infer local commits or proof from the issue alone. If both copies are missing, reconstruct only verified work from the plan, worktrees, issues and remote commits and revalidate uncertain cards.
 - If `syncPending` is true or a sync failed, keep local work moving and run `factory sync` after resolving the cause. Check the issue at handoff. If initial creation was interrupted, locate the issue by title and run ID and run `factory sync ISSUE_NUMBER`. Only use `factory sync create` after verifying no issue was created. The helper refuses to replace an unrelated or manually changed body. Preserve human edits and reconcile before retrying.
 
+## Choose checks for the changed behavior
+
+Give developers and testers the smallest deterministic check that exercises each acceptance criterion. Use [local game QA](../../../scripts/gameqa/README.md) for catalog, food and mob scenarios, fixed Studio frames or existing export comparisons. Require a new or updated automated scenario for uncovered behavior, including UI and input. Testers return coverage gaps for rework.
+
+Before handoff, assign one tester to run the expensive local integration suite once per combined gameplay change or branch. Use the combined revision and record its SHA, command, cases and JSON verdict. Skip per-edit runs and keep the suite out of CI. Preserve requested validation, CONTRIBUTING.md checks and existing CI gates.
+
+```sh
+python3 scripts/gameqa/integration.py --queue "$run" "$card" "$owner"
+```
+
+Append `--only NAME` to reproduce a failing case. A focused pass covers just that case. Verify the corrected combined revision before handoff. A green run needs no manual playthrough or image review. Reserve human input for intentional design choices. Keep baselines, reports and images local.
+
 ## Coordinate local GPU testing across factories
 
 At startup, on resume and before any GPU test, check the shared queue and any existing handoff with other active agents and factory coordinators. Include older runs and interactive sessions outside this skill. Coordinate directly with known active agents about unregistered work and agree on a handoff before starting. If a known user is still running tests outside the queue, wait for release. Never interrupt someone else's process. A card lock only protects its own board.
 
-Give every role the coordinator checkout path, run, card and owner IDs. Use this same helper from the **test worktree** for all local browser game or Studio tests, native GPU tests, WGPU/Metal captures and performance runs, including coordinator checks, retries and mixed suites. The queue works across independent checkouts under the same OS account. Remote GitHub runners are separate.
+Give every role the coordinator checkout path, run, card and owner IDs. Run `integration.py` directly so it builds outside the GPU reservation and queues each browser phase automatically. It honors an existing outer reservation. Never wrap it twice.
+
+Use the helper from the **test worktree** for other local browser game or Studio tests, native GPU tests, WGPU/Metal captures and performance runs, including coordinator checks, retries and mixed suites. The queue works across independent checkouts under the same OS account. Remote GitHub runners are separate.
 
 ```sh
 gpu="$coordinator/.agents/skills/software-factory/scripts/gpu.mjs"
 node "$gpu" status
 # Example from the worker's site directory
-node "$gpu" run "$run" "$card" "$owner" -- npm run test:browser
+node "$gpu" run "$run" "$card" "$owner" -- npm run test:browser -- game.spec.js --grep 'browser wheel notches'
 ```
 
-- Wrap the outer foreground command once. It waits in arrival order, announces acquisition, runs the test and returns its exit status. For manual gameplay run `node "$gpu" hold "$run" "$card" "$owner"` in a persistent interactive terminal. Wait for acquisition before opening clients. Close the test clients and press Enter to release. Keep each turn to a focused group of checks and rejoin for retries when others are waiting.
+- Wrap the outer foreground command once. It waits in arrival order, announces acquisition, runs the test and returns its exit status. For interactive design work run `node "$gpu" hold "$run" "$card" "$owner"` in a persistent interactive terminal. Wait for acquisition before opening clients. Close the test clients and press Enter to release. Keep each turn to a focused group of checks and rejoin for retries when others are waiting.
 - Announce waits, acquisition and release to the coordinator. The portal shows reservations for all runs. Continue CPU-only work while queued. Keep compiles, downloads and unrelated checks outside the reservation where possible. Avoid competing load during performance measurements.
 - On pause or interruption, cancel only your pending requests, close your own test clients, and reconcile live reservations before rejoining. Dead processes clear automatically. A queue error or unknown owner requires investigation. Never bypass the queue, manually delete it or infer that an unregistered test is idle from an empty list.
 
@@ -130,7 +144,7 @@ Spawn multiple top-level agents for independent ready cards, subject to availabl
 
 1. **Implement** — Claim an unowned, unblocked card. Record the worktree and agent ID. Give each writer an isolated worktree, exact starting SHA including accepted dependencies, allowed paths, task and acceptance check. Workers return atomic local commits, changed paths, evidence and gaps. Only the coordinator integrates or pushes.
 2. **Review** — Hand the exact commit and base to a different agent for read-only review. Check the diff against acceptance, references, regressions, security, compatibility and scope. Require actionable findings with locations or a documented pass.
-3. **Test** — Assign a fresh tester to the same SHA. Reproduce the original failure on the baseline when possible. Run focused positive, negative and integration tests. Play changed gameplay in the browser and verify visible outcomes. Record commands, results, seed and environment. A compilation alone cannot establish gameplay correctness.
+3. **Test** — Assign a fresh tester to the same SHA. Reproduce the original failure on the baseline when possible. Independently run the selected checks, including positive, negative and integration cases. Record commands, results, seed, environment and uncovered behavior. A compilation alone cannot establish gameplay correctness.
 4. **Rework** — Return any unresolved finding to implementation with a reproducer and expected result. Repeat independent review and testing after every change. After two identical failures, investigate the baseline, dependencies, fixtures and environment with a fresh owner. Keep unrelated cards moving. Never weaken expectations to get a pass.
 5. **PR** — Only accepted cards enter the PR queue. Reconcile dependencies and review the combined diff. Keep integrated revisions, proof and rollback points. If the combined behavior changes, return affected cards and rerun the cycle. Finish when every acceptance check has evidence and no actionable findings remain.
 
