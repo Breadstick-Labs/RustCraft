@@ -14,30 +14,54 @@ export function checkFrame(rgb, expected) {
     return Math.abs(rgb[i] - r) <= 4 && Math.abs(rgb[i + 1] - g) <= 4 && Math.abs(rgb[i + 2] - b) <= 4
   }
 
-  // Inventory uses nine 40px wells with 3px gaps. Look for rows of empty
-  // bag slots and the gold outline on the fifth slot in the belt below.
-  let rows = 0, gold = 0
+  // Find each row of 40px inventory slots from its top and bottom
+  // outlines. Leave room for a hovered slot and the selected one.
+  const rows = [], highlights = []
+  const gold = (x, y) => near(x, y, 255, 172, 110)
   for (let y = 310; y < 570; y++) {
     let wells = 0
     for (let x = 448; x < 832; x += 43) {
-      if (near(x + 20, y, 12, 20, 33) && near(x, y, 81, 103, 125)) wells++
+      if (near(x + 20, y, 81, 103, 125) && near(x + 20, y + 39, 81, 103, 125) &&
+          near(x + 20, y + 20, 12, 20, 33)) wells++
+      if (!gold(x + 20, y) || !gold(x + 20, y + 39)) continue
+      let edges = 0
+      for (let d = 4; d < 36; d++) {
+        if (gold(x + d, y) && gold(x + d, y + 39) && gold(x, y + d) && gold(x + 39, y + d)) edges++
+      }
+      if (edges >= 28) highlights.push([x, y])
     }
-    if (wells >= 8) rows++
-    for (let x = 616; x < 664; x++) if (near(x, y, 255, 172, 110)) gold++
+    if (wells >= 7) rows.push(y)
   }
   if (expected === 'inventory') {
-    if (rows < 50 || gold < 150) throw Error('Missing inventory grid or slot 5 outline: ' + JSON.stringify({ rows, gold }))
+    // Three rows at 3px spacing, then the belt below a 6px separator.
+    const [first, second, third, belt] = rows
+    if (rows.length !== 4 || second - first !== 43 || third - second !== 43 ||
+        belt - third !== 52 || highlights.length !== 1 || highlights[0][0] !== 620 || highlights[0][1] !== belt ||
+        !near(640, belt + 20, 40, 57, 75)) {
+      throw Error('Expected inventory grid and only belt slot 5 selected: ' + JSON.stringify({ rows, highlights }))
+    }
     return expected
   }
-  if (rows > 10 || gold > 75) throw Error('Inventory still visible in play: ' + JSON.stringify({ rows, gold }))
+  if (rows.length || highlights.length) throw Error('Inventory still visible in play: ' + JSON.stringify({ rows, highlights }))
 
-  // Exclude the HUD, crosshair and pointer-lock hint on both sides.
+  // Require local contrast across the lower world on each side. A sky
+  // gradient can contain many colors but has no horizontal texture.
   for (const left of [80, 800]) {
     const colors = new Set()
-    for (let y = 200; y < 560; y += 10) {
-      for (let x = left; x < left + 400; x += 10) colors.add(rgb.readUIntBE(at(x, y), 3))
+    let textured = 0
+    for (let y = 400; y < 560; y += 8) {
+      let changes = 0
+      for (let x = left; x < left + 395; x += 5) {
+        const i = at(x, y), j = at(x + 5, y)
+        colors.add(rgb.readUIntBE(i, 3))
+        if (Math.abs(rgb[i] - rgb[j]) + Math.abs(rgb[i + 1] - rgb[j + 1]) +
+            Math.abs(rgb[i + 2] - rgb[j + 2]) >= 18) changes++
+      }
+      if (changes >= 6) textured++
     }
-    if (colors.size <= 16) throw Error('Blank terrain at x=' + left + ', colors=' + colors.size)
+    if (colors.size <= 16 || textured < 8) {
+      throw Error('Blank terrain at x=' + left + ', colors=' + colors.size + ', textured rows=' + textured)
+    }
   }
 
   // At 1x scale, survival_ui/belt.rs raises the selected 56px slot
