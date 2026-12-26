@@ -16,10 +16,14 @@ fn nursery_split(attack: bool) {
         if attack {
             let e = g.life.entities.iter_mut().find(|e| e.id == victim).unwrap();
             e.health = 1;
-            let [x, y, z] = g.life.entities.iter().find(|e| e.id == 1).unwrap().at;
-            g.player.feet = [x, y, z + if index == 0 { 1.2 } else { 1.5 }];
-            g.player.pitch = [-0.72, -0.42, 0.15, 0.72][index];
-            g.press(0, Command::Attack);
+            strike_nursery_seat(&mut g, index);
+            if index == 0 {
+                // The unarmored calf still dies from the first hit.
+                assert_eq!(g.actor.journal.kills, 1);
+            } else {
+                assert_eq!(links(&g), [(1, 4), (1, 3), (1, 2)]);
+                finish_nursery_passenger(&mut g, index, victim);
+            }
         } else {
             // Exercise the tick that discovers an absent member without a hit.
             g.life.entities.retain(|e| e.id != victim);

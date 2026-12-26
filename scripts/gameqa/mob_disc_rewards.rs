@@ -69,8 +69,7 @@ mod disc_rewards {
         for (mount, kind) in [(ZombieHorse, Zombie), (Chicken, Husk), (Chicken, Zombie)] {
             let mut g = mounted_loot::pair(mount, kind, true);
             g.reload();
-            g.player.pitch = if mount == Chicken { -0.27 } else { 0.21 };
-            g.press(0, Command::Attack);
+            mounted_loot::kill_seated_rider(&mut g, mount);
             assert_eq!(g.actor.journal.kills, 1);
             g.reload();
             assert!(g.life.entities.iter().any(|e| e.id == 1));

@@ -34,6 +34,65 @@ mod mounted_loot {
         g
     }
 
+    // One point against innate armor leaves a fractional wound. Confirm the
+    // intended passenger was hit and stayed seated without paying out early.
+    pub(super) fn reload_wounded_rider(g: &mut Game, id: u64) {
+        let seats = g.life.jockeys().to_vec();
+        assert!(seats.iter().any(|j| j.rider == id));
+        let wound = |g: &Game| {
+            let save = serde_json::to_value(&g.life).unwrap();
+            save["alchemy"][1]["armor_wounds"][id.to_string()]
+                .as_u64()
+                .expect("first blow must leave a wound on the intended rider")
+        };
+        let damage = wound(g);
+        assert!(damage > 0);
+        g.reload();
+        assert_eq!(wound(g), damage);
+        assert_eq!(
+            g.life.entities.iter().find(|e| e.id == id).unwrap().health,
+            1
+        );
+        assert_eq!(g.life.jockeys(), seats);
+        assert_eq!(g.actor.journal.kills, 0);
+        assert!(g.life.encounter.view(g.player.feet).rewards.is_empty());
+        assert!(
+            !g.life
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Drop(_)))
+        );
+    }
+
+    fn charge_for_rider(g: &mut Game) {
+        // Give the sword time to recharge out of reach. Rider 2 has a positive
+        // horse and camel draw on tick 21, regardless of which body died first.
+        g.player.feet = [8.5, 116., 14.5];
+        g.wait(20 - g.life.time);
+    }
+
+    pub(super) fn kill_seated_rider(g: &mut Game, mount: Creature) {
+        let (lift, pitch) = match mount {
+            Chicken => (0., -0.27),
+            ZombieHorse => (0., 0.21),
+            CamelHusk => (1., 0.),
+            _ => unreachable!(),
+        };
+        let strike = |g: &mut Game| {
+            assert_eq!(g.life.jockeys(), [Jockey { mount: 1, rider: 2 }]);
+            let [x, y, z] = g.life.entities.iter().find(|e| e.id == 1).unwrap().at;
+            g.player.feet = [x, y + lift, z + 2.];
+            g.player.pitch = pitch;
+            g.press(0, Command::Attack);
+        };
+        strike(g);
+        reload_wounded_rider(g, 2);
+        charge_for_rider(g);
+        strike(g);
+        assert_eq!(g.life.time, 21);
+        assert!(!g.life.entities.iter().any(|e| e.id == 2));
+    }
+
     fn payout(g: &Game, expected: Option<u16>) {
         assert!(g.life.jockeys().is_empty());
         assert!(g.life.valid_horses());
@@ -62,22 +121,18 @@ mod mounted_loot {
 
     #[test]
     fn rider_reward_depends_on_the_seat_at_death_across_restarts() {
-        // The same rider id and clock give a positive draw on both strike ticks.
         for (mount, kind, item) in [(ZombieHorse, Zombie, 40), (CamelHusk, Husk, 586)] {
             for young in [true, false] {
                 for rider_first in [false, true] {
                     let mut g = pair(mount, kind, young);
                     g.reload();
                     eprintln!("{mount:?} young={young} rider_first={rider_first}");
-                    g.player.pitch = if !rider_first {
-                        -0.55
-                    } else if mount == CamelHusk {
-                        g.player.feet[1] += 1.;
-                        0.0
+                    if rider_first {
+                        kill_seated_rider(&mut g, mount);
                     } else {
-                        0.21
-                    };
-                    g.press(0, Command::Attack);
+                        g.player.pitch = -0.55;
+                        g.press(0, Command::Attack);
+                    }
                     let survivor = if rider_first { 1 } else { 2 };
                     assert_eq!(g.actor.journal.kills, 1);
                     assert!(g.life.entities.iter().any(|e| e.id == survivor));
@@ -88,7 +143,11 @@ mod mounted_loot {
                     g.reload();
                     let first = collect_experience(&mut g);
                     assert!(if rider_first { &rider_xp } else { &mount_xp }.contains(&first));
-                    g.wait(3);
+                    if rider_first {
+                        g.wait(3);
+                    } else {
+                        charge_for_rider(&mut g);
+                    }
                     let at = g
                         .life
                         .entities
@@ -99,6 +158,9 @@ mod mounted_loot {
                     g.player.feet = [at[0], at[1], at[2] + 2.];
                     g.player.pitch = -0.48;
                     g.press(0, Command::Attack);
+                    if !rider_first {
+                        assert_eq!(g.life.time, 21);
+                    }
                     assert_eq!(g.actor.journal.kills, 2, "{:?} {:?}", at, g.life.entities);
                     g.reload();
                     payout(&g, expected);
@@ -123,8 +185,7 @@ mod mounted_loot {
         for kind in [Zombie, Husk] {
             let mut g = pair(Chicken, kind, true);
             g.reload();
-            g.player.pitch = -0.27;
-            g.press(0, Command::Attack);
+            kill_seated_rider(&mut g, Chicken);
             g.reload();
             assert_eq!(g.actor.journal.kills, 1);
             assert!(g.life.entities.iter().any(|e| e.id == 1));
