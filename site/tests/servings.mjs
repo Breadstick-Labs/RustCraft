@@ -26,8 +26,10 @@ export function servingEntries(report) {
     drinks.push('373:' + row.meta)
   }
   const keys = [...foods, '335:0', ...drinks]
-  // Older reports share this schema but predate the honey bottle.
-  if (Object.hasOwn(cases.item ?? {}, 620)) keys.push('620:0')
+  // Older reports share this schema but predate these servings.
+  for (const id of [620, 677, 682]) {
+    if (Object.hasOwn(cases.item ?? {}, id)) keys.push(id + ':0')
+  }
   if (cases.elixir) {
     const held = Object.entries(cases.elixir)
       .filter(([, row]) => row.form === 'Drink')
@@ -44,23 +46,29 @@ export function servingEntries(report) {
     assert.match(key, /^[1-9]\d*:(0|[1-9]\d*)$/)
     const [gain, container, used] = probe.servings[key]
     const honey = id === 620
-    const drink = honey || id === 335 || id === 373
-    const expected = drink ? (id === 335 ? 325 : 374) : cases.food[id].container
-    assert.equal(container, expected, key)
-    const nutrition = drink ? 0 : cases.food[id].food_gain
-    assert.equal(gain, honey ? 6 : nutrition, key)
+    const drink = honey || id === 335 || id === 373 || id === 677
+    const special = {
+      335: [0, 325], 373: [0, 374], 620: [6, 374], 677: [0, null], 682: [6, 281],
+    }
+    const [points, returned] = special[id] ?? [cases.food[id].food_gain, cases.food[id].container]
+    assert.equal(container, returned, key)
+    assert.equal(gain, points, key)
     assert.equal(used, 1, key)
     const beat = honey ? 10 : 8
-    const cue = id === 373 ? cases.bottle_use['Survival/' + meta] : cases.meal_cue[id + '/' + 4 * beat]
+    const duration = id === 656 ? 16 : 4 * beat
+    const cue = id === 373 ? cases.bottle_use['Survival/' + meta] : cases.meal_cue[id + '/' + duration]
     assert(cue, 'Missing serving cues for ' + key)
     const first = drink ? 'Sip' : 'Bite'
     const last = drink ? 'Gulp' : 'Finish'
-    assert.deepEqual(cue.sounds, [[beat, first], [2 * beat, first], [3 * beat, first], [4 * beat, last]], key)
+    const expected = []
+    for (let tick = beat; tick < duration; tick += beat) expected.push([tick, first])
+    expected.push([duration, last])
+    assert.deepEqual(cue.sounds, expected, key)
     const sounds = cue.sounds.map(([, name]) => samples[name])
     // Early reports predate serving_stack. Even those saves round-trip
     // aquatic stacks as tagged objects. Keep the replay key numeric.
     let data = meta
-    if (id === 199 || honey) {
+    if ([199, 411, 412, 413, 423, 424, 620, 650, 656, 657, 659, 660, 661, 677, 682, 685, 686, 701, 720].includes(id)) {
       data = { material: meta }
     } else if ((id >= 515 && id <= 518) || (id === 373 && [8205, 8269].includes(meta))) {
       data = { aquatic_item: meta }
@@ -148,7 +156,7 @@ async function controls(page, context, touch, { frames, saveAndLeave, savedWorld
     } else await page.keyboard.down('f')
     await expect(world).toHaveAttribute('aria-description', active)
     // Release on a real sound, independent of the adapter's frame rate.
-    await page.waitForFunction(n => window.servingSounds.length >= n, finish ? 4 : 1, { timeout: 45000 })
+    await page.waitForFunction(n => window.servingSounds.length >= n, finish ? sounds.length : 1, { timeout: 45000 })
     if (touch) await session.send('Input.dispatchTouchEvent', {
       type: finish ? 'touchEnd' : 'touchCancel', touchPoints: [],
     })
@@ -203,16 +211,19 @@ async function checkServing({ page, context }, entry, touch, helpers) {
   await reopenWorld(page)
   await toolbar()
   await eat(entry, true)
-  // An ordinary Use must still reach the dispenser at the same angle.
-  await select(3)
-  await use()
+  // Chorus fruit can teleport the player away from the dispenser.
+  const stationary = stack.id !== 650
+  if (stationary) {
+    await select(3)
+    await use()
+  }
   const last = await checkpoint()
   const empty = container === null ? null : { id: container, count: 1, meta: 0 }
-  expect(last.explorer.pack.items.belt.slice(0, 3)).toEqual([null, empty, null])
+  expect(last.explorer.pack.items.belt.slice(0, 3)).toEqual([null, empty, stationary ? null : stone])
   expect(last.explorer.vitals.food).toBe(food + gain)
   expect(last.explorer.journal.used[stack.id]).toBe(1)
   const devices = last.life.machines.nodes.filter(([, n]) => n.id === 23)
-  expect(devices.map(([, n]) => n.magazine)).toEqual([[[1, 0, 1]]])
+  expect(devices.map(([, n]) => n.magazine)).toEqual(stationary ? [[[1, 0, 1]]] : [[]])
   expect(errors).toEqual([])
 }
 

@@ -511,6 +511,8 @@ pub(crate) fn prepare(
         4177 if w.get(hit[0], hit[1], hit[2]).end_rod_facing() == Some(offset.map(|v| -v)) => {
             b.attached(offset.map(|v| -v))?
         }
+        // An old lit furnace item carries no fuel. Heat belongs to a running station.
+        62 => b.furnace_state(false).facing(direction),
         210 => Block::hopper(offset, true),
         27 | 28 | 66 | 211 => rustcraft_voxel::vehicles::RailPath::place(w, at, b, direction),
         64 | 228 => joinery::hinged(w, b, at, direction, local),

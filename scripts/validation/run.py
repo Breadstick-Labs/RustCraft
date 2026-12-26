@@ -399,13 +399,13 @@ def validate_meal_cues(cases):
     # release suppresses the cue due on that tick.
     rows = cases.get("meal_cue", {})
     durations = {k: 16 if k == "656" else 32 for k in cases["food"]}
-    durations.update({"335": 32, "620": 40})
+    durations.update({"335": 32, "620": 40, "677": 32, "682": 32})
     require("meal_cue", rows.keys(),
             (f"{item}/{release}" for item, hold in durations.items() for release in range(1, hold + 2)))
     for key, row in rows.items():
         item, released = key.split("/")
         tick = int(released)
-        drink = item in {"335", "620"}
+        drink = item in {"335", "620", "677"}
         duration = durations[item]
         finished = tick >= duration
         interval = max(8, duration // 4)
@@ -417,12 +417,21 @@ def validate_meal_cues(cases):
             container, gain = 325, 0
         elif item == "620":
             container, gain = 374, 6
+        elif item == "677":
+            container, gain = None, 0
+        elif item == "682":
+            container, gain = 281, 6
         else:
             serving = cases["food"][item]
             container, gain = serving["container"], serving["food_gain"]
         expect(row, f"meal_cue/{key}", item=int(item), sounds=sounds, active=min(tick, duration),
                cutoffs=[16] * len(sounds), replays=36, food_gain=gain if finished else 0,
                in_hand=container if finished else int(item), completed=finished)
+
+
+# Both the focused food probe and full registry require every ordinary stack.
+FOOD_IDS = ("199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 "
+            "412 413 423 424 515 516 517 518 584 585 650 656 657 659 660 661 685 686 701 720")
 
 
 def validate_samples(cases):
@@ -439,7 +448,7 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 411 412 413 423 424 515 516 517 518 584 585 650 656 657 659 660 661 685 686 701 720",
+        "food": FOOD_IDS,
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",

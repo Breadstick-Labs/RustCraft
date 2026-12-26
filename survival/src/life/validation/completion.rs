@@ -259,3 +259,42 @@ fn a_regeneration_pulse_can_save_a_starving_player_before_food_settles() {
     assert_eq!(a.journal.deaths, 0);
     assert_eq!(a.gear.effects[0].ticks, 49);
 }
+
+#[test]
+fn a_book_or_tack_command_cannot_preserve_a_meal_across_a_slot_change() {
+    let mut text = ['\0'; 32];
+    text[0] = 'A';
+    for command in [
+        Command::WriteBook {
+            slot: 1,
+            expected: 0,
+            revision: 0,
+            page: 0,
+            text,
+        },
+        Command::TakeBook {
+            at: [0, 116, -1],
+            expected: 0,
+        },
+        Command::HorseSlot {
+            id: 0,
+            slot: horses::TackSlot::Saddle,
+            expected: None,
+        },
+    ] {
+        let (mut l, mut w, mut a) = serving(Stack::one(297), 10);
+        a.pack.items.belt[1] = Some(Stack::one(386));
+        l.time -= 1;
+        finish(&mut l, &mut w, &mut a, 1, false, Some(command));
+        let book = a.pack.items.belt[1].unwrap();
+        assert_eq!(book.id, 386);
+        assert_eq!(book.meta != 0, matches!(command, Command::WriteBook { .. }));
+        assert!(!a.holding_meal());
+        assert!(a.interaction.gesture(l.time).meal_tick.is_none());
+        l.time += 1;
+        finish(&mut l, &mut w, &mut a, 0, false, None);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(297)));
+        assert_eq!(a.journal.used.get(&297), None);
+        assert_eq!(a.vitals.food, 10);
+    }
+}

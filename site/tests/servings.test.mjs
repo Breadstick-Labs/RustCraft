@@ -174,3 +174,34 @@ test('browser replay checks both parents with every listed feed and six meats fo
   cases.family['Sheep/124'].food = 296
   assert.throws(() => feedPairs(cases), /Sheep\/124/)
 })
+
+test('current meals preserve short timing, bottle disposal, bowl returns and material tags', () => {
+  const report = sample()
+  const c = report.cases
+  const probe = c.direct_meal['state/23']
+  c.item = { 677: {}, 682: {} }
+  c.meal_cue['677/32'] = c.meal_cue['335/32']
+  c.meal_cue['682/32'] = c.meal_cue['282/32']
+  c.meal_cue['656/16'] = { sounds: [[8, 'Bite'], [16, 'Finish']] }
+  for (const [id, gain, container] of [
+    [677, 0, null], [682, 6, 281], [656, 1, null], [650, 4, null], [720, 8, null], [411, 3, null],
+  ]) {
+    if (!c.item[id]) {
+      c.food[id] = { food_gain: gain, container }
+      if (id !== 656) c.meal_cue[id + '/32'] = c.meal_cue['366/32']
+    }
+    probe.servings[id + ':0'] = [gain, container, 1]
+    probe.cancelled++
+    probe.completed++
+  }
+  const meals = servingEntries(report)
+  for (const id of [677, 682, 656, 650, 720, 411]) {
+    const entry = meals.find(e => e.stack.id === id)
+    assert.deepEqual(entry.stack.meta, { material: 0 })
+    assert.equal(entry.drink, id === 677)
+    assert.equal(entry.container, id === 682 ? 281 : null)
+    if (id === 656) assert.deepEqual(entry.sounds, [4080, 9120])
+  }
+  c.meal_cue['656/16'] = c.meal_cue['366/32']
+  assert.throws(() => servingEntries(report), /656:0/)
+})

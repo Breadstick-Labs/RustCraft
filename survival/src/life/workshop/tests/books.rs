@@ -134,3 +134,23 @@ fn mixed_books_charge_only_for_enchantments_the_target_can_use() {
     let (_, _, a) = open(Block::Anvil, &[offer.result, second.result]);
     assert!(a.workshop().is_none());
 }
+
+#[test]
+fn fishing_books_charge_two_levels_per_rank_and_reject_unrelated_gear() {
+    for rank in 1..=3 {
+        for (donor, meta) in [
+            (book(0, rank, 0), 256 + u64::from(rank)),
+            (book(0, 0, rank), 256 + 4 * u64::from(rank)),
+        ] {
+            assert_eq!(donor.meta, meta);
+            let (_, _, a) = open(Block::Anvil, &[Stack::one(346), donor]);
+            let offer = a.workshop().unwrap();
+            assert_eq!(offer.levels, 2 * rank);
+            assert_eq!(offer.result.spells(), donor.spells());
+            for target in [261, 278, 313] {
+                let (_, _, a) = open(Block::Anvil, &[Stack::one(target), donor]);
+                assert!(a.workshop().is_none(), "{target} {donor:?}");
+            }
+        }
+    }
+}

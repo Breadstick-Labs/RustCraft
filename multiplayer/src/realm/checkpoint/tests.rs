@@ -324,3 +324,116 @@ fn pot_designs_survive_reload_in_bags_and_personal_storage() -> Result<()> {
     assert_eq!(reopened.explorers[&personal].ender_slots()[26], Some(cold));
     Ok(())
 }
+
+// V1 rooms had no inventory. Keep the v2 positional fixture intact apart
+// from the three one-byte stack fields in its first occupied belt slot.
+fn v2_belt(id: u16) -> Result<Pack> {
+    use rustcraft_survival::{Slot, Stack};
+    let mut bytes = *include_bytes!("../../../tests/fixtures/inhabited-v2.rcnet");
+    assert_eq!(&bytes[90..94], &[1, 5, 0, 3]);
+    bytes[91..94].copy_from_slice(&[id.try_into()?, 0, 64]);
+    let owner = [4; 32];
+    let mut saved = Checkpoint::decode(&bytes)?;
+    let pack = &mut saved.explorers.get_mut(&owner).unwrap().pack;
+    let stack = |count| Stack { id, meta: 0, count };
+    assert_eq!(pack.items.belt[0], Some(stack(64)));
+    assert!(stack(64).valid());
+    assert!(!stack(65).valid());
+    assert!(!stack(0).valid());
+    let mut empty = Some(stack(0));
+    assert!(!Pack::transfer(&mut empty, &mut pack.items.belt[0], false));
+    assert_eq!(empty, Some(stack(0)));
+    assert!(pack.click(Slot::Belt(0), true, false, None));
+    assert!(pack.click(Slot::Bag(0), false, false, None));
+
+    let mut current = vec![super::VERSION];
+    current.extend(serde_json::to_vec(&saved)?);
+    let mut restored = Checkpoint::decode(&current)?;
+    let pack = restored.explorers.remove(&owner).unwrap().pack;
+    assert_eq!(pack.items.belt[0], Some(stack(32)));
+    assert_eq!(pack.items.bag[0], Some(stack(32)));
+    assert!(pack.cursor.is_none());
+    Ok(pack)
+}
+
+#[test]
+fn v2_technical_stacks_remain_usable_without_becoming_palette_or_mining_rewards() -> Result<()> {
+    use rustcraft_survival::{
+        Stack, creative, harvest,
+        life::{Aim, Command, Explorer, Life},
+        placement,
+    };
+    use rustcraft_voxel::{Generator, World};
+    let palette: Vec<_> = creative::search("")
+        .map(|(_, s, _)| (s.id, s.meta))
+        .collect();
+    for (id, portable, soil, placed) in [
+        (104, 361, Block::Farmland, Block::PumpkinStem0),
+        (105, 362, Block::Farmland, Block::MelonStem0),
+        (115, 372, Block::SoulSand, Block::NetherWart),
+        (118, 380, Block::Stone, Block::Cauldron),
+        (59, 295, Block::Farmland, Block::Wheat0),
+        (83, 338, Block::Sand, Block::SugarCane),
+        (92, 354, Block::Stone, Block::Cake),
+        (62, 61, Block::Stone, Block::Furnace),
+    ] {
+        assert!(!palette.contains(&(id, 0)));
+        assert!(palette.contains(&(portable, 0)));
+        let mut actor = Explorer::default();
+        actor.pack = v2_belt(id)?;
+        let mut world = World::with_generator(47, Generator::Void);
+        let mut life = Life::default();
+        let cell = [0, 111, 0];
+        world.set(0, 110, 0, soil);
+        if id == 83 {
+            world.set(1, 110, 0, Block::Water);
+        }
+        if id == 59 {
+            world.set(-1, 111, 0, Block::Glowstone);
+        }
+        let mut aim = Aim {
+            feet: [0.5, 110., 3.5],
+            direction: [0., 0., -1.],
+            slot: 0,
+            can_place: false,
+            hit: Some(([0, 110, 0], cell)),
+        };
+        let held = |count| {
+            Some(Stack {
+                count,
+                ..Stack::one(id)
+            })
+        };
+        let denied = life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+        assert_eq!(denied.changed, None, "stack {id}");
+        assert_eq!(actor.pack.items.belt[0], held(32));
+        assert_eq!(world.get(0, 111, 0), Block::Air);
+        aim.can_place = true;
+        actor.pack.items.belt[0] = held(0);
+        let empty = life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+        assert_eq!(empty.changed, None, "empty stack {id}");
+        assert_eq!(world.get(0, 111, 0), Block::Air);
+        assert_eq!(actor.pack.items.belt[0], held(0));
+
+        actor.pack.items.belt[0] = held(32);
+        let used = life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+        assert_eq!(used.changed, Some(cell), "stack {id}");
+        assert_eq!(actor.pack.items.belt[0], held(31));
+        assert_eq!(actor.pack.items.bag[0], held(32));
+        let actual = world.get(0, 111, 0);
+        if id == 62 {
+            // A stack carries no fuel. An unopened station has no inventory
+            // entry for the periodic lit-state reconciliation to visit.
+            assert!(life.furnace_at(cell).is_none());
+            for _ in 0..21 {
+                life.tick(&mut world, &[]);
+            }
+            assert_eq!(world.get(0, 111, 0).emission(), 0);
+        }
+        assert_eq!(actual, placed, "stack {id}");
+        assert_eq!(placement::pick(actual), Some(Stack::one(portable)));
+        let mined = harvest(actual.launch_id(), 257, false, true).unwrap();
+        assert_eq!(mined.drop, (id != 92).then_some(Stack::one(portable)));
+    }
+    Ok(())
+}

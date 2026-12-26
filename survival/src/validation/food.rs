@@ -225,15 +225,15 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
     let meals = FOODS
         .into_iter()
         .map(|(id, points, _)| (id, points, if id == 656 { 16 } else { 32 }))
-        .chain([(335, 0, 32), (620, 6, 40)]);
+        .chain([(335, 0, 32), (620, 6, 40), (677, 0, 32), (682, 6, 32)]);
     for (id, points, duration) in meals {
-        let (chew, finish) = if matches!(id, 335 | 620) {
+        let (chew, finish) = if matches!(id, 335 | 620 | 677) {
             (Sip, Gulp)
         } else {
             (Bite, Finish)
         };
         let container = match id {
-            282 | 413 | 686 => Some(281),
+            282 | 413 | 682 | 686 => Some(281),
             335 => Some(325),
             620 => Some(374),
             _ => None,

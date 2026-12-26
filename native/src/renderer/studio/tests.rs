@@ -6,6 +6,7 @@ mod forge;
 mod hearth;
 mod hoppers;
 mod lush;
+mod meals;
 mod pottery;
 mod reef;
 mod stills;

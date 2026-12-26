@@ -159,6 +159,15 @@ impl Explorer {
                 && self.serving.is_some_and(|(_, s)| s.id == 650))
     }
 
+    /// Clear both a serving in progress and any pending held retry.
+    /// Call this for actions resolved before the ordinary action pass.
+    pub fn interrupt_meal(&mut self) {
+        self.serving = None;
+        if self.interaction.eating() {
+            self.interaction.activity = Activity::Idle;
+        }
+    }
+
     pub(super) fn start_meal(&mut self, slot: usize, now: u64) {
         let Some(stack) = self.pack.items.belt[slot].filter(|s| consumable_stack(*s)) else {
             return;
@@ -208,7 +217,9 @@ impl Life {
         cmd: Option<Command>,
         active: bool,
     ) -> Option<Outcome> {
-        let holding_meal = a.holding_meal();
+        // Paddling allows the current serving to finish. Every retry,
+        // including a delayed chorus fruit, needs free hands again.
+        let can_repeat = a.holding_meal() && a.craft_ticket().is_none_or(|t| !self.fleet.rowing(t));
         let serving = a.serving.take();
         let action = a.interaction.activity;
         if action == Activity::Idle {
@@ -217,7 +228,7 @@ impl Life {
             if active
                 && !mining
                 && cmd.is_none()
-                && holding_meal
+                && can_repeat
                 && let Some((slot, fruit)) = serving
                 && slot == aim.slot
                 && a.pack.items.belt[slot].is_some_and(|s| s.valid() && fruit.matches(s))
@@ -311,6 +322,7 @@ impl Life {
                     self.tick_food(a);
                 }
                 if !released
+                    && can_repeat
                     && a.vitals.health > 0
                     && a.mode != Mode::Creative
                     && (a.vitals.food < 20 || can_eat_full(item))

@@ -480,3 +480,250 @@ fn a_peaceful_refill_during_a_hold_finishes_only_the_serving_in_progress() -> Re
     assert!(!snapshot(&r, B)?.explorer.journal.used.contains_key(&297));
     Ok(())
 }
+
+#[test]
+fn fields_kitchens_and_candle_cakes_reach_both_clients_before_and_after_restart() -> Result<()> {
+    use rustcraft_voxel::{ChunkPos, World};
+
+    let kinds = [
+        Block::Farmland,
+        Block::SugarCane,
+        Block::Pumpkin,
+        Block::Melon,
+        Block::Water,
+        Block::Cocoa,
+        Block::SweetBerryBush,
+        Block::AttachedMelonStem,
+        Block::AttachedPumpkinStem,
+        Block::MelonStem,
+        Block::PumpkinStem,
+        Block::Kelp,
+        Block::KelpPlant,
+        Block::CaveVines,
+        Block::TallSeagrass,
+        Block::Bamboo,
+        Block::BrownMushroomBlock,
+        Block::RedMushroomBlock,
+        Block::Composter,
+        Block::Cake,
+        Block::Fire,
+        Block::Cauldron,
+        Block::Campfire,
+        Block::SoulCampfire,
+        Block::Furnace,
+        Block::Smoker,
+    ]
+    .map(|b| b.launch_id());
+    let blocks: Vec<_> = Block::ALL
+        .iter()
+        .copied()
+        .filter(|b| b.crop_age().is_some() || kinds.contains(&b.launch_id()))
+        .collect();
+    assert_eq!(
+        blocks.iter().filter(|b| b.cake_candle().is_some()).count(),
+        34
+    );
+    assert_eq!(
+        blocks
+            .iter()
+            .filter(|b| b.young_stem_age().is_some())
+            .count(),
+        14
+    );
+    let dir = tempfile::tempdir()?;
+    let mut realm = setup(dir.path())?;
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    // Isolate the state codec from growth and neighbour updates. No time
+    // passes between placing these states and reading the checkpoint.
+    let position = |i: usize| {
+        (
+            (i % 16) as i32,
+            128 + (i / 256) as i32,
+            (i / 16 % 16) as i32,
+        )
+    };
+    for (i, block) in blocks.iter().copied().enumerate() {
+        let (x, y, z) = position(i);
+        layer.world.set(x, y, z, block);
+    }
+    layer.revision += 1;
+    layer.revisions.insert(ChunkPos::at(0, 0), layer.revision);
+    let check = |r: &Realm| -> Result<()> {
+        for id in [A, B] {
+            let frame = r.frame(&id, &mut super::Baseline::default())?;
+            let view = super::Frame::from_scene(frame.decode_scene()?).expect("valid field scene");
+            let mut remote = World::new(53);
+            for patch in view.patches {
+                let cells: Vec<_> = patch
+                    .cells
+                    .into_iter()
+                    .map(|(i, state)| (i, Block::from_state_id(state).expect("valid block state")))
+                    .collect();
+                assert!(remote.apply_edits(
+                    ChunkPos {
+                        x: patch.x,
+                        z: patch.z
+                    },
+                    &cells
+                ));
+            }
+            for (i, block) in blocks.iter().copied().enumerate() {
+                let (x, y, z) = position(i);
+                assert_eq!(remote.get(x, y, z), block, "slot {i}, viewer {}", id[0]);
+            }
+        }
+        Ok(())
+    };
+    check(&realm)?;
+    check(&restart(realm, dir.path())?)
+}
+
+#[test]
+fn attacking_a_peer_on_the_last_bite_interrupts_the_meal() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    r.configure(crate::host::RuleOptions {
+        pvp: Some(true),
+        ..Default::default()
+    });
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([3.5, 116., 0.5]);
+    let actor = r.explorers.get_mut(&A).unwrap();
+    actor.vitals.food = 10;
+    actor.vitals.saturation = 0.;
+    actor.pack.items.belt[0] = Some(Stack::one(297));
+    tick(&mut r, Some(Command::Eat))?;
+    for _ in 1..32 {
+        tick(&mut r, None)?;
+    }
+    assert!(snapshot(&r, A)?.interaction.eating());
+    r.input(
+        &A,
+        Input {
+            yaw: std::f32::consts::FRAC_PI_2,
+            command: Some(Command::Attack),
+            ..Default::default()
+        },
+    )?;
+    r.step();
+    assert!(r.explorers[&B].vitals.health < 20);
+    tick(&mut r, None)?;
+    let f = snapshot(&r, A)?;
+    assert!(!f.interaction.eating());
+    assert_eq!(f.explorer.pack.items.belt[0], Some(Stack::one(297)));
+    assert_eq!(f.explorer.vitals.food, 10);
+    assert!(!f.explorer.journal.used.contains_key(&297));
+    Ok(())
+}
+
+#[test]
+fn two_guests_share_every_remaining_cake_size_after_restart() -> Result<()> {
+    use rustcraft_voxel::shape;
+
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    // One checkpoint for all seven cakes, each with its own comparator.
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    for x in 0..14 {
+        for z in -4..=0 {
+            layer.world.set(x, 115, z, Block::Stone);
+            for y in 116..=119 {
+                layer.world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    let site = |n: u8| 2 * i32::from(n - 1);
+    let gauge = |n| [site(n) + 1, 116, -2];
+    for n in 1..=7 {
+        layer
+            .world
+            .set(site(n), 116, -2, Block::cake((n + 1).min(7)));
+        layer
+            .life
+            .change(&mut layer.world, gauge(n), Block::Comparator);
+        layer
+            .life
+            .machines
+            .edit(&mut layer.world, gauge(n), [1., 0., 0.], [0, -1, 0]);
+    }
+
+    let bite = |r: &mut Realm, id: Id, n: u8, offset: f32| {
+        let (z, yaw) = if id == A {
+            (0.5, 0.)
+        } else {
+            (-3.5, std::f32::consts::PI)
+        };
+        r.online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([site(n) as f32 + offset, 116., z]);
+        r.input(
+            &id,
+            Input {
+                yaw,
+                pitch: (-1.37_f32).atan2(2.),
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )
+    };
+    r.explorers.get_mut(&A).unwrap().vitals.food = 6;
+    for n in 1..=6 {
+        bite(&mut r, A, n, 0.875)?;
+        r.step();
+    }
+    assert_eq!(snapshot(&r, A)?.explorer.vitals.food, 18);
+    for _ in 0..3 {
+        r.step();
+    }
+    r = restart(r, dir.path())?;
+
+    for n in 1..=7 {
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        let cake = layer.world.get(site(n), 116, -2);
+        assert_eq!(cake, Block::cake(n));
+        assert_eq!(layer.life.machines.signal(gauge(n)), 2 * n);
+        for collision in [false, true] {
+            let bounds = shape::at(cake, [Block::Air; 4], collision)
+                .bounds()
+                .unwrap();
+            assert_eq!(bounds.min, [15 - 2 * n, 0, 1]);
+            assert_eq!(bounds.max, [15, 8, 15]);
+        }
+        // A bite removes the westernmost slice. The second ray through its
+        // center must miss. At the east edge both rays hit while cake lasts.
+        let mut remaining = n;
+        for (offset, bites) in [(1. - f32::from(n) / 8., 1), (0.875, (n - 1).min(2))] {
+            for id in [B, A] {
+                let vitals = &mut r.explorers.get_mut(&id).unwrap().vitals;
+                vitals.food = 10;
+                vitals.saturation = 0.;
+                bite(&mut r, id, n, offset)?;
+            }
+            r.step();
+            let mut food = [0; 2];
+            for (i, id) in [A, B].into_iter().enumerate() {
+                let f = snapshot(&r, id)?;
+                let v = &f.explorer.vitals;
+                food[i] = v.food;
+                assert_eq!(v.saturation, if v.food == 12 { 0.4 } else { 0. });
+                assert!(!f.interaction.eating());
+            }
+            food.sort();
+            let expected = [[10, 10], [10, 12], [12, 12]];
+            assert_eq!(food, expected[usize::from(bites)], "n={n} x={offset}");
+            remaining -= bites;
+            for _ in 0..3 {
+                r.step();
+            }
+            let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+            assert_eq!(layer.world.get(site(n), 116, -2), Block::cake(remaining));
+            assert_eq!(layer.life.machines.signal(gauge(n)), 2 * remaining);
+        }
+    }
+    Ok(())
+}

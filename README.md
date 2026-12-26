@@ -16,7 +16,7 @@ For a walk on land, [explore the Uplands](docs/uplands.md) in a world created in
 
 Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain.
 
-Select food on the hotbar and **hold F** or the touch **Eat** button until the progress bar fills. Drinks show **Drink**. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. Holding right-click or touch **Use** also works when you're aiming away from stations, animals and vehicles. Ordinary food needs room in the food meter.
+Select food on the hotbar and **hold F** or the touch **Eat** button until the progress bar fills. Drinks show **Drink**. Most servings take 1.6 seconds. Dried kelp takes 0.8 seconds and a honey bottle takes 2 seconds. Release early to cancel or keep holding for another serving. Holding right-click or touch **Use** also works when you're aiming away from stations, animals and vehicles. Ordinary food needs room in the food meter.
 
 Use a bed at night or during a thunderstorm. Rest takes just over five seconds. Move or use it again to get up early. Using a nearby bed sets your return point at the pillow, even in daylight.
 

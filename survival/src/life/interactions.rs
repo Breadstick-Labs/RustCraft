@@ -384,7 +384,8 @@ impl Life {
         {
             return false;
         }
-        if stack.requires_block_palette() && !stack.valid() {
+        // A damaged save can contain an empty stack, even for legacy block IDs.
+        if stack.count == 0 || stack.requires_block_palette() && !stack.valid() {
             return false;
         }
         // Old saves can hold the standing and wall block IDs directly.

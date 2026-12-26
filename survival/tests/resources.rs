@@ -241,6 +241,11 @@ fn pillars_follow_the_clicked_face_while_kelp_stays_upright() {
                     can_place: true,
                 };
                 life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+                if id == 4097 {
+                    let mut bytes = vec![];
+                    w.snapshot().write_to(&mut bytes).unwrap();
+                    w = World::from_bytes(&bytes).unwrap();
+                }
                 assert_eq!(w.get(at[0], at[1], at[2]), pose, "{id} {axis} {sign}");
                 assert_eq!(
                     pose.stone_pillar(),
@@ -364,4 +369,60 @@ fn copper_hoe_uses_stone_tier_and_five_speed_only_for_hoe_blocks() {
         let hoe = harvest(block, 722, false, true).unwrap();
         assert_eq!((hoe.ticks, hoe.drop), (hand.ticks, hand.drop), "{block}");
     }
+}
+
+#[test]
+fn bone_blocks_pack_and_split_after_reload_without_spending_dye_or_losing_overflow() {
+    let meal = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    let white = Stack::one(721);
+    let block = Stack::one(4097);
+    let mut grid = CraftGrid::default();
+    grid.slots.fill(Some(meal));
+    let mut pack = Inventory::default();
+    let dye = Some(Stack { count: 64, ..white });
+    pack.belt.fill(dye);
+    pack.bag.fill(dye);
+    pack.belt[0] = Some(Stack { count: 63, ..block });
+    pack.belt[1] = Some(Stack { count: 56, ..meal });
+
+    let before = pack.clone();
+    for i in 0..9 {
+        for wrong in [None, Some(white)] {
+            grid.slots[i] = wrong;
+            let slots = grid.slots;
+            assert_eq!(grid.result(true), None);
+            assert_eq!(grid.collect(true, &mut pack), None);
+            assert_eq!(grid.slots, slots);
+            assert_eq!(pack, before);
+        }
+        grid.slots[i] = Some(meal);
+    }
+    assert_eq!(grid.collect(true, &mut pack), Some(block));
+    assert_eq!(grid.slots, [None; 9]);
+    assert_eq!(pack.belt[0], Some(Stack { count: 64, ..block }));
+    let mut saved: Inventory = serde_json::from_slice(&serde_json::to_vec(&pack).unwrap()).unwrap();
+    assert_eq!(saved, pack);
+
+    // Unpack one of the 64 blocks. There is only room for eight of the nine units.
+    assert!(rustcraft_survival::Pack::transfer(
+        &mut saved.belt[0],
+        &mut grid.slots[4],
+        true
+    ));
+    assert_eq!(grid.collect(false, &mut saved), None);
+    assert_eq!(saved, before);
+    assert_eq!(grid.slots[4], Some(block));
+    saved.bag[26] = None;
+    assert_eq!(
+        grid.collect(false, &mut saved),
+        Some(Stack { count: 9, ..meal })
+    );
+    assert_eq!(grid.slots, [None; 9]);
+    let mut expected = before;
+    expected.belt[1] = Some(Stack { count: 64, ..meal });
+    expected.bag[26] = Some(meal);
+    assert_eq!(saved, expected);
 }

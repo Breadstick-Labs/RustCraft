@@ -2590,6 +2590,8 @@ impl Life {
         // An interruption cannot spend items or change stations before
         // a lethal starvation pulse. The valid serving settles in place.
         if mining || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse)) {
+            // Book and mounted actions can return before advance_activity.
+            a.interrupt_meal();
             self.finish_food_if_due(a, aim.feet);
         }
         // Direct act()/act_from() callers skip the actor-tick guard; recheck
@@ -2599,6 +2601,7 @@ impl Life {
         if let Some(Ride::Craft(ticket)) = a.mount
             && let Some(exit) = self.fleet.eject_cart(w, ticket)
         {
+            a.interrupt_meal();
             a.mount = None;
             a.last_height = None;
             self.finish_food_if_due(a, aim.feet);
@@ -2735,6 +2738,7 @@ impl Life {
             return Outcome::default();
         }
         if aim.slot >= a.pack.items.belt.len() {
+            a.interrupt_meal();
             a.reset_mining();
             return Outcome::default();
         }
