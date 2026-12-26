@@ -210,6 +210,11 @@ impl Environment {
     /// A piston has already replaced this cell. Invalidate its old stage
     /// without running a second edit on the head or newly pushed block.
     pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
+        if matches!(b, Block::Pumpkin | Block::Melon) {
+            // Attached stems do not random tick. Repair them before a save
+            // can discard the piston's transient change notifications.
+            self.repair_neighbor_stems(w, t, p);
+        }
         if b.coral().is_some() {
             self.drying.cancel(p);
         }

@@ -18,9 +18,15 @@ The shore and desert coordinates work with structures on or off. If you created 
 
 ## Plant a field
 
-Till bare grass or dirt from above or from the side. Aim at the top face or a wall beside the empty planting space. Wheat, pumpkin and melon need farmland. A dry, empty plot eventually turns back to dirt. A planted plot stays tilled through a dry spell.
+Use a hoe on bare grass, dirt or a dirt path from above or from the side. Coarse dirt and rooted dirt take two passes. Aim at the top face of the tilled soil or a wall beside the empty planting space.
 
-Wheat needs light level 8 or higher to plant and 9 or higher to grow naturally. Each use of bone meal advances wheat by two to five stages, up to maturity. Ripe wheat uses no bone meal.
+Keep water within four blocks along both axes, at soil level or one block higher. Flowing water and waterlogged slabs work, and rain waters exposed plots. Give the soil time to absorb the water. A planted plot stays tilled through a dry spell. A dry, empty plot eventually turns back to dirt.
+
+Walk across the rows. Jumping or falling onto tilled soil can turn it back into dirt and break the crop.
+
+Plant wheat seeds, carrots, potatoes or beetroot seeds in alternating rows for faster growth. They need light level 8 to stay planted and 9 to grow naturally. A dark crop can break when a neighboring block changes. Open sky lets them grow even at night while you stay nearby.
+
+Each use of bone meal advances wheat, carrots and potatoes by two to five stages, up to maturity. Beetroot has a chance to gain one stage. Ripe crops use no bone meal. Save some seeds or roots to plant the next row.
 
 Pumpkin and melon stems need light level 9 or higher to grow naturally. Bone meal advances a young stem by two to five stages, up to maturity. A mature stem needs time and an empty space beside it over dirt, grass, mycelium, podzol, farmland, moss, mud or muddy mangrove roots. Fruit growing on tilled ground packs it back into dirt. Harvest all matching fruit beside a stem so it can produce again.
 

@@ -625,11 +625,7 @@ impl Environment {
             if matches!(old, Block::Pumpkin | Block::Melon)
                 || matches!(b, Block::Pumpkin | Block::Melon)
             {
-                for side in SIDES {
-                    let q = add(p, side);
-                    let neighbor = get(w, q);
-                    self.repair_stem(w, t, q, neighbor);
-                }
+                self.repair_neighbor_stems(w, t, p);
             }
             if (old.launch_id() == 203 || old.bamboo_soil())
                 && b.launch_id() != 203
@@ -760,17 +756,12 @@ impl Environment {
             return self.set(w, t, p, crop.stem_at(0));
         }
         if crop.crop_age().is_some() {
-            let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
-                15
-            } else {
-                0
-            };
             let seedling = if crop == Block::Wheat {
                 Block::Wheat0
             } else {
                 crop
             };
-            return w.light_at(p, sky) >= 8 && self.set(w, t, p, seedling);
+            return plants::crop_light(w, p) >= 8 && self.set(w, t, p, seedling);
         }
         if !self.set(w, t, p, crop) {
             return false;
@@ -1228,11 +1219,13 @@ impl Environment {
             }
             return;
         }
-        if matches!(block, Block::Farmland | Block::DirtPath)
-            && get(w, add(p, [0, 1, 0])).is_solid()
-        {
-            self.compact_plot(w, t, p, occupants);
-            return;
+        if matches!(block, Block::Farmland | Block::DirtPath) {
+            let cover = get(w, add(p, [0, 1, 0]));
+            if cover.is_solid() && (block != Block::Farmland || !plants::maintains_farmland(cover))
+            {
+                self.compact_plot(w, t, p, occupants);
+                return;
+            }
         }
         if block.cake_slices().is_some() && !get(w, down).is_solid() {
             if self.set(w, t, p, Block::Air)
@@ -1390,7 +1383,11 @@ impl Environment {
             self.set(w, t, p, Block::Air);
             return;
         }
-        if !plant_supported(w, p, block) {
+        // Darkness pauses growth immediately, but only a block update uproots
+        // the crop. Stems can survive in the dark.
+        if !plant_supported(w, p, block)
+            || matches!(block.launch_id(), 59 | 180 | 4255 | 4367) && plants::crop_light(w, p) < 8
+        {
             self.uproot(w, t, p, block);
             return;
         }

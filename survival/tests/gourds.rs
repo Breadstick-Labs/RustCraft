@@ -4,7 +4,7 @@ use rustcraft_survival::{
     placement,
     progress::Mode,
 };
-use rustcraft_voxel::{Block, Block::*, World, lighting, shape};
+use rustcraft_voxel::{Block, Block::*, Generator, World, lighting, shape};
 
 const P: [i32; 3] = [15, 116, 0];
 const FACES: [[i32; 3]; 4] = [[15, 116, -1], [16, 116, 0], [15, 116, 1], [14, 116, 0]];
@@ -114,6 +114,69 @@ fn gourds_shearing_detaches_once_faces_the_cut_and_drops_four_seeds() {
                 ..Stack::one(361)
             }]
         );
+    }
+}
+
+#[test]
+fn gourds_piston_harvest_repairs_stems_before_publication_or_reload() {
+    let switch = [16, 116, -2];
+    let piston = [16, 116, -1];
+    for (stem, fruit, item) in [(MelonStem, Melon, 360), (PumpkinStem, Pumpkin, 86)] {
+        for second in [false, true] {
+            let mut w = World::with_generator(53, Generator::End);
+            let mut life = Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            w.set(15, 115, 0, Farmland);
+            w.set(15, 116, 0, stem);
+            w.set(14, 115, 0, Dirt);
+            w.set(16, 115, 0, Dirt);
+            if second {
+                life.change(&mut w, FACES[3], fruit);
+            }
+            life.change(&mut w, FACES[1], fruit);
+            for (at, block) in [(switch, Lever), (piston, StickyPiston)] {
+                w.set(at[0], 115, at[2], Stone);
+                life.change(&mut w, at, block);
+                life.machines.edit(&mut w, at, [0., 0., 1.], [0, -1, 0]);
+            }
+            for _ in 0..3 {
+                life.tick(&mut w, &[]);
+                life.take_changes();
+            }
+            assert_eq!(w.get(15, 116, 0), stem.attached_stem(1));
+            assert!(life.machines.interact(&mut w, switch, life.time));
+            life.tick(&mut w, &[]);
+            assert_eq!(w.get(16, 116, 0), PistonHeadSouth);
+            if second {
+                assert!(life.take_changes().contains(&P));
+                assert_eq!(w.get(15, 116, 0), stem.attached_stem(3));
+                life.change(&mut w, FACES[3], Air);
+            } else {
+                // A snapshot need not drain transient machine changes first.
+                let mut bytes = Vec::new();
+                w.snapshot().write_to(&mut bytes).unwrap();
+                w = World::from_bytes(&bytes).unwrap();
+                life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            }
+            life.tick(&mut w, &[]);
+            assert_eq!(w.get(15, 116, 0), stem);
+            let drops: Vec<_> = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(stack) => Some(stack),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(drops.len(), 1);
+            assert_eq!(drops[0].id, item);
+            if fruit == Melon {
+                assert!((3..=7).contains(&drops[0].count));
+            } else {
+                assert_eq!(drops[0].count, 1);
+            }
+        }
     }
 }
 

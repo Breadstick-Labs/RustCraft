@@ -85,6 +85,62 @@ impl Life {
         }
     }
 
+    pub(super) fn trample_field(
+        &mut self,
+        world: &mut World,
+        actor: &mut Explorer,
+        player: &mut super::Player,
+        soil: super::Cell,
+        distance: f32,
+    ) {
+        use rustcraft_voxel::{Block, machines::PressureBody, player::occupied_cells};
+
+        let feet = player.feet;
+        if world.loaded_block(soil) != Some(Block::Farmland) {
+            return;
+        }
+        let bits = crate::environment::mix(world.seed() ^ self.time.rotate_left(27) ^ actor.owner);
+        let draw = (bits >> 40) as f32 / 16_777_216.;
+        if draw >= distance - 0.5 {
+            return;
+        }
+
+        // Lifting the landing player must not bury another occupant or
+        // push this body into a low ceiling at the edge of the plot.
+        let mut lifted = feet;
+        if PressureBody::Player.intersects(feet, soil, Block::Dirt) {
+            lifted[1] = soil[1] as f32 + 1.;
+        }
+        let mut self_index = None;
+        for (i, &other) in self.growth_players.iter().enumerate() {
+            if other == feet && self_index.is_none() {
+                self_index = Some(i);
+            } else if PressureBody::Player.intersects(other, soil, Block::Dirt) {
+                return;
+            }
+        }
+        let occupants = super::FarmOccupants {
+            entities: &self.entities,
+            ..Default::default()
+        };
+        if occupants.blocks(soil, Block::Dirt)
+            || occupied_cells(lifted).any(|p| {
+                let b = super::at(world, p);
+                b.is_solid() && PressureBody::Player.intersects(lifted, p, b)
+            })
+        {
+            return;
+        }
+        if self.change(world, soil, Block::Dirt) {
+            player.feet = lifted;
+            actor.last_position = Some(lifted);
+            actor.last_height = Some(lifted[1]);
+            if let Some(i) = self_index {
+                self.growth_players[i] = lifted;
+            }
+        }
+    }
+
     /// Returns whether the body touched a thorny bush during this tick.
     pub(super) fn tick_survival(
         &mut self,
@@ -236,10 +292,7 @@ impl Life {
             .or_else(|| support.map(|b| (feet[1], b.springy_landing())));
         let stopped = body.breaks_fall() || actor.mount.is_some() || protected_from_falls;
         actor.falling = descending && !stopped && landing.is_none();
-        let mut peak = motion.peak.unwrap_or(feet[1]);
-        if !motion.interrupted {
-            peak = peak.max(actor.last_height.unwrap_or(peak));
-        }
+        let peak = actor.fall_peak(feet[1], motion);
         if let Some((y, springy)) = landing
             && actor.mount.is_none()
             && !protected_from_falls
@@ -428,6 +481,47 @@ impl Life {
 }
 
 impl Explorer {
+    pub(super) fn fall_peak(&self, y: f32, motion: super::Descent) -> f32 {
+        let peak = motion.peak.unwrap_or(y);
+        if motion.interrupted {
+            peak
+        } else {
+            peak.max(self.last_height.unwrap_or(peak))
+        }
+    }
+
+    pub(super) fn can_trample(&self) -> bool {
+        self.vitals.health > 0
+            && self.mount.is_none()
+            && !self.flying
+            && !self.interaction.resting()
+            && !self.protected_from_falls()
+    }
+
+    /// Only a fresh landing can trample a plot. A delayed position sample,
+    /// walking across a seam and standing still are not new impacts.
+    pub(super) fn field_impact(
+        &self,
+        feet: Point,
+        motion: super::Descent,
+    ) -> Option<(super::Cell, f32)> {
+        let (y, _) = motion.touchdown?;
+        // Old checkpoints lack the landing cell. Never infer it from a later
+        // sample or accept a distant plot from a stale checkpoint.
+        let [x, z] = motion.field_landing?;
+        let [now_x, _, now_z] = cell(feet);
+        if now_x.abs_diff(x) > 1
+            || now_z.abs_diff(z) > 1
+            || !(0.0..=0.5).contains(&(feet[1] - y))
+            || (y - y.floor() - 15. / 16.).abs() > 0.0001
+            || !self.can_trample()
+        {
+            return None;
+        }
+        let distance = self.fall_peak(y, motion) - y;
+        (distance > 0.5).then_some(([x, y.floor() as i32, z], distance))
+    }
+
     fn reset_life(&mut self) {
         self.chart.clear();
         self.gear = Default::default();

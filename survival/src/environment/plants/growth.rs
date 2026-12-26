@@ -4,7 +4,7 @@ use rustcraft_voxel::Generator;
 
 const ROOT: Cell = [15, 110, 0];
 
-fn reload(w: &mut World, env: &mut Environment) {
+pub(super) fn reload(w: &mut World, env: &mut Environment) {
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     *w = World::from_bytes(&bytes).unwrap();
@@ -117,6 +117,18 @@ fn mature_stem(w: &mut World, env: &mut Environment) {
     assert_eq!(env.crop_age(ROOT, get(w, ROOT)), 7);
 }
 
+fn aim_down_at_stem(w: &mut World, dx: f32, dz: f32) -> (Cell, f32) {
+    let mut player = rustcraft_voxel::player::Player::new(w.seed());
+    player.relocate([
+        ROOT[0] as f32 + 0.5 + dx,
+        ROOT[1] as f32 + 1.,
+        ROOT[2] as f32 + 0.5 + dz,
+    ]);
+    player.pitch = -std::f32::consts::FRAC_PI_2;
+    let (hit, height) = player.target_height(w).unwrap();
+    (hit.cell.to_array(), height)
+}
+
 #[test]
 fn stems_respond_to_irrigation_light_and_any_matching_adjacent_fruit() {
     for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
@@ -126,6 +138,8 @@ fn stems_respond_to_irrigation_light_and_any_matching_adjacent_fruit() {
         assert!(env.plant(&mut w, 0, ROOT, stem));
         assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
         w.set(19, 109, 4, Water);
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
+        env.plant_tick(&mut w, 0, 0, [15, 109, 0]);
         assert_eq!(crop_chance(&mut w, &env, ROOT), 7);
         w.set(16, 110, 1, stem);
         assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
@@ -728,6 +742,10 @@ fn planted_stems_show_every_age_and_bone_meal_only_advances_the_stem() {
         for age in 0..=7 {
             assert_eq!(get(&mut w, ROOT), stem.stem_at(age));
             assert!(env.crops.is_empty());
+            let (hit, height) = aim_down_at_stem(&mut w, 0., 0.);
+            assert_eq!(hit, ROOT);
+            assert!((height - f32::from(2 + 2 * age) / 16.).abs() < 0.0001);
+            assert_eq!(aim_down_at_stem(&mut w, 0.1, 0.).0, add(ROOT, DOWN));
             if age == 3 {
                 reload(&mut w, &mut env);
             }
@@ -790,12 +808,13 @@ fn stem_random_ticks_reach_fruit_once_per_field_across_a_reload() {
         let run = |players: &[Point], resume| {
             let mut w = World::with_generator(76, Generator::End);
             let mut env = Environment::default();
+            w.set(18, 109, 3, Water);
             for x in 14..=16 {
                 for z in -1..=1 {
                     w.set(x, 109, z, Farmland);
+                    env.plant_tick(&mut w, 0, 0, [x, 109, z]);
                 }
             }
-            w.set(18, 109, 3, Water);
             w.set(20, 110, 0, Torch);
             assert!(env.plant(&mut w, 0, ROOT, stem));
             assert_eq!(crop_chance(&mut w, &env, ROOT), 3);
@@ -824,6 +843,72 @@ fn stem_random_ticks_reach_fruit_once_per_field_across_a_reload() {
         assert_eq!(stages[7], (9407, stem.attached_stem(2)));
         assert_eq!(run(&[near, near], true), (stages, fruit));
         assert_eq!(run(&[[136., 110., 8.]], false), (Vec::new(), Air));
+    }
+}
+
+#[test]
+fn stems_grow_pickable_fruit_arms_in_every_direction_after_repeated_harvests() {
+    // Independent section draws in this field succeed north, west, south,
+    // then east. Restore the soil after each harvest to hold the odds fixed.
+    let cycles = [
+        (2080, 0, [0, 0, -1]),
+        (4605, 3, [-1, 0, 0]),
+        (5550, 2, [0, 0, 1]),
+        (7266, 1, [1, 0, 0]),
+    ];
+    let players = [[15.5, 110., 3.5], [16.5, 110., 3.5]];
+    for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
+        for nearby in [&players[..1], &players[..]] {
+            let mut w = World::with_generator(203, Generator::End);
+            let mut env = Environment::default();
+            w.set(18, 109, 3, Water);
+            for x in 14..=16 {
+                for z in -1..=1 {
+                    w.set(x, 109, z, Farmland);
+                    env.plant_tick(&mut w, 0, 0, [x, 109, z]);
+                }
+            }
+            w.set(20, 110, 0, Torch);
+            assert!(env.plant(&mut w, 0, ROOT, stem));
+            mature_stem(&mut w, &mut env);
+            let mut next = 1;
+            for (tick, turn, side) in cycles {
+                assert_eq!(crop_chance(&mut w, &env, ROOT), 3);
+                env.take_changes();
+                for t in next..tick {
+                    env.tick_plants(&mut w, t, 0, nearby);
+                    assert_eq!(get(&mut w, ROOT), stem, "{stem:?} tick {t}");
+                }
+                env.tick_plants(&mut w, tick, 0, nearby);
+                let dest = add(ROOT, side);
+                let changes = env.take_changes();
+                assert!(changes.contains(&ROOT) && changes.contains(&dest));
+                assert_eq!(get(&mut w, ROOT), stem.attached_stem(turn));
+                if nearby.len() == 2 {
+                    reload(&mut w, &mut env);
+                }
+                for d in SIDES {
+                    assert_eq!(
+                        get(&mut w, add(ROOT, d)),
+                        if d == side { fruit } else { Air }
+                    );
+                }
+                let [dx, _, dz] = side.map(|v| v as f32 * 0.4);
+                let (hit, height) = aim_down_at_stem(&mut w, dx, dz);
+                assert_eq!(hit, ROOT);
+                assert!((height - 10. / 16.).abs() < 0.0001);
+                assert_eq!(aim_down_at_stem(&mut w, -dx, -dz).0, add(ROOT, DOWN));
+                let floor = add(dest, DOWN);
+                env.update(&mut w, tick, floor, Default::default());
+                assert_eq!(get(&mut w, floor), Dirt);
+                env.set(&mut w, tick, dest, Air);
+                assert_eq!(get(&mut w, ROOT), stem);
+                assert_eq!(env.crop_age(ROOT, stem), 7);
+                env.set(&mut w, tick, floor, Farmland);
+                env.plant_tick(&mut w, tick, 0, floor);
+                next = tick + 1;
+            }
+        }
     }
 }
 

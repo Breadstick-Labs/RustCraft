@@ -84,17 +84,53 @@ fn path_and_tillage_reject_covered_soil_and_charge_one_successful_use() {
         assert_eq!(w.get(15, 110, 0), Farmland);
         assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
     }
-    for start in [CoarseDirt, RootedDirt, Podzol] {
+    for start in [Dirt, Grass, DirtPath, CoarseDirt] {
+        let (mut w, mut life, mut actor) = garden();
+        w.set(15, 110, 0, start);
+        actor.pack.items.belt[0] = Some(Stack::one(290));
+        for cover in [Stone, Torch, SnowLayer] {
+            w.set(15, 111, 0, cover);
+            assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), None);
+        }
+        w.set(15, 111, 0, Air);
+        let bottom = Aim {
+            hit: Some((BASE, BELOW)),
+            ..aim(BASE)
+        };
+        assert_eq!(
+            life.act(&mut w, &mut actor, bottom, false, Some(Command::Use))
+                .changed,
+            None
+        );
+        assert_eq!(w.get(15, 110, 0), start);
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(290)));
+        let side = Aim {
+            hit: Some((BASE, [16, 110, 0])),
+            ..aim(BASE)
+        };
+        let out = life.act(&mut w, &mut actor, side, false, Some(Command::Use));
+        assert_eq!(out.field_action, Some(FieldAction::Till));
+        assert_eq!(
+            w.get(15, 110, 0),
+            if start == CoarseDirt { Dirt } else { Farmland }
+        );
+        assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
+    }
+    for start in [CoarseDirt, RootedDirt, Podzol, Mycelium] {
         let (mut w, mut life, mut actor) = garden();
         w.set(15, 110, 0, start);
         actor.pack.items.belt[0] = Some(Stack::one(290));
         assert_eq!(
             use_on(&mut w, &mut life, &mut actor, BASE).is_some(),
-            start != Podzol
+            !matches!(start, Podzol | Mycelium)
         );
         assert_eq!(
             w.get(15, 110, 0),
-            if start == Podzol { Podzol } else { Dirt }
+            if matches!(start, Podzol | Mycelium) {
+                start
+            } else {
+                Dirt
+            }
         );
         assert_eq!(drops(&life, 195).len(), usize::from(start == RootedDirt));
     }

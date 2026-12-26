@@ -1602,6 +1602,10 @@ fn shell_tile(tile: u32) -> bool {
     return tile >= 3433u && tile <= 3484u;
 }
 
+fn straight_stem(tile: u32) -> bool {
+    return tile == 312u || tile == 315u;
+}
+
 fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>, corners: u32) -> Surface {
     let material = packed.x;
     // A and C store their 17th fixed-point bits in corner bits 30 and 17.
@@ -1627,6 +1631,11 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     let index = out.tile & TILE_MASK;
+    if straight_stem(index) {
+        // Stems span up to 17 texels. Anchor the root on the lowered soil
+        // and interpolate to the current tip without wrapping at maturity.
+        out.face_uv.y = select(fract(-pos.y), 1., (height & 255u) == 240u);
+    }
     if shell_tile(index) {
         let lid = (material & 0x8000u) != 0u;
         let side = index < 3484u && (index - 3433u) % 3u == 0u;
@@ -1918,6 +1927,8 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     var uv = planar(s.pos, normal);
     if (s.tile & MINIATURE) != 0u || shell_tile(s.tile & TILE_MASK) || banner_cloth(s.tile & TILE_MASK) {
         uv = clamp(vec2(s.face_uv.x, 1. - s.face_uv.y), vec2(0.001), vec2(0.999));
+    } else if straight_stem(s.tile & TILE_MASK) {
+        uv.y = clamp(s.face_uv.y, 0.001, 0.999);
     }
 
     // Move water, lava, portals and flames in whole texels.

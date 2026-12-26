@@ -411,11 +411,11 @@ fn hoes_cannot_till_from_below_or_above_the_build_limit() {
 
 #[test]
 fn fertilizer_only_costs_a_dose_when_a_supported_plant_advances() {
-    for (id, soil) in [
-        (295, Block::Farmland),
-        (361, Block::Farmland),
-        (362, Block::Farmland),
-        (372, Block::SoulSand),
+    for (id, soil, mature) in [
+        (295, Block::Farmland, Some(Block::Wheat)),
+        (361, Block::Farmland, Some(Block::PumpkinStem)),
+        (362, Block::Farmland, Some(Block::MelonStem)),
+        (372, Block::SoulSand, None),
     ] {
         let (mut w, mut life, mut a) = garden();
         w.set(15, 109, 0, soil);
@@ -438,17 +438,17 @@ fn fertilizer_only_costs_a_dose_when_a_supported_plant_advances() {
             assert_eq!(a.pack.items.belt[0], (!accepts).then_some(meal));
             reload(w, life);
         };
-        if id == 295 {
+        if let Some(mature) = mature {
             for n in 1..=4 {
                 dose(&mut w, &mut life, &mut a, true);
-                if w.get(15, 110, 0) == Block::Wheat {
+                if w.get(15, 110, 0) == mature {
                     assert!(n >= 2);
                     break;
                 }
             }
-            assert_eq!(w.get(15, 110, 0), Block::Wheat);
+            assert_eq!(w.get(15, 110, 0), mature);
         } else {
-            dose(&mut w, &mut life, &mut a, id != 372);
+            dose(&mut w, &mut life, &mut a, false);
         }
         dose(&mut w, &mut life, &mut a, false);
     }

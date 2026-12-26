@@ -164,7 +164,7 @@ mod tests {
             user: Some([15.5, 100., 0.5]),
             ..Default::default()
         };
-        env.advance_plant(&mut w, yes, 0, p, in_way);
+        env.advance_plant(&mut w, yes, 0, p, in_way, 0);
         assert_eq!(get(&mut w, above), Air);
         assert!(!env.feed_near(&mut w, yes, p, in_way));
         env.plant_tick(&mut w, yes, 0, p);

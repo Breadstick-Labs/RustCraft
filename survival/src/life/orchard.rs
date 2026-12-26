@@ -257,6 +257,11 @@ fn floods_pistons_shears_and_support_loss_use_the_mature_harvest() {
         (Block::SweetBerryBush1, SWEET_BERRIES, 0..=0),
         (Block::SweetBerryBush3, SWEET_BERRIES, 2..=3),
         (Block::Cocoa2North, COCOA_BEANS, 3..=3),
+        (Block::Wheat6, 295, 1..=1),
+        (Block::Wheat, 296, 1..=1),
+        (Block::Carrots6, crate::alchemy::CARROT, 1..=1),
+        (Block::Carrots7, crate::alchemy::CARROT, 2..=5),
+        (Block::Potatoes6, POTATO, 1..=1),
         (Block::Potatoes7, POTATO, 2..=5),
         (Block::Beetroots3, BEETROOT, 1..=1),
         (Block::Beetroots2, BEETROOT_SEEDS, 1..=1),
@@ -264,7 +269,7 @@ fn floods_pistons_shears_and_support_loss_use_the_mature_harvest() {
         (Block::TorchflowerCrop1, TORCHFLOWER_SEEDS, 1..=1),
         (Block::Torchflower, 4370, 1..=1),
     ] {
-        for method in ["water", "piston", "support", "shears"] {
+        for method in ["water", "piston", "support", "shears", "tnt"] {
             let mut w = arena();
             let mut l = Life::default();
             w.set(0, 111, -1, Block::Farmland);
@@ -274,6 +279,11 @@ fn floods_pistons_shears_and_support_loss_use_the_mature_harvest() {
             w.set(0, 112, -1, b);
             match method {
                 "water" => assert_eq!(l.use_bucket(&mut w, P, 326), Some(325)),
+                "tnt" => {
+                    let blast = l.machines.detonate(&mut w, P, 4, l.time);
+                    assert_eq!(blast.broken.get(&P), Some(&b));
+                    l.apply_blast(&mut w, blast);
+                }
                 "shears" => {
                     let mut a = Explorer::default();
                     a.pack.items.belt[0] = Some(Stack::one(359));
@@ -308,6 +318,14 @@ fn floods_pistons_shears_and_support_loss_use_the_mature_harvest() {
             }
             l.release_detached(&mut w);
             l.release_detached(&mut w);
+            match b {
+                Block::Wheat => assert!((1..=4).contains(&drops(&l, 295))),
+                Block::Wheat6 => assert_eq!(drops(&l, 296), 0),
+                Block::Beetroots3 => assert!((1..=4).contains(&drops(&l, BEETROOT_SEEDS))),
+                Block::Beetroots2 => assert_eq!(drops(&l, BEETROOT), 0),
+                Block::Potatoes6 => assert_eq!(drops(&l, POISONOUS_POTATO), 0),
+                _ => {}
+            }
             assert!(
                 range.contains(&drops(&l, id)),
                 "{b:?} {method} {:?}",
@@ -315,6 +333,56 @@ fn floods_pistons_shears_and_support_loss_use_the_mature_harvest() {
             );
         }
     }
+}
+
+#[test]
+fn a_full_pack_leaves_the_harvest_until_one_root_can_be_replanted() {
+    let id = crate::alchemy::CARROT;
+    let mut w = arena();
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    w.set(0, 111, -1, Block::Farmland);
+    w.set(0, 112, -1, Block::Carrots7);
+    l.environment.uproot(&mut w, 0, P, Block::Carrots7);
+    l.release_detached(&mut w);
+    let total = drops(&l, id);
+    assert!((2..=5).contains(&total));
+    let full = Some(Stack {
+        count: 64,
+        ..Stack::one(3)
+    });
+    a.pack.items.belt.fill(full);
+    a.pack.items.bag.fill(full);
+    for _ in 0..12 {
+        l.tick(&mut w, &[AIM.feet]);
+    }
+    l.collect_drops(&mut a, AIM.feet);
+    assert_eq!(drops(&l, id), total);
+    a.pack.items.belt[0] = Some(Stack {
+        count: 63,
+        ..Stack::one(id)
+    });
+    l.collect_drops(&mut a, AIM.feet);
+    assert_eq!(drops(&l, id), total - 1);
+    assert_eq!(a.pack.items.belt[0].unwrap().count, 64);
+    let out = l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert_eq!(out.changed, Some(P));
+    assert_eq!(at(&mut w, P), Block::Carrots);
+    assert_eq!(a.pack.items.belt[0].unwrap().count, 63);
+    a.pack.items.belt[1] = None;
+    l.collect_drops(&mut a, AIM.feet);
+    l.collect_drops(&mut a, AIM.feet);
+    assert_eq!(drops(&l, id), 0);
+    let count: u8 = a
+        .pack
+        .items
+        .belt
+        .iter()
+        .flatten()
+        .filter(|s| s.id == id)
+        .map(|s| s.count)
+        .sum();
+    assert_eq!(count, 63 + total - 1);
 }
 
 #[test]
@@ -354,10 +422,18 @@ fn fortune_increases_produce_without_multiplying_pods_or_poison() {
                 Some(Stack::one(BEETROOT))
             );
             assert_eq!(product(Block::Potatoes6), Some(Stack::one(POTATO)));
+            assert_eq!(
+                product(Block::Carrots6),
+                Some(Stack::one(crate::alchemy::CARROT))
+            );
+            assert_eq!(product(Block::Wheat6), Some(Stack::one(295)));
+            assert_eq!(product(Block::Beetroots2), Some(Stack::one(BEETROOT_SEEDS)));
             assert_eq!(mining::extra_drop(Block::Potatoes6, 6, roll), None);
             let s = product(Block::Potatoes7).unwrap();
             assert_eq!(s.id, POTATO);
             assert!((2..=5 + level).contains(&s.count));
+            assert!((2..=5 + level).contains(&product(Block::Carrots7).unwrap().count));
+            assert!((1..=4 + level).contains(&product(Block::Wheat).unwrap().count));
             total += u32::from(s.count);
             if let Some(s) = mining::extra_drop(Block::Potatoes7, 7, roll) {
                 assert_eq!(s, Stack::one(POISONOUS_POTATO));
@@ -366,6 +442,30 @@ fn fortune_increases_produce_without_multiplying_pods_or_poison() {
         }
         assert!((180..=300).contains(&poison));
         assert!((f64::from(total) / 12000. - (2. + f64::from(3 + level) * 4. / 7.)).abs() < 0.06);
+    }
+}
+
+#[test]
+fn silk_touch_preserves_the_ordinary_field_harvest() {
+    let silk = (0..20)
+        .map(|i| crate::enchant::Enchantments(1u64 << (3 * i)))
+        .find(|s| s.level(33) == 1)
+        .unwrap();
+    for b in [
+        Block::Wheat,
+        Block::Carrots7,
+        Block::Potatoes7,
+        Block::Beetroots3,
+    ] {
+        let age = b.crop_age().unwrap();
+        let base = mining::harvest_state(b, 293, false, true).unwrap().drop;
+        for t in 0..64 {
+            let roll = HarvestRoll::new(200, t, P);
+            assert_eq!(
+                roll.product(b, age, silk, base),
+                roll.product(b, age, Default::default(), base)
+            );
+        }
     }
 }
 

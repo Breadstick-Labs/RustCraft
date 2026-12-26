@@ -155,7 +155,26 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
     }
 }
 
-/// Test irrigation on demand when a crop receives a random tick. Water can
+/// Stems and field crops use skylight before time and weather darken it.
+pub(super) fn crop_light(w: &mut World, p: Cell) -> u8 {
+    use crate::travel::Dimension;
+    let sky = if Dimension::of(w) == Dimension::Overworld {
+        15
+    } else {
+        0
+    };
+    w.light_at(p, sky)
+}
+
+/// Both open and closed gates protect the soil, as do moving pistons.
+pub(super) fn maintains_farmland(cover: Block) -> bool {
+    matches!(
+        cover.launch_id(),
+        36 | 59 | 104 | 105 | 107 | 180 | 4255 | 4273 | 4274 | 4367 | 4368 | 4370 | 4371
+    )
+}
+
+/// Check irrigation when the soil receives a random tick. Water can
 /// be level with the soil or one cell higher and need not have a clear path.
 fn hydrated(w: &mut World, weather: Weather, [x, y, z]: Cell) -> bool {
     if weather.precipitation(w, [x as f32, y as f32, z as f32]) == Some(Precipitation::Rain) {
@@ -184,7 +203,8 @@ fn crop_chance(w: &mut World, env: &Environment, p: Cell) -> u64 {
             let q = add(p, [dx, 0, dz]);
             let soil = add(q, DOWN);
             if get(w, soil) == Block::Farmland {
-                let wet = env.growth.contains_key(&soil) || hydrated(w, env.weather, soil);
+                // Each plot hydrates independently on its own soil tick.
+                let wet = env.growth.contains_key(&soil);
                 let points = if wet { 6 } else { 2 };
                 score += if q == p { 4 * points } else { points };
             }
@@ -442,15 +462,20 @@ impl Environment {
         chosen.sort_unstable();
         // Sampling is with replacement. Keep independent plant chances
         // but never deposit two levels in one vessel in a single tick.
-        chosen.dedup_by(|a, b| a == b && get(w, *a).launch_id() == 118);
-        for p in chosen {
-            self.advance_plant(w, t, hour, p, occupants);
+        for draws in chosen.chunk_by(|a, b| a == b) {
+            let p = draws[0];
+            for repeat in 0..draws.len() {
+                if repeat > 0 && get(w, p).launch_id() == 118 {
+                    break;
+                }
+                self.advance_plant(w, t, hour, p, occupants, repeat as u64);
+            }
         }
     }
 
     #[cfg(test)]
     pub(crate) fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
-        self.advance_plant(w, t, hour, p, FarmOccupants::default());
+        self.advance_plant(w, t, hour, p, FarmOccupants::default(), 0);
     }
 
     fn advance_plant(
@@ -460,6 +485,7 @@ impl Environment {
         hour: u64,
         p: Cell,
         occupants: FarmOccupants<'_>,
+        repeat: u64,
     ) {
         let b = get(w, p);
         if b.is_eyeblossom() {
@@ -523,7 +549,14 @@ impl Environment {
             return;
         }
         let above = add(p, UP);
-        let bits = roll(w.seed(), t, p);
+        // Preserve the first draw and the simulation clock. A repeated hit
+        // gets a fresh growth roll even though its position and tick match.
+        let first = roll(w.seed(), t, p);
+        let bits = if repeat == 0 {
+            first
+        } else {
+            mix(first.wrapping_add(repeat))
+        };
         if matches!(b, Block::BrownMushroom | Block::RedMushroom) {
             // Generated marshes can have sunlit mushrooms. Only a neighbor
             // update can uproot one. Random ticks just test for spreading.
@@ -583,7 +616,7 @@ impl Environment {
             b.launch_id(),
             6 | 59 | 104 | 105 | 180 | 4253 | 4255 | 4367 | 4368 | 4371
         ) {
-            self.tick_seedling(w, t, hour, p, b, occupants);
+            self.tick_seedling(w, t, hour, p, (b, bits), occupants);
         } else if b == Block::Vines && bits.is_multiple_of(4) {
             // Vines have one state per cell. Extend down a strand or onto a
             // neighboring backing, without overwriting another plant.
@@ -645,7 +678,7 @@ impl Environment {
         // Positive moisture uses the existing per-cell growth journal.
         // Empty dry ground reverts one check after the last moisture drains.
         let cover = get(w, add(p, UP));
-        if cover.is_solid() {
+        if cover.is_solid() && !maintains_farmland(cover) {
             self.compact_plot(w, t, p, occupants);
         } else if hydrated(w, self.weather, p) {
             self.growth.insert(p, 7);
@@ -654,10 +687,7 @@ impl Environment {
             if *age == 0 {
                 self.growth.remove(&p);
             }
-        } else if !matches!(
-            cover.launch_id(),
-            59 | 104 | 105 | 180 | 4253 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371
-        ) {
+        } else if !maintains_farmland(cover) {
             self.compact_plot(w, t, p, occupants);
         }
     }
@@ -668,10 +698,9 @@ impl Environment {
         t: u64,
         hour: u64,
         p: Cell,
-        b: Block,
+        (b, bits): (Block, u64),
         occupants: FarmOccupants<'_>,
     ) {
-        let bits = roll(w.seed(), t, p);
         let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
             (self.weather.daylight(hour) * 15.).round() as u8
         } else {
@@ -692,7 +721,7 @@ impl Environment {
             {
                 self.grow_tree(w, t, p, b, occupants);
             }
-        } else if bits.is_multiple_of(crop_chance(w, self, p)) && w.light_at(p, sky) >= 9 {
+        } else if bits.is_multiple_of(crop_chance(w, self, p)) && crop_light(w, p) >= 9 {
             if matches!(b.launch_id(), 4367 | 4368 | 4371) {
                 if b.launch_id() == 4368 || !mix(bits).is_multiple_of(3) {
                     self.advance_short_crop(w, t, p, b);
@@ -767,6 +796,14 @@ impl Environment {
                 }
                 from = q;
             }
+        }
+    }
+
+    pub(super) fn repair_neighbor_stems(&mut self, w: &mut World, t: u64, p: Cell) {
+        for side in SIDES {
+            let q = add(p, side);
+            let neighbor = get(w, q);
+            self.repair_stem(w, t, q, neighbor);
         }
     }
 
@@ -853,7 +890,11 @@ impl Environment {
 mod trees;
 
 #[cfg(test)]
+mod fields;
+#[cfg(test)]
 mod growth;
+#[cfg(test)]
+mod timing;
 
 #[cfg(test)]
 mod tests {
@@ -927,25 +968,33 @@ mod tests {
     fn wheat_rewards_irrigation_and_rows_and_penalizes_crowding() {
         let mut w = World::with_generator(64, rustcraft_voxel::Generator::End);
         let p = [15, 110, -1];
-        let chance = |w: &mut World| crop_chance(w, &Environment::default(), p);
+        let mut env = Environment::default();
         w.set(15, 109, -1, Block::Farmland);
         w.set(15, 110, -1, Block::Wheat0);
-        assert_eq!(chance(&mut w), 13);
+        assert_eq!(crop_chance(&mut w, &env, p), 13);
         for x in 14..=16 {
             for z in -2..=0 {
                 w.set(x, 109, z, Block::Farmland);
             }
         }
-        assert_eq!(chance(&mut w), 7);
+        assert_eq!(crop_chance(&mut w, &env, p), 7);
         w.set(18, 109, -1, Block::Water);
-        assert_eq!(chance(&mut w), 3);
+        assert_eq!(crop_chance(&mut w, &env, p), 7);
+        env.plant_tick(&mut w, 1, 0, [15, 109, -1]);
+        assert_eq!(crop_chance(&mut w, &env, p), 5);
+        for x in 14..=16 {
+            for z in -2..=0 {
+                env.plant_tick(&mut w, 2, 0, [x, 109, z]);
+            }
+        }
+        assert_eq!(crop_chance(&mut w, &env, p), 3);
         w.set(14, 110, -1, Block::Wheat5);
-        assert_eq!(chance(&mut w), 3);
+        assert_eq!(crop_chance(&mut w, &env, p), 3);
         w.set(15, 110, 0, Block::Wheat0);
-        assert_eq!(chance(&mut w), 6);
+        assert_eq!(crop_chance(&mut w, &env, p), 6);
         w.set(15, 110, 0, Block::Air);
         w.set(16, 110, -2, Block::Wheat);
-        assert_eq!(chance(&mut w), 6);
+        assert_eq!(crop_chance(&mut w, &env, p), 6);
     }
 
     #[test]

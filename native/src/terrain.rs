@@ -1883,6 +1883,43 @@ mod tests {
     }
 
     #[test]
+    fn straight_stem_textures_span_from_the_soil_to_the_current_tip() {
+        let shader = include_str!("voxel.wgsl");
+        let sheets = crate::textures::Look::ALL.map(|look| look.terrain());
+        for stem in [Block::PumpkinStem, Block::MelonStem] {
+            let tile = tile_index(face_tile(stem, 0));
+            assert!(shader.contains(&format!("tile == {tile}u")));
+            for age in 0..=7 {
+                let crop = stem.stem_at(age);
+                assert_eq!(tile_index(face_tile(crop, 0)), tile);
+                let mut vertices = vec![];
+                foliage(&mut vertices, ChunkPos::at(0, 0), [0, -10, 0], crop, 0xf0);
+                // Decode the vertical endpoints used by terrain_corner in either winding.
+                let mut rows = vertices
+                    .iter()
+                    .map(|v| match v.height & 255 {
+                        240 => 16,
+                        y => (256 - y) % 256 / 16,
+                    })
+                    .collect::<Vec<_>>();
+                rows.sort_unstable();
+                assert_eq!(&rows[..8], &[14 - 2 * u16::from(age); 8]);
+                assert_eq!(&rows[8..], &[16; 8]);
+                for sheet in &sheets {
+                    let painted = |row: u32| {
+                        (0..16u32)
+                            .any(|x| sheet[(tile % 16 * 16 + x, tile / 16 * 16 + row)][3] != 0)
+                    };
+                    assert!(painted(15));
+                    if age == 7 {
+                        assert!(!painted(0));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn mixed_glass_and_water_draw_after_solids_and_only_hide_matching_interfaces() {
         use Block::*;
         let mut world = World::with_generator(64, Generator::End);

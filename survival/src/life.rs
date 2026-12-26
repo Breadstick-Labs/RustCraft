@@ -555,6 +555,10 @@ pub struct Life {
     // Active bodies in this dimension, refreshed before growth and after pushes.
     #[serde(skip)]
     growth_players: Vec<Point>,
+    // Map each observed player to a body. A dead observer can regain a
+    // body on this tick without displacing someone at the old position.
+    #[serde(skip)]
+    growth_slots: Vec<(u64, Option<usize>)>,
     #[serde(default)]
     pub mill: Option<mill::Mill>,
     #[serde(default)]
@@ -1513,8 +1517,16 @@ impl Life {
             self.encounter_tick(w, players, vulnerable);
         }
         self.growth_players.clear();
-        self.growth_players
-            .extend(observers.iter().filter(|o| o.active).map(|o| o.feet));
+        self.growth_slots.clear();
+        for o in observers {
+            if !o.position_only {
+                self.growth_slots
+                    .push((o.owner, o.active.then_some(self.growth_players.len())));
+            }
+            if o.active {
+                self.growth_players.push(o.feet);
+            }
+        }
         self.prepare_hearts();
         self.families.flash = None;
         let mut trap = None;
@@ -1733,6 +1745,7 @@ impl Life {
         moving: bool,
     ) {
         a.horn_cooldown.tick();
+        let before = player.feet;
         if moving
             && a.mount.is_none()
             && !a.flying
@@ -1751,6 +1764,9 @@ impl Life {
             a.reset_fall();
             player.recover_ejection(w);
         }
+        if before != player.feet {
+            self.track_relocation(a, before, Some(player.feet));
+        }
         // A selection that no longer holds the rod ends its cast here,
         // before drops can land a fresh rod in the empty slot this tick.
         self.reel_in_if_not_holding_rod(a, player.slot);
@@ -1766,7 +1782,12 @@ impl Life {
         }
         self.ice_damage(w, a, player.feet, Some(player));
         let descent = player.take_descent();
+        let impact = a.field_impact(player.feet, descent);
         self.tick_motion(w, a, player.feet, moving, descent, Some(player));
+        // Resolve fall damage and sounds against the original 15/16 surface.
+        if let Some((soil, distance)) = impact {
+            self.trample_field(w, a, player, soil, distance);
+        }
     }
 
     /// Position-only callers have no intermediate motion to report.
@@ -1860,7 +1881,11 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
-            a.last_height = None;
+            // A walking builder can still trample soil without taking damage.
+            a.last_height = player.as_deref().and_then(|p| {
+                (!p.grounded() && motion.touchdown.is_none() && a.can_trample())
+                    .then(|| a.fall_peak(feet[1], motion))
+            });
             a.pending_fall = 0;
             a.falling = false;
             self.alchemy.live_actor(a, feet, self.rules.pvp);
@@ -2531,6 +2556,7 @@ impl Life {
         {
             a.mount = None;
             a.last_height = None;
+            self.track_relocation(a, aim.feet, Some(exit));
             return Outcome {
                 teleport: Some(exit),
                 ..Default::default()
@@ -2587,7 +2613,33 @@ impl Life {
         // A driver may take the helm from a mob, leave or destroy
         // the hull between the fleet tick and the first rendered frame.
         self.sync_passengers();
+        self.track_relocation(a, aim.feet, result.teleport);
         result
+    }
+
+    // A later actor can trample or grow a block under the new arrival.
+    fn track_relocation(&mut self, a: &Explorer, from: Point, to: Option<Point>) {
+        let Some(to) = to else { return };
+        if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
+            return;
+        }
+        if let Some((_, slot)) = self
+            .growth_slots
+            .iter_mut()
+            .find(|(owner, _)| *owner == a.owner)
+        {
+            if let Some(i) = *slot {
+                self.growth_players[i] = to;
+            } else {
+                *slot = Some(self.growth_players.len());
+                self.growth_players.push(to);
+            }
+        } else if self.growth_slots.is_empty()
+            && let Some(feet) = self.growth_players.iter_mut().find(|p| **p == from)
+        {
+            // A position-only simulation has no player IDs.
+            *feet = to;
+        }
     }
 
     /// Remove this angler's cast line when the selected slot is not holding
