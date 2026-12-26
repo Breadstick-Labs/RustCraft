@@ -53,10 +53,15 @@ fn common(roll: u64, ominous: bool) -> Stack {
     }
 }
 
+/// The idle preview uses its own unversioned stream on the host and client.
 pub(super) fn vault(seed: u64, ominous: bool) -> Vec<Stack> {
+    payout(seed, ominous, false)
+}
+
+pub(super) fn payout(seed: u64, ominous: bool, fields: bool) -> Vec<Stack> {
     let mut items = Vec::with_capacity(5);
     let rare = mix(seed.wrapping_add(1));
-    items.push(if rare.is_multiple_of(5) {
+    let first = if rare.is_multiple_of(5) {
         common(mix(rare), ominous)
     } else if ominous {
         Stack::one(match mix(rare) % 13 {
@@ -69,13 +74,22 @@ pub(super) fn vault(seed: u64, ominous: bool) -> Vec<Stack> {
         stack(388, 0, 2, 4, rare)
     } else {
         stack(584, 0, 1, 2, rare)
-    });
+    };
+    // The reduced rare pool gives apples 3/13 tickets instead of 3/29.
+    // Use the quotient after the 13-way roll to keep 13/29 of those hits.
+    // Leave unsupported tickets empty and preserve all non-apple prizes.
+    if !fields || !ominous || first.id != 322 || mix(rare) / 13 % 29 < 13 {
+        items.push(first);
+    }
     for n in 0..=mix(seed.wrapping_add(2)) % 3 {
         items.push(common(mix(seed.wrapping_add(3 + n)), ominous));
     }
     // No ordinary vault can issue a core. Unsupported unique rolls stay empty.
     if ominous && seed % 40 < 3 {
         items.push(Stack::one(4317));
+    } else if fields && ominous && seed % 40 < 12 {
+        // Ominous unique pool: 3/4 chance, with 3/10 enchanted apple weight.
+        items.push(Stack::one(701));
     } else if !ominous && seed % 48 < 4 {
         items.push(Stack::one(322));
     }

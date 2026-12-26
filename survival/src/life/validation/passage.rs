@@ -469,10 +469,22 @@ fn portal_rolls_never_apply_to_unrelated_sources_or_existing_saves() {
         let portal = Some(ChestSource::Landmark(Kind::RuinedPortal));
         let mut life = Life::default();
         life.prepare_chest(seed, Generator::CopperVeins, SITE, portal);
-        for g in [Generator::Trials, Generator::CURRENT] {
+        for g in [Generator::Trials, Generator::Watersheds, Generator::CURRENT] {
             let mut other = Life::default();
             other.prepare_chest(seed, g, SITE, portal);
-            assert_eq!(other.chest(SITE), life.chest(SITE));
+            if g == Generator::Fields {
+                // Only single enchanted apples can fill previously empty slots.
+                // Every older prize, including the portal roll, keeps its slot.
+                let mut slots = *other.chest(SITE).unwrap();
+                for slot in &mut slots {
+                    if *slot == Some(Stack::one(701)) {
+                        *slot = None;
+                    }
+                }
+                assert_eq!(Some(&slots), life.chest(SITE));
+            } else {
+                assert_eq!(other.chest(SITE), life.chest(SITE));
+            }
         }
         let below = Some(ChestSource::Landmark(Kind::NetherRuinedPortal));
         let mut old = Life::default();

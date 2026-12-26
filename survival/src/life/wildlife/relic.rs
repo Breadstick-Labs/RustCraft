@@ -28,6 +28,18 @@ struct Vault {
     next: u64,
     seed: u64,
     index: usize,
+    // Bind the reward table when the player pays. Older saves can already
+    // be halfway through a payout and must keep the same order and length.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fields_rewards: bool,
+}
+
+impl Vault {
+    fn current(&self, ominous: bool) -> Option<Stack> {
+        loot::payout(self.seed, ominous, self.fields_rewards)
+            .get(self.index)
+            .copied()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -143,6 +155,7 @@ impl Life {
                     seed: draw(p, w.seed() ^ actor.owner, self.time),
                     index: 0,
                     next: self.time + 14,
+                    fields_rewards: ominous && w.generator() == rustcraft_voxel::Generator::Fields,
                 },
             );
         } else if let Some((_, ominous, 0 | 1)) = block.trial_state()
@@ -207,10 +220,7 @@ impl Life {
         if state == 0 {
             return None;
         }
-        let opening = self.relics.vaults.get(&p)?;
-        loot::vault(opening.seed, ominous)
-            .get(opening.index)
-            .copied()
+        self.relics.vaults.get(&p)?.current(ominous)
     }
 
     fn tick_vault(
@@ -247,7 +257,7 @@ impl Life {
         opening.next = self.time + 20;
         if state == 2 {
             self.set_relic(w, p, Block::vault(face, ominous, 3));
-        } else if let Some(&stack) = loot::vault(opening.seed, ominous).get(opening.index) {
+        } else if let Some(stack) = opening.current(ominous) {
             opening.index += 1;
             self.drop_stack(above(middle(p), 0.7), stack);
         } else {

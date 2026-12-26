@@ -3,6 +3,7 @@ use crate::environment::{Chest, mix};
 use rustcraft_voxel::ChestSource;
 use std::collections::BTreeMap;
 
+mod provisions;
 mod removal;
 pub(super) use removal::has_station_data;
 
@@ -14,7 +15,7 @@ fn site_seed(seed: u64, [x, y, z]: Cell) -> u64 {
     mix(seed ^ mix(x as u64) ^ mix(y as u64).rotate_left(17) ^ mix(z as u64).rotate_left(33))
 }
 
-fn add_city_sculk(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slots: &mut Chest) {
+fn add_city_contents(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slots: &mut Chest) {
     use rustcraft_voxel::{
         ChunkPos,
         structures::{Kind, sites_in},
@@ -22,15 +23,31 @@ fn add_city_sculk(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slo
     // Only the two side chamber templates use the city loot table. The
     // center chest at +8 has fixed contents and shares the same source tag.
     let sites = sites_in(generator, seed, ChunkPos::at(p[0], p[2]));
+    if generator == rustcraft_voxel::Generator::Fields
+        && sites.iter().any(|s| {
+            let [x, y, z] = s.origin;
+            s.kind == Kind::AncientCity && p == [x, y + 8, z]
+        })
+    {
+        // The center's fixed apple belongs in the middle, unless existing
+        // stock already occupies it. Never move or replace an older prize.
+        if let Some(i) = std::iter::once(13)
+            .chain(0..slots.len())
+            .find(|&i| slots[i].is_none())
+        {
+            slots[i] = Some(Stack::one(322));
+        }
+        return;
+    }
     if !sites
         .iter()
         .any(|s| s.kind == Kind::AncientCity && matches!(p[1] - s.origin[1], 1 | 2))
     {
         return;
     }
-    // Project just the three sculk entries from the shared 87-weight pool.
-    // Unrelated rolls leave the original inventory untouched.
-    let mut r = mix(site_seed(seed, p) ^ 0x73_6375_6c6b);
+    // Give the three sculk entries first choice of slots, as in old saves.
+    let roll = mix(site_seed(seed, p) ^ 0x73_6375_6c6b);
+    let mut r = roll;
     for _ in 0..5 + r % 6 {
         r = mix(r.wrapping_add(1));
         let (id, min, range) = match r % 87 {
@@ -46,6 +63,9 @@ fn add_city_sculk(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slo
             });
         }
     }
+    if generator == rustcraft_voxel::Generator::Fields {
+        provisions::city(slots, roll);
+    }
 }
 
 // Only the supply chest uses this pool. Project its stew tickets onto
@@ -58,7 +78,8 @@ fn add_ship_stew(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slot
     {
         return;
     }
-    let mut r = mix(site_seed(seed, p) ^ 682);
+    let roll = mix(site_seed(seed, p) ^ 682);
+    let mut r = roll;
     for _ in 0..3 + r % 8 {
         r = mix(r.wrapping_add(1));
         if r % 84 < 10
@@ -66,6 +87,9 @@ fn add_ship_stew(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, slot
         {
             *slot = Some(Stack::loot_stew(r / 84));
         }
+    }
+    if generator == rustcraft_voxel::Generator::Fields {
+        provisions::ship(slots, roll);
     }
 }
 
@@ -273,7 +297,7 @@ impl Life {
             if generator.has_furnished_overworld()
                 && source == Some(ChestSource::Landmark(Kind::AncientCity))
             {
-                add_city_sculk(generator, seed, p, &mut slots);
+                add_city_contents(generator, seed, p, &mut slots);
             }
             if generator.has_furnished_overworld()
                 && source == Some(ChestSource::Landmark(Kind::Shipwreck))
@@ -330,6 +354,11 @@ impl Life {
                         *slot = Some(GoatHorn::ALL[roll as usize & 3].stack());
                     }
                 }
+            }
+            if generator == rustcraft_voxel::Generator::Fields
+                && let Some(kind) = source
+            {
+                provisions::add(seed, p, kind, &mut slots);
             }
             slots
         });

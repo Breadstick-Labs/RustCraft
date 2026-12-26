@@ -94,3 +94,36 @@ pub fn preview_at(seed: u64, site: super::Site) -> Preview {
     }
     result
 }
+
+impl super::Site {
+    /// Recover the original village or camp container from one stamped column.
+    /// A blast can request its inventory after the block is already gone.
+    pub fn original_container(self, seed: u64, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !(self.kind.village() || self.kind == AbandonedCamp)
+            || x.abs_diff(self.origin[0]).max(z.abs_diff(self.origin[2])) > self.radius() as u32
+        {
+            return None;
+        }
+        let mut column = Column::empty_for(self.generator);
+        brush::draw(seed, self, ChunkPos::at(x, z), &mut column);
+        let local = |n: i32| n.rem_euclid(WIDTH as i32) as usize;
+        let block = column.get_signed(local(x), y, local(z));
+        (block.is_barrel() || block.is_chest()).then_some(block)
+    }
+
+    /// The abandoned variant uses the same house tables as the occupied
+    /// settlement. Only the savanna workshop adds a non-house chest.
+    pub fn house_biome(self, seed: u64, p: [i32; 3]) -> Option<crate::climate::Biome> {
+        if !self.kind.village() || !self.original_container(seed, p)?.is_chest() {
+            return None;
+        }
+        if self.kind == SavannaVillage {
+            let offset = super::Brush::turn_point([-17, 1, -10], self.variant);
+            if p == std::array::from_fn(|i| self.origin[i] + offset[i]) {
+                return None;
+            }
+        }
+        let [x, _, z] = self.origin;
+        Some(self.generator.base_surface(seed, x.into(), z.into()).biome)
+    }
+}
