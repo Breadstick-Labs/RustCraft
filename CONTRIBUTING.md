@@ -13,7 +13,7 @@ For world-specific bugs, back up your save before testing. Mention whether a fre
 1. For larger changes, discuss the approach in an issue first. Check [help wanted](https://github.com/Breadstick-Labs/RustCraft/labels/help%20wanted) for ideas.
 2. Fork the repository and create a branch from the latest `main`. Follow the [README](README.md) for platform setup.
 3. Keep the patch focused. Add a regression test for a fix where practical. Leave local saves, logs and generated builds out of commits.
-4. Run checks for the affected area. For Rust changes, use the pinned toolchain from the repository root.
+4. Start with the [focused checks](#check-game-changes) for the affected area. For Rust changes, also run these checks with the pinned toolchain from the repository root.
 
 ```sh
 cargo fmt --all --check
@@ -27,7 +27,21 @@ CI requires a higher workspace version for game changes. Coordinate the version 
 
 Open a pull request against `main`. Link the issue, describe what you tested and flag any checks you couldn't run. For changes to saves or multiplayer, explain how you checked existing worlds or client and server compatibility.
 
-For item art and rendering changes, use [RustCraft Studio](docs/item-studio.md) to inspect the live models, export contact sheets and compare against a local baseline.
+## Check game changes
+
+Contributors and standalone agents should start with the smallest deterministic check that exercises the change. For gameplay, run `python3 scripts/gameqa/qa.py check PROFILE` with `catalog`, `food` or `mobs`. For rendering, compare fixed [RustCraft Studio](docs/item-studio.md) previews or existing catalog exports against a local baseline. See the [local game QA guide](scripts/gameqa/README.md) for setup, coverage and reruns.
+
+Skip manual playthroughs and screenshot sweeps for behavior the checks covered and passed. Use focused automated client tests for uncovered UI or input. Limit human review to specific remaining questions, such as whether a changed item is recognizable. Keep required project checks and CI in place.
+
+Local browser gameplay, native rendering, Studio captures and benchmarks share a GPU queue across worktrees and factories under one OS account. Check with active testers about unregistered runs and wait for release. After [browser setup](docs/delivery.md#check-a-release-locally), run this hotbar scrolling test from the repo root.
+
+```sh
+gpu=.agents/skills/software-factory/scripts/gpu.mjs
+node "$gpu" status
+node "$gpu" run standalone browser my-agent -- npm --prefix site run test:browser -- game.spec.js --grep 'browser wheel notches'
+```
+
+For manual play run `node "$gpu" hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. The dashboard shows active reservations and waiting agents. Tests launched outside the helper are invisible to the queue.
 
 ## Run a large workload with Codex
 
@@ -40,8 +54,6 @@ The coordinator assigns independent work, queues review and testing, and sends f
 All coordinators under one OS account share a single local dashboard. Run `node .agents/skills/software-factory/scripts/portal.mjs start` with Node 24 in each coordinator checkout to register or reconnect it. The first start prefers port 4377 and automatically finds a free port if needed. Later starts return the same homepage. Append a run ID to get a direct board link. The homepage shows progress across checkouts and lets you hide paused runs. Open a factory to inspect cards, reviews and test evidence.
 
 The dashboard listens only on loopback and can display private local details. Keep it off shared networks. Run `node .agents/skills/software-factory/scripts/portal.mjs stop` to disconnect this checkout and all its runs. The last checkout to disconnect shuts down the dashboard. Saved work stays in each coordinator checkout.
-
-Local GPU tests share a queue across worktrees and factories under one OS account. Standalone agents should check with other testers too. Run `node .agents/skills/software-factory/scripts/gpu.mjs status` to see reservations. From the repo root, for example, run `node .agents/skills/software-factory/scripts/gpu.mjs run standalone browser my-agent -- npm --prefix site run test:browser`. For manual play use `hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. The portal shows the active reservation and waiting agents. Tests launched outside the helper are invisible to the queue.
 
 To continue an interrupted run in the same checkout, use `$software-factory resume <run-id>`. Find the run ID in the tracker or run `node .agents/skills/software-factory/scripts/factory.mjs list`. Keep `.worktrees/factory/` and the worker checkouts until delivery. Private evidence and recovery files stay local.
 

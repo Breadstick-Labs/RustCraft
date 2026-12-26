@@ -59,6 +59,8 @@ export function handoff(board, card, run = 'RUN') {
     ...items, 'Acceptance — ' + card.accept, ...(b?.constraints ?? []).map(s => 'Constraint — ' + s),
     card.after.length && 'Dependencies — ' + card.after.join(', '),
     'Reserved resources — ' + card.locks.join(', '),
+    card.stage !== 'review' && 'For game changes, start with the smallest relevant deterministic check. Run python3 scripts/gameqa/qa.py check PROFILE (catalog, food or mobs). For poses use node scripts/gameqa/frames.mjs compare. See scripts/gameqa/README.md.',
+    card.stage !== 'review' && 'Skip manual play and screenshot sweeps for passing cases. Use focused client automation for uncovered UI or input. Limit human review to remaining gaps. Keep required checks and CI.',
     'Before local GPU work check other agents and factories, including manual tests. Use the shared queue from your test worktree.',
     'gpu="$coordinator/.agents/skills/software-factory/scripts/gpu.mjs"',
     'node "$gpu" status',
