@@ -72,8 +72,7 @@ impl Raid {
     ) -> bool {
         self.waiting_for_resident = false;
         if !village.contains(self.center) {
-            // Before moving or losing the village, check whether a valid
-            // site still has a living resident across the streaming edge.
+            // A nearby resident or the foot of a bed may still be loading.
             let claims = dormant.get_or_insert_with(|| horde::dormant_claims(life, w));
             if in_village(claims, self.center) {
                 self.waiting_for_resident = true;

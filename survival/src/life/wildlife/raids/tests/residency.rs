@@ -146,3 +146,92 @@ fn another_resident_at_the_bell_resumes_the_wave_while_the_first_is_away() {
     assert_eq!(l.raids.0[0].active_ticks, 301);
     assert!(l.raids.duty(&w, &l.entities[raider]).is_some());
 }
+
+fn paired_home(head: Block) -> (Life, World, ChunkPos) {
+    let (life, mut world) = start(Difficulty::Normal, 1);
+    let ([x, y, z], foot) = head.bed_partner(HOME).unwrap();
+    world.set(0, 116, 0, head);
+    world.set(x, y - 1, z, Block::Stone);
+    world.set(x, y, z, foot);
+    assert!(Village::survey(&life, &world).contains(HOME));
+    (life, world, ChunkPos::at(x, z))
+}
+
+#[test]
+fn an_unloaded_foot_preserves_the_wave_but_does_not_count_as_a_home() {
+    for head in [Block::BedHeadEast, Block::YellowBedHeadSouth] {
+        let ([x, y, z], foot) = head.bed_partner(HOME).unwrap();
+        for resident_loaded in [true, false] {
+            let (mut l, mut w, partner) = paired_home(head);
+            if !resident_loaded {
+                l.entities[0].at = [(x * 3) as f32 + 0.5, 116., (z * 3) as f32 + 0.5];
+            }
+            for wave in [0, 1] {
+                if wave == 1 {
+                    advance(&mut l, &mut w, 299);
+                }
+                assert_eq!(l.raids.0[0].wave, wave);
+                let ticks = l.raids.0[0].active_ticks;
+                let before = serde_json::to_value(&l.raids).unwrap();
+                w.unload(partner);
+                let columns = w.loaded_count();
+                assert!(w.loaded_block(HOME).is_some());
+                assert_eq!(
+                    w.loaded_block(cell(l.entities[0].at)).is_some(),
+                    resident_loaded
+                );
+                for _ in 0..2 {
+                    l = reload(&l);
+                    assert!(!Village::survey(&l, &w).contains(HOME));
+                    advance(&mut l, &mut w, 20);
+                    assert_eq!(w.loaded_count(), columns);
+                    assert_eq!(w.loaded_block([x, y, z]), None);
+                    assert_eq!(serde_json::to_value(&l.raids).unwrap(), before);
+                }
+                w.install(partner, Column::empty_for(w.generator()));
+                assert_eq!(w.loaded_block([x, y, z]), Some(foot));
+                assert!(Village::survey(&l, &w).contains(HOME));
+                advance(&mut l, &mut w, 1);
+                assert_eq!(l.raids.0[0].active_ticks, ticks + 1);
+                assert_eq!(l.raids.0[0].outcome, Outcome::Ongoing);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_known_invalid_half_or_absent_resident_still_ends_the_event() {
+    for (p, block) in [
+        ([0, 115, 0], Block::Air),
+        ([0, 117, 0], Block::Stone),
+        (HOME, Block::StrawBedHeadEast),
+        ([-1, 116, 0], Block::Air),
+        ([-1, 116, 0], Block::YellowBedFootEast),
+        ([-1, 115, 0], Block::Air),
+        ([-1, 118, 0], Block::Stone),
+    ] {
+        let (mut l, mut w, partner) = paired_home(Block::BedHeadEast);
+        advance(&mut l, &mut w, 300);
+        w.set(p[0], p[1], p[2], block);
+        if p[0] == 0 {
+            w.unload(partner);
+        }
+        let columns = w.loaded_count();
+        let mut l = reload(&l);
+        advance(&mut l, &mut w, 1);
+        assert_eq!(w.loaded_count(), columns);
+        assert_eq!(l.raids.0[0].outcome, Outcome::Defeat, "{p:?} {block:?}");
+    }
+
+    for resident in [None, Some([9.5, 116., 0.5])] {
+        let (mut l, mut w, partner) = paired_home(Block::BedHeadEast);
+        w.unload(partner);
+        if let Some(at) = resident {
+            l.entities[0].at = at;
+        } else {
+            l.entities.clear();
+        }
+        advance(&mut l, &mut w, 1);
+        assert!(l.raids.empty());
+    }
+}

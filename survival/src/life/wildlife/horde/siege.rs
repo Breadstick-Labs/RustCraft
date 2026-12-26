@@ -53,7 +53,7 @@ fn within(claims: &BTreeSet<Cell>, p: Cell, radius: u32) -> bool {
 
 // Share the search between neighbors. A dense village only needs one pass
 // over each loaded horizontal slice at the residents' feet or one above/below.
-fn meeting_sites(w: &World, pos: ChunkPos, y: i32) -> Vec<(Cell, bool)> {
+fn meeting_sites(w: &World, pos: ChunkPos, y: i32, allow_unloaded: bool) -> Vec<(Cell, bool)> {
     let mut sites = Vec::new();
     let Some(col) = w.loaded(pos) else {
         return sites;
@@ -64,7 +64,7 @@ fn meeting_sites(w: &World, pos: ChunkPos, y: i32) -> Vec<(Cell, bool)> {
             let p = [pos.x * 16 + dx as i32, y, pos.z * 16 + dz as i32];
             if b.bell_state().is_some() {
                 sites.push((p, true));
-            } else if b.launch_id() == 26 && villagers::bed(w, p) {
+            } else if b.launch_id() == 26 && villagers::bed_site(w, p, allow_unloaded) {
                 sites.push((p, false));
             }
         }
@@ -79,19 +79,20 @@ fn claims(l: &Life, w: &World) -> BTreeSet<Cell> {
 }
 
 pub(in crate::life::wildlife) fn claimed_sites(l: &Life, w: &World) -> BTreeSet<Cell> {
-    resident_sites(l, w, |p| w.loaded_block(p).is_some())
+    resident_sites(l, w, false)
 }
 
-// A loaded site can precede its resident on restart. These sections may
-// preserve an existing raid but never admit a siege, a patrol or a new raid.
+// A visible site can precede its resident or the foot of a bed on restart.
+// Recheck all residents because a loaded resident can also have a split bed.
+// Only a raid already in progress may wait on this incomplete evidence.
 pub(in crate::life::wildlife) fn dormant_claims(l: &Life, w: &World) -> BTreeSet<Cell> {
-    resident_sites(l, w, |p| w.loaded_block(p).is_none())
+    resident_sites(l, w, true)
         .into_iter()
         .map(section)
         .collect()
 }
 
-fn resident_sites(l: &Life, w: &World, include: impl Fn(Cell) -> bool) -> BTreeSet<Cell> {
+fn resident_sites(l: &Life, w: &World, allow_unloaded: bool) -> BTreeSet<Cell> {
     let mut sites = BTreeSet::new();
     let mut slices = BTreeMap::new();
     let mut beds = BTreeSet::new();
@@ -100,7 +101,7 @@ fn resident_sites(l: &Life, w: &World, include: impl Fn(Cell) -> bool) -> BTreeS
             continue;
         };
         let [x, y, z] = cell(e.at);
-        if !w.contains_y(y) || !include([x, y, z]) {
+        if !w.contains_y(y) || (!allow_unloaded && w.loaded_block([x, y, z]).is_none()) {
             continue;
         }
         if let Some(post) = l
@@ -120,7 +121,7 @@ fn resident_sites(l: &Life, w: &World, include: impl Fn(Cell) -> bool) -> BTreeS
                 for dy in [0, -1, 1] {
                     let sites = slices
                         .entry((pos, y + dy))
-                        .or_insert_with(|| meeting_sites(w, pos, y + dy));
+                        .or_insert_with(|| meeting_sites(w, pos, y + dy, allow_unloaded));
                     for &(p, is_bell) in sites.iter() {
                         let d = x.abs_diff(p[0]).pow(2) + z.abs_diff(p[2]).pow(2);
                         if d > 64 || (!is_bell && beds.contains(&p)) {

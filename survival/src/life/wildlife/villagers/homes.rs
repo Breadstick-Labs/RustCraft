@@ -2,27 +2,38 @@ use super::*;
 
 const RADIUS: i32 = 8;
 
-pub(in crate::life::wildlife) fn bed(w: &World, head: Cell) -> bool {
+pub(super) fn bed(w: &World, head: Cell) -> bool {
+    bed_site(w, head, false)
+}
+
+pub(in crate::life::wildlife) fn bed_site(
+    w: &World,
+    head: Cell,
+    allow_unloaded_foot: bool,
+) -> bool {
     let Some(block) = w.loaded_block(head) else {
         return false;
     };
-    let foot = if block == Block::Bed {
-        head
-    } else if !block.is_straw_bed()
-        && block.is_bed_head()
-        && let Some((foot, other)) = block.bed_partner(head)
-        && w.loaded_block(foot) == Some(other)
-    {
-        foot
-    } else {
-        return false;
-    };
-    [head, foot].into_iter().all(|[x, y, z]| {
+    let clear = |[x, y, z]: Cell| {
         y > w.min_y()
             && y + 2 < w.max_y()
             && w.loaded_block([x, y - 1, z]).is_some_and(|b| b.is_solid())
             && (1..=2).all(|dy| w.loaded_block([x, y + dy, z]) == Some(Block::Air))
-    })
+    };
+    if block == Block::Bed {
+        return clear(head);
+    }
+    if block.is_straw_bed() || !block.is_bed_head() {
+        return false;
+    }
+    let Some((foot, other)) = block.bed_partner(head) else {
+        return false;
+    };
+    clear(head)
+        && match w.loaded_block(foot) {
+            Some(actual) => actual == other && clear(foot),
+            None => allow_unloaded_foot,
+        }
 }
 
 impl Life {
