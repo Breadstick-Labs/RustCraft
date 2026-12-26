@@ -83,37 +83,12 @@ impl Spread {
     }
 }
 
-fn single_slot(slot: Slot) -> bool {
-    matches!(slot, Slot::Brew(0..=2) | Slot::Armor(_))
-}
-
 fn capacity(slot: Slot, stack: Stack) -> Option<u8> {
-    Some(if single_slot(slot) {
+    Some(if slot.single_item(stack) {
         1
     } else {
         item(stack.id)?.limit
     })
-}
-
-/// Stackable equipment and glass bottles supply one unit per slot.
-/// An occupied slot cannot be topped up or swapped for the entire stack.
-pub(super) fn deposit(
-    slot: Slot,
-    source: &mut Option<Stack>,
-    target: &mut Option<Stack>,
-    secondary: bool,
-) -> bool {
-    if single_slot(slot)
-        && let Some(hand) = source
-    {
-        if target.is_some_and(|other| hand.matches(other) || hand.count > 1) {
-            return false;
-        }
-        if hand.count > 1 {
-            return Pack::transfer(source, target, true);
-        }
-    }
-    Pack::transfer(source, target, secondary)
 }
 
 fn station_accepts(station: &Station, slot: Slot, s: Stack) -> bool {
@@ -156,7 +131,7 @@ pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
         Slot::Brew(4) => crate::alchemy::powder(stack),
         Slot::Brew(_) => false,
-        Slot::Fuel => stack.fuel_ticks() > 0,
+        Slot::Fuel => stack.fuel_ticks() > 0 || stack.id == 325 && stack.valid(),
         Slot::CraftResult | Slot::SmeltResult => false,
         _ => true,
     }
@@ -167,6 +142,7 @@ impl Life {
         &mut self,
         world: &World,
         actor: &mut Explorer,
+        feet: Point,
         cmd: Command,
     ) -> bool {
         let cmd = match cmd {
@@ -280,6 +256,25 @@ impl Life {
             }
             Command::QuickMove(slot) => self.quick_move(world, actor, slot),
             Command::MoveStack(from, to) => self.move_stack(actor, from, to, false),
+            // A number key can equip one bucket while the rest stay on
+            // the belt. Return any displaced fuel to its owner.
+            Command::SwapBelt(Slot::Fuel, index)
+                if let Station::Furnace(p) = actor.station
+                    && let Some(hand) = actor.pack.items.belt.get_mut(usize::from(index))
+                    && hand.is_some_and(|s| s.id == 325 && s.count > 1 && s.valid()) =>
+            {
+                let fuel = &mut self.forge(p).fuel;
+                if fuel.is_none_or(|s| s.valid_for_transfer() && s.id != 325) {
+                    consume(hand);
+                    if let Some(old) = fuel.replace(Stack::one(325)) {
+                        let remaining = actor.pack.items.insert(old);
+                        actor.journal.withdrawn(Some(old), remaining);
+                        if let Some(left) = remaining {
+                            self.drop_stack(feet, left);
+                        }
+                    }
+                }
+            }
             Command::SwapBelt(from, index) => self.move_stack(actor, from, Slot::Belt(index), true),
             Command::TakeOutput(slot) => self.output(actor, slot, Output::Cursor),
             _ => {}
@@ -383,11 +378,12 @@ impl Life {
             return;
         }
         // Check both ends when swapping a stack with a single-item slot.
-        if swap && single_slot(to) && source.is_some_and(|s| s.count > 1)
-            || single_slot(from)
-                && target.is_some_and(|s| {
-                    s.count > 1 && (swap || source.is_none_or(|held| !held.matches(s)))
-                })
+        if swap && source.is_some_and(|s| to.single_item(s) && s.count > 1)
+            || target.is_some_and(|s| {
+                from.single_item(s)
+                    && s.count > 1
+                    && (swap || source.is_none_or(|held| !held.matches(s)))
+            })
         {
             return;
         }
@@ -403,7 +399,7 @@ impl Life {
             }
             std::mem::swap(&mut source, &mut target);
         } else if source.is_some() {
-            deposit(to, &mut source, &mut target, false);
+            Pack::deposit(to, &mut source, &mut target, false);
         }
         self.set_slot(actor, to, target);
         // Either direction can withdraw during a swap. Moving between
@@ -558,7 +554,7 @@ impl Life {
                 {
                     targets.push(Slot::SmeltInput)
                 }
-                Station::Furnace(_) if accepts(Slot::Fuel, stack) => targets.push(Slot::Fuel),
+                Station::Furnace(_) if stack.fuel_ticks() > 0 => targets.push(Slot::Fuel),
                 Station::Brew(_) if accepts(Slot::Brew(0), stack) => {
                     targets.extend((0..3).map(Slot::Brew))
                 }
@@ -580,7 +576,7 @@ impl Life {
                         && target.is_none() == empty
                         && target.is_none_or(|s| s.matches(stack))
                     {
-                        deposit(to, &mut carried, &mut target, false);
+                        Pack::deposit(to, &mut carried, &mut target, false);
                         self.set_slot(actor, to, target);
                     }
                 }

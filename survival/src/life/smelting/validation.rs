@@ -872,3 +872,117 @@ fn specialized_quick_move_routes_inputs_and_break_spills_each_slot_once() {
         assert_eq!(xp(&b), 0);
     }
 }
+
+#[test]
+fn empty_bucket_is_one_vessel_in_a_hot_furnace_and_never_a_fuel() {
+    let (mut l, mut w, mut a, mut b) = start(stack(4232, 1), stack(263, 1));
+    advance(&mut l, &mut w, 1);
+    assert_eq!(l.forge(SITE).fuel, None);
+    let buckets = stack(325, 16);
+    a.pack.items.belt[0] = Some(buckets);
+    click(&mut l, &mut w, &mut a, Command::QuickMove(Slot::Belt(0)));
+    assert_eq!(a.pack.items.bag[0], Some(buckets));
+    click(&mut l, &mut w, &mut a, Command::Click(Slot::Bag(0), false));
+    let mut sweep = Spread::default();
+    assert!(sweep.visit(Slot::Fuel, buckets, None));
+    assert_eq!(
+        Spread::CREATIVE_FILL.placement(Slot::Fuel, buckets, None),
+        Some(Stack::one(325))
+    );
+    click(&mut l, &mut w, &mut a, Command::Click(Slot::Fuel, false));
+    b.pack.cursor = Some(buckets);
+    click(&mut l, &mut w, &mut b, Command::Spread(sweep));
+    click(&mut l, &mut w, &mut b, Command::Click(Slot::Fuel, true));
+    assert_eq!(b.pack.cursor, Some(buckets));
+    assert_eq!(a.pack.cursor, Some(stack(325, 15)));
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+    let mut l = reload(&l);
+    advance(&mut l, &mut w, 199);
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(326)));
+    assert_eq!(l.forge(SITE).output, Some(Stack::one(19)));
+    click(&mut l, &mut w, &mut a, Command::Click(Slot::Fuel, false));
+    assert_eq!(a.pack.cursor, Some(stack(325, 15)));
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(326)));
+}
+
+#[test]
+fn empty_bucket_transfer_caps_only_the_fuel_slot_and_preserves_old_singles() {
+    let (mut l, mut w, mut a, _) = start(stack(4232, 1), stack(263, 1));
+    advance(&mut l, &mut w, 1);
+    let buckets = stack(325, 16);
+    a.pack.items.belt[0] = Some(buckets);
+    click(&mut l, &mut w, &mut a, Command::SwapBelt(Slot::Fuel, 0));
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+    assert_eq!(a.pack.items.belt[0], Some(stack(325, 15)));
+    click(&mut l, &mut w, &mut a, Command::QuickMove(Slot::Fuel));
+    assert_eq!(a.pack.items.belt[0], Some(buckets));
+    assert_eq!(l.forge(SITE).fuel, None);
+    click(
+        &mut l,
+        &mut w,
+        &mut a,
+        Command::MoveStack(Slot::Belt(0), Slot::Fuel),
+    );
+    assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+    assert_eq!(a.pack.items.belt[0], Some(stack(325, 15)));
+    click(
+        &mut l,
+        &mut w,
+        &mut a,
+        Command::MoveStack(Slot::Fuel, Slot::Belt(0)),
+    );
+    assert_eq!(a.pack.items.belt[0], Some(buckets));
+    assert_eq!(l.forge(SITE).fuel, None);
+    for count in [1, 2, 16] {
+        let s = stack(325, count);
+        assert_eq!(reload(&s), s);
+    }
+    for s in [
+        stack(325, 0),
+        stack(325, 17),
+        Stack {
+            meta: 1,
+            ..Stack::one(325)
+        },
+    ] {
+        assert!(!s.valid_for_transfer());
+    }
+    l.forge(SITE).fuel = Some(buckets);
+    let saved = serde_json::to_vec(&l).unwrap();
+    assert!(serde_json::from_slice::<Life>(&saved).is_err());
+}
+
+#[test]
+fn hotbar_bucket_swap_credits_only_the_fuel_that_reaches_the_pack() {
+    use crate::progress::Goal;
+    for available in [0, 3, 16] {
+        let logs = stack(17, 16);
+        let (mut l, mut w, mut a, _) = start(stack(4232, 1), logs);
+        a.journal.award(Goal::Pack);
+        a.pack.items.belt.fill(Some(stack(1, 64)));
+        a.pack.items.bag.fill(Some(stack(1, 64)));
+        if available != 0 {
+            a.pack.items.bag[0] = Some(stack(17, 64 - available));
+        }
+        a.pack.items.belt[0] = Some(stack(325, 16));
+        for _ in 0..2 {
+            click(&mut l, &mut w, &mut a, Command::SwapBelt(Slot::Fuel, 0));
+            assert_eq!(l.forge(SITE).fuel, Some(Stack::one(325)));
+            assert_eq!(a.pack.items.belt[0], Some(stack(325, 15)));
+            assert_eq!(
+                a.pack.items.bag[0],
+                Some(stack(if available == 0 { 1 } else { 17 }, 64))
+            );
+            let dropped = l
+                .entities
+                .iter()
+                .map(|e| match &e.body {
+                    Body::Drop(s) if s.id == 17 => u16::from(s.count),
+                    _ => 0,
+                })
+                .sum::<u16>();
+            assert_eq!(dropped, u16::from(16 - available));
+            assert_eq!(a.journal.has(Goal::Wood), available > 0);
+        }
+    }
+}

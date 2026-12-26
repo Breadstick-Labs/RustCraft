@@ -477,3 +477,34 @@ fn logic_game_test_operator_permissions_and_persistent_result() -> Result<()> {
     assert!(ops.run(Some(id), "/test reset", 250).is_err());
     Ok(())
 }
+
+#[test]
+fn bulk_bucket_gifts_report_only_the_room_in_valid_stacks() -> Result<()> {
+    use crate::operators::{Action, Operators};
+    let dir = tempfile::tempdir()?;
+    let mut ops = Operators::open(dir.path(), Default::default())?;
+    let mut r = Realm::open(dir.path(), "99", None)?;
+    let id = [8; 32];
+    ops.joined(id, "Maker".into());
+    r.join(id, "Maker".into(), 3)?;
+    let (Action::Give(player, item), _) = ops.run(None, "give Maker 325 64", 0)? else {
+        panic!()
+    };
+    let full = Stack {
+        count: 16,
+        ..Stack::one(325)
+    };
+    assert_eq!(r.give(player, item)?, "Gave 64 of item 325");
+    let inv = &mut r.explorers.get_mut(&id).unwrap().pack.items;
+    assert_eq!(&inv.belt[..4], &[Some(full); 4]);
+    inv.belt.fill(Some(full));
+    inv.bag.fill(Some(full));
+    inv.belt[4] = None;
+    inv.bag[2] = Some(Stack { count: 15, ..full });
+    assert_eq!(r.give(player, item)?, "Gave 17 of item 325");
+    assert_eq!(r.give(player, item)?, "Gave 0 of item 325");
+    assert!(r.give(player, Stack { meta: 1, ..item }).is_err());
+    let inv = &r.explorers[&id].pack.items;
+    assert!(inv.belt.iter().chain(&inv.bag).all(|v| *v == Some(full)));
+    Ok(())
+}

@@ -1,6 +1,7 @@
 use super::*;
 use crate::{environment::mix, inventory::WHITE_DYE};
 
+mod buckets;
 mod carry;
 pub(super) use carry::POPPY;
 pub use carry::Swallowed;
@@ -128,25 +129,6 @@ fn wolf_healing(id: u16) -> Option<u16> {
         }
         _ => return None,
     })
-}
-
-impl Explorer {
-    /// In Creative keep the empty bucket and add at most one sample.
-    pub(super) fn take_powder(&mut self, slot: usize) {
-        let filled = Stack::one(652);
-        let items = &mut self.pack.items;
-        if self.mode != crate::progress::Mode::Creative {
-            items.belt[slot] = Some(filled);
-        } else if !items
-            .belt
-            .iter()
-            .chain(&items.bag)
-            .flatten()
-            .any(|s| *s == filled)
-        {
-            let _ = items.insert(filled);
-        }
-    }
 }
 
 impl Life {
@@ -484,8 +466,8 @@ impl Life {
             }
             return true;
         }
-        if (id == 652 || id == 325 && soil == Block::PowderSnow)
-            && a.pack.items.belt[aim.slot] != Some(Stack::one(id))
+        if matches!(id, 325..=327 | 652)
+            && !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == id && s.meta == 0 && s.valid())
         {
             return true;
         }
@@ -500,8 +482,8 @@ impl Life {
                 if id == 325 { 12 } else { 13 },
                 true,
             );
-            if result == 652 {
-                a.take_powder(aim.slot);
+            if id == 325 {
+                self.fill_container(a, aim.slot, aim.feet, Stack::one(result));
             } else {
                 a.pack.items.belt[aim.slot] = Some(Stack::one(result));
             }
@@ -1001,33 +983,7 @@ impl Life {
         match (kind, held) {
             (Cow | Mooshroom | Goat, 325) | (Mooshroom, 281) => {
                 let product = Stack::one(if held == 325 { 335 } else { 282 });
-                // Infinite buckets supply one example, even on later presses.
-                // Bowls can produce multiple separate servings.
-                if creative
-                    && held == 325
-                    && a.pack
-                        .items
-                        .belt
-                        .iter()
-                        .chain(&a.pack.items.bag)
-                        .any(|s| *s == Some(product))
-                {
-                    return true;
-                }
-                if !creative && tool.count == 1 {
-                    // The last container fills in the hand even if a slot
-                    // earlier on the belt is empty.
-                    a.pack.items.belt[slot] = Some(product);
-                } else {
-                    if !creative {
-                        consume(&mut a.pack.items.belt[slot]);
-                    }
-                    if let Some(left) = a.pack.items.insert(product)
-                        && !creative
-                    {
-                        self.drop_stack(at, left);
-                    }
-                }
+                self.fill_container(a, slot, at, product);
             }
             (Sheep, 351 | WHITE_DYE) => {
                 let Some(dye) = tool.dye_color() else {

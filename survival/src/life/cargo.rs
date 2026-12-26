@@ -38,9 +38,11 @@ fn restore_cargo(tagged: bool) -> impl Fn(u16, u64, u8) -> Result<u64, &'static 
     move |id, meta, count| {
         let meta = Stack::restore_wear(id, meta, count);
         let stack = Stack { id, meta, count };
-        // Older untagged cargo may hold opaque values (maps, for example).
-        // Preserve those while rejecting invalid equipment and new variants.
-        let check = tagged || stack.guarded_item() || crate::item(id).is_some_and(|d| d.wear > 0);
+        // A new stack can tag every magazine or cart in an older save.
+        // Preserve opaque single bottles while still checking guarded elixirs.
+        let check = tagged && !(id == 373 && count == 1)
+            || stack.guarded_item()
+            || crate::item(id).is_some_and(|d| d.wear > 0);
         if check && !stack.valid() {
             return Err("invalid cargo stack");
         }
@@ -96,14 +98,7 @@ pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Flee
         (Fleet::deserialize(de)?, false)
     };
     fleet
-        .try_migrate_item_metadata(|id, meta, count| {
-            // Adding a guarded item to this fleet must not invalidate an
-            // older cart's opaque potion data. Guarded elixirs and all
-            // hopper and chest boat slots still get a full validity check.
-            let stack = Stack { id, meta, count };
-            let opaque = id == 373 && count == 1 && !stack.guarded_item();
-            restore_cargo(tagged && !opaque)(id, meta, count)
-        })
+        .try_migrate_item_metadata(restore_cargo(tagged))
         .map_err(D::Error::custom)?;
     // Legacy carts may contain opaque metadata. The new kind has no
     // historical payloads, so every occupied slot must be fully valid.
@@ -270,6 +265,96 @@ mod tests {
             from_value::<Life>(bad).is_err()
         });
         assert_eq!(rejected, [true, true], "plain and tagged magazines");
+    }
+
+    #[test]
+    fn bucket_cargo_keeps_legacy_bottles_through_tagging_and_spilling() {
+        use serde_json::json;
+
+        let mut w = World::new(222);
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        let old = to_value(loaded(373, 65535)).unwrap();
+        assert!(old["machines"].is_object());
+        let mut life = from_value::<Life>(old).unwrap();
+        for _ in 0..2 {
+            assert!(life.machines.load_dispenser(&mut w, AT, 325, 0, 16));
+        }
+        let saved = to_value(&life).unwrap();
+        assert_eq!(saved["machines"][2], json!([[325, 0]]));
+        for (bottle, ids) in [
+            (json!([373, 65535, 2]), json!([[325, 0]])),
+            (json!([373, 8191, 1]), json!([[325, 0], [373, 8191]])),
+        ] {
+            let mut bad = saved.clone();
+            bad["machines"][1]["nodes"][0][1]["magazine"][0] = bottle;
+            bad["machines"][2] = ids;
+            assert!(from_value::<Life>(bad).is_err());
+        }
+        life = from_value(saved).unwrap();
+        life.machines.reconcile_storage(AT, Block::Air);
+        life = from_value(to_value(life).unwrap()).unwrap();
+        assert_eq!(
+            life.machines.take_spills(),
+            [(AT, 373, 65535, 1), (AT, 325, 0, 2)]
+        );
+        assert!(life.machines.take_spills().is_empty());
+    }
+
+    #[test]
+    fn bucket_cargo_preserves_singleton_identities_and_guards_larger_stacks() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        use serde_json::json;
+
+        let mut w = World::new(222);
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        w.set(8, 115, 8, Block::Stone);
+        w.set(8, 116, 8, Block::Rail);
+        let mut life = Life::default();
+        let cart = life
+            .fleet
+            .launch(&mut w, VehicleKind::ChestCart, [8, 116, 8], [1., 0., 0.])
+            .unwrap();
+        for (id, ids) in [
+            (325, None),
+            (601, Some(json!([[601, 0]]))),
+            (325, Some(json!([[325, 0], [601, 0]]))),
+        ] {
+            let limit = crate::item(id).unwrap().limit;
+            assert!(life.fleet.store(cart, id, 0, limit));
+            assert!(life.machines.load_dispenser(&mut w, AT, id, 0, limit));
+            let data = to_value(&life).unwrap();
+            for key in ["fleet", "machines"] {
+                if let Some(ids) = &ids {
+                    assert_eq!(data[key][0], TAG);
+                    assert_eq!(&data[key][2], ids);
+                } else {
+                    assert!(data[key].is_object());
+                    // Malformed untagged cargo must not bypass stack validation.
+                    for bad in [json!([325, 1, 1]), json!([325, 0, 0]), json!([325, 0, 17])] {
+                        let mut corrupt = data.clone();
+                        if key == "fleet" {
+                            corrupt[key]["crafts"][0]["cargo"][0] = bad;
+                        } else {
+                            corrupt[key]["nodes"][0][1]["magazine"][0] = bad;
+                        }
+                        assert!(from_value::<Life>(corrupt).is_err());
+                    }
+                }
+            }
+            life = from_value(data.clone()).unwrap();
+            assert_eq!(to_value(&life).unwrap(), data);
+        }
+        life.machines.reconcile_storage(AT, Block::Air);
+        life = from_value(to_value(&life).unwrap()).unwrap();
+        assert_eq!(
+            life.machines.take_spills(),
+            [(AT, 325, 0, 2), (AT, 601, 0, 1)]
+        );
+        assert!(life.machines.take_spills().is_empty());
+        assert_eq!(
+            life.fleet.stored_stacks().collect::<Vec<_>>(),
+            [(325, 0, 2), (601, 0, 1)]
+        );
     }
 
     #[test]

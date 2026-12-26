@@ -4,6 +4,7 @@ id,launch_name,name,max_stack,fuel_ticks
 112,Nether Brick,Nether Bricks,64,0
 323,Sign,Sign,16,200
 324,Wooden Door,Wooden Door,64,200
+325,Bucket,Bucket,16,0
 333,Boat,Boat,1,1200
 335,Milk,Milk Bucket,1,0
 338,Sugar Canes,Sugar Cane,64,0

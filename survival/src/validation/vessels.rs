@@ -9,6 +9,8 @@ use crate::{
 use rustcraft_voxel::{Block, Generator, World, player::Player};
 use serde_json::json;
 
+mod stacked_buckets;
+
 const SITE: [i32; 3] = [0, 116, -2];
 const MODES: [Mode; 3] = [Mode::Survival, Mode::Creative, Mode::Hardcore];
 
@@ -105,7 +107,12 @@ fn a_fresh_press_moves_water_once_or_leaves_both_sides_alone() {
                 let hand = a.pack.items.belt[p.slot].unwrap();
                 let exchanged = moved && mode != Mode::Creative;
                 assert_eq!(hand, Stack::one(if exchanged { result } else { id }));
-                assert_eq!(a.pack.items.belt.iter().flatten().count(), 1);
+                let sample = mode == Mode::Creative && moved;
+                assert_eq!(a.pack.items.belt[0], sample.then(|| Stack::one(result)));
+                assert_eq!(
+                    a.pack.items.belt.iter().flatten().count(),
+                    1 + usize::from(sample)
+                );
                 assert!(a.pack.items.bag.iter().all(Option::is_none));
                 assert!(life.entities.is_empty());
                 let used = a.journal.used.get(&id).copied().unwrap_or_default();
@@ -161,7 +168,11 @@ fn glass_stacks_with_and_without_room_conserve_the_filled_bottle_across_reload()
                 let (life, a): (Life, Explorer) = serde_json::from_slice(&bytes).unwrap();
                 assert_eq!(w.get(0, 116, -2), Block::CauldronTwo);
                 let water = Stack::one(373);
-                if !creative {
+                if creative && !full {
+                    // One empty bucket from pouring, one water bottle from drawing.
+                    assert_eq!(expected.belt[0], Some(Stack::one(325)));
+                    expected.belt[1] = Some(water);
+                } else if !creative {
                     if count == 1 {
                         expected.belt[p.slot] = Some(water);
                     } else {

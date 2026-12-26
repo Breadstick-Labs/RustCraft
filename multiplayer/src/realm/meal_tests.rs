@@ -5,6 +5,8 @@ use anyhow::Result;
 use rustcraft_survival::{Stack, alchemy::Effect};
 use rustcraft_voxel::Block;
 
+mod animals;
+
 const A: Id = [1; 32];
 const B: Id = [2; 32];
 

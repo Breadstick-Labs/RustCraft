@@ -5,10 +5,21 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Furnace {
     pub input: Option<Stack>,
+    #[serde(deserialize_with = "read_fuel")]
     pub fuel: Option<Stack>,
     pub output: Option<Stack>,
     pub burn_left: u16,
     pub cook_ticks: u16,
+}
+
+fn read_fuel<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Stack>, D::Error> {
+    let fuel = Option::<Stack>::deserialize(de)?;
+    if fuel.is_some_and(|s| s.id == 325 && s.count != 1) {
+        return Err(serde::de::Error::custom(
+            "only one bucket fits in a furnace",
+        ));
+    }
+    Ok(fuel)
 }
 
 impl Furnace {

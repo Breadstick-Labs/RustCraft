@@ -3096,7 +3096,7 @@ impl Life {
             return self.take_workshop(w, a, aim.feet, offer, target);
         }
         if let Some(cmd) = cmd
-            && self.transfer_action(w, a, cmd)
+            && self.transfer_action(w, a, aim.feet, cmd)
         {
             self.refresh_chart(w, a);
             return Outcome::default();

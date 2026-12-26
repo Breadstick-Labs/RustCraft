@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn creative_glass_only_sounds_if_a_new_bottle_fits() {
+    fn creative_glass_records_each_fill_but_keeps_at_most_one_sample() {
         let mut world = World::new(47);
         world.set(0, 116, -2, rustcraft_voxel::Block::Water);
         for full in [false, true] {
@@ -286,7 +286,28 @@ mod tests {
                     false,
                     Some(Command::Use),
                 );
-                assert_eq!(actor.interaction.sounded_use(tick), !full && tick == 1);
+                // The water interaction succeeds even if the Creative
+                // inventory already holds a sample or has no free slot.
+                assert!(actor.interaction.sounded_use(tick));
+                assert_eq!(
+                    actor.journal.used.get(&374).copied().map(u64::from),
+                    Some(tick)
+                );
+                assert_eq!(actor.pack.items.belt[0], Some(Stack::one(374)));
+                assert_eq!(
+                    actor
+                        .pack
+                        .items
+                        .belt
+                        .iter()
+                        .chain(&actor.pack.items.bag)
+                        .flatten()
+                        .filter(|s| s.id == 373)
+                        .map(|s| usize::from(s.count))
+                        .sum::<usize>(),
+                    usize::from(!full)
+                );
+                assert!(life.entities.is_empty());
             }
         }
     }

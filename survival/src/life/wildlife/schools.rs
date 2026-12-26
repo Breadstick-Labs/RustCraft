@@ -196,8 +196,8 @@ impl Life {
         self.burning.remove(&e.id);
         self.creature_recovery.remove(&e.id);
         self.alchemy.clear_creature(e.id);
-        self.entities.remove(index);
-        actor.pack.items.belt[slot] = Some(bucket);
+        let at = self.entities.remove(index).at;
+        self.fill_container(actor, slot, at, bucket);
         actor.journal.use_item(326);
         actor.interaction.tell(Feedback::DrewWater, self.time);
         true

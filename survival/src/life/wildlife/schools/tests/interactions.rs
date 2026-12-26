@@ -309,3 +309,55 @@ fn the_live_rod_awards_one_drop_and_experience_for_fish_and_junk() {
     assert!(junk);
     assert_eq!(catch, BTreeSet::from([349, 515, 516, 518]));
 }
+
+#[test]
+fn a_creative_catch_keeps_the_water_and_stores_each_fish_separately() {
+    let (mut life, mut world) = tank(false);
+    let mut actor = Explorer {
+        mode: crate::progress::Mode::Creative,
+        ..Default::default()
+    };
+    actor.pack.items.belt[0] = Some(Stack::one(326));
+    for n in 1..=2 {
+        life.fish_arrival(AT, reef(), 2, false);
+        world.set(0, 116, 0, Block::Water);
+        use_hand(&mut life, &mut world, &mut actor);
+        assert!(life.entities.is_empty() && life.valid_fish());
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(326)));
+        let items = &actor.pack.items;
+        assert_eq!(
+            items
+                .belt
+                .iter()
+                .chain(&items.bag)
+                .filter(|s| **s == reef().bucket(2))
+                .count(),
+            n
+        );
+    }
+}
+
+#[test]
+fn a_creative_catch_in_a_full_pack_leaves_no_loose_bucket() {
+    let (mut life, mut world) = tank(false);
+    let mut actor = Explorer {
+        mode: crate::progress::Mode::Creative,
+        ..Default::default()
+    };
+    actor.pack.items.belt.fill(Some(Stack::one(4)));
+    actor.pack.items.bag.fill(Some(Stack::one(4)));
+    actor.pack.items.belt[0] = Some(Stack::one(326));
+    life.fish_arrival(AT, reef(), 2, false);
+    world.set(0, 116, 0, Block::Water);
+    use_hand(&mut life, &mut world, &mut actor);
+    assert!(life.entities.is_empty() && life.valid_fish());
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(326)));
+    assert!(
+        actor
+            .pack
+            .items
+            .bag
+            .iter()
+            .all(|s| *s == Some(Stack::one(4)))
+    );
+}

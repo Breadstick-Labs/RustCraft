@@ -154,16 +154,11 @@ fn short_pulse_survives_reload_crafts_once_and_returns_all_buckets_after_cake() 
     assert_eq!(l.automation[&P].slots, items);
     reload(&mut l, &mut w);
     step(&mut l, &mut w, 1);
-    assert_eq!(
-        &l.chest(Q).unwrap()[..5],
-        &[
-            stack(354, 1),
-            stack(325, 1),
-            stack(325, 1),
-            stack(325, 1),
-            None
-        ]
-    );
+    let mut expected = [None; 27];
+    expected[0] = stack(354, 1);
+    expected[1] = stack(325, 3);
+    assert_eq!(l.chest(Q), Some(&expected));
+    assert!(drops(&l, 325).is_empty());
     assert_eq!(l.automation[&P].slots, [None; 9]);
     let pose = at(&mut w, P).automation().unwrap();
     assert!(pose.crafting && !pose.triggered);
@@ -172,16 +167,31 @@ fn short_pulse_survives_reload_crafts_once_and_returns_all_buckets_after_cake() 
     assert!(at(&mut w, P).automation().unwrap().crafting);
     step(&mut l, &mut w, 1);
     assert!(!at(&mut w, P).automation().unwrap().crafting);
-    assert_eq!(
-        &l.chest(Q).unwrap()[..5],
-        &[
-            stack(354, 1),
-            stack(325, 1),
-            stack(325, 1),
-            stack(325, 1),
-            None
-        ]
-    );
+    assert_eq!(l.chest(Q), Some(&expected));
+    assert!(drops(&l, 325).is_empty());
+}
+
+#[test]
+fn cake_crafter_fills_the_last_bucket_stack_and_spills_only_the_excess() {
+    let (mut l, mut w) = (Life::default(), World::new(91));
+    place(&mut l, &mut w, P, Block::Crafter);
+    place(&mut l, &mut w, Q, Block::Barrel);
+    let mut storage = [stack(1, 64); 27];
+    storage[0] = None;
+    storage[1] = stack(325, 15);
+    l.environment.chests.insert(Q, storage);
+    l.automation.get_mut(&P).unwrap().slots = grid([335, 335, 335, 353, 344, 353, 296, 296, 296]);
+    place(&mut l, &mut w, POWER, Block::RedstoneBlock);
+    step(&mut l, &mut w, 5);
+    reload(&mut l, &mut w);
+    step(&mut l, &mut w, 7);
+
+    storage[0] = stack(354, 1);
+    storage[1] = stack(325, 16);
+    assert_eq!(l.chest(Q), Some(&storage));
+    assert_eq!(l.automation[&P].slots, [None; 9]);
+    assert_eq!(drops(&l, 325), [Stack::one(325); 2]);
+    assert!(drops(&l, 335).is_empty() && drops(&l, 354).is_empty());
 }
 
 #[test]
