@@ -14,6 +14,13 @@ impl Life {
         let mut events = std::mem::take(&mut self.raids);
         // A replacement meeting site cannot absorb another raid's members.
         let mut centers: BTreeSet<_> = events.0.iter().map(|r| r.center).collect();
+        let remembered = events
+            .0
+            .iter()
+            .filter(|r| r.outcome == Outcome::Ongoing)
+            .flat_map(|r| &r.landmarks)
+            .filter_map(|&(p, id)| Some((p, Block::from_state_id(id)?)))
+            .collect();
         let mut village = None;
         let mut dormant = None;
         events.0.retain_mut(|raid| {
@@ -26,8 +33,18 @@ impl Life {
                 return true;
             }
             let sites = village.get_or_insert_with(|| Village::survey(self, w));
+            // A resident or either end of a claimed bed can arrive later
+            // than the center. Share the fallback census across all raids.
+            raid.waiting_for_resident = !sites.contains(raid.center)
+                && in_village(
+                    dormant.get_or_insert_with(|| horde::dormant_claims(self, w, &remembered)),
+                    raid.center,
+                );
+            if raid.waiting_for_resident {
+                return true;
+            }
             centers.remove(&raid.center);
-            let keep = raid.advance(self, w, observers, sites, &centers, &mut dormant);
+            let keep = raid.advance(self, w, observers, sites, &centers);
             if keep {
                 centers.insert(raid.center);
             }
@@ -68,16 +85,8 @@ impl Raid {
         observers: &[Observer],
         village: &Village,
         centers: &BTreeSet<Cell>,
-        dormant: &mut Option<BTreeSet<Cell>>,
     ) -> bool {
-        self.waiting_for_resident = false;
         if !village.contains(self.center) {
-            // A nearby resident or the foot of a bed may still be loading.
-            let claims = dormant.get_or_insert_with(|| horde::dormant_claims(life, w));
-            if in_village(claims, self.center) {
-                self.waiting_for_resident = true;
-                return true;
-            }
             if let Some(center) = village.relocate(self.center, centers) {
                 self.center = center;
                 self.site = None;
@@ -90,6 +99,10 @@ impl Raid {
                 return true;
             }
         }
+        self.landmarks.retain(|&(p, id)| {
+            w.edited_block(p).is_none() && w.loaded_block(p).is_none_or(|b| b.state_id() == id)
+        });
+        self.remember(village);
         self.active_ticks += 1;
         if self.active_ticks >= TIMEOUT {
             return false;

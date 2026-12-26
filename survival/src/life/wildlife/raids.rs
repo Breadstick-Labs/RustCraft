@@ -2,6 +2,7 @@
 use super::*;
 use horde::{claimed_sites, in_village, section};
 mod clock;
+mod landmarks;
 mod reinforcements;
 pub(super) use reinforcements::Duty;
 mod sites;
@@ -100,6 +101,9 @@ struct Raid {
     final_progress: Option<u16>,
     #[serde(default)]
     celebration: u16,
+    // Confirmed unedited homes and bells can outlive the loaded terrain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    landmarks: Vec<(Cell, u16)>,
     // Recomputed by the clock before recruitment and movement each turn.
     #[serde(skip)]
     waiting_for_resident: bool,
@@ -140,6 +144,7 @@ impl<'de> Deserialize<'de> for Raid {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let raid = Self::deserialize(d)?;
         if !valid_center(raid.center)
+            || !raid.valid_landmarks()
             || !(1..=5).contains(&raid.level)
             || !matches!(raid.groups, 3 | 5 | 7)
             || raid.cooldown > PREPARE
@@ -180,13 +185,26 @@ fn distance_sq(a: Cell, b: Cell) -> u64 {
 pub(super) struct Village {
     sites: BTreeSet<Cell>,
     sections: BTreeSet<Cell>,
+    landmarks: Vec<(Cell, u16)>,
 }
 
 impl Village {
     pub(super) fn survey(l: &Life, w: &World) -> Self {
         let sites = claimed_sites(l, w);
         let sections = sites.iter().copied().map(section).collect();
-        Self { sites, sections }
+        let landmarks = sites
+            .iter()
+            .filter_map(|&p| {
+                let block = w.loaded_block(p)?;
+                (landmarks::meeting_place(block) && w.edited_block(p).is_none())
+                    .then_some((p, block.state_id()))
+            })
+            .collect();
+        Self {
+            sites,
+            sections,
+            landmarks,
+        }
     }
 
     pub(super) fn contains(&self, p: Cell) -> bool {
@@ -288,13 +306,15 @@ impl Raids {
                 }
             }
         } else {
-            self.0.push(Raid {
+            let mut raid = Raid {
                 center,
                 level,
                 groups,
                 cooldown: PREPARE,
                 ..Raid::default()
-            });
+            };
+            raid.remember(village);
+            self.0.push(raid);
         }
     }
 }
@@ -311,6 +331,7 @@ mod locations {
         let village = Village {
             sites: [-1, 0, 64, 65].map(|x| [x, 116, 0]).into(),
             sections: BTreeSet::new(),
+            landmarks: Vec::new(),
         };
         assert_eq!(village.center([0, 116, 0]), [21, 116, 0]);
         assert_eq!(village.center([-1, 116, 0]), [-1, 116, 0]);
@@ -321,6 +342,7 @@ mod locations {
         let village = Village {
             sites: BTreeSet::new(),
             sections: BTreeSet::new(),
+            landmarks: Vec::new(),
         };
         let mut raids = Raids::default();
         raids.admit(Difficulty::Easy, &village, [0, 116, 0], 1);

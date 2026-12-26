@@ -132,22 +132,30 @@ fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
     independent_post(top).or_else(|| job_at(top, w.loaded_block([x, y - 1, z])?))
 }
 
-fn job_at(top: Block, support: Block) -> Option<Profession> {
+// Legacy posts use one of these support blocks under the work surface.
+fn paired_jobs(top: Block) -> &'static [(u16, Profession)] {
     use Profession::*;
-    Some(match (top.launch_id(), support.launch_id()) {
-        (61 | 62, 42) => Armorer,
-        (61 | 62, 17) => Butcher,
-        (58, 20) => Cartographer,
-        (58, 86) => Farmer,
-        (54, 5) => Fisherman,
-        (58, 13) => Fletcher,
-        (47, 5) => Librarian,
-        (58, 1) => Mason,
-        (58, 35) => Shepherd,
-        (58, 42) => Toolsmith,
-        (61 | 62, 4) => Weaponsmith,
-        _ => return independent_post(top),
-    })
+    match top.launch_id() {
+        61 | 62 => &[(42, Armorer), (17, Butcher), (4, Weaponsmith)],
+        58 => &[
+            (20, Cartographer),
+            (86, Farmer),
+            (13, Fletcher),
+            (1, Mason),
+            (35, Shepherd),
+            (42, Toolsmith),
+        ],
+        54 => &[(5, Fisherman)],
+        47 => &[(5, Librarian)],
+        _ => &[],
+    }
+}
+
+fn job_at(top: Block, support: Block) -> Option<Profession> {
+    paired_jobs(top)
+        .iter()
+        .find_map(|&(id, job)| (support.launch_id() == id).then_some(job))
+        .or_else(|| independent_post(top))
 }
 
 // These jobs do not depend on the block under the post.
@@ -199,6 +207,34 @@ impl Career {
         job: Profession,
     ) -> Option<Cell> {
         self.site.filter(|&site| workshop(w, site) == Some(job))
+    }
+
+    // The assigned site, unlike an unclaimed nearby post, is evidence
+    // across a restart. Known edits still override the previous assignment.
+    pub(in crate::life::wildlife) fn pending_post(
+        &self,
+        w: &World,
+        job: Profession,
+    ) -> Option<Cell> {
+        self.site.filter(|&site @ [x, y, z]| {
+            if w.loaded_block(site).is_some()
+                || matches!(job, Profession::Unemployed | Profession::Nitwit)
+            {
+                return false;
+            }
+            let Some(top) = w.edited_block(site) else {
+                return true;
+            };
+            match w.edited_block([x, y - 1, z]) {
+                Some(base) => job_at(top, base) == Some(job),
+                None => {
+                    independent_post(top) == Some(job)
+                        || paired_jobs(top)
+                            .iter()
+                            .any(|&(_, candidate)| candidate == job)
+                }
+            }
+        })
     }
 
     pub(in crate::life::wildlife) fn legacy(e: &Entity) -> Self {

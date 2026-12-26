@@ -53,19 +53,36 @@ fn within(claims: &BTreeSet<Cell>, p: Cell, radius: u32) -> bool {
 
 // Share the search between neighbors. A dense village only needs one pass
 // over each loaded horizontal slice at the residents' feet or one above/below.
-fn meeting_sites(w: &World, pos: ChunkPos, y: i32, allow_unloaded: bool) -> Vec<(Cell, bool)> {
+fn meeting_sites(
+    w: &World,
+    pos: ChunkPos,
+    y: i32,
+    pending: Option<&BTreeMap<Cell, Block>>,
+) -> Vec<(Cell, bool)> {
     let mut sites = Vec::new();
-    let Some(col) = w.loaded(pos) else {
+    let col = w.loaded(pos);
+    if col.is_none()
+        && pending.is_none_or(|sites| sites.is_empty() && w.column_edit_count(pos) == 0)
+    {
         return sites;
-    };
+    }
     for dz in 0..16 {
         for dx in 0..16 {
-            let b = col.get_signed(dx, y, dz);
             let p = [pos.x * 16 + dx as i32, y, pos.z * 16 + dz as i32];
+            // Bound cold lookups to this same slice, even in edited worlds.
+            let b = if let Some(col) = col {
+                col.get_signed(dx, y, dz)
+            } else if let Some(b) = w.edited_block(p).or_else(|| pending?.get(&p).copied()) {
+                b.effective()
+            } else {
+                continue;
+            };
             if b.bell_state().is_some() {
                 sites.push((p, true));
-            } else if b.launch_id() == 26 && villagers::bed_site(w, p, allow_unloaded) {
-                sites.push((p, false));
+            } else if b.launch_id() == 26
+                && let Some(head) = villagers::bed_site(w, p, b, pending)
+            {
+                sites.push((head, false));
             }
         }
     }
@@ -79,20 +96,23 @@ fn claims(l: &Life, w: &World) -> BTreeSet<Cell> {
 }
 
 pub(in crate::life::wildlife) fn claimed_sites(l: &Life, w: &World) -> BTreeSet<Cell> {
-    resident_sites(l, w, false)
+    resident_sites(l, w, None)
 }
 
-// A visible site can precede its resident or the foot of a bed on restart.
-// Recheck all residents because a loaded resident can also have a split bed.
+// A resident, either half of a bed or the entire home may still be loading.
 // Only a raid already in progress may wait on this incomplete evidence.
-pub(in crate::life::wildlife) fn dormant_claims(l: &Life, w: &World) -> BTreeSet<Cell> {
-    resident_sites(l, w, true)
+pub(in crate::life::wildlife) fn dormant_claims(
+    l: &Life,
+    w: &World,
+    remembered: &BTreeMap<Cell, Block>,
+) -> BTreeSet<Cell> {
+    resident_sites(l, w, Some(remembered))
         .into_iter()
         .map(section)
         .collect()
 }
 
-fn resident_sites(l: &Life, w: &World, allow_unloaded: bool) -> BTreeSet<Cell> {
+fn resident_sites(l: &Life, w: &World, pending: Option<&BTreeMap<Cell, Block>>) -> BTreeSet<Cell> {
     let mut sites = BTreeSet::new();
     let mut slices = BTreeMap::new();
     let mut beds = BTreeSet::new();
@@ -101,27 +121,30 @@ fn resident_sites(l: &Life, w: &World, allow_unloaded: bool) -> BTreeSet<Cell> {
             continue;
         };
         let [x, y, z] = cell(e.at);
-        if !w.contains_y(y) || (!allow_unloaded && w.loaded_block([x, y, z]).is_none()) {
+        if !w.contains_y(y) || (pending.is_none() && w.loaded_block([x, y, z]).is_none()) {
             continue;
         }
-        if let Some(post) = l
-            .careers
-            .get(&e.id)
-            .and_then(|c| c.claimed_post(w, resident.profession))
-        {
+        if let Some(post) = l.careers.get(&e.id).and_then(|c| {
+            c.claimed_post(w, resident.profession).or_else(|| {
+                pending?;
+                c.pending_post(w, resident.profession)
+            })
+        }) {
             sites.insert(post);
         }
         let mut home = None;
         let mut bell = None;
-        let lo = ChunkPos::at(x.saturating_sub(8), z.saturating_sub(8));
-        let hi = ChunkPos::at(x.saturating_add(8), z.saturating_add(8));
+        // A visible foot can be one block farther than the claimed head.
+        let radius = if pending.is_some() { 9 } else { 8 };
+        let lo = ChunkPos::at(x.saturating_sub(radius), z.saturating_sub(radius));
+        let hi = ChunkPos::at(x.saturating_add(radius), z.saturating_add(radius));
         for cx in lo.x..=hi.x {
             for cz in lo.z..=hi.z {
                 let pos = ChunkPos { x: cx, z: cz };
                 for dy in [0, -1, 1] {
                     let sites = slices
                         .entry((pos, y + dy))
-                        .or_insert_with(|| meeting_sites(w, pos, y + dy, allow_unloaded));
+                        .or_insert_with(|| meeting_sites(w, pos, y + dy, pending));
                     for &(p, is_bell) in sites.iter() {
                         let d = x.abs_diff(p[0]).pow(2) + z.abs_diff(p[2]).pow(2);
                         if d > 64 || (!is_bell && beds.contains(&p)) {

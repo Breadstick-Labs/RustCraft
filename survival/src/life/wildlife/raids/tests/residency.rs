@@ -235,3 +235,193 @@ fn a_known_invalid_half_or_absent_resident_still_ends_the_event() {
         assert!(l.raids.empty());
     }
 }
+
+// Install prebuilt columns so that generated blocks leave no player edit.
+fn village_pair(edited: bool, right: i32) -> (Life, World) {
+    let mut w = World::new(710);
+    platform(&mut w, 0, 0, Block::Stone);
+    let mut l = Life::default();
+    let mut terrain = World::new(710);
+    for (x, home, resident) in [
+        (-2, Block::BedHeadWest, 2.5),
+        (right, Block::BedHeadEast, 13.5),
+    ] {
+        let ([foot, _, _], block) = home.bed_partner([x, 116, 6]).unwrap();
+        for (i, b) in [(x, home), (foot, block)] {
+            let pos = ChunkPos::at(i, 6);
+            if edited || pos.x == 0 {
+                w.set(i, 115, 6, Block::Stone);
+                w.set(i, 116, 6, b);
+            } else {
+                terrain.set(i, 115, 6, Block::Stone);
+                terrain.set(i, 116, 6, b);
+                w.unload(pos);
+                w.install(pos, terrain.loaded(pos).unwrap().clone());
+                assert_eq!(w.edited_block([i, 116, 6]), None);
+            }
+        }
+        l.spawn_creature([resident, 116., 6.5], Creature::Villager);
+    }
+    let village = Village::survey(&l, &w);
+    assert_eq!(village.sites.len(), 2);
+    l.raids.admit(Difficulty::Normal, &village, HOME, 1);
+    assert_eq!(l.raids.0[0].center, [7, 116, 6]);
+    (l, w)
+}
+
+#[test]
+fn the_center_can_stream_in_before_either_house() {
+    for edited in [true, false] {
+        for right in [16, 17] {
+            let (mut l, mut w) = village_pair(edited, right);
+            let east = ChunkPos::at(16, 6);
+            let house = w.loaded(east).unwrap().clone();
+            w.unload(RESIDENT);
+            w.unload(east);
+            let count = w.loaded_count();
+            for _ in 0..2 {
+                l = reload(&l);
+                assert!(Village::survey(&l, &w).sites.is_empty());
+                advance(&mut l, &mut w, 3);
+                assert_eq!(w.loaded_count(), count);
+                assert_eq!(l.raids.0.len(), 1, "edited {edited} right {right}");
+                assert_eq!(l.raids.0[0].cooldown, 300);
+            }
+            w.install(east, house);
+            advance(&mut l, &mut w, 1);
+            assert_eq!(l.raids.0[0].cooldown, 299);
+        }
+    }
+}
+
+#[test]
+fn an_assigned_workstation_can_be_the_only_remaining_claim() {
+    let mut l = Life::default();
+    let mut w = World::new(65);
+    platform(&mut w, 0, 0, Block::Stone);
+    l.set_world_time(3000);
+    l.entity([0.5, 116., 0.5], Body::Creature(Creature::Villager), 20);
+    w.set(-1, 115, 0, Block::Stone);
+    w.set(-1, 116, 0, Block::Composter);
+    l.tick(&mut w, &[WATCH]);
+    let village = Village::survey(&l, &w);
+    assert_eq!(
+        village.sites,
+        [[-1, 116, 0]].into(),
+        "{:?} {:?}",
+        l.careers,
+        l.entities
+    );
+    // A post across the boundary replaces the central home.
+    w.set(1, 116, 0, Block::Bed);
+    l.raids
+        .admit(Difficulty::Normal, &Village::survey(&l, &w), HOME, 1);
+    assert_eq!(l.raids.0[0].center, HOME);
+    w.set(1, 116, 0, Block::Air);
+    let before = serde_json::to_value(&l.raids).unwrap();
+    w.unload(RESIDENT);
+    assert!(Village::survey(&l, &w).sites.is_empty());
+    let mut l = reload(&l);
+    advance(&mut l, &mut w, 1);
+    assert_eq!(serde_json::to_value(&l.raids).unwrap(), before);
+    assert!(w.loaded(RESIDENT).is_none());
+    w.set(-1, 116, 0, Block::Air);
+    w.unload(RESIDENT);
+    advance(&mut l, &mut w, 1);
+    assert!(l.raids.empty());
+}
+
+fn without_landmarks(l: &Life) -> Life {
+    let mut save = serde_json::to_value(l).unwrap();
+    save["raids"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("landmarks");
+    serde_json::from_value(save).unwrap()
+}
+
+#[test]
+fn legacy_events_use_visible_halves_or_edits_until_a_loaded_survey() {
+    for (edited, right, holds) in [(true, 17, true), (false, 16, true), (false, 17, false)] {
+        let (l, mut w) = village_pair(edited, right);
+        let mut old = without_landmarks(&l);
+        let mut updated = without_landmarks(&l);
+        advance(&mut updated, &mut w, 1);
+        w.unload(RESIDENT);
+        w.unload(ChunkPos::at(right, 6));
+        advance(&mut old, &mut w, 1);
+        assert_eq!(!old.raids.empty(), holds);
+        let mut updated = reload(&updated);
+        advance(&mut updated, &mut w, 1);
+        assert_eq!(updated.raids.0[0].cooldown, 299);
+    }
+}
+
+#[test]
+fn cold_edits_override_known_homes_and_the_foot_does_not_extend_the_claim_radius() {
+    for (right, change) in [
+        (16, ([16, 116, 6], Block::Air)),
+        (16, ([16, 116, 6], Block::YellowBedHeadEast)),
+        (16, ([16, 115, 6], Block::Air)),
+        (16, ([15, 118, 6], Block::Stone)),
+        (17, ([16, 116, 6], Block::Air)),
+        (17, ([17, 117, 6], Block::Stone)),
+    ] {
+        let (l, mut w) = village_pair(false, right);
+        let ([x, y, z], block) = change;
+        w.set(x, y, z, block);
+        w.set(-2, 116, 6, Block::Air);
+        w.unload(RESIDENT);
+        w.unload(ChunkPos::at(right, 6));
+        let mut l = reload(&l);
+        advance(&mut l, &mut w, 1);
+        assert!(l.raids.empty(), "{change:?}");
+    }
+
+    let (l, mut w) = village_pair(false, 16);
+    w.set(-2, 116, 6, Block::Air);
+    w.unload(ChunkPos::at(16, 6));
+    for (resident, holds) in [(8.5, true), (7.5, false)] {
+        let mut old = without_landmarks(&l);
+        old.entities[1].at[0] = resident;
+        advance(&mut old, &mut w, 1);
+        assert_eq!(!old.raids.empty(), holds);
+    }
+}
+
+#[test]
+fn a_saved_landmark_needs_a_living_claim_and_a_valid_local_site() {
+    let (l, mut w) = village_pair(false, 17);
+    w.unload(RESIDENT);
+    w.unload(ChunkPos::at(17, 6));
+    let mut gone = reload(&l);
+    gone.entities.clear();
+    advance(&mut gone, &mut w, 1);
+    assert!(gone.raids.empty());
+
+    let mut data = serde_json::to_value(&l.raids).unwrap();
+    let sites = &data[0]["landmarks"];
+    assert_eq!(sites.as_array().unwrap().len(), 2);
+    let a = sites[0].clone();
+    let b = sites[1].clone();
+    let fake = |cell: Cell, kind: Block| serde_json::json!([[cell, kind.state_id()]]);
+    for invalid in [
+        serde_json::json!([a, a]),
+        serde_json::json!([b, a]),
+        fake([32, 116, 6], Block::Bed),
+        fake([0, 999, 6], Block::Bell),
+        fake(HOME, Block::StrawBedHeadEast),
+        fake(HOME, Block::BedFootEast),
+        fake(HOME, Block::Stone),
+        serde_json::json!([[HOME, u16::MAX]]),
+        serde_json::to_value(
+            (0..513)
+                .map(|i| ([i / 32, 116, i % 32], Block::Bell.state_id()))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap(),
+    ] {
+        data[0]["landmarks"] = invalid;
+        assert!(serde_json::from_value::<Raids>(data.clone()).is_err());
+    }
+}
