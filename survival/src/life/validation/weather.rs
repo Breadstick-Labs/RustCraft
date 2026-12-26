@@ -114,7 +114,7 @@ fn the_float_reads_weather_at_cast_and_after_a_missed_bite() {
             w.set(x, 120, z, Air);
             let (life, id) = cast(w, aim, t, Weather::Clear);
             let ticks = life.furnishings.lines[&id].nibble - t;
-            assert!((40..520).contains(&ticks));
+            assert!((120..=680).contains(&ticks));
             ticks
         };
         let open = normal(&mut w, 1);
@@ -137,15 +137,17 @@ fn the_float_reads_weather_at_cast_and_after_a_missed_bite() {
                         (true, Air) => Stone,
                         _ => Air,
                     };
-                    let second_open = normal(&mut w, float.nibble + 18);
+                    let window = float.reel_window();
+                    assert!((20..=40).contains(&window));
+                    let second_open = normal(&mut w, float.nibble + window);
                     w.set(x, 120, z, next);
                     life = reload(&life);
                     life.time = float.nibble - 2;
                     let mut active = Vec::new();
-                    for offset in -1..=18 {
+                    for offset in -1..=window as i64 {
                         life.tick(&mut w, &[]);
                         let line = life.furnishings.lines[&owner];
-                        if offset < 18 {
+                        if offset < window as i64 {
                             assert_eq!(line.nibble, float.nibble, "{key}");
                         }
                         if line.biting(life.time) {
@@ -154,7 +156,7 @@ fn the_float_reads_weather_at_cast_and_after_a_missed_bite() {
                     }
                     let again = life.furnishings.lines[&owner].nibble - life.time;
                     assert_eq!(again, expected(next, second_open), "{key} retry");
-                    assert_eq!(active, (0..18).collect::<Vec<_>>());
+                    assert_eq!(active, (0..window as i64).collect::<Vec<_>>());
                     record(
                         "fishing_wait",
                         key,
@@ -201,6 +203,6 @@ fn the_float_gets_its_own_rain_check_away_from_the_person_casting() {
         life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
         let line = life.furnishings.lines[&actor.owner];
         assert_eq!(line.float.map(|x| x.floor() as i32), [0, 115, 0]);
-        assert_eq!(line.nibble - line.cast, if shade == 0 { 143 } else { 115 });
+        assert_eq!(line.nibble - line.cast, if shade == 0 { 174 } else { 140 });
     }
 }

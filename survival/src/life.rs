@@ -1371,7 +1371,7 @@ impl Life {
         self.release_shoulders(actor.owner, feet);
         actor.chart.clear();
         actor.chart_key = None;
-        self.furnishings.lines.remove(&actor.owner);
+        self.stop_fishing(actor.owner);
         actor.weapon = None;
         if let Some(id) = actor.mount.take() {
             self.release_ride(id, actor.owner);
@@ -1592,12 +1592,16 @@ impl Life {
         self.tick_furnishings(w, players);
         self.tick_campfires(w);
         self.tick_hoppers(w, players);
-        self.alchemy.closed_water.retain(|id, cast| {
+        let current = |id: &u64, cast: u64| {
             self.furnishings
                 .lines
                 .get(id)
-                .is_some_and(|line| line.cast == *cast)
-        });
+                .is_some_and(|line| line.cast == cast)
+        };
+        self.alchemy
+            .closed_water
+            .retain(|id, cast| current(id, *cast));
+        self.alchemy.rods.retain(|id, rod| current(id, rod.time));
         self.tick_stands(w);
         self.tick_homes(w, players);
         if self.rules.difficulty == Difficulty::Peaceful {
@@ -1813,7 +1817,7 @@ impl Life {
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
-                self.furnishings.lines.remove(&a.owner);
+                self.stop_fishing(a.owner);
             } else {
                 self.alchemy.observe_line(w, a.owner, *line);
             }
@@ -2646,8 +2650,14 @@ impl Life {
         }
         let held = a.pack.items.belt.get(slot).copied().flatten();
         if held.is_none_or(|s| s.id != 346) {
-            self.furnishings.lines.remove(&a.owner);
+            self.stop_fishing(a.owner);
         }
+    }
+
+    fn stop_fishing(&mut self, owner: u64) {
+        self.furnishings.lines.remove(&owner);
+        self.alchemy.rods.remove(&owner);
+        self.alchemy.closed_water.remove(&owner);
     }
 
     fn resolve_action(

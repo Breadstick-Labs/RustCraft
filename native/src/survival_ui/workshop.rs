@@ -219,6 +219,7 @@ fn status(actor: &Explorer, kind: Kind, offer: Option<Offer>) -> (String, Color3
         (Kind::Anvil, _) if grid[0].is_some_and(|s| s.armor_slot() == Some(3)) => {
             "Add material, boots or a Frost Walker book"
         }
+        (Kind::Anvil, _) if grid[0].is_some_and(|s| s.id == 346) => "Add a rod or a fishing book",
         (Kind::Anvil, _) => "Add material or matching gear",
         (Kind::Grindstone, _) if grid[0].or(grid[1]).is_some() => {
             return ("Add matching gear to repair".to_owned(), ERROR);

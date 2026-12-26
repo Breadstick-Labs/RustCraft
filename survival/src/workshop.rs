@@ -186,8 +186,8 @@ impl Explorer {
                 let mut work = a.previous_work();
                 let penalty = |n| (1u8 << n) - 1;
                 levels = penalty(work);
-                if b.id == 403 && (a.id == 403 || a.armor_slot() == Some(3)) {
-                    let (spells, cost) = a.spells().merge(b.spells())?;
+                if b.id == 403 {
+                    let (spells, cost) = a.spells().merge(b.spells().book_for(a))?;
                     if spells == a.spells() {
                         return None;
                     }

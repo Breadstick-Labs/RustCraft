@@ -84,9 +84,11 @@ To grow coral in a warm ocean, find a stone block with a water source directly a
 
 ## Fish from the bank
 
-Use a fishing rod to cast into water. When the float dips, use the rod again to reel in. Rain reaching the float shortens the wait. Glass keeps the rain off, and heavy shade slows the catch.
+Use a fishing rod to cast into water. Under a clear sky, allow 5–30 seconds for a fish to notice the hook and another 1–4 seconds for it to approach. When the float dips, use the rod again within 1–2 seconds to reel in. Leave it in the water after a missed bite for another chance. Rain reaching the float shortens the wait. Glass keeps the rain off, and heavy shade slows the catch.
 
-Switching directly between rods keeps the line out. Dropping the rod, selecting another kind of item or switching to an empty slot ends your cast. Other players keep their lines. With **Luck** active, one possible catch is ten ink sacs. Craft them into black dye or use one to remove the glow from a sign.
+Enchant a rod at the enchanting table or fish for enchanted rods and books. At an anvil, put the rod first and a book with Lure or Luck of the Sea second. A mixed book gives the rod only the fishing enchantments. **Lure** cuts five seconds per level from the initial wait. **Luck of the Sea** combines with **Luck** to reduce junk and favor treasure. Treasure needs a clear five-by-five area centered on the float, with two layers of still water and two clear layers above. **Unbreaking** helps the rod last longer.
+
+Switching directly between rods keeps the line out and the bonuses from the cast. The rod you use to reel in takes the wear. Dropping the rod, selecting another kind of item or switching to an empty slot ends your cast. Other players keep their lines. One possible catch is ten ink sacs. Craft them into black dye or use one to remove the glow from a sign.
 
 A rod with one use left burns as long as a fresh one: 300 ticks (15 seconds). Feed two rods to a furnace in succession to smelt three blocks of cobblestone into stone.
 

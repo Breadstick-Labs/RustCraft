@@ -96,7 +96,16 @@ fn peers_see_heads_and_keep_the_metadata_of_equipment_and_pottery() -> Result<()
         let frame = realm.frame(&viewer, &mut Baseline::default())?;
         assert_eq!(frame.peers[0].armor[0], head);
     }
-    for stack in [boots, book, warm, cold] {
+    let mut fishing_book = Stack::one(403);
+    let spells = rustcraft_survival::enchant::roll(346, 30, 48).unwrap();
+    fishing_book.enchant(spells);
+    assert_eq!(fishing_book.spells(), spells);
+    assert_eq!(spells.level(rustcraft_survival::enchant::LURE), 3);
+    assert_eq!(
+        spells.level(rustcraft_survival::enchant::LUCK_OF_THE_SEA),
+        3
+    );
+    for stack in [boots, book, fishing_book, warm, cold] {
         realm.explorers.get_mut(&wearer).unwrap().pack.items.belt[slot] = Some(stack);
         let frame = realm.frame(&viewer, &mut Baseline::default())?;
         let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;

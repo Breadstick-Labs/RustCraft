@@ -16,33 +16,15 @@ impl Alchemy {
         line: FishingLine,
         roll: u64,
     ) -> Stack {
-        // Check the shell before the book when both treasure rolls hit.
-        let shell = mix(roll ^ 691).is_multiple_of(120);
-        let book = mix(roll ^ 403);
-        // A blank tag occupies one of the six treasure shares. With Luck,
-        // let the weighted draw below decide whether this is treasure.
-        let tag = a.gear.active(Effect::Luck).is_none() && mix(roll ^ 421).is_multiple_of(120);
-        if (shell || book.is_multiple_of(120) || tag)
-            && self.closed_water.get(&a.owner) != Some(&line.cast)
-            && open_water(w, line.float)
-        {
-            if shell {
-                return Stack::one(691);
-            }
-            if !book.is_multiple_of(120) {
-                return Stack::one(421);
-            }
-            return Stack {
-                meta: book >> 63,
-                ..Stack::one(403)
-            };
-        }
-        if let Some(amp) = a.gear.active(Effect::Luck) {
-            let open =
-                self.closed_water.remove(&a.owner) != Some(line.cast) && open_water(w, line.float);
-            return draw(roll, 1 + amp.min(2), open);
-        }
-        crate::fish::catch(roll)
+        use rustcraft_voxel::climate::Habitat::{BambooJungle, Jungle, SparseJungle};
+
+        let open =
+            self.closed_water.remove(&a.owner) != Some(line.cast) && open_water(w, line.float);
+        let [x, y, z] = cell(line.float);
+        let jungle = matches!(w.habitat(x, y, z), Jungle | SparseJungle | BambooJungle);
+        let level = a.gear.active(Effect::Luck).map_or(0, |amp| 1 + amp.min(2));
+        let rod = self.rods.get(&a.owner).filter(|rod| rod.time == line.cast);
+        draw(roll, level + rod.map_or(0, |r| r.luck), open, jungle)
     }
 }
 
@@ -77,42 +59,80 @@ fn open_water(w: &mut World, point: Point) -> bool {
     true
 }
 
-fn draw(roll: u64, level: u8, open: bool) -> Stack {
+fn draw(roll: u64, level: u8, open: bool, jungle: bool) -> Stack {
     let luck = u64::from(level);
     let fish = 85 - luck;
-    let junk = 10 - 2 * luck;
+    let junk = 10u64.saturating_sub(2 * luck);
     let treasure = if open { 5 + 2 * luck } else { 0 };
-    let slot = roll % (fish + junk + treasure);
-    let detail = mix(roll);
+    // Keep the original species roll for ordinary rods and the original
+    // pool roll for catches with Luck. Never reuse a pool roll for species.
+    let (pool, detail) = if level == 0 {
+        (mix(roll), roll)
+    } else {
+        (roll, mix(roll))
+    };
+    let slot = pool % (fish + junk + treasure);
     if slot < fish {
         return crate::fish::catch(detail);
     }
     if slot >= fish + junk {
-        return Stack::one(if detail % 6 == 5 { 421 } else { 329 });
+        return match detail % 6 {
+            0 => Stack::one(329),
+            1 => Stack::one(691),
+            2 => {
+                let mut book = Stack::one(403);
+                book.enchant(crate::enchant::fishing_book(mix(detail)));
+                book
+            }
+            3 => {
+                let mut item = worn(261, detail, 0.25);
+                let mut spells = crate::enchant::Enchantments::default();
+                spells.add(34, 3);
+                item.enchant(spells);
+                item
+            }
+            4 => {
+                let mut rod = worn(346, detail, 0.25);
+                rod.enchant(crate::enchant::roll(346, 30, mix(detail)).expect("level 30 rod"));
+                rod
+            }
+            _ => Stack::one(421),
+        };
     }
-    // Reweight supported junk entries after excluding the tripwire hook.
-    let mut result = match detail % 90 {
+    draw_junk(detail, jungle)
+}
+
+fn draw_junk(detail: u64, jungle: bool) -> Stack {
+    // Jungle habitats add ten bamboo slots without replacing other items.
+    match detail % if jungle { 110 } else { 100 } {
         0..=16 => Stack::one(111),
-        17..=26 => Stack::one(352),
+        17..=21 => Stack::one(280),
+        22..=26 => Stack::one(287),
         27..=36 => Stack::one(281),
         37..=46 => Stack::one(334),
-        47..=56 => Stack::one(301),
-        57..=66 => Stack::one(367),
-        67..=76 => Stack::one(373),
-        77..=81 => Stack::one(280),
-        82..=86 => Stack::one(287),
-        87..=88 => Stack::one(346),
-        _ => Stack {
+        47..=48 => worn(346, detail, 0.9),
+        49 => Stack {
             count: 10,
             ..Stack::one(601)
         },
-    };
-    if let Some(item) = crate::item(result.id)
-        && item.wear > 0
-    {
-        result.meta = (detail >> 32) % (u64::from(item.wear) * 9 / 10 + 1);
+        50..=59 => Stack::one(642),
+        60..=69 => Stack::one(352),
+        70..=79 => worn(301, detail, 0.9),
+        80..=89 => Stack::one(367),
+        90..=99 => Stack::one(373),
+        _ => Stack::one(203),
     }
-    result
+}
+
+fn worn(id: u16, detail: u64, max_remaining: f32) -> Stack {
+    let wear = crate::item(id).unwrap().wear;
+    let remaining = (detail >> 40) as f32 / (1 << 24) as f32 * max_remaining;
+    // A stack at maximum damage is invalid. Keep at least one use.
+    let damage = (f32::from(wear) * (1. - remaining)) as u16;
+    Stack {
+        meta: u64::from(damage.min(wear - 1)),
+        ..Stack::one(id)
+    }
 }
 
 #[cfg(test)]
@@ -137,105 +157,187 @@ mod validation {
         w
     }
     #[test]
-    fn a_name_tag_is_treasure_only_on_an_uninterrupted_open_water_cast() {
-        let ordinary = |n: u64| {
-            mix(n ^ 421).is_multiple_of(120)
-                && !mix(n ^ 691).is_multiple_of(120)
-                && !mix(n ^ 403).is_multiple_of(120)
-        };
-        let count = (0..120_000).filter(|&n| ordinary(n)).count();
-        assert!((860..1140).contains(&count));
-        let roll = (0..1_000).find(|&n| ordinary(n)).unwrap();
+    fn ordinary_casts_can_catch_junk_and_roll_treasure_only_once() {
         let mut w = pool();
-        let a = Explorer::default();
         let mut alchemy = Alchemy::default();
-        let line = FishingLine {
-            hand: [0.5, 111., 0.5],
-            float: FLOAT,
-            cast: 39,
-            nibble: 452,
-        };
-        assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), Stack::one(421));
-        w.set(-2, 109, 2, Block::Stone);
-        alchemy.observe_line(&mut w, a.owner, line);
-        w.set(-2, 109, 2, Block::Water);
-        let mut restored: Alchemy =
-            serde_json::from_slice(&serde_json::to_vec(&alchemy).unwrap()).unwrap();
-        assert_eq!(
-            restored.retrieve(&mut w, &a, line, roll),
-            crate::fish::catch(roll)
-        );
-        for luck in 1..=3 {
-            let roll = (0..10_000)
-                .find(|&n| draw(n, luck, true).id == 421)
-                .unwrap();
-            assert_ne!(draw(roll, luck, false).id, 421);
-        }
-    }
-    #[test]
-    fn channel_shell_requires_an_unbroken_open_water_cast() {
-        // When both treasure rolls hit, the shell takes priority over the book.
-        let roll = (0..1_000_000)
-            .find(|&n| mix(n ^ 691).is_multiple_of(120) && mix(n ^ 403).is_multiple_of(120))
-            .unwrap();
-        let mut w = pool();
-        let a = Explorer::default();
-        let mut alchemy = Alchemy::default();
+        let actor = Explorer::default();
         let line = FishingLine {
             hand: [0.5, 111., 0.5],
             float: FLOAT,
             cast: 31,
             nibble: 443,
         };
-        assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), Stack::one(691));
-        w.set(2, 109, -2, Block::Stone);
-        alchemy.observe_line(&mut w, a.owner, line);
-        w.set(2, 109, -2, Block::Water);
+        for open in [true, false] {
+            if !open {
+                w.set(2, 109, -2, Block::FlowingWater);
+            }
+            let mut totals = [0; 3];
+            for roll in 0..10_000 {
+                let s = alchemy.retrieve(&mut w, &actor, line, mix(roll));
+                assert!(s.valid());
+                totals[category(s)] += 1;
+            }
+            record(
+                "fishing_pool",
+                if open { "open" } else { "closed" },
+                json!({"totals": totals}),
+            );
+            let expected = if open {
+                [8500, 1000, 500]
+            } else {
+                [8947, 1053, 0]
+            };
+            for (n, target) in totals.into_iter().zip(expected) {
+                assert!(i32::abs_diff(n, target) < 150, "open={open}: {totals:?}");
+            }
+            if !open {
+                assert_eq!(totals[2], 0);
+            }
+        }
+    }
+
+    #[test]
+    fn every_treasure_requires_an_uninterrupted_open_water_cast() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut w = pool();
+        let a = Explorer::default();
+        let line = FishingLine {
+            hand: [0.5, 111., 0.5],
+            float: FLOAT,
+            cast: 39,
+            nibble: 452,
+        };
+        for roll in 0..2000 {
+            let mut alchemy = Alchemy::default();
+            let reward = alchemy.retrieve(&mut w, &a, line, roll);
+            if !treasure(reward) || !seen.insert(reward.id) {
+                continue;
+            }
+            assert!(reward.valid());
+            let saved = serde_json::to_vec(&reward).unwrap();
+            assert_eq!(serde_json::from_slice::<Stack>(&saved).unwrap(), reward);
+            if matches!(reward.id, 261 | 346) {
+                assert_ne!(reward.spells().0, 0);
+                if reward.id == 261 {
+                    assert_eq!(reward.spells().level(34), 3);
+                }
+                let wear = crate::item(reward.id).unwrap().wear;
+                assert!(reward.damage() >= wear * 3 / 4);
+            }
+            w.set(-2, 109, 2, Block::Stone);
+            alchemy.observe_line(&mut w, a.owner, line);
+            w.set(-2, 109, 2, Block::Water);
+            let mut restored: Alchemy =
+                serde_json::from_slice(&serde_json::to_vec(&alchemy).unwrap()).unwrap();
+            assert!(!treasure(restored.retrieve(&mut w, &a, line, roll)));
+        }
         assert_eq!(
-            alchemy.retrieve(&mut w, &a, line, roll),
-            crate::fish::catch(roll)
+            seen.into_iter().collect::<Vec<_>>(),
+            [261, 329, 346, 403, 421, 691]
         );
     }
+
+    fn treasure(s: Stack) -> bool {
+        matches!(s.id, 261 | 329 | 403 | 421 | 691) || s.id == 346 && s.spells().0 != 0
+    }
+
+    fn category(s: Stack) -> usize {
+        match s.id {
+            349 | crate::fish::RAW_SALMON | crate::fish::REEF | crate::fish::PUFFER => 0,
+            _ if treasure(s) => 2,
+            _ => 1,
+        }
+    }
+
+    #[test]
+    fn jungle_bamboo_preserves_the_weights_of_other_junk() {
+        for jungle in [false, true] {
+            let mut counts = std::collections::BTreeMap::new();
+            for detail in 0..if jungle { 110 } else { 100 } {
+                let item = draw_junk(detail, jungle);
+                assert!(item.valid());
+                *counts.entry(item.id).or_insert(0) += 1;
+            }
+            assert_eq!(counts.remove(&203), jungle.then_some(10));
+            assert_eq!(
+                counts.into_iter().collect::<Vec<_>>(),
+                [
+                    (111, 17),
+                    (280, 5),
+                    (281, 10),
+                    (287, 5),
+                    (301, 10),
+                    (334, 10),
+                    (346, 2),
+                    (352, 10),
+                    (367, 10),
+                    (373, 10),
+                    (601, 1),
+                    (642, 10)
+                ]
+            );
+        }
+    }
+
     #[test]
     fn luck_changes_weights_and_limits_treasure_to_open_water() {
-        let mut totals = [0; 3];
-        for roll in 0..99 {
-            let s = draw(roll, 1, true);
-            assert!(s.valid() && !matches!(draw(roll, 1, false).id, 329 | 421));
-            totals[match s.id {
-                349 | crate::fish::RAW_SALMON | crate::fish::REEF | crate::fish::PUFFER => 0,
-                329 | 421 => 2,
-                _ => 1,
-            }] += 1;
-        }
-        assert_eq!(totals, [84, 8, 7]);
         let mut junk = std::collections::BTreeSet::new();
+        let mut treasures = std::collections::BTreeSet::new();
+        let mut totals = [0; 3];
+        for (level, fish, trash, prizes) in [
+            (1, 84u8, 8, 7),
+            (2, 83, 6, 9),
+            (3, 82, 4, 11),
+            (4, 81, 2, 13),
+            (5, 80, 0, 15),
+            (6, 79, 0, 17),
+        ] {
+            for prizes in [0, prizes] {
+                let open = prizes != 0;
+                let mut counts = [0; 3];
+                for roll in 0..u64::from(fish + trash + prizes) {
+                    let s = draw(roll, level, open, false);
+                    assert!(s.valid());
+                    counts[category(s)] += 1;
+                }
+                assert_eq!(counts, [fish, trash, prizes]);
+                if level == 1 && open {
+                    totals = counts;
+                }
+            }
+        }
         for n in 0..1024 {
-            let s = draw(84 + 99 * n, 1, true);
+            let s = draw(84 + 99 * n, 1, true, false);
             assert!(s.valid());
             if s.id == 601 {
                 assert_eq!(s.count, 10);
             }
             if matches!(s.id, 301 | 346) {
-                assert!(
-                    u32::from(s.damage()) * 10 <= u32::from(crate::item(s.id).unwrap().wear) * 9
-                );
+                let wear = crate::item(s.id).unwrap().wear;
+                assert!(s.damage() >= wear / 10);
+                assert_eq!(s.spells().level(34), 0);
             }
             junk.insert(s.id);
+            treasures.insert(draw(92 + 99 * n, 1, true, false).id);
         }
         assert_eq!(
-            junk.into_iter().collect::<Vec<_>>(),
-            [111, 280, 281, 287, 301, 334, 346, 352, 367, 373, 601]
+            junk.iter().copied().collect::<Vec<_>>(),
+            [111, 280, 281, 287, 301, 334, 346, 352, 367, 373, 601, 642]
+        );
+        assert!((0..1024).any(|n| draw(84 + 99 * n, 1, true, true).id == 203));
+        assert_eq!(
+            treasures.iter().copied().collect::<Vec<_>>(),
+            [261, 329, 346, 403, 421, 691]
         );
         record(
             "elixir_behavior",
             "Luck/weights",
-            json!({"pools":totals,"supported_junk":11,"supported_treasure":[329,421]}),
+            json!({"pools":totals,"supported_junk":junk.len(),"supported_treasure":treasures}),
         );
     }
     #[test]
     fn luck_can_catch_ten_ink_sacs_in_open_or_closed_water() {
-        // This roll selects the last junk entry in both pools, or puffer without Luck.
+        // This roll selects ten ink sacs in both pools, or puffer without Luck.
         let roll = 10_397_392_594_134_697_396;
         let ink = Stack {
             count: 10,
@@ -271,7 +373,8 @@ mod validation {
         assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), ink);
     }
     #[test]
-    fn frost_walker_treasure_requires_unbroken_open_water() {
+    fn enchanted_books_require_unbroken_open_water() {
+        use crate::enchant::{FROST_WALKER, LUCK_OF_THE_SEA, LURE};
         let mut w = pool();
         let aim = Aim {
             feet: [0.5, 111., 2.5],
@@ -280,20 +383,27 @@ mod validation {
             hit: None,
             can_place: false,
         };
-        for meta in 0..=1 {
-            let seed = w.seed() ^ 31u64.rotate_left(19) ^ 77u64.rotate_left(37);
-            let nibble = (90..3000)
-                .find(|&t| {
-                    let roll = mix(seed ^ t);
-                    let book = mix(roll ^ 403);
-                    book.is_multiple_of(120)
-                        && book >> 63 == meta
-                        && !mix(roll ^ 691).is_multiple_of(120)
+        for (id, rank) in [
+            (FROST_WALKER, 2),
+            (LUCK_OF_THE_SEA, 2),
+            (LUCK_OF_THE_SEA, 3),
+            (LURE, 2),
+            (LURE, 3),
+        ] {
+            let (owner, seed, nibble, book) = (0u64..128)
+                .find_map(|owner| {
+                    let seed = w.seed() ^ 31u64.rotate_left(19) ^ owner.rotate_left(37);
+                    (151..=711).find_map(|t| {
+                        let reward = draw(mix(seed ^ t), 0, true, false);
+                        (reward.id == 403 && reward.spells().level(id) == rank)
+                            .then_some((owner, seed, t, reward))
+                    })
                 })
                 .unwrap();
+            assert!(book.valid());
             for interrupted in [false, true] {
                 let mut a = Explorer {
-                    owner: 77,
+                    owner,
                     ..Default::default()
                 };
                 a.pack.items.belt[0] = Some(Stack::one(346));
@@ -318,12 +428,9 @@ mod validation {
                 life.time = nibble;
                 life.act(&mut w, &mut a, aim, false, Some(Command::Use));
                 let expected = if !interrupted {
-                    Stack {
-                        meta,
-                        ..Stack::one(403)
-                    }
+                    book
                 } else {
-                    crate::fish::catch(mix(seed ^ nibble))
+                    draw(mix(seed ^ nibble), 0, false, false)
                 };
                 assert!(
                     life.entities
@@ -334,6 +441,89 @@ mod validation {
             }
         }
     }
+    #[test]
+    fn fishing_bonuses_survive_misses_and_reload_only_until_the_line_ends() {
+        use crate::enchant::{Enchantments, LUCK_OF_THE_SEA, LURE};
+        let mut w = pool();
+        let aim = Aim {
+            feet: [0.5, 111., 0.5],
+            direction: [0., -1., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        for (rank, first, retry, second) in [
+            (0, 408, 448, 599),
+            (1, 308, 339, 571),
+            (2, 208, 236, 310),
+            (3, 108, 136, 258),
+        ] {
+            let mut actor = Explorer {
+                owner: 77,
+                ..Default::default()
+            };
+            let mut rod = Stack::one(346);
+            let mut spells = Enchantments::default();
+            spells.add(LURE, rank);
+            spells.add(LUCK_OF_THE_SEA, rank);
+            rod.enchant(spells);
+            actor.pack.items.belt[0] = Some(rod);
+            let mut life = Life {
+                time: 49,
+                ..Default::default()
+            };
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            let line = life.furnishings.lines[&actor.owner];
+            assert_eq!(line.nibble, first);
+            assert_eq!(line.nibble + line.reel_window(), retry);
+            let save = serde_json::to_string(&life).unwrap();
+            assert_eq!(save.contains("\"rods\""), rank != 0);
+            let mut restored: Life = serde_json::from_str(&save).unwrap();
+            for l in [&mut life, &mut restored] {
+                l.time = retry - 1;
+                l.tick(&mut w, &[]);
+                assert_eq!(l.furnishings.lines[&actor.owner].nibble, second);
+            }
+            life.act(&mut w, &mut actor, Aim { slot: 1, ..aim }, false, None);
+            assert!(life.furnishings.lines.is_empty() && life.alchemy.rods.is_empty());
+            let mut expired = restored.clone();
+            expired.time = line.cast + 3000;
+            expired.tick(&mut w, &[]);
+            assert!(expired.furnishings.lines.is_empty() && expired.alchemy.rods.is_empty());
+            if rank != 3 {
+                continue;
+            }
+            // Neither Luck I nor the rod alone wins this treasure. Swapping
+            // rods after casting retains the bonus and wears the reeling rod.
+            for potion in [false, true] {
+                let mut a = actor.clone();
+                a.pack.items.belt[0] = Some(Stack::one(346));
+                if potion {
+                    for d in Formula::find(Kind::Luck, Grade::Base)
+                        .unwrap()
+                        .doses(Delivery::Drink)
+                    {
+                        a.apply(d);
+                    }
+                }
+                let mut l = restored.clone();
+                l.time = second;
+                l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+                let catch = l
+                    .entities
+                    .iter()
+                    .find_map(|e| match e.body {
+                        Body::Drop(s) => Some(s),
+                        _ => None,
+                    })
+                    .unwrap();
+                assert_eq!(catch.id == 329, potion);
+                assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+                assert!(l.furnishings.lines.is_empty() && l.alchemy.rods.is_empty());
+            }
+        }
+    }
+
     #[test]
     fn treasure_requires_an_unbroken_open_water_cast_even_through_a_reload() {
         let mut w = pool();

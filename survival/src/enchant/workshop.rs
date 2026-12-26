@@ -1,4 +1,4 @@
-use super::{Enchantments, FROST_WALKER, launch, spells};
+use super::{Enchantments, FROST_WALKER, LUCK_OF_THE_SEA, LURE, launch, spells};
 
 impl Enchantments {
     pub(crate) fn merge(mut self, other: Self) -> Option<(Self, u8)> {
@@ -16,10 +16,10 @@ impl Enchantments {
                 cost = cost.saturating_add(1);
                 continue;
             }
-            let max = if id == FROST_WALKER {
-                2
-            } else {
-                launch::BANDS.iter().rev().find(|band| band.0 == id)?.1
+            let max = match id {
+                FROST_WALKER => 2,
+                LURE | LUCK_OF_THE_SEA => 3,
+                _ => launch::BANDS.iter().rev().find(|band| band.0 == id)?.1,
             };
             let rank = (if old == donor {
                 old + 1
@@ -63,7 +63,7 @@ impl Enchantments {
                     6 => (1, 0),
                     19 => (5, 20),
                     20 => (10, 20),
-                    21 | 35 => (15, 9),
+                    21 | 35 | LURE | LUCK_OF_THE_SEA => (15, 9),
                     32 => (1, 10),
                     33 => (15, 0),
                     _ => return 0,

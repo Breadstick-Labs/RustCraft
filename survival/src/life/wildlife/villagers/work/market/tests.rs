@@ -1,4 +1,10 @@
+use super::listings::stew;
 use super::*;
+use crate::alchemy::Effect;
+const FARMER: Outfit = Outfit {
+    origin: Origin::Plains,
+    profession: Profession::Farmer,
+};
 
 const AIM: Aim = Aim {
     feet: [0.5, 116., 2.5],
@@ -9,6 +15,10 @@ const AIM: Aim = Aim {
 };
 
 fn stall(id: u64, xp: u8) -> (World, Life) {
+    food_stall(id, xp, Block::Composter, Profession::Farmer)
+}
+
+fn food_stall(id: u64, xp: u8, block: Block, job: Profession) -> (World, Life) {
     let mut w = World::with_generator(15, Generator::Watersheds);
     for x in -2..=2 {
         for z in -2..=3 {
@@ -18,7 +28,7 @@ fn stall(id: u64, xp: u8) -> (World, Life) {
             }
         }
     }
-    w.set(1, 116, 0, Block::Composter);
+    w.set(1, 116, 0, block);
     let mut life = Life {
         next_id: id - 1,
         ..Default::default()
@@ -28,10 +38,7 @@ fn stall(id: u64, xp: u8) -> (World, Life) {
     life.set_world_time(2500);
     life.entity([0.5, 116., 0.5], Body::Creature(Creature::Villager), 20);
     life.tick(&mut w, &[AIM.feet]);
-    assert_eq!(
-        life.entities[0].villager().unwrap().profession,
-        Profession::Farmer
-    );
+    assert_eq!(life.entities[0].villager().unwrap().profession, job);
     life.careers.get_mut(&id).unwrap().experience = xp;
     (w, life)
 }
@@ -72,7 +79,7 @@ fn two_distinct_per_level_all_listings_and_six_fixed_doses() {
     let mut doses = std::collections::BTreeSet::new();
     for id in 1..=10_000 {
         let mut career = Career {
-            produce: Some(Supply::default()),
+            produce: Some(Supply(Counters::Farmer([0; 14]))),
             ..Default::default()
         };
         let mut prior = 0;
@@ -88,9 +95,9 @@ fn two_distinct_per_level_all_listings_and_six_fixed_doses() {
             (250, 5),
         ] {
             career.experience = xp;
-            let board = career.farmer_stock(id).unwrap();
+            let board = career.market_stock(id, Profession::Farmer).unwrap();
             assert_eq!(board.level, level);
-            let open = board.choices();
+            let open = board.choices(Profession::Farmer);
             assert_eq!(open.count_ones(), 2 * u32::from(level));
             assert_eq!(open & prior, prior);
             prior = open;
@@ -116,21 +123,21 @@ fn two_distinct_per_level_all_listings_and_six_fixed_doses() {
     assert_eq!(doses, expected.into_iter().collect());
 }
 
-fn quote(life: &Life, slot: usize, hand: Option<Stack>) -> TraderOffer {
+fn quote(life: &Life, slot: usize, hand: Option<Stack>) -> MarketOffer {
     life.village_view(AIM.feet, 0, &life.entities)
-        .farmer_offer(&life.entities[0], slot, hand)
+        .market_offer(&life.entities[0], slot, hand)
         .unwrap()
 }
 
 fn seller_id(index: usize) -> u64 {
     (1..1000)
         .find(|&id| {
-            let board = FarmerStock {
+            let board = MarketStock {
                 id,
                 level: 5,
                 sold_out: 0,
             };
-            board.choices() & (1 << index) != 0
+            board.choices(Profession::Farmer) & (1 << index) != 0
         })
         .unwrap()
 }
@@ -175,8 +182,10 @@ fn all_fourteen_offers_match_the_actual_cost_goods_and_experience() {
         assert_eq!((q.goods.count, q.stock, q.sold_out), (count, limit, false));
         assert!(q.goods.valid());
         assert_eq!(q.cost, hand);
-        let stock = life.careers[&id].farmer_stock(id).unwrap();
-        let (_, discounted) = stock.quote(slot, Some(hand), true).unwrap();
+        let stock = life.careers[&id]
+            .market_stock(id, Profession::Farmer)
+            .unwrap();
+        let (_, discounted) = stock.quote(FARMER, slot, Some(hand), true).unwrap();
         assert_eq!(discounted.cost.count, (cost - 1).max(1));
         let mut a = Explorer::default();
         a.pack.items.belt.fill(Some(stack(4, 64)));
@@ -196,7 +205,7 @@ fn all_fourteen_offers_match_the_actual_cost_goods_and_experience() {
         assert_eq!(trade(&mut w, &mut life, &mut a, slot, hand), Some(q.goods));
         let career = &life.careers[&id];
         assert_eq!(career.experience, start.saturating_add(xp).min(250));
-        assert_eq!(career.produce.as_ref().unwrap().0[i], 1);
+        assert_eq!(career.produce.as_ref().unwrap().used()[i], 1);
         assert!(career.traded);
     }
 }
@@ -254,8 +263,8 @@ fn legacy_and_invalid_stock_do_not_create_usable_offers() {
     old.as_object_mut().unwrap().remove("produce");
     old["traded"] = true.into();
     let mut c: Career = serde_json::from_value(old.clone()).unwrap();
-    c.update_farm_offers(&w, Profession::Farmer);
-    assert!(c.farmer_stock(7).is_none());
+    c.update_market(&w, Profession::Farmer);
+    assert!(c.market_stock(7, Profession::Farmer).is_none());
     assert_eq!(serde_json::to_value(&c).unwrap(), old);
     old["produce"] = vec![17u8; 14].into();
     assert!(serde_json::from_value::<Career>(old).is_err());
@@ -271,16 +280,16 @@ fn legacy_and_invalid_stock_do_not_create_usable_offers() {
     peer.body = Body::Young(Creature::Villager);
     assert!(!row.valid(&[peer]));
     for invalid in [
-        FarmerStock { level: 6, ..row },
-        FarmerStock { id: 0, ..row },
-        FarmerStock {
+        MarketStock { level: 6, ..row },
+        MarketStock { id: 0, ..row },
+        MarketStock {
             sold_out: 1 << 11,
             ..row
         },
     ] {
         view.farmers[0] = invalid;
         assert!(!view.valid());
-        assert!(view.farmer_offer(&life.entities[0], 0, None).is_none());
+        assert!(view.market_offer(&life.entities[0], 0, None).is_none());
     }
     view.farmers = vec![row, row];
     assert!(!view.valid());
@@ -292,7 +301,7 @@ fn promotion_cannot_replace_another_customers_pending_sale() {
     let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
     let pay = stack(EMERALD, 3);
     let view = life.village_view(AIM.feet, 0, &life.entities);
-    let sale = |slot| view.farmer_offer(&life.entities[0], slot, Some(pay));
+    let sale = |slot| view.market_offer(&life.entities[0], slot, Some(pay));
     let pie = sale(0).unwrap();
     assert_eq!((pie.goods.id, pie.cost), (720, Stack::one(EMERALD)));
     let pending: [_; 9] = std::array::from_fn(sale);
@@ -366,3 +375,32 @@ fn crops_unlock_a_path_to_pie_stew_and_master_goods() {
         assert_eq!(life.careers[&id].experience, target);
     }
 }
+
+#[test]
+fn a_barrel_fisherman_cannot_turn_an_emerald_alone_into_six_cooked_fish() {
+    let (mut w, life) = food_stall(7, 10, Block::BarrelDown, Profession::Fisherman);
+    for slot in 0..9 {
+        let mut actor = Explorer::default();
+        actor.pack.items.belt.fill(Some(Stack::one(1)));
+        let mut session = life.clone();
+        let result = trade(&mut w, &mut session, &mut actor, slot, Stack::one(EMERALD)).unwrap();
+        assert!(
+            !matches!(result.id, 350 | 517),
+            "received {result:?} without fish"
+        );
+    }
+}
+
+#[test]
+fn every_journeyman_smoker_buys_beef_and_mutton() {
+    let (mut w, mut life) = food_stall(7, 70, Block::SmokerWest, Profession::Butcher);
+    for lot in [stack(363, 10), stack(423, 7)] {
+        let mut actor = Explorer::default();
+        assert_eq!(
+            trade(&mut w, &mut life, &mut actor, 0, lot),
+            Some(Stack::one(EMERALD))
+        );
+    }
+}
+
+mod food_posts;

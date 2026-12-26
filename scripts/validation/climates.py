@@ -93,11 +93,11 @@ def validate_fishing(cases):
         site, sky, cover, changed = key.split("/")
         wet = site == "plains" and sky != "Clear"
         second = cover if changed == "false" else "Stone" if cover == "Air" else "Air"
-        # Seed 79, local owner 0. The second open draw starts eighteen
-        # ticks after the first bite and therefore depends on the first wait.
-        wait = duration(143, cover, wet)
-        clear = {143: 75, 115: 150, 286: 383}[wait]
+        # Seed 79, local owner 0. The first deadline determines the bite
+        # duration and the tick when a missed catch starts the next draw.
+        wait = duration(174, cover, wet)
+        window, clear = {174: (34, 249), 140: (30, 424), 348: (22, 649)}[wait]
         again = duration(clear, second, wet)
-        expect(row, f"fishing_wait/{key}", open=143, wait=wait, active=list(range(18)),
-               wait_percent=round(100 * wait / 143), retry_percent=round(100 * again / clear),
+        expect(row, f"fishing_wait/{key}", open=174, wait=wait, active=list(range(window)),
+               wait_percent=round(100 * wait / 174), retry_percent=round(100 * again / clear),
                next=second, retry_open=clear, retry=again)

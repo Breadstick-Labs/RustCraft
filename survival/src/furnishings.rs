@@ -66,8 +66,13 @@ impl FishingLine {
         let [x, y, z] = self.float.map(|n| n.floor() as i32);
         w.get(x, y, z).is_water()
     }
+    // Both players and saved casts already know these two timestamps.
+    // Derive a stable duration without another network field.
+    pub fn reel_window(self) -> u64 {
+        20 + crate::environment::mix(self.nibble ^ self.cast.rotate_left(9)) % 21
+    }
     pub fn biting(self, t: u64) -> bool {
-        (self.nibble..self.nibble + 18).contains(&t)
+        t >= self.nibble && t - self.nibble < self.reel_window()
     }
     pub fn position(self, t: u64) -> Point {
         let bob = if self.biting(t) {
@@ -78,11 +83,29 @@ impl FishingLine {
         [self.float[0], self.float[1] + bob, self.float[2]]
     }
 }
-// Keep the existing open-water draw for a given owner and tick. Sample
-// the float's column when a wait starts, never reroll a saved deadline.
-fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather) -> u64 {
-    let mixed = crate::environment::mix(w.seed() ^ t.rotate_left(23) ^ owner.rotate_left(13));
-    let wait = 40 + mixed % 480;
+/// Capture the rod's ranks when cast, even if its owner swaps rods.
+/// Clients animate from the deadline and don't need this information.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct RodCast {
+    pub time: u64,
+    pub lure: u8,
+    pub luck: u8,
+}
+
+// Sample the float's column when a wait starts. Keep saved deadlines.
+fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather, lure: u8) -> u64 {
+    let seed = w.seed() ^ t.rotate_left(23) ^ owner.rotate_left(13);
+    let mut mixed = crate::environment::mix(seed);
+    let reduction = u64::from(lure.min(3)) * 100;
+    // Negative waits retry on the next tick. Resolve these up front
+    // so a checkpoint keeps one deadline even for an enchanted cast.
+    let mut retries = 0;
+    while 100 + mixed % 501 < reduction && retries < 32 {
+        retries += 1;
+        mixed = crate::environment::mix(seed.wrapping_add(retries));
+    }
+    let wait = (100 + mixed % 501).saturating_sub(reduction);
+    let approach = 20 + (mixed >> 32) % 61;
     let [x, y, z] = float.map(|n| n.floor() as i32);
     let first = y.saturating_add(1);
     let rain = weather.precipitation_from(w, [x, first, z]) == Some(Precipitation::Rain);
@@ -90,7 +113,7 @@ fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather) -> u
     // sky light slows fishing even if local weather is clear.
     let shade = crate::environment::upper_blocks(w, [x, first, z]).any(|(_, b)| opacity(b) > 0);
     let rate = 4 + u64::from(rain) - 2 * u64::from(shade);
-    (wait * 4).div_ceil(rate)
+    retries + ((wait + approach) * 4).div_ceil(rate)
 }
 pub(crate) fn near<T>(map: &BTreeMap<Cell, T>, feet: Point) -> impl Iterator<Item = (&Cell, &T)> {
     within(map, feet, 32)
@@ -301,6 +324,27 @@ impl Furnishings {
         t: u64,
         weather: Weather,
     ) -> bool {
+        self.cast_rod(
+            w,
+            owner,
+            eye,
+            aim,
+            RodCast {
+                time: t,
+                ..Default::default()
+            },
+            weather,
+        )
+    }
+    pub(crate) fn cast_rod(
+        &mut self,
+        w: &mut World,
+        owner: u64,
+        eye: Point,
+        aim: Point,
+        rod: RodCast,
+        weather: Weather,
+    ) -> bool {
         let mut p = eye;
         let mut velocity = aim.map(|d| d * 0.85);
         for _ in 0..40 {
@@ -314,8 +358,8 @@ impl Furnishings {
                     FishingLine {
                         hand: eye,
                         float,
-                        cast: t,
-                        nibble: t + delay(w, float, t, owner, weather),
+                        cast: rod.time,
+                        nibble: rod.time + delay(w, float, rod.time, owner, weather, rod.lure),
                     },
                 );
                 return true;
@@ -329,12 +373,25 @@ impl Furnishings {
         false
     }
     pub fn tick(&mut self, w: &mut World, t: u64, weather: Weather) {
+        self.tick_rods(w, t, weather, &BTreeMap::new());
+    }
+    pub(crate) fn tick_rods(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        weather: Weather,
+        rods: &BTreeMap<u64, RodCast>,
+    ) {
         self.lines.retain(|owner, line| {
             if t.saturating_sub(line.cast) > 3000 || !line.in_water(w) {
                 return false;
             }
-            if t >= line.nibble + 18 {
-                line.nibble = t + delay(w, line.float, t, *owner, weather);
+            if t >= line.nibble && !line.biting(t) {
+                let lure = rods
+                    .get(owner)
+                    .filter(|rod| rod.time == line.cast)
+                    .map_or(0, |rod| rod.lure);
+                line.nibble = t + delay(w, line.float, t, *owner, weather, lure);
             }
             true
         });
@@ -394,6 +451,41 @@ impl Furnishings {
 mod tests {
     use super::*;
     use rustcraft_voxel::Block;
+
+    #[test]
+    fn fishing_wait_includes_the_approach_and_all_reel_windows_are_reachable() {
+        let mut w = World::new(79);
+        let point = [0.5, 115.99, 0.5];
+        w.set(0, 115, 0, Block::Water);
+        let mut windows = std::collections::BTreeSet::new();
+        let mut total = 0;
+        for cast in 1..=4096 {
+            let ticks = delay(&mut w, point, cast, 0, Weather::Clear, 0);
+            assert!((120..=680).contains(&ticks));
+            total += ticks;
+            let line = FishingLine {
+                hand: [0.5, 117., 0.5],
+                float: point,
+                cast,
+                nibble: cast + ticks,
+            };
+            assert!(!line.biting(line.nibble - 1));
+            let window = (0..=40)
+                .take_while(|i| line.biting(line.nibble + i))
+                .count();
+            assert!((20..=40).contains(&window));
+            windows.insert(window);
+        }
+        assert_eq!(windows, (20..=40).collect());
+        assert!((390..=410).contains(&(total / 4096)));
+        for (lure, expected) in [(1, 300), (2, 250), (3, 200)] {
+            let sum: u64 = (1..=4096)
+                .map(|cast| delay(&mut w, point, cast, 0, Weather::Clear, lure))
+                .sum();
+            assert!((sum / 4096).abs_diff(expected) <= 10);
+        }
+    }
+
     #[test]
     fn bobber_bites_repeatedly_until_reeled_and_loses_water() {
         let mut w = World::new(17);
@@ -417,11 +509,12 @@ mod tests {
         let line = f.lines[&7];
         assert!(!line.biting(10));
         assert!(line.biting(line.nibble + 4));
-        f.tick(&mut w, line.nibble + 18, Weather::Clear);
-        assert!(f.lines[&7].nibble > line.nibble + 18);
+        let retry = line.nibble + line.reel_window();
+        f.tick(&mut w, retry, Weather::Clear);
+        assert!(f.lines[&7].nibble > retry);
         let [x, y, z] = line.float.map(|v| v.floor() as i32);
         w.set(x, y, z, Block::Air);
-        f.tick(&mut w, line.nibble + 20, Weather::Clear);
+        f.tick(&mut w, retry + 1, Weather::Clear);
         assert!(f.lines.is_empty());
     }
 }

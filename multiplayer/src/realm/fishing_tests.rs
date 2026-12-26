@@ -122,7 +122,7 @@ fn line(r: &Realm) -> Result<u64> {
         assert_eq!(seen.float[1].floor(), 115.);
         assert_eq!(
             seen.biting(f.simulation_clock),
-            (first.nibble..first.nibble + 18).contains(&f.simulation_clock)
+            (first.nibble..first.nibble + first.reel_window()).contains(&f.simulation_clock)
         );
     }
     Ok(first.nibble)
@@ -205,9 +205,9 @@ fn luck_changes_the_catch_and_the_reward_survives_restart() -> Result<()> {
         assert!(reward.valid());
         let dir = tempfile::tempdir()?;
         let terrain = dir.path().join("dock.rcvox");
-        World::with_generator(10445, rustcraft_voxel::Generator::LushCaves).save(&terrain)?;
+        World::with_generator(2721, rustcraft_voxel::Generator::LushCaves).save(&terrain)?;
         let connect = |import: Option<&Path>| -> Result<Realm> {
-            let mut r = Realm::open(dir.path(), "10445", import)?;
+            let mut r = Realm::open(dir.path(), "2721", import)?;
             for (id, name) in [(ANGLER, "Angler"), (VIEWER, "Viewer")] {
                 r.join(id, name.into(), 2)?;
             }
@@ -226,7 +226,7 @@ fn luck_changes_the_catch_and_the_reward_survives_restart() -> Result<()> {
         // The first cast on this seed rolls the ten-sac junk entry with Luck I.
         reel(&mut r)?;
         let bite = line(&r)?;
-        assert_eq!(bite, 443);
+        assert_eq!(bite, 231);
         while r.layers[&Dimension::Overworld].life.time + 1 < bite {
             r.step();
         }
@@ -269,7 +269,8 @@ fn luck_changes_the_catch_and_the_reward_survives_restart() -> Result<()> {
 
 #[test]
 fn both_clients_see_one_catch_only_inside_the_bite_window() -> Result<()> {
-    for (offset, caught) in [(-1, false), (0, true), (17, true), (18, false)] {
+    // This first cast has a 39-tick window. Exercise its two boundaries.
+    for (offset, caught) in [(-1, false), (0, true), (38, true), (39, false)] {
         for full in [false, true] {
             let dir = tempfile::tempdir()?;
             let mut r = open(dir.path())?;
@@ -280,7 +281,7 @@ fn both_clients_see_one_catch_only_inside_the_bite_window() -> Result<()> {
             let tick = bite.checked_add_signed(offset).unwrap();
             while r.layers[&Dimension::Overworld].life.time + 1 < tick {
                 r.step();
-                // The +18 case observes the full bite before reeling too late.
+                // The last case observes the full bite before reeling too late.
                 if r.layers[&Dimension::Overworld].life.time >= bite {
                     assert_eq!(line(&r)?, bite);
                 }

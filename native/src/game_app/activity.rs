@@ -86,7 +86,7 @@ fn visitor_prompt(
 
 fn village_prompt(
     e: &rustcraft_survival::life::Entity,
-    hand: Option<Stack>,
+    items: &rustcraft_survival::Inventory,
     mode: Mode,
     press: &str,
     village: &rustcraft_survival::life::recovery::VillageView,
@@ -94,6 +94,7 @@ fn village_prompt(
     slot: usize,
 ) -> String {
     use rustcraft_survival::{labels::tooltip::trade_label as label, life::Body};
+    let hand = items.belt.get(slot).copied().flatten();
     if let Some(look) = e.zombie_villager() {
         let name = if matches!(e.body, Body::Young(_)) {
             "Child"
@@ -133,9 +134,12 @@ fn village_prompt(
     if mode == Mode::Creative {
         return format!("{title} · Trade in Survival");
     }
-    if emeralds && let Some(q) = village.farmer_offer(e, slot, hand) {
+    if emeralds && let Some(q) = village.market_offer(e, slot, hand) {
         let title = format!("{title} · Slot {}/9", slot + 1);
-        let give = label(q.cost);
+        let give = match q.ingredient {
+            Some(fish) => format!("{} + {}", label(q.cost), label(fish)),
+            None => label(q.cost),
+        };
         let get = label(if q.goods.id == 682 {
             Stack::one(682)
         } else {
@@ -144,9 +148,7 @@ fn village_prompt(
         if q.sold_out {
             return format!("{title} · {give} for {get} sold out · Restocks at work");
         }
-        if hand.is_some_and(|s| {
-            s.valid() && s.id == q.cost.id && s.meta == q.cost.meta && s.count >= q.cost.count
-        }) {
+        if q.exchange(items, slot).is_some() {
             let hint = if q.cost.id == 388 {
                 "Move emeralds to browse"
             } else {
@@ -154,10 +156,21 @@ fn village_prompt(
             };
             return format!("{title} · {press} to trade {give} for {get} · {hint}");
         }
+        if let Some(fish) = q.ingredient {
+            return format!(
+                "{title} · Hold an emerald and carry {} for {get} · Leave room",
+                label(fish)
+            );
+        }
+        if hand.is_some_and(|s| {
+            s.valid() && s.id == q.cost.id && s.meta == q.cost.meta && s.count >= q.cost.count
+        }) {
+            return format!("{title} · Make room for {get}");
+        }
         let hint = if q.cost.id == 388 {
             "Move emeralds to browse"
         } else if hand.is_some_and(|s| s.id == 388) {
-            "Sell crops to unlock food"
+            "Trade to unlock more offers"
         } else {
             "Switch slots for requests · Hold emeralds to buy"
         };
@@ -640,7 +653,7 @@ impl Desktop {
             } else {
                 village_prompt(
                     e,
-                    stack,
+                    &self.explorer.pack.items,
                     self.explorer.mode,
                     action,
                     view,
@@ -766,6 +779,65 @@ mod tests {
     use super::*;
     use rustcraft_survival::Stack;
 
+    fn preview(
+        e: &rustcraft_survival::life::Entity,
+        hand: Option<Stack>,
+        mode: Mode,
+        press: &str,
+        view: &rustcraft_survival::life::recovery::VillageView,
+        emeralds: bool,
+        slot: usize,
+    ) -> String {
+        let mut items = rustcraft_survival::Inventory::default();
+        items.belt[slot] = hand;
+        village_prompt(e, &items, mode, press, view, emeralds, slot)
+    }
+
+    #[test]
+    fn fisherman_prompts_show_the_full_cost_and_only_offer_actions_when_both_inputs_fit() {
+        use rustcraft_survival::life::{
+            Body, Creature, Life,
+            recovery::VillageView,
+            villagers::{Origin, Outfit, Profession},
+        };
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
+        let e = &mut life.entities[0];
+        e.fleece = Outfit {
+            origin: Origin::Plains,
+            profession: Profession::Fisherman,
+        }
+        .code();
+        let mut view = VillageView::default();
+        let pay = Some(Stack::one(388));
+        let slot = (1..100)
+            .find_map(|id| {
+                e.id = id;
+                view.farmers = vec![
+                    serde_json::from_value(serde_json::json!({"id":id,"level":1,"sold_out":0}))
+                        .unwrap(),
+                ];
+                (0..9).find(|&slot| {
+                    view.market_offer(e, slot, pay)
+                        .is_some_and(|q| q.goods.id == 350)
+                })
+            })
+            .unwrap();
+        let show = |items: &rustcraft_survival::Inventory| {
+            village_prompt(e, items, Mode::Survival, "Tap Use", &view, true, slot)
+        };
+        let mut items = rustcraft_survival::Inventory::default();
+        items.belt[slot] = pay;
+        let short = show(&items);
+        assert!(short.contains("emerald") && short.contains("Cod") && !short.contains("Tap Use"));
+        items.bag[0] = Some(Stack {
+            count: 6,
+            ..Stack::one(349)
+        });
+        let ready = show(&items);
+        assert!(ready.contains("Tap Use to trade Emerald + ") && ready.contains("Cooked Cod"));
+    }
+
     #[test]
     fn horse_jump_feedback_stays_above_the_rider_and_below_the_target() {
         for (w, h) in [
@@ -868,7 +940,7 @@ mod tests {
             hand: Option<Stack>,
             view: &VillageView,
         ) -> String {
-            village_prompt(e, hand, Mode::Survival, "Tap Use", view, false, 0)
+            preview(e, hand, Mode::Survival, "Tap Use", view, false, 0)
         }
         assert_eq!(
             hint(e, apple, &village),
@@ -937,7 +1009,7 @@ mod tests {
             })
             .unwrap();
         let hint = |stack, view: &rustcraft_survival::life::recovery::VillageView| {
-            village_prompt(mason, Some(stack), Mode::Survival, "Use", view, true, 0)
+            preview(mason, Some(stack), Mode::Survival, "Use", view, true, 0)
         };
         assert!(hint(stone, &view).ends_with("Use to trade Andesite ×16 for Emerald"));
         let short = Stack { count: 15, ..stone };
@@ -977,11 +1049,14 @@ mod tests {
         let pay = Some(Stack::one(388));
         let open = view(0);
         let slot = (0..9)
-            .find(|&slot| open.farmer_offer(e, slot, pay).unwrap().goods.id == 682)
+            .find(|&slot| {
+                open.market_offer(e, slot, pay)
+                    .is_some_and(|q| q.goods.id == 682)
+            })
             .unwrap();
-        let hint = |hand, v| village_prompt(e, hand, Mode::Survival, "Use", v, true, slot);
+        let hint = |hand, v| preview(e, hand, Mode::Survival, "Use", v, true, slot);
         let label = hint(pay, &open);
-        let unavailable = village_prompt(e, pay, Mode::Survival, "Use", &open, true, 8);
+        let unavailable = preview(e, pay, Mode::Survival, "Use", &open, true, 8);
         assert!(unavailable.contains("earlier slot") && !unavailable.contains("Use"));
         assert!(label.contains(&format!("Slot {}/9", slot + 1)));
         assert!(
@@ -1007,7 +1082,7 @@ mod tests {
         }
         .code();
         let coins = Some(Stack::one(371));
-        let hint = village_prompt(
+        let hint = preview(
             e,
             coins,
             Mode::Survival,
@@ -1022,7 +1097,7 @@ mod tests {
         );
         let jewels = Some(Stack::one(388));
         assert_eq!(
-            village_prompt(
+            preview(
                 e,
                 jewels,
                 Mode::Survival,
@@ -1034,7 +1109,7 @@ mod tests {
             "Desert · Farmer · Tap Use to trade Emerald for Bread ×6"
         );
         assert_eq!(
-            village_prompt(
+            preview(
                 e,
                 coins,
                 Mode::Survival,
@@ -1050,7 +1125,7 @@ mod tests {
             ..Stack::one(296)
         });
         assert_eq!(
-            village_prompt(
+            preview(
                 e,
                 wheat,
                 Mode::Survival,
@@ -1062,7 +1137,7 @@ mod tests {
             "Desert · Farmer · Right-click to trade Wheat ×20 for Gold Nugget"
         );
         assert_eq!(
-            village_prompt(
+            preview(
                 e,
                 None,
                 Mode::Survival,
@@ -1074,7 +1149,7 @@ mod tests {
             "Desert · Farmer · Buys Wheat ×20 for 1 gold nugget · Sells Bread ×6 for 1 gold nugget"
         );
         assert!(
-            village_prompt(
+            preview(
                 e,
                 coins,
                 Mode::Creative,
@@ -1087,7 +1162,7 @@ mod tests {
         );
         e.fleece |= 128;
         assert!(
-            village_prompt(
+            preview(
                 e,
                 coins,
                 Mode::Survival,
@@ -1100,7 +1175,7 @@ mod tests {
         );
         e.body = Body::Young(Creature::Villager);
         assert!(
-            village_prompt(
+            preview(
                 e,
                 coins,
                 Mode::Survival,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::furnishings::{Picture, Record, near, within};
+use crate::furnishings::{Picture, Record, RodCast, near, within};
 use rustcraft_voxel::machines::{Instrument, Note};
 
 // The cake and candle share a cell, even when both are targeted from above.
@@ -138,7 +138,7 @@ impl Life {
                 }
             }
             Command::Use if id == 346 => {
-                if let Some(line) = self.furnishings.lines.remove(&a.owner) {
+                if let Some(line) = self.furnishings.lines.get(&a.owner).copied() {
                     if line.biting(self.time)
                         && line.in_water(w)
                         && dist(line.float, aim.feet) < 32. * 32.
@@ -157,16 +157,26 @@ impl Life {
                             crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                         }
                     }
+                    self.stop_fishing(a.owner);
                 } else {
                     let eye = [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]];
-                    if self.furnishings.cast(
+                    let spells = held?.spells();
+                    let rod = RodCast {
+                        time: self.time,
+                        lure: spells.level(crate::enchant::LURE),
+                        luck: spells.level(crate::enchant::LUCK_OF_THE_SEA),
+                    };
+                    if self.furnishings.cast_rod(
                         w,
                         a.owner,
                         eye,
                         aim.direction,
-                        self.time,
+                        rod,
                         self.environment.weather,
                     ) {
+                        if rod.lure != 0 || rod.luck != 0 {
+                            self.alchemy.rods.insert(a.owner, rod);
+                        }
                         self.alchemy
                             .observe_line(w, a.owner, self.furnishings.lines[&a.owner]);
                         a.journal.use_item(id);
@@ -345,7 +355,7 @@ impl Life {
     }
     pub(super) fn tick_furnishings(&mut self, w: &mut World, players: &[Point]) {
         self.furnishings
-            .tick(w, self.time, self.environment.weather);
+            .tick_rods(w, self.time, self.environment.weather, &self.alchemy.rods);
         let check_supports = self.time.is_multiple_of(20);
         if players.is_empty()
             || (self.furnishings.records.is_empty()

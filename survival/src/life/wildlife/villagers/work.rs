@@ -2,10 +2,10 @@ use super::*;
 use crate::progress::Mode;
 use std::collections::BTreeMap;
 
-mod farmer;
 mod farming;
+mod market;
 mod orders;
-pub use farmer::FarmerStock;
+pub use market::{MarketOffer, MarketStock};
 pub use orders::MasonOrders;
 
 const GOLD: u16 = 371;
@@ -158,7 +158,7 @@ pub(in crate::life) struct Career {
     #[serde(default)]
     experience: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    produce: Option<farmer::Supply>,
+    produce: Option<market::Supply>,
     #[serde(default, skip_serializing_if = "empty_orders")]
     filled: [u8; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -349,7 +349,7 @@ impl Life {
                     look.profession = job;
                 }
             }
-            career.update_farm_offers(w, look.profession);
+            career.update_market(w, look.profession);
             let mut cleric = None;
             if let Some(period) = supply
                 && let Some(site) = career.site
@@ -358,7 +358,7 @@ impl Life {
                 career.used = 0;
                 career.filled = [0; 4];
                 if let Some(supply) = &mut career.produce {
-                    *supply = farmer::Supply::default();
+                    supply.restock();
                 }
                 career.last_supply = Some(period);
                 cleric = (look.profession == Profession::Cleric).then_some(site);
@@ -519,20 +519,10 @@ impl Life {
         };
         let emeralds = a.journey.emerald_market(w.generator());
         let grateful = self.recovery.grateful(id, a.owner);
-        let exchange = if emeralds
-            && look.profession == Profession::Farmer
-            && let Some(stock) = career.farmer_stock(id)
-        {
+        let quote = if emeralds && let Some(stock) = career.market_stock(id, look.profession) {
             stock
-                .quote(aim.slot, Some(hand), grateful)
-                .and_then(|(i, offer)| {
-                    (!offer.sold_out
-                        && hand.valid()
-                        && hand.id == offer.cost.id
-                        && hand.meta == offer.cost.meta
-                        && hand.count >= offer.cost.count)
-                        .then_some((offer.cost, offer.goods, Some(i)))
-                })
+                .quote(look, aim.slot, Some(hand), grateful)
+                .map(|(i, offer)| (offer, Some(i)))
         } else {
             look.profession
                 .offer_with_orders(
@@ -542,26 +532,35 @@ impl Life {
                     e.sold_out() || career.exhausted(),
                 )
                 .and_then(|o| o.quote(grateful).exchange(hand, emeralds))
-                .map(|(cost, goods)| (cost, goods, None))
+                .map(|(cost, goods)| {
+                    (
+                        MarketOffer {
+                            cost,
+                            goods,
+                            ingredient: None,
+                            stock: STOCK,
+                            sold_out: false,
+                        },
+                        None,
+                    )
+                })
         };
-        let Some((cost, goods, listing)) = exchange else {
+        let Some((offer, listing)) = quote else {
             return true;
         };
         if !career.traded && career.site.and_then(|site| workshop(w, site)) != Some(look.profession)
         {
             return true;
         }
-        // The payment may free a slot. Never lose an item, spill the
-        // purchased stack, or lock a profession on a failed insertion.
-        let mut inventory = a.pack.items.clone();
-        for _ in 0..cost.count {
-            consume(&mut inventory.belt[aim.slot]);
-        }
-        if inventory.insert(goods).is_some() {
+        let Some(inventory) = offer.exchange(&a.pack.items, aim.slot) else {
             return true;
-        }
+        };
         a.pack.items = inventory;
+        let cost = offer.cost;
         a.journal.use_item(cost.id);
+        if let Some(ingredient) = offer.ingredient {
+            a.journal.use_item(ingredient.id);
+        }
         career.traded = true;
         let promoted = if let Some(i) = listing {
             career.fill_order(i)
@@ -575,7 +574,7 @@ impl Life {
         if promoted {
             self.alchemy.grant_regeneration(id, 200);
         }
-        // New farmer listings reward promotion. Existing posts keep the
+        // Food market listings reward promotion. Existing posts keep the
         // historical bonus for recently fed residents.
         let bonus = if listing.is_some() {
             promoted

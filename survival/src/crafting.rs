@@ -98,6 +98,7 @@ impl Ingredient {
                 Match::Any if matches!(self.stack.id, 5 | 138) => {
                     rustcraft_voxel::wood::get(stack.meta).is_some()
                 }
+                Match::Any if self.stack.id == 346 => stack.valid(),
                 Match::Any => true,
                 Match::CampfireFuel => stack.meta <= 1,
                 Match::Charcoal => stack.meta < 10,
@@ -186,6 +187,8 @@ impl Recipe {
     pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
         let mut input = Ingredient::new(id, meta);
         match (self.output.id, self.output.meta, id) {
+            // A carrot on a stick consumes even a worn or enchanted rod.
+            (643, 0, 346) => input.kind = Match::Any,
             (4246 | 4247, 0, 17) => input.kind = Match::CampfireWood,
             (4246, 0, 263) => input.kind = Match::CampfireFuel,
             (4247, 0, 88) => input.kind = Match::SoulFuel,

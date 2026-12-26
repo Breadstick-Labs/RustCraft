@@ -1,4 +1,5 @@
-//! Table offers use the value distributions and equipment eligibility of Java 1.0.
+//! Java 1.0 table offers with a separate modern roll for fishing rods.
+mod book;
 mod costs;
 mod launch;
 #[cfg(test)]
@@ -29,21 +30,48 @@ const ENCHANTMENTS: [(u8, &str); 17] = [
     (35, "Fortune"),
 ];
 
-// Treasure spells follow the 17 saved ranks in memory only. Keep the
+// Item-specific ranks follow the 17 saved ranks in memory only. Keep the
 // table's sorted launch registry and its draw order unchanged.
 pub const FROST_WALKER: u8 = 9;
+pub const LUCK_OF_THE_SEA: u8 = 61;
+pub const LURE: u8 = 62;
+const FISHING: u64 = (1 << LURE) | (1 << LUCK_OF_THE_SEA);
+const EXTRA: [(u8, &str); 3] = [
+    (FROST_WALKER, "Frost Walker"),
+    (LUCK_OF_THE_SEA, "Luck of the Sea"),
+    (LURE, "Lure"),
+];
+
+// (enchantment, level, weight, minimum power, maximum power)
+type Band = (u8, u8, u8, u8, u8);
+const FISHING_BANDS: &[Band] = &[
+    (FROST_WALKER, 1, 2, 10, 25),
+    (FROST_WALKER, 2, 2, 20, 35),
+    (34, 1, 5, 5, 55),
+    (34, 2, 5, 13, 63),
+    (34, 3, 5, 21, 71),
+    (LUCK_OF_THE_SEA, 1, 2, 15, 65),
+    (LUCK_OF_THE_SEA, 2, 2, 24, 74),
+    (LUCK_OF_THE_SEA, 3, 2, 33, 83),
+    (LURE, 1, 2, 15, 65),
+    (LURE, 2, 2, 24, 74),
+    (LURE, 3, 2, 33, 83),
+];
 
 fn spells() -> impl Iterator<Item = (u8, &'static str)> {
-    ENCHANTMENTS
-        .into_iter()
-        .chain([(FROST_WALKER, "Frost Walker")])
+    ENCHANTMENTS.into_iter().chain(EXTRA)
 }
 
 fn slot(id: u8) -> Option<usize> {
-    if id == FROST_WALKER {
-        return Some(ENCHANTMENTS.len());
-    }
-    ENCHANTMENTS.binary_search_by_key(&id, |&(key, _)| key).ok()
+    ENCHANTMENTS
+        .binary_search_by_key(&id, |&(key, _)| key)
+        .ok()
+        .or_else(|| {
+            EXTRA
+                .iter()
+                .position(|&(key, _)| key == id)
+                .map(|i| ENCHANTMENTS.len() + i)
+        })
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,17 +126,39 @@ pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
     // Turtle shells and iron helmets share both enchantability (9)
     // and the eligible armor and breathing enchantments.
     let equipment = if id == crate::alchemy::SHELL { 306 } else { id };
-    let i = launch::EQUIPMENT
-        .binary_search_by_key(&equipment, |v| v.0)
-        .ok()?;
-    let (_, quality, mask) = launch::EQUIPMENT[i];
+    let (quality, mask, bands) = if equipment == 346 {
+        (1, FISHING | (1 << 34), FISHING_BANDS)
+    } else {
+        let i = launch::EQUIPMENT
+            .binary_search_by_key(&equipment, |v| v.0)
+            .ok()?;
+        let (_, quality, mask) = launch::EQUIPMENT[i];
+        (quality, mask, launch::BANDS)
+    };
+    roll_bands(levels, seed, quality, mask, bands)
+}
+
+/// The fishing book supports Frost Walker, Luck of the Sea and Lure.
+/// Keep it separate from rods and from enchanting-table offers.
+pub(crate) fn fishing_book(seed: u64) -> Enchantments {
+    roll_bands(30, seed, 1, FISHING | (1 << FROST_WALKER), FISHING_BANDS)
+        .expect("level 30 fishing book")
+}
+
+fn roll_bands(
+    levels: u8,
+    seed: u64,
+    quality: u8,
+    mask: u64,
+    bands: &[Band],
+) -> Option<Enchantments> {
     let mut rng = Draw(seed);
     let bonus = u32::from(quality) / 4 + 1;
     let base = u32::from(levels) + 1 + rng.below(bonus) + rng.below(bonus);
     let pct = 85 + rng.below(16) + rng.below(16);
     let mut power = ((base * pct + 50) / 100).max(1);
-    let mut candidates = [None; ENCHANTMENTS.len()];
-    for &(ench, rank, weight, min, max) in launch::BANDS {
+    let mut candidates = [None; ENCHANTMENTS.len() + EXTRA.len()];
+    for &(ench, rank, weight, min, max) in bands {
         if (mask & (1u64 << ench)) != 0 && (u32::from(min)..=u32::from(max)).contains(&power) {
             let index = slot(ench).expect("registered enchantment");
             candidates[index] = Some((ench, rank, weight));

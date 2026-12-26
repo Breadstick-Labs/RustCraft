@@ -18,7 +18,9 @@ pub struct VillageView {
     #[serde(default)]
     pub wolf_armor: Vec<(u64, Stack)>,
     #[serde(default)]
-    pub farmers: Vec<villagers::FarmerStock>,
+    // Historical field name and wire layout. The resident's appearance
+    // identifies the profession for all three dedicated food posts.
+    pub farmers: Vec<villagers::MarketStock>,
 }
 
 /// One bit per hotbar slot. Offers themselves are reconstructed locally.
@@ -65,19 +67,19 @@ impl VillageView {
         trader::offer(e.id, slot, self.traders[i].sold_out)
     }
 
-    pub fn farmer_offer(
+    pub fn market_offer(
         &self,
         e: &Entity,
         slot: usize,
         hand: Option<Stack>,
-    ) -> Option<TraderOffer> {
+    ) -> Option<villagers::MarketOffer> {
         let i = self.farmers.binary_search_by_key(&e.id, |t| t.id).ok()?;
         let stock = self.farmers[i];
         if !stock.valid(std::slice::from_ref(e)) {
             return None;
         }
         stock
-            .quote(slot, hand, self.grateful.contains(&e.id))
+            .quote(e.villager()?, slot, hand, self.grateful.contains(&e.id))
             .map(|(_, q)| q)
     }
 
@@ -187,10 +189,12 @@ impl Life {
                 {
                     view.orders.push(orders);
                 }
-                if look.profession == Profession::Farmer
-                    && e.health > 0
+                if e.health > 0
                     && matches!(e.body, Body::Creature(Creature::Villager))
-                    && let Some(stock) = self.careers.get(&e.id).and_then(|c| c.farmer_stock(e.id))
+                    && let Some(stock) = self
+                        .careers
+                        .get(&e.id)
+                        .and_then(|c| c.market_stock(e.id, look.profession))
                 {
                     view.farmers.push(stock);
                 }

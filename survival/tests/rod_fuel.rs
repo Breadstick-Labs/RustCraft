@@ -137,3 +137,43 @@ fn quick_move_routes_the_worn_rod_to_fuel() {
     assert_eq!(actor.pack.items.bag[1], Some(Stack::one(257)));
     assert!(actor.pack.items.belt.iter().all(Option::is_none));
 }
+
+#[test]
+fn the_carrot_on_a_stick_guide_and_both_grids_accept_worn_fishing_rods() {
+    use rustcraft_survival::{CraftGrid, Inventory, RECIPES, enchant};
+
+    let output = Stack::one(643);
+    let recipe = RECIPES.iter().find(|r| r.output == output).unwrap();
+    let ingredient = recipe.example(0).requirement();
+    assert_eq!(ingredient.stack, rod(0));
+
+    for damage in 0..64 {
+        let plain = rod(damage);
+        let mut magic = plain;
+        magic.enchant(enchant::roll(346, 30, damage).unwrap());
+        for fishing_rod in [plain, magic] {
+            assert!(fishing_rod.valid());
+            assert_eq!(ingredient.available(1, [fishing_rod].into_iter()), 1);
+            for (table, top, bottom) in [(false, 0, 4), (true, 5, 7)] {
+                let mut grid = CraftGrid::default();
+                grid.slots[top] = Some(fishing_rod);
+                grid.slots[bottom] = Some(Stack::one(585));
+                let mut pack = Inventory::default();
+                assert_eq!(grid.collect(table, &mut pack), Some(output));
+                assert_eq!(pack.belt[0], Some(output));
+                assert!(grid.slots.iter().all(Option::is_none));
+            }
+        }
+    }
+
+    let mut grid = CraftGrid::default();
+    grid.slots[4] = Some(Stack::one(585));
+    for wrong in [rod(64), Stack { count: 2, ..rod(0) }, Stack::one(261)] {
+        assert!(!ingredient.accepts(wrong));
+        grid.slots[0] = Some(wrong);
+        assert_eq!(grid.result(false), None);
+    }
+    grid.slots[0] = Some(rod(60));
+    grid.slots[4] = Some(rod(63));
+    assert_eq!(grid.result(false), Some(rod(56)));
+}

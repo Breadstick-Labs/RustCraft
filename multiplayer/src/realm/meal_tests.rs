@@ -258,3 +258,54 @@ fn disabling_natural_recovery_survives_restart_without_suppressing_starvation() 
     );
     Ok(())
 }
+
+#[test]
+fn stocked_packs_keep_doses_and_ingredients_on_both_sides_of_a_restart() -> Result<()> {
+    use rustcraft_survival::{Inventory, creative};
+
+    // Include all selectable stacks to cover ingredients, vessels, fuels
+    // and their neighbours. Rolled stew durations need separate coverage.
+    let mut items: Vec<_> = (0..creative::PALETTE.len())
+        .filter_map(creative::stack)
+        .collect();
+    items.push(Stack {
+        meta: 1,
+        ..Stack::one(263)
+    });
+    for meta in 1..=36 {
+        items.push(Stack {
+            meta,
+            ..Stack::one(682)
+        });
+    }
+    let dir = tempfile::tempdir()?;
+    let mut realm = setup(dir.path())?;
+    for batch in items.chunks(72) {
+        let mut slots = batch.iter().copied();
+        let mut packs = [Inventory::default(), Inventory::default()];
+        for (id, pack) in [A, B].into_iter().zip(&mut packs) {
+            for slot in pack.belt.iter_mut().chain(&mut pack.bag) {
+                *slot = slots.next();
+            }
+            realm.explorers.get_mut(&id).unwrap().pack.items = pack.clone();
+        }
+        let check = |r: &Realm| -> Result<()> {
+            for (id, expected, other) in [(A, &packs[0], &packs[1]), (B, &packs[1], &packs[0])] {
+                let host = r.frame(&id, &mut super::Baseline::default())?;
+                let frame = super::Frame::from_scene(host.decode_scene()?).expect("valid scene");
+                assert_eq!(frame.explorer.pack.items.belt, expected.belt);
+                assert_eq!(frame.explorer.pack.items.bag, expected.bag);
+                assert_eq!(frame.peers[0].held, other.belt[0]);
+            }
+            Ok(())
+        };
+        check(&realm)?;
+        realm.checkpoint().write()?;
+        drop(realm);
+        realm = Realm::open(dir.path(), "BedTest", None)?;
+        realm.join(A, "First".into(), 2)?;
+        realm.join(B, "Second".into(), 2)?;
+        check(&realm)?;
+    }
+    Ok(())
+}

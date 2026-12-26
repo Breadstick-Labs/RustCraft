@@ -1,5 +1,5 @@
 use crate::{
-    enchant::FROST_WALKER,
+    enchant::{FROST_WALKER, LUCK_OF_THE_SEA, LURE},
     item,
     life::horses::{Armor, TackSlot},
     placement::FIRST_EXTENDED_BLOCK,
@@ -367,16 +367,31 @@ impl Stack {
         Some([r, g, b])
     }
 
+    // A rod breaks at 64. All seven upper wear bits were zero on valid
+    // rods, leaving room for two ranks and a tag distinct from wear 64.
+    fn fishing_ranks(self) -> u8 {
+        if self.id == 346 && (self.meta >> 10) & 7 == 5 {
+            ((self.meta >> 6) & 15) as u8
+        } else {
+            0
+        }
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
         if matches!(self.id, 358 | 703) || self.data_item() {
             return Default::default();
         }
         let mut spells = crate::enchant::Enchantments::default();
         if self.id == 403 {
-            spells.add(FROST_WALKER, 1 + (self.meta & 1) as u8);
+            spells = crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag())
+                .unwrap_or_default();
         } else {
             spells.0 = (self.meta ^ self.work_tag()) >> 13;
             spells.add(FROST_WALKER, self.frost_walker_boots());
+            if let ranks @ 1.. = self.fishing_ranks() {
+                spells.add(LUCK_OF_THE_SEA, ranks & 3);
+                spells.add(LURE, ranks >> 2);
+            }
         }
         spells
     }
@@ -384,7 +399,9 @@ impl Stack {
         if self.id == 403 || self.data_item() {
             return 0;
         }
-        let mask = if self.frost_walker_boots() == 0 {
+        let mask = if self.fishing_ranks() != 0 {
+            63
+        } else if self.frost_walker_boots() == 0 {
             8191
         } else {
             1023
@@ -397,16 +414,21 @@ impl Stack {
         }
         let rank = spells.level(FROST_WALKER);
         if self.id == 403 {
-            if matches!(rank, 1 | 2) {
-                self.meta = self.work_tag() | u64::from(rank - 1);
+            if let Some(data) = spells.book_data() {
+                self.meta = self.work_tag() | data;
             }
             return;
         }
-        // Shifting the original 51 spell bits into place discards the in-memory
-        // Frost Walker rank. Only boots store that rank in their wear tag.
+        // Shifting the original 51 spell bits into place discards extended
+        // ranks. Store them only on the appropriate item.
         self.meta = self.work_tag() | u64::from(self.damage()) | (spells.0 << 13);
         if matches!(rank, 1 | 2) && self.armor_slot() == Some(3) {
             self.meta |= u64::from(4 + rank) << 10;
+        } else if self.id == 346 {
+            let ranks = spells.level(LUCK_OF_THE_SEA).min(3) | (spells.level(LURE).min(3) << 2);
+            if ranks != 0 {
+                self.meta |= 5 << 10 | u64::from(ranks) << 6;
+            }
         }
     }
 
@@ -446,7 +468,9 @@ impl Stack {
                 329 => self == Self::one(329),
                 704 => self.meta < 8,
                 703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
-                403 => self.meta ^ self.work_tag() <= 1,
+                403 => {
+                    crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag()).is_some()
+                }
                 523 => self.sulfur_cube().is_some(),
                 524 | 525 => self.valid_pond_bucket(),
                 692 => self.meta == 0 || self.lodestone_binding().is_some(),
