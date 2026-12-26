@@ -14,10 +14,14 @@ export function dependencyKey(lock) {
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
 const factory = ['.agents/skills/software-factory/**', 'site/tests/software-factory.test.mjs']
-const factorySupport = ['CONTRIBUTING.md', '.github/workflows/ci.yml', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs']
-const outsideFactory = [...factory, ...factorySupport].map(path => ':(exclude)' + path)
+const support = ['CONTRIBUTING.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs']
+const factoryPaths = [...factory, ...support, '.github/workflows/ci.yml']
+const outsideFactory = factoryPaths.map(path => ':(exclude)' + path)
+const gameQA = 'scripts/gameqa/**'
+const tooling = [...factory, gameQA]
+const outsideTooling = [...tooling, ...support].map(path => ':(exclude)' + path)
 const maintenance = [
-  ...factory, ...factorySupport,
+  ...factoryPaths, gameQA,
   '.github/workflows/codeql.yml', '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md', 'SECURITY.md',
 ]
 const sitePaths = ['site/', 'LICENSE', ...maintenance.filter(path => path.startsWith('site/')).map(path => ':(exclude)' + path)]
@@ -36,6 +40,20 @@ function scopeOfDiff(range) {
   // Require a factory change. Workflow or scope edits on their own still exercise CI.
   if (changed(range, ...factory) && !changed(range, ...outsideFactory)) return 'factory'
   return changed(range, ...maintenance) ? 'maintenance' : 'game'
+}
+
+// A tip's PR diff omits the lower layers. Prove the chain from the full
+// checkout's main through the immediate base before inspecting the whole stack.
+function toolingStack(stack, base, head) {
+  const ref = spawnSync('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], { encoding: 'utf8' })
+  if (ref.status !== 0) return false
+  const main = ref.stdout.trim()
+  // GitHub may report a null stack base SHA even when the PR SHAs are populated.
+  if (stack.base.sha != null && stack.base.sha !== main) return false
+  if (spawnSync('git', ['merge-base', '--is-ancestor', main, base]).status !== 0 ||
+      spawnSync('git', ['merge-base', '--is-ancestor', base, head]).status !== 0) return false
+  const range = main + '..' + head
+  return changed(range, ...tooling) && !changed(range, ...outsideTooling)
 }
 
 // Compare the tested commit to main without checking out or executing newer code.
@@ -78,7 +96,7 @@ export function suite(event, payload, result) {
   if (result.intermediate) return 'layer'
   if (payload.pull_request.title?.includes('[full ci]')) return 'full'
   if (result.factory) return 'factory'
-  if (!result.siteOnly) return 'quick'
+  if (result.stackTip || !result.siteOnly) return 'quick'
   const { base, head } = payload.pull_request
   // Exercise the PR gate itself on workflow changes without publishing a game.
   return changed(base.sha + '...' + head.sha, '.github/workflows/ci.yml') ? 'quick' : 'site'
@@ -87,20 +105,24 @@ export function suite(event, payload, result) {
 export function scope(event, payload, api) {
   if (event === 'pull_request') {
     const { base, head, number } = payload.pull_request
+    if (![base?.sha, head?.sha].every(sha => /^[0-9a-f]{40}$/.test(sha))) return { siteOnly: false }
     // Native stacks land together. Only their tip exercises the combined tree.
     // An old event, missing stack data or API failure must never narrow CI.
     if (api && Number.isSafeInteger(number)) {
       const current = api('pulls/' + number)
       const stack = current.stack
-      if (stack?.base?.ref === 'main' && current.head?.sha === head.sha &&
-          current.base?.sha === base.sha && Number.isSafeInteger(stack.position) &&
-          Number.isSafeInteger(stack.size) && stack.position > 0 && stack.position < stack.size) {
-        return { siteOnly: false, intermediate: true }
+      if (current.head?.sha !== head.sha || current.base?.sha !== base.sha) return { siteOnly: false }
+      if (stack?.base?.ref === 'main' && Number.isSafeInteger(stack.position) &&
+          Number.isSafeInteger(stack.size) && stack.position > 0) {
+        if (stack.position < stack.size) return { siteOnly: false, intermediate: true }
+        if (stack.position === stack.size && toolingStack(stack, base.sha, head.sha)) {
+          return { siteOnly: true, stackTip: true }
+        }
       }
-      if (stack || current.head?.sha !== head.sha || current.base?.sha !== base.sha) {
-        return { siteOnly: false }
-      }
+      if (stack || (current.base.ref && current.base.ref !== 'main')) return { siteOnly: false }
     }
+    // An unconfirmed branch above main could still have game changes below it.
+    if (payload.pull_request.stack || (base.ref && base.ref !== 'main')) return { siteOnly: false }
     const kind = scopeOfDiff(base.sha + '...' + head.sha)
     if (kind === 'factory') return { siteOnly: true, factory: true }
     return { siteOnly: kind !== 'game' }
