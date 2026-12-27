@@ -302,6 +302,7 @@ fn wolf_ambient_branch_uses_owner_health_and_anger_before_voice() {
     for bank in 0..7 {
         let mut barks = 0;
         for seed in 0..90 {
+            e = e.with_companion_pose(false, false);
             e.fleece = (bank << 5) | 7;
             e.health = 8;
             let wild = companions::wolf_voice(&e, false, seed);
@@ -310,7 +311,7 @@ fn wolf_ambient_branch_uses_owner_health_and_anger_before_voice() {
             let state = (wild >> 27) & 3;
             assert!(matches!(state, 0 | 2));
             barks += usize::from(state == 0);
-            e.fleece |= 16;
+            e = e.with_companion_pose(true, false);
             e.health = 20;
             assert_eq!(companions::wolf_voice(&e, false, seed), wild);
             e.health = 19;

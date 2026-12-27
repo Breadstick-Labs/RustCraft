@@ -21,7 +21,7 @@ fn airborne_speed(velocity: f32) -> f32 {
 }
 
 #[cfg(feature = "studio")]
-impl Entity {
+impl crate::life::ActorView {
     /// Replay a clear breach from 0.55 blocks under the surface. The
     /// camera follows along the waterline, leaving the vertical arc visible.
     pub fn stage_breach(&mut self, step: u32) -> f32 {

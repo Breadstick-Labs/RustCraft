@@ -10,19 +10,13 @@ pub struct FishView {
 impl FishView {
     /// Build an isolated studio subject without creating simulation or
     /// save records. The caller assigns stable, increasing scene IDs.
-    pub fn staged(&mut self, fish: Fish, id: u64, at: Point) -> Entity {
+    pub fn staged(&mut self, fish: Fish, id: u64, at: Point) -> ActorView {
         if let Fish::Tropical(t) = fish {
             self.patterns.push((id, t.pattern));
         }
-        Entity {
-            id,
-            at,
-            body: Body::Creature(fish.kind()),
-            health: 3,
-            age: 0,
-            kit: Default::default(),
-            fleece: fish.appearance(),
-        }
+        let mut view = ActorView::staged(id, at, Body::Creature(fish.kind()), fish.appearance());
+        view.health = 3;
+        view
     }
 
     fn pattern(&self, id: u64) -> Option<Pattern> {
@@ -30,7 +24,7 @@ impl FishView {
         Some(self.patterns[i].1)
     }
 
-    pub fn animal(&self, e: &Entity) -> Option<Fish> {
+    pub fn animal(&self, e: &Actor) -> Option<Fish> {
         let Body::Creature(kind) = e.body else {
             return None;
         };
@@ -42,7 +36,7 @@ impl FishView {
         Fish::from_parts(kind, e.fleece, pattern)
     }
 
-    pub fn valid(&self, entities: &[Entity]) -> bool {
+    pub fn valid(&self, entities: &[ActorView]) -> bool {
         if entities.len() > Life::VIEW_LIMIT
             || self.patterns.len() > entities.len()
             || self.patterns.windows(2).any(|v| v[0].0 >= v[1].0)
@@ -76,7 +70,7 @@ impl FishView {
 }
 
 impl Life {
-    pub fn fish_view(&self, _feet: Point, entities: &[Entity]) -> FishView {
+    pub fn fish_view(&self, _feet: Point, entities: &[ActorView]) -> FishView {
         let mut view = FishView::default();
         if !self.swimmers.is_empty() || !self.defeated_patterns.is_empty() {
             for e in entities.iter().take(Self::VIEW_LIMIT) {

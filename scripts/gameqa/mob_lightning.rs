@@ -8,7 +8,7 @@ fn lightning_at(g: &mut Game, at: [i32; 3]) {
     assert_eq!(g.life.environment.lightning.unwrap().tick, g.life.time);
 }
 
-fn storm_resident(g: &Game) -> &rustcraft_survival::life::Entity {
+fn storm_resident(g: &Game) -> &rustcraft_survival::life::ActorView {
     let mut residents =
         g.life.entities.iter().filter(|e| {
             e.villager().is_some() || matches!(e.body, Body::Creature(Creature::Witch))

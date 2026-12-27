@@ -2,7 +2,7 @@
 //! lookup before either peers or entities, independent of snapshot order.
 use crate::machine_art::{Rowing, TrackPose};
 use glam::{Quat, Vec3};
-use rustcraft_survival::life::{Body, Entity};
+use rustcraft_survival::life::{ActorView, Body};
 use rustcraft_voxel::vehicles::VehicleView;
 use std::collections::HashMap;
 
@@ -204,7 +204,7 @@ impl Rides {
         }
     }
 
-    pub fn update(&mut self, entities: &[Entity], tick: u64, blend: f32) {
+    pub fn update(&mut self, entities: &[ActorView], tick: u64, blend: f32) {
         std::mem::swap(&mut self.current, &mut self.prior);
         self.current.clear();
         self.seats.clear();
@@ -283,12 +283,12 @@ impl Rides {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustcraft_survival::life::{Creature, Life};
+    use rustcraft_survival::life::Creature;
     use rustcraft_voxel::vehicles::VehicleKind as Kind;
     use std::f32::consts::{PI, TAU};
 
-    fn entity(kind: Kind, yaw: f32, x: f32, occupied: u8) -> Entity {
-        let mut life = Life::default();
+    fn entity(kind: Kind, yaw: f32, x: f32, occupied: u8) -> ActorView {
+        let mut life = crate::avatars::Cast::default();
         life.entity([x, 70., 0.], Body::Vehicle(kind, yaw), 1);
         let mut e = life.entities.pop().unwrap();
         e.fleece = occupied;

@@ -16,12 +16,16 @@ pub(super) use display::Display;
 use rustcraft_survival::{
     dragon::Dragon,
     encounter,
+    environment::Weather,
+    furnishings::Furnishings,
     life::{
         Creature, ShulkerShell,
         horses::TackSlot,
         villagers::{Origin, Outfit, Profession},
     },
 };
+
+use crate::avatars::Cast;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mob {
@@ -253,8 +257,24 @@ impl Mob {
     }
 
     // Shot scripts and the model bench use the same variant order.
-    pub(super) fn configure(self, entity: &mut rustcraft_survival::life::Entity, tick: u32) {
+    pub(super) fn configure(self, entity: &mut rustcraft_survival::life::ActorView, tick: u32) {
         entity.fleece = self.fleece();
+        if let Self::Creature {
+            kind:
+                Creature::Cat
+                | Creature::Wolf
+                | Creature::Parrot
+                | Creature::Ocelot
+                | Creature::Fox
+                | Creature::Nautilus
+                | Creature::ZombieNautilus,
+            ..
+        } = self
+        {
+            let bonded = entity.fleece & 16 != 0;
+            entity.fleece &= !16;
+            *entity = entity.clone().with_companion_pose(bonded, false);
+        }
         if self.rainbow() {
             entity.fleece &= 31;
             entity.set_rainbow_wool(Some(tick));
@@ -495,30 +515,30 @@ impl Actor {
     }
 
     // Measure the model at the origin before moving it onto the turntable.
-    fn at_origin(self, seed: u64, frame: u32) -> (Life, encounter::View) {
-        let mut life = Life::default();
+    fn at_origin(self, seed: u64, frame: u32) -> (Cast, encounter::View) {
+        let mut cast = Cast::default();
         let mut view = encounter::View::default();
         match self {
             Self::Mob(Mob::Fish(fish)) => {
                 let mut display = rustcraft_survival::life::schools::FishView::default();
-                life.entities.push(display.staged(fish, 1, [0.; 3]));
+                cast.entities.push(display.staged(fish, 1, [0.; 3]));
             }
             Self::Mob(mob) => {
                 let health = match mob.body() {
                     Body::Creature(kind) | Body::Young(kind) => kind.species().health,
                     _ => 1,
                 };
-                life.entity([0.; 3], mob.body(), health);
-                mob.configure(&mut life.entities[0], frame);
+                cast.entity([0.; 3], mob.body(), health);
+                mob.configure(&mut cast.entities[0], frame);
             }
             Self::Projectile(p) => {
-                life.entity([0.; 3], p.body([0., 0., -1.]), 1);
+                cast.entity([0.; 3], p.body([0., 0., -1.]), 1);
                 if matches!(p, Projectile::WindCharge | Projectile::Fangs) {
                     let period = if p == Projectile::Fangs { 22 } else { 20 };
                     for _ in 0..frame % period {
-                        life.entities[0].stage_bow_step();
+                        cast.entities[0].stage_bow_step();
                     }
-                    life.entities[0].at = [0.; 3];
+                    cast.entities[0].at = [0.; 3];
                 }
             }
             Self::Dragon => {
@@ -531,7 +551,7 @@ impl Actor {
             }
             Self::Eye => view.eyes.push([0.; 3]),
         }
-        (life, view)
+        (cast, view)
     }
 
     fn infected(self) -> bool {

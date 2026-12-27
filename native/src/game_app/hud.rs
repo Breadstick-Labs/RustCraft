@@ -373,7 +373,7 @@ impl Desktop {
         }
         let player = self.aiming_view();
         let id = aimed_creature(
-            &self.life,
+            &self.subjects,
             &mut self.world,
             &player,
             self.explorer.mode == rustcraft_survival::progress::Mode::Creative,
@@ -488,8 +488,7 @@ impl Desktop {
                 } else {
                     self.life.horse_tack(id)
                 };
-                self.life
-                    .entities
+                self.subjects
                     .iter()
                     .find_map(|e| match e.body {
                         rustcraft_survival::life::Body::Creature(kind)
@@ -666,7 +665,7 @@ fn trail_panel(
 // Inspect only the first living hit within interaction range. A wall or
 // a closer unnamed animal must hide the name of a creature behind it.
 fn aimed_creature(
-    life: &rustcraft_survival::life::Life,
+    subjects: &[rustcraft_survival::life::ActorView],
     world: &mut rustcraft_voxel::World,
     player: &rustcraft_voxel::player::Player,
     creative: bool,
@@ -674,8 +673,13 @@ fn aimed_creature(
     let reach = if creative { 5. } else { 3. };
     let ray = player.forward();
     let limit = player.sight(world, ray, reach).map_or(reach, |(_, d)| d);
-    let (i, _) = life.creature_target(player.eye().to_array(), ray.to_array(), limit)?;
-    Some(life.entities[i].id)
+    rustcraft_survival::life::ActorView::aimed(
+        subjects,
+        player.eye().to_array(),
+        ray.to_array(),
+        limit,
+    )
+    .map(|e| e.id)
 }
 
 fn material(block: Block) -> Option<(Stack, String)> {
@@ -853,14 +857,29 @@ fn mob_labels_stop_at_the_first_body_or_solid_face_and_respect_reach() {
     p.yaw = 0.;
     life.entity([0.5, 100., -3.5], Body::Creature(Creature::Skeleton), 20);
     let far = life.entities[0].id;
-    assert_eq!(aimed_creature(&life, &mut world, &p, false), None);
-    assert_eq!(aimed_creature(&life, &mut world, &p, true), Some(far));
+    assert_eq!(
+        aimed_creature(&life.visible(p.feet), &mut world, &p, false),
+        None
+    );
+    assert_eq!(
+        aimed_creature(&life.visible(p.feet), &mut world, &p, true),
+        Some(far)
+    );
     life.entity([0.5, 100., -1.5], Body::Creature(Creature::Zombie), 20);
     let near = life.entities[1].id;
-    assert_eq!(aimed_creature(&life, &mut world, &p, false), Some(near));
-    assert_eq!(aimed_creature(&life, &mut world, &p, true), Some(near));
+    assert_eq!(
+        aimed_creature(&life.visible(p.feet), &mut world, &p, false),
+        Some(near)
+    );
+    assert_eq!(
+        aimed_creature(&life.visible(p.feet), &mut world, &p, true),
+        Some(near)
+    );
     assert!(world.set(0, 101, -1, Block::Stone));
-    assert_eq!(aimed_creature(&life, &mut world, &p, true), None);
+    assert_eq!(
+        aimed_creature(&life.visible(p.feet), &mut world, &p, true),
+        None
+    );
 }
 
 #[test]

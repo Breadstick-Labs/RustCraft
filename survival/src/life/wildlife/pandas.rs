@@ -92,7 +92,7 @@ impl family::Families {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub(in crate::life) fn weak_panda(&self) -> bool {
         matches!(
             self.body,

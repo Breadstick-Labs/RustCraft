@@ -496,7 +496,7 @@ fn generated_helmet_wears_and_protects_without_creating_a_second_inventory() {
 fn observers_see_the_equipped_shape_and_shimmer_without_the_inventory() {
     let (mut world, mut life, mob) = fixture(Zombie);
     let id = mob.id;
-    let view = |l: &Life| l.village_view(P, 53, &l.entities);
+    let view = |l: &Life| l.village_view(P, 53, &l.resident_views());
     assert!(view(&life).equipment.is_empty());
     assert!(offer(
         &mut world,
@@ -524,9 +524,9 @@ fn observers_see_the_equipped_shape_and_shimmer_without_the_inventory() {
     assert!(scene.valid());
     assert_eq!(scene.equipment, [(id, 666, 2)]);
     assert_eq!(scene.equipment_for(id), (666, 2));
-    assert!(scene.equipment_matches(&life.entities));
+    assert!(scene.equipment_matches(&life.resident_views()));
     assert!(!scene.equipment_matches(&[]));
-    let e = life.entities[0].clone();
+    let e = life.entities[0].as_view();
     let mut wrong = e.clone();
     wrong.body = Body::Creature(Cow);
     assert!(!scene.equipment_matches(&[wrong]));
@@ -565,7 +565,7 @@ fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
     let (mut w, life, mob) = fixture(Zombie);
     let plate = Stack::one(311);
     let gold = plate.with_trim(Stack::one(266)).unwrap();
-    let scene = |l: &Life| l.village_view(P, 53, &l.entities);
+    let scene = |l: &Life| l.village_view(P, 53, &l.resident_views());
     let mut plain = reload(&life);
     assert!(offer(&mut w, &mut plain, mob, plate));
     let mut adorned = reload(&life);
@@ -574,18 +574,18 @@ fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
     let b = scene(&reload(&plain));
     assert_ne!(a, b);
     let word = gold.worn_appearance();
-    assert!(a.valid() && a.equipment_matches(&adorned.entities));
+    assert!(a.valid() && a.equipment_matches(&adorned.resident_views()));
     assert_eq!(a.trims_for(mob.id), [0, word, 0, 0]);
     assert!(b.armor_trims.is_empty());
     assert!(!a.equipment_matches(&[]));
-    let mut cart = adorned.entities[0].clone();
+    let mut cart = adorned.entities[0].as_view();
     cart.body = Body::Vehicle(rustcraft_voxel::vehicles::VehicleKind::Cart, 0.);
-    let mut frame = vec![cart.clone(), adorned.entities[0].clone()];
+    let mut frame = vec![cart.clone(), adorned.entities[0].as_view()];
     assert!(a.equipment_matches(&frame));
-    frame.insert(0, adorned.entities[0].clone());
+    frame.insert(0, adorned.entities[0].as_view());
     assert!(!a.equipment_matches(&frame));
     let mut culled = vec![cart; Life::VIEW_LIMIT];
-    culled.push(adorned.entities[0].clone());
+    culled.push(adorned.entities[0].as_view());
     assert!(!a.equipment_matches(&culled));
     assert!(scene(&adorned).valid());
     assert!(adorned.village_view(P, 53, &culled).armor_trims.is_empty());
@@ -607,7 +607,7 @@ fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
     dup.armor_trims.extend_from_slice(&a.armor_trims);
     assert!(!dup.valid());
     adorned.entities[0].health = 0;
-    assert!(!a.equipment_matches(&adorned.entities));
+    assert!(!a.equipment_matches(&adorned.resident_views()));
     assert!(scene(&adorned).armor_trims.is_empty());
 }
 
@@ -616,12 +616,16 @@ fn worn_trim_leaves_with_the_replaced_piece() {
     let (mut w, mut l, mob) = fixture(Skeleton);
     let iron = Stack::one(307).with_trim(Stack::one(266)).unwrap();
     assert!(offer(&mut w, &mut l, mob, iron));
-    let old = l.village_view(P, 53, &l.entities);
+    let old = l.village_view(P, 53, &l.resident_views());
     assert_eq!(old.trims_for(mob.id)[1], iron.worn_appearance());
     assert!(offer(&mut w, &mut l, mob, Stack::one(311)));
     let l = reload(&l);
-    assert!(l.village_view(P, 53, &l.entities).armor_trims.is_empty());
-    assert!(!old.equipment_matches(&l.entities));
+    assert!(
+        l.village_view(P, 53, &l.resident_views())
+            .armor_trims
+            .is_empty()
+    );
+    assert!(!old.equipment_matches(&l.resident_views()));
     assert_eq!(
         l.entities
             .iter()

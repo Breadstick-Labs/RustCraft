@@ -7,7 +7,7 @@ impl Motion {
     pub(super) fn feline(
         &mut self,
         instance: &mut Instance,
-        e: &Entity,
+        e: &ActorView,
         prior: Option<Gaze>,
         elapsed: u8,
         tick: u64,
@@ -52,7 +52,7 @@ fn feline_blends_keep_neck_precision_through_reversals_and_skipped_ticks() {
     use rustcraft_survival::life::{
         Creature::{Cat, Ocelot},
         FelinePose::*,
-        Life, MobSignal,
+        MobSignal,
     };
     for body in [
         Body::Creature(Cat),
@@ -60,7 +60,7 @@ fn feline_blends_keep_neck_precision_through_reversals_and_skipped_ticks() {
         Body::Creature(Ocelot),
         Body::Young(Ocelot),
     ] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 10);
         let mut e = life
             .entities

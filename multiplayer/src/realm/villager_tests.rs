@@ -9,11 +9,11 @@ use crate::{
 use ed25519_dalek::SigningKey;
 use rustcraft_survival::{
     Stack,
-    life::{Body, Creature, Entity, villagers::Profession},
+    life::{ActorView, Body, Creature, villagers::Profession},
 };
 use rustcraft_voxel::Block;
 
-fn worker(frame: &Frame) -> &Entity {
+fn worker(frame: &Frame) -> &ActorView {
     frame
         .entities
         .iter()
@@ -320,7 +320,7 @@ async fn browsing_is_exclusive_and_relative_to_each_travellers_view() -> Result<
             let id = escorted_counter(realm);
             let life = &realm.layers[&Dimension::Overworld].life;
             let e = life.entities.iter().find(|e| e.id == id).unwrap();
-            let view = life.village_view(e.at, 0, std::slice::from_ref(e));
+            let view = life.village_view(e.at, 0, &life.visible(e.at));
             let offer = view.trader_offer(e, 0).unwrap();
             for id in realm.online.keys() {
                 let pack = &mut realm.explorers.get_mut(id).unwrap().pack.items;
@@ -419,7 +419,7 @@ async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() ->
             let id = escorted_counter(realm);
             let life = &realm.layers[&Dimension::Overworld].life;
             let e = life.entities.iter().find(|e| e.id == id).unwrap();
-            let view = life.village_view(e.at, 0, std::slice::from_ref(e));
+            let view = life.village_view(e.at, 0, &life.visible(e.at));
             let (slot, offer) = (4..=8)
                 .map(|s| (s, view.trader_offer(e, s).unwrap()))
                 .min_by_key(|(_, o)| o.stock)

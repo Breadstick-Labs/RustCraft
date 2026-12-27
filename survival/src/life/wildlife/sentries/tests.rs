@@ -119,7 +119,7 @@ fn peaceful_city_can_be_cleared_once_and_yields_real_crafting_material() {
         l.tick(&mut w, &[base(CITY)]);
     }
     assert_eq!(residents(&l).count(), 8);
-    assert!(residents(&l).all(Entity::closed_shell));
+    assert!(residents(&l).all(|e| e.closed_shell()));
     assert!(l.sentries.targets.is_empty());
     let aim = aim(base(CITY), [1., 0., 0.]);
     // Select the residents directly but use the normal weapon, recovery,

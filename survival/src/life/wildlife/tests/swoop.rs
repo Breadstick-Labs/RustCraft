@@ -22,8 +22,8 @@ fn flight() -> (Life, World, Explorer, Player, u64) {
 }
 
 fn pose(l: &Life, id: u64) -> MobSignal {
-    let mut view = mob(l, id).clone();
-    l.signal_view(&mut view, None);
+    let mut view = mob(l, id).as_view();
+    l.signal_view(&mut view, mob(l, id).age, None);
     if matches!(
         view.mob_signal(),
         MobSignal::Follow | MobSignal::Flee | MobSignal::Strike(_)

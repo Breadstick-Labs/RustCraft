@@ -14,7 +14,7 @@ const SETTLE: u8 = 40;
 const FINISH: u16 = 600;
 const TIMEOUT: u16 = 48_000;
 
-impl Entity {
+impl crate::life::Actor {
     /// A banner indicates rank. Event membership belongs to the host.
     pub fn raid_captain(&self) -> bool {
         matches!(

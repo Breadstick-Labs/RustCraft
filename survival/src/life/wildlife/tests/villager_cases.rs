@@ -234,7 +234,7 @@ fn an_engraved_tag_labels_both_merchants_and_the_next_payment_still_trades() {
             .unwrap();
         assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, tag), None);
         let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
-        let view = l.village_view(point(0, 2), a.owner, &l.entities);
+        let view = l.village_view(point(0, 2), a.owner, &l.resident_views());
         assert_eq!(view.name_for(id), Some("Lee"));
         let (cost, goods) = if visitor {
             let offer = view.trader_offer(mob(&l, id), 0).unwrap();

@@ -126,15 +126,15 @@ impl Attack {
         }
     }
 
-    pub(super) fn enact(self, actor: Actor, frame: u32, life: &mut Life) {
+    pub(super) fn enact(self, actor: Actor, frame: u32, cast: &mut Cast) {
         let signal = self.pose(actor, frame);
         if self == Self::Cast {
-            return spells::enact(actor, frame, signal, life);
+            return spells::enact(actor, frame, signal, cast);
         }
         if matches!(self, Self::Volley | Self::Drink) {
-            return barrage::enact(actor, signal, life);
+            return barrage::enact(actor, signal, cast);
         }
-        let e = &mut life.entities[0];
+        let e = &mut cast.entities[0];
         let young = matches!(e.body, Body::Young(_));
         // Aim at an observer's eyes. The throw follows a distinct arc to
         // one third of their height at the ten-block rehearsal mark.
@@ -163,9 +163,9 @@ impl Attack {
             let rise = if kind == ShotKind::Trident { 0.2 } else { 0.12 };
             let line = Vec3::new(0., 0.6 - muzzle + 10. * rise, -10.);
             let velocity = (line.normalize() * 1.6).to_array();
-            life.entity(origin.into(), Body::Shot { kind, velocity }, 1);
+            cast.entity(origin.into(), Body::Shot { kind, velocity }, 1);
             if age == 1 {
-                life.entities.last_mut().unwrap().stage_bow_step();
+                cast.entities.last_mut().unwrap().stage_bow_step();
             }
         }
     }
@@ -441,12 +441,12 @@ mod tests {
         for (name, adult, child) in [("Drowned", 0.096, 0.1925), ("Frostbite", 0.016, 0.1125)] {
             for (args, muzzle, slope) in [("throw", 1.64, adult), ("young throw", 0.675, child)] {
                 let d = parse(name, args).unwrap();
-                let (mut life, _) = d.actor.at_origin(64, 16);
-                life.entities[0].kit = d.kit;
-                Attack::Throw.enact(d.actor, 16, &mut life);
-                let aim = life.entities[0].aim_pitch().unwrap();
+                let (mut cast, _) = d.actor.at_origin(64, 16);
+                cast.entities[0].kit = d.kit;
+                Attack::Throw.enact(d.actor, 16, &mut cast);
+                let aim = cast.entities[0].aim_pitch().unwrap();
                 assert!((aim - (1.52_f32 - muzzle).atan2(10.)).abs() < 0.013);
-                let shot = &life.entities[1];
+                let shot = &cast.entities[1];
                 let v = Vec3::from(shot.projectile_sample().unwrap().0);
                 assert!((shot.at[1] - muzzle).abs() < 1e-5);
                 assert!((v.length() - 1.6).abs() < 1e-5);
@@ -484,15 +484,15 @@ mod tests {
             let action = d.attack.unwrap();
             for f in 0..period {
                 assert_eq!(action.pose(d.actor, f), action.pose(d.actor, f + period));
-                let (mut life, _) = d.actor.at_origin(64, f);
-                life.entities[0].kit = d.kit;
-                action.enact(d.actor, f, &mut life);
-                assert_eq!(life.entities[0].mob_signal(), action.pose(d.actor, f));
+                let (mut cast, _) = d.actor.at_origin(64, f);
+                cast.entities[0].kit = d.kit;
+                action.enact(d.actor, f, &mut cast);
+                assert_eq!(cast.entities[0].mob_signal(), action.pose(d.actor, f));
                 assert_eq!(
-                    life.entities.len(),
+                    cast.entities.len(),
                     if matches!(f, 16 | 17) { 2 } else { 1 }
                 );
-                if let Some(shot) = life.entities.get(1) {
+                if let Some(shot) = cast.entities.get(1) {
                     assert!(matches!(shot.body,Body::Shot{kind:k,..} if k==kind));
                     let (v, age) = shot.projectile_sample().unwrap();
                     assert_eq!(age, f - 16);

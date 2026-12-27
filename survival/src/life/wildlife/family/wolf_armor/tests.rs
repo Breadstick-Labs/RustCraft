@@ -307,8 +307,8 @@ fn only_a_consistent_live_snapshot_exposes_visible_pairs() {
     l = serde_json::from_str(&raw).unwrap();
     l.alchemy.wolf_armor.insert(id, plate(63));
     assert!(load(&l).valid_wolf_armor());
-    let mut view = l.village_view(HOME, a.owner, &l.entities);
-    assert_eq!(view, l.village_view(HOME, 42, &l.entities));
+    let mut view = l.village_view(HOME, a.owner, &l.resident_views());
+    assert_eq!(view, l.village_view(HOME, 42, &l.resident_views()));
     assert!(view.valid());
     assert_eq!(view.wolf_armor(id), Some(plate(63)));
     assert!(l.village_view(HOME, 42, &[]).wolf_armor.is_empty());
@@ -332,7 +332,11 @@ fn only_a_consistent_live_snapshot_exposes_visible_pairs() {
     assert!(!copy.valid_wolf_armor());
     l.entities[0].body = Body::Young(Wolf);
     assert!(!l.valid_wolf_armor());
-    assert!(l.village_view(HOME, 42, &l.entities).wolf_armor.is_empty());
+    assert!(
+        l.village_view(HOME, 42, &l.resident_views())
+            .wolf_armor
+            .is_empty()
+    );
 }
 
 #[test]
@@ -379,7 +383,7 @@ fn a_crowded_snapshot_caps_armor_in_visibility_order_then_indexes_by_id() {
         l.alchemy.wolf_armor.insert(e.id, plate(1));
     }
     l.entities.reverse();
-    let mut view = l.village_view(HOME, 7, &l.entities);
+    let mut view = l.village_view(HOME, 7, &l.resident_views());
     assert!(view.valid());
     assert_eq!(view.wolf_armor.len(), Life::VIEW_LIMIT);
     assert_eq!(view.wolf_armor(first), None);

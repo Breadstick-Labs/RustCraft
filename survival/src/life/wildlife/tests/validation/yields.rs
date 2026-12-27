@@ -40,13 +40,9 @@ fn heat_changes_only_the_food_and_larger_bonuses_favor_intermediate_counts() {
             for t in 0..u64::from(SAMPLES) {
                 life.time = t * 73 + 31;
                 let e = Entity {
-                    id: t + 1,
-                    body: Body::Creature(kind),
+                    actor: Actor::new(t + 1, point(2, -6), Body::Creature(kind), 0),
+                    birth: None,
                     age: 1,
-                    at: point(2, -6),
-                    health: 0,
-                    kit: Default::default(),
-                    fleece: 0,
                 };
                 let cold = sample(&mut life, &e, level, raw, other);
                 life.burning.insert(e.id, life.time + 1);
@@ -98,13 +94,9 @@ fn squid_drop_raw_ink_from_the_first_to_last_looting_tier() {
         for t in 0..u64::from(SAMPLES) {
             life.time = t * 73 + 31;
             let squid = Entity {
-                id: t + 1,
-                body: Body::Creature(Squid),
+                actor: Actor::new(t + 1, point(2, -6), Body::Creature(Squid), 0),
+                birth: None,
                 age: 1,
-                at: point(2, -6),
-                health: 0,
-                kit: Default::default(),
-                fleece: 0,
             };
             let [sacs, _] = sample(&mut life, &squid, level, 601, None);
             assert!((1..=3 + usize::from(level)).contains(&sacs));
@@ -134,10 +126,8 @@ fn adult_turtle_seagrass_follows_each_looting_distribution() {
     let mut life = Life::default();
     life.entity(point(0, 0), Body::Creature(Turtle), 0);
     let adult = life.entities.pop().unwrap();
-    let baby = Entity {
-        body: Body::Young(Turtle),
-        ..adult.clone()
-    };
+    let mut baby = adult.clone();
+    baby.body = Body::Young(Turtle);
     for (level, weights) in [
         (0, [1, 1, 1, 0, 0, 0]),
         (1, [1, 2, 2, 1, 0, 0]),

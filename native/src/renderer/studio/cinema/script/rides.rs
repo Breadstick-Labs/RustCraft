@@ -4,7 +4,7 @@ use super::*;
 
 impl Role {
     pub(in crate::renderer::studio::cinema) fn vehicle(&self, frame: u32) -> Option<VehicleKind> {
-        let Part::Entity(track) = &self.part else {
+        let Part::ActorView(track) = &self.part else {
             return None;
         };
         match track.at(frame)?.1 {
@@ -18,7 +18,7 @@ impl Role {
     fn eligible(&self, frame: u32, kind: VehicleKind) -> bool {
         match &self.part {
             Part::Player(_) => true,
-            Part::Entity(models) => {
+            Part::ActorView(models) => {
                 matches!(models.at(frame),Some((_,Model::Creature(mob))) if mob.body().can_ride_in(kind))
             }
         }

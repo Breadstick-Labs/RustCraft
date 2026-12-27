@@ -4,9 +4,9 @@ use super::Horse;
 use crate::Difficulty;
 use crate::environment::{Lightning, Precipitation, Weather, mix};
 use crate::life::{
-    ArmorMaterial, Body, Cell,
+    Actor, ArmorMaterial, Body, Cell,
     Creature::{Skeleton, SkeletonHorse},
-    Entity, Life, Point, cell, combat, dist,
+    Life, Point, cell, combat, dist,
     wildlife::{ACTIVE_RADIUS, Mob, Observer, above, terrain},
 };
 use rustcraft_voxel::World;
@@ -18,7 +18,11 @@ pub const JOCKEY_SEAT: f32 = 0.61875;
 mod tests;
 pub(super) const EXPIRES: u16 = 18_000;
 
-pub(super) fn linked(horse: &Entity, id: u64, entities: &[Entity]) -> bool {
+pub(super) fn linked(
+    horse: &Actor,
+    id: u64,
+    entities: &[impl std::ops::Deref<Target = Actor>],
+) -> bool {
     if horse.id == 0
         || horse.id == id
         || id == 0

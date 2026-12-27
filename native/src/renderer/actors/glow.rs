@@ -1,6 +1,6 @@
 //! One visible group per actor. Independent of opacity, block light, and
 //! previous frames so rewind, reconnection and Studio all share the effect.
-use super::{Body, Entity, Vertex};
+use super::{ActorView, Body, Vertex};
 use glam::Vec3;
 use std::f32::consts::TAU;
 
@@ -76,7 +76,7 @@ fn rescue_sparks_are_bounded_and_repeatable() {
     }
 }
 
-pub(super) fn particles(out: &mut Vec<Vertex>, e: &Entity, tick: u64, eye: [f32; 3]) {
+pub(super) fn particles(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, eye: [f32; 3]) {
     let at = Vec3::from(e.at);
     if e.health == 0 || at.distance_squared(eye.into()) > 64. * 64. {
         return;
@@ -127,11 +127,11 @@ pub(super) fn particles(out: &mut Vec<Vertex>, e: &Entity, tick: u64, eye: [f32;
 
 #[test]
 fn crystals_replay_and_squirt_disappears_without_leaking_to_distant_views() {
-    use rustcraft_survival::life::{Creature::GlowSquid, Life};
-    let mut life = Life::default();
+    use rustcraft_survival::life::Creature::GlowSquid;
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(GlowSquid), 10);
     let mut e = life.entities.pop().unwrap();
-    let render = |e: &Entity, tick| {
+    let render = |e: &ActorView, tick| {
         let mut out = Vec::new();
         particles(&mut out, e, tick, [0., 0., 4.]);
         assert!(

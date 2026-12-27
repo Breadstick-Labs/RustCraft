@@ -79,7 +79,7 @@ pub(super) fn jaw(out: &mut Vec<Vertex>, ornate: bool) {
     }
 }
 
-pub(super) fn bite(out: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
+pub(super) fn bite(out: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
     let Some((_, age @ 0..=21)) = e.projectile_sample() else {
         return;
     };
@@ -114,7 +114,7 @@ fn shaft(out: &mut Vec<Vertex>, start: Vec3, end: Vec3, width: f32, tint: Point)
 
 /// Draw only the current lock or its short, committed impact. The warden's
 /// voice crosses cover but is still depth-tested from the camera.
-pub(crate) fn casting(out: &mut Vec<Vertex>, e: &Entity, tick: u64, ornate: bool) {
+pub(crate) fn casting(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: bool) {
     if matches!(
         e.body,
         Body::Creature(Creature::Wither | Creature::Illusioner | Creature::Evoker)
@@ -203,7 +203,7 @@ pub(crate) fn casting(out: &mut Vec<Vertex>, e: &Entity, tick: u64, ornate: bool
 
 /// Orbit fragments track the charge countdown or arrow-deflecting
 /// second phase. A ritual instead emits matching wisps at both palms.
-fn aura(out: &mut Vec<Vertex>, e: &Entity, tick: u64, ornate: bool) {
+fn aura(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: bool) {
     use rustcraft_survival::life::Spell;
     if e.health == 0 {
         return;
@@ -290,7 +290,7 @@ mod tests {
                 (0, 1, true),
                 (0, 0, false),
             ] {
-                let mut e = Entity::staged(4, [0.; 3], Body::Creature(Creature::Wither), charge);
+                let mut e = ActorView::staged(4, [0.; 3], Body::Creature(Creature::Wither), charge);
                 e.health = hp;
                 let mut out = Vec::new();
                 casting(&mut out, &e, 69, ornate);
@@ -311,7 +311,7 @@ mod tests {
             (Spell::Blind as u8, true),
             (Spell::Dye as u8, false),
         ] {
-            let mut e = Entity::staged(4, [0.; 3], Body::Creature(Creature::Illusioner), code)
+            let mut e = ActorView::staged(4, [0.; 3], Body::Creature(Creature::Illusioner), code)
                 .with_mob_pose(MobSignal::Draw(18), 0., 0., false);
             e.health = 32;
             let mut out = Vec::new();
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn jaw_opens_above_ground_meets_at_damage_and_retracts() {
         for ornate in [false, true] {
-            let mut trap = Entity::staged(
+            let mut trap = ActorView::staged(
                 1,
                 [0.; 3],
                 Body::Shot {
@@ -400,7 +400,7 @@ mod tests {
                     ),
                 ] {
                     let mut mesh = vec![];
-                    let e = Entity::staged(5, [0.; 3], Body::Creature(kind), 80)
+                    let e = ActorView::staged(5, [0.; 3], Body::Creature(kind), 80)
                         .with_mob_pose(signal, 0., 0., false);
                     casting(&mut mesh, &e, 67, ornate);
                     assert_eq!(mesh.is_empty(), far.is_none());

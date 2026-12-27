@@ -11,7 +11,7 @@ fn reload(life: &mut Life) {
     *life = serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap();
 }
 
-fn view(life: &Life, id: u64) -> Entity {
+fn view(life: &Life, id: u64) -> ActorView {
     life.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)

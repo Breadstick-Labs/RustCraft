@@ -203,7 +203,7 @@ fn camel_seats_reject_wrong_order_equipment_positions_and_overbooking() {
         }
         assert!(!l.valid_horses(), "{fault}");
     }
-    let mut cropped = first.entities.clone();
+    let mut cropped = first.resident_views();
     cropped.retain(|e| e.id != front.rider);
     let view = first.horse_view(at(&first, front.mount), &cropped, &Explorer::default(), []);
     assert!(view.jockeys.is_empty());
@@ -379,14 +379,14 @@ fn player_takes_front_seat_and_releases_it_to_the_lone_hostile() {
             assert!(use_camel(&mut l, &mut w, &mut b, m, None).is_none());
             assert!(b.mount.is_none());
             for (viewer, peer, driver) in [(&a, &b, 0), (&b, &a, 1)] {
-                let view = l.horse_view([x, y, z], &l.entities, viewer, [peer]);
-                assert!(view.valid(&l.entities, viewer, 1));
+                let view = l.horse_view([x, y, z], &l.resident_views(), viewer, [peer]);
+                assert!(view.valid(&l.resident_views(), viewer, 1));
                 assert_eq!(view.animal(m).unwrap().rider, Some(driver));
                 assert_eq!(view.jockeys, [j]);
                 assert!(view.passenger(m).is_none());
             }
-            let cropped = l.horse_view([x, y, z], &l.entities, &b, []);
-            assert!(cropped.jockeys.is_empty() && cropped.valid(&l.entities, &b, 0));
+            let cropped = l.horse_view([x, y, z], &l.resident_views(), &b, []);
+            assert!(cropped.jockeys.is_empty() && cropped.valid(&l.resident_views(), &b, 0));
             let mut shifted = load(&l);
             shifted
                 .entities
@@ -415,8 +415,8 @@ fn player_takes_front_seat_and_releases_it_to_the_lone_hostile() {
             }
             let q = at(&l, m);
             let r = at(&l, j.rider);
-            let view = l.horse_view(q, &l.entities, &b, [&a]);
-            assert!(view.valid(&l.entities, &b, 1));
+            let view = l.horse_view(q, &l.resident_views(), &b, [&a]);
+            assert!(view.valid(&l.resident_views(), &b, 1));
             assert_eq!(view.jockeys, [j]);
             assert!((dist(p.feet, r) - (1.2f32.powi(2) + (height - 1.4f32).powi(2))).abs() < 0.005);
             if saddle {

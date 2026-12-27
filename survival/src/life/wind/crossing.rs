@@ -17,6 +17,7 @@ pub(in crate::life) enum ReturnDelay {
 
 #[derive(Clone, Debug)]
 pub(in crate::life) struct Departure {
+    birth: ActorKey,
     field: [Cell; 6],
     from: Cell,
     dest: Dimension,
@@ -96,6 +97,7 @@ impl Flight {
         }
         let (field, from) = gate?;
         let passage = Departure {
+            birth: e.identity(Dimension::of(w)),
             field,
             from,
             dest,
@@ -174,6 +176,7 @@ impl WindPassage {
             1,
         );
         let e = life.entities.last_mut().expect("new charge");
+        e.birth = Some(d.birth);
         e.age = d.age;
         let wind = d.origin.map(|origin| match origin {
             Origin::Hand { owner, .. } => Origin::Hand { owner, at },

@@ -232,7 +232,7 @@ fn nightfall_charge_keeps_both_ranks_in_motion() -> Result<()> {
     let mut scene = Scene::new(charge)?;
     step(&film, charge, &mut scene, 0)?;
     let allies: Vec<_> = scene.peers.iter().map(|p| p.feet[2]).collect();
-    let foes: Vec<_> = scene.life.entities.iter().map(|e| e.at[2]).collect();
+    let foes: Vec<_> = scene.entities.iter().map(|e| e.at[2]).collect();
     for frame in 0..charge.length {
         if frame > 0 {
             step(&film, charge, &mut scene, frame)?;
@@ -240,7 +240,6 @@ fn nightfall_charge_keeps_both_ranks_in_motion() -> Result<()> {
         // Flying projectiles and blazes have their own overhead paths.
         let ground = scene.peers.iter().map(|p| p.feet).chain(
             scene
-                .life
                 .entities
                 .iter()
                 .filter(|e| matches!(e.body, Body::Creature(_)) && e.at[1] == scene.origin.y as f32)
@@ -272,7 +271,6 @@ fn nightfall_charge_keeps_both_ranks_in_motion() -> Result<()> {
         .filter(|(p, z)| p.feet[2] < *z - 2.)
         .count();
     let oncoming = scene
-        .life
         .entities
         .iter()
         .zip(foes)
@@ -386,7 +384,7 @@ pose foal 1,0,0
     for frame in 0..shot.length {
         let shown = step(&film, shot, &mut scene, frame)?;
         assert_eq!(shown.digest, step(&film, shot, &mut replay, frame)?.digest);
-        let cast = &scene.life.entities;
+        let cast = &scene.entities;
         let foal = cast.last().unwrap();
         assert_eq!(foal.id, 2);
         assert!(matches!(
@@ -430,7 +428,7 @@ at 9 recast opal young GlowSquid
     for frame in 0..shot.length {
         let shown = step(&film, shot, &mut scene, frame)?;
         assert_eq!(shown.digest, step(&film, shot, &mut replay, frame)?.digest);
-        let [opal, reef] = scene.life.entities.as_slice() else {
+        let [opal, reef] = scene.entities.as_slice() else {
             panic!("expected two squid")
         };
         assert_eq!((opal.id, reef.id), (1, 2));
@@ -469,7 +467,7 @@ at 3 recast drop young Slime
     let mut scene = Scene::new(shot)?;
     for n in 0..4 {
         step(&film, shot, &mut scene, n)?;
-        let cube = &scene.life.entities[0];
+        let cube = &scene.entities[0];
         assert_eq!(cube.id, 1);
         assert_eq!(cube.cube_size(), Some(4 - n as u8));
     }
@@ -493,7 +491,7 @@ at 8 recast fern mob Sheep dye 14
         let a = step(&film, shot, &mut scene, frame)?;
         let b = step(&film, shot, &mut replay, frame)?;
         assert_eq!(a.digest, b.digest);
-        let e = &scene.life.entities[0];
+        let e = &scene.entities[0];
         assert_eq!(e.fleece, if (4..8).contains(&frame) { 30 } else { 14 });
         assert_eq!(
             e.rainbow_wool_tick(),
@@ -530,7 +528,7 @@ pose second -1,0,-1
         let a = step(&film, shot, &mut first, n)?;
         let b = step(&film, shot, &mut replay, n)?;
         assert_eq!(a.digest, b.digest);
-        let cast = &first.life.entities;
+        let cast = &first.entities;
         assert_eq!(cast.last().unwrap().id, 2);
         assert_eq!(first.encounter.eyes.len(), usize::from(n == 11));
         if n == 3 || n == 11 {
@@ -581,7 +579,7 @@ at 10 show e off
     for n in 0..12 {
         let frame = step(&film, shot, &mut scene, n)?;
         last = frame.digest;
-        assert!(scene.life.entities.is_empty());
+        assert!(scene.entities.is_empty());
         assert_eq!(scene.encounter.eyes.len(), usize::from(n < 10));
         assert_eq!(scene.encounter.dragon.is_some(), n < 9);
         if let Some(d) = &scene.encounter.dragon {
@@ -955,7 +953,7 @@ fn stage_cast_and_script_scale_independently_of_server_limits() -> Result<()> {
         let frame = step(&film, shot, &mut scene, n)?;
         assert_eq!(frame.cameras[0].clock, 159);
         assert_eq!(scene.peers.len(), 64 - n as usize);
-        assert_eq!(scene.life.entities.len(), 1024 - n as usize);
+        assert_eq!(scene.entities.len(), 1024 - n as usize);
         assert_eq!(scene.skins.len(), 1);
         assert_eq!(scene.layers, vec![2; scene.peers.len()]);
     }
@@ -1410,7 +1408,7 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
         let mut samples = vec![];
         for f in 0..shot.length {
             scene.advance(&film, shot, f, &mut || Ok(()))?;
-            let hull = &scene.life.entities[0];
+            let hull = &scene.entities[0];
             let Body::Vehicle(kind, yaw) = hull.body else {
                 panic!("missing hull")
             };
@@ -1431,7 +1429,7 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
             }
             if n < 2 {
                 assert!(
-                    Vec3::from(view.seat(1).unwrap()).distance(scene.life.entities[1].at.into())
+                    Vec3::from(view.seat(1).unwrap()).distance(scene.entities[1].at.into())
                         < 0.0002
                 );
                 assert_eq!(player.held.map(|s| s.id), Some(280));
@@ -1479,10 +1477,10 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
                 for frame in [0, 99, 36, 0] {
                     assert_eq!(shot.cast[1].ride(frame), Some((0, seat)));
                 }
-                let mut life = Life::default();
+                let mut life = crate::avatars::Cast::default();
                 let mut peers = Vec::new();
                 seats::stage(
-                    &mut life,
+                    &mut life.entities,
                     &mut peers,
                     kind,
                     super::super::Controls {

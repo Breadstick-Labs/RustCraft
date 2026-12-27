@@ -23,7 +23,7 @@ impl Creature {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub fn glow_squid(&self) -> bool {
         matches!(
             self.body,

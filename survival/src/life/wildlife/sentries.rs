@@ -158,7 +158,7 @@ impl Life {
     }
 }
 
-impl Entity {
+impl Actor {
     pub(in crate::life) fn closed_shell(&self) -> bool {
         matches!(self.body, Body::Creature(Creature::Shulker))
             && !ShulkerShell::decode(self.fleece).open
@@ -175,7 +175,8 @@ impl Entity {
         let d = ATTACH[usize::from(shell.face)];
         Some(std::array::from_fn(|i| self.at[i] - d[i] as f32))
     }
-
+}
+impl Entity {
     pub(in crate::life) fn bullet_contact(
         &mut self,
         actor: &mut Explorer,

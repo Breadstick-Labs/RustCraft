@@ -1,6 +1,6 @@
 mod polar_family {
     use super::*;
-    use rustcraft_survival::life::{Creature::PolarBear, Entity, MobSignal};
+    use rustcraft_survival::life::{Creature::PolarBear, ActorView, MobSignal};
 
     fn encounter(with_cub: bool) -> Game {
         let mut g = Game::new(41);
@@ -19,7 +19,7 @@ mod polar_family {
         g
     }
 
-    fn adult(g: &Game) -> Entity {
+    fn adult(g: &Game) -> ActorView {
         g.life
             .visible(g.player.feet)
             .into_iter()

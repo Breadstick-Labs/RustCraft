@@ -7,7 +7,7 @@ impl Motion {
     pub(super) fn panda(
         &mut self,
         instance: &mut Instance,
-        e: &Entity,
+        e: &ActorView,
         prior: Option<Gaze>,
         elapsed: u8,
     ) -> u32 {
@@ -56,34 +56,36 @@ impl Motion {
 
 #[test]
 fn panda_motion_tracks_the_host_and_clears_on_waking() {
-    use rustcraft_survival::life::{Life, MobSignal::Rest};
+    use rustcraft_survival::life::{MobSignal::Rest, PandaPose::*};
     for body in [
         Body::Creature(Creature::Panda),
         Body::Young(Creature::Panda),
     ] {
-        let mut l = Life::default();
+        let mut l = crate::avatars::Cast::default();
         l.entity([0.; 3], body, 20);
         let actor = l.entities.pop().unwrap();
         let mut prior = None;
-        for (t, (tag, mode)) in [
-            (1_u64, 2),
-            (2, 6),
-            (5, 8),
-            (9, 4),
-            (9, 4),
-            (12, 4),
-            (24, 4),
-            (24, 4),
-            (0, 0),
+        for (t, (pose, mode)) in [
+            (Some(OnBack), 2),
+            (Some(Hiding), 6),
+            (Some(Sneezing(2)), 8),
+            (Some(Rolling(0)), 4),
+            (Some(Rolling(0)), 4),
+            (Some(Rolling(3)), 4),
+            (Some(Rolling(15)), 4),
+            (Some(Rolling(15)), 4),
+            (None, 0),
         ]
         .into_iter()
         .enumerate()
         {
             let mut save =
                 serde_json::to_value(actor.clone().with_mob_pose(Rest, 0., 0., false)).unwrap();
-            let age = save["age"].as_u64().unwrap();
-            save["age"] = ((age & !31) | tag).into();
-            let e: Entity = serde_json::from_value(save).unwrap();
+            if let Some(pose) = pose {
+                save["pose"]["posture"] = serde_json::json!({"Panda":pose});
+            }
+            let e: ActorView = serde_json::from_value(save).unwrap();
+            assert!(e.valid_pose());
             let (mut motion, mut i) = Motion::sample(prior, e.at, 10, t as u64, 141);
             i.react(&e);
             motion.watch(&mut i, prior.as_ref(), &e, t as u64);

@@ -6,10 +6,10 @@ use rustcraft_net::{
     client::{Client, Target},
     host::{Config, RunningHost},
 };
-use rustcraft_survival::life::{Body, Command, Entity};
+use rustcraft_survival::life::{ActorView, Body, Command};
 use rustcraft_voxel::{Block, World};
 
-fn arrow(frame: &Frame) -> Option<&Entity> {
+fn arrow(frame: &Frame) -> Option<&ActorView> {
     let mut arrows = frame
         .entities
         .iter()

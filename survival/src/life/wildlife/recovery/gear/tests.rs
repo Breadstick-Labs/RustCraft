@@ -313,7 +313,7 @@ fn pickup_delay_and_one_winner_are_respected_in_a_group() {
     l.rules.difficulty = Difficulty::Hard;
     l.scavenge(&mut w, &mobs, &mut BTreeSet::new());
     assert_eq!(l.entities[2].health, 0);
-    let view = l.village_view(feet, 0, &l.entities);
+    let view = l.village_view(feet, 0, &l.resident_views());
     assert_eq!(view.patients.iter().filter(|p| p.gear[0] == 276).count(), 1);
     assert!(view.valid());
     let mut invalid = view.clone();

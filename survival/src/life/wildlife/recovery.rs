@@ -152,7 +152,7 @@ impl Recovery {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub fn zombie_villager(&self) -> Option<Outfit> {
         let young = match self.body {
             Body::Creature(Creature::Zombie) => false,

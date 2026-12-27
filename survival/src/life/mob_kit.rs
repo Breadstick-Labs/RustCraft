@@ -1,6 +1,6 @@
 //! A resident's equipment is authoritative, even while the actor is
 //! outside every observer's view. The common inherited kit encodes as zero.
-use super::{Body, Creature, Entity};
+use super::{Body, Creature};
 use serde::{Deserialize, Serialize};
 
 macro_rules! weapons {
@@ -172,7 +172,7 @@ impl MobKit {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub fn valid_gold_pose(&self) -> bool {
         if !self.kit.shows_gold() {
             return true;
@@ -265,7 +265,7 @@ mod tests {
         life.entity([0.; 3], Body::Creature(Creature::Skeleton), 13);
         let mut value = serde_json::to_value(&life.entities[0]).unwrap();
         value.as_object_mut().unwrap().remove("kit");
-        let actor: Entity = serde_json::from_value(value).unwrap();
+        let actor: crate::life::Entity = serde_json::from_value(value).unwrap();
         assert_eq!(actor.health, 13);
         assert_eq!(actor.weapon(), Weapon::Bow);
     }

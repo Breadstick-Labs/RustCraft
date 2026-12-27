@@ -132,7 +132,7 @@ fn fence(block: Block) -> bool {
     matches!(block.launch_id(), 85 | 113)
 }
 
-fn neck(e: &Entity) -> Option<(Subject, Point)> {
+fn neck(e: &Actor) -> Option<(Subject, Point)> {
     use Creature::*;
     let (kind, scale) = match e.body {
         Body::Creature(k) => (k, 1.),
@@ -171,7 +171,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
 }
 
 // A trader can hold the ropes of its escorts. It cannot be roped.
-fn endpoint(e: &Entity) -> Option<(Subject, Point)> {
+fn endpoint(e: &Actor) -> Option<(Subject, Point)> {
     if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
         Some((Subject::Mob(e.id), lift(e.at, 1.05)))
     } else {
@@ -548,7 +548,7 @@ impl Life {
     /// never needs to know another player's internal owner number.
     pub fn lead_views(
         &self,
-        entities: &[Entity],
+        entities: &[crate::life::ActorView],
         viewer: &Explorer,
         feet: Point,
         others: impl IntoIterator<Item = (u64, Point)>,

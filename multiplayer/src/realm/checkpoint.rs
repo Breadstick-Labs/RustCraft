@@ -427,8 +427,8 @@ impl Opened {
             "Expected an overworld generator"
         );
         let mut state = Checkpoint::new(mode);
-        if import.is_some() && world.generator().legacy_overworld() {
-            state.life = Life::legacy();
+        if import.is_some() {
+            state.life = Life::from_terrain(&world)?;
         }
         Ok(Self {
             worlds: BTreeMap::from([(Dimension::Overworld, world)]),

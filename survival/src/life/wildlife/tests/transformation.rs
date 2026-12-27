@@ -72,7 +72,7 @@ fn first_exposure_waits_for_activation_even_after_reload() {
             prepare(&mut l, &mut w, shake - 1);
             assert!(l.entities.iter().all(|e| !e.undead_shaking()));
             prepare(&mut l, &mut w, 1);
-            assert!(l.entities.iter().all(Entity::undead_shaking));
+            assert!(l.entities.iter().all(|e| e.undead_shaking()));
             let e = &l.entities[0];
             assert_eq!(l.alchemy.physical_hit(e, 1, &mut l.recovery), (0, true));
             prepare(&mut l, &mut w, 300);

@@ -1098,7 +1098,14 @@ fn both_observers_see_one_named_amphibian_after_restarting_with_its_bucket() -> 
             let e = f.entities.iter().find(|e| e.id == old).unwrap();
             assert_eq!((e.health, e.fleece), (hp, coat));
             if young {
-                assert_eq!(serde_json::to_value(e)?["age"], 5);
+                let resident = game.layers[&Dimension::Overworld]
+                    .life
+                    .entities
+                    .iter()
+                    .find(|actor| actor.id == old)
+                    .unwrap();
+                assert_eq!(serde_json::to_value(resident)?["age"], 5);
+                assert!(serde_json::to_value(e)?.get("age").is_none());
             }
         }
         game.explorers.get_mut(&FIRST).unwrap().pack.items.belt[0] = Some(Stack::one(326));
@@ -1170,7 +1177,14 @@ fn both_observers_see_one_named_amphibian_after_restarting_with_its_bucket() -> 
             assert_eq!((e.health, e.fleece), (hp, coat));
             if young {
                 // Only the capture tick advanced age after the name was applied.
-                assert_eq!(serde_json::to_value(e)?["age"], 6);
+                let resident = game.layers[&Dimension::Overworld]
+                    .life
+                    .entities
+                    .iter()
+                    .find(|actor| actor.id == *id)
+                    .unwrap();
+                assert_eq!(serde_json::to_value(resident)?["age"], 6);
+                assert!(serde_json::to_value(e)?.get("age").is_none());
             }
             let held = if *who == FIRST {
                 f.explorer.pack.items.belt[0]

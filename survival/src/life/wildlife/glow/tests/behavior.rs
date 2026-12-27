@@ -271,8 +271,8 @@ fn typed_squid_cage_keeps_its_timer_and_spawns_only_in_water() {
             matches!(l.cages[&p],cages::Cage::Timed { occupant: SpawnSpec::Adult(Creature::GlowSquid), ticks} if ticks==20-n)
         );
         assert!(l.entities.is_empty());
-        let view = l.fish_view(watch, &l.entities);
-        assert!(view.valid(&l.entities));
+        let view = l.fish_view(watch, &l.resident_views());
+        assert!(view.valid(&l.resident_views()));
         assert_eq!(
             l.cage_views(&w, watch)[0].occupant.creature().unwrap(),
             GlowSquid

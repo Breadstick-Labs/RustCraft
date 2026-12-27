@@ -73,7 +73,7 @@ pub(super) enum Cue {
 
 pub(super) enum Part {
     Player(&'static str),
-    Entity(Steps<Model>),
+    ActorView(Steps<Model>),
 }
 
 #[derive(Clone, Copy)]
@@ -593,7 +593,7 @@ impl Shot {
                 _ => bail!("choose coast, keeper or grove"),
             })
         } else {
-            Part::Entity(Steps(BTreeMap::from([(0, model(cmd, kind)?)])))
+            Part::ActorView(Steps(BTreeMap::from([(0, model(cmd, kind)?)])))
         };
         self.cast.push(Role {
             name: name.into(),
@@ -675,7 +675,7 @@ impl Shot {
                 let (kind, spec) = word(rest);
                 let i = self.role(name)?;
                 self.cast[i].lines.entry(frame).or_default().model = Some(line);
-                let Part::Entity(track) = &mut self.cast[i].part else {
+                let Part::ActorView(track) = &mut self.cast[i].part else {
                     bail!("recast needs a creature, projectile or drop")
                 };
                 let new = model(kind, spec)?;

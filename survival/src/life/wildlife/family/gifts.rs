@@ -58,7 +58,7 @@ impl Life {
                     Some(Fox) if self.families.fox_chew.contains_key(id) => {
                         item.count == 1 && item.valid()
                     }
-                    Some(Fox) => Entity::fox_find_index(*item).is_some(),
+                    Some(Fox) => item.fox_treasure(),
                     Some(CopperGolem) => *item == farming::POPPY,
                     Some(SulfurCube) => item.count == 1 && Swallowed::of(*item).is_some(),
                     _ => false,

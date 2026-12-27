@@ -19,7 +19,7 @@ impl Motion {
     pub(super) fn wolf(
         &mut self,
         instance: &mut Instance,
-        e: &Entity,
+        e: &ActorView,
         prior: Option<(&Self, Gaze)>,
         dt: u8,
         clock: u32,
@@ -59,12 +59,12 @@ impl Motion {
 
 #[test]
 fn wolf_shake_survives_reload_and_head_roll_eases_without_altering_the_gaze() {
-    use rustcraft_survival::life::{Creature::Wolf, Life};
+    use rustcraft_survival::life::Creature::Wolf;
     for body in [Body::Creature(Wolf), Body::Young(Wolf)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 40);
         let mut e = life.entities.pop().unwrap();
-        e.fleece |= 16;
+        e = e.with_companion_pose(true, false);
         let mut prior = None;
         for (tick, begging, shake, from, to) in [
             (0, false, None, 0, 0),
@@ -90,9 +90,14 @@ fn wolf_shake_survives_reload_and_head_roll_eases_without_altering_the_gaze() {
             );
             prior = Some(m);
         }
-        for (bond, angry, health, mood) in [(16, false, 6, 5), (0, true, 8, 1), (0, false, 8, 0)] {
-            e = e.with_wolf_pose(false, None, angry, false);
-            e.fleece = bond;
+        for (bond, angry, health, mood) in [
+            (true, false, 6, 5),
+            (false, true, 8, 1),
+            (false, false, 8, 0),
+        ] {
+            e = e
+                .with_companion_pose(bond, false)
+                .with_wolf_pose(false, None, angry, false);
             e.health = health;
             let (mut m, mut i) = Motion::sample(None, e.at, health, 50, 131);
             m.watch(&mut i, None, &e, 50);
@@ -104,9 +109,9 @@ fn wolf_shake_survives_reload_and_head_roll_eases_without_altering_the_gaze() {
 
 #[test]
 fn the_bite_uses_the_public_strike_age_and_releases_the_muzzle() {
-    use rustcraft_survival::life::{Creature::Wolf, Life, MobSignal::*};
+    use rustcraft_survival::life::{Creature::Wolf, MobSignal::*};
     for body in [Body::Creature(Wolf), Body::Young(Wolf)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 8);
         let mut e = life
             .entities

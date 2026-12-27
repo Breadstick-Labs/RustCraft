@@ -1,7 +1,11 @@
 //! Match the rider to its live host before choosing the raised carapace.
-use super::{Body, Creature, Entity, HorseView};
+use super::{ActorView, Body, Creature, HorseView};
 
-pub(super) fn carrying_archer(host: &Entity, view: Option<&HorseView>, actors: &[Entity]) -> bool {
+pub(super) fn carrying_archer(
+    host: &ActorView,
+    view: Option<&HorseView>,
+    actors: &[ActorView],
+) -> bool {
     if !matches!(host.body, Body::Creature(Creature::Spider)) || host.health == 0 {
         return false;
     }
@@ -22,11 +26,11 @@ pub(super) fn carrying_archer(host: &Entity, view: Option<&HorseView>, actors: &
 mod tests {
     use super::*;
     use crate::avatars::CreatureModel;
-    use rustcraft_survival::life::{Creature::*, Jockey, Life};
+    use rustcraft_survival::life::{Creature::*, Jockey};
 
     #[test]
     fn spider_jockey_requires_a_live_pair_in_the_same_scene() {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], Body::Creature(Spider), 16);
         life.entity([0., 0.065, 0.], Body::Creature(Skeleton), 20);
         let mut rider = life.entities.pop().unwrap();
@@ -37,7 +41,7 @@ mod tests {
             rider: rider.id,
         });
         let view = Some(&horses);
-        let visible = |e: &Entity| carrying_archer(&mount, view, std::slice::from_ref(e));
+        let visible = |e: &ActorView| carrying_archer(&mount, view, std::slice::from_ref(e));
         assert!(visible(&rider));
         rider.body = Body::Creature(Stray);
         assert!(visible(&rider));

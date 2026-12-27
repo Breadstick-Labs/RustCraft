@@ -34,7 +34,7 @@ fn preview_stays_on_the_living_deck_and_loses_support_when_it_leaves() {
     assert!(predicted.grounded() && predicted.feet[2] < player.feet[2]);
     walk.step_player(&mut world, &mut player, &actor);
     assert_eq!(predicted.feet, player.feet);
-    Life::refresh_deck(&mut player, &[]);
+    Life::refresh_deck(&mut player, &[] as &[rustcraft_survival::life::ActorView]);
     let fall = preview(player, walk, &actor, &mut world, 1).unwrap();
     assert!(!fall.grounded() && fall.feet[1] < player.feet[1]);
 }

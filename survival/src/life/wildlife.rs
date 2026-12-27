@@ -260,7 +260,7 @@ impl Mob {
     }
 
     fn snapshot(
-        e: &Entity,
+        e: &Actor,
         env: &crate::environment::Environment,
         night: bool,
         now: u64,
@@ -719,7 +719,7 @@ impl Life {
                     .iter()
                     .find(|j| j.mount == me.id)
                     .and_then(|j| self.entities.iter().find(|e| e.id == j.rider))
-                    .and_then(Entity::collision_body)
+                    .and_then(|e| e.collision_body())
             } else {
                 None
             };

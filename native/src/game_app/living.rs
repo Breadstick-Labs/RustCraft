@@ -298,6 +298,7 @@ impl Desktop {
         let entities = self.life.visible(p);
         self.wildlife_sounds(&entities);
         self.upload_actors(&peers, &entities);
+        self.subjects = entities;
         self.saves.dirty = true;
     }
 }

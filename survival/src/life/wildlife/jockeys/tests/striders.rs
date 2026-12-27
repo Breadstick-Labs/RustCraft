@@ -35,9 +35,9 @@ fn linked(l: &Life) -> Jockey {
         Some(Strider)
     );
     let a = Explorer::default();
-    let view = l.horse_view(POS, &l.entities, &a, []);
+    let view = l.horse_view(POS, &l.resident_views(), &a, []);
     assert_eq!(view.jockeys, [j]);
-    assert!(view.valid(&l.entities, &a, 0));
+    assert!(view.valid(&l.resident_views(), &a, 0));
     j
 }
 
@@ -179,7 +179,7 @@ fn require_one_link_one_fungus_rod_and_the_saddle_on_both_sides() {
     let a = Explorer::default();
     for fault in 0..4 {
         let mut bad = l.clone();
-        let mut frame = l.horse_view(POS, &l.entities, &a, []);
+        let mut frame = l.horse_view(POS, &l.resident_views(), &a, []);
         match fault {
             0 => {
                 bad.horses.remove(&j.mount);
@@ -193,7 +193,7 @@ fn require_one_link_one_fungus_rod_and_the_saddle_on_both_sides() {
             }
         }
         assert!(!bad.valid_horses());
-        assert!(!frame.valid(&bad.entities, &a, 0));
+        assert!(!frame.valid(&bad.resident_views(), &a, 0));
     }
 }
 
@@ -229,8 +229,8 @@ fn board_top(l: &mut Life, w: &mut World, a: &mut Explorer, j: Jockey) {
         at,
         Some(above(unique(&l.entities, j.rider).unwrap().at, 1.1))
     );
-    let view = l.horse_view(POS, &l.entities, a, []);
-    assert!(view.valid(&l.entities, a, 0));
+    let view = l.horse_view(POS, &l.resident_views(), a, []);
+    assert!(view.valid(&l.resident_views(), a, 0));
     assert_eq!(view.jockeys, [j]);
     assert_eq!(view.animal(j.rider).unwrap().rider, Some(0));
     assert_eq!(view.animal(j.mount).unwrap().rider, None);
@@ -306,9 +306,9 @@ fn only_the_upper_adult_can_be_sheared_or_boarded_and_needs_headroom() {
     let mut bad = load(&l);
     bad.horses.get_mut(&j.rider).unwrap().tack.saddle = None;
     assert!(!bad.valid_horses());
-    let mut frame = l.horse_view(POS, &l.entities, &a, []);
+    let mut frame = l.horse_view(POS, &l.resident_views(), &a, []);
     frame.animals[0].rider = Some(1);
-    assert!(!frame.valid(&l.entities, &a, 1));
+    assert!(!frame.valid(&l.resident_views(), &a, 1));
 }
 
 #[test]

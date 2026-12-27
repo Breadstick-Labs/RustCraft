@@ -7,7 +7,7 @@ mod plumage;
 mod shell;
 mod wolf;
 use glam::{Vec2, Vec3};
-use rustcraft_survival::life::{Body, Creature, Entity};
+use rustcraft_survival::life::{ActorView, Body, Creature};
 use std::collections::HashMap;
 
 /// Keep arrows separate from the short-distance walk and pickup filters.
@@ -38,7 +38,7 @@ impl Arrows {
 
     pub fn offset(
         &mut self,
-        e: &Entity,
+        e: &ActorView,
         velocity: Vec3,
         age: u32,
         tick: u64,
@@ -216,7 +216,7 @@ impl Instance {
 
     // Bits 14..=23 are free outside horse motion. Keep bit 13 intact
     // for glow squid. The pose is per instance, never a mesh cache key.
-    pub fn react(&mut self, e: &Entity) {
+    pub fn react(&mut self, e: &ActorView) {
         use rustcraft_survival::life::{Creature, MobSignal::*};
         if let Some(tick) = e.rainbow_wool_tick() {
             self.look[1] = wool_color((tick + 399) % 400);
@@ -260,7 +260,7 @@ impl Instance {
 
     // Match the sleeping player's rotation. Lighting and glint remain
     // independent. The host chose the bed, the client only needs its turn.
-    pub fn rest_on_bed(&mut self, e: &Entity, world: &rustcraft_voxel::World) -> bool {
+    pub fn rest_on_bed(&mut self, e: &ActorView, world: &rustcraft_voxel::World) -> bool {
         if !e.villager_sleeping() {
             return false;
         }
@@ -311,7 +311,7 @@ impl Instance {
     pub fn sit_on_mob(
         &mut self,
         rider: &Body,
-        mount: &Entity,
+        mount: &ActorView,
         previous: Option<Motion>,
         tick: u64,
     ) {
@@ -340,7 +340,7 @@ impl Instance {
         translation: Vec3,
         rail: crate::machine_art::TrackPose,
         (view, index): (rustcraft_voxel::vehicles::VehicleView, usize),
-        entity: &Entity,
+        entity: &ActorView,
     ) {
         use rustcraft_survival::life::Creature::*;
         let kind = match entity.body {
@@ -472,7 +472,7 @@ struct Spring {
 }
 
 impl Spring {
-    fn advance(&mut self, e: &Entity, dt: u64, magma: bool) {
+    fn advance(&mut self, e: &ActorView, dt: u64, magma: bool) {
         use rustcraft_survival::life::CubePulse::{Jump, Land};
         let pulse = e.cube_pulse();
         for age in (0..dt).rev() {
@@ -542,7 +542,7 @@ impl Motion {
         &mut self,
         instance: &mut Instance,
         previous: Option<&Self>,
-        e: &Entity,
+        e: &ActorView,
         tick: u64,
     ) {
         use rustcraft_survival::life::{BOW_DRAW_TICKS, MobSignal::*};
@@ -609,7 +609,7 @@ impl Motion {
         &mut self,
         instance: &mut Instance,
         previous: Option<&Self>,
-        e: &Entity,
+        e: &ActorView,
         tick: u64,
     ) {
         use rustcraft_survival::life::{Creature, MobSignal::*, Weapon};
@@ -659,7 +659,7 @@ impl Motion {
         &mut self,
         instance: &mut Instance,
         previous: Option<&Self>,
-        e: &Entity,
+        e: &ActorView,
         tick: u64,
     ) {
         use rustcraft_survival::life::MobSignal;
@@ -1076,7 +1076,7 @@ impl Motion {
     /// least one can carry both leg bearings without growing Instance.
     pub fn seat_archer(
         rider: &mut Instance,
-        mount: &Entity,
+        mount: &ActorView,
         previous: Option<&Self>,
         tick: u64,
         blend: f32,
@@ -1226,8 +1226,8 @@ impl Motion {
 
 #[test]
 fn rainbow_wool_packs_adjacent_ticks_through_the_wrap() {
-    use rustcraft_survival::life::{Creature, Life};
-    let mut life = Life::default();
+    use rustcraft_survival::life::Creature;
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Sheep), 8);
     let e = &mut life.entities[0];
     let mut previous = None;
@@ -1319,7 +1319,7 @@ fn hurt_window_survives_skipped_frames_but_does_not_restart_on_extra_damage() {
 #[test]
 fn arrow_interpolation_only_follows_a_continuous_visible_flight() {
     let mut shots = Arrows::default();
-    let mut life = rustcraft_survival::life::Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity(
         [0., 1.62, 0.],
         Body::Thrown {
@@ -1517,8 +1517,8 @@ fn shulker_lid_reverses_in_place_and_snaps_to_a_new_attachment() {
 
 #[test]
 fn storm_archer_legs_share_the_saddle_but_not_the_bow_heading() {
-    use rustcraft_survival::life::{Creature::*, Life, MobSignal::Draw, horses::JOCKEY_SEAT};
-    let mut life = Life::default();
+    use rustcraft_survival::life::{Creature::*, MobSignal::Draw, horses::JOCKEY_SEAT};
+    let mut life = crate::avatars::Cast::default();
     life.entity([0., 74., 0.], Body::Creature(SkeletonHorse), 15);
     life.entity([0., 74. + JOCKEY_SEAT, 0.], Body::Creature(Skeleton), 20);
     let mut rider = life
@@ -1577,9 +1577,9 @@ fn storm_archer_legs_share_the_saddle_but_not_the_bow_heading() {
 
 #[test]
 fn archer_wraps_yaw_tracks_pitch_and_preserves_strafe_while_drawing() {
-    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*};
+    use rustcraft_survival::life::{Creature::*, MobSignal::*};
     for kind in [Skeleton, Stray, Bogged] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], Body::Creature(kind), 20);
         let actor = life.entities.pop().unwrap();
         let mut prev = None;
@@ -1633,7 +1633,7 @@ fn archer_wraps_yaw_tracks_pitch_and_preserves_strafe_while_drawing() {
 fn arrow_tail_starts_at_the_bow_and_never_interpolates_backwards() {
     use rustcraft_voxel::{Block, World};
     let mut w = World::new(64);
-    let mut life = rustcraft_survival::life::Life::default();
+    let mut life = crate::avatars::Cast::default();
     let velocity = Vec3::X * 1.6;
     let start = [4., 92.64, 4.];
     life.entity(
@@ -1671,7 +1671,7 @@ fn launch_leaves_a_grazing_arrow_at_the_authoritative_point() {
     let start = [4.55, 92.64, 4.53];
     let observer = [9., 91., 4.];
     let v = Vec3::new(1., 0., 1.).normalize() * 1.6;
-    let mut life = rustcraft_survival::life::Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity(
         start,
         Body::Missile {
@@ -1697,8 +1697,8 @@ fn launch_leaves_a_grazing_arrow_at_the_authoritative_point() {
 
 #[test]
 fn observation_stops_the_stride_but_leaves_the_crown_free_to_turn() {
-    use rustcraft_survival::life::{Creature::Creaking, Life, MobSignal};
-    let mut life = Life::default();
+    use rustcraft_survival::life::{Creature::Creaking, MobSignal};
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creaking), 10);
     let actor = life.entities.pop().unwrap();
     let mut prior = None;
@@ -1794,7 +1794,7 @@ fn sleepers_face_up_with_their_heads_on_the_pillow_in_both_sizes() {
 #[test]
 fn fox_den_poses_reuse_the_rest_clock_and_clear_on_waking() {
     use rustcraft_survival::life::{Creature::Fox, Life, MobSignal::Rest};
-    fn den_pose(body: Body, roof: bool) -> Entity {
+    fn den_pose(body: Body, roof: bool) -> ActorView {
         use rustcraft_voxel::{Block, World};
 
         // The shaded fox falls asleep on tick one. The exposed fox sits
@@ -1840,9 +1840,9 @@ fn fox_den_poses_reuse_the_rest_clock_and_clear_on_waking() {
 
 #[test]
 fn fox_pounce_and_faceplant_leave_the_walking_rig_free() {
-    use rustcraft_survival::life::{Creature::Fox, Life, MobSignal::*};
+    use rustcraft_survival::life::{Creature::Fox, MobSignal::*};
     for body in [Body::Creature(Fox), Body::Young(Fox)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 10);
         let actor = life.entities.pop().unwrap();
         let mut prior = None;
@@ -1871,10 +1871,10 @@ fn fox_pounce_and_faceplant_leave_the_walking_rig_free() {
 
 #[test]
 fn boar_strike_and_conversion_tremor_leave_navigation_unaffected() {
-    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*};
+    use rustcraft_survival::life::{Creature::*, MobSignal::*};
     for kind in [Hoglin, Zoglin, Piglin, PiglinBrute, Pigman, Pig] {
         for body in [Body::Creature(kind), Body::Young(kind)] {
-            let mut life = Life::default();
+            let mut life = crate::avatars::Cast::default();
             life.entity([0.; 3], body, 10);
             let actor = life.entities.pop().unwrap();
             let mut prior = None;
@@ -1913,7 +1913,7 @@ fn boar_strike_and_conversion_tremor_leave_navigation_unaffected() {
 
 #[test]
 fn undead_tremor_respects_villager_outfits_and_stops_after_conversion() {
-    use rustcraft_survival::life::{Creature::*, Life};
+    use rustcraft_survival::life::Creature::*;
     for (kind, code, shaking) in [
         (Zombie, 1, false),
         (Zombie, 105, false),
@@ -1925,7 +1925,7 @@ fn undead_tremor_respects_villager_outfits_and_stops_after_conversion() {
         (Stray, 1, false),
         (Pigman, 128, false),
     ] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], Body::Creature(kind), 10);
         let mut actor = life.entities.pop().unwrap();
         let mut prior = None;
@@ -1948,7 +1948,7 @@ fn undead_tremor_respects_villager_outfits_and_stops_after_conversion() {
 
 #[test]
 fn gaze_leads_the_torso_and_returns_after_losing_interest() {
-    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*};
+    use rustcraft_survival::life::{Creature::*, MobSignal::*};
     for body in [
         Body::Creature(Pig),
         Body::Young(Pig),
@@ -1956,7 +1956,7 @@ fn gaze_leads_the_torso_and_returns_after_losing_interest() {
         Body::Creature(Creeper),
         Body::ChargedCreeper,
     ] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 10);
         let actor = life.entities.pop().unwrap();
         let mut previous = None;
@@ -1999,8 +1999,8 @@ fn gaze_leads_the_torso_and_returns_after_losing_interest() {
 
 #[test]
 fn diagonal_stance_cancels_ground_travel_and_fuse_runs_both_ways() {
-    use rustcraft_survival::life::{Life, MobSignal::*};
-    let mut life = Life::default();
+    use rustcraft_survival::life::MobSignal::*;
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::ChargedCreeper, 20);
     let actor = life.entities.pop().unwrap();
     let mut previous = None;
@@ -2031,9 +2031,9 @@ fn diagonal_stance_cancels_ground_travel_and_fuse_runs_both_ways() {
 
 #[test]
 fn piglets_follow_a_reversing_lure_at_half_scale() {
-    use rustcraft_survival::life::{Creature::Pig, Life, MobSignal::Follow};
+    use rustcraft_survival::life::{Creature::Pig, MobSignal::Follow};
     for (body, scale) in [(Body::Young(Pig), 0.5), (Body::Creature(Pig), 1.)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 10);
         let actor = life.entities.pop().unwrap();
         let mut previous = None;
@@ -2059,7 +2059,7 @@ fn piglets_follow_a_reversing_lure_at_half_scale() {
 
 #[test]
 fn attack_pose_distinguishes_hands_charge_contact_and_recovery() {
-    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*, Weapon::*};
+    use rustcraft_survival::life::{Creature::*, MobSignal::*, Weapon::*};
     for (kind, weapon, style) in [
         (Zombie, Bare, 0),
         (WitherSkeleton, StoneSword, 1),
@@ -2067,7 +2067,7 @@ fn attack_pose_distinguishes_hands_charge_contact_and_recovery() {
         (Drowned, Trident, 3),
         (Frostbite, IceBall, 4),
     ] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], Body::Creature(kind), 20);
         let mut actor = life.entities.pop().unwrap();
         for left in [false, true] {
@@ -2116,9 +2116,9 @@ fn attack_pose_distinguishes_hands_charge_contact_and_recovery() {
 
 #[test]
 fn ice_snow_spit_and_three_pronged_shots_follow_their_own_integration_order() {
-    use rustcraft_survival::life::{Life, ShotKind::*};
+    use rustcraft_survival::life::ShotKind::*;
     for kind in [Some(IceBall), Some(Trident), Some(Spit), None] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         let velocity = [1.2, 0.2, -1.];
         let body = match kind {
             None => Body::Missile {
@@ -2161,8 +2161,8 @@ fn ice_snow_spit_and_three_pronged_shots_follow_their_own_integration_order() {
 
 #[test]
 fn piglin_barter_frees_the_offhand_then_restores_the_crossbow_pose() {
-    use rustcraft_survival::life::{Life, MobKit};
-    let mut life = Life::default();
+    use rustcraft_survival::life::MobKit;
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Piglin), 16);
     let mut e = life.entities.pop().unwrap();
     let mut previous = None;
@@ -2180,9 +2180,9 @@ fn piglin_barter_frees_the_offhand_then_restores_the_crossbow_pose() {
 
 #[test]
 fn loaded_raiders_turn_over_strafing_feet_without_losing_pose_or_lighting() {
-    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*, Weapon};
+    use rustcraft_survival::life::{Creature::*, MobSignal::*, Weapon};
     for kind in [Pillager, Piglin, Witch, Ghast, Blaze, Breeze] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], Body::Creature(kind), 12);
         let actor = life.entities.pop().unwrap();
         let mut previous = None;
@@ -2256,12 +2256,12 @@ fn mirrors_move_in_step_and_do_not_leak_a_stationary_weapon() {
 
 #[test]
 fn only_cube_contacts_drive_the_spring_across_repeats_gaps_and_warps() {
-    use rustcraft_survival::life::{Creature::*, CubePulse::*, Life, MobSignal};
+    use rustcraft_survival::life::{Creature::*, CubePulse::*, MobSignal};
     for kind in [Slime, MagmaCube, SulfurCube] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], Body::Creature(kind), 10);
         let actor = life.entities.pop().unwrap();
-        let sample = |e: &Entity, tick, previous: Option<Motion>| {
+        let sample = |e: &ActorView, tick, previous: Option<Motion>| {
             let (mut m, mut i) = Motion::sample(previous, e.at, e.health, tick, 137);
             i.react(e);
             m.watch(&mut i, previous.as_ref(), e, tick);
@@ -2306,9 +2306,9 @@ fn only_cube_contacts_drive_the_spring_across_repeats_gaps_and_warps() {
 
 #[test]
 fn axolotl_roll_reverses_from_the_current_sample_and_rejoins_at_rest() {
-    use rustcraft_survival::life::{Creature::Axolotl, Life};
+    use rustcraft_survival::life::Creature::Axolotl;
     for body in [Body::Creature(Axolotl), Body::Young(Axolotl)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 10);
         let mut e = life.entities.pop().unwrap();
         let mut prior = None;
@@ -2345,8 +2345,8 @@ fn axolotl_roll_reverses_from_the_current_sample_and_rejoins_at_rest() {
 
 #[test]
 fn ravager_rider_keeps_the_rear_offset_while_the_mount_steps() {
-    use rustcraft_survival::life::{Creature::Ravager, Life};
-    let mut life = Life::default();
+    use rustcraft_survival::life::Creature::Ravager;
+    let mut life = crate::avatars::Cast::default();
     let prior = [4., 65., 4.];
     let at = [5., 66., 4.5];
     life.entity(at, Body::Creature(Ravager), 100);
@@ -2371,7 +2371,7 @@ fn ravager_rider_keeps_the_rear_offset_while_the_mount_steps() {
 fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
     use super::actors::jockey_mount;
     use crate::avatars::CreatureModel;
-    use rustcraft_survival::life::{Creature::*, Jockey, Life, horses::HorseView};
+    use rustcraft_survival::life::{Creature::*, Jockey, horses::HorseView};
 
     let prior = [4., 65., 4.];
     let (previous, _) = Motion::sample(None, prior, 40, 1, 0);
@@ -2382,7 +2382,7 @@ fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
             &[0.6875, 1.48, 2.2725][..]
         };
         for (at, hp) in [([5., 65., 4.5], 40), ([6.4, 65., 4.], 38)] {
-            let mut life = Life::default();
+            let mut life = crate::avatars::Cast::default();
             life.entity(
                 at,
                 Body::Young(host),
@@ -2435,9 +2435,9 @@ fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
 #[test]
 fn nursery_conversion_keeps_feet_and_boots_planted_in_both_looks() {
     use crate::avatars::CreatureModel;
-    use rustcraft_survival::life::{ArmorMaterial, Creature::*, Life, Weapon};
+    use rustcraft_survival::life::{ArmorMaterial, Creature::*, Weapon};
 
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([4., 65., 4.], Body::Young(Zoglin), 40);
     life.entity([4., 65.6875, 4.], Body::Young(Pigman), 20);
     let mut rider = life.entities.pop().unwrap();
@@ -2504,9 +2504,9 @@ fn nursery_conversion_keeps_feet_and_boots_planted_in_both_looks() {
 #[test]
 fn nursery_seats_require_a_live_linked_rider_and_visible_juvenile_host() {
     use super::actors::jockey_mount;
-    use rustcraft_survival::life::{Creature::*, Jockey, Life, horses::HorseView};
+    use rustcraft_survival::life::{Creature::*, Jockey, horses::HorseView};
 
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([4., 65., 4.], Body::Young(Zoglin), 40);
     life.entity([4., 65.6875, 4.], Body::Young(Pigman), 20);
     let mut rider = life.entities.pop().unwrap();
@@ -2542,8 +2542,8 @@ fn nursery_seats_require_a_live_linked_rider_and_visible_juvenile_host() {
 
 #[test]
 fn chicken_passenger_shares_the_mounts_recoil_without_a_vehicle_index() {
-    use rustcraft_survival::life::{Creature::Chicken, Life};
-    let mut life = Life::default();
+    use rustcraft_survival::life::Creature::Chicken;
+    let mut life = crate::avatars::Cast::default();
     let prior = [4., 65., 4.];
     let at = [6.4, 65., 4.];
     life.entity(at, Body::Creature(Chicken), 2);
@@ -2565,9 +2565,9 @@ fn chicken_passenger_shares_the_mounts_recoil_without_a_vehicle_index() {
 
 #[test]
 fn seated_creatures_face_out_at_the_stern_and_leave_the_walk_cycle_on_land() {
-    use rustcraft_survival::life::{Creature::*, Life};
+    use rustcraft_survival::life::Creature::*;
     use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     let view = VehicleView {
         kind: VehicleKind::Boat,
         id: 1,

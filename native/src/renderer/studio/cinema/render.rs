@@ -98,7 +98,7 @@ impl Renderer {
             shot_seats: Some(&scene.seats),
             campfires: &[],
             peers: &scene.peers,
-            entities: &scene.life.entities,
+            entities: &scene.entities,
             courting: &scene.courting,
             leads: &[],
             village: None,

@@ -38,12 +38,9 @@ fn only_brown_adults_take_a_flower_and_milk_does_not_spend_it() {
             l.entity(point(0, -2), body, 10);
             l.entities[0].fleece = coat;
             let fed = !young && coat == 1;
-            let mirror = Life {
-                entities: l.visible(p.feet),
-                ..Life::default()
-            };
+            let mirror = l.visible(p.feet);
             assert_eq!(
-                mirror.feeding_target_stack(&mut w, &p, None, item),
+                ActorView::feeding_target(&mirror, &mut w, &p, None, item),
                 fed.then_some(Mooshroom)
             );
             a.pack.items.belt[0] = Some(item);

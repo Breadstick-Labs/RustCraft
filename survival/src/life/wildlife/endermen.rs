@@ -64,7 +64,7 @@ impl Creature {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub fn enderman_block(&self) -> Option<Block> {
         match self.body {
             Body::Creature(Creature::Enderman) => Creature::Enderman.held_block(self.fleece),

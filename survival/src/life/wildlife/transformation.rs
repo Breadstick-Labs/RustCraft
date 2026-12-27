@@ -7,7 +7,7 @@ use Creature::*;
 // outside the outfit range and only has meaning on ordinary undead.
 const SHAKING: u8 = 128;
 
-impl Entity {
+impl crate::life::Actor {
     pub fn undead_shaking(&self) -> bool {
         self.zombie_family() && self.fleece == SHAKING
     }

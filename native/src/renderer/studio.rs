@@ -913,14 +913,19 @@ impl Stage {
         let placed = exhibit.is_some();
         let aspect = image.aspect;
         let mut life = Life::default();
+        let mut subjects = Vec::new();
         let start = if controls.night { 18000 } else { 6000 };
         life.time = start + controls.tick % 3000;
         if view == View::Drop
             && let Some(stack) = stack
         {
-            life.drop_stack(FEET.to_array(), stack);
             // Fix the initial phase without copying the renderer's bob formula.
-            life.entities[0].id = 31;
+            subjects.push(rustcraft_survival::life::ActorView::staged(
+                31,
+                FEET.to_array(),
+                Body::Drop(stack),
+                0,
+            ));
         }
         // The terrain reserves cells for signs. The board, post and
         // inscription are supplied by the world's furnishings instead.
@@ -945,13 +950,13 @@ impl Stage {
         let mut peers = Vec::new();
         if showcase && let Some(stack) = stack {
             if let Some(vehicle) = VehicleKind::from_item(stack.id) {
-                seats::stage(&mut life, &mut peers, vehicle, controls);
+                seats::stage(&mut subjects, &mut peers, vehicle, controls);
             } else if stack.id == 321 {
                 life.furnishings
                     .picture([8, Y, 8], [0, 1], self.world.seed());
             }
         }
-        gpu.vehicle_lids(life.entities.iter().filter_map(|entity| {
+        gpu.vehicle_lids(subjects.iter().filter_map(|entity| {
             matches!(
                 entity.body,
                 Body::Vehicle(VehicleKind::ChestBoat(_) | VehicleKind::ChestCart, _)
@@ -960,7 +965,7 @@ impl Stage {
         }));
         let isolated = view == View::Model
             && !placed
-            && life.entities.is_empty()
+            && subjects.is_empty()
             && life.furnishings.paintings.is_empty();
         if let Some(s) = stack.filter(|_| view == View::Explorer) {
             peers.push(explorer(s, controls));
@@ -986,8 +991,7 @@ impl Stage {
         // reads the live block for signs, finds, banners, sherds and cages.
         let mut framing = controls;
         if !showcase
-            || !life
-                .entities
+            || !subjects
                 .iter()
                 .any(|e| matches!(e.body, Body::Vehicle(..)) && e.fleece & 3 != 0)
         {
@@ -1057,7 +1061,7 @@ impl Stage {
                 shot_seats: None,
                 campfires: &[],
                 peers: &peers,
-                entities: &life.entities,
+                entities: &subjects,
                 courting: &[],
                 leads: &[],
                 village: None,

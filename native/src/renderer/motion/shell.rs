@@ -17,7 +17,7 @@ impl Motion {
     pub(super) fn shell(
         &mut self,
         instance: &mut Instance,
-        e: &Entity,
+        e: &ActorView,
         prior: Option<(&Self, Gaze)>,
         dt: u8,
     ) -> u32 {
@@ -51,9 +51,9 @@ impl Motion {
 
 #[test]
 fn tucking_is_reversible_and_the_peek_survives_the_short_event() {
-    use rustcraft_survival::life::{Creature::Armadillo, Life};
+    use rustcraft_survival::life::Creature::Armadillo;
     for body in [Body::Creature(Armadillo), Body::Young(Armadillo)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 12);
         let mut e = life.entities.pop().unwrap();
         let mut prior = None;

@@ -3,7 +3,7 @@
 use super::*;
 use Creature::Wither;
 
-impl Entity {
+impl crate::life::Actor {
     pub(super) fn charging(&self) -> bool {
         self.fleece != 0 && matches!(self.body, Body::Creature(Wither))
     }

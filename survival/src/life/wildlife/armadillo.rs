@@ -110,7 +110,7 @@ fn interval(seed: u64) -> u16 {
     6000 + (mix(seed) % 6000) as u16
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub(in crate::life) fn armadillo(&self) -> bool {
         matches!(
             self.body,

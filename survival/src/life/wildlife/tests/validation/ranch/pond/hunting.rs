@@ -8,7 +8,7 @@ fn pond() -> (Life, World) {
     (l, w)
 }
 
-fn view(l: &Life, id: u64) -> Entity {
+fn view(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 5))
         .into_iter()
         .find(|e| e.id == id)
@@ -137,7 +137,8 @@ fn damage_by_a_player_can_stop_a_guardian_beam_and_regenerate_without_changing_t
         let hurt = mob(&l, id).health;
         assert!((1..14).contains(&hurt));
         assert_eq!(mob(&l, id).fleece, 3);
-        assert_eq!(view(&l, id).fleece, 19);
+        assert_eq!(view(&l, id).fleece, 3);
+        assert!(view(&l, id).playing_dead());
         assert_eq!(view(&l, id).mob_signal(), MobSignal::Rest);
         l.entities[0].at[1] += 1.;
         ticks(&mut l, &mut w, viewer, 1);
@@ -176,8 +177,9 @@ fn dry_lethal_and_unearned_recovery_never_trigger_the_visible_pose() {
     for t in 0..64 {
         assert!(!Brain::axolotl_impact(&mut Default::default(), &w, e, t, 5));
     }
-    let mut dead = e.clone();
-    dead.fleece |= 16;
+    let mut dead = e.as_view();
+    dead.set_playing_dead(true);
+    assert!(dead.playing_dead());
     dead.health = 0;
     assert!(!dead.playing_dead());
     dead.body = Body::Creature(Wolf);

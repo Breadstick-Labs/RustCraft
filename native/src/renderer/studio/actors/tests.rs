@@ -116,7 +116,10 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    assert_eq!(list["mobs"].as_array().unwrap().len(), 92);
+    // The four additional Studio subjects are existing alternate states
+    // (saddle, charge, infection) and the independently simulated dragon.
+    let entries = Creature::ALL.len() + 4;
+    assert_eq!(list["mobs"].as_array().unwrap().len(), entries);
     assert_eq!(list["projectiles"].as_array().unwrap().len(), 19);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
@@ -130,8 +133,8 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), 111);
-    assert_eq!(variants().len(), 925);
+    assert_eq!(keys.len(), entries + 19);
+    assert_eq!(variants().len(), 926);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -174,7 +177,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             assert!(models.contains(&CreatureModel::Adult(kind, rank)));
         }
     }
-    assert_eq!((models.len(), projectiles.len()), (905, 18));
+    assert_eq!((models.len(), projectiles.len()), (906, 18));
     Ok(())
 }
 

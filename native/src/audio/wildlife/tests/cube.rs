@@ -8,7 +8,7 @@ fn one_edge_per_hop_survives_gaps_without_replaying_warps_or_old_impulses() {
         for delay in 0..=2 {
             let mut scene = Nearby::default();
             let mut e = resident(Body::Creature(kind));
-            let take = |s: &mut Nearby, e: &Entity, tick| listen(s, e, tick).map(|v| v.sound);
+            let take = |s: &mut Nearby, e: &ActorView, tick| listen(s, e, tick).map(|v| v.sound);
             assert_eq!(take(&mut scene, &e, 0), None);
             for (t, lift) in [0.24, 0.32, 0.42, 1.2].into_iter().enumerate() {
                 e.at[1] += lift;
@@ -43,7 +43,7 @@ fn physical_contact_and_cargo_use_the_observed_side_and_countdown_once() {
     let mut scene = Nearby::default();
     let mut e = resident(Body::Creature(SulfurCube));
     e.at[0] = 4.;
-    let mut step = |e: &Entity, tick| {
+    let mut step = |e: &ActorView, tick| {
         let out = listen(&mut scene, e, tick);
         if out.is_some() {
             assert_eq!(scene.pan > 0., e.at[0] > 0.);

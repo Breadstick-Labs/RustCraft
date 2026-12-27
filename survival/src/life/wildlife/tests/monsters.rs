@@ -367,8 +367,9 @@ fn fuse_views_reverse_on_retreat_for_both_variants_without_changing_age() {
                 .find(|e| e.id == id)
                 .unwrap();
             assert_eq!(matches!(view.body, Body::ChargedCreeper), charged);
-            let peer: Entity = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
-            assert_eq!(mob(l, id).mob_signal(), MobSignal::Rest);
+            let peer: ActorView =
+                serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
+            assert_eq!(mob(l, id).as_view().mob_signal(), MobSignal::Rest);
             peer.mob_signal()
         };
         ticks(&mut life, &mut w, point(0, 0), 1);

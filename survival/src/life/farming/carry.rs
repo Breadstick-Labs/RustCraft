@@ -140,7 +140,7 @@ impl Life {
         })
     }
 
-    pub(in crate::life) fn carried(&self, e: &Entity) -> Option<Stack> {
+    pub(in crate::life) fn carried(&self, e: &Actor) -> Option<Stack> {
         let item = *self.families.carried.get(&e.id)?;
         match e.body {
             Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
@@ -150,7 +150,7 @@ impl Life {
             {
                 Some(item)
             }
-            Body::Creature(Creature::Fox) if Entity::fox_find_index(item).is_some() => Some(item),
+            Body::Creature(Creature::Fox) if item.fox_treasure() => Some(item),
             Body::Creature(Creature::CopperGolem) if item == POPPY => Some(item),
             Body::Creature(Creature::SulfurCube)
                 if item.count == 1 && Swallowed::of(item).is_some() =>

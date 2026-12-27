@@ -525,7 +525,12 @@ fn click_each_chicken_once_then_wait_for_the_chick() {
             s.explorer.interaction.message(s.life.time),
             Some(Feedback::Fed)
         );
-        assert_eq!(s.life.courting_animals(&s.life.entities).len(), index + 1);
+        assert_eq!(
+            s.life
+                .courting_animals(&s.life.visible(s.player.feet))
+                .len(),
+            index + 1
+        );
         s.frame(vec![]);
         s.tick();
     }
@@ -546,7 +551,11 @@ fn click_each_chicken_once_then_wait_for_the_chick() {
             .count(),
         1
     );
-    assert!(s.life.courting_animals(&s.life.entities).is_empty());
+    assert!(
+        s.life
+            .courting_animals(&s.life.visible(s.player.feet))
+            .is_empty()
+    );
 }
 
 #[test]
@@ -640,7 +649,7 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
                 .unwrap();
             let scene = s
                 .life
-                .elixir_view(shot.at, &s.life.entities, &s.explorer, []);
+                .elixir_view(shot.at, &s.life.visible(shot.at), &s.explorer, []);
             assert_eq!(scene.projectile(shot.id), Some(bottle));
             continue;
         }

@@ -1,6 +1,6 @@
 //! One set of actor presets feeds both inspectors and their editable shots.
 use super::*;
-use rustcraft_survival::life::{Creature, Entity};
+use rustcraft_survival::life::{ActorView, Creature};
 use rustcraft_voxel::vehicles::VehicleView;
 
 #[derive(Clone, Copy)]
@@ -113,7 +113,12 @@ pub(super) fn actor(choice: usize, seat: usize) -> String {
     format!("{line}\nboard {name} ride {seat}\n")
 }
 
-pub(super) fn stage(life: &mut Life, peers: &mut Vec<Peer>, kind: VehicleKind, controls: Controls) {
+pub(super) fn stage(
+    subjects: &mut Vec<ActorView>,
+    peers: &mut Vec<Peer>,
+    kind: VehicleKind,
+    controls: Controls,
+) {
     let view = VehicleView {
         id: 1,
         kind,
@@ -142,8 +147,7 @@ pub(super) fn stage(life: &mut Life, peers: &mut Vec<Peer>, kind: VehicleKind, c
             }
             Mob(spec, young) => {
                 let mob = actors::Mob::parse(spec, young).expect("tested rider preset");
-                life.entities
-                    .push(Entity::staged(id, feet, mob.body(), mob.fleece()));
+                subjects.push(ActorView::staged(id, feet, mob.body(), mob.fleece()));
             }
         }
         state = if i == 0 {
@@ -157,9 +161,9 @@ pub(super) fn stage(life: &mut Life, peers: &mut Vec<Peer>, kind: VehicleKind, c
     if controls.rowing && kind.boat() && matches!(state, 0x41 | 0x42) {
         state |= 0x30;
     }
-    life.entities.insert(
+    subjects.insert(
         0,
-        Entity::staged(
+        ActorView::staged(
             view.id,
             view.at,
             Body::Vehicle(kind, view.yaw),

@@ -127,7 +127,7 @@ fn captain_bottles_depend_on_the_death_site_even_across_reload() {
     let leader = active
         .entities
         .iter()
-        .position(Entity::raid_captain)
+        .position(|e| e.raid_captain())
         .unwrap();
     for kind in [Pillager, Vindicator] {
         for enrolled in [false, true] {

@@ -2,10 +2,10 @@ use super::*;
 
 fn cast(l: &Life, id: u64, at: Point) -> Spell {
     let view = l.visible(at).into_iter().find(|e| e.id == id).unwrap();
-    let wire: Entity = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
+    let wire: ActorView = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
     assert_eq!(wire.mob_signal(), view.mob_signal());
     assert_eq!(wire.spell(), view.spell());
-    assert_eq!(mob(l, id).spell(), None);
+    assert_eq!(mob(l, id).as_view().spell(), None);
     wire.spell().unwrap()
 }
 

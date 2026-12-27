@@ -727,8 +727,8 @@ impl Desktop {
             if newest {
                 self.wildlife_sounds(&frame.entities);
             }
-            self.life.entities = frame.entities;
-            self.upload_actors(&peers, &self.life.entities);
+            self.subjects = frame.entities;
+            self.upload_actors(&peers, &self.subjects);
         }
     }
 

@@ -9,7 +9,7 @@ fn hand(owner: u64, x: i32, held: u16) -> (Explorer, Player) {
     (a, p)
 }
 
-fn view(l: &Life, id: u64) -> Entity {
+fn view(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)

@@ -188,7 +188,7 @@ impl Brain {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     /// The 40-tick crouch that precedes a long jump, separate from a ram.
     pub fn goat_crouching(&self) -> bool {
         matches!(

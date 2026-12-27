@@ -10,20 +10,25 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
 use rustcraft_survival::{
     Stack, item,
     life::{
-        Activity, Explorer, Feedback, Interaction, Life, Point, REST_TICKS, Ride, Station,
-        consumable_stack, meal_ticks,
+        Activity, ActorView, Explorer, Feedback, Interaction, Life, Point, REST_TICKS, Ride,
+        Station, consumable_stack, meal_ticks,
     },
     progress::Mode,
 };
 
 // The active driver has no free hand. Peers see seat and paddle
 // state in the entity snapshot instead of a locally simulated fleet.
-pub(super) fn rowing(life: &Life, actor: &Explorer, feet: Point, online: bool) -> bool {
+pub(super) fn rowing(
+    life: &Life,
+    actor: &Explorer,
+    feet: Point,
+    remote: Option<&[ActorView]>,
+) -> bool {
     let Some(Ride::Craft(ticket)) = actor.mount else {
         return false;
     };
-    if online {
-        life.entities.iter().any(|e| e.rowing_at(feet))
+    if let Some(views) = remote {
+        views.iter().any(|e| e.rowing_at(feet))
     } else {
         life.fleet.rowing(ticket)
     }
@@ -34,9 +39,9 @@ pub(super) fn touch_meal(
     life: &Life,
     actor: &Explorer,
     player: &rustcraft_voxel::player::Player,
-    online: bool,
+    remote: Option<&[ActorView]>,
 ) -> &'static str {
-    if rowing(life, actor, player.feet, online) {
+    if rowing(life, actor, player.feet, remote) {
         return "";
     }
     super::input::PlayInput::touch_meal_label(actor, player.slot)
@@ -182,7 +187,7 @@ fn visitor_prompt(
 }
 
 fn village_prompt(
-    e: &rustcraft_survival::life::Entity,
+    e: &rustcraft_survival::life::Actor,
     (items, slot): (&rustcraft_survival::Inventory, usize),
     mode: Mode,
     (press, sneak, sneaking): (&str, &str, bool),
@@ -838,7 +843,9 @@ impl Desktop {
             && let Some(hint) = fishing::reel_hint(
                 &self.life,
                 &mut self.world,
-                self.online.playing.then_some(&self.furnishings),
+                self.online
+                    .playing
+                    .then_some((&self.furnishings, self.subjects.as_slice())),
                 &self.explorer,
                 &self.player,
                 press,
@@ -863,7 +870,7 @@ impl Desktop {
             &self.life,
             &self.explorer,
             self.player.feet,
-            self.online.playing,
+            self.online.playing.then_some(&self.subjects),
         ) {
             // The driver can still see the last action's receipt. Their
             // hands become available for a new action when they coast.
@@ -887,7 +894,7 @@ impl Desktop {
         } else if (self.explorer.mount.is_none() || craft)
             && let Some(e) = {
                 let p = self.aiming_view();
-                self.life.villager_target(&mut self.world, &p, target)
+                ActorView::villager_target(&self.subjects, &mut self.world, &p, target)
             }
             && !self
                 .life
@@ -942,8 +949,7 @@ impl Desktop {
             && let Some(food_stack) = stack
             && let Some(kind) = {
                 let p = self.aiming_view();
-                self.life
-                    .feeding_target_stack(&mut self.world, &p, target, food_stack)
+                ActorView::feeding_target(&self.subjects, &mut self.world, &p, target, food_stack)
             }
         {
             use rustcraft_survival::life::Creature::*;
@@ -1046,7 +1052,7 @@ mod tests {
     use rustcraft_survival::Stack;
 
     fn preview(
-        e: &rustcraft_survival::life::Entity,
+        e: &rustcraft_survival::life::Actor,
         hand: Option<Stack>,
         mode: Mode,
         press: &str,
@@ -1411,7 +1417,7 @@ mod tests {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(Creature::WanderingTrader), 20);
         let e = &life.entities[0];
-        let mut view = life.village_view([0.; 3], 0, &life.entities);
+        let mut view = life.village_view([0.; 3], 0, &life.visible([0.; 3]));
         for slot in 0..9 {
             let show = |q, hand| visitor_prompt(q, None, slot, hand, Mode::Survival, "Tap Use");
             let quote = view.trader_offer(e, slot).unwrap();
@@ -1490,7 +1496,7 @@ mod tests {
         let mut village = VillageView::default();
         let apple = Some(Stack::one(322));
         fn hint(
-            e: &rustcraft_survival::life::Entity,
+            e: &rustcraft_survival::life::Actor,
             hand: Option<Stack>,
             view: &VillageView,
         ) -> String {
@@ -1544,7 +1550,7 @@ mod tests {
             });
         }
         let life: Life = serde_json::from_value(state).unwrap();
-        let mut view = life.village_view([0.; 3], 0, &life.entities);
+        let mut view = life.village_view([0.; 3], 0, &life.visible([0.; 3]));
         let stone = Stack {
             id: 161,
             meta: 2,

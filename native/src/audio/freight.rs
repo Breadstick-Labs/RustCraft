@@ -146,9 +146,9 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn dimension_reset_and_disappearing_carts_leave_no_queued_motion() {
         use crate::audio::{Audio, Cue};
-        use rustcraft_survival::life::{Body, Life};
+        use rustcraft_survival::life::Body;
         use rustcraft_voxel::vehicles::VehicleKind;
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         for kind in [
             VehicleKind::Cart,
             VehicleKind::ChestCart,
@@ -211,7 +211,7 @@ impl Riding {
     /// of blades when a whole fleet rows in unison.
     pub(super) fn stroke(
         &mut self,
-        entities: &[rustcraft_survival::life::Entity],
+        entities: &[rustcraft_survival::life::ActorView],
         now: u64,
         listener: Vec3,
     ) -> Option<(Vec3, f32)> {
@@ -309,9 +309,9 @@ fn synthesized_paddles_and_cabin_are_bounded_and_tapered() {
 #[cfg(not(target_arch = "wasm32"))]
 fn paddle_catch_once_per_stroke_and_inside_only_while_riding() {
     use super::{Audio, Cue};
-    use rustcraft_survival::life::{Body, Life};
+    use rustcraft_survival::life::Body;
     use rustcraft_voxel::{Block, World, vehicles::VehicleKind};
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity(
         [0., 120., 0.],
         Body::Vehicle(VehicleKind::WoodBoat(641), 0.),

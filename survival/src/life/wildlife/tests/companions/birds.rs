@@ -18,6 +18,12 @@ fn all_imitation_calls_are_typed_and_projection_preserves_real_equipment() {
             assert_eq!(e.parrot_imitation(), Some(call));
             assert_eq!(e.parrot_shoulder(), side);
             assert_eq!(e.parrot_dancing(), side.is_none());
+            let gliding = e.clone().with_parrot_flight();
+            assert_eq!(gliding.parrot_dancing(), side.is_none());
+            assert_eq!(gliding.parrot_flying(), side.is_none());
+            assert_eq!(gliding.parrot_shoulder(), side);
+            assert_eq!(gliding.parrot_imitation(), Some(call));
+            assert!(gliding.valid_pose());
             assert!(e.kit.left_handed());
             assert_eq!(e.fleece, 4);
             e.health = 0;
@@ -180,7 +186,8 @@ fn two_slots_prefer_left_and_survive_reload_and_visible_limit_for_both_clients()
             let e = matching.next().unwrap();
             assert!(matching.next().is_none());
             assert_eq!(e.parrot_shoulder(), Some(i == 0));
-            assert_eq!(e.fleece, 16 + i as u8);
+            assert!(e.bonded());
+            assert_eq!(e.fleece, i as u8);
             assert!(dist(e.parrot_carrier_position().unwrap(), p.feet) < 0.0001);
             assert!((e.aim_yaw().unwrap() - p.yaw).abs() < 0.04);
             assert!((e.aim_pitch().unwrap() - p.pitch).abs() < 0.04);

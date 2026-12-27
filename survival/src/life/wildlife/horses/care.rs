@@ -310,7 +310,7 @@ impl Life {
         } else {
             &mut e.age
         };
-        match h.feed(kind, item, &mut e.health, age, young, ready) {
+        match h.feed(kind, item, &mut e.actor.health, age, young, ready) {
             Feed::Refused => return,
             Feed::Court => {
                 env.cooldown.remove(&id);

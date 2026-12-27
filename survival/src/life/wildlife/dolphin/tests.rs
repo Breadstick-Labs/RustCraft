@@ -828,7 +828,7 @@ fn breach_tracks_the_whole_dry_arc_until_the_first_splash_after_load() {
         l.brains.insert(me.id, b);
         let mut dry = 0;
         #[cfg(feature = "studio")]
-        let mut replay = l.entities[0].clone();
+        let mut replay = l.entities[0].as_view();
         let mut landed = false;
         for t in 1..=40 {
             step(&mut l, &mut w);

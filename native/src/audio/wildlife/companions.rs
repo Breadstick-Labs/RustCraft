@@ -1,13 +1,14 @@
 //! Select a call from the observed public pose. The observer never mutates
 //! a resident or rolls gameplay randomness to choose audio.
 use super::{
+    ActorView,
     Creature::*,
-    Entity, Sound, Voice,
+    Sound, Voice,
     calls::Action::{self as Cue, Attack, Shake},
     sample_clip,
 };
 
-pub(super) fn wolf_voice(e: &Entity, young: bool, seed: u32) -> u32 {
+pub(super) fn wolf_voice(e: &ActorView, young: bool, seed: u32) -> u32 {
     let bank = if young { 0 } else { Wolf.voice(e.fleece) };
     let mood = if e.wolf_angry() {
         1

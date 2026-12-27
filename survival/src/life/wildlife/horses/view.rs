@@ -34,10 +34,10 @@ pub struct Appearance {
     pub jockey: Option<u64>,
 }
 
-fn visible_mount(e: &Entity) -> Option<Creature> {
+fn visible_mount(e: &crate::life::Actor, bonded: bool) -> Option<Creature> {
     match e.body {
         Body::Creature(k) | Body::Young(k) if k.horse_mount() => Some(k),
-        Body::Creature(k) if k.tack_mount() && (!k.nautilus() || e.bonded()) => Some(k),
+        Body::Creature(k) if k.tack_mount() && (!k.nautilus() || bonded) => Some(k),
         _ => None,
     }
 }
@@ -62,7 +62,12 @@ impl HorseView {
             .map(|&(_, peer)| peer)
     }
 
-    pub fn valid(&self, entities: &[Entity], viewer: &Explorer, peers: usize) -> bool {
+    pub fn valid(
+        &self,
+        entities: &[crate::life::ActorView],
+        viewer: &Explorer,
+        peers: usize,
+    ) -> bool {
         if self.animals.len() > Life::VIEW_LIMIT
             || self.rear.len() > 3 * self.animals.len()
             || self.rear.windows(2).any(|w| w[0].0 > w[1].0)
@@ -77,7 +82,7 @@ impl HorseView {
         let mut aboard = None;
         let mut passengers = 0;
         for e in entities {
-            let Some(kind) = visible_mount(e) else {
+            let Some(kind) = visible_mount(e, e.bonded()) else {
                 continue;
             };
             if kind == Creature::Horse && Coat::from_code(e.fleece).is_none() {
@@ -170,6 +175,12 @@ impl HorseView {
     }
 }
 
+impl crate::life::ActorView {
+    pub fn mount_kind(&self) -> Option<Creature> {
+        visible_mount(self, self.bonded())
+    }
+}
+
 impl Life {
     pub fn horse_target(
         &self,
@@ -190,13 +201,8 @@ impl Life {
 
     // Local single-body picks see the authoritative entity, whereas a
     // remote pick has just the bond marker from the visible copy.
-    fn mount_kind(&self, e: &Entity) -> Option<Creature> {
-        visible_mount(e).or_else(|| match e.body {
-            Body::Creature(k) if k.nautilus() && self.environment.owner.contains_key(&e.id) => {
-                Some(k)
-            }
-            _ => None,
-        })
+    fn mount_kind(&self, e: &crate::life::Actor) -> Option<Creature> {
+        visible_mount(e, self.environment.owner.contains_key(&e.id))
     }
 
     pub fn horse_tack(&self, id: u64) -> Option<Tack> {
@@ -206,7 +212,7 @@ impl Life {
     pub fn horse_view<'a>(
         &self,
         _feet: Point,
-        entities: &[Entity],
+        entities: &[crate::life::ActorView],
         viewer: &'a Explorer,
         peers: impl IntoIterator<Item = &'a Explorer>,
     ) -> HorseView {

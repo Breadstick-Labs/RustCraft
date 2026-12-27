@@ -121,7 +121,7 @@ impl Outfit {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub fn villager(&self) -> Option<Outfit> {
         let young = match self.body {
             Body::Creature(Creature::Villager) => false,

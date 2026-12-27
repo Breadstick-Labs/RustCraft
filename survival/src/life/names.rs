@@ -108,7 +108,7 @@ impl Explorer {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     /// Only living mobs can carry a name in a save or a shared view.
     pub fn can_be_named(&self) -> bool {
         self.health > 0

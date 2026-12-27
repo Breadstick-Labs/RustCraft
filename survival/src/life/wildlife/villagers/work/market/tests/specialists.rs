@@ -33,10 +33,10 @@ fn all_post_identities_and_launch_prices_survive_promotion() {
         for xp in [0, 10, 70, 150, 250] {
             let career = life.careers.get_mut(&1).unwrap();
             career.experience = xp;
-            let view = life.village_view(AIM.feet, 0, &life.entities);
+            let view = life.village_view(AIM.feet, 0, &life.resident_views());
             assert!(view.valid());
             if let Some(row) = view.farmers.first() {
-                assert!(row.valid(&life.entities));
+                assert!(row.valid(&life.resident_views()));
                 let choices = row.choices(job);
                 assert_eq!(choices & prior.unwrap_or(0), prior.unwrap_or(0));
                 prior = Some(choices);
@@ -437,7 +437,7 @@ fn previous_customers_keep_their_basic_offers_and_last_shared_order() {
         assert_eq!(trade(&mut w, &mut life, &mut buyer, 1, other), Some(other));
         assert!(life.entities[0].sold_out());
         assert!(
-            life.village_view(AIM.feet, 0, &life.entities)
+            life.village_view(AIM.feet, 0, &life.resident_views())
                 .farmers
                 .is_empty()
         );
@@ -472,7 +472,7 @@ fn previous_customers_keep_their_basic_offers_and_last_shared_order() {
 #[test]
 fn discounts_leave_the_plain_book_intact_and_the_purchase_needs_space() {
     let (_, life) = food_stall(1, 10, Block::Lectern, Librarian);
-    let mut view = life.village_view(AIM.feet, 0, &life.entities);
+    let mut view = life.village_view(AIM.feet, 0, &life.resident_views());
     let quote = |v: &recovery::VillageView, slot| {
         v.market_offer(&life.entities[0], slot, Some(Stack::one(388)))
             .unwrap()

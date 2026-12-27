@@ -97,11 +97,14 @@ fn sprig(m: &mut Model<'_>, block: Block) {
 #[test]
 fn enderman_carries_the_right_mesh_in_both_styles() {
     use crate::avatars::CreatureModel;
-    use rustcraft_survival::life::Entity;
-    let mut e: Entity = serde_json::from_value(serde_json::json!({
-        "body":{"Creature":"Enderman"},"id":13,"health":40,"at":[0.,0.,0.],"age":0
-    }))
-    .unwrap();
+    use rustcraft_survival::life::ActorView;
+    let mut e = ActorView::staged(
+        13,
+        [0.; 3],
+        rustcraft_survival::life::Body::Creature(rustcraft_survival::life::Creature::Enderman),
+        0,
+    );
+    e.health = 40;
     let empty = CreatureModel::of(&e).unwrap();
     for ornate in [false, true] {
         let mut body = Vec::new();
