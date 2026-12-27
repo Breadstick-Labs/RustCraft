@@ -307,12 +307,21 @@ impl Bindings {
         );
     }
 
-    pub fn upload_art(&mut self, queue: &wgpu::Queue, art: &crate::textures::Art) -> bool {
+    pub fn upload_art(
+        &mut self,
+        queue: &wgpu::Queue,
+        art: &crate::textures::Art,
+        prepared: Option<&crate::textures::TerrainUpdate>,
+    ) -> bool {
         // Both writes are queued before the next draw. Pixel replacement
         // never discards motion, held-item poses or cached mesh buffers.
         let terrain_changed = self.terrain != art.terrain;
         if terrain_changed {
-            crate::textures::upload(queue, &self.atlas, &art.terrain);
+            if let Some(update) = prepared {
+                update.upload(queue, &self.atlas);
+            } else {
+                crate::textures::upload(queue, &self.atlas, &art.terrain);
+            }
             self.terrain.clone_from(&art.terrain);
         }
         let next = std::sync::Arc::downgrade(&art.mobs);

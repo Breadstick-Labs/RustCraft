@@ -121,7 +121,7 @@ impl LidPreview {
     }
 }
 
-type ReadyArt = (Art, Option<PathBuf>, Option<item_art::PreparedIcons>);
+type ReadyArt = (Art, Option<PathBuf>, Option<textures::TerrainUpdate>);
 
 pub(super) struct Studio {
     lid: LidPreview,
@@ -406,8 +406,8 @@ impl Studio {
             } else {
                 Art { terrain, ..current }
             };
-            let icons = item_art::PreparedIcons::changed(&current.terrain, &art.terrain);
-            Ok((art, path, icons))
+            let update = textures::TerrainUpdate::changed(&current.terrain, &art.terrain);
+            Ok((art, path, update))
         };
         self.pack_message = Some(self.repaint.start(load).map(|_| "Loading art…".into()));
         ctx.request_repaint();
@@ -424,15 +424,21 @@ impl Studio {
 
     fn publish(&mut self, ctx: &egui::Context, result: Result<ReadyArt, String>) {
         self.pack_message = Some(match result {
-            Ok((art, path, icons)) => {
+            Ok((art, path, update)) => {
                 let look = art.look;
                 let changed =
                     look != self.art.look || !std::sync::Arc::ptr_eq(&art.mobs, &self.art.mobs);
                 self.skin_dirs[look as usize] = art.skins.clone();
-                let terrain_changed = self.stage.gpu.apply_art(&self.stage.state.queue, &art);
+                let terrain_changed =
+                    self.stage
+                        .gpu
+                        .apply_edit(&self.stage.state.queue, &art, update.as_ref());
                 self.art = art;
                 if terrain_changed {
-                    icons.expect("pages for changed terrain").install(ctx);
+                    update
+                        .expect("pages for changed terrain")
+                        .icons
+                        .install(ctx);
                     self.atlas = source(ctx, "Terrain source", &self.art.terrain);
                     self.finishes = finish_sources(ctx, &self.art.terrain);
                     self.variants = source(

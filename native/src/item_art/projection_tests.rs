@@ -914,3 +914,21 @@ fn sherds_show_only_the_front_and_right_of_the_portable_pot() {
         }
     }
 }
+
+#[test]
+fn page_reuses_whole_pixel_allocations_and_matches_egui_at_every_opacity() {
+    for spare in [0, 1] {
+        let mut raw = Vec::with_capacity(16 * 16 * 4 + spare);
+        for a in 0..=255_u8 {
+            raw.extend([167, 255 - a, a.wrapping_mul(31), a]);
+        }
+        let original = raw.as_ptr();
+        let reference = egui::ColorImage::from_rgba_unmultiplied([16, 16], &raw);
+        let page = PreparedIcons::page(image::RgbaImage::from_raw(16, 16, raw).unwrap());
+        assert_eq!(page.size, reference.size);
+        assert_eq!(page.pixels, reference.pixels);
+        if spare == 0 {
+            assert_eq!(page.pixels.as_ptr().cast::<u8>(), original);
+        }
+    }
+}

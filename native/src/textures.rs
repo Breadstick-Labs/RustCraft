@@ -498,34 +498,81 @@ fn atlas(pixels: &RgbaImage) -> RgbaImage {
     atlas
 }
 
-pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) {
-    let base = atlas(pixels);
-    let write = |level: u32, image: &RgbaImage| {
-        let mut destination = texture.as_image_copy();
-        destination.mip_level = level;
-        queue.write_texture(
-            destination,
-            image.as_raw(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(image.width() * 4),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: image.width(),
-                height: image.height(),
-                depth_or_array_layers: 1,
-            },
-        );
-    };
-    write(0, &base);
-    for level in 1..mips::LEVELS {
-        write(level, &mips::reduce(&base, level));
+/// Keep one completed set of terrain mips and inventory faces only while
+/// publishing a desktop edit. Initial and browser uploads stream each mip.
+pub(crate) struct TerrainUpdate {
+    pub icons: crate::item_art::PreparedIcons,
+    levels: Vec<RgbaImage>,
+}
+
+impl TerrainUpdate {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn changed(previous: &RgbaImage, next: &RgbaImage) -> Option<Self> {
+        if previous == next {
+            return None;
+        }
+        let icons = crate::item_art::PreparedIcons::new(next);
+        let mut levels = Vec::with_capacity(mips::LEVELS as usize);
+        levels.push(atlas(next));
+        for level in 1..mips::LEVELS {
+            levels.push(mips::reduce(&levels[0], level));
+        }
+        Some(Self { icons, levels })
+    }
+
+    pub fn upload(&self, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        for (level, image) in self.levels.iter().enumerate() {
+            write_level(queue, texture, level as u32, image);
+        }
     }
 }
+
+fn write_level(queue: &wgpu::Queue, texture: &wgpu::Texture, level: u32, image: &RgbaImage) {
+    let mut destination = texture.as_image_copy();
+    destination.mip_level = level;
+    queue.write_texture(
+        destination,
+        image.as_raw(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(image.width() * 4),
+            rows_per_image: None,
+        },
+        wgpu::Extent3d {
+            width: image.width(),
+            height: image.height(),
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) {
+    let base = atlas(pixels);
+    write_level(queue, texture, 0, &base);
+    for level in 1..mips::LEVELS {
+        write_level(queue, texture, level, &mips::reduce(&base, level));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn prepared_terrain_uses_the_same_levels_as_an_initial_upload() {
+        let mut pixels = original();
+        assert!(TerrainUpdate::changed(&pixels, &pixels).is_none());
+        let before = pixels.clone();
+        pixels.get_pixel_mut(0, 0)[0] ^= 255;
+        let prepared = TerrainUpdate::changed(&before, &pixels).unwrap();
+        let base = atlas(&pixels);
+        assert_eq!(prepared.levels.len(), mips::LEVELS as usize);
+        assert!(prepared.levels[0] == base);
+        for level in 1..mips::LEVELS {
+            assert!(prepared.levels[level as usize] == mips::reduce(&base, level));
+        }
+    }
 
     #[test]
     fn atlas_grows_right_without_reflowing_pack_rows() {
