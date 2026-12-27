@@ -45,16 +45,30 @@ async fn start(root: &Path, world: Option<World>, mode: Mode) -> Result<RunningH
 }
 
 async fn join(host: &RunningHost, protocol: u32) -> Result<(browser::Browser, Welcome)> {
+    join_with_registry(
+        host,
+        protocol,
+        rustcraft_survival::wire_fingerprint().to_vec(),
+    )
+    .await
+}
+
+async fn join_with_registry(
+    host: &RunningHost,
+    protocol: u32,
+    registry: Vec<u8>,
+) -> Result<(browser::Browser, Welcome)> {
     let mut req = format!("ws://{}", host.web_address.unwrap()).into_client_request()?;
     req.headers_mut()
         .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);
     let (socket, _) = connect_async(req).await?;
-    browser::authenticate_version(
+    browser::authenticate_registry(
         socket,
         &SigningKey::from_bytes(&[61; 32]),
         "Guest",
         "",
         protocol,
+        registry,
     )
     .await
 }
@@ -109,6 +123,49 @@ fn patch(frame: &Frame, [x, y, z]: [i32; 3]) -> Option<u16> {
         .cells
         .iter()
         .find_map(|&(i, b)| (i == index).then_some(b))
+}
+
+#[tokio::test]
+async fn incompatible_registry_never_creates_an_explorer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let host = start(
+        root,
+        Some(World::with_generator(79, Generator::EmeraldHighlands)),
+        Mode::Survival,
+    )
+    .await?;
+    let mut wrong = rustcraft_survival::wire_fingerprint();
+    wrong[7] ^= 1;
+    for registry in [wrong.to_vec(), vec![], vec![0; 33]] {
+        let (_, rejected) = join_with_registry(&host, PROTOCOL, registry.clone()).await?;
+        assert!(
+            matches!(rejected, Welcome::Rejected(reason) if reason.contains("registry mismatch"))
+        );
+        for protocol in [
+            PROTOCOL,
+            crate::wire::COMPACT_PROTOCOL,
+            crate::wire::AGENT_PROTOCOL,
+        ] {
+            let (_, rejected) = Client::connect_registry(
+                Target::direct(host.address, String::new()),
+                &root.join("incompatible"),
+                protocol,
+                registry.clone(),
+            )
+            .await?;
+            assert!(
+                matches!(rejected, Welcome::Rejected(reason) if reason.contains("registry mismatch"))
+            );
+        }
+    }
+    // An earlier hello uses an empty legacy ticket. Report revision first.
+    version_mismatch(join_with_registry(&host, PROTOCOL - 1, vec![]).await?.1);
+    host.with_realm(|r| {
+        assert!(r.online.is_empty() && r.explorers.is_empty() && r.offline.is_empty());
+    })
+    .await;
+    host.shutdown().await
 }
 
 #[tokio::test]

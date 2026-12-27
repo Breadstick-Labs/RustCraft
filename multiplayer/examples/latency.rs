@@ -116,7 +116,7 @@ async fn web(options: &Options, profile: &std::path::Path) -> Result<()> {
         key: key.verifying_key().to_bytes(),
         signature: key.sign(&web_proof(&nonce)).to_bytes().to_vec(),
         code: String::new(),
-        ticket: vec![],
+        registry: rustcraft_survival::wire_fingerprint().to_vec(),
         skin: vec![],
     };
     tx.send(Message::binary(postcard::to_allocvec(&hello)?))

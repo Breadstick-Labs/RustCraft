@@ -58,8 +58,10 @@ Keep `Scene` field order aligned with `Frame::scene` and update
 Check both transports in [`Link`](../../multiplayer/src/host/link.rs).
 Only negotiated native snapshots use [compression](../../multiplayer/src/wire/compact.rs).
 Discovery and login share `PROTOCOL`. Bump its revision for incompatible
-changes even if the palette length is unchanged. The length alone cannot
-detect reordered state IDs. Preserve the native compact and agent bits.
+changes even if the palette length is unchanged. Both also check the
+[canonical registry digest](../../survival/src/registry.rs). Update the
+manifest when adding a wire mapping. Cosmetic assets stay outside it.
+Preserve the native compact and agent bits.
 
 ## Pick a regression test
 

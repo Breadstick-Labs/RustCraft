@@ -64,7 +64,11 @@ renames and reconnects. Never publish an invitation or private key.
 Host Game and remote players render received frames. Their HUD, lighting,
 inventory views and camera interpolation use that data. A remote menu
 cannot pause the server. Native QUIC and browser WebSocket clients must
-match the [wire revision and block palette](../multiplayer/src/wire.rs).
+match the [wire revision](../multiplayer/src/wire.rs) and
+[registry fingerprint](../survival/src/registry.rs). LAN discovery filters
+incompatible games. Direct joins report a mismatch before creating a player.
+The registry fingerprint identifies game definitions and is separate from
+the host certificate fingerprint.
 The per-view limit of 32 visible peers is separate from the server's
 configurable capacity of up to 1,024 players.
 

@@ -52,11 +52,6 @@ impl Admissions {
     }
 
     pub(super) fn authorize(&mut self, addr: IpAddr, hello: &Hello) -> Result<()> {
-        // Keep the legacy wire field for protocol compatibility. Never accept a lookup ticket.
-        ensure!(
-            hello.ticket.is_empty(),
-            "Join directly using the game address."
-        );
         let now = Instant::now();
         self.failures
             .retain(|_, (start, _)| now.duration_since(*start) < FAILURE_WINDOW);
@@ -80,6 +75,10 @@ pub(super) fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<(
         h.protocol == PROTOCOL || native && h.protocol == wire::AGENT_PROTOCOL,
         "RustCraft version mismatch. Use the same RustCraft {} build on the client and server.",
         env!("CARGO_PKG_VERSION")
+    );
+    ensure!(
+        h.registry == rustcraft_survival::wire_fingerprint(),
+        "RustCraft registry mismatch. Use matching client and server game definitions."
     );
     validate_profile(&h.skin, &h.name)?;
     let player = VerifyingKey::from_bytes(&h.key)?;
