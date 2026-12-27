@@ -559,3 +559,27 @@ fn wind_charge_lifts_a_trampled_field_landing_without_erasing_fall_damage() {
         assert_eq!(g.actor.vitals.health, 16);
     }
 }
+
+#[test]
+fn a_fatal_landing_keeps_its_cause_after_reload() {
+    for hp in [20, 1] {
+        let mut g = Game::new(0);
+        g.actor.vitals.health = hp;
+        g.player.relocate([8.5, 123., 8.5]);
+        g.wait(1);
+        for _ in 0..32 {
+            advance_wind(&mut g);
+            if g.player.feet[1] == 116. {
+                break;
+            }
+        }
+        assert_eq!(g.player.feet, [8.5, 116., 8.5]);
+        assert!(g.actor.vitals.health < hp);
+        g.reload();
+        assert_eq!(g.actor.vitals.health == 0, hp == 1);
+        assert_eq!(
+            g.actor.vitals.death_message() == "Fell from a height",
+            hp == 1
+        );
+    }
+}

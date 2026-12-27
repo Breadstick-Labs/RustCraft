@@ -441,7 +441,10 @@ impl Alchemy {
             if let Some((d, instant)) = incoming(*dose, *pos, feet) {
                 match d.effect {
                     Effect::Healing => actor.vitals.heal(instant),
-                    Effect::Harming => actor.hurt(instant, 0, false),
+                    Effect::Harming => {
+                        actor.hurt(instant, 0, false);
+                        actor.vitals.fatal(crate::vitals::FatalHit::Harming);
+                    }
                     _ => actor.gear.absorb(d, false),
                 }
             }

@@ -2228,6 +2228,7 @@ impl Life {
         if !a.interaction.resting() && a.pending_fall > 0 {
             let pending = std::mem::take(&mut a.pending_fall);
             a.hurt(pending, 2, false);
+            a.vitals.fatal(crate::vitals::FatalHit::Fall);
         }
         if a.vitals.health > 0 {
             self.tick_contacts(w, a, feet, previous, motion, player);

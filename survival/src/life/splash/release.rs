@@ -54,6 +54,7 @@ struct Treatment {
     dose: Dose,
     scale: f32,
     owner: Option<u64>,
+    from_witch: bool,
 }
 
 impl Treatment {
@@ -99,7 +100,12 @@ impl Alchemy {
                         continue;
                     }
                 }
-                apply(Treatment { dose, scale, owner });
+                apply(Treatment {
+                    dose,
+                    scale,
+                    owner,
+                    from_witch: witch.is_some(),
+                });
             }
         }
         for cloud in &mut self.clouds {
@@ -112,6 +118,7 @@ impl Alchemy {
                     apply(Treatment {
                         dose,
                         scale: 0.5,
+                        from_witch: false,
                         owner,
                     });
                 }
@@ -138,6 +145,11 @@ impl Alchemy {
                 Effect::Healing => actor.vitals.heal(hit.instant(false)),
                 Effect::Harming if actor.mode != crate::progress::Mode::Creative => {
                     actor.hurt(hit.instant(true), 0, false);
+                    actor.vitals.fatal(if hit.from_witch {
+                        crate::vitals::FatalHit::WitchPotion
+                    } else {
+                        crate::vitals::FatalHit::Harming
+                    });
                 }
                 Effect::Harming => {}
                 _ => actor.apply(hit.dose),

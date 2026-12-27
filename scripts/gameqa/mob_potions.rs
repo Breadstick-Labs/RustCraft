@@ -188,3 +188,62 @@ fn poison_spends_the_last_fractional_heart_before_touching_health() {
         }
     }
 }
+
+#[test]
+fn witch_harming_reports_only_a_fatal_splash_after_reload() {
+    use rustcraft_survival::life::ShotKind;
+    for hp in [7, 3] {
+        let mut g = Game::new(0);
+        g.actor.vitals.health = hp;
+        g.life
+            .entity([8.5, 116., 3.5], Body::Creature(Creature::Witch), 26);
+        let in_flight = |g: &Game| {
+            g.life.entities.iter().any(|e| {
+                matches!(
+                    e.body,
+                    Body::Shot {
+                        kind: ShotKind::Potion,
+                        ..
+                    }
+                )
+            })
+        };
+        g.wait(61);
+        assert!(in_flight(&g));
+        g.reload();
+        g.wait(6);
+        assert!(in_flight(&g));
+        assert_eq!(g.actor.vitals.health, hp);
+        g.wait(1);
+        assert!(!in_flight(&g));
+        for _ in 0..2 {
+            assert_eq!(g.actor.vitals.health, hp.saturating_sub(6));
+            assert_eq!(
+                g.actor.vitals.death_message() == "Killed by a witch's potion",
+                hp <= 6
+            );
+            g.reload();
+        }
+    }
+}
+
+#[test]
+fn self_splash_never_attributes_a_witch() {
+    use rustcraft_survival::alchemy::{Delivery, Formula, Grade, Kind};
+    let mut g = Game::new(0);
+    g.actor.vitals.health = 1;
+    g.actor.pack.items.belt[0] = Some(
+        Formula::find(Kind::Harming, Grade::Base)
+            .unwrap()
+            .stack(Delivery::Splash),
+    );
+    g.player.pitch = -1.55;
+    g.press(0, Command::Use);
+    g.wait(10);
+    g.reload();
+    assert_eq!(g.actor.vitals.health, 0);
+    assert_eq!(
+        g.actor.vitals.death_message(),
+        "Killed by a Potion of Harming"
+    );
+}

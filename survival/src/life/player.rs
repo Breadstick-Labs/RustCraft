@@ -440,11 +440,12 @@ impl Life {
             }
             if actor.interaction.resting() {
                 actor.pending_fall = actor.pending_fall.max(damage);
-            } else if damage > 0 {
-                let hit = actor.apply_hit(damage, 2, false);
-                if hit && impaled {
-                    actor.vitals.fatal(crate::vitals::FatalHit::Stalagmite);
-                }
+            } else if damage > 0 && actor.apply_hit(damage, 2, false) {
+                actor.vitals.fatal(if impaled {
+                    crate::vitals::FatalHit::Stalagmite
+                } else {
+                    crate::vitals::FatalHit::Fall
+                });
             }
         }
         actor.last_height = Some(if stopped || landing.is_some() {
