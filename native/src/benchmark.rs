@@ -130,6 +130,17 @@ pub enum Route {
 }
 
 impl Route {
+    /// Place at a chunk boundary and measure the same footprint that
+    /// retires the player's temporary placement when both sides arrive.
+    pub fn edit_cell(self, feet_y: f32) -> [i32; 3] {
+        let y = if self == Self::Walk {
+            feet_y.round() as i32
+        } else {
+            FLIGHT_ORIGIN[1] as i32 - 2
+        };
+        [15, y, 8]
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub fn parse(flag: &std::ffi::OsStr) -> Option<Self> {
         match flag.to_str()? {

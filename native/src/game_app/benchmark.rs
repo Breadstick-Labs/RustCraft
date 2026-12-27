@@ -1,7 +1,7 @@
 //! Drive the benchmark through the same physics clock and draw callback as gameplay.
 
 use super::{Desktop, play::PHYSICS_STEP};
-use crate::benchmark::{FLIGHT_ORIGIN, Route, RoutePose};
+use crate::benchmark::{Route, RoutePose};
 use eframe::egui;
 use glam::Vec2;
 use rustcraft_voxel::Block;
@@ -165,14 +165,10 @@ impl Desktop {
         if let Some(place) = pose.edit {
             #[cfg(target_arch = "wasm32")]
             crate::web::benchmark_mark(if place { "placed" } else { "removed" });
-            let y = if route == Route::Walk {
-                self.player.feet[1].round() as i32
-            } else {
-                FLIGHT_ORIGIN[1] as i32 - 2
-            };
+            let [x, y, z] = route.edit_cell(self.player.feet[1]);
             self.world
-                .set(15, y, 8, if place { Block::Stone } else { Block::Air });
-            self.scene.invalidate(15, 8);
+                .set(x, y, z, if place { Block::Stone } else { Block::Air });
+            self.scene.invalidate(x, z);
         }
     }
 }
