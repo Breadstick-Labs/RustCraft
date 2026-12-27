@@ -31,7 +31,7 @@ pub(crate) struct Vertex {
     pub pos: [f32; 3],
     pub color: [f32; 3],
     pub tile: u32,
-    pub marking: u16,
+    pub marking: u8,
     pub projectile: bool,
     pub shell: [u16; 2],
     pub(super) pigment: Pigment,
@@ -139,7 +139,7 @@ impl BoxKey {
         debug_assert!(
             joints::family(joint).is_some_and(|p| !p.name.is_empty() && !p.sockets.is_empty())
         );
-        let faces = std::array::from_fn(|i| part[6 * i].marking as u8);
+        let faces = std::array::from_fn(|i| part[6 * i].marking);
         Self {
             center,
             extent,

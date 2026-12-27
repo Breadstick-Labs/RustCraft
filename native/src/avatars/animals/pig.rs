@@ -82,7 +82,7 @@ impl Animal<'_> {
             .paint(Front, PigEyes)
             .paint(Top, PigCrown)
             .paint(NegX, PigEar);
-        paint::coat_flipped(self.vertices, PosX, PigEar as usize);
+        paint::coat_flipped(self.vertices, PosX, PigEar as u8);
         self.part([-4, 18, head - 2], [4, 24, head], [245, 159, 151])
             .paint(Front, Nostrils);
         self.joint(first, 80);
@@ -98,7 +98,7 @@ impl Animal<'_> {
                 if x > 0 {
                     self.paint(Front, Trotter);
                 } else {
-                    paint::coat_flipped(self.vertices, Front, Trotter as usize);
+                    paint::coat_flipped(self.vertices, Front, Trotter as u8);
                 }
             }
         }

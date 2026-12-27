@@ -1,6 +1,6 @@
 //! Surface identifiers shared by both looks. The paintings live in PNGs.
 #[derive(Clone, Copy)]
-#[repr(u16)]
+#[repr(u8)]
 pub(super) enum Coat {
     Pool = 99,
     JellyFace = 100,

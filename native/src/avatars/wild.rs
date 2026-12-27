@@ -134,7 +134,7 @@ impl Model<'_> {
     }
 
     fn paint(&mut self, face: Face, coat: Coat) {
-        paint::hide(self.vertices, face, coat as usize);
+        paint::hide(self.vertices, face, coat as u8);
     }
 
     fn sides(&mut self, coat: Coat) {

@@ -132,7 +132,7 @@ impl Animal<'_> {
     }
 
     fn paint(&mut self, face: Face, coat: Coat) -> &mut Self {
-        paint::coat(self.vertices, face, coat as usize);
+        paint::coat(self.vertices, face, coat as u8);
         self
     }
 
@@ -143,7 +143,7 @@ impl Animal<'_> {
     fn eyes(&mut self, front: Coat, temple: Coat) {
         // The larger Storybook eye wraps onto the side of the head.
         self.paint(Front, front).paint(PosX, temple);
-        paint::coat_flipped(self.vertices, NegX, temple as usize);
+        paint::coat_flipped(self.vertices, NegX, temple as u8);
     }
 
     fn pair(&mut self, [a, b, c]: Grid, [x, y, z]: Grid, color: impl Into<Tint> + Copy) {
@@ -227,7 +227,7 @@ impl Animal<'_> {
             self.part([6, 8, -5], [8, 16, 9], wing)
                 .paint(PosX, Primaries);
             self.part([-8, 8, -5], [-6, 16, 9], wing);
-            paint::coat_flipped(self.vertices, NegX, Primaries as usize);
+            paint::coat_flipped(self.vertices, NegX, Primaries as u8);
             self.pair([1, 11, 8], [5, 17, 11], [67, 88, 89]);
             self.part([-2, 15, 7], [2, 20, 10], [45, 59, 68])
                 .paint(Back, Plume);
