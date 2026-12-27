@@ -1000,7 +1000,7 @@ impl Actors {
                 for v in &mut vertices[start..crumbs] {
                     v.set_motion((MAX_OFFSETS + MAX_PEERS + 1 + index) as u32);
                 }
-                for range in ranges.into_iter().chain([crumbs..end]) {
+                for range in ranges.into_iter().chain(std::iter::once(crumbs..end)) {
                     for v in &mut vertices[range] {
                         v.set_motion((MAX_OFFSETS + index) as u32);
                     }
